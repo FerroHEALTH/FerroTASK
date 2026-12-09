@@ -2590,7 +2590,7 @@ FerroTASK is a CDS Service (CDS Hooks 2.0.1):
   - `403` when the CDR answers `401` or `403` to a read made with the
     exchanged token, for example the RFC 9470 §3 step-up challenge
     (`insufficient_user_authentication`) of an assurance minimum the
-    client's declared level does not meet (11.3). The CDR's challenge is
+    clinician's own login does not meet (11.3). The CDR's challenge is
     logged with the request id and is not passed on, since the CDS client
     cannot step up a token it never held;
   - `500` for any other failure, a terminology failure that is no outage
@@ -2609,9 +2609,8 @@ FerroTASK is a CDS Service (CDS Hooks 2.0.1):
   gate's reference setup and held by the perf gate (section 16). The
   exchanged CDR token is cached in memory only, never in the store, until
   its `exp` minus the configured clock skew. The cache key is (CDS client
-  `iss`, CDR subject, declared `acr`, scope set). A token minted for one
-  client is therefore never used for a call through another, and a client
-  with a lower declared level never reuses a higher one's token. A change
+  `iss`, CDR subject, scope set). A token minted for one client is
+  therefore never used for a call through another. A change
   to a subject's `user_mapping` drops that subject's entries at once.
   `Onward::assert_user` signs a new assertion on every call, a local
   signature with no network round trip, since the authorisation server
@@ -2686,12 +2685,11 @@ FerroTASK builds that token itself, in six steps:
      §3 admits as the value that identifies the authorisation server;
    - a fresh `jti`, `iat`, and an `exp` 60 seconds later, the default
      lifetime of `ferrohealth-smart`'s `client::onward::AssertedUser`,
-     which never allows more than 5 minutes;
-   - `acr`, the client's declared assurance level, an upper bound only
-     (below).
+     which never allows more than 5 minutes.
 
-   Beside `acr`, its one extra claim is `cds_client`, the CDS client's
-   `iss`, and both stay the same for one user through one client. The hook
+   Its one extra claim is `cds_client`, the CDS client's `iss`, which stays
+   the same for one user through one client. The assertion carries no
+   `acr`, since FerroTASK never sees the EPD's login. The hook
    instance stays out of the assertion and goes in FerroTASK's own access
    record (section 11.5). `Onward::assert_user` caches the exchanged token
    under the user and the extra claims (FerroSMART #1191), so a per-call
@@ -2711,10 +2709,10 @@ FerroTASK builds that token itself, in six steps:
    acting for them. The reference CDR records that chain today only for a
    user bound to a party; recording it for every user is FerroEHR #7364.
    The token carries `acr` as RFC 9068 §2.2.1 allows. FerroSMART #1192
-   takes it from the clinician's own live grant at the authorisation
-   server (`app/ferrosmart/src/token/asserted.rs`), so the issued `acr` is
-   the lower of the grant's `acr` and the issuer cap, and the assertion's
-   declared `acr` is only an upper bound on it. Its scopes are the intersection of the user's own grant and
+   takes it only from the clinician's own live grant at the authorisation
+   server (`app/ferrosmart/src/token/asserted.rs`,
+   `Authentication::of(&grant)`), so the issued `acr` is the assurance of
+   the login the clinician made there. Its scopes are the intersection of the user's own grant and
    FerroTASK's configured ceiling, read-only by default for CDS evaluation.
    It never carries a purpose-of-use override or break-glass access, no
    refresh token is issued with it, and its lifetime is at most the
@@ -2736,24 +2734,17 @@ assurance level on every patient-data request (`[authz.assurance]`
 `minimum`, under EHDS Annex II 3.1's "reliable mechanisms for the
 identification and authentication of health professionals"). It refuses a
 token below it with the RFC 9470 §3 step-up challenge. FerroTASK never sees
-the EPD's login, so it vouches for no level of its own. **Decision:** each
-trusted CDS client's EHR authentication assurance is declared in
-FerroTASK's trust configuration as an eIDAS level (`low`, `substantial` or
-`high`, Regulation (EU) No 910/2014 Art 8(2)). That is the scale the CDR's
-`[authz.assurance]` reads. FerroTASK writes it as the `acr` URI
-`http://eidas.europa.eu/LoA/<level>`, the URI the FerroSMART server issues
-for each level (FerroSMART `app/ferrosmart/src/assurance.rs`, `URIS`). The
-crate's `ferrohealth_smart::assurance` module holds `AssuranceLevel` and
-the configurable `AssuranceSection`, through which the CDR maps the
-configured `acr` values to levels. The declaration is the customer's
-statement about that EPD's login, made when the client is trusted.
-FerroTASK copies it into the assertion's `acr` as an upper bound. The
-exchanged token's `acr` is the lower of the `acr` of the clinician's own
-live grant and the issuer cap (FerroSMART #1192), so a declaration never
-raises the level above the login the clinician made at the authorisation
-server. A client with no declared level sends
-no `acr`, and on a CDR with a minimum its users get the `403` of 11.2. Our
-own design.
+the EPD's login, so it vouches for no level and declares none per client.
+**Decision:** the exchanged token's `acr` comes only from the clinician's
+own live grant at FerroSMART (FerroSMART #1192), the eIDAS level of the
+login the clinician made there (Regulation (EU) No 910/2014 Art 8(2)), as
+the `acr` URI `http://eidas.europa.eu/LoA/<level>` the FerroSMART server
+issues for each level (FerroSMART `app/ferrosmart/src/assurance.rs`,
+`URIS`). That is the scale the CDR's `[authz.assurance]` reads, through the
+`ferrohealth_smart::assurance` module's `AssuranceLevel` and configurable
+`AssuranceSection`. The clinician's login meets the CDR's minimum or it
+does not; when it does not, the CDR refuses the read and FerroTASK answers
+the `403` of 11.2 and logs it. Our own design.
 
 **Failing closed.** An authorisation server without that capability gives no
 cards: the exchange is refused, and FerroTASK answers `403` and logs the
@@ -3469,15 +3460,15 @@ takes are listed in section 24.
   A CDR `404` for the patient completes the evaluation with the
   inputs absent, and a restricted patient and a patient with no EHR give
   the same answer. The user assertion carries the header and claims of
-  section 11.3 (`typ`, `aud` the token endpoint, the declared `acr`), lives
-  at most 5 minutes and is refused on reuse. A mapped clinician with no
-  live FerroSMART grant gets `403` and a log line, and a clinician whose
-  grant's `acr` is below the client's declared level gets a token at the
-  grant's level, never the declared one. The exchanged token's scopes
-  never exceed the ceiling, and it is cached in memory per (client `iss`,
-  subject, `acr`, scope set) and never past `exp` minus the skew. A user who
-  calls through two clients with different declared levels gets two tokens,
-  and the access record of each call names the client that called. A `user_mapping` change takes
+  section 11.3 (`typ`, `aud` the token endpoint, `cds_client` its one extra
+  claim and no `acr`), lives at most 5 minutes and is refused on reuse. A
+  mapped clinician with no live FerroSMART grant gets `403` and a log line.
+  The exchanged token's `acr` is the clinician's grant's, and a clinician
+  whose login is below the CDR's assurance minimum gets `403` and a log
+  line. The exchanged token's scopes never exceed the ceiling, and it is
+  cached in memory per (client `iss`, subject, scope set) and never past
+  `exp` minus the skew. A user who calls through two clients gets two
+  tokens, and the access record of each call names the client that called. A `user_mapping` change takes
   effect only on a second administrator's approval and drops the subject's
   cached tokens. No response carries
   `systemActions`, and an artefact that would need them is refused at load.
@@ -3665,7 +3656,7 @@ flowchart LR
 | Change detection | the reference CDR's change feed as an extension, AQL polling as the baseline; both feed domains read and acknowledged; FerroTASK's own feed position, acknowledgements only after processing, the CDR's feed retention at least the backup horizon as a deployment requirement, a `410` answered by the AQL reconciliation | ITS-REST has no feed; FerroEHR `outbox-feed.md` (9.3) | polling only; feed only; the CDR's cursor as FerroTASK's position |
 | Restore | every control-plane change committed with its signed journal entry in a `journal_outbox` row, its gap-free sequence allocated by one advisory lock, and published to the sink in sequence order by the server's publisher, so the sink holds only committed changes and lags the store by at most the publish interval; a new timeline, a new cluster or a store behind the sink is a restore, found at start, on every tick and in every acting request; safe mode at once on a restore, as a stored row every replica honours (global halt, A2b suspended, no timers), an automatic failover included; one journal key per role, each entry type accepted only under its role's key; the signed restore epoch, then every sink entry above the store's head replayed by sequence, then erasures from the journal and the feed, then engine commit points reconciled and missing ones held; safe mode lifted by the clinical approver or administrator role after the restore report | our own design (8.5, 25.1) | serving straight after a restore; erasures read back from the audit record repository; appending each entry to the sink before its commit, which leaves orphan entries to void |
 | Commit idempotence | intent with a deterministic key in `workflow_id`, reconciled by AQL | ITS-REST has no idempotency key (9.4) | blind retry |
-| Identity | token exchange (RFC 8693) of the API caller's token from the CDR's authorisation server; for CDS Hooks the verified client's (`iss`, `context.userId`) mapped through an audited table to a CDR subject, a mapping change approved by a second administrator, a single-use FerroTASK user assertion of at most 5 minutes (`typ` `user-assertion+jwt`, `aud` the token endpoint URL, `acr` the client's declared assurance as an upper bound) as the `subject_token` (type `jwt`) with no `actor_token`, an issued token with `act` naming FerroTASK, scopes within the user's grant and FerroTASK's ceiling and `acr` the lower of the clinician's live FerroSMART grant's and the issuer cap, so no live grant means no cards; the exchanged token cached per (client `iss`, subject, `acr`, scope set); the service identity for background work and every engine commit, by `private_key_jwt` with mTLS where configured, outside the person-assurance minimum (FerroEHR #7366), its `AGENT` the committer of every engine commit | RFC 8693 §2.1, §3, §4.1; RFC 7523 §3; RFC 8725 §3.11; RFC 9068 §2.2.1; EHDS Annex II 3.1; RFC 7519 §4.1.3; CDS Hooks 2.0.1 §Trusting CDS Clients; EHDS Art 8 and Annex II §3.2; never-list: our own design (9.5, 11.3) | a shared service account; `fhirAuthorization` as a user token; the client's JWT as `actor_token` |
+| Identity | token exchange (RFC 8693) of the API caller's token from the CDR's authorisation server; for CDS Hooks the verified client's (`iss`, `context.userId`) mapped through an audited table to a CDR subject, a mapping change approved by a second administrator, a single-use FerroTASK user assertion of at most 5 minutes (`typ` `user-assertion+jwt`, `aud` the token endpoint URL, `cds_client` its one extra claim, no `acr`) as the `subject_token` (type `jwt`) with no `actor_token`, an issued token with `act` naming FerroTASK, scopes within the user's grant and FerroTASK's ceiling and `acr` only from the clinician's live FerroSMART grant, so no live grant means no cards and a login below the CDR's minimum means a logged `403`; the exchanged token cached per (client `iss`, subject, scope set); the service identity for background work and every engine commit, by `private_key_jwt` with mTLS where configured, outside the person-assurance minimum (FerroEHR #7366), its `AGENT` the committer of every engine commit | RFC 8693 §2.1, §3, §4.1; RFC 7523 §3; RFC 8725 §3.11; RFC 9068 §2.2.1; EHDS Annex II 3.1; RFC 7519 §4.1.3; CDS Hooks 2.0.1 §Trusting CDS Clients; EHDS Art 8 and Annex II §3.2; never-list: our own design (9.5, 11.3) | a shared service account; `fhirAuthorization` as a user token; the client's JWT as `actor_token` |
 | Automation | owner decision 9; A2b exactly the action classes `score` and `worklist_priority` (FerroTASK's own worklist ordering on declared (plan, task definition) targets, stored in its own table, never written to the CDR); every bound input present for any A2b output; a stored priority applied at read time only while its grant, artefact, switch and the CDR's declaration allow; a reset or contest pins the item until a clinician clears it; classified by an action class declared at upload and confirmed by the approver, RM class and trigger, failing closed; the Art 22(3) hooks of override, point of view and contest; A2b enabled only with the controller's recorded basis and the reference to its Art 35 assessment; checked at load, run time and commit | GDPR Art 22(2), 22(4), 35(3); MDR Rules 11 and 22; TP "always advisory" (10) | configuration flags without engine checks; classification by RM class alone |
 | `ADMIN_ENTRY` artefact reference | `LOCATABLE.feeder_audit` | RM 1.1.0 has `guideline_id` on `CARE_ENTRY` only: our own design (9.4) | `links`; `other_participations` |
 | `wait = False` | accepted on any dispatchable task; completes in TP history only, commits nothing clinical | TP §6.5, §6.9.5 (7.3) | refusing spec-valid artefacts |
@@ -3937,7 +3928,7 @@ backlog of section 18, and no FerroTASK copy stands in for it:
     name the asserted subject, lacks the `act` claim naming the product,
     grants a scope beyond the request (the configured ceiling) or outlives
     the assertion. The client also refuses a response carrying a refresh
-    token and carries the declared `acr` into the assertion.
+    token, and its assertion carries no `acr`.
   - **FerroSMART #1190, the authorisation server's trusted assertion
     issuer, done:** PR #1192 merged on 2026-12-09 and closed it, as
     `[[ferrosmart.assertion_issuer]]`, for professionals only. FerroSMART's token endpoint takes as an exchange subject only
@@ -3951,8 +3942,7 @@ backlog of section 18, and no FerroTASK copy stands in for it:
     within the subject's own grant and the issuer's ceiling. It exchanges
     only for a subject holding a live grant of their own with a
     `Practitioner` or `PractitionerRole` `fhirUser`. The token carries the
-    `acr` of that grant, at most the issuer cap; the assertion's `acr` is
-    only an upper bound. It carries no purpose-of-use override, no break-glass and no
+    `acr` of that grant and no other. It carries no purpose-of-use override, no break-glass and no
     refresh token, and it lives no longer than the assertion. It is off unless configured, and the existing
     SMART flows stay as they are.
 
