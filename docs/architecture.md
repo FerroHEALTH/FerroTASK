@@ -3178,10 +3178,22 @@ encodes behaviour the text does not support, or section 6 decides
 otherwise, the case is recorded with its citation in the pass list's
 exceptions. If the text is at fault, it is also an upstream report. The pass list is held by
 `scripts/checks/conformance.sh` (a regression fails, a new pass asks for the
-list), and its count is a badge. The 64 guidelines that read
-`$currentDateTime` need a pinned clock the format does not carry; FerroTASK
-keeps a sidecar file per such case in its own conformance tree, outside the
-vendored files.
+list), and its count is a badge.
+
+**Clock sidecars.** 64 corpus guidelines read `$currentDateTime`, so a case
+gives a stable result only at a pinned instant. The `*.test.yml` format has
+no clock of its own: 43 of the 694 test files carry a top-level
+`current_datetime`, a Cambio convention, with an offset and, in one file, a
+zone. FerroTASK pins the clock in a sidecar per case in the testkit's
+conformance tree, `tools/ferrotask-testkit/conformance/<corpus>/clock/<case>.toml`,
+outside the vendored files. A sidecar holds `instant`, an RFC 3339
+date-time, and `zone`, an IANA time zone read from the time zone database
+bundled with `jiff`. A numeric offset in `instant` must be the zone's offset
+then. Each of the 43 test files has a sidecar with its instant and the zone
+its offset or annotation names (`Etc/GMT-1` for `+01:00`), and a test holds
+the two equal. A case with no sidecar runs at `2020-01-01T00:00:00Z` in
+`UTC`, never at the wall clock, and the runner passes the case's clock to
+the engine's injected clock (6.6). Our own design.
 
 ### 14.1 Errata and patches
 
@@ -3705,8 +3717,8 @@ Each becomes a tracker issue, settled by the work of its milestone.
 - **Q9. Allocation.** How roles in tokens map to `TASK_PARTICIPATION.role`
   across the IdPs customers use.
 - **Q10. The corpus literal syntax.** Exact parsing of the `*.test.yml`
-  value forms (ordinals, coded text, quantities with precision), and the
-  clock sidecar format.
+  value forms (ordinals, coded text, quantities with precision). The clock
+  sidecar format is settled (section 14).
 - **Q11. External systems.** The configuration shape for `EXTERNAL_REQUEST`
   endpoints and `SYSTEM_CALL` systems beyond the two built in.
 - **Q12. TP-VML iconography.** The terms of the draw.io palettes, before the

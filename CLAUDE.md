@@ -21,10 +21,10 @@ FerroTASK in prose, `ferrotask` in identifiers. Its site is `ferrotask.eu`.
 FerroTASK is in its design phase. The repository holds the licence, the
 brand, the tracker, this working discipline, the CI tier that needs no
 Rust, the vendored specification texts and example corpora, and the Cargo
-workspace with the family lint set, an empty `ferrotask-engine`, the
-execution store's schema in `ferrotask-store`, the `ferrotask` binary's
-shape in `ferrotask-server` and the `ferrotask-testkit` skeleton. There is
-no engine code yet.
+workspace with the family lint set, a `ferrotask-engine` that holds only
+its clock port, the execution store's schema in `ferrotask-store`, the
+`ferrotask` binary's shape in `ferrotask-server` and the `ferrotask-testkit`
+with its container gate and clock sidecars. There is no evaluator yet.
 
 - **`docs/architecture.md` is the design of record. Read it first.** It is
   the output of the research pass of 2026-12-09 (issue #16), amended by
@@ -66,7 +66,8 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   toolchain of `docs/VERSIONS.md`; `clippy.toml` with the test scoping and
   the banned APIs; `deny.toml`, the advisory, licence, ban and source gate;
   and `Cargo.lock`. Its members are `crates/ferrotask-engine`, the engine
-  core with no I/O, empty and holding its crates.io name at 0.0.0,
+  core with no I/O, holding its crates.io name at 0.0.0 and so far only
+  the clock port (`clock`), the one source of time an evaluation reads,
   `crates/ferrotask-store`, `app/ferrotask-server` and
   `tools/ferrotask-testkit`. Every other crate of section 15 joins through
   its own issue.
@@ -100,8 +101,11 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   starts PostgreSQL 19 and the reference CDR behind `FERROTASK_E2E=1`,
   every image pinned by digest in `docs/VERSIONS.md` (the `pins` test) and
   every database reached over TLS 1.3 with the server verified under a
-  certificate authority made per run (`tls`). The fixture CDR adapter, the
-  corpus runners and the clock sidecars join it with their issues.
+  certificate authority made per run (`tls`). `clock` reads the clock
+  sidecar of each corpus case under `conformance/<corpus>/clock/`, the
+  instant and IANA zone the case runs at, with a fixed default and never
+  the wall clock. The fixture CDR adapter and the corpus runners join it
+  with their issues.
 - `README.md` and the community set: `CONTRIBUTING.md`, `SECURITY.md`,
   `SUPPORT.md`, `CODE_OF_CONDUCT.md`, `GOVERNANCE.md`, `MAINTAINERS.md`,
   with `LICENSE` and `NOTICE`.
