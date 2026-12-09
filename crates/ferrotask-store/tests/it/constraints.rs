@@ -20,8 +20,8 @@ async fn upload(store: &Store) {
         (ANONYMOUS, "ARRAY[]::text[]"),
     ] {
         let statement = format!(
-            "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader) \
-             VALUES ({hash}, 'gdl2', 'demo', '1.0.0', '\\x7b7d', {authors}, 'uploader')"
+            "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
+             VALUES ({hash}, 'gdl2', 'demo', '1.0.0', '\\x7b7d', {authors}, 'uploader', decode(repeat('ee', 32), 'hex'))"
         );
         run(store, statement).await.unwrap();
     }
@@ -30,9 +30,9 @@ async fn upload(store: &Store) {
 fn grant(hash: &str, approver: &str, art22: &str, art9: &str) -> String {
     format!(
         "INSERT INTO automation_grant (artefact_hash, actions, approver, reason, risk_reference, \
-         art22_ground, art9_ground, measures_reference, dpia_reference, journal_entry) \
+         art22_ground, art9_ground, measures_reference, dpia_reference, journal_entry, template_hashes) \
          VALUES ({hash}, ARRAY['score'], '{approver}', 'reason', 'risk-1', '{art22}', '{art9}', \
-         'measures-1', 'dpia-1', decode(repeat('ee', 32), 'hex'))"
+         'measures-1', 'dpia-1', decode(repeat('ee', 32), 'hex'), ARRAY[]::bytea[])"
     )
 }
 
@@ -52,8 +52,8 @@ async fn an_approver_never_uploaded_or_wrote_the_artefact() {
     upload(&application).await;
     let approval = |approver: &str| {
         format!(
-            "INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes, journal_entry) \
-             VALUES ({ARTEFACT}, 'approved', '{approver}', 'clinical-approver', 'ok', 'risk-1', '{{\"out\": \"score\"}}', decode(repeat('ee', 32), 'hex'))"
+            "INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes, journal_entry, template_hashes) \
+             VALUES ({ARTEFACT}, 'approved', '{approver}', 'clinical-approver', 'ok', 'risk-1', '{{\"out\": \"score\"}}', decode(repeat('ee', 32), 'hex'), ARRAY[]::bytea[])"
         )
     };
     refused_by(&application, &approval("uploader"), "approver_not_uploader").await;
@@ -96,8 +96,8 @@ async fn an_action_class_outside_the_closed_list_is_refused() {
     let application = login_as(&postgres, &owner, "ferrotask_application").await;
     upload(&application).await;
     let statement = format!(
-        "INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes, journal_entry) \
-         VALUES ({ARTEFACT}, 'approved', 'approver', 'clinical-approver', 'ok', 'risk-1', '{{\"out\": \"prescribe\"}}', decode(repeat('ee', 32), 'hex'))"
+        "INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes, journal_entry, template_hashes) \
+         VALUES ({ARTEFACT}, 'approved', 'approver', 'clinical-approver', 'ok', 'risk-1', '{{\"out\": \"prescribe\"}}', decode(repeat('ee', 32), 'hex'), ARRAY[]::bytea[])"
     );
     let error = run(&application, statement).await.unwrap_err();
     assert_eq!(CHECK_VIOLATION, sqlstate(&error));
@@ -246,4 +246,75 @@ async fn every_control_plane_change_names_its_journal_entry() {
         "false", pins,
         "a priority row pins nothing unless it says so"
     );
+}
+
+#[tokio::test]
+async fn the_sixth_review_tables_hold_their_rules() {
+    if !admitted("the_sixth_review_tables_hold_their_rules") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    let error = run(
+        &application,
+        "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
+         VALUES (decode(repeat('ab', 32), 'hex'), 'gdl2', 'big', '1', decode(repeat('00', 1048577), 'hex'), \
+         ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))",
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        CHECK_VIOLATION,
+        sqlstate(&error),
+        "an upload over 1 MiB is refused"
+    );
+    assert_eq!("artefact_canonical_size", constraint(&error));
+    upload(&application).await;
+    let error = run(
+        &application,
+        "INSERT INTO journal_head (only_row, seq) VALUES (false, 0)",
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        "42501",
+        sqlstate(&error),
+        "the application role adds no head row"
+    );
+    let heads: i64 = sqlx::query_scalar("SELECT count(*) FROM journal_head")
+        .fetch_one(owner.pool())
+        .await
+        .unwrap();
+    assert_eq!(1, heads, "journal_head holds one row");
+    run(
+        &application,
+        "UPDATE lookup_key SET lookup_key_id = 'lookup-1'",
+    )
+    .await
+    .unwrap();
+    let error = run(
+        &application,
+        "INSERT INTO lookup_key (only_row, lookup_key_id) VALUES (false, 'x')",
+    )
+    .await
+    .unwrap_err();
+    assert_eq!("42501", sqlstate(&error), "the lookup key is one row");
+    run(
+        &application,
+        "UPDATE journal_head SET seq = 1, entry_hash = decode(repeat('ee', 32), 'hex')",
+    )
+    .await
+    .unwrap();
+    run(
+        &application,
+        "INSERT INTO safe_mode (state, journal_seq, journal_entry) VALUES ('entered', 1, decode(repeat('ee', 32), 'hex'))",
+    )
+    .await
+    .unwrap();
+    refused_by(
+        &application,
+        "INSERT INTO safe_mode (state, journal_seq, journal_entry) VALUES ('lifted', 2, decode(repeat('ee', 32), 'hex'))",
+        "safe_mode_lift_names_its_lifter",
+    )
+    .await;
 }
