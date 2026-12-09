@@ -1,4 +1,5 @@
 Issue: #220
+Requires: #102 applied first; the rendered page shows I_TASK_PLAN_DEFINITION only once #102 includes it.
 Attribution: the text is (c) openEHR Foundation, licensed under CC BY-ND 3.0
 (https://creativecommons.org/licenses/by-nd/3.0/). This patch is a FerroTASK
 correction applied only to an unpublished build copy; it is not an openEHR
@@ -9,3 +10,8 @@ publication.
 @@ -32 +32 @@
 -|*link_perfomed_action*
 +|*link_performed_action*
+--- a/docs/task_planning.html
++++ b/docs/task_planning.html
+@@ -9253 +9253 @@
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>link_perfomed_action</strong></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>link_performed_action</strong></p></td>

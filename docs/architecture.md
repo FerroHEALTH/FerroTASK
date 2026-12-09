@@ -308,8 +308,7 @@ compares
 every class name, attribute name, multiplicity and type with the BMM and the
 generated model. Every class and attribute in the tables must be in the
 BMM, and every difference must be declared in the test as an exception
-citing its `errata` issue (the placeholder type of `SYSTEM_CALL.definition`
-is one, #103). A misspelling is no such difference: its patch corrects the
+citing its `errata` issue. A misspelling is no such difference: its patch corrects the
 table, and the BMM carries the corrected name only (section 14.1). An
 exception that no longer matches a real difference fails the test too. A specification update means
 updating the BMM, then regenerating. No specification governs the test: our
@@ -450,14 +449,19 @@ has not type-checked. The type environment is our own design.
 
 ### 5.2 GDL2 expressions: a grammar of our own
 
-GDL2 §6.1 says the expression grammar "is implemented using javaCC
-specifications" and links
+The published GDL2 §6.1 says the expression grammar "is implemented using
+javaCC specifications" and links
 `https://github.com/gdl-lang/gdl2/blob/master/src/main/javacc/expressions.jj`,
 which answers 404: the repository does not exist (upstream report 9). The CDS
-component page links the GDL1-era `expression.jj`, which has no `log1p` and
+component page offers the GDL1-era `expression.jj`, which has no `log1p` and
 none of the GDL2 function token set (upstream report 11). `openEHR/gdl-tools`
 carries a newer `expression.jj` that adds `fired`, which #134 adds to
-GDL2's `OPERATOR_KIND` by patch. No normative GDL2 grammar exists.
+GDL2's `OPERATOR_KIND` by patch, and `log1p`, but it lacks `sin`, `cos`,
+`count` and `sum` of `FUNCTION_KIND`, so it is no GDL2 grammar either. No
+normative GDL2 grammar exists, and the patched text says so: #107 makes §6.1
+read "No grammar file for these expressions is published", and #109 makes
+the component page describe its file as "JavaCC rules for GDL 1; no grammar
+file for the GDL2 expressions is published".
 
 **Decision:** FerroTASK's GDL2 expression grammar is its own, written from the
 GDL2 text. It takes:
@@ -1129,9 +1133,11 @@ a work plan when all its task plans have ended, each with a history record.
 
 `TASK_LIFECYCLE` (§6.2.3.1) has the states planned (0), available (1),
 cancelled (2), abandoned (4), underway (5), suspended (6) and completed (8).
-The transitions are named only in Figure 13 (upstream report 7). FerroTASK
-encodes Figure 13 as one closed table; every other move is a typed refusal
-that names the state and the verb.
+The published text names the transitions only in Figure 13 (upstream report
+7); #105 adds Figure 13's sixteen transitions to §6.2.3 as a table and says
+"no other transition between lifecycle states exists". FerroTASK encodes
+that table as one closed table; every other move is a typed refusal that
+names the state and the verb.
 
 | From | Verb | To | Who may cause it |
 |---|---|---|---|
@@ -1153,9 +1159,12 @@ that names the state and the verb.
 | completed | `redo` | available | the engine, only through a resume (§7.2.4) |
 
 The verbs are Figure 13's names and are the API's transition verbs (section
-11.1). A task starts in planned: the "initial" state of §6.2.3.2 and the
-`Initial` return of the §7.3 algorithms do not exist in `TASK_LIFECYCLE`
-(upstream report 1). Completed and cancelled are success, abandoned is
+11.1). A task starts in planned. The published §6.2.3.2 says each task
+"starts in the initial state", a value `TASK_LIFECYCLE` lacks (upstream
+report 1); #99 makes it read "starts in the `planned` state", and makes §7.3
+say that the algorithms' `Initial` "is not a `TASK_LIFECYCLE` value: it is
+the result for an empty input set, and denotes the state before `planned`,
+in which the members of the Task Group are not yet materialised". Completed and cancelled are success, abandoned is
 failure and terminates the plan with a failure status (§4.6.3).
 
 Availability (§6.2.3.2) holds when the preceding members of the owning group
@@ -1241,15 +1250,18 @@ therefore refuses at load:
 These checks are our own design, grounded in owner decision 9 and §4.6.3.
 
 **`wait = False`.** A dispatchable task with `wait = False` is a context
-fork: it "transitions to the completed state" at dispatch (§6.9.5), and the
-stroke example of §6.5 uses one on a hand-off. The text admits it, so
-FerroTASK accepts it on any dispatchable task. The completed state then
-records only that the dispatch happened, in the TP history. Nothing clinical
-is committed on it: a performer's commit is made only inside that
-performer's own request (section 9.4), and the automation policy still applies at commit (section
-10.3). A later callback is processed against the enclosing group as
-§6.9.5.2 says. Upstream report 15 stays filed, since the text still records
-a task as completed with no confirmation that the work happened.
+fork, and the stroke example of §6.5 uses one on a hand-off. The published
+text completes it on dispatch while §4.6.3 makes task states depend on
+performer input (upstream report 15). #113 patches the three passages to one
+reading: §4.6.3 names the exception, and §6.9.5 says "the Task transitions
+to the `completed` state; this state records in the Task Plan execution
+history that the work was dispatched, is no confirmation that the work was
+performed, and causes nothing to be committed to the EHR". FerroTASK
+accepts it on any dispatchable task and records the completion in the TP
+history only. A performer's commit is made only inside that performer's own
+request (section 9.4), and the automation policy still applies at commit
+(section 10.3). A later callback is processed against the enclosing group
+as §6.9.5.2 says.
 
 ### 7.4 Groups and aggregate state
 
@@ -1260,11 +1272,13 @@ a task as completed with no confirmation that the work happened.
   row says. The work plan's state is the AND over its top-level task plans
   (§7.3.3). Choice groups behave as `xor_one_path` (§7.3.2).
 - **`TASK_GROUP.execution_rules`** (§6.3) is a list of `EXECUTION_RULE`,
-  whose class carries no attribute and the text "TODO: define detail"
-  (§6.3.7.4), while §7.3.2 says a group's state "will also be affected
-  according to these rules". FerroTASK cannot compute a state from a rule
-  with no defined content, so a group with a non-empty `execution_rules`
-  refuses the artefact at load. Our own design, upstream report 17.
+  a class the published text leaves as "TODO: define detail" (§6.3.7.4)
+  while §7.3.2 lets the rules affect a group's state (upstream report 17).
+  #137 patches both: "No execution rule is defined by this specification,
+  so `TASK_GROUP._execution_rules_` is always empty, and a Task Group that
+  has an execution rule is not valid", and the list "does not affect the
+  lifecycle state of a Task Group". A group with a non-empty
+  `execution_rules` therefore refuses the artefact at load.
 - **`CONDITION_GROUP`** is if, else-if, else, first match (§7.1.3); its
   branch conditions are EL. **`DECISION_GROUP`** is a case over
   `DECISION_GROUP.value` (the text's "DECISION_GROUP.test" in §7.1.3 is the
@@ -1279,9 +1293,14 @@ a task as completed with no confirmation that the work happened.
 - **`ADHOC_GROUP`** waits for a performer's choice and **`EVENT_GROUP`** for
   a branch event, each with its group or global timeout (§7.1.3).
 - **`override_type`** (`allowed`, `allowed_with_reason`, `prohibited`) is
-  honoured for branch selection; a performer can still cancel or abandon the
-  task (§4.6.5). FerroTASK refuses to load a `prohibited` group whose
-  branches hold a care-changing task with no performer (upstream report 14).
+  honoured for branch selection. The published `prohibited` conflicts with
+  the advisory principle of §4.6.5 (upstream report 14); #112 patches it to
+  "Override of the branch choice by user is prohibited. The performer may
+  still cancel or abandon any Task on the chosen branch, so a Choice Group
+  with this value has no Task on its branches that changes the care of the
+  subject with no performer able to cancel or abandon it". FerroTASK keeps a
+  performer's cancel and abandon, and refuses to load a `prohibited` group
+  whose branches hold a care-changing task with no performer.
 
 ### 7.5 Waits, events, timers and callbacks
 
@@ -1308,35 +1327,51 @@ deployment. The event fires "at the earliest time of the interval" as
 §6.9.2.1 says.
 The table is our own design.
 
-The global work plan timeout is "TBD" in the text (§6.9.5). FerroTASK takes
-it from the deployment record of the artefact (a required value at
-deployment, with no default), so a blocked task always has a bound. Our own
-design.
+The global work plan timeout is "TBD" in the published text (§6.9.5). #60
+patches it: "The Work Plan global timeout is a duration set when a Work Plan
+definition is deployed for execution. It is mandatory and has no default
+value, so that every wait state and every blocked Task of an execution is
+bounded; a Work Plan definition deployed without a global timeout is not
+executed." FerroTASK takes it from the deployment record of the artefact,
+so a blocked task always has a bound.
 
 ### 7.6 Dispatch: hand-offs, external and system requests
 
-§7.2.1, §7.2.2 and §7.2.3 are each "TBD". **Our own design:**
+§7.2.1, §7.2.2 and §7.2.3 are each "TBD" in the published text. #61 patches
+the three sections, and FerroTASK implements the patched text:
 
-- **`HAND_OFF`** posts a worklist item to the performer or role the hand-off
-  names.
-- **`EXTERNAL_REQUEST`** posts a request to an organisation's configured
-  endpoint and waits for a `CALLBACK_NOTIFICATION` carrying its
-  `request_id`.
-- **`SYSTEM_REQUEST`** runs its `SYSTEM_CALL` against a configured system.
+- **`HAND_OFF`**: "A Hand-off is dispatched by posting a work item for the
+  linked Task Plan to the performer or role that Task Plan's
+  `_principal_performer_` names; the performer who claims the item executes
+  the linked Task Plan."
+- **`EXTERNAL_REQUEST`**: "An External Request is dispatched by posting the
+  request, with its `_request_id_` and `_other_details_`, to the service
+  endpoint configured for the `_organisation_` it names. If the Task waits,
+  its `_callback_` is triggered only by a `CALLBACK_NOTIFICATION` whose
+  `_request_id_` is the request's `_request_id_`."
+- **`SYSTEM_REQUEST`**: "A System Request is dispatched by invoking
+  `SYSTEM_CALL._call_name_` on the system configured for
+  `SYSTEM_CALL._system_id_`, with the arguments that `_bound_parameters_`
+  fixes and that `_parameter_map_` reads from the Work Plan context
+  variables." Which systems a deployment configures is our own design.
   Two systems are built in. `cdr.aql` runs a `QUERY_CALL` as a stored AQL
   query on the CDR (its `query_id` is the qualified stored query name, ITS-REST
   `POST /query/{qualified_query_name}`). `gdl2.evaluate` evaluates a
   deployed GDL2 guideline for the plan's subject and binds its outputs to the
   plan's context variables (section 5.3). Any other system is a deployment
-  entry with an endpoint and credentials. `SYSTEM_CALL.definition` is `@@` in
-  the text (upstream report 5), so the call's signature is the configured
-  system's.
+  entry with an endpoint and credentials. The published
+  `SYSTEM_CALL.definition` has the placeholder type `@@` (upstream report
+  5); #103 removes it and says "The formal signature of the call is the one
+  the system identified by `_system_id_` publishes for `_call_name_`", so
+  the call's signature is the configured system's.
 
 ### 7.7 Allocation and the worklist
 
 TP §8.2.1 assigns work to an actor or a worker pool, which a performer then
 claims; §8.2.2 de-allocates on disconnect or inactivity; resource allocation
-is "TBD" (§8.2.3). FerroTASK identifies performers by their SMART access
+is "TBD" (§8.2.3) and is not built (section 23). The text says nothing on
+how a performer's identity or role is established, a silence recorded on
+#80: FerroTASK identifies performers by their SMART access
 token's subject and matches `TASK_PARTICIPATION.role` against role claims
 named in deployment configuration. A claim is a worklist API call; an
 unclaimed or inactive claim is released after a configured time.
@@ -3224,7 +3259,7 @@ is vendored with that licence kept verbatim.
 | `openEHR/openEHR-antlr4`, `reader_common/src/main/antlr/` | `3494da942f3ed35963279837447b3039dd098e20`, the commit `openehr-lang` 0.8.1 parses (section 3) | Apache-2.0 | not vendored by FerroTASK: the grammar lives in `openehr-lang`, which vendors it, and FerroTASK records only the pin, which moves with `openehr-lang` (FerroEHR #7355) |
 | `openEHR/specifications-ITS-REST` | `24058992d5fa96e8dfbd855d9c133f328387fc09` | CC BY-ND 3.0 (documents' `info.license`), Apache-2.0 (repository `LICENSE`) | the CDR wire, as FerroBRIDGE vendors it |
 | `openEHR/adl-archetypes`, `Example/openEHR/task_planning/` and `ADL2-reference/validity/templates/openehr-TASK_PLANNING-*` | `093c77ea003742b9540e3dd377d615e2b26f2996` | none stated in the repository | never committed: fetched at build time into an ignored directory with its provenance (owner decision 14) |
-| `openEHR/TP-examples` | `74a458e8573ced3301a02a7a9e939697994ddd9b` | CC BY-SA 3.0 (its `LICENSE` at the pin), kept verbatim | scenario input; its JSON does not conform to the TP model (upstream report 13), so FerroTASK writes its own TP cases from these scenarios and never edits the vendored files |
+| `openEHR/TP-examples` | `74a458e8573ced3301a02a7a9e939697994ddd9b` | CC BY-SA 3.0 (its `LICENSE` at the pin), kept verbatim | scenario input; its JSON does not conform to the TP model (upstream report 13), so #111 patches the four task plans to the patched model; FerroTASK writes its own TP cases from these scenarios, and the vendored files stay unedited |
 
 The corpus `PROVENANCE.md` counts 1151 guideline files in the git tree at
 the pin and 1149 vendored, the count a case-insensitive file system
@@ -3307,7 +3342,9 @@ accepted. Each is a unified diff with zero context (`-U0`), so it carries
 only the lines it changes. Each starts with a header naming that issue
 (`Issue: #<issue>`), and an attribution line: the text is © openEHR
 Foundation under CC BY-ND 3.0, and the patch is a FerroTASK correction, not
-an openEHR publication. Where a specification is silent, so that the text
+an openEHR publication. A patch to the `openEHR/TP-examples` corpus attributes
+that corpus's contributors under its CC BY-SA 3.0 instead, and shares the
+patch under the same licence. Where a specification is silent, so that the text
 says nothing and nothing in it disagrees, there is nothing to correct, and
 the issue stands alone with no patch. The code implements the patched text
 exactly: no class, member or refusal of FerroTASK's comes from a point the
@@ -3748,6 +3785,7 @@ flowchart LR
 | TP conditions | EL through `openehr-lang`'s parser and FerroTASK's `ElBuilder`; the missing pieces are FerroEHR features | TP §5.2 names EL; the family reuse rule (5.1, 24) | BEL; an ANTLR runtime; a `ferrotask-el` crate |
 | Family crates | reuse every published family crate that covers a need | the owner's reuse rule (24) | local models, clients or parsers |
 | Corpus constructs and text corrections | `FIRED`, the six `gdl_version 2.1` members, the sequential `when`, the member name `ontology`, the `USE_TEMPLATE` statement in `then`, `REAL_CONSTANT`, path predicates and an `ASSERTION` that raises nothing, adopted into the GDL2 text by patch, each under its own `errata` issue (#45, #48, #123, #134, #135, #138, #230, #231), read and written as the patched text says; `gdl_version` gates nothing | the corpus, the release's examples or the Cambio engines use them, and the published GDL2 text lacks, misnames or contradicts them; a missing or contradictory text is patched and the code implements the patch (5.2, 6.2, 6.2.1, 6.3, 6.7, 14.1) | a tolerance or an opt-in beside the text; a class or a refusal with no text; refusing them |
+| TP text corrections | the global timeout (#60), the three dispatch sections (#61), the `planned` start state and the algorithms' `Initial` (#99), `DECISION_GROUP.value` (#100), `TASK_PLAN_EXECUTION_HISTORY` (#101), the four service interfaces (#102), `SYSTEM_CALL` with no `definition` (#103), `receiver` (#104), the transition table (#105), `override_type = prohibited` (#112), `wait = False` (#113), `EXECUTION_RULE` (#137), `link_performed_action` (#220), no `etc` function (#225) and `EL_TYPE_DEF` (#226), each a patch under its `errata` issue; the TP-examples task plans patched to the model (#111) | the published TP text is missing, wrong or contradictory at each point; the code implements the patched text (7.3 to 7.6, 14.1) | a reading beside the text; a refusal with no text |
 | Value snapshots | off by default, a per-deployment opt-in | GDPR Art 25(2): our own design (8.4) | always on; forbidden |
 | Retention | configurable per table group, artefact kind and data category; default three years with a configurable floor of the same default, lowered only with the controller's recorded Art 5(1)(e) assessment; deleted only by a separate retention role under a row-level policy, oldest segment first, behind anchors a separate signer signs | our own design under GDPR Art 5(1)(e); EHDS Annex II 3.4; the period borrowed from Art 9(2) (8.1, 8.5) | unbounded history; deletion by the application role |
 | Crates.io | the reusable library crates published as the family does | family practice (15) | publishing nothing |
@@ -3759,9 +3797,9 @@ flowchart LR
 | Maths | binary64 with a pure-Rust `libm` | identical results on every target (6.6) | the platform maths library |
 | Terminology | `$subsumes` on the terminology server | the family terminology rule (5.4) | an embedded code system |
 | Plan storage | FerroTASK's store | RM 1.1.0 has no `WORK_PLAN`; TP §8.3 (7.1) | TP compositions in the CDR |
-| Transition table | Figure 13 as a closed table, its names as API verbs | the only place the transitions exist (7.3) | an own vocabulary |
-| Timeout and callbacks | a timeout abandons by default and never completes; callback edges per the §6.9.5.1 table; a callback with no Figure 13 edge from the current state recorded and posted to the performer, never chained; next states Figure 13 cannot reach refused at load, `TASK_WAIT` timeouts and `REMINDER`s included; global timeout required at deployment | TP §6.9.4.3, §6.9.5.1; never-list (7.3, 7.5) | a default timeout; completion by timeout |
-| Dispatch | hand-off to worklist, external request with callback, system request to configured systems with `cdr.aql` and `gdl2.evaluate` built in | TP §7.2 TBD: our own design (7.6) | |
+| Transition table | Figure 13 as a closed table, its names as API verbs | Figure 13 and the table #105 patches into §6.2.3 (7.3) | an own vocabulary |
+| Timeout and callbacks | a timeout abandons by default and never completes; callback edges per the §6.9.5.1 table; a callback with no Figure 13 edge from the current state recorded and posted to the performer, never chained; next states Figure 13 cannot reach refused at load, `TASK_WAIT` timeouts and `REMINDER`s included; global timeout required at deployment | TP §6.9.4.3, §6.9.5.1; §6.9.5 as #60 patches it; never-list (7.3, 7.5) | a default timeout; completion by timeout |
+| Dispatch | hand-off to worklist, external request with callback, system request to configured systems with `cdr.aql` and `gdl2.evaluate` built in | TP §7.2.1 to §7.2.3 as #61 patches them, `SYSTEM_CALL` as #103 patches it; the configured systems are our own design (7.6) | |
 | Recall | per-artefact and global halt switches that stop evaluation and new instances at once, logged, with no redeploy; a halt holds the stored commit points, which are the engine's (A1 `logistics`, A2b, system tasks), each reconciled by key first and released or discarded only by an operator's recorded decision after the halt is lifted; a performer's commit is made only in the performer's own request and never stored | our own design (9.4, 25.10) | retirement as the only stop; committing pending points after a halt; holding human documentation; retrying a performer's commit under another identity |
 | Store | PostgreSQL 19, verified TLS, `sqlx` | family line and TLS rule (8) | an embedded store |
 | Post-quantum | owner decision 17: every TLS 1.3 key exchange offers X25519MLKEM768 first; FerroTASK's anchors, checkpoints, restore epochs, lost-instance records, journal entries and fork records are OpenPGP v6 signatures by ML-DSA-65+Ed25519 and a classical key stops the start; its user assertions and client assertions are ML-DSA-65 JWS; access tokens verify with ML-DSA alone by default; CDS client JWTs verify with ES384, RS384 or ML-DSA; AES-256-GCM, HMAC-SHA-256 with 256-bit keys and SHA-256 stay; every signature, digest, chain hash and sealed value names its algorithm | RFC 10024; RFC 9980 §2.1, §3.2; RFC 9964 §5; RFC 9881; NIST IR 8547 §3.2.2, §4.1.1 to §4.1.3; CDS Hooks 2.0.1 §JWT Signing Algorithm; the family's practice (26) | Ed25519 alone; ML-DSA for CDS clients only; a FerroTASK cryptography crate |
@@ -3777,7 +3815,7 @@ flowchart LR
 | Automation | owner decision 9; A2b exactly the action classes `score` and `worklist_priority` (FerroTASK's own worklist ordering on declared (plan, task definition) targets, stored in its own table, never written to the CDR); every bound input present for any A2b output; a stored priority applied at read time only while its grant, artefact, switch and the CDR's declaration allow; a reset or contest pins the item until a clinician clears it; classified by an action class declared at upload and confirmed by the approver, RM class and trigger, failing closed; the Art 22(3) hooks of override, point of view and contest; A2b enabled only with the controller's recorded basis and the reference to its Art 35 assessment; checked at load, run time and commit | GDPR Art 22(2), 22(4), 35(3); MDR Rules 11 and 22; TP "always advisory" (10) | configuration flags without engine checks; classification by RM class alone |
 | Settings | a small TOML bootstrap file (listen address and TLS, store URLs, the journal sink, key and credential sources, the authorisation server and administrator claim, telemetry, the usage report) with `deny_unknown_fields`; every operational setting a typed, versioned runtime setting in the store, validated on write, journalled through the outbox, effective without a restart, approved by a second person by class, migrated by `ferrotask migrate`; safe defaults at first start | owner decision 16; our own design (25.11) | operational settings in the TOML file, renamed with each release; secrets in the store |
 | `ADMIN_ENTRY` artefact reference | `LOCATABLE.feeder_audit` | RM 1.1.0 has `guideline_id` on `CARE_ENTRY` only: our own design (9.4) | `links`; `other_participations` |
-| `wait = False` | accepted on any dispatchable task; completes in TP history only, commits nothing clinical | TP §6.5, §6.9.5 (7.3) | refusing spec-valid artefacts |
+| `wait = False` | accepted on any dispatchable task; completes in TP history only, commits nothing clinical | TP §6.5, §4.6.3 and §6.9.5 as #113 patches them (7.3) | refusing spec-valid artefacts |
 | Errata and patches | the FerroTASK issues labelled `errata`, in FerroTASK's words, as the one record and the implementation profile, with no errata or profile file; `-U0` patches with attribution under `docs/specs/<corpus>/patches/<issue>-<slug>.patch`, applied only to an ignored build copy | CC BY-ND 3.0 allows no shared adaptation: our own design, revisited after the licence decision (14.1) | editing the vendored copy; publishing a patched text |
 | API | own REST API plus CDS Hooks 2.0.1 with Feedback | no openEHR API exists (11) | FHIR `PlanDefinition/$apply` in FerroTASK |
 | CDS Hooks answers | `200` with an empty card list only for a completed evaluation with nothing fired; `503` with or without `Retry-After`, `401`, `403` or `500` for every failure, logged, a CDR `401` or `403` answered `403`; no `412`, since FerroTASK reads no FHIR; no `systemActions`; p99 400 ms at the service with the exchanged token cached in memory | CDS Hooks 2.0.1 (empty cards, 4xx and 5xx, "on the order of 500 ms"); `reliability.md` (11.2) | empty cards on failure; `systemActions` for A1 |
@@ -3842,7 +3880,7 @@ FerroTASK's decided, cited and tested behaviour (owner decision 10).
 
 1. **TP:** §7.3.1 and §7.3.2 return `Initial`, and §6.2.3.2 says each task
    "starts in the initial state"; `TASK_LIFECYCLE` has no `initial` value (it
-   starts at planned = 0).
+   starts at planned = 0). Patched by `99-task-initial-state.patch`.
 2. **TP:** §7.1.3 evaluates "DECISION_GROUP.test"; the attribute is `value`
    (§6.7.5.6).
 3. **TP:** §8.1.1 creates "an instance of EXECUTION_HISTORY" and §10.1 calls
@@ -3850,37 +3888,48 @@ FerroTASK's decided, cited and tested behaviour (owner decision 10).
    (§10.2.1).
 4. **TP:** §11.4.3 and §11.4.4 repeat `I_WORK_PLAN_DEFINITION` and
    `I_TASK_PLAN_MATERIALISED`; `I_WORK_PLAN_DEFINITION.plan()` returns
-   `I_TASK_PLAN_DEFINITION`, which is never defined.
+   `I_TASK_PLAN_DEFINITION`, which is never defined. Patched by
+   `102-service-interface-classes.patch`, which includes the four distinct
+   class descriptions.
 5. **TP:** §5.3.3.1 `SYSTEM_CALL.definition` has the placeholder type `@@`;
    `PARAMETER_DEF.type` is `EL_TYPE_DEF` while §5.2 uses `EXPR_TYPE_DEF`.
+   Patched by `103-system-call-definition.patch` (#103) and
+   `226-type-definition-class.patch` (#226).
 6. **TP:** `TASK_NOTIFICATION_RECORD.reciever` is a misspelling of `receiver`.
 7. **TP:** the lifecycle transitions exist only in Figure 13; the text has no
-   enumeration or table of them.
+   enumeration or table of them. Patched by
+   `105-task-lifecycle-transitions.patch`.
 8. **EL:** Appendix A includes
    `openEHR-antlr4/master/combined/src/main/antlr/ElParser.g4`, a path that
    does not exist, and the published page shows "Unresolved directive"; the
    grammar is at `reader_common/src/main/antlr/`.
 9. **GDL2:** §6.1 links the grammar in `gdl-lang/gdl2`, a repository that
-   answers 404; no normative GDL2 grammar is published.
+   answers 404; no normative GDL2 grammar is published. Patched by
+   `107-gdl2-grammar-link.patch`, so §6.1 no longer promises one.
 10. **GDL2:** §5.2.2.4 names the attribute `DATA_BINDING.bindings`; every
     example in the specification and the corpus uses `elements`.
 11. **GDL2:** the expression grammar on the specification site predates the
-    GDL2 function set (no `log1p`).
+    GDL2 function set (no `log1p`). Patched by
+    `109-component-index-grammar.patch`, so the page no longer promises one.
 12. **Licence statements:** the `specifications-*` repositories' `LICENSE`
     files say CC BY-SA 3.0; the published documents and the governance page
-    say CC BY-ND 3.0 for specifications.
+    say CC BY-ND 3.0 for specifications. No patch: a licence is the openEHR
+    Foundation's decision, and FerroTASK cannot correct it (#110).
 13. **TP examples:** the `openEHR/TP-examples` JSON does not conform to the
     model (`principal_performer` is a string where the model has
     `TASK_PARTICIPATION`; `description` a string where it has `DV_TEXT`).
+    Patched by `111-task-plans-conform.patch`, which writes the four task
+    plans in the form the patched model gives them.
 14. **TP:** `CHOICE_GROUP.override_type = prohibited` conflicts with "the
     human (or other) performer always knows best" and "Tasks posted to be done
-    by the system are always advisory" (§4.6.5).
+    by the system are always advisory" (§4.6.5). Patched by
+    `112-override-type-prohibited.patch`.
 15. **TP:** a `DISPATCHABLE_TASK` with `wait = False` is "Automatically
     advanced to completed" on dispatch (the §6.4.1 table; §6.9.5 says it
     "transitions to the completed state"). That records work as done with
     no confirmation that it happened, against §4.6.3's statement that task
     states are "entirely reliant on the system receiving input from
-    performers".
+    performers". Patched by `113-dispatch-without-wait.patch`.
 16. **EL:** the operator tables (LANG EL §5.2, normative by §5.2.2) put
     `or` above `xor`, the relational operators on one level and `not` below
     them. The grammar the appendix includes puts `or` and `xor` on one level
@@ -3890,7 +3939,7 @@ FerroTASK's decided, cited and tested behaviour (owner decision 10).
 17. **TP:** `TASK_GROUP.execution_rules` is a list of `EXECUTION_RULE`, a
     class with no attributes and the text "TODO: define detail" (§6.3.7.4),
     while §7.3.2 says a group's state is "affected according to these
-    rules".
+    rules". Patched by `137-execution-rule.patch`.
 18. **GDL2:** the published §5.2.2.3 says "The when assertions may only
     mention 'input' type variables", while §4.3.5 lets local variables be used "within
     assertions and assignments", and the class description of `RULE` admits
