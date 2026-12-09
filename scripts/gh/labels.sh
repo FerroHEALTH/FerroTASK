@@ -247,4 +247,15 @@ echo "== workflow and meta labels =="
 label dependencies 0366d6 "Dependency updates (used by Dependabot)."
 label security     ee0701 "Security fix or hardening."
 
+echo "== domain labels =="
+label spec:PROC       1d76db "openEHR PROC: Task Planning, its visual modelling language and the Decision Language."
+label spec:CDS        5319e7 "openEHR CDS: GDL2 guidelines."
+label spec:openEHR    006b75 "openEHR ITS-REST, AQL and the reference model, the CDR wire."
+label research        c5def5 "A design-phase investigation; the deliverable is cited evidence."
+
+echo "== workflow labels =="
+label blocked-upstream 6f42c1 "Waiting on an upstream specification or tool release."
+label upstream-report  990000 "An outbound report of a defect in a published specification."
+label no-changelog     bfdadc "PR escape hatch: the change has no user-visible effect."
+
 echo "done."
