@@ -6,19 +6,10 @@ publication.
 
 --- a/docs/EL.html
 +++ b/docs/EL.html
-@@ -1790,7 +1790,5 @@
+@@ -1790 +1789,0 @@
 -<span class="tok-w">            </span><span class="tok-o">=============================================</span>
--<span class="tok-w">            </span><span class="tok-n">age</span><span class="tok-w"> </span><span class="tok-o">&gt;</span><span class="tok-w"> </span><span class="tok-m">60</span><span class="tok-w">                             </span><span class="tok-o">?</span><span class="tok-w"> </span><span class="tok-m">1</span><span class="tok-w"> </span><span class="tok-p">:</span><span class="tok-w"> </span><span class="tok-m">0</span><span class="tok-p">,</span>
--<span class="tok-w">            </span><span class="tok-n">staging</span><span class="tok-w"> </span><span class="tok-err">∈</span><span class="tok-w"> </span><span class="tok-p">{</span><span class="tok-err">#</span><span class="tok-n">stage_III</span><span class="tok-p">,</span><span class="tok-w"> </span><span class="tok-err">#</span><span class="tok-n">stage_IV</span><span class="tok-p">}</span><span class="tok-w">    </span><span class="tok-o">?</span><span class="tok-w"> </span><span class="tok-m">1</span><span class="tok-w"> </span><span class="tok-p">:</span><span class="tok-w"> </span><span class="tok-m">0</span><span class="tok-p">,</span>
--<span class="tok-w">            </span><span class="tok-n">ldh</span><span class="tok-p">.</span><span class="tok-na">in_range</span><span class="tok-w"> </span><span class="tok-p">(</span><span class="tok-err">#</span><span class="tok-n">normal</span><span class="tok-p">)</span><span class="tok-w">               </span><span class="tok-o">?</span><span class="tok-w"> </span><span class="tok-m">1</span><span class="tok-w"> </span><span class="tok-p">:</span><span class="tok-w"> </span><span class="tok-m">0</span><span class="tok-p">,</span>
--<span class="tok-w">            </span><span class="tok-n">ecog</span><span class="tok-w"> </span><span class="tok-o">&gt;</span><span class="tok-w"> </span><span class="tok-m">1</span><span class="tok-w">                             </span><span class="tok-o">?</span><span class="tok-w"> </span><span class="tok-m">1</span><span class="tok-w"> </span><span class="tok-p">:</span><span class="tok-w"> </span><span class="tok-m">0</span><span class="tok-p">,</span>
--<span class="tok-w">            </span><span class="tok-n">extranodal_sites</span><span class="tok-w"> </span><span class="tok-o">&gt;</span><span class="tok-w"> </span><span class="tok-m">1</span><span class="tok-w">                 </span><span class="tok-o">?</span><span class="tok-w"> </span><span class="tok-m">1</span><span class="tok-w"> </span><span class="tok-p">:</span><span class="tok-w"> </span><span class="tok-m">0</span>
+@@ -1796 +1794,0 @@
 -<span class="tok-w">            </span><span class="tok-o">=============================================</span>
-+            age &gt; 60                                   ? 1 : 0,
-+            staging matches {#stage_III, #stage_IV}    ? 1 : 0,
-+            ldh.in_range (#normal)                     ? 1 : 0,
-+            ecog &gt; 1                                   ? 1 : 0,
-+            extranodal_sites &gt; 1                       ? 1 : 0
 @@ -1815 +1813 @@
 -<span class="tok-w">            </span><span class="tok-o">|</span><span class="tok-m">10</span><span class="tok-w"> </span><span class="tok-o">-</span><span class="tok-w"> </span><span class="tok-m">20</span><span class="tok-o">|</span><span class="tok-p">:</span><span class="tok-w">  </span><span class="tok-m">0.75</span><span class="tok-p">,</span>
 +            |10..20|:   0.75,
@@ -88,19 +79,10 @@ publication.
 -<span class="tok-w">            </span><span class="tok-p">;</span>
 --- a/docs/EL/master06-decision_tables.adoc
 +++ b/docs/EL/master06-decision_tables.adoc
-@@ -84,7 +84,5 @@
+@@ -84 +83,0 @@
 -            =============================================
--            age > 60                             ? 1 : 0,
--            staging ∈ {#stage_III, #stage_IV}    ? 1 : 0,
--            ldh.in_range (#normal)               ? 1 : 0,
--            ecog > 1                             ? 1 : 0,
--            extranodal_sites > 1                 ? 1 : 0
+@@ -90 +88,0 @@
 -            =============================================
-+            age > 60                                   ? 1 : 0,
-+            staging matches {#stage_III, #stage_IV}    ? 1 : 0,
-+            ldh.in_range (#normal)                     ? 1 : 0,
-+            ecog > 1                                   ? 1 : 0,
-+            extranodal_sites > 1                       ? 1 : 0
 @@ -107 +105 @@
 -            |10 - 20|:  0.75,
 +            |10..20|:   0.75,

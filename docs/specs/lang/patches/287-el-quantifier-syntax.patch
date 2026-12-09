@@ -1,0 +1,46 @@
+Issue: #287
+Attribution: the text is (c) openEHR Foundation, licensed under CC BY-ND 3.0
+(https://creativecommons.org/licenses/by-nd/3.0/). This patch is a FerroTASK
+correction applied only to an unpublished build copy; it is not an openEHR
+publication.
+
+--- a/docs/EL.html
++++ b/docs/EL.html
+@@ -1635 +1635 @@
+-<pre>    there_exists v in container_var | &lt;Boolean expression mentioning v&gt;</pre>
++<pre>    there_exists v : container_var ¦ &lt;Boolean expression mentioning v&gt;</pre>
+@@ -1639 +1639 @@
+-<p>Here, the <code>|</code> symbol is usually read in English as 'such that'. The symbolic equivalent may also be used:</p>
++<p>Here, the <code>¦</code> symbol is usually read in English as 'such that'. The symbolic equivalent may also be used:</p>
+@@ -1643 +1643 @@
+-<pre>    ∃ v : container_var | &lt;Boolean expression mentioning v&gt;</pre>
++<pre>    ∃ v : container_var ¦ &lt;Boolean expression mentioning v&gt;</pre>
+@@ -1669 +1669 @@
+-<pre>    for_all v in container_var | &lt;Boolean expression mentioning v&gt;</pre>
++<pre>    for_all v : container_var ¦ &lt;Boolean expression mentioning v&gt;</pre>
+@@ -1673 +1673 @@
+-<p>Here, the <code>|</code> symbol is normally read in English as as 'it holds that'. The symbolic equivalent may also be used:</p>
++<p>Here, the <code>¦</code> symbol is normally read in English as as 'it holds that'. The symbolic equivalent may also be used:</p>
+@@ -1677 +1677 @@
+-<pre>    ∀ v : container_var | &lt;Boolean expression mentioning v&gt;</pre>
++<pre>    ∀ v : container_var ¦ &lt;Boolean expression mentioning v&gt;</pre>
+--- a/docs/EL/master05-expressions.adoc
++++ b/docs/EL/master05-expressions.adoc
+@@ -137 +137 @@
+-    there_exists v in container_var | <Boolean expression mentioning v> 
++    there_exists v : container_var ¦ <Boolean expression mentioning v>
+@@ -140 +140 @@
+-Here, the `|` symbol is usually read in English as 'such that'. The symbolic equivalent may also be used:
++Here, the `¦` symbol is usually read in English as 'such that'. The symbolic equivalent may also be used:
+@@ -143 +143 @@
+-    ∃ v : container_var | <Boolean expression mentioning v>
++    ∃ v : container_var ¦ <Boolean expression mentioning v>
+@@ -166 +166 @@
+-    for_all v in container_var | <Boolean expression mentioning v>
++    for_all v : container_var ¦ <Boolean expression mentioning v>
+@@ -169 +169 @@
+-Here, the `|` symbol is normally read in English as as 'it holds that'. The symbolic equivalent may also be used:
++Here, the `¦` symbol is normally read in English as as 'it holds that'. The symbolic equivalent may also be used:
+@@ -172 +172 @@
+-    ∀ v : container_var | <Boolean expression mentioning v>
++    ∀ v : container_var ¦ <Boolean expression mentioning v>

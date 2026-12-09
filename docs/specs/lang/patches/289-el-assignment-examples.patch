@@ -1,0 +1,178 @@
+Issue: #289
+Attribution: the text is (c) openEHR Foundation, licensed under CC BY-ND 3.0
+(https://creativecommons.org/licenses/by-nd/3.0/). This patch is a FerroTASK
+correction applied only to an unpublished build copy; it is not an openEHR
+publication.
+
+--- a/docs/EL.html
++++ b/docs/EL.html
+@@ -575,2 +575,2 @@
+-    patient_fit:
+-        Result := not
++    || patient_fit:
++        not
+@@ -1186,5 +1186,5 @@
+-<pre class="pygments highlight"><code data-lang="kotlin"><span></span><span class="tok-w">    </span><span class="tok-kd">class</span><span class="tok-w"> </span><span class="tok-nc">Book</span><span class="tok-w"> </span><span class="tok-p">{</span>
+-<span class="tok-w">        </span><span class="tok-n">title</span><span class="tok-p">:</span><span class="tok-w"> </span><span class="tok-kt">String</span><span class="tok-p">;</span>
+-<span class="tok-w">        </span><span class="tok-n">pub_date</span><span class="tok-p">:</span><span class="tok-w"> </span><span class="tok-n">Date</span><span class="tok-p">;</span>
+-<span class="tok-w">        </span><span class="tok-n">country</span><span class="tok-p">:</span><span class="tok-w"> </span><span class="tok-n">Terminology_code</span><span class="tok-p">;</span>
+-<span class="tok-w">    </span><span class="tok-p">}</span>
++<pre class="pygments highlight"><code data-lang="kotlin"><span></span>    || class Book {
++        || title: String;
++        || pub_date: Date;
++        || country: Terminology_code;
++    || }
+@@ -1192 +1192 @@
+-<span class="tok-w">    </span><span class="tok-n">book_list</span><span class="tok-p">,</span><span class="tok-w"> </span><span class="tok-n">old_spanish_books</span><span class="tok-p">:</span><span class="tok-w"> </span><span class="tok-n">List</span><span class="tok-o">&lt;</span><span class="tok-n">Book</span><span class="tok-o">&gt;</span>
++    || book_list, old_spanish_books: List&lt;Book&gt;
+@@ -1194 +1194 @@
+-<span class="tok-w">    </span><span class="tok-n">old_spanish_books</span><span class="tok-w"> </span><span class="tok-p">:</span><span class="tok-o">=</span><span class="tok-w"> </span><span class="tok-n">book_list</span><span class="tok-w"> </span><span class="tok-o">[</span><span class="tok-p">(</span><span class="tok-n">b</span><span class="tok-p">:</span><span class="tok-n">Book</span><span class="tok-p">)</span><span class="tok-w"> </span><span class="tok-p">{</span><span class="tok-n">b</span><span class="tok-p">.</span><span class="tok-na">title</span><span class="tok-p">.</span><span class="tok-na">contains</span><span class="tok-p">(</span><span class="tok-s">&quot;Quixote&quot;</span><span class="tok-p">)}</span><span class="tok-o">]</span></code></pre>
++    book_list [(b:Book) {b.title.contains("Quixote")}]</code></pre>
+@@ -1202 +1202 @@
+-<pre class="pygments highlight"><code data-lang="kotlin"><span></span><span class="tok-w">    </span><span class="tok-n">old_spanish_books</span><span class="tok-w"> </span><span class="tok-p">:</span><span class="tok-o">=</span><span class="tok-w"> </span><span class="tok-n">book_list</span><span class="tok-w"> </span><span class="tok-o">[</span><span class="tok-p">(</span><span class="tok-n">b</span><span class="tok-p">:</span><span class="tok-n">Book</span><span class="tok-p">)</span><span class="tok-w"> </span><span class="tok-p">{</span><span class="tok-n">b</span><span class="tok-p">.</span><span class="tok-na">title</span><span class="tok-p">.</span><span class="tok-na">contains</span><span class="tok-p">(</span><span class="tok-s">&quot;Quixote&quot;</span><span class="tok-p">)</span><span class="tok-w"> </span><span class="tok-n">OR</span><span class="tok-w"> </span><span class="tok-n">b</span><span class="tok-p">.</span><span class="tok-na">pub_date</span><span class="tok-w"> </span><span class="tok-o">&lt;</span><span class="tok-w"> </span><span class="tok-n">P1650Y</span><span class="tok-w"> </span><span class="tok-n">AND</span><span class="tok-w"> </span><span class="tok-n">b</span><span class="tok-p">.</span><span class="tok-na">country</span><span class="tok-w"> </span><span class="tok-o">=</span><span class="tok-w"> </span><span class="tok-err">#</span><span class="tok-n">iso639</span><span class="tok-o">::</span><span class="tok-n">es</span><span class="tok-p">}</span><span class="tok-o">]</span></code></pre>
++<pre class="pygments highlight"><code data-lang="kotlin"><span></span>    book_list [(b:Book) {b.title.contains("Quixote") OR b.pub_date &lt; P1650Y AND b.country = #iso639::es}]</code></pre>
+@@ -1210 +1210 @@
+-<pre class="pygments highlight"><code data-lang="kotlin"><span></span><span class="tok-w">    </span><span class="tok-n">old_spanish_books</span><span class="tok-w"> </span><span class="tok-p">:</span><span class="tok-o">=</span><span class="tok-w"> </span><span class="tok-n">book_list</span><span class="tok-w"> </span><span class="tok-o">[</span><span class="tok-n">title</span><span class="tok-p">.</span><span class="tok-na">contains</span><span class="tok-p">(</span><span class="tok-s">&quot;Quixote&quot;</span><span class="tok-p">)</span><span class="tok-w"> </span><span class="tok-n">OR</span><span class="tok-w"> </span><span class="tok-n">pub_date</span><span class="tok-w"> </span><span class="tok-o">&lt;</span><span class="tok-w"> </span><span class="tok-n">P1650Y</span><span class="tok-w"> </span><span class="tok-n">AND</span><span class="tok-w"> </span><span class="tok-n">country</span><span class="tok-w"> </span><span class="tok-o">=</span><span class="tok-w"> </span><span class="tok-err">#</span><span class="tok-n">iso639</span><span class="tok-o">::</span><span class="tok-n">es</span><span class="tok-o">]</span></code></pre>
++<pre class="pygments highlight"><code data-lang="kotlin"><span></span>    book_list [title.contains("Quixote") OR pub_date &lt; P1650Y AND country = #iso639::es]</code></pre>
+@@ -1218 +1218 @@
+-<pre class="pygments highlight"><code data-lang="kotlin"><span></span><span class="tok-w">    </span><span class="tok-n">old_spanish_book</span><span class="tok-p">:</span><span class="tok-w"> </span><span class="tok-n">Book</span>
++<pre class="pygments highlight"><code data-lang="kotlin"><span></span>    || old_spanish_book: Book
+@@ -1220 +1220 @@
+-    old_spanish_book := book_list [title.contains("Quixote") OR pub_date &lt; P1650Y AND country = #iso639::es][1] || safe if it is known that there is at least one</code></pre>
++    book_list [title.contains("Quixote") OR pub_date &lt; P1650Y AND country = #iso639::es][1] || safe if it is known that there is at least one</code></pre>
+@@ -1730,2 +1730,2 @@
+-<pre class="pygments highlight"><code data-lang="kotlin"><span></span><span class="tok-w">    </span><span class="tok-n">molecular_subtype</span><span class="tok-p">:</span><span class="tok-w"> </span><span class="tok-n">Terminology_term</span>
+-        Result := when
++<pre class="pygments highlight"><code data-lang="kotlin"><span></span>    || molecular_subtype: Terminology_term
++        when
+@@ -1755,2 +1755 @@
+-<span class="tok-w">            </span><span class="tok-o">=========================================================</span>
+-<span class="tok-w">        </span><span class="tok-p">;</span></code></pre>
++<span class="tok-w">            </span><span class="tok-o">=========================================================</span></code></pre>
+@@ -1764,2 +1763,2 @@
+-<pre class="pygments highlight"><code data-lang="kotlin"><span></span><span class="tok-w">    </span><span class="tok-n">calculate_score</span><span class="tok-p">:</span><span class="tok-w"> </span><span class="tok-n">Integer</span>
+-        Result := when
++<pre class="pygments highlight"><code data-lang="kotlin"><span></span>    || calculate_score: Integer
++        when
+@@ -1770,2 +1769 @@
+-<span class="tok-w">            </span><span class="tok-o">============</span>
+-<span class="tok-w">        </span><span class="tok-p">;</span></code></pre>
++<span class="tok-w">            </span><span class="tok-o">============</span></code></pre>
+@@ -1779,2 +1777,2 @@
+-<pre class="pygments highlight"><code data-lang="kotlin"><span></span><span class="tok-w">    </span><span class="tok-n">calculate_score</span><span class="tok-p">:</span><span class="tok-w"> </span><span class="tok-n">Integer</span>
+-<span class="tok-w">        </span><span class="tok-n">Result</span><span class="tok-w"> </span><span class="tok-p">:</span><span class="tok-o">=</span><span class="tok-w"> </span><span class="tok-n">expr1</span><span class="tok-w"> </span><span class="tok-o">?</span><span class="tok-w"> </span><span class="tok-m">2</span><span class="tok-w"> </span><span class="tok-p">:</span><span class="tok-w"> </span><span class="tok-m">0</span></code></pre>
++<pre class="pygments highlight"><code data-lang="kotlin"><span></span>    || calculate_score: Integer
++        expr1 ? 2 : 0</code></pre>
+@@ -1788,2 +1786,2 @@
+-<pre class="pygments highlight"><code data-lang="kotlin"><span></span><span class="tok-w">    </span><span class="tok-n">ipi_raw_score</span><span class="tok-p">:</span><span class="tok-w"> </span><span class="tok-n">Integer</span>
+-<span class="tok-w">        </span><span class="tok-n">Result</span><span class="tok-w"> </span><span class="tok-p">:</span><span class="tok-o">=</span><span class="tok-w"> </span><span class="tok-n">Result</span><span class="tok-p">.</span><span class="tok-na">add</span><span class="tok-w"> </span><span class="tok-p">(</span>
++<pre class="pygments highlight"><code data-lang="kotlin"><span></span>    || ipi_raw_score: Integer
++        Result.add (
+@@ -1795,2 +1793 @@
+-<span class="tok-w">        </span><span class="tok-p">)</span>
+-<span class="tok-w">        </span><span class="tok-p">;</span></code></pre>
++<span class="tok-w">        </span><span class="tok-p">)</span></code></pre>
+@@ -1807 +1804 @@
+-<pre class="pygments highlight"><code data-lang="kotlin"><span></span><span class="tok-w">    </span><span class="tok-n">gfr_range</span><span class="tok-p">:</span><span class="tok-w"> </span><span class="tok-n">Real</span>
++<pre class="pygments highlight"><code data-lang="kotlin"><span></span>    || gfr_range: Real
+@@ -1809,2 +1806,2 @@
+-<span class="tok-w">    </span><span class="tok-n">risk_assessment</span><span class="tok-p">:</span><span class="tok-w"> </span><span class="tok-n">Real</span>
+-<span class="tok-w">        </span><span class="tok-n">Result</span><span class="tok-w"> </span><span class="tok-p">:</span><span class="tok-o">=</span><span class="tok-w"> </span><span class="tok-n">case</span><span class="tok-w"> </span><span class="tok-n">gfr_range</span><span class="tok-w"> </span><span class="tok-k">in</span>
++    || risk_assessment: Real
++        case gfr_range in
+@@ -1815,2 +1812 @@
+-<span class="tok-w">            </span><span class="tok-o">=================</span>
+-<span class="tok-w">        </span><span class="tok-p">;</span></code></pre>
++<span class="tok-w">            </span><span class="tok-o">=================</span></code></pre>
+@@ -1830,2 +1826,2 @@
+-<pre class="pygments highlight"><code data-lang="kotlin"><span></span><span class="tok-w">    </span><span class="tok-n">post_bureau_risk_category</span><span class="tok-p">:</span><span class="tok-w"> </span><span class="tok-n">Terminology_term</span>
+-<span class="tok-w">        </span><span class="tok-n">Result</span><span class="tok-w"> </span><span class="tok-p">:</span><span class="tok-o">=</span><span class="tok-w"> </span><span class="tok-n">case</span><span class="tok-w"> </span><span class="tok-n">existing_customer</span><span class="tok-w"> </span><span class="tok-k">in</span>
++<pre class="pygments highlight"><code data-lang="kotlin"><span></span>    || post_bureau_risk_category: Terminology_term
++        case existing_customer in
+@@ -1866,2 +1862 @@
+-<span class="tok-w">            </span><span class="tok-o">========================================</span>
+-<span class="tok-w">        </span><span class="tok-p">;</span></code></pre>
++<span class="tok-w">            </span><span class="tok-o">========================================</span></code></pre>
+--- a/docs/EL/master03-basics.adoc
++++ b/docs/EL/master03-basics.adoc
+@@ -23,2 +23,2 @@
+-    patient_fit:
+-        Result := not
++    || patient_fit:
++        not
+--- a/docs/EL/master04-terminal_entities.adoc
++++ b/docs/EL/master04-terminal_entities.adoc
+@@ -199,5 +199,5 @@
+-    class Book {
+-        title: String;
+-        pub_date: Date;
+-        country: Terminology_code;
+-    }
++    || class Book {
++        || title: String;
++        || pub_date: Date;
++        || country: Terminology_code;
++    || }
+@@ -205 +205 @@
+-    book_list, old_spanish_books: List<Book>
++    || book_list, old_spanish_books: List<Book>
+@@ -207 +207 @@
+-    old_spanish_books := book_list [(b:Book) {b.title.contains("Quixote")}]
++    book_list [(b:Book) {b.title.contains("Quixote")}]
+@@ -214 +214 @@
+-    old_spanish_books := book_list [(b:Book) {b.title.contains("Quixote") OR b.pub_date < P1650Y AND b.country = #iso639::es}]
++    book_list [(b:Book) {b.title.contains("Quixote") OR b.pub_date < P1650Y AND b.country = #iso639::es}]
+@@ -221 +221 @@
+-    old_spanish_books := book_list [title.contains("Quixote") OR pub_date < P1650Y AND country = #iso639::es]
++    book_list [title.contains("Quixote") OR pub_date < P1650Y AND country = #iso639::es]
+@@ -228 +228 @@
+-    old_spanish_book: Book
++    || old_spanish_book: Book
+@@ -230 +230 @@
+-    old_spanish_book := book_list [title.contains("Quixote") OR pub_date < P1650Y AND country = #iso639::es][1] || safe if it is known that there is at least one
++    book_list [title.contains("Quixote") OR pub_date < P1650Y AND country = #iso639::es][1] || safe if it is known that there is at least one
+--- a/docs/EL/master06-decision_tables.adoc
++++ b/docs/EL/master06-decision_tables.adoc
+@@ -27,2 +27,2 @@
+-    molecular_subtype: Terminology_term
+-        Result := when
++    || molecular_subtype: Terminology_term
++        when
+@@ -53 +52,0 @@
+-        ;
+@@ -60,2 +59,2 @@
+-    calculate_score: Integer
+-        Result := when
++    || calculate_score: Integer
++        when
+@@ -67 +65,0 @@
+-        ;
+@@ -74,2 +72,2 @@
+-    calculate_score: Integer
+-        Result := expr1 ? 2 : 0
++    || calculate_score: Integer
++        expr1 ? 2 : 0
+@@ -82,2 +80,2 @@
+-    ipi_raw_score: Integer
+-        Result := Result.add (
++    || ipi_raw_score: Integer
++        Result.add (
+@@ -90 +87,0 @@
+-        ;
+@@ -99 +96 @@
+-    gfr_range: Real
++    || gfr_range: Real
+@@ -101,2 +98,2 @@
+-    risk_assessment: Real
+-        Result := case gfr_range in
++    || risk_assessment: Real
++        case gfr_range in
+@@ -108 +104,0 @@
+-        ;
+@@ -119,2 +115,2 @@
+-    post_bureau_risk_category: Terminology_term
+-        Result := case existing_customer in
++    || post_bureau_risk_category: Terminology_term
++        case existing_customer in
+@@ -156 +151,0 @@
+-        ;

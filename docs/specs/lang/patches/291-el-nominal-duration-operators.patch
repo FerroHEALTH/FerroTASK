@@ -1,0 +1,42 @@
+Issue: #291
+Attribution: the text is (c) openEHR Foundation, licensed under CC BY-ND 3.0
+(https://creativecommons.org/licenses/by-nd/3.0/). This patch is a FerroTASK
+correction applied only to an unpublished build copy; it is not an openEHR
+publication.
+
+--- a/docs/EL.html
++++ b/docs/EL.html
+@@ -1520,5 +1519,0 @@
+-</tr>
+-<tr>
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>++</code></p></td>
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>add_nominal(d: Iso8601_duration): Iso8601_date</code></p></td>
+-<td class="tableblock halign-left valign-top"><p class="tableblock">Add a nominal duration to a date</p></td>
+@@ -1530,5 +1524,0 @@
+-</tr>
+-<tr>
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>--</code></p></td>
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>subtract_nominal(d: Iso8601_duration): Iso8601_date</code></p></td>
+-<td class="tableblock halign-left valign-top"><p class="tableblock">Subtract a nominal duration from a date</p></td>
+@@ -1548,5 +1537,0 @@
+-</tr>
+-<tr>
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>++</code></p></td>
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>add(d: Iso8601_duration): Iso8601_date_time</code></p></td>
+-<td class="tableblock halign-left valign-top"><p class="tableblock">Add a nominal duration to a date/time</p></td>
+@@ -1560,5 +1544,0 @@
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>--</code></p></td>
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>subtract_nominal(d: Iso8601_duration): Iso8601_date_time</code></p></td>
+-<td class="tableblock halign-left valign-top"><p class="tableblock">Subtract a nominal duration from a date/time</p></td>
+-</tr>
+-<tr>
+--- a/docs/EL/master05-expressions.adoc
++++ b/docs/EL/master05-expressions.adoc
+@@ -87 +86,0 @@
+-|`++`            |`add_nominal(d: Iso8601_duration): Iso8601_date`              |Add a nominal duration to a date
+@@ -89 +87,0 @@
+-|`--`            |`subtract_nominal(d: Iso8601_duration): Iso8601_date`         |Subtract a nominal duration from a date
+@@ -95 +92,0 @@
+-|`++`            |`add(d: Iso8601_duration): Iso8601_date_time`                 |Add a nominal duration to a date/time
+@@ -97 +93,0 @@
+-|`--`            |`subtract_nominal(d: Iso8601_duration): Iso8601_date_time`    |Subtract a nominal duration from a date/time
