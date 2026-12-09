@@ -950,7 +950,7 @@ for byte.
 
 The corpus and both Cambio engines use constructs the GDL2 text lacks or
 names differently. Each is adopted into the text by a patch under its own
-spec-fix issue (section 14.1), and FerroTASK reads and writes it like any
+`errata` issue (section 14.1), and FerroTASK reads and writes it like any
 other member of the patched text:
 
 - **`FIRED`** (#134). The patch adds `FIRED` to `OPERATOR_KIND`
@@ -3659,7 +3659,7 @@ flowchart LR
 | TP serialisation | canonical JSON applied to the TP classes | no specification defines one: our own design (4.3) | an invented format |
 | TP conditions | EL through `openehr-lang`'s parser and FerroTASK's `ElBuilder`; the missing pieces are FerroEHR features | TP §5.2 names EL; the family reuse rule (5.1, 24) | BEL; an ANTLR runtime; a `ferrotask-el` crate |
 | Family crates | reuse every published family crate that covers a need | the owner's reuse rule (24) | local models, clients or parsers |
-| Corpus constructs | `FIRED`, the six `gdl_version 2.1` members, the sequential `when` and the member name `ontology` adopted into the GDL2 text by patch, each under its own spec-fix issue (#134, #135, #138, #230), read and written; `gdl_version` gates nothing; `use_template` in `then` a decided `USE_TEMPLATE` statement (#231) | the corpus and both Cambio engines use them; GDL2 silent, misnamed or self-contradictory: our own design where the text is silent (6.2, 6.2.1, 6.7) | a tolerance or an opt-in beside the text; refusing them |
+| Corpus constructs | `FIRED`, the six `gdl_version 2.1` members, the sequential `when` and the member name `ontology` adopted into the GDL2 text by patch, each under its own `errata` issue (#134, #135, #138, #230), read and written; `gdl_version` gates nothing; `use_template` in `then` a decided `USE_TEMPLATE` statement (#231) | the corpus and both Cambio engines use them; GDL2 silent, misnamed or self-contradictory: our own design where the text is silent (6.2, 6.2.1, 6.7) | a tolerance or an opt-in beside the text; refusing them |
 | Value snapshots | off by default, a per-deployment opt-in | GDPR Art 25(2): our own design (8.4) | always on; forbidden |
 | Retention | configurable per table group, artefact kind and data category; default three years with a configurable floor of the same default, lowered only with the controller's recorded Art 5(1)(e) assessment; deleted only by a separate retention role under a row-level policy, oldest segment first, behind anchors a separate signer signs | our own design under GDPR Art 5(1)(e); EHDS Annex II 3.4; the period borrowed from Art 9(2) (8.1, 8.5) | unbounded history; deletion by the application role |
 | Crates.io | the reusable library crates published as the family does | family practice (15) | publishing nothing |
