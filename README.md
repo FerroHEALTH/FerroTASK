@@ -143,11 +143,10 @@ against any openEHR CDR that speaks ITS-REST.
 
 ## Support and contributing
 
-<!-- SUPPORT.md, CODE_OF_CONDUCT.md and GOVERNANCE.md join this list when
-they are added, with the family set. -->
-- The [security policy](SECURITY.md) and the
+- [Support](SUPPORT.md), the [security policy](SECURITY.md) and the
   [maintainers](MAINTAINERS.md)
-- [Contributing](CONTRIBUTING.md)
+- [Contributing](CONTRIBUTING.md), [code of conduct](CODE_OF_CONDUCT.md)
+  and [governance](GOVERNANCE.md)
 
 ## Licence
 
