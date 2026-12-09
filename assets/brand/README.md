@@ -35,7 +35,22 @@ values from `tokens.css` here verbatim.
 | File | What it is |
 |---|---|
 | `ferrotask-icon.svg` | primary icon, full colour, transparent background, 64-unit viewBox at a 512 intrinsic size |
+| `ferrotask-icon-dark.svg` | the icon for a dark ground: the diamond in emerald-light (`#34D399`), the tick in `#D1FAE5` |
+| `favicon.svg` | the tightened mark on an emerald tile, for browser tabs; intrinsic size 64 |
+| `favicon-32.png`, `favicon-16.png`, `favicon.ico` | raster favicons |
+| `ferrotask-lockup-auto.svg` | the mark and the wordmark side by side, switching between the light and dark tones on `prefers-color-scheme`, for the README and any page that serves one file to both themes |
 | `tokens.css` | the palette as CSS custom properties |
 
-The lockups, the favicon set and the social card follow when the product has a
-site to carry them.
+The wordmark is set in Bricolage Grotesque (700) with a system-sans fallback,
+as across the family. The social card follows when the product needs it.
+
+## Regenerating the rasters
+
+The PNG and ICO files derive from `favicon.svg`. Run these from the
+repository root after any change to it:
+
+```bash
+rsvg-convert -w 32 -h 32 assets/brand/favicon.svg -o assets/brand/favicon-32.png
+rsvg-convert -w 16 -h 16 assets/brand/favicon.svg -o assets/brand/favicon-16.png
+magick assets/brand/favicon-32.png assets/brand/favicon-16.png assets/brand/favicon.ico
+```

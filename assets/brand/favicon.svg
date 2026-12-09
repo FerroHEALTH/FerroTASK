@@ -1,0 +1,11 @@
+<!-- SPDX-FileCopyrightText: Cadasto B.V. -->
+<!-- SPDX-License-Identifier: BUSL-1.1 -->
+<!-- Favicon master: a tightened cut of the mark on an emerald tile. The
+     diamond sits inside the tile's corners and both strokes are heavier,
+     because the full detail blurs below 24 px. Intrinsic size stays 64: a
+     favicon wants a small natural size. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="FerroTASK">
+  <rect x="0" y="0" width="64" height="64" rx="14" fill="#065F46"/>
+  <path d="M32 8 L56 32 L32 56 L8 32 Z" fill="none" stroke="#F1F5F9" stroke-width="5.5" stroke-linejoin="round"/>
+  <path d="M21.5 32.5 L28.5 39.5 L42.5 25.5" fill="none" stroke="#F1F5F9" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
