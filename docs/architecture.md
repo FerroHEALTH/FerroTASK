@@ -1162,17 +1162,17 @@ names the state and the verb.
 |---|---|---|---|
 | planned | `enable` | available | the engine, when §6.2.3.2's availability holds |
 | planned | `override` | available | a performer; records a `TASK_EVENT_RECORD` of the override (§6.2.3.2) |
-| planned | `not_needed` | cancelled | a performer, or a `TASK_WAIT.next_state` fired by performer input (§6.9.4.3) |
+| planned | `not_needed` | cancelled | a performer, or a `TASK_WAIT.next_state` fired by a human action (§6.9.4.3) |
 | planned | `cant_do` | abandoned | a performer, or a `TASK_WAIT.next_state` fired by time or performer input (§6.9.4.3) |
 | available | `commenced` | underway | a performer |
 | available | `done` | completed | a performer |
 | available | `not_needed` | cancelled | a performer |
-| available | `cant_complete` | abandoned | a performer |
+| available | `cant_complete` | abandoned | a performer, or the global timeout (section 7.5) |
 | underway | `suspend` | suspended | a performer, or a callback (§6.9.5.1) |
 | suspended | `resume` | underway | a performer, or a callback (§6.9.5.1) |
 | suspended | `cant_complete` | abandoned | a performer, a callback, or a timeout (§6.9.5.1) |
 | underway | `finished` | completed | a performer, or a callback (§6.9.5.1) |
-| underway | `not_needed` | cancelled | a performer, or a callback (§6.9.5.1) |
+| underway | `not_needed` | cancelled | a performer |
 | underway | `cant_complete` | abandoned | a performer, a callback, or a timeout (§6.9.5.1) |
 | cancelled | `retry` | available | the engine, only through a resume (§7.2.4) |
 | completed | `redo` | available | the engine, only through a resume (§7.2.4) |
@@ -1203,11 +1203,16 @@ cancelled" and the rest). In the custom model the artefact names the
 mapping. A handler
 (`success_action`, `fail_action`, `custom_actions`,
 `timeout.success_action`) "may override the default next state" through
-`EVENT_ACTION.receiver_thread_next_state` (§6.9.3.1), for example to
-"convert fail to cancelled". The table above lists the edges a callback
-causes, each one a Figure 13 edge from underway or suspended. A callback
-status is input from the remote performer, so these edges are performer
-input in the sense of §4.6.3.
+`EVENT_ACTION.receiver_thread_next_state` (§6.9.3.1). The table above
+lists the edges a callback causes, each one a Figure 13 edge from underway
+or suspended. A callback status is input from the remote performer in the
+sense of §4.6.3, so it may suspend, resume, complete or abandon a task. It
+is no human action, so it never cancels one (never-list item 7, below). A
+callback status that maps to cancelled, such as ISM `cancelled`, is
+recorded with its status, the task stays where it is, and a worklist item
+asks the principal performer to cancel it (an A2a proposal, section 10.1).
+A handler that names cancelled, the §6.9.5.1 table's use "to e.g. convert
+fail to cancelled", is refused at load (below). FerroTASK's own design.
 
 **Callbacks with no edge.** The §6.9.5.1 table maps a status to a state,
 and that state may have no Figure 13 edge from the task's current state.
@@ -1245,7 +1250,7 @@ task is available. The other is the action of a `REMINDER` (§6.9.4.2),
 which fires while the task is planned or available. Each may name only a
 state Figure 13 reaches from every state the task can then be in, and the
 never-list below narrows that further. A handler fired by time may name
-only abandoned. A `REMINDER` fired by performer input may also name
+only abandoned. A `REMINDER` fired by a human action may also name
 cancelled, and a `REMINDER` fired by a `STATE_TRIGGER` may name no next
 state.
 
@@ -1257,10 +1262,17 @@ therefore refuses at load:
 - a timeout handler that names completed; a timeout abandons the task by
   default, and its handler may name another state Figure 13 reaches from
   underway, but never completed (never-list item 3);
-- a move to cancelled fired by anything other than performer input (a
-  callback status, a `MANUAL_NOTIFICATION` or a `SYSTEM_NOTIFICATION`). A
-  timer, a calendar or timeline event, a task transition or a state trigger
-  may never cancel a task (never-list item 7);
+- a move to cancelled fired by anything other than a human action. A
+  human action is a performer's own transition or a `MANUAL_NOTIFICATION`
+  from a performer. Every other event is non-human input: a timer, a
+  calendar or timeline event, a transition the engine makes, a state
+  trigger, an
+  `EVENT_VARIABLE`, a `SYSTEM_NOTIFICATION` and a callback. None of them
+  may cancel a task, so a callback handler, or a handler or
+  `TASK_WAIT.next_state` that such an event fires, may not name cancelled
+  (never-list item 7). Section 7.8 applies the same definition to a
+  resume;
+
 - a move to abandoned fired by patient data (a `STATE_TRIGGER` or an
   `EVENT_VARIABLE` reading a CDR-populated variable). Abandoning a task
   abandons its task plan (§4.6.3) and so removes tasks on a patient value.
@@ -1355,7 +1367,17 @@ definition is deployed for execution. It is mandatory and has no default
 value, so that every wait state and every blocked Task of an execution is
 bounded; a Work Plan definition deployed without a global timeout is not
 executed." FerroTASK takes it from the deployment record of the artefact,
-so a blocked task always has a bound.
+so a blocked task always has a bound. The duration runs from the
+instance's activation, and its due instant is computed once at activation
+and stored as a durable timer (section 8.3). When it fires, the engine
+abandons every task of the instance not yet in a terminal state, through
+Figure 13's `cant_do` from planned and `cant_complete` from available,
+underway and suspended. That unblocks a waiting task as §6.9.5 says,
+breaks the wait state of an `ADHOC_GROUP` or `EVENT_GROUP` as §7.1.3
+says, and terminates the plan with a failure status (§4.6.3). The
+activation instant and the abandonment of every open task are FerroTASK's
+own design.
+
 
 ### 7.6 Dispatch: hand-offs, external and system requests
 
@@ -1377,8 +1399,13 @@ the three sections, and FerroTASK implements the patched text:
   fixes and that `_parameter_map_` reads from the Work Plan context
   variables." Which systems a deployment configures is FerroTASK's own design.
   Two systems are built in. `cdr.aql` runs a `QUERY_CALL` as a stored AQL
-  query on the CDR (its `query_id` is the qualified stored query name, ITS-REST
-  `POST /query/{qualified_query_name}`). `gdl2.evaluate` evaluates a
+  query on the CDR (ITS-REST `POST /query/{qualified_query_name}`). A
+  `QUERY_CALL` supplies a `query_id`, the qualified stored query name, or
+  "instead" a `query_text` (PROC `QUERY_CALL`), and one with neither or
+  both is refused at load. A `query_text` is parsed and checked with
+  `openehr-query` at load, registered on the CDR as a stored query when the
+  artefact is deployed (#314), and run only as that stored query, never as
+  ad hoc text. `gdl2.evaluate` evaluates a
   deployed GDL2 guideline for the plan's subject and binds its outputs to the
   plan's context variables (section 6). Any other system is an entry of the
   `systems` runtime setting (section 25.11). The published
@@ -1390,6 +1417,29 @@ the three sections, and FerroTASK implements the patched text:
   event fires: a timer, a callback, a notification or a state trigger
   (TP §6.9).
 
+**Automatic and manual dispatch.** The patched §6.9.5 says "the Task
+dispatch operation is performed either automatically, or in the case of an
+External Request, manually". FerroTASK follows it:
+
+- **An `EXTERNAL_REQUEST` is always manual.** When the task becomes
+  available, it is a worklist item for the task's performer, who carries
+  it out under their own identity. The performer's dispatch is a worklist
+  API call. Inside that request FerroTASK posts the request, with its
+  `request_id` and `other_details`, to the endpoint configured for its
+  `organisation` (patched §7.2.2), with the performer's exchanged token
+  where the endpoint accepts it (section 9.5). The `systems` setting
+  configures that endpoint for the `PARTY_PROXY.external_ref` of the
+  organisation, matched on its namespace and id. An external request names
+  no operation and carries no action class, since a person makes every
+  one. An artefact whose `EXTERNAL_REQUEST` has no `external_ref`, or one
+  no configured endpoint names, is refused at load with the element's
+  path.
+- **A `SYSTEM_REQUEST` and an `EVENT_ACTION.system_call` are automatic.**
+  Each must name a built-in system or an operation the `systems` setting
+  declares with its action class (below). An artefact that names an
+  operation `systems` does not declare is refused at load with the
+  element's path.
+
 **Every external operation is classified.** A configured system declares,
 in `systems`, each operation FerroTASK may call on it: its name, its
 endpoint and its signature, and exactly one action class from the closed
@@ -1400,38 +1450,53 @@ list of section 10.1, the list every output carries (`order`,
 external operation can carry. `systems` is a security-class setting, so a
 second administrator approves each declaration (section 25.11). The
 artefact's approval also lists every operation the artefact calls with its
-declared class, which the approver confirms (section 10.3). A change to
-the class or the signature of an operation an approved artefact calls
-makes that artefact's program a changed program, refused until it is
-compiled and approved again. The two built-in systems read and commit
-nothing outside FerroTASK's own evaluation, so they carry no class: what
-their results lead to is classified where it is committed or written
-(section 10.3).
+declared class, which the approver confirms (section 10.3). The two
+built-in systems read and commit nothing outside FerroTASK's own
+evaluation, so they carry no class: what their results lead to is
+classified where it is committed or written (section 10.3).
 
-**When the engine calls an operation unattended.** A dispatch that no
-performer's own request makes (a `SYSTEM_REQUEST` or `EXTERNAL_REQUEST`
-the engine reaches, and every `EVENT_ACTION.system_call`) is unattended.
-It runs only when its operation's class is allowed unattended and its
-trigger fits that class, by the rules of section 10.1:
+**When the engine calls an operation unattended.** A `SYSTEM_REQUEST` the
+engine reaches and an `EVENT_ACTION.system_call` fired by non-human input
+(section 7.3) are unattended. Unattended, the engine calls only an
+operation of class `logistics`, as A1, and only when nothing that fires the
+dispatch reads patient data (a timer, a transition, plan state; section
+10.1). Every other unattended dispatch becomes a proposal on the worklist
+(A2a): the operation, its arguments and the decision record that led to
+it. The deny-list classes (`order`, `order_cancel`, `discharge_transfer`,
+`dose_change`, `task_cancel`) are never called unattended, whatever a
+grant or a setting says (never-list item 8, section 10.4). No grant covers
+an external call: A2b is only the commit of a `score` output to the CDR
+and `worklist_priority` (section 10.1).
 
-- `logistics`, as A1, when nothing that fires the dispatch reads patient
-  data (a timer, a transition, plan state);
-- `score`, as A2b, only under an enabled grant that names the operation,
-  with every check of section 10.3: the grant on the current hashes, the
-  controller's basis, the deployment switch, the CDR's declaration and
-  every bound input present.
+**A `system_call` fired by a human action** (a performer's own transition
+or a `MANUAL_NOTIFICATION` from a performer, section 7.3) is attended.
+FerroTASK makes the call inside that performer's request, under the
+performer's identity, and classifies it as no unattended dispatch.
 
-Any other dispatch reaches a person as a proposal on the worklist (A2a):
-the operation, its arguments and the decision record that led to it. The
-deny-list classes (`order`, `order_cancel`, `discharge_transfer`,
-`dose_change`, `task_cancel`) are never called unattended, whatever a grant
-or a setting says (never-list item 8, section 10.4). The performer who
-takes the proposal carries out the operation under their own identity:
-FerroTASK makes the call only inside that performer's own request, with
-the performer's exchanged token where the system accepts it (section 9.5),
-or the performer does the work in the target system. An artefact whose
-dispatch names an operation `systems` does not declare is refused at load
-with the element's path.
+**The task while a person dispatches.** An `EXTERNAL_REQUEST`, and a
+dispatch held as a proposal, leave the task `available` on the worklist
+until a performer acts. The performer dispatches, or cancels or abandons
+the task through Figure 13. A dispatch held as a proposal is made inside
+the performer's own request under their identity, with the performer's
+exchanged token where the system accepts it (section 9.5). A task with
+`wait = False` completes on the performer's dispatch, never when the
+proposal is created (#113). A task with `wait = True` moves to underway on
+the performer's dispatch and waits for the `CALLBACK_NOTIFICATION` that
+matches it: by the `request_id` the dispatch posted for an
+`EXTERNAL_REQUEST`, and by its `task_id` for a `SYSTEM_REQUEST` (PROC
+`CALLBACK_NOTIFICATION`).
+
+**An operation missing at dispatch.** An artefact that names an operation
+or an organisation endpoint the `systems` setting does not configure is
+refused at load. When the setting changes after load, the engine checks
+again at every dispatch against the current `systems` snapshot. A missing
+operation or endpoint, or an operation whose class or signature differs
+from what the approval confirmed, refuses the dispatch: the task is held
+in `available` with the refusal on its worklist item, and the refusal is
+logged. The task stays held until the operation is configured again as
+approved or the artefact is compiled and approved again. A performer may
+still cancel or abandon it. These rules are FerroTASK's own design under
+owner decision 9.
 
 ### 7.7 Allocation and the worklist
 
@@ -1473,17 +1538,25 @@ TP-examples issue list found). An A2b grant may order the worklist by
 ### 7.8 Resume
 
 Forward, alternate-path and current-path resume follow §7.2.4: intermediate
-tasks without a `wait_spec` are cancelled, an unsatisfiable intermediate is
-overridden and recorded, and `retry` and `redo` are used only here.
+tasks without a `wait_spec` are cancelled, and `retry` and `redo` are used
+only here. An unsatisfiable intermediate is "manually overridden"
+(§7.2.4), so only a performer overrides it, through the `override` edge of
+section 7.3, and the override is recorded. A resume fired by non-human
+input that meets one stops at that task, and a worklist item asks the
+principal performer to override it or to cancel or abandon it. FerroTASK's
+own design.
 
 **A resume that cancels needs a human action.** `EVENT_ACTION.resume_action`
 can sit on any event action (TP §6.9), and a forward or alternate-path
 resume cancels every intermediate task with no `wait_spec`: such tasks "may
 be automatically cancelled, meaning 'not done, not needed'" (§7.2.4). A
 human action is a `MANUAL_NOTIFICATION` from a performer or a performer's
-own transition. Every other event is not: a timer, a `TASK_WAIT` timeout, a
-calendar or timeline event, a `STATE_TRIGGER`, an `EVENT_VARIABLE`, a
-`SYSTEM_NOTIFICATION` or a `CALLBACK_NOTIFICATION`. FerroTASK refuses at
+own transition, the definition section 7.3 uses. Every other event is
+non-human input: a timer, a `TASK_WAIT` timeout, a calendar or timeline
+event, a transition the engine makes, a `STATE_TRIGGER`, an
+`EVENT_VARIABLE`, a `SYSTEM_NOTIFICATION` or a `CALLBACK_NOTIFICATION`.
+FerroTASK refuses at
+
 load, with the element's path, a `resume_action` on an event action that no
 human action fires when the resume can cancel a task: a forward or
 alternate-path resume where any execution path that reaches the action
@@ -1599,8 +1672,11 @@ with a conflict, so it is applied once.
 
 ### 8.3 Durable timers
 
-A timer's due instant is computed once, at activation or at window advance,
-and stored. Several server replicas share the store, and each scheduler loop
+A timer's due instant is computed once, when the timer is armed, and
+stored. A timer is armed at activation (the global timeout of section
+7.5), at window advance, or at the event a relative timer counts from (a
+dispatch for a callback timeout, the moment a task is reached for its
+`TASK_WAIT` timeout). Several server replicas share the store, and each scheduler loop
 claims due timers with `SELECT ... FOR UPDATE SKIP LOCKED`. The timer's
 effect (the transition, the evaluation, the history record, any commit-point
 intent) and its `fired_at` mark are written in the same transaction as the
@@ -1764,7 +1840,7 @@ journal key of the role allowed to make it:
 |---|---|
 | application | each artefact upload, with its canonical bytes and the hashes of the OPTs it compiled against; each approval and retirement; each grant enabled or withdrawn; each halt and its release, the global halt included; safe mode entered and its lift; each `deployment` change; each `user_mapping` proposal and approval; each runtime setting's proposal, approval, refusal and withdrawal, and each settings migration (25.11); each erasure request from a CDR `erase` event; each `worklist_priority` reset, pin clear, contest and reviewer's outcome, and each reviewer's outcome on a contested score |
 | privacy | each privacy-role erasure request; each confirmation and dismissal of a candidate; the completion of `erasure replay` |
-| signer | each restore epoch, which enters safe mode when it is not yet set, and its lost-instance record (below); each fork record of `journal resolve-fork` (below); each segment anchor (below) |
+| signer | each restore epoch, which enters safe mode when it is not yet set, and its lost-instance record (below); each fork record of `journal resolve-fork` (below); each segment anchor and the state checkpoint after it (below) |
 
 The three journal keys are ML-DSA-65+Ed25519 keys (RFC 9980 algorithm ID
 30, section 26) distinct from each other and from the anchor key. A replay refuses an entry signed under any other role's
@@ -1853,7 +1929,9 @@ subjects of the `user_mapping` entries (GDPR Art 4(1)). It holds no
 EHR-derived value (above). Recovery needs only the entries above a
 restored `journal_head` inside the backup horizon (section 25.1) and the
 newest published heads, and accountability for a control-plane change
-needs its entry as long as the history it governs is kept. **Decision:**
+needs its entry, or a signed checkpoint that restates it, as long as the
+change is in force. **Decision:**
+
 the sink keeps each entry and each published head for the default history
 period of the `retention` runtime setting, three years by default with the
 same floor (section 8.1), and then deletes it. No specification governs
@@ -1868,6 +1946,14 @@ this: FerroTASK's own design under GDPR Art 5(1)(e).
   previous segment's sequence range, the hash of its last entry and the
   root of the newest published checkpoint, signed as every record of this
   section is.
+- **State checkpoints.** Before a segment expires, the live control-plane
+  state is written as a fresh signed checkpoint entry in the current
+  segment: every approval, grant, deployment, halt, setting and
+  `user_mapping` row in force, each with the sequence number of the entry
+  that set it. `ferrotask anchor sign` commits it through the outbox under
+  the signer journal key right after each segment anchor, so the newest
+  segments always hold the current state and expiry never loses an entry
+  that is still in force.
 - **Expiry.** On an object store, every object of a segment is written
   with an object-lock retain-until date of the segment's opening time plus
   one segment interval plus the period, so every entry in it is kept at
@@ -2235,9 +2321,12 @@ clause. Predicates on paths compile into the `WHERE` clause; `max` and
 `is_a` predicate is never compiled into AQL: the query selects the
 element it tests, coded or not, the engine tests each entry after the read (5.4), and
 `max` or `min` then picks among the entries the test kept. TP
-`QUERY_CALL`s use stored queries, which a deployment registers on the CDR
-through `PUT /definition/query/...`. FerroTASK's own design (GDL2 §1.7 makes
-bindings "agnostic to EHR data models" and names no query form).
+`QUERY_CALL`s run only stored queries, registered on the CDR through
+`PUT /definition/query/...`: a `query_id` names one a deployment
+registered, and a `query_text` is parsed with `openehr-query` at load and
+registered as a stored query when the artefact is deployed (section 7.6,
+#314). FerroTASK's own design (GDL2 §1.7 makes bindings "agnostic to EHR
+data models" and names no query form).
 
 ### 9.3 Change detection
 
@@ -2461,7 +2550,7 @@ enforces it is FerroTASK's own design.
 | Class | What | Default |
 |---|---|---|
 | **A0 bookkeeping** | materialising and activating plans on a person's request, transitions caused by performer input, timers, history, the worklist index | on |
-| **A1 logistics** | notifications, reminders, worklist items, scheduling proposals, allocation, branching that only changes which advisory tasks are offered, `ADMIN_ENTRY` commits of an approved artefact whose output is classified `logistics`; triggered by time or a workflow event only | on |
+| **A1 logistics** | notifications, reminders, worklist items, scheduling proposals, allocation, branching that only changes which advisory tasks are offered, `ADMIN_ENTRY` commits of an approved artefact whose output is classified `logistics`, and unattended `SYSTEM_REQUEST` and `EVENT_ACTION.system_call` dispatches of an operation classified `logistics` (section 7.6); triggered by time or a workflow event only | on |
 | **A2a proposals** | GDL2 outputs as cards and suggestions, proposed orders as drafts awaiting a clinician, proposed task cancellations and branch selections awaiting a performer, tasks made available and plans proposed for activation from patient data, notifications and reminders triggered by patient data, proposals in the store | on |
 | **A2b unattended derived scores and reprioritisation** | exactly the two actions owner decision 9 names: an unattended commit of a computed score (an output classified `score`, committed as `OBSERVATION` or `EVALUATION`), and reprioritising the worklist from patient values (an output classified `worklist_priority`, written to FerroTASK's own worklist and never to the CDR) | off; on only with a grant, the controller's recorded basis and the deployment switch (10.2) |
 | **Never** | the list in 10.4, which includes cancelling tasks and branching that removes tasks unattended | refused in the engine |
@@ -2571,7 +2660,9 @@ without each of the five conditions of the read-time check above.
 every check passes:
 
 - the action class is one the action's automation class permits
-  (`logistics` for A1; exactly `score` and `worklist_priority` for A2b);
+  (`logistics` for A1; exactly `score` and `worklist_priority` for A2b,
+  neither of which is an external call, so an unattended external call is
+  `logistics` or nothing);
 - the RM class matches it (`OBSERVATION` or `EVALUATION` for `score`; no RM
   class for `worklist_priority`, which commits nothing);
 - the trigger fits the class.
@@ -2685,13 +2776,15 @@ controller. FerroTASK's own design under GDPR Art 22(3).
   a `DV_COUNT` (10.1). Load proves only what the declared class and the RM class show,
   and the commit check below catches the rest. An artefact that can produce
   A2b actions loads, and its load report lists them.
-- **At artefact load, for dispatches:** every `EXTERNAL_REQUEST`,
-  `SYSTEM_REQUEST` and `EVENT_ACTION.system_call` must name an operation
-  the `systems` setting declares, and the load refuses one that does not,
-  with the element's path. The load classifies each dispatch's trigger by
-  the free variables of what fires it (10.1) and lists in its load report
-  every dispatch that runs unattended, every one that becomes a proposal,
-  and every one an A2b grant could cover (section 7.6).
+- **At artefact load, for dispatches:** every `SYSTEM_REQUEST` and
+  `EVENT_ACTION.system_call` must name a built-in system or an operation
+  the `systems` setting declares, and every `EXTERNAL_REQUEST` an
+  organisation endpoint it configures; the load refuses one that does
+  not, with the element's path. The load classifies each dispatch's
+  trigger by the free variables of what fires it (10.1) and lists in its
+  load report every manual dispatch, every attended `system_call`, every
+  dispatch that runs unattended and every one that becomes a proposal
+  (section 7.6).
 - **At deployment and approval:** the approver confirms or corrects the
   declared action class of every output (10.1) and confirms the declared
   class of every external operation the artefact calls (7.6), and the
@@ -2719,11 +2812,13 @@ controller. FerroTASK's own design under GDPR Art 22(3).
   against the policy, by its approved action class and by its RM class. So
   a template that differs from what the load saw cannot carry an
   `INSTRUCTION`, an unclassified output or a deny-listed class through.
-- **At dispatch:** before an unattended call, the engine reads the
-  operation's class from the current `systems` snapshot and compares it
-  with the class the approval confirmed. A missing operation, a changed
-  class or a class not allowed unattended (7.6) makes the call a proposal
-  to a performer, and a deny-listed class is never called unattended.
+- **At dispatch:** before every call, the engine reads the operation from
+  the current `systems` snapshot. A missing operation or endpoint, or a
+  class or signature that differs from what the approval confirmed,
+  refuses the dispatch and holds the task (section 7.6). An unattended
+  call of a class other than `logistics`, or on a trigger that reads
+  patient data, becomes a proposal to a performer, and a deny-listed class
+  is never called unattended.
 
 ### 10.4 Never allowed
 
@@ -2750,11 +2845,13 @@ configuration:
    confirms each such selection as a proposal;
 8. an unattended call to an external operation whose declared class is on
    the deny-list (`order`, `order_cancel`, `discharge_transfer`,
-   `dose_change`, `task_cancel`), or to an operation the `systems` setting
-   does not declare (section 7.6). An artefact that names an undeclared
-   operation is refused at load. Any other such dispatch reaches a
-   performer as a proposal, and the performer carries it out under their
-   own identity.
+   `dose_change`, `task_cancel`), or of any class other than `logistics`
+   (section 7.6). Such a dispatch reaches a performer as a proposal, and
+   the performer carries it out under their own identity. A call to an
+   operation the `systems` setting does not declare is never made: the
+   artefact is refused at load, or the dispatch is refused and the task
+   held when the setting changed after load (section 7.6).
+
 
 A clinician may still commit an `INSTRUCTION` through FerroTASK in one action
 under their own identity; what is refused is the unattended commit.
@@ -3647,6 +3744,10 @@ takes are listed in section 24.
   - a `FOR_ALL` over two bindings, and a group with `execution_rules`;
   - a next state Figure 13 cannot reach, on a callback, a `TASK_WAIT`
     timeout or a `REMINDER`, and a timeout handler that names completed;
+  - a callback handler or a `SYSTEM_NOTIFICATION` handler that names
+    cancelled (7.3);
+  - a `QUERY_CALL` with neither `query_id` nor `query_text`, or with both,
+    and a `query_text` that `openehr-query` refuses (7.6);
   - an output that would need a CDS Hooks `systemActions` entry (11.2).
 - **GDL2 evaluation points:** a real literal, the exponent form
   `2.72399E-4` included, evaluates as the nearest binary64 to its exact
@@ -3710,21 +3811,38 @@ takes are listed in section 24.
   assessment reference. Further tests run A2b with and without the grant,
   the basis and the switch. For dispatches (never-list item 8), each
   deny-listed class on a `SYSTEM_REQUEST` fired by a timer, by a state
-  trigger and by a callback, on an `EXTERNAL_REQUEST`, and on an
-  `EVENT_ACTION.system_call` of a timeout, becomes a proposal and makes no
-  call; an artefact that names an operation `systems` does not declare is
-  refused at load; a `logistics` operation fired by patient data becomes a
-  proposal; a `score` operation runs only under a grant that names it; an
-  operation whose class changed after approval makes no unattended call;
-  and a proposal taken by a performer calls only inside that performer's
-  request under their identity. For resumes (never-list item 7), a forward
-  and an alternate-path resume that can cancel a task are refused at load
-  on a timeout, a `STATE_TRIGGER` and a `SYSTEM_NOTIFICATION`, and load on
-  a `MANUAL_NOTIFICATION`; a current-path resume loads on any trigger.
+  trigger and by a callback, and on an `EVENT_ACTION.system_call` of a
+  timeout, becomes a proposal and makes no call; a `score` operation run
+  unattended becomes a proposal, with or without an A2b grant; a
+  `logistics` operation fired by patient data becomes a proposal; an
+  `EXTERNAL_REQUEST` is always a worklist item and posts only inside the
+  performer's dispatch; a `system_call` fired by a `MANUAL_NOTIFICATION`
+  calls inside that performer's request; an artefact that names an
+  operation `systems` does not declare, or an organisation with no
+  endpoint, is refused at load; an operation removed, or its class
+  changed, after approval refuses the dispatch and holds the task
+  available; a task whose dispatch is a proposal stays available, a
+  `wait = False` task completes only on the performer's dispatch and a
+  `wait = True` task leaves underway only on the matching callback; and a
+  proposal taken by a performer calls only inside that performer's
+  request under their identity. For cancellation (never-list item 7), a
+  callback whose status maps to cancelled leaves the task where it is and
+  posts a proposal, and a `SYSTEM_NOTIFICATION` cancels nothing. For
+  resumes, a forward and an alternate-path resume that can cancel a task
+  are refused at load on a timeout, a `STATE_TRIGGER`, a
+  `SYSTEM_NOTIFICATION` and a `CALLBACK_NOTIFICATION`, and load on a
+  `MANUAL_NOTIFICATION`; a current-path resume loads on any trigger; a
+  resume fired by non-human input stops at an unsatisfiable intermediate
+  until a performer overrides it. The global timeout fires at activation
+  plus its duration and abandons every open task of the instance.
 - **Sink retention:** a sink segment past the period expires whole, oldest
   first, and the journal chain and the head chain still verify from the
   anchor that opens the oldest remaining segment; a segment missing out of
-  order fails verification; no journal entry carries an EHR id or a digest
+  order fails verification; each segment holds a signed state checkpoint,
+  so the current control-plane state rebuilds from the remaining segments
+  alone after the oldest expires, an approval older than the period
+  included; no journal entry carries an EHR id or a digest
+
   of one, and an erasure entry names only the `subject_key` id; a changed
   period applies to segments opened after it; a history period shorter
   than the backup horizon is refused.
@@ -4011,8 +4129,9 @@ flowchart LR
 | Terminology | `$subsumes` on the terminology server | the family terminology rule (5.4) | an embedded code system |
 | Plan storage | FerroTASK's store | RM 1.1.0 has no `WORK_PLAN`; TP §8.3 (7.1) | TP compositions in the CDR |
 | Transition table | Figure 13 as a closed table, its names as API verbs | Figure 13 and the table #105 patches into §6.2.3 (7.3) | an own vocabulary |
-| Timeout and callbacks | a timeout abandons by default and never completes; callback edges per the §6.9.5.1 table; a callback with no Figure 13 edge from the current state recorded and posted to the performer, never chained; next states Figure 13 cannot reach refused at load, `TASK_WAIT` timeouts and `REMINDER`s included; global timeout required at deployment | TP §6.9.4.3, §6.9.5.1; §6.9.5 as #60 patches it; never-list (7.3, 7.5) | a default timeout; completion by timeout |
-| Dispatch | hand-off to worklist, external request with callback, system request to configured systems with `cdr.aql` and `gdl2.evaluate` built in; every external operation declared in `systems` with one closed action class and confirmed at approval; an unattended call only for `logistics` on a workflow trigger or `score` under an A2b grant, every other one a proposal a performer carries out under their own identity, a deny-listed class never called unattended, an undeclared operation refused at load | TP §7.2.1 to §7.2.3 as #61 patches them, `SYSTEM_CALL` as #103 patches it; the configured systems and their classes are FerroTASK's own design under owner decision 9 (7.6, 10.4) | an external call outside the automation policy; classifying only what is committed |
+| Timeout and callbacks | a timeout abandons by default and never completes; callback edges per the §6.9.5.1 table; a callback with no Figure 13 edge from the current state recorded and posted to the performer, never chained; next states Figure 13 cannot reach refused at load, `TASK_WAIT` timeouts and `REMINDER`s included; a callback or `SYSTEM_NOTIFICATION` never cancels, a status mapped to cancelled posted to the performer; global timeout required at deployment, running from activation and abandoning every open task when it fires |
+ TP §6.9.4.3, §6.9.5.1; §6.9.5 as #60 patches it; never-list (7.3, 7.5) | a default timeout; completion by timeout |
+| Dispatch | hand-off to worklist; an external request always manual, posted inside the performer's dispatch to the endpoint configured for its organisation, with no class; system request and `system_call` automatic, to configured systems with `cdr.aql` and `gdl2.evaluate` built in, every operation declared in `systems` with one closed action class and confirmed at approval; an unattended call only for `logistics` on a workflow trigger, every other one a proposal a performer carries out under their own identity, the task left available until then; a `system_call` fired by a human action attended; a deny-listed class never called unattended; `query_text` registered as a stored query at deployment; an undeclared operation refused at load, and one removed after load holding the task | TP §7.2.1 to §7.2.3 as #61 patches them, `SYSTEM_CALL` as #103 patches it; the configured systems and their classes are FerroTASK's own design under owner decision 9 (7.6, 10.4) | an external call outside the automation policy; classifying only what is committed |
 | Recall | per-artefact and global halt switches that stop evaluation and new instances at once, logged, with no redeploy; a halt holds the stored commit points, which are the engine's (A1 `logistics`, A2b, system tasks), each reconciled by key first and released or discarded only by an operator's recorded decision after the halt is lifted; a performer's commit is made only in the performer's own request and never stored | FerroTASK's own design (9.4, 25.10) | retirement as the only stop; committing pending points after a halt; holding human documentation; retrying a performer's commit under another identity |
 | Store | PostgreSQL 19, verified TLS, `sqlx` | family line and TLS rule (8) | an embedded store |
 | Post-quantum | owner decision 17: every TLS 1.3 key exchange offers X25519MLKEM768 first; FerroTASK's anchors, checkpoints, restore epochs, lost-instance records, journal entries and fork records are OpenPGP v6 signatures by ML-DSA-65+Ed25519 and a classical key stops the start; its user assertions and client assertions are ML-DSA-65 JWS; access tokens verify with ML-DSA alone by default; CDS client JWTs verify with ES384, RS384 or ML-DSA; AES-256-GCM, HMAC-SHA-256 with 256-bit keys and SHA-256 stay; every signature, digest, chain hash and sealed value names its algorithm | RFC 10024; RFC 9980 §2.1, §3.2; RFC 9964 §5; RFC 9881; NIST IR 8547 §3.2.2, §4.1.1 to §4.1.3; CDS Hooks 2.0.1 §JWT Signing Algorithm; the family's practice (26) | Ed25519 alone; ML-DSA for CDS clients only; a FerroTASK cryptography crate |
@@ -4731,7 +4850,8 @@ names every change.
 | `journal` | runtime | `publish_interval`, how often the publisher runs besides after each commit, and `segment_interval`, how often a new sink segment opens (8.5) |
 | `cds_clients` | runtime | each trusted client: its `iss`, its `jku` allow-list or key set, the clock tolerance and its card language (11.2, 25.5); the user mapping stays its own control-plane table (11.3) |
 | `cdr` | runtime | the ITS-REST base URL, the `subject_namespace`, the scope ceiling of the token exchange, the interval at which the declared capability is read again, and the AQL poll interval with its bound on queries in flight (9.3, 9.5, 11.3) |
-| `systems` | runtime | the systems an `EXTERNAL_REQUEST`, a `SYSTEM_REQUEST` or an `EVENT_ACTION.system_call` reaches and that may send callbacks, each with every operation FerroTASK may call: its endpoint, its signature and its one action class (7.6, 10.1, 11.1) |
+| `systems` | runtime | the endpoint of each organisation an `EXTERNAL_REQUEST` names, keyed by its `external_ref`, and the systems a `SYSTEM_REQUEST` or an `EVENT_ACTION.system_call` reaches, each with every operation FerroTASK may call: its endpoint, its signature and its one action class; every one of them may send callbacks (7.6, 10.1, 11.1) |
+
 | `limits` | runtime | the evaluation concurrency per CDS client and per API client (25.6); the HTTP request limits stay under `[server]` |
 | `locale` | runtime | the deployment's default card and worklist language (25.5) and its IANA time zone (25.3) |
 | `roles` | runtime | the role claims that name the clinical approver, the privacy officer, the operator and the reviewing role, and the author identity table of 10.2; the administrator claim is bootstrap |
