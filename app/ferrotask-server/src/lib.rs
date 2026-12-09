@@ -6,7 +6,7 @@
 //!
 //! [`cli`] parses the command line, [`config`] reads the file and the
 //! environment into one [`config::Settings`], `ferrohealth-telemetry`
-//! installs the console, the export and the panic hook, and [`serve`] serves
+//! installs the console, the export and the panic hook, and [`mod@serve`] serves
 //! the health routes until the process is asked to stop. `migrate` applies
 //! the store's migrations under the schema owner's credential. `main.rs`
 //! only hands in the arguments and returns the exit code. No specification
