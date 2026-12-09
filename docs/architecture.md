@@ -39,7 +39,10 @@ action classes. It records that EL typing and evaluation wait on
 `openehr-lang`, and identifies the CDS Hooks user through the trusted
 client's assertion. It also adds a retention role with checkpoint anchors
 and erasure by crypto-shredding, and decides the operational gaps
-(section 25).
+(section 25). Two owner decisions of the same day are recorded with it: the
+TP and GDL2 models are generated from FerroHEALTH-authored BMM schemas in
+FerroEHR (section 4.1), and specification defects are kept as errata with
+minimal patches applied only to an unpublished build copy (section 14.1).
 
 ## 0. Contents
 
@@ -88,7 +91,8 @@ flowchart LR
         API["REST API<br/>artefacts, approvals, instances,<br/>worklist, explanations"]
         HOOKS["CDS Hooks 2.0.1<br/>discovery, services, feedback"]
         CORE["Engine core, no I/O<br/>GDL2 evaluator, TP executor,<br/>automation policy"]
-        LANG["openehr-lang<br/>EL parser; EL type checker<br/>and evaluator pending upstream"]
+        LANG["openehr-lang<br/>EL parser; EL type checker<br/>and evaluator pending in FerroEHR"]
+        MODELS["openehr-proc, openehr-cds<br/>generated TP and GDL2 models<br/>pending in FerroEHR"]
         SCHED["Scheduler<br/>durable timers, change events"]
         PORT["CDR port<br/>reads, AQL, commits"]
         STORE[("Execution store<br/>PostgreSQL 19")]
@@ -109,6 +113,7 @@ flowchart LR
     HOOKS --> CORE
     SCHED --> CORE
     CORE -->|"TP conditions"| LANG
+    CORE -->|"artefact models"| MODELS
     CORE --> PORT
     CORE <--> STORE
     SCHED <--> STORE
@@ -259,37 +264,58 @@ tag or a `latest` URL.
 
 ## 4. The models
 
-### 4.1 Task Planning and GDL2: hand-written, never generated
+### 4.1 Task Planning and GDL2: generated from FerroHEALTH's own BMM
 
-**Decision:** the TP model (the `definition` and `history` packages) and the
-GDL2 model are hand-written Rust. Ground: there is no official machine-readable
-source for either. The official BMM repository (`openEHR/specifications-ITS-BMM`)
-holds AM, BASE, LANG, RM and TERM only; ITS-JSON and ITS-XML hold no PROC or
-CDS schema; the only computable PROC and CDS artefacts the openEHR
+**Decision (owner, 2026-12-09):** the TP model (the `definition` and
+`history` packages) and the GDL2 model are generated from a BMM, never
+hand-written, through FerroEHR's `tools/openehr-codegen`, the generator the
+`openehr-rm`, `-base`, `-am`, `-term` and `-lang` crates come from.
+
+openEHR publishes no official BMM for either. `openEHR/specifications-ITS-BMM`
+at its head `1c67840603911a4e8a3e5ec74cd1593b76ce0e3d` (2026-10-12) holds AM,
+BASE, LANG, RM and TERM schemas only; ITS-JSON and ITS-XML hold no PROC or
+CDS schema; and the only computable PROC and CDS artefacts the openEHR
 repositories publish are MagicDraw `.mdzip` UML files. An unofficial PROC BMM
 for 1.0.0, 1.5.0 and 1.6.0 lives in the `openEHR/archie` implementation
-repository at `171fce61`. It was rejected as a generator input: it is an
-implementation repository's file with `schema_lifecycle_state =
-"development"`, its included schema ids (`openehr_rm_ehr_1.1.0`) do not match
-ITS-BMM's single `openehr_rm_1.1.0`, and its licence is unclear (an Apache-2.0
-file header against the governance page's CC BY-SA for computable artefacts).
-An XMI reader for the `.mdzip` was rejected as a large tool for two models of
-modest size (GDL2 is about twenty classes).
+repository at `171fce61bf75a0aa4aac2e3bb799163d0b1fcafc`. It is not used:
+it is an implementation repository's file with `schema_lifecycle_state =
+"development"`, its included schema ids (`openehr_rm_ehr_1.1.0`) do not
+match ITS-BMM's single `openehr_rm_1.1.0`, and its licence is unclear (an
+Apache-2.0 file header against the governance page's CC BY-SA for computable
+artefacts).
 
-The family rule that a model is generated where a machine-readable source
-exists does not apply, because none exists. If openEHR publishes an official
-PROC or CDS BMM, the decision is reopened.
+So FerroHEALTH writes two P_BMM schemas of its own: one for PROC Task
+Planning Release-1.7.0 and one for CDS GDL2 Release 2.0.1. They live in
+FerroEHR beside its vendored BMMs (FerroEHR #7361).
 
-**The diff test.** Each hand-written model carries a test that reads the
-class tables of the vendored specification HTML (TP §5 to §6 and §10, GDL2
-§5) and compares every class name, attribute name, multiplicity and type with
-the Rust model, through a declared mapping from openEHR names to Rust names.
-A class or attribute in the text and absent from the model, or the reverse,
-fails the build. A deliberate difference (the spelling `reciever` in
-`TASK_NOTIFICATION_RECORD`, upstream report 6) is declared as an entry of
-the errata file of section 14.1, which the test reads as its exception
-table; an entry that no longer matches a real difference fails the test
-too. No specification governs the test: our own design.
+- **Taken from the class tables:** class names, attributes, types,
+  cardinalities and inheritance, with a section reference per class. Where
+  the text is defective, the errata of section 14.1 decide the model, and
+  each such point cites its errata id.
+- **Not taken:** no specification prose. The schemas carry the model's
+  structure only, never CC BY-ND text.
+- **Labelled:** each schema is marked as FerroHEALTH-authored and
+  unofficial.
+
+`openehr-codegen` emits two published crates from them under FerroEHR's
+naming rule, `openehr-proc` and `openehr-cds`. They come with the
+generated-file banner, the drift check in CI, byte-determinism and the
+family's codegen rules. FerroTASK takes both from crates.io like the other
+`openehr-*` crates. It hand-writes only what the specifications do not
+define: the materialised runtime model, the engine and the store. If
+openEHR publishes an official PROC or CDS BMM, it replaces FerroHEALTH's
+schema.
+
+**The diff test.** A test reads the class tables of the patched
+specification tree (section 14.1; TP §5 to §6 and §10, GDL2 §5) and compares
+every class name, attribute name, multiplicity and type with the BMM and the
+generated model. Every class and attribute in the tables must be in the
+BMM, and every difference must be declared as an errata entry (the spelling
+`reciever` in `TASK_NOTIFICATION_RECORD` is one, upstream report 6). The
+test reads the errata file as its exception table, and an entry that no
+longer matches a real difference fails it too. A specification update means
+updating the BMM, then regenerating. No specification governs the test: our
+own design.
 
 **The materialised model is ours.** TP §9.1 says the materialised model
 "should not be considered either normative or complete", and §5 that it is
@@ -358,7 +384,7 @@ context variables as the tree is built. Productions the parser does not
 realise are typed refusals (`ElError::Unsupported`), and FerroTASK refuses an
 artefact that meets one.
 
-What FerroTASK reuses and what goes upstream:
+What FerroTASK reuses, and the family crate features it needs. None of these is a specification defect: they are features of a parser crate that has so far served ADL2 rules, which need only boolean assertions.
 
 | Piece | Where it lives |
 |---|---|
@@ -366,9 +392,17 @@ What FerroTASK reuses and what goes upstream:
 | The FerroTASK expression tree, name resolution against context variables, the classification of free variables for the automation policy (section 10.1) | FerroTASK's own, in the `ElBuilder` it implements in `ferrotask-engine` |
 | A public entry point for a general `elExpression`: only `parse_boolean_expression_with` is public, and `DECISION_GROUP.value` is not boolean | FerroEHR #7354 |
 | The move to the restructured grammar at openEHR-antlr4 `767ce2137eef5fbf4e74251280244a831c2c874c` (2026-10-09): stratified expressions, the ternary `?`, `when` condition tables, `\|\|` comments | FerroEHR #7355 |
-| Decision tables (`dlCaseTable`, `dlConditionTable`), the `matches` constraint leaf and the quantifiers, each refused today | FerroEHR #7356 |
+| Decision tables (`dlCaseTable`, `dlConditionTable`), the `matches` constraint leaf and the quantifiers, each refused today | FerroEHR #7356, not a FerroTASK blocker: no TP or GDL2 construct uses a case table (a `DECISION_GROUP` branches structurally through `DECISION_BRANCH.value_constraint`, §6.7.5.7) |
 | A type checker over EL trees against a caller's type environment | FerroEHR #7357 |
 | An evaluator of EL trees against a caller's value environment, with absent values as section 6.3 defines them | FerroEHR #7358 |
+
+**The EL and DL boundary.** LANG EL has a "Decision Tables" chapter (EL
+§5.4) and the BMM 3 expression model has `EL_CASE_TABLE` and `EL_CASE`, but
+the grammar files the productions under the Decision Language prefix
+(`dlCaseTable`, `dlConditionTable`), and the Decision Language is PAUSED.
+The text and the BMM agree, so FerroTASK reads case tables as EL. The
+inconsistency is an errata entry (section 14.1), with a patch only if a line
+of text proves wrong.
 
 **What exists today and what does not.** `openehr-lang` 0.8.1 parses EL. It
 does not type-check or evaluate it: its only public EL entry point is
@@ -1488,7 +1522,7 @@ FerroTASK is a CDS Service (CDS Hooks 2.0.1):
   invoked; `exp` and `iat` within a bounded clock tolerance; and `jti`
   unseen within the JWT's lifetime, held in the store against replay.
   `ferrohealth-smart` has generic JWS, `jku` and `jti` support and no CDS
-  Hooks client profile; the profile is a FerroSMART issue (section 24.5),
+  Hooks client profile; the profile is FerroSMART #1187 (section 24.5),
   and FerroTASK does not write its own.
 - **Errors.** CDS Hooks lets a service return "4xx and 5xx HTTP error codes".
   FerroTASK answers `200` with an empty card list when it evaluated and
@@ -1527,8 +1561,8 @@ Art 8). **Our own design** for meeting it:
   decides what that user may see. Today `client::onward` takes its subject
   only from a verified token the caller presented, which a CDS client does
   not hold for its user; the subject asserted by a trusted client is a
-  FerroSMART issue (section 24.5), and FerroTASK's CDS Hooks evaluation is
-  blocked on it.
+  FerroSMART issue (#1188, section 24.5), and FerroTASK's CDS Hooks
+  evaluation is blocked on it.
 - **Failing closed.** With no exchange configured, or when the exchange
   fails, the evaluation answers no cards and logs the refusal with the
   reason. FerroTASK never reads the CDR under its own identity for a
@@ -1841,8 +1875,8 @@ the testkit are not published. Our own design, the family's practice.
 
 | Path | Role | Layer |
 |---|---|---|
-| `crates/ferrotask-tp` | the TP `definition` and `history` models, canonical JSON reading, the diff test against the class tables | hand-written |
-| `crates/ferrotask-gdl2` | the GDL2 model, the JSON reader, the expression grammar of section 5.2, validation and the compiled program | hand-written |
+| `crates/ferrotask-tp` | TP definition validation over `openehr-proc`'s generated model, the materialised runtime model (section 4.1), and the diff test against the patched class tables | hand-written over a generated model |
+| `crates/ferrotask-gdl2` | GDL2 reading onto `openehr-cds`'s generated model (JSON and ODIN), the expression grammar of section 5.2, validation, the compiled program, and the diff test against the patched class tables | hand-written over a generated model |
 | `crates/ferrotask-engine` | the core with no I/O: the GDL2 evaluator, the TP materialiser and executor, the `ElBuilder` FerroTASK gives `openehr-lang` and the expression tree it builds, the transition table, the automation policy, decision records as values, and the port traits (CDR, terminology, clock) | hand-written |
 | `crates/ferrotask-store` | the PostgreSQL 19 store: migrations, artefacts, approvals, grants, instances, transitions, durable timers, history with its hash chain, commit points | hand-written |
 | `crates/ferrotask-cdr` | the CDR port's ITS-REST adapter over `openehr-its` `rest-client`, the AQL compilation of bindings into `openehr-query` trees, composition building through `openehr-sdt`, the change-feed reader and the AQL poller, commit points with reconciliation | hand-written |
@@ -1854,7 +1888,7 @@ the testkit are not published. Our own design, the family's practice.
 | `docs/specs/` | the vendored corpora of section 14, and FerroTASK's own patches beside each (section 14.1) | vendored; patches hand-written |
 | `docs/profile/` | `errata.yaml` (section 14.1) and the implementation profile generated from it | hand-written source, generated profile |
 
-No crate is generated. The engine core depends on no async runtime, database
+No FerroTASK crate is generated: the generated TP and GDL2 models come from FerroEHR's `openehr-proc` and `openehr-cds` (section 4.1). The engine core depends on no async runtime, database
 client or HTTP crate; a boundary test holds that. The family crates FerroTASK
 takes are listed in section 24.
 
@@ -1927,6 +1961,8 @@ flowchart LR
     A["v0.0.1<br/>foundation: discipline, CI,<br/>this record, workspace,<br/>vendored corpora, store,<br/>server shape, release lane"] --> B["v0.0.2<br/>GDL2 evaluation:<br/>model, grammar, evaluator,<br/>decision records, corpus"]
     A --> C["v0.0.3<br/>TP execution:<br/>model, EL via openehr-lang,<br/>materialise, lifecycle,<br/>timers, policy"]
     U1["FerroEHR #7357, #7358<br/>EL type checker and evaluator"] -.->|"blocks"| C
+    U2["FerroEHR #7361<br/>openehr-proc, openehr-cds"] -.->|"blocks"| B
+    U2 -.->|"blocks"| C
     B --> D["v0.0.4<br/>CDR round trip:<br/>ITS-REST port, AQL bindings,<br/>commit points, change feed"]
     C --> D
     D --> E["v0.0.5<br/>CDS Hooks and worklist:<br/>REST API, SMART, cards,<br/>feedback, explanations, audit"]
@@ -1942,12 +1978,13 @@ flowchart LR
   the server shape on the `ferrohealth-*` crates (`serve`, `config check`,
   `healthcheck`), the testkit skeleton, and the release lane (Dockerfile,
   compose, release workflows, the CRA documents).
-- **v0.0.2, GDL2 evaluation.** The GDL2 model and JSON reader with the diff
-  test, the expression grammar, compile at load, the evaluator with the
+- **v0.0.2, GDL2 evaluation.** The GDL2 reader onto `openehr-cds`'s
+  generated model with the diff test (blocked on FerroEHR #7361), the expression grammar, compile at load, the evaluator with the
   semantics of section 6, the terminology port with `$subsumes`, decision
   records, `ferrotask artefact check`, and the corpus pass list with its
   badge.
-- **v0.0.3, TP execution.** The TP model with the diff test, TP conditions
+- **v0.0.3, TP execution.** TP definitions over `openehr-proc`'s generated
+  model with the diff test (blocked on FerroEHR #7361), TP conditions
   through `openehr-lang`'s EL with FerroTASK's builder, materialisation and
   activation, the transition table,
   groups and their aggregate state, waits, events and durable timers, resume,
@@ -1981,10 +2018,10 @@ flowchart LR
 |---|---|---|---|
 | TP text | PROC Release-1.7.0 at `4b367a8`, quoted RETIRED, development PAUSED | last released text; content equals 1.6.0 and development (2.1) | the development snapshot `6e4559b`; not implementing TP |
 | TP licence change | watched; no fork now; the implementation profile answers the text's gaps; the pin moves to a republished version; OC8 after the outcome | openEHR Licensing Changes Policy v1.0 (approved 2026-07-08); outcome unpublished on 2026-12-09 (2.1) | taking a fork now; a modified copy of the text |
-| TP and GDL2 models | hand-written with a diff test against the class tables | no official machine-readable source (4.1) | the archie PROC BMM; an XMI reader |
+| TP and GDL2 models | generated by FerroEHR's `openehr-codegen` from FerroHEALTH-authored, unofficial P_BMM schemas into `openehr-proc` and `openehr-cds`; a diff test against the patched class tables with the errata as exceptions | owner decision 2026-12-09; no official BMM in ITS-BMM at `1c678406`; the family generates every openEHR model (4.1) | hand-written models; the archie PROC BMM; an XMI reader |
 | RM | the published `openehr-*` crates, RM 1.1.0 | family rule; RM 1.1.0 is released (4.2) | a local RM model |
 | TP serialisation | canonical JSON applied to the TP classes | no specification defines one: our own design (4.3) | an invented format |
-| TP conditions | EL through `openehr-lang`'s parser and FerroTASK's `ElBuilder`; missing pieces upstream | TP §5.2 names EL; the family reuse rule (5.1, 24) | BEL; an ANTLR runtime; a `ferrotask-el` crate |
+| TP conditions | EL through `openehr-lang`'s parser and FerroTASK's `ElBuilder`; the missing pieces are FerroEHR features | TP §5.2 names EL; the family reuse rule (5.1, 24) | BEL; an ANTLR runtime; a `ferrotask-el` crate |
 | Family crates | reuse every published family crate that covers a need, never a local copy | the owner's reuse rule (24) | local models, clients or parsers |
 | Corpus dialects | `fired()`, `gdl_version 2.1`, `bindings`/`elements` and sequential `when` reads as documented extensions, read and never written, each with its tracker issue | the corpus uses them widely; GDL2 silent or self-contradictory: our own design, decided by the orchestrator under the owner's delegation (6.2.1, 6.7) | refusing them; writing them |
 | Value snapshots | off by default, a per-deployment opt-in | GDPR Art 25(2): our own design (8.4) | always on; forbidden |
@@ -2203,6 +2240,8 @@ that adds each dependency.
 | `openehr-am` | the OPT and AOM2 models, for resolving binding paths against an archetype or template at load (section 6.8) |
 | `openehr-term` | the openEHR terminology and its code sets (composition category, setting, ISM states) used in committed compositions |
 | `openehr-lang` | the EL parser through `ElBuilder` (section 5.1) and the ODIN reader for the GDL2 ODIN form (section 4.3) |
+| `openehr-proc` | the generated Task Planning `definition` and `history` model, from FerroHEALTH's PROC BMM (section 4.1, FerroEHR #7361) |
+| `openehr-cds` | the generated GDL2 model, from FerroHEALTH's CDS BMM (section 4.1, FerroEHR #7361) |
 
 ### 24.2 From FerroSYS, FerroSMART and FerroUI: the `ferrohealth-*` crates
 
@@ -2234,22 +2273,28 @@ that adds each dependency.
 | `ferrobridge-term` | the FHIR terminology client: `CodeSystem/$subsumes` for GDL2 `is_a` (section 5.4) |
 | `ferrobridge-fhirpath` | not taken: FerroTASK asks for no CDS Hooks `prefetch` (section 11.2); taken only if prefetch templates are adopted later |
 
-### 24.5 What goes upstream
+### 24.5 The family crate features FerroTASK needs
 
 Each gap below is an issue on the crate's owning repository, filed with the
 backlog of section 18, and no FerroTASK copy stands in for it:
 
-- `openehr-lang` (FerroEHR, milestone v6.0.0): a public entry point for a
-  general EL expression (#7354); the move to the openEHR-antlr4 grammar at
-  `767ce2137eef5fbf4e74251280244a831c2c874c` (#7355); decision tables, the
-  `matches` leaf and the quantifiers (#7356); a type checker (#7357); an
-  evaluator (#7358).
-- `ferrohealth-smart` (FerroSMART): a CDS Hooks 2.0.1 client JWT profile in
-  the resource server (`aud` equal to the invoked endpoint URL, `iss` and
-  `jku` allow-lists, required `kid` and `typ`, `jti` replay protection); and
-  an onward exchange whose subject is a user a verified system caller
-  asserts, with that caller's JWT as the `actor_token`. The issue numbers
-  are recorded on #86.
+- `openehr-lang` (FerroEHR, milestone v6.0.0), all features of a parser
+  crate and none a specification defect: a public entry point for a general
+  EL expression (#7354, blocks `DECISION_GROUP.value`); the move to the
+  openEHR-antlr4 grammar at `767ce2137eef5fbf4e74251280244a831c2c874c`
+  (#7355); decision tables, the `matches` leaf and the quantifiers (#7356,
+  not a FerroTASK blocker); a type checker (#7357, blocks v0.0.3); an
+  evaluator over the BASE functions the BMM names, usable by FerroEHR's own
+  ADL2 rules too (#7358, blocks v0.0.3).
+- `openehr-proc` and `openehr-cds` (FerroEHR #7361, milestone v6.0.0): the
+  FerroHEALTH-authored PROC and CDS BMMs and the crates generated from them
+  (section 4.1), which block the GDL2 and TP model work of v0.0.2 and v0.0.3.
+- `ferrohealth-smart` (FerroSMART, milestone ferrosmart-v0.12.1): a CDS
+  Hooks 2.0.1 client JWT profile in the resource server (#1187: `aud` equal
+  to the invoked endpoint URL, `iss` and `jku` allow-lists, required `kid`
+  and `typ`, `jti` replay protection); and an onward exchange whose subject
+  is a user a verified system caller asserts, with that caller's JWT as the
+  `actor_token` (#1188). Both block the CDS Hooks work of v0.0.5.
 
 ## 25. Operations
 
