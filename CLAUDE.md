@@ -123,7 +123,10 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   copy of the EL grammar, which lives in `openehr-lang`.
 - `docs/profile/`: `errata.yaml`, every defect, contradiction and silence
   FerroTASK meets in a specification, in its own words, with its schema
-  `errata.schema.json` (`docs/architecture.md` section 14.1).
+  `errata.schema.json` (`docs/architecture.md` section 14.1), and
+  `profile.md`, the implementation profile generated from the errata and
+  the decision register's own-design rows (section 2.1), never edited by
+  hand.
 - `scripts/vendor/`: `apply-patches.sh`, which applies each corpus's
   zero-context patches to an ignored copy under `target/specs-patched/`,
   and one fetch script per corpus over
@@ -142,7 +145,8 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   header of every first-party file), `corpus-isolation.sh` (no corpus
   reachable from the server's build), `errata.sh` (the errata file against
   its tests, upstream reports and patches, and each patch applied to the
-  pinned text), `writing-style.sh`, `bash-compat.sh`, and `affected.sh`,
+  pinned text), `profile.sh` (the implementation profile against a fresh
+  generation, `--write` to regenerate it), `writing-style.sh`, `bash-compat.sh`, and `affected.sh`,
   which reads the packages a change reaches for the Rust tier of CI.
   `vex-coverage.sh`, `vex-advisories.sh`, `vex-reachability.sh` and
   `advisory-exceptions.sh` hold the OpenVEX lane (`security/vex/`).
