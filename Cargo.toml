@@ -7,7 +7,7 @@
 # and refuses it, so `app/*` joins this list with the first crate in it.
 [workspace]
 resolver = "3"
-members = ["crates/*", "tools/*"]
+members = ["crates/*", "app/*", "tools/*"]
 
 [workspace.package]
 version = "0.0.0"
@@ -35,6 +35,25 @@ sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "r
 # rendered, at the pin of docs/VERSIONS.md. Verified against crates.io on
 # 2026-12-09.
 ferrohealth-secret = "0.2.2"
+# The server's HTTP service (app/ferrotask-server): axum under the family's
+# stack, the command line, and the tracing the family crates log through.
+# Verified against crates.io on 2026-12-09.
+axum = { version = "0.8.9", default-features = false, features = ["tokio", "http1"] }
+clap = { version = "4.6.10", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
+tracing = "0.1.44"
+# The family crates the server is built on (docs/architecture.md section
+# 24.2), at the pins of docs/VERSIONS.md. Verified against crates.io on
+# 2026-12-09.
+ferrohealth-config = "0.5.2"
+ferrohealth-health = { version = "0.1.1", default-features = false }
+ferrohealth-server = { version = "0.16.3", default-features = false }
+ferrohealth-telemetry = { version = "0.6.3", default-features = false }
+# The server suite sends SIGTERM to the binary it started and writes the
+# store's certificate authority to a file. Verified against crates.io on
+# 2026-12-09.
+rustix = { version = "1.1.6", default-features = false, features = ["std", "process"] }
+tempfile = "3.27.0"
 # The containers the testkit starts behind the end-to-end gate.
 testcontainers = "0.28.0"
 thiserror = "2.0.21"

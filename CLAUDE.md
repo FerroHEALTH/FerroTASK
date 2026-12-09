@@ -22,8 +22,9 @@ FerroTASK is in its design phase. The repository holds the licence, the
 brand, the tracker, this working discipline, the CI tier that needs no
 Rust, the vendored specification texts and example corpora, and the Cargo
 workspace with the family lint set, an empty `ferrotask-engine`, the
-execution store's schema in `ferrotask-store` and the `ferrotask-testkit`
-skeleton. There is no engine code yet.
+execution store's schema in `ferrotask-store`, the `ferrotask` binary's
+shape in `ferrotask-server` and the `ferrotask-testkit` skeleton. There is
+no engine code yet.
 
 - **`docs/architecture.md` is the design of record. Read it first.** It is
   the output of the research pass of 2026-12-09 (issue #16), amended by
@@ -66,8 +67,22 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   the banned APIs; `deny.toml`, the advisory, licence, ban and source gate;
   and `Cargo.lock`. Its members are `crates/ferrotask-engine`, the engine
   core with no I/O, empty and holding its crates.io name at 0.0.0,
-  `crates/ferrotask-store` and `tools/ferrotask-testkit`. Every other crate of section 15 joins through
-  its own issue, and `app/*` joins the member list with its first crate.
+  `crates/ferrotask-store`, `app/ferrotask-server` and
+  `tools/ferrotask-testkit`. Every other crate of section 15 joins through
+  its own issue.
+- `app/ferrotask-server`: the one binary, `ferrotask`, a thin `main.rs`
+  over the library's run path on the FerroSYS crates: `ferrohealth-config`
+  reads the tree (file, `FERROTASK__` environment, `--set`, `_file`
+  secrets through `ferrohealth-secret`, `deny_unknown_fields`),
+  `ferrohealth-telemetry` is the console, the request log by route template
+  and the OTLP export, `ferrohealth-health` the readiness registry with the
+  store as its indicator, and `ferrohealth-server` the stack, the listener,
+  the bounded drain on `SIGTERM` and the `serve`, `config check` and
+  `healthcheck` subcommands. `migrate` applies the store's migrations under
+  the schema owner's credential (`store.owner_url_file`); `serve` connects
+  as the application role only and reports the store not ready until every
+  migration of its build is applied. The API routes join with their issues,
+  and the FerroPULSE report with #181.
 - `crates/ferrotask-store`: the execution store of `docs/architecture.md`
   section 8 on PostgreSQL 19, never published. `transport` accepts only a
   `sslmode=verify-full` URL and refuses a session the server does not

@@ -1,0 +1,56 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# The one binary of docs/architecture.md section 15, `ferrotask`, on the
+# family crates of section 24.2. Never published.
+[package]
+name = "ferrotask-server"
+version = "0.0.0"
+description = "The FerroTASK server: serve, config check, healthcheck and migrate on the FerroHEALTH crates"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+publish = false
+
+# A thin main.rs over a testable lib.rs (the Rust book, ch. 12.3, "Separation
+# of Concerns for Binary Projects").
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "ferrotask"
+path = "src/main.rs"
+
+[dependencies]
+axum.workspace = true
+clap.workspace = true
+# The configuration tree: the file, the FERROTASK__ environment and --set,
+# with deny_unknown_fields throughout.
+ferrohealth-config.workspace = true
+# The secret types of the store's two credentials.
+ferrohealth-secret.workspace = true
+# The readiness registry and the lifecycle the health routes read.
+ferrohealth-health = { workspace = true, features = ["registry"] }
+# The HTTP stack, the bounded drain, the probe, the shared subcommands and
+# the telemetry installer with its OTLP export.
+ferrohealth-server = { workspace = true, features = ["otlp"] }
+# The [telemetry] section, the console and the request log with its metrics.
+ferrohealth-telemetry = { workspace = true, features = ["axum", "otlp"] }
+ferrotask-store = { path = "../../crates/ferrotask-store" }
+serde.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "macros", "signal", "time"] }
+tracing.workspace = true
+
+[dev-dependencies]
+ferrotask-testkit = { path = "../../tools/ferrotask-testkit" }
+rustix.workspace = true
+sqlx.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+
+[lints]
+workspace = true

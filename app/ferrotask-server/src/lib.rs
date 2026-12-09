@@ -1,0 +1,175 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The FerroTASK server library: the run path the `ferrotask` binary and its
+//! integration tests share.
+//!
+//! [`cli`] parses the command line, [`config`] reads the file and the
+//! environment into one [`config::Settings`], `ferrohealth-telemetry`
+//! installs the console, the export and the panic hook, and [`serve`] serves
+//! the health routes until the process is asked to stop. `migrate` applies
+//! the store's migrations under the schema owner's credential. `main.rs`
+//! only hands in the arguments and returns the exit code. No specification
+//! governs the run path: our own design, the family's shape.
+
+pub mod cli;
+pub mod config;
+pub mod indicator;
+pub mod serve;
+
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
+
+use ferrohealth_config::loader::Loaded;
+use ferrohealth_server::cli::{Common, ConfigCommand};
+use ferrohealth_server::healthcheck::{Outcome, check, check_tls, target};
+use ferrohealth_server::run::{Failure, Run, chain};
+use ferrohealth_server::section::ServerSection;
+use ferrohealth_server::telemetry::{Installed, TelemetryBuildError};
+use ferrohealth_server::tls::{HealthcheckTls, TlsKeys};
+use ferrohealth_telemetry::section::TelemetrySection;
+use ferrohealth_telemetry::telemetry::Service;
+
+use crate::cli::{Cli, Command};
+use crate::config::error::Error;
+use crate::config::{Config, Settings};
+
+/// The scope of the meter the request log records its metrics in.
+pub const METER: &str = "ferrotask_server";
+
+/// The run path of the `ferrotask` binary, which names it in every line it
+/// writes.
+pub const RUN: Run = Run::new("ferrotask");
+
+/// How long `healthcheck` waits for the readiness answer, shorter than the
+/// five seconds a container `HEALTHCHECK` commonly allows.
+pub const HEALTHCHECK_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// Runs the job `cli` names on the runtime of [`RUN`] and returns its exit
+/// code.
+///
+/// # Errors
+///
+/// Returns the [`Failure`] of a configuration that does not resolve (exit
+/// 78, or exit 1 for `healthcheck`) and of a job that fails.
+pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
+    let loaded = Config::load(&cli.config).and_then(|loaded| {
+        loaded
+            .settings()
+            .resolve()
+            .map(|settings| (loaded, settings))
+    });
+    let (loaded, settings) = loaded.map_err(|error| match &cli.command {
+        Command::Common(common) => common.refused(error),
+        Command::Migrate => Failure::refused_configuration(error),
+    })?;
+    match cli.command {
+        Command::Common(Common::Config {
+            command: ConfigCommand::Check,
+        }) => config_check(&loaded, &settings),
+        Command::Common(Common::Healthcheck) => Ok(healthcheck(&settings.server).await),
+        Command::Common(Common::Serve) => serve(settings).await,
+        Command::Migrate => migrate(settings).await,
+    }
+}
+
+/// Installs the telemetry `section` asks for, described as the `ferrotask`
+/// service: its console, its export over `[telemetry.otlp.tls]` and the
+/// panic hook.
+///
+/// # Errors
+///
+/// Returns every [`TelemetryBuildError`] of `ferrohealth-server`'s
+/// installer.
+pub fn telemetry(section: &TelemetrySection) -> Result<Installed, TelemetryBuildError> {
+    ferrohealth_server::telemetry::install(
+        section,
+        Service::new("ferrotask", env!("CARGO_PKG_VERSION")),
+    )
+}
+
+/// Runs `config check`: every key printed with where it came from and every
+/// secret masked, and nothing bound.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job's report goes to standard output"
+)]
+fn config_check(loaded: &Loaded<Config>, settings: &Settings) -> Result<ExitCode, Failure> {
+    ferrohealth_server::run::config_check(loaded)?;
+    println!(
+        "ferrotask: the configuration is accepted ({} profile)",
+        match settings.profile {
+            config::Profile::Production => "production",
+            config::Profile::Development => "development",
+        }
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Runs `healthcheck` and reports the outcome as one line.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job's one answer goes to standard output"
+)]
+async fn healthcheck(server: &ServerSection) -> ExitCode {
+    let outcome = probe(server).await;
+    println!("ferrotask: {outcome}");
+    if outcome.exit_code() == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+/// Asks the server `section` configures for `{base}/health/readiness`, over
+/// the TLS `[server.tls]` configures, on the loopback when it listens on
+/// every interface: the container's `HEALTHCHECK`.
+pub async fn probe(section: &ServerSection) -> Outcome {
+    let address = target(section.listen);
+    let base = section.base_path.as_str();
+    match &section.tls {
+        None => check(address, base, HEALTHCHECK_TIMEOUT).await,
+        Some(tls) => match HealthcheckTls::read_of(tls, TlsKeys::SERVER) {
+            Ok(pinned) => check_tls(address, base, HEALTHCHECK_TIMEOUT, &pinned).await,
+            Err(error) => Outcome::Failed(format!("the TLS files do not read: {error}")),
+        },
+    }
+}
+
+/// Runs `serve`: the telemetry installed, then the health routes served
+/// until `SIGTERM` or `SIGINT` and the bounded drain.
+async fn serve(settings: Settings) -> Result<ExitCode, Failure> {
+    let installed = telemetry(&settings.telemetry).map_err(Failure::refused_configuration)?;
+    let code = match serve::serve(settings, Arc::clone(installed.telemetry())).await {
+        Ok(()) => {
+            tracing::info!("ferrotask stopped");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            tracing::error!(error = %chain(&error), "cannot serve");
+            ExitCode::FAILURE
+        }
+    };
+    installed.shutdown();
+    Ok(code)
+}
+
+/// Runs `migrate`: the store's pending migrations applied under the schema
+/// owner's credential, under the advisory lock.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job reports its one answer on standard output"
+)]
+async fn migrate(settings: Settings) -> Result<ExitCode, Failure> {
+    let owner = settings.store.owner.ok_or_else(|| {
+        Failure::refused_configuration(Error::Missing {
+            key: String::from("store.owner_url"),
+        })
+    })?;
+    ferrotask_store::store::migrate(&owner)
+        .await
+        .map_err(|error| Failure::from(error).with_context("the migrations failed"))?;
+    println!("ferrotask: the store's migrations are applied");
+    Ok(ExitCode::SUCCESS)
+}

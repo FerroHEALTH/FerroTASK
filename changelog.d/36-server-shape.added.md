@@ -1,0 +1,1 @@
+- The `ferrotask` binary: `serve` answers the health routes under the family's stack and drains on `SIGTERM`, `config check` reports every key and refuses an unknown one with its path, `healthcheck` probes readiness, and `migrate` applies the store's migrations under the schema owner's credential while `serve` runs as the application role.
