@@ -28,7 +28,8 @@
 #                                           the guard fails once n closes
 #   upstream_report the open upstream-report issue, where one is filed.
 #   implemented_by  the issue that implements the behaviour, where one is.
-#   patch           docs/specs/<corpus>/patches/NNNN-<slug>.patch.
+#   patch           docs/specs/<corpus>/patches/NNNN-<slug>.patch, or
+#                   <issue>-<slug>.patch named by its FerroTASK issue.
 #   asserts         for a patch: files of the patched tree with an
 #                   identifier that must be present and one that must be
 #                   absent after the patches apply.
@@ -159,7 +160,7 @@ entries:
     tests: ["errata:ERR-TP-006", "pending:#120"]
     upstream_report: 104
     implemented_by: 120
-    patch: docs/specs/proc/patches/0003-task-notification-record-receiver.patch
+    patch: docs/specs/proc/patches/104-task-notification-receiver.patch
     asserts:
       - file: docs/UML/classes/task_notification_record.adoc
         present: "|*receiver*:"
@@ -408,7 +409,7 @@ entries:
     tests: ["errata:ERR-TP-019", "pending:#119"]
     upstream_report: 103
     implemented_by: 119
-    patch: docs/specs/proc/patches/0004-type-definition-class.patch
+    patch: docs/specs/proc/patches/103-type-definition-class.patch
     asserts:
       - file: docs/task_planning/master05-model_overview.adoc
         present: "openEHR type system (`EL_TYPE_DEF`)"
@@ -434,7 +435,8 @@ entries:
       FerroTASK models no TP §11 interface (ERR-TP-004); the model names
       the operation link_performed_action only.
     tests: ["errata:ERR-TP-020"]
-    patch: docs/specs/proc/patches/0005-link-performed-action.patch
+    upstream_report: 220
+    patch: docs/specs/proc/patches/220-link-performed-action.patch
     asserts:
       - file: docs/UML/classes/i_task_plan_definition.adoc
         present: "|*link_performed_action*"
@@ -556,7 +558,7 @@ entries:
     tests: ["errata:ERR-GDL2-002", "pending:#124"]
     upstream_report: 108
     implemented_by: 124
-    patch: docs/specs/cds/patches/0002-data-binding-elements.patch
+    patch: docs/specs/cds/patches/108-data-binding-elements.patch
     asserts:
       - file: docs/UML/classes/data_binding.adoc
         present: "|*elements*:"
@@ -1070,7 +1072,8 @@ entries:
     behaviour: >-
       FerroTASK's model types both results Boolean.
     tests: ["errata:ERR-GDL2-026"]
-    patch: docs/specs/cds/patches/0003-terminology-boolean.patch
+    upstream_report: 221
+    patch: docs/specs/cds/patches/221-terminology-boolean.patch
     asserts:
       - file: docs/UML/classes/terminology.adoc
         present: "#_boolean_class[Boolean^]`"

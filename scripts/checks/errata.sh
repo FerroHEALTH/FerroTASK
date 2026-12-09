@@ -66,7 +66,7 @@ def str($k): if (.[$k] | type) != "string" or (.[$k] | length) == 0 then "\($k) 
        else ($e.tests[] | select((type != "string") or (test("^(rust:[^:]+\\.rs::[A-Za-z_][A-Za-z0-9_]*|check:[^#]+#.+|errata:ERR-[A-Z0-9]+-[0-9]{3}|pending:#[0-9]+)$") | not)) | "\($who): test \(.) is not rust:, check:, errata: or pending:") end),
       ($e | to_entries[] | select(.key == "upstream_report" or .key == "implemented_by") | select((.value | type) != "number" or .value < 1 or (.value | floor) != .value) | "\($who): \(.key) is not an issue number"),
       (if $e.corrects_text == true then
-         ( (if ($e.patch | type) != "string" or ($e.patch | test("^docs/specs/[a-z0-9-]+/patches/[0-9]{4}-[a-z0-9-]+\\.patch$") | not) then "\($who): an entry that corrects text names no patch docs/specs/<corpus>/patches/NNNN-<slug>.patch" else empty end),
+         ( (if ($e.patch | type) != "string" or ($e.patch | test("^docs/specs/[a-z0-9-]+/patches/[0-9]+-[a-z0-9-]+\\.patch$") | not) then "\($who): an entry that corrects text names no patch docs/specs/<corpus>/patches/NNNN-<slug>.patch or <issue>-<slug>.patch" else empty end),
            (if ($e.asserts | type) != "array" or ($e.asserts | length) == 0 then "\($who): an entry that corrects text has no asserts"
             else ($e.asserts[] | select((type != "object") or ((keys - ["file", "present", "absent"]) | length) > 0 or ([.file, .present, .absent] | map(type == "string" and length > 0) | all | not)) | "\($who): an assert is not file, present and absent") end) )
        elif ($e | has("patch")) or ($e | has("asserts")) then "\($who): only an entry that corrects text names a patch or asserts"
@@ -158,9 +158,9 @@ scan() {
   while IFS= read -r patch; do
     [[ -n "$patch" ]] || continue
     case "$patch" in
-      docs/specs/*/patches/[0-9][0-9][0-9][0-9]-*.patch) ;;
+      docs/specs/*/patches/[0-9]*-*.patch) ;;
       *)
-        echo "$patch: a file under patches/ that is not NNNN-<slug>.patch"
+        echo "$patch: a file under patches/ that is not NNNN-<slug>.patch or <issue>-<slug>.patch"
         continue
         ;;
     esac
@@ -176,7 +176,15 @@ scan() {
     corpus="$(jq -r --arg p "$patch" '(.entries // [])[] | select(.patch? == $p) | .corpus' <<< "$errata")"
     [[ "$patch" == "docs/specs/$corpus/patches/"* ]] || echo "$patch: entry $entries is about corpus $corpus"
     header="$(awk '/^(--- |diff )/ { exit } { print }' "$patch")"
-    grep -qxF "Errata: $entries" <<< "$header" || echo "$patch: the header does not open with Errata: $entries"
+    # NOTE: a patch named by its issue carries that issue in its header and no errata id (owner decision 2026-12-09).
+    named="$(basename "$patch")"
+    named="${named%%-*}"
+    if [[ ${#named} -ne 4 ]]; then
+      grep -qE "^Issue: #$named( |\$)" <<< "$header" || echo "$patch: the header does not name its issue #$named"
+      ! grep -q '^Errata: ' <<< "$header" || echo "$patch: a patch named by its issue carries no Errata: line"
+    else
+      grep -qxF "Errata: $entries" <<< "$header" || echo "$patch: the header does not open with Errata: $entries"
+    fi
     grep -qE '^Issue: #[0-9]+' <<< "$header" || echo "$patch: the header names no Issue: #<n>"
     grep -q '^Attribution: ' <<< "$header" || echo "$patch: the header carries no Attribution: line"
     tr '\n' ' ' <<< "$header" | grep -qF 'not an openEHR publication' ||
@@ -370,6 +378,16 @@ YAML
   case_dir
   edit docs/profile/errata.yaml 's/corrects_text: false/corrects_text: true/'
   expect 1 "an entry that corrects text with no patch named" "names no patch"
+  case_dir
+  mv "$d/docs/specs/spec/patches/0001-value.patch" "$d/docs/specs/spec/patches/10-value.patch"
+  edit docs/specs/spec/patches/10-value.patch '/^Errata: /d'
+  edit docs/profile/errata.yaml 's#patches/0001-value.patch#patches/10-value.patch#'
+  expect 0 "a patch named by its issue, with that issue in its header"
+  case_dir
+  mv "$d/docs/specs/spec/patches/0001-value.patch" "$d/docs/specs/spec/patches/11-value.patch"
+  edit docs/specs/spec/patches/11-value.patch '/^Errata: /d'
+  edit docs/profile/errata.yaml 's#patches/0001-value.patch#patches/11-value.patch#'
+  expect 1 "a patch named by an issue its header does not name" "does not name its issue #11"
   rm -rf "$work"
   [[ "$failed" -eq 0 ]] || exit 1
   echo "errata: self-test OK ($n fixtures)."

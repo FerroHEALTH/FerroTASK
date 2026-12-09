@@ -3224,10 +3224,12 @@ in FerroTASK's words with no copied specification text. Each entry carries:
 **Patches correct text; a silence stays an entry.** Where a specification is
 wrong (a typo, a wrong attribute name, a broken include path), FerroTASK
 keeps a patch in its own repository, at
-`docs/specs/<corpus>/patches/NNNN-<slug>.patch`, one defect per patch. Each
+`docs/specs/<corpus>/patches/<issue>-<slug>.patch`, named by the FerroTASK
+issue that records the defect, one defect per patch (the older patches keep
+their `NNNN-<slug>.patch` names). Each
 is a unified diff with zero context (`-U0`), so it carries only the lines it
-changes. Each starts with a header naming the errata id and the FerroTASK
-issue, and an attribution line: the text is © openEHR Foundation under
+changes. Each starts with a header naming the FerroTASK issue (an older
+patch also names its errata id), and an attribution line: the text is © openEHR Foundation under
 CC BY-ND 3.0, and the patch is a FerroTASK correction, not an openEHR
 publication. Where a specification is silent, there is nothing to correct,
 and the errata entry stands alone with no patch.

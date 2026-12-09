@@ -42,7 +42,7 @@ The expression grammar is linked in a repository that does not exist, so no norm
 - **Kind:** typo
 - **Upstream report:** [#108](https://github.com/FerroHEALTH/FerroTASK/issues/108)
 - **Implemented by:** [#124](https://github.com/FerroHEALTH/FerroTASK/issues/124)
-- **Patch:** [`cds/patches/0002-data-binding-elements.patch`](../specs/cds/patches/0002-data-binding-elements.patch)
+- **Patch:** [`cds/patches/108-data-binding-elements.patch`](../specs/cds/patches/108-data-binding-elements.patch)
 - **Tests:** `errata:ERR-GDL2-002`, pending: [#124](https://github.com/FerroHEALTH/FerroTASK/issues/124)
 
 The class table names the DATA_BINDING attribute that maps gt-codes to elements bindings, while every example in the text and in the corpus names it elements.
@@ -352,9 +352,9 @@ Bindings are agnostic to the EHR data model, and the text names no query form no
 
 - **Section:** GDL2 §5.4.2.1 TERMINOLOGY.has_terminology and has_term_code, at `99f5bb102e31` of `cds`
 - **Kind:** typo
-- **Upstream report:** none filed
+- **Upstream report:** [#221](https://github.com/FerroHEALTH/FerroTASK/issues/221)
 - **Implemented by:** no issue named
-- **Patch:** [`cds/patches/0003-terminology-boolean.patch`](../specs/cds/patches/0003-terminology-boolean.patch)
+- **Patch:** [`cds/patches/221-terminology-boolean.patch`](../specs/cds/patches/221-terminology-boolean.patch)
 - **Tests:** `errata:ERR-GDL2-026`
 
 Two functions of the TERMINOLOGY table return boolean, a type BASE does not define; the link targets the BASE Boolean class, and the sibling has_language returns Boolean.
@@ -488,7 +488,7 @@ SYSTEM_CALL.definition carries an unfinished placeholder type that names no clas
 - **Kind:** typo
 - **Upstream report:** [#104](https://github.com/FerroHEALTH/FerroTASK/issues/104)
 - **Implemented by:** [#120](https://github.com/FerroHEALTH/FerroTASK/issues/120)
-- **Patch:** [`proc/patches/0003-task-notification-record-receiver.patch`](../specs/proc/patches/0003-task-notification-record-receiver.patch)
+- **Patch:** [`proc/patches/104-task-notification-receiver.patch`](../specs/proc/patches/104-task-notification-receiver.patch)
 - **Tests:** `errata:ERR-TP-006`, pending: [#120](https://github.com/FerroHEALTH/FerroTASK/issues/120)
 
 The class table misspells the TASK_NOTIFICATION_RECORD attribute that names the receiving party; the word is receiver.
@@ -657,7 +657,7 @@ Context variables are typed with the type-definition class, named EL_TYPE_DEF on
 - **Kind:** typo
 - **Upstream report:** [#103](https://github.com/FerroHEALTH/FerroTASK/issues/103)
 - **Implemented by:** [#119](https://github.com/FerroHEALTH/FerroTASK/issues/119)
-- **Patch:** [`proc/patches/0004-type-definition-class.patch`](../specs/proc/patches/0004-type-definition-class.patch)
+- **Patch:** [`proc/patches/103-type-definition-class.patch`](../specs/proc/patches/103-type-definition-class.patch)
 - **Tests:** `errata:ERR-TP-019`, pending: [#119](https://github.com/FerroHEALTH/FerroTASK/issues/119)
 
 The model overview and the CONTEXT_VALUE description name the type-definition class EXPR_TYPE_DEF, a class no specification defines; the PARAMETER_DEF table names EL_TYPE_DEF, which LANG defines.
@@ -668,9 +668,9 @@ The model overview and the CONTEXT_VALUE description name the type-definition cl
 
 - **Section:** the UML export table of I_TASK_PLAN_DEFINITION, which TP §11.4 names, at `4b367a8f3051` of `proc`
 - **Kind:** typo
-- **Upstream report:** none filed
+- **Upstream report:** [#220](https://github.com/FerroHEALTH/FerroTASK/issues/220)
 - **Implemented by:** no issue named
-- **Patch:** [`proc/patches/0005-link-performed-action.patch`](../specs/proc/patches/0005-link-performed-action.patch)
+- **Patch:** [`proc/patches/220-link-performed-action.patch`](../specs/proc/patches/220-link-performed-action.patch)
 - **Tests:** `errata:ERR-TP-020`
 
 The export table of I_TASK_PLAN_DEFINITION misspells the operation that links a performed action; the word is performed.
