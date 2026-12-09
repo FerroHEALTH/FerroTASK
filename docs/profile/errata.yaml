@@ -458,8 +458,13 @@ entries:
     description: >-
       The text does not say how two quantities in different units compare.
     behaviour: >-
-      Decided as FerroTASK's own design in #129: either a UCUM conversion
-      through a family crate or the comparison refused as unknown.
+      Two quantities in different units are compared by UCUM conversion
+      through the family's implementation, the ucum module of the published
+      ferrobridge-fhirpath crate over the vendored UCUM 2.2 essence. Units
+      that do not convert, because they are not commensurable, do not parse
+      as UCUM, or are a special or arbitrary unit the module refuses, make
+      the comparison unknown, never an error and never false. FerroTASK's
+      own design, implemented by #129.
     tests: ["pending:#129"]
     implemented_by: 129
 
@@ -653,6 +658,31 @@ entries:
       evaluation with a typed error when a call fails.
     tests: ["pending:#47"]
     implemented_by: 47
+
+  - id: ERR-GDL2-017
+    specification: openEHR CDS
+    corpus: cds
+    pin: 99f5bb102e31d5ec76f041c9cac7930e21232d84
+    section: "GDL2 §5.3.2.7 FUNCTION_KIND count, sum, max and min"
+    kind: silent
+    corrects_text: false
+    description: >-
+      The function kinds define count as the number of instances of an
+      element and sum as the total of its values, and max and min by name
+      only. The text does not say what each gives over a data binding that
+      read no entry, nor whether an entry a predicate dropped, or an entry
+      whose value is unknown, takes part.
+    behaviour: >-
+      Over a binding that read no entry, count gives 0 and sum gives 0, the
+      empty sum, while max and min give absent, so any use of their result
+      is unknown. An entry a data-binding predicate dropped as uncoded or
+      absent is not counted; each drop is named in the decision record and
+      shown by the explanation endpoint, for example as one uncoded entry
+      excluded, so a clinician can check a proposal that rests on a count
+      of 0. An unknown entry, from a value in another terminology or under
+      an unmapped terminology id, makes count and sum unknown.
+    tests: ["pending:#48"]
+    implemented_by: 48
 
   - id: ERR-LIC-001
     specification: openEHR PROC
