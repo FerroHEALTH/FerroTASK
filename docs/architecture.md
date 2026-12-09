@@ -205,7 +205,10 @@ What this means for FerroTASK:
    where the PROC, GDL2 or EL text is silent, wrong or ambiguous, and states
    with its citation exactly what FerroTASK does there. It is generated
    from the errata file `docs/profile/errata.yaml` (section 14.1) and the
-   design decisions of this document, so it has one source. The profile is
+   rows of the decision register (section 19) whose ground is our own
+   design, so it has one source: `scripts/checks/profile.sh --write` writes
+   `docs/profile/profile.md`, and the same script fails CI when the
+   committed profile differs from a fresh generation. The profile is
    FerroTASK's text about the specifications and no modified copy of
    theirs (CC BY-ND 3.0 allows no derivatives), and the upstream reports of
    section 21 stay as filed.

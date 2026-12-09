@@ -236,6 +236,155 @@ entries:
     upstream_report: 137
     implemented_by: 139
 
+  - id: ERR-TP-011
+    specification: openEHR PROC
+    corpus: proc
+    pin: 4b367a8f305169b4477beb2d037c6b63c75f19ab
+    section: "TP §6.2.5.8 TASK_REPEAT.terminate_condition"
+    kind: silent
+    corrects_text: false
+    description: >-
+      The repeat terminate condition is a plan event tested before each
+      further repetition, and the text says what that test means only
+      for an event that carries an expression.
+    behaviour: >-
+      For a STATE_TRIGGER FerroTASK evaluates its expression before each
+      further repetition; for any other plan event, such as a timer or a
+      notification, repetition stops once that event has occurred.
+    tests: ["pending:#60"]
+    implemented_by: 60
+
+  - id: ERR-TP-012
+    specification: openEHR PROC
+    corpus: proc
+    pin: 4b367a8f305169b4477beb2d037c6b63c75f19ab
+    section: "TP §6.9.5.1, Figure 13"
+    kind: silent
+    corrects_text: false
+    description: >-
+      The callback table maps a remote status to a task state, and that
+      state may have no Figure 13 edge from the state the task is in.
+      The text does not say what such a callback does.
+    behaviour: >-
+      A callback with no edge from the current state is recorded in the
+      history with its status and the state it maps to, the task stays
+      where it is, and a worklist item asks the principal performer to
+      decide. It is never chained through other states.
+    tests: ["pending:#58"]
+    implemented_by: 58
+
+  - id: ERR-TP-013
+    specification: openEHR PROC
+    corpus: proc
+    pin: 4b367a8f305169b4477beb2d037c6b63c75f19ab
+    section: "TP §6.9.2.1 CUSTOMARY_TIME"
+    kind: silent
+    corrects_text: false
+    description: >-
+      A customary time term such as morning is left to the execution
+      system to resolve to a computable interval, with no mechanism
+      named.
+    behaviour: >-
+      FerroTASK resolves each term through a deployment table that maps
+      it to a local time interval in the deployment time zone. An
+      artefact that uses an unmapped term is refused at deployment, and
+      the event fires at the start of the interval.
+    tests: ["pending:#60"]
+    implemented_by: 60
+
+  - id: ERR-TP-014
+    specification: openEHR PROC
+    corpus: proc
+    pin: 4b367a8f305169b4477beb2d037c6b63c75f19ab
+    section: "TP §6.9.5"
+    kind: missing
+    corrects_text: false
+    description: >-
+      The global work plan timeout is marked TBD, so a task that waits
+      on an event that never comes has no bound.
+    behaviour: >-
+      FerroTASK takes the global timeout from the artefact's deployment
+      record, a required value with no default, so every blocked task is
+      bounded.
+    tests: ["pending:#60"]
+    implemented_by: 60
+
+  - id: ERR-TP-015
+    specification: openEHR PROC
+    corpus: proc
+    pin: 4b367a8f305169b4477beb2d037c6b63c75f19ab
+    section: "TP §7.2.1, §7.2.2, §7.2.3"
+    kind: missing
+    corrects_text: false
+    description: >-
+      The execution of hand-offs, external requests and system requests
+      is marked TBD in each of the three sections.
+    behaviour: >-
+      A hand-off posts a worklist item to the performer or role it
+      names. An external request posts to the organisation's configured
+      endpoint and waits for a callback carrying its request id. A
+      system request runs its call against a configured system, with
+      cdr.aql and gdl2.evaluate built in.
+    tests: ["pending:#61"]
+    implemented_by: 61
+
+  - id: ERR-TP-016
+    specification: openEHR PROC
+    corpus: proc
+    pin: 4b367a8f305169b4477beb2d037c6b63c75f19ab
+    section: "TP §8.2.3"
+    kind: missing
+    corrects_text: false
+    description: >-
+      Resource allocation is marked TBD, so the text does not say how a
+      performer is identified or matched to a role.
+    behaviour: >-
+      FerroTASK identifies a performer by the subject of the SMART
+      access token and matches TASK_PARTICIPATION.role against the role
+      claims the deployment configures. A claim is a worklist call, and
+      an inactive claim is released after a configured time.
+    tests: ["pending:#80"]
+    implemented_by: 80
+
+  - id: ERR-TP-017
+    specification: openEHR PROC
+    corpus: proc
+    pin: 4b367a8f305169b4477beb2d037c6b63c75f19ab
+    section: "TP §8.2.1, §8.2.2"
+    kind: silent
+    corrects_text: false
+    description: >-
+      The principal performer counts as allocated once the work is
+      claimed and a live communication channel exists between engine and
+      worker, and the text does not say what makes a channel live.
+    behaviour: >-
+      A claim is live while the claiming worklist client renews it
+      within the deployment's inactivity time, and a claim that lapses
+      is a de-allocation. An instance is not activated, and the tasks of
+      a task plan are held back, until its principal performer has a
+      live claim.
+    tests: ["pending:#140"]
+    implemented_by: 140
+
+  - id: ERR-TP-018
+    specification: openEHR PROC
+    corpus: proc
+    pin: 4b367a8f305169b4477beb2d037c6b63c75f19ab
+    section: "TP §5.2 EXPR_TYPE_DEF"
+    kind: missing
+    corrects_text: false
+    description: >-
+      Context variables are typed with EXPR_TYPE_DEF, which the text
+      marks for replacement by a BMM equivalent that was never
+      published.
+    behaviour: >-
+      FerroTASK types each context value with a BASE foundation type or
+      an RM DATA_VALUE type, declared by the call that populates the
+      variable, and hands that type environment to the EL type checker
+      at load.
+    tests: ["pending:#56"]
+    implemented_by: 56
+
   - id: ERR-TPX-001
     specification: openEHR TP-examples
     corpus: tp-examples
@@ -694,6 +843,154 @@ entries:
       an unmapped terminology id, makes count and sum unknown.
     tests: ["pending:#48"]
     implemented_by: 48
+
+  - id: ERR-GDL2-018
+    specification: openEHR CDS
+    corpus: cds
+    pin: 99f5bb102e31d5ec76f041c9cac7930e21232d84
+    section: "GDL2 §5.2.2.3 RULE.priority"
+    kind: silent
+    corrects_text: false
+    description: >-
+      Rules run by priority, higher first, and the text does not say how
+      equal priorities are ordered, whether a rule may fire more than
+      once, or whether a later assignment re-evaluates an earlier rule.
+    behaviour: >-
+      Equal priorities run in ascending numeric order of the rule gt-
+      code. Each rule is evaluated once in one pass and never fires
+      twice, and a later assignment re-evaluates nothing; a second
+      assignment to a variable keeps the last value, and both are in the
+      trace.
+    tests: ["pending:#48"]
+    implemented_by: 48
+
+  - id: ERR-GDL2-019
+    specification: openEHR CDS
+    corpus: cds
+    pin: 99f5bb102e31d5ec76f041c9cac7930e21232d84
+    section: "GDL2 §5.3.2.5 OPERATOR_KIND, §4.3.2"
+    kind: silent
+    corrects_text: false
+    description: >-
+      The text gives a missing value no meaning: neither the null
+      comparisons the corpus writes nor how an operator, a function or
+      an assertion treats an absent operand.
+    behaviour: >-
+      Comparison with null tests presence. Any other operator or
+      function on an absent operand gives unknown, and the logical
+      operators follow Kleene three-valued logic. Unknown at a rule or a
+      pre-condition counts as not satisfied, and an absent input is
+      never defaulted.
+    tests: ["pending:#48"]
+    implemented_by: 48
+
+  - id: ERR-GDL2-020
+    specification: openEHR CDS
+    corpus: cds
+    pin: 99f5bb102e31d5ec76f041c9cac7930e21232d84
+    section: "GDL2 §5.2.2.4 DATA_BINDING.predicates"
+    kind: silent
+    corrects_text: false
+    description: >-
+      The text does not say what an element bound to several entries
+      means outside an aggregate function, nor how the max predicate
+      form the corpus uses selects an entry.
+    behaviour: >-
+      A binding left with several entries binds each element to a list
+      that count, sum, max and min take; any other use is an ambiguous
+      input that does not fire. The max predicate selects the entry with
+      the greatest value at the path, ties broken by composition version
+      uid.
+    tests: ["pending:#48"]
+    implemented_by: 48
+
+  - id: ERR-GDL2-021
+    specification: openEHR CDS
+    corpus: cds
+    pin: 99f5bb102e31d5ec76f041c9cac7930e21232d84
+    section: "GDL2 §3.5, §4.3.2"
+    kind: silent
+    corrects_text: false
+    description: >-
+      Guidelines must be chainable and execution passes on when one does
+      not apply, while the text names no mechanism for either.
+    behaviour: >-
+      A guideline set, a deployment record, orders its members by their
+      output-to-input edges, ties broken by guideline id, and refuses a
+      cycle. A member that does not apply produces no output and the set
+      moves on; outputs pass in memory.
+    tests: ["pending:#49"]
+    implemented_by: 49
+
+  - id: ERR-GDL2-022
+    specification: openEHR CDS
+    corpus: cds
+    pin: 99f5bb102e31d5ec76f041c9cac7930e21232d84
+    section: "GDL2 §5.3.2.7 FUNCTION_KIND round"
+    kind: silent
+    corrects_text: false
+    description: >-
+      round returns the closest long, and the text does not say what a
+      result outside that range, or a NaN or infinite operand, gives.
+    behaviour: >-
+      Such an operand is a typed evaluation failure, never a saturated
+      or zero value.
+    tests: ["pending:#48"]
+    implemented_by: 48
+
+  - id: ERR-GDL2-023
+    specification: openEHR CDS
+    corpus: cds
+    pin: 99f5bb102e31d5ec76f041c9cac7930e21232d84
+    section: "GDL2 §4.3.3, the precision assignment"
+    kind: silent
+    corrects_text: false
+    description: >-
+      The rule examples assign a precision to a quantity, and the text
+      states no rounding for it.
+    behaviour: >-
+      Every intermediate value stays at full binary64. The magnitude is
+      rounded to the given number of decimal places only when the value
+      leaves the evaluation, from its shortest round-trip decimal form,
+      ties toward positive infinity as round does.
+    tests: ["pending:#48"]
+    implemented_by: 48
+
+  - id: ERR-GDL2-024
+    specification: openEHR CDS
+    corpus: cds
+    pin: 99f5bb102e31d5ec76f041c9cac7930e21232d84
+    section: "GDL2 §5.3.2.5 OPERATOR_KIND.FOR_ALL"
+    kind: silent
+    corrects_text: false
+    description: >-
+      The operator set names a for-all operator and defines neither its
+      operands nor its result.
+    behaviour: >-
+      FerroTASK reads it as a unary operator over one assertion that
+      mentions multi-valued elements of one binding, evaluated per entry
+      under Kleene logic. A binding that selected no entry gives
+      unknown, never a vacuous true, and an assertion over two bindings
+      is refused at load.
+    tests: ["pending:#48"]
+    implemented_by: 48
+
+  - id: ERR-GDL2-025
+    specification: openEHR CDS
+    corpus: cds
+    pin: 99f5bb102e31d5ec76f041c9cac7930e21232d84
+    section: "GDL2 §1.7, §5.2.2.4"
+    kind: silent
+    corrects_text: false
+    description: >-
+      Bindings are agnostic to the EHR data model, and the text names no
+      query form nor where a predicate is evaluated.
+    behaviour: >-
+      FerroTASK compiles each binding into an AQL query tree and never
+      carries an is_a predicate into it; an is_a predicate is tested per
+      entry after the read.
+    tests: ["pending:#70"]
+    implemented_by: 70
 
   - id: ERR-LIC-001
     specification: openEHR PROC
