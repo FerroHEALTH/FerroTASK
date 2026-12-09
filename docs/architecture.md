@@ -480,10 +480,27 @@ GDL2 text. It takes:
   unknown operator, and no corpus guideline writes either form (6.6);
 - the function set of `FUNCTION_KIND` (§5.3.2.7);
 - the constant classes of §5.3.2 as patched: String, Integer, Real (#123,
-  below), Boolean, DateTime, CodePhrase, CodedText, Ordinal and Quantity;
-- variable references `$gtNNNN` with their attribute suffixes
-  (`.magnitude`, `.units`, `.precision`, `.value`, `.defining_code` and the
-  rest the RM data value defines), and `$currentDateTime`;
+  below), Boolean, DateTime, CodePhrase, CodedText, Ordinal and Quantity,
+  and the literal `null`, a `NULL_CONSTANT` (#321) that is an operand of
+  `==` and `!=` only: `x == null` is true when `x` is known absent, false
+  when it is present, and unknown only when `x` is unknown (6.3), and
+  `!= null` is its negation;
+- variable references `$gtNNNN`, with an optional `|label|` held in
+  `VARIABLE.name` and never read by evaluation, and an optional attribute
+  after a dot held in `VARIABLE.attribute` (#321), and `$currentDateTime`,
+  a `VARIABLE` whose value is a `DV_DATE_TIME`. The attribute is one name
+  of the table `321-variable-attribute-path.patch` adds to VARIABLE, each
+  with the RM types it admits and the value it reads or sets: `magnitude`
+  (`DV_QUANTITY`, `DV_COUNT`), `unit` (`DV_QUANTITY.units`), `precision`,
+  `numerator`, `denominator`, `value`, `term` (the coded text, or the
+  ordinal's symbol text), `code` and `terminology_id` (of the defining
+  code), `year`, `month` and `day` (of a date or date-time) and
+  `null_flavor` (of the `ELEMENT`). Each attribute has one name: the
+  spelling the GDL2 text writes (§4.3.3 writes `.unit`), and otherwise the
+  corpus majority. The minority spellings are refused at load as unknown
+  attributes, with their corpus counts on #321: `units` (43), `count` (36,
+  where `magnitude` names a `DV_COUNT` 775 times), `label` (2, which `term`
+  names), and the test-resource forms `sum` (3) and `create(...)` (3);
 - in a data binding's `predicates`, an archetype path as an operand
   (`/data[at0001]/items[at0002.1] is_a local::gt0105`, the GDL2 §2.3
   example) and `max(path)` and `min(path)` (6.4). The published §5.2.2.4
@@ -492,7 +509,9 @@ GDL2 text. It takes:
   corrects `DATA_BINDING.predicates`: a predicate "may take as an operand
   an archetype path within the bound archetype", and `max(path)` and
   `min(path)` "keep the entry with the greatest or the least value at the
-  path".
+  path". The path operand is a `VARIABLE` whose `path` holds the archetype
+  path and whose `code` is the binding's gt-code (#321); a path anywhere
+  else is refused at load.
 
 **Real literals.** The published GDL2 §5.3.2 defines no real constant: its
 constant classes are the other eight above, and `INTEGER_CONSTANT.value` is
@@ -847,8 +866,8 @@ chaining as GDL2 §3.5 requires runs in topological order (6.5).
 ### 6.3 Absent values and three-valued assertions
 
 An element with no value read is **absent**. `== null` is true for an absent
-operand and false for a present one; `!= null` the reverse (the corpus uses
-both; GDL2 defines neither). `is_a` and `!is_a` on an absent element drop
+operand, false for a present one and unknown for an unknown one; `!= null`
+the reverse (the patched `NULL_CONSTANT`, #321). `is_a` and `!is_a` on an absent element drop
 the entry in a data-binding predicate and give unknown elsewhere (section
 5.4). Every other operator with an absent operand, a function or an
 arithmetic operator included, gives **unknown**, except `count` and `sum`
@@ -893,7 +912,8 @@ list. The aggregate functions `count`, `sum`, `max` and `min` take the list.
 Any other use of a multi-valued element gives an **ambiguous input** outcome
 for the rule or pre-condition that uses it, which does not fire, recorded with
 the binding and the count. GDL2 data bindings commonly select one entry with a
-`max(/data/events/time)` predicate; FerroTASK evaluates that predicate form as
+`max(/data/events/time)` predicate, whose operand is a `VARIABLE` holding
+the path in `VARIABLE.path` (5.2); FerroTASK evaluates that predicate form as
 "the entry with the greatest value at the path", ties broken by the
 composition version uid, so the selection is deterministic. FerroTASK's own design.
 Quantities in different units compare by UCUM conversion (section 6.6). The
@@ -1071,6 +1091,9 @@ A guideline is parsed, validated and compiled once, when it is uploaded:
 
 - every expression parsed;
 - every variable resolved to a binding or an internal variable;
+- every variable attribute checked against the RM type of the bound
+  element, from the closed table of VARIABLE (5.2, #321), and every
+  `VARIABLE.path` held to an operand of its binding's `predicates`;
 - every binding path resolved against the archetype or the OPT, fetched
   through the CDR's definition API;
 - every type checked;
