@@ -475,6 +475,9 @@ GDL2 text. It takes:
 - the operator set of `OPERATOR_KIND` (§5.3.2.5) as patched, `FIRED`
   included, written `fired($gtNNNN)`, whose operand is a `VARIABLE`
   holding a rule's gt-code (6.7); `!fired($gtNNNN)` is `NOT` applied to it;
+  and `FOR_ALL` written `∀(...)` only, the one form §5.3.2.5 gives it
+  ('∀'). The GDL1 JavaCC spelling `for_all(...)` is refused at load as an
+  unknown operator, and no corpus guideline writes either form (6.6);
 - the function set of `FUNCTION_KIND` (§5.3.2.7);
 - the constant classes of §5.3.2 as patched: String, Integer, Real (#123,
   below), Boolean, DateTime, CodePhrase, CodedText, Ordinal and Quantity;
@@ -885,7 +888,9 @@ the binding and the count. GDL2 data bindings commonly select one entry with a
 `max(/data/events/time)` predicate; FerroTASK evaluates that predicate form as
 "the entry with the greatest value at the path", ties broken by the
 composition version uid, so the selection is deterministic. FerroTASK's own design.
-Quantities in different units compare by UCUM conversion (section 6.6).
+Quantities in different units compare by UCUM conversion (section 6.6). The
+universal quantifier `∀(...)` (6.6) is the one other construct that takes a
+multi-valued element whole; it is written in that form only (5.2).
 
 **Aggregates over no entries.** GDL2 defines `count` as "Count of
 instances of an element" and `sum` as "Total sum of N element values"
@@ -978,9 +983,9 @@ Two constructs the text names without semantics are FerroTASK's own design:
   the tie rule of `round` (ties toward positive infinity), so one tie rule
   governs the language.
 - **`FOR_ALL`** ('∀', §5.3.2.5). FerroTASK reads it as a unary operator over
-  one assertion, written `∀(...)` or `for_all(...)`, the spelling of both
-  Cambio grammars. The assertion must mention at least one multi-valued
-  element (6.4), all from one data binding; a mention of elements from two
+  one assertion, written `∀(...)`, the one form the patched text gives it;
+  `for_all(...)` is refused at load (5.2). The assertion must mention at
+  least one multi-valued element (6.4), all from one data binding; a mention of elements from two
   bindings is refused at load, since the text gives no way to pair their
   entries. The operator iterates the binding's entries and evaluates the
   assertion per entry under Kleene logic: false if any entry gives false,
