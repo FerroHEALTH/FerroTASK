@@ -499,9 +499,17 @@ GDL2 text. It takes:
   and `FOR_ALL` written `∀(...)` only, the one form §5.3.2.5 gives it
   ('∀'). The GDL1 JavaCC spelling `for_all(...)` is refused at load as an
   unknown operator, and no corpus guideline writes either form (6.6);
-- the function set of `FUNCTION_KIND` (§5.3.2.7);
+- `UNARY_MINUS` (#335), a prefix `-` that binds as `!` does, the negation
+  of a numeric or quantity operand, so `(-1)` and `(-1),1` read as
+  parenthesised negations; a negative ordinal (`-2|local::at0006|50 to
+  59|`) is the ordinal constant's signed value;
+- the function set of `FUNCTION_KIND` (§5.3.2.7), with `max` and `min`
+  taking one argument: a second is refused (#336);
 - the constant classes of §5.3.2 as patched: String, Integer, Real (#123,
-  below), Boolean, DateTime, CodePhrase, CodedText, Ordinal and Quantity,
+  below, and the reserved word `e` for Euler's number, #335), Boolean,
+  DateTime, Date (`DATE_CONSTANT`, `(YYYY-MM-DD)`, #335, which compares
+  with a `DV_DATE` and is refused against a `DV_DATE_TIME` at compile),
+  CodePhrase, CodedText, Ordinal and Quantity,
   and the literal `null`, a `NULL_CONSTANT` (#321) that is an operand of
   `==` and `!=` only: `x == null` is true when `x` is known absent, false
   when it is present, and unknown only when `x` is unknown (6.3), and
@@ -1119,7 +1127,9 @@ A guideline is parsed, validated and compiled once, when it is uploaded:
   through the CDR's definition API;
 - every type checked;
 - every `use_template` target checked against `templates`, and every
-  gt-code against the `ontology`.
+  gt-code against the `ontology`;
+- every output template's `object` checked to parse as a JSON object, and
+  kept as the JSON text the source writes (#335).
 
 The compiled program is immutable and keyed by the artefact's content hash
 and the SHA-256 content hash of every OPT it compiled against. The store
