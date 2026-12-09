@@ -4,8 +4,9 @@
 //! The server's integration suite: the configuration's refusals, the
 //! `ferrotask` binary served, probed and stopped, the runtime settings'
 //! schema and rights, the terminology adapter against a stubbed
-//! terminology server, and, behind `FERROTASK_E2E=1`, `migrate`, `serve`
-//! and the settings against PostgreSQL 19.
+//! terminology server, the post-quantum key exchange, and, behind
+//! `FERROTASK_E2E=1`, `migrate`, `serve` and the settings against
+//! PostgreSQL 19.
 //!
 //! The modules carry `#[cfg(test)]`, which an integration test always has, so
 //! the test-scoped relaxations of `clippy.toml` reach their helpers too.
@@ -14,6 +15,8 @@
 mod config;
 #[cfg(test)]
 mod e2e;
+#[cfg(test)]
+mod post_quantum;
 #[cfg(test)]
 mod run;
 #[cfg(test)]

@@ -231,6 +231,13 @@ impl Postgres {
         self.material.ca()
     }
 
+    /// Returns the host port the server's port is published on, for a client
+    /// that speaks the wire protocol itself.
+    #[must_use]
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
     /// Returns the PEM certificate of an authority that signed nothing the
     /// server presents.
     #[must_use]
@@ -407,7 +414,10 @@ fn cdr_request(
 /// container does not, so the line installs the copies before it hands over
 /// to the image's entrypoint. Its `pg_hba.conf` trusts the container's own
 /// loopback, for the health check, and admits every other client over TLS
-/// with a password or not at all (section 20.1).
+/// with a password or not at all (section 20.1). Its key exchange offers the
+/// hybrid X25519MLKEM768 first (RFC 10024; `ssl_groups`, section 19.9),
+/// which the image's OpenSSL 3.5 provides, and X25519 and P-256 for a client
+/// without it (docs/architecture.md section 26.3).
 const TLS_ENTRYPOINT: &str = "set -e; \
     install -d -o postgres -g postgres -m 700 /run/ferrotask-tls; \
     install -o postgres -g postgres -m 600 /tls/server.key /run/ferrotask-tls/server.key; \
@@ -417,6 +427,7 @@ const TLS_ENTRYPOINT: &str = "set -e; \
     chown postgres:postgres /run/ferrotask-tls/pg_hba.conf; \
     exec docker-entrypoint.sh postgres -c ssl=on \
       -c ssl_min_protocol_version=TLSv1.3 \
+      -c ssl_groups=X25519MLKEM768:X25519:prime256v1 \
       -c ssl_cert_file=/run/ferrotask-tls/server.crt \
       -c ssl_key_file=/run/ferrotask-tls/server.key \
       -c hba_file=/run/ferrotask-tls/pg_hba.conf";

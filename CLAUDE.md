@@ -134,7 +134,8 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   starts PostgreSQL 19 and the reference CDR behind `FERROTASK_E2E=1`,
   every image pinned by digest in `docs/VERSIONS.md` (the `pins` test) and
   every database reached over TLS 1.3 with the server verified under a
-  certificate authority made per run (`tls`). `clock` reads the clock
+  certificate authority made per run (`tls`) and offering X25519MLKEM768
+  first (`ssl_groups`). `clock` reads the clock
   sidecar of each corpus case under `conformance/<corpus>/clock/`, the
   instant and IANA zone the case runs at, with a fixed default and never
   the wall clock. `terminology` is the fixture terminology adapter, the
@@ -152,6 +153,12 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   version pin, held by `scripts/checks/versions.sh`: the corpora with their
   tree digests, the specifications without a vendored tree and the family
   crates.
+- `docs/post-quantum.md` and `conformance/post-quantum.tsv`: the
+  post-quantum inventory of `docs/architecture.md` section 26, every
+  cryptographic use with its algorithm, whether it is safe, the standard of
+  its post-quantum form and its location and test; `scripts/checks/conformance.sh`
+  renders the page's table and the README badge from the file and holds
+  every named location to the tree.
 - `docs/specs/`: the vendored corpora, each verbatim at its pin with a
   `PROVENANCE.md` that records its licence statements and the sha256 of
   every file: the PROC (Task Planning, RETIRED), CDS (GDL2), LANG (the EL

@@ -61,6 +61,8 @@ tokio = { workspace = true, features = ["rt-multi-thread", "net", "macros", "sig
 tracing.workspace = true
 
 [dev-dependencies]
+# The post-quantum suite's handshakes with the store's PostgreSQL.
+rustls.workspace = true
 wiremock.workspace = true
 ferrotask-testkit = { path = "../../tools/ferrotask-testkit" }
 rustix.workspace = true

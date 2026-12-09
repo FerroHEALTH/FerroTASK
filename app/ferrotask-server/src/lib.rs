@@ -92,8 +92,9 @@ fn journal_key() -> Result<ExitCode, Failure> {
     use ferrohealth_openpgp_pq::encoding::{Encoding, encode};
     let key = ferrohealth_openpgp_pq::key::Key::generate(&["FerroTASK application journal key"])
         .map_err(|error| Failure::from(error).with_context("the journal key could not be made"))?;
-    let armored = encode(&[key.signed().clone()], Encoding::Armored)
-        .map_err(|error| Failure::from(error).with_context("the journal key could not be written"))?;
+    let armored = encode(&[key.signed().clone()], Encoding::Armored).map_err(|error| {
+        Failure::from(error).with_context("the journal key could not be written")
+    })?;
     print!("{}", String::from_utf8_lossy(&armored));
     Ok(ExitCode::SUCCESS)
 }

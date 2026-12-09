@@ -1,0 +1,110 @@
+<!-- SPDX-FileCopyrightText: Cadasto B.V. -->
+<!-- SPDX-License-Identifier: BUSL-1.1 -->
+
+# Post-quantum inventory
+
+This page lists every cryptographic use FerroTASK has built, the algorithm
+each uses, and whether it resists a cryptographically relevant quantum
+computer. The design it follows is `docs/architecture.md` section 26 (owner
+decision 17). The machine-readable copy is `conformance/post-quantum.tsv`:
+after its `#` comment lines, a header and one row per use with five
+tab-separated columns: `use`, `algorithm`, `safe` (`yes` or `no`),
+`pq_standard` (the standard that defines the post-quantum form, `no
+standard yet`, or, for a use whose algorithm another party fixes, whose
+choice it is) and `location`, which names the code and, for a `yes` row,
+the test that shows it. Every change that adds, removes or changes a
+cryptographic use updates the file in the same pull request, and
+`scripts/checks/conformance.sh --update` rewrites the table below and the
+README badge from it through the family's shared badge helper. CI runs
+`--check`, which fails when the table, the badge or a file a location
+names disagrees with the tree.
+
+## The sources
+
+- **NIST IR 8547 (final):** ECDSA, EdDSA and RSA signatures (§4.1.1) and
+  elliptic-curve and finite-field key establishment (§4.1.2) are deprecated
+  after 2030 and disallowed after 2035. Symmetric primitives with at least
+  128 bits of classical security stay (§4.1.3): AES-256 is Category 5, and
+  SHA-256 is Category 2 for collisions and 5 for preimages.
+- **RFC 10024:** the TLS 1.3 hybrid key agreement X25519MLKEM768 (codepoint
+  0x11EC), ML-KEM-768 (FIPS 203) combined with X25519.
+- **RFC 9980:** the composite ML-DSA-65+Ed25519 for OpenPGP, public-key
+  algorithm ID 30. **RFC 9964:** ML-DSA for JOSE. **RFC 9881:** ML-DSA in
+  X.509.
+
+A row is `safe` when every key it depends on is established or verified by
+a post-quantum or hybrid mechanism, or when it is a symmetric primitive at
+128 bits or more. The badge counts the safe rows of the rows whose
+post-quantum form a standard defines; none of FerroTASK's rows lacks one.
+
+## What FerroTASK does
+
+The listener comes from `ferrohealth-server` 0.16, which offers
+X25519MLKEM768 first in the TLS 1.3 key exchange, then X25519, P-256 and
+P-384 for a peer without it, and enables rustls's `prefer-post-quantum`
+feature. Every other rustls user in the binary takes the same order from
+the aws-lc-rs provider: `sqlx` builds the store's client from it, the
+terminology client's `reqwest` takes it when no process default is
+installed, and the OTLP export's client takes `ferrohealth-server`'s own
+provider. `deny.toml` bans `openssl`, `openssl-sys` and `native-tls`, so no
+crate can bring a second TLS library with another order. `ring` stays in the
+lock file: the test harness's `testcontainers` turns on rustls's ring
+provider for its container client, and `quinn-proto`, reqwest's HTTP/3 path,
+lists it though no build enables it; the server's normal build holds no
+`ring` node. The test
+`every_client_takes_the_aws_lc_rs_provider_with_x25519mlkem768_first` holds
+each provider's order.
+
+The key-exchange tests of the listener and of each outbound client against
+a peer that offers the hybrid group and a classical-only one take their
+test peer from a family crate, never a copy of the one FerroEHR and
+FerroSMART keep in their test code. Until FerroSYS publishes it, the rows of
+the listener and the outbound clients name the provider test.
+
+The decision record's input digests are HMAC-SHA-256 under keys of at least
+256 bits (`MIN_KEY_BYTES` in `ferrotask-engine`). The execution store's
+signed records, the user and client assertions, the access tokens and the
+CDS client JWTs of section 26.4 join this table with the code that makes
+or verifies them.
+
+## PostgreSQL: set `ssl_groups` on your server
+
+PostgreSQL decides the key-exchange group of the store's connection, and
+its `ssl_groups` defaults to `X25519:prime256v1`, so a server left at the
+default agrees on X25519 and the session is quantum-vulnerable. Set
+
+```ini
+ssl_groups = 'X25519MLKEM768:X25519:prime256v1'
+```
+
+on a server whose OpenSSL is 3.5 or later, which offers the hybrid group.
+The testkit's PostgreSQL and `compose.yaml` do, on the pinned `postgres:19.0`
+image with OpenSSL 3.5, and `the_store_connection_agrees_on_x25519mlkem768`
+shows the store's client agreeing on X25519MLKEM768 with it and a
+classical-only client on X25519.
+
+## The uses FerroTASK does not choose
+
+- **The PostgreSQL group,** as above: the operator's server decides it.
+- **TLS certificate authentication** is post-quantum where the operator's
+  certificates are ML-DSA (RFC 9881); with ECDSA, RSA or Ed25519
+  certificates it authenticates with those.
+- **Release attestations.** Sigstore's signer makes an ephemeral ECDSA
+  P-256 key for each attestation.
+
+## The inventory
+
+<!-- post-quantum table -->
+| Use | Algorithm | Safe | Post-quantum standard | Location |
+|---|---|---|---|---|
+| TLS 1.3 key exchange of the API and health listener | X25519MLKEM768 first; X25519, P-256, P-384 for a peer without it | yes | RFC 10024 | `ferrohealth-server tls, app/ferrotask-server/src/serve.rs, app/ferrotask-server/tests/it/post_quantum.rs (every_client_takes_the_aws_lc_rs_provider_with_x25519mlkem768_first)` |
+| TLS 1.3 key exchange of the terminology client (ferrobridge-term over reqwest) | X25519MLKEM768 first (rustls prefer-post-quantum); X25519, P-256, P-384 for a peer without it | yes | RFC 10024 | `app/ferrotask-server/src/terminology.rs, app/ferrotask-server/tests/it/post_quantum.rs (every_client_takes_the_aws_lc_rs_provider_with_x25519mlkem768_first)` |
+| TLS 1.3 key exchange of the OTLP export | X25519MLKEM768 first; X25519, P-256, P-384 for a peer without it | yes | RFC 10024 | `ferrohealth-server tls_client, ferrohealth-telemetry otlp, app/ferrotask-server/src/lib.rs, app/ferrotask-server/tests/it/post_quantum.rs (every_client_takes_the_aws_lc_rs_provider_with_x25519mlkem768_first)` |
+| TLS 1.3 key exchange of the PostgreSQL connection with a server whose ssl_groups lists X25519MLKEM768, as the testkit's and compose.yaml's do | X25519MLKEM768 (rustls prefer-post-quantum on the client; ssl_groups X25519MLKEM768:X25519:prime256v1 over OpenSSL 3.5 on the server) | yes | RFC 10024 | `crates/ferrotask-store/Cargo.toml (sqlx tls-rustls-aws-lc-rs), tools/ferrotask-testkit/src/containers.rs (TLS_ENTRYPOINT), compose.yaml, app/ferrotask-server/tests/it/post_quantum.rs (the_store_connection_agrees_on_x25519mlkem768)` |
+| TLS 1.3 key exchange of the PostgreSQL connection with a server left at its default ssl_groups | X25519 | no | the operator's: PostgreSQL's ssl_groups defaults to X25519:prime256v1, so the server agrees on X25519 until the operator lists X25519MLKEM768 and links OpenSSL 3.5 or later | `compose.yaml, docs/post-quantum.md` |
+| TLS 1.3 server certificate authentication of the listener by an ML-DSA certificate | ML-DSA-44, ML-DSA-65 or ML-DSA-87 | yes | RFC 9881 | `ferrohealth-server tls (its ML-DSA listener and client tests)` |
+| TLS server and client certificate authentication by any other certificate | ECDSA, RSA or Ed25519, as the operator's certificates hold | no | the operator's: the certificates it configures under [server.tls] and the peers' it reaches | `ferrohealth-server tls, ferrohealth-server tls_client` |
+| TLS record protection | AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305 | yes | NIST IR 8547 4.1.3 | `ferrohealth-server tls` |
+| Decision record input digests | HMAC-SHA-256 under keys of at least 256 bits | yes | NIST IR 8547 4.1.3 | `crates/ferrotask-engine/src/decision/digest.rs (its tests)` |
+| Release provenance and SBOM attestations | Sigstore attestation (ECDSA P-256) | no | Sigstore's: its signer makes an ephemeral ECDSA P-256 key (sigstore-js, packages/sign/src/signer/fulcio/ephemeral.ts) | `.github/workflows/release-build.yml, .github/workflows/release-image.yml` |
+<!-- end of the post-quantum table -->
