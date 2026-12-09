@@ -123,7 +123,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          for guard in comment-style versions bash-compat todo-issues changelog-guard changelog-released changelog-security changelog-structure writing-style conflict-markers; do
+          for guard in comment-style versions corpus-isolation bash-compat todo-issues changelog-guard changelog-released changelog-security changelog-structure writing-style conflict-markers; do
             bash "scripts/checks/$guard.sh" --self-test
           done
       - name: self-tests / The changelog assembler checks fragments and cuts them into a release
@@ -142,10 +142,18 @@ jobs:
         run: bash scripts/checks/comment-style.sh --all
 
       # ---- versions ----------------------------------------------------
-      # The pin matrix, the vendored trees and the licence headers.
+      # The pin matrix, the vendored trees with their digests and licence
+      # statements, and the licence headers.
       - name: versions
         if: ${{ !cancelled() }}
         run: bash scripts/checks/versions.sh
+
+      # ---- corpus-isolation --------------------------------------------
+      # No vendored corpus under docs/specs/ is reachable from the server's
+      # build: only tests, benches and the testkit read them.
+      - name: corpus-isolation
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/corpus-isolation.sh
 
       # ---- bash-compat -------------------------------------------------
       # Every shell program runs under the bash macOS ships, 3.2, or

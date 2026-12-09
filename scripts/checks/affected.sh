@@ -73,7 +73,7 @@ classify() {
     scripts/checks/changelog-security.sh | scripts/checks/changelog-structure.sh) echo inert ;;
     scripts/checks/conflict-markers.sh | scripts/checks/readme-badges.sh) echo inert ;;
     scripts/checks/todo-issues.sh | scripts/checks/versions.sh) echo inert ;;
-    scripts/checks/writing-style.sh) echo inert ;;
+    scripts/checks/corpus-isolation.sh | scripts/checks/writing-style.sh) echo inert ;;
     crates/* | app/* | tools/*) echo member ;;
     *) echo global ;;
   esac

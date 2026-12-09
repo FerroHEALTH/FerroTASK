@@ -8,8 +8,10 @@ When it and a file that repeats a pin disagree, that is drift. Fix the
 disagreement; never let either side win silently.
 `scripts/checks/versions.sh` reads the toolchain rows back against
 `rust-toolchain.toml`, the root `Cargo.toml` and `rustfmt.toml` once each
-exists, every tool row against the files its "Repeated in" cell names, and
-every vendored tree under `docs/specs/` against a row of the corpus table.
+exists, every row it lists against the files its "Repeated in" cell names,
+every vendored tree under `docs/specs/` against its row and tree digest in
+the corpus table, and the family crates against the root `Cargo.toml` once
+it exists.
 
 No specification governs this file; it is FerroTASK's own design.
 
@@ -45,11 +47,78 @@ commit digest in each workflow and moved by Dependabot.
 
 ## Specification corpora
 
-None is vendored yet. The architecture research decides which openEHR texts
-FerroTASK implements and at which pins (`.claude/rules/spec-adherence.md`),
-and each corpus then arrives as a row here, a fetch script under
-`scripts/vendor/` and a tree under `docs/specs/` with its `PROVENANCE.md`
-(`.claude/rules/vendored-inputs.md`).
+Each tree under `docs/specs/` is fetched by its `scripts/vendor/<corpus>.sh`
+from the commit its row pins, verbatim, with a `PROVENANCE.md` that records
+the source, the pin, the licence and status statements and the sha256 of
+every file (`.claude/rules/vendored-inputs.md`, `docs/architecture.md`
+section 14). The Tree sha256 is the digest of `scripts/lib/tree-digest.sh`:
+the sha256 over the sorted per-file `sha256  ./path` listing, with the
+tree's `PROVENANCE.md` and `patches/` left out. A vendor script refuses to
+write a tree whose digest differs, and `scripts/checks/versions.sh`
+recomputes it on every run, so an edited vendored file fails CI. A
+correction is a patch under `docs/specs/<corpus>/patches/`, never an edit
+(`docs/architecture.md` section 14.1).
 
-| Item | Pin | Provenance |
+| Item | Pin | Tree sha256 | Provenance |
+|---|---|---|---|
+| openEHR PROC | `openEHR/specifications-PROC` tag `Release-1.7.0` at `4b367a8f305169b4477beb2d037c6b63c75f19ab`; RETIRED, development PAUSED | `20382b9e2636e55495e308c169079234cbca6e63d2502059d7af8dceb68306d3` | `docs/specs/proc/PROVENANCE.md` |
+| openEHR CDS | `openEHR/specifications-CDS` tag `Release-2.0.1` at `99f5bb102e31d5ec76f041c9cac7930e21232d84`; GDL2 STABLE | `920d8d1c690822277b3ed12f618385e565b4374ca0a1a038ebb4cc7a0f20ffaa` | `docs/specs/cds/PROVENANCE.md` |
+| openEHR LANG (EL) | `openEHR/specifications-LANG` at `46406fe57c606aba7c0c7a9fd60a31bc7749c175`; EL DEVELOPMENT | `d401a988d5d61c08983d3e4e3126b6832ddfd62110a803156adf9fe546a26057` | `docs/specs/lang/PROVENANCE.md` |
+| openEHR ITS-REST | `openEHR/specifications-ITS-REST` tag `Release-1.1.0` at `24058992d5fa96e8dfbd855d9c133f328387fc09`; EHR, Query, Definition, System STABLE | `47c0ec92d9a6537876bd999f42448336e86b8b5e2f3e1d63a01f2016a1563a69` | `docs/specs/its-rest/PROVENANCE.md` |
+| openEHR gdl-guideline-models | `openEHR/gdl-guideline-models` at `f11cfd534d6fb4bd5def85b0c96d6ed17a5defe0`; Apache-2.0, not for clinical use | `4bf6a1e786c0f33cb004249234388c465ba105e556430d4129a084393525ff17` | `docs/specs/gdl-guideline-models/PROVENANCE.md` |
+| bjornna/gdl2 test resources | `bjornna/gdl2` at `139ce841b15cd9547737dc203ded3d2cf50cea2f`; Apache-2.0, not for clinical use | `d1063cb6e1ee45a19d5e90753d0ce0316511baebb47407bf0ce32096116f5ef4` | `docs/specs/gdl2-test-resources/PROVENANCE.md` |
+| openEHR TP-examples | `openEHR/TP-examples` at `74a458e8573ced3301a02a7a9e939697994ddd9b`; CC BY-SA 3.0, not for clinical use | `25fb890b865b1ea9f6cbff204fbac4d9ce4edb6b0f9202c90b9f3fcce11fcfa5` | `docs/specs/tp-examples/PROVENANCE.md` |
+
+## Specifications without a vendored tree
+
+The pins of `docs/architecture.md` section 3 that FerroTASK reads through a
+published crate, a published page or a family product, with no tree of its
+own under `docs/specs/`. `scripts/checks/versions.sh` holds every backticked
+value of a Pin cell against each file the row's "Repeated in" cell names.
+
+| Item | Pin | Ground | Repeated in |
+|---|---|---|---|
+| EL grammar | `openEHR/openEHR-antlr4` `reader_common/src/main/antlr/{ElParser,ElLexer}.g4` at `3494da942f3ed35963279837447b3039dd098e20`, the commit `openehr-lang` `0.8.1` parses | the grammar EL Appendix A includes; `openehr-lang` vendors and parses it, and FerroTASK keeps no second copy (`scripts/checks/versions.sh` refuses any tracked `*.g4`); the pin moves with the `openehr-lang` release that makes FerroEHR #7355 | `docs/architecture.md` |
+| openEHR BASE | `Release-1.2.0`, `openEHR/specifications-BASE` at `fba868df1fad9fe15ae0483f3e3ac1c3fa94d735`; STABLE | the foundation types TP and GDL2 use, read through `openehr-base` | `docs/architecture.md` |
+| openEHR RM | `1.1.0`, the `v1_1` module of `openehr-rm` | the RM TP's examples and GDL2's bindings name | `docs/architecture.md` |
+| openEHR AQL | `Release-1.1.0`, `openEHR/specifications-QUERY` at `b03c48000d17eeae1e4f8868bfba3dfb59df8b3f`; STABLE | the query language of input bindings and stored queries, read through `openehr-query` | `docs/architecture.md` |
+| HL7 CDS Hooks | `2.0.1` (STU 2 Release 2), <https://cds-hooks.hl7.org/2.0.1/> | the decision-time integration an EPD speaks | `docs/architecture.md` |
+| SMART App Launch | `2.x`, through `ferrohealth-smart` | the family's resource-server crate | `docs/architecture.md` |
+| PostgreSQL | `19` | the family's database line | `docs/architecture.md` |
+
+## Family crates
+
+The published crates of `docs/architecture.md` section 24, each at its
+newest release on crates.io on 2026-12-09, the day the row was added. A
+crate is pinned here before the issue that adds it as a dependency, and that
+issue moves the row to the release of its day. Once the root `Cargo.toml`
+exists, `scripts/checks/versions.sh` fails a dependency line that names a
+crate of this table with another version. `ferrohealth-ui` is pinned exactly.
+
+| Crate | Pin | Home |
 |---|---|---|
+| `openehr-base` | `0.8.1` | FerroEHR |
+| `openehr-rm` | `0.8.1` | FerroEHR |
+| `openehr-its` | `0.8.1` | FerroEHR |
+| `openehr-query` | `0.8.1` | FerroEHR |
+| `openehr-sdt` | `0.8.1` | FerroEHR |
+| `openehr-adl` | `0.8.1` | FerroEHR |
+| `openehr-am` | `0.8.1` | FerroEHR |
+| `openehr-term` | `0.8.1` | FerroEHR |
+| `openehr-lang` | `0.8.1` | FerroEHR |
+| `openehr-proc` | unpublished, FerroEHR #7361 | FerroEHR |
+| `openehr-cds` | unpublished, FerroEHR #7361 | FerroEHR |
+| `ferrohealth-config` | `0.5.2` | FerroSYS |
+| `ferrohealth-secret` | `0.2.2` | FerroSYS |
+| `ferrohealth-telemetry` | `0.6.3` | FerroSYS |
+| `ferrohealth-health` | `0.1.1` | FerroSYS |
+| `ferrohealth-server` | `0.16.3` | FerroSYS |
+| `ferrohealth-usage-report` | `0.8.0` | FerroSYS |
+| `ferrohealth-perf` | `0.29.0` | FerroSYS |
+| `ferrohealth-smart` | `0.41.3` | FerroSMART |
+| `ferrohealth-session` | `0.39.0` | FerroSMART |
+| `ferrohealth-ui` | `=0.6.11` | FerroUI |
+| `ehds-logging` | `0.45.0` | FerroAUDIT |
+| `ihe-atna` | `0.45.0` | FerroAUDIT |
+| `fhir-types` | `0.9.0` | FerroBRIDGE |
+| `ferrobridge-term` | `0.34.1` | FerroBRIDGE |
