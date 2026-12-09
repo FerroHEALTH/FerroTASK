@@ -1,0 +1,100 @@
+Issue: #233
+Attribution: the text is (c) openEHR Foundation, licensed under CC BY-ND 3.0
+(https://creativecommons.org/licenses/by-nd/3.0/). This patch is a FerroTASK
+correction applied only to an unpublished build copy; it is not an openEHR
+publication.
+
+--- a/docs/EL.html
++++ b/docs/EL.html
+@@ -1712,3 +1712,4 @@
+-<pre class="pygments highlight"><code data-lang="kotlin"><span></span><span class="tok-w">    </span><span class="tok-n">choice</span><span class="tok-w"> </span><span class="tok-k">in</span>
+-<span class="tok-w">        </span><span class="tok-o">&lt;</span><span class="tok-n">condition_1</span><span class="tok-o">&gt;</span><span class="tok-p">:</span><span class="tok-w">  </span><span class="tok-o">&lt;</span><span class="tok-n">expression_1</span><span class="tok-o">&gt;</span><span class="tok-p">,</span>
+-<span class="tok-w">        </span><span class="tok-o">&lt;</span><span class="tok-n">condition_2</span><span class="tok-o">&gt;</span><span class="tok-p">:</span><span class="tok-w">  </span><span class="tok-o">&lt;</span><span class="tok-n">expression_2</span><span class="tok-o">&gt;</span><span class="tok-p">,</span>
++<pre class="pygments highlight"><code data-lang="kotlin"><span></span>    when
++        ==============================================
++        &lt;condition_1&gt;  -&gt;  &lt;expression_1&gt;,
++        &lt;condition_2&gt;  -&gt;  &lt;expression_2&gt;,
+@@ -1716,3 +1717,3 @@
+-<span class="tok-w">        </span><span class="tok-o">&lt;</span><span class="tok-n">condition_N</span><span class="tok-o">&gt;</span><span class="tok-p">:</span><span class="tok-w">  </span><span class="tok-o">&lt;</span><span class="tok-n">expression_N</span><span class="tok-o">&gt;</span><span class="tok-p">,</span>
+-<span class="tok-w">        </span><span class="tok-o">*</span><span class="tok-p">:</span><span class="tok-w">              </span><span class="tok-o">&lt;</span><span class="tok-k">else</span><span class="tok-w"> </span><span class="tok-n">expression</span><span class="tok-o">&gt;</span>
+-<span class="tok-w">    </span><span class="tok-p">;</span></code></pre>
++        &lt;condition_N&gt;  -&gt;  &lt;expression_N&gt;,
++        *              -&gt;  &lt;else expression&gt;
++        ==============================================</code></pre>
+@@ -1730 +1731 @@
+-<span class="tok-w">        </span><span class="tok-n">Result</span><span class="tok-w"> </span><span class="tok-p">:</span><span class="tok-o">=</span><span class="tok-w"> </span><span class="tok-n">choice</span><span class="tok-w"> </span><span class="tok-k">in</span>
++        Result := when
+@@ -1734 +1735 @@
+-<span class="tok-w">            </span><span class="tok-n">not</span><span class="tok-w"> </span><span class="tok-n">ki67</span><span class="tok-p">.</span><span class="tok-na">in_range</span><span class="tok-w"> </span><span class="tok-p">(</span><span class="tok-o">[</span><span class="tok-n">high</span><span class="tok-o">]</span><span class="tok-p">):</span><span class="tok-w">    </span><span class="tok-err">#</span><span class="tok-n">luminal_A</span><span class="tok-p">,</span>
++            not ki67.in_range ([high]) -&gt;  #luminal_A,
+@@ -1738 +1739 @@
+-<span class="tok-w">            </span><span class="tok-n">ki67</span><span class="tok-p">.</span><span class="tok-na">in_range</span><span class="tok-w"> </span><span class="tok-p">(</span><span class="tok-o">[</span><span class="tok-n">high</span><span class="tok-o">]</span><span class="tok-p">):</span><span class="tok-w">        </span><span class="tok-err">#</span><span class="tok-n">luminal_B_HER2_negative</span><span class="tok-p">,</span>
++            ki67.in_range ([high])     -&gt;  #luminal_B_HER2_negative,
+@@ -1741 +1742 @@
+-<span class="tok-w">            </span><span class="tok-n">her2_positive</span><span class="tok-p">:</span><span class="tok-w">                 </span><span class="tok-err">#</span><span class="tok-n">luminal_B_HER2_positive</span><span class="tok-p">,</span>
++            her2_positive              -&gt;  #luminal_B_HER2_positive,
+@@ -1746 +1747 @@
+-<span class="tok-w">            </span><span class="tok-n">ki67</span><span class="tok-p">.</span><span class="tok-na">in_range</span><span class="tok-w"> </span><span class="tok-p">(</span><span class="tok-o">[</span><span class="tok-n">high</span><span class="tok-o">]</span><span class="tok-p">):</span><span class="tok-w">        </span><span class="tok-err">#</span><span class="tok-n">HER2</span><span class="tok-p">,</span>
++            ki67.in_range ([high])     -&gt;  #HER2,
+@@ -1751 +1752 @@
+-<span class="tok-w">            </span><span class="tok-n">ki67</span><span class="tok-p">.</span><span class="tok-na">in_range</span><span class="tok-w"> </span><span class="tok-p">(</span><span class="tok-o">[</span><span class="tok-n">high</span><span class="tok-o">]</span><span class="tok-p">):</span><span class="tok-w">        </span><span class="tok-err">#</span><span class="tok-n">triple_negative</span><span class="tok-p">,</span>
++            ki67.in_range ([high])     -&gt;  #triple_negative,
+@@ -1753 +1754 @@
+-<span class="tok-w">            </span><span class="tok-o">*</span><span class="tok-p">:</span><span class="tok-w">                             </span><span class="tok-err">#</span><span class="tok-n">none</span>
++            *                          -&gt;  #none
+@@ -1764 +1765 @@
+-<span class="tok-w">        </span><span class="tok-n">Result</span><span class="tok-w"> </span><span class="tok-p">:</span><span class="tok-o">=</span><span class="tok-w"> </span><span class="tok-n">choice</span><span class="tok-w"> </span><span class="tok-k">in</span>
++        Result := when
+@@ -1766 +1767 @@
+-<span class="tok-w">            </span><span class="tok-n">expr1</span><span class="tok-p">:</span><span class="tok-w">    </span><span class="tok-m">2</span><span class="tok-p">,</span>
++            expr1 -&gt;  2,
+@@ -1768 +1769 @@
+-<span class="tok-w">            </span><span class="tok-o">*</span><span class="tok-p">:</span><span class="tok-w">        </span><span class="tok-m">0</span>
++            * -&gt;      0
+--- a/docs/EL/master06-decision_tables.adoc
++++ b/docs/EL/master06-decision_tables.adoc
+@@ -11,3 +11,4 @@
+-    choice in
+-        <condition_1>:  <expression_1>,
+-        <condition_2>:  <expression_2>,
++    when
++        ==============================================
++        <condition_1>  ->  <expression_1>,
++        <condition_2>  ->  <expression_2>,
+@@ -15,3 +16,3 @@
+-        <condition_N>:  <expression_N>,
+-        *:              <else expression>
+-    ;
++        <condition_N>  ->  <expression_N>,
++        *              ->  <else expression>
++        ==============================================
+@@ -27 +28 @@
+-        Result := choice in
++        Result := when
+@@ -31 +32 @@
+-            not ki67.in_range ([high]):    #luminal_A,
++            not ki67.in_range ([high]) ->  #luminal_A,
+@@ -35 +36 @@
+-            ki67.in_range ([high]):        #luminal_B_HER2_negative,
++            ki67.in_range ([high])     ->  #luminal_B_HER2_negative,
+@@ -38 +39 @@
+-            her2_positive:                 #luminal_B_HER2_positive,
++            her2_positive              ->  #luminal_B_HER2_positive,
+@@ -43 +44 @@
+-            ki67.in_range ([high]):        #HER2,
++            ki67.in_range ([high])     ->  #HER2,
+@@ -48 +49 @@
+-            ki67.in_range ([high]):        #triple_negative,
++            ki67.in_range ([high])     ->  #triple_negative,
+@@ -50 +51 @@
+-            *:                             #none
++            *                          ->  #none
+@@ -60 +61 @@
+-        Result := choice in
++        Result := when
+@@ -62 +63 @@
+-            expr1:    2,
++            expr1 ->  2,
+@@ -64 +65 @@
+-            *:        0
++            * ->      0

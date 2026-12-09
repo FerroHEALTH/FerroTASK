@@ -1,0 +1,40 @@
+Issue: #114
+Attribution: the text is (c) openEHR Foundation, licensed under CC BY-ND 3.0
+(https://creativecommons.org/licenses/by-nd/3.0/). This patch is a FerroTASK
+correction applied only to an unpublished build copy; it is not an openEHR
+publication.
+
+--- a/docs/EL.html
++++ b/docs/EL.html
+@@ -1383 +1383 @@
+-<th class="tableblock halign-center valign-top" colspan="3"><p class="tableblock">Arithmetic Operators - Numeric operands and result; descending precendence order</p></th>
++<th class="tableblock halign-center valign-top" colspan="3"><p class="tableblock">Arithmetic Operators - Numeric operands and result; <code>^</code> above <code>*</code>, <code>/</code> and <code>%</code>, above <code>+</code> and <code>-</code></p></th>
+@@ -1416 +1416 @@
+-<th class="tableblock halign-center valign-top" colspan="3"><p class="tableblock">Relational Operators - Numeric, Date/time operands and Boolean result; equal precedence</p></th>
++<th class="tableblock halign-center valign-top" colspan="3"><p class="tableblock">Relational Operators - Numeric, Date/time operands and Boolean result; <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code> and <code>&gt;=</code> above <code>=</code> and <code>!=</code></p></th>
+@@ -1449 +1449 @@
+-<th class="tableblock halign-center valign-top" colspan="3"><p class="tableblock">Logical Operators - Boolean operands and result; descending precendence order</p></th>
++<th class="tableblock halign-center valign-top" colspan="3"><p class="tableblock">Logical Operators - Boolean operands and result; <code>NOT</code> above every other operator, then <code>AND</code>, then <code>OR</code> and <code>XOR</code> at one level, then <code>IMPLIES</code></p></th>
+@@ -1608 +1608 @@
+-<p>All Boolean operators take Boolean operands and generate a Boolean result. The <code>not</code> operator can be applied as a prefix operator to all operators returning a Boolean result as well as a parenthesised Boolean expression.</p>
++<p>All Boolean operators take Boolean operands and generate a Boolean result. The <code>not</code> operator is a prefix operator on the single term after it: a Boolean value, reference or function call, or a parenthesised Boolean expression. It binds tighter than every other operator, so <code>not a = b</code> is <code>(not a) = b</code>, and the negation of an operator expression is written <code>not (a = b)</code>.</p>
+@@ -1614 +1614 @@
+-<p>The precedence of operators follows the order shown in the operator tables above. To change precedence, parentheses can be used in the fashion typical of most programming languages, as shown below.</p>
++<p>The precedence of operators follows the operator tables above, from highest to lowest: <code>not</code>; <code>^</code>; <code>*</code>, <code>/</code> and <code>%</code>; <code>+</code> and <code>-</code>; <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code> and <code>&gt;=</code>; <code>=</code> and <code>!=</code>; <code>and</code>; <code>or</code> and <code>xor</code>; <code>implies</code>; and the ternary <code>? :</code> lowest. <code>^</code> is right-associative and every other binary operator is left-associative. To change precedence, parentheses can be used in the fashion typical of most programming languages, as shown below.</p>
+--- a/docs/EL/master05-expressions.adoc
++++ b/docs/EL/master05-expressions.adoc
+@@ -37 +37 @@
+-3+^h|Arithmetic Operators - Numeric operands and result; descending precendence order
++3+^h|Arithmetic Operators - Numeric operands and result; `^` above `*`, `/` and `%`, above `+` and `-`
+@@ -46 +46 @@
+-3+^h|Relational Operators - Numeric, Date/time operands and Boolean result; equal precedence
++3+^h|Relational Operators - Numeric, Date/time operands and Boolean result; `<`, `\<=`, `>` and `>=` above `=` and `!=`
+@@ -55 +55 @@
+-3+^h|Logical Operators - Boolean operands and result; descending precendence order
++3+^h|Logical Operators - Boolean operands and result; `NOT` above every other operator, then `AND`, then `OR` and `XOR` at one level, then `IMPLIES`
+@@ -117 +117 @@
+-All Boolean operators take Boolean operands and generate a Boolean result. The `not` operator can be applied as a prefix operator to all operators returning a Boolean result as well as a parenthesised Boolean expression.
++All Boolean operators take Boolean operands and generate a Boolean result. The `not` operator is a prefix operator on the single term after it: a Boolean value, reference or function call, or a parenthesised Boolean expression. It binds tighter than every other operator, so `not a = b` is `(not a) = b`, and the negation of an operator expression is written `not (a = b)`.
+@@ -121 +121 @@
+-The precedence of operators follows the order shown in the operator tables above. To change precedence, parentheses can be used in the fashion typical of most programming languages, as shown below. 
++The precedence of operators follows the operator tables above, from highest to lowest: `not`; `^`; `*`, `/` and `%`; `+` and `-`; `<`, `\<=`, `>` and `>=`; `=` and `!=`; `and`; `or` and `xor`; `implies`; and the ternary `? :` lowest. `^` is right-associative and every other binary operator is left-associative. To change precedence, parentheses can be used in the fashion typical of most programming languages, as shown below. 

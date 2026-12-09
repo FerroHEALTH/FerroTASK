@@ -1,0 +1,42 @@
+Issue: #234
+Attribution: the text is (c) openEHR Foundation, licensed under CC BY-ND 3.0
+(https://creativecommons.org/licenses/by-nd/3.0/). This patch is a FerroTASK
+correction applied only to an unpublished build copy; it is not an openEHR
+publication.
+
+--- a/docs/EL.html
++++ b/docs/EL.html
+@@ -1014 +1014 @@
+-<p>A type may be directly referenced using the syntax <code>{TypeName}</code>. This has the effect of creating an anonymous variable whose value is a read-only instance of the type. This may be equivalently understood as the 'static view'. A type reference can be the scoper of any feature call that is to read-only and is:</p>
++<p>A type may be directly referenced by its name, <code>TypeName</code>, as the scoper of a feature, e.g. <code>TypeName.feature</code>. This has the effect of creating an anonymous variable whose value is a read-only instance of the type. This may be equivalently understood as the 'static view'. A type reference can be the scoper of any feature call that is to read-only and is:</p>
+@@ -1099 +1099 @@
+-<pre class="pygments highlight"><code data-lang="kotlin"><span></span>    {Env}.current_date                                || obtain today's date as a Iso8601_date
++<pre class="pygments highlight"><code data-lang="kotlin"><span></span>    Env.current_date                                  || obtain today's date as a Iso8601_date
+@@ -1102 +1102 @@
+-    {Statistical_evaluator}.max (blood_glucose_list)  || compute a maximum of Numerics
++    Statistical_evaluator.max (blood_glucose_list)    || compute a maximum of Numerics
+@@ -1104 +1104 @@
+-    {Locale}.language                                 || the primary language in the locale as a Coded_term</code></pre>
++    Locale.language                                   || the primary language in the locale as a Coded_term</code></pre>
+@@ -1363 +1363 @@
+-<p>This means that where the expression <code>100 - 5</code> is encountered in EL, what is really invoked is <code>{Integer}.<em>subtract</em>()</code>, specifically <code>100.<em>subtract</em>(5)</code>.</p>
++<p>This means that where the expression <code>100 - 5</code> is encountered in EL, what is really invoked is <code>Integer.<em>subtract</em>()</code>, specifically <code>100.<em>subtract</em>(5)</code>.</p>
+--- a/docs/EL/master04-terminal_entities.adoc
++++ b/docs/EL/master04-terminal_entities.adoc
+@@ -92 +92 @@
+-A type may be directly referenced using the syntax `{TypeName}`. This has the effect of creating an anonymous variable whose value is a read-only instance of the type. This may be equivalently understood as the 'static view'. A type reference can be the scoper of any feature call that is to read-only and is:
++A type may be directly referenced by its name, `TypeName`, as the scoper of a feature, e.g. `TypeName.feature`. This has the effect of creating an anonymous variable whose value is a read-only instance of the type. This may be equivalently understood as the 'static view'. A type reference can be the scoper of any feature call that is to read-only and is:
+@@ -154 +154 @@
+-    {Env}.current_date                                || obtain today's date as a Iso8601_date
++    Env.current_date                                  || obtain today's date as a Iso8601_date
+@@ -157 +157 @@
+-    {Statistical_evaluator}.max (blood_glucose_list)  || compute a maximum of Numerics
++    Statistical_evaluator.max (blood_glucose_list)    || compute a maximum of Numerics
+@@ -159 +159 @@
+-    {Locale}.language                                 || the primary language in the locale as a Coded_term
++    Locale.language                                   || the primary language in the locale as a Coded_term
+--- a/docs/EL/master05-expressions.adoc
++++ b/docs/EL/master05-expressions.adoc
+@@ -29 +29 @@
+-This means that where the expression `100 - 5` is encountered in EL, what is really invoked is `{Integer}._subtract_()`, specifically `100._subtract_(5)`.
++This means that where the expression `100 - 5` is encountered in EL, what is really invoked is `Integer._subtract_()`, specifically `100._subtract_(5)`.
