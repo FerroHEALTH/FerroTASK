@@ -82,7 +82,19 @@ exceptions = [
 multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
-deny = []
+# One TLS library (docs/architecture.md section 26.3): every connection is
+# rustls over the aws-lc-rs provider, which offers X25519MLKEM768 first, so
+# no crate may bring OpenSSL or native-tls with a different group order.
+# `ring` stays: testcontainers' default `ring` feature turns on rustls's ring
+# provider for bollard in the test harness, and the lock file lists it under
+# quinn-proto, reqwest's HTTP/3 path that no build enables; the server's
+# normal build holds no `ring` node, and the provider test of
+# app/ferrotask-server/tests/it/post_quantum.rs shows each client on aws-lc-rs.
+deny = [
+  { crate = "native-tls", reason = "a second TLS library; every connection is rustls over aws-lc-rs" },
+  { crate = "openssl", reason = "a second TLS library; every connection is rustls over aws-lc-rs" },
+  { crate = "openssl-sys", reason = "a second TLS library; every connection is rustls over aws-lc-rs" },
+]
 skip = []
 skip-tree = []
 

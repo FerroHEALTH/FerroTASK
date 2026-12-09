@@ -1156,6 +1156,7 @@ dependencies = [
  "ferrotask-store",
  "ferrotask-testkit",
  "rustix",
+ "rustls",
  "serde",
  "serde_json",
  "sqlx",

@@ -17,6 +17,12 @@
 #               last line `total <n>`. A corpus with no pass list has no badge.
 #   lanes       a workflow status badge for each lane once its workflow
 #               exists (the perf gate).
+#   post-quantum
+#               conformance/post-quantum.tsv, through the shared helper's
+#               badge_post_quantum: the safe uses of those a post-quantum
+#               standard covers. The gate also rewrites the table of
+#               docs/post-quantum.md from it, and fails when a file a row's
+#               location names is not in the tree.
 #   releases    the release badges once CHANGELOG.md holds a released section
 #               (changelog-released.sh holds each to its tag), and the
 #               crates.io and docs.rs badges of each publishable crate once
@@ -45,6 +51,8 @@ self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 readonly GRAMMAR="[--update | --check | --self-test]"
 readonly REPO=FerroHEALTH/FerroTASK
 readonly BADGES=conformance/badges
+readonly PQ_INVENTORY=conformance/post-quantum.tsv
+readonly PQ_PAGE=docs/post-quantum.md
 readonly ENDPOINT="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2F"
 
 # One standard per line: badge file, label, docs/VERSIONS.md row, logo, link.
@@ -148,6 +156,46 @@ published_crates() {
   return 0
 }
 
+# The markdown table of the post-quantum inventory.
+pq_table() {
+  printf '| Use | Algorithm | Safe | Post-quantum standard | Location |\n|---|---|---|---|---|\n'
+  awk -F'\t' '/^(#|$)/ { next } seen++ { printf "| %s | %s | %s | %s | `%s` |\n", $1, $2, $3, $4, $5 }' "$PQ_INVENTORY"
+}
+
+# The post-quantum page with its table, between its two markers, rewritten.
+pq_page() {
+  local table
+  if ! grep -qx '<!-- post-quantum table -->' "$PQ_PAGE" || ! grep -qx '<!-- end of the post-quantum table -->' "$PQ_PAGE"; then
+    echo "conformance: $PQ_PAGE has no post-quantum table markers" >&2
+    return 1
+  fi
+  table="$(pq_table)"
+  PQ_TABLE="$table" awk '
+    /^<!-- post-quantum table -->$/ { print; print ENVIRON["PQ_TABLE"]; skip = 1; next }
+    /^<!-- end of the post-quantum table -->$/ { skip = 0 }
+    !skip { print }
+  ' "$PQ_PAGE"
+}
+
+# Fails for each path a row of the post-quantum inventory names that the
+# tree does not hold; a location without a slash names a family crate.
+pq_locations() {
+  local failed=0 location rest item path
+  while IFS=$'\t' read -r _ _ _ _ location; do
+    rest="$location"
+    while [[ -n "$rest" ]]; do
+      item="${rest%%, *}"
+      if [[ "$rest" == *", "* ]]; then rest="${rest#*, }"; else rest=""; fi
+      path="${item%% (*}"
+      if [[ "$path" == */* && ! -e "$path" ]]; then
+        echo "conformance: $PQ_INVENTORY names $path, which the tree does not hold" >&2
+        failed=1
+      fi
+    done
+  done < <(awk '/^(#|$)/ { next } seen++' "$PQ_INVENTORY")
+  return "$failed"
+}
+
 # Writes every endpoint badge into the directory $1.
 write_badges() {
   local out="$1" entry file label row logo link corpus list passed total version
@@ -170,6 +218,9 @@ write_badges() {
     fi
     endpoint "$label" "$passed / $total" "$(badge_count_color "$passed" "$total")" "$logo" > "$out/$corpus.json" || return 1
   done
+  if [[ -f "$PQ_INVENTORY" ]]; then
+    badge_post_quantum "$PQ_INVENTORY" > "$out/post-quantum.json" || return 1
+  fi
 }
 
 # The README block with its markers, from the badges in $1.
@@ -231,6 +282,9 @@ render_block() {
   echo '**Security and compliance**<br>'
   echo '[![EHDS](https://img.shields.io/badge/EHDS-design%20record-blue?logo=europeanunion&labelColor=003399&logoColor=FFCC00)](docs/architecture.md#133-ehds)'
   echo '[![CRA](https://img.shields.io/badge/CRA-design%20record-blue?logo=europeanunion&labelColor=003399&logoColor=FFCC00)](docs/architecture.md#136-cra-and-the-dutch-standards)'
+  if [[ -f "$out/post-quantum.json" ]]; then
+    echo "[![Post-quantum safe uses](${ENDPOINT}post-quantum.json)]($PQ_PAGE)"
+  fi
   echo '<!-- badges:end -->'
 }
 
@@ -254,13 +308,24 @@ run() {
   write_badges "$work/badges" || { rm -rf "$work"; return 1; }
   render_block "$work/badges" > "$work/block.md"
   readme_with "$work/block.md" > "$work/README.md"
+  if [[ -f "$PQ_INVENTORY" ]]; then
+    pq_page > "$work/post-quantum.md" || { rm -rf "$work"; return 1; }
+    pq_locations || status=1
+  fi
   if [[ "$mode" == update ]]; then
     rm -rf "$BADGES"
     mkdir -p "$BADGES"
     cp "$work/badges/"*.json "$BADGES/"
     cp "$work/README.md" README.md
+    if [[ -f "$work/post-quantum.md" ]]; then
+      cp "$work/post-quantum.md" "$PQ_PAGE"
+    fi
     echo "conformance: wrote $BADGES and the README block"
   else
+    if [[ -f "$work/post-quantum.md" ]] && ! cmp -s "$work/post-quantum.md" "$PQ_PAGE"; then
+      echo "conformance: the table of $PQ_PAGE differs from $PQ_INVENTORY; run $0 --update" >&2
+      status=1
+    fi
     for file in "$work/badges/"*.json; do
       cmp -s "$file" "$BADGES/$(basename "$file")" || {
         echo "conformance: $BADGES/$(basename "$file") differs from what its source implies; run $0 --update" >&2
@@ -378,6 +443,39 @@ self_test() {
       failed=1
     }
   done
+  mkdir -p "$d/app"
+  : > "$d/app/listener.rs"
+  # shellcheck disable=SC2154 # badge-logos/logo.sh sets it
+  printf '%s\n' "$badge_post_quantum_header" \
+    $'listener\tX25519MLKEM768\tyes\tRFC 10024\tapp/listener.rs, ferrohealth-server tls' \
+    $'database\tX25519\tno\tRFC 10024\tapp/listener.rs (store)' > "$d/conformance/post-quantum.tsv"
+  printf '# PQ\n\n<!-- post-quantum table -->\n<!-- end of the post-quantum table -->\n\nAfter.\n' > "$d/docs/post-quantum.md"
+  expect 1 "$d" check "a new post-quantum inventory" || failed=1
+  expect 0 "$d" update "the update after the inventory" || failed=1
+  expect 0 "$d" check "the rendered inventory" || failed=1
+  grep -q '"message":"1/2"' "$d/conformance/badges/post-quantum.json" || {
+    echo "conformance: self-test FAILED: the post-quantum badge does not read 1/2" >&2
+    failed=1
+  }
+  grep -q '^| listener | X25519MLKEM768 | yes |' "$d/docs/post-quantum.md" || {
+    echo "conformance: self-test FAILED: the inventory table is not written" >&2
+    failed=1
+  }
+  grep -qF 'post-quantum.json)](docs/post-quantum.md)' "$d/README.md" || {
+    echo "conformance: self-test FAILED: the README carries no post-quantum badge" >&2
+    failed=1
+  }
+  sed -i.bak 's/^| database | X25519 | no |/| database | X25519 | yes |/' "$d/docs/post-quantum.md"
+  expect 1 "$d" check "a table edited by hand" || failed=1
+  expect 0 "$d" update "the update after the hand edit" || failed=1
+  printf '%s\n' $'export\tX25519\tno\tRFC 10024\tapp/gone.rs' >> "$d/conformance/post-quantum.tsv"
+  expect 1 "$d" update "a location the tree does not hold" || failed=1
+  sed -i.bak '$d' "$d/conformance/post-quantum.tsv"
+  printf '%s\n' $'export\tX25519\tmaybe\tRFC 10024\tapp/listener.rs' >> "$d/conformance/post-quantum.tsv"
+  expect 1 "$d" update "a safe column that is neither yes nor no" || failed=1
+  sed -i.bak '$d' "$d/conformance/post-quantum.tsv"
+  expect 0 "$d" update "the update after the inventory is whole" || failed=1
+  badge_post_quantum_self_test || failed=1
   badge_logo_readme "$d/README.md" || failed=1
   badge_render_check "$d/README.md" || failed=1
   rm -rf "$work"
