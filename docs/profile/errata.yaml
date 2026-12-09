@@ -620,18 +620,28 @@ entries:
       number of terminologies. The text does not say how a terminology id
       becomes a code system, whether is_a against a ref-set or a query
       means subsumption or membership, how several codes or terminologies
-      combine, or what a value coded in a terminology the gt-code does not
-      bind gives.
+      combine, what a value coded in a terminology the gt-code does not
+      bind gives, what a value under an unmapped terminology id gives, or
+      where an is_a in a data-binding predicate is evaluated.
     behaviour: >-
       A configured, versioned mapping turns each terminology id into a FHIR
-      system URI, and an unmapped id that an is_a reaches is refused at
-      load. A code, in namespace and code form or as a code URI under a
+      system URI, and an unmapped binding id that an is_a reaches is
+      refused at load. The shipped defaults take the spellings the corpus
+      and the GDL2 examples use: SNOMED-CT, SNOMED CT and SNOMED_CT for
+      http://snomed.info/sct, ICD10 and ICD-10 for
+      http://hl7.org/fhir/sid/icd-10, LOINC and ATC. A code, in namespace and code form or as a code URI under a
       configured prefix, is read as subsumption or equivalence through
       CodeSystem/$subsumes. A ref-set, a query or a value set URI is read
       as membership through ValueSet/$validate-code. Only the bindings in
       the value's own system apply, and any code answering true makes the
       test true. A value in another terminology gives unknown, never false
-      and never an error.
+      and never an error. A CDR value under an unmapped terminology id gives
+      unknown too, counted in a metric and named with its id in the
+      decision record. An is_a predicate of a data binding is never
+      compiled into AQL: the engine tests each entry the AQL read, keeps it
+      when true, drops it when false, makes the bound variable unknown for
+      the evaluation when unknown, and fails the evaluation with a typed
+      error when a call fails.
     tests: ["pending:#47"]
     implemented_by: 47
 
