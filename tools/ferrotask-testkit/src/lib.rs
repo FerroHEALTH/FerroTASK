@@ -8,15 +8,16 @@
 //! `FERROTASK_E2E` gate, each image pinned by digest and every database
 //! reached over TLS with the server verified; [`tls`] makes the throwaway
 //! certificate authority they serve under; [`pins`] reads the container
-//! image rows of `docs/VERSIONS.md`. The fixture CDR adapter
-//! (`docs/architecture.md` section 9.1), the corpus runners (section 14) and
-//! the clock sidecars join this crate as modules of their own with the
-//! issues that build them.
+//! image rows of `docs/VERSIONS.md`; [`clock`] reads the clock sidecar that
+//! fixes the instant and zone of a corpus case. The fixture CDR adapter
+//! (`docs/architecture.md` section 9.1) and the corpus runners (section 14)
+//! join this crate as modules of their own with the issues that build them.
 //!
 //! No specification governs the test topology: our own design, after
 //! FerroPIX's and FerroBRIDGE's testkits.
 #![doc(test(attr(deny(warnings))))]
 
+pub mod clock;
 pub mod containers;
 pub mod pins;
 pub mod tls;

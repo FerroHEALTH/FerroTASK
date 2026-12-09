@@ -1,0 +1,4 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+instant = "2019-06-06T00:00:00+01:00"
+zone = "Etc/GMT-1"

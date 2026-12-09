@@ -57,6 +57,12 @@ tempfile = "3.27.0"
 # The containers the testkit starts behind the end-to-end gate.
 testcontainers = "0.28.0"
 thiserror = "2.0.21"
+# The one time library: the engine's injected clock and the GDL2
+# `$currentDateTime` (docs/architecture.md section 6.6), with no time zone
+# read from the host. Verified against crates.io on 2026-12-09.
+jiff = { version = "1.1.1", default-features = false, features = ["std"] }
+# The testkit's clock sidecars. Verified against crates.io on 2026-12-09.
+toml = { version = "1.2.3", default-features = false, features = ["std", "parse", "serde"] }
 tokio = { version = "1.54.1", default-features = false }
 
 # The reliability bar (no specification governs it: our own design), the
