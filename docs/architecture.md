@@ -467,7 +467,10 @@ Its own §4.3.3 examples write `/ 10.0` and `* 0.2119377108760385200000000`,
 and 257 of the 1151 corpus guideline files (6.2.1) write a decimal literal
 outside a string, a label, a code and a quantity constant (errata entry
 ERR-GDL2-009). FerroTASK's grammar accepts a decimal real literal (digits,
-a point, digits) and reads it as an exact decimal. The compiler converts it
+a point, digits, and an optional exponent of `E` or `e`, an optional sign
+and digits) and reads it as an exact decimal. Two of the 257 write the
+exponent form: `2.72399E-4` in `Progesterone_to_Estrogen_Ratio.v1` and
+`1.0E-6` in `Urinary_Protein_Excretion_Estimation.v1`. The compiler converts it
 once to the nearest binary64 value, ties to even, the number type of 6.6,
 so no literal is rounded twice. The tree holds it as a `REAL_CONSTANT`, a
 `CONSTANT` subtype that FerroHEALTH's GDL2 BMM schema (4.1) adds as the
@@ -504,28 +507,78 @@ execution model, the decision is reopened.
 ### 5.4 Terminology
 
 GDL2 `is_a` and `!is_a` test a value against what a guideline binds in
-`term_bindings`. A binding may reference "terms, ontology concepts, or
-terminology subsets / ref-sets" (GDL2 §5.4.2, `TERMINOLOGY.term_bindings`),
-and `term_binding()` returns "usually a formal query expression". The
-compiler classifies each binding an `is_a` reaches at load (6.8), and the
-deployment's FHIR terminology server answers each kind by the operation
-that fits it (FHIR R4 terminology module), with no code system embedded
-(the family's terminology rule):
+`term_bindings`, a two-level table keyed first by terminology id and then
+by gt-code (GDL2 §5.4.2, `TERMINOLOGY.term_bindings`). Its entries
+reference "either terms, ontology concepts, or terminology subsets /
+ref-sets", and each `TERM_BINDING` holds a list of external codes,
+"typically parsed in either URI form or openEHR standard form namespace
+'::' code" (§5.4.2, `TERM_BINDING.bindings`). GDL2 §3.3 asks that a term
+bind to a concept "in one or several external reference terminologies",
+to multiple concepts, and to ref-sets. `OPERATOR_KIND` defines `IS_A` only
+as the "Subsumption operator" (§5.3.2.5). Nothing says how a binding
+becomes a terminology query, which bindings apply to a value, or what a
+value in another terminology gives (errata entry ERR-GDL2-016). The rules
+below are FerroTASK's own design. The deployment's FHIR terminology server
+answers every query through the FHIR R4 terminology module, with no code
+system embedded (the family's terminology rule).
 
-- **A code** (`LOINC::6301-6`): `CodeSystem/$subsumes` with the
-  bound code as `codeA` and the value as `codeB`. `subsumes` and
-  `equivalent` are true, `subsumed-by` and `not-subsumed` false.
-- **A ref-set or a value set**, named by its canonical URI (a FHIR
-  `ValueSet` URL, or a SNOMED CT implicit value set such as
-  `http://snomed.info/sct?fhir_vs=refset/<id>`): `ValueSet/$validate-code`
-  of the value against that value set, its `result` the answer.
-- **A query expression** (for example SNOMED CT ECL): `ValueSet/$validate-code`
-  against the implicit value set its URI defines
-  (`http://snomed.info/sct?fhir_vs=ecl/<expression>`, FHIR R4 "Using
-  SNOMED CT with HL7 Standards", implicit value sets), where the server
-  supports it.
-- **Anything else**, a binding of no kind above, is refused at load with
-  the binding and its JSON path.
+**Terminology ids.** An openEHR terminology id maps to a FHIR code system
+URI through a configured, versioned mapping (`[terminology] systems`). The
+shipped defaults come from the FHIR R4 code system registry
+(terminologies-systems.html, and icd.html for ICD-10):
+
+| openEHR terminology id | FHIR system URI |
+|---|---|
+| `SNOMED CT` (the corpus), `SNOMED_CT` (the GDL2 §5.4.2 example) | `http://snomed.info/sct` |
+| `LOINC` | `http://loinc.org` |
+| `ICD10` (the GDL2 §2 example) | `http://hl7.org/fhir/sid/icd-10` |
+| `ATC` | `http://www.whocc.no/atc` |
+
+The R4 registry names no URI for NPU, which ten corpus guidelines bind, so
+a deployment that runs them configures NPU's URI itself. The compiler
+resolves each terminology id that holds a binding an `is_a` reaches, and
+refuses at load an id the mapping does not name, with the id and its JSON
+path. A terminology id whose bindings no `is_a` reads makes no query and
+needs no mapping. The compiled program and every decision record carry the
+mapping version. A new mapping version that changes a URI an artefact
+resolves is a changed program, refused until it is compiled and approved
+again, as a changed OPT is (6.8).
+
+**Each code by its form.** The compiler classifies each code of a binding
+at load:
+
+- **A code** in the `namespace::code` form (`LOINC::6301-6`), its system
+  the mapped URI of the namespace; or a code URI, one that starts with a
+  code URI prefix the mapping configures for the binding's terminology,
+  such as the `http://who.int/icd10/id/` of the GDL2 §2 example, the code
+  being the rest. A code is a code binding: `CodeSystem/$subsumes` with
+  the bound code as `codeA` and the value as `codeB`, both in the code's
+  system. `subsumes` and `equivalent` are true, `subsumed-by` and
+  `not-subsumed` false.
+- **An implicit value set** of the system, such as a SNOMED CT ref-set
+  (`http://snomed.info/sct?fhir_vs=refset/<id>`) or an ECL expression
+  (`http://snomed.info/sct?fhir_vs=ecl/<expression>`, FHIR R4 "Using SNOMED
+  CT with HL7 Standards", implicit value sets): `ValueSet/$validate-code`
+  of the value against it, its `result` the answer.
+- **Any other URI**, taken as the canonical URL of a `ValueSet`: checked at
+  load with `ValueSet/$expand` and `count` 0, refused when the server knows
+  no such value set, and answered by `ValueSet/$validate-code` as above.
+- **Anything else** is refused at load with the binding and its JSON path.
+
+**Which bindings apply.** A value is tested only against the bindings of
+the gt-code whose terminology maps to the value's own system, the mapped
+URI of the value's `defining_code.terminology_id`. Within those, `is_a` is
+true when any code answers true, and false when every code answers false.
+A failed call, with no code answering true, is a typed evaluation failure.
+
+**A value in another terminology.** A value whose system has no binding
+under the gt-code, such as a LOINC-coded analyte against the NPU-only
+`CKID_U25_EGFR.v0.1.0`, gives unknown (6.3), never false and never an
+error. `!is_a` of unknown is unknown, so the rule does not fire and the
+trace names the terminology that had no binding. Translating such a value
+through `ConceptMap/$translate` is a stated option a deployment may turn on
+(`[terminology] translate`); it is off by default, and FerroTASK does not
+translate unless it is configured.
 
 `local::` codes resolve inside the artefact's own terminology. A server
 that does not support the operation or the value set, and a call that
@@ -534,9 +587,8 @@ fails, give a typed evaluation failure carrying the server's status and
 client is the family's `ferrobridge-term` crate, which carries
 `CodeSystem/$subsumes`, answered as a typed `SubsumesOutcome`, and
 `ValueSet/$validate-code` with a value set named by canonical URL
-(`Client::validate_code`), beside `$lookup` and `$translate` (Q5,
-settled). The classification and the mapping of answers are our own
-design.
+(`Client::validate_code`), `ValueSet/$expand` with `count`
+(`Client::expand`), `$lookup` and `$translate` (Q5, settled).
 
 ## 6. GDL2 evaluation
 
@@ -1185,14 +1237,15 @@ start under an advisory lock.
 | `history_anchor` | one signed checkpoint per deleted segment: instance, the range of deleted sequence numbers, the chain head hash at the cut, the signing key id, the signature | insert only, by the signer role (8.5) |
 | `head_checkpoint` | each signed aggregate head of 8.5: the time, every active chain's head as a leaf, the Merkle root, the previous root, the signing key id, the signature | insert only, by the signer role (8.5) |
 | `restore_epoch` | each signed restore epoch of 8.5: the restore point, the root of the restored heads, the checkpoint it falls behind, the checkpoints it supersedes, the previous published head it chains to, the lost window, the lost instances, the signing key id, the signature | insert only, by the signer role (8.5) |
-| `lookup_key` | one row: the id of the current lookup key (8.5) | changed only by `keys rotate-lookup`, under the journal lock (25.9) |
-| `subject_key` | one pseudonymisation key per EHR: a random key id, an HMAC index of the EHR id under the lookup key with that lookup key's id, the EHR id encrypted under the row's own key, and the key wrapped under the key-encryption key held outside the store (8.5) | insert by the application role under the journal lock, after a search under every retained lookup key finds no row for the EHR; index re-written only by a lookup-key rotation (25.9); deleted only by the privacy role's erasure (8.5) |
+| `lookup_key` | one row: the id of the current lookup key (8.5) | changed only by `keys rotate-lookup`, under the subject-key lock in exclusive mode (8.5, 25.9) |
+| `subject_key` | one pseudonymisation key per EHR: a random key id, an HMAC index of the EHR id under the lookup key with that lookup key's id, the EHR id encrypted under the row's own key, and the key wrapped under the key-encryption key held outside the store (8.5) | insert by the application role under its per-subject lock (8.5), after a search under every retained lookup key finds no row for the EHR; index re-written only by a lookup-key rotation (25.9); deleted only by the privacy role's erasure (8.5) |
 | `erasure_request` | pending erasures: the HMAC index, the origin (a privacy-role request, a confirmed candidate, or a CDR `erase` event), the time | insert by the application and privacy roles; drained by the privacy role (8.5) |
 | `erasure_candidate` | EHRs the daily reconciliation found `deleted` or `unknown` on the CDR's existence check: the HMAC index, the existence status read, the CDR's deletion time and audit reference where it gave them, the time, and the privacy role's decision (confirmed or dismissed, by whom, when, why, and the CDR reference a confirm cites) | insert and decision only by the privacy role (8.5) |
 | `user_mapping` | the CDS Hooks user mapping of section 11.3: client `iss`, `context.userId`, CDR subject, who set the row and when | versioned rows; every change audited |
 | `halt` | the per-artefact and global halt switches of section 25.10, with who set them, when and why | append only; the current state is the latest row |
-| `safe_mode` | the safe mode of section 25.1: entered or lifted, the journal sequence of the entry that did it, who lifted it and when | append only; the current state is the latest row, and only a lift entry ends it |
-| `journal_head` | one row: the sequence number and hash of the newest journal entry (8.5) whose change the store holds | updated in the same transaction as each control-plane change |
+| `safe_mode` | the safe mode of section 25.1: entered or lifted, the journal sequence of the entry that did it, for an entry the replay window (the store's `journal_head` and the sink's highest sequence when it was entered), who lifted it and when | append only; the current state is the latest row, and only a lift entry ends it |
+| `journal_head` | one row: the sequence number and hash of the newest journal entry the store has committed (8.5), and the store's cluster identity at that commit | updated in the same transaction as each control-plane change |
+| `journal_outbox` | one row per control-plane journal entry (8.5): the gap-free sequence number, the previous entry's hash, the cluster identity, the entry signed by the acting role, and when the publisher appended it to the sink | insert by the role making the change, in the change's own transaction; the published mark set only by the application role's publisher |
 | `commit_point` | the intent and outcome of each engine commit (section 9.4), its state (`intent`, `committed`, `commit pending`, `held`, `discarded`) and, for a refusal, the CDR status, the typed refusal class and the request id, never the CDR's error body | sections 9.4 and 25.10 |
 | `worklist_item` | the worklist index of section 7.7: the item key (plan instance, task definition id), task path or decision record, role, state | rebuilt from runtime state, with each priority re-attached from `worklist_priority` |
 | `worklist_priority` | each `worklist_priority` value of section 10.1: the item key, the value (none for a reset or a contest), whether the row pins the item (section 10.2), the artefact hash, the decision record id, `computed_at` | append only, by the application role: a value only under an A2b grant, and a reset, a contest, a reviewer's outcome or a pin clear with or without one; the current value is the latest row per item key |
@@ -1211,8 +1264,9 @@ The control-plane tables are `artefact`, `approval`, `automation_grant`,
 `deployment`, `user_mapping`, `halt`, `safe_mode`, `erasure_request`, the
 decisions on `erasure_candidate`, and the `worklist_priority` rows that are
 no computed value (a reset, a contest, a reviewer's outcome, a pin clear).
-Every change to them is also written to the control-plane journal of
-section 8.5, and each row names its journal entry.
+Every change to them writes its entry of the control-plane journal of
+section 8.5 into `journal_outbox` in the same transaction, and each row
+names its journal entry.
 
 **Retention.** Retention is configured per table group, and within the
 history and decision records per artefact kind (GDL2 or TP) and per data
@@ -1333,17 +1387,18 @@ cannot do another's work:
 
 | Role | Runs as | Holds |
 |---|---|---|
-| application | `ferrotask serve` and `ferrotask keys rotate-lookup` | exactly: `SELECT` and `INSERT` on `artefact`, `template`, `compiled_program`, `approval`, `automation_grant`, `deployment`, `user_mapping`, `halt`, `safe_mode`, `history`, `subject_key` and `worklist_priority`; `UPDATE` of the index and lookup key id columns of `subject_key`, for a lookup-key rotation; `SELECT` and `UPDATE` on `journal_head` and `lookup_key`; `EXECUTE` on `pg_control_system()`; `SELECT`, `INSERT` and `UPDATE` on `plan_instance`, `task_state`, `commit_point` and `feed_position`; `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `timer`, `subscription` and `worklist_item`; `SELECT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; `INSERT` on `erasure_request`; nothing on `erasure_candidate`; the key-encryption key, the lookup keys, the digest keys of section 8.4, the user-assertion key of section 11.3 and the application journal key; append and read access to the published-head sink, and no delete |
-| signer | `ferrotask anchor sign` (a scheduled job), `ferrotask restore-anchor` and `restore-anchor --lost-instances` | the anchor signing key, outside the store; `SELECT` on `history`; `SELECT` and `INSERT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; `SELECT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `EXECUTE` on `pg_control_system()`; the signer journal key; append and read access to the published-head sink, and no delete; nothing else |
+| application | `ferrotask serve` and `ferrotask keys rotate-lookup` | exactly: `SELECT` and `INSERT` on `artefact`, `template`, `compiled_program`, `approval`, `automation_grant`, `deployment`, `user_mapping`, `halt`, `safe_mode`, `history`, `subject_key` and `worklist_priority`; `UPDATE` of the index and lookup key id columns of `subject_key`, for a lookup-key rotation; `SELECT` and `UPDATE` on `journal_head` and `lookup_key`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published mark; `EXECUTE` on `pg_control_system()`; `SELECT`, `INSERT` and `UPDATE` on `plan_instance`, `task_state`, `commit_point` and `feed_position`; `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `timer`, `subscription` and `worklist_item`; `SELECT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; `INSERT` on `erasure_request`; nothing on `erasure_candidate`; the key-encryption key, the lookup keys, the digest keys of section 8.4, the user-assertion key of section 11.3 and the application journal key; append and read access to the published-head sink, and no delete |
+| signer | `ferrotask anchor sign` (a scheduled job), `ferrotask restore-anchor` and `restore-anchor --lost-instances` | the anchor signing key, outside the store; `SELECT` on `history`; `SELECT` and `INSERT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; `SELECT` and `INSERT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `INSERT` on `journal_outbox`; `EXECUTE` on `pg_control_system()`; the signer journal key; append and read access to the published-head sink, and no delete; nothing else |
 | retention | `ferrotask retention run`, a scheduled job | `SELECT` on `history_anchor`; `SELECT` and `DELETE` on `history` under the row-level policy below; no key and no `INSERT` on any anchor table |
-| privacy | `ferrotask erasure run` (`--ehr <id>` and `--pending`), `erasure reconcile`, `erasure confirm`, `erasure dismiss` and `erasure replay`, run by the customer's privacy role | exactly: `SELECT` on `subject_key`, `plan_instance` and `history`; `DELETE` on `subject_key`; `UPDATE` of the state column of `plan_instance`, to abandon instances; `DELETE` on `task_state`, `timer`, `commit_point`, `subscription`, `worklist_item` and `worklist_priority`, each limited by a row-level policy to the instances of the subject being erased; `SELECT`, `INSERT` and `DELETE` on `erasure_request`; `SELECT`, `INSERT` and `UPDATE` of the decision on `erasure_candidate`; `INSERT` on `history`; `SELECT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `EXECUTE` on `pg_control_system()`; the lookup keys; the key-encryption key, used only by `erasure reconcile`; the privacy journal key, with append and read access to the published-head sink and no delete; and its own CDR client credentials holding only the CDR's existence-check scope |
+| privacy | `ferrotask erasure run` (`--ehr <id>` and `--pending`), `erasure reconcile`, `erasure confirm`, `erasure dismiss` and `erasure replay`, run by the customer's privacy role | exactly: `SELECT` on `subject_key`, `plan_instance` and `history`; `DELETE` on `subject_key`; `UPDATE` of the state column of `plan_instance`, to abandon instances; `DELETE` on `task_state`, `timer`, `commit_point`, `subscription`, `worklist_item` and `worklist_priority`, each limited by a row-level policy to the instances of the subject being erased; `SELECT`, `INSERT` and `DELETE` on `erasure_request`; `SELECT`, `INSERT` and `UPDATE` of the decision on `erasure_candidate`; `INSERT` on `history`; `SELECT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `INSERT` on `journal_outbox`; `EXECUTE` on `pg_control_system()`; the lookup keys; the key-encryption key, used only by `erasure reconcile`; the privacy journal key, with read access to the published-head sink and no append or delete; and its own CDR client credentials holding only the CDR's existence-check scope |
 
 The signer reads `history` because it builds each anchor and each checkpoint
 from the chain rows, and because the row-level policy checks its inserts
 against them. The application, privacy and signer roles read and update
-`journal_head`, read `safe_mode` and execute `pg_control_system()` because
-each appends journal entries and runs the start check below; none reads
-another role's tables for it. The retention role reads `history_anchor` because its delete
+`journal_head`, insert into `journal_outbox`, read `safe_mode` and execute
+`pg_control_system()` because each commits journal entries and runs the
+check below; none reads another role's tables for it. The signer inserts
+into `safe_mode` because a restore epoch enters safe mode (below). The retention role reads `history_anchor` because its delete
 policy tests each row against an anchor.
 
 **Segments and signed anchors.** History is deleted in whole segments only.
@@ -1396,9 +1451,9 @@ journal key of the role allowed to make it:
 
 | Role and key | Entry types |
 |---|---|
-| application | each artefact upload, with its canonical bytes and the hashes of the OPTs it compiled against; each approval and retirement; each grant enabled or withdrawn; each halt and its release, the global halt included; safe mode entered and its lift; each `deployment` change; each `user_mapping` proposal and approval; each erasure request from a CDR `erase` event; each `worklist_priority` reset, pin clear, contest and reviewer's outcome, and each reviewer's outcome on a contested score; a void of an application entry |
-| privacy | each privacy-role erasure request; each confirmation and dismissal of a candidate; the completion of `erasure replay`; a void of a privacy entry |
-| signer | each restore epoch and its lost-instance record (below); a void of a signer entry |
+| application | each artefact upload, with its canonical bytes and the hashes of the OPTs it compiled against; each approval and retirement; each grant enabled or withdrawn; each halt and its release, the global halt included; safe mode entered and its lift; each `deployment` change; each `user_mapping` proposal and approval; each erasure request from a CDR `erase` event; each `worklist_priority` reset, pin clear, contest and reviewer's outcome, and each reviewer's outcome on a contested score |
+| privacy | each privacy-role erasure request; each confirmation and dismissal of a candidate; the completion of `erasure replay` |
+| signer | each restore epoch, which enters safe mode when it is not yet set, and its lost-instance record (below) |
 
 The three journal keys are Ed25519 keys distinct from each other and from
 the anchor key. A replay refuses an entry signed under any other role's
@@ -1408,75 +1463,114 @@ halt release. An entry carries ids and HMAC indexes, never a clinical value
 or an EHR id. A contest entry carries the statement as ciphertext under the
 EHR's key (below), so an erasure shreds it in the journal too.
 
-**Order.** Every control-plane change, in every role and on every replica,
-takes one PostgreSQL transaction-level advisory lock
-(`pg_advisory_xact_lock`) at the start of its transaction. Under the lock,
-outside safe mode, it first runs the comparison of the start check below:
-an orphan above `journal_head` is voided before anything else, and any
-other difference refuses the change. `restore-anchor` is the one append
-made on a store behind the sink, and it moves no `journal_head`. The
-change then appends the entry with the sequence number after the sink's
-highest, the previous entry's hash, the store's cluster identity and its
-signature. It then writes the change and the new `journal_head`, and
-commits, which releases the lock. The cluster identity is the
-`system_identifier` of `pg_control_system()` and the timeline of the
-current WAL file
+**The outbox.** Every control-plane change, in every role and on every
+replica, is one PostgreSQL transaction that writes the row change, a
+`journal_outbox` row and the new `journal_head`. The outbox row carries the
+next sequence number, the previous entry's hash, the store's cluster
+identity and the entry, signed with the acting role's own journal key
+inside that role's process before the commit. The sequence comes from one
+transaction-level advisory lock (`pg_advisory_xact_lock`), taken before the
+transaction reads `journal_head`. That lock is the sequence allocator and
+nothing else, and the commit releases it. Sequence numbers are therefore
+gap-free, and journal order is commit order. A transaction that fails
+leaves no row and no entry, and a failed outbox write refuses the change.
+The cluster identity is the `system_identifier` of `pg_control_system()`
+and the timeline of the current WAL file
 (`pg_split_walfile_name(pg_walfile_name(pg_current_wal_lsn()))`).
-Sequence numbers are gap-free, and journal order is commit order. In safe
-mode, until the replay of section 25.1, `journal_head` stays where the
-restore left it. A failed append refuses the change. If the transaction
-fails after the append while the role still holds the lock, it voids the
-entry at once. If the backend or its connection is lost, PostgreSQL
-releases the lock with the transaction, and the next append on any
-replica finds the orphan. It is voided before that append, or the append
-is refused until the role that made it voids it (below). An orphan
-therefore never has an entry above it, and a replay never meets one
-unvoided.
 
-**The start check.** At every start, before every append outside safe mode,
-and on every scheduler tick of the server, the role takes the same lock and
-compares the store's `journal_head` with the sink's highest sequence. Holding the lock, it never
-sees another writer's entry in flight. Level means no change was lost. A
-store behind the sink is one of two cases:
+**The publisher.** Every server replica runs a publisher. It takes a
+second advisory lock, the sink lock, so one replica appends at a time. It
+reads the unpublished outbox rows in sequence order, appends each to the
+sink and marks it published. It runs right after each control-plane commit
+on its replica and every 2 seconds (`[journal] publish_interval`). The sink
+therefore holds only committed changes, and while it can be written it
+lags the store by at most that interval. Before each append the publisher
+reads the sink's highest entry:
 
-- **A crash.** The `safe_mode` row is unset and the newest entry names
-  the store's current cluster identity. No published head is missing, and
-  exactly one entry, the orphan, lies above the store's head, and it is no
-  restore epoch. Its transaction never committed. A void must carry the
-  key of the role that made the entry, so the server voids an application
-  orphan wherever it finds one, and a privacy or signer command voids its
-  own before it does anything else. Under the lock the void moves
-  `journal_head` to the void. Until a privacy or signer orphan is voided,
-  every other append is refused, the server accepts no control-plane
-  change and reports it in the health document, and a privacy or signer
-  command that finds an application orphan waits for the server's next
-  tick.
-- **A restore.** Anything else. A point-in-time recovery starts a new
-  PostgreSQL timeline, so the identity differs. A standby promotion does
-  too, and treating it as a restore is right, since asynchronous
-  replication can lose commits. The server enters safe mode at its start
-  (section 25.1). A privacy or signer command other than `restore-anchor`
-  refuses to run until safe mode is set, and runs only its own recovery
-  step until step 2 of section 25.1 has replayed the journal.
+- one sequence below the row, with the hash the row names: the normal
+  case, and it appends;
+- the row's own entry: an earlier publish ended before its mark, so it
+  marks the row and appends nothing;
+- anything else: a fork, and the replica enters safe mode (below).
 
-A point-in-time recovery runs archive recovery and so changes the
-identity. A file-system snapshot, or a base backup recovered without
-archive recovery, keeps both the `system_identifier` set at `initdb` and
-the timeline, so the identity alone does not show it. The check still
-catches it: a store behind the sink by anything other than exactly one
-orphan, or with a published head missing, is a restore. The one case left,
-a snapshot with exactly one entry after it, is closed by the procedure:
-after every restore the operator runs `ferrotask restore-anchor` before the
-server serves (section 25.1), and its restore epoch entry above the head
-makes the check a restore. Our own design: a false restore only enters
-safe mode, which a human lifts. A store restore rolls the journal back no
-more than the published heads, so section 25.1 replays every change of the
-lost window from it, by sequence, above the store's `journal_head`.
+A privacy or signer command commits its entry through the outbox and
+appends no journal entry itself; the server publishes it. While the sink
+cannot be written, the server retries, reports the backlog in its health
+document and refuses every control-plane change except a halt and a safe
+mode entry. The unpublished backlog therefore stays within one interval
+plus the halts made during the outage. No entry reaches the sink without
+its store commit, so the journal has no orphan and needs no void. Our own
+design.
+
+**The check.** At every start, on every scheduler tick, and in the
+transaction of every acting request (an evaluation, a timer claim, a
+commit, an A2b application, a control-plane change, and each privacy or
+signer command), the role compares two things:
+
+- the store's current cluster identity with the identity `journal_head`
+  recorded at the last control-plane commit;
+- the store's `journal_head` with the sink's highest sequence. The start
+  and the tick read the sink. A request compares with the highest sequence
+  its replica last read, which the publisher and the tick refresh; the
+  sink only grows, so a stale value never finds a false difference.
+
+The start and the tick also check that the store holds every chain head of
+the newest published checkpoint. The check reads the sink's highest
+sequence first and `journal_head` after it, in a statement of its own, so
+a change published between the two is already visible in the store and
+never looks lost; it takes no lock. The same identity, with the
+store at or ahead of the sink and no published head missing, means no
+change was lost. Any difference is a restore:
+
+- a new timeline: a point-in-time recovery, or the promotion of a standby,
+  even after lossless synchronous replication;
+- a new cluster, which a dump and restore into another cluster also gives;
+- a store behind the sink, or a published head the store lacks: a
+  file-system snapshot or a base backup recovered without archive
+  recovery, which keep the identity.
+
+The replica that finds a difference enters safe mode at once. From that
+moment it refuses every acting request, and it commits a "safe mode
+entered" entry with the `safe_mode` row, retrying until the row commits.
+Every other replica reads the row in the transaction of its next acting
+request and follows at its next tick at the latest. An entry that enters
+safe mode, the server's or a restore epoch's, is allocated after the
+higher of `journal_head` and the sink's highest sequence, read under the
+allocator lock, and the `safe_mode` row records both as the replay window
+of section 25.1. An automatic failover therefore lands in safe mode, and
+stays there until an operator runs `restore-anchor` after the fact and
+lifts safe mode (section 25.1). That is conservative by design, even for a
+lossless synchronous failover: a false restore costs only a human lift. A
+privacy or signer command that finds a restore, other than
+`restore-anchor`, refuses to run until safe mode is set, and runs only its own recovery step until step 2 of
+section 25.1 has replayed the journal. The one case the comparison cannot
+see, a snapshot that kept the identity and left nothing behind the sink or
+the published heads, is closed by the procedure: after every restore the
+operator runs `restore-anchor` before the server serves, and its entry
+enters safe mode. Our own design.
+
+**What a restore can lose.** A store restored behind the sink lacks only
+committed changes, each of them in the sink, and section 25.1 replays
+every sink entry above the store's `journal_head`. A change committed on
+the lost store and not yet published when the store was lost is in
+neither, and is gone: at most one publish interval of changes, plus the
+halts made while the sink could not be written. Safe mode covers that
+window. Its global halt holds wherever a halt was lost, A2b stays
+suspended, and the restore report states the window, from the newest
+published entry to the loss. A lost approval, grant, upload or mapping
+change is made again; a lost withdrawal or retirement is held by the
+global halt until the operator makes it again before the lift.
 
 **Restore epochs.** A point-in-time restore (section 25.1) brings back
 chains whose heads lie behind the last published checkpoint, and new rows
-then fork them. After the restore and before the server serves (section
-25.1), the signer runs `ferrotask restore-anchor`. It reads the published-head sink, which is why
+then fork them. After the restore, the signer runs `ferrotask
+restore-anchor`: before the server serves, or, when a running server found
+the restore itself, once that server is in safe mode (section 25.1). Its
+journal entry commits through the outbox like any other. Run before the
+server, the entry enters safe mode as the server's would, with the same
+allocation and replay window, so the server starts in safe mode even after
+a snapshot that kept the cluster identity and left nothing behind the
+sink. It reads the published-head sink, which is why
 the signer holds read access to it, and finds two heads there: the last
 checkpoint at or before the restore point, and the newest published head of
 any kind. It then writes and publishes a signed `restore_epoch` with these
@@ -1512,13 +1606,18 @@ identifier that resolves to the subject (8.1) is stored encrypted under
 that EHR's own key from `subject_key` (AES-256-GCM, a fresh key per EHR on
 first use). The key row is found by an HMAC of the EHR id under the lookup
 key, a deployment secret, and records that lookup key's id. Before it
-creates a row, the application role takes the journal lock, reads the
-current lookup key id from the `lookup_key` row and searches under every
-retained lookup key, so one EHR never gets two rows across key versions.
-The current key is that store row, read under the lock, so two replicas
-never index under different current keys during a rotation; a replica
-that does not hold the named key refuses with a typed error. Our own
-design. The row also holds
+creates a row, the application role opens a short transaction of its
+own, before the evaluation's CDR calls. In it the role takes the
+subject-key lock in shared mode (`pg_advisory_xact_lock_shared`), reads
+the current lookup key id from the `lookup_key` row, and takes a
+per-subject advisory lock keyed by the first 64 bits of the EHR id's HMAC
+under that key. It then searches under every retained lookup key, so one
+EHR never gets two rows across key versions, and two evaluations of one
+new EHR on two replicas create one row. A lookup-key rotation takes the
+subject-key lock in exclusive mode (section 25.9), so the current key
+never changes under an insert; a replica that does not hold the named key
+refuses with a typed error. Two EHRs whose lock keys collide only wait for
+each other. Our own design. The row also holds
 the EHR id encrypted under its own key. Every other row names the key by
 its random key id.
 
@@ -2826,7 +2925,7 @@ is vendored with that licence kept verbatim.
 
 | Corpus | Pin | Licence | Use |
 |---|---|---|---|
-| `openEHR/gdl-guideline-models` | `f11cfd534d6fb4bd5def85b0c96d6ed17a5defe0` | Apache-2.0; README: "demonstration purposes only and should NOT be used to make medical decisions" | the main GDL2 corpus: 1151 guideline files in the git tree (1149 on a case-insensitive checkout, section 6.2.1), 694 `*.test.yml`, 88 fixtures, archetypes and OPTs |
+| `openEHR/gdl-guideline-models` | `f11cfd534d6fb4bd5def85b0c96d6ed17a5defe0` | Apache-2.0; README: "demonstration purposes only and should NOT be used to make medical decisions" | the main GDL2 corpus: 1151 guideline files in the git tree (1149 on a case-insensitive checkout, section 6.2.1), 694 `*.test.yml`, 88 fixture files (89 files under `fixtures/` with its `.gitkeep`), archetypes and OPTs |
 | `bjornna/gdl2` test resources (the preserved Cambio GDL2 interpreter) | `139ce841b15cd9547737dc203ded3d2cf50cea2f` | Apache-2.0 | 29 language-feature cases |
 | `openEHR/specifications-CDS`, `docs/GDL2/` | `99f5bb102e31d5ec76f041c9cac7930e21232d84` | CC BY-ND 3.0 (documents), CC BY-SA 3.0 (repository) | the GDL2 text oracle and its four examples |
 | `openEHR/specifications-PROC`, `docs/` | `4b367a8f305169b4477beb2d037c6b63c75f19ab` | CC BY-ND 3.0 (documents), CC BY-SA 3.0 (repository) | the TP text oracle, the class tables for the diff test, the process examples |
@@ -2983,17 +3082,26 @@ takes are listed in section 24.
     `default_actions` statement that assigns an input variable, with the
     sequential dialect off, the default, and a `when` outside its admitted
     shape with it on (6.2.1);
-  - an `is_a` over a binding of no kind section 5.4 answers;
+  - an `is_a` over a binding of no kind section 5.4 answers, over a
+    terminology id the mapping does not name, and over a value set URI
+    the server does not know;
   - a `FOR_ALL` over two bindings, and a group with `execution_rules`;
   - a next state Figure 13 cannot reach, on a callback, a `TASK_WAIT`
     timeout or a `REMINDER`, and a timeout handler that names completed;
   - an output that would need a CDS Hooks `systemActions` entry (11.2).
-- **GDL2 evaluation points:** a real literal evaluates as the nearest
-  binary64 to its exact decimal and prints back as written; a rule with no
+- **GDL2 evaluation points:** a real literal, the exponent form
+  `2.72399E-4` included, evaluates as the nearest binary64 to its exact
+  decimal and prints back as written; a rule with no
   `when` fires; a false assertion fires nothing and raises nothing; `is_a`
   over a code asks `$subsumes`, over a ref-set, a value set or an
   expression asks `$validate-code`, and a server that lacks the operation
-  or the value set gives a typed failure, never false.
+  or the value set gives a typed failure, never false. A code URI under a
+  configured prefix asks `$subsumes` with the code the prefix leaves. A
+  gt-code bound to several codes is true when any one answers true, and a
+  value is asked only against the bindings in its own system. A LOINC
+  value against an NPU-only gt-code gives unknown, `!is_a` of it unknown
+  too, with no terminology call and no failure, and asks `$translate` only
+  when the deployment configures it.
 - **The corpus pass lists** of section 14: GDL2 guidelines, the GDL2
   interpreter's language cases, the EL examples, and FerroTASK's own TP cases.
 - **The automation policy** has engine-level negative tests per never-list
@@ -3037,8 +3145,8 @@ takes are listed in section 24.
 - **Restore:** a store behind the sink starts in safe mode, with the global
   halt on, A2b suspended and no timer firing. The journal replay re-applies
   every halt, withdrawal, retirement and mapping change of the lost window,
-  so none is undone. A control-plane change whose journal append fails is
-  refused. Erasures are replayed from the journal and the feed before any
+  so none is undone. A control-plane change whose outbox write fails is
+  refused and leaves nothing in the sink. Erasures are replayed from the journal and the feed before any
   commit point is reconciled, and a subject erased in the lost window is
   never committed again. A missing engine commit point is held, never
   committed by the restore. A CDR entry whose `workflow_id` names an
@@ -3048,12 +3156,23 @@ takes are listed in section 24.
   stays on after it. A restart before the lift, and a second replica,
   stay in safe mode. Two replicas making a concurrent halt and lift leave
   the journal in commit order, and a replay ends in the store's state. A
-  crash after the append is voided at the next start and never replayed,
-  and a start beside another replica's change in flight enters no safe
-  mode. With two replicas, a kill of one between its append and its commit
-  leaves an orphan the other voids before its next append, and a later
-  restore below the orphan never replays it. A snapshot restore with one
-  entry after it, followed by `restore-anchor`, starts in safe mode. A grant, approval or halt release signed under the privacy key is
+  kill between the outbox write and the commit leaves no entry in the
+  store or the sink. A kill between a sink append and its published mark
+  leads the next publisher to mark the row with no second append, and a
+  publisher that finds another entry at the row's sequence enters safe
+  mode. A start beside another replica's change in flight enters no safe
+  mode. A store restored behind the sink replays every sink entry above
+  its `journal_head`, and the restore report states the unpublished
+  window. A snapshot restore that kept the cluster identity and left
+  nothing behind the sink, followed by `restore-anchor`, starts in safe
+  mode. With two replicas, a standby promoted under the running server
+  puts the replica that finds it, at a tick or in an acting request, into
+  safe mode at once, and the other follows at its next tick; no
+  evaluation, timer or A2b commit runs on the promoted store after the
+  change was found. While the sink cannot be written, a halt is accepted
+  and every other control-plane change is refused. Two evaluations of one
+  new EHR on two replicas create one `subject_key` row under the
+  per-subject lock, and a lookup-key rotation waits for both. A grant, approval or halt release signed under the privacy key is
   refused by the replay. A reset, pin clear, contest, reviewer's outcome
   and artefact upload of the lost window survive the restore. An engine
   commit the restore dropped is found by its key and adopted, never
@@ -3259,7 +3378,7 @@ flowchart LR
 | Input digests | HMAC-SHA-256 with a deployment key | a plain digest of a low-entropy value is reversible (8.4) | plain SHA-256; stored values by default |
 | CDR access | one port; ITS-REST adapter; fixture adapter in the testkit | testability without a server (9.1) | direct client calls from the core |
 | Change detection | the reference CDR's change feed as an extension, AQL polling as the baseline; both feed domains read and acknowledged; FerroTASK's own feed position, acknowledgements only after processing, the CDR's feed retention at least the backup horizon as a deployment requirement, a `410` answered by the AQL reconciliation | ITS-REST has no feed; FerroEHR `outbox-feed.md` (9.3) | polling only; feed only; the CDR's cursor as FerroTASK's position |
-| Restore | every control-plane change serialised by one advisory lock, with a gap-free journal sequence and its head in the store; a store behind the sink is a crash (one entry, voided) or a restore, told apart by the PostgreSQL cluster identity; safe mode on a restore as a stored row every replica honours (global halt, A2b suspended, no timers); one journal key per role, each entry type accepted only under its role's key; the signed restore epoch, then the control-plane journal replayed by sequence, then erasures from the journal and the feed, then engine commit points reconciled and missing ones held; safe mode lifted by the clinical approver or administrator role after the restore report | our own design (8.5, 25.1) | serving straight after a restore; erasures read back from the audit record repository |
+| Restore | every control-plane change committed with its signed journal entry in a `journal_outbox` row, its gap-free sequence allocated by one advisory lock, and published to the sink in sequence order by the server's publisher, so the sink holds only committed changes and lags the store by at most the publish interval; a new timeline, a new cluster or a store behind the sink is a restore, found at start, on every tick and in every acting request; safe mode at once on a restore, as a stored row every replica honours (global halt, A2b suspended, no timers), an automatic failover included; one journal key per role, each entry type accepted only under its role's key; the signed restore epoch, then every sink entry above the store's head replayed by sequence, then erasures from the journal and the feed, then engine commit points reconciled and missing ones held; safe mode lifted by the clinical approver or administrator role after the restore report | our own design (8.5, 25.1) | serving straight after a restore; erasures read back from the audit record repository; appending each entry to the sink before its commit, which leaves orphan entries to void |
 | Commit idempotence | intent with a deterministic key in `workflow_id`, reconciled by AQL | ITS-REST has no idempotency key (9.4) | blind retry |
 | Identity | token exchange (RFC 8693) of the API caller's token from the CDR's authorisation server; for CDS Hooks the verified client's (`iss`, `context.userId`) mapped through an audited table to a CDR subject, a mapping change approved by a second administrator, a single-use FerroTASK user assertion of at most 5 minutes (`typ` `user-assertion+jwt`, `aud` the token endpoint URL, `acr` the client's declared assurance) as the `subject_token` (type `jwt`) with no `actor_token`, an issued token with `act` naming FerroTASK, scopes within the user's grant and FerroTASK's ceiling and `acr` capped by the authorisation server; the exchanged token cached per (client `iss`, subject, `acr`, scope set); the service identity for background work and every engine commit, by `private_key_jwt` with mTLS where configured, outside the person-assurance minimum (FerroEHR #7366), its `AGENT` the committer of every engine commit | RFC 8693 §2.1, §3, §4.1; RFC 7523 §3; RFC 8725 §3.11; RFC 9068 §2.2.1; EHDS Annex II 3.1; RFC 7519 §4.1.3; CDS Hooks 2.0.1 §Trusting CDS Clients; EHDS Art 8 and Annex II §3.2; never-list: our own design (9.5, 11.3) | a shared service account; `fhirAuthorization` as a user token; the client's JWT as `actor_token` |
 | Automation | owner decision 9; A2b exactly the action classes `score` and `worklist_priority` (FerroTASK's own worklist ordering on declared (plan, task definition) targets, stored in its own table, never written to the CDR); every bound input present for any A2b output; a stored priority applied at read time only while its grant, artefact, switch and the CDR's declaration allow; a reset or contest pins the item until a clinician clears it; classified by an action class declared at upload and confirmed by the approver, RM class and trigger, failing closed; the Art 22(3) hooks of override, point of view and contest; A2b enabled only with the controller's recorded basis and the reference to its Art 35 assessment; checked at load, run time and commit | GDPR Art 22(2), 22(4), 35(3); MDR Rules 11 and 22; TP "always advisory" (10) | configuration flags without engine checks; classification by RM class alone |
@@ -3488,7 +3607,7 @@ that adds each dependency.
 | Crate | What FerroTASK takes |
 |---|---|
 | `fhir-types` | the FHIR R4 resources CDS Hooks 2.0.1 carries in hook context (`draftOrders` and the like) |
-| `ferrobridge-term` | the FHIR terminology client: `CodeSystem/$subsumes` and `ValueSet/$validate-code` for GDL2 `is_a` (section 5.4) |
+| `ferrobridge-term` | the FHIR terminology client: `CodeSystem/$subsumes`, `ValueSet/$validate-code` and `ValueSet/$expand` for GDL2 `is_a`, and `ConceptMap/$translate` where a deployment configures it (section 5.4) |
 | `ferrobridge-fhirpath` | not taken: FerroTASK asks for no CDS Hooks `prefetch` (section 11.2); taken only if prefetch templates are adopted later |
 
 ### 24.5 The family crate features FerroTASK needs
@@ -3588,10 +3707,15 @@ backups, since a backup older than the erasure still holds the wrapped key
 (section 8.5). A restore brings back a store that is behind the CDR and
 behind the out-of-store sink of section 8.5.
 
-**Safe mode.** At every start the server runs the start check of section
-8.5. When it finds a restore, it enters safe mode: under the journal lock
-it appends a "safe mode entered" entry and writes the `safe_mode` row. In
-safe mode the global halt is on, every A2b grant is suspended and no timer
+**Safe mode.** The server runs the check of section 8.5 at every start,
+on every scheduler tick and in every acting request. When a replica finds
+a restore, it enters safe mode at once: it stops acting, and commits a
+"safe mode entered" entry with the `safe_mode` row, which records the
+replay window. A restore epoch run before the server enters safe mode in
+the same way. A server that is already running when the store is
+restored, as after an automatic failover to a promoted standby, enters
+safe mode at its next tick or acting request, and `restore-anchor` then
+runs after the fact. In safe mode the global halt is on, every A2b grant is suspended and no timer
 fires. Safe mode is that stored row, so every replica reads it at start
 and again in the transaction of every evaluation, timer claim, commit and
 A2b application, and a restart or a new replica stays in safe mode. Only
@@ -3604,27 +3728,31 @@ are the recovery steps below and halts. Hook calls answer `503` with no
 **Recovery.** The steps run in this order, each after the one before is
 recorded:
 
-1. **The restore epoch.** After every restore, of any kind, and before the
-   server starts, the operator has the signer role run `ferrotask
-   restore-anchor`. Its journal entry is what makes the server's start
-   check find a restore even after a snapshot that kept the cluster
-   identity (section 8.5). It signs and publishes a restore epoch recording the restored heads, the
+1. **The restore epoch.** After every restore, of any kind, the operator
+   has the signer role run `ferrotask restore-anchor`: before the server
+   starts, or, when the running server found the restore itself, once it
+   is in safe mode. Run before the server, its entry enters safe mode, so
+   the server starts in it even after a snapshot that kept the cluster
+   identity and left nothing behind the sink (section 8.5). It signs and publishes a restore epoch recording the restored heads, the
    checkpoints it supersedes and the lost window, chained to the newest
    published head (section 8.5). Verification accepts a fork only at such
    an epoch. The decision records of the lost window are gone, and the
    explanation endpoint answers "record lost in restore at T" for them
    (section 11.4).
-2. **The journal.** The server, as the application role and under the
-   journal lock, replays the control-plane journal (section 8.5) by
-   sequence, from the store's `journal_head` to the "safe mode entered"
-   entry. It skips voided entries, applies nothing for the restore epoch
-   entry of step 1, whose row the store holds, and refuses any entry signed
-   under another role's key. Every artefact upload (from the bytes the entry
+2. **The journal.** The server, as the application role, replays from the
+   sink the entries of the replay window the `safe_mode` row records, by
+   sequence: every entry above the store's `journal_head` at the restore,
+   up to the sink's highest when safe mode was entered. Each is a change
+   that committed on the lost store (section 8.5). The server refuses any
+   entry signed under another role's key. The privacy entries of the
+   window are re-applied by `erasure replay` in step 3. A signer entry of
+   the window, a restore epoch of an earlier restore, is already in the
+   sink as a published head. Every artefact upload (from the bytes the entry
    carries), halt and its release, grant enablement and withdrawal,
    approval and retirement, `deployment` change, `user_mapping` change and
    `worklist_priority` reset, pin clear, contest and reviewer's outcome of
-   the lost window is applied again. It then moves `journal_head` to the
-   newest entry. A recall, a withdrawal, a retirement, a pin or a contest
+   the lost window is applied again, and the restore report records the
+   window as replayed. A recall, a withdrawal, a retirement, a pin or a contest
    made in the window therefore holds again. An artefact uploaded in the
    window whose OPT the CDR now serves with another hash is refused as
    section 6.8 says, and a deployment that names it serves nothing.
@@ -3635,7 +3763,7 @@ recorded:
    moves no position. The privacy role then runs `ferrotask erasure
    replay`. It re-applies the journal's candidate confirmations and
    dismissals, drains the queue as `erasure run --pending` does, and
-   appends a journal entry that the replay is complete.
+   commits a journal entry that the replay is complete.
 4. **Commit points.** The server reconciles each engine commit point with
    an intent and no outcome by AQL against the CDR, by its deterministic key
    (section 9.4). A found composition is recorded. A missing one is held
@@ -3662,7 +3790,8 @@ recorded:
    whether to start a new instance.
 
 **Leaving safe mode.** The server writes a restore report: the epoch, the
-replayed journal entries and any it refused, the erasures run, the held
+replayed journal entries and any it refused, the unpublished window whose
+changes are lost (section 8.5), the erasures run, the held
 commit points, the artefacts refused for a changed OPT and the lost
 instances. After reading it, the clinical approver or administrator
 role lifts safe mode through the halt API (section 25.10). The lift is a
@@ -3766,7 +3895,9 @@ of section 8.5, and the key that signs the user assertions of section 11.3. A KM
 #622, which adds one to `ferrohealth-secret`. Rotating the key-encryption key
 rewraps every per-EHR key in one transaction, and the old key is destroyed
 once the oldest backup that needs it expires. Rotating the lookup key is
-one job, `ferrotask keys rotate-lookup`: under the journal lock it sets the
+one job, `ferrotask keys rotate-lookup`: holding the subject-key lock in
+exclusive mode (section 8.5), so no new `subject_key` row is inserted
+meanwhile, it sets the
 `lookup_key` row to the new key's id, then decrypts each `subject_key`
 row's EHR id and re-indexes the row under the new key with its key id. New
 rows take the new key from that commit on every replica, and erasure
