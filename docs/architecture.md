@@ -805,7 +805,7 @@ both; GDL2 defines neither). `is_a` and `!is_a` on an absent element drop
 the entry in a data-binding predicate and give unknown elsewhere (section
 5.4). Every other operator with an absent operand, a function or an
 arithmetic operator included, gives **unknown**, except `count` and `sum`
-over a binding that read no entry, which give 0 (6.4). `&&`, `||` and `!` follow Kleene's three-valued logic (`false &&
+over a binding that selected no entry, which give 0 (6.4). `&&`, `||` and `!` follow Kleene's three-valued logic (`false &&
 unknown` is false, `true || unknown` is true, `!unknown` is unknown). At a
 rule boundary or a pre-condition, unknown counts as not satisfied: the rule
 does not fire, and the trace records the assertion and the absent input. An
@@ -850,10 +850,12 @@ Quantities in different units compare by UCUM conversion (section 6.6).
 
 **Aggregates over no entries.** GDL2 defines `count` as "Count of
 instances of an element" and `sum` as "Total sum of N element values"
-(§5.3.2.7) and says nothing of a binding that read no entry (errata entry
-ERR-GDL2-017). FerroTASK decides:
+(§5.3.2.7) and says nothing of a binding that selected no entry after
+its predicates (errata entry ERR-GDL2-017). FerroTASK decides:
 
-- `count` gives 0 and `sum` gives 0, the empty sum;
+- `count` gives 0 and `sum` gives 0, the empty sum. An empty `sum` over a
+  `DV_QUANTITY` element gives 0 in the binding's declared unit, or unknown
+  when the binding declares no unit;
 - `max` and `min` give absent, so any use of the result is unknown (6.3);
 - an entry a data-binding predicate dropped as uncoded or absent (5.4) is
   not counted. Each drop is recorded in the decision record and shown by
@@ -913,10 +915,14 @@ values in different units compare (errata entry ERR-GDL2-008).
 **Decision:** a comparison converts by UCUM through the family's
 implementation, the `ucum` module of FerroBRIDGE's published
 `ferrobridge-fhirpath` crate, which reads the vendored UCUM 2.2 essence
-(`Canonical::parse`, `is_commensurable` and `compare_size`). Units that do
-not convert, because they are not commensurable, are no UCUM expression,
-or are a special or arbitrary unit the module refuses, give unknown (6.3),
-never an error and never false. Our own design, implemented by #129.
+(`Canonical::parse` and `is_commensurable`). The value comparison
+converts one magnitude into the other's unit with `Canonical::convert`, a
+`rust_decimal::Decimal` in and out; `compare_size` orders only the units
+and never compares two values. Units that do not convert, because they are
+not commensurable, are no UCUM expression, or are a special or arbitrary
+unit the module refuses, and a `convert` that returns `Overflow` for a
+magnitude outside the decimal range, give unknown (6.3), never an error
+and never false. Our own design, implemented by #129.
 
 Two constructs the text names without semantics are our own design:
 
@@ -3338,9 +3344,11 @@ takes are listed in section 24.
   the same entry leaves the guideline not applying. A `max` over that binding picks among the kept entries only.
   With an unknown member, `count`, `sum`, `max` and `min` give unknown,
   and so do `count` and `sum` over a binding whose only entry is the
-  LOINC-coded analyte. Over a binding that read no entry, `count` and
+  LOINC-coded analyte. Over a binding that selected no entry, `count` and
   `sum` give 0, so a `when` of `count($gt0010) == 0` fires, and `max`
-  and `min` give absent, so a comparison on them is unknown. With the
+  and `min` give absent, so a comparison on them is unknown. An empty
+  `sum` over a `DV_QUANTITY` binding compares in the binding's declared
+  unit, and as unknown when the binding declares none. With the
   free-text "Creatinine" entry the only candidate, `count` gives 0 and
   the decision record and the explanation endpoint say "1 uncoded entry
   excluded". `1 g` against `500 mg` compares by UCUM conversion, and
@@ -3885,7 +3893,7 @@ that adds each dependency.
 |---|---|
 | `fhir-types` | the FHIR R4 resources CDS Hooks 2.0.1 carries in hook context (`draftOrders` and the like) |
 | `ferrobridge-term` | the FHIR terminology client: `CodeSystem/$subsumes`, `ValueSet/$validate-code` and `ValueSet/$expand` for GDL2 `is_a`, and `ConceptMap/$translate` where a deployment configures it (section 5.4) |
-| `ferrobridge-fhirpath` | not taken: FerroTASK asks for no CDS Hooks `prefetch` (section 11.2); taken only if prefetch templates are adopted later |
+| `ferrobridge-fhirpath` | taken for its `ucum` module (`Canonical`), through which quantities in different units compare (section 6.6); its FHIRPath evaluator is not used, since FerroTASK asks for no CDS Hooks `prefetch` (section 11.2) |
 
 ### 24.5 The family crate features FerroTASK needs
 

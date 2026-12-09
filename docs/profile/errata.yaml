@@ -462,8 +462,9 @@ entries:
       through the family's implementation, the ucum module of the published
       ferrobridge-fhirpath crate over the vendored UCUM 2.2 essence. Units
       that do not convert, because they are not commensurable, do not parse
-      as UCUM, or are a special or arbitrary unit the module refuses, make
-      the comparison unknown, never an error and never false. FerroTASK's
+      as UCUM, or are a special or arbitrary unit the module refuses, and a
+      conversion that overflows the decimal range, make the comparison
+      unknown, never an error and never false. FerroTASK's
       own design, implemented by #129.
     tests: ["pending:#129"]
     implemented_by: 129
@@ -668,14 +669,17 @@ entries:
     corrects_text: false
     description: >-
       The function kinds define count as the number of instances of an
-      element and sum as the total of its values, and max and min by name
-      only. The text does not say what each gives over a data binding that
-      read no entry, nor whether an entry a predicate dropped, or an entry
-      whose value is unknown, takes part.
+      element, sum as the total of its values, and max and min as the
+      maximum and minimum value of N elements. The text does not say what
+      each gives over a data binding that selected no entry, nor whether an
+      entry a predicate dropped, or an entry whose value is unknown, takes
+      part.
     behaviour: >-
-      Over a binding that read no entry, count gives 0 and sum gives 0, the
-      empty sum, while max and min give absent, so any use of their result
-      is unknown. An entry a data-binding predicate dropped as uncoded or
+      Over a binding that selected no entry after its predicates, count
+      gives 0 and sum gives 0, the empty sum, while max and min give absent,
+      so any use of their result is unknown. An empty sum over a
+      DV_QUANTITY element gives 0 in the binding's declared unit, or unknown
+      when the binding declares no unit. An entry a data-binding predicate dropped as uncoded or
       absent is not counted; each drop is named in the decision record and
       shown by the explanation endpoint, for example as one uncoded entry
       excluded, so a clinician can check a proposal that rests on a count
