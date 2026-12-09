@@ -56,8 +56,9 @@ FerroTASK reads from and commits to an openEHR CDR and holds no clinical
 record of its own.
 
 FerroTASK is being designed. This repository holds its licence, its brand,
-its tracker and an empty Cargo workspace with the family lint set, and no
-engine code or release yet. Everything below that
+its tracker, the specification texts it implements and an empty Cargo
+workspace with the family lint set, and no engine code or release yet.
+Everything below that
 describes the server is planned, and the tracker records each decision as
 it is made.
 
@@ -71,8 +72,13 @@ it is made.
 | The record | openEHR ITS-REST | Reads the patient's data from the CDR and commits each result back to it, as any ITS-REST client does | planned |
 | The viewer | none (FerroHEALTH's own design) | A server-drawn web viewer of plans, tasks and guideline results, built with FerroUI | planned |
 
-The versions FerroTASK pins and the way it fills each lane are the output
-of its design research, recorded on the tracker before any code lands.
+The versions FerroTASK pins are in [`docs/VERSIONS.md`](docs/VERSIONS.md),
+and the specification texts and example corpora it reads are vendored
+verbatim under [`docs/specs/`](docs/specs/), each with its upstream licence
+in a `PROVENANCE.md`. The examples are for development, tests and
+demonstration only, never for clinical use. The way FerroTASK fills each
+lane is the output of its design research, recorded on the tracker before
+any code lands.
 
 ## Specification status
 

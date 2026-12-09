@@ -1,0 +1,19 @@
+= Task Planning project - examples and test cases
+
+This repository contains examples and test cases for the Task Planning specification and tools.
+
+== Examples 
+
+* 10 - Nutrition risk management
+* 11 - Intensive care unit 
+* 12 - Infection monitoring after surgery
+* 13 - Stroke management at ward 
+* 14 - External worktasks
+* 15 - Outpatient 
+
+== Issues 
+A few issue pages have been added: 
+
+* issues.adoc
+* issues_callback.adoc
+* issues_datatypes.adoc

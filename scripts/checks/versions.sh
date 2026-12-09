@@ -6,11 +6,20 @@
 #   1. Toolchain: the toolchain, MSRV and edition rows of docs/VERSIONS.md
 #      agree with rust-toolchain.toml, the root Cargo.toml and rustfmt.toml,
 #      each checked once the file exists.
-#   2. Corpora: every tree under docs/specs/ carries a PROVENANCE.md and is
-#      named in a row of the corpus table of docs/VERSIONS.md.
-#   3. Tool pins: each row REPEATED_ROWS names is carried word for word by
-#      every file its "Repeated in" cell names.
-#   4. Licence: every tracked first-party file names Cadasto B.V. in an
+#   2. Corpora: every tree under docs/specs/ carries a PROVENANCE.md, is
+#      named in a row of the corpus table of docs/VERSIONS.md, and has the
+#      tree digest (scripts/lib/tree-digest.sh) that row records, so an
+#      edited vendored file fails. The PROVENANCE.md of an openEHR
+#      specification corpus carries the repository LICENSE, document,
+#      governance page and governing statements (docs/architecture.md
+#      section 2.2). No `*.g4` grammar is tracked: the EL grammar lives in
+#      openehr-lang and FerroTASK keeps no second copy.
+#   3. Repeated pins: every backticked value of the Pin cell of each row
+#      REPEATED_ROWS names is carried word for word by every file its
+#      "Repeated in" cell names.
+#   4. Family crates: once the root Cargo.toml exists, a dependency line
+#      there that names a crate of the Family crates table carries its pin.
+#   5. Licence: every tracked first-party file names Cadasto B.V. in an
 #      `SPDX-FileCopyrightText` line within its first 25 lines, and no
 #      header there claims a licence other than BUSL-1.1. LICENSE, NOTICE,
 #      the lockfiles, JSON (which has no comment syntax), the raster images
@@ -27,6 +36,9 @@ set -euo pipefail
 self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 root="$(dirname "$0")/../.."
 
+# shellcheck source=scripts/lib/tree-digest.sh
+. "$(dirname "$self")/../lib/tree-digest.sh"
+
 # The pin of the docs/VERSIONS.md row whose first cell is $1, backticks off.
 pin() {
   local item="$1"
@@ -40,14 +52,53 @@ readonly REPEATED_ROWS=(
   "actionlint"
   "shellcheck"
   "zizmor"
+  "EL grammar"
+  "openEHR BASE"
+  "openEHR RM"
+  "openEHR AQL"
+  "HL7 CDS Hooks"
+  "SMART App Launch"
+  "PostgreSQL"
 )
 
-# Every backticked path of the "Repeated in" cell of the row whose first
-# cell is $1, one per line.
+# Every backticked value of the Pin cell of the row whose first cell is $1,
+# one per line.
+pin_values() {
+  local item="$1"
+  awk -F'|' -v item="$item" '{ gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2) }
+    $2 == item { n = split($3, part, "`"); for (i = 2; i <= n; i += 2) print part[i]; exit }' docs/VERSIONS.md
+}
+
+# The fourth cell of the row whose last cell names the provenance $1: the
+# Tree sha256 of a corpus row, its 64-hex digest.
+tree_pin() {
+  local provenance="$1"
+  awk -F'|' -v want="\`$provenance\`" 'index($5, want) { print $4; exit }' docs/VERSIONS.md |
+    grep -oE '[0-9a-f]{64}' | head -n1 || true
+}
+
+# The `crate pin` pairs of the Family crates table, one per line.
+family_crates() {
+  awk -F'|' '/^## /{ on = ($0 == "## Family crates") } on && NF >= 4 {
+      c = $2; v = $3; gsub(/[[:space:]`]/, "", c); gsub(/^[[:space:]]+|[[:space:]]+$/, "", v)
+      if (c ~ /^[a-z][a-z0-9-]+$/ && v ~ /^`[^`]+`$/) { gsub(/`/, "", v); print c, v }
+    }' docs/VERSIONS.md
+}
+
+# The four statements every openEHR specification PROVENANCE.md carries.
+readonly OPENEHR_STATEMENTS=(
+  "- Repository LICENSE statement:"
+  "- Document statement:"
+  "- Governance page statement:"
+  "- Governing statement: CC BY-ND 3.0"
+)
+
+# Every backticked path of the "Repeated in" cell, the last, of the row
+# whose first cell is $1, one per line.
 repeats() {
   local item="$1"
   awk -F'|' -v item="$item" '{ gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2) }
-    $2 == item { n = split($4, part, "`"); for (i = 2; i <= n; i += 2) print part[i]; exit }' docs/VERSIONS.md
+    $2 == item { n = split($(NF - 1), part, "`"); for (i = 2; i <= n; i += 2) print part[i]; exit }' docs/VERSIONS.md
 }
 
 # The value of key $2 in the TOML file $1, read as a quoted string.
@@ -108,12 +159,35 @@ self_test() {
   printf 'provenance\n' > "$d/docs/specs/openehr-proc/PROVENANCE.md"
   expect 1 "a vendored tree without a row"
   # shellcheck disable=SC2016 # the backticks are Markdown in the fixture
-  printf '| openEHR PROC | Release-1.7.0 | `docs/specs/openehr-proc/PROVENANCE.md` |\n' >> "$d/docs/VERSIONS.md"
-  expect 0 "a vendored tree with its provenance and its row"
+  printf '| openEHR PROC | Release-1.7.0 | `%s` | `docs/specs/openehr-proc/PROVENANCE.md` |\n' \
+    "$(tree_digest "$d/docs/specs/openehr-proc")" >> "$d/docs/VERSIONS.md"
+  expect 0 "a vendored tree with its provenance, its row and its digest"
+  printf 'edited\n' >> "$d/docs/specs/openehr-proc/page.md"
+  expect 1 "a vendored file edited after its digest was pinned"
+  sed -i.bak 's/^edited$//' "$d/docs/specs/openehr-proc/page.md" && rm "$d/docs/specs/openehr-proc/page.md.bak"
+  printf 'upstream text\nSPDX-License-Identifier: CC-BY-4.0\n' > "$d/docs/specs/openehr-proc/page.md"
+  mkdir -p "$d/docs/specs/openehr-proc/patches"
+  printf 'a correction\n' > "$d/docs/specs/openehr-proc/patches/0001-a.patch"
+  expect 0 "a corpus with a patch beside its verbatim tree"
+  printf 'Source: <https://github.com/openEHR/specifications-PROC>\n' > "$d/docs/specs/openehr-proc/PROVENANCE.md"
+  expect 1 "an openEHR provenance without the licence statements"
+  printf -- '- Repository LICENSE statement: CC BY-SA 3.0.\n- Document statement: CC BY-ND 3.0.\n- Governance page statement: CC BY-ND 3.0.\n- Governing statement: CC BY-ND 3.0.\n' \
+    >> "$d/docs/specs/openehr-proc/PROVENANCE.md"
+  expect 0 "an openEHR provenance with the four licence statements"
+  case_dir
+  printf '// SPDX-FileCopyrightText: Cadasto B.V.\n// SPDX-License-Identifier: BUSL-1.1\ngrammar G;\n' > "$d/ElParser.g4"
+  expect 1 "a tracked grammar file"
+  case_dir
+  # shellcheck disable=SC2016 # the backticks are Markdown in the fixture
+  printf '\n## Family crates\n\n| Crate | Pin | Home |\n|---|---|---|\n| `openehr-rm` | `0.8.1` | FerroEHR |\n' >> "$d/docs/VERSIONS.md"
+  printf '[workspace.dependencies]\nopenehr-rm = "0.8.1"\n' >> "$d/Cargo.toml"
+  expect 0 "a family crate at its pin"
+  sed -i.bak 's/openehr-rm = "0.8.1"/openehr-rm = "0.8.0"/' "$d/Cargo.toml" && rm "$d/Cargo.toml.bak"
+  expect 1 "a family crate off its pin"
   case_dir
   mkdir -p "$d/scripts"
   # shellcheck disable=SC2016 # the backticks are Markdown in the fixture
-  printf '| actionlint | 0.13.1 | `scripts/tools.sh` |\n' >> "$d/docs/VERSIONS.md"
+  printf '| actionlint | `0.13.1` | `scripts/tools.sh` |\n' >> "$d/docs/VERSIONS.md"
   printf '# SPDX-FileCopyrightText: Cadasto B.V.\n# SPDX-License-Identifier: BUSL-1.1\nversion="0.13.1"\n' > "$d/scripts/tools.sh"
   expect 0 "a tool pin its script repeats"
   sed -i.bak 's/0\.13\.1/0.13.0/' "$d/scripts/tools.sh" && rm "$d/scripts/tools.sh.bak"
@@ -186,21 +260,52 @@ if [[ -d docs/specs ]]; then
     tree="${tree%/}"
     [[ -d "$tree" ]] || continue
     [[ -f "$tree/PROVENANCE.md" ]] || drift "$tree has no PROVENANCE.md"
-    grep -qF "\`$tree/" docs/VERSIONS.md || drift "$tree is named in no row of docs/VERSIONS.md"
+    if ! grep -qF "\`$tree/" docs/VERSIONS.md; then
+      drift "$tree is named in no row of docs/VERSIONS.md"
+      continue
+    fi
+    want="$(tree_pin "$tree/PROVENANCE.md")"
+    if [[ -z "$want" ]]; then
+      drift "the row of $tree records no tree sha256"
+    else
+      got="$(tree_digest "$tree")"
+      [[ "$got" == "$want" ]] ||
+        drift "$tree has tree digest $got, docs/VERSIONS.md $want: a vendored file was edited or the pin moved without a re-vendor"
+    fi
+    if [[ -f "$tree/PROVENANCE.md" ]] && grep -qF 'github.com/openEHR/specifications-' "$tree/PROVENANCE.md"; then
+      for statement in "${OPENEHR_STATEMENTS[@]}"; do
+        grep -qF -- "$statement" "$tree/PROVENANCE.md" ||
+          drift "$tree/PROVENANCE.md, an openEHR specification corpus, lacks the line '$statement'"
+      done
+    fi
   done
 fi
+while IFS= read -r file; do
+  drift "$file is a grammar file; the EL grammar lives in openehr-lang and FerroTASK keeps no copy"
+done < <(git ls-files '*.g4')
 
-# 3. The tool pins, each in every file its row names.
+# 3. The repeated pins, each value in every file its row names.
 for item in "${REPEATED_ROWS[@]}"; do
-  want="$(pin "$item")"
-  [[ -n "$want" ]] || continue
-  while IFS= read -r file; do
-    [[ -f "$file" ]] || continue
-    grep -qF -- "$want" "$file" || drift "$file does not carry the $item pin $want of docs/VERSIONS.md"
-  done < <(repeats "$item")
+  while IFS= read -r want; do
+    [[ -n "$want" ]] || continue
+    while IFS= read -r file; do
+      [[ -f "$file" ]] || continue
+      grep -qF -- "$want" "$file" || drift "$file does not carry the $item pin $want of docs/VERSIONS.md"
+    done < <(repeats "$item")
+  done < <(pin_values "$item")
 done
 
-# 4. Licence.
+# 4. The family crates, once the root Cargo.toml names them.
+if [[ -f Cargo.toml ]]; then
+  while read -r crate want; do
+    line="$(grep -E "^[[:space:]]*${crate}[[:space:]]*=" Cargo.toml | head -n1 || true)"
+    [[ -n "$line" ]] || continue
+    grep -qF -- "\"$want\"" <<< "$line" ||
+      drift "Cargo.toml names $crate as '$line', docs/VERSIONS.md pins $want"
+  done < <(family_crates)
+fi
+
+# 5. Licence.
 while IFS= read -r file; do
   case "$file" in
     LICENSE | */LICENSE | NOTICE | Cargo.lock | */Cargo.lock | *.json | *.png | *.ico | docs/specs/* | */testdata/* | */fixtures/* | changelog.d/[0-9]*.md) continue ;;
