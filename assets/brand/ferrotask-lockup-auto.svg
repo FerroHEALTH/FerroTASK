@@ -1,0 +1,23 @@
+<!-- SPDX-FileCopyrightText: Cadasto B.V. -->
+<!-- SPDX-License-Identifier: BUSL-1.1 -->
+<!-- One lockup for both themes: the media query inside the SVG switches the
+     mark and wordmark tones on prefers-color-scheme, so a README or a page
+     serves one file to a light and a dark reader. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="244" height="64" viewBox="0 0 244 64" role="img" aria-label="FerroTASK">
+  <title>FerroTASK</title>
+  <style>
+    .c0-stroke { stroke: #065F46 }
+    .c1-stroke { stroke: #34D399 }
+    .wm { fill: #0F172A; }
+    @media (prefers-color-scheme: dark) {
+      .c0-stroke { stroke: #34D399 }
+      .c1-stroke { stroke: #D1FAE5 }
+      .wm { fill: #F1F5F9; }
+    }
+  </style>
+  <g>
+  <path d="M32 6 L58 32 L32 58 L6 32 Z" fill="none" class="c0-stroke" stroke-width="4.6" stroke-linejoin="round"/>
+  <path d="M21 32.5 L28.5 40 L43 25" fill="none" class="c1-stroke" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text class="wm" x="76" y="44" font-family="'Bricolage Grotesque',system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="30" font-weight="700" letter-spacing="-0.3">FerroTASK</text>
+</svg>

@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: BUSL-1.1 -->
 <div align="center">
 
-<img src="assets/brand/ferrotask-icon.svg" alt="FerroTASK" width="96" height="96">
+<img src="assets/brand/ferrotask-lockup-auto.svg" alt="FerroTASK" width="290">
 
 **The task planning and decision support server for the openEHR platform, in pure Rust: what happens next.**
 
@@ -25,8 +25,6 @@ scripts/checks/conformance.sh and held by CI (every-measure-a-badge).
     Planning examples and the GDL2 guideline corpus, label spec and version,
     message the count with its denominator, linking the pass list.
   Compliance: CRA, linking the book page, at the first release.
-The lockup assets/brand/ferrotask-lockup-auto.svg at width 290 replaces the
-icon above once the brand set has it.
 -->
 **Project**<br>
 [![CI](https://img.shields.io/github/actions/workflow/status/FerroHEALTH/FerroTASK/ci.yml?branch=main&logo=githubactions&logoColor=white&label=CI)](https://github.com/FerroHEALTH/FerroTASK/actions/workflows/ci.yml)
