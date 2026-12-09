@@ -1,0 +1,112 @@
+Issue: #231
+Requires: #123 and #138 applied first; it numbers USE_TEMPLATE after REAL_CONSTANT and extends the RULE.then meaning #138 patches.
+Attribution: the text is (c) openEHR Foundation, licensed under CC BY-ND 3.0
+(https://creativecommons.org/licenses/by-nd/3.0/). This patch is a FerroTASK
+correction applied only to an unpublished build copy; it is not an openEHR
+publication.
+
+--- a/docs/GDL2.html
++++ b/docs/GDL2.html
+@@ -120,0 +121 @@
++<li><a href="#_use_template_class">5.3.2.22. USE_TEMPLATE Class</a></li>
+@@ -940 +941 @@
+-<p>The actions performed when a GDL2 rule is fired consist of assignments, which result in a value being set in a location of an output data set.</p>
++<p>The actions performed when a GDL2 rule is fired consist of assignments, which result in a value being set in a location of an output data set or in a local variable, and <code>use_template</code> statements (<code>USE_TEMPLATE</code>), each of which renders a reporting template.</p>
+@@ -1274 +1275 @@
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>then</strong>: <code><a href="/releases/BASE/latest/foundation_types.html#_list_class">List<sup></a>&lt;<a href="/releases/CDS/Release-2.0.1/expression.html#_assignment_class">ASSIGNMENT</sup></a>&gt;</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>then</strong>: <code><a href="/releases/BASE/latest/foundation_types.html#_list_class">List<sup></a>&lt;<a href="/releases/CDS/Release-2.0.1/expression.html#_statement_class">STATEMENT</sup></a>&gt;</code></p></td>
+@@ -1276,0 +1278,3 @@
++</div>
++<div class="paragraph">
++<p>Each action is a <code>STATEMENT</code>, either an <code>ASSIGNMENT</code> or a <code>USE_TEMPLATE</code>, and the actions execute in the order given.</p>
+@@ -2601,0 +2606,45 @@
++<div class="sect4">
++<h5 id="_use_template_class"><a class="anchor" href="#_use_template_class"></a>5.3.2.22. USE_TEMPLATE Class</h5>
++<table class="tableblock frame-all grid-all stretch">
++<colgroup>
++<col style="width: 11.1111%;">
++<col style="width: 33.3333%;">
++<col style="width: 55.5556%;">
++</colgroup>
++<tbody>
++<tr>
++<th class="tableblock halign-center valign-top"><p class="tableblock"><strong>Class</strong></p></th>
++<th class="tableblock halign-center valign-top" colspan="2"><p class="tableblock"><strong>USE_TEMPLATE</strong></p></th>
++</tr>
++<tr>
++<th class="tableblock halign-center valign-top"><p class="tableblock"><strong>Description</strong></p></th>
++<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
++<p>A statement of the form <code>use_template($gtNNNN)</code> or <code>use_template($gtNNNN($gtA=expr;$gtB=expr))</code> that renders an output template of the guideline for reporting (<a href="#_reporting">Section 4.4</a>). Each execution of the statement renders the template once, when it executes: its template-local assignments are evaluated in the order given, and every <code>{}</code> mention in the template&#8217;s <code><em>object</em></code> is substituted with the current value of its variable, a template-local variable taking the value its assignment set. The renderings join the guideline&#8217;s output in the order they were made.</p>
++</div></div></td>
++</tr>
++<tr>
++<th class="tableblock halign-center valign-top"><p class="tableblock"><strong>Inherit</strong></p></th>
++<td class="tableblock halign-left valign-top" colspan="2"><p class="tableblock"><code><a href="#_statement_class">STATEMENT</a></code></p></td>
++</tr>
++<tr>
++<th class="tableblock halign-center valign-top"><p class="tableblock"><strong>Attributes</strong></p></th>
++<th class="tableblock halign-center valign-top"><p class="tableblock"><strong>Signature</strong></p></th>
++<th class="tableblock halign-center valign-top"><p class="tableblock"><strong>Meaning</strong></p></th>
++</tr>
++<tr>
++<th class="tableblock halign-center valign-top"><p class="tableblock"><strong>1..1</strong></p></th>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>template_id</strong>: <code><a href="/releases/BASE/latest/foundation_types.html#_string_class" target="_blank" rel="noopener">String</a></code></p></td>
++<td class="tableblock halign-left valign-top"><div class="content"><div class="paragraph">
++<p>The gt-code of the output template, a key of <code>GUIDELINE_DEFINITION.<em>templates</em></code>.</p>
++</div></div></td>
++</tr>
++<tr>
++<th class="tableblock halign-center valign-top"><p class="tableblock"><strong>0..1</strong></p></th>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>assignments</strong>: <code><a href="/releases/BASE/latest/foundation_types.html#_list_class">List<sup></a>&lt;<a href="#_assignment_class">ASSIGNMENT</sup></a>&gt;</code></p></td>
++<td class="tableblock halign-left valign-top"><div class="content"><div class="paragraph">
++<p>Template-local assignments. The variable of each holds its value only within the rendering this execution makes, and no other statement reads it.</p>
++</div></div></td>
++</tr>
++</tbody>
++</table>
++</div>
+--- a/docs/GDL2/master04-language.adoc
++++ b/docs/GDL2/master04-language.adoc
+@@ -171 +171 @@
+-The actions performed when a GDL2 rule is fired consist of assignments, which result in a value being set in a location of an output data set.
++The actions performed when a GDL2 rule is fired consist of assignments, which result in a value being set in a location of an output data set or in a local variable, and `use_template` statements (`USE_TEMPLATE`), each of which renders a reporting template.
+--- a/docs/GDL2/master05-model.adoc
++++ b/docs/GDL2/master05-model.adoc
+@@ -69,0 +70 @@
++include::{uml_export_dir}/classes/use_template.adoc[leveloffset=+1]
+--- a/docs/UML/classes/rule.adoc
++++ b/docs/UML/classes/rule.adoc
+@@ -28 +28 @@
+-|*then*: `link:/releases/BASE/{base_release}/foundation_types.html#_list_class[List^]<link:/releases/CDS/{cds_release}/expression.html#_assignment_class[ASSIGNMENT^]>`
++|*then*: `link:/releases/BASE/{base_release}/foundation_types.html#_list_class[List^]<link:/releases/CDS/{cds_release}/expression.html#_statement_class[STATEMENT^]>`
+@@ -30,0 +31,2 @@
++Each action is a `STATEMENT`, either an `ASSIGNMENT` or a `USE_TEMPLATE`, and the actions execute in the order given.
++
+--- /dev/null
++++ b/docs/UML/classes/use_template.adoc
+@@ -0,0 +1,25 @@
++=== USE_TEMPLATE Class
++
++[cols="^1,3,5"]
++|===
++h|*Class*
++2+^h|*USE_TEMPLATE*
++
++h|*Description*
++2+a|A statement of the form `use_template($gtNNNN)` or `use_template($gtNNNN($gtA=expr;$gtB=expr))` that renders an output template of the guideline for reporting (<<Reporting>>). Each execution of the statement renders the template once, when it executes: its template-local assignments are evaluated in the order given, and every `{}` mention in the template's `_object_` is substituted with the current value of its variable, a template-local variable taking the value its assignment set. The renderings join the guideline's output in the order they were made.
++
++h|*Inherit*
++2+|`<<_statement_class,STATEMENT>>`
++
++h|*Attributes*
++^h|*Signature*
++^h|*Meaning*
++
++h|*1..1*
++|*template_id*: `link:/releases/BASE/{base_release}/foundation_types.html#_string_class[String^]`
++a|The gt-code of the output template, a key of `GUIDELINE_DEFINITION._templates_`.
++
++h|*0..1*
++|*assignments*: `link:/releases/BASE/{base_release}/foundation_types.html#_list_class[List^]<<<_assignment_class,ASSIGNMENT>>>`
++a|Template-local assignments. The variable of each holds its value only within the rendering this execution makes, and no other statement reads it.
++|===

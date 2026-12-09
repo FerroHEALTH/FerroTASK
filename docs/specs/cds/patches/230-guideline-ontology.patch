@@ -31,28 +31,28 @@ publication.
 +Local variables identified by gt-codes may be defined by including their gt-code definitions in the `ontology` in the normal way, and then just using them within assertions and assignments. They are tracked in the list `GUIDELINE_DEFINITION.internal_variables`, which is constructed on the fly during guideline materialisation.
 --- a/docs/GDL2.html
 +++ b/docs/GDL2.html
-@@ -462 +462 @@
+@@ -463 +463 @@
 -<span class="tok-w">    </span><span class="tok-nc">terminology</span><span class="tok-w"> </span><span class="tok-o">=</span><span class="tok-w"> </span><span class="tok-p">&lt;</span>
 +<span class="tok-w">    </span><span class="tok-nc">ontology</span><span class="tok-w"> </span><span class="tok-o">=</span><span class="tok-w"> </span><span class="tok-p">&lt;</span>
-@@ -481 +481 @@
+@@ -482 +482 @@
 -<p>The meta-data in the GDL header is based on the <a href="https://specifications.openehr.org/releases/BASE/latest/resource.html" target="_blank" rel="noopener">openEHR Resource model</a>. The following GDL source illustrates the current version of the guideline, the supported natural languages, to which it has been translated, authorship information, lifecycle state, keywords and the purpose, use and misuse of the guideline. The other top-level sections are respectively <code>definition</code> and <code>terminology</code>.</p>
 +<p>The meta-data in the GDL header is based on the <a href="https://specifications.openehr.org/releases/BASE/latest/resource.html" target="_blank" rel="noopener">openEHR Resource model</a>. The following GDL source illustrates the current version of the guideline, the supported natural languages, to which it has been translated, authorship information, lifecycle state, keywords and the purpose, use and misuse of the guideline. The other top-level sections are respectively <code>definition</code> and <code>ontology</code>.</p>
-@@ -567 +567 @@
+@@ -568 +568 @@
 -<p>Finally we have the <code>terminology</code> section of the guideline, where all the terms are bound to user interface labels and description of the terms in supported natural languages.</p>
 +<p>Finally we have the <code>ontology</code> section of the guideline, where all the terms are bound to user interface labels and description of the terms in supported natural languages.</p>
-@@ -571 +571 @@
+@@ -572 +572 @@
 -<pre class="pygments highlight"><code data-lang="odin"><span></span><span class="tok-nc">terminology</span><span class="tok-w"> </span><span class="tok-o">=</span><span class="tok-w"> </span><span class="tok-p">&lt;</span>
 +<pre class="pygments highlight"><code data-lang="odin"><span></span><span class="tok-nc">ontology</span><span class="tok-w"> </span><span class="tok-o">=</span><span class="tok-w"> </span><span class="tok-p">&lt;</span>
-@@ -605 +605 @@
+@@ -606 +606 @@
 -<pre class="pygments highlight"><code data-lang="odin"><span></span><span class="tok-nc">terminology</span><span class="tok-w"> </span><span class="tok-o">=</span><span class="tok-w"> </span><span class="tok-p">&lt;</span>
 +<pre class="pygments highlight"><code data-lang="odin"><span></span><span class="tok-nc">ontology</span><span class="tok-w"> </span><span class="tok-o">=</span><span class="tok-w"> </span><span class="tok-p">&lt;</span>
-@@ -796 +796 @@
+@@ -797 +797 @@
 -<span class="tok-nc">terminology</span><span class="tok-w"> </span><span class="tok-o">=</span><span class="tok-w"> </span><span class="tok-p">&lt;</span>
 +<span class="tok-nc">ontology</span><span class="tok-w"> </span><span class="tok-o">=</span><span class="tok-w"> </span><span class="tok-p">&lt;</span>
-@@ -932 +932 @@
+@@ -933 +933 @@
 -<p>Local variables identified by gt-codes may be defined by including their gt-code definitions in the <code>terminology</code> in the normal way, and then just using them within assertions and assignments. They are tracked in the list <code>GUIDELINE_DEFINITION.internal_variables</code>, which is constructed on the fly during guideline materialisation.</p>
 +<p>Local variables identified by gt-codes may be defined by including their gt-code definitions in the <code>ontology</code> in the normal way, and then just using them within assertions and assignments. They are tracked in the list <code>GUIDELINE_DEFINITION.internal_variables</code>, which is constructed on the fly during guideline materialisation.</p>
-@@ -1092 +1092 @@
+@@ -1093 +1093 @@
 -<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>terminology</strong>: <code><a href="/releases/CDS/Release-2.0.1/terminology.html#_terminology_class" target="_blank" rel="noopener">TERMINOLOGY</a></code></p></td>
 +<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>ontology</strong>: <code><a href="/releases/CDS/Release-2.0.1/terminology.html#_terminology_class" target="_blank" rel="noopener">TERMINOLOGY</a></code></p></td>
 --- a/docs/UML/classes/guideline.adoc
