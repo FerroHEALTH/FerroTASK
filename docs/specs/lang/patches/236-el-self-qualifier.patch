@@ -1,0 +1,16 @@
+Issue: #236
+Attribution: the text is (c) openEHR Foundation, licensed under CC BY-ND 3.0
+(https://creativecommons.org/licenses/by-nd/3.0/). This patch is a FerroTASK
+correction applied only to an unpublished build copy; it is not an openEHR
+publication.
+
+--- a/docs/EL.html
++++ b/docs/EL.html
+@@ -1001 +1001 @@
+-<p>As with many programming languages, a pre-defined read-only reference to the current object is available via the plain name <code>Self</code>. Unlike some languages, 'Self' is not needed as a qualifier for properties or functions, and is generally only used as an argument in function calls.</p>
++<p>As with many programming languages, a pre-defined read-only reference to the current object is available via the plain name <code>Self</code>. Unlike some languages, <code>Self</code> is not a qualifier: properties and functions of the current object are referenced by their plain names, and <code>Self</code> is generally only used on its own as an argument in function calls.</p>
+--- a/docs/EL/master04-terminal_entities.adoc
++++ b/docs/EL/master04-terminal_entities.adoc
+@@ -84 +84 @@
+-As with many programming languages, a pre-defined read-only reference to the current object is available via the plain name `Self`. Unlike some languages, 'Self' is not needed as a qualifier for properties or functions, and is generally only used as an argument in function calls.
++As with many programming languages, a pre-defined read-only reference to the current object is available via the plain name `Self`. Unlike some languages, `Self` is not a qualifier: properties and functions of the current object are referenced by their plain names, and `Self` is generally only used on its own as an argument in function calls.

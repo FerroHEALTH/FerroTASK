@@ -72,7 +72,9 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   port (`clock`), the one source of time an evaluation reads, the
   decision record as a value (`decision`) with its HMAC-SHA-256 input
   digests under a key ring that records each key id and keeps retired keys
-  to verify, and the terminology port (`terminology`): the versioned mapping from openEHR
+  to verify, the quantity comparison across units by UCUM through
+  `ferrobridge-fhirpath`'s `ucum` module (`quantity`), and the
+  terminology port (`terminology`): the versioned mapping from openEHR
   terminology ids to FHIR systems with the shipped defaults, the load-time
   classification of every reached binding with the value set check, and
   the `is_a` answers with unknown for another terminology or an unmapped

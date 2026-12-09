@@ -7,7 +7,8 @@
 //! and data is a port the caller injects. [`clock`] is the clock port and
 //! [`terminology`] the terminology port with the rules that turn a GDL2
 //! `is_a` into a terminology call. [`decision`] is the decision record an
-//! evaluation returns, with its keyed input digests.
+//! evaluation returns, with its keyed input digests, and [`quantity`]
+//! compares two quantities, across units by UCUM.
 //!
 //! This crate is planned to hold the GDL2 evaluator, the Task Planning
 //! materialiser and executor, the transition table, the automation policy
@@ -17,4 +18,5 @@
 
 pub mod clock;
 pub mod decision;
+pub mod quantity;
 pub mod terminology;
