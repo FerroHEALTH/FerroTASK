@@ -24,8 +24,10 @@ the `openEHR TP-examples` row of docs/VERSIONS.md and a re-run of the script.
   (CC BY-SA 3.0), in the repository's `LICENSE` at the pin, which the script
   checks; the file is vendored here verbatim and the licence is kept (owner
   decision 14).
-- Not conformant: the JSON task plans do not conform to the Task Planning
-  model (upstream report 13). They are scenario input, never test oracles,
+- Not conformant as published: the JSON task plans do not conform to the
+  Task Planning model (upstream report 13). `patches/111-task-plans-conform.patch`
+  writes the four task plans in the form the patched model gives them, in
+  the ignored build copy only. They are scenario input, never test oracles,
   and FerroTASK writes its own TP cases from them.
 - Not for clinical use: example scenarios for development, tests and
   demonstration only (owner decision 7); the server binary carries none of
