@@ -21,8 +21,8 @@ ignore = [
   # 2026-12-09: astral-tokio-tar is unmaintained since 2026-11-03, and
   # testcontainers is its one carrier: 0.28.0, the newest release, needs
   # ^0.6.1. DELETING EVENT: a testcontainers release that no longer depends
-  # on astral-tokio-tar.
-  # TODO(#39): the OpenVEX statement under security/vex/ joins with the release lane.
+  # on astral-tokio-tar. Its OpenVEX statement is the RUSTSEC-2026-0440 entry
+  # of security/vex/rust-advisories.toml.
   # https://rustsec.org/advisories/RUSTSEC-2026-0440
   { id = "RUSTSEC-2026-0440", reason = "reached only through testcontainers in the ferrotask-testkit test harness, which no shipped artefact links" },
 ]

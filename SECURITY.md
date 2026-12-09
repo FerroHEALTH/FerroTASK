@@ -117,3 +117,61 @@ FerroTASK-specific impact (report those upstream), a vulnerability in the
 openEHR CDR, the terminology server or another product a deployment points
 FerroTASK at (report those to that project), and an issue that requires an
 already-compromised host or a misconfiguration outside FerroTASK's control.
+
+Each release carries a vulnerability record,
+`ferrotask-vX.Y.Z-vulnerability-record.json`: every finding of a Trivy scan
+of the image and the server tarballs, at every severity and fixed or not,
+joined with the OpenVEX statement that judges it. The release is refused
+while a finding has none. Findings that do not affect FerroTASK are argued as
+OpenVEX documents under [`security/vex/`](security/vex/), with the
+justification and an impact statement you can check; if you think one of
+those arguments is wrong, that is a valid report. The published image is
+scanned again every week with those documents applied.
+
+## Verifying a release
+
+Every binary and the image are built in an isolated reusable workflow, which
+is what puts the signing identity out of reach of the build steps (SLSA v1.2
+Build Level 3). The commands below check that, and they need
+[GitHub CLI](https://cli.github.com/) 2.49 or later.
+
+**The tarball came from this repository's release-build lane.**
+
+```sh
+gh attestation verify ferrotask-vX.Y.Z-<target>.tar.gz \
+  --repo FerroHEALTH/FerroTASK \
+  --signer-workflow FerroHEALTH/FerroTASK/.github/workflows/release-build.yml
+```
+
+`--signer-workflow` is the load-bearing half: without it, any workflow in the
+repository would satisfy the check.
+
+**The image came from this repository's release-image lane.**
+
+```sh
+gh attestation verify oci://ghcr.io/ferrohealth/ferrotask:X.Y.Z \
+  --repo FerroHEALTH/FerroTASK \
+  --signer-workflow FerroHEALTH/FerroTASK/.github/workflows/release-image.yml
+```
+
+Each platform manifest carries its own provenance and an SPDX SBOM: pass
+`oci://ghcr.io/ferrohealth/ferrotask@sha256:<manifest digest>` in place of
+the tag, and add `--predicate-type https://spdx.dev/Document/v2.3` to read the
+SBOM attestation.
+
+**The download is not corrupt.**
+
+```sh
+sha256sum -c ferrotask-vX.Y.Z-<target>.tar.gz.sha256sum
+```
+
+This proves only that the file matches the checksum published beside it. It
+is not a signature: use `gh attestation verify` for who built it.
+
+Each release also carries two SBOMs per target, a CycloneDX document of the
+source dependency graph (`.cdx.json`) and an SPDX document read from the
+shipped binary (`.spdx.json`), both attested; the Sigstore bundles
+(`.sigstore.json`) and the provenance envelope (`.intoto.jsonl`) for offline
+verification; and the dependency list embedded in the binary itself by
+`cargo auditable`. The lane that produces them is
+[`docs/release.md`](docs/release.md).

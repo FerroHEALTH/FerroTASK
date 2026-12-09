@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
 # SPDX-License-Identifier: BUSL-1.1
 # Dependabot (no specification governs this: our own design): the workflow
-# actions and the Cargo workspace.
+# actions, the Cargo workspace and the image's base.
 version: 2
 updates:
   - package-ecosystem: "github-actions"
@@ -59,3 +59,15 @@ updates:
         update-types: ["minor", "patch"]
     commit-message:
       prefix: "deps"
+
+  # The distroless base of docker/Dockerfile, pinned by digest.
+  - package-ecosystem: "docker"
+    directory: "/docker"
+    labels:
+      - "dependencies"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "build"

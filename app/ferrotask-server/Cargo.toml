@@ -5,7 +5,7 @@
 # family crates of section 24.2. Never published.
 [package]
 name = "ferrotask-server"
-version = "0.0.0"
+version.workspace = true
 description = "The FerroTASK server: serve, config check, healthcheck and migrate on the FerroHEALTH crates"
 edition.workspace = true
 rust-version.workspace = true

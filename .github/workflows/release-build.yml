@@ -1,0 +1,185 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# The release build, as a REUSABLE workflow: the SLSA v1.2 Build Level 3 lane.
+#
+# Build L3 requires that the secret material authenticating the provenance is
+# not accessible to the environment running the user-defined build steps
+# (https://slsa.dev/spec/v1.2/build-requirements). Every step of one job
+# shares one runner VM, so an `actions/attest-*` step inside an ordinary job
+# does not satisfy that. GitHub's documented remedy is to move the build AND
+# its attestation into a reusable workflow, which runs on its own VM and whose
+# steps a caller cannot add to
+# (https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations/using-artifact-attestations-and-reusable-workflows-to-achieve-slsa-v1-build-level-3).
+# The Fulcio certificate then names THIS workflow as the signer, which a
+# consumer can demand:
+#
+#   gh attestation verify ferrotask-<tag>-<target>.tar.gz \
+#     --repo FerroHEALTH/FerroTASK \
+#     --signer-workflow FerroHEALTH/FerroTASK/.github/workflows/release-build.yml
+#
+# The build, the packaging and the SBOMs are scripts/release/build.sh, which
+# release-dry-run.yml runs on every pull request that touches the lane, so
+# the rehearsal and the release run the same commands. No specification
+# governs the lane: our own design, FerroBRIDGE's, adopted unchanged
+# (docs/architecture.md section 17).
+name: Release build (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: The vX.Y.Z tag being built.
+        required: true
+        type: string
+      target:
+        description: The Rust target triple to build.
+        required: true
+        type: string
+      runner:
+        description: The runner label whose architecture matches the target.
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: write # attach the per-target assets to the draft release
+      id-token: write # Sigstore, for the provenance and SBOM attestations
+      attestations: write # store them against this repository
+    steps:
+      # The `github` context of a called workflow is the CALLER's, so
+      # github.sha is the commit the tag points at, and the caller's plan job
+      # has already refused a dispatch that is not at its tag.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
+      # No cache: a cache an untrusted run could poison must never feed a
+      # release (.claude/rules/ci-cd.md).
+      - uses: ./.github/actions/setup-rust
+        with:
+          target: ${{ inputs.target }}
+          cache: "false"
+
+      # musl needs its C toolchain for the link step. Every target builds on a
+      # runner of its own architecture: no cross toolchain, no emulation.
+      - name: Install the musl toolchain
+        if: ${{ contains(inputs.target, 'musl') }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends musl-tools
+
+      # cargo-auditable embeds the dependency list in the binary's `.dep-v0`
+      # section, so the shipped file describes itself to syft, trivy and
+      # osv-scanner (https://github.com/rust-secure-code/cargo-auditable).
+      - name: Install the build and SBOM tools
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-auditable@0.7.8,cargo-cyclonedx@0.5.10,syft@1.57.2
+
+      - name: Build the server
+        env:
+          TARGET: ${{ inputs.target }}
+        run: cargo auditable build --release --locked -p ferrotask-server --target "$TARGET"
+
+      - name: Package the binary with its licence, notice and readme
+        env:
+          TAG: ${{ inputs.tag }}
+          TARGET: ${{ inputs.target }}
+        run: bash scripts/release/build.sh package "$TAG" "$TARGET"
+
+      # Two SBOMs: CycloneDX from the source graph records the direct and
+      # transitive edges, and the syft document reads what the shipped binary
+      # carries.
+      - name: Write the SBOMs
+        env:
+          TAG: ${{ inputs.tag }}
+          TARGET: ${{ inputs.target }}
+        run: bash scripts/release/build.sh sboms "$TAG" "$TARGET"
+
+      - name: Attest the build provenance
+        id: provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ env.ASSET }}
+      - name: Attest the dependency SBOM
+        id: sbom-attestation
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: ${{ env.ASSET }}
+          sbom-path: ${{ env.SBOM }}
+      - name: Attest the build SBOM
+        id: build-sbom-attestation
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: ${{ env.ASSET }}
+          sbom-path: ${{ env.BUILD_SBOM }}
+
+      # The attestations live in GitHub's attestations API, which `gh
+      # attestation verify` reads. Publishing them as assets adds offline
+      # verification, and OpenSSF Scorecard's signed-releases check matches the
+      # `.sigstore.json` and `.intoto.jsonl` suffixes
+      # (https://github.com/ossf/scorecard/blob/main/docs/checks.md#signed-releases).
+      - name: Publish the attestations as release assets
+        env:
+          ASSET_NAME: ${{ env.ASSET }}
+          PROVENANCE_BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+          SBOM_BUNDLE: ${{ steps.sbom-attestation.outputs.bundle-path }}
+          BUILD_SBOM_BUNDLE: ${{ steps.build-sbom-attestation.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          cp "$PROVENANCE_BUNDLE" "${ASSET_NAME}.sigstore.json"
+          cp "$SBOM_BUNDLE" "${ASSET_NAME}.sbom.sigstore.json"
+          cp "$BUILD_SBOM_BUNDLE" "${ASSET_NAME}.build-sbom.sigstore.json"
+          # The bundle's DSSE-wrapped in-toto statement, one envelope per line.
+          jq -c '.dsseEnvelope' "$PROVENANCE_BUNDLE" > "${ASSET_NAME}.intoto.jsonl"
+          payload_type="$(jq -r '.payloadType' "${ASSET_NAME}.intoto.jsonl")"
+          if [ "$payload_type" != "application/vnd.in-toto+json" ]; then
+            echo "::error::the provenance envelope is not in-toto (payloadType=${payload_type})" >&2
+            exit 1
+          fi
+          predicate="$(jq -r '.payload' "${ASSET_NAME}.intoto.jsonl" | base64 -d | jq -r '.predicateType')"
+          if [ "$predicate" != "https://slsa.dev/provenance/v1" ]; then
+            echo "::error::the provenance predicate is not SLSA v1 (${predicate})" >&2
+            exit 1
+          fi
+          echo "provenance: ${predicate}"
+
+      # The image lane takes the musl tarballs from this run's artifacts and
+      # verifies each against this workflow's signer identity: an artifact is
+      # bound to this run, a release asset is whatever is attached when read.
+      - name: Hand the tarball to the image lane
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ferrotask-${{ inputs.tag }}-${{ inputs.target }}
+          path: ${{ env.ASSET }}
+          if-no-files-found: error
+          retention-days: 1
+
+      # The release stays a DRAFT here: the caller publishes it once every
+      # target has attached its assets, since a published release is frozen.
+      - name: Attach every asset to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          ASSET_NAME: ${{ env.ASSET }}
+          CHECKSUM_NAME: ${{ env.CHECKSUM }}
+          SBOM_NAME: ${{ env.SBOM }}
+          BUILD_SBOM_NAME: ${{ env.BUILD_SBOM }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            "$ASSET_NAME" \
+            "$CHECKSUM_NAME" \
+            "$SBOM_NAME" \
+            "$BUILD_SBOM_NAME" \
+            "${ASSET_NAME}.sigstore.json" \
+            "${ASSET_NAME}.sbom.sigstore.json" \
+            "${ASSET_NAME}.build-sbom.sigstore.json" \
+            "${ASSET_NAME}.intoto.jsonl"

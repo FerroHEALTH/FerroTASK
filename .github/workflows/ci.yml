@@ -130,9 +130,17 @@ jobs:
       - name: self-tests / The changelog assembler checks fragments and cuts them into a release
         if: ${{ !cancelled() }}
         run: bash scripts/release/changelog.sh --self-test
-      - name: self-tests / The release notes carry the changelog section and the support period's end month
+      - name: self-tests / The release plan, its notes and the support period's end month
         if: ${{ !cancelled() }}
         run: bash scripts/release/plan.sh --self-test
+      - name: self-tests / The release lane's helpers
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          bash scripts/release/milestone.sh --self-test
+          bash scripts/release/install-trivy.sh --self-test
+          bash scripts/release/build.sh --self-test
+          bash scripts/checks/vex-coverage.sh --self-test
       - name: self-tests / The destructive-command hook
         if: ${{ !cancelled() }}
         run: bash .claude/hooks/block_dangerous.sh --self-test
@@ -447,6 +455,19 @@ jobs:
           tool: cargo-deny@0.22.2
           fallback: none
       - run: cargo deny check
+      # The OpenVEX document under security/vex/ against the gate above: it
+      # is regenerated from deny.toml and its prose and must match byte for
+      # byte, each statement names the dependency path cargo resolves, and no
+      # exception outlives the finding it judges (security/vex/README.md).
+      - name: vex / The generated document matches deny.toml
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/vex-advisories.sh
+      - name: vex / Each statement names the path cargo resolves
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/vex-reachability.sh
+      - name: vex / No exception outlives its finding
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/advisory-exceptions.sh
 
   # ---- The single required check --------------------------------------------
   # It needs every other job and runs on always(), so it reports even when a

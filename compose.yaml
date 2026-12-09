@@ -1,0 +1,296 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+#
+# The FerroTASK quickstart: the published server image beside PostgreSQL 19.
+# This one file is the whole quickstart: every release attaches it, and it
+# needs Docker Compose 2.23.1 or newer, which reads the inlined configs at the
+# end. Download it, make the secrets, and start it:
+#
+#   curl -fsSLO https://github.com/FerroHEALTH/FerroTASK/releases/latest/download/compose.yaml
+#   mkdir -p secrets && umask 077
+#   openssl rand -hex 16 > secrets/postgres-password
+#   openssl rand -hex 16 > secrets/ferrotask-owner-password
+#   openssl rand -hex 16 > secrets/ferrotask-password
+#   root='sslmode=verify-full&sslrootcert=/etc/dev-ca/ca.pem'
+#   printf 'postgresql://ferrotask_owner:%s@postgres:5432/ferrotask?%s' \
+#     "$(cat secrets/ferrotask-owner-password)" "$root" > secrets/ferrotask-owner-url
+#   printf 'postgresql://ferrotask:%s@postgres:5432/ferrotask?%s' \
+#     "$(cat secrets/ferrotask-password)" "$root" > secrets/ferrotask-url
+#   docker compose up --wait
+#   curl http://localhost:8080/health/readiness
+#
+# THE IMAGE. The server runs the published ghcr.io/ferrohealth/ferrotask image,
+# which only the release lane builds (.github/workflows/release-image.yml); no
+# compose file builds it. The tag default is the product version, and the
+# release plan (scripts/release/plan.sh) refuses a tag this file does not
+# pull. Pin the digest the release names for anything you keep.
+#
+# SECRETS. The five files under ./secrets are yours to create before the first
+# `docker compose up`, as above; compose refuses to start a service whose
+# secret source is missing. Each is mounted under /run/secrets/ and read from
+# there, never from the environment. Never commit them.
+#
+# THE DATABASE ROLES. PostgreSQL's init script (the ferrotask-roles config)
+# makes two login roles: `ferrotask_owner`, which owns the `ferrotask`
+# database and runs `ferrotask migrate`, and `ferrotask`, the role `serve`
+# connects as. The migrations create the store's group roles
+# (docs/architecture.md section 8.5), and the one-shot `grant` service then
+# grants `ferrotask_application` to `ferrotask` as the owner that created it.
+#
+# THE DEVELOPMENT CA. The one-shot `dev-tls` service makes a development CA,
+# NOT for anything real, and with it PostgreSQL's certificate for the name
+# `postgres`, then discards the CA's key.
+#
+# THE TRANSPORT. PostgreSQL serves TLS 1.3 alone and refuses a connection
+# without TLS (the postgres-hba config), and every client verifies its
+# certificate and its name under sslmode=verify-full with the development CA
+# as sslrootcert: the URLs in the secrets name both, and the server refuses
+# any other sslmode. For a deployment, give the URLs your own PostgreSQL's
+# name and root.
+#
+# PORTS. The published port binds the loopback interface by default. A
+# published port is DNAT'd ahead of the host firewall's own chains, so a port on
+# 0.0.0.0 is reachable from the network even when the firewall says otherwise
+# (https://docs.docker.com/engine/network/packet-filtering-firewalls/).
+#
+# HEALTH. The server's healthcheck runs `ferrotask healthcheck`, which asks
+# GET /health/readiness: 200 once the store answers. It is declared here as
+# well as in the image, because Podman runs an image with no healthcheck and
+# a `service_healthy` dependent would then never start.
+#
+# HARDENING. Every service drops every capability it does not need, gains no
+# new privileges, and runs on a read-only root where its image allows one.
+#
+# IMAGES. Every image is pinned by tag and by the digest of its image index;
+# the PostgreSQL image is the one the testkit pins in docs/VERSIONS.md.
+
+# Without this the project is named after the directory the file sits in, and
+# the container, network and volume names move when the directory does.
+name: ferrotask
+
+services:
+  dev-tls:
+    image: postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    entrypoint: ["sh", "/dev-tls.sh"]
+    network_mode: none
+    configs:
+      - source: dev-tls-sh
+        target: /dev-tls.sh
+    volumes:
+      - postgres-tls:/postgres
+      - dev-ca:/ca
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    security_opt:
+      - no-new-privileges:true
+
+  postgres:
+    image: postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    restart: unless-stopped
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_min_protocol_version=TLSv1.3
+      - -c
+      - ssl_cert_file=/etc/postgres-tls/server.pem
+      - -c
+      - ssl_key_file=/etc/postgres-tls/server-key.pem
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
+    depends_on:
+      dev-tls:
+        condition: service_completed_successfully
+    environment:
+      POSTGRES_DB: ferrotask
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres-password
+    secrets:
+      - postgres-password
+      - ferrotask-owner-password
+      - ferrotask-password
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      # The certificate and its key, the key owned by postgres at 0600.
+      - postgres-tls:/etc/postgres-tls:ro
+    configs:
+      - source: ferrotask-roles
+        target: /docker-entrypoint-initdb.d/10-ferrotask-roles.sh
+        # Executable, so the entrypoint runs the script rather than sourcing
+        # it into its own shell.
+        mode: 0555
+      - source: postgres-hba
+        target: /etc/postgresql/pg_hba.conf
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "ferrotask"]
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 10
+    # The entrypoint starts as root to fix ownership and drops to the postgres
+    # user itself, so it keeps exactly the capabilities that needs.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run/postgresql
+    shm_size: 256mb
+
+  # Applies the store's migrations as the owner, then exits.
+  migrate:
+    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-0.0.0}
+    command: ["migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      FERROTASK__STORE__URL_FILE: /run/secrets/ferrotask-url
+      FERROTASK__STORE__OWNER_URL_FILE: /run/secrets/ferrotask-owner-url
+    secrets:
+      - ferrotask-url
+      - ferrotask-owner-url
+    volumes:
+      - dev-ca:/etc/dev-ca:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  # Grants the application group role to the login role `serve` uses, as the
+  # owner, over the same verified TLS; granting it again changes nothing.
+  grant:
+    image: postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    entrypoint: ["sh", "-c"]
+    command:
+      - psql --no-psqlrc -v ON_ERROR_STOP=1 "$$(cat /run/secrets/ferrotask-owner-url)" -c 'GRANT ferrotask_application TO ferrotask'
+    user: "65532:65532"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    secrets:
+      - ferrotask-owner-url
+    volumes:
+      - dev-ca:/etc/dev-ca:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  ferrotask:
+    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-0.0.0}
+    restart: unless-stopped
+    depends_on:
+      grant:
+        condition: service_completed_successfully
+    environment:
+      FERROTASK__STORE__URL_FILE: /run/secrets/ferrotask-url
+      # The image sets the same value; repeated so `docker compose config`
+      # shows the address the server binds.
+      FERROTASK__SERVER__LISTEN: 0.0.0.0:8080
+      FERROTASK__TELEMETRY__FILTER: ${FERROTASK_LOG_FILTER:-info}
+    secrets:
+      - ferrotask-url
+    volumes:
+      - dev-ca:/etc/dev-ca:ro
+    ports:
+      - "127.0.0.1:${FERROTASK_PORT:-8080}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # The image's HEALTHCHECK, repeated for Podman (HEALTH above).
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/ferrotask", "healthcheck"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    # Longer than the drain of [server] drain_delay and shutdown_timeout.
+    stop_grace_period: 20s
+
+secrets:
+  postgres-password:
+    file: ./secrets/postgres-password
+  ferrotask-owner-password:
+    file: ./secrets/ferrotask-owner-password
+  ferrotask-password:
+    file: ./secrets/ferrotask-password
+  ferrotask-owner-url:
+    file: ./secrets/ferrotask-owner-url
+  ferrotask-url:
+    file: ./secrets/ferrotask-url
+
+configs:
+  dev-tls-sh:
+    content: |
+      #!/bin/sh
+      # The quickstart's development TLS (the `dev-tls` service), run once by
+      # each `docker compose up`. It makes a development CA, NOT for anything
+      # real, and with it a server certificate for the name `postgres`, onto the
+      # postgres directory the database mounts. The CA's certificate goes onto
+      # the ca directory every client trusts, and the CA's key is discarded. A
+      # full set already in place is kept; a partial one is made again from a
+      # new CA, since the old CA's key is gone. Run as root, it hands the key to
+      # the postgres user at mode 0600, which the server requires of a key it
+      # owns (PostgreSQL 19 documentation, section 18.9). No specification
+      # governs the rest: our own design.
+      set -eu
+      if [ -f /postgres/server.pem ] && [ -f /postgres/server-key.pem ] && [ -f /ca/ca.pem ]; then
+        exit 0
+      fi
+      umask 077
+      work="$$(mktemp -d)"
+      trap 'rm -rf "$$work"' EXIT
+      openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 \
+        -subj /CN=ferrotask-quickstart-dev-ca \
+        -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign \
+        -keyout "$$work/ca-key.pem" -out "$$work/ca.pem" 2> /dev/null
+      openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+        -subj /CN=postgres -keyout "$$work/server-key.pem" -out "$$work/server.csr" 2> /dev/null
+      printf '%s\n' 'subjectAltName = DNS:postgres' 'basicConstraints = critical, CA:FALSE' \
+        'keyUsage = critical, digitalSignature' 'extendedKeyUsage = serverAuth' > "$$work/server.ext"
+      openssl x509 -req -in "$$work/server.csr" -CA "$$work/ca.pem" -CAkey "$$work/ca-key.pem" \
+        -set_serial 1 -days 3650 -extfile "$$work/server.ext" -out "$$work/server.pem" 2> /dev/null
+      for file in ca/ca.pem postgres/server.pem; do
+        rm -f "/$$file"
+        cp "$$work/$${file#*/}" "/$$file"
+        chmod 0444 "/$$file"
+      done
+      rm -f /postgres/server-key.pem
+      cp "$$work/server-key.pem" /postgres/server-key.pem
+      chmod 0600 /postgres/server-key.pem
+      chown postgres:postgres /postgres/server-key.pem
+  # The two login roles, run once by the PostgreSQL image's entrypoint when it
+  # initialises an empty data directory. psql reads each password from its
+  # secret file, so it reaches neither the environment nor a command line.
+  ferrotask-roles:
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      psql -v ON_ERROR_STOP=1 --username "$$POSTGRES_USER" --dbname "$$POSTGRES_DB" <<'SQL'
+      \set owner_password `cat /run/secrets/ferrotask-owner-password`
+      \set password `cat /run/secrets/ferrotask-password`
+      CREATE ROLE ferrotask_owner LOGIN CREATEROLE PASSWORD :'owner_password';
+      CREATE ROLE ferrotask LOGIN PASSWORD :'password';
+      ALTER DATABASE ferrotask OWNER TO ferrotask_owner;
+      SQL
+  # Who may connect, and how: over the network only under TLS with a SCRAM
+  # password, and every other connection refused (PostgreSQL 19
+  # documentation, section 20.1). The Unix socket inside the container is
+  # trusted, as the image's own file trusts it, for the healthcheck and the
+  # init script.
+  postgres-hba:
+    content: |
+      local      all       all            trust
+      hostssl    all       all   all      scram-sha-256
+      hostnossl  all       all   all      reject
+
+volumes:
+  postgres-tls:
+  dev-ca:
+  postgres-data:
