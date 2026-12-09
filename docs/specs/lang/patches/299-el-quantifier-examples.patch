@@ -1,0 +1,66 @@
+Issue: #299
+Attribution: the text is (c) openEHR Foundation, licensed under CC BY-ND 3.0
+(https://creativecommons.org/licenses/by-nd/3.0/). This patch is a FerroTASK
+correction applied only to an unpublished build copy; it is not an openEHR
+publication.
+
+--- a/docs/EL.html
++++ b/docs/EL.html
+@@ -1627 +1627 @@
+-<p>The above may also be expressed in EL as its functional equivalent:</p>
++<p>For example:</p>
+@@ -1631,2 +1631 @@
+-<pre class="pygments highlight"><code data-lang="kotlin"><span></span><span class="tok-w">    </span><span class="tok-n">list_of_reals</span><span class="tok-p">:</span><span class="tok-w"> </span><span class="tok-n">List</span><span class="tok-o">&lt;</span><span class="tok-n">Real</span><span class="tok-o">&gt;</span>
+-
++<pre class="pygments highlight"><code data-lang="kotlin"><span></span>    || list_of_reals: List&lt;Real&gt;
+@@ -1637,5 +1636 @@
+-<span class="tok-w">    </span><span class="tok-n">list_of_reals</span><span class="tok-p">.</span><span class="tok-na">there_exists</span><span class="tok-w"> </span><span class="tok-p">(</span>
+-<span class="tok-w">        </span><span class="tok-n">agent</span><span class="tok-w"> </span><span class="tok-p">(</span><span class="tok-n">v</span><span class="tok-p">:</span><span class="tok-w"> </span><span class="tok-n">Real</span><span class="tok-p">):</span><span class="tok-w"> </span><span class="tok-kt">Boolean</span><span class="tok-w"> </span><span class="tok-p">{</span>
+-<span class="tok-w">            </span><span class="tok-n">v</span><span class="tok-w"> </span><span class="tok-o">&gt;</span><span class="tok-w"> </span><span class="tok-m">140.0</span>
+-<span class="tok-w">        </span><span class="tok-p">}</span>
+-<span class="tok-w">    </span><span class="tok-p">)</span></code></pre>
++    there_exists v : list_of_reals ¦ v &gt; 140.0</code></pre>
+@@ -1661 +1656 @@
+-<p>The above may also be expressed in EL as its functional equivalent:</p>
++<p>For example:</p>
+@@ -1665,2 +1660 @@
+-<pre class="pygments highlight"><code data-lang="kotlin"><span></span><span class="tok-w">    </span><span class="tok-n">list_of_reals</span><span class="tok-p">:</span><span class="tok-w"> </span><span class="tok-n">List</span><span class="tok-o">&lt;</span><span class="tok-n">Real</span><span class="tok-o">&gt;</span>
+-
++<pre class="pygments highlight"><code data-lang="kotlin"><span></span>    || list_of_reals: List&lt;Real&gt;
+@@ -1671,5 +1665 @@
+-<span class="tok-w">    </span><span class="tok-n">list_of_reals</span><span class="tok-p">.</span><span class="tok-na">for_all</span><span class="tok-w"> </span><span class="tok-p">(</span>
+-<span class="tok-w">        </span><span class="tok-n">agent</span><span class="tok-w"> </span><span class="tok-p">(</span><span class="tok-n">v</span><span class="tok-p">:</span><span class="tok-w"> </span><span class="tok-n">Real</span><span class="tok-p">):</span><span class="tok-w"> </span><span class="tok-kt">Boolean</span><span class="tok-w"> </span><span class="tok-p">{</span>
+-<span class="tok-w">            </span><span class="tok-n">v</span><span class="tok-w"> </span><span class="tok-o">&gt;</span><span class="tok-w"> </span><span class="tok-m">140.0</span>
+-<span class="tok-w">        </span><span class="tok-p">}</span>
+-<span class="tok-w">    </span><span class="tok-p">)</span></code></pre>
++    for_all v : list_of_reals ¦ v &gt; 140.0</code></pre>
+--- a/docs/EL/master05-expressions.adoc
++++ b/docs/EL/master05-expressions.adoc
+@@ -142 +142 @@
+-The above may also be expressed in EL as its functional equivalent:
++For example:
+@@ -146,2 +146 @@
+-    list_of_reals: List<Real>
+-    
++    || list_of_reals: List<Real>
+@@ -152,5 +151 @@
+-    list_of_reals.there_exists (
+-        agent (v: Real): Boolean {
+-            v > 140.0
+-        }
+-    )
++    there_exists v : list_of_reals ¦ v > 140.0
+@@ -171 +166 @@
+-The above may also be expressed in EL as its functional equivalent:
++For example:
+@@ -175,2 +170 @@
+-    list_of_reals: List<Real>
+-    
++    || list_of_reals: List<Real>
+@@ -181,5 +175 @@
+-    list_of_reals.for_all (
+-        agent (v: Real): Boolean {
+-            v > 140.0
+-        }
+-    )
++    for_all v : list_of_reals ¦ v > 140.0

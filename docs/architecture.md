@@ -413,7 +413,7 @@ of text proves wrong.
 
 **The EL text against the grammar.** Where the EL text and the grammar of
 its Appendix A differ, the grammar is the syntax, precedence included, and
-the text is patched to it (upstream reports 16, 21, 22 and 23). Where both are
+the text is patched to it (upstream reports 16 and 21 to 24). Where both are
 silent, FerroTASK adopts the decision `openehr-lang` implements, each
 recorded once in its `errata` issue: the decided silences of FerroEHR #7362,
 #7373, #7377, #7381 and #7383, from the nesting bound to the three-valued
@@ -3918,6 +3918,11 @@ FerroTASK's decided, cited and tested behaviour (owner decision 10).
     examples (#289), `[i]` item access where the grammar has the `item`
     call (#290), and the `++` and `--` date operators, lexed with no
     production (#291).
+24. **EL:** the text defines agents (§4.6, #301), a `[expr]` selection
+    syntax with lambdas (§4.4.7, #300) and agent-based functional
+    equivalents of the quantifiers (§5.3.1, #299), none of which the grammar
+    derives. The quantifier examples are patched to the grammar's
+    quantifier; agents and selection have no equivalent and are removed.
 
 ## 22. Owner calls
 
