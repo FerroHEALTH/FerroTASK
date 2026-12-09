@@ -450,10 +450,29 @@ GDL2 text. It takes:
 - the operator set of `OPERATOR_KIND` (§5.3.2.5);
 - the function set of `FUNCTION_KIND` (§5.3.2.7);
 - the constant forms of §5.3 (String, Integer, Boolean, DateTime,
-  CodePhrase, CodedText, Ordinal, Quantity);
+  CodePhrase, CodedText, Ordinal, Quantity), and decimal real literals
+  (below);
 - variable references `$gtNNNN` with their attribute suffixes
   (`.magnitude`, `.units`, `.precision`, `.value`, `.defining_code` and the
-  rest the RM data value defines), and `$currentDateTime`.
+  rest the RM data value defines), and `$currentDateTime`;
+- in a data binding's `predicates`, an archetype path as an operand
+  (`/data[at0001]/items[at0002.1] is_a local::gt0105`, the GDL2 §2.3
+  example) and `max(path)` and `min(path)` (6.4). §5.2.2.4 says predicates
+  "can only mention gt-codes of variables", which its own §2.3 example
+  contradicts (errata entry ERR-GDL2-011). FerroTASK follows the example.
+
+**Real literals.** GDL2 §5.3.2 defines no real constant: its constant
+classes are the eight above, and `INTEGER_CONSTANT.value` is an `Integer`.
+Its own §4.3.3 examples write `/ 10.0` and `* 0.2119377108760385200000000`,
+and 257 of the 1151 corpus guideline files (6.2.1) write a decimal literal
+outside a string, a label, a code and a quantity constant (errata entry
+ERR-GDL2-009). FerroTASK's grammar accepts a decimal real literal (digits,
+a point, digits) and reads it as an exact decimal. The compiler converts it
+once to the nearest binary64 value, ties to even, the number type of 6.6,
+so no literal is rounded twice. The tree holds it as a `REAL_CONSTANT`, a
+`CONSTANT` subtype that FerroHEALTH's GDL2 BMM schema (4.1) adds as the
+correction for ERR-GDL2-009: the exact decimal spelling in the `name` every
+`CONSTANT` carries, and the binary64 value in `value`. Our own design.
 
 The corpus at `f11cfd53` is the evidence
 for the concrete syntax the text leaves open (literal spelling, precedence,
@@ -484,16 +503,40 @@ execution model, the decision is reopened.
 
 ### 5.4 Terminology
 
-GDL2 `is_a` and `!is_a` test subsumption against codes a guideline binds in
-`term_bindings`. Subsumption in an external code system (SNOMED CT, ICD-10,
-ATC) is answered by the deployment's FHIR terminology server through
-`CodeSystem/$subsumes`, and no code system is embedded (the
-family's terminology rule). `local::` codes resolve inside the artefact's own
-terminology. A terminology call that fails is a typed evaluation failure
-carrying the server's status and `OperationOutcome`, never a "not
-subsumed" answer. The client is the family's `ferrobridge-term` crate, which
-carries `CodeSystem/$subsumes` beside `$lookup`, `$translate` and
-`$validate-code` and answers it as a typed `SubsumesOutcome` (Q5, settled).
+GDL2 `is_a` and `!is_a` test a value against what a guideline binds in
+`term_bindings`. A binding may reference "terms, ontology concepts, or
+terminology subsets / ref-sets" (GDL2 §5.4.2, `TERMINOLOGY.term_bindings`),
+and `term_binding()` returns "usually a formal query expression". The
+compiler classifies each binding an `is_a` reaches at load (6.8), and the
+deployment's FHIR terminology server answers each kind by the operation
+that fits it (FHIR R4 terminology module), with no code system embedded
+(the family's terminology rule):
+
+- **A code** (`LOINC::6301-6`): `CodeSystem/$subsumes` with the
+  bound code as `codeA` and the value as `codeB`. `subsumes` and
+  `equivalent` are true, `subsumed-by` and `not-subsumed` false.
+- **A ref-set or a value set**, named by its canonical URI (a FHIR
+  `ValueSet` URL, or a SNOMED CT implicit value set such as
+  `http://snomed.info/sct?fhir_vs=refset/<id>`): `ValueSet/$validate-code`
+  of the value against that value set, its `result` the answer.
+- **A query expression** (for example SNOMED CT ECL): `ValueSet/$validate-code`
+  against the implicit value set its URI defines
+  (`http://snomed.info/sct?fhir_vs=ecl/<expression>`, FHIR R4 "Using
+  SNOMED CT with HL7 Standards", implicit value sets), where the server
+  supports it.
+- **Anything else**, a binding of no kind above, is refused at load with
+  the binding and its JSON path.
+
+`local::` codes resolve inside the artefact's own terminology. A server
+that does not support the operation or the value set, and a call that
+fails, give a typed evaluation failure carrying the server's status and
+`OperationOutcome`, never a "not subsumed" or "not a member" answer. The
+client is the family's `ferrobridge-term` crate, which carries
+`CodeSystem/$subsumes`, answered as a typed `SubsumesOutcome`, and
+`ValueSet/$validate-code` with a value set named by canonical URL
+(`Client::validate_code`), beside `$lookup` and `$translate` (Q5,
+settled). The classification and the mapping of answers are our own
+design.
 
 ## 6. GDL2 evaluation
 
@@ -560,14 +603,22 @@ does not make them:
   ascending numeric order. This replaces the reference interpreter's
   hash-map order, the exact defect the prior art names.
 - **One pass.** Each rule is evaluated once against the state the rules
-  before it left. When its `when` holds, its `then` assignments run in
-  declaration order. A single pass is the GDL2 interpreter's model and makes
-  the trace a list a reader can follow.
+  before it left. When its `when` holds, its `then` statements run in
+  declaration order. A rule with no `when` fires: `RULE.when` is 0..1, and
+  the GDL2 §2.3 rule `gt0026` has none and must run to set its total
+  (errata entry ERR-GDL2-014). A single pass is the GDL2 interpreter's model
+  and makes the trace a list a reader can follow.
+- **`use_template` in `then`.** GDL2 §4.3.3 and §4.4 place
+  `use_template($gtNNNN)` in a `then`, while `RULE.then` is a list of
+  `ASSIGNMENT` and `STATEMENT` has no other subtype that could hold it
+  (§5.2.2.3, §5.3.2; errata entry ERR-GDL2-012). FerroTASK follows §4.4:
+  the call is a `then` statement that marks the named output template for
+  rendering at output collection (6.1 step 5), checked at load (6.8).
 - **No re-firing.** A rule never fires twice in the same evaluation, and a
   later assignment never re-evaluates an earlier rule. An assignment to the
   same variable twice keeps the last value; both are in the trace.
 
-### 6.2.1 What a `when` may read
+### 6.2.1 What a rule may read and assign
 
 GDL2 §5.2.2.3 says "The when assertions may only mention 'input' type
 variables". FerroTASK enforces it at load. A `when` may mention a variable
@@ -579,38 +630,61 @@ diagnostic `WhenReadsNonInput`, which names the rule, the assertion, the
 variable and its JSON path. This strict rule holds in every deployment
 that has not opted into the dialect below.
 
-In strict mode, then, one rule's output does not feed another rule's
-condition inside one guideline. Chaining as GDL2 §3.5 requires it runs
-across guidelines, in topological order (6.5).
+A `then` statement, and a `default_actions` one, assigns an `OUTPUT`-bound
+variable or an internal variable. §5.2.2.3 admits only the first ("an
+assignment to an 'output' type variable"), and §4.3.5 lets local variables
+be used "within assertions and assignments" (errata entry ERR-GDL2-010).
+FerroTASK takes both, so a calculation can keep an intermediate value. An
+assignment to an `INPUT`-bound variable is refused at load with
+`ThenAssignsInput`, naming the rule, the statement, the variable and its
+JSON path. A `then` expression may read input, output and internal
+variables, including what earlier assignments set (the §4.3.3 QRISK2
+example accumulates its output that way), so an internal variable is read
+in a later `then` and never in a `when`.
 
-**The sequential dialect, an explicit opt-in.** The corpus breaks this rule
+In strict mode, then, one rule's output does not feed another rule's
+condition inside one guideline: a `when` reads only inputs, and no
+statement assigns one. Chaining as GDL2 §3.5 requires it runs across
+guidelines, in topological order (6.5).
+
+**The sequential dialect, an explicit opt-in.** The corpus breaks these rules
 widely. The corpus at `f11cfd534d6fb4bd5def85b0c96d6ed17a5defe0` holds 1151
 guideline files, counted in the git tree at the pin: 1148 `*.gdl2.json` files
 and three other guideline JSON files, with the one `*.test.json` left out. Two
 pairs of names differ only by case (`BSA_Dubois_calculation.v0.0.1.gdl2.json`
 and `Rule_of_Nines.v0.0.1.gdl2.json`), and each pair is the same blob, so a
-checkout on a case-insensitive file system shows 1149. Of the 1151, 1149 carry
-a definition, and 726 have a `when` that mentions a non-input variable: 711 an
-`OUTPUT`-bound one and 30 an internal one, with some guidelines doing both.
-Both Cambio engines evaluate those mentions against the values earlier rules
-assigned. FerroTASK reads this as a documented dialect under the handling of
-6.7, and only where a deployment turns it on with `[gdl2] sequential_when =
-true`; the default is `false`. With the dialect off, every such guideline is
-refused at load with `WhenReadsNonInput`. Turning the dialect off while a
+checkout on a case-insensitive file system shows 1149. Every corpus count in
+this record is over the 1151 files, each blob of a case pair counted. A
+mention is a `$gtNNNN` in an expression, outside a `|label|` and outside the
+argument of `fired()`, which names a rule. Of the 1151, 1149 carry a
+definition, and 725 have a `when` that mentions a non-input variable: 711 an
+`OUTPUT`-bound one and 26 an internal one, with some guidelines doing both.
+Seventeen assign an `INPUT`-bound variable in `then` or `default_actions`,
+for example `$gt0004|Interdialytic period|.magnitude =
+$gt0004|Interdialytic period|.magnitude / 60` in
+`Residual_Renal_Function_RRF_Calculation.v0.0.2`. Both Cambio engines
+evaluate those mentions against the values earlier rules assigned.
+FerroTASK reads this as a documented dialect under the handling of 6.7, and
+only where a deployment turns it on with `[gdl2] sequential_when = true`;
+the default is `false`. With the dialect off, every such guideline is
+refused at load with `WhenReadsNonInput` or `ThenAssignsInput`. Turning the dialect off while a
 loaded or approved artefact uses it is refused by `config check` and at start,
 naming each such artefact, until those artefacts are retired (section 25.10).
 With it on, the dialect is read and never written, named in the load report of
 every artefact that uses it and counted. The GDL2 corpus runner of section 14
-turns it on, since the corpus is written in it. The dialect admits exactly one
-shape: a mention of a variable that a `default_actions` assignment or a rule
-earlier in the order of 6.2 assigns. A mention of a variable that nothing
-earlier assigns could only ever read absent, so it is refused with
-`WhenReadsNonInput` even under the dialect. Thirty-five corpus guidelines fall
-in that refused case. §4.3.5 lets local variables be used "within assertions
-and assignments", which contradicts §5.2.2.3 for a `when` (upstream report
-18). FerroTASK follows the attribute definition of §5.2.2.3 and reads the
-local-variable case under the dialect. The opt-in and its default are our own
-design.
+turns it on, since the corpus is written in it. The dialect admits exactly two
+shapes. The first is a `when` mention of a variable that a `default_actions`
+assignment or a rule earlier in the order of 6.2 assigns. A mention of a
+variable that nothing earlier assigns could only ever read absent, so it is
+refused with `WhenReadsNonInput` even under the dialect. Thirty-one corpus
+guidelines fall in that refused case. The second is an assignment to an
+`INPUT`-bound variable, which later statements and `when`s read in place of
+the value read from the CDR. The check of section 10.3 that every bound
+input was read present still runs on the values read, before the rules.
+§4.3.5 lets local variables be used "within assertions and assignments",
+which contradicts §5.2.2.3 for a `when` (upstream report 18). FerroTASK
+follows the attribute definition of §5.2.2.3 and reads the local-variable
+case under the dialect. The opt-in and its default are our own design.
 
 ### 6.3 Absent values and three-valued assertions
 
@@ -622,6 +696,10 @@ unknown` is false, `true || unknown` is true, `!unknown` is unknown). At a
 rule boundary or a pre-condition, unknown counts as not satisfied: the rule
 does not fire, and the trace records the assertion and the absent input. An
 absent input is never defaulted to a value (the never-list of section 10).
+A false assertion likewise means a rule that does not fire or a guideline
+that does not apply, as `RULE.when` (§5.2.2.3) and §4.3.2 say, and never an
+exception, although `ASSERTION` (§5.3.2) says a false one "generates an
+exception at runtime" (errata entry ERR-GDL2-013).
 
 The trace says "not available" for an absent input and does not distinguish
 data the CDR does not hold from data the caller may not see, so an EHDS Art 8
@@ -720,9 +798,10 @@ that uses one names it. The three below are always read; the sequential
 `when` reads are read only in a deployment that opts in (6.2.1). No
 specification governs this: our own design, taken because the corpus uses
 them widely and refusing them would refuse working artefacts. Of the 1151
-guideline files at the pin (6.2.1), `fired()` appears in 119,
-`gdl_version 2.1` in 264 and sequential `when` reads in 726, and `elements`
-appears in every example. The crate documentation lists each extension with
+guideline files at the pin, counted as 6.2.1 defines, `fired()` appears in
+120, `gdl_version 2.1` in 264, sequential `when` reads in 725 and
+assignments to an input variable in 17, and `elements` appears in every
+example. The crate documentation lists each extension with
 the corpus evidence.
 
 Each extension is a tolerance outside the specification, which the
@@ -734,7 +813,7 @@ decision, its bounds and its negative tests (`fired()` #134, `gdl_version
 2.1` #135, the sequential `when` reads #136, `bindings` and `elements`
 #124), and is never widened without a new decision.
 
-- **`fired($gtNNNN)` and `!fired($gtNNNN)`**, used by 119 of the 1151 corpus
+- **`fired($gtNNNN)` and `!fired($gtNNNN)`**, used by 120 of the 1151 corpus
   guidelines and by both Cambio engines, absent from `OPERATOR_KIND`. It is
   true when the named rule fired earlier in the same pass (6.2), false
   otherwise. A reference to a rule that comes later in the pass order refuses the artefact
@@ -765,7 +844,8 @@ The compiled program is immutable and keyed by the artefact's content hash
 and the SHA-256 content hash of every OPT it compiled against. The store
 keeps those OPTs and the compiled program by hash (section 8.1), so a
 restart or a new replica loads them without the CDR. An approval covers
-the artefact hash and those OPT hashes together (section 10.2). The
+the artefact hash and those OPT hashes together, and so does an A2b grant
+(section 10.2). The
 engine reads the CDR's OPT for each template id at load and at recompile.
 If its hash differs from the stored one, the artefact is refused like a
 retired one until it is compiled against the new OPT and approved again. Our own
@@ -1096,7 +1176,7 @@ start under an advisory lock.
 | `template` | each OPT an artefact compiled against: template id, SHA-256 content hash, bytes | insert only; the hash is the key |
 | `compiled_program` | the compiled program of section 6.8, keyed by the artefact hash and its OPT hashes, with the engine version that compiled it | insert only |
 | `approval` | artefact hash and the OPT hashes it covers, state (`draft`, `approved`, `retired`), approver, role, time, reason, the customer's risk assessment reference, the action class of every output (section 10.1) | append only; the current state is the latest row |
-| `automation_grant` | artefact hash, the A2b actions granted, approver, time, reason, risk reference, the controller's GDPR Art 22(2) and Art 9(2) grounds, the suitable-measures reference and the reference to the controller's Art 35 assessment | append only; lapses with the hash (section 10.2) |
+| `automation_grant` | artefact hash and the set of OPT hashes the grant was approved against, the A2b actions granted, approver, time, reason, risk reference, the controller's GDPR Art 22(2) and Art 9(2) grounds, the suitable-measures reference and the reference to the controller's Art 35 assessment | append only; lapses when the artefact hash or any OPT hash changes, and never revives (section 10.2) |
 | `deployment` | which approved artefacts serve which hooks, guideline sets, triggers, timeouts and runtime windows | versioned rows |
 | `plan_instance` | instance id (a FerroTASK UUID), artefact hash, the subject key id, the EHR id encrypted under that key (8.5), plan state, materialised plan | optimistic concurrency by row version |
 | `task_state` | instance, task path, lifecycle state, claim, row version | changed only through the transition table |
@@ -1105,7 +1185,8 @@ start under an advisory lock.
 | `history_anchor` | one signed checkpoint per deleted segment: instance, the range of deleted sequence numbers, the chain head hash at the cut, the signing key id, the signature | insert only, by the signer role (8.5) |
 | `head_checkpoint` | each signed aggregate head of 8.5: the time, every active chain's head as a leaf, the Merkle root, the previous root, the signing key id, the signature | insert only, by the signer role (8.5) |
 | `restore_epoch` | each signed restore epoch of 8.5: the restore point, the root of the restored heads, the checkpoint it falls behind, the checkpoints it supersedes, the previous published head it chains to, the lost window, the lost instances, the signing key id, the signature | insert only, by the signer role (8.5) |
-| `subject_key` | one pseudonymisation key per EHR: a random key id, an HMAC index of the EHR id under the lookup key with that lookup key's id, the EHR id encrypted under the row's own key, and the key wrapped under the key-encryption key held outside the store (8.5) | insert by the application role, after a search under every retained lookup key finds no row for the EHR; index re-written only by a lookup-key rotation (25.9); deleted only by the privacy role's erasure (8.5) |
+| `lookup_key` | one row: the id of the current lookup key (8.5) | changed only by `keys rotate-lookup`, under the journal lock (25.9) |
+| `subject_key` | one pseudonymisation key per EHR: a random key id, an HMAC index of the EHR id under the lookup key with that lookup key's id, the EHR id encrypted under the row's own key, and the key wrapped under the key-encryption key held outside the store (8.5) | insert by the application role under the journal lock, after a search under every retained lookup key finds no row for the EHR; index re-written only by a lookup-key rotation (25.9); deleted only by the privacy role's erasure (8.5) |
 | `erasure_request` | pending erasures: the HMAC index, the origin (a privacy-role request, a confirmed candidate, or a CDR `erase` event), the time | insert by the application and privacy roles; drained by the privacy role (8.5) |
 | `erasure_candidate` | EHRs the daily reconciliation found `deleted` or `unknown` on the CDR's existence check: the HMAC index, the existence status read, the CDR's deletion time and audit reference where it gave them, the time, and the privacy role's decision (confirmed or dismissed, by whom, when, why, and the CDR reference a confirm cites) | insert and decision only by the privacy role (8.5) |
 | `user_mapping` | the CDS Hooks user mapping of section 11.3: client `iss`, `context.userId`, CDR subject, who set the row and when | versioned rows; every change audited |
@@ -1252,7 +1333,7 @@ cannot do another's work:
 
 | Role | Runs as | Holds |
 |---|---|---|
-| application | `ferrotask serve` and `ferrotask keys rotate-lookup` | exactly: `SELECT` and `INSERT` on `artefact`, `template`, `compiled_program`, `approval`, `automation_grant`, `deployment`, `user_mapping`, `halt`, `safe_mode`, `history`, `subject_key` and `worklist_priority`; `UPDATE` of the index and lookup key id columns of `subject_key`, for a lookup-key rotation; `SELECT` and `UPDATE` on `journal_head`; `EXECUTE` on `pg_control_system()`; `SELECT`, `INSERT` and `UPDATE` on `plan_instance`, `task_state`, `commit_point` and `feed_position`; `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `timer`, `subscription` and `worklist_item`; `SELECT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; `INSERT` on `erasure_request`; nothing on `erasure_candidate`; the key-encryption key, the lookup keys, the digest keys of section 8.4, the user-assertion key of section 11.3 and the application journal key; append and read access to the published-head sink, and no delete |
+| application | `ferrotask serve` and `ferrotask keys rotate-lookup` | exactly: `SELECT` and `INSERT` on `artefact`, `template`, `compiled_program`, `approval`, `automation_grant`, `deployment`, `user_mapping`, `halt`, `safe_mode`, `history`, `subject_key` and `worklist_priority`; `UPDATE` of the index and lookup key id columns of `subject_key`, for a lookup-key rotation; `SELECT` and `UPDATE` on `journal_head` and `lookup_key`; `EXECUTE` on `pg_control_system()`; `SELECT`, `INSERT` and `UPDATE` on `plan_instance`, `task_state`, `commit_point` and `feed_position`; `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `timer`, `subscription` and `worklist_item`; `SELECT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; `INSERT` on `erasure_request`; nothing on `erasure_candidate`; the key-encryption key, the lookup keys, the digest keys of section 8.4, the user-assertion key of section 11.3 and the application journal key; append and read access to the published-head sink, and no delete |
 | signer | `ferrotask anchor sign` (a scheduled job), `ferrotask restore-anchor` and `restore-anchor --lost-instances` | the anchor signing key, outside the store; `SELECT` on `history`; `SELECT` and `INSERT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; `SELECT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `EXECUTE` on `pg_control_system()`; the signer journal key; append and read access to the published-head sink, and no delete; nothing else |
 | retention | `ferrotask retention run`, a scheduled job | `SELECT` on `history_anchor`; `SELECT` and `DELETE` on `history` under the row-level policy below; no key and no `INSERT` on any anchor table |
 | privacy | `ferrotask erasure run` (`--ehr <id>` and `--pending`), `erasure reconcile`, `erasure confirm`, `erasure dismiss` and `erasure replay`, run by the customer's privacy role | exactly: `SELECT` on `subject_key`, `plan_instance` and `history`; `DELETE` on `subject_key`; `UPDATE` of the state column of `plan_instance`, to abandon instances; `DELETE` on `task_state`, `timer`, `commit_point`, `subscription`, `worklist_item` and `worklist_priority`, each limited by a row-level policy to the instances of the subject being erased; `SELECT`, `INSERT` and `DELETE` on `erasure_request`; `SELECT`, `INSERT` and `UPDATE` of the decision on `erasure_candidate`; `INSERT` on `history`; `SELECT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `EXECUTE` on `pg_control_system()`; the lookup keys; the key-encryption key, used only by `erasure reconcile`; the privacy journal key, with append and read access to the published-head sink and no delete; and its own CDR client credentials holding only the CDR's existence-check scope |
@@ -1329,9 +1410,13 @@ EHR's key (below), so an erasure shreds it in the journal too.
 
 **Order.** Every control-plane change, in every role and on every replica,
 takes one PostgreSQL transaction-level advisory lock
-(`pg_advisory_xact_lock`) at the start of its transaction. Under the lock
-it appends the entry with the sequence number after the sink's highest,
-the previous entry's hash, the store's cluster identity and its
+(`pg_advisory_xact_lock`) at the start of its transaction. Under the lock,
+outside safe mode, it first runs the comparison of the start check below:
+an orphan above `journal_head` is voided before anything else, and any
+other difference refuses the change. `restore-anchor` is the one append
+made on a store behind the sink, and it moves no `journal_head`. The
+change then appends the entry with the sequence number after the sink's
+highest, the previous entry's hash, the store's cluster identity and its
 signature. It then writes the change and the new `journal_head`, and
 commits, which releases the lock. The cluster identity is the
 `system_identifier` of `pg_control_system()` and the timeline of the
@@ -1340,42 +1425,58 @@ current WAL file
 Sequence numbers are gap-free, and journal order is commit order. In safe
 mode, until the replay of section 25.1, `journal_head` stays where the
 restore left it. A failed append refuses the change. If the transaction
-fails after the append, the role appends, still under the lock, an entry
-that voids it.
+fails after the append while the role still holds the lock, it voids the
+entry at once. If the backend or its connection is lost, PostgreSQL
+releases the lock with the transaction, and the next append on any
+replica finds the orphan. It is voided before that append, or the append
+is refused until the role that made it voids it (below). An orphan
+therefore never has an entry above it, and a replay never meets one
+unvoided.
 
-**The start check.** At every start, and before every privacy or signer
-command appends, the role takes the same lock and compares the store's
-`journal_head` with the sink's highest sequence. Holding the lock, it never
+**The start check.** At every start, before every append outside safe mode,
+and on every scheduler tick of the server, the role takes the same lock and
+compares the store's `journal_head` with the sink's highest sequence. Holding the lock, it never
 sees another writer's entry in flight. Level means no change was lost. A
 store behind the sink is one of two cases:
 
 - **A crash.** The `safe_mode` row is unset and the newest entry names
   the store's current cluster identity. No published head is missing, and
-  exactly one entry, the one the lock admitted, lies above the store's
-  head. Its transaction never committed. The role that made it voids it
-  under the lock with a void entry, which moves `journal_head` to the
-  void. The server voids an application entry at its start, and a privacy
-  or signer command voids its own before it does anything else. Until a
-  privacy or signer entry is voided, the server accepts no control-plane
-  change and reports it in the health document.
+  exactly one entry, the orphan, lies above the store's head, and it is no
+  restore epoch. Its transaction never committed. A void must carry the
+  key of the role that made the entry, so the server voids an application
+  orphan wherever it finds one, and a privacy or signer command voids its
+  own before it does anything else. Under the lock the void moves
+  `journal_head` to the void. Until a privacy or signer orphan is voided,
+  every other append is refused, the server accepts no control-plane
+  change and reports it in the health document, and a privacy or signer
+  command that finds an application orphan waits for the server's next
+  tick.
 - **A restore.** Anything else. A point-in-time recovery starts a new
   PostgreSQL timeline, so the identity differs. A standby promotion does
   too, and treating it as a restore is right, since asynchronous
   replication can lose commits. The server enters safe mode at its start
-  (section 25.1). A privacy or signer command refuses to run until safe
-  mode is set, and runs only its own recovery step until step 2 of
-  section 25.1 has replayed the journal.
+  (section 25.1). A privacy or signer command other than `restore-anchor`
+  refuses to run until safe mode is set, and runs only its own recovery
+  step until step 2 of section 25.1 has replayed the journal.
 
-The cluster identity comes from PostgreSQL's control data and WAL, which a
-restore cannot carry back. Our own design: a false restore only enters
+A point-in-time recovery runs archive recovery and so changes the
+identity. A file-system snapshot, or a base backup recovered without
+archive recovery, keeps both the `system_identifier` set at `initdb` and
+the timeline, so the identity alone does not show it. The check still
+catches it: a store behind the sink by anything other than exactly one
+orphan, or with a published head missing, is a restore. The one case left,
+a snapshot with exactly one entry after it, is closed by the procedure:
+after every restore the operator runs `ferrotask restore-anchor` before the
+server serves (section 25.1), and its restore epoch entry above the head
+makes the check a restore. Our own design: a false restore only enters
 safe mode, which a human lifts. A store restore rolls the journal back no
 more than the published heads, so section 25.1 replays every change of the
 lost window from it, by sequence, above the store's `journal_head`.
 
 **Restore epochs.** A point-in-time restore (section 25.1) brings back
 chains whose heads lie behind the last published checkpoint, and new rows
-then fork them. While the server is in safe mode (section 25.1), the signer runs
-`ferrotask restore-anchor`. It reads the published-head sink, which is why
+then fork them. After the restore and before the server serves (section
+25.1), the signer runs `ferrotask restore-anchor`. It reads the published-head sink, which is why
 the signer holds read access to it, and finds two heads there: the last
 checkpoint at or before the restore point, and the newest published head of
 any kind. It then writes and publishes a signed `restore_epoch` with these
@@ -1411,8 +1512,13 @@ identifier that resolves to the subject (8.1) is stored encrypted under
 that EHR's own key from `subject_key` (AES-256-GCM, a fresh key per EHR on
 first use). The key row is found by an HMAC of the EHR id under the lookup
 key, a deployment secret, and records that lookup key's id. Before it
-creates a row, the application role searches under every retained lookup
-key, so one EHR never gets two rows across key versions. The row also holds
+creates a row, the application role takes the journal lock, reads the
+current lookup key id from the `lookup_key` row and searches under every
+retained lookup key, so one EHR never gets two rows across key versions.
+The current key is that store row, read under the lock, so two replicas
+never index under different current keys during a rotation; a replica
+that does not hold the named key refuses with a typed error. Our own
+design. The row also holds
 the EHR id encrypted under its own key. Every other row names the key by
 its random key id.
 
@@ -1925,12 +2031,15 @@ RM class alone would have passed as A1. Our own design.
 
 A2b runs only when all three hold:
 
-1. **A grant on the artefact.** An `automation_grant` row tied to the
-   artefact's content hash names the A2b actions it covers. A person
+1. **A grant on the artefact.** An `automation_grant` row keyed on the
+   artefact's content hash and the set of OPT hashes it was approved
+   against (section 6.8) names the A2b actions it covers. A person
    holding the customer's clinical-approver role who is not the artefact's
    author approves it, with the time, the reason and the customer's risk
-   assessment reference. A new hash has no grant: any change to the artefact,
-   or to an OPT it compiled against (section 6.8), lapses it. **The author is whoever the artefact names as its author.**
+   assessment reference. A new key has no grant: any change to the
+   artefact, or to an OPT it compiled against, lapses it. A re-approval of
+   the artefact after an OPT change never revives the old grant; A2b needs
+   a new grant on the new key, decided afresh. Our own design. **The author is whoever the artefact names as its author.**
    For GDL2 that is the `description` metadata of `AUTHORED_RESOURCE` (its
    original author and other contributors, GDL2 §2.3 example; `GUIDELINE`
    inherits it, §5.2.2.1). For TP it is the same `AUTHORED_RESOURCE`
@@ -2019,7 +2128,8 @@ controller. Our own design under GDPR Art 22(3).
   a grant is refused without the controller's recorded basis and the reference
   to its Art 35 assessment (10.2).
 - **At run time:** before an A2b action, the engine checks the grant for the
-  current hash, its recorded basis and the deployment switch. Without all
+  current artefact hash and the current OPT hashes of its compiled program,
+  its recorded basis and the deployment switch. Without all
   three, the action becomes an A2a proposal (a worklist item or a card for a
   clinician to confirm). The engine also checks that the CDR declared, on
   its last check, that it binds a system caller by every restriction
@@ -2869,13 +2979,21 @@ takes are listed in section 24.
     longer applies, or is already present (it reverse-applies), fails with
     "drop or rebase this patch", so an upstream fix is noticed.
 - **The GDL2 load refusals** each have an asserted negative test:
-  - a `when` that reads a non-input variable with the sequential dialect
-    off, the default, and one outside its admitted shape with it on
-    (6.2.1);
+  - a `when` that reads a non-input variable, and a `then` or
+    `default_actions` statement that assigns an input variable, with the
+    sequential dialect off, the default, and a `when` outside its admitted
+    shape with it on (6.2.1);
+  - an `is_a` over a binding of no kind section 5.4 answers;
   - a `FOR_ALL` over two bindings, and a group with `execution_rules`;
   - a next state Figure 13 cannot reach, on a callback, a `TASK_WAIT`
     timeout or a `REMINDER`, and a timeout handler that names completed;
   - an output that would need a CDS Hooks `systemActions` entry (11.2).
+- **GDL2 evaluation points:** a real literal evaluates as the nearest
+  binary64 to its exact decimal and prints back as written; a rule with no
+  `when` fires; a false assertion fires nothing and raises nothing; `is_a`
+  over a code asks `$subsumes`, over a ref-set, a value set or an
+  expression asks `$validate-code`, and a server that lacks the operation
+  or the value set gives a typed failure, never false.
 - **The corpus pass lists** of section 14: GDL2 guidelines, the GDL2
   interpreter's language cases, the EL examples, and FerroTASK's own TP cases.
 - **The automation policy** has engine-level negative tests per never-list
@@ -2913,7 +3031,9 @@ takes are listed in section 24.
   chains to the epoch. The explanation endpoint answers "record lost in
   restore at T" for the lost window. The application, signer, retention
   and privacy roles each hold exactly the grants of section 8.5, and the
-  store tests refuse every other statement.
+  store tests refuse every other statement. Two replicas inserting the same
+  EHR during a lookup-key rotation create one `subject_key` row, indexed
+  under the key the `lookup_key` row names.
 - **Restore:** a store behind the sink starts in safe mode, with the global
   halt on, A2b suspended and no timer firing. The journal replay re-applies
   every halt, withdrawal, retirement and mapping change of the lost window,
@@ -2930,7 +3050,10 @@ takes are listed in section 24.
   the journal in commit order, and a replay ends in the store's state. A
   crash after the append is voided at the next start and never replayed,
   and a start beside another replica's change in flight enters no safe
-  mode. A grant, approval or halt release signed under the privacy key is
+  mode. With two replicas, a kill of one between its append and its commit
+  leaves an orphan the other voids before its next append, and a later
+  restore below the orphan never replays it. A snapshot restore with one
+  entry after it, followed by `restore-anchor`, starts in safe mode. A grant, approval or halt release signed under the privacy key is
   refused by the replay. A reset, pin clear, contest, reviewer's outcome
   and artefact upload of the lost window survive the restore. An engine
   commit the restore dropped is found by its key and adopted, never
@@ -3000,8 +3123,9 @@ takes are listed in section 24.
   committed and is never held or discarded.
 - **Templates:** a restart against an unreachable CDR loads every compiled
   program from the store. An OPT the CDR serves with another hash refuses
-  its artefact and lapses its grant until it is approved again, and an
-  upload over 1 MiB is refused.
+  its artefact until it is approved again and lapses its grant for good:
+  after the re-approval A2b stays off until a new grant is made on the new
+  OPT hashes. An upload over 1 MiB is refused.
 - **The sequential dialect:** turning `[gdl2] sequential_when` off while a
   loaded or approved artefact uses it is refused by `config check` and at
   start until those artefacts are retired.
@@ -3164,9 +3288,9 @@ Each becomes a tracker issue, settled by the work of its milestone.
   UCUM (and through which crate) or refuse; GDL2 is silent.
 - **Q4. ODIN GDL2.** Settled: `openehr-lang`'s `v1_1::odin` reader reads the
   ODIN form GDL2 §4.3.1 admits (section 4.3).
-- **Q5. `$subsumes` in `ferrobridge-term`.** Settled for the operation, which
-  the crate carries (section 5.4); the behaviour when the terminology server
-  lacks the code system remains, settled in v0.0.2.
+- **Q5. `$subsumes` in `ferrobridge-term`.** Settled: the crate carries
+  `$subsumes` and `$validate-code`, and a server that lacks the code system
+  or value set gives a typed evaluation failure (section 5.4).
 - **Q6. The change-feed contract.** The reference CDR's feed wire, its grant,
   and the cursor FerroTASK keeps; the polling interval and its cost on a large
   CDR.
@@ -3364,7 +3488,7 @@ that adds each dependency.
 | Crate | What FerroTASK takes |
 |---|---|
 | `fhir-types` | the FHIR R4 resources CDS Hooks 2.0.1 carries in hook context (`draftOrders` and the like) |
-| `ferrobridge-term` | the FHIR terminology client: `CodeSystem/$subsumes` for GDL2 `is_a` (section 5.4) |
+| `ferrobridge-term` | the FHIR terminology client: `CodeSystem/$subsumes` and `ValueSet/$validate-code` for GDL2 `is_a` (section 5.4) |
 | `ferrobridge-fhirpath` | not taken: FerroTASK asks for no CDS Hooks `prefetch` (section 11.2); taken only if prefetch templates are adopted later |
 
 ### 24.5 The family crate features FerroTASK needs
@@ -3480,8 +3604,11 @@ are the recovery steps below and halts. Hook calls answer `503` with no
 **Recovery.** The steps run in this order, each after the one before is
 recorded:
 
-1. **The restore epoch.** The signer role runs `ferrotask restore-anchor`.
-   It signs and publishes a restore epoch recording the restored heads, the
+1. **The restore epoch.** After every restore, of any kind, and before the
+   server starts, the operator has the signer role run `ferrotask
+   restore-anchor`. Its journal entry is what makes the server's start
+   check find a restore even after a snapshot that kept the cluster
+   identity (section 8.5). It signs and publishes a restore epoch recording the restored heads, the
    checkpoints it supersedes and the lost window, chained to the newest
    published head (section 8.5). Verification accepts a fork only at such
    an epoch. The decision records of the lost window are gone, and the
@@ -3490,8 +3617,9 @@ recorded:
 2. **The journal.** The server, as the application role and under the
    journal lock, replays the control-plane journal (section 8.5) by
    sequence, from the store's `journal_head` to the "safe mode entered"
-   entry. It skips voided entries and refuses any entry signed under
-   another role's key. Every artefact upload (from the bytes the entry
+   entry. It skips voided entries, applies nothing for the restore epoch
+   entry of step 1, whose row the store holds, and refuses any entry signed
+   under another role's key. Every artefact upload (from the bytes the entry
    carries), halt and its release, grant enablement and withdrawal,
    approval and retirement, `deployment` change, `user_mapping` change and
    `worklist_priority` reset, pin clear, contest and reviewer's outcome of
@@ -3638,10 +3766,11 @@ of section 8.5, and the key that signs the user assertions of section 11.3. A KM
 #622, which adds one to `ferrohealth-secret`. Rotating the key-encryption key
 rewraps every per-EHR key in one transaction, and the old key is destroyed
 once the oldest backup that needs it expires. Rotating the lookup key is
-one job, `ferrotask keys rotate-lookup`: it decrypts each `subject_key`
+one job, `ferrotask keys rotate-lookup`: under the journal lock it sets the
+`lookup_key` row to the new key's id, then decrypts each `subject_key`
 row's EHR id and re-indexes the row under the new key with its key id. New
-rows take the new key at once, and erasure searches under every retained
-lookup key throughout. The old lookup key is retired only after the job
+rows take the new key from that commit on every replica, and erasure
+searches under every retained lookup key throughout. The old lookup key is retired only after the job
 completes, and then stays until the oldest backup indexed under it
 expires.
 
