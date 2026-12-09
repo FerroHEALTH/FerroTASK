@@ -8,15 +8,20 @@
 //! Each method answers what the operation's `out` parameters state. A value
 //! set the server does not know is the one negative answer `$expand` gives;
 //! every refused or failed call is a [`TerminologyError`] carrying the
-//! upstream status and body, never a negative answer. A translation keeps
-//! only the equivalent matches in the target system.
+//! upstream status and body, never a negative answer. A `$validate-code`
+//! `result` of `false` is "not a member" only when the server checked the
+//! code: an error issue that says the check could not run is a
+//! [`TerminologyError::Unchecked`]. A translation keeps only the equivalent
+//! matches in the target system.
 
 use std::future::Future;
 
 use axum::http::StatusCode;
 use ferrobridge_term::client::Client;
-use ferrobridge_term::error::{Error, UpstreamError};
-use ferrobridge_term::outcome::{ExpandOutcome, SubsumesOutcome};
+use ferrobridge_term::error::{Error, Outcome, UpstreamError};
+use ferrobridge_term::outcome::{
+    ExpandOutcome, SubsumesOutcome, ValidateOutcome, ValidationDetails,
+};
 use ferrobridge_term::request::{Expansion, Subsumption as SubsumptionRequest, Translation};
 use ferrotask_engine::terminology::{Subsumption, TerminologyPort};
 
@@ -36,6 +41,17 @@ pub enum TerminologyError {
         /// The operation, as `Resource/$code`.
         operation: &'static str,
     },
+    /// The server answered `result` `false` with an issue saying it could not
+    /// check the code: an unknown code system or value set, a value set it
+    /// cannot expand, or another error it names.
+    #[error("the terminology server could not check the code ({operation})")]
+    Unchecked {
+        /// The operation, as `Resource/$code`.
+        operation: &'static str,
+        /// The `issues` the server returned, absent when the answer named
+        /// only unknown code systems.
+        outcome: Option<Box<Outcome>>,
+    },
 }
 
 impl TerminologyError {
@@ -44,7 +60,7 @@ impl TerminologyError {
     pub fn status(&self) -> Option<StatusCode> {
         match self {
             Self::Call(source) => source.upstream_status(),
-            Self::Unread { .. } => None,
+            Self::Unread { .. } | Self::Unchecked { .. } => None,
         }
     }
 
@@ -59,8 +75,69 @@ impl TerminologyError {
                 | Error::Unauthorized { upstream, .. }
                 | Error::Renewal { upstream, .. },
             ) => Some(upstream),
+            Self::Call(_) | Self::Unread { .. } | Self::Unchecked { .. } => None,
+        }
+    }
+
+    /// Returns the `OperationOutcome` of an answer that could not check the
+    /// code.
+    #[must_use]
+    pub fn unchecked_outcome(&self) -> Option<&Outcome> {
+        match self {
+            Self::Unchecked { outcome, .. } => outcome.as_deref(),
             Self::Call(_) | Self::Unread { .. } => None,
         }
+    }
+}
+
+/// The `tx-issue-type` codes that report the code itself as outside the
+/// value set: not in it, unknown in its system, or not selectable
+/// (<https://build.fhir.org/ig/FHIR/fhir-tools-ig/CodeSystem-tx-issue-type.html>).
+const NOT_A_MEMBER: [&str; 3] = ["not-in-vs", "invalid-code", "code-rule"];
+
+/// Reads a `$validate-code` answer as membership, or as an answer that
+/// could not check the code.
+///
+/// A `false` `result` is "not a member" only when the answer carries no
+/// `fatal` issue, no `error` issue that names anything but the code's own
+/// membership, and no unknown code system (`docs/architecture.md` section
+/// 5.4).
+fn membership(outcome: ValidateOutcome) -> Result<bool, TerminologyError> {
+    match outcome {
+        ValidateOutcome::Valid { .. } => Ok(true),
+        ValidateOutcome::Invalid {
+            outcome, details, ..
+        } => {
+            let ValidationDetails {
+                caused_by_unknown_systems,
+                unknown_systems,
+                ..
+            } = *details;
+            let blocking = outcome.as_ref().is_some_and(|outcome| {
+                outcome
+                    .issues
+                    .iter()
+                    .any(|issue| match issue.severity.as_str() {
+                        "fatal" => true,
+                        "error" => !issue
+                            .tx_issue_type
+                            .as_ref()
+                            .is_some_and(|tx| NOT_A_MEMBER.contains(&tx.code.as_str())),
+                        _ => false,
+                    })
+            });
+            if blocking || !caused_by_unknown_systems.is_empty() || !unknown_systems.is_empty() {
+                Err(TerminologyError::Unchecked {
+                    operation: ferrobridge_term::VALIDATE_CODE,
+                    outcome: outcome.map(Box::new),
+                })
+            } else {
+                Ok(false)
+            }
+        }
+        _ => Err(TerminologyError::Unread {
+            operation: ferrobridge_term::VALIDATE_CODE,
+        }),
     }
 }
 
@@ -112,11 +189,11 @@ impl TerminologyPort for ServerTerminology {
     ) -> impl Future<Output = Result<bool, Self::Error>> + Send {
         let (value_set, system, code) = (value_set.to_owned(), system.to_owned(), code.to_owned());
         async move {
-            Ok(self
-                .client
-                .validate_code(&value_set, &system, &code)
-                .await?
-                .is_valid())
+            membership(
+                self.client
+                    .validate_code(&value_set, &system, &code)
+                    .await?,
+            )
         }
     }
 

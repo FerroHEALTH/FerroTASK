@@ -582,7 +582,10 @@ at load:
   the mapped URI of the namespace; or a code URI, one that starts with a
   code URI prefix the mapping configures for the binding's terminology,
   such as the `http://who.int/icd10/id/` of the GDL2 §2 example, the code
-  being the rest. A code is a code binding: `CodeSystem/$subsumes` with
+  being the rest. A code URI prefix is a non-empty absolute `http`,
+  `https` or `urn` URI that the system URI does not start with, that is no
+  implicit value set form, and that overlaps no prefix of another system;
+  the mapping refuses any other, with its field path. A code is a code binding: `CodeSystem/$subsumes` with
   the bound code as `codeA` and the value as `codeB`, both in the code's
   system. `subsumes` and `equivalent` are true, `subsumed-by` and
   `not-subsumed` false.
@@ -668,7 +671,12 @@ design.
 `local::` codes resolve inside the artefact's own terminology. A server
 that does not support the operation or the value set, and a call that
 fails, give a typed evaluation failure carrying the server's status and
-`OperationOutcome`, never a "not subsumed" or "not a member" answer. The
+`OperationOutcome`, never a "not subsumed" or "not a member" answer. A
+`$validate-code` `result` of `false` is "not a member" only when its
+`issues` hold no `fatal` issue and no `error` issue whose `tx-issue-type`
+is other than `not-in-vs`, `invalid-code` or `code-rule`, and it names no
+unknown code system; an unknown value set or code system, a value set the
+server cannot expand, or any other error is the typed failure. The
 client is the family's `ferrobridge-term` crate, which carries
 `CodeSystem/$subsumes`, answered as a typed `SubsumesOutcome`, and
 `ValueSet/$validate-code` with a value set named by canonical URL
