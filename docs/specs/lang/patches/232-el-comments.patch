@@ -1,0 +1,162 @@
+Issue: #232
+Attribution: the text is (c) openEHR Foundation, licensed under CC BY-ND 3.0
+(https://creativecommons.org/licenses/by-nd/3.0/). This patch is a FerroTASK
+correction applied only to an unpublished build copy; it is not an openEHR
+publication.
+
+--- a/docs/EL.html
++++ b/docs/EL.html
+@@ -565 +565 @@
+-<p>Comments are of two styles. For end-of-line commenting, and for creating visual dividing lines, the leader pattern <code>'--'</code> is used. Dividing lines are a longer line (more than three characters), e.g <code>'---------'</code> or a line of (four or more) <code>'='</code> symbols, i.e. <code>'========'</code>. The latter is useful for multi-level decision tables.</p>
++<p>Comments are of two styles. For end-of-line commenting, the leader pattern <code>'||'</code> is used. Dividing lines inside a decision table are a line of (four or more) <code>'-'</code> symbols, e.g <code>'---------'</code>; a line of (four or more) <code>'='</code> symbols, i.e. <code>'========'</code>, opens and closes a decision table.</p>
+@@ -568 +568 @@
+-<p>Comment-only lines start with the bar character (<code>'|'</code>). The example below shows both forms.</p>
++<p>Comment-only lines start with the same leader (<code>'||'</code>). The example below shows both forms.</p>
+@@ -572,3 +572,3 @@
+-<pre>    |
+-    | patient fit to undertake regime
+-    |
++<pre>    ||
++    || patient fit to undertake regime
++    ||
+@@ -577 +577 @@
+-            (platelets.in_range ([very_low]) or  -- platelets can't be too low
++            (platelets.in_range ([very_low]) or  || platelets can't be too low
+@@ -1099 +1099 @@
+-<pre class="pygments highlight"><code data-lang="kotlin"><span></span><span class="tok-w">    </span><span class="tok-p">{</span><span class="tok-n">Env</span><span class="tok-p">}.</span><span class="tok-na">current_date</span><span class="tok-w">                                </span><span class="tok-o">--</span><span class="tok-w"> </span><span class="tok-n">obtain</span><span class="tok-w"> </span><span class="tok-n">today</span><span class="tok-err">&#39;</span><span class="tok-n">s</span><span class="tok-w"> </span><span class="tok-n">date</span><span class="tok-w"> </span><span class="tok-k">as</span><span class="tok-w"> </span><span class="tok-n">a</span><span class="tok-w"> </span><span class="tok-n">Iso8601_date</span>
++<pre class="pygments highlight"><code data-lang="kotlin"><span></span>    {Env}.current_date                                || obtain today's date as a Iso8601_date
+@@ -1102 +1102 @@
+-<span class="tok-w">    </span><span class="tok-p">{</span><span class="tok-n">Statistical_evaluator</span><span class="tok-p">}.</span><span class="tok-na">max</span><span class="tok-w"> </span><span class="tok-p">(</span><span class="tok-n">blood_glucose_list</span><span class="tok-p">)</span><span class="tok-w">  </span><span class="tok-o">--</span><span class="tok-w"> </span><span class="tok-n">compute</span><span class="tok-w"> </span><span class="tok-n">a</span><span class="tok-w"> </span><span class="tok-n">maximum</span><span class="tok-w"> </span><span class="tok-n">of</span><span class="tok-w"> </span><span class="tok-n">Numerics</span>
++    {Statistical_evaluator}.max (blood_glucose_list)  || compute a maximum of Numerics
+@@ -1104 +1104 @@
+-<span class="tok-w">    </span><span class="tok-p">{</span><span class="tok-n">Locale</span><span class="tok-p">}.</span><span class="tok-na">language</span><span class="tok-w">                                 </span><span class="tok-o">--</span><span class="tok-w"> </span><span class="tok-n">the</span><span class="tok-w"> </span><span class="tok-n">primary</span><span class="tok-w"> </span><span class="tok-n">language</span><span class="tok-w"> </span><span class="tok-k">in</span><span class="tok-w"> </span><span class="tok-n">the</span><span class="tok-w"> </span><span class="tok-n">locale</span><span class="tok-w"> </span><span class="tok-k">as</span><span class="tok-w"> </span><span class="tok-n">a</span><span class="tok-w"> </span><span class="tok-n">Coded_term</span></code></pre>
++    {Locale}.language                                 || the primary language in the locale as a Coded_term</code></pre>
+@@ -1220 +1220 @@
+-<span class="tok-w">    </span><span class="tok-n">old_spanish_book</span><span class="tok-w"> </span><span class="tok-p">:</span><span class="tok-o">=</span><span class="tok-w"> </span><span class="tok-n">book_list</span><span class="tok-w"> </span><span class="tok-o">[</span><span class="tok-n">title</span><span class="tok-p">.</span><span class="tok-na">contains</span><span class="tok-p">(</span><span class="tok-s">&quot;Quixote&quot;</span><span class="tok-p">)</span><span class="tok-w"> </span><span class="tok-n">OR</span><span class="tok-w"> </span><span class="tok-n">pub_date</span><span class="tok-w"> </span><span class="tok-o">&lt;</span><span class="tok-w"> </span><span class="tok-n">P1650Y</span><span class="tok-w"> </span><span class="tok-n">AND</span><span class="tok-w"> </span><span class="tok-n">country</span><span class="tok-w"> </span><span class="tok-o">=</span><span class="tok-w"> </span><span class="tok-err">#</span><span class="tok-n">iso639</span><span class="tok-o">::</span><span class="tok-n">es</span><span class="tok-o">][</span><span class="tok-m">1</span><span class="tok-o">]</span><span class="tok-w"> </span><span class="tok-o">--</span><span class="tok-w"> </span><span class="tok-n">safe</span><span class="tok-w"> </span><span class="tok-k">if</span><span class="tok-w"> </span><span class="tok-nb">it</span><span class="tok-w"> </span><span class="tok-k">is</span><span class="tok-w"> </span><span class="tok-n">known</span><span class="tok-w"> </span><span class="tok-n">that</span><span class="tok-w"> </span><span class="tok-n">there</span><span class="tok-w"> </span><span class="tok-k">is</span><span class="tok-w"> </span><span class="tok-n">at</span><span class="tok-w"> </span><span class="tok-n">least</span><span class="tok-w"> </span><span class="tok-n">one</span></code></pre>
++    old_spanish_book := book_list [title.contains("Quixote") OR pub_date &lt; P1650Y AND country = #iso639::es][1] || safe if it is known that there is at least one</code></pre>
+@@ -1300,3 +1300,3 @@
+-<pre class="pygments highlight"><code data-lang="kotlin"><span></span><span class="tok-w">    </span><span class="tok-o">|</span>
+-<span class="tok-w">    </span><span class="tok-o">|</span><span class="tok-w"> </span><span class="tok-n">define</span><span class="tok-w"> </span><span class="tok-n">a</span><span class="tok-w"> </span><span class="tok-n">naive</span><span class="tok-w"> </span><span class="tok-n">obstetric</span><span class="tok-w"> </span><span class="tok-n">risk</span><span class="tok-w"> </span><span class="tok-n">function</span>
+-<span class="tok-w">    </span><span class="tok-o">|</span>
++<pre class="pygments highlight"><code data-lang="kotlin"><span></span>    ||
++    || define a naive obstetric risk function
++    ||
+@@ -1305,3 +1305,3 @@
+-<span class="tok-w">    </span><span class="tok-o">|</span>
+-<span class="tok-w">    </span><span class="tok-o">|</span><span class="tok-w"> </span><span class="tok-n">generate</span><span class="tok-w"> </span><span class="tok-n">an</span><span class="tok-w"> </span><span class="tok-n">agent</span><span class="tok-w"> </span><span class="tok-n">with</span><span class="tok-w"> </span><span class="tok-n">signature</span><span class="tok-w"> </span><span class="tok-o">&lt;[</span><span class="tok-n">Duration</span><span class="tok-p">,</span><span class="tok-w"> </span><span class="tok-n">Integer</span><span class="tok-o">]</span><span class="tok-p">,</span><span class="tok-w"> </span><span class="tok-n">Coded_term</span><span class="tok-o">&gt;</span>
+-<span class="tok-w">    </span><span class="tok-o">|</span>
++    ||
++    || generate an agent with signature &lt;[Duration, Integer], Coded_term&gt;
++    ||
+@@ -1350,3 +1350,3 @@
+-<pre class="pygments highlight"><code data-lang="kotlin"><span></span><span class="tok-w">    </span><span class="tok-o">|</span>
+-<span class="tok-w">    </span><span class="tok-o">|</span><span class="tok-w"> </span><span class="tok-k">in</span><span class="tok-w"> </span><span class="tok-kd">class</span><span class="tok-w"> </span><span class="tok-nc">Numeric</span>
+-<span class="tok-w">    </span><span class="tok-o">|</span>
++<pre class="pygments highlight"><code data-lang="kotlin"><span></span>    ||
++    || in class Numeric
++    ||
+@@ -1356,3 +1356,3 @@
+-<span class="tok-w">    </span><span class="tok-o">|</span>
+-<span class="tok-w">    </span><span class="tok-o">|</span><span class="tok-w"> </span><span class="tok-n">redefined</span><span class="tok-w"> </span><span class="tok-k">in</span><span class="tok-w"> </span><span class="tok-kd">class</span><span class="tok-w"> </span><span class="tok-nc">Integer</span><span class="tok-w"> </span><span class="tok-k">as</span>
+-<span class="tok-w">    </span><span class="tok-o">|</span>
++    ||
++    || redefined in class Integer as
++    ||
+@@ -1653,4 +1653,4 @@
+-<span class="tok-w">    </span><span class="tok-o">|</span>
+-<span class="tok-w">    </span><span class="tok-o">|</span><span class="tok-w"> </span><span class="tok-n">an</span><span class="tok-w"> </span><span class="tok-n">expression</span><span class="tok-w"> </span><span class="tok-n">that</span><span class="tok-w"> </span><span class="tok-n">will</span><span class="tok-w"> </span><span class="tok-k">return</span><span class="tok-w"> </span><span class="tok-kc">true</span><span class="tok-w"> </span><span class="tok-k">if</span><span class="tok-w"> </span><span class="tok-n">list_of_reals</span>
+-<span class="tok-w">    </span><span class="tok-o">|</span><span class="tok-w"> </span><span class="tok-n">contains</span><span class="tok-w"> </span><span class="tok-n">a</span><span class="tok-w"> </span><span class="tok-n">value</span><span class="tok-w"> </span><span class="tok-n">greater</span><span class="tok-w"> </span><span class="tok-n">than</span><span class="tok-w"> </span><span class="tok-m">140.0</span>
+-<span class="tok-w">    </span><span class="tok-o">|</span>
++    ||
++    || an expression that will return true if list_of_reals
++    || contains a value greater than 140.0
++    ||
+@@ -1687,4 +1687,4 @@
+-<span class="tok-w">    </span><span class="tok-o">|</span>
+-<span class="tok-w">    </span><span class="tok-o">|</span><span class="tok-w"> </span><span class="tok-n">an</span><span class="tok-w"> </span><span class="tok-n">expression</span><span class="tok-w"> </span><span class="tok-n">that</span><span class="tok-w"> </span><span class="tok-n">will</span><span class="tok-w"> </span><span class="tok-k">return</span><span class="tok-w"> </span><span class="tok-kc">true</span><span class="tok-w"> </span><span class="tok-k">if</span><span class="tok-w"> </span><span class="tok-n">list_of_reals</span>
+-<span class="tok-w">    </span><span class="tok-o">|</span><span class="tok-w"> </span><span class="tok-n">consists</span><span class="tok-w"> </span><span class="tok-n">of</span><span class="tok-w"> </span><span class="tok-n">values</span><span class="tok-w"> </span><span class="tok-n">all</span><span class="tok-w"> </span><span class="tok-n">greater</span><span class="tok-w"> </span><span class="tok-n">than</span><span class="tok-w"> </span><span class="tok-m">140.0</span>
+-<span class="tok-w">    </span><span class="tok-o">|</span>
++    ||
++    || an expression that will return true if list_of_reals
++    || consists of values all greater than 140.0
++    ||
+--- a/docs/EL/master03-basics.adoc
++++ b/docs/EL/master03-basics.adoc
+@@ -15 +15 @@
+-Comments are of two styles. For end-of-line commenting, and for creating visual dividing lines, the leader pattern `'--'` is used. Dividing lines are a longer line (more than three characters), e.g `'---------'` or a line of (four or more) `'='` symbols, i.e. `'========'`. The latter is useful for multi-level decision tables.
++Comments are of two styles. For end-of-line commenting, the leader pattern `'||'` is used. Dividing lines inside a decision table are a line of (four or more) `'-'` symbols, e.g `'---------'`; a line of (four or more) `'='` symbols, i.e. `'========'`, opens and closes a decision table.
+@@ -17 +17 @@
+-Comment-only lines start with the bar character (`'|'`). The example below shows both forms.
++Comment-only lines start with the same leader (`'||'`). The example below shows both forms.
+@@ -20,3 +20,3 @@
+-    |
+-    | patient fit to undertake regime
+-    |
++    ||
++    || patient fit to undertake regime
++    ||
+@@ -25 +25 @@
+-            (platelets.in_range ([very_low]) or  -- platelets can't be too low
++            (platelets.in_range ([very_low]) or  || platelets can't be too low
+--- a/docs/EL/master04-terminal_entities.adoc
++++ b/docs/EL/master04-terminal_entities.adoc
+@@ -154 +154 @@
+-    {Env}.current_date                                -- obtain today's date as a Iso8601_date
++    {Env}.current_date                                || obtain today's date as a Iso8601_date
+@@ -157 +157 @@
+-    {Statistical_evaluator}.max (blood_glucose_list)  -- compute a maximum of Numerics
++    {Statistical_evaluator}.max (blood_glucose_list)  || compute a maximum of Numerics
+@@ -159 +159 @@
+-    {Locale}.language                                 -- the primary language in the locale as a Coded_term
++    {Locale}.language                                 || the primary language in the locale as a Coded_term
+@@ -230 +230 @@
+-    old_spanish_book := book_list [title.contains("Quixote") OR pub_date < P1650Y AND country = #iso639::es][1] -- safe if it is known that there is at least one
++    old_spanish_book := book_list [title.contains("Quixote") OR pub_date < P1650Y AND country = #iso639::es][1] || safe if it is known that there is at least one
+@@ -283,3 +283,3 @@
+-    |
+-    | define a naive obstetric risk function
+-    |
++    ||
++    || define a naive obstetric risk function
++    ||
+@@ -288,3 +288,3 @@
+-    |
+-    | generate an agent with signature <[Duration, Integer], Coded_term>
+-    |
++    ||
++    || generate an agent with signature <[Duration, Integer], Coded_term>
++    ||
+--- a/docs/EL/master05-expressions.adoc
++++ b/docs/EL/master05-expressions.adoc
+@@ -17,3 +17,3 @@
+-    |
+-    | in class Numeric
+-    |
++    ||
++    || in class Numeric
++    ||
+@@ -23,3 +23,3 @@
+-    |
+-    | redefined in class Integer as
+-    |
++    ||
++    || redefined in class Integer as
++    ||
+@@ -152,4 +152,4 @@
+-    |
+-    | an expression that will return true if list_of_reals
+-    | contains a value greater than 140.0
+-    |
++    ||
++    || an expression that will return true if list_of_reals
++    || contains a value greater than 140.0
++    ||
+@@ -181,4 +181,4 @@
+-    |
+-    | an expression that will return true if list_of_reals
+-    | consists of values all greater than 140.0
+-    |
++    ||
++    || an expression that will return true if list_of_reals
++    || consists of values all greater than 140.0
++    ||
