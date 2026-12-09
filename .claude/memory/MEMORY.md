@@ -167,13 +167,14 @@ Every learning is a tracked file here with an index line below
 - [FerroSMART v1 not yet](ferrosmart-v1-not-yet.md): Do not start work on
   FerroSMART's ferrosmart-v1.0.0 milestone until the owner says so
 - [FerroTASK owner decisions](ferrotask-owner-decisions.md): decisions 1 to
-  15 of 2026-12-09 (generic engine, no AI, hosting, BUSL-1.1, examples, a
+  16 of 2026-12-09 (generic engine, no AI, hosting, BUSL-1.1, examples, a
   console with no patient data, the full automation policy, spec defects
   implemented properly, no consultation reply, spec patches applied at build
   time and kept in-house, TP and GDL2 models generated from FerroHEALTH BMMs
   in FerroEHR, example licences by the industry standard, issues labelled `errata` as
   the one record with no errata or profile file and patches named by
-  issue) plus no fork
+  issue) and 16 (a small bootstrap TOML file, every operational setting a
+  runtime setting in the store) plus no fork
   before the TP licence outcome, the architecture review gate and reuse of
   family crates
 - [FerroUI in scope for components](ferroui-in-scope-for-components.md):

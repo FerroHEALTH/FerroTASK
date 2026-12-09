@@ -3,7 +3,7 @@
 
 ---
 name: ferrotask-owner-decisions
-description: FerroTASK owner decisions 1 to 15 of 2026-12-09 plus the reuse, fork and review rules: generic engine, no AI, hosting, licence, examples, console without patient data, the full automation policy, spec defects implemented properly, no consultation reply, spec patches in our own repo, errata issues as the one record, no fork before the TP licence outcome, architecture review per milestone, reuse family crates
+description: FerroTASK owner decisions 1 to 16 of 2026-12-09 plus the reuse, fork and review rules: generic engine, no AI, hosting, licence, examples, console without patient data, the full automation policy, spec defects implemented properly, no consultation reply, spec patches in our own repo, errata issues as the one record, dynamic runtime settings, no fork before the TP licence outcome, architecture review per milestone, reuse family crates
 metadata:
   type: project
 ---
@@ -47,3 +47,12 @@ Owner, 2026-12-09, on the FerroTASK regulatory study:
 - Code stays BUSL-1.1, and examples are for development and tests only (decision 7).
 
 **Issues are the record (owner, 2026-12-09, decision 15):** GitHub issues are the one record of every spec defect, silence and FerroTASK decision. `docs/profile/errata.yaml`, its schema, `docs/profile/profile.md` and their generator are deleted, because markdown and YAML records go stale fast; issue #42 closed as superseded. Every such issue carries the `errata` label, and its body holds the corpus and pin, section, kind, the defect in our words, FerroTASK's behaviour, the tests or pending implementing issue and the patch under an "Errata record" heading. The label's issue list is the implementation profile. A spec patch is named by its issue, `docs/specs/<corpus>/patches/<issue>-<slug>.patch`, with `Issue: #<issue>` in its header and no errata id; patches apply in issue-number order. Code cites the issue (`// NOTE: FerroTASK #N …`). `scripts/checks/errata.sh` holds each patch to its issue and to the pinned text.
+
+**Dynamic settings (owner, 2026-12-09, decision 16):** FerroTASK's settings are dynamic, so it never repeats the family products' constant breaking changes to the TOML file with each release (`docs/architecture.md` section 25.11).
+- The TOML file holds bootstrap only: what a process needs before it reaches its store and admits its first operator (profile, server and TLS, telemetry, store URLs, the journal sink, `[keys]`, `[credentials]`, `[auth]` with the administrator claim, the usage report). It keeps `deny_unknown_fields` and holds every secret; no secret ever enters the store.
+- Every operational setting is a runtime setting in the store's `setting` table: read by every replica, changed through the REST and operator APIs and the console, validated on write against a typed, versioned schema (`422` with every field path before storing), journalled through the outbox, effective without a restart.
+- A schema change is a migration of the stored settings run by `ferrotask migrate`, never a TOML key rename; no release note asks an operator to rewrite a file for an operational setting.
+- Rights by class: operational by one administrator; security by a second administrator; clinical safety by a clinical approver or a second administrator (A2b on needs a clinical approver); privacy by the privacy officer; a change in the safe direction by one person at once. Every step in the access record.
+- A fresh deployment starts on safe defaults: A2b off, no trusted CDS client (so no cards), no CDR or terminology server, until an operator sets them.
+
+**How to apply:** never add an operational key to the TOML file; add a field to a settings group's schema with its migration, its validation, its rights class and its default.
