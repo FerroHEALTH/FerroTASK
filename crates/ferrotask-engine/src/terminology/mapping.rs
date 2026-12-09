@@ -72,7 +72,6 @@ impl SystemEntry {
 
 /// A deployment's mapping could not be built.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[non_exhaustive]
 pub enum MappingError {
     /// The deployment changes the shipped defaults and names no version.
     #[error("a terminology mapping that adds or changes an entry names its own version")]
@@ -89,6 +88,103 @@ pub enum MappingError {
     /// The deployment remaps the artefact's own terminology.
     #[error("the terminology id local names the artefact's own terminology and is not mapped")]
     Local,
+    /// A code URI prefix would read a binding that is not a code URI as a
+    /// code.
+    #[error("code URI prefix {index} of the terminology id {id:?} {fault}")]
+    CodePrefix {
+        /// The terminology id.
+        id: String,
+        /// The prefix's position in the entry's `code_prefixes`.
+        index: usize,
+        /// What is wrong with it.
+        fault: PrefixFault,
+    },
+    /// A code URI prefix overlaps a code URI prefix of another system, so one
+    /// binding URI would name a code in both.
+    #[error("code URI prefix {index} of the terminology id {id:?} overlaps a prefix of {other:?}")]
+    CodePrefixOverlap {
+        /// The terminology id.
+        id: String,
+        /// The prefix's position in the entry's `code_prefixes`.
+        index: usize,
+        /// The terminology id of the other system.
+        other: String,
+    },
+}
+
+/// Why a code URI prefix is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum PrefixFault {
+    /// The prefix is empty, so every URI would start with it.
+    #[error("is empty")]
+    Empty,
+    /// The prefix is not an absolute `http`, `https` or `urn` URI.
+    #[error("is not an absolute http, https or urn URI")]
+    NotUri,
+    /// The system URI starts with the prefix, so the system's implicit value
+    /// sets would read as codes.
+    #[error("covers the system URI")]
+    CoversSystem,
+    /// The prefix is itself an implicit value set or ECL form.
+    #[error("is a value set URI form")]
+    ValueSetForm,
+}
+
+/// Returns whether `code` is an absolute `http`, `https` or `urn` URI.
+pub(crate) fn is_uri(code: &str) -> bool {
+    ["http://", "https://", "urn:"]
+        .iter()
+        .any(|scheme| code.starts_with(scheme))
+}
+
+/// Returns what is wrong with the code URI prefix `prefix` of the system
+/// `uri`, if anything.
+fn prefix_fault(uri: &str, prefix: &str) -> Option<PrefixFault> {
+    if prefix.is_empty() {
+        Some(PrefixFault::Empty)
+    } else if !is_uri(prefix) {
+        Some(PrefixFault::NotUri)
+    } else if uri.starts_with(prefix) {
+        Some(PrefixFault::CoversSystem)
+    } else if prefix.contains("?fhir_vs")
+        || prefix
+            .strip_prefix(uri)
+            .is_some_and(|rest| rest.starts_with('?'))
+    {
+        Some(PrefixFault::ValueSetForm)
+    } else {
+        None
+    }
+}
+
+/// Refuses a code URI prefix of `entries` that is malformed or overlaps a
+/// prefix of another system.
+fn check_prefixes(entries: &BTreeMap<String, SystemEntry>) -> Result<(), MappingError> {
+    for (id, entry) in entries {
+        for (index, prefix) in entry.code_prefixes.iter().enumerate() {
+            if let Some(fault) = prefix_fault(&entry.uri, prefix) {
+                return Err(MappingError::CodePrefix {
+                    id: id.clone(),
+                    index,
+                    fault,
+                });
+            }
+            let overlap = entries.iter().find(|(_, other)| {
+                other.uri != entry.uri
+                    && other.code_prefixes.iter().any(|theirs| {
+                        theirs.starts_with(prefix.as_str()) || prefix.starts_with(theirs.as_str())
+                    })
+            });
+            if let Some((other, _)) = overlap {
+                return Err(MappingError::CodePrefixOverlap {
+                    id: id.clone(),
+                    index,
+                    other: other.clone(),
+                });
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The versioned mapping from openEHR terminology ids to FHIR systems.
@@ -121,8 +217,10 @@ impl SystemMapping {
     ///
     /// Returns [`MappingError::Unversioned`] when entries are given without a
     /// version, [`MappingError::ShippedVersion`] when they carry the shipped
-    /// one, [`MappingError::EmptyUri`] for an entry with an empty URI and
-    /// [`MappingError::Local`] for an entry that maps `local`.
+    /// one, [`MappingError::EmptyUri`] for an entry with an empty URI,
+    /// [`MappingError::Local`] for an entry that maps `local`, and
+    /// [`MappingError::CodePrefix`] or [`MappingError::CodePrefixOverlap`]
+    /// for a code URI prefix that is malformed or overlaps another system's.
     pub fn deployed(
         version: Option<&str>,
         entries: BTreeMap<String, SystemEntry>,
@@ -139,6 +237,7 @@ impl SystemMapping {
             Some(SHIPPED_VERSION) => return Err(MappingError::ShippedVersion),
             Some(version) => version,
         };
+        check_prefixes(&entries)?;
         for (id, entry) in entries {
             if id == LOCAL {
                 return Err(MappingError::Local);
@@ -176,7 +275,7 @@ impl SystemMapping {
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::{MappingError, SHIPPED_VERSION, SystemEntry, SystemMapping};
+    use super::{MappingError, PrefixFault, SHIPPED_VERSION, SystemEntry, SystemMapping};
 
     #[test]
     fn the_snomed_spellings_resolve_to_one_system() {
@@ -253,6 +352,93 @@ mod tests {
             Some("http://loinc.org"),
             mapping.system("LOINC"),
             "the defaults stay"
+        );
+    }
+
+    fn with_prefixes(entries: &[(&str, &str, &[&str])]) -> Result<SystemMapping, MappingError> {
+        let entries = entries
+            .iter()
+            .map(|(id, uri, prefixes)| {
+                let entry = prefixes
+                    .iter()
+                    .fold(SystemEntry::new(*uri), |entry, prefix| {
+                        entry.with_code_prefix(*prefix)
+                    });
+                ((*id).to_owned(), entry)
+            })
+            .collect();
+        SystemMapping::deployed(Some("site-3"), entries)
+    }
+
+    #[test]
+    fn a_code_prefix_that_would_read_a_value_set_as_a_code_is_refused() {
+        let sct = "http://snomed.info/sct";
+        let cases: [(&str, PrefixFault); 6] = [
+            ("", PrefixFault::Empty),
+            ("who.int/icd10/id/", PrefixFault::NotUri),
+            (sct, PrefixFault::CoversSystem),
+            ("http://snomed.info/", PrefixFault::CoversSystem),
+            (
+                "http://snomed.info/sct?fhir_vs=ecl/",
+                PrefixFault::ValueSetForm,
+            ),
+            ("http://example.org/vs?fhir_vs", PrefixFault::ValueSetForm),
+        ];
+        for (prefix, fault) in cases {
+            assert_eq!(
+                Err(MappingError::CodePrefix {
+                    id: "SNOMED-CT".to_owned(),
+                    index: 1,
+                    fault,
+                }),
+                with_prefixes(&[("SNOMED-CT", sct, &["http://snomed.info/id/", prefix])]),
+                "{prefix:?}"
+            );
+        }
+        assert_eq!(
+            Err(MappingError::CodePrefix {
+                id: "SNOMED-CT".to_owned(),
+                index: 0,
+                fault: PrefixFault::ValueSetForm,
+            }),
+            with_prefixes(&[("SNOMED-CT", sct, &["http://snomed.info/sct?"])]),
+            "a query on the system URI"
+        );
+    }
+
+    #[test]
+    fn a_code_prefix_overlapping_another_systems_prefix_is_refused() {
+        let refused = with_prefixes(&[
+            (
+                "ICD10",
+                "http://hl7.org/fhir/sid/icd-10",
+                &["http://who.int/icd10/id/"],
+            ),
+            (
+                "ICD-10-SE",
+                "http://example.se/icd-10-se",
+                &["http://who.int/icd10/"],
+            ),
+        ]);
+        assert!(
+            matches!(refused, Err(MappingError::CodePrefixOverlap { .. })),
+            "{refused:?}"
+        );
+        let aliases = with_prefixes(&[
+            (
+                "ICD10",
+                "http://hl7.org/fhir/sid/icd-10",
+                &["http://who.int/icd10/id/"],
+            ),
+            (
+                "ICD-10",
+                "http://hl7.org/fhir/sid/icd-10",
+                &["http://who.int/icd10/id/"],
+            ),
+        ]);
+        assert!(
+            aliases.is_ok(),
+            "two ids of one system share a prefix: {aliases:?}"
         );
     }
 

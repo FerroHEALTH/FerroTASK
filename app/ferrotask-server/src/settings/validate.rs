@@ -8,7 +8,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferrotask_engine::terminology::mapping::{MappingError, SystemEntry, SystemMapping};
+use ferrotask_engine::terminology::mapping::{
+    MappingError, PrefixFault, SystemEntry, SystemMapping,
+};
 
 use crate::settings::schema::{
     Cdr, CdsClient, Groups, Journal, Limits, Locale, Retention, Roles, System, THREE_YEARS_DAYS,
@@ -213,22 +215,49 @@ fn terminology(value: &Terminology, fail: &mut impl FnMut(String, &'static str))
             fail(format!("systems[{index}].uri"), "a system URI");
         }
     }
-    match mapping(value) {
-        Err(MappingError::Unversioned) => fail(
+    let Err(error) = mapping(value) else {
+        return;
+    };
+    let prefix_path = |id: &str, index: usize| {
+        value
+            .systems
+            .iter()
+            .position(|entry| entry.id == id)
+            .map_or_else(
+                || "systems".to_owned(),
+                |entry| format!("systems[{entry}].code_prefixes[{index}]"),
+            )
+    };
+    match error {
+        MappingError::Unversioned => fail(
             "version".to_owned(),
             "a mapping with entries names its own version, and a version needs an entry",
         ),
-        Err(MappingError::ShippedVersion) => {
+        MappingError::ShippedVersion => {
             fail(
                 "version".to_owned(),
                 "a changed mapping cannot carry the shipped version",
             );
         }
-        Err(MappingError::Local) => fail(
+        MappingError::Local => fail(
             "systems".to_owned(),
             "local names the artefact's own terminology and is not mapped",
         ),
-        Ok(_) | Err(_) => {}
+        MappingError::CodePrefix { id, index, fault } => fail(
+            prefix_path(&id, index),
+            match fault {
+                PrefixFault::Empty => "a non-empty code URI prefix",
+                PrefixFault::NotUri => "an absolute http, https or urn URI",
+                PrefixFault::CoversSystem => "a code URI prefix the system URI does not start with",
+                PrefixFault::ValueSetForm => "a code URI prefix that is not a value set URI form",
+            },
+        ),
+        MappingError::CodePrefixOverlap { id, index, .. } => fail(
+            prefix_path(&id, index),
+            "a code URI prefix that overlaps no prefix of another system",
+        ),
+        // The `systems[i].uri` check above names this field.
+        MappingError::EmptyUri { .. } => {}
     }
 }
 
