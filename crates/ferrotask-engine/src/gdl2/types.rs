@@ -35,6 +35,8 @@ pub enum RmType {
     DvDateTime,
     /// `DV_DATE`.
     DvDate,
+    /// `DV_TIME`.
+    DvTime,
     /// `DV_DURATION`.
     DvDuration,
     /// `DV_PROPORTION`.
@@ -57,6 +59,7 @@ impl RmType {
             "DV_CODED_TEXT" => Self::DvCodedText,
             "DV_DATE_TIME" => Self::DvDateTime,
             "DV_DATE" => Self::DvDate,
+            "DV_TIME" => Self::DvTime,
             "DV_DURATION" => Self::DvDuration,
             "DV_PROPORTION" => Self::DvProportion,
             "DV_IDENTIFIER" => Self::DvIdentifier,
@@ -76,6 +79,7 @@ impl RmType {
             Self::DvCodedText => "DV_CODED_TEXT",
             Self::DvDateTime => "DV_DATE_TIME",
             Self::DvDate => "DV_DATE",
+            Self::DvTime => "DV_TIME",
             Self::DvDuration => "DV_DURATION",
             Self::DvProportion => "DV_PROPORTION",
             Self::DvIdentifier => "DV_IDENTIFIER",
@@ -84,7 +88,6 @@ impl RmType {
 
     /// Returns the type `attribute` reads on a value of this type, or `None`
     /// when the attribute is not in the type's closed set.
-    // TODO(#321): settle `count` on DV_COUNT with the patched VARIABLE.attribute table.
     #[must_use]
     pub fn attribute(self, attribute: Attribute) -> Option<Ty> {
         use Attribute as A;
@@ -97,7 +100,7 @@ impl RmType {
             | (Self::DvDateTime | Self::DvDate, A::Year | A::Month | A::Day) => Ty::Integer,
             (Self::DvBoolean, A::Value) => Ty::Boolean,
             (Self::DvQuantity, A::Unit)
-            | (Self::DvText | Self::DvCodedText, A::Value)
+            | (Self::DvText | Self::DvCodedText | Self::DvTime, A::Value)
             | (Self::DvCodedText | Self::DvOrdinal, A::Code | A::TerminologyId | A::Term) => {
                 Ty::String
             }
@@ -115,7 +118,8 @@ impl fmt::Display for RmType {
 }
 
 /// A GDL attribute suffix on a variable, the closed vocabulary of the patched
-/// `VARIABLE.attribute` (FerroTASK #321), each with one RM meaning.
+/// `VARIABLE.attribute` (FerroTASK #321), each with the RM meaning its table
+/// gives.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
 )]
@@ -142,8 +146,6 @@ pub enum Attribute {
     Month,
     /// `day`: the calendar day of a `DV_DATE_TIME` or `DV_DATE`.
     Day,
-    /// `count`.
-    Count,
     /// `numerator`: `DV_PROPORTION.numerator`.
     Numerator,
     /// `denominator`: `DV_PROPORTION.denominator`.
@@ -168,7 +170,6 @@ impl Attribute {
             "year" => Self::Year,
             "month" => Self::Month,
             "day" => Self::Day,
-            "count" => Self::Count,
             "numerator" => Self::Numerator,
             "denominator" => Self::Denominator,
             "null_flavor" => Self::NullFlavor,
@@ -190,7 +191,6 @@ impl Attribute {
             Self::Year => "year",
             Self::Month => "month",
             Self::Day => "day",
-            Self::Count => "count",
             Self::Numerator => "numerator",
             Self::Denominator => "denominator",
             Self::NullFlavor => "null_flavor",
@@ -290,9 +290,10 @@ mod tests {
     }
 
     #[test]
-    fn units_and_label_are_no_gdl_attributes() {
+    fn units_label_and_count_are_no_gdl_attributes() {
         assert_eq!(None, Attribute::from_name("units"));
         assert_eq!(None, Attribute::from_name("label"));
+        assert_eq!(None, Attribute::from_name("count"));
         assert_eq!(Some(Attribute::Unit), Attribute::from_name("unit"));
         for attribute in [
             Attribute::Magnitude,
