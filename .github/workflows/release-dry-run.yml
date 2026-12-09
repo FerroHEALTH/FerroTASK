@@ -154,6 +154,9 @@ jobs:
       # The quickstart's own commands (compose.yaml, its header), over the
       # image loaded above.
       - name: Start the quickstart on the image, over verified TLS
+        env:
+          # A rehearsal is no installation, so it sends no FerroPULSE report.
+          FERROTASK__USAGE_REPORT__ENABLED: "false"
         run: |
           set -euo pipefail
           version="$(sed -nE 's|^[[:space:]]*image:[[:space:]]*ghcr\.io/ferrohealth/ferrotask:\$\{FERROTASK_VERSION:-([^}]+)\}.*|\1|p' compose.yaml | head -n1)"

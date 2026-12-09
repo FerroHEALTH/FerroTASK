@@ -89,6 +89,8 @@ exceptions = [
   { allow = ["BUSL-1.1"], crate = "ferrohealth-server" },
   { allow = ["BUSL-1.1"], crate = "ferrohealth-telemetry" },
   { allow = ["BUSL-1.1"], crate = "ferrohealth-health" },
+  # FerroSYS's FerroPULSE installation report.
+  { allow = ["BUSL-1.1"], crate = "ferrohealth-usage-report" },
   # FerroSYS's RFC 9980 OpenPGP signatures (docs/architecture.md section 26).
   { allow = ["BUSL-1.1"], crate = "ferrohealth-openpgp-pq" },
   # FerroBRIDGE's FHIR terminology client, the terminology port's adapter

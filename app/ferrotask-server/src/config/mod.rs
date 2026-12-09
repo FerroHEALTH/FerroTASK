@@ -24,6 +24,7 @@ use ferrohealth_config::loader::{Loaded, Loader};
 use ferrohealth_server::cli::ConfigArgs;
 use ferrohealth_server::section::ServerSection;
 use ferrohealth_telemetry::section::TelemetrySection;
+use ferrohealth_usage_report::section::UsageReportSection;
 use serde::{Deserialize, Serialize};
 
 use crate::config::auth::AuthSection;
@@ -75,6 +76,8 @@ pub struct Config {
     pub keys: KeysSection,
     /// The administrator claim (`[auth]`).
     pub auth: AuthSection,
+    /// The FerroPULSE installation report (`[usage_report]`).
+    pub usage_report: UsageReportSection,
 }
 
 /// Every section, resolved: values checked and secret files read, so a
@@ -93,6 +96,8 @@ pub struct Settings {
     pub keys: KeySettings,
     /// The administrator claim.
     pub auth: AuthSection,
+    /// The FerroPULSE installation report.
+    pub usage_report: UsageReportSection,
 }
 
 impl Config {
@@ -135,6 +140,7 @@ impl Config {
             store: self.store.resolve(self.profile)?,
             keys: self.keys.resolve(self.profile)?,
             auth: self.auth.clone(),
+            usage_report: self.usage_report.clone(),
         })
     }
 }

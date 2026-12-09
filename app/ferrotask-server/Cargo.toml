@@ -39,6 +39,8 @@ ferrohealth-health = { workspace = true, features = ["registry"] }
 ferrohealth-server = { workspace = true, features = ["otlp"] }
 # The [telemetry] section, the console and the request log with its metrics.
 ferrohealth-telemetry = { workspace = true, features = ["axum", "otlp"] }
+# The FerroPULSE installation report, and the request log feeding its window.
+ferrohealth-usage-report = { workspace = true, features = ["telemetry"] }
 ferrotask-engine = { path = "../../crates/ferrotask-engine" }
 # The application role's journal key, an RFC 9980 ML-DSA-65+Ed25519 key.
 ferrohealth-openpgp-pq.workspace = true
@@ -61,6 +63,7 @@ tokio = { workspace = true, features = ["rt-multi-thread", "net", "macros", "sig
 tracing.workspace = true
 
 [dev-dependencies]
+jsonschema.workspace = true
 # The post-quantum suite's handshakes with the store's PostgreSQL.
 rustls.workspace = true
 wiremock.workspace = true
