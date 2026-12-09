@@ -55,6 +55,7 @@ section 18.
 23. What is outside
 24. Reuse
 25. Operations
+26. Post-quantum
 
 ## 1. The picture
 
@@ -245,6 +246,7 @@ tag or `latest` URL is used.
 | Rust toolchain | as `docs/VERSIONS.md` pins it (1.99.1, MSRV 1.98, edition 2024) | the family toolchain rule |
 | FerroUI | `ferrohealth-ui`, pinned exactly | the family's console library, section 12 |
 | Family crates | as `docs/VERSIONS.md` pins them, set by the issue that adds each dependency; the `openehr-*` crates at 0.8.1 on 2026-12-09 | section 24 |
+| Post-quantum algorithms | X25519MLKEM768 (RFC 10024) for every TLS 1.3 key exchange; ML-DSA-65+Ed25519, RFC 9980 algorithm ID 30, for FerroTASK's OpenPGP signatures through `ferrohealth-openpgp-pq`, pinned exactly; ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9964 §5) for JOSE through `ferrohealth-smart` | owner decision 17 and the family's choices, section 26 |
 
 ## 4. The models
 
@@ -1333,7 +1335,8 @@ overridden and recorded, and `retry` and `redo` are used only here.
 
 No specification governs the store: our own design throughout, on PostgreSQL
 19 with every connection over TLS 1.3 with the server certificate verified
-(the family rule; no shipped configuration ever disables verification). The
+(the family rule; no shipped configuration ever disables verification),
+offering the hybrid key exchange X25519MLKEM768 first (section 26). The
 client is `sqlx` from the workspace's pinned set, with queries checked at
 build time. Schema changes are forward-only migrations. `ferrotask migrate`
 applies them under the schema owner's credential and an advisory lock, and
@@ -1354,9 +1357,9 @@ that every migration of its build is applied.
 | `task_state` | instance, task path, lifecycle state, claim, row version | changed only through the transition table |
 | `timer` | timer id, instance, kind, due instant, idempotency key, claim, firing record | section 8.3 |
 | `history` | every event: transitions, evaluations, commits, overrides, feedback; ids and HMAC digests only, with every subject identifier pseudonymised (8.5) | insert only for the application role; whole segments deleted only by the retention role (8.5) |
-| `history_anchor` | one signed checkpoint per deleted segment: instance, the range of deleted sequence numbers, the chain head hash at the cut, the signing key id, the signature | insert only, by the signer role (8.5) |
-| `head_checkpoint` | each signed aggregate head of 8.5: the time, every active chain's head as a leaf, the Merkle root, the previous root, the signing key id, the signature | insert only, by the signer role (8.5) |
-| `restore_epoch` | each signed restore epoch of 8.5: the restore point, the root of the restored heads, the checkpoint it falls behind, the checkpoints it supersedes, the previous published head it chains to, the lost window, the lost instances, the signing key id, the signature | insert only, by the signer role (8.5) |
+| `history_anchor` | one signed checkpoint per deleted segment: instance, the range of deleted sequence numbers, the chain head hash at the cut with its hash algorithm, the signing key's fingerprint, the signature with its algorithm id (section 26) | insert only, by the signer role (8.5) |
+| `head_checkpoint` | each signed aggregate head of 8.5: the time, every active chain's head as a leaf, the Merkle root, the previous root, the hash algorithm, the signing key's fingerprint, the signature with its algorithm id (section 26) | insert only, by the signer role (8.5) |
+| `restore_epoch` | each signed restore epoch of 8.5: the restore point, the root of the restored heads, the checkpoint it falls behind, the checkpoints it supersedes, the previous published head it chains to, the lost window, the lost instances, the hash algorithm, the signing key's fingerprint, the signature with its algorithm id (section 26) | insert only, by the signer role (8.5) |
 | `lookup_key` | one row: the id of the current lookup key (8.5) | changed only by `keys rotate-lookup`, under the subject-key lock in exclusive mode (8.5, 25.9) |
 | `subject_key` | one pseudonymisation key per EHR: a random key id, an HMAC index of the EHR id under the lookup key with that lookup key's id, the EHR id encrypted under the row's own key, and the key wrapped under the key-encryption key held outside the store (8.5) | insert by the application role under its per-subject lock (8.5), after a search under every retained lookup key finds no row for the EHR; index re-written only by a lookup-key rotation (25.9); deleted only by the privacy role's erasure (8.5) |
 | `erasure_request` | pending erasures: the HMAC index, the origin (a privacy-role request, a confirmed candidate, or a CDR `erase` event), the time | insert by the application and privacy roles; drained by the privacy role (8.5) |
@@ -1446,7 +1449,8 @@ conversion of plan time to clock time.
 Every row in `history` is immutable and the store's application role holds no
 `UPDATE` or `DELETE` privilege on it; only the retention role of 8.5 may
 delete, and only whole segments behind a signed anchor. Each instance's rows
-form a SHA-256 hash chain, so an altered row, or a row removed from inside
+form a SHA-256 hash chain, each row naming its hash algorithm (section 26),
+so an altered row, or a row removed from inside
 the chain, breaks the chain. Rows removed from the newest end leave a
 shorter chain that still verifies, so the chain heads are also published
 outside the store (8.5), and a chain whose head falls behind its last
@@ -1475,7 +1479,7 @@ Each evaluation, of a GDL2 guideline or of a TP condition, writes one
   JSON of the value read. The digest is keyed with a deployment secret,
   since a plain digest of a low-entropy value such as a boolean could be
   reversed by trying every value. It records the id of the key that made
-  it (section 25.9);
+  it and its algorithm, `hmac-sha-256` (sections 25.9 and 26);
 - the terminology versions used;
 - each rule or condition with its outcome (fired, not fired, unknown,
   ambiguous) and the reason;
@@ -1532,8 +1536,12 @@ events are all past their retention period. The signer writes one
 `history_anchor` row per segment before it goes. The row holds the
 instance, the range of sequence numbers, the chain hash of the last row in
 the range (the chain head at the cut) and the time. It also holds an
-Ed25519 signature over those fields by the deployment's anchor key, with
-that key's id.
+OpenPGP v6 signature over those fields by the deployment's anchor key, the
+composite ML-DSA-65+Ed25519 of RFC 9980 (algorithm ID 30) through
+`ferrohealth-openpgp-pq`, with that key's fingerprint and the signature's
+algorithm id (section 26). Every other signature of this section, on a
+checkpoint, a restore epoch, a lost-instance record, a journal entry or a
+fork record, is made the same way.
 
 A row-level security policy, written by the migrations, limits the
 retention role's `DELETE` to rows that meet three conditions:
@@ -1580,8 +1588,8 @@ journal key of the role allowed to make it:
 | privacy | each privacy-role erasure request; each confirmation and dismissal of a candidate; the completion of `erasure replay` |
 | signer | each restore epoch, which enters safe mode when it is not yet set, and its lost-instance record (below); each fork record of `journal resolve-fork` (below) |
 
-The three journal keys are Ed25519 keys distinct from each other and from
-the anchor key. A replay refuses an entry signed under any other role's
+The three journal keys are ML-DSA-65+Ed25519 keys (RFC 9980 algorithm ID
+30, section 26) distinct from each other and from the anchor key. A replay refuses an entry signed under any other role's
 key, applies nothing from it and lists it in the restore report, so a
 compromised privacy credential cannot inject a grant, an approval or a
 halt release. An entry carries ids and HMAC indexes, never a clinical value
@@ -1793,9 +1801,10 @@ them back.
 
 **Pseudonymised subject identifiers under a separate key.** Every
 identifier that resolves to the subject (8.1) is stored encrypted under
-that EHR's own key from `subject_key` (AES-256-GCM, a fresh key per EHR on
-first use). The key row is found by an HMAC of the EHR id under the lookup
-key, a deployment secret, and records that lookup key's id. Before it
+that EHR's own key from `subject_key` (AES-256-GCM, a fresh 256-bit key per
+EHR on first use, each sealed value naming its algorithm, section 26). The
+key row is found by an HMAC of the EHR id under the lookup key, a
+deployment secret, and records that lookup key's id. Before it
 creates a row, the application role opens a short transaction of its
 own, before the evaluation's CDR calls. In it the role takes the
 subject-key lock in shared mode (`pg_advisory_xact_lock_shared`), reads
@@ -2154,8 +2163,9 @@ logs and access control see the clinician:
   from the CDR's authorisation server, obtained and renewed through
   `ferrohealth-smart`. The identity authenticates by strong client
   authentication: an RFC 7523 `private_key_jwt` assertion
-  (`client::assertion`), with a certificate-bound token over mTLS (RFC 8705)
-  where the deployment configures it, and never a shared client secret. The
+  (`client::assertion`) signed with an ML-DSA-65 key (RFC 9964 §5, section
+  26), with a certificate-bound token over mTLS (RFC 8705) where the
+  deployment configures it, and never a shared client secret. The
   CDR reads it as a system caller. Section 11.3 says what that identity may
   see, how the CDR's assurance minimum treats it, and what its reads may
   lead to. The erasure reconciliation of section 8.5 runs under the privacy
@@ -2560,7 +2570,10 @@ FerroTASK is a CDS Service (CDS Hooks 2.0.1):
   decision record.
 - **Trust:** every call's bearer JWT is checked as §Trusting CDS Clients
   sets out:
-  - `alg`, `kid` and `typ` in the header;
+  - `alg`, `kid` and `typ` in the header, the `alg` one of the configured
+    list: ES384 and RS384, the two CDS Hooks 2.0.1 recommends, and
+    ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9964 §5) by default (section
+    26);
   - `iss` on a configured allow-list ("CDS Services SHOULD limit the CDS
     Clients they trust by maintaining an allowlist of iss and jku urls");
   - the key from the JWK Set at a `jku` on that allow-list, or from the
@@ -2690,9 +2703,11 @@ FerroTASK builds that token itself, in six steps:
    evaluated and answers `403` (11.2). The mapping trusts the client's
    assertion of its user, on the strength of its verified JWT and TLS, and
    the table bounds which subjects each client may name.
-3. **Mint a user assertion.** FerroTASK signs a short JWT of its own, with
-   the header `typ` `user-assertion+jwt`, so it can never be read as a
-   client assertion (RFC 8725 §3.11, explicit typing). Its claims are:
+3. **Mint a user assertion.** FerroTASK signs a short JWT of its own with
+   its ML-DSA-65 user-assertion key (`alg` `ML-DSA-65`, RFC 9964 §5,
+   section 26) and the header `typ` `user-assertion+jwt`, so it can never
+   be read as a client assertion (RFC 8725 §3.11, explicit typing). Its
+   claims are:
    - `iss`, FerroTASK's client id at the authorisation server;
    - `sub`, the mapped CDR subject;
    - `aud`, the authorisation server's token endpoint URL, which RFC 7523
@@ -2716,7 +2731,7 @@ FerroTASK builds that token itself, in six steps:
    `subject_token_type` `urn:ietf:params:oauth:token-type:jwt` (RFC 8693
    §3) and no `actor_token`. FerroTASK authenticates as itself by an RFC
    7523 `private_key_jwt` client assertion (`ferrohealth-smart`'s
-   `client::assertion`), never by a client secret.
+   `client::assertion`) signed with ML-DSA-65, never by a client secret.
 5. **What the issued token may carry.** It names the mapped subject, and an
    RFC 8693 §4.1 `act` claim names FerroTASK's client, so the CDR's EHDS
    Annex II access record names both the user and FerroTASK as the system
@@ -2884,7 +2899,8 @@ principles actually applied").
 
 The API is a SMART App Launch 2.x resource server through `ferrohealth-smart`,
 as the family's other servers are: every token checked, each route mapped to
-the scope it needs, refusals as typed errors. Every access to patient data
+the scope it needs, refusals as typed errors. An access token verifies with
+ML-DSA alone by default (`[auth] post_quantum_only = true`, section 26). Every access to patient data
 through FerroTASK, attended or unattended, writes one EHDS Annex II §3.2
 access record through `ehds-logging`. It holds the provider, the
 natural person or the process and its approving person, the data
@@ -3686,6 +3702,7 @@ flowchart LR
 | Dispatch | hand-off to worklist, external request with callback, system request to configured systems with `cdr.aql` and `gdl2.evaluate` built in | TP §7.2 TBD: our own design (7.6) | |
 | Recall | per-artefact and global halt switches that stop evaluation and new instances at once, logged, with no redeploy; a halt holds the stored commit points, which are the engine's (A1 `logistics`, A2b, system tasks), each reconciled by key first and released or discarded only by an operator's recorded decision after the halt is lifted; a performer's commit is made only in the performer's own request and never stored | our own design (9.4, 25.10) | retirement as the only stop; committing pending points after a halt; holding human documentation; retrying a performer's commit under another identity |
 | Store | PostgreSQL 19, verified TLS, `sqlx` | family line and TLS rule (8) | an embedded store |
+| Post-quantum | owner decision 17: every TLS 1.3 key exchange offers X25519MLKEM768 first; FerroTASK's anchors, checkpoints, restore epochs, lost-instance records, journal entries and fork records are OpenPGP v6 signatures by ML-DSA-65+Ed25519 and a classical key stops the start; its user assertions and client assertions are ML-DSA-65 JWS; access tokens verify with ML-DSA alone by default; CDS client JWTs verify with ES384, RS384 or ML-DSA; AES-256-GCM, HMAC-SHA-256 with 256-bit keys and SHA-256 stay; every signature, digest, chain hash and sealed value names its algorithm | RFC 10024; RFC 9980 §2.1, §3.2; RFC 9964 §5; RFC 9881; NIST IR 8547 §3.2.2, §4.1.1 to §4.1.3; CDS Hooks 2.0.1 §JWT Signing Algorithm; the family's practice (26) | Ed25519 alone; ML-DSA for CDS clients only; a FerroTASK cryptography crate |
 | Timers | claim, effect and mark in one transaction with `SKIP LOCKED` | exactly-once effect across replicas and restarts (8.3) | an in-memory scheduler |
 | History | append-only, hash-chained; one signed aggregate head per interval, a Merkle root over every active chain head, published to an append-only sink; a fork accepted only at a signed restore epoch that supersedes the lost window's checkpoints and chains to the newest published head; ids and HMAC digests only, subject identifiers pseudonymised per EHR; one record serves audit, decision record and TP history | TP §10.1 permits history in the application; GDPR Art 4(5); RFC 6962 §2.1 (8.4, 8.5) | separate audit and history stores; one published head per instance; `ehds-logging` as the checkpoint sink |
 | Erasure | crypto-shredding the per-EHR key, wrapped under a key held outside the store; run by the privacy role from the EHR id through the lookup key with nothing decrypted, the key-encryption key used only by `erasure reconcile`; queued only by a privacy-role request or a CDR `erase` event on the change feed; a candidate only from the CDR's existence check (FerroEHR #7367) read by the privacy role's own identity, none until the CDR has one, a dismissed candidate raised again only on a status change, a confirm citing the CDR's reference; complete in FerroTASK's store when the oldest backup holding the wrapped key expires (35 days by default); chains stay verifiable; the CDR's `workflow_id` erased by the CDR | GDPR Art 4(5), Art 17, Art 19; EHDS Art 8 (a restriction answers `404`): our own design (8.5) | deleting rows and breaking the chain; no erasure; erasing on a `404` |
@@ -3920,7 +3937,8 @@ that adds each dependency.
 | `ferrohealth-secret` | FerroSYS | `_file` and environment secrets and secret strings for the store, CDR and terminology credentials, the HMAC keys of section 8.4, the lookup key, the anchor signing key, the three journal keys and the key-encryption key of section 8.5, and the user-assertion signing key of section 11.3 (a KMS is FerroSYS #622, section 24.5) |
 | `ferrohealth-telemetry` | FerroSYS | the console and request log that carries the route template and never a body |
 | `ferrohealth-health` | FerroSYS | the health indicator registry and lifecycle (store, CDR, terminology, scheduler) |
-| `ferrohealth-server` | FerroSYS | the HTTP stack, TLS listener, bounded drain, `serve`, `config check` and `healthcheck` |
+| `ferrohealth-server` | FerroSYS | the HTTP stack, TLS listener, bounded drain, `serve`, `config check` and `healthcheck`, with TLS 1.3 alone and X25519MLKEM768 first on the listener and in the provider every other rustls client takes (section 26) |
+| `ferrohealth-openpgp-pq` | FerroSYS | the RFC 9980 ML-DSA-65+Ed25519 (algorithm ID 30) keys, certificates and detached signatures of the anchors, checkpoints, restore epochs, lost-instance records, journal entries and fork records of section 8.5, pinned exactly (section 26) |
 | `ferrohealth-usage-report` | FerroSYS | the FerroPULSE usage report |
 | `ferrohealth-perf` | FerroSYS | the perf gate against the previous release (section 16) |
 | `ferrohealth-smart` | FerroSMART | the SMART App Launch 2.x resource server and its JWS verification, the CDS Hooks client profile `resource::cds_hooks` of section 11.2 (PR #1189, merged and not yet released, section 24.5), the RFC 7523 client assertion (`client::assertion`) FerroTASK authenticates with, and the RFC 8693 onward exchange of sections 9.5 and 11.3 |
@@ -4003,6 +4021,12 @@ backlog of section 18, and no FerroTASK copy stands in for it:
 
   An authorisation server without the third piece cannot serve FerroTASK's
   CDS Hooks users, and evaluation fails closed (section 11.3).
+- `ferrohealth-smart` (FerroSMART #1193, milestone ferrosmart-v0.12.1): a
+  test of an ML-DSA-65 `user-assertion+jwt` at the trusted assertion issuer
+  and of an ML-DSA-65 CDS client JWT, and the user assertion held to the
+  client assertion algorithms. Both code paths already take an ML-DSA key,
+  so FerroTASK does not wait on it; the issue is what shows them safe in the
+  family's inventory (section 26).
 - `ferrohealth-secret` (FerroSYS #622): a key-encryption key held in a KMS,
   with data keys wrapped and unwrapped there. Until it ships, FerroTASK
   takes the key-encryption key as a `_file` secret or an environment value
@@ -4254,8 +4278,8 @@ carries a clinical value, an EHR id or a token.
 
 ### 25.9 Keys
 
-Every HMAC digest and every anchor signature records the id of the key that
-made it. The digest keys are `[[decision_record.keys]]` entries, each an id
+Every HMAC digest and every signature records the id of the key that made
+it and its algorithm (section 26). The digest keys are `[[decision_record.keys]]` entries, each an id
 with its `secret_file`, and `[decision_record] current_key` names the one
 that digests. A rotation adds a new current key; a retired key stays for
 verification only, for at least the retention period of the records it covers,
@@ -4264,7 +4288,10 @@ once, and the records it covers are marked in the console as digested with a
 compromised key. Keys live in the secret store through `ferrohealth-secret`,
 as `_file` secrets or environment values: the HMAC keys, the lookup key,
 the anchor signing key, the three journal keys and the key-encryption key
-of section 8.5, and the key that signs the user assertions of section 11.3. A KMS for the key-encryption key waits on FerroSYS
+of section 8.5, and the key that signs the user assertions of section 11.3.
+The anchor and journal keys are RFC 9980 ML-DSA-65+Ed25519 Transferable
+Secret Keys, the user-assertion and client-assertion keys ML-DSA-65 keys,
+and every HMAC, lookup and key-encryption key 256 bits (section 26). A KMS for the key-encryption key waits on FerroSYS
 #622, which adds one to `ferrohealth-secret`. Rotating the key-encryption key
 rewraps every per-EHR key in one transaction, and the old key is destroyed
 once the oldest backup that needs it expires. Rotating the lookup key is
@@ -4328,3 +4355,218 @@ decision is a history record and an audit record.
 
 Each halt and each release is a history record and an audit record naming
 who set it and why. Releasing a halt fires the held timers in due order.
+
+## 26. Post-quantum
+
+**Owner decision 17 (2026-12-09):** FerroTASK is post-quantum safe from the
+start, the same way the family already is, with the family's choices and
+crates and no copy of them. This section records each choice and its
+ground; sections 8, 9.5, 11.2, 11.3, 11.5, 24 and 25.9 apply it. Where a
+use cannot be made safe, it says so and why. The machine-readable inventory
+of every cryptographic use, its README badge and the tests behind each safe
+row are #279, as FerroEHR and FerroSMART keep theirs.
+
+### 26.1 The sources
+
+- **NIST IR 8547 (final, October 2026), Transition to Post-Quantum
+  Cryptography Standards.** ECDSA, EdDSA and RSA signatures (§4.1.1, Table 2)
+  and finite-field and elliptic-curve key establishment (§4.1.2, Table 4) are
+  deprecated after 2030 and disallowed after 2035. Symmetric primitives that
+  give at least 128 bits of classical security "are believed to meet the
+  requirements of at least Category 1 security" (§4.1.3); AES-256 is
+  Category 5 (Table 6), and SHA-256 is Category 2 for collisions and 5 for
+  preimages (Table 8). A dual signature, "two or more signatures on a common
+  message" whose verification "requires all of the component signatures to
+  be successfully verified", is accommodated "provided that at least one
+  component digital signature algorithm is NIST-approved" (§3.2.2).
+- **RFC 10024 (August 2026, Proposed Standard):** the hybrid TLS 1.3 key
+  agreement X25519MLKEM768 (codepoint 0x11EC), which combines ML-KEM-768
+  (FIPS 203) with X25519.
+- **RFC 9980 (June 2026, Proposed Standard), Post-Quantum Cryptography in
+  OpenPGP:** the composite ML-DSA-65+Ed25519, public-key algorithm ID 30,
+  which every implementation must support (§2.1) and whose verification
+  requires both component signatures to verify (§3.2).
+- **RFC 9964 (May 2026, Proposed Standard):** ML-DSA-44, ML-DSA-65 and
+  ML-DSA-87 for JOSE and COSE (§5), with the `AKP` key type.
+- **RFC 9881 (October 2025, Proposed Standard):** ML-DSA in X.509
+  certificates.
+
+Each RFC's number, date and status were checked against the RFC Editor's
+pages on 2026-12-09, and IR 8547 against its final text.
+
+### 26.2 What the family does, and what FerroTASK takes
+
+- **Key exchange.** `ferrohealth-server` 0.16 offers X25519MLKEM768 first on
+  its listener, then X25519, P-256 and P-384 for a peer without it, and
+  enables rustls's `prefer-post-quantum` feature. That puts the hybrid group
+  first in the aws-lc-rs provider every other rustls user of the binary
+  takes by default, `sqlx` and every `reqwest` client among them (FerroSYS
+  `Cargo.toml`; FerroEHR and FerroSMART `docs/post-quantum.md`). It speaks
+  TLS 1.3 alone unless `min_version` lowers it, and FerroTASK never lowers
+  it (section 8).
+- **OpenPGP signatures.** FerroEHR signs its access-log checkpoints, its
+  bundles, its system-log seals and `VERSION.signature` with ML-DSA-65+Ed25519
+  through `ferrohealth-openpgp-pq` 0.1.0 (FerroSYS), refuses a classical
+  signing key at boot (FerroEHR #6600) and verifies its own records against
+  ID 30 certificates alone (FerroEHR #7087).
+- **JOSE.** `ferrohealth-smart` 0.41 signs and verifies every JWS in its
+  `jws` module over aws-lc-rs: RSA, ECDSA, EdDSA and ML-DSA-44, ML-DSA-65
+  and ML-DSA-87. It has no composite JOSE algorithm, so a JWS is classical
+  or ML-DSA, never both. A key ring signs with the algorithm of its key, so
+  an ML-DSA key signs ML-DSA. FerroSMART's token endpoint accepts client
+  assertions by an `AKP` key (`token::assertion::ALGORITHMS`), signs access
+  tokens with ML-DSA-65 for a resource server whose
+  `access_token_signing_alg` names it, and its `[auth] post_quantum_only`
+  narrows every issuer's default algorithm list to the three ML-DSA
+  parameter sets.
+
+### 26.3 TLS on every connection
+
+Every connection FerroTASK makes or accepts is TLS 1.3 with the peer's
+certificate verified, and offers X25519MLKEM768 first: the API and CDS
+Hooks listener, the CDR, the terminology server, the authorisation server
+(token endpoint and JWK Sets, a CDS client's `jku` among them), PostgreSQL,
+the journal and checkpoint sink when it is an object store (section 8.5),
+the audit record repository of `ihe-atna`, the OTLP export of
+`ferrohealth-telemetry` and the FerroPULSE report. Every one is a rustls
+client or listener over the aws-lc-rs provider. The lockfile holds no
+OpenSSL or `native-tls`, and #279 adds the `cargo deny` ban that keeps it
+so and shows which provider each client takes, so no second TLS library
+can offer a different order. A peer that offers no hybrid group still connects
+over X25519, P-256 or P-384, and that session is quantum-vulnerable; the
+inventory scores the connection safe only against a peer that offers the
+hybrid group.
+
+**PostgreSQL.** `sqlx` builds its rustls client from the default provider
+(`tls-rustls-aws-lc-rs`), so FerroTASK offers X25519MLKEM768 first, as
+FerroSMART's `the_default_provider_of_the_database_client_offers_x25519mlkem768_first`
+test shows for the same pins. The server decides the group. PostgreSQL's
+`ssl_groups` defaults to `X25519:prime256v1` (PostgreSQL 18 and the 19
+documentation), so a default server agrees on X25519 and the connection
+is quantum-vulnerable. The server must list the hybrid group,
+`ssl_groups = 'X25519MLKEM768:X25519:prime256v1'`, and link an OpenSSL that
+offers it (3.5 or later). The testkit's PostgreSQL and `compose.yaml` set
+it, a test shows the store connection agreeing on it, and the deployment
+documentation tells an operator to set it on their own server (#279). This
+is the one gap the family's TLS setup leaves to the operator.
+
+**Certificates.** The key exchange protects a recorded session against later
+decryption. Authentication is post-quantum where the certificates are
+ML-DSA (RFC 9881): rustls with aws-lc-rs signs and verifies the ML-DSA TLS
+1.3 signature schemes, as FerroEHR's ML-DSA listener and client tests
+show. FerroTASK ships for Linux alone, where the platform verifier checks
+ML-DSA through webpki. An operator whose certificates are ECDSA, RSA or
+Ed25519 authenticates with those, and the inventory scores the
+certificate rows for ML-DSA certificates.
+
+### 26.4 Signatures
+
+**FerroTASK's own records.** The anchors, the head checkpoints, the restore
+epochs, the lost-instance records, the journal entries and the fork records
+of section 8.5 are OpenPGP v6 detached signatures (RFC 9580) by the
+composite ML-DSA-65+Ed25519 (RFC 9980 algorithm ID 30), made and verified
+through `ferrohealth-openpgp-pq`, as FerroEHR signs its own checkpoints
+and seals. They replaced the Ed25519 signatures the store's first
+migrations hold (#280). The composite stays sound while either component
+holds, and IR 8547 §3.2.2 accommodates it after 2035 because ML-DSA-65
+(FIPS 204) is approved. The anchor key and the three journal keys are ID
+30 keys; a classical key in any of them stops `config check` and the
+start, and a verifier accepts ID 30 signatures alone, so a classical
+signature on any of these records fails verification. No specification
+governs the choice of records: our own design, on the family's algorithm.
+
+**The user assertion and the client assertions.** The `user-assertion+jwt`
+of section 11.3 and every `private_key_jwt` client assertion FerroTASK
+sends (the service identity of section 9.5, the privacy role's own CDR
+identity and the token exchange of section 11.3) are signed with ML-DSA-65
+(RFC 9964 §5) by an `AKP` key, the parameter set FerroSMART's own keys use.
+JOSE has no composite in the family, so ML-DSA-65 alone is the
+post-quantum form. A classical key in either place stops `config check`
+and the start. FerroSMART verifies both: the client assertion against
+`token::assertion::ALGORITHMS`, which lists the three ML-DSA parameter
+sets, and the user assertion through the same key lookup, which takes any
+algorithm the client's registered key verifies. FerroSMART #1193 adds the
+tests that show both with an ML-DSA key and holds the user assertion to
+the client assertion's list (section 24.5).
+
+**Access tokens.** FerroTASK's resource server verifies an access token
+with ML-DSA-44, ML-DSA-65 or ML-DSA-87 alone by default: its configuration
+sets `ferrohealth-smart`'s `[auth] post_quantum_only = true`, and the
+authorisation server signs FerroTASK's tokens with ML-DSA-65 (FerroSMART's
+`access_token_signing_alg`). An operator whose authorisation server cannot
+sign with ML-DSA turns it off, and the access-token row is then not safe
+for that deployment. This is stricter than FerroEHR's default, which leaves
+the setting off for issuers that still sign classically; FerroTASK starts
+with no such issuer. The operator console's sign-in through
+`ferrohealth-session` sets its `oidc.algorithms` to the three ML-DSA
+parameter sets by default, the same way; unset, the relying party's own
+list would also take classical ID tokens.
+
+**CDS client JWTs.** CDS Hooks 2.0.1 §JWT Signing Algorithm forbids `none`
+and every symmetric algorithm, names ES384 and RS384 "RECOMMENDED" at its
+publication, says that "stronger and better algorithms are
+continually being introduced" and that clients "SHOULD continually
+re-evaluate their choice", and leaves the service to "consider the
+algorithms they understand and trust". The text names no closed list, so
+accepting ML-DSA conforms. **Decision:** the CDS client profile's
+`algorithms` (`resource::cds_hooks`, FerroSMART #1189) is configured with
+ES384, RS384, ML-DSA-44, ML-DSA-65 and ML-DSA-87 by default. The list is a
+configurable list of `ferrohealth-smart` algorithms, so this needs no
+FerroSMART change. Dropping ES384 and RS384 by default would refuse every
+CDS client that follows the text's recommendation, and the EPDs FerroTASK
+serves sign that way today. The client chooses its algorithm, so a call
+from a client signing ES384 or RS384 is quantum-vulnerable, and the
+inventory scores the row safe only for a client signing ML-DSA. An
+operator whose clients all sign ML-DSA narrows the list to the three
+ML-DSA parameter sets.
+
+### 26.5 Symmetric primitives
+
+| Use | Primitive | Why it stays |
+|---|---|---|
+| per-EHR keys sealing every subject identifier, value snapshots and contest statements (8.5) | AES-256-GCM, a fresh 256-bit key per EHR, wrapped under the 256-bit key-encryption key | AES-256 is Category 5 (IR 8547 §4.1.3, Table 6) |
+| input digests (8.4), the subject-key index and its advisory lock (8.5) | HMAC-SHA-256 with 256-bit keys | an approved keyed hash with at least 128 bits of classical security meets Category 1 or above (IR 8547 §4.1.3); a 256-bit key and SHA-256's Category 5 preimage strength (Table 8) leave about 128 bits against a quantum key search |
+| history chains, Merkle roots, content hashes of artefacts and OPTs, journal entry hashes | SHA-256 | Category 2 for collisions and 5 for preimages (IR 8547 Table 8) |
+
+A quantum key search (Grover's algorithm) gives at most a square-root
+speed-up, so a 256-bit key keeps about 128 bits against it, which is why
+the 256-bit block cipher key is IR 8547's Category 5 reference (Table 1).
+None of these needs a change. A digest key shorter than 256 bits is
+refused (`MIN_KEY_BYTES`, 32 bytes, in `ferrotask-engine`). SHA-384 would add collision margin to
+the chains (Category 4), and section 26.6 makes that a later choice with no
+migration.
+
+### 26.6 Algorithm ids and rotation
+
+Every signature, digest, chain hash and sealed value names its algorithm
+beside its key id, so a later change of algorithm adds a key and a new id
+and rewrites nothing:
+
+- an OpenPGP signature carries its public-key algorithm (30), its hash
+  algorithm and the issuer's v6 fingerprint in its packet, and its store
+  row repeats the algorithm id (#280);
+- a JWS carries `alg` and `kid` in its header;
+- an HMAC digest and the subject-key index carry `hmac-sha-256` beside the
+  key id (sections 8.4 and 25.9);
+- each history row and each checkpoint names its hash algorithm, `sha-256`;
+- each sealed value and wrapped key names `aes-256-gcm` beside its key id.
+
+A rotation (section 25.9) adds a key, which may be of a new algorithm; the
+retired key and its algorithm stay for verification only. A verifier
+refuses an algorithm id it does not accept, never skips it, and a record
+under a withdrawn algorithm shows in the console as such, as a record under
+a compromised key does. Moving the chains to SHA-384 or the records to a
+later composite is then a configuration and code change with no data
+migration. No specification governs this: our own design.
+
+### 26.7 What stays quantum-vulnerable
+
+- A session with a peer that offers no hybrid group, a PostgreSQL server
+  among them until its `ssl_groups` lists X25519MLKEM768 (26.3).
+- TLS authentication by an operator's ECDSA, RSA or Ed25519 certificates
+  (26.3).
+- A CDS client JWT signed ES384 or RS384, the client's choice (26.4).
+- Access tokens where an operator turns `post_quantum_only` off (26.4).
+- The release lane's Sigstore signatures and attestations (ECDSA P-256) and
+  crates.io Trusted Publishing (RS256), for which no post-quantum standard
+  exists yet, as in every family product (section 17).
