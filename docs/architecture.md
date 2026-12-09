@@ -333,17 +333,38 @@ owning repository (the family's shared-crate rule).
 ### 4.3 The serialised forms FerroTASK reads
 
 - **GDL2:** JSON, the form of every file in the corpus and in the
-  specification's own example directory. GDL2 §4.3.1 also admits ODIN, which
-  FerroTASK reads with `openehr-lang`'s ODIN reader (`v1_1::odin`) and maps
-  onto the same GDL2 model as the JSON form, so one validation serves both
-  (Q4, settled).
-- **The published GDL2 JSON is not the class model's canonical JSON.** The
-  specification's examples and the corpus write every expression as a string
-  and carry no `_type`. The guideline's terminology member is `ontology`,
-  the one name of the patched GUIDELINE table (#230), so the reader holds no
-  rename. The canonical JSON codec `openehr-cds` generates therefore does
-  not read a GDL2 file. `ferrotask-gdl2` maps the published JSON form and
-  the ODIN form onto the generated types itself (#44). FerroTASK's own design.
+  specification's own example directory, read by `ferrotask-gdl2` (#44).
+  GDL2 §4.3.1 also admits ODIN, which FerroTASK reads with `openehr-lang`'s
+  ODIN reader (`v1_1::odin`) onto the same GDL2 model (#325), so one
+  validation serves both (Q4, settled). The specification's ODIN examples
+  and snippets are patched to that model's structure (#323), so ODIN and
+  JSON are two serialisations of one model.
+- **The published GDL2 JSON is the form of the patched tables.** The
+  published class tables contradicted the text's own JSON examples, which
+  every one of the 1170 corpus guideline files follows. #323 patches the
+  tables to that form: a `language` object holding `original_language`; a
+  `description` of GDL2's own `GDL2_RESOURCE_DESCRIPTION` and
+  `GDL2_RESOURCE_DESCRIPTION_ITEM`, with no other `AUTHORED_RESOURCE`
+  member; `term_definitions` per language as `{id, terms}`, whose terms carry
+  `id`, `text` and an optional `description`; `term_bindings` per
+  terminology as `{id, bindings}` of `{id, codes, termText, uri}`; no
+  `is_differential`, `original_language` or `concept_code` in the
+  terminology, since the guideline's `language` and `concept` hold them; and
+  the optional `id`, `data_type`, `allowed_values`, `units` and rule
+  `description` members. Every `id` that repeats its map key must equal it,
+  and an empty `term_bindings` is an empty map. The guideline's terminology
+  member is `ontology` (#230).
+- **The reader reads that form directly.** Expressions are strings and
+  nothing carries a `_type`, so the canonical JSON codec `openehr-cds`
+  generates does not read a GDL2 file; `ferrotask-gdl2` reads the form
+  itself and parses each expression (5.2) (#44). Corpus files that break
+  the patched form are corrected by corpus patches under their own `errata`
+  issues (14.1): a term without text (#327), a data binding without type
+  (#328), a description nested in `language` (#329), an `id` unequal to its
+  key (#330), and the non-GDL2 `termId` and `terminology` (#331). The
+  corpus runner reads the corrected copies, and the reader refuses each
+  uncorrected form, which its negative tests show on the unpatched files.
+  FerroTASK's own design.
 - **Task Planning definitions:** no specification defines a serialisation for
   TP instances: TP §4.5 places definitions in archetypes and templates of the
   definition classes, and no ITS-JSON schema covers them. FerroTASK reads a
@@ -3857,7 +3878,10 @@ only the lines it changes. Each starts with a header naming that issue
 Foundation under CC BY-ND 3.0, and the patch is a FerroTASK correction, not
 an openEHR publication. A patch to the `openEHR/TP-examples` corpus attributes
 that corpus's contributors under its CC BY-SA 3.0 instead, and shares the
-patch under the same licence. Where a specification is silent, so that the text
+patch under the same licence. A patch to the gdl-guideline-models or the
+bjornna/gdl2 test resources attributes that corpus's contributors under the
+Apache License 2.0 and shares the patch under the same licence.
+Where a specification is silent, so that the text
 says nothing and nothing in it disagrees, there is nothing to correct, and
 the issue stands alone with no patch. The code implements the patched text
 exactly: no class, member or refusal of FerroTASK's comes from a point the
