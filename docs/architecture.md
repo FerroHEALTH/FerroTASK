@@ -4512,7 +4512,9 @@ names an older version. A valid write commits the row, its outbox entry
 and its access record in one transaction. Approving a pending proposal
 validates it again against the settings current at that moment.
 `ferrotask artefact check` reads the settings from the store it is pointed
-at, or from a settings document in the same schema for an offline check.
+at, or from a settings document in the same schema for an offline check:
+a JSON object with `schema_version` and every group under `settings`, a
+missing group at its default.
 
 **Schema changes are migrations.** A release that changes a group's schema
 ships a migration of the stored rows from the previous schema version.
@@ -4547,8 +4549,12 @@ administrator role before it can trust a CDS client, as it already does
 before it can map a user.
 
 **Safe defaults at first start.** `ferrotask migrate` seeds every group at
-its first schema version as one journalled change, and the health document
-names each group that still holds its default:
+its first schema version as one journalled change, signed under the
+application journal key the bootstrap file names (`[keys] journal_file`,
+made by `ferrotask keys journal-key`), and the health document names each
+group that still holds its default (the `settings_at_default` fact of
+`/health/info`, beside `settings_version`; a `settings` readiness indicator
+is down while a replica cannot serve its settings):
 
 - A2b off;
 - no trusted CDS client, so no service call is trusted and no card goes

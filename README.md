@@ -123,7 +123,7 @@ The CIC Board decides at its December meeting, and the decision is pending.
 ## Quick start
 
 There is no release yet. Each release will attach `compose.yaml`, a
-self-contained quickstart: you download it with `curl`, create the five
+self-contained quickstart: you download it with `curl`, create the six
 secret files its header lists and run `docker compose up --wait`, with no
 checkout of this repository. It starts the server image beside PostgreSQL
 19, which serves TLS 1.3 alone and which every client verifies under a

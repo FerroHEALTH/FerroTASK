@@ -7,6 +7,8 @@
 
 use std::time::Duration;
 
+use ferrohealth_openpgp_pq::encoding::{Encoding, encode};
+use ferrohealth_openpgp_pq::key::Key;
 use ferrotask_testkit::containers::{E2E_GATE, E2E_GATE_VALUE, e2e_enabled, postgres};
 use sqlx::AssertSqlSafe;
 
@@ -30,11 +32,18 @@ async fn serve_is_ready_once_the_owner_has_migrated() {
         .map(|(a, b)| (a.to_owned(), b.to_owned()))
         .unwrap();
     let application = format!("postgres://task_app:task_app@{rest}&sslrootcert={root}");
+    let key =
+        Key::generate(&["FerroTASK application journal <journal@ferrotask.invalid>"]).unwrap();
+    let key_file = file(
+        &String::from_utf8(encode(&[key.signed().clone()], Encoding::Armored).unwrap()).unwrap(),
+    );
     let address = free_address();
     let config = file(&format!(
         "profile = \"development\"\n\
          [server]\nlisten = \"{address}\"\nshutdown_timeout = \"5s\"\n\
-         [store]\nurl = \"{application}\"\nowner_url = \"{owner}\"\n"
+         [store]\nurl = \"{application}\"\nowner_url = \"{owner}\"\n\
+         [keys]\njournal_file = \"{}\"\n",
+        key_file.path().display()
     ));
     let server = serve(config.path(), address);
     let output = job(config.path(), &["healthcheck"]);
@@ -56,7 +65,16 @@ async fn serve_is_ready_once_the_owner_has_migrated() {
     .await
     .unwrap();
 
-    let output = job(config.path(), &["healthcheck"]);
+    // NOTE: FerroTASK #277, docs/architecture.md section 25.11: the replica reads the
+    // seeded settings within one refresh tick of the migration.
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let output = loop {
+        let output = job(config.path(), &["healthcheck"]);
+        if output.status.success() || std::time::Instant::now() > deadline {
+            break output;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
     assert!(output.status.success(), "ready once migrated: {output:?}");
     let status = terminate(server, Duration::from_secs(10));
     assert!(status.success(), "{status:?}");

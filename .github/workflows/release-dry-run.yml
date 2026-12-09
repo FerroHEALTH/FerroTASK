@@ -168,6 +168,8 @@ jobs:
             "$(cat secrets/ferrotask-owner-password)" "$root" > secrets/ferrotask-owner-url
           printf 'postgresql://ferrotask:%s@postgres:5432/ferrotask?%s' \
             "$(cat secrets/ferrotask-password)" "$root" > secrets/ferrotask-url
+          docker run --rm "ghcr.io/ferrohealth/ferrotask:${version}" keys journal-key \
+            > secrets/ferrotask-journal-key
           docker compose config --quiet
           if ! docker compose up --wait --wait-timeout 180; then
             docker compose ps --all

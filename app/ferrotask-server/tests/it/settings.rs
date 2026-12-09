@@ -1,0 +1,351 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The runtime settings with no store: the schema's refusals by field path,
+//! the safe defaults, a settings document, the rights, and the bootstrap
+//! file that no longer takes an operational key.
+
+use std::collections::BTreeMap;
+
+use ferrotask_engine::terminology::mapping::SHIPPED_VERSION;
+use ferrotask_server::config::Config;
+use ferrotask_server::config::error::Error;
+use ferrotask_server::settings::document::{DocumentError, read};
+use ferrotask_server::settings::schema::Groups;
+use ferrotask_server::settings::validate::{Context, Invalid, mapping, parse};
+use ferrotask_server::settings::{Group, GroupValue};
+
+use crate::support::file;
+
+const CONTEXT: Context<'static> = Context {
+    administrator_claim: "ferrotask-admin",
+    cdr_binds_system_caller: false,
+};
+
+fn refused(group: Group, json: &str) -> Vec<String> {
+    let Invalid { errors, .. } = parse(group, json, &CONTEXT).unwrap_err();
+    errors.into_iter().map(|error| error.path).collect()
+}
+
+#[test]
+fn every_default_validates_and_is_safe() {
+    for value in GroupValue::all(&Groups::default()) {
+        let json = value.to_json().unwrap();
+        assert_eq!(
+            value,
+            parse(value.group(), &json, &CONTEXT).unwrap(),
+            "{} reads back",
+            value.group()
+        );
+    }
+    let defaults = Groups::default();
+    assert!(!defaults.automation.unattended_clinical, "A2b off");
+    assert!(defaults.cds_clients.is_empty(), "no trusted CDS client");
+    assert_eq!(None, defaults.cdr.base_url, "no CDR URL");
+    assert!(
+        defaults.terminology.server.is_none() && defaults.terminology.systems.is_empty(),
+        "the shipped mapping and no server"
+    );
+    assert!(defaults.systems.is_empty(), "no external system");
+    assert_eq!(
+        (1095, 1095, 35),
+        (
+            defaults.retention.default_days,
+            defaults.retention.floor_days,
+            defaults.retention.backup_horizon_days
+        ),
+        "three years, a three-year floor, 35 days"
+    );
+    assert!(!defaults.decision_record.value_snapshots, "snapshots off");
+    assert_eq!(
+        2, defaults.journal.publish_interval_seconds,
+        "a 2-second publish interval"
+    );
+    assert_eq!(
+        (None, None),
+        (defaults.locale.time_zone, defaults.locale.default_language),
+        "no zone and no language"
+    );
+    assert_eq!(
+        ferrotask_server::settings::schema::Roles::default(),
+        defaults.roles,
+        "no role claim"
+    );
+    assert_eq!(
+        SHIPPED_VERSION,
+        mapping(&defaults.terminology).unwrap().version(),
+        "the shipped id mapping"
+    );
+}
+
+#[test]
+fn an_unknown_field_or_a_wrong_type_names_its_path() {
+    assert_eq!(
+        vec!["per_cds_client"],
+        refused(Group::Limits, r#"{"per_cds_client":"many"}"#),
+        "a wrong type"
+    );
+    assert_eq!(
+        vec!["colour"],
+        refused(Group::Locale, r#"{"colour":"blue"}"#),
+        "an unknown field"
+    );
+    assert_eq!(
+        vec!["[0].language"],
+        refused(
+            Group::CdsClients,
+            r#"[{"iss":"https://epd.example","language":7}]"#
+        ),
+        "a nested type"
+    );
+}
+
+#[test]
+fn a_zone_outside_the_tz_database_and_a_malformed_language_are_refused() {
+    assert_eq!(
+        vec!["default_language", "time_zone"],
+        refused(
+            Group::Locale,
+            r#"{"default_language":"not a tag!","time_zone":"Mars/Olympus"}"#
+        ),
+        "every failing field at once"
+    );
+    parse(
+        Group::Locale,
+        r#"{"default_language":"nl-NL","time_zone":"Europe/Amsterdam"}"#,
+        &CONTEXT,
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_url_that_is_not_https_is_refused() {
+    assert_eq!(
+        vec!["base_url"],
+        refused(Group::Cdr, r#"{"base_url":"http://cdr.example/ehrbase"}"#),
+        "the CDR"
+    );
+    assert_eq!(
+        vec!["[0].iss", "[0].jku[0]"],
+        refused(
+            Group::CdsClients,
+            r#"[{"iss":"http://epd.example","jku":["ftp://keys.example"]}]"#
+        ),
+        "a CDS client"
+    );
+    assert_eq!(
+        vec!["[0].endpoint"],
+        refused(
+            Group::Systems,
+            r#"[{"name":"lab","endpoint":"lab.example"}]"#
+        ),
+        "a system"
+    );
+    assert_eq!(
+        vec!["server.url"],
+        refused(
+            Group::Terminology,
+            r#"{"server":{"url":"http://tx.example/fhir","fhir_version":"R4"}}"#
+        ),
+        "the terminology server"
+    );
+}
+
+#[test]
+fn a_retention_period_under_the_floor_is_refused() {
+    assert_eq!(
+        vec!["default_days", "periods[0].days"],
+        refused(
+            Group::Retention,
+            r#"{"default_days":400,"floor_days":1095,"periods":[{"scope":"history","days":30}]}"#
+        ),
+        "under the floor"
+    );
+}
+
+#[test]
+fn a_lowered_floor_needs_its_assessment() {
+    assert_eq!(
+        vec!["floor_assessment"],
+        refused(Group::Retention, r#"{"default_days":730,"floor_days":730}"#),
+        "no assessment"
+    );
+    parse(
+        Group::Retention,
+        r#"{"default_days":730,"floor_days":730,"floor_assessment":"DPIA-2026-14"}"#,
+        &CONTEXT,
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_terminology_id_is_spelled_once() {
+    assert_eq!(
+        vec!["systems[1].id"],
+        refused(
+            Group::Terminology,
+            r#"{"version":"site-1","systems":[{"id":"NPU","uri":"urn:oid:1.2.208.176.2.1"},{"id":"NPU","uri":"urn:oid:9"}]}"#
+        ),
+        "a repeated id"
+    );
+    assert_eq!(
+        vec!["version"],
+        refused(
+            Group::Terminology,
+            r#"{"systems":[{"id":"NPU","uri":"urn:oid:1.2.208.176.2.1"}]}"#
+        ),
+        "an unversioned mapping"
+    );
+}
+
+#[test]
+fn a_role_claim_no_two_roles_share() {
+    assert_eq!(
+        vec!["privacy_officer"],
+        refused(
+            Group::Roles,
+            r#"{"clinical_approver":"clinician","privacy_officer":"clinician"}"#
+        ),
+        "two roles"
+    );
+    assert_eq!(
+        vec!["operator"],
+        refused(Group::Roles, r#"{"operator":"ferrotask-admin"}"#),
+        "the administrator's claim"
+    );
+}
+
+#[test]
+fn unattended_clinical_needs_the_cdr_declaration() {
+    assert_eq!(
+        vec!["unattended_clinical"],
+        refused(Group::Automation, r#"{"unattended_clinical":true}"#),
+        "no declaration"
+    );
+    let declared = Context {
+        cdr_binds_system_caller: true,
+        ..CONTEXT
+    };
+    parse(
+        Group::Automation,
+        r#"{"unattended_clinical":true}"#,
+        &declared,
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_settings_document_is_read_in_the_store_schema() {
+    let snapshot = read(
+        r#"{"schema_version":1,"settings":{"locale":{"time_zone":"Europe/Amsterdam"},"journal":{"publish_interval_seconds":5}}}"#,
+        &CONTEXT,
+    )
+    .unwrap();
+    assert_eq!(
+        Some("Europe/Amsterdam"),
+        snapshot.groups().locale.time_zone.as_deref(),
+        "a set group"
+    );
+    assert!(
+        snapshot.defaults().contains(&Group::Cdr),
+        "a missing group at its default"
+    );
+    assert!(
+        !snapshot.defaults().contains(&Group::Journal),
+        "a changed group is not"
+    );
+    assert!(
+        matches!(
+            read(r#"{"schema_version":2,"settings":{}}"#, &CONTEXT),
+            Err(DocumentError::Version(2))
+        ),
+        "another schema"
+    );
+    assert!(
+        matches!(
+            read(
+                r#"{"schema_version":1,"settings":{"limits":{"per_cds_client":0}}}"#,
+                &CONTEXT
+            ),
+            Err(DocumentError::Invalid(_))
+        ),
+        "an invalid group"
+    );
+    assert!(
+        matches!(
+            read(r#"{"schema_version":1,"settings":{"colour":{}}}"#, &CONTEXT),
+            Err(DocumentError::Shape { .. })
+        ),
+        "an unknown group"
+    );
+}
+
+#[test]
+fn an_old_bootstrap_file_is_refused_by_each_unknown_key() {
+    for (text, key) in [
+        ("[terminology]\ntranslate = true\n", "terminology"),
+        (
+            "[decision_record]\nvalue_snapshots = true\n",
+            "decision_record",
+        ),
+        ("[automation]\nunattended_clinical = false\n", "automation"),
+        ("[retention]\nfloor_days = 30\n", "retention"),
+    ] {
+        let refused = Config::from_sources(Some(text), &BTreeMap::new()).unwrap_err();
+        assert!(
+            refused.to_string().contains(key),
+            "{key} is named: {refused}"
+        );
+    }
+}
+
+#[test]
+fn the_digest_keys_moved_to_keys() {
+    let key = "test-key-0123456789abcdef0123456789";
+    let old = file(&format!("old-{key}"));
+    let new = file(&format!("new-{key}"));
+    let config = Config::from_sources(
+        Some(&format!(
+            "profile = \"production\"\n[keys]\ncurrent_digest = \"d2\"\n[[keys.digest]]\nid = \"d1\"\nsecret_file = \"{}\"\n[[keys.digest]]\nid = \"d2\"\nsecret_file = \"{}\"\n",
+            old.path().display(),
+            new.path().display()
+        )),
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    let keys = config.keys.resolve(config.profile).unwrap();
+    let ring = keys.digest.unwrap();
+    assert_eq!("d2", ring.digest(b"x").key_id(), "the current key digests");
+    assert!(
+        !format!("{ring:?}").contains(key),
+        "no key material renders"
+    );
+    let short = Config::from_sources(
+        Some("profile = \"development\"\n[keys]\ncurrent_digest = \"d1\"\n[[keys.digest]]\nid = \"d1\"\nsecret = \"short\"\n"),
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    let refused = short.keys.resolve(short.profile).unwrap_err();
+    assert!(
+        matches!(&refused, Error::Value { key, .. } if key == "keys.digest.0"),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn a_classical_or_missing_journal_key_is_refused() {
+    let not_a_key = file("not an OpenPGP key");
+    let config = Config::from_sources(
+        Some(&format!(
+            "[keys]\njournal_file = \"{}\"\n",
+            not_a_key.path().display()
+        )),
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    let refused = config.keys.resolve(config.profile).unwrap_err();
+    assert!(
+        matches!(&refused, Error::Value { key, .. } if key == "keys.journal_file"),
+        "{refused:?}"
+    );
+}

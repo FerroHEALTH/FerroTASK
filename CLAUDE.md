@@ -94,10 +94,19 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `healthcheck` subcommands. `migrate` applies the store's migrations under
   the schema owner's credential (`store.owner_url_file`); `serve` connects
   as the application role only and reports the store not ready until every
-  migration of its build is applied. `[decision_record]` turns value
-  snapshots on, which the start log and a degraded `value_snapshots`
-  readiness indicator report, and names the digest keys. `[terminology]` configures the
-  mapping's entries, its version and the translation switch, and
+  migration of its build is applied. The bootstrap file holds only what a
+  process needs before it reaches its store (section 25.11): `[keys]` (the
+  digest keys and `current_digest`, the application journal key
+  `journal_file`, which `ferrotask keys journal-key` makes) and `[auth]
+  administrator_claim` beside the sections above. `settings` is every
+  operational setting as a runtime setting in the store: the typed schema
+  of the eleven groups with their safe defaults, validation with every
+  failing field path, the rights per class, the service that commits each
+  proposal, approval, refusal and withdrawal with its signed journal entry,
+  the snapshot each replica reloads on `NOTIFY` and on a tick (the
+  `settings` and `value_snapshots` readiness indicators and the
+  `/health/info` facts read it), the seed and schema migrations
+  `migrate` runs, and the settings document of an offline check.
   `terminology` is the terminology port's adapter over FerroBRIDGE's
   `ferrobridge-term`. The API routes join with their issues,
   and the FerroPULSE report with #181.
@@ -114,7 +123,11 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   refusals of section 10.2, and the algorithm ids of section 26: every
   signed table holds an RFC 9980 ML-DSA-65+Ed25519 OpenPGP v6 signature
   packet with its key's fingerprint, and every hash, HMAC index, sealed
-  value and wrapped key names the one algorithm its check admits. Its suite runs against the
+  value and wrapped key names the one algorithm its check admits, and the
+  `setting` table of section 25.11. `journal` writes a control-plane
+  change's signed outbox entry and moves `journal_head` in the change's own
+  transaction under the sequence lock; `settings` reads and appends the
+  settings rows and notifies on commit. Its suite runs against the
   testkit's PostgreSQL behind `FERROTASK_E2E=1`.
 - `tools/ferrotask-testkit`: the test support, a path-only dev-dependency
   no shipped crate links (its `boundary` test holds that). `containers`

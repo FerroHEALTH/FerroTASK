@@ -421,3 +421,50 @@ async fn the_application_role_holds_no_candidate_and_no_priority_change() {
     refused(&application, "DELETE FROM journal_head").await;
     refused(&application, "DELETE FROM worklist_priority").await;
 }
+
+/// One settings row under the journal entry `seq`.
+fn setting(seq: i64, state: &str) -> String {
+    let approver = if state == "approved" { "'a2'" } else { "NULL" };
+    format!(
+        "INSERT INTO setting (setting_group, schema_version, value, state, proposer, approver, journal_seq) \
+         VALUES ('limits', 1, '{{}}'::jsonb, '{state}', 'a1', {approver}, {seq})"
+    )
+}
+
+#[tokio::test]
+async fn the_settings_rows_are_appended_by_the_application_and_read_by_retention_and_privacy() {
+    if !admitted(
+        "the_settings_rows_are_appended_by_the_application_and_read_by_retention_and_privacy",
+    ) {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    let signer = login_as(&postgres, &owner, "ferrotask_signer").await;
+    let privacy = login_as(&postgres, &owner, "ferrotask_privacy").await;
+    let retention = login_as(&postgres, &owner, "ferrotask_retention").await;
+    run(&application, entry(1, "application")).await.unwrap();
+    run(&application, setting(1, "approved")).await.unwrap();
+    run(&application, "SELECT * FROM setting").await.unwrap();
+    run(&retention, "SELECT * FROM setting").await.unwrap();
+    run(&privacy, "SELECT * FROM setting").await.unwrap();
+    refused(
+        &application,
+        "UPDATE setting SET value = '{\"x\":1}'::jsonb",
+    )
+    .await;
+    refused(&application, "DELETE FROM setting").await;
+    refused(&owner, "UPDATE setting SET state = 'refused'").await;
+    refused(&owner, "DELETE FROM setting").await;
+    refused(&retention, &setting(1, "approved")).await;
+    refused(&privacy, &setting(1, "approved")).await;
+    refused(&signer, "SELECT * FROM setting").await;
+    let error = run(&application, setting(2, "approved")).await.unwrap_err();
+    assert_eq!(
+        "23503",
+        sqlstate(&error),
+        "a row names a journal entry that exists"
+    );
+    let error = run(&application, setting(1, "refused")).await.unwrap_err();
+    assert_eq!("23514", sqlstate(&error), "a refusal decides a proposal");
+}

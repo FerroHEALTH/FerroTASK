@@ -1,0 +1,765 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The runtime settings against PostgreSQL 19: the seed, each step with its
+//! journal entry, the rights, the reload on every replica, the schema
+//! migration and the health document. Each case says it skipped and returns
+//! at once without `FERROTASK_E2E=1`.
+
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
+
+use ferrohealth_openpgp_pq::encoding::{Encoding, encode};
+use ferrohealth_openpgp_pq::key::Key;
+use ferrohealth_secret::secret_url::SecretUrl;
+use ferrotask_server::config::keys::JournalKey;
+use ferrotask_server::indicator::{SETTINGS, SNAPSHOTS, SettingsIndicator};
+use ferrotask_server::settings::migrate::{MIGRATE, Migration, run, run_to};
+use ferrotask_server::settings::rights::{Class, Person, Role};
+use ferrotask_server::settings::service::{Committed, Refusal, SettingsService};
+use ferrotask_server::settings::snapshot::{SettingsCache, Unavailable};
+use ferrotask_server::settings::{Group, SCHEMA_VERSION};
+use ferrotask_store::journal::{JournalSigner, SigningRole};
+use ferrotask_store::settings::current_in;
+use ferrotask_store::store::{Store, migrate};
+use ferrotask_store::transport::StoreOptions;
+use ferrotask_testkit::containers::{E2E_GATE, E2E_GATE_VALUE, Postgres, e2e_enabled, postgres};
+use sqlx::AssertSqlSafe;
+
+use crate::support::{file, free_address, get, job, serve_logged, terminate};
+
+fn admitted(case: &str) -> bool {
+    let admitted = e2e_enabled();
+    if !admitted {
+        eprintln!("skipped {case}: set {E2E_GATE}={E2E_GATE_VALUE} to start the containers");
+    }
+    admitted
+}
+
+/// The journal key every case signs with, made once per test binary.
+fn key() -> &'static Key {
+    static KEY: OnceLock<Key> = OnceLock::new();
+    KEY.get_or_init(|| {
+        Key::generate(&["FerroTASK application journal <journal@ferrotask.invalid>"]).unwrap()
+    })
+}
+
+fn journal() -> Arc<JournalKey> {
+    Arc::new(JournalKey::from_key(key()).unwrap())
+}
+
+struct Stores {
+    postgres: Postgres,
+    owner: Store,
+    application: Store,
+}
+
+async fn stores() -> Stores {
+    let postgres = postgres().await.unwrap();
+    let owner_options = StoreOptions::from_url(&SecretUrl::new(postgres.url()))
+        .unwrap()
+        .with_root_certificate(postgres.ca().as_bytes().to_vec());
+    migrate(&owner_options).await.unwrap();
+    let owner = Store::connect(&owner_options, 2).await.unwrap();
+    sqlx::raw_sql(AssertSqlSafe(
+        "CREATE ROLE task_app LOGIN PASSWORD 'task_app' IN ROLE ferrotask_application".to_owned(),
+    ))
+    .execute(owner.pool())
+    .await
+    .unwrap();
+    let (_, rest) = postgres
+        .url()
+        .split_once('@')
+        .map(|(a, b)| (a.to_owned(), b.to_owned()))
+        .unwrap();
+    let application_options = StoreOptions::from_url(&SecretUrl::new(format!(
+        "postgres://task_app:task_app@{rest}"
+    )))
+    .unwrap()
+    .with_root_certificate(postgres.ca().as_bytes().to_vec());
+    let application = Store::connect(&application_options, 4).await.unwrap();
+    Stores {
+        postgres,
+        owner,
+        application,
+    }
+}
+
+fn service(stores: &Stores, declared: bool) -> SettingsService {
+    SettingsService::new(
+        stores.application.clone(),
+        journal(),
+        "ferrotask-admin",
+        declared,
+    )
+}
+
+async fn version(store: &Store, group: Group) -> i64 {
+    let mut tx = store.pool().begin().await.unwrap();
+    current_in(&mut tx, group.name()).await.unwrap().unwrap().id
+}
+
+async fn count(store: &Store, table: &str) -> i64 {
+    sqlx::query_scalar(AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
+        .fetch_one(store.pool())
+        .await
+        .unwrap()
+}
+
+fn admin(subject: &str) -> Person {
+    Person::new(subject, [Role::Administrator])
+}
+
+#[tokio::test]
+async fn migrate_seeds_every_group_once_under_one_journal_entry() {
+    if !admitted("migrate_seeds_every_group_once_under_one_journal_entry") {
+        return;
+    }
+    let stores = stores().await;
+    let report = run(&stores.owner, journal().as_ref()).await.unwrap();
+    assert_eq!(Group::ALL.to_vec(), report.seeded, "every group seeded");
+    assert_eq!(
+        11,
+        count(&stores.owner, "setting").await,
+        "one row per group"
+    );
+    assert_eq!(
+        1,
+        count(&stores.owner, "journal_outbox").await,
+        "one journalled change"
+    );
+    let again = run(&stores.owner, journal().as_ref()).await.unwrap();
+    assert!(
+        again.seeded.is_empty() && again.migrated.is_empty(),
+        "a rerun does nothing"
+    );
+    let cache = SettingsCache::new(stores.application.clone());
+    cache.refresh().await;
+    let snapshot = cache.current().unwrap();
+    assert_eq!(
+        Group::ALL.len(),
+        snapshot.defaults().len(),
+        "every group at its default"
+    );
+    let (role, proposer): (String, String) = sqlx::query_as(
+        "SELECT o.signing_role, s.proposer FROM setting s JOIN journal_outbox o ON o.seq = s.journal_seq LIMIT 1",
+    )
+    .fetch_one(stores.owner.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        ("application", MIGRATE),
+        (role.as_str(), proposer.as_str()),
+        "signed under the application key"
+    );
+}
+
+#[tokio::test]
+async fn an_operational_change_is_effective_at_once_and_a_stale_version_refused() {
+    if !admitted("an_operational_change_is_effective_at_once_and_a_stale_version_refused") {
+        return;
+    }
+    let stores = stores().await;
+    run(&stores.owner, journal().as_ref()).await.unwrap();
+    let service = service(&stores, false);
+    let seeded = version(&stores.application, Group::Limits).await;
+    let committed = service
+        .propose(
+            &admin("a1"),
+            Group::Limits,
+            seeded,
+            r#"{"per_cds_client":4,"per_api_client":4}"#,
+        )
+        .await
+        .unwrap();
+    let Committed::Approved { version: new } = committed else {
+        panic!("at once, not {committed:?}");
+    };
+    assert_eq!(
+        new,
+        version(&stores.application, Group::Limits).await,
+        "the current row"
+    );
+    let stale = service
+        .propose(
+            &admin("a1"),
+            Group::Limits,
+            seeded,
+            r#"{"per_cds_client":2,"per_api_client":2}"#,
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(stale, Refusal::Stale { current, .. } if current == new),
+        "412: {stale:?}"
+    );
+    let invalid = service
+        .propose(
+            &admin("a1"),
+            Group::Limits,
+            new,
+            r#"{"per_cds_client":0,"per_api_client":0}"#,
+        )
+        .await
+        .unwrap_err();
+    let Refusal::Invalid(invalid) = invalid else {
+        panic!("422, not {invalid:?}");
+    };
+    assert_eq!(2, invalid.errors.len(), "every failing field");
+    assert_eq!(
+        2,
+        count(&stores.owner, "journal_outbox").await,
+        "nothing stored for a refusal"
+    );
+}
+
+#[tokio::test]
+async fn a_security_change_waits_for_a_second_administrator() {
+    if !admitted("a_security_change_waits_for_a_second_administrator") {
+        return;
+    }
+    let stores = stores().await;
+    run(&stores.owner, journal().as_ref()).await.unwrap();
+    let service = service(&stores, false);
+    let seeded = version(&stores.application, Group::Cdr).await;
+    let value = r#"{"base_url":"https://cdr.example/openehr/v1"}"#;
+    let clinician = Person::new("c1", [Role::ClinicalApprover]);
+    assert!(
+        matches!(
+            service.propose(&clinician, Group::Cdr, seeded, value).await,
+            Err(Refusal::Forbidden(Class::Security))
+        ),
+        "a clinician does not propose a security change"
+    );
+    let Committed::Proposed { proposal } = service
+        .propose(&admin("a1"), Group::Cdr, seeded, value)
+        .await
+        .unwrap()
+    else {
+        panic!("a proposal");
+    };
+    assert_eq!(
+        seeded,
+        version(&stores.application, Group::Cdr).await,
+        "not yet effective"
+    );
+    assert!(
+        matches!(
+            service.approve(&admin("a1"), proposal).await,
+            Err(Refusal::Forbidden(_))
+        ),
+        "never the proposer"
+    );
+    assert!(
+        matches!(
+            service.approve(&clinician, proposal).await,
+            Err(Refusal::Forbidden(_))
+        ),
+        "not a clinician"
+    );
+    assert!(
+        matches!(
+            service.withdraw(&admin("a2"), proposal).await,
+            Err(Refusal::Forbidden(_))
+        ),
+        "only the proposer withdraws"
+    );
+    let Committed::Approved { version: new } =
+        service.approve(&admin("a2"), proposal).await.unwrap()
+    else {
+        panic!("approved");
+    };
+    assert_eq!(
+        new,
+        version(&stores.application, Group::Cdr).await,
+        "effective on approval"
+    );
+    assert!(
+        matches!(
+            service.approve(&admin("a3"), proposal).await,
+            Err(Refusal::NoProposal)
+        ),
+        "decided once"
+    );
+}
+
+#[tokio::test]
+async fn a_proposal_is_withdrawn_by_its_proposer_or_refused() {
+    if !admitted("a_proposal_is_withdrawn_by_its_proposer_or_refused") {
+        return;
+    }
+    let stores = stores().await;
+    run(&stores.owner, journal().as_ref()).await.unwrap();
+    let service = service(&stores, false);
+    let new = version(&stores.application, Group::Cdr).await;
+    let Committed::Proposed { proposal: second } = service
+        .propose(
+            &admin("a1"),
+            Group::Cdr,
+            new,
+            r#"{"base_url":"https://cdr2.example/openehr/v1"}"#,
+        )
+        .await
+        .unwrap()
+    else {
+        panic!("a second proposal");
+    };
+    assert_eq!(
+        Committed::Withdrawn,
+        service.withdraw(&admin("a1"), second).await.unwrap(),
+        "withdrawn"
+    );
+    let Committed::Proposed { proposal: third } = service
+        .propose(
+            &admin("a1"),
+            Group::Cdr,
+            new,
+            r#"{"base_url":"https://cdr3.example/openehr/v1"}"#,
+        )
+        .await
+        .unwrap()
+    else {
+        panic!("a third proposal");
+    };
+    assert_eq!(
+        Committed::Refused,
+        service.refuse(&admin("a2"), third).await.unwrap(),
+        "refused"
+    );
+    assert_eq!(
+        new,
+        version(&stores.application, Group::Cdr).await,
+        "neither took effect"
+    );
+}
+
+#[tokio::test]
+async fn privacy_and_unattended_clinical_take_their_own_approvers() {
+    if !admitted("privacy_and_unattended_clinical_take_their_own_approvers") {
+        return;
+    }
+    let stores = stores().await;
+    run(&stores.owner, journal().as_ref()).await.unwrap();
+    let service = service(&stores, true);
+    let privacy = Person::new("o1", [Role::PrivacyOfficer]);
+    let clinician = Person::new("c1", [Role::ClinicalApprover]);
+    let seeded = version(&stores.application, Group::DecisionRecord).await;
+    let Committed::Proposed { proposal } = service
+        .propose(
+            &admin("a1"),
+            Group::DecisionRecord,
+            seeded,
+            r#"{"value_snapshots":true}"#,
+        )
+        .await
+        .unwrap()
+    else {
+        panic!("a proposal");
+    };
+    assert!(
+        matches!(
+            service.approve(&admin("a2"), proposal).await,
+            Err(Refusal::Forbidden(Class::Privacy))
+        ),
+        "not an administrator"
+    );
+    assert!(
+        matches!(
+            service.approve(&privacy, proposal).await,
+            Ok(Committed::Approved { .. })
+        ),
+        "the privacy officer"
+    );
+    let seeded = version(&stores.application, Group::Automation).await;
+    let Committed::Proposed { proposal } = service
+        .propose(
+            &admin("a1"),
+            Group::Automation,
+            seeded,
+            r#"{"unattended_clinical":true}"#,
+        )
+        .await
+        .unwrap()
+    else {
+        panic!("a proposal");
+    };
+    assert!(
+        matches!(
+            service.approve(&admin("a2"), proposal).await,
+            Err(Refusal::Forbidden(Class::UnattendedOn))
+        ),
+        "an administrator alone never turns A2b on"
+    );
+    let Committed::Approved { version: on } = service.approve(&clinician, proposal).await.unwrap()
+    else {
+        panic!("a clinical approver");
+    };
+    let off = service
+        .propose(
+            &clinician,
+            Group::Automation,
+            on,
+            r#"{"unattended_clinical":false}"#,
+        )
+        .await
+        .unwrap();
+    assert!(
+        matches!(off, Committed::Approved { .. }),
+        "turning A2b off takes one person, at once: {off:?}"
+    );
+}
+
+/// A journal key that never signs.
+struct Failing;
+
+impl JournalSigner for Failing {
+    fn role(&self) -> SigningRole {
+        SigningRole::Application
+    }
+
+    fn fingerprint(&self) -> [u8; 32] {
+        [0; 32]
+    }
+
+    fn sign(&self, _entry: &[u8]) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
+        Err("the key is unavailable".into())
+    }
+}
+
+#[tokio::test]
+async fn a_failed_outbox_write_refuses_the_change() {
+    if !admitted("a_failed_outbox_write_refuses_the_change") {
+        return;
+    }
+    let stores = stores().await;
+    run(&stores.owner, journal().as_ref()).await.unwrap();
+    let failing = SettingsService::new(
+        stores.application.clone(),
+        Arc::new(Failing),
+        "ferrotask-admin",
+        false,
+    );
+    let seeded = version(&stores.application, Group::Journal).await;
+    let refused = failing
+        .propose(
+            &admin("a1"),
+            Group::Journal,
+            seeded,
+            r#"{"publish_interval_seconds":5}"#,
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(refused, Refusal::Store(_)), "{refused:?}");
+    assert_eq!(11, count(&stores.owner, "setting").await, "no row");
+    assert_eq!(1, count(&stores.owner, "journal_outbox").await, "no entry");
+    assert_eq!(
+        seeded,
+        version(&stores.application, Group::Journal).await,
+        "the value stands"
+    );
+}
+
+/// Waits until `cache` holds a snapshot at `version` or later.
+async fn reaches(cache: &SettingsCache, version: i64) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while cache
+        .current()
+        .map(|snapshot| snapshot.version())
+        .unwrap_or_default()
+        < version
+    {
+        assert!(
+            Instant::now() < deadline,
+            "the replica reads version {version} within 10 s"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[tokio::test]
+async fn two_replicas_follow_one_change_and_an_acting_transaction_reads_the_row() {
+    if !admitted("two_replicas_follow_one_change_and_an_acting_transaction_reads_the_row") {
+        return;
+    }
+    let stores = stores().await;
+    run(&stores.owner, journal().as_ref()).await.unwrap();
+    let service = service(&stores, true);
+    let replicas = [
+        SettingsCache::new(stores.application.clone()),
+        SettingsCache::new(stores.application.clone()),
+    ];
+    let followers: Vec<_> = replicas
+        .iter()
+        .map(|cache| {
+            let cache = Arc::clone(cache);
+            tokio::spawn(cache.follow(Duration::from_secs(3600)))
+        })
+        .collect();
+    for cache in &replicas {
+        cache.refresh().await;
+    }
+    let seeded = version(&stores.application, Group::Automation).await;
+    let Committed::Proposed { proposal } = service
+        .propose(
+            &admin("a1"),
+            Group::Automation,
+            seeded,
+            r#"{"unattended_clinical":true}"#,
+        )
+        .await
+        .unwrap()
+    else {
+        panic!("a proposal");
+    };
+    let Committed::Approved { version: on } = service
+        .approve(&Person::new("c1", [Role::ClinicalApprover]), proposal)
+        .await
+        .unwrap()
+    else {
+        panic!("approved");
+    };
+    for cache in &replicas {
+        reaches(cache, on).await;
+        assert!(
+            cache
+                .current()
+                .unwrap()
+                .groups()
+                .automation
+                .unattended_clinical,
+            "A2b on in every replica"
+        );
+    }
+    let Committed::Approved { version: off } = service
+        .propose(
+            &admin("a1"),
+            Group::Automation,
+            on,
+            r#"{"unattended_clinical":false}"#,
+        )
+        .await
+        .unwrap()
+    else {
+        panic!("off at once");
+    };
+    let mut acting = stores.application.pool().begin().await.unwrap();
+    let row = current_in(&mut acting, "automation")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        off, row.id,
+        "the acting transaction reads the committed row, not a snapshot"
+    );
+    assert!(row.value.contains("false"), "so the next A2b action stops");
+    for cache in &replicas {
+        reaches(cache, off).await;
+        assert!(
+            !cache
+                .current()
+                .unwrap()
+                .groups()
+                .automation
+                .unattended_clinical,
+            "A2b off in every replica"
+        );
+    }
+    for follower in followers {
+        follower.abort();
+    }
+}
+
+/// Returns the body of `path` once it contains `needle`, or the last one
+/// after 10 s.
+async fn eventually(address: std::net::SocketAddr, path: &str, needle: &str) -> String {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let body = get(address, path);
+        if body.contains(needle) || Instant::now() > deadline {
+            return body;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "a migration step has the signature Migration names"
+)]
+fn unchanged(value: &str) -> Result<String, &'static str> {
+    Ok(value.to_owned())
+}
+
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "a migration step has the signature Migration names"
+)]
+fn limits_v2(value: &str) -> Result<String, &'static str> {
+    Ok(value.replace("per_cds_client", "per_cds_client_v2"))
+}
+
+#[tokio::test]
+async fn an_unknown_schema_version_is_refused_and_named_in_the_health_document() {
+    if !admitted("an_unknown_schema_version_is_refused_and_named_in_the_health_document") {
+        return;
+    }
+    let stores = stores().await;
+    run(&stores.owner, journal().as_ref()).await.unwrap();
+    let partial = [Migration {
+        group: Group::Limits,
+        from: SCHEMA_VERSION,
+        to: SCHEMA_VERSION + 1,
+        step: limits_v2,
+    }];
+    let refused = run_to(
+        &stores.owner,
+        journal().as_ref(),
+        &partial,
+        SCHEMA_VERSION + 1,
+    )
+    .await;
+    assert!(
+        matches!(
+            &refused,
+            Err(ferrotask_server::settings::migrate::MigrateError::NoPath { .. })
+        ),
+        "a group with no path stops the run: {refused:?}"
+    );
+    assert_eq!(
+        1,
+        count(&stores.owner, "journal_outbox").await,
+        "before anything is written"
+    );
+    let fixture: Vec<Migration> = Group::ALL
+        .into_iter()
+        .map(|group| Migration {
+            group,
+            from: SCHEMA_VERSION,
+            to: SCHEMA_VERSION + 1,
+            step: if group == Group::Limits {
+                limits_v2
+            } else {
+                unchanged
+            },
+        })
+        .collect();
+    let report = run_to(
+        &stores.owner,
+        journal().as_ref(),
+        &fixture,
+        SCHEMA_VERSION + 1,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        Group::ALL.len(),
+        report.migrated.len(),
+        "every group migrated"
+    );
+    assert_eq!(
+        1 + 11,
+        count(&stores.owner, "journal_outbox").await,
+        "one entry per group"
+    );
+    let migrated: (i32, String) = sqlx::query_as(
+        "SELECT schema_version, value::text FROM setting WHERE setting_group = 'limits' ORDER BY id DESC LIMIT 1",
+    )
+    .fetch_one(stores.owner.pool())
+    .await
+    .unwrap();
+    assert_eq!(SCHEMA_VERSION + 1, migrated.0, "limits at the new version");
+    assert!(
+        migrated.1.contains("per_cds_client_v2"),
+        "by the fixture step"
+    );
+    let cache = SettingsCache::new(stores.application.clone());
+    cache.refresh().await;
+    assert!(
+        matches!(cache.current(), Err(Unavailable::UnknownSchema { version, .. }) if version == SCHEMA_VERSION + 1),
+        "this build refuses version 2"
+    );
+    let indicator = SettingsIndicator::new(Arc::clone(&cache));
+    let outcome = ferrohealth_health::registry::HealthIndicator::check(&indicator).await;
+    assert_eq!(
+        ferrohealth_health::document::State::Down,
+        outcome.state(),
+        "not ready"
+    );
+    assert!(
+        outcome.detail().unwrap().contains("schema version 2"),
+        "{:?}",
+        outcome.detail()
+    );
+}
+
+#[tokio::test]
+async fn the_served_binary_reports_the_settings_and_the_snapshot_opt_in() {
+    if !admitted("the_served_binary_reports_the_settings_and_the_snapshot_opt_in") {
+        return;
+    }
+    let stores = stores().await;
+    let ca = file(stores.postgres.ca());
+    let root = ca.path().display();
+    let owner = format!("{}&sslrootcert={root}", stores.postgres.url());
+    let (_, rest) = stores
+        .postgres
+        .url()
+        .split_once('@')
+        .map(|(a, b)| (a.to_owned(), b.to_owned()))
+        .unwrap();
+    let application = format!("postgres://task_app:task_app@{rest}&sslrootcert={root}");
+    let key_file = file(
+        &String::from_utf8(encode(&[key().signed().clone()], Encoding::Armored).unwrap()).unwrap(),
+    );
+    let address = free_address();
+    let config = file(&format!(
+        "profile = \"development\"\n\
+         [server]\nlisten = \"{address}\"\nshutdown_timeout = \"5s\"\n\
+         [store]\nurl = \"{application}\"\nowner_url = \"{owner}\"\n\
+         [keys]\njournal_file = \"{}\"\n",
+        key_file.path().display()
+    ));
+    let output = job(config.path(), &["migrate"]);
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.contains("the retention settings are seeded at their defaults"),
+        "{stdout}"
+    );
+    let log = tempfile::NamedTempFile::new().unwrap();
+    let server = serve_logged(config.path(), address, log.path());
+    // NOTE: FerroTASK #277, docs/architecture.md section 25.11: a replica reads the
+    // settings within one tick of starting.
+    let info = eventually(address, "/health/info", "\"settings_version\"").await;
+    assert!(info.contains("\"settings_version\""), "{info}");
+    assert!(
+        info.contains("\"settings_at_default\"") && info.contains("\"retention\""),
+        "{info}"
+    );
+    let service = service(&stores, false);
+    let seeded = version(&stores.application, Group::DecisionRecord).await;
+    let Committed::Proposed { proposal } = service
+        .propose(
+            &admin("a1"),
+            Group::DecisionRecord,
+            seeded,
+            r#"{"value_snapshots":true}"#,
+        )
+        .await
+        .unwrap()
+    else {
+        panic!("a proposal");
+    };
+    service
+        .approve(&Person::new("o1", [Role::PrivacyOfficer]), proposal)
+        .await
+        .unwrap();
+    let readiness = eventually(address, "/health/readiness", "degraded").await;
+    assert!(
+        readiness.contains(SNAPSHOTS) && readiness.contains("degraded"),
+        "{readiness}"
+    );
+    assert!(readiness.contains(SETTINGS), "{readiness}");
+    let status = terminate(server, Duration::from_secs(10));
+    assert!(status.success(), "{status:?}");
+}

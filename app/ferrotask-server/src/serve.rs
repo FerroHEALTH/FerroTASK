@@ -14,18 +14,23 @@ use std::sync::Arc;
 use axum::Router;
 use ferrohealth_health::lifecycle::Lifecycle;
 use ferrohealth_health::registry::Registry;
+use ferrohealth_server::build_info::BuildInfo;
 use ferrohealth_server::health::Health;
 use ferrohealth_server::serve::{ServeError as StackError, run, shutdown_signal};
 use ferrohealth_server::stack::{self, StackPolicy};
 use ferrohealth_telemetry::request_log::RequestLog;
 use ferrohealth_telemetry::telemetry::Telemetry;
-use ferrotask_engine::decision::Snapshots;
 use ferrotask_store::store::Store;
 use tokio::net::TcpListener;
 
 use crate::METER;
 use crate::config::Settings;
-use crate::indicator::{SNAPSHOT_NOTICE, SnapshotIndicator, StoreIndicator};
+use crate::indicator::{SettingsIndicator, SnapshotIndicator, StoreIndicator, facts};
+use crate::settings::snapshot::SettingsCache;
+
+/// How often a replica rereads the settings besides on each notification.
+// TODO(#60): read the settings on each scheduler tick once the scheduler exists.
+pub const REFRESH_TICK: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// A failure to serve.
 #[derive(Debug, thiserror::Error)]
@@ -54,15 +59,15 @@ pub async fn serve(settings: Settings, telemetry: Arc<Telemetry>) -> Result<(), 
         server,
         telemetry: section,
         store,
-        decision_record,
         ..
     } = settings;
     let store = Store::lazy(&store.application, store.pool_size);
-    let mut registry = Registry::default().and(Arc::new(StoreIndicator::new(store.clone())));
-    if decision_record.snapshots == Snapshots::On {
-        tracing::warn!("{SNAPSHOT_NOTICE}");
-        registry = registry.and(Arc::new(SnapshotIndicator));
-    }
+    let cache = SettingsCache::new(store.clone());
+    let follower = tokio::spawn(Arc::clone(&cache).follow(REFRESH_TICK));
+    let registry = Registry::default()
+        .and(Arc::new(StoreIndicator::new(store.clone())))
+        .and(Arc::new(SettingsIndicator::new(Arc::clone(&cache))))
+        .and(Arc::new(SnapshotIndicator::new(Arc::clone(&cache))));
     let lifecycle = Lifecycle::default();
     let meter = telemetry.meter(METER);
     let policy = StackPolicy {
@@ -72,7 +77,10 @@ pub async fn serve(settings: Settings, telemetry: Arc<Telemetry>) -> Result<(), 
     };
     let app = stack::app(
         Router::new(),
-        Health::new(registry, lifecycle.clone()),
+        Health::new(registry, lifecycle.clone()).with_info(
+            BuildInfo::new("ferrotask", env!("CARGO_PKG_VERSION")),
+            facts(Arc::clone(&cache)),
+        ),
         &server,
         policy,
     );
@@ -94,6 +102,7 @@ pub async fn serve(settings: Settings, telemetry: Arc<Telemetry>) -> Result<(), 
         .await
         .map(|_drained| ())
         .map_err(ServeError::Serve);
+    follower.abort();
     store.close().await;
     served
 }
