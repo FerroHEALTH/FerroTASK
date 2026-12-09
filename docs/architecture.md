@@ -804,7 +804,8 @@ operand and false for a present one; `!= null` the reverse (the corpus uses
 both; GDL2 defines neither). `is_a` and `!is_a` on an absent element drop
 the entry in a data-binding predicate and give unknown elsewhere (section
 5.4). Every other operator with an absent operand, a function or an
-arithmetic operator included, gives **unknown**. `&&`, `||` and `!` follow Kleene's three-valued logic (`false &&
+arithmetic operator included, gives **unknown**, except `count` and `sum`
+over a binding that read no entry, which give 0 (6.4). `&&`, `||` and `!` follow Kleene's three-valued logic (`false &&
 unknown` is false, `true || unknown` is true, `!unknown` is unknown). At a
 rule boundary or a pre-condition, unknown counts as not satisfied: the rule
 does not fire, and the trace records the assertion and the absent input. An
@@ -844,8 +845,24 @@ for the rule or pre-condition that uses it, which does not fire, recorded with
 the binding and the count. GDL2 data bindings commonly select one entry with a
 `max(/data/events/time)` predicate; FerroTASK evaluates that predicate form as
 "the entry with the greatest value at the path", ties broken by the
-composition version uid, so the selection is deterministic. Our own design;
-open question Q3 covers units and quantity comparison.
+composition version uid, so the selection is deterministic. Our own design.
+Quantities in different units compare by UCUM conversion (section 6.6).
+
+**Aggregates over no entries.** GDL2 defines `count` as "Count of
+instances of an element" and `sum` as "Total sum of N element values"
+(§5.3.2.7) and says nothing of a binding that read no entry (errata entry
+ERR-GDL2-017). FerroTASK decides:
+
+- `count` gives 0 and `sum` gives 0, the empty sum;
+- `max` and `min` give absent, so any use of the result is unknown (6.3);
+- an entry a data-binding predicate dropped as uncoded or absent (5.4) is
+  not counted. Each drop is recorded in the decision record and shown by
+  the explanation endpoint (11.4), for example "1 uncoded entry excluded",
+  so a clinician can check a proposal that rests on `count == 0`;
+- an unknown entry, from a value in another terminology or under an
+  unmapped terminology id, still makes `count` and `sum` unknown (6.3).
+
+Our own design where GDL2 is silent.
 
 ### 6.5 Chaining across guidelines
 
@@ -890,6 +907,16 @@ The functions GDL2 §5.3.2.7 defines follow its text:
 - **`abs`** "Returns the absolute value of a double value".
 - An absent or unknown operand follows section 6.3: the result is
   unknown.
+
+**Quantities in different units.** GDL2 does not say how two `DV_QUANTITY`
+values in different units compare (errata entry ERR-GDL2-008).
+**Decision:** a comparison converts by UCUM through the family's
+implementation, the `ucum` module of FerroBRIDGE's published
+`ferrobridge-fhirpath` crate, which reads the vendored UCUM 2.2 essence
+(`Canonical::parse`, `is_commensurable` and `compare_size`). Units that do
+not convert, because they are not commensurable, are no UCUM expression,
+or are a special or arbitrary unit the module refuses, give unknown (6.3),
+never an error and never false. Our own design, implemented by #129.
 
 Two constructs the text names without semantics are our own design:
 
@@ -1326,7 +1353,7 @@ that every migration of its build is applied.
 | `halt` | the per-artefact and global halt switches of section 25.10, with who set them, when and why | append only; the current state is the latest row |
 | `safe_mode` | the safe mode of section 25.1: entered or lifted, the journal sequence of the entry that did it, for an entry the replay window (the store's `journal_head` and the sink's highest sequence when it was entered), who lifted it and when | append only; the current state is the latest row, and only a lift entry ends it |
 | `journal_head` | one row: the sequence number and hash of the newest journal entry the store has committed (8.5), and the store's cluster identity at that commit | updated in the same transaction as each control-plane change |
-| `journal_outbox` | one row per control-plane journal entry (8.5): the gap-free sequence number, the previous entry's hash, the cluster identity, the entry signed by the acting role, when the publisher appended it to the sink, and whether `journal resolve-fork` superseded it. The key is (sequence, superseded mark), so a superseded row and the sink's entry replayed at the same sequence (8.5) are two rows, and at most one row per sequence is not superseded | insert by the role making the change, in the change's own transaction; the published mark set only by a publisher: the server's, or the one a CLI runs before it exits (8.5); the superseded mark set only by the signer's `journal resolve-fork` (8.5) |
+| `journal_outbox` | one row per control-plane journal entry (8.5): the gap-free sequence number, the previous entry's hash, the cluster identity, the entry signed by the acting role, when the publisher appended it to the sink, and the superseded mark: the id of the fork record of the `journal resolve-fork` that superseded it, empty for a live row. A live row is unique by sequence and a superseded row by (sequence, fork record id), so a superseded row and the sink's entry replayed at the same sequence (8.5) are two rows, a second fork can supersede a row at a sequence that already holds a superseded row, and at most one row per sequence is live | insert by the role making the change, in the change's own transaction; the published mark set only by a publisher: the server's, or the one a CLI runs before it exits (8.5); the superseded mark set only by the signer's `journal resolve-fork` (8.5) |
 | `commit_point` | the intent and outcome of each engine commit (section 9.4), its state (`intent`, `committed`, `commit pending`, `held`, `discarded`) and, for a refusal, the CDR status, the typed refusal class and the request id, never the CDR's error body | sections 9.4 and 25.10 |
 | `worklist_item` | the worklist index of section 7.7: the item key (plan instance, task definition id), task path or decision record, role, state | rebuilt from runtime state, with each priority re-attached from `worklist_priority` |
 | `worklist_priority` | each `worklist_priority` value of section 10.1: the item key, the value (none for a reset or a contest), whether the row pins the item (section 10.2), the artefact hash, the decision record id, `computed_at` | append only, by the application role: a value only under an A2b grant, and a reset, a contest, a reviewer's outcome or a pin clear with or without one; the current value is the latest row per item key |
@@ -1624,11 +1651,14 @@ journal resolve-fork`:
   that the store lacks as step 2 of section 25.1 does, and `journal_head`
   takes the sink's highest entry;
 - the store's forked row and every later unpublished row are marked
-  superseded, each logged with its sequence, role and entry type. A row
+  superseded with the id of this fork record, each logged with its
+  sequence, role and entry type. A row
   of a control-plane table that names a superseded entry no longer takes
   effect, and the publisher skips every superseded row. The sink's entry
   replayed at a superseded row's sequence is a row of its own beside it,
-  under the outbox key of section 8.1;
+  under the outbox key of section 8.1, and a later fork that supersedes
+  that row adds no duplicate key, since its own fork record id tells the
+  two superseded rows apart;
 - the command signs a fork record under the signer journal key, listing
   every superseded entry, and publishes it to the sink, allocated above
   the sink's highest. A superseded entry that entered safe mode is not
@@ -2582,9 +2612,17 @@ FerroTASK is a CDS Service (CDS Hooks 2.0.1):
   `iss`, CDR subject, declared `acr`, scope set). A token minted for one
   client is therefore never used for a call through another, and a client
   with a lower declared level never reuses a higher one's token. A change
-  to a subject's `user_mapping` drops that subject's entries at once. A
-  user's repeated calls through one client pay for one assertion and one
-  exchange per token lifetime. Whatever the cache serves, FerroTASK's
+  to a subject's `user_mapping` drops that subject's entries at once.
+  `Onward::assert_user` signs a new assertion on every call, a local
+  signature with no network round trip, since the authorisation server
+  accepts each `jti` once (FerroSMART #1191); only the exchange is cached.
+  An exchanged token lives at most as long as its assertion, 60 s by
+  default, so a user's calls through one client within that window pay one
+  exchange, and a call after it pays a cold exchange. A cold exchange plus
+  an evaluation must stay within the p99 400 ms budget, which section 16
+  tests. Where it cannot, the trade-off is the configurable assertion
+  lifetime, at most 5 minutes: a longer lifetime means fewer cold
+  exchanges and a longer-lived token after a grant ends. Whatever the cache serves, FerroTASK's
   access record for each call (section 11.5) names the CDS client that
   actually called and the hook instance. Our own design.
 
@@ -2649,7 +2687,8 @@ FerroTASK builds that token itself, in six steps:
    - a fresh `jti`, `iat`, and an `exp` 60 seconds later, the default
      lifetime of `ferrohealth-smart`'s `client::onward::AssertedUser`,
      which never allows more than 5 minutes;
-   - `acr`, the client's declared assurance level (below).
+   - `acr`, the client's declared assurance level, an upper bound only
+     (below).
 
    Beside `acr`, its one extra claim is `cds_client`, the CDS client's
    `iss`, and both stay the same for one user through one client. The hook
@@ -2671,9 +2710,11 @@ FerroTASK builds that token itself, in six steps:
    Annex II access record names both the user and FerroTASK as the system
    acting for them. The reference CDR records that chain today only for a
    user bound to a party; recording it for every user is FerroEHR #7364.
-   The token carries `acr` as RFC 9068 §2.2.1 allows: the assertion's
-   level, capped by the authorisation server at the maximum configured for
-   the issuer. Its scopes are the intersection of the user's own grant and
+   The token carries `acr` as RFC 9068 §2.2.1 allows. FerroSMART #1192
+   takes it from the clinician's own live grant at the authorisation
+   server (`app/ferrosmart/src/token/asserted.rs`), so the issued `acr` is
+   the lower of the grant's `acr` and the issuer cap, and the assertion's
+   declared `acr` is only an upper bound on it. Its scopes are the intersection of the user's own grant and
    FerroTASK's configured ceiling, read-only by default for CDS evaluation.
    It never carries a purpose-of-use override or break-glass access, no
    refresh token is issued with it, and its lifetime is at most the
@@ -2686,7 +2727,9 @@ FerroTASK builds that token itself, in six steps:
    existing SMART flows as they are (section 24.5). FerroSMART exchanges an
    assertion only for a professional, a subject with a live grant of their
    own and a `Practitioner` or `PractitionerRole` `fhirUser`, and no
-   configuration widens that.
+   configuration widens that. A CDS evaluation therefore needs the
+   clinician to hold a live FerroSMART grant, made through the EPD's SMART
+   launch or single sign-on.
 
 **The assurance level.** The reference CDR can require an authentication
 assurance level on every patient-data request (`[authz.assurance]`
@@ -2704,9 +2747,11 @@ crate's `ferrohealth_smart::assurance` module holds `AssuranceLevel` and
 the configurable `AssuranceSection`, through which the CDR maps the
 configured `acr` values to levels. The declaration is the customer's
 statement about that EPD's login, made when the client is trusted.
-FerroTASK copies it into the assertion's `acr`. The authorisation server
-caps it at the maximum it allows that issuer and puts the result in the
-exchanged token (FerroSMART #1190). A client with no declared level sends
+FerroTASK copies it into the assertion's `acr` as an upper bound. The
+exchanged token's `acr` is the lower of the `acr` of the clinician's own
+live grant and the issuer cap (FerroSMART #1192), so a declaration never
+raises the level above the login the clinician made at the authorisation
+server. A client with no declared level sends
 no `acr`, and on a CDR with a minimum its users get the `403` of 11.2. Our
 own design.
 
@@ -2716,10 +2761,14 @@ refusal. A CDR that answers `401` or `403` to a read under the exchanged
 token, a step-up challenge among them, gives `403` to the CDS client, and
 FerroTASK logs it with the request id (11.2). An outage of the authorisation
 server answers `503` with `Retry-After` (11.2). FerroTASK never reads the CDR
-under its own identity for a user-facing evaluation. The cost is
+under its own identity for a user-facing evaluation. A clinician with no
+live FerroSMART grant gets no cards: the authorisation server refuses the
+exchange, and FerroTASK answers `403` and logs the refusal. The cost is
 interoperability: most third-party authorisation servers will not accept
-FerroTASK's assertion, so their EPDs get no cards from FerroTASK, and that is
-the intended outcome.
+FerroTASK's assertion, and an EPD whose clinicians do not sign in to
+FerroSMART through a SMART launch or single sign-on holds no live grant for
+them, so those EPDs get no cards from FerroTASK, and that is the intended
+outcome.
 
 **Background reads under FerroTASK's service identity.** Timer-driven and
 `STATE_TRIGGER` evaluations, the change-feed reader and every engine commit
@@ -2817,7 +2866,9 @@ paragraph), so this design is checked per jurisdiction (owner call OC3).
 section 8.4 under the caller's access. It holds the artefact and its hash,
 the engine version, the instant, and each input as EHR id, composition
 version uid, path and digest. It holds each rule with its outcome and
-reason, and the outputs. It returns
+reason, and the outputs. It names each entry a data-binding predicate
+dropped as uncoded or absent, counted per binding (for example "1 uncoded
+entry excluded", section 6.4). It returns
 references and no values: the EPD resolves the values under its own access
 control. A decision id from the lost window of a point-in-time restore answers
 "record lost in restore at T", with T the restore point the signed restore
@@ -3295,7 +3346,15 @@ takes are listed in section 24.
   terminology call, recorded and counted, and an `is_a` pre-condition on
   the same entry leaves the guideline not applying. A `max` over that binding picks among the kept entries only.
   With an unknown member, `count`, `sum`, `max` and `min` give unknown,
-  arithmetic on unknown gives unknown, `FOR_ALL` takes it under Kleene
+  and so do `count` and `sum` over a binding whose only entry is the
+  LOINC-coded analyte. Over a binding that read no entry, `count` and
+  `sum` give 0, so a `when` of `count($gt0010) == 0` fires, and `max`
+  and `min` give absent, so a comparison on them is unknown. With the
+  free-text "Creatinine" entry the only candidate, `count` gives 0 and
+  the decision record and the explanation endpoint say "1 uncoded entry
+  excluded". `1 g` against `500 mg` compares by UCUM conversion, and
+  `mg/dL` against `umol/L`, which are not commensurable, compares as
+  unknown with no error. Arithmetic on unknown gives unknown, `FOR_ALL` takes it under Kleene
   logic, and a `then` that assigns from it leaves an unknown output that
   is never committed. A CDR value under a
   terminology id the mapping does not name gives unknown with no call, is
@@ -3368,7 +3427,10 @@ takes are listed in section 24.
   resolves by itself; after `journal resolve-fork` the sink's 92 is
   replayed, the standby's 92 and every later unpublished row are marked
   superseded and listed in the published fork record, the publisher
-  resumes, and the lift publishes and the deployment leaves safe mode. A point-in-time restore to a point between a commit and its mark,
+  resumes, and the lift publishes and the deployment leaves safe mode. A
+  second fork at a sequence whose row a first fork superseded resolves the
+  same way, its superseded row keyed by the second fork record's id beside
+  the first. A point-in-time restore to a point between a commit and its mark,
   with later entries in the sink, enters safe mode; the publisher marks the
   restored rows the sink holds and appends the safe mode entry, the replay
   applies each later entry under its original sequence with no new journal
@@ -3408,7 +3470,10 @@ takes are listed in section 24.
   inputs absent, and a restricted patient and a patient with no EHR give
   the same answer. The user assertion carries the header and claims of
   section 11.3 (`typ`, `aud` the token endpoint, the declared `acr`), lives
-  at most 5 minutes and is refused on reuse. The exchanged token's scopes
+  at most 5 minutes and is refused on reuse. A mapped clinician with no
+  live FerroSMART grant gets `403` and a log line, and a clinician whose
+  grant's `acr` is below the client's declared level gets a token at the
+  grant's level, never the declared one. The exchanged token's scopes
   never exceed the ceiling, and it is cached in memory per (client `iss`,
   subject, `acr`, scope set) and never past `exp` minus the skew. A user who
   calls through two clients with different declared levels gets two tokens,
@@ -3477,7 +3542,9 @@ takes are listed in section 24.
 - **Performance** is measured against the previous release before v0.1.0
   and every stable release after it (the family's perf gate), and the gate
   holds the CDS Hooks latency budget of section 11.2 (p99 400 ms at the
-  service).
+  service). A latency test holds a cold call, with an empty token cache so
+  the call signs an assertion and pays a token exchange, plus its
+  evaluation, within that p99 400 ms on the reference setup.
 
 ## 17. Supply chain and release
 
@@ -3581,7 +3648,7 @@ flowchart LR
 | FHIR exposure | through FerroBRIDGE later | the family split of products (23) | FHIR resources in FerroTASK |
 | Decision Language | not implemented; decision logic in GDL2 | DL PAUSED, execution model TBD (5.3) | an own language under DL's name |
 | GDL2 grammar | our own, from the text and the corpus | the normative link is a 404 (5.2) | the GDL1 JavaCC file; the gdl-tools file |
-| GDL2 semantics | priority descending and `when` reading only inputs (GDL2 §5.2.2.3); chaining across guidelines (§3.5); `round`, `ceil`, `floor`, `abs` per §5.3.2.7; our own design for the tie-break, the single pass, no re-firing, Kleene logic, `.precision`, `FOR_ALL`, absent never defaulted, guideline sets and the injected clock | GDL2 where it speaks, our own design where it is silent (6) | Drools-style forward chaining; hash order |
+| GDL2 semantics | priority descending and `when` reading only inputs (GDL2 §5.2.2.3); chaining across guidelines (§3.5); `round`, `ceil`, `floor`, `abs` per §5.3.2.7; our own design for the tie-break, the single pass, no re-firing, Kleene logic, `.precision`, `FOR_ALL`, absent never defaulted, `count` and `sum` over no entries 0, UCUM comparison across units, guideline sets and the injected clock | GDL2 where it speaks, our own design where it is silent (6) | Drools-style forward chaining; hash order |
 | Maths | binary64 with a pure-Rust `libm` | identical results on every target (6.6) | the platform maths library |
 | Terminology | `$subsumes` on the terminology server | the family terminology rule (5.4) | an embedded code system |
 | Plan storage | FerroTASK's store | RM 1.1.0 has no `WORK_PLAN`; TP §8.3 (7.1) | TP compositions in the CDR |
@@ -3598,7 +3665,7 @@ flowchart LR
 | Change detection | the reference CDR's change feed as an extension, AQL polling as the baseline; both feed domains read and acknowledged; FerroTASK's own feed position, acknowledgements only after processing, the CDR's feed retention at least the backup horizon as a deployment requirement, a `410` answered by the AQL reconciliation | ITS-REST has no feed; FerroEHR `outbox-feed.md` (9.3) | polling only; feed only; the CDR's cursor as FerroTASK's position |
 | Restore | every control-plane change committed with its signed journal entry in a `journal_outbox` row, its gap-free sequence allocated by one advisory lock, and published to the sink in sequence order by the server's publisher, so the sink holds only committed changes and lags the store by at most the publish interval; a new timeline, a new cluster or a store behind the sink is a restore, found at start, on every tick and in every acting request; safe mode at once on a restore, as a stored row every replica honours (global halt, A2b suspended, no timers), an automatic failover included; one journal key per role, each entry type accepted only under its role's key; the signed restore epoch, then every sink entry above the store's head replayed by sequence, then erasures from the journal and the feed, then engine commit points reconciled and missing ones held; safe mode lifted by the clinical approver or administrator role after the restore report | our own design (8.5, 25.1) | serving straight after a restore; erasures read back from the audit record repository; appending each entry to the sink before its commit, which leaves orphan entries to void |
 | Commit idempotence | intent with a deterministic key in `workflow_id`, reconciled by AQL | ITS-REST has no idempotency key (9.4) | blind retry |
-| Identity | token exchange (RFC 8693) of the API caller's token from the CDR's authorisation server; for CDS Hooks the verified client's (`iss`, `context.userId`) mapped through an audited table to a CDR subject, a mapping change approved by a second administrator, a single-use FerroTASK user assertion of at most 5 minutes (`typ` `user-assertion+jwt`, `aud` the token endpoint URL, `acr` the client's declared assurance) as the `subject_token` (type `jwt`) with no `actor_token`, an issued token with `act` naming FerroTASK, scopes within the user's grant and FerroTASK's ceiling and `acr` capped by the authorisation server; the exchanged token cached per (client `iss`, subject, `acr`, scope set); the service identity for background work and every engine commit, by `private_key_jwt` with mTLS where configured, outside the person-assurance minimum (FerroEHR #7366), its `AGENT` the committer of every engine commit | RFC 8693 §2.1, §3, §4.1; RFC 7523 §3; RFC 8725 §3.11; RFC 9068 §2.2.1; EHDS Annex II 3.1; RFC 7519 §4.1.3; CDS Hooks 2.0.1 §Trusting CDS Clients; EHDS Art 8 and Annex II §3.2; never-list: our own design (9.5, 11.3) | a shared service account; `fhirAuthorization` as a user token; the client's JWT as `actor_token` |
+| Identity | token exchange (RFC 8693) of the API caller's token from the CDR's authorisation server; for CDS Hooks the verified client's (`iss`, `context.userId`) mapped through an audited table to a CDR subject, a mapping change approved by a second administrator, a single-use FerroTASK user assertion of at most 5 minutes (`typ` `user-assertion+jwt`, `aud` the token endpoint URL, `acr` the client's declared assurance as an upper bound) as the `subject_token` (type `jwt`) with no `actor_token`, an issued token with `act` naming FerroTASK, scopes within the user's grant and FerroTASK's ceiling and `acr` the lower of the clinician's live FerroSMART grant's and the issuer cap, so no live grant means no cards; the exchanged token cached per (client `iss`, subject, `acr`, scope set); the service identity for background work and every engine commit, by `private_key_jwt` with mTLS where configured, outside the person-assurance minimum (FerroEHR #7366), its `AGENT` the committer of every engine commit | RFC 8693 §2.1, §3, §4.1; RFC 7523 §3; RFC 8725 §3.11; RFC 9068 §2.2.1; EHDS Annex II 3.1; RFC 7519 §4.1.3; CDS Hooks 2.0.1 §Trusting CDS Clients; EHDS Art 8 and Annex II §3.2; never-list: our own design (9.5, 11.3) | a shared service account; `fhirAuthorization` as a user token; the client's JWT as `actor_token` |
 | Automation | owner decision 9; A2b exactly the action classes `score` and `worklist_priority` (FerroTASK's own worklist ordering on declared (plan, task definition) targets, stored in its own table, never written to the CDR); every bound input present for any A2b output; a stored priority applied at read time only while its grant, artefact, switch and the CDR's declaration allow; a reset or contest pins the item until a clinician clears it; classified by an action class declared at upload and confirmed by the approver, RM class and trigger, failing closed; the Art 22(3) hooks of override, point of view and contest; A2b enabled only with the controller's recorded basis and the reference to its Art 35 assessment; checked at load, run time and commit | GDPR Art 22(2), 22(4), 35(3); MDR Rules 11 and 22; TP "always advisory" (10) | configuration flags without engine checks; classification by RM class alone |
 | `ADMIN_ENTRY` artefact reference | `LOCATABLE.feeder_audit` | RM 1.1.0 has `guideline_id` on `CARE_ENTRY` only: our own design (9.4) | `links`; `other_participations` |
 | `wait = False` | accepted on any dispatchable task; completes in TP history only, commits nothing clinical | TP §6.5, §6.9.5 (7.3) | refusing spec-valid artefacts |
@@ -3621,8 +3688,9 @@ Each becomes a tracker issue, settled by the work of its milestone.
   Settled in v0.0.3, reading the build-time fetch of section 14.
 - **Q2. The EL subset.** Settled: the subset is the one `openehr-lang`
   realises (section 5.1).
-- **Q3. Units.** Whether quantity comparisons with different units convert by
-  UCUM (and through which crate) or refuse; GDL2 is silent.
+- **Q3. Units.** Settled: quantities in different units compare by UCUM
+  conversion through `ferrobridge-fhirpath`'s `ucum` module, and units that
+  do not convert give unknown (section 6.6).
 - **Q4. ODIN GDL2.** Settled: `openehr-lang`'s `v1_1::odin` reader reads the
   ODIN form GDL2 §4.3.1 admits (section 4.3).
 - **Q5. `$subsumes` in `ferrobridge-term`.** Settled: the crate carries
@@ -3880,9 +3948,11 @@ backlog of section 18, and no FerroTASK copy stands in for it:
     `typ` `user-assertion+jwt`, its `aud` against the token endpoint URL, an
     `exp` at most 5 minutes ahead and its single use. It issues a token
     naming the subject with an `act` claim naming the issuer, and scopes
-    within the subject's own grant and the issuer's ceiling. The token
-    carries the assertion's `acr` capped at the maximum configured for the
-    issuer. It carries no purpose-of-use override, no break-glass and no
+    within the subject's own grant and the issuer's ceiling. It exchanges
+    only for a subject holding a live grant of their own with a
+    `Practitioner` or `PractitionerRole` `fhirUser`. The token carries the
+    `acr` of that grant, at most the issuer cap; the assertion's `acr` is
+    only an upper bound. It carries no purpose-of-use override, no break-glass and no
     refresh token, and it lives no longer than the assertion. It is off unless configured, and the existing
     SMART flows stay as they are.
 
