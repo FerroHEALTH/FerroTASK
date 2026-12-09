@@ -118,7 +118,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          for guard in comment-style versions corpus-isolation bash-compat todo-issues changelog-guard changelog-released changelog-security changelog-structure writing-style conflict-markers; do
+          for guard in comment-style versions corpus-isolation errata bash-compat todo-issues changelog-guard changelog-released changelog-security changelog-structure writing-style conflict-markers; do
             bash "scripts/checks/$guard.sh" --self-test
           done
       - name: self-tests / The changelog assembler checks fragments and cuts them into a release
@@ -149,6 +149,16 @@ jobs:
       - name: corpus-isolation
         if: ${{ !cancelled() }}
         run: bash scripts/checks/corpus-isolation.sh
+
+      # ---- errata ------------------------------------------------------
+      # The errata file against its tests, its upstream reports and its
+      # patches, and each patch applied to the pinned verbatim text.
+      - name: errata
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash scripts/checks/errata.sh
 
       # ---- bash-compat -------------------------------------------------
       # Every shell program runs under the bash macOS ships, 3.2, or

@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+# Applies the FerroTASK corrections to a copy of the vendored corpora
+# (docs/architecture.md section 14.1, owner decision 12; no specification
+# governs this: our own design).
+#
+# Each corpus under docs/specs/ is copied, without its PROVENANCE.md and its
+# patches/, to <into>/<corpus>/, and the zero-context patches under
+# docs/specs/<corpus>/patches/ are applied to the copy in file-name order.
+# The vendored tree is never written. The default <into> is
+# target/specs-patched/, which git ignores: the patched text is never
+# committed and never put in a release artefact, image, crate or book. The
+# model diff tests, the corpus runners and the grammar-derived tests read it.
+#
+# A patch that is already present in the text (it reverse-applies) or that
+# no longer applies stops the run with "drop or rebase this patch", so an
+# upstream fix or a moved pin is noticed.
+#
+# Usage:
+#   scripts/vendor/apply-patches.sh [--into DIR] [CORPUS...]
+#
+# Exit 0 when every patch applies, 1 naming the patch that does not, 2 on a
+# usage error. Requires: git.
+set -euo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+specs="${SPECS_ROOT:-$root/docs/specs}"
+into="$root/target/specs-patched"
+
+usage() {
+  echo "usage: $0 [--into DIR] [CORPUS...]" >&2
+  exit 2
+}
+
+corpora=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --into)
+      [[ $# -ge 2 ]] || usage
+      into="$2"
+      shift 2
+      ;;
+    -*) usage ;;
+    *)
+      corpora+=("$1")
+      shift
+      ;;
+  esac
+done
+if [[ "${#corpora[@]}" -eq 0 ]]; then
+  for tree in "$specs"/*/; do
+    [[ -d "$tree" ]] && corpora+=("$(basename "$tree")")
+  done
+fi
+
+scratch="$(mktemp -d)"
+trap 'rm -rf "$scratch"' EXIT
+# git apply runs in the scratch copy, outside any repository, so it reads the
+# patch paths against the corpus root.
+GIT_CEILING_DIRECTORIES="$(dirname "$scratch")"
+export GIT_CEILING_DIRECTORIES
+
+fail=0
+for corpus in ${corpora[@]+"${corpora[@]}"}; do
+  src="$specs/$corpus"
+  [[ -d "$src" ]] || {
+    echo "apply-patches: no corpus $corpus under docs/specs/" >&2
+    exit 1
+  }
+  copy="$scratch/$corpus"
+  cp -R "$src" "$copy"
+  rm -rf "$copy/patches" "$copy/PROVENANCE.md"
+  applied=0
+  broken=0
+  for patch in "$src"/patches/*.patch; do
+    [[ -f "$patch" ]] || continue
+    name="docs/specs/$corpus/patches/$(basename "$patch")"
+    if (cd "$copy" && git apply --unidiff-zero --whitespace=nowarn -R --check "$patch") > /dev/null 2>&1; then
+      echo "apply-patches: $name is already present in the text: drop or rebase this patch" >&2
+      broken=1
+      continue
+    fi
+    if ! (cd "$copy" && git apply --unidiff-zero --whitespace=nowarn --check "$patch") > /dev/null 2>&1; then
+      echo "apply-patches: $name no longer applies to the pinned text: drop or rebase this patch" >&2
+      broken=1
+      continue
+    fi
+    (cd "$copy" && git apply --unidiff-zero --whitespace=nowarn "$patch")
+    applied=$((applied + 1))
+  done
+  if [[ "$broken" -ne 0 ]]; then
+    fail=1
+  else
+    mkdir -p "$into"
+    rm -rf "${into:?}/$corpus"
+    mv "$copy" "$into/$corpus"
+    echo "apply-patches: $corpus: $applied patch(es) applied into ${into#"$root"/}/$corpus"
+  fi
+done
+exit "$fail"

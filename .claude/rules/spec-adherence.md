@@ -70,3 +70,15 @@ section records the decision once it is published.
   `upstream-report` issue**, with what the specification says, what this
   implementation does and the resolution an upstream would need. The issue
   is the record and stays here.
+- **Every defect, contradiction and silence has an errata entry** in
+  `docs/profile/errata.yaml`, in FerroTASK's own words, naming its section,
+  its kind, FerroTASK's behaviour, the tests that pin it and its
+  `upstream-report` issue (`docs/architecture.md` section 14.1). Where the
+  text is wrong, the entry also names a zero-context patch under
+  `docs/specs/<corpus>/patches/`, applied only to the ignored
+  `target/specs-patched/` by `scripts/vendor/apply-patches.sh`. A silence
+  stays an entry with no patch. `scripts/checks/errata.sh` holds both
+  files.
+- **Code that applies an errata entry cites its id** in its `// NOTE:`
+  (`// NOTE: ERR-TP-002, TP §7.1.3: ...`), and the entry's `tests` name the
+  test that pins it once that test lands.
