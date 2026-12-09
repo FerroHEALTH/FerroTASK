@@ -657,7 +657,14 @@ entries:
       when false or when its tested element is uncoded or absent, makes the
       bound variable unknown for the evaluation when unknown, and fails the
       evaluation with a typed error when a call fails.
-    tests: ["pending:#47"]
+    tests:
+      - "rust:crates/ferrotask-engine/tests/it/terminology.rs::an_unmapped_terminology_id_an_is_a_reaches_is_refused_at_load"
+      - "rust:crates/ferrotask-engine/tests/it/terminology.rs::a_value_in_another_terminology_is_unknown_with_no_call"
+      - "rust:crates/ferrotask-engine/tests/it/terminology.rs::an_unmapped_value_id_is_unknown_counted_and_the_aliases_resolve"
+      - "rust:crates/ferrotask-engine/tests/it/terminology.rs::the_ckid_analyte_predicate_keeps_creatinine_and_drops_another_analyte"
+      - "rust:crates/ferrotask-engine/tests/it/terminology.rs::an_uncoded_or_absent_analyte_is_dropped_with_no_call_and_counted"
+      - "rust:crates/ferrotask-engine/tests/it/terminology.rs::a_negated_when_on_free_text_or_an_absent_entry_is_unknown_and_counted"
+      - "pending:#48"
     implemented_by: 47
 
   - id: ERR-GDL2-017

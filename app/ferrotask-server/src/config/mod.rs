@@ -15,6 +15,7 @@
 
 pub mod error;
 pub mod store;
+pub mod terminology;
 
 use std::collections::BTreeMap;
 
@@ -26,6 +27,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::error::Error;
 use crate::config::store::{StoreSection, StoreSettings};
+use crate::config::terminology::{TerminologySection, TerminologySettings};
 
 /// The prefix of every environment override and of `FERROTASK_CONFIG`.
 pub const PREFIX: &str = "FERROTASK";
@@ -67,6 +69,8 @@ pub struct Config {
     pub telemetry: TelemetrySection,
     /// The execution store (`[store]`).
     pub store: StoreSection,
+    /// The terminology mapping (`[terminology]`).
+    pub terminology: TerminologySection,
 }
 
 /// Every section, resolved: values checked and secret files read, so a
@@ -81,6 +85,8 @@ pub struct Settings {
     pub telemetry: TelemetrySection,
     /// The execution store.
     pub store: StoreSettings,
+    /// The terminology mapping.
+    pub terminology: TerminologySettings,
 }
 
 impl Config {
@@ -113,13 +119,15 @@ impl Config {
     ///
     /// # Errors
     ///
-    /// Returns every [`Error`] of [`StoreSection::resolve`].
+    /// Returns every [`Error`] of [`StoreSection::resolve`] and
+    /// [`TerminologySection::resolve`].
     pub fn resolve(&self) -> Result<Settings, Error> {
         Ok(Settings {
             profile: self.profile,
             server: self.server.clone(),
             telemetry: self.telemetry.clone(),
             store: self.store.resolve(self.profile)?,
+            terminology: self.terminology.resolve()?,
         })
     }
 }

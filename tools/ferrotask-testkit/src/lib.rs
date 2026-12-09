@@ -9,7 +9,9 @@
 //! reached over TLS with the server verified; [`tls`] makes the throwaway
 //! certificate authority they serve under; [`pins`] reads the container
 //! image rows of `docs/VERSIONS.md`; [`clock`] reads the clock sidecar that
-//! fixes the instant and zone of a corpus case. The fixture CDR adapter
+//! fixes the instant and zone of a corpus case; [`terminology`] is the
+//! fixture terminology adapter an evaluation test runs against with no
+//! server. The fixture CDR adapter
 //! (`docs/architecture.md` section 9.1) and the corpus runners (section 14)
 //! join this crate as modules of their own with the issues that build them.
 //!
@@ -20,4 +22,5 @@
 pub mod clock;
 pub mod containers;
 pub mod pins;
+pub mod terminology;
 pub mod tls;

@@ -380,8 +380,8 @@ source = ${q}registry+https://github.com/rust-lang/crates.io-index${q}"
   check "a long list that opens with a global path reaches everything" \
     "$(printf 'rust-toolchain.toml\n'; seq -f 'crates/ferrotask-engine/src/m%g.rs' 1 20000)" ALL
   check "the design record is inert" "docs/architecture.md" ""
-  check "the pin matrix reaches the testkit's pins test" "docs/VERSIONS.md" \
-    "+ferrotask-testkit -ferrotask-engine"
+  check "the pin matrix reaches the testkit's pins test and the suites that take the testkit" "docs/VERSIONS.md" \
+    "+ferrotask-testkit +ferrotask-engine"
   check "a member's manifest reaches the testkit's boundary test" \
     "crates/ferrotask-engine/Cargo.toml" "+ferrotask-engine +ferrotask-testkit"
   check "the store reaches the server built on it" "crates/ferrotask-store/src/store.rs" \

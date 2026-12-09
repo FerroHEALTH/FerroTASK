@@ -16,6 +16,7 @@ pub mod cli;
 pub mod config;
 pub mod indicator;
 pub mod serve;
+pub mod terminology;
 
 use std::process::ExitCode;
 use std::sync::Arc;
