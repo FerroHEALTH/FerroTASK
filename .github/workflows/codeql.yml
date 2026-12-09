@@ -1,9 +1,8 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
 # SPDX-License-Identifier: BUSL-1.1
 
-# CodeQL over the workflows, the code that holds tokens. Advisory, gating no
-# merge (.claude/rules/ci-cd.md). The Rust analysis joins with the Cargo
-# workspace.
+# CodeQL over the workflows (code that holds tokens) and over Rust. Advisory,
+# gating no merge (.claude/rules/ci-cd.md).
 name: CodeQL
 
 on:
@@ -15,6 +14,11 @@ on:
     # runs on a merge group (owner decision, 2026-11-25).
     paths:
       - ".github/workflows/**"
+      - ".github/actions/**"
+      - "**/*.rs"
+      - "**/Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
   schedule:
     - cron: "23 5 * * 1"
 
@@ -44,3 +48,23 @@ jobs:
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: "/language:actions"
+
+  analyze-rust:
+    name: Analyze (rust)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      security-events: write
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: rust
+          build-mode: none
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: "/language:rust"

@@ -28,10 +28,12 @@ and the minimum supported version one minor below it.
 
 ## CI tools
 
-The linters the `lint` job of `.github/workflows/ci.yml` installs or runs.
-actionlint runs from its official image, pinned by tag and digest; zizmor
-and shellcheck come through `taiki-e/install-action`, which checks each
-download against its manifest. The workflow actions themselves are pinned by
+The linters the `lint` job of `.github/workflows/ci.yml` installs or runs,
+and the cargo tools of the Rust tier and the coverage run of
+`.github/workflows/sonar.yml`. actionlint runs from its official image,
+pinned by tag and digest; the others come through `taiki-e/install-action`,
+which checks each download against its manifest, with no fallback to a
+build from source. The workflow actions themselves are pinned by
 commit digest in each workflow and moved by Dependabot.
 
 | Item | Pin | Repeated in |
@@ -39,6 +41,9 @@ commit digest in each workflow and moved by Dependabot.
 | actionlint | `1.7.12` | `.github/workflows/ci.yml` |
 | shellcheck | `0.11.0` | `.github/workflows/ci.yml` |
 | zizmor | `1.33.1` | `.github/workflows/ci.yml` |
+| cargo-nextest | `0.9.152` | `.github/workflows/ci.yml`, `.github/workflows/sonar.yml` |
+| cargo-deny | `0.22.2` | `.github/workflows/ci.yml` |
+| cargo-llvm-cov | `0.9.2` | `.github/workflows/sonar.yml` |
 
 ## Specification corpora
 

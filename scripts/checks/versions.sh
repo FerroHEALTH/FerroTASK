@@ -59,6 +59,9 @@ readonly REPEATED_ROWS=(
   "HL7 CDS Hooks"
   "SMART App Launch"
   "PostgreSQL"
+  "cargo-nextest"
+  "cargo-deny"
+  "cargo-llvm-cov"
 )
 
 # Every backticked value of the Pin cell of the row whose first cell is $1,
