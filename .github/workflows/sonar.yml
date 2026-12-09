@@ -1,0 +1,135 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# SonarQube Cloud analysis: the machine opinion beside CodeQL. Findings are
+# ADVISORY. They never outrank the specifications, the project rules, or the
+# local gates, and they gate no merge: `conclusion` in ci.yml does not need
+# this workflow (.claude/rules/ci-cd.md; no specification governs this: our
+# own design, FerroPIX's lane). The quality gate is the built-in "Sonar way"
+# default. CI-based analysis and SonarQube Cloud's Automatic Analysis cannot
+# both run, so this lane imports coverage once Automatic Analysis is off and
+# SONAR_TOKEN is provisioned; until then it skips and says so.
+#
+# The multi-language sweep over shell, YAML, JSON and the other config
+# surfaces the Rust gates never see runs on every scan, beside the Rust
+# analysis with the lcov report of an instrumented run. hashFiles() is the
+# correct primitive in a step-level `if:` here: the checkout has already
+# populated the workspace when it is evaluated.
+#
+# Scan SCOPE lives in sonar-project.properties; do not restate it here.
+# SONAR_HOST_URL is not needed for SonarQube Cloud (SonarSource/
+# sonarqube-scan-action README, v8.2.1).
+name: SonarQube Cloud
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "41 4 * * 1" # Mondays 04:41 UTC
+
+# It runs on a push to main and weekly, never on a pull request or a merge
+# group: it gates no merge, and the org shares 20 concurrent jobs that the
+# gates need (owner decision, 2026-11-25). A newer push to main replaces a
+# running analysis.
+concurrency:
+  group: sonar-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  scan:
+    name: analyze
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      # A repository without the SONAR_TOKEN secret skips the analysis and
+      # says so, so the lane stays green until the token is provisioned.
+      - name: Is the SonarQube Cloud token provisioned
+        id: token
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [ -n "$SONAR_TOKEN" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::SONAR_TOKEN is not set; the SonarQube Cloud analysis is skipped."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.token.outputs.present == 'true'
+        with:
+          # Full history: Sonar assigns issues and new-code status by blame.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install the Rust toolchain
+        if: steps.token.outputs.present == 'true' && hashFiles('Cargo.toml') != ''
+        uses: ./.github/actions/setup-rust
+        with:
+          # llvm-tools-preview carries the profdata reader cargo-llvm-cov needs.
+          components: llvm-tools-preview
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Install cargo-llvm-cov and cargo-nextest
+        if: steps.token.outputs.present == 'true' && hashFiles('Cargo.toml') != ''
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-llvm-cov@0.9.2,cargo-nextest@0.9.152
+          fallback: none
+
+      # The lcov file sonar.rust.lcov.reportPaths names. One package at a time,
+      # so the instrumented build stays inside the hosted runner's memory as
+      # the workspace grows, each with every feature. --no-report accumulates
+      # the profiles, the report step merges them into the single file Sonar
+      # imports. --no-tests=pass keeps a member with no tests from failing the
+      # run. cargo llvm-cov refuses to report when no test ran at all, so a
+      # workspace with no test yet skips the report and says so; the scanner
+      # then analyzes without coverage.
+      - name: Instrumented tests to lcov, one package at a time
+        if: steps.token.outputs.present == 'true' && hashFiles('Cargo.toml') != ''
+        env:
+          CARGO_BUILD_JOBS: "2"
+        run: |
+          set -euo pipefail
+          tests="$(cargo nextest list --workspace --all-features --locked --message-format oneline | wc -l)"
+          if [ "${tests}" -eq 0 ]; then
+            echo "::notice::the workspace holds no test yet; no coverage report is written."
+            exit 0
+          fi
+          cargo llvm-cov clean --workspace
+          cargo metadata --no-deps --format-version 1 \
+            | jq -r '.packages[].name' \
+            | sort \
+            | while read -r package; do
+                echo "::group::${package}"
+                cargo llvm-cov nextest --locked --all-features --no-report --no-tests=pass -p "${package}"
+                echo "::endgroup::"
+              done
+          cargo llvm-cov report --lcov --output-path lcov.info
+          lines="$(grep -c '^DA:' lcov.info || true)"
+          echo "lcov.info carries ${lines} line records"
+
+      # sonar.projectVersion anchors the "Previous version" New Code window: the
+      # workspace version bumps at every release cut, so "new code" means "since
+      # the last release". Read from the root Cargo.toml at scan time, never a
+      # second hand-maintained copy, and appended to the properties file, so no
+      # context value reaches a shell or the action arguments.
+      - name: Derive sonar.projectVersion from the workspace version
+        if: steps.token.outputs.present == 'true' && hashFiles('Cargo.toml') != ''
+        run: |
+          set -euo pipefail
+          v="$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2 || true)"
+          if [ -z "$v" ]; then
+            echo "Cargo.toml has no [workspace.package] version" >&2
+            exit 1
+          fi
+          echo "sonar.projectVersion=$v" >> sonar-project.properties
+
+      - uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        if: steps.token.outputs.present == 'true'
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}

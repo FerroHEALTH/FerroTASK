@@ -30,18 +30,31 @@ Actions Security Cheat Sheet, SLSA v1.0, OpenSSF Scorecard, and Sigstore.
   `no-changelog` label changed after it ran and the label now moves its
   verdict, so `conclusion` reports again in that run. It never waits for CI
   and decides nothing a merge depends on by itself.
-- `.github/workflows/codeql.yml`: CodeQL over the `actions` language, on a
-  push to `main`, weekly, and on a pull request that changes a workflow;
-  never on a merge group. Advisory.
+- `.github/workflows/ci.yml`, the Rust tier: the `detect` job reads the
+  packages a change reaches (`scripts/checks/affected.sh`; a path no rule
+  names reaches everything), and `rustfmt` (`cargo fmt --all --check`),
+  `clippy` (`--workspace --all-targets --locked -- -D warnings`, with and
+  without `--all-features`), `nextest` (`cargo nextest run --workspace
+  --locked`, with and without `--all-features`, and `cargo test --doc`),
+  `rustdoc` (`RUSTDOCFLAGS=-D warnings`) and `cargo-deny` run when it
+  reaches one, all needed by `conclusion`. A push to `main`, a merge group
+  and a dispatch run every lane over every package, clippy included (owner
+  decision, 2026-12-09). The cargo tools are pinned in `docs/VERSIONS.md`.
+- `.github/workflows/codeql.yml`: CodeQL over the `actions` and `rust`
+  languages, on a push to `main`, weekly, and on a pull request that
+  changes a workflow, an action or a Rust input; never on a merge group.
+  Advisory.
+- `.github/workflows/sonar.yml`: SonarQube Cloud, on a push to `main` and
+  weekly, with the lcov report of an instrumented nextest run; scope in
+  `sonar-project.properties`. Advisory, gating no merge. It skips with a
+  notice while `SONAR_TOKEN` is not provisioned, and CI-based analysis
+  needs Automatic Analysis turned off.
 - `.github/workflows/scorecard.yml`: OpenSSF Scorecard, published to the
   OpenSSF API and to code scanning.
 - `.github/dependabot.yml`: the `github-actions` ecosystem, weekly, with a
   seven-day cooldown.
 
-The tiers and lanes that join later, each with its own issue: the Rust tier
-(`cargo fmt`, `clippy` with and without `--all-features`, `nextest`,
-rustdoc at `-D warnings`, `cargo deny`) and the Rust CodeQL analysis with
-the Cargo workspace; SonarQube Cloud with the first Rust code; the release
+The lanes that join later, each with its own issue: the release
 lane (signed tags, SBOMs, SLSA Build Level 3 provenance, images pushed by
 digest and scanned with OpenVEX judgements) with the first release; the
 pin-freshness and ratchet lanes with the pins and ratchets they read.

@@ -40,6 +40,9 @@ readonly REPEATED_ROWS=(
   "actionlint"
   "shellcheck"
   "zizmor"
+  "cargo-nextest"
+  "cargo-deny"
+  "cargo-llvm-cov"
 )
 
 # Every backticked path of the "Repeated in" cell of the row whose first
