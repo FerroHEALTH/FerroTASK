@@ -18,14 +18,18 @@ homepage.workspace = true
 authors.workspace = true
 
 [dependencies]
-jiff.workspace = true
+hmac.workspace = true
+jiff = { workspace = true, features = ["serde"] }
+serde.workspace = true
+sha2.workspace = true
+zeroize.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
 # The suite reads the corpus guidelines' term bindings and answers is_a
 # from the testkit's fixture terminology adapter.
 ferrotask-testkit = { path = "../../tools/ferrotask-testkit" }
-serde.workspace = true
+jiff.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt", "macros"] }
 

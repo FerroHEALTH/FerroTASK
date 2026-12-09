@@ -1,9 +1,12 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The readiness indicator of the store: down while no session reaches
-//! PostgreSQL, and down while the schema owner has not applied every
-//! migration of this build.
+//! The readiness indicators of the store and of the value snapshots.
+//!
+//! The store is down while no session reaches PostgreSQL or the schema
+//! owner has not applied every migration of this build. The snapshot
+//! indicator is degraded while snapshots are on, so the health document
+//! says the store holds priority-category data.
 //!
 //! No specification governs health probes: our own design.
 
@@ -45,3 +48,26 @@ impl HealthIndicator for StoreIndicator {
         })
     }
 }
+
+/// The name the snapshot indicator answers under in the readiness document.
+pub const SNAPSHOTS: &str = "value_snapshots";
+
+/// Says in the health document that value snapshots are on: registered only
+/// then, and always degraded, which keeps the server ready
+/// (`docs/architecture.md` section 8.4).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SnapshotIndicator;
+
+impl HealthIndicator for SnapshotIndicator {
+    fn name(&self) -> &'static str {
+        SNAPSHOTS
+    }
+
+    fn check(&self) -> Check<'_> {
+        Box::pin(async move { Outcome::degraded(SNAPSHOT_NOTICE) })
+    }
+}
+
+/// What the start log and the health document say while snapshots are on.
+pub const SNAPSHOT_NOTICE: &str =
+    "value snapshots are on: decision records store each input's value, priority-category data";

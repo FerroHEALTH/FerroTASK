@@ -1,0 +1,337 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The keyed input digests of a decision record.
+//!
+//! A plain digest of a low-entropy value, such as a boolean, could be
+//! reversed by trying every value, so every digest is an HMAC-SHA-256 under a
+//! deployment key, and records the id of the key that made it. A rotation
+//! adds a new current key; a retired key stays for verification only and
+//! never makes a digest (`docs/architecture.md` sections 8.4 and 25.9). Our
+//! own design.
+
+use std::fmt;
+
+use hmac::{Hmac, KeyInit, Mac};
+use sha2::Sha256;
+use zeroize::Zeroizing;
+
+/// The shortest digest key accepted, the HMAC-SHA-256 block of security.
+pub const MIN_KEY_BYTES: usize = 32;
+
+type HmacSha256 = Hmac<Sha256>;
+
+/// A digest key could not be taken or named.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum KeyError {
+    /// The key id is empty.
+    #[error("a digest key needs an id")]
+    EmptyId,
+    /// The key material is shorter than [`MIN_KEY_BYTES`].
+    #[error("the digest key {id:?} is shorter than {MIN_KEY_BYTES} bytes")]
+    Short {
+        /// The key id.
+        id: String,
+    },
+    /// Two keys carry one id.
+    #[error("the digest key id {id:?} is used twice")]
+    Duplicate {
+        /// The key id.
+        id: String,
+    },
+    /// A digest names a key the ring does not hold.
+    #[error("no digest key {id:?} is held")]
+    Unknown {
+        /// The key id.
+        id: String,
+    },
+}
+
+/// One HMAC key with its id; its material never renders.
+pub struct DigestKey {
+    id: String,
+    secret: Zeroizing<Vec<u8>>,
+}
+
+impl fmt::Debug for DigestKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DigestKey")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl DigestKey {
+    /// Takes the key `id` with its material `secret`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`KeyError::EmptyId`] for an empty id and [`KeyError::Short`]
+    /// for material shorter than [`MIN_KEY_BYTES`].
+    pub fn new(id: impl Into<String>, secret: &[u8]) -> Result<Self, KeyError> {
+        let id = id.into();
+        if id.is_empty() {
+            return Err(KeyError::EmptyId);
+        }
+        if secret.len() < MIN_KEY_BYTES {
+            return Err(KeyError::Short { id });
+        }
+        Ok(Self {
+            id,
+            secret: Zeroizing::new(secret.to_vec()),
+        })
+    }
+
+    /// Returns the key id.
+    #[must_use]
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    #[expect(
+        clippy::expect_used,
+        reason = "HMAC takes a key of any length (RFC 2104 section 2), so new_from_slice never fails"
+    )]
+    fn mac(&self) -> HmacSha256 {
+        <HmacSha256 as KeyInit>::new_from_slice(&self.secret)
+            .expect("an HMAC key of any length should be accepted")
+    }
+}
+
+/// An HMAC-SHA-256 digest with the id of the key that made it.
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Digest {
+    key_id: String,
+    #[serde(with = "hex_bytes")]
+    mac: [u8; 32],
+}
+
+impl fmt::Debug for Digest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Digest({}:{})", self.key_id, self.hex())
+    }
+}
+
+impl Digest {
+    /// Returns the id of the key that made the digest.
+    #[must_use]
+    pub fn key_id(&self) -> &str {
+        &self.key_id
+    }
+
+    /// Returns the digest bytes.
+    #[must_use]
+    pub fn mac(&self) -> &[u8; 32] {
+        &self.mac
+    }
+
+    /// Returns the digest as lower-case hexadecimal.
+    #[must_use]
+    pub fn hex(&self) -> String {
+        hex_bytes::encode(&self.mac)
+    }
+}
+
+/// The deployment's digest keys: the current one, which digests, and the
+/// retired ones, which only verify.
+#[derive(Debug)]
+pub struct KeyRing {
+    current: DigestKey,
+    retired: Vec<DigestKey>,
+}
+
+impl KeyRing {
+    /// Creates a ring whose current key is `current`.
+    #[must_use]
+    pub fn new(current: DigestKey) -> Self {
+        Self {
+            current,
+            retired: Vec::new(),
+        }
+    }
+
+    /// Adds a retired key, kept to verify the digests it made.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`KeyError::Duplicate`] when the ring already holds its id.
+    pub fn with_retired(mut self, key: DigestKey) -> Result<Self, KeyError> {
+        if self.find(key.id()).is_some() {
+            return Err(KeyError::Duplicate { id: key.id });
+        }
+        self.retired.push(key);
+        Ok(self)
+    }
+
+    /// Returns the id of the key that digests.
+    #[must_use]
+    pub fn current_id(&self) -> &str {
+        self.current.id()
+    }
+
+    /// Digests `canonical`, the canonical JSON of a value read, under the
+    /// current key.
+    #[must_use]
+    pub fn digest(&self, canonical: &[u8]) -> Digest {
+        let mut mac = self.current.mac();
+        mac.update(canonical);
+        Digest {
+            key_id: self.current.id.clone(),
+            mac: mac.finalize().into_bytes().into(),
+        }
+    }
+
+    /// Checks `digest` against `canonical` under the key it names, current
+    /// or retired, in constant time.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`KeyError::Unknown`] when the ring holds no key of that id.
+    pub fn verify(&self, canonical: &[u8], digest: &Digest) -> Result<bool, KeyError> {
+        let key = self.find(&digest.key_id).ok_or_else(|| KeyError::Unknown {
+            id: digest.key_id.clone(),
+        })?;
+        let mut mac = key.mac();
+        mac.update(canonical);
+        Ok(mac.verify_slice(&digest.mac).is_ok())
+    }
+
+    fn find(&self, id: &str) -> Option<&DigestKey> {
+        std::iter::once(&self.current)
+            .chain(&self.retired)
+            .find(|key| key.id == id)
+    }
+}
+
+/// The digest bytes as lower-case hexadecimal in serialised form.
+mod hex_bytes {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+
+    pub(super) fn encode(bytes: &[u8; 32]) -> String {
+        bytes
+            .iter()
+            .flat_map(|byte| [byte >> 4, byte & 0x0f])
+            .map(|nibble| char::from(DIGITS.get(usize::from(nibble)).copied().unwrap_or(b'0')))
+            .collect()
+    }
+
+    pub(super) fn serialize<S: Serializer>(
+        bytes: &[u8; 32],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&encode(bytes))
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<[u8; 32], D::Error> {
+        let text = String::deserialize(deserializer)?;
+        let invalid = || serde::de::Error::custom("a digest is 64 lower-case hexadecimal digits");
+        if text.len() != 64 {
+            return Err(invalid());
+        }
+        let mut bytes = [0u8; 32];
+        let digit = |c: u8| {
+            DIGITS
+                .iter()
+                .position(|d| *d == c)
+                .and_then(|p| u8::try_from(p).ok())
+        };
+        for (byte, [high, low]) in bytes.iter_mut().zip(text.as_bytes().as_chunks::<2>().0) {
+            match (digit(*high), digit(*low)) {
+                (Some(h), Some(l)) => *byte = (h << 4) | l,
+                _ => return Err(invalid()),
+            }
+        }
+        Ok(bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sha2::{Digest as _, Sha256};
+
+    use super::{DigestKey, KeyError, KeyRing};
+
+    const K1: &[u8] = b"k1-0123456789abcdef0123456789abcdef";
+    const K2: &[u8] = b"k2-0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn a_digest_is_keyed_and_names_its_key() {
+        let ring = KeyRing::new(DigestKey::new("k1", K1).unwrap());
+        let digest = ring.digest(b"true");
+        assert_eq!("k1", digest.key_id(), "the key id is recorded");
+        let plain: [u8; 32] = Sha256::digest(b"true").into();
+        assert_ne!(&plain, digest.mac(), "never a plain SHA-256 of the value");
+        let other = KeyRing::new(DigestKey::new("k2", K2).unwrap()).digest(b"true");
+        assert_ne!(
+            digest.mac(),
+            other.mac(),
+            "another key gives another digest"
+        );
+    }
+
+    #[test]
+    fn a_retired_key_verifies_and_never_digests() {
+        let old = KeyRing::new(DigestKey::new("k1", K1).unwrap()).digest(b"42");
+        let ring = KeyRing::new(DigestKey::new("k2", K2).unwrap())
+            .with_retired(DigestKey::new("k1", K1).unwrap())
+            .unwrap();
+        assert_eq!(
+            Ok(true),
+            ring.verify(b"42", &old),
+            "the retired key verifies"
+        );
+        assert_eq!(
+            Ok(false),
+            ring.verify(b"43", &old),
+            "another value does not"
+        );
+        assert_eq!(
+            "k2",
+            ring.digest(b"42").key_id(),
+            "only the current key digests"
+        );
+    }
+
+    #[test]
+    fn an_unknown_short_or_duplicate_key_is_refused() {
+        let foreign = KeyRing::new(DigestKey::new("k9", K1).unwrap()).digest(b"1");
+        let ring = KeyRing::new(DigestKey::new("k2", K2).unwrap());
+        assert!(
+            matches!(ring.verify(b"1", &foreign), Err(KeyError::Unknown { .. })),
+            "unknown"
+        );
+        assert!(
+            matches!(DigestKey::new("k3", b"short"), Err(KeyError::Short { .. })),
+            "short"
+        );
+        assert!(
+            matches!(DigestKey::new("", K1), Err(KeyError::EmptyId)),
+            "no id"
+        );
+        let duplicate = ring.with_retired(DigestKey::new("k2", K1).unwrap());
+        assert!(
+            matches!(duplicate, Err(KeyError::Duplicate { .. })),
+            "duplicate"
+        );
+    }
+
+    #[test]
+    fn neither_the_key_nor_the_value_renders() {
+        let key = DigestKey::new("k1", K1).unwrap();
+        let rendered = format!("{key:?}");
+        assert!(!rendered.contains("0123456789"), "{rendered}");
+    }
+
+    #[test]
+    fn a_digest_serialises_as_hex_and_reads_back() {
+        let digest = KeyRing::new(DigestKey::new("k1", K1).unwrap()).digest(b"x");
+        let json = serde_json::to_string(&digest).unwrap();
+        assert!(json.contains(&digest.hex()), "{json}");
+        assert_eq!(digest, serde_json::from_str(&json).unwrap(), "round trip");
+    }
+}
