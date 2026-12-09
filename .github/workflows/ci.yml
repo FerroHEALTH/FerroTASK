@@ -1,0 +1,253 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# CI (no specification governs this: our own design, the FerroHEALTH
+# family's).
+#
+# Today it is the workflow, shell and guard tier, which needs no Rust: the
+# linters, the committed guards with their self-tests, and the changelog
+# guard. The Rust tier (fmt, clippy, nextest, rustdoc, cargo-deny) joins
+# with the Cargo workspace, after the architecture study.
+#
+# The `conclusion` job is the single required status check on main.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    # Only the activity types that change the code under test, so a commit
+    # gets one run: a label event would start a second run, the concurrency
+    # group would cancel the first, and its `conclusion` would report a
+    # failure. The guards read their labels from the API when they run, and
+    # pr-guards.yml re-runs the one a label change affects.
+    types: [opened, synchronize, reopened]
+  merge_group:
+  workflow_dispatch:
+
+concurrency:
+  # A pull request's runs share one group per ref, and a new commit cancels
+  # the run it replaces. Every other run gets a group of its own, because a
+  # group holds one pending run and a newer one cancels it whatever
+  # cancel-in-progress says.
+  group: ${{ github.event_name == 'pull_request' && format('ci-{0}', github.ref) || format('ci-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+jobs:
+  # The workflow and shell linters in one job: each linter is a step that
+  # runs whatever the step before it concluded, so one run reports every
+  # finding.
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # ---- zizmor ------------------------------------------------------
+      - name: zizmor
+        if: ${{ !cancelled() }}
+        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: zizmor@1.33.1
+      - name: zizmor / Audit .github
+        if: ${{ !cancelled() }}
+        # GH_TOKEN enables the online audits (impostor-commit verifies every
+        # pinned commit belongs to the repository it names).
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: zizmor --min-severity=low .github/
+
+      # ---- actionlint --------------------------------------------------
+      - name: actionlint / Lint .github/workflows
+        if: ${{ !cancelled() }}
+        # The official image, digest-pinned; it bundles the shellcheck that
+        # reads every run: block. SC2016 is excluded alone: every occurrence
+        # here is a jq filter or a printf format.
+        run: |
+          docker run --rm \
+            -v "$PWD:/repo" --workdir /repo \
+            -e SHELLCHECK_OPTS='-e SC2016' \
+            rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \
+            -color
+
+      # ---- shellcheck --------------------------------------------------
+      - name: shellcheck
+        if: ${{ !cancelled() }}
+        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: shellcheck@0.11.0
+      - name: shellcheck / Every tracked shell program is clean at severity=style
+        if: ${{ !cancelled() }}
+        run: git ls-files -z '*.sh' | xargs -0 -r shellcheck --severity=style
+
+  # The committed guards in one job: each guard is a step that runs whatever
+  # the step before it concluded, so one run reports every finding.
+  guards:
+    name: guards
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # changelog-released reads every release tag.
+          fetch-depth: 0
+
+      # ---- self-tests --------------------------------------------------
+      # Every helper and guard proves its refusals against stubs and
+      # fixtures, so a change to one never silently loosens it.
+      - name: self-tests / The tracker helpers
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          for helper in fields project labels; do
+            bash "scripts/gh/$helper.sh" --self-test
+          done
+      - name: self-tests / The guards
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          for guard in comment-style versions bash-compat todo-issues changelog-guard changelog-released changelog-security changelog-structure writing-style conflict-markers; do
+            bash "scripts/checks/$guard.sh" --self-test
+          done
+      - name: self-tests / The changelog assembler checks fragments and cuts them into a release
+        if: ${{ !cancelled() }}
+        run: bash scripts/release/changelog.sh --self-test
+      - name: self-tests / The destructive-command hook
+        if: ${{ !cancelled() }}
+        run: bash .claude/hooks/block_dangerous.sh --self-test
+
+      # ---- comment-style -----------------------------------------------
+      - name: comment-style
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/comment-style.sh --all
+
+      # ---- versions ----------------------------------------------------
+      # The pin matrix, the vendored trees and the licence headers.
+      - name: versions
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/versions.sh
+
+      # ---- bash-compat -------------------------------------------------
+      # Every shell program runs under the bash macOS ships, 3.2, or
+      # declares the bash it needs. CI's bash is 5, so nothing else catches
+      # it.
+      - name: bash-compat
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/bash-compat.sh
+
+      # ---- todo-issues -------------------------------------------------
+      # Every TODO(#N) names an open issue.
+      - name: todo-issues / Every pending-work pointer names an open issue
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash scripts/checks/todo-issues.sh
+
+      # ---- changelog ---------------------------------------------------
+      # Every released section of CHANGELOG.md reads as it did at its tag,
+      # every section holds Keep a Changelog types each once, every fragment
+      # under changelog.d/ is well formed, and [Unreleased] with the
+      # fragments folded in keeps the Security rules of Regulation (EU)
+      # 2024/2847 Annex I Part II the release plan checks on the section it
+      # cuts.
+      - name: changelog / Released sections
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/changelog-released.sh
+      - name: changelog / Structure
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/changelog-structure.sh
+      - name: changelog / Fragments
+        if: ${{ !cancelled() }}
+        run: bash scripts/release/changelog.sh --check
+      - name: changelog / The next cut, previewed
+        if: ${{ !cancelled() }}
+        run: bash scripts/release/changelog.sh --check-preview
+
+      # ---- writing-style -----------------------------------------------
+      # The mechanical half of .claude/rules/writing-style.md over the prose
+      # FerroTASK publishes.
+      - name: writing-style
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/writing-style.sh
+
+      # ---- conflict-markers --------------------------------------------
+      # No tracked file keeps an unresolved merge conflict.
+      - name: conflict-markers
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/conflict-markers.sh
+
+  # A pull request with a user-visible effect adds a fragment under
+  # changelog.d/ (changelog.d/README.md), and no pull request writes under
+  # CHANGELOG.md's [Unreleased], the lines open pull requests used to
+  # conflict on. The `no-changelog` label waives the entry, never the
+  # [Unreleased] refusal.
+  changelog-guard:
+    name: changelog-guard
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read # the labels when the step runs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: The change carries a changelog entry
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          # Read when the step runs: a re-run replays the event payload.
+          if [ "$(gh api "repos/${GH_REPO}/pulls/${PR}" --jq 'any(.labels[].name; . == "no-changelog")')" = true ]; then
+            echo "the no-changelog label is set: the entry is waived, an [Unreleased] edit is still refused"
+            bash scripts/checks/changelog-guard.sh --waived "$BASE" "$HEAD"
+            exit 0
+          fi
+          bash scripts/checks/changelog-guard.sh "$BASE" "$HEAD"
+
+  # ---- The single required check --------------------------------------------
+  # It needs every other job and runs on always(), so it reports even when a
+  # job is skipped; it fails when a needed job failed or was cancelled.
+  conclusion:
+    name: conclusion
+    needs:
+      - lint
+      - guards
+      - changelog-guard
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every required job passed or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          set -euo pipefail
+          echo "needed job results: ${RESULTS}"
+          case " ${RESULTS} " in
+            *" failure "* | *" cancelled "*)
+              echo "a required job failed or was cancelled"
+              exit 1
+              ;;
+          esac
+          echo "all required jobs passed or were skipped"

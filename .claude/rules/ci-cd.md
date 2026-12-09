@@ -1,0 +1,90 @@
+---
+paths:
+  - ".github/**"
+  - "scripts/**"
+---
+
+<!-- SPDX-FileCopyrightText: Cadasto B.V. -->
+<!-- SPDX-License-Identifier: BUSL-1.1 -->
+
+# CI/CD and supply-chain discipline
+
+No specification governs this: our own design, grounded in the OWASP GitHub
+Actions Security Cheat Sheet, SLSA v1.0, OpenSSF Scorecard, and Sigstore.
+
+## What runs
+
+- `.github/workflows/ci.yml`: the gate on every pull request, merge-group run
+  and push to `main`. Today it is the workflow, shell and guard tier, which
+  needs no Rust: the `lint` job (zizmor, actionlint from its pinned image,
+  shellcheck at `--severity=style`), the `guards` job (the self-test of
+  every helper and guard, the comment-style guard, the pin and licence guard
+  `versions.sh`, bash compatibility, the `TODO(#N)` guard, the changelog
+  guards and the fragment check, the writing-style guard and the
+  conflict-marker guard), and on pull requests the `changelog-guard` job.
+  Each linter and guard is a step under `!cancelled()`, so one run reports
+  every finding. The `conclusion` job needs every other job and is the
+  single required status check on `main`.
+- `.github/workflows/pr-guards.yml`: on a label event of a pull request and
+  on the completion of its CI run, re-runs the changelog guard when the
+  `no-changelog` label changed after it ran and the label now moves its
+  verdict, so `conclusion` reports again in that run. It never waits for CI
+  and decides nothing a merge depends on by itself.
+- `.github/workflows/codeql.yml`: CodeQL over the `actions` language, on a
+  push to `main`, weekly, and on a pull request that changes a workflow;
+  never on a merge group. Advisory.
+- `.github/workflows/scorecard.yml`: OpenSSF Scorecard, published to the
+  OpenSSF API and to code scanning.
+- `.github/dependabot.yml`: the `github-actions` ecosystem, weekly, with a
+  seven-day cooldown.
+
+The tiers and lanes that join later, each with its own issue: the Rust tier
+(`cargo fmt`, `clippy` with and without `--all-features`, `nextest`,
+rustdoc at `-D warnings`, `cargo deny`) and the Rust CodeQL analysis with
+the Cargo workspace; SonarQube Cloud with the first Rust code; the release
+lane (signed tags, SBOMs, SLSA Build Level 3 provenance, images pushed by
+digest and scanned with OpenVEX judgements) with the first release; the
+pin-freshness and ratchet lanes with the pins and ratchets they read.
+
+## Workflow security (every workflow, no exceptions)
+
+- **Every `uses:` is pinned to a full commit SHA** with a trailing `# vX.Y.Z`
+  comment; Dependabot (`github-actions`) bumps them.
+- **`permissions: {}` at workflow level**, with the minimum granted per job.
+- **`persist-credentials: false`** on every `actions/checkout`.
+- **No `${{ }}` context interpolation inside `run:`:** pass context through
+  `env:`.
+- **A publishing lane restores no build cache.**
+
+Run `zizmor --min-severity=low .github/`, `actionlint` and `shellcheck
+--severity=style` by hand before pushing a workflow or script change. A
+finding is fixed, or carries a `# zizmor: ignore[audit]` or `# shellcheck
+disable=SCnnnn` with its reason on the line it names; no `.shellcheckrc`
+exists.
+
+## Supply chain
+
+- **A release is assembled as a draft and published last.** The fix for a bad
+  cut is a new patch version, never a retag: immutable releases freeze a
+  published release, and the `release-tags` ruleset stops a tag being moved
+  or deleted.
+- **Every tag is signed**, on the merge commit on `main`.
+- **Always `--locked`**, and `Cargo.lock` is committed, once the workspace
+  exists.
+- **The crates publish through Trusted Publishing** (OIDC, no long-lived
+  token), with a dry run on every pull request, once a crate is published.
+
+## Never
+
+- Never unpin a `uses:`, widen a job's permissions without cause, interpolate
+  context into `run:`, or restore a cache in a publishing lane.
+- Never weaken a gate to go green (`testing.md`); fix the cause.
+- **Never add AI or Claude attribution** to any commit, PR, or release text.
+
+## Official documentation (durable citations)
+
+- OWASP GitHub Actions Security Cheat Sheet:
+  <https://cheatsheetseries.owasp.org/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.html>
+- SLSA v1.0: <https://slsa.dev/spec/v1.0/>
+- OpenSSF Scorecard: <https://github.com/ossf/scorecard-action>
+- Trusted Publishing on crates.io: <https://crates.io/docs/trusted-publishing>
