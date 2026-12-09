@@ -11,7 +11,7 @@
 //! it as it was written. No specification governs this: our own design.
 
 use serde_json::value::RawValue;
-use sqlx::{AssertSqlSafe, PgConnection, PgPool};
+use sqlx::{AssertSqlSafe, PgConnection, PgPool, Postgres, Transaction};
 
 use crate::journal::{JournalError, JournalSigner, append};
 
@@ -76,6 +76,8 @@ pub struct Row {
     pub proposer: String,
     /// The approver's subject.
     pub approver: Option<String>,
+    /// The subject of the person who refused the proposal.
+    pub refuser: Option<String>,
     /// The journal sequence of the row's entry.
     pub journal_seq: i64,
 }
@@ -113,6 +115,8 @@ pub struct NewRow<'a> {
     pub proposer: &'a str,
     /// The approver's subject.
     pub approver: Option<&'a str>,
+    /// The subject of the person who refused the proposal.
+    pub refuser: Option<&'a str>,
 }
 
 /// A settings read or write that failed.
@@ -131,7 +135,7 @@ pub enum SettingsError {
 }
 
 const COLUMNS: &str = "id, setting_group, schema_version, value::text, state, replaces, proposal, \
-                       proposer, approver, journal_seq";
+                       proposer, approver, refuser, journal_seq";
 
 type RawRow = (
     i64,
@@ -142,6 +146,7 @@ type RawRow = (
     Option<i64>,
     Option<i64>,
     String,
+    Option<String>,
     Option<String>,
     i64,
 );
@@ -157,6 +162,7 @@ fn row(raw: RawRow) -> Result<Row, SettingsError> {
         proposal,
         proposer,
         approver,
+        refuser,
         journal_seq,
     ) = raw;
     Ok(Row {
@@ -169,6 +175,7 @@ fn row(raw: RawRow) -> Result<Row, SettingsError> {
         proposal,
         proposer,
         approver,
+        refuser,
         journal_seq,
     })
 }
@@ -238,10 +245,10 @@ pub async fn proposal_in(
 /// # Errors
 ///
 /// Returns [`SettingsError`] when the lock fails.
-pub async fn lock(tx: &mut PgConnection) -> Result<(), SettingsError> {
+pub async fn lock(tx: &mut Transaction<'_, Postgres>) -> Result<(), SettingsError> {
     sqlx::query("SELECT pg_advisory_xact_lock($1)")
         .bind(WRITE_LOCK)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     Ok(())
 }
@@ -257,7 +264,7 @@ const WRITE_LOCK: i64 = 0x4654_5345_5454_4e01;
 /// Returns [`SettingsError`] when the journal write or the insert fails;
 /// the caller's transaction then fails and nothing is stored.
 pub async fn insert(
-    tx: &mut PgConnection,
+    tx: &mut Transaction<'_, Postgres>,
     new: NewRow<'_>,
     entry: &RawValue,
     signer: &dyn JournalSigner,
@@ -275,13 +282,14 @@ pub async fn insert(
 ///
 /// Returns [`SettingsError`] when the insert fails.
 pub async fn insert_under(
-    tx: &mut PgConnection,
+    tx: &mut Transaction<'_, Postgres>,
     new: NewRow<'_>,
     seq: i64,
 ) -> Result<i64, SettingsError> {
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO setting (setting_group, schema_version, value, state, replaces, proposal, \
-         proposer, approver, journal_seq) VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8, $9) RETURNING id",
+         proposer, approver, refuser, journal_seq) \
+         VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8, $9, $10) RETURNING id",
     )
     .bind(new.group)
     .bind(new.schema_version)
@@ -291,13 +299,14 @@ pub async fn insert_under(
     .bind(new.proposal)
     .bind(new.proposer)
     .bind(new.approver)
+    .bind(new.refuser)
     .bind(seq)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await?;
     sqlx::query("SELECT pg_notify($1, $2)")
         .bind(CHANNEL)
         .bind(id.to_string())
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     Ok(id)
 }

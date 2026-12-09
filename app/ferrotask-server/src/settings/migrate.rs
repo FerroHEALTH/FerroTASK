@@ -13,12 +13,12 @@
 
 use ferrotask_store::journal::{JournalSigner, append};
 use ferrotask_store::settings::{
-    NewRow, SettingsError, State, current, insert, insert_under, lock,
+    NewRow, Row, SettingsError, State, current, current_in, insert, insert_under, lock,
 };
 use ferrotask_store::store::Store;
 use serde_json::value::RawValue;
 
-use crate::settings::{Group, SCHEMA_VERSION};
+use crate::settings::{Group, Refused, SCHEMA_VERSION, judge};
 
 /// The subject the migrations write as.
 pub const MIGRATE: &str = "ferrotask migrate";
@@ -81,6 +81,19 @@ pub enum MigrateError {
     /// A value could not be encoded.
     #[error("a settings migration could not be encoded")]
     Encode(#[from] serde_json::Error),
+    /// The store is in safe mode, or entered it because its cluster
+    /// identity changed.
+    #[error("the store is in safe mode; no settings migration is written")]
+    SafeMode,
+}
+
+impl MigrateError {
+    async fn refused(store: &Store, signer: &dyn JournalSigner, error: SettingsError) -> Self {
+        match judge(store, signer, error).await {
+            Refused::SafeMode => Self::SafeMode,
+            Refused::Other(error) => Self::Store(error),
+        }
+    }
 }
 
 /// Seeds every missing group and migrates every group to this build's
@@ -109,65 +122,172 @@ pub async fn run_to(
 ) -> Result<Report, MigrateError> {
     let mut report = Report::default();
     seed(store, signer, &mut report).await?;
-    let mut planned = Vec::new();
+    let planned = plan(store, migrations, target).await?;
+    report.migrated = apply(store, signer, &planned).await?;
+    Ok(report)
+}
+
+/// The migration of one group, planned from its current row.
+#[derive(Debug, Clone)]
+pub struct Planned {
+    group: Group,
+    replaces: i64,
+    from: i32,
+    to: i32,
+    value: String,
+}
+
+/// The migrations planned for every group behind the target.
+#[derive(Debug, Clone)]
+pub struct Plan<'a> {
+    migrations: &'a [Migration],
+    target: i32,
+    groups: Vec<Planned>,
+}
+
+impl Plan<'_> {
+    /// Returns the groups the plan migrates, in order.
+    #[must_use]
+    pub fn groups(&self) -> Vec<Group> {
+        self.groups.iter().map(|planned| planned.group).collect()
+    }
+}
+
+/// Plans the migration of every group behind `target` from its current
+/// row, writing nothing.
+///
+/// # Errors
+///
+/// Returns [`MigrateError::NoPath`] or [`MigrateError::Step`] for a group
+/// that cannot reach `target`, and [`MigrateError::Store`] when the read
+/// fails.
+pub async fn plan<'a>(
+    store: &Store,
+    migrations: &'a [Migration],
+    target: i32,
+) -> Result<Plan<'a>, MigrateError> {
+    let mut groups = Vec::new();
     for row in current(store.pool()).await? {
         let Some(group) = Group::named(&row.group) else {
             continue;
         };
-        if row.schema_version >= target {
-            continue;
+        if let Some(planned) = plan_group(group, &row, migrations, target)? {
+            groups.push(planned);
         }
-        let mut value = row.value.clone();
-        let mut version = row.schema_version;
-        while version < target {
-            let step = migrations
-                .iter()
-                .find(|m| m.group == group && m.from == version)
-                .ok_or(MigrateError::NoPath {
-                    group,
-                    from: version,
-                    to: target,
-                })?;
-            value = (step.step)(&value).map_err(|reason| MigrateError::Step {
+    }
+    Ok(Plan {
+        migrations,
+        target,
+        groups,
+    })
+}
+
+/// Plans `group` from its current row `row`, or nothing when the row is at
+/// `target` or later.
+fn plan_group(
+    group: Group,
+    row: &Row,
+    migrations: &[Migration],
+    target: i32,
+) -> Result<Option<Planned>, MigrateError> {
+    if row.schema_version >= target {
+        return Ok(None);
+    }
+    let mut value = row.value.clone();
+    let mut version = row.schema_version;
+    while version < target {
+        let step = migrations
+            .iter()
+            .find(|m| m.group == group && m.from == version)
+            .ok_or(MigrateError::NoPath {
                 group,
                 from: version,
-                reason,
+                to: target,
             })?;
-            version = step.to;
-        }
-        planned.push((group, row.id, row.schema_version, version, value));
+        value = (step.step)(&value).map_err(|reason| MigrateError::Step {
+            group,
+            from: version,
+            reason,
+        })?;
+        version = step.to;
     }
-    for (group, replaces, from, to, value) in planned {
-        let raw = RawValue::from_string(value)?;
+    Ok(Some(Planned {
+        group,
+        replaces: row.id,
+        from: row.schema_version,
+        to: version,
+        value,
+    }))
+}
+
+/// Writes `plan`, one transaction and one journal entry per group, and
+/// returns the groups migrated with the versions from and to.
+///
+/// Each group's transaction takes the settings write lock and reads the
+/// group's current row again. A row approved since the plan is planned
+/// again from that row, and a group another run already migrated is left
+/// as it is, so a migration never replaces any row but the current one.
+///
+/// # Errors
+///
+/// Returns [`MigrateError`] for a write the store refuses, or for a row
+/// approved since the plan that cannot reach the target; the groups
+/// committed before it stay committed.
+pub async fn apply(
+    store: &Store,
+    signer: &dyn JournalSigner,
+    plan: &Plan<'_>,
+) -> Result<Vec<(Group, i32, i32)>, MigrateError> {
+    let mut migrated = Vec::new();
+    for planned in &plan.groups {
+        let group = planned.group;
+        let mut tx = store.pool().begin().await.map_err(SettingsError::from)?;
+        lock(&mut tx).await?;
+        let Some(now) = current_in(&mut tx, group.name()).await? else {
+            continue;
+        };
+        let replanned;
+        let planned = if now.id == planned.replaces {
+            planned
+        } else if let Some(again) = plan_group(group, &now, plan.migrations, plan.target)? {
+            replanned = again;
+            &replanned
+        } else {
+            continue;
+        };
+        let raw = RawValue::from_string(planned.value.clone())?;
         let entry = RawValue::from_string(serde_json::to_string(&MigrationEntry {
             kind: "settings_migration",
             group: group.name(),
-            from,
-            to,
+            from: planned.from,
+            to: planned.to,
             value: &raw,
         })?)?;
-        let mut tx = store.pool().begin().await.map_err(SettingsError::from)?;
-        lock(&mut tx).await?;
-        insert(
+        let inserted = insert(
             &mut tx,
             NewRow {
                 group: group.name(),
-                schema_version: to,
+                schema_version: planned.to,
                 value: &raw,
                 state: State::Approved,
-                replaces: Some(replaces),
+                replaces: Some(planned.replaces),
                 proposal: None,
                 proposer: MIGRATE,
                 approver: Some(MIGRATE),
+                refuser: None,
             },
             &entry,
             signer,
         )
-        .await?;
+        .await;
+        if let Err(error) = inserted {
+            drop(tx);
+            return Err(MigrateError::refused(store, signer, error).await);
+        }
         tx.commit().await.map_err(SettingsError::from)?;
-        report.migrated.push((group, from, to));
+        migrated.push((group, planned.from, planned.to));
     }
-    Ok(report)
+    Ok(migrated)
 }
 
 #[derive(serde::Serialize)]
@@ -226,9 +346,13 @@ async fn seed(
             .map(|(group, raw)| (group.name(), raw.as_ref()))
             .collect(),
     })?)?;
-    let seq = append(&mut tx, signer, &entry)
-        .await
-        .map_err(SettingsError::from)?;
+    let seq = match append(&mut tx, signer, &entry).await {
+        Ok(seq) => seq,
+        Err(error) => {
+            drop(tx);
+            return Err(MigrateError::refused(store, signer, error.into()).await);
+        }
+    };
     for (group, raw) in &values {
         insert_under(
             &mut tx,
@@ -241,6 +365,7 @@ async fn seed(
                 proposal: None,
                 proposer: MIGRATE,
                 approver: Some(MIGRATE),
+                refuser: None,
             },
             seq,
         )

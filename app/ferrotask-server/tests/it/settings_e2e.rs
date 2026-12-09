@@ -14,7 +14,7 @@ use ferrohealth_openpgp_pq::key::Key;
 use ferrohealth_secret::secret_url::SecretUrl;
 use ferrotask_server::config::keys::JournalKey;
 use ferrotask_server::indicator::{SETTINGS, SNAPSHOTS, SettingsIndicator};
-use ferrotask_server::settings::migrate::{MIGRATE, Migration, run, run_to};
+use ferrotask_server::settings::migrate::{MIGRATE, Migration, apply, plan, run, run_to};
 use ferrotask_server::settings::rights::{Class, Person, Role};
 use ferrotask_server::settings::service::{Committed, Refusal, SettingsService};
 use ferrotask_server::settings::snapshot::{SettingsCache, Unavailable};
@@ -331,6 +331,144 @@ async fn a_proposal_is_withdrawn_by_its_proposer_or_refused() {
         version(&stores.application, Group::Cdr).await,
         "neither took effect"
     );
+}
+
+#[tokio::test]
+async fn a_refusal_names_its_refuser_in_the_row_and_the_signed_entry() {
+    if !admitted("a_refusal_names_its_refuser_in_the_row_and_the_signed_entry") {
+        return;
+    }
+    let stores = stores().await;
+    run(&stores.owner, journal().as_ref()).await.unwrap();
+    let service = service(&stores, false);
+    let seeded = version(&stores.application, Group::Cdr).await;
+    let Committed::Proposed { proposal } = service
+        .propose(
+            &admin("a1"),
+            Group::Cdr,
+            seeded,
+            r#"{"base_url":"https://cdr2.example/openehr/v1"}"#,
+        )
+        .await
+        .unwrap()
+    else {
+        panic!("a proposal");
+    };
+    service.refuse(&admin("a2"), proposal).await.unwrap();
+    let (proposer, approver, refuser, entry): (String, Option<String>, Option<String>, Vec<u8>) =
+        sqlx::query_as(
+            "SELECT s.proposer, s.approver, s.refuser, o.entry FROM setting s \
+             JOIN journal_outbox o ON o.seq = s.journal_seq WHERE s.state = 'refused'",
+        )
+        .fetch_one(stores.owner.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        ("a1", None, Some("a2")),
+        (proposer.as_str(), approver.as_deref(), refuser.as_deref()),
+        "the row names the refuser"
+    );
+    let frame = String::from_utf8(entry).unwrap();
+    assert!(
+        frame.contains(r#""refuser":"a2""#),
+        "the signed entry names the refuser"
+    );
+}
+
+#[tokio::test]
+async fn concurrent_proposals_on_one_version_take_one_and_refuse_the_rest() {
+    if !admitted("concurrent_proposals_on_one_version_take_one_and_refuse_the_rest") {
+        return;
+    }
+    let stores = stores().await;
+    run(&stores.owner, journal().as_ref()).await.unwrap();
+    let service = service(&stores, false);
+    let seeded = version(&stores.application, Group::Limits).await;
+    let racers: Vec<_> = (1..=6)
+        .map(|n| {
+            let service = service.clone();
+            tokio::spawn(async move {
+                service
+                    .propose(
+                        &admin("a1"),
+                        Group::Limits,
+                        seeded,
+                        &format!(r#"{{"per_cds_client":{n},"per_api_client":4}}"#),
+                    )
+                    .await
+            })
+        })
+        .collect();
+    let mut approved = Vec::new();
+    let mut stale = 0;
+    for racer in racers {
+        match racer.await.unwrap() {
+            Ok(Committed::Approved { version }) => approved.push(version),
+            Err(Refusal::Stale { current, .. }) => {
+                assert!(current > seeded, "names the winner's version");
+                stale += 1;
+            }
+            other => panic!("approved or stale, not {other:?}"),
+        }
+    }
+    assert_eq!(1, approved.len(), "one write takes the version");
+    assert_eq!(5, stale, "every other is stale");
+    let seqs: Vec<i64> = sqlx::query_scalar("SELECT seq FROM journal_outbox ORDER BY seq")
+        .fetch_all(stores.owner.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        vec![1, 2],
+        seqs,
+        "one entry each for the seed and the winner"
+    );
+}
+
+#[tokio::test]
+async fn a_changed_cluster_identity_refuses_the_change_and_enters_safe_mode() {
+    if !admitted("a_changed_cluster_identity_refuses_the_change_and_enters_safe_mode") {
+        return;
+    }
+    let stores = stores().await;
+    run(&stores.owner, journal().as_ref()).await.unwrap();
+    sqlx::query(
+        "UPDATE journal_head SET cluster_system_identifier = cluster_system_identifier + 1",
+    )
+    .execute(stores.owner.pool())
+    .await
+    .unwrap();
+    let service = service(&stores, false);
+    let seeded = version(&stores.application, Group::Limits).await;
+    let refused = service
+        .propose(
+            &admin("a1"),
+            Group::Limits,
+            seeded,
+            r#"{"per_cds_client":4,"per_api_client":4}"#,
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(refused, Refusal::SafeMode), "{refused:?}");
+    assert_eq!(
+        1,
+        count(&stores.owner, "safe_mode").await,
+        "safe mode entered"
+    );
+    assert_eq!(11, count(&stores.owner, "setting").await, "no settings row");
+    let again = service
+        .propose(
+            &admin("a1"),
+            Group::Limits,
+            seeded,
+            r#"{"per_cds_client":4,"per_api_client":4}"#,
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(again, Refusal::SafeMode),
+        "still refused: {again:?}"
+    );
+    assert_eq!(1, count(&stores.owner, "safe_mode").await, "entered once");
 }
 
 #[tokio::test]
@@ -689,6 +827,83 @@ async fn an_unknown_schema_version_is_refused_and_named_in_the_health_document()
         outcome.detail().unwrap().contains("schema version 2"),
         "{:?}",
         outcome.detail()
+    );
+}
+
+#[tokio::test]
+async fn a_row_approved_after_the_plan_is_migrated_and_never_overwritten() {
+    if !admitted("a_row_approved_after_the_plan_is_migrated_and_never_overwritten") {
+        return;
+    }
+    let stores = stores().await;
+    run(&stores.owner, journal().as_ref()).await.unwrap();
+    let fixture: Vec<Migration> = Group::ALL
+        .into_iter()
+        .map(|group| Migration {
+            group,
+            from: SCHEMA_VERSION,
+            to: SCHEMA_VERSION + 1,
+            step: if group == Group::Limits {
+                limits_v2
+            } else {
+                unchanged
+            },
+        })
+        .collect();
+    let planned = plan(&stores.owner, &fixture, SCHEMA_VERSION + 1)
+        .await
+        .unwrap();
+    assert_eq!(
+        Group::ALL.len(),
+        planned.groups().len(),
+        "every group is behind"
+    );
+    let seeded = version(&stores.application, Group::Limits).await;
+    let Committed::Approved { version: between } = service(&stores, false)
+        .propose(
+            &admin("a1"),
+            Group::Limits,
+            seeded,
+            r#"{"per_cds_client":3,"per_api_client":3}"#,
+        )
+        .await
+        .unwrap()
+    else {
+        panic!("at once");
+    };
+    let migrated = apply(&stores.owner, journal().as_ref(), &planned)
+        .await
+        .unwrap();
+    assert_eq!(
+        Group::ALL.len(),
+        migrated.len(),
+        "every group migrated once"
+    );
+    let (replaces, value): (i64, String) = sqlx::query_as(
+        "SELECT replaces, value::text FROM setting WHERE setting_group = 'limits' ORDER BY id DESC LIMIT 1",
+    )
+    .fetch_one(stores.owner.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        between, replaces,
+        "the migration replaces the row approved in between"
+    );
+    assert!(
+        value.contains(r#""per_cds_client_v2": 3"#),
+        "migrated from that row's value: {value}"
+    );
+    let rerun = apply(&stores.owner, journal().as_ref(), &planned)
+        .await
+        .unwrap();
+    assert!(
+        rerun.is_empty(),
+        "a second run of the plan migrates nothing"
+    );
+    assert_eq!(
+        1 + 1 + 11,
+        count(&stores.owner, "journal_outbox").await,
+        "the seed, the change and one migration per group"
     );
 }
 

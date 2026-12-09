@@ -86,26 +86,19 @@ impl Store {
         &self.pool
     }
 
-    /// Reads which migrations of this build the store's owner has applied.
+    /// Reads how the migrations the store's owner applied stand against
+    /// this build's.
     ///
     /// # Errors
     ///
     /// [`StoreError::Connect`] when no session opens or the read fails.
     pub async fn schema(&self) -> Result<Schema, StoreError> {
-        let applied: Vec<i64> =
-            sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success")
+        let applied: Vec<(i64, Vec<u8>)> =
+            sqlx::query_as("SELECT version, checksum FROM _sqlx_migrations WHERE success")
                 .fetch_all(&self.pool)
                 .await
                 .map_err(StoreError::Connect)?;
-        let missing = MIGRATOR
-            .iter()
-            .filter(|migration| !applied.contains(&migration.version))
-            .count();
-        Ok(if missing == 0 {
-            Schema::Current
-        } else {
-            Schema::Behind { missing }
-        })
+        Ok(Schema::judge(&applied))
     }
 
     /// Closes every session of the pool.
@@ -117,7 +110,8 @@ impl Store {
 /// How the store's schema stands against the migrations of this build.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Schema {
-    /// Every migration of this build is applied.
+    /// Every migration of this build is applied, as this build carries it,
+    /// and no other.
     Current,
     /// Some migrations of this build are not applied yet; `ferrotask migrate`
     /// applies them under the owner's credential.
@@ -125,6 +119,58 @@ pub enum Schema {
         /// How many are missing.
         missing: usize,
     },
+    /// The store holds migrations this build does not carry: a later build
+    /// migrated it.
+    Ahead {
+        /// How many this build does not know.
+        unknown: usize,
+    },
+    /// An applied migration differs from the one this build carries.
+    Changed {
+        /// How many differ.
+        changed: usize,
+    },
+}
+
+impl Schema {
+    /// Judges the `applied` versions and checksums against [`MIGRATOR`]: a
+    /// changed migration first, then an unknown one, then a missing one.
+    fn judge(applied: &[(i64, Vec<u8>)]) -> Self {
+        let changed = applied
+            .iter()
+            .filter(|(version, checksum)| {
+                MIGRATOR.iter().any(|migration| {
+                    migration.version == *version
+                        && migration.checksum.as_ref() != checksum.as_slice()
+                })
+            })
+            .count();
+        let unknown = applied
+            .iter()
+            .filter(|(version, _)| {
+                !MIGRATOR
+                    .iter()
+                    .any(|migration| migration.version == *version)
+            })
+            .count();
+        let missing = MIGRATOR
+            .iter()
+            .filter(|migration| {
+                !applied
+                    .iter()
+                    .any(|(version, _)| *version == migration.version)
+            })
+            .count();
+        if changed > 0 {
+            Self::Changed { changed }
+        } else if unknown > 0 {
+            Self::Ahead { unknown }
+        } else if missing > 0 {
+            Self::Behind { missing }
+        } else {
+            Self::Current
+        }
+    }
 }
 
 /// Applies every pending migration over one owner session, under the
@@ -163,4 +209,43 @@ async fn verify_session(connection: &mut PgConnection) -> Result<(), sqlx::Error
 /// Carries a refused session as the driver's TLS error.
 fn refused(refusal: SessionRefusal) -> sqlx::Error {
     sqlx::Error::Tls(Box::new(refusal))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MIGRATOR, Schema};
+
+    fn applied() -> Vec<(i64, Vec<u8>)> {
+        MIGRATOR
+            .iter()
+            .map(|migration| (migration.version, migration.checksum.to_vec()))
+            .collect()
+    }
+
+    #[test]
+    fn every_migration_as_carried_is_current() {
+        assert_eq!(Schema::Current, Schema::judge(&applied()));
+    }
+
+    #[test]
+    fn a_missing_migration_is_behind() {
+        let mut applied = applied();
+        applied.pop();
+        assert_eq!(Schema::Behind { missing: 1 }, Schema::judge(&applied));
+    }
+
+    #[test]
+    fn a_migration_this_build_does_not_carry_is_ahead() {
+        let mut applied = applied();
+        applied.push((99_999, vec![0; 48]));
+        assert_eq!(Schema::Ahead { unknown: 1 }, Schema::judge(&applied));
+    }
+
+    #[test]
+    fn a_changed_checksum_is_changed_even_when_behind() {
+        let mut applied = applied();
+        applied.pop();
+        applied[0].1 = vec![0; 48];
+        assert_eq!(Schema::Changed { changed: 1 }, Schema::judge(&applied));
+    }
 }
