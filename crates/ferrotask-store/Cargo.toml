@@ -22,6 +22,8 @@ sqlx = { workspace = true, features = ["macros", "migrate", "tls-rustls-aws-lc-r
 thiserror.workspace = true
 
 [dev-dependencies]
+ferrohealth-openpgp-pq.workspace = true
+pgp.workspace = true
 ferrotask-testkit = { path = "../../tools/ferrotask-testkit" }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 

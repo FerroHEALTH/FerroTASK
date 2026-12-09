@@ -76,6 +76,12 @@ jiff = { version = "1.1.1", default-features = false, features = ["std"] }
 hmac = "0.13.0"
 sha2 = "0.11.3"
 zeroize = "1.9.2"
+# The RFC 9980 ML-DSA-65+Ed25519 OpenPGP signatures of the anchors,
+# checkpoints, restore epochs and journal entries (docs/architecture.md
+# section 26), pinned exactly, with the rPGP line its public API names.
+# Verified against crates.io on 2026-12-09.
+ferrohealth-openpgp-pq = { version = "=0.1.0", default-features = false }
+pgp = { version = "0.21.1", default-features = false }
 # The RM types GDL2 values carry, at the pin of docs/VERSIONS.md. Verified
 # against crates.io on 2026-12-09.
 openehr-rm = "0.8.1"
@@ -84,6 +90,10 @@ openehr-rm = "0.8.1"
 # crates.io on 2026-12-09.
 ferrobridge-fhirpath = { version = "0.11.0", default-features = false }
 rust_decimal = { version = "1.43.0", default-features = false, features = ["std"] }
+# The post-quantum suite's TLS 1.3 handshakes with the store's PostgreSQL
+# (docs/architecture.md section 26.3), over the aws-lc-rs provider every
+# client of the server takes. Verified against crates.io on 2026-12-09.
+rustls = { version = "0.23.48", default-features = false, features = ["std", "aws_lc_rs"] }
 # The testkit's clock sidecars. Verified against crates.io on 2026-12-09.
 toml = { version = "1.2.3", default-features = false, features = ["std", "parse", "serde"] }
 tokio = { version = "1.54.1", default-features = false }

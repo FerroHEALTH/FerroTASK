@@ -2,12 +2,21 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The suite's harness: the gate, the started and migrated PostgreSQL, a
-//! login role per group role, and the refusal codes.
+//! login role per group role, the refusal codes, and a composite
+//! `OpenPGP` signature to store.
 
+use std::fmt::Write as _;
+use std::sync::OnceLock;
+
+use ferrohealth_openpgp_pq::certificate::Certificate;
+use ferrohealth_openpgp_pq::encoding::{Encoding, encode};
+use ferrohealth_openpgp_pq::key::Key;
+use ferrohealth_openpgp_pq::mode::Mode;
 use ferrohealth_secret::secret_url::SecretUrl;
 use ferrotask_store::store::{Store, migrate};
 use ferrotask_store::transport::StoreOptions;
 use ferrotask_testkit::containers::{E2E_GATE, E2E_GATE_VALUE, Postgres, e2e_enabled, postgres};
+use pgp::types::Password;
 use sqlx::AssertSqlSafe;
 use sqlx::postgres::PgQueryResult;
 
@@ -82,4 +91,67 @@ pub(crate) fn constraint(error: &sqlx::Error) -> String {
         .and_then(|error| error.constraint())
         .unwrap()
         .to_owned()
+}
+
+/// What the signed records' tests sign.
+pub(crate) const SIGNED: &[u8] = b"an anchor over one segment";
+
+/// An RFC 9980 ML-DSA-65+Ed25519 signature over [`SIGNED`], as the store
+/// holds it.
+#[derive(Debug)]
+pub(crate) struct Signed {
+    /// The signing key's certificate.
+    pub(crate) certificate: Certificate,
+    /// The key's v6 fingerprint.
+    pub(crate) fingerprint: Vec<u8>,
+    /// The binary signature packet.
+    pub(crate) packet: Vec<u8>,
+}
+
+impl Signed {
+    fn new() -> Self {
+        let key = Key::generate(&["FerroTASK anchor key <anchor@ferrotask.invalid>"]).unwrap();
+        let signature = key
+            .unlock(&Password::empty())
+            .unwrap()
+            .sign(SIGNED, Mode::Binary)
+            .unwrap();
+        Self {
+            certificate: key.certificate().clone(),
+            fingerprint: key.fingerprint().as_bytes().to_vec(),
+            packet: encode(&[signature], Encoding::Binary).unwrap(),
+        }
+    }
+
+    /// The SQL literal of the fingerprint.
+    pub(crate) fn key_id(&self) -> String {
+        bytea(&self.fingerprint)
+    }
+
+    /// The SQL literal of the signature packet.
+    pub(crate) fn signature(&self) -> String {
+        bytea(&self.packet)
+    }
+}
+
+/// The signature every case stores, made once per test binary.
+pub(crate) fn signed() -> &'static Signed {
+    static SIGNED_ONCE: OnceLock<Signed> = OnceLock::new();
+    SIGNED_ONCE.get_or_init(Signed::new)
+}
+
+/// A second key's signature, whose fingerprint is not the first's.
+pub(crate) fn signed_by_another_key() -> &'static Signed {
+    static SIGNED_ONCE: OnceLock<Signed> = OnceLock::new();
+    SIGNED_ONCE.get_or_init(Signed::new)
+}
+
+/// The SQL literal of `bytes`.
+pub(crate) fn bytea(bytes: &[u8]) -> String {
+    let mut literal = String::from("decode('");
+    for byte in bytes {
+        write!(literal, "{byte:02x}").unwrap();
+    }
+    literal.push_str("', 'hex')");
+    literal
 }

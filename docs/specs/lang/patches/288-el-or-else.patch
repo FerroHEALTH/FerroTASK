@@ -1,0 +1,16 @@
+Issue: #288
+Attribution: the text is (c) openEHR Foundation, licensed under CC BY-ND 3.0
+(https://creativecommons.org/licenses/by-nd/3.0/). This patch is a FerroTASK
+correction applied only to an unpublished build copy; it is not an openEHR
+publication.
+
+--- a/docs/EL.html
++++ b/docs/EL.html
+@@ -1288 +1288 @@
+-<pre class="pygments highlight"><code data-lang="kotlin"><span></span>    not ∃ test_result or else test_result.data.events[1].data.value &gt; 6.5</code></pre>
++<pre class="pygments highlight"><code data-lang="kotlin"><span></span>    not ∃ test_result or test_result.data.events[1].data.value &gt; 6.5</code></pre>
+--- a/docs/EL/master04-terminal_entities.adoc
++++ b/docs/EL/master04-terminal_entities.adoc
+@@ -274 +274 @@
+-    not ∃ test_result or else test_result.data.events[1].data.value > 6.5
++    not ∃ test_result or test_result.data.events[1].data.value > 6.5

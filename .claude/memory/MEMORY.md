@@ -58,6 +58,10 @@ Every learning is a tracked file here with an index line below
   or test that our design can't handle is a design finding (draft model or
   code), never something to work around in a fixture or probe (owner,
   2026-11-14)
+- [Lessons from the family](lessons-from-the-family.md): Each problem the
+  other FerroHEALTH products ran into, in one line with its source, and the
+  hook, guard or rule that now keeps FerroTASK from repeating it (owner,
+  2026-12-09)
 - [Lean comments no history](lean-comments-no-history.md): comments are rare,
   short and describe only the code as it is; never history, old figures or the
   former design; a changed comment is rewritten whole (owner hard rule
@@ -167,13 +171,14 @@ Every learning is a tracked file here with an index line below
 - [FerroSMART v1 not yet](ferrosmart-v1-not-yet.md): Do not start work on
   FerroSMART's ferrosmart-v1.0.0 milestone until the owner says so
 - [FerroTASK owner decisions](ferrotask-owner-decisions.md): decisions 1 to
-  15 and 17 of 2026-12-09 (generic engine, no AI, hosting, BUSL-1.1, examples, a
+  17 of 2026-12-09 (generic engine, no AI, hosting, BUSL-1.1, examples, a
   console with no patient data, the full automation policy, spec defects
   implemented properly, no consultation reply, spec patches applied at build
   time and kept in-house, TP and GDL2 models generated from FerroHEALTH BMMs
   in FerroEHR, example licences by the industry standard, issues labelled `errata` as
   the one record with no errata or profile file and patches named by
-  issue) plus no fork
+  issue), 16 (a small bootstrap TOML file, every operational setting a
+  runtime setting in the store) plus no fork
   before the TP licence outcome, the architecture review gate, reuse of
   family crates and post-quantum safe from the start (17)
 - [FerroUI in scope for components](ferroui-in-scope-for-components.md):

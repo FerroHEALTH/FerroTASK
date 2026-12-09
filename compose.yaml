@@ -48,8 +48,11 @@
 # without TLS (the postgres-hba config), and every client verifies its
 # certificate and its name under sslmode=verify-full with the development CA
 # as sslrootcert: the URLs in the secrets name both, and the server refuses
-# any other sslmode. For a deployment, give the URLs your own PostgreSQL's
-# name and root.
+# any other sslmode. Its key exchange offers the hybrid X25519MLKEM768 first
+# (ssl_groups; RFC 10024), which the image's OpenSSL 3.5 provides; PostgreSQL's
+# default, X25519:prime256v1, would agree on X25519 alone. For a deployment,
+# give the URLs your own PostgreSQL's name and root, and set the same
+# ssl_groups on your server with OpenSSL 3.5 or later (docs/post-quantum.md).
 #
 # PORTS. The published port binds the loopback interface by default. A
 # published port is DNAT'd ahead of the host firewall's own chains, so a port on
@@ -100,6 +103,8 @@ services:
       - ssl=on
       - -c
       - ssl_min_protocol_version=TLSv1.3
+      - -c
+      - ssl_groups=X25519MLKEM768:X25519:prime256v1
       - -c
       - ssl_cert_file=/etc/postgres-tls/server.pem
       - -c

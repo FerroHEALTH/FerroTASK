@@ -1,0 +1,69 @@
+Issue: #290
+Attribution: the text is (c) openEHR Foundation, licensed under CC BY-ND 3.0
+(https://creativecommons.org/licenses/by-nd/3.0/). This patch is a FerroTASK
+correction applied only to an unpublished build copy; it is not an openEHR
+publication.
+
+--- a/docs/EL.html
++++ b/docs/EL.html
+@@ -1040,2 +1040,2 @@
+-<span class="tok-w">    </span><span class="tok-n">employees</span><span class="tok-o">[</span><span class="tok-m">1</span><span class="tok-o">]</span><span class="tok-p">.</span><span class="tok-na">name</span><span class="tok-p">.</span><span class="tok-na">first_name</span>
+-<span class="tok-w">    </span><span class="tok-n">blood_pressure</span><span class="tok-p">.</span><span class="tok-na">history</span><span class="tok-p">.</span><span class="tok-na">events</span><span class="tok-o">[</span><span class="tok-m">3</span><span class="tok-o">]</span><span class="tok-p">.</span><span class="tok-na">data</span><span class="tok-p">.</span><span class="tok-na">data</span><span class="tok-p">.</span><span class="tok-na">systolic</span>
++    employees.item (1).name.first_name
++    blood_pressure.history.events.item (3).data.data.systolic
+@@ -1111 +1111 @@
+-<p>Access to members of instances of a container type may be achieved by normal functional means (typically functions like <code>Array&lt;T&gt;.get()</code> or <code>List&lt;T&gt;.item()</code>), and also via the <code>[]</code> operator, which is an alias for such functions defined on the relevant types, as follows.</p>
++<p>Access to members of instances of a container type is achieved by functional means, through the functions defined on the relevant types, as follows.</p>
+@@ -1128 +1128 @@
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>[i]</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>a.item (i)</code></p></td>
+@@ -1133 +1133 @@
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>[i]</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>l.item (i)</code></p></td>
+@@ -1138 +1138 @@
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>[k]</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>m.item (k)</code></p></td>
+@@ -1214 +1214 @@
+-<p>In the above, the variable <code>old_spanish_books</code> is of type <code>List&lt;Book&gt;</code>, and in general may contain more than one item (as well as be empty). To obtain the first book in the list, the standard array reference syntax may be used, i.e. <code>old_spanish_books[1]</code>. By extension, the following is also legal:</p>
++<p>In the above, the variable <code>old_spanish_books</code> is of type <code>List&lt;Book&gt;</code>, and in general may contain more than one item (as well as be empty). To obtain the first book in the list, the function <code>item</code> may be used, i.e. <code>old_spanish_books.item (1)</code>. By extension, the following is also legal:</p>
+@@ -1220 +1220 @@
+-    book_list [title.contains("Quixote") OR pub_date &lt; P1650Y AND country = #iso639::es][1] || safe if it is known that there is at least one</code></pre>
++    book_list [title.contains("Quixote") OR pub_date &lt; P1650Y AND country = #iso639::es].item (1) || safe if it is known that there is at least one</code></pre>
+@@ -1236 +1236 @@
+-<pre class="pygments highlight"><code data-lang="kotlin"><span></span><span class="tok-w">    </span><span class="tok-n">book_list</span><span class="tok-w"> </span><span class="tok-o">[</span><span class="tok-n">title</span><span class="tok-p">.</span><span class="tok-na">contains</span><span class="tok-p">(</span><span class="tok-s">&quot;Quixote&quot;</span><span class="tok-p">)</span><span class="tok-o">][</span><span class="tok-m">1</span><span class="tok-o">]</span><span class="tok-p">.</span><span class="tok-na">pub_date</span><span class="tok-p">.</span><span class="tok-na">year</span></code></pre>
++<pre class="pygments highlight"><code data-lang="kotlin"><span></span>    book_list [title.contains("Quixote")].item (1).pub_date.year</code></pre>
+@@ -1288 +1288 @@
+-<pre class="pygments highlight"><code data-lang="kotlin"><span></span>    not ∃ test_result or test_result.data.events[1].data.value &gt; 6.5</code></pre>
++<pre class="pygments highlight"><code data-lang="kotlin"><span></span>    not ∃ test_result or test_result.data.events.item (1).data.value &gt; 6.5</code></pre>
+--- a/docs/EL/master04-terminal_entities.adoc
++++ b/docs/EL/master04-terminal_entities.adoc
+@@ -108,2 +108,2 @@
+-    employees[1].name.first_name
+-    blood_pressure.history.events[3].data.data.systolic
++    employees.item (1).name.first_name
++    blood_pressure.history.events.item (3).data.data.systolic
+@@ -164 +164 @@
+-Access to members of instances of a container type may be achieved by normal functional means (typically functions like `Array<T>.get()` or `List<T>.item()`), and also via the `[]` operator, which is an alias for such functions defined on the relevant types, as follows.
++Access to members of instances of a container type is achieved by functional means, through the functions defined on the relevant types, as follows.
+@@ -168 +168 @@
+-|Operator        |Function   	                              |Meaning
++|Call            |Function   	                              |Meaning
+@@ -170,3 +170,3 @@
+-|`[i]`            |`Array<T>.item(i: Integer): T`             |i-th element of an array; 1-based
+-|`[i]`            |`List<T>.item(i: Integer): T`              |i-th element of a list; 1-based
+-|`[k]`            |`Map<K,V>.item(k: K): V`                   |element at key k of a Map
++|`a.item (i)`     |`Array<T>.item(i: Integer): T`             |i-th element of an array; 1-based
++|`l.item (i)`     |`List<T>.item(i: Integer): T`              |i-th element of a list; 1-based
++|`m.item (k)`     |`Map<K,V>.item(k: K): V`                   |element at key k of a Map
+@@ -224 +224 @@
+-In the above, the variable `old_spanish_books` is of type `List<Book>`, and in general may contain more than one item (as well as be empty). To obtain the first book in the list, the standard array reference syntax may be used, i.e. `old_spanish_books[1]`. By extension, the following is also legal:
++In the above, the variable `old_spanish_books` is of type `List<Book>`, and in general may contain more than one item (as well as be empty). To obtain the first book in the list, the function `item` may be used, i.e. `old_spanish_books.item (1)`. By extension, the following is also legal:
+@@ -230 +230 @@
+-    book_list [title.contains("Quixote") OR pub_date < P1650Y AND country = #iso639::es][1] || safe if it is known that there is at least one
++    book_list [title.contains("Quixote") OR pub_date < P1650Y AND country = #iso639::es].item (1) || safe if it is known that there is at least one
+@@ -244 +244 @@
+-    book_list [title.contains("Quixote")][1].pub_date.year
++    book_list [title.contains("Quixote")].item (1).pub_date.year
+@@ -274 +274 @@
+-    not ∃ test_result or test_result.data.events[1].data.value > 6.5
++    not ∃ test_result or test_result.data.events.item (1).data.value > 6.5

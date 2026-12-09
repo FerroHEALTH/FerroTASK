@@ -91,6 +91,9 @@ classify() {
     scripts/checks/errata.sh | scripts/checks/vex-coverage.sh) echo inert ;;
     scripts/checks/vex-advisories.sh | scripts/checks/vex-reachability.sh) echo inert ;;
     scripts/checks/advisory-exceptions.sh) echo inert ;;
+    scripts/checks/test-timing.sh | scripts/checks/one-form.sh) echo inert ;;
+    scripts/checks/generated-files.sh | scripts/checks/generated.list) echo inert ;;
+    scripts/checks/design-record.sh | scripts/checks/ci-gates.sh) echo inert ;;
     # The badge gate and the badges and pass lists it holds; a corpus test
     # that reads a pass list names it here when it lands.
     scripts/checks/conformance.sh | conformance/*) echo inert ;;

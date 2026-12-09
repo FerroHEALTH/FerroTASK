@@ -46,6 +46,7 @@ Docs joins when ferrotask.eu/docs is live (#92).
 **Security and compliance**<br>
 [![EHDS](https://img.shields.io/badge/EHDS-design%20record-blue?logo=europeanunion&labelColor=003399&logoColor=FFCC00)](docs/architecture.md#133-ehds)
 [![CRA](https://img.shields.io/badge/CRA-design%20record-blue?logo=europeanunion&labelColor=003399&logoColor=FFCC00)](docs/architecture.md#136-cra-and-the-dutch-standards)
+[![Post-quantum safe uses](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fpost-quantum.json)](docs/post-quantum.md)
 <!-- badges:end -->
 
 </div>
@@ -71,7 +72,8 @@ record of its own.
 FerroTASK is being designed. This repository holds its licence, its brand,
 its tracker, the specification texts it implements, and a Cargo workspace
 with the family lint set, the execution store's PostgreSQL schema
-(tables, database roles and verified TLS 1.3) and the `ferrotask` binary's
+(tables, database roles, verified TLS 1.3, and the post-quantum
+OpenPGP signature and algorithm-id checks) and the `ferrotask` binary's
 shape (`serve` with its health routes, `config check`, `healthcheck` and
 `migrate`), the engine's clock port and the terminology port that answers
 a GDL2 `is_a` through a FHIR terminology server, and no evaluator or
