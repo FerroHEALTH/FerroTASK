@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The server's integration suite: the configuration's refusals, the
-//! `ferrotask` binary served, probed and stopped, and, behind
+//! `ferrotask` binary served, probed and stopped, the terminology adapter
+//! against a stubbed terminology server, and, behind
 //! `FERROTASK_E2E=1`, `migrate` and `serve` against PostgreSQL 19.
 //!
 //! The modules carry `#[cfg(test)]`, which an integration test always has, so
@@ -16,3 +17,5 @@ mod e2e;
 mod run;
 #[cfg(test)]
 mod support;
+#[cfg(test)]
+mod terminology;

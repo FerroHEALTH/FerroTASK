@@ -21,10 +21,12 @@ FerroTASK in prose, `ferrotask` in identifiers. Its site is `ferrotask.eu`.
 FerroTASK is in its design phase. The repository holds the licence, the
 brand, the tracker, this working discipline, the CI tier that needs no
 Rust, the vendored specification texts and example corpora, and the Cargo
-workspace with the family lint set, a `ferrotask-engine` that holds only
-its clock port, the execution store's schema in `ferrotask-store`, the
-`ferrotask` binary's shape in `ferrotask-server` and the `ferrotask-testkit`
-with its container gate and clock sidecars. There is no evaluator yet.
+workspace with the family lint set, a `ferrotask-engine` that holds its
+clock and terminology ports, the execution store's schema in
+`ferrotask-store`, the `ferrotask` binary's shape in `ferrotask-server` with
+the terminology adapter, and the `ferrotask-testkit` with its container
+gate, clock sidecars and fixture terminology adapter. There is no evaluator
+yet.
 
 - **`docs/architecture.md` is the design of record. Read it first.** It is
   the output of the research pass of 2026-12-09 (issue #16), amended by
@@ -66,8 +68,14 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   toolchain of `docs/VERSIONS.md`; `clippy.toml` with the test scoping and
   the banned APIs; `deny.toml`, the advisory, licence, ban and source gate;
   and `Cargo.lock`. Its members are `crates/ferrotask-engine`, the engine
-  core with no I/O, holding its crates.io name at 0.0.0 and so far only
-  the clock port (`clock`), the one source of time an evaluation reads,
+  core with no I/O, holding its crates.io name at 0.0.0, with the clock
+  port (`clock`), the one source of time an evaluation reads, and the
+  terminology port (`terminology`): the versioned mapping from openEHR
+  terminology ids to FHIR systems with the shipped defaults, the load-time
+  classification of every reached binding with the value set check, and
+  the `is_a` answers with unknown for another terminology or an unmapped
+  id and a typed failure for a failed call (its `boundary` test holds the
+  core to no runtime, database or HTTP crate),
   `crates/ferrotask-store`, `app/ferrotask-server` and
   `tools/ferrotask-testkit`. Every other crate of section 15 joins through
   its own issue.
@@ -82,7 +90,10 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `healthcheck` subcommands. `migrate` applies the store's migrations under
   the schema owner's credential (`store.owner_url_file`); `serve` connects
   as the application role only and reports the store not ready until every
-  migration of its build is applied. The API routes join with their issues,
+  migration of its build is applied. `[terminology]` configures the
+  mapping's entries, its version and the translation switch, and
+  `terminology` is the terminology port's adapter over FerroBRIDGE's
+  `ferrobridge-term`. The API routes join with their issues,
   and the FerroPULSE report with #181.
 - `crates/ferrotask-store`: the execution store of `docs/architecture.md`
   section 8 on PostgreSQL 19, never published. `transport` accepts only a
@@ -104,8 +115,10 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   certificate authority made per run (`tls`). `clock` reads the clock
   sidecar of each corpus case under `conformance/<corpus>/clock/`, the
   instant and IANA zone the case runs at, with a fixed default and never
-  the wall clock. The fixture CDR adapter and the corpus runners join it
-  with their issues.
+  the wall clock. `terminology` is the fixture terminology adapter, the
+  engine's terminology port over tables a test states, logging every call,
+  so an evaluation test needs no server. The fixture CDR adapter and the
+  corpus runners join it with their issues.
 - `README.md` and the community set: `CONTRIBUTING.md`, `SECURITY.md`,
   `SUPPORT.md`, `CODE_OF_CONDUCT.md`, `GOVERNANCE.md`, `MAINTAINERS.md`,
   with `LICENSE` and `NOTICE`.

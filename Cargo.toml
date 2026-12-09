@@ -41,6 +41,7 @@ ferrohealth-secret = "0.2.2"
 axum = { version = "0.8.9", default-features = false, features = ["tokio", "http1"] }
 clap = { version = "4.6.10", features = ["derive"] }
 serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 tracing = "0.1.44"
 # The family crates the server is built on (docs/architecture.md section
 # 24.2), at the pins of docs/VERSIONS.md. Verified against crates.io on
@@ -54,6 +55,14 @@ ferrohealth-telemetry = { version = "0.6.3", default-features = false }
 # 2026-12-09.
 rustix = { version = "1.1.6", default-features = false, features = ["std", "process"] }
 tempfile = "3.27.0"
+# FerroBRIDGE's FHIR terminology client, the terminology port's adapter
+# (docs/architecture.md section 24.4), FHIR R4 only, at the pin of
+# docs/VERSIONS.md. Verified against crates.io on 2026-12-09.
+ferrobridge-term = { version = "0.34.1", default-features = false, features = ["client", "r4"] }
+# The terminology adapter's suite stubs the FHIR terminology server, and
+# names its base URL. Verified against crates.io on 2026-12-09.
+url = "2.5.9"
+wiremock = "0.6.5"
 # The containers the testkit starts behind the end-to-end gate.
 testcontainers = "0.28.0"
 thiserror = "2.0.21"

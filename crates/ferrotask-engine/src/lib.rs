@@ -4,12 +4,15 @@
 //! The FerroTASK engine core.
 //!
 //! The core does no I/O and reads no clock of its own: every source of time
-//! and data is a port the caller injects. [`clock`] is the clock port.
+//! and data is a port the caller injects. [`clock`] is the clock port and
+//! [`terminology`] the terminology port with the rules that turn a GDL2
+//! `is_a` into a terminology call.
 //!
 //! This crate is planned to hold the GDL2 evaluator, the Task Planning
 //! materialiser and executor, the transition table, the automation policy,
-//! decision records as values, and the port traits for the CDR and the
-//! terminology server; each joins with the issue that builds it. It depends
-//! on no async runtime, database client or HTTP crate.
+//! decision records as values, and the CDR port; each joins with the issue
+//! that builds it. It depends on no async runtime, database client or HTTP
+//! crate.
 
 pub mod clock;
+pub mod terminology;

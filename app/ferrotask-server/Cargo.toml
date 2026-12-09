@@ -39,13 +39,20 @@ ferrohealth-health = { workspace = true, features = ["registry"] }
 ferrohealth-server = { workspace = true, features = ["otlp"] }
 # The [telemetry] section, the console and the request log with its metrics.
 ferrohealth-telemetry = { workspace = true, features = ["axum", "otlp"] }
+ferrotask-engine = { path = "../../crates/ferrotask-engine" }
 ferrotask-store = { path = "../../crates/ferrotask-store" }
+# The terminology port's adapter: CodeSystem/$subsumes, ValueSet/$validate-code,
+# ValueSet/$expand and ConceptMap/$translate.
+ferrobridge-term.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "macros", "signal", "time"] }
 tracing.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
+url.workspace = true
+wiremock.workspace = true
 ferrotask-testkit = { path = "../../tools/ferrotask-testkit" }
 rustix.workspace = true
 sqlx.workspace = true

@@ -79,6 +79,7 @@ id = "RUSTSEC-2026-0440"
 crate = "astral-tokio-tar"
 carriers = ["testcontainers"]
 workspace_roots = [
+  "ferrotask-engine",
   "ferrotask-server",
   "ferrotask-store",
   "ferrotask-testkit",
@@ -90,9 +91,9 @@ The advisory is informational: Astral ended maintenance of \
 `astral-tokio-tar` on 2026-11-03 and no version is patched. Its one \
 carrier is `testcontainers` 0.28.0, which `ferrotask-testkit`, the \
 test-support crate (`publish = false`), uses to start the containers the \
-integration tests run against. `ferrotask-server` and `ferrotask-store` \
-reach it only through a dev-dependency on `ferrotask-testkit`, so the crate \
-is in neither product: `cargo tree -p ferrotask-server -e normal,build \
+integration tests run against. `ferrotask-engine`, `ferrotask-server` and \
+`ferrotask-store` reach it only through a dev-dependency on \
+`ferrotask-testkit`, so the crate is in no product: `cargo tree -p ferrotask-server -e normal,build \
 --target all` finds no `astral-tokio-tar` node, and the image carries that \
 binary alone. No release of `testcontainers` leaves the crate (0.28.0 \
 requires ^0.6.1). Re-evaluate when a `testcontainers` release drops the \

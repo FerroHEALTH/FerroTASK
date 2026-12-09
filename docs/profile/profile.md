@@ -225,7 +225,7 @@ The overview example's total-score rule writes the first operand of its sum as g
 - **Upstream report:** none filed
 - **Implemented by:** [#47](https://github.com/FerroHEALTH/FerroTASK/issues/47)
 - **Patch:** none, the text is not corrected
-- **Tests:** pending: [#47](https://github.com/FerroHEALTH/FerroTASK/issues/47)
+- **Tests:** `rust:crates/ferrotask-engine/tests/it/terminology.rs::an_unmapped_terminology_id_an_is_a_reaches_is_refused_at_load`, `rust:crates/ferrotask-engine/tests/it/terminology.rs::a_value_in_another_terminology_is_unknown_with_no_call`, `rust:crates/ferrotask-engine/tests/it/terminology.rs::an_unmapped_value_id_is_unknown_counted_and_the_aliases_resolve`, `rust:crates/ferrotask-engine/tests/it/terminology.rs::the_ckid_analyte_predicate_keeps_creatinine_and_drops_another_analyte`, `rust:crates/ferrotask-engine/tests/it/terminology.rs::an_uncoded_or_absent_analyte_is_dropped_with_no_call_and_counted`, `rust:crates/ferrotask-engine/tests/it/terminology.rs::a_negated_when_on_free_text_or_an_absent_entry_is_unknown_and_counted`, pending: [#48](https://github.com/FerroHEALTH/FerroTASK/issues/48)
 
 The is_a operator is named a subsumption operator, and a binding may name a term, a concept or a ref-set, in code or URI form, under any number of terminologies. The text does not say how a terminology id becomes a code system, whether is_a against a ref-set or a query means subsumption or membership, how several codes or terminologies combine, what a value coded in a terminology the gt-code does not bind gives, what a value under an unmapped terminology id gives, what an uncoded text value or an absent element gives, or where an is_a in a data-binding predicate is evaluated.
 
