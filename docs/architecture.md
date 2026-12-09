@@ -250,7 +250,7 @@ tag or a `latest` URL.
 | Task Planning (PROC) | Release-1.7.0, `openEHR/specifications-PROC` tag `Release-1.7.0` at `4b367a8f305169b4477beb2d037c6b63c75f19ab`; status RETIRED, development PAUSED | the last released text; section 2.1 |
 | GDL2 (CDS) | Release-2.0.1, `openEHR/specifications-CDS` at `99f5bb102e31d5ec76f041c9cac7930e21232d84` (2024-07-31); GDL2 document 2.0.0, STABLE | the only STABLE text in scope; the development text is unchanged in content |
 | Expression Language (LANG) | development, `openEHR/specifications-LANG` at `46406fe57c606aba7c0c7a9fd60a31bc7749c175`; EL DEVELOPMENT | TP conditions are EL strings (TP §5.2); no released EL text exists (LANG Release-1.0.0 predates EL) |
-| EL grammar | the grammar `openehr-lang` vendors and parses: `openEHR/openEHR-antlr4` `reader_common/src/main/antlr/{ElParser,ElLexer}.g4` with their imports, at `3494da942f3ed35963279837447b3039dd098e20` in `openehr-lang` 0.8.1, vendored by FerroTASK at the same commit (section 14); the move to the restructured grammar at `767ce2137eef5fbf4e74251280244a831c2c874c` (2026-10-09) is FerroEHR #7355, and FerroTASK's pin moves with the `openehr-lang` release that makes it; Apache-2.0 | the grammar EL Appendix A names; its published include path is wrong (upstream report 8); FerroTASK takes the pin of the crate that parses it, section 24 |
+| EL grammar | the grammar `openehr-lang` vendors and parses: `openEHR/openEHR-antlr4` `reader_common/src/main/antlr/{ElParser,ElLexer}.g4` with their imports, at `3494da942f3ed35963279837447b3039dd098e20` in `openehr-lang` 0.8.1, which vendors it; FerroTASK records the pin and keeps no second copy (the family reuse rule); the move to the restructured grammar at `767ce2137eef5fbf4e74251280244a831c2c874c` (2026-10-09) is FerroEHR #7355, and FerroTASK's pin moves with the `openehr-lang` release that makes it; Apache-2.0 | the grammar EL Appendix A names; its published include path is wrong (upstream report 8); FerroTASK takes the pin of the crate that parses it, section 24 |
 | BASE | Release-1.2.0 (STABLE), `openEHR/specifications-BASE` tag `Release-1.2.0` at `fba868df1fad9fe15ae0483f3e3ac1c3fa94d735` | the foundation types TP and GDL2 use (`Iso8601_*`, `Hash`, `List`, `Interval`, `AUTHORED_RESOURCE`) |
 | RM | 1.1.0, the released generation, through the `v1_1` module of the published `openehr-rm` crate | the RM TP's examples and GDL2's bindings name; the reference CDR emits RM 1.1.0 and 1.2.0 side by side and defaults to 1.2.0 (open question Q15) |
 | AQL (QUERY) | Release-1.1.0 (STABLE), `openEHR/specifications-QUERY` tag `Release-1.1.0` at `b03c48000d17eeae1e4f8868bfba3dfb59df8b3f` | the query language of input bindings and stored queries |
@@ -452,8 +452,8 @@ defines), and `$currentDateTime`. The corpus at `f11cfd53` is the evidence
 for the concrete syntax the text leaves open (literal spelling, precedence,
 whitespace). The grammar is written down in the crate's documentation as an
 EBNF, labelled "no specification governs this: our own design", and is
-proposed upstream with report 9. The two JavaCC files are read as prior art,
-never as the grammar.
+recorded with report 9 and its errata entry. The two JavaCC files are read
+as prior art, never as the grammar.
 
 Operator precedence and associativity follow the order the GDL1 JavaCC
 grammar encodes where GDL2 keeps the operator, since every GDL2 artefact in
@@ -705,8 +705,9 @@ strictness rule (`.claude/rules/spec-adherence.md`) records on the tracker
 with its decision. The owner delegated these decisions to the orchestrator
 under the decide-and-act rule, and the orchestrator decided each one on
 2026-12-09 for the reason above; each has its own tracker issue stating the
-decision, its bounds and its negative tests, and is never widened without a
-new decision.
+decision, its bounds and its negative tests (`fired()` #134, `gdl_version
+2.1` #135, the sequential `when` reads #136, `bindings` and `elements`
+#124), and is never widened without a new decision.
 
 - **`fired($gtNNNN)` and `!fired($gtNNNN)`**, used by 119 of 1150 corpus
   guidelines and by both Cambio engines, absent from `OPERATOR_KIND`: true
@@ -1788,7 +1789,7 @@ server binary carries no example; only the testkit loads them.
 | `openEHR/specifications-CDS`, `docs/GDL2/` | `99f5bb102e31d5ec76f041c9cac7930e21232d84` | CC BY-ND 3.0 (documents), CC BY-SA 3.0 (repository) | the GDL2 text oracle and its four examples |
 | `openEHR/specifications-PROC`, `docs/` | `4b367a8f305169b4477beb2d037c6b63c75f19ab` | CC BY-ND 3.0 (documents), CC BY-SA 3.0 (repository) | the TP text oracle, the class tables for the diff test, the process examples |
 | `openEHR/specifications-LANG` | `46406fe57c606aba7c0c7a9fd60a31bc7749c175` | CC BY-ND 3.0 (documents), CC BY-SA 3.0 (repository) | the EL text |
-| `openEHR/openEHR-antlr4`, `reader_common/src/main/antlr/` | `3494da942f3ed35963279837447b3039dd098e20`, the commit `openehr-lang` 0.8.1 parses (section 3) | Apache-2.0 | the EL grammar; the pin moves with `openehr-lang` (FerroEHR #7355) |
+| `openEHR/openEHR-antlr4`, `reader_common/src/main/antlr/` | `3494da942f3ed35963279837447b3039dd098e20`, the commit `openehr-lang` 0.8.1 parses (section 3) | Apache-2.0 | not vendored by FerroTASK: the grammar lives in `openehr-lang`, which vendors it, and FerroTASK records only the pin, which moves with `openehr-lang` (FerroEHR #7355) |
 | `openEHR/specifications-ITS-REST` | `24058992d5fa96e8dfbd855d9c133f328387fc09` | CC BY-ND 3.0 (documents' `info.license`), Apache-2.0 (repository `LICENSE`) | the CDR wire, as FerroBRIDGE vendors it |
 | `openEHR/adl-archetypes`, `Example/openEHR/task_planning/` and `ADL2-reference/validity/templates/openehr-TASK_PLANNING-*` | `093c77ea003742b9540e3dd377d615e2b26f2996` | unclear: no licence in the repository | vendored only after owner call OC6 |
 | `openEHR/TP-examples` | `74a458e8573ced3301a02a7a9e939697994ddd9b` | CC BY-SA 3.0 | scenario input; its JSON does not conform to the TP model (upstream report 13), so FerroTASK writes its own TP cases from these scenarios and never edits the vendored files |
@@ -2103,11 +2104,13 @@ Each becomes a tracker issue, settled by the work of its milestone.
 
 ## 21. Upstream reports
 
-Each becomes an `upstream-report` issue on FerroTASK's tracker with what the
+Each is an `upstream-report` issue on FerroTASK's tracker with what the
 specification says, what FerroTASK does and the resolution an upstream would
-need, and is drafted for the upstream's own tracker. Posting upstream follows
-the family rule: re-checked against the current text, de-duplicated, verified
-by a second reader, and posted only with the owner's approval.
+need, and each has an errata entry (section 14.1), with a patch where the
+text is wrong. By owner decision of 2026-12-09 nothing goes upstream for
+now: the reports and the patches stay in this repository, and the issue is
+the record. Every report has a milestoned implementation issue carrying
+FerroTASK's decided, cited and tested behaviour (owner decision 10).
 
 1. **TP:** §7.3.1 and §7.3.2 return `Initial`, and §6.2.3.2 says each task
    "starts in the initial state"; `TASK_LIFECYCLE` has no `initial` value (it
