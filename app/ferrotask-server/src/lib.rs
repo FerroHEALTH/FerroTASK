@@ -18,6 +18,7 @@ pub mod indicator;
 pub mod serve;
 pub mod settings;
 pub mod terminology;
+pub mod usage_report;
 
 use std::process::ExitCode;
 use std::sync::Arc;

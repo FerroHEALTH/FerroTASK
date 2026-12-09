@@ -6,10 +6,15 @@
 # the bytes the release runs (no specification governs this: our own design,
 # FerroBRIDGE's release lane cut into commands).
 #
+#   build.sh revision
+#       Prints the commit being built, the checkout's HEAD, and records it as
+#       FERROTASK_GIT_SHA for the later steps: the server reads it at compile
+#       time and names it as the usage report's git_sha.
 #   build.sh package <tag> <target>
 #       Packages target/<target>/release/ferrotask, stripped, with LICENSE,
 #       NOTICE and README.md as ferrotask-<tag>-<target>.tar.gz, a flat
-#       archive, and writes its sha256sum beside it.
+#       archive, and writes its sha256sum beside it. It refuses a binary
+#       that does not carry the revision FERROTASK_GIT_SHA names.
 #   build.sh sboms <tag> <target>
 #       Writes the two SBOMs of that tarball: the CycloneDX document of the
 #       server's source graph (ferrotask-<tag>-<target>.cdx.json) and the SPDX
@@ -23,15 +28,15 @@
 #   build.sh --self-test
 #       Proves package and stage offline over a fixture binary.
 #
-# Under GitHub Actions, package and sboms append the names they wrote to
-# GITHUB_ENV (ASSET, CHECKSUM, SBOM, BUILD_SBOM). Exit 1 on a refusal, 2 on
+# Under GitHub Actions, revision, package and sboms append what they named
+# to GITHUB_ENV (FERROTASK_GIT_SHA, ASSET, CHECKSUM, SBOM, BUILD_SBOM). Exit 1 on a refusal, 2 on
 # a usage error.
 set -euo pipefail
 
 readonly TAG_RE='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
 
 usage() {
-  echo "usage: build.sh package <tag> <target> | sboms <tag> <target> | stage <dir> <tag> | --self-test" >&2
+  echo "usage: build.sh revision | package <tag> <target> | sboms <tag> <target> | stage <dir> <tag> | --self-test" >&2
   exit 2
 }
 
@@ -58,11 +63,26 @@ record() {
   fi
 }
 
+readonly REVISION_RE='^[0-9a-f]{40}$'
+
+revision() {
+  local commit
+  commit="$(git rev-parse HEAD 2>/dev/null)" || die "not a git checkout: no commit to name"
+  [[ "$commit" =~ $REVISION_RE ]] || die "'$commit' is not a full commit id"
+  echo "$commit"
+  record FERROTASK_GIT_SHA "$commit"
+}
+
 package() {
-  local tag="$1" target="$2" asset binary work
+  local tag="$1" target="$2" asset binary work revision="${FERROTASK_GIT_SHA:-}"
   asset="ferrotask-${tag}-${target}.tar.gz"
   binary="target/${target}/release/ferrotask"
   [[ -x "$binary" ]] || die "$binary is missing: build it first"
+  [[ "$revision" =~ $REVISION_RE ]] ||
+    die "FERROTASK_GIT_SHA does not name the commit being built: run build.sh revision before the build"
+  # A release binary reports the commit it was built from, never 0000000.
+  grep -qaF "$revision" "$binary" ||
+    die "$binary does not carry the revision $revision: build it with FERROTASK_GIT_SHA set"
   work="$(mktemp -d)"
   cp "$binary" "$work/ferrotask"
   cp LICENSE NOTICE README.md "$work/"
@@ -133,13 +153,14 @@ self_test() {
   for member in LICENSE NOTICE README.md; do
     printf 'fixture\n' >"$tmp/repo/$member"
   done
-  printf '#!/bin/sh\necho fixture\n' >"$tmp/repo/target/x86_64-unknown-linux-musl/release/ferrotask"
+  local commit=0123456789abcdef0123456789abcdef01234567
+  printf '#!/bin/sh\necho fixture %s\n' "$commit" >"$tmp/repo/target/x86_64-unknown-linux-musl/release/ferrotask"
   cp "$tmp/repo/target/x86_64-unknown-linux-musl/release/ferrotask" "$tmp/repo/target/aarch64-unknown-linux-musl/release/ferrotask"
   chmod +x "$tmp/repo/target/"*/release/ferrotask
   (
     cd "$tmp/repo"
-    GITHUB_ENV="" bash "$self" package v9.9.9 x86_64-unknown-linux-musl >/dev/null
-    GITHUB_ENV="" bash "$self" package v9.9.9 aarch64-unknown-linux-musl >/dev/null
+    GITHUB_ENV="" FERROTASK_GIT_SHA="$commit" bash "$self" package v9.9.9 x86_64-unknown-linux-musl >/dev/null
+    GITHUB_ENV="" FERROTASK_GIT_SHA="$commit" bash "$self" package v9.9.9 aarch64-unknown-linux-musl >/dev/null
   ) || {
     echo "self-test: packaging a built binary was refused" >&2
     failures=1
@@ -163,12 +184,29 @@ self_test() {
     echo "self-test: a platform binary was not staged" >&2
     failures=1
   }
-  if (cd "$tmp/repo" && bash "$self" package v9.9.9 riscv64gc-unknown-linux-musl) >/dev/null 2>&1; then
+  if (cd "$tmp/repo" && FERROTASK_GIT_SHA="$commit" bash "$self" package v9.9.9 riscv64gc-unknown-linux-musl) >/dev/null 2>&1; then
     echo "self-test: packaging a target with no binary was accepted" >&2
     failures=1
   fi
-  if (cd "$tmp/repo" && bash "$self" package 9.9.9 x86_64-unknown-linux-musl) >/dev/null 2>&1; then
+  if (cd "$tmp/repo" && FERROTASK_GIT_SHA="$commit" bash "$self" package 9.9.9 x86_64-unknown-linux-musl) >/dev/null 2>&1; then
     echo "self-test: a tag without its v was accepted" >&2
+    failures=1
+  fi
+  if (cd "$tmp/repo" && GITHUB_ENV="" bash "$self" package v9.9.9 x86_64-unknown-linux-musl) >/dev/null 2>&1; then
+    echo "self-test: a binary packaged with no revision named was accepted" >&2
+    failures=1
+  fi
+  if (cd "$tmp/repo" && GITHUB_ENV="" FERROTASK_GIT_SHA=fedcba9876543210fedcba9876543210fedcba98 bash "$self" package v9.9.9 x86_64-unknown-linux-musl) >/dev/null 2>&1; then
+    echo "self-test: a binary that does not carry the named revision was accepted" >&2
+    failures=1
+  fi
+  git -C "$tmp/repo" init -q
+  git -C "$tmp/repo" -c user.name=self-test -c user.email=self-test@example.org -c commit.gpgsign=false \
+    commit -q --allow-empty -m fixture
+  local named
+  named="$(cd "$tmp/repo" && GITHUB_ENV="$tmp/env" bash "$self" revision)"
+  if [[ "$named" != "$(git -C "$tmp/repo" rev-parse HEAD)" ]] || ! grep -qx "FERROTASK_GIT_SHA=$named" "$tmp/env"; then
+    echo "self-test: revision did not name and record the checkout's commit" >&2
     failures=1
   fi
   rm -r "$tmp"
@@ -177,6 +215,10 @@ self_test() {
 }
 
 case "${1:-}" in
+  revision)
+    [[ "$#" -eq 1 ]] || usage
+    revision
+    ;;
   package | sboms)
     [[ "$#" -eq 3 ]] || usage
     valid_tag "$2"

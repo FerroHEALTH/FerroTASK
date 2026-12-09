@@ -108,8 +108,14 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `/health/info` facts read it), the seed and schema migrations
   `migrate` runs, and the settings document of an offline check.
   `terminology` is the terminology port's adapter over FerroBRIDGE's
-  `ferrobridge-term`. The API routes join with their issues,
-  and the FerroPULSE report with #181.
+  `ferrobridge-term`. `usage_report` is the FerroPULSE installation report
+  through `ferrohealth-usage-report` (`Product::Task`), behind the
+  `[usage_report]` bootstrap switch: its closed `status` (the profile and
+  the store's and the settings' readiness) and its request groups by route
+  template, the request log feeding its window; its tests validate every
+  report against FerroPULSE's envelope v2 schema, vendored under
+  `tests/fixtures/ferropulse/` by `scripts/vendor/ferropulse-schemas.sh`.
+  The API routes join with their issues.
 - `crates/ferrotask-store`: the execution store of `docs/architecture.md`
   section 8 on PostgreSQL 19, never published. `transport` accepts only a
   `sslmode=verify-full` URL and refuses a session the server does not
@@ -200,13 +206,19 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   the Rust tier of CI.
   `vex-coverage.sh`, `vex-advisories.sh`, `vex-reachability.sh` and
   `advisory-exceptions.sh` hold the OpenVEX lane (`security/vex/`).
+  `usage-report-off.sh` holds every launcher of the server in a test lane
+  to the usage report's off switch, with the family's sibling checks in
+  `scripts/lib/usage-report-siblings.sh`, FerroEHR's reference copy carried
+  verbatim.
   `scripts/release/` is the release lane's half (`docs/release.md`):
   `changelog.sh` checks and assembles the fragments, `plan.sh` is the list
   of release facts the `plan` job and `preflight.sh` run, with the notes
   and the support period's end month, `milestone.sh` refuses a tag whose
   milestone holds an open item and closes it after the release,
-  `build.sh` is the packaging, SBOM and staging the release and its
-  rehearsal share, and `install-trivy.sh` installs the pinned Trivy;
+  `build.sh` is the revision, packaging, SBOM and staging the release and
+  its rehearsal share (the build names its commit as `FERROTASK_GIT_SHA`,
+  the usage report's `git_sha`, and the packaging refuses a binary that
+  does not carry it), and `install-trivy.sh` installs the pinned Trivy;
   `scripts/security/` generates the VEX document and replays the image
   scan; `scripts/lib/guard-args.sh` is the guards' shared argument reader.
 - The release lane (`docs/release.md`, adopted from FerroBRIDGE):

@@ -4,7 +4,8 @@
 //! The server's integration suite: the configuration's refusals, the
 //! `ferrotask` binary served, probed and stopped, the runtime settings'
 //! schema and rights, the terminology adapter against a stubbed
-//! terminology server, the post-quantum key exchange, and, behind
+//! terminology server, the post-quantum key exchange, the FerroPULSE
+//! installation report against its vendored schema, and, behind
 //! `FERROTASK_E2E=1`, `migrate`, `serve` and the settings against
 //! PostgreSQL 19.
 //!
@@ -27,3 +28,5 @@ mod settings_e2e;
 mod support;
 #[cfg(test)]
 mod terminology;
+#[cfg(test)]
+mod usage_report;

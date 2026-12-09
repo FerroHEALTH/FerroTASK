@@ -124,7 +124,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          for guard in comment-style versions corpus-isolation errata bash-compat todo-issues changelog-guard changelog-released changelog-security changelog-structure writing-style conflict-markers test-timing generated-files one-form design-record ci-gates; do
+          for guard in comment-style versions corpus-isolation errata bash-compat todo-issues changelog-guard changelog-released changelog-security changelog-structure writing-style conflict-markers test-timing generated-files one-form design-record ci-gates usage-report-off; do
             bash "scripts/checks/$guard.sh" --self-test
           done
       - name: self-tests / The changelog assembler checks fragments and cuts them into a release
@@ -177,6 +177,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: bash scripts/checks/errata.sh
+
+      # ---- usage-report-off ----------------------------------------------
+      # Every launcher of the server in a test lane switches the FerroPULSE
+      # report off, and hands a sibling family server its own switch.
+      - name: usage-report-off
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/usage-report-off.sh
 
       # ---- bash-compat -------------------------------------------------
       # Every shell program runs under the bash macOS ships, 3.2, or

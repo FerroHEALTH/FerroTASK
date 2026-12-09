@@ -207,10 +207,21 @@ services:
       # shows the address the server binds.
       FERROTASK__SERVER__LISTEN: 0.0.0.0:8080
       FERROTASK__TELEMETRY__FILTER: ${FERROTASK_LOG_FILTER:-info}
+      # The installation report to FerroPULSE: on by default, and
+      # FERROTASK__USAGE_REPORT__ENABLED=false in your shell or .env stops
+      # it. What it sends and when:
+      # https://ferrotask.eu/docs/operate/usage-report.html
+      FERROTASK__USAGE_REPORT__ENABLED: ${FERROTASK__USAGE_REPORT__ENABLED:-true}
+      FERROTASK__USAGE_REPORT__DEPLOYMENT: compose
+      # The instance id lives here, on the server's one writable volume.
+      FERROTASK__USAGE_REPORT__STATE_DIR: /home/nonroot/state
     secrets:
       - ferrotask-url
     volumes:
       - dev-ca:/etc/dev-ca:ro
+      # The usage report's state under the image's home directory, owned by
+      # its runtime user, so a fresh named volume there is writable.
+      - ferrotask-state:/home/nonroot/state
     ports:
       - "127.0.0.1:${FERROTASK_PORT:-8080}:8080"
     read_only: true
@@ -317,6 +328,7 @@ configs:
       hostnossl  all       all   all      reject
 
 volumes:
+  ferrotask-state:
   postgres-tls:
   dev-ca:
   postgres-data:

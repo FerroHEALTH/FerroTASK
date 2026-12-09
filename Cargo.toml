@@ -82,6 +82,12 @@ zeroize = "1.9.2"
 # Verified against crates.io on 2026-12-09.
 ferrohealth-openpgp-pq = { version = "=0.1.0", default-features = false }
 pgp = { version = "0.21.1", default-features = false }
+# The FerroPULSE installation report (docs/architecture.md section 24.2),
+# at the pin of docs/VERSIONS.md. Verified against crates.io on 2026-12-09.
+ferrohealth-usage-report = { version = "0.9.0", default-features = false }
+# The report tests validate every report against the vendored FerroPULSE
+# schema. Verified against crates.io on 2026-12-09.
+jsonschema = { version = "0.65.0", default-features = false }
 # The runtime settings' validation: BCP 47 language tags and the path of a
 # field that does not read (docs/architecture.md section 25.11). Verified
 # against crates.io on 2026-12-09.
