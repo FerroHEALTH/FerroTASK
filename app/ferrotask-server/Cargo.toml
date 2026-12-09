@@ -50,6 +50,8 @@ tokio = { workspace = true, features = ["rt-multi-thread", "net", "macros", "sig
 tracing.workspace = true
 
 [dev-dependencies]
+# The post-quantum suite's handshakes with the store's PostgreSQL.
+rustls.workspace = true
 serde_json.workspace = true
 url.workspace = true
 wiremock.workspace = true
