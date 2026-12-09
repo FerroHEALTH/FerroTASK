@@ -93,9 +93,10 @@ Release-1.7.0 documents are marked RETIRED, its development line is PAUSED,
 which openEHR describes as "not recommended for new implementations", and
 the normative text has not changed since Release-1.6.0. FerroTASK's
 [architecture](docs/architecture.md) records which text it implements and
-why, and the [implementation profile](docs/profile/profile.md) lists every
-point where the Task Planning, GDL2 or EL text is silent, wrong or
-ambiguous, with what FerroTASK does there.
+why, and the issues labelled
+[`errata`](https://github.com/FerroHEALTH/FerroTASK/issues?q=label%3Aerrata)
+are the implementation profile: every point where the Task Planning, GDL2 or
+EL text is silent, wrong or ambiguous, with what FerroTASK does there.
 
 TP is published under CC BY-ND 3.0, like every openEHR specification, so
 implementing it is permitted and publishing a modified copy of its text is

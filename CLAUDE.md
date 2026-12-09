@@ -137,17 +137,15 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   every file: the PROC (Task Planning, RETIRED), CDS (GDL2), LANG (the EL
   text) and ITS-REST texts, and the example corpora gdl-guideline-models,
   the bjornna/gdl2 test resources and TP-examples (test and demonstration
-  only). A correction is a patch under `docs/specs/<corpus>/patches/`,
-  never an edit (`docs/architecture.md` section 14.1). FerroTASK keeps no
+  only). A correction is a patch,
+  `docs/specs/<corpus>/patches/<issue>-<slug>.patch`, never an edit
+  (`docs/architecture.md` section 14.1). The issues labelled `errata` are
+  the one record of every defect, contradiction and silence and of
+  FerroTASK's decision on it; no errata or profile file is kept. FerroTASK keeps no
   copy of the EL grammar, which lives in `openehr-lang`.
-- `docs/profile/`: `errata.yaml`, every defect, contradiction and silence
-  FerroTASK meets in a specification, in its own words, with its schema
-  `errata.schema.json` (`docs/architecture.md` section 14.1), and
-  `profile.md`, the implementation profile generated from the errata and
-  the decision register's own-design rows (section 2.1), never edited by
-  hand.
 - `scripts/vendor/`: `apply-patches.sh`, which applies each corpus's
-  zero-context patches to an ignored copy under `target/specs-patched/`,
+  zero-context patches, in issue-number order, to an ignored copy under
+  `target/specs-patched/`,
   and one fetch script per corpus over
   `scripts/vendor/lib/corpus.sh`, which downloads the pinned commit and
   refuses a tree whose digest (`scripts/lib/tree-digest.sh`) differs from
@@ -162,10 +160,9 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `changelog-released.sh`, `todo-issues.sh`, `versions.sh` (the pin matrix,
   the digest and licence statements of every vendored tree, and the SPDX
   header of every first-party file), `corpus-isolation.sh` (no corpus
-  reachable from the server's build), `errata.sh` (the errata file against
-  its tests, upstream reports and patches, and each patch applied to the
-  pinned text), `profile.sh` (the implementation profile against a fresh
-  generation, `--write` to regenerate it), `writing-style.sh`, `bash-compat.sh`, and `affected.sh`,
+  reachable from the server's build), `errata.sh` (every patch named by an
+  existing `errata` issue, its header, zero context, and each patch applied
+  to the pinned text), `writing-style.sh`, `bash-compat.sh`, and `affected.sh`,
   which reads the packages a change reaches for the Rust tier of CI.
   `vex-coverage.sh`, `vex-advisories.sh`, `vex-reachability.sh` and
   `advisory-exceptions.sh` hold the OpenVEX lane (`security/vex/`).
