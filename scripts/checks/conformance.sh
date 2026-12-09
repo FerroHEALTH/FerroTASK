@@ -1,0 +1,402 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+# The badge gate (no specification governs it: our own design, the model of
+# FerroPIX's and FerroBRIDGE's gates). It writes one shields.io endpoint badge
+# (https://shields.io/badges/endpoint-badge) per measured fact under
+# conformance/badges/ and renders the README block between badges:begin and
+# badges:end from them, so no README badge shows a number the repository does
+# not hold:
+#
+#   standards   one badge per specification FerroTASK implements, its message
+#               the version docs/VERSIONS.md pins, linking to the provenance.
+#   patches     the count of patches under docs/specs/*/patches/.
+#   corpora     the pass list conformance/<corpus>/pass-list.txt of each
+#               measured corpus, once its runner commits one: a passing case
+#               is its path, a failing one `fail <path>: <reason>`, and the
+#               last line `total <n>`. A corpus with no pass list has no badge.
+#   lanes       a workflow status badge for each lane once its workflow
+#               exists (the perf gate).
+#   releases    the release badges once CHANGELOG.md holds a released section
+#               (changelog-released.sh holds each to its tag), and the
+#               crates.io and docs.rs badges of each publishable crate once
+#               its manifest leaves 0.0.0.
+#
+# The open errata count is shields.io's live count of the issues labelled
+# errata, which no committed file can hold.
+#
+#   scripts/checks/conformance.sh               compare; warn on drift
+#   scripts/checks/conformance.sh --update      rewrite the badges and the
+#                                               README block
+#   scripts/checks/conformance.sh --check       fail on any drift (CI)
+#   scripts/checks/conformance.sh --self-test   prove the gate on a fixture
+#
+# Every badge carries a logo and a label from scripts/checks/badge-logos/, and
+# a label never claims a certification. Needs jq. Exit 0 when clean, 1 on
+# drift under --check or a malformed input, 2 on a usage error.
+set -euo pipefail
+
+self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+# shellcheck disable=SC1091 # shellcheck is not run with -x; the library is checked on its own
+. "$(dirname "$self")/../lib/guard-args.sh"
+# shellcheck disable=SC1091 # shellcheck is not run with -x; the library is checked on its own
+. "$(dirname "$self")/badge-logos/logo.sh"
+
+readonly GRAMMAR="[--update | --check | --self-test]"
+readonly REPO=FerroHEALTH/FerroTASK
+readonly BADGES=conformance/badges
+readonly ENDPOINT="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2F"
+
+# One standard per line: badge file, label, docs/VERSIONS.md row, logo, link.
+readonly STANDARDS=(
+  "spec-tp|openEHR TP|openEHR PROC|award|docs/specs/proc/PROVENANCE.md"
+  "spec-gdl2|openEHR GDL2|openEHR CDS|award|docs/specs/cds/PROVENANCE.md"
+  "spec-el|openEHR EL|openEHR LANG (EL)|award|docs/specs/lang/PROVENANCE.md"
+  "spec-its-rest|openEHR ITS-REST|openEHR ITS-REST|exchange|docs/specs/its-rest/PROVENANCE.md"
+  "spec-cds-hooks|CDS Hooks|HL7 CDS Hooks|message|docs/VERSIONS.md#specifications-without-a-vendored-tree"
+  "spec-fhir-terminology|FHIR terminology|HL7 FHIR terminology|exchange|docs/VERSIONS.md#specifications-without-a-vendored-tree"
+)
+
+# One measured corpus per line: directory under conformance/, label, logo.
+# The GDL2 corpus is #52 and the TP cases are #66.
+readonly CORPORA=(
+  "gdl2-corpus|GDL2 corpus|award"
+  "tp-cases|TP cases|award"
+)
+
+# One lane per line: workflow file, label. The perf gate is #97.
+readonly LANES=(
+  "perf.yml|perf gate"
+)
+
+readonly LICENSE_BADGE='[![License: BUSL-1.1](https://img.shields.io/badge/License-BUSL--1.1-blue?logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgZD0iTTEyIDN2MThNNyAyMWgxME00IDdoMTZNNCA3TDEgMTRhMyAzIDAgMCAwIDYgMFpNMjAgN2wtMyA3YTMgMyAwIDAgMCA2IDBaIi8%2BPC9zdmc%2B)](LICENSE)'
+readonly SCORECARD_BADGE='[![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/FerroHEALTH/FerroTASK?label=openssf%20scorecard&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgZD0iTTEyIDJsOCAzdjZjMCA1LTMuNSA5LjUtOCAxMS00LjUtMS41LTgtNi04LTExVjVaTTguNSAxMmwyLjUgMi41IDQuNS01Ii8%2BPC9zdmc%2B)](https://scorecard.dev/viewer/?uri=github.com/FerroHEALTH/FerroTASK)'
+
+# The version of the docs/VERSIONS.md row $1: the release a `Release-x.y.z`
+# tag names, else the first backticked version, else `development` for a
+# text pinned at a development commit.
+version_of() {
+  local row="$1" cell version
+  cell="$(awk -F'|' -v item="$row" '{ gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2) }
+    $2 == item { print $3; exit }' docs/VERSIONS.md)"
+  if [[ -z "$cell" ]]; then
+    echo "conformance: docs/VERSIONS.md has no row named $row" >&2
+    return 1
+  fi
+  version="$(grep -oE 'Release-[0-9]+(\.[0-9]+)+' <<< "$cell" | head -n1 | sed 's/^Release-//' || true)"
+  if [[ -z "$version" ]]; then
+    # shellcheck disable=SC2016 # the backticks are Markdown in the pin cell
+    version="$(grep -oE '`(R[0-9]+B?|[0-9]+(\.[0-9]+)+)`' <<< "$cell" | head -n1 | tr -d '`' || true)"
+  fi
+  if [[ -z "$version" ]] && grep -q 'DEVELOPMENT' <<< "$cell"; then
+    version=development
+  fi
+  if [[ -z "$version" ]]; then
+    echo "conformance: the docs/VERSIONS.md row $row names no version" >&2
+    return 1
+  fi
+  echo "$version"
+}
+
+# Fails when the label $1 claims a certification.
+label_claims() {
+  if grep -qiE 'certified|compliant|conformant' <<< "$1"; then
+    echo "conformance: the badge label '$1' claims a certification; name the version or the count" >&2
+    return 1
+  fi
+}
+
+# The endpoint JSON of label $1, message $2, colour $3 and logo $4.
+endpoint() {
+  local logo
+  label_claims "$1" || return 1
+  logo="$(badge_logo_fields "$4")" || return 1
+  jq -cn --arg label "$1" --arg message "$2" --arg color "$3" --argjson logo "$logo" \
+    '{schemaVersion: 1, label: $label, message: $message, color: $color} + $logo'
+}
+
+# The passing cases of the pass list $1.
+passes_of() {
+  grep -cvE '^(#|fail |total |$)' "$1" || true
+}
+
+# The total the pass list $1 records, or nothing.
+total_of() {
+  sed -n 's/^total \([0-9][0-9]*\)$/\1/p' "$1"
+}
+
+# The number of patches under docs/specs/*/patches/.
+patch_count() {
+  find docs/specs -path '*/patches/*.patch' -type f | wc -l | tr -d ' '
+}
+
+# True when CHANGELOG.md holds a released section.
+released() {
+  grep -qE '^## \[[0-9]+\.[0-9]+\.[0-9]+[^]]*\] - ' CHANGELOG.md
+}
+
+# The publishable crates under crates/ that have left 0.0.0, one per line.
+published_crates() {
+  local manifest name version
+  for manifest in crates/*/Cargo.toml; do
+    [[ -f "$manifest" ]] || continue
+    grep -qE '^publish[[:space:]]*=[[:space:]]*false' "$manifest" && continue
+    name="$(sed -nE 's/^name[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$manifest" | head -n1)"
+    version="$(sed -nE 's/^version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$manifest" | head -n1)"
+    [[ -n "$version" && "$version" != 0.0.0 ]] && echo "$name"
+  done
+  return 0
+}
+
+# Writes every endpoint badge into the directory $1.
+write_badges() {
+  local out="$1" entry file label row logo link corpus list passed total version
+  mkdir -p "$out"
+  for entry in "${STANDARDS[@]}"; do
+    IFS='|' read -r file label row logo link <<< "$entry"
+    version="$(version_of "$row")" || return 1
+    endpoint "$label" "$version" blue "$logo" > "$out/$file.json" || return 1
+  done
+  endpoint "spec patches" "$(patch_count)" blue document > "$out/spec-patches.json" || return 1
+  for entry in "${CORPORA[@]}"; do
+    IFS='|' read -r corpus label logo <<< "$entry"
+    list="conformance/$corpus/pass-list.txt"
+    [[ -f "$list" ]] || continue
+    passed="$(passes_of "$list")"
+    total="$(total_of "$list")"
+    if [[ -z "$total" ]]; then
+      echo "conformance: $list has no total line" >&2
+      return 1
+    fi
+    endpoint "$label" "$passed / $total" "$(badge_count_color "$passed" "$total")" "$logo" > "$out/$corpus.json" || return 1
+  done
+}
+
+# The README block with its markers, from the badges in $1.
+render_block() {
+  local out="$1" entry file label row logo link corpus crate measured=0
+  echo '<!-- badges:begin -->'
+  echo '**Project**<br>'
+  if released; then
+    echo "[![Release](https://img.shields.io/github/v/release/$REPO?sort=semver&logo=github&label=release)](https://github.com/$REPO/releases/latest)"
+  fi
+  echo "[![CI](https://img.shields.io/github/actions/workflow/status/$REPO/ci.yml?branch=main&logo=githubactions&logoColor=white&label=CI)](https://github.com/$REPO/actions/workflows/ci.yml)"
+  echo "$LICENSE_BADGE"
+  if released; then
+    echo "[![GHCR](https://img.shields.io/badge/ghcr.io-ferrotask-2496ED?logo=docker&logoColor=white)](https://github.com/$REPO/pkgs/container/ferrotask)"
+  fi
+  while IFS= read -r crate; do
+    [[ -n "$crate" ]] || continue
+    echo "[![crates.io $crate](https://img.shields.io/crates/v/$crate?logo=rust&label=crates.io)](https://crates.io/crates/$crate)"
+    echo "[![docs.rs $crate](https://img.shields.io/docsrs/$crate?logo=docsdotrs&label=docs.rs)](https://docs.rs/$crate)"
+  done < <(published_crates)
+  echo
+  echo '**Quality and security**<br>'
+  echo "$SCORECARD_BADGE"
+  echo "[![Quality gate](https://img.shields.io/sonar/quality_gate/FerroHEALTH_FerroTASK?server=https%3A%2F%2Fsonarcloud.io&logo=sonarqubecloud&label=quality%20gate)](https://sonarcloud.io/summary/overall?id=FerroHEALTH_FerroTASK)"
+  echo "[![Coverage](https://img.shields.io/sonar/coverage/FerroHEALTH_FerroTASK?server=https%3A%2F%2Fsonarcloud.io&logo=sonarqubecloud&label=coverage)](https://sonarcloud.io/component_measures?id=FerroHEALTH_FerroTASK&metric=coverage)"
+  echo "[![CodeQL](https://img.shields.io/github/actions/workflow/status/$REPO/codeql.yml?branch=main&logo=github&label=CodeQL)](https://github.com/$REPO/actions/workflows/codeql.yml)"
+  if released; then
+    echo '[![Signed releases](https://img.shields.io/badge/releases-signed-brightgreen?logo=github)](docs/release.md#the-legs)'
+    echo '[![SLSA Build L3](https://slsa.dev/images/gh-badge-level3.svg)](docs/release.md#the-legs)'
+  fi
+  for entry in "${LANES[@]}"; do
+    IFS='|' read -r file label <<< "$entry"
+    [[ -f ".github/workflows/$file" ]] || continue
+    echo "[![$label](https://img.shields.io/github/actions/workflow/status/$REPO/$file?branch=main&logo=githubactions&logoColor=white&label=${label// /%20})](https://github.com/$REPO/actions/workflows/$file)"
+  done
+  echo
+  echo '**Standards**<br>'
+  for entry in "${STANDARDS[@]}"; do
+    IFS='|' read -r file label row logo link <<< "$entry"
+    echo "[![$label]($ENDPOINT$file.json)]($link)"
+  done
+  echo
+  echo '**Specification errata**<br>'
+  echo "[![Open errata](https://img.shields.io/github/issues/$REPO/errata?logo=github&label=errata)](https://github.com/$REPO/issues?q=is%3Aissue%20is%3Aopen%20label%3Aerrata)"
+  echo "[![Spec patches](${ENDPOINT}spec-patches.json)](docs/architecture.md#141-errata-and-patches)"
+  for entry in "${CORPORA[@]}"; do
+    IFS='|' read -r corpus label logo <<< "$entry"
+    [[ -f "$out/$corpus.json" ]] || continue
+    if [[ "$measured" -eq 0 ]]; then
+      echo
+      # shellcheck disable=SC2154 # badge-logos/logo.sh sets it
+      echo "$badge_caption<br>"
+      echo '**Conformance**<br>'
+      measured=1
+    fi
+    echo "[![$label]($ENDPOINT$corpus.json)](conformance/$corpus/pass-list.txt)"
+  done
+  echo
+  echo '**Security and compliance**<br>'
+  echo '[![EHDS](https://img.shields.io/badge/EHDS-design%20record-blue?logo=europeanunion&labelColor=003399&logoColor=FFCC00)](docs/architecture.md#133-ehds)'
+  echo '[![CRA](https://img.shields.io/badge/CRA-design%20record-blue?logo=europeanunion&labelColor=003399&logoColor=FFCC00)](docs/architecture.md#136-cra-and-the-dutch-standards)'
+  echo '<!-- badges:end -->'
+}
+
+# README.md with its block replaced by the file $1.
+readme_with() {
+  awk -v block="$1" '
+    /^<!-- badges:begin -->$/ { while ((getline line < block) > 0) print line; skip = 1; next }
+    /^<!-- badges:end -->$/ { skip = 0; next }
+    !skip { print }
+  ' README.md
+}
+
+# Runs the gate in the current directory under mode $1.
+run() {
+  local mode="$1" work status=0 file
+  if ! grep -qx '<!-- badges:begin -->' README.md || ! grep -qx '<!-- badges:end -->' README.md; then
+    echo "conformance: README.md has no badges:begin and badges:end markers" >&2
+    return 1
+  fi
+  work="$(mktemp -d)"
+  write_badges "$work/badges" || { rm -rf "$work"; return 1; }
+  render_block "$work/badges" > "$work/block.md"
+  readme_with "$work/block.md" > "$work/README.md"
+  if [[ "$mode" == update ]]; then
+    rm -rf "$BADGES"
+    mkdir -p "$BADGES"
+    cp "$work/badges/"*.json "$BADGES/"
+    cp "$work/README.md" README.md
+    echo "conformance: wrote $BADGES and the README block"
+  else
+    for file in "$work/badges/"*.json; do
+      cmp -s "$file" "$BADGES/$(basename "$file")" || {
+        echo "conformance: $BADGES/$(basename "$file") differs from what its source implies; run $0 --update" >&2
+        status=1
+      }
+    done
+    for file in "$BADGES"/*.json; do
+      [[ -f "$file" ]] || continue
+      [[ -f "$work/badges/$(basename "$file")" ]] || {
+        echo "conformance: $file has no source; run $0 --update" >&2
+        status=1
+      }
+    done
+    cmp -s "$work/README.md" README.md || {
+      echo "conformance: the README badge block differs from the badges; run $0 --update" >&2
+      status=1
+    }
+  fi
+  badge_logo_check "$work/badges/"*.json || status=1
+  badge_length_check "$work/badges/"*.json || status=1
+  badge_color_check "$work/badges/"*.json || status=1
+  if [[ -f "$work/badges/gdl2-corpus.json" || -f "$work/badges/tp-cases.json" ]]; then
+    badge_caption_check "$work/README.md" || status=1
+  fi
+  rm -rf "$work"
+  if [[ "$status" -ne 0 && "$mode" == warn ]]; then
+    echo "conformance: drift found; --check fails on it" >&2
+    return 0
+  fi
+  [[ "$status" -eq 0 ]] && [[ "$mode" != update ]] && echo "conformance: OK"
+  return "$status"
+}
+
+# Expects the gate under mode $3 in the fixture $2 to exit $1, else names
+# the case $4.
+expect() {
+  local want="$1" dir="$2" mode="$3" name="$4" got=0
+  (cd "$dir" && run "$mode") > "$dir/.out" 2>&1 || got=$?
+  if [[ "$got" -ne "$want" ]]; then
+    echo "conformance: self-test FAILED: $name exited $got, wanted $want" >&2
+    cat "$dir/.out" >&2
+    return 1
+  fi
+}
+
+self_test() {
+  local work d failed=0
+  work="$(mktemp -d)"
+  d="$work/repo"
+  mkdir -p "$d/docs/specs/proc/patches" "$d/crates/a" "$d/.github/workflows"
+  # shellcheck disable=SC2016 # the backticks are Markdown in the fixture
+  printf '%s\n' '| Item | Pin |' '|---|---|' \
+    '| openEHR PROC | `openEHR/specifications-PROC` tag `Release-1.7.0` at `4b36` |' \
+    '| openEHR CDS | `openEHR/specifications-CDS` tag `Release-2.0.1` at `99f5` |' \
+    '| openEHR LANG (EL) | `openEHR/specifications-LANG` at `4640`; EL DEVELOPMENT |' \
+    '| openEHR ITS-REST | `openEHR/specifications-ITS-REST` tag `Release-1.1.0` at `2405` |' \
+    '| HL7 CDS Hooks | `2.0.1` (STU 2 Release 2) |' \
+    '| HL7 FHIR terminology | `R4`, through `ferrobridge-term` |' > "$d/docs/VERSIONS.md"
+  printf '# Changelog\n\n## [Unreleased]\n' > "$d/CHANGELOG.md"
+  printf '[package]\nname = "a"\nversion = "0.0.0"\n' > "$d/crates/a/Cargo.toml"
+  : > "$d/docs/specs/proc/patches/1-a.patch"
+  printf '# R\n\n<!-- badges:begin -->\n<!-- badges:end -->\n\n## Next\n' > "$d/README.md"
+  expect 1 "$d" check "a README whose block was never rendered" || failed=1
+  expect 0 "$d" update "the update" || failed=1
+  expect 0 "$d" check "the rendered README" || failed=1
+  grep -q '"message":"1.7.0"' "$d/conformance/badges/spec-tp.json" || {
+    echo "conformance: self-test FAILED: the TP badge does not read 1.7.0" >&2
+    failed=1
+  }
+  grep -q '"message":"development"' "$d/conformance/badges/spec-el.json" || {
+    echo "conformance: self-test FAILED: the EL badge does not read development" >&2
+    failed=1
+  }
+  grep -q '"message":"R4"' "$d/conformance/badges/spec-fhir-terminology.json" || {
+    echo "conformance: self-test FAILED: the FHIR badge does not read R4" >&2
+    failed=1
+  }
+  if grep -qE 'releases/latest|crates\.io|perf%20gate|gdl2-corpus' "$d/README.md"; then
+    echo "conformance: self-test FAILED: a badge without its source is rendered" >&2
+    failed=1
+  fi
+  sed -i.bak 's/Release-1.7.0/Release-1.8.0/' "$d/docs/VERSIONS.md"
+  expect 1 "$d" check "a moved pin" || failed=1
+  expect 0 "$d" update "the update after the pin" || failed=1
+  : > "$d/docs/specs/proc/patches/2-b.patch"
+  expect 1 "$d" check "a new patch" || failed=1
+  expect 0 "$d" update "the update after the patch" || failed=1
+  mkdir -p "$d/conformance/gdl2-corpus"
+  printf 'a.yml\nfail b.yml: reason\ntotal 2\n' > "$d/conformance/gdl2-corpus/pass-list.txt"
+  expect 1 "$d" check "a new pass list" || failed=1
+  expect 0 "$d" update "the update after the pass list" || failed=1
+  grep -q '"message":"1 / 2","color":"yellow"' "$d/conformance/badges/gdl2-corpus.json" || {
+    echo "conformance: self-test FAILED: the GDL2 corpus badge does not read 1 / 2 in yellow" >&2
+    failed=1
+  }
+  grep -qxF "$badge_caption<br>" "$d/README.md" || {
+    echo "conformance: self-test FAILED: the caption is missing beside the conformance badges" >&2
+    failed=1
+  }
+  printf 'total 2\n' > "$d/conformance/gdl2-corpus/pass-list.txt"
+  expect 1 "$d" check "a pass list that lost a pass" || failed=1
+  printf 'a.yml\n' > "$d/conformance/gdl2-corpus/pass-list.txt"
+  expect 1 "$d" update "a pass list with no total" || failed=1
+  rm -r "$d/conformance/gdl2-corpus"
+  expect 1 "$d" check "a badge whose pass list is gone" || failed=1
+  expect 0 "$d" update "the update after the pass list is gone" || failed=1
+  printf '# Changelog\n\n## [Unreleased]\n\n## [0.0.1] - 2026-12-09\n' > "$d/CHANGELOG.md"
+  printf '[package]\nname = "a"\nversion = "0.0.1"\n' > "$d/crates/a/Cargo.toml"
+  : > "$d/.github/workflows/perf.yml"
+  expect 1 "$d" check "a first release" || failed=1
+  expect 0 "$d" update "the update after the release" || failed=1
+  for want in 'releases/latest' 'gh-badge-level3' 'crates.io/crates/a' 'docs.rs/a' 'perf%20gate' 'ghcr.io-ferrotask'; do
+    grep -qF "$want" "$d/README.md" || {
+      echo "conformance: self-test FAILED: the release README lacks $want" >&2
+      failed=1
+    }
+  done
+  badge_logo_readme "$d/README.md" || failed=1
+  badge_render_check "$d/README.md" || failed=1
+  rm -rf "$work"
+  [[ "$failed" -eq 0 ]] || return 1
+  echo "conformance: self-test OK"
+}
+
+mode=warn
+case "${1:-}" in
+  "") ;;
+  --update) mode=update ;;
+  --check) mode=check ;;
+  --self-test)
+    [[ "$#" -eq 1 ]] || guard_usage "$GRAMMAR"
+    self_test
+    exit
+    ;;
+  *) guard_usage "$GRAMMAR" ;;
+esac
+[[ "$#" -le 1 ]] || guard_usage "$GRAMMAR"
+cd "$(dirname "$self")/../.."
+run "$mode"

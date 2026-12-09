@@ -119,6 +119,7 @@ value of a Pin cell against each file the row's "Repeated in" cell names.
 | openEHR RM | `1.1.0`, the `v1_1` module of `openehr-rm` | the RM TP's examples and GDL2's bindings name | `docs/architecture.md` |
 | openEHR AQL | `Release-1.1.0`, `openEHR/specifications-QUERY` at `b03c48000d17eeae1e4f8868bfba3dfb59df8b3f`; STABLE | the query language of input bindings and stored queries, read through `openehr-query` | `docs/architecture.md` |
 | HL7 CDS Hooks | `2.0.1` (STU 2 Release 2), <https://cds-hooks.hl7.org/2.0.1/> | the decision-time integration an EPD speaks | `docs/architecture.md` |
+| HL7 FHIR terminology | `R4`, the terminology module | the version every terminology query of section 5.4 speaks, through `ferrobridge-term` | `docs/architecture.md` |
 | SMART App Launch | `2.x`, through `ferrohealth-smart` | the family's resource-server crate | `docs/architecture.md` |
 | PostgreSQL | `19` | the family's database line | `docs/architecture.md` |
 
@@ -159,3 +160,4 @@ crate of this table with another version. `ferrohealth-ui` and `ferrohealth-open
 | `ihe-atna` | `0.45.0` | FerroAUDIT |
 | `fhir-types` | `0.9.0` | FerroBRIDGE |
 | `ferrobridge-term` | `0.34.1` | FerroBRIDGE |
+| `ferrobridge-fhirpath` | `0.11.0` | FerroBRIDGE |

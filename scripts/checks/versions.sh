@@ -57,6 +57,7 @@ readonly REPEATED_ROWS=(
   "openEHR RM"
   "openEHR AQL"
   "HL7 CDS Hooks"
+  "HL7 FHIR terminology"
   "SMART App Launch"
   "PostgreSQL"
   "cargo-nextest"
