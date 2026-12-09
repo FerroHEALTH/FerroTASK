@@ -58,6 +58,10 @@ Every learning is a tracked file here with an index line below
   or test that our design can't handle is a design finding (draft model or
   code), never something to work around in a fixture or probe (owner,
   2026-11-14)
+- [Lessons from the family](lessons-from-the-family.md): Each problem the
+  other FerroHEALTH products ran into, in one line with its source, and the
+  hook, guard or rule that now keeps FerroTASK from repeating it (owner,
+  2026-12-09)
 - [Lean comments no history](lean-comments-no-history.md): comments are rare,
   short and describe only the code as it is; never history, old figures or the
   former design; a changed comment is rewritten whole (owner hard rule

@@ -1,0 +1,5 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+# Every generated tree of the repository, one line each: a path glob, a tab,
+# and the directory of the generator that emits it
+# (scripts/checks/generated-files.sh). FerroTASK generates nothing yet.

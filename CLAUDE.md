@@ -164,8 +164,15 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   header of every first-party file), `corpus-isolation.sh` (no corpus
   reachable from the server's build), `errata.sh` (every patch named by an
   existing `errata` issue, its header, zero context, and each patch applied
-  to the pinned text), `writing-style.sh`, `bash-compat.sh`, and `affected.sh`,
-  which reads the packages a change reaches for the Rust tier of CI.
+  to the pinned text), `writing-style.sh`, `bash-compat.sh`,
+  `test-timing.sh` (no engine-crate test sleeps or reads the clock),
+  `generated-files.sh` (one banner, the attribute and a registered
+  generator in `generated.list` for every generated file, changed only with
+  its generator), `one-form.sh` (no serde or clap alias), `design-record.sh`
+  (no review history in `docs/`, no markdown errata record), `ci-gates.sh`
+  (every job feeds `conclusion`, the functional jobs run in the merge
+  queue), and `affected.sh`, which reads the packages a change reaches for
+  the Rust tier of CI.
   `vex-coverage.sh`, `vex-advisories.sh`, `vex-reachability.sh` and
   `advisory-exceptions.sh` hold the OpenVEX lane (`security/vex/`).
   `scripts/release/` is the release lane's half (`docs/release.md`):
@@ -308,6 +315,14 @@ Discipline is unchanged for subagents: they obey the hard rules below.
   (`.claude/rules/testing.md`).
 - **Record progress on the tracker and commit before ending a session.**
 - **Remove a worktree once its PR merges.**
+- **Every agent follows `.claude/rules/worker-discipline.md`**, the standing
+  worker rules built from what the other products ran into: signed local
+  merges and no force push or rebase of a pushed branch, bounded wait loops,
+  processes stopped by PID, the podman lock, no budget raised, no test that
+  depends on timing, one accepted form for every machine-read name. The
+  `worker_discipline` and `protect_generated` hooks and the guards it names
+  hold what a tool can; `.claude/memory/lessons-from-the-family.md` lists
+  each lesson with its source.
 
 ## Licence
 
@@ -328,13 +343,16 @@ beside each tree (`.claude/memory/license-busl.md`).
 - Rules: `writing-style` (copied verbatim from the family), `comments`,
   `reliability`, `rust-style`, `testing` (standing for the first Rust
   file), `spec-adherence`, `vendored-inputs`, `changelog`,
-  `issue-workflow`, `issue-relationships`, `project-board`, `ci-cd`. The
+  `issue-workflow`, `issue-relationships`, `project-board`, `ci-cd`,
+  `worker-discipline`. The
   rules for code generation, crate publishing, the book and the viewer join
   with their lanes.
 - Agents: `spec-researcher`, `implementer` (both on Opus 5).
 - Skills: `/spec-lookup`, `/next-task`, `/phase-done`, `/phase-status`.
 - Hooks: `no_attribution_guard.sh`, `block_dangerous.sh` (with
-  `--self-test`), `conflict_markers_guard.sh`, `docs_style.sh` (the
+  `--self-test`), `worker_discipline.sh` and `protect_generated.sh` (each
+  with `--self-test`, the tokenizer they share in `hooks/lib/`),
+  `conflict_markers_guard.sh`, `docs_style.sh` (the
   writing-style guard over an edited page of the published prose),
   `session_start_issues.sh`, and `rust_fmt_clippy.sh` (rustfmt and the
   comment-style guard over an edited `.rs` file, shellcheck over an edited

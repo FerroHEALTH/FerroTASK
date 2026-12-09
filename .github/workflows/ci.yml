@@ -124,7 +124,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          for guard in comment-style versions corpus-isolation errata bash-compat todo-issues changelog-guard changelog-released changelog-security changelog-structure writing-style conflict-markers; do
+          for guard in comment-style versions corpus-isolation errata bash-compat todo-issues changelog-guard changelog-released changelog-security changelog-structure writing-style conflict-markers test-timing generated-files one-form design-record ci-gates; do
             bash "scripts/checks/$guard.sh" --self-test
           done
       - name: self-tests / The changelog assembler checks fragments and cuts them into a release
@@ -141,9 +141,13 @@ jobs:
           bash scripts/release/install-trivy.sh --self-test
           bash scripts/release/build.sh --self-test
           bash scripts/checks/vex-coverage.sh --self-test
-      - name: self-tests / The destructive-command hook
+      - name: self-tests / The session hooks
         if: ${{ !cancelled() }}
-        run: bash .claude/hooks/block_dangerous.sh --self-test
+        run: |
+          set -euo pipefail
+          bash .claude/hooks/block_dangerous.sh --self-test
+          bash .claude/hooks/worker_discipline.sh --self-test
+          bash .claude/hooks/protect_generated.sh --self-test
 
       # ---- comment-style -----------------------------------------------
       - name: comment-style
@@ -231,6 +235,36 @@ jobs:
       - name: conflict-markers
         if: ${{ !cancelled() }}
         run: bash scripts/checks/conflict-markers.sh
+
+      # ---- the family's lessons (#276) -----------------------------------
+      # No engine-crate test depends on timing; a generated file carries its
+      # one banner and is changed only with its generator; every
+      # machine-read name has one form; the design record carries no review
+      # history; every CI job gates the merge.
+      - name: test-timing
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/test-timing.sh
+      - name: generated-files
+        if: ${{ !cancelled() }}
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          parents="$(git rev-list --parents -n 1 HEAD | wc -w)"
+          if [ "$EVENT" = pull_request ] && [ "$parents" -eq 3 ]; then
+            bash scripts/checks/generated-files.sh --diff HEAD^1 HEAD
+          else
+            bash scripts/checks/generated-files.sh
+          fi
+      - name: one-form
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/one-form.sh
+      - name: design-record
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/design-record.sh
+      - name: ci-gates
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/ci-gates.sh
 
   # A pull request with a user-visible effect adds a fragment under
   # changelog.d/ (changelog.d/README.md), and no pull request writes under
