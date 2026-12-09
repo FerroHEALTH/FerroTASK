@@ -3704,8 +3704,9 @@ The store is backed up with PostgreSQL point-in-time recovery: base backups
 and the archived WAL, kept for a configurable horizon that defaults to 35
 days. That horizon is also the time an erasure takes to be complete in the
 backups, since a backup older than the erasure still holds the wrapped key
-(section 8.5). A restore brings back a store that is behind the CDR and
-behind the out-of-store sink of section 8.5.
+(section 8.5). A restore brings back a store that is behind the CDR and,
+when the sink took an entry after the restore point, behind the
+out-of-store sink of section 8.5.
 
 **Safe mode.** The server runs the check of section 8.5 at every start,
 on every scheduler tick and in every acting request. When a replica finds
