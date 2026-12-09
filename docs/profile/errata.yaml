@@ -523,7 +523,9 @@ entries:
       the max and min path forms.
     behaviour: >-
       A predicate may take an archetype path as an operand, and max(path)
-      and min(path); each compiles into the binding's AQL query.
+      and min(path); each compiles into the binding's AQL query, except an
+      is_a or !is_a predicate on a path, which is never compiled into AQL
+      and is tested by the engine on each entry the AQL read (ERR-GDL2-016).
     tests: ["pending:#45"]
     implemented_by: 45
 
@@ -638,15 +640,17 @@ entries:
       test true. A value in another terminology gives unknown, never false
       and never an error. A CDR value under an unmapped terminology id gives
       unknown too, counted in a metric and named with its id in the
-      decision record. An is_a on a text value with no defining code, or on
-      an absent element, is false with no terminology call, since it names
-      no concept a binding could subsume; each case is counted in a metric
-      and named in the decision record. An is_a predicate of a data
-      binding is never compiled into AQL: the engine tests each entry the AQL read, keeps it
-      when true, drops it when false (an uncoded or absent element
-      included), makes the bound variable unknown for
-      the evaluation when unknown, and fails the evaluation with a typed
-      error when a call fails.
+      decision record. An is_a or !is_a on a text value with no defining
+      code, or on an absent element, makes no terminology call, since the
+      element names no concept a binding could subsume or exclude: in a
+      data-binding predicate the entry is dropped, and in a when or a
+      pre-condition both operators give unknown, so the rule does not fire;
+      each case is counted in a metric and named in the decision record. An
+      is_a or !is_a predicate of a data binding is never compiled into AQL:
+      the engine tests each entry the AQL read, keeps it when true, drops it
+      when false or when its tested element is uncoded or absent, makes the
+      bound variable unknown for the evaluation when unknown, and fails the
+      evaluation with a typed error when a call fails.
     tests: ["pending:#47"]
     implemented_by: 47
 
