@@ -1,0 +1,11 @@
+Issue: #330
+Attribution: the files are (c) the bjornna/gdl2 contributors, licensed under the
+Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0). This patch is a
+FerroTASK correction applied only to an unpublished build copy, shared under the
+same licence; it is not an openEHR publication.
+
+--- a/src/test/resources/BSA_Calculation.v1.gdl2.json
++++ b/src/test/resources/BSA_Calculation.v1.gdl2.json
+@@ -113 +113 @@
+-            "id": "height",
++            "id": "gt0006",
