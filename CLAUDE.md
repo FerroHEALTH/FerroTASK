@@ -19,8 +19,9 @@ FerroTASK in prose, `ferrotask` in identifiers. Its site is `ferrotask.eu`.
 ## Status: the design phase
 
 FerroTASK is in its design phase. The repository holds the licence, the
-brand, the tracker, this working discipline and the CI tier that needs no
-Rust. There is no Cargo workspace and no code.
+brand, the tracker, this working discipline, the CI tier that needs no
+Rust, and the Cargo workspace with the family lint set and one empty
+member, `ferrotask-engine`. There is no engine code yet.
 
 - **`docs/architecture.md` is the design of record. Read it first.** It is
   the output of the research pass of 2026-12-09 (issue #16), amended by
@@ -55,6 +56,16 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
 
 ## Repo map
 
+- The Cargo workspace (`docs/architecture.md` section 15): the root
+  `Cargo.toml` with `resolver = "3"`, the family's `[workspace.lints]`
+  tables and `[profile.release]` (unwind, overflow checks, line tables),
+  copied from FerroPIX; `rust-toolchain.toml` and `rustfmt.toml` at the
+  toolchain of `docs/VERSIONS.md`; `clippy.toml` with the test scoping and
+  the banned APIs; `deny.toml`, the advisory, licence, ban and source gate;
+  and `Cargo.lock`. Its one member is `crates/ferrotask-engine`, the engine
+  core with no I/O, empty and holding its crates.io name at 0.0.0. Every
+  other crate of section 15 joins through its own issue, and `app/*` and
+  `tools/*` join the member list with the first crate in each folder.
 - `README.md` and the community set: `CONTRIBUTING.md`, `SECURITY.md`,
   `SUPPORT.md`, `CODE_OF_CONDUCT.md`, `GOVERNANCE.md`, `MAINTAINERS.md`,
   with `LICENSE` and `NOTICE`.
@@ -223,7 +234,9 @@ beside each tree (`.claude/memory/license-busl.md`).
 - Hooks: `no_attribution_guard.sh`, `block_dangerous.sh` (with
   `--self-test`), `conflict_markers_guard.sh`, `docs_style.sh` (the
   writing-style guard over an edited page of the published prose),
-  `session_start_issues.sh`. `rust_fmt_clippy.sh` joins with the workspace.
+  `session_start_issues.sh`, and `rust_fmt_clippy.sh` (rustfmt and the
+  comment-style guard over an edited `.rs` file, shellcheck over an edited
+  `.sh` file).
 - Memory: `.claude/memory/MEMORY.md` is the index; every learning is a
   tracked file there.
 

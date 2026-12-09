@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# The engine core with no I/O (docs/architecture.md section 15). It holds its
+# crates.io name at 0.0.0 until its first publish.
+[package]
+name = "ferrotask-engine"
+version = "0.0.0"
+description = "The FerroTASK engine core: GDL2 evaluation and openEHR Task Planning execution with no I/O."
+readme = false
+keywords = ["openehr", "gdl2", "task-planning", "cds"]
+categories = ["science"]
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
