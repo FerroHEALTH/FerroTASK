@@ -7,7 +7,10 @@
 #
 # Each corpus under docs/specs/ is copied, without its PROVENANCE.md and its
 # patches/, to <into>/<corpus>/, and the zero-context patches under
-# docs/specs/<corpus>/patches/ are applied to the copy in file-name order.
+# docs/specs/<corpus>/patches/ are applied to the copy in the order of the
+# issue number each file name starts with (<issue>-<slug>.patch). A patch
+# that needs another applied first says so in its header and carries the
+# higher issue number.
 # The vendored tree is never written. The default <into> is
 # target/specs-patched/, which git ignores: the patched text is never
 # committed and never put in a release artefact, image, crate or book. The
@@ -72,22 +75,23 @@ for corpus in ${corpora[@]+"${corpora[@]}"}; do
   rm -rf "$copy/patches" "$copy/PROVENANCE.md"
   applied=0
   broken=0
-  for patch in "$src"/patches/*.patch; do
+  while IFS= read -r patch; do
     [[ -f "$patch" ]] || continue
     name="docs/specs/$corpus/patches/$(basename "$patch")"
-    if (cd "$copy" && git apply --unidiff-zero --whitespace=nowarn -R --check "$patch") > /dev/null 2>&1; then
-      echo "apply-patches: $name is already present in the text: drop or rebase this patch" >&2
-      broken=1
-      continue
-    fi
+    # The forward check runs first: the reverse of a pure deletion always
+    # applies, so it alone cannot tell an applied patch.
     if ! (cd "$copy" && git apply --unidiff-zero --whitespace=nowarn --check "$patch") > /dev/null 2>&1; then
-      echo "apply-patches: $name no longer applies to the pinned text: drop or rebase this patch" >&2
+      if (cd "$copy" && git apply --unidiff-zero --whitespace=nowarn -R --check "$patch") > /dev/null 2>&1; then
+        echo "apply-patches: $name is already present in the text: drop or rebase this patch" >&2
+      else
+        echo "apply-patches: $name no longer applies to the pinned text: drop or rebase this patch" >&2
+      fi
       broken=1
       continue
     fi
     (cd "$copy" && git apply --unidiff-zero --whitespace=nowarn "$patch")
     applied=$((applied + 1))
-  done
+  done < <(find "$src/patches" -maxdepth 1 -name '*.patch' -type f 2> /dev/null | awk -F/ '{ print $NF "\t" $0 }' | LC_ALL=C sort -t- -k1,1n -k2 | cut -f2-)
   if [[ "$broken" -ne 0 ]]; then
     fail=1
   else

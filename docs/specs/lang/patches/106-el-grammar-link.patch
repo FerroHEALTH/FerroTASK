@@ -1,0 +1,22 @@
+Issue: #106
+Attribution: the text is (c) openEHR Foundation, licensed under CC BY-ND 3.0
+(https://creativecommons.org/licenses/by-nd/3.0/). This patch is a FerroTASK
+correction applied only to an unpublished build copy; it is not an openEHR
+publication.
+
+--- a/docs/EL/masterAppA-syntax.adoc
++++ b/docs/EL/masterAppA-syntax.adoc
+@@ -4 +4 @@
+-Antlr4 files may be found for EL at in the {openehr_openehr_antlr}[openEHR Antlr4 Git repository^].
++Antlr4 files may be found for EL at in the https://github.com/openEHR/openEHR-antlr4/tree/master/reader_common/src/main/antlr[openEHR Antlr4 Git repository^].
+@@ -10 +10 @@
+-include::{openehr_openehr_antlr_include}/ElParser.g4[]
++include::https://raw.githubusercontent.com/openEHR/openEHR-antlr4/master/reader_common/src/main/antlr/ElParser.g4[]
+@@ -17 +17 @@
+-include::{openehr_openehr_antlr_include}/ElLexer.g4[]
++include::https://raw.githubusercontent.com/openEHR/openEHR-antlr4/master/reader_common/src/main/antlr/ElLexer.g4[]
+--- a/docs/EL.html
++++ b/docs/EL.html
+@@ -1949 +1949 @@
+-<p>Antlr4 files may be found for EL at in the <a href="https://github.com/openEHR/openEHR-antlr4/tree/master/combined/src/main/antlr" target="_blank" rel="noopener">openEHR Antlr4 Git repository</a>.</p>
++<p>Antlr4 files may be found for EL at in the <a href="https://github.com/openEHR/openEHR-antlr4/tree/master/reader_common/src/main/antlr" target="_blank" rel="noopener">openEHR Antlr4 Git repository</a>.</p>

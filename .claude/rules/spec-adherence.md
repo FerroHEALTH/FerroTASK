@@ -70,15 +70,21 @@ section records the decision once it is published.
   `upstream-report` issue**, with what the specification says, what this
   implementation does and the resolution an upstream would need. The issue
   is the record and stays here.
-- **Every defect, contradiction and silence has an errata entry** in
-  `docs/profile/errata.yaml`, in FerroTASK's own words, naming its section,
-  its kind, FerroTASK's behaviour, the tests that pin it and its
-  `upstream-report` issue (`docs/architecture.md` section 14.1). Where the
-  text is wrong, the entry also names a zero-context patch under
-  `docs/specs/<corpus>/patches/`, applied only to the ignored
-  `target/specs-patched/` by `scripts/vendor/apply-patches.sh`. A silence
-  stays an entry with no patch. `scripts/checks/errata.sh` holds both
-  files.
-- **Code that applies an errata entry cites its id** in its `// NOTE:`
-  (`// NOTE: ERR-TP-002, TP §7.1.3: ...`), and the entry's `tests` name the
-  test that pins it once that test lands.
+- **Every defect, contradiction and silence has an issue labelled
+  `errata`**: the one record, with no errata or profile file beside it
+  (owner decision 2026-12-09). Under an "Errata record" heading the issue
+  holds, in FerroTASK's own words, the corpus and pin, the section, the
+  kind, the defect, FerroTASK's behaviour, the tests that pin it (or the
+  open issue they land with) and the patch, if any (`docs/architecture.md`
+  section 14.1). A defect in the text is an `upstream-report` issue; a
+  decision on a silence lives on the issue that implements it.
+- **A patch is named by its issue**:
+  `docs/specs/<corpus>/patches/<issue>-<slug>.patch`, zero-context, with a
+  header naming `Issue: #<issue>` and the attribution, applied in
+  issue-number order only to the ignored `target/specs-patched/` by
+  `scripts/vendor/apply-patches.sh`. A silence stays an issue with no
+  patch. `scripts/checks/errata.sh` holds every patch to its issue and to
+  the pinned text.
+- **Code that applies a correction cites its issue** in its `// NOTE:`
+  (`// NOTE: FerroTASK #100, TP §7.1.3: ...`), and the issue's errata record
+  names the test that pins it once that test lands.
