@@ -215,8 +215,10 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   of release facts the `plan` job and `preflight.sh` run, with the notes
   and the support period's end month, `milestone.sh` refuses a tag whose
   milestone holds an open item and closes it after the release,
-  `build.sh` is the packaging, SBOM and staging the release and its
-  rehearsal share, and `install-trivy.sh` installs the pinned Trivy;
+  `build.sh` is the revision, packaging, SBOM and staging the release and
+  its rehearsal share (the build names its commit as `FERROTASK_GIT_SHA`,
+  the usage report's `git_sha`, and the packaging refuses a binary that
+  does not carry it), and `install-trivy.sh` installs the pinned Trivy;
   `scripts/security/` generates the VEX document and replays the image
   scan; `scripts/lib/guard-args.sh` is the guards' shared argument reader.
 - The release lane (`docs/release.md`, adopted from FerroBRIDGE):

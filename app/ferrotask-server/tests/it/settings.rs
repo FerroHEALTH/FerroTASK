@@ -200,6 +200,40 @@ fn a_terminology_id_is_spelled_once() {
 }
 
 #[test]
+fn a_code_uri_prefix_that_would_read_a_value_set_as_a_code_is_refused() {
+    let with = |prefix: &str| {
+        format!(
+            r#"{{"version":"site-1","systems":[{{"id":"NPU","uri":"urn:oid:1.2.208.176.2.1"}},{{"id":"SNOMED-CT","uri":"http://snomed.info/sct","code_prefixes":["http://snomed.info/id/",{prefix}]}}]}}"#
+        )
+    };
+    for prefix in [
+        r#""""#,
+        r#""snomed.info/id/""#,
+        r#""http://snomed.info/sct""#,
+        r#""http://snomed.info/""#,
+        r#""http://snomed.info/sct?fhir_vs=ecl/""#,
+    ] {
+        assert_eq!(
+            vec!["systems[1].code_prefixes[1]"],
+            refused(Group::Terminology, &with(prefix)),
+            "{prefix}"
+        );
+    }
+}
+
+#[test]
+fn a_code_uri_prefix_overlapping_another_system_is_refused() {
+    assert_eq!(
+        vec!["systems[0].code_prefixes[0]"],
+        refused(
+            Group::Terminology,
+            r#"{"version":"site-1","systems":[{"id":"ICD-10-SE","uri":"http://example.se/icd-10-se","code_prefixes":["http://who.int/icd10/"]},{"id":"ICD10","uri":"http://hl7.org/fhir/sid/icd-10","code_prefixes":["http://who.int/icd10/id/"]}]}"#
+        ),
+        "an overlapping prefix"
+    );
+}
+
+#[test]
 fn a_role_claim_no_two_roles_share() {
     assert_eq!(
         vec!["privacy_officer"],

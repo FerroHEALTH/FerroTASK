@@ -49,6 +49,12 @@ impl HealthIndicator for StoreIndicator {
                 Ok(Schema::Behind { missing }) => Outcome::down(format!(
                     "{missing} migration(s) are not applied; run ferrotask migrate"
                 )),
+                Ok(Schema::Ahead { unknown }) => Outcome::down(format!(
+                    "the store holds {unknown} migration(s) this build does not carry"
+                )),
+                Ok(Schema::Changed { changed }) => Outcome::down(format!(
+                    "{changed} applied migration(s) differ from the ones this build carries"
+                )),
                 // NOTE: no specification governs this: our own design; the driver's message may name the host, so only the fact goes out.
                 Err(_unreachable) => Outcome::down("the store does not answer"),
             }

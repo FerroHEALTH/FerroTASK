@@ -276,6 +276,124 @@ async fn an_unsupported_value_set_on_validate_code_is_a_typed_failure() {
     );
 }
 
+/// A `result` `false` answer carrying `extra` parameters after `result`.
+fn not_valid(extra: &str) -> String {
+    format!(
+        r#"{{"resourceType":"Parameters","parameter":[{{"name":"result","valueBoolean":false}}{extra}]}}"#
+    )
+}
+
+/// An `issues` parameter with one issue of `severity` and `code`, with a
+/// `tx-issue-type` coding when `tx` names one.
+fn issues(severity: &str, code: &str, tx: Option<&str>) -> String {
+    let resource = outcome(code, tx).replacen(
+        r#""severity":"error""#,
+        &format!(r#""severity":"{severity}""#),
+        1,
+    );
+    format!(r#",{{"name":"issues","resource":{resource}}}"#)
+}
+
+async fn validate(body: &str) -> Result<bool, ferrotask_server::terminology::TerminologyError> {
+    let server = MockServer::start().await;
+    mount(&server, "ValueSet/$validate-code", json(200, body)).await;
+    adapter(&server)
+        .validate_code("http://example.org/fhir/ValueSet/vs", SCT, "1")
+        .await
+}
+
+#[tokio::test]
+async fn a_false_result_with_no_issue_is_not_a_member() {
+    assert!(!validate(&not_valid("")).await.unwrap());
+}
+
+#[tokio::test]
+async fn a_false_result_whose_errors_name_only_membership_is_not_a_member() {
+    for tx in ["not-in-vs", "invalid-code", "code-rule"] {
+        let member = validate(&not_valid(&issues("error", "code-invalid", Some(tx))))
+            .await
+            .unwrap();
+        assert!(!member, "{tx} reports the code outside the value set");
+    }
+    let warned = validate(&not_valid(&issues("warning", "business-rule", None)))
+        .await
+        .unwrap();
+    assert!(!warned, "a warning does not stop the check");
+}
+
+#[tokio::test]
+async fn a_false_result_with_an_error_issue_is_a_typed_failure() {
+    let cases = [
+        ("error", "not-found", Some("not-found")),
+        ("error", "invalid", Some("vs-invalid")),
+        ("error", "not-found", Some("cannot-infer")),
+        ("error", "not-supported", None),
+        ("fatal", "exception", None),
+        ("fatal", "code-invalid", Some("not-in-vs")),
+    ];
+    for (severity, code, tx) in cases {
+        let error = validate(&not_valid(&issues(severity, code, tx)))
+            .await
+            .unwrap_err();
+        let outcome = error
+            .unchecked_outcome()
+            .unwrap_or_else(|| panic!("{severity} {code} {tx:?} carries its outcome"));
+        assert_eq!(1, outcome.issues.len());
+        assert_eq!(severity, outcome.issues[0].severity);
+    }
+}
+
+#[tokio::test]
+async fn a_false_result_caused_by_an_unknown_system_is_a_typed_failure() {
+    let error = validate(&not_valid(
+        r#",{"name":"x-caused-by-unknown-system","valueCanonical":"http://example.org/unknown"}"#,
+    ))
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(
+            error,
+            ferrotask_server::terminology::TerminologyError::Unchecked { .. }
+        ),
+        "never not-a-member"
+    );
+}
+
+#[tokio::test]
+async fn an_unknown_value_set_answered_with_200_fails_the_is_a_never_false() {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "ValueSet/$validate-code",
+        json(
+            200,
+            &not_valid(&issues("error", "not-found", Some("not-found"))),
+        ),
+    )
+    .await;
+    let port = adapter(&server);
+    let bindings = TermBindings::new().with(
+        "SNOMED-CT",
+        "gt0030",
+        vec!["http://snomed.info/sct?fhir_vs=refset/999".to_owned()],
+        "/terminology/term_bindings/SNOMED-CT/bindings/gt0030/codes",
+    );
+    let reached = BTreeSet::from(["gt0030".to_owned()]);
+    let compiled = compile(&bindings, &reached, &SystemMapping::shipped(), false, &port)
+        .await
+        .unwrap();
+    let value = Tested::Coded {
+        terminology_id: "SNOMED-CT",
+        code: "73211009",
+    };
+    let error = is_a(&compiled, "gt0030", value, &port).await.unwrap_err();
+    assert_eq!(Operation::ValidateCode, error.operation(), "the operation");
+    assert!(
+        error.call().unchecked_outcome().is_some(),
+        "the outcome is carried"
+    );
+}
+
 #[tokio::test]
 async fn expand_with_count_zero_tells_a_known_value_set_from_an_unknown_one() {
     let known = MockServer::start().await;

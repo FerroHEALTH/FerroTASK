@@ -55,11 +55,15 @@ lists it though no build enables it; the server's normal build holds no
 `every_client_takes_the_aws_lc_rs_provider_with_x25519mlkem768_first` holds
 each provider's order.
 
-The key-exchange tests of the listener and of each outbound client against
-a peer that offers the hybrid group and a classical-only one take their
-test peer from a family crate, never a copy of the one FerroEHR and
-FerroSMART keep in their test code. Until FerroSYS publishes it, the rows of
-the listener and the outbound clients name the provider test.
+The listener, the terminology client and the OTLP export each agree on
+X25519MLKEM768 with a side that offers it and on X25519 with a
+classical-only one. The tests run against the family's test peer and probe,
+`ferrohealth_server::test_peer` in `ferrohealth-server` 0.16.4:
+`the_listener_agrees_on_x25519mlkem768_and_still_on_x25519` probes the
+running binary's listener, and
+`the_terminology_client_prefers_x25519mlkem768_and_falls_back_to_x25519`
+and `the_otlp_export_prefers_x25519mlkem768_and_falls_back_to_x25519` point
+each client at a peer that offers both groups and at a classical-only one.
 
 The decision record's input digests are HMAC-SHA-256 under keys of at least
 256 bits (`MIN_KEY_BYTES` in `ferrotask-engine`). The execution store's
@@ -97,9 +101,9 @@ classical-only client on X25519.
 <!-- post-quantum table -->
 | Use | Algorithm | Safe | Post-quantum standard | Location |
 |---|---|---|---|---|
-| TLS 1.3 key exchange of the API and health listener | X25519MLKEM768 first; X25519, P-256, P-384 for a peer without it | yes | RFC 10024 | `ferrohealth-server tls, app/ferrotask-server/src/serve.rs, app/ferrotask-server/tests/it/post_quantum.rs (every_client_takes_the_aws_lc_rs_provider_with_x25519mlkem768_first)` |
-| TLS 1.3 key exchange of the terminology client (ferrobridge-term over reqwest) | X25519MLKEM768 first (rustls prefer-post-quantum); X25519, P-256, P-384 for a peer without it | yes | RFC 10024 | `app/ferrotask-server/src/terminology.rs, app/ferrotask-server/tests/it/post_quantum.rs (every_client_takes_the_aws_lc_rs_provider_with_x25519mlkem768_first)` |
-| TLS 1.3 key exchange of the OTLP export | X25519MLKEM768 first; X25519, P-256, P-384 for a peer without it | yes | RFC 10024 | `ferrohealth-server tls_client, ferrohealth-telemetry otlp, app/ferrotask-server/src/lib.rs, app/ferrotask-server/tests/it/post_quantum.rs (every_client_takes_the_aws_lc_rs_provider_with_x25519mlkem768_first)` |
+| TLS 1.3 key exchange of the API and health listener | X25519MLKEM768 first; X25519, P-256, P-384 for a peer without it | yes | RFC 10024 | `ferrohealth-server tls, app/ferrotask-server/src/serve.rs, app/ferrotask-server/tests/it/post_quantum.rs (the_listener_agrees_on_x25519mlkem768_and_still_on_x25519, every_client_takes_the_aws_lc_rs_provider_with_x25519mlkem768_first)` |
+| TLS 1.3 key exchange of the terminology client (ferrobridge-term over reqwest) | X25519MLKEM768 first (rustls prefer-post-quantum); X25519, P-256, P-384 for a peer without it | yes | RFC 10024 | `app/ferrotask-server/src/terminology.rs, app/ferrotask-server/tests/it/post_quantum.rs (the_terminology_client_prefers_x25519mlkem768_and_falls_back_to_x25519, every_client_takes_the_aws_lc_rs_provider_with_x25519mlkem768_first)` |
+| TLS 1.3 key exchange of the OTLP export | X25519MLKEM768 first; X25519, P-256, P-384 for a peer without it | yes | RFC 10024 | `ferrohealth-server tls_client, ferrohealth-telemetry otlp, app/ferrotask-server/src/lib.rs, app/ferrotask-server/tests/it/post_quantum.rs (the_otlp_export_prefers_x25519mlkem768_and_falls_back_to_x25519, every_client_takes_the_aws_lc_rs_provider_with_x25519mlkem768_first)` |
 | TLS 1.3 key exchange of the PostgreSQL connection with a server whose ssl_groups lists X25519MLKEM768, as the testkit's and compose.yaml's do | X25519MLKEM768 (rustls prefer-post-quantum on the client; ssl_groups X25519MLKEM768:X25519:prime256v1 over OpenSSL 3.5 on the server) | yes | RFC 10024 | `crates/ferrotask-store/Cargo.toml (sqlx tls-rustls-aws-lc-rs), tools/ferrotask-testkit/src/containers.rs (TLS_ENTRYPOINT), compose.yaml, app/ferrotask-server/tests/it/post_quantum.rs (the_store_connection_agrees_on_x25519mlkem768)` |
 | TLS 1.3 key exchange of the PostgreSQL connection with a server left at its default ssl_groups | X25519 | no | the operator's: PostgreSQL's ssl_groups defaults to X25519:prime256v1, so the server agrees on X25519 until the operator lists X25519MLKEM768 and links OpenSSL 3.5 or later | `compose.yaml, docs/post-quantum.md` |
 | TLS 1.3 server certificate authentication of the listener by an ML-DSA certificate | ML-DSA-44, ML-DSA-65 or ML-DSA-87 | yes | RFC 9881 | `ferrohealth-server tls (its ML-DSA listener and client tests)` |

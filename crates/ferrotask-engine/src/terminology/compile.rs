@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::terminology::TerminologyPort;
-use crate::terminology::mapping::{LOCAL, SystemMapping};
+use crate::terminology::mapping::{LOCAL, SystemMapping, is_uri};
 
 /// The `term_bindings` of a guideline as the reader found them.
 #[derive(Debug, Clone, Default)]
@@ -303,12 +303,6 @@ fn classify(
 
 /// Returns whether `code` is an absolute URI with a scheme FerroTASK reads
 /// as a URI: `http`, `https` or `urn`.
-fn is_uri(code: &str) -> bool {
-    ["http://", "https://", "urn:"]
-        .iter()
-        .any(|scheme| code.starts_with(scheme))
-}
-
 #[cfg(test)]
 mod tests {
     use super::{BoundCode, Classify, classify};

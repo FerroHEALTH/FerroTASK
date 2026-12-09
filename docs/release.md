@@ -141,8 +141,10 @@ server or touches the lane, the image or the quickstart (the `release`
 output of `scripts/checks/affected.sh`), and its `conclusion` job needs the
 result, so a red rehearsal blocks the merge and a skipped one passes. It
 runs on pull requests and in the merge queue, with the commands of the
-build legs (`scripts/release/build.sh`): the four tarballs with their
-checksums and both SBOMs, the two-platform image from the staged musl
+build legs (`scripts/release/build.sh`): the commit being built named as
+`FERROTASK_GIT_SHA`, so every binary carries the revision its usage report
+names and the packaging refuses one that does not, the four tarballs with
+their checksums and both SBOMs, the two-platform image from the staged musl
 binaries, then the quickstart on the linux/amd64 image against PostgreSQL
 over verified TLS, and the vulnerability record over the image and the musl
 tarballs. It holds a read-only token and publishes nothing; the attestations
