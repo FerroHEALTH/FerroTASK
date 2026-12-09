@@ -110,8 +110,11 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   8.1, the four group roles of section 8.5 (application, signer, retention,
   privacy) with their grants, the row-level policies that hold the
   retention role to anchored, expired, oldest-first history segments and
-  the privacy role's deletes to the subject being erased, and the approval
-  refusals of section 10.2. Its suite runs against the
+  the privacy role's deletes to the subject being erased, the approval
+  refusals of section 10.2, and the algorithm ids of section 26: every
+  signed table holds an RFC 9980 ML-DSA-65+Ed25519 OpenPGP v6 signature
+  packet with its key's fingerprint, and every hash, HMAC index, sealed
+  value and wrapped key names the one algorithm its check admits. Its suite runs against the
   testkit's PostgreSQL behind `FERROTASK_E2E=1`.
 - `tools/ferrotask-testkit`: the test support, a path-only dev-dependency
   no shipped crate links (its `boundary` test holds that). `containers`

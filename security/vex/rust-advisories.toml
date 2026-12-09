@@ -59,8 +59,8 @@
 id = "https://github.com/FerroHEALTH/FerroTASK/blob/main/security/vex/rust-advisories.openvex.json"
 author = "Cadasto B.V."
 role = "vendor"
-timestamp = "2026-12-10T00:00:00Z"
-version = 1
+timestamp = "2026-12-10T01:00:00Z"
+version = 2
 
 # What the statements are about: the artefacts a release ships, the
 # `ferrotask` binary of the release tarballs (built from `ferrotask-server`)
@@ -99,6 +99,82 @@ binary alone. No release of `testcontainers` leaves the crate (0.28.0 \
 requires ^0.6.1). Re-evaluate when a `testcontainers` release drops the \
 dependency, or if `ferrotask-testkit` ever becomes a normal dependency of a \
 shipped crate.\
+"""
+
+[[accepted]]
+id = "RUSTSEC-2023-0071"
+crate = "rsa"
+version = "0.9.10"
+aliases = ["CVE-2023-49092", "GHSA-c38w-74pg-36hr", "GHSA-4grx-2x9w-596c"]
+carriers = ["pgp"]
+workspace_roots = ["ferrotask-server", "ferrotask-store"]
+status = "not_affected"
+justification = "component_not_present"
+impact = """
+The Marvin timing sidechannel leaks information about an RSA PRIVATE key \
+through the timing of private-key operations. `rsa` 0.9.10 is a \
+non-optional dependency of `pgp` 0.21 (rPGP), the line \
+`ferrohealth-openpgp-pq` 0.1.0 names in its public API. FerroTASK reaches \
+it only through the dev-dependency of `ferrotask-store` on \
+`ferrohealth-openpgp-pq` and `pgp`, which its suite uses to store \
+ML-DSA-65+Ed25519 signatures (RFC 9980 algorithm ID 30) in the signed \
+tables. `ferrotask-server` appears as a root only because it depends on \
+`ferrotask-store`, whose dev-dependencies it does not build: \
+`cargo tree -p ferrotask-server -e normal,build --target all` finds no \
+`rsa` node, and the image carries that binary alone. When the signer \
+links the crate, it signs with the composite key alone, whose two halves \
+run in `aws-lc-rs`, and a classical key stops the start \
+(docs/architecture.md section 26.4), so no RSA private-key operation \
+runs; re-evaluate then, and when a `pgp` release moves to rsa 0.10.\
+"""
+
+[[accepted]]
+id = "RUSTSEC-2026-0387"
+crate = "crypto-bigint"
+version = "0.5.5"
+carriers = ["cx448", "elliptic-curve"]
+workspace_roots = ["ferrotask-server", "ferrotask-store"]
+status = "not_affected"
+justification = "component_not_present"
+impact = """
+The advisory concerns crypto-bigint operations meant to be constant-time \
+that can branch on their operands, which leaks only when an operand is \
+SECRET. crypto-bigint 0.5.5 is reached through `cx448` (Ed448) and \
+`elliptic-curve` 0.13 (the ECDSA curves), all carried by `pgp` 0.21, the \
+line `ferrohealth-openpgp-pq` 0.1.0 names. FerroTASK reaches it only \
+through the dev-dependency of `ferrotask-store` on \
+`ferrohealth-openpgp-pq` and `pgp`, which its suite uses to store \
+ML-DSA-65+Ed25519 signatures in the signed tables. `ferrotask-server` \
+appears as a root only because it depends on `ferrotask-store`, whose \
+dev-dependencies it does not build: \
+`cargo tree -p ferrotask-server -e normal,build --target all` finds no \
+`crypto-bigint` node. When the signer links the crate, no ECDSA or Ed448 \
+key signs (a classical key stops the start, docs/architecture.md section \
+26.4), so the arithmetic would run over public values only; re-evaluate \
+then, and when `pgp` releases on crypto-bigint 0.7.6 or later.\
+"""
+
+[[accepted]]
+id = "RUSTSEC-2026-0620"
+crate = "curve25519-dalek"
+carriers = ["ed25519-dalek", "pgp", "x25519-dalek"]
+workspace_roots = ["ferrotask-server", "ferrotask-store"]
+status = "not_affected"
+justification = "vulnerable_code_not_present"
+impact = """
+The advisory concerns scalar multiplication in the AVX-512 backend of \
+`curve25519-dalek` 1.1.0 to 5.0.0; the serial and AVX2 backends are \
+correct. curve25519-dalek 4.1.3 is a non-optional dependency of `pgp` 0.21 \
+(rPGP), directly and through `ed25519-dalek` 2 and `x25519-dalek` 2, so \
+the fixed 5.1.0 cannot be reached. 4.1.3 compiles its AVX-512 backend only \
+under `cfg(nightly)`, which its build script sets alone when `rustc` \
+reports the nightly channel, and every build of FerroTASK uses the stable \
+toolchain `rust-toolchain.toml` pins with no `curve25519_dalek_backend` \
+cfg. FerroTASK reaches the crate today only through the dev-dependency of \
+`ferrotask-store` on `ferrohealth-openpgp-pq` and `pgp`; \
+`ferrotask-server` appears as a root only because it depends on \
+`ferrotask-store`. DELETING EVENT: an rPGP release on `curve25519-dalek` \
+5.1 taken by `ferrohealth-openpgp-pq`.\
 """
 
 # Lock-file-only advisories: findings cargo-deny never raises, because it
