@@ -157,8 +157,8 @@ const SUBJECTS: [(&str, &str, &str); 2] = [
 async fn two_subjects(application: &Store) {
     run(
         application,
-        "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader) \
-         VALUES (decode(repeat('aa', 32), 'hex'), 'tp', 'plan', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader')",
+        "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
+         VALUES (decode(repeat('aa', 32), 'hex'), 'tp', 'plan', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))",
     )
     .await
     .unwrap();
@@ -166,8 +166,8 @@ async fn two_subjects(application: &Store) {
         run(
             application,
             format!(
-                "INSERT INTO subject_key (key_id, ehr_index, wrapped_key, kek_id) \
-                 VALUES ('{key}', decode(repeat('{index}', 32), 'hex'), '\\x01', 'kek-1'); \
+                "INSERT INTO subject_key (key_id, ehr_index, wrapped_key, kek_id, lookup_key_id, ehr_id_sealed) \
+                 VALUES ('{key}', decode(repeat('{index}', 32), 'hex'), '\\x01', 'kek-1', 'lookup-1', decode(repeat('dd', 40), 'hex')); \
                  INSERT INTO plan_instance (instance_id, artefact_hash, key_id, ehr_id_sealed, plan_state, materialised) \
                  VALUES ('{instance}', decode(repeat('aa', 32), 'hex'), '{key}', decode(repeat('cc', 40), 'hex'), 'active', '{{}}'); \
                  INSERT INTO task_state (instance_id, task_path, lifecycle_state) VALUES ('{instance}', '/t1', 'available'); \
@@ -253,6 +253,38 @@ async fn the_privacy_role_erases_one_subject_and_keeps_the_history() {
     assert_eq!(1, rows(&owner).await, "the history keeps its rows");
 }
 
+/// Reads the cluster identity as the start check does.
+const CLUSTER_IDENTITY: &str = "SELECT system_identifier, \
+     pg_split_walfile_name(pg_walfile_name(pg_current_wal_lsn())) FROM pg_control_system()";
+
+#[tokio::test]
+async fn three_roles_read_the_journal_head_and_the_cluster_identity() {
+    if !admitted("three_roles_read_the_journal_head_and_the_cluster_identity") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    for group in [
+        "ferrotask_application",
+        "ferrotask_signer",
+        "ferrotask_privacy",
+    ] {
+        let role = login_as(&postgres, &owner, group).await;
+        run(&role, CLUSTER_IDENTITY).await.unwrap();
+        run(
+            &role,
+            "SELECT seq FROM journal_head; SELECT state FROM safe_mode",
+        )
+        .await
+        .unwrap();
+        run(&role, "UPDATE journal_head SET seq = seq")
+            .await
+            .unwrap();
+    }
+    let retention = login_as(&postgres, &owner, "ferrotask_retention").await;
+    refused(&retention, "SELECT seq FROM journal_head").await;
+    refused(&retention, "UPDATE journal_head SET seq = seq").await;
+}
+
 #[tokio::test]
 async fn the_application_role_holds_no_candidate_and_no_priority_change() {
     if !admitted("the_application_role_holds_no_candidate_and_no_priority_change") {
@@ -271,5 +303,30 @@ async fn the_application_role_holds_no_candidate_and_no_priority_change() {
         .await
         .unwrap();
     refused(&application, "UPDATE worklist_priority SET priority = 1").await;
+    let error = run(
+        &application,
+        "INSERT INTO worklist_priority (instance_id, task_definition_id, artefact_hash, decision_record, kind) \
+         VALUES ('00000000-0000-4000-8000-0000000000a1', 't1', decode(repeat('aa', 32), 'hex'), 'd2', 'reset')",
+    )
+    .await
+    .unwrap_err();
+    assert_eq!("23514", sqlstate(&error), "a reset names its journal entry");
+    run(
+        &application,
+        "INSERT INTO worklist_priority (instance_id, task_definition_id, artefact_hash, decision_record, kind, journal_entry) \
+         VALUES ('00000000-0000-4000-8000-0000000000a1', 't1', decode(repeat('aa', 32), 'hex'), 'd2', 'reset', \
+         decode(repeat('ee', 32), 'hex'))",
+    )
+    .await
+    .unwrap();
+    run(
+        &application,
+        "UPDATE subject_key SET ehr_index = decode(repeat('33', 32), 'hex'), lookup_key_id = 'lookup-2' \
+         WHERE key_id = '00000000-0000-4000-8000-0000000000aa'",
+    )
+    .await
+    .unwrap();
+    refused(&application, "UPDATE subject_key SET wrapped_key = '\\x02'").await;
+    refused(&application, "DELETE FROM journal_head").await;
     refused(&application, "DELETE FROM worklist_priority").await;
 }
