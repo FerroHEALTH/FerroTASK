@@ -107,21 +107,26 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   header of every first-party file), `corpus-isolation.sh` (no corpus
   reachable from the server's build), `errata.sh` (the errata file against
   its tests, upstream reports and patches, and each patch applied to the
-  pinned text), `writing-style.sh` and
-  `bash-compat.sh`. `scripts/release/changelog.sh` checks and assembles the
-  fragments, and `scripts/release/plan.sh` writes the release notes with
-  the support period's end month; `scripts/lib/guard-args.sh` is the
-  guards' shared argument reader.
+  pinned text), `writing-style.sh`, `bash-compat.sh`, and `affected.sh`,
+  which reads the packages a change reaches for the Rust tier of CI.
+  `scripts/release/changelog.sh` checks and assembles the fragments, and
+  `scripts/release/plan.sh` writes the release notes with the support
+  period's end month; `scripts/lib/guard-args.sh` is the guards' shared
+  argument reader.
 - `SECURITY.md` and `docs/post-market.md`: the vulnerability reporting
   channels, the five-year support period of CRA Art 13(8) and the steps
   this repository follows for a fixed vulnerability.
 - `.github/`: the issue templates, the pull request template, Dependabot
-  (`github-actions`), `actionlint.yaml`, `zizmor.yml` and four workflows.
-  `ci.yml` runs the workflow, shell and guard tier (the `lint`, `guards`
-  and `changelog-guard` jobs), and its `conclusion` job is the single
-  required check on `main`; `pr-guards.yml` re-runs the changelog guard when
-  its escape label changes; `codeql.yml` analyses the `actions` language;
-  `scorecard.yml` runs OpenSSF Scorecard (`.claude/rules/ci-cd.md`).
+  (`github-actions` and `cargo`), `actionlint.yaml`, `zizmor.yml`, the
+  `setup-rust` action and five workflows. `ci.yml` runs the workflow, shell
+  and guard tier (the `lint`, `guards` and `changelog-guard` jobs) and the
+  Rust tier (`detect`, `rustfmt`, `clippy`, `nextest`, `rustdoc`,
+  `cargo-deny`), and its `conclusion` job is the single required check on
+  `main`; `pr-guards.yml` re-runs the changelog guard when its escape label
+  changes; `codeql.yml` analyses the `actions` and `rust` languages;
+  `sonar.yml` runs the SonarQube Cloud analysis with the coverage of an
+  instrumented run; `scorecard.yml` runs OpenSSF Scorecard
+  (`.claude/rules/ci-cd.md`).
 - `.claude/`: the working discipline (below).
 
 ## Issue workflow (the loop)
