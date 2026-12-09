@@ -184,7 +184,9 @@ async fn the_daily_report_carries_the_route_groups_and_holds_to_the_schema() {
     );
     let report = serde_json::to_value(reporter.daily_report().await).unwrap();
     assert_valid(&report);
-    let groups = report["metrics"]["window_24h"]["groups"].as_object().unwrap();
+    let groups = report["metrics"]["window_24h"]["groups"]
+        .as_object()
+        .unwrap();
     assert_eq!(
         vec!["other"],
         groups.keys().map(String::as_str).collect::<Vec<_>>(),
