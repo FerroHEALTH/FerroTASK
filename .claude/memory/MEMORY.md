@@ -122,8 +122,7 @@ Every learning is a tracked file here with an index line below
 - [Terminology via server](terminology-via-server.md): Code translation in
   production always goes through the terminology server (FerroTERM is the
   reference); embedded or offline maps are for tests only
-- [Verify before implementing old issues](verify-before-implementing-old-
-  issues.md): Before assigning or building an older issue, check it against
+- [Verify before implementing old issues](verify-before-implementing-old-issues.md): Before assigning or building an older issue, check it against
   current main and the current spec; close what is done or obsolete with
   evidence, implement only what is still open (owner, 2026-11-16)
 - [Worker cap ten](worker-cap-ten.md): From 2026-11-03 the owner allows up to
@@ -146,3 +145,62 @@ Every learning is a tracked file here with an index line below
 - [Worktrees in repo](worktrees-in-repo.md): Every git worktree in a family
   repo lives at <repo>/.claude/worktrees/<name>, never as a sibling folder
   next to the repo
+- [Act on the named scope](act-on-the-named-scope.md): a bulk action on
+  issues, PRs or repos covers only the repository or set the owner named; it
+  is never widened to the whole family on the orchestrator's own reading
+  (owner 2026-11-23)
+- [Active milestone only](active-milestone-only.md): every workable issue goes
+  into the release being worked on now; the far milestones (v0.1.0, v1.0.0)
+  only hold work blocked on another release or upstream (owner 2026-11-24,
+  every family repo)
+- [Benchmark before stable](benchmark-before-stable.md): Benchmarks never
+  block a release candidate, but every product measures performance against
+  its previous release before a stable release; FerroHEALTH ships
+  enterprise-grade, not slow, software
+- [Challenge every conformance gap](challenge-every-conformance-gap.md): Every
+  conformance badge, self-assessment or pass list below 100% is challenged,
+  including rows marked not-applicable, upstream or partly met; none is
+  accepted without spec evidence
+- [Every measure a badge](every-measure-a-badge.md): Every conformance
+  measurement a FerroHEALTH product makes shows as a README badge generated
+  from the committed data and held by CI, as FerroBRIDGE does
+- [FerroSMART v1 not yet](ferrosmart-v1-not-yet.md): Do not start work on
+  FerroSMART's ferrosmart-v1.0.0 milestone until the owner says so
+- [FerroTASK owner decisions](ferrotask-owner-decisions.md): FerroTASK is a
+  generic engine with no clinical content, contains no AI, self-hostable or
+  Cadasto-hosted, BUSL-1.1 (owner 2026-12-09)
+- [FerroUI in scope for components](ferroui-in-scope-for-components.md):
+  Workers may change FerroUI to add or improve components a product needs;
+  FerroUI is no longer excluded for that
+- [File upstream reports](file-upstream-reports.md): upstream reports are
+  filed on the upstream's own tracker, after an independent check against the
+  current spec text (owner 2026-12-08)
+- [Never delete tags](never-delete-tags.md): A pushed release tag is never
+  deleted or moved; a wrong tag is superseded by the next patch version
+- [No openEHR SM citations](no-openehr-sm-citations.md): the openEHR SM
+  (Service Model) is never cited as an authority in any family repo, because
+  SM is being deprecated (owner 2026-12-01)
+- [No parking behind cascades](no-parking-behind-cascades.md): Never park
+  finished work because it forces a family version cascade (a fhir-types
+  minor, ihe-* bumps); run the cascade at once across the repos
+- [No stacked PRs on a squash queue](no-stacked-prs-squash-queue.md): The
+  FerroHEALTH merge queues squash, so stacked PRs conflict once the lower one
+  lands; land one PR at a time, or let the top PR carry the stack and close
+  every issue it delivers
+- [No unencrypted DB traffic](no-unencrypted-db-traffic.md): No shipped
+  config, compose file, probe or hosted box in the family connects to
+  PostgreSQL without verified TLS; unverified_transport is an operator escape
+  hatch only
+- [Official specs lead](official-specs-lead.md): the EU texts and the official
+  HL7, IETF and OpenID specifications lead every design; a product's own
+  architecture document only records what was built and never decides (owner
+  2026-11-23, every family repo)
+- [Podman load lock](podman-load-lock.md): workers that run containers or a
+  kind cluster on the shared podman machine take turns through one lock file;
+  how to take, hold and release it
+- [Re-check blocked issues](recheck-blocked-issues.md): Blocked and
+  upstream-report issues are re-checked against upstream on a cadence; the
+  open list never only grows
+- [Releases before v0.1.0](releases-before-v0-1-0.md): Products heading to
+  v0.1.0 keep cutting v0.0.x releases for work that must ship before it;
+  v0.1.0 holds the stable release with full docs

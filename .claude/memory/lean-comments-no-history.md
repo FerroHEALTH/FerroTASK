@@ -26,6 +26,11 @@ FerroHEALTH repository and to every worker.
 **Why:** comments go stale faster than code, and then the two disagree;
 narrated history is an AI tell and adds lines nobody needs.
 
+A sweep of existing comments runs in FerroEHR only until v6.0.0 ships: sweep
+PRs fill the shared CI runners and delay the work that matters (owner
+2026-11-23: "do not create these docs reductions in the other repos, only in
+FerroEHR"). Other repos apply the rule to the code they change.
+
 **How to apply:** every worker brief carries the rule; review every diff's
 comments for history and length; a ceiling or budget constant gets at most
 its reason in one line (the issue number), never its measurement trail. A
