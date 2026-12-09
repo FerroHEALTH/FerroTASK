@@ -64,8 +64,11 @@ tracing.workspace = true
 
 [dev-dependencies]
 jsonschema.workspace = true
-# The post-quantum suite's handshakes with the store's PostgreSQL.
+# The post-quantum suite's handshakes with the store's PostgreSQL, the
+# family's key exchange test peer and probe, and the listener's certificate.
 rustls.workspace = true
+ferrohealth-server = { workspace = true, features = ["test-peer"] }
+rcgen.workspace = true
 wiremock.workspace = true
 ferrotask-testkit = { path = "../../tools/ferrotask-testkit" }
 rustix.workspace = true

@@ -145,11 +145,11 @@ crate of this table with another version. `ferrohealth-ui` and `ferrohealth-open
 | `openehr-lang` | `0.8.1` | FerroEHR |
 | `openehr-proc` | unpublished, FerroEHR #7361 | FerroEHR |
 | `openehr-cds` | `0.9.0` | FerroEHR |
-| `ferrohealth-config` | `0.5.2` | FerroSYS |
+| `ferrohealth-config` | `0.5.3` | FerroSYS |
 | `ferrohealth-secret` | `0.2.2` | FerroSYS |
 | `ferrohealth-telemetry` | `0.6.3` | FerroSYS |
 | `ferrohealth-health` | `0.1.1` | FerroSYS |
-| `ferrohealth-server` | `0.16.3` | FerroSYS |
+| `ferrohealth-server` | `0.16.4` | FerroSYS |
 | `ferrohealth-usage-report` | `0.9.0` | FerroSYS |
 | `ferrohealth-perf` | `0.29.0` | FerroSYS |
 | `ferrohealth-openpgp-pq` | `=0.1.0` | FerroSYS |

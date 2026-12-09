@@ -1163,9 +1163,9 @@ names the state and the verb.
 | planned | `enable` | available | the engine, when §6.2.3.2's availability holds |
 | planned | `override` | available | a performer; records a `TASK_EVENT_RECORD` of the override (§6.2.3.2) |
 | planned | `not_needed` | cancelled | a performer, or a `TASK_WAIT.next_state` fired by a human action (§6.9.4.3) |
-| planned | `cant_do` | abandoned | a performer, or a `TASK_WAIT.next_state` fired by time or performer input (§6.9.4.3) |
-| available | `commenced` | underway | a performer |
-| available | `done` | completed | a performer |
+| planned | `cant_do` | abandoned | a performer, a `TASK_WAIT.next_state` fired by time or performer input (§6.9.4.3), or the global timeout (section 7.5) |
+| available | `commenced` | underway | a performer, or the engine on an automatic dispatch with `wait = True` (§6.9.5, section 7.6) |
+| available | `done` | completed | a performer, or the engine on an automatic dispatch with `wait = False` (§6.9.5, section 7.6) |
 | available | `not_needed` | cancelled | a performer |
 | available | `cant_complete` | abandoned | a performer, or the global timeout (section 7.5) |
 | underway | `suspend` | suspended | a performer, or a callback (§6.9.5.1) |
@@ -1185,6 +1185,34 @@ say that the algorithms' `Initial` "is not a `TASK_LIFECYCLE` value: it is
 the result for an empty input set, and denotes the state before `planned`,
 in which the members of the Task Group are not yet materialised". Completed and cancelled are success, abandoned is
 failure and terminates the plan with a failure status (§4.6.3).
+
+**The engine's dispatch edges.** The patched §4.6.3 (#113) says setting
+task states "is entirely reliant on the system receiving input from
+performers, with one exception: a Dispatchable Task whose `_wait_` is
+`False` is advanced to `completed` on dispatch, which records only that the
+work was dispatched". The patched §6.9.5 says "the Task dispatch operation
+is performed either automatically, or in the case of an External Request,
+manually", and then "if `DISPATCHABLE_TASK._wait_` is `True`: the Task
+enters the `underway` state until a callback (or timeout) occurs". The
+engine therefore causes `commenced` and `done` on an automatic dispatch,
+and nowhere else. An automatic dispatch is one of:
+
+- a `SYSTEM_REQUEST` the engine calls unattended, which is an operation of
+  class `logistics` on a workflow trigger (section 7.6);
+- a `HAND_OFF`, which posts a work item for the linked task plan and does
+  no clinical work itself (section 7.6);
+- the completion of a task with `wait = False` on its dispatch, which
+  records only the dispatch in the TP history and commits nothing to the
+  EHR (below).
+
+With `wait = True` the engine moves the task to underway when it
+dispatches, and with `wait = False` to completed. An `EXTERNAL_REQUEST` and
+a dispatch held as a proposal take these edges only on the performer's own
+dispatch. The engine never completes a clinical task by itself: the work a
+task stands for is reported done by a performer or by a callback from the
+remote performer, and a `wait = False` completion records a dispatch, never
+the work (never-list item 3, section 10.4). FerroTASK's own design under
+owner decision 9, within the patched text.
 
 Availability (§6.2.3.2) holds when the preceding members of the owning group
 are completed or cancelled, any wait state has been exited, and the subject
@@ -1229,11 +1257,20 @@ FerroTASK decides each such case, FerroTASK's own design:
   callback is recorded and changes nothing.
 - **A task not yet dispatched** (planned or available): the callback is
   recorded as unexpected and changes nothing.
-- **A repeated callback** with a `request_id` already processed is recorded
-  once and applied once.
-- **A callback for an unknown request** or from a system other than the one
-  the request went to is refused at the callback endpoint (section 11.1)
-  and logged.
+- **A repeated callback**, one whose correlation id (section 7.6) and
+  status are those of the last callback applied for that dispatch, is
+  recorded once and applied once. A different status under the same
+  correlation id is a new callback, so each step of an order-tracking
+  sequence such as scheduled, active, completed applies.
+- **A callback for a superseded dispatch**, one whose correlation id names
+  an earlier dispatch of a task that a retry or redo (§7.2.4) dispatched
+  again, is recorded and changes nothing.
+- **A callback that matches no dispatch** is refused at the callback
+  endpoint (section 11.1) and logged: one whose correlation id FerroTASK
+  never issued, whose `task_id` is not the instance-level task id that
+  correlation id belongs to, whose `request_id` differs from the external
+  request's, or that comes from a system other than the one the dispatch
+  went to.
 
 **Next states are checked at load.** A `TASK_WAIT.next_state` (§6.9.4.3),
 which moves a task from planned to "a state other than available", may name
@@ -1471,7 +1508,15 @@ and `worklist_priority` (section 10.1).
 **A `system_call` fired by a human action** (a performer's own transition
 or a `MANUAL_NOTIFICATION` from a performer, section 7.3) is attended.
 FerroTASK makes the call inside that performer's request, under the
-performer's identity, and classifies it as no unattended dispatch.
+performer's identity, and classifies it as no unattended dispatch. When the
+operation's class is on the deny-list (`order`, `order_cancel`,
+`discharge_transfer`, `dose_change`, `task_cancel`), the human action does
+not make the call. It returns a proposal to that performer as an explicit
+confirmation step: the operation, its arguments and the decision record
+that led to it. The call runs only when the performer confirms it, in that
+confirming request, as one action under their identity, the rule section
+10.4 sets for an `INSTRUCTION`. FerroTASK's own design under owner
+decision 9.
 
 **The task while a person dispatches.** An `EXTERNAL_REQUEST`, and a
 dispatch held as a proposal, leave the task `available` on the worklist
@@ -1482,9 +1527,44 @@ exchanged token where the system accepts it (section 9.5). A task with
 `wait = False` completes on the performer's dispatch, never when the
 proposal is created (#113). A task with `wait = True` moves to underway on
 the performer's dispatch and waits for the `CALLBACK_NOTIFICATION` that
-matches it: by the `request_id` the dispatch posted for an
-`EXTERNAL_REQUEST`, and by its `task_id` for a `SYSTEM_REQUEST` (PROC
-`CALLBACK_NOTIFICATION`).
+matches it by its correlation id (below).
+
+**Instance correlation.** `EXTERNAL_REQUEST.request_id` is a definition
+attribute: "Request identifier for this type request. May be used in
+callback notification. Other runtime instance-level identifiers may be
+needed as well." (PROC `EXTERNAL_REQUEST`). Every instance of one artefact,
+for every patient, sends the same value, and the definition's `TASK.uid` is
+shared the same way. FerroTASK therefore correlates on its own ids,
+FerroTASK's own design under that note:
+
+- **A correlation id per dispatch.** Each dispatch of a task instance
+  carries a correlation id that FerroTASK generates, a random UUID
+  (version 4), recorded on the task's state row and in its history. It
+  goes with the request in the callback address FerroTASK sends, so the
+  callback names it although `CALLBACK_NOTIFICATION` has no field for it.
+  A retry or redo (§7.2.4) dispatches with a new one.
+- **The instance-level task id.** The `task_id` FerroTASK sends, which
+  `CALLBACK_NOTIFICATION.task_id` returns ("Identifier of originating
+  Task", 1..1), is the id of the materialised task in the plan instance,
+  never the definition's `TASK.uid`.
+- **Matching.** A callback is matched on its correlation id. It is accepted
+  only when its `task_id` is the instance-level task id that correlation id
+  belongs to, it comes from the system or organisation endpoint the
+  dispatch went to, and, for an `EXTERNAL_REQUEST`, its `request_id` is the
+  request's `request_id`, as the patched §7.2.2 requires ("triggered only by
+  a `CALLBACK_NOTIFICATION` whose `_request_id_` is the request's
+  `_request_id_`"). `request_id` stays as the definition sets it, and
+  FerroTASK never matches on it alone. The repeat rule of section 7.3 is
+  keyed on the correlation id.
+
+**The callback of a hand-off.** A `HAND_OFF` with `wait = True` waits in
+underway for a `CALLBACK_NOTIFICATION` (§6.9.5). FerroTASK produces that
+callback itself when the receiving performer completes the handed-off work
+on the worklist: when the linked task plan ends completed, the callback
+carries the standard status `success`, and when it ends abandoned, `fail`.
+It carries the hand-off's correlation id and instance-level task id like
+any callback, and the global timeout bounds the wait. FerroTASK's own
+design.
 
 **An operation missing at dispatch.** An artefact that names an operation
 or an organisation endpoint the `systems` setting does not configure is
@@ -1495,8 +1575,12 @@ from what the approval confirmed, refuses the dispatch: the task is held
 in `available` with the refusal on its worklist item, and the refusal is
 logged. The task stays held until the operation is configured again as
 approved or the artefact is compiled and approved again. A performer may
-still cancel or abandon it. These rules are FerroTASK's own design under
-owner decision 9.
+still cancel or abandon it. An `EVENT_ACTION.system_call` has no task
+dispatch to hold: when its event fires, the call is not executed, the
+event action is held with the refusal on a worklist item, the instance
+waits, and the refusal is logged. The task's lifecycle state does not
+change, and the global timeout bounds the wait. These rules are FerroTASK's
+own design under owner decision 9.
 
 ### 7.7 Allocation and the worklist
 
@@ -1594,7 +1678,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `automation_grant` | artefact hash and the set of OPT hashes the grant was approved against, the A2b actions granted, approver, time, reason, risk reference, the controller's GDPR Art 22(2) and Art 9(2) grounds, the suitable-measures reference and the reference to the controller's Art 35 assessment | append only; lapses when the artefact hash or any OPT hash changes, and never revives (section 10.2) |
 | `deployment` | which approved artefacts serve which hooks, guideline sets, triggers, timeouts and runtime windows | versioned rows |
 | `plan_instance` | instance id (a FerroTASK UUID), artefact hash, the subject key id, the EHR id encrypted under that key with the seal's algorithm (8.5, 26), plan state, materialised plan | optimistic concurrency by row version |
-| `task_state` | instance, task path, lifecycle state, claim, row version | changed only through the transition table |
+| `task_state` | instance, task path, the instance-level task id (a FerroTASK UUID), lifecycle state, the correlation id of its open dispatch (section 7.6), claim, row version | changed only through the transition table |
 | `timer` | timer id, instance, kind, due instant, idempotency key, claim, firing record | section 8.3 |
 | `history` | every event: transitions, evaluations, commits, overrides, feedback; ids and HMAC digests only, with every subject identifier pseudonymised (8.5) | insert only for the application role; whole segments deleted only by the retention role (8.5) |
 | `history_anchor` | one signed checkpoint per deleted segment: instance, the range of deleted sequence numbers, the chain head hash at the cut with its hash algorithm, the signing key's fingerprint, the signature with its algorithm id (section 26) | insert only, by the signer role (8.5) |
@@ -1606,7 +1690,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `erase_event_pending` | CDR `erase` events the feed reader read while the sink could not be written (8.5): the random `subject_key` id of the event's EHR, the feed position of the event, the time | insert by the application role's feed reader; deleted by it in the transaction that journals the event's erasure request once the sink can be written; not a control-plane table |
 | `erasure_candidate` | EHRs the daily reconciliation found `deleted` or `unknown` on the CDR's existence check: the random `subject_key` id of the EHR, the existence status read, the CDR's deletion time and audit reference where it gave them, the time, and the privacy role's decision (confirmed or dismissed, by whom, when, why, and the CDR reference a confirm cites) | insert and decision only by the privacy role (8.5) |
 | `user_mapping` | the CDS Hooks user mapping of section 11.3: client `iss`, `context.userId`, CDR subject, who set the row and when | versioned rows; every change audited |
-| `setting` | the runtime settings of section 25.11: one row per settings group and settings version, with the schema version, the value, its state (`proposed`, `approved`, `refused`, `withdrawn`), the proposer, the approver, the times and the journal entry | append only; the current value is the latest approved row per group |
+| `setting` | the runtime settings of section 25.11: one row per settings group and settings version, with the schema version, the value, its state (`proposed`, `approved`, `refused`, `withdrawn`), the proposer, the approver or the refuser, the times and the journal entry | append only; the current value is the latest approved row per group |
 | `halt` | the per-artefact and global halt switches of section 25.10, with who set them, when and why | append only; the current state is the latest row |
 | `safe_mode` | the safe mode of section 25.1: entered or lifted, the journal sequence of the entry that did it, for an entry the replay window (the store's `journal_head` and the sink's highest sequence when it was entered), who lifted it and when | append only; the current state is the latest row, and only a lift entry ends it |
 | `journal_head` | one row: the sequence number and hash of the newest journal entry the store has committed with its hash algorithm (8.5, 26), and the store's cluster identity at that commit | updated in the same transaction as each control-plane change |
@@ -1762,7 +1846,7 @@ cannot do another's work:
 | Role | Runs as | Holds |
 |---|---|---|
 | application | `ferrotask serve` and `ferrotask keys rotate-lookup` | exactly: `SELECT` and `INSERT` on `artefact`, `template`, `compiled_program`, `approval`, `automation_grant`, `deployment`, `user_mapping`, `setting`, `halt`, `safe_mode`, `history`, `subject_key` and `worklist_priority`; `UPDATE` of the index and lookup key id columns of `subject_key`, for a lookup-key rotation; `SELECT` and `UPDATE` on `journal_head` and `lookup_key`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published mark; `EXECUTE` on `pg_control_system()`; `SELECT`, `INSERT` and `UPDATE` on `plan_instance`, `task_state`, `commit_point` and `feed_position`; `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `timer`, `subscription` and `worklist_item`; `SELECT`, `INSERT` and `DELETE` on `erase_event_pending`; `SELECT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; `INSERT` on `erasure_request`; nothing on `erasure_candidate`; the key-encryption key, the lookup keys, the digest keys of section 8.4, the user-assertion key of section 11.3 and the application journal key; append and read access to the published-head sink, and no delete |
-| signer | `ferrotask anchor sign` (a scheduled job), `ferrotask restore-anchor`, `restore-anchor --lost-instances` and `journal resolve-fork` | the anchor signing key, outside the store; `SELECT` on `history`; `SELECT` and `INSERT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; `SELECT` and `INSERT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published and superseded marks; `EXECUTE` on `pg_control_system()`; the signer journal key; append and read access to the published-head sink, and no delete; nothing else |
+| signer | `ferrotask anchor sign` (a scheduled job), `ferrotask restore-anchor`, `restore-anchor --lost-instances` and `journal resolve-fork` | the anchor signing key, outside the store; `SELECT` on `history`; `SELECT` on `approval`, `automation_grant`, `deployment`, `halt`, `setting` and `user_mapping`, for the state checkpoint; `SELECT` and `INSERT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; `SELECT` and `INSERT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published and superseded marks; `EXECUTE` on `pg_control_system()`; the signer journal key; append and read access to the published-head sink, and no delete; nothing else |
 | retention | `ferrotask retention run`, a scheduled job | `SELECT` on `history_anchor` and `setting`, for the periods of section 8.1; `SELECT` and `DELETE` on `history` under the row-level policy below; no key and no `INSERT` on any anchor table |
 | privacy | `ferrotask erasure run` (`--ehr <id>` and `--pending`), `erasure reconcile`, `erasure confirm`, `erasure dismiss` and `erasure replay`, run by the customer's privacy role | exactly: `SELECT` on `subject_key`, `plan_instance`, `history` and `setting` (the CDR's URL for `erasure reconcile`); `DELETE` on `subject_key`; `UPDATE` of the state column of `plan_instance`, to abandon instances; `DELETE` on `task_state`, `timer`, `commit_point`, `subscription`, `worklist_item` and `worklist_priority`, each limited by a row-level policy to the instances of the subject being erased; `SELECT`, `INSERT` and `DELETE` on `erasure_request`; `SELECT`, `INSERT` and `UPDATE` of the decision on `erasure_candidate`; `INSERT` on `history`; `SELECT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published mark; `EXECUTE` on `pg_control_system()`; the lookup keys; the key-encryption key, used only by `erasure reconcile`; the privacy journal key; append and read access to the published-head sink, and no delete; and its own CDR client credentials holding only the CDR's existence-check scope |
 
@@ -1773,7 +1857,9 @@ sink, and no delete, for the publisher it runs before it exits.
 
 The signer reads `history` because it builds each anchor and each checkpoint
 from the chain rows, and because the row-level policy checks its inserts
-against them. The application, privacy and signer roles read and update
+against them. It reads `approval`, `automation_grant`, `deployment`,
+`halt`, `setting` and `user_mapping` because the state checkpoint restates
+every row of them in force, and it writes none of them. The application, privacy and signer roles read and update
 `journal_head`, insert into `journal_outbox`, read `safe_mode` and execute
 `pg_control_system()` because each commits journal entries and runs the
 check below; none reads another role's tables for it. Each reads the
@@ -2818,7 +2904,9 @@ controller. FerroTASK's own design under GDPR Art 22(3).
   refuses the dispatch and holds the task (section 7.6). An unattended
   call of a class other than `logistics`, or on a trigger that reads
   patient data, becomes a proposal to a performer, and a deny-listed class
-  is never called unattended.
+  is never called unattended. A deny-listed `system_call` that a
+  performer's own action fires runs only after that performer confirms it
+  (section 7.6).
 
 ### 10.4 Never allowed
 
@@ -2895,7 +2983,7 @@ against the handlers:
 | User mapping | the CDS Hooks `user_mapping` rows of section 11.3: propose, approve, retire, list. A change takes effect only when a second administrator, who is not its proposer, approves it, and every step is audited |
 | Settings | the runtime settings of section 25.11: read each group with its version, propose a change with `If-Match` on that version, approve, refuse or withdraw a proposal, list the pending ones. An invalid value is refused with `422` and every failing field path before it is stored; who may approve which group is section 25.11's table, and every step is audited |
 | Halts | set and release the per-artefact and global halts of section 25.10, and release or discard the commit points a halt holds, and lift safe mode after a restore (section 25.1); by the clinical approver or administrator role |
-| Callbacks | `SYSTEM_NOTIFICATION` and `CALLBACK_NOTIFICATION` from configured systems, each authenticated as that system |
+| Callbacks | `SYSTEM_NOTIFICATION` and `CALLBACK_NOTIFICATION` from configured systems, each authenticated as that system; a `CALLBACK_NOTIFICATION` arrives at the callback address its dispatch sent, which names the dispatch's correlation id (7.6) |
 | Evaluations | evaluate a deployed guideline or set for an EHR, returning outputs and the decision record id |
 
 The operator API, which the console reads, is a separate route group that
@@ -3825,7 +3913,22 @@ takes are listed in section 24.
   `wait = False` task completes only on the performer's dispatch and a
   `wait = True` task leaves underway only on the matching callback; and a
   proposal taken by a performer calls only inside that performer's
-  request under their identity. For cancellation (never-list item 7), a
+  request under their identity. An unattended `logistics`
+  `SYSTEM_REQUEST` moves its task to underway with `wait = True` and to
+  completed with `wait = False` through the engine's edges of section
+  7.3, and a `HAND_OFF` the same, while an `EXTERNAL_REQUEST` takes
+  neither edge until the performer dispatches; a deny-listed `system_call` fired by a
+  performer's transition makes no call until that performer confirms it;
+  a `system_call` refused at dispatch holds its event action and leaves
+  the task's state unchanged; and a `wait = True` hand-off receives
+  `success` when its linked task plan completes and `fail` when it is
+  abandoned. For correlation, two instances of one artefact dispatching
+  the same `EXTERNAL_REQUEST` get distinct correlation ids and each
+  callback reaches its own task; a callback with the right `request_id`
+  but another instance's correlation id or `task_id` is refused; a
+  repeated status under one correlation id applies once while a new
+  status applies; and a callback for a dispatch superseded by a retry
+  changes nothing. For cancellation (never-list item 7), a
   callback whose status maps to cancelled leaves the task where it is and
   posts a proposal, and a `SYSTEM_NOTIFICATION` cancels nothing. For
   resumes, a forward and an alternate-path resume that can cancel a task
@@ -4129,7 +4232,7 @@ flowchart LR
 | Terminology | `$subsumes` on the terminology server | the family terminology rule (5.4) | an embedded code system |
 | Plan storage | FerroTASK's store | RM 1.1.0 has no `WORK_PLAN`; TP §8.3 (7.1) | TP compositions in the CDR |
 | Transition table | Figure 13 as a closed table, its names as API verbs | Figure 13 and the table #105 patches into §6.2.3 (7.3) | an own vocabulary |
-| Timeout and callbacks | a timeout abandons by default and never completes; callback edges per the §6.9.5.1 table; a callback with no Figure 13 edge from the current state recorded and posted to the performer, never chained; next states Figure 13 cannot reach refused at load, `TASK_WAIT` timeouts and `REMINDER`s included; a callback or `SYSTEM_NOTIFICATION` never cancels, a status mapped to cancelled posted to the performer; global timeout required at deployment, running from activation and abandoning every open task when it fires |
+| Timeout and callbacks | a timeout abandons by default and never completes; callback edges per the §6.9.5.1 table; a callback with no Figure 13 edge from the current state recorded and posted to the performer, never chained; next states Figure 13 cannot reach refused at load, `TASK_WAIT` timeouts and `REMINDER`s included; a callback or `SYSTEM_NOTIFICATION` never cancels, a status mapped to cancelled posted to the performer; callbacks matched on a per-dispatch correlation id and the instance-level task id, never on `request_id` alone; the engine takes `commenced` and `done` only on an automatic dispatch; global timeout required at deployment, running from activation and abandoning every open task when it fires |
  TP §6.9.4.3, §6.9.5.1; §6.9.5 as #60 patches it; never-list (7.3, 7.5) | a default timeout; completion by timeout |
 | Dispatch | hand-off to worklist; an external request always manual, posted inside the performer's dispatch to the endpoint configured for its organisation, with no class; system request and `system_call` automatic, to configured systems with `cdr.aql` and `gdl2.evaluate` built in, every operation declared in `systems` with one closed action class and confirmed at approval; an unattended call only for `logistics` on a workflow trigger, every other one a proposal a performer carries out under their own identity, the task left available until then; a `system_call` fired by a human action attended; a deny-listed class never called unattended; `query_text` registered as a stored query at deployment; an undeclared operation refused at load, and one removed after load holding the task | TP §7.2.1 to §7.2.3 as #61 patches them, `SYSTEM_CALL` as #103 patches it; the configured systems and their classes are FerroTASK's own design under owner decision 9 (7.6, 10.4) | an external call outside the automation policy; classifying only what is committed |
 | Recall | per-artefact and global halt switches that stop evaluation and new instances at once, logged, with no redeploy; a halt holds the stored commit points, which are the engine's (A1 `logistics`, A2b, system tasks), each reconciled by key first and released or discarded only by an operator's recorded decision after the halt is lifted; a performer's commit is made only in the performer's own request and never stored | FerroTASK's own design (9.4, 25.10) | retirement as the only stop; committing pending points after a halt; holding human documentation; retrying a performer's commit under another identity |
@@ -4187,9 +4290,9 @@ Each becomes a tracker issue, settled by the work of its milestone.
 - **Q10. The corpus literal syntax.** Exact parsing of the `*.test.yml`
   value forms (ordinals, coded text, quantities with precision). The clock
   sidecar format is settled (section 14).
-- **Q11. External systems.** The wire shape of an operation's endpoint and
-  signature for `EXTERNAL_REQUEST` endpoints and `SYSTEM_CALL` systems
-  beyond the two built in. Each operation's action class and the rule for
+- **Q11. External systems.** The wire shape of an organisation endpoint and
+  of an operation's endpoint and signature for `SYSTEM_CALL` systems beyond
+  the two built in. Each operation's action class and the rule for
   calling it unattended are decided (section 7.6).
 - **Q12. TP-VML iconography.** The terms of the draw.io palettes, before the
   console uses them.
@@ -4902,8 +5005,11 @@ ships a migration of the stored rows from the previous schema version.
 `ferrotask migrate` runs the settings migrations after the store
 migrations, one transaction per group, each journalled as a control-plane
 change (the group, the schema version from and to) under the application
-journal key. It runs the publisher for its own rows before it exits, as
-every CLI that writes a control-plane change does (8.5). A replica refuses to serve settings of a schema version it
+journal key. Each transaction takes the settings write lock and reads the
+group's current row again, so a row approved after the migration was
+planned is migrated in its turn and never overwritten. It runs the
+publisher for its own rows before it exits, as every CLI that writes a
+control-plane change does (8.5). A replica refuses to serve settings of a schema version it
 does not know and says so in its health document. No release renames a
 TOML key to reshape an operational setting, and no release note asks an
 operator to rewrite a file for one.
