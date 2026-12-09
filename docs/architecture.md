@@ -393,7 +393,7 @@ far served ADL2 rules, which need only boolean assertions.
 
 | Piece | Where it lives |
 |---|---|
-| Lexing EL, parsing every boolean production, operator precedence from the EL tables, literals as Foundation Types | reused: `openehr-lang` 0.8.1 (`v1_1::el`, `v1_1::lexer`) |
+| Lexing EL, parsing every boolean production, operator precedence from the grammar (the tables patched to it, #114), literals as Foundation Types | reused: `openehr-lang` 0.8.1 (`v1_1::el`, `v1_1::lexer`) |
 | The FerroTASK expression tree, name resolution against context variables, the classification of free variables for the automation policy (section 10.1) | FerroTASK's own, in the `ElBuilder` it implements in `ferrotask-engine` |
 | A public entry point for a general `elExpression`: only `parse_boolean_expression_with` is public, and `DECISION_GROUP.value` is not boolean | FerroEHR #7354 |
 | The move to the restructured grammar at openEHR-antlr4 `767ce2137eef5fbf4e74251280244a831c2c874c` (2026-10-09): stratified expressions, the ternary `?`, `when` condition tables, `\|\|` comments | FerroEHR #7355 |
@@ -408,6 +408,15 @@ the grammar files the productions under the Decision Language prefix
 The text and the BMM agree, so FerroTASK reads case tables as EL. The
 inconsistency is an `errata` issue, #56 (section 14.1), with a patch only if a line
 of text proves wrong.
+
+**The EL text against the grammar.** Where the EL text and the grammar of
+its Appendix A differ, the grammar is the syntax, precedence included, and
+the text is patched to it (upstream reports 16, 21 and 22). Where both are
+silent, FerroTASK adopts the decision `openehr-lang` implements, each
+recorded once in its `errata` issue: the decided silences of FerroEHR #7362,
+#7373, #7377, #7381 and #7383, from the nesting bound to the three-valued
+logic. The numbers follow BASE `foundation_types`: `Integer` and `Real` are
+32-bit, `Integer64` and `Double` 64-bit.
 
 **What exists today and what does not.** `openehr-lang` 0.8.1 parses EL. It
 does not type-check or evaluate it: its only public EL entry point is
@@ -3792,12 +3801,12 @@ FerroTASK's decided, cited and tested behaviour (owner decision 10).
     no confirmation that it happened, against §4.6.3's statement that task
     states are "entirely reliant on the system receiving input from
     performers".
-16. **EL:** the precedence table (LANG EL §Precedence and Parentheses, with
-    the operator tables of §Primitive Operators) puts `or` above `xor`. The
-    grammar it includes as its normative syntax binds `xor` tighter than
-    `or` at `3494da94` (the `elBooleanExpr` alternatives in that order) and
-    puts them on one level at `767ce213` (`elOrBinop`). `openehr-lang`
-    follows the table.
+16. **EL:** the operator tables (LANG EL §5.2, normative by §5.2.2) put
+    `or` above `xor`, the relational operators on one level and `not` below
+    them. The grammar the appendix includes puts `or` and `xor` on one level
+    at `767ce213` (`elOrBinop`), equality below comparison, and one `not`
+    over a terminal above every binary operator. The grammar is the syntax:
+    #114 patches the tables to it, and `openehr-lang` implements its levels.
 17. **TP:** `TASK_GROUP.execution_rules` is a list of `EXECUTION_RULE`, a
     class with no attributes and the text "TODO: define detail" (§6.3.7.4),
     while §7.3.2 says a group's state is "affected according to these
@@ -3812,6 +3821,16 @@ FerroTASK's decided, cited and tested behaviour (owner decision 10).
     file name it `ontology` (#230).
 20. **GDL2:** §4.3.3 and §4.4 put `use_template` in a `then`, which
     `RULE.then` and `STATEMENT` cannot hold (#231, decided in 6.2).
+21. **EL:** the text writes the syntax otherwise than the grammar it
+    includes, and each difference is patched to the grammar: `--` and `|`
+    comments where the grammar has `||` (#232), `choice in … :` condition
+    chains where it has `when … ->` (#233), `{TypeName}` type references
+    (#234), `attached (x)` where it has `∃ x` (#235), `Self` as a qualifier
+    (#236), and three §5.4 decision-table examples that do not parse
+    (#238). `ElLexer.g4` lexes `⇔` and `↔` with no production that reaches
+    them (#237, no patch: the defect is in the grammar).
+22. **EL:** the operator tables name `not()` and `modulus()`, which BASE
+    names `negation` and `modulo` (#239, #240).
 
 ## 22. Owner calls
 
