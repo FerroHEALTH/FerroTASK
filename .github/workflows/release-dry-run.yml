@@ -1,0 +1,236 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# The release rehearsal: on a pull request that touches the release lane or
+# what it builds, every artefact of a release is produced the way the lane
+# produces it, and nothing is published.
+#
+# It runs scripts/release/build.sh, the commands release-build.yml and
+# release-image.yml run, so the four tarballs with their checksums and both
+# SBOMs per target, the musl binaries staged for docker/Dockerfile, and the
+# two-platform image come out of the same steps. In place of publishing it
+# loads the linux/amd64 image, starts compose.yaml on it against PostgreSQL
+# over verified TLS, and writes the vulnerability record the release refuses
+# to ship without (scripts/checks/vex-coverage.sh). The attestations need the
+# release's OIDC identity and are made only by the tag's run; this lane holds
+# a read-only token and pushes nothing. No specification governs this: our
+# own design.
+name: Release dry run
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/release*.yml"
+      - ".github/workflows/scan-and-tag.yml"
+      - ".github/actions/setup-rust/**"
+      - ".dockerignore"
+      - "docker/**"
+      - "compose.yaml"
+      - "scripts/release/**"
+      - "scripts/checks/vex-coverage.sh"
+      - "security/vex/**"
+      - "trivy.yaml"
+      - "app/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+
+concurrency:
+  group: release-dry-run-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+env:
+  # A pre-release shape no real tag takes, so no artefact name collides with
+  # a release.
+  TAG: v0.0.0-dry-run
+  # The one Trivy version of the release and the weekly scan, pinned in
+  # docs/VERSIONS.md and read back by scripts/checks/versions.sh.
+  TRIVY_VERSION: "0.77.0"
+
+jobs:
+  binaries:
+    name: binaries (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
+          - { runner: ubuntu-24.04, target: x86_64-unknown-linux-musl }
+          - { runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+          - { runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No cache, as in the release build, so the rehearsal compiles what the
+      # release compiles.
+      - uses: ./.github/actions/setup-rust
+        with:
+          target: ${{ matrix.target }}
+          cache: "false"
+      - name: Install the musl toolchain
+        if: ${{ contains(matrix.target, 'musl') }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends musl-tools
+      - name: Install the build and SBOM tools
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-auditable@0.7.8,cargo-cyclonedx@0.5.10,syft@1.57.2
+      - name: Build the server
+        env:
+          TARGET: ${{ matrix.target }}
+        run: cargo auditable build --release --locked -p ferrotask-server --target "$TARGET"
+      - name: Package the binary with its licence, notice and readme
+        env:
+          TARGET: ${{ matrix.target }}
+        run: bash scripts/release/build.sh package "$TAG" "$TARGET"
+      - name: Write the SBOMs
+        env:
+          TARGET: ${{ matrix.target }}
+        run: bash scripts/release/build.sh sboms "$TAG" "$TARGET"
+      - name: The packaged binary runs and names its version
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          mkdir -p unpacked
+          tar -xzf "ferrotask-${TAG}-${TARGET}.tar.gz" -C unpacked
+          unpacked/ferrotask --version
+          if [[ "$TARGET" == *musl ]]; then
+            file unpacked/ferrotask | grep -E 'statically linked|static-pie linked'
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ferrotask-${{ env.TAG }}-${{ matrix.target }}
+          path: |
+            ferrotask-${{ env.TAG }}-${{ matrix.target }}.tar.gz
+            ferrotask-${{ env.TAG }}-${{ matrix.target }}.tar.gz.sha256sum
+            ferrotask-${{ env.TAG }}-${{ matrix.target }}.cdx.json
+            ferrotask-${{ env.TAG }}-${{ matrix.target }}.spdx.json
+          if-no-files-found: error
+          retention-days: 7
+
+  image:
+    name: image, compose and vulnerability record
+    needs: binaries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the linux/amd64 tarball
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ferrotask-${{ env.TAG }}-x86_64-unknown-linux-musl
+          path: tarballs/amd64
+      - name: Download the linux/arm64 tarball
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ferrotask-${{ env.TAG }}-aarch64-unknown-linux-musl
+          path: tarballs/arm64
+      - name: Stage the binaries
+        run: bash scripts/release/build.sh stage tarballs "$TAG"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Both platforms in one build, as the release builds them, written to an
+      # OCI archive in place of the registry.
+      - name: Build the two-platform image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          outputs: type=oci,dest=ferrotask-image.oci.tar
+          no-cache: true
+          provenance: false
+          sbom: false
+      # The linux/amd64 manifest, loaded under the tag compose.yaml pulls by
+      # default, so the quickstart runs the rehearsed image unchanged.
+      - name: Load the linux/amd64 image under the quickstart's tag
+        id: load
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: ferrotask-dry-run:amd64
+          provenance: false
+          sbom: false
+      # The quickstart's own commands (compose.yaml, its header), over the
+      # image loaded above.
+      - name: Start the quickstart on the image, over verified TLS
+        run: |
+          set -euo pipefail
+          version="$(sed -nE 's|^[[:space:]]*image:[[:space:]]*ghcr\.io/ferrohealth/ferrotask:\$\{FERROTASK_VERSION:-([^}]+)\}.*|\1|p' compose.yaml | head -n1)"
+          docker tag ferrotask-dry-run:amd64 "ghcr.io/ferrohealth/ferrotask:${version}"
+          mkdir -p secrets
+          umask 077
+          openssl rand -hex 16 > secrets/postgres-password
+          openssl rand -hex 16 > secrets/ferrotask-owner-password
+          openssl rand -hex 16 > secrets/ferrotask-password
+          root='sslmode=verify-full&sslrootcert=/etc/dev-ca/ca.pem'
+          printf 'postgresql://ferrotask_owner:%s@postgres:5432/ferrotask?%s' \
+            "$(cat secrets/ferrotask-owner-password)" "$root" > secrets/ferrotask-owner-url
+          printf 'postgresql://ferrotask:%s@postgres:5432/ferrotask?%s' \
+            "$(cat secrets/ferrotask-password)" "$root" > secrets/ferrotask-url
+          docker compose config --quiet
+          if ! docker compose up --wait --wait-timeout 180; then
+            docker compose ps --all
+            docker compose logs
+            exit 1
+          fi
+          curl --fail --silent --show-error http://127.0.0.1:8080/health/readiness
+          echo
+          # The store refuses a session that is not TLS 1.3; the server being
+          # ready is the proof, and the database confirms it from its side.
+          docker compose exec -T postgres psql -U postgres -d ferrotask -tAc \
+            "SELECT usename, ssl, version FROM pg_stat_ssl JOIN pg_stat_activity USING (pid) WHERE usename = 'ferrotask'"
+          docker compose down --volumes
+      - name: Install Trivy from its GitHub release, checked by sha256
+        run: bash scripts/release/install-trivy.sh "$TRIVY_VERSION" "$RUNNER_TEMP/trivy-bin"
+      # The release's record, over the loaded image and the four tarballs:
+      # every finding at every severity, fixed or not, each with its OpenVEX
+      # judgement, or the rehearsal fails as the release would.
+      - name: Every finding carries an exploitability judgement
+        run: |
+          set -euo pipefail
+          bash scripts/checks/vex-coverage.sh --self-test
+          : > "$RUNNER_TEMP/empty.yaml"
+          : > "$RUNNER_TEMP/empty.ignore"
+          scan=(--config "$RUNNER_TEMP/empty.yaml" --ignorefile "$RUNNER_TEMP/empty.ignore"
+            --scanners vuln --severity "UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL"
+            --ignore-unfixed=false --format json --quiet)
+          mkdir -p reports binaries
+          trivy image "${scan[@]}" --output reports/ferrotask-amd64.json ferrotask-dry-run:amd64
+          targets=("pkg:oci/ferrotask=reports/ferrotask-amd64.json")
+          for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
+            arch=amd64
+            [[ "$target" == aarch64* ]] && arch=arm64
+            mkdir -p "binaries/${target}"
+            tar -C "binaries/${target}" -xzf "tarballs/${arch}/ferrotask-${TAG}-${target}.tar.gz"
+            trivy rootfs "${scan[@]}" --output "reports/ferrotask-${target}.json" "binaries/${target}"
+            targets+=("pkg:cargo/ferrotask-server=reports/ferrotask-${target}.json")
+          done
+          bash scripts/checks/vex-coverage.sh --record "ferrotask-${TAG}-vulnerability-record.json" "${targets[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ferrotask-${{ env.TAG }}-image
+          path: |
+            ferrotask-image.oci.tar
+            ferrotask-*-vulnerability-record.json
+            reports/
+          if-no-files-found: warn
+          retention-days: 7

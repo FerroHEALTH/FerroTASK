@@ -102,16 +102,21 @@ The CIC Board decides at its December meeting, and the decision is pending.
 
 ## Quick start
 
-There is no release yet. When the first release ships, the quick start
-follows the FerroHEALTH pattern: you download the release's self-contained
-`compose.yaml` with `curl`, create its secret files and run
-`docker compose up --wait`, with no checkout of this repository.
+There is no release yet. Each release will attach `compose.yaml`, a
+self-contained quickstart: you download it with `curl`, create the five
+secret files its header lists and run `docker compose up --wait`, with no
+checkout of this repository. It starts the server image beside PostgreSQL
+19, which serves TLS 1.3 alone and which every client verifies under a
+development CA the file makes.
 
 ## Deploy it
 
-Planned for each release, from one signed tag: the `ferrotask` server image
-and the viewer image on GHCR for `linux/amd64` and `linux/arm64`, the
-static binary and the quickstart `compose.yaml` on the GitHub release. The
+Each release, from one signed tag, will publish the `ferrotask` server image
+on GHCR for `linux/amd64` and `linux/arm64` on distroless static, the
+binaries for both architectures (static musl and glibc builds) with their
+SBOMs and SLSA Build Level 3 attestations, and the quickstart `compose.yaml`
+on the GitHub release ([docs/release.md](docs/release.md)). The viewer image
+follows with the viewer. The
 server will run beside an openEHR CDR it reaches over ITS-REST.
 
 ## Security and conformance

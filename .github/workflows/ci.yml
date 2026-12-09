@@ -130,9 +130,17 @@ jobs:
       - name: self-tests / The changelog assembler checks fragments and cuts them into a release
         if: ${{ !cancelled() }}
         run: bash scripts/release/changelog.sh --self-test
-      - name: self-tests / The release notes carry the changelog section and the support period's end month
+      - name: self-tests / The release plan, its notes and the support period's end month
         if: ${{ !cancelled() }}
         run: bash scripts/release/plan.sh --self-test
+      - name: self-tests / The release lane's helpers
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          bash scripts/release/milestone.sh --self-test
+          bash scripts/release/install-trivy.sh --self-test
+          bash scripts/release/build.sh --self-test
+          bash scripts/checks/vex-coverage.sh --self-test
       - name: self-tests / The destructive-command hook
         if: ${{ !cancelled() }}
         run: bash .claude/hooks/block_dangerous.sh --self-test
@@ -448,6 +456,38 @@ jobs:
           fallback: none
       - run: cargo deny check
 
+  # The OpenVEX document under security/vex/ against the advisory gate, on
+  # every change, since deny.toml, the prose and the graph all move it: the
+  # document is regenerated from deny.toml and its prose and must match byte
+  # for byte, each statement names the dependency path cargo resolves, and no
+  # exception outlives the finding it judges (security/vex/README.md).
+  vex:
+    name: vex
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache: "false"
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-deny@0.22.2
+          fallback: none
+      - name: The generated document matches deny.toml
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/vex-advisories.sh
+      - name: Each statement names the path cargo resolves
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/vex-reachability.sh
+      - name: No exception outlives its finding
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/advisory-exceptions.sh
+
   # ---- The single required check --------------------------------------------
   # It needs every other job and runs on always(), so it reports even when a
   # job is skipped, as the Rust tier is on a change that reaches no package; it fails when a needed job failed or was cancelled.
@@ -464,6 +504,7 @@ jobs:
       - e2e
       - doc
       - cargo-deny
+      - vex
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -1,0 +1,122 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# The image vulnerability gate and the tag application, as a reusable
+# workflow release.yml calls once the image is pushed and the vulnerability
+# record has passed.
+#
+# The ORDER is the point: release-image.yml pushes by digest and applies no
+# tag, this workflow scans those digests, and only a
+# passing scan makes them referencable. A HIGH or CRITICAL finding with a fix
+# therefore never becomes `latest`. No specification governs this: our own
+# design (docs/release.md), FerroBRIDGE's scan-before-tag gate.
+#
+# The gate reads trivy.yaml (HIGH and CRITICAL, fixed findings only,
+# .trivyignore.yaml). VEX is not passed here: Trivy matches a `pkg:oci/<image>`
+# product only against a published reference, and these digests carry no tag
+# yet. The release record (release.yml `vulnerability-record`) judges every
+# finding against the VEX documents before this runs.
+name: Scan and tag images (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      digest:
+        description: The ferrotask image's pushed index digest.
+        required: true
+        type: string
+      tags:
+        description: The newline-separated tag list to apply to that digest.
+        required: true
+        type: string
+
+permissions: {}
+
+env:
+  # The one Trivy version of the release and the weekly scan, pinned in
+  # docs/VERSIONS.md and read back by scripts/checks/versions.sh.
+  TRIVY_VERSION: "0.77.0"
+
+jobs:
+  image-scan:
+    name: image vulnerability scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read # pull the digests the caller pushed
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
+      # No cache: this job decides whether published artifacts are safe.
+      - name: Install Trivy from its GitHub release, checked by sha256
+        run: bash scripts/release/install-trivy.sh "$TRIVY_VERSION" "$RUNNER_TEMP/trivy-bin"
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      # The index is dual-arch and trivy reads one variant per invocation
+      # (`--platform`), so each variant is scanned.
+      - name: Scan the image on both platforms
+        env:
+          DIGEST: ${{ inputs.digest }}
+        run: |
+          set -euo pipefail
+          case "$DIGEST" in
+            sha256:*) ;;
+            *) echo "::error::no pushed digest for ferrotask" >&2; exit 1 ;;
+          esac
+          fail=0
+          for platform in linux/amd64 linux/arm64; do
+            echo "::group::ferrotask ${platform} (${DIGEST})"
+            if ! trivy image --config trivy.yaml --scanners vuln --exit-code 1 \
+              --platform "$platform" "ghcr.io/ferrohealth/ferrotask@${DIGEST}"; then
+              echo "::error::ferrotask ${platform} carries a fixable HIGH or CRITICAL finding" >&2
+              fail=1
+            fi
+            echo "::endgroup::"
+          done
+          exit "$fail"
+
+  # `imagetools create` over a single source re-tags the SAME digest, so the
+  # attestations bound to it stay valid.
+  apply-tags:
+    name: apply image tags (after the scan gate)
+    needs: image-scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # the attestations API, to verify the tagged images
+      packages: write # tag the digests the caller pushed
+    steps:
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Tag the image and verify each tag as a consumer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ inputs.digest }}
+          TAGS: ${{ inputs.tags }}
+        run: |
+          set -euo pipefail
+          image=ghcr.io/ferrohealth/ferrotask
+          args=()
+          while IFS= read -r t; do [ -n "$t" ] && args+=(-t "$t"); done <<< "$TAGS"
+          [ "${#args[@]}" -gt 0 ] || { echo "::error::no tags for ${image}" >&2; exit 1; }
+          docker buildx imagetools create "${args[@]}" "${image}@${DIGEST}"
+          while IFS= read -r t; do
+            [ -n "$t" ] || continue
+            gh attestation verify "oci://${t}" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/release-image.yml"
+            echo "tagged ${t} -> ${DIGEST}" >> "$GITHUB_STEP_SUMMARY"
+          done <<< "$TAGS"

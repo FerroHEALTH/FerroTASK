@@ -45,6 +45,24 @@ commit digest in each workflow and moved by Dependabot.
 | cargo-deny | `0.22.2` | `.github/workflows/ci.yml` |
 | cargo-llvm-cov | `0.9.2` | `.github/workflows/sonar.yml` |
 
+## The release lane
+
+The tools the release lane installs (`docs/release.md`): Trivy from its
+GitHub release, checked by the sha256 `scripts/release/install-trivy.sh`
+pins for that version, and the others through `taiki-e/install-action`. The
+container base image is pinned by the digest of its image index, and
+Dependabot proposes its bumps.
+
+| Item | Pin | Repeated in |
+|---|---|---|
+| Product version | `0.0.0` | root `Cargo.toml` `[workspace.package]` `version`, which `app/ferrotask-server` inherits, and the `ghcr.io/ferrohealth/ferrotask` tag default in `compose.yaml`; `scripts/release/plan.sh` holds the three to the tag |
+| Trivy | `0.77.0` | `.github/workflows/release.yml`, `.github/workflows/scan-and-tag.yml`, `.github/workflows/image-scan.yml`, `scripts/release/install-trivy.sh` |
+| syft | `1.57.2` | `.github/workflows/release-build.yml`, `.github/workflows/release-image.yml`, `.github/workflows/release-dry-run.yml` |
+| cargo-auditable | `0.7.8` | `.github/workflows/release-build.yml`, `.github/workflows/release-dry-run.yml` |
+| cargo-cyclonedx | `0.5.10` | `.github/workflows/release-build.yml`, `.github/workflows/release-dry-run.yml` |
+| Container base image | `gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5` | `docker/Dockerfile` |
+| Quickstart PostgreSQL image | `postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e` | `compose.yaml` |
+
 ## Container images (the end-to-end tests)
 
 The container-backed tests start real servers behind the `FERROTASK_E2E`

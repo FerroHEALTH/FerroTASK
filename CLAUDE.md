@@ -144,16 +144,32 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   its tests, upstream reports and patches, and each patch applied to the
   pinned text), `writing-style.sh`, `bash-compat.sh`, and `affected.sh`,
   which reads the packages a change reaches for the Rust tier of CI.
-  `scripts/release/changelog.sh` checks and assembles the fragments, and
-  `scripts/release/plan.sh` writes the release notes with the support
-  period's end month; `scripts/lib/guard-args.sh` is the guards' shared
-  argument reader.
+  `vex-coverage.sh`, `vex-advisories.sh`, `vex-reachability.sh` and
+  `advisory-exceptions.sh` hold the OpenVEX lane (`security/vex/`).
+  `scripts/release/` is the release lane's half (`docs/release.md`):
+  `changelog.sh` checks and assembles the fragments, `plan.sh` is the list
+  of release facts the `plan` job and `preflight.sh` run, with the notes
+  and the support period's end month, `milestone.sh` refuses a tag whose
+  milestone holds an open item and closes it after the release,
+  `build.sh` is the packaging, SBOM and staging the release and its
+  rehearsal share, and `install-trivy.sh` installs the pinned Trivy;
+  `scripts/security/` generates the VEX document and replays the image
+  scan; `scripts/lib/guard-args.sh` is the guards' shared argument reader.
+- The release lane (`docs/release.md`, adopted from FerroBRIDGE):
+  `release.yml`, dormant until a `v*` tag, with the reusable
+  `release-build.yml` and `release-image.yml` (SLSA Build Level 3),
+  `scan-and-tag.yml` and the weekly `image-scan.yml`, and
+  `release-dry-run.yml`, the rehearsal on a pull request that touches the
+  lane; `docker/Dockerfile` on distroless static by digest; `compose.yaml`,
+  the quickstart, with PostgreSQL over verified TLS and the hardening set;
+  `trivy.yaml`, `.trivyignore.yaml` and `security/vex/`, the OpenVEX
+  judgements a release is refused without.
 - `SECURITY.md` and `docs/post-market.md`: the vulnerability reporting
   channels, the five-year support period of CRA Art 13(8) and the steps
   this repository follows for a fixed vulnerability.
 - `.github/`: the issue templates, the pull request template, Dependabot
-  (`github-actions` and `cargo`), `actionlint.yaml`, `zizmor.yml`, the
-  `setup-rust` action and five workflows. `ci.yml` runs the workflow, shell
+  (`github-actions`, `cargo` and `docker`), `actionlint.yaml`, `zizmor.yml`,
+  the `setup-rust` action, the release workflows above and five others. `ci.yml` runs the workflow, shell
   and guard tier (the `lint`, `guards` and `changelog-guard` jobs) and the
   Rust tier (`detect`, `rustfmt`, `clippy`, `nextest`, `e2e`, `rustdoc`,
   `cargo-deny`), and its `conclusion` job is the single required check on

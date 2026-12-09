@@ -62,6 +62,12 @@ readonly REPEATED_ROWS=(
   "cargo-nextest"
   "cargo-deny"
   "cargo-llvm-cov"
+  "Trivy"
+  "syft"
+  "cargo-auditable"
+  "cargo-cyclonedx"
+  "Container base image"
+  "Quickstart PostgreSQL image"
 )
 
 # Every backticked value of the Pin cell of the row whose first cell is $1,
