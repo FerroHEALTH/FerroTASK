@@ -74,8 +74,12 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `changelog-released.sh`, `todo-issues.sh`, `versions.sh` (the pin matrix
   and the SPDX header of every first-party file), `writing-style.sh` and
   `bash-compat.sh`. `scripts/release/changelog.sh` checks and assembles the
-  fragments; `scripts/lib/guard-args.sh` is the guards' shared argument
-  reader.
+  fragments, and `scripts/release/plan.sh` writes the release notes with
+  the support period's end month; `scripts/lib/guard-args.sh` is the
+  guards' shared argument reader.
+- `SECURITY.md` and `docs/post-market.md`: the vulnerability reporting
+  channels, the five-year support period of CRA Art 13(8) and the steps
+  this repository follows for a fixed vulnerability.
 - `.github/`: the issue templates, the pull request template, Dependabot
   (`github-actions`), `actionlint.yaml`, `zizmor.yml` and four workflows.
   `ci.yml` runs the workflow, shell and guard tier (the `lint`, `guards`
