@@ -1,0 +1,63 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# cargo-deny configuration (no specification governs it: our own design, the
+# FerroHEALTH family's). Run: cargo deny check.
+# Docs: https://embarkstudios.github.io/cargo-deny/
+#
+# The only advisory gate: it reads the RustSec database cargo audit does and
+# adds yanked, licences, bans and sources.
+
+[advisories]
+version = 2
+yanked = "deny"
+# cargo-deny 0.22.0 defaults `unmaintained` to `workspace`, which raises an
+# unmaintained crate only as a direct dependency; `all` keeps every crate in
+# the graph under the gate
+# (https://embarkstudios.github.io/cargo-deny/checks/advisories/cfg.html).
+unmaintained = "all"
+# An exception is dated and names the event that deletes it.
+ignore = []
+
+[licenses]
+version = 2
+# Dev-dependencies are compiled here and in CI, so their licences are read too.
+include-dev = true
+# Permissive licences a BUSL-1.1 project can depend on and its Apache 2.0
+# Change License admits, the set FerroPIX and FerroSMART carry. A licence
+# joins the day a dependency needs it.
+allow = [
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "MIT",
+  "MIT-0",
+  "ISC",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "BSL-1.0",
+  "Zlib",
+  "Unicode-3.0",
+  "CC0-1.0",
+]
+confidence-threshold = 0.9
+# The project's own crates and the family's crates are under the Business
+# Source License 1.1, which no permissive allow-list names, so each is
+# admitted by name, the day it is a member or a dependency.
+exceptions = [
+  # The engine core (docs/architecture.md section 15).
+  { allow = ["BUSL-1.1"], crate = "ferrotask-engine" },
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = []
+skip = []
+skip-tree = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

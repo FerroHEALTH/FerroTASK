@@ -55,8 +55,9 @@ component. Both read the patient's data by archetype and template path, so
 FerroTASK reads from and commits to an openEHR CDR and holds no clinical
 record of its own.
 
-FerroTASK is being designed. This repository holds its licence, its brand
-and its tracker, and no code or release yet. Everything below that
+FerroTASK is being designed. This repository holds its licence, its brand,
+its tracker and an empty Cargo workspace with the family lint set, and no
+engine code or release yet. Everything below that
 describes the server is planned, and the tracker records each decision as
 it is made.
 

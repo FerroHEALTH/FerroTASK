@@ -200,7 +200,7 @@ for item in "${REPEATED_ROWS[@]}"; do
   done < <(repeats "$item")
 done
 
-# 4. Licence.# 5. Licence.
+# 4. Licence.
 while IFS= read -r file; do
   case "$file" in
     LICENSE | */LICENSE | NOTICE | Cargo.lock | */Cargo.lock | *.json | *.png | *.ico | docs/specs/* | */testdata/* | */fixtures/* | changelog.d/[0-9]*.md) continue ;;

@@ -16,15 +16,13 @@ No specification governs this file; it is FerroTASK's own design.
 ## Toolchain
 
 The toolchain the FerroHEALTH products build with: the newest stable Rust,
-and the minimum supported version one minor below it. FerroTASK has no Cargo
-workspace yet; the files that repeat these pins land with it, after the
-architecture study.
+and the minimum supported version one minor below it.
 
 | Item | Pin | Repeated in |
 |---|---|---|
-| Rust toolchain | `1.99.1` | `rust-toolchain.toml`, once the workspace lands |
-| Minimum supported Rust version | `1.98` | `Cargo.toml` `[workspace.package] rust-version`, once the workspace lands |
-| Edition | `2024` | `Cargo.toml` `[workspace.package] edition`, `rustfmt.toml`, once the workspace lands |
+| Rust toolchain | `1.99.1` | `rust-toolchain.toml` |
+| Minimum supported Rust version | `1.98` | `Cargo.toml` `[workspace.package] rust-version` |
+| Edition | `2024` | `Cargo.toml` `[workspace.package] edition`, `rustfmt.toml` |
 
 ## CI tools
 
