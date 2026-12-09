@@ -1,0 +1,267 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The typed schema of every runtime settings group at
+//! [`SCHEMA_VERSION`](super::SCHEMA_VERSION), with the safe defaults of a
+//! fresh deployment (`docs/architecture.md` section 25.11).
+//!
+//! Every field is typed and every unknown field refused. A group's
+//! `Default` is its safe default. No specification governs this: our own
+//! design.
+
+use serde::{Deserialize, Serialize};
+
+/// `terminology`: the terminology server and the versioned id-to-URI
+/// mapping (section 5.4); its credentials are bootstrap.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Terminology {
+    /// The FHIR terminology server; none by default, so an artefact whose
+    /// `is_a` needs a call is refused at load.
+    pub server: Option<TerminologyServer>,
+    /// The version of a mapping that adds or replaces an entry.
+    pub version: Option<String>,
+    /// The entries beside the shipped defaults, each id spelled once.
+    pub systems: Vec<SystemEntry>,
+    /// Whether a value in another terminology is translated; off by default.
+    pub translate: bool,
+}
+
+/// The terminology server a deployment calls.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TerminologyServer {
+    /// The FHIR service base URL, `https`.
+    pub url: String,
+    /// The FHIR release it answers in; FerroTASK speaks `R4`.
+    pub fhir_version: String,
+}
+
+/// One terminology id's FHIR system.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SystemEntry {
+    /// The openEHR terminology id.
+    pub id: String,
+    /// The FHIR system URI.
+    pub uri: String,
+    /// The code URI prefixes under the system.
+    #[serde(default)]
+    pub code_prefixes: Vec<String>,
+}
+
+/// `decision_record`: the controller's privacy choice (section 8.4).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DecisionRecord {
+    /// Whether each input's canonical JSON is kept; off by default.
+    pub value_snapshots: bool,
+}
+
+/// `automation`: the A2b deployment switch (section 10.2).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Automation {
+    /// Whether unattended clinical actions under a grant may run; off by
+    /// default.
+    pub unattended_clinical: bool,
+}
+
+/// `retention`: the periods, the floor and the backup horizon (sections
+/// 8.1, 8.5 and 25.1).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Retention {
+    /// The period of every record no `periods` entry names, in days.
+    pub default_days: u32,
+    /// The periods per table group, artefact kind or data category.
+    pub periods: Vec<RetentionPeriod>,
+    /// The floor no period goes under, in days.
+    pub floor_days: u32,
+    /// The controller's Art 5(1)(e) assessment, needed for a floor under
+    /// the default.
+    pub floor_assessment: Option<String>,
+    /// How long the operator keeps backups, in days, which decides when a
+    /// retired key may be destroyed.
+    pub backup_horizon_days: u32,
+}
+
+/// Three years, the default period and floor (section 8.1).
+pub const THREE_YEARS_DAYS: u32 = 1095;
+
+impl Default for Retention {
+    fn default() -> Self {
+        Self {
+            default_days: THREE_YEARS_DAYS,
+            periods: Vec::new(),
+            floor_days: THREE_YEARS_DAYS,
+            floor_assessment: None,
+            backup_horizon_days: 35,
+        }
+    }
+}
+
+/// One retention period.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RetentionPeriod {
+    /// The table group, artefact kind or data category it covers.
+    pub scope: String,
+    /// The period, in days.
+    pub days: u32,
+}
+
+/// `journal`: how often the publisher runs (section 8.5).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Journal {
+    /// Seconds between publisher runs, besides the one after each commit.
+    pub publish_interval_seconds: u32,
+}
+
+impl Default for Journal {
+    fn default() -> Self {
+        Self {
+            publish_interval_seconds: 2,
+        }
+    }
+}
+
+/// One trusted CDS client (sections 11.2, 25.5); none by default.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CdsClient {
+    /// The client's `iss`, an `https` URL.
+    pub iss: String,
+    /// The `jku` allow-list, each an `https` URL.
+    #[serde(default)]
+    pub jku: Vec<String>,
+    /// The clock tolerance on `exp` and `iat`, in seconds.
+    #[serde(default)]
+    pub clock_tolerance_seconds: u32,
+    /// The card language, a BCP 47 tag.
+    #[serde(default)]
+    pub language: Option<String>,
+}
+
+/// `cdr`: the CDR the engine reads and commits to (sections 9.3, 9.5,
+/// 11.3).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Cdr {
+    /// The ITS-REST base URL, `https`; none by default, so nothing
+    /// evaluates against a CDR.
+    pub base_url: Option<String>,
+    /// The subject namespace of a hook's patient id.
+    pub subject_namespace: Option<String>,
+    /// The scope ceiling of the token exchange.
+    pub scope_ceiling: Vec<String>,
+    /// Seconds between reads of the CDR's declared capability.
+    pub capability_interval_seconds: u32,
+    /// Seconds between AQL polls.
+    pub poll_interval_seconds: u32,
+    /// The most AQL polls in flight.
+    pub poll_in_flight: u32,
+}
+
+impl Default for Cdr {
+    fn default() -> Self {
+        Self {
+            base_url: None,
+            subject_namespace: None,
+            scope_ceiling: Vec::new(),
+            capability_interval_seconds: 3600,
+            poll_interval_seconds: 60,
+            poll_in_flight: 4,
+        }
+    }
+}
+
+/// One external system an `EXTERNAL_REQUEST` or `SYSTEM_REQUEST` reaches
+/// (sections 7.6, 11.1); none by default.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct System {
+    /// The name a plan refers to it by.
+    pub name: String,
+    /// Its endpoint, `https`.
+    pub endpoint: String,
+    /// Whether it may send callbacks.
+    #[serde(default)]
+    pub callbacks: bool,
+}
+
+/// `limits`: the evaluation concurrency per client (section 25.6).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Limits {
+    /// Evaluations in flight per CDS client.
+    pub per_cds_client: u32,
+    /// Evaluations in flight per API client.
+    pub per_api_client: u32,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            per_cds_client: 8,
+            per_api_client: 8,
+        }
+    }
+}
+
+/// `locale`: the default language and the time zone (sections 25.3,
+/// 25.5); neither set by default.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Locale {
+    /// The default card and worklist language, a BCP 47 tag.
+    pub default_language: Option<String>,
+    /// The deployment's IANA time zone.
+    pub time_zone: Option<String>,
+}
+
+/// `roles`: the role claims the resource server maps (section 10.2); none
+/// by default besides the bootstrap administrator's.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Roles {
+    /// The claim that names a clinical approver.
+    pub clinical_approver: Option<String>,
+    /// The claim that names the privacy officer.
+    pub privacy_officer: Option<String>,
+    /// The claim that names an operator.
+    pub operator: Option<String>,
+    /// The claim that names the reviewing role.
+    pub reviewer: Option<String>,
+    /// The author identities of section 10.2, by subject.
+    pub authors: Vec<String>,
+}
+
+/// Every runtime group, as one document.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Groups {
+    /// `terminology`.
+    pub terminology: Terminology,
+    /// `decision_record`.
+    pub decision_record: DecisionRecord,
+    /// `automation`.
+    pub automation: Automation,
+    /// `retention`.
+    pub retention: Retention,
+    /// `journal`.
+    pub journal: Journal,
+    /// `cds_clients`.
+    pub cds_clients: Vec<CdsClient>,
+    /// `cdr`.
+    pub cdr: Cdr,
+    /// `systems`.
+    pub systems: Vec<System>,
+    /// `limits`.
+    pub limits: Limits,
+    /// `locale`.
+    pub locale: Locale,
+    /// `roles`.
+    pub roles: Roles,
+}

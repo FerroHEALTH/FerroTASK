@@ -41,7 +41,6 @@ Docs joins when ferrotask.eu/docs is live (#92).
 
 **Specification errata**<br>
 [![Open errata](https://img.shields.io/github/issues/FerroHEALTH/FerroTASK/errata?logo=github&label=errata)](https://github.com/FerroHEALTH/FerroTASK/issues?q=is%3Aissue%20is%3Aopen%20label%3Aerrata)
-[![Spec patches](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fspec-patches.json)](docs/architecture.md#141-errata-and-patches)
 
 **Security and compliance**<br>
 [![EHDS](https://img.shields.io/badge/EHDS-design%20record-blue?logo=europeanunion&labelColor=003399&logoColor=FFCC00)](docs/architecture.md#133-ehds)
@@ -124,7 +123,7 @@ The CIC Board decides at its December meeting, and the decision is pending.
 ## Quick start
 
 There is no release yet. Each release will attach `compose.yaml`, a
-self-contained quickstart: you download it with `curl`, create the five
+self-contained quickstart: you download it with `curl`, create the six
 secret files its header lists and run `docker compose up --wait`, with no
 checkout of this repository. It starts the server image beside PostgreSQL
 19, which serves TLS 1.3 alone and which every client verifies under a

@@ -1,0 +1,226 @@
+Issue: #300
+Attribution: the text is (c) openEHR Foundation, licensed under CC BY-ND 3.0
+(https://creativecommons.org/licenses/by-nd/3.0/). This patch is a FerroTASK
+correction applied only to an unpublished build copy; it is not an openEHR
+publication.
+
+--- a/docs/EL.html
++++ b/docs/EL.html
+@@ -79 +78,0 @@
+-<li><a href="#_matching_objects">4.4.7. Matching Objects</a></li>
+@@ -1146,34 +1144,0 @@
+-</div>
+-</div>
+-<div class="sect3">
+-<h4 id="_matching_objects"><a class="anchor" href="#_matching_objects"></a>4.4.7. Matching Objects</h4>
+-<div class="paragraph">
+-<p>Matching of objects is possible via use of predicates using the <code>[]</code> syntax used after any variable or feature reference. This is achieved by supplying an agent argument whose signature is <code>&lt;[T], Boolean&gt;</code>, or in functional form, <code>(v:T): Boolean</code>. For non-container objects, the type <code>T</code> is the statically declared type of the object. If the object is of a container type (list, array etc) then the type <code>T</code> is the type of the container <em>items</em>.</p>
+-</div>
+-<div class="paragraph">
+-<p>The <code>[]</code> syntax is shorthand for the following assumed functions:</p>
+-</div>
+-<table class="tableblock frame-all grid-all stretch">
+-<colgroup>
+-<col style="width: 25%;">
+-<col style="width: 75%;">
+-</colgroup>
+-<thead>
+-<tr>
+-<th class="tableblock halign-left valign-top">Type</th>
+-<th class="tableblock halign-left valign-top">Function</th>
+-</tr>
+-</thead>
+-<tbody>
+-<tr>
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Any</code></p></td>
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>match (matcher: &lt;T&gt; Function &lt;[T], Boolean&gt;): T</code></p></td>
+-</tr>
+-<tr>
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Container&lt;T&gt;</code></p></td>
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>match (matcher: Function &lt;[T], Boolean&gt;): List&lt;T&gt;</code></p></td>
+-</tr>
+-</tbody>
+-</table>
+-<div class="paragraph">
+-<p>Here, 'matching' is understood to mean <em>obtain all matching items</em>.</p>
+@@ -1181,2 +1145,0 @@
+-<div class="paragraph">
+-<p>This enables a reference of the following form to be constructed (final line).</p>
+@@ -1184,11 +1146,0 @@
+-<div class="listingblock">
+-<div class="content">
+-<pre class="pygments highlight"><code data-lang="kotlin"><span></span>    || class Book {
+-        || title: String;
+-        || pub_date: Date;
+-        || country: Terminology_code;
+-    || }
+-
+-    || book_list, old_spanish_books: List&lt;Book&gt;
+-
+-    book_list [(b:Book) {b.title.contains("Quixote")}]</code></pre>
+@@ -1196,77 +1147,0 @@
+-</div>
+-<div class="paragraph">
+-<p>The part in <code>{}</code> is any Boolean-valued expression, and may therefore be an operator expression, e.g.:</p>
+-</div>
+-<div class="listingblock">
+-<div class="content">
+-<pre class="pygments highlight"><code data-lang="kotlin"><span></span>    book_list [(b:Book) {b.title.contains("Quixote") OR b.pub_date &lt; P1650Y AND b.country = #iso639::es}]</code></pre>
+-</div>
+-</div>
+-<div class="paragraph">
+-<p>Since the function signature is invariant with respect to the container item type (here, <code>Book</code>), a shorter form can be used in which the <code>b</code> is assumed:</p>
+-</div>
+-<div class="listingblock">
+-<div class="content">
+-<pre class="pygments highlight"><code data-lang="kotlin"><span></span>    book_list [title.contains("Quixote") OR pub_date &lt; P1650Y AND country = #iso639::es]</code></pre>
+-</div>
+-</div>
+-<div class="paragraph">
+-<p>In the above, the variable <code>old_spanish_books</code> is of type <code>List&lt;Book&gt;</code>, and in general may contain more than one item (as well as be empty). To obtain the first book in the list, the function <code>item</code> may be used, i.e. <code>old_spanish_books.item (1)</code>. By extension, the following is also legal:</p>
+-</div>
+-<div class="listingblock">
+-<div class="content">
+-<pre class="pygments highlight"><code data-lang="kotlin"><span></span>    || old_spanish_book: Book
+-
+-    book_list [title.contains("Quixote") OR pub_date &lt; P1650Y AND country = #iso639::es].item (1) || safe if it is known that there is at least one</code></pre>
+-</div>
+-</div>
+-<div class="paragraph">
+-<p>Operator expressions based on the types of the items in the container may be used. The following predicate uses the short form of the expression <code>b.pub_date &gt;= PY2003</code>.</p>
+-</div>
+-<div class="listingblock">
+-<div class="content">
+-<pre class="pygments highlight"><code data-lang="kotlin"><span></span><span class="tok-w">    </span><span class="tok-n">book_list</span><span class="tok-w"> </span><span class="tok-o">[</span><span class="tok-n">pub_date</span><span class="tok-w"> </span><span class="tok-o">&gt;=</span><span class="tok-w"> </span><span class="tok-n">PY2003</span><span class="tok-o">]</span></code></pre>
+-</div>
+-</div>
+-<div class="paragraph">
+-<p>Qualified referencing can be combined with selector agents to obtain an effect similar to the use of Xpath on XML data, as follows.</p>
+-</div>
+-<div class="listingblock">
+-<div class="content">
+-<pre class="pygments highlight"><code data-lang="kotlin"><span></span>    book_list [title.contains("Quixote")].item (1).pub_date.year</code></pre>
+-</div>
+-</div>
+-<div class="paragraph">
+-<p>For matching to work, there must be an appropriate function available on all container types. In the case of the openEHR Foundation types, this is <code>match (&lt;[T], Boolean&gt;): List&lt;T&gt;</code> defined on <code>Container&lt;T&gt;</code>; any equivalent function in a different model will do. The return type is nullable.</p>
+-</div>
+-<div class="paragraph">
+-<p>Other short forms are available, making a predicate syntax reminiscent of Xpath possible, as follows.</p>
+-</div>
+-<table class="tableblock frame-all grid-all stretch">
+-<colgroup>
+-<col style="width: 50%;">
+-<col style="width: 50%;">
+-</colgroup>
+-<thead>
+-<tr>
+-<th class="tableblock halign-left valign-top">Lambda expression</th>
+-<th class="tableblock halign-left valign-top">Short form</th>
+-</tr>
+-</thead>
+-<tbody>
+-<tr>
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>object[(v:T) {expr using v}]</code></p></td>
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>object[expr with implied v]</code></p></td>
+-</tr>
+-<tr>
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>container[(v:T) {expr using v}]</code></p></td>
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>object[expr with implied v]</code></p></td>
+-</tr>
+-<tr>
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>(more)</code></p></td>
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>&#8230;&#8203;</code></p></td>
+-</tr>
+-</tbody>
+-</table>
+-</div>
+-</div>
+--- a/docs/EL/master04-terminal_entities.adoc
++++ b/docs/EL/master04-terminal_entities.adoc
+@@ -177,46 +176,0 @@
+-
+-=== Matching Objects
+-
+-Matching of objects is possible via use of predicates using the `[]` syntax used after any variable or feature reference. This is achieved by supplying an agent argument whose signature is `<[T], Boolean>`, or in functional form, `(v:T): Boolean`. For non-container objects, the type `T` is the statically declared type of the object. If the object is of a container type (list, array etc) then the type `T` is the type of the container _items_.
+-
+-The `[]` syntax is shorthand for the following assumed functions:
+-
+-[cols="1,3", options="header"]
+-|===
+-|Type           |Function                                  
+-
+-|`Any`          |`match (matcher: <T> Function <[T], Boolean>): T` 
+-|`Container<T>` |`match (matcher: Function <[T], Boolean>): List<T>`
+-
+-|===
+-
+-Here, 'matching' is understood to mean _obtain all matching items_. 
+-
+-This enables a reference of the following form to be constructed (final line).
+-
+-[source,kotlin]
+-----
+-    || class Book {
+-        || title: String;
+-        || pub_date: Date;
+-        || country: Terminology_code;
+-    || }
+-    
+-    || book_list, old_spanish_books: List<Book>
+-    
+-    book_list [(b:Book) {b.title.contains("Quixote")}]
+-----
+-
+-The part in `{}` is any Boolean-valued expression, and may therefore be an operator expression, e.g.:
+-
+-[source,kotlin]
+-----
+-    book_list [(b:Book) {b.title.contains("Quixote") OR b.pub_date < P1650Y AND b.country = #iso639::es}]
+-----
+-
+-Since the function signature is invariant with respect to the container item type (here, `Book`), a shorter form can be used in which the `b` is assumed:
+-
+-[source,kotlin]
+-----
+-    book_list [title.contains("Quixote") OR pub_date < P1650Y AND country = #iso639::es]
+-----
+@@ -224,38 +177,0 @@
+-In the above, the variable `old_spanish_books` is of type `List<Book>`, and in general may contain more than one item (as well as be empty). To obtain the first book in the list, the function `item` may be used, i.e. `old_spanish_books.item (1)`. By extension, the following is also legal:
+-
+-[source,kotlin]
+-----
+-    || old_spanish_book: Book
+-    
+-    book_list [title.contains("Quixote") OR pub_date < P1650Y AND country = #iso639::es].item (1) || safe if it is known that there is at least one
+-----
+-
+-Operator expressions based on the types of the items in the container may be used. The following predicate uses the short form of the expression `b.pub_date >= PY2003`.
+-
+-[source,kotlin]
+-----
+-    book_list [pub_date >= PY2003]
+-----
+-
+-Qualified referencing can be combined with selector agents to obtain an effect similar to the use of Xpath on XML data, as follows.
+-
+-[source,kotlin]
+-----
+-    book_list [title.contains("Quixote")].item (1).pub_date.year
+-----
+-
+-For matching to work, there must be an appropriate function available on all container types. In the case of the openEHR Foundation types, this is `match (<[T], Boolean>): List<T>` defined on `Container<T>`; any equivalent function in a different model will do. The return type is nullable.
+-
+-Other short forms are available, making a predicate syntax reminiscent of Xpath possible, as follows.
+-
+-[cols="1,1", options="header"]
+-|===
+-|Lambda expression                              |Short form
+-
+-|`object[(v:T) {expr using v}]`                 |`object[expr with implied v]`
+-|`container[(v:T) {expr using v}]`              |`object[expr with implied v]`
+-
+-|`(more)`                                       |`...`
+-
+-|===
+-

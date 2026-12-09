@@ -1,0 +1,333 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! Who may change what (`docs/architecture.md` section 25.11).
+//!
+//! A change that widens what the engine does or reads needs a second
+//! person; a change in the safe direction takes effect on one person's act.
+//! No specification governs this: our own design.
+
+use std::collections::BTreeSet;
+
+use crate::settings::GroupValue;
+use crate::settings::schema::{CdsClient, System};
+
+/// A role the resource server reads from a person's token.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Role {
+    /// The bootstrap administrator claim.
+    Administrator,
+    /// The `roles.clinical_approver` claim.
+    ClinicalApprover,
+    /// The `roles.privacy_officer` claim.
+    PrivacyOfficer,
+}
+
+/// The person acting, by token subject and roles. `Debug` names no
+/// subject.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Person {
+    subject: String,
+    roles: BTreeSet<Role>,
+}
+
+impl std::fmt::Debug for Person {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Person")
+            .field("roles", &self.roles)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Person {
+    /// Creates the person `subject` holding `roles`.
+    #[must_use]
+    pub fn new(subject: impl Into<String>, roles: impl IntoIterator<Item = Role>) -> Self {
+        Self {
+            subject: subject.into(),
+            roles: roles.into_iter().collect(),
+        }
+    }
+
+    /// Returns the token subject.
+    #[must_use]
+    pub fn subject(&self) -> &str {
+        &self.subject
+    }
+
+    /// Returns whether the person holds `role`.
+    #[must_use]
+    pub fn holds(&self, role: Role) -> bool {
+        self.roles.contains(&role)
+    }
+}
+
+/// The class of a change, from the strictest it touches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Class {
+    /// Removing a client, key or system, or turning `unattended_clinical`
+    /// off: one administrator or clinical approver, at once.
+    SafeDirection,
+    /// `journal`, `limits`, the default language, a client's card language:
+    /// one administrator, at once.
+    Operational,
+    /// Adding or widening `cds_clients`, `cdr`, `systems`, `roles`: a second
+    /// administrator approves.
+    Security,
+    /// `terminology`, the time zone, `automation`: a clinical approver or a
+    /// second administrator approves.
+    ClinicalSafety,
+    /// Turning `unattended_clinical` on: a clinical approver approves.
+    UnattendedOn,
+    /// `retention`, `decision_record`: the privacy officer approves.
+    Privacy,
+}
+
+impl Class {
+    /// Returns whether one person's act makes the change effective.
+    #[must_use]
+    pub const fn at_once(self) -> bool {
+        matches!(self, Self::SafeDirection | Self::Operational)
+    }
+
+    /// Returns whether `person` may propose a change of this class.
+    #[must_use]
+    pub fn may_propose(self, person: &Person) -> bool {
+        match self {
+            Self::SafeDirection | Self::ClinicalSafety | Self::UnattendedOn => {
+                person.holds(Role::Administrator) || person.holds(Role::ClinicalApprover)
+            }
+            Self::Operational | Self::Security | Self::Privacy => person.holds(Role::Administrator),
+        }
+    }
+
+    /// Returns whether `approver` may approve a change of this class that
+    /// `proposer` proposed; the proposer never approves.
+    #[must_use]
+    pub fn may_approve(self, approver: &Person, proposer: &str) -> bool {
+        if approver.subject() == proposer {
+            return false;
+        }
+        match self {
+            Self::SafeDirection | Self::Operational | Self::Security => {
+                approver.holds(Role::Administrator)
+            }
+            Self::ClinicalSafety => {
+                approver.holds(Role::ClinicalApprover) || approver.holds(Role::Administrator)
+            }
+            Self::UnattendedOn => approver.holds(Role::ClinicalApprover),
+            Self::Privacy => approver.holds(Role::PrivacyOfficer),
+        }
+    }
+}
+
+/// Returns the class of the change from `old` to `new`, both of one group.
+#[must_use]
+pub fn classify(old: &GroupValue, new: &GroupValue) -> Class {
+    match (old, new) {
+        (GroupValue::Journal(_) | GroupValue::Limits(_), _) => Class::Operational,
+        (GroupValue::Locale(o), GroupValue::Locale(n)) => {
+            if o.time_zone == n.time_zone {
+                Class::Operational
+            } else {
+                Class::ClinicalSafety
+            }
+        }
+        (GroupValue::Automation(o), GroupValue::Automation(n)) => {
+            match (o.unattended_clinical, n.unattended_clinical) {
+                (false, true) => Class::UnattendedOn,
+                (true, false) => Class::SafeDirection,
+                _ => Class::ClinicalSafety,
+            }
+        }
+        (GroupValue::Terminology(_), _) => Class::ClinicalSafety,
+        (GroupValue::Retention(_) | GroupValue::DecisionRecord(_), _) => Class::Privacy,
+        (GroupValue::CdsClients(o), GroupValue::CdsClients(n)) => clients(o, n),
+        (GroupValue::Systems(o), GroupValue::Systems(n)) => {
+            if removes_only(o, n) {
+                Class::SafeDirection
+            } else {
+                Class::Security
+            }
+        }
+        _ => Class::Security,
+    }
+}
+
+/// A client list change: removing clients or keys is the safe direction,
+/// changing only card languages is operational, and anything else is
+/// security.
+fn clients(old: &[CdsClient], new: &[CdsClient]) -> Class {
+    let narrowed = new.iter().all(|client| {
+        old.iter().any(|before| {
+            before.iss == client.iss
+                && client.jku.iter().all(|jku| before.jku.contains(jku))
+                && client.clock_tolerance_seconds <= before.clock_tolerance_seconds
+                && client.language == before.language
+        })
+    });
+    if narrowed {
+        return Class::SafeDirection;
+    }
+    let languages_only = old.len() == new.len()
+        && old.iter().zip(new).all(|(before, after)| {
+            before.iss == after.iss
+                && before.jku == after.jku
+                && before.clock_tolerance_seconds == after.clock_tolerance_seconds
+        });
+    if languages_only {
+        Class::Operational
+    } else {
+        Class::Security
+    }
+}
+
+/// Returns whether `new` only removes systems `old` holds.
+fn removes_only(old: &[System], new: &[System]) -> bool {
+    new.iter().all(|system| old.contains(system))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Class, Person, Role, classify};
+    use crate::settings::GroupValue;
+    use crate::settings::schema::{Automation, CdsClient, Locale};
+
+    fn admin(subject: &str) -> Person {
+        Person::new(subject, [Role::Administrator])
+    }
+
+    fn client(iss: &str, language: Option<&str>) -> CdsClient {
+        CdsClient {
+            iss: iss.to_owned(),
+            jku: vec![format!("{iss}/jwks")],
+            clock_tolerance_seconds: 60,
+            language: language.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn a_proposer_never_approves() {
+        for class in [
+            Class::Security,
+            Class::ClinicalSafety,
+            Class::Privacy,
+            Class::UnattendedOn,
+        ] {
+            let person = Person::new(
+                "p1",
+                [
+                    Role::Administrator,
+                    Role::ClinicalApprover,
+                    Role::PrivacyOfficer,
+                ],
+            );
+            assert!(!class.may_approve(&person, "p1"), "{class:?}");
+        }
+    }
+
+    #[test]
+    fn each_class_takes_its_approver() {
+        let clinician = Person::new("c1", [Role::ClinicalApprover]);
+        let privacy = Person::new("o1", [Role::PrivacyOfficer]);
+        assert!(
+            Class::Security.may_approve(&admin("a2"), "a1"),
+            "a second administrator"
+        );
+        assert!(
+            !Class::Security.may_approve(&clinician, "a1"),
+            "not a clinician"
+        );
+        assert!(
+            Class::ClinicalSafety.may_approve(&clinician, "a1"),
+            "a clinical approver"
+        );
+        assert!(
+            Class::ClinicalSafety.may_approve(&admin("a2"), "a1"),
+            "or a second administrator"
+        );
+        assert!(
+            Class::UnattendedOn.may_approve(&clinician, "a1"),
+            "a clinical approver"
+        );
+        assert!(
+            !Class::UnattendedOn.may_approve(&admin("a2"), "a1"),
+            "never an administrator alone"
+        );
+        assert!(
+            Class::Privacy.may_approve(&privacy, "a1"),
+            "the privacy officer"
+        );
+        assert!(
+            !Class::Privacy.may_approve(&admin("a2"), "a1"),
+            "not an administrator"
+        );
+    }
+
+    #[test]
+    fn operational_and_safe_changes_take_effect_at_once() {
+        assert!(Class::Operational.at_once(), "operational");
+        assert!(Class::SafeDirection.at_once(), "safe direction");
+        assert!(
+            !Class::Security.at_once(),
+            "security waits for a second person"
+        );
+        assert!(
+            Class::SafeDirection.may_propose(&Person::new("c1", [Role::ClinicalApprover])),
+            "a clinician may stop A2b"
+        );
+        assert!(
+            !Class::Operational.may_propose(&Person::new("c1", [Role::ClinicalApprover])),
+            "not limits"
+        );
+    }
+
+    #[test]
+    fn a_change_is_classed_by_its_direction() {
+        let on = GroupValue::Automation(Automation {
+            unattended_clinical: true,
+        });
+        let off = GroupValue::Automation(Automation {
+            unattended_clinical: false,
+        });
+        assert_eq!(Class::UnattendedOn, classify(&off, &on), "turning A2b on");
+        assert_eq!(Class::SafeDirection, classify(&on, &off), "turning A2b off");
+        let a = client("https://a.example", None);
+        let b = client("https://b.example", None);
+        assert_eq!(
+            Class::Security,
+            classify(
+                &GroupValue::CdsClients(vec![a.clone()]),
+                &GroupValue::CdsClients(vec![a.clone(), b.clone()])
+            ),
+            "adding a client"
+        );
+        assert_eq!(
+            Class::SafeDirection,
+            classify(
+                &GroupValue::CdsClients(vec![a.clone(), b]),
+                &GroupValue::CdsClients(vec![a.clone()])
+            ),
+            "removing a client"
+        );
+        assert_eq!(
+            Class::Operational,
+            classify(
+                &GroupValue::CdsClients(vec![a]),
+                &GroupValue::CdsClients(vec![client("https://a.example", Some("nl"))])
+            ),
+            "a card language"
+        );
+        let zone = |z: Option<&str>| {
+            GroupValue::Locale(Locale {
+                default_language: None,
+                time_zone: z.map(str::to_owned),
+            })
+        };
+        assert_eq!(
+            Class::ClinicalSafety,
+            classify(&zone(None), &zone(Some("Europe/Amsterdam"))),
+            "the time zone"
+        );
+    }
+}

@@ -1683,16 +1683,21 @@ dependencies = [
  "ferrobridge-term",
  "ferrohealth-config",
  "ferrohealth-health",
+ "ferrohealth-openpgp-pq",
  "ferrohealth-secret",
  "ferrohealth-server",
  "ferrohealth-telemetry",
  "ferrotask-engine",
  "ferrotask-store",
  "ferrotask-testkit",
+ "jiff 1.1.1",
+ "oxilangtag",
+ "pgp",
  "rustix",
  "rustls",
  "serde",
  "serde_json",
+ "serde_path_to_error",
  "sqlx",
  "tempfile",
  "thiserror",
@@ -1710,6 +1715,9 @@ dependencies = [
  "ferrohealth-secret",
  "ferrotask-testkit",
  "pgp",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
  "sqlx",
  "thiserror",
  "tokio",
@@ -3183,6 +3191,15 @@ dependencies = [
  "thiserror",
  "tokio",
  "tokio-stream",
+]
+
+[[package]]
+name = "oxilangtag"
+version = "0.1.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5d3b4eb570abd4a1dcb062c31fd37b832264d9dc7292c3e69acfe926c87b063f"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

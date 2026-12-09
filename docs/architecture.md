@@ -412,7 +412,7 @@ of text proves wrong.
 
 **The EL text against the grammar.** Where the EL text and the grammar of
 its Appendix A differ, the grammar is the syntax, precedence included, and
-the text is patched to it (upstream reports 16, 21, 22 and 23). Where both are
+the text is patched to it (upstream reports 16 and 21 to 24). Where both are
 silent, FerroTASK adopts the decision `openehr-lang` implements, each
 recorded once in its `errata` issue: the decided silences of FerroEHR #7362,
 #7373, #7377, #7381 and #7383, from the nesting bound to the three-valued
@@ -3967,6 +3967,11 @@ FerroTASK's decided, cited and tested behaviour (owner decision 10).
     examples (#289), `[i]` item access where the grammar has the `item`
     call (#290), and the `++` and `--` date operators, lexed with no
     production (#291).
+24. **EL:** the text defines agents (§4.6, #301), a `[expr]` selection
+    syntax with lambdas (§4.4.7, #300) and agent-based functional
+    equivalents of the quantifiers (§5.3.1, #299), none of which the grammar
+    derives. The quantifier examples are patched to the grammar's
+    quantifier; agents and selection have no equivalent and are removed.
 
 ## 22. Owner calls
 
@@ -4567,7 +4572,9 @@ names an older version. A valid write commits the row, its outbox entry
 and its access record in one transaction. Approving a pending proposal
 validates it again against the settings current at that moment.
 `ferrotask artefact check` reads the settings from the store it is pointed
-at, or from a settings document in the same schema for an offline check.
+at, or from a settings document in the same schema for an offline check:
+a JSON object with `schema_version` and every group under `settings`, a
+missing group at its default.
 
 **Schema changes are migrations.** A release that changes a group's schema
 ships a migration of the stored rows from the previous schema version.
@@ -4602,8 +4609,12 @@ administrator role before it can trust a CDS client, as it already does
 before it can map a user.
 
 **Safe defaults at first start.** `ferrotask migrate` seeds every group at
-its first schema version as one journalled change, and the health document
-names each group that still holds its default:
+its first schema version as one journalled change, signed under the
+application journal key the bootstrap file names (`[keys] journal_file`,
+made by `ferrotask keys journal-key`), and the health document names each
+group that still holds its default (the `settings_at_default` fact of
+`/health/info`, beside `settings_version`; a `settings` readiness indicator
+is down while a replica cannot serve its settings):
 
 - A2b off;
 - no trusted CDS client, so no service call is trusted and no card goes

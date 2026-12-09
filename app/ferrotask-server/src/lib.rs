@@ -16,6 +16,7 @@ pub mod cli;
 pub mod config;
 pub mod indicator;
 pub mod serve;
+pub mod settings;
 pub mod terminology;
 
 use std::process::ExitCode;
@@ -32,7 +33,7 @@ use ferrohealth_server::tls::{HealthcheckTls, TlsKeys};
 use ferrohealth_telemetry::section::TelemetrySection;
 use ferrohealth_telemetry::telemetry::Service;
 
-use crate::cli::{Cli, Command};
+use crate::cli::{Cli, Command, KeysCommand};
 use crate::config::error::Error;
 use crate::config::{Config, Settings};
 
@@ -55,6 +56,12 @@ pub const HEALTHCHECK_TIMEOUT: Duration = Duration::from_secs(3);
 /// Returns the [`Failure`] of a configuration that does not resolve (exit
 /// 78, or exit 1 for `healthcheck`) and of a job that fails.
 pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
+    if let Command::Keys {
+        command: KeysCommand::JournalKey,
+    } = cli.command
+    {
+        return journal_key();
+    }
     let loaded = Config::load(&cli.config).and_then(|loaded| {
         loaded
             .settings()
@@ -63,7 +70,7 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
     });
     let (loaded, settings) = loaded.map_err(|error| match &cli.command {
         Command::Common(common) => common.refused(error),
-        Command::Migrate => Failure::refused_configuration(error),
+        Command::Migrate | Command::Keys { .. } => Failure::refused_configuration(error),
     })?;
     match cli.command {
         Command::Common(Common::Config {
@@ -72,7 +79,24 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
         Command::Common(Common::Healthcheck) => Ok(healthcheck(&settings.server).await),
         Command::Common(Common::Serve) => serve(settings).await,
         Command::Migrate => migrate(settings).await,
+        Command::Keys { .. } => journal_key(),
     }
+}
+
+/// Writes a new journal key to standard output.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job writes the key it makes on standard output"
+)]
+fn journal_key() -> Result<ExitCode, Failure> {
+    use ferrohealth_openpgp_pq::encoding::{Encoding, encode};
+    let key = ferrohealth_openpgp_pq::key::Key::generate(&["FerroTASK application journal key"])
+        .map_err(|error| Failure::from(error).with_context("the journal key could not be made"))?;
+    let armored = encode(&[key.signed().clone()], Encoding::Armored).map_err(|error| {
+        Failure::from(error).with_context("the journal key could not be written")
+    })?;
+    print!("{}", String::from_utf8_lossy(&armored));
+    Ok(ExitCode::SUCCESS)
 }
 
 /// Installs the telemetry `section` asks for, described as the `ferrotask`
@@ -168,9 +192,27 @@ async fn migrate(settings: Settings) -> Result<ExitCode, Failure> {
             key: String::from("store.owner_url"),
         })
     })?;
+    let journal = settings.keys.journal.ok_or_else(|| {
+        Failure::refused_configuration(Error::Missing {
+            key: String::from("keys.journal_file"),
+        })
+    })?;
     ferrotask_store::store::migrate(&owner)
         .await
         .map_err(|error| Failure::from(error).with_context("the migrations failed"))?;
     println!("ferrotask: the store's migrations are applied");
+    let store = ferrotask_store::store::Store::connect(&owner, 1)
+        .await
+        .map_err(|error| Failure::from(error).with_context("the store does not answer"))?;
+    let report = settings::migrate::run(&store, journal.as_ref()).await;
+    store.close().await;
+    let report = report
+        .map_err(|error| Failure::from(error).with_context("the settings migrations failed"))?;
+    for group in &report.seeded {
+        println!("ferrotask: the {group} settings are seeded at their defaults");
+    }
+    for (group, from, to) in &report.migrated {
+        println!("ferrotask: the {group} settings are migrated from schema version {from} to {to}");
+    }
     Ok(ExitCode::SUCCESS)
 }
