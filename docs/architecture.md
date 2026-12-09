@@ -307,8 +307,10 @@ patched specification tree (section 14.1; TP §5 to §6 and §10, GDL2 §5) and
 compares
 every class name, attribute name, multiplicity and type with the BMM and the
 generated model. Every class and attribute in the tables must be in the
-BMM, and every difference must be declared as an errata entry (the spelling
-`reciever` in `TASK_NOTIFICATION_RECORD` is one, upstream report 6). The
+BMM, and every difference must be declared as an errata entry (the
+placeholder type of `SYSTEM_CALL.definition` is one, ERR-TP-005). A
+misspelling is no such difference: its patch corrects the table, and the
+BMM carries the corrected name only (section 14.1). The
 test reads the errata file as its exception table, and an entry that no
 longer matches a real difference fails it too. A specification update means
 updating the BMM, then regenerating. No specification governs the test: our
@@ -425,8 +427,9 @@ EL is DEVELOPMENT and its object model, the BMM3 expression package, is
 PAUSED. FerroTASK records the `openehr-lang` version it parses with, and a
 change upstream is a new, recorded pin.
 
-**Typing.** TP §5.2 types context variables with `EXPR_TYPE_DEF`, which it
-marks for replacement by a BMM equivalent that was never published.
+**Typing.** TP §5.2 types context variables with `EL_TYPE_DEF` (ERR-TP-019
+patches the text's `EXPR_TYPE_DEF`, a name no specification defines), which
+it marks for replacement by a BMM equivalent that was never published.
 FerroTASK types each context value with a BASE foundation type or an RM
 `DATA_VALUE` type, declared by the variable's populating call (a stored AQL
 query's select clause, or a GDL2 guideline's output). Once FerroEHR #7357
@@ -956,19 +959,18 @@ for byte.
 
 ### 6.7 Recorded extensions
 
-Four corpus dialects fall outside the GDL2 text: the three below and the
+Three corpus dialects fall outside the GDL2 text: the two below and the
 sequential `when` reads of 6.2.1. **Decision:** FerroTASK accepts each as a
 documented extension that it reads and never writes: no artefact, export or
 document FerroTASK writes uses one, and the load report of every artefact
-that uses one names it. The three below are always read; the sequential
+that uses one names it. The two below are always read; the sequential
 `when` reads are read only in a deployment that opts in (6.2.1). No
 specification governs this: our own design, taken because the corpus uses
 them widely and refusing them would refuse working artefacts. Of the 1151
 guideline files at the pin, counted as 6.2.1 defines, `fired()` appears in
 120, `gdl_version 2.1` in 264, sequential `when` reads in 725 and
-assignments to an input variable in 17, and `elements` appears in every
-example. The crate documentation lists each extension with
-the corpus evidence.
+assignments to an input variable in 17. The crate documentation lists each
+extension with the corpus evidence.
 
 Each extension is a tolerance outside the specification, which the
 strictness rule (`.claude/rules/spec-adherence.md`) records on the tracker
@@ -976,8 +978,8 @@ with its decision. The owner delegated these decisions to the orchestrator
 under the decide-and-act rule, and the orchestrator decided each one on
 2026-12-09 for the reason above. Each has its own tracker issue stating the
 decision, its bounds and its negative tests (`fired()` #134, `gdl_version
-2.1` #135, the sequential `when` reads #136, `bindings` and `elements`
-#124), and is never widened without a new decision.
+2.1` #135, the sequential `when` reads #136), and is never widened without
+a new decision.
 
 - **`fired($gtNNNN)` and `!fired($gtNNNN)`**, used by 120 of the 1151 corpus
   guidelines and by both Cambio engines, absent from `OPERATOR_KIND`. It is
@@ -989,10 +991,12 @@ decision, its bounds and its negative tests (`fired()` #134, `gdl_version
   `translatedKeywords`, `translatedDescriptions`). Those four keys are read
   under `2.1` into the artefact's metadata, and any other unknown key is still
   refused.
-- **`bindings` and `elements`.** The attribute name `bindings` (GDL2
-  §5.2.2.4) against `elements` (every example in the specification and the
-  corpus) is a contradiction in the specification itself, upstream report 10.
-  FerroTASK reads either name and refuses a data binding that carries both.
+
+A misspelt or misnamed attribute is no dialect. The §5.2.2.4 table names the
+data binding's element map `bindings` while every example and every corpus
+file writes `elements`, upstream report 10; ERR-GDL2-002 patches the table,
+so `elements` is the one name, and a data binding carrying `bindings` is
+refused at load as an unknown member (4.3, #124).
 
 ### 6.8 Compile at load
 
@@ -3226,7 +3230,14 @@ changes. Each starts with a header naming the errata id and the FerroTASK
 issue, and an attribution line: the text is © openEHR Foundation under
 CC BY-ND 3.0, and the patch is a FerroTASK correction, not an openEHR
 publication. Where a specification is silent, there is nothing to correct,
-and the errata entry stands alone with no patch. FerroTASK does not send
+and the errata entry stands alone with no patch.
+
+**One name, never an alias.** Once a patch corrects a name, FerroTASK reads
+and writes the corrected name only and refuses the published misspelling as
+an unknown member. No alias, dual reading or rename layer is kept around a
+specification mistake (owner decision of 2026-12-09, the family rule that
+keeps no legacy support). A naming mistake is a `typo` entry with
+`corrects_text: true`. FerroTASK does not send
 these patches upstream for now; the `upstream-report` issues stay the
 record.
 
@@ -3654,7 +3665,7 @@ flowchart LR
 | TP serialisation | canonical JSON applied to the TP classes | no specification defines one: our own design (4.3) | an invented format |
 | TP conditions | EL through `openehr-lang`'s parser and FerroTASK's `ElBuilder`; the missing pieces are FerroEHR features | TP §5.2 names EL; the family reuse rule (5.1, 24) | BEL; an ANTLR runtime; a `ferrotask-el` crate |
 | Family crates | reuse every published family crate that covers a need | the owner's reuse rule (24) | local models, clients or parsers |
-| Corpus dialects | `fired()`, `gdl_version 2.1`, `bindings`/`elements` and sequential `when` reads as documented extensions, read and never written, each with its tracker issue; the sequential `when` reads only under the per-deployment opt-in `[gdl2] sequential_when`, strict by default, turned on by the corpus runner | the corpus uses them widely; GDL2 silent or self-contradictory: our own design, decided by the orchestrator under the owner's delegation (6.2.1, 6.7) | refusing them; writing them |
+| Corpus dialects | `fired()`, `gdl_version 2.1` and sequential `when` reads as documented extensions, read and never written, each with its tracker issue; the sequential `when` reads only under the per-deployment opt-in `[gdl2] sequential_when`, strict by default, turned on by the corpus runner | the corpus uses them widely; GDL2 silent or self-contradictory: our own design, decided by the orchestrator under the owner's delegation (6.2.1, 6.7) | refusing them; writing them |
 | Value snapshots | off by default, a per-deployment opt-in | GDPR Art 25(2): our own design (8.4) | always on; forbidden |
 | Retention | configurable per table group, artefact kind and data category; default three years with a configurable floor of the same default, lowered only with the controller's recorded Art 5(1)(e) assessment; deleted only by a separate retention role under a row-level policy, oldest segment first, behind anchors a separate signer signs | our own design under GDPR Art 5(1)(e); EHDS Annex II 3.4; the period borrowed from Art 9(2) (8.1, 8.5) | unbounded history; deletion by the application role |
 | Crates.io | the reusable library crates published as the family does | family practice (15) | publishing nothing |

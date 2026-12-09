@@ -130,17 +130,15 @@ entries:
     specification: openEHR PROC
     corpus: proc
     pin: 4b367a8f305169b4477beb2d037c6b63c75f19ab
-    section: "TP §5.2, §5.3.3.1"
+    section: "TP §5.3.3.1"
     kind: missing
     corrects_text: false
     description: >-
-      SYSTEM_CALL.definition carries an unfinished placeholder type, and the
-      type-definition class goes by two names, one of them marked for a
-      replacement that was never published.
+      SYSTEM_CALL.definition carries an unfinished placeholder type that
+      names no class. No single correction follows from the text, so no
+      patch is kept.
     behaviour: >-
-      FerroTASK takes a system call's signature from the configured system
-      and reads both type-definition names as one type reference resolved
-      to a BASE or RM type.
+      FerroTASK takes a system call's signature from the configured system.
     tests: ["pending:#119"]
     upstream_report: 103
     implemented_by: 119
@@ -149,19 +147,26 @@ entries:
     specification: openEHR PROC
     corpus: proc
     pin: 4b367a8f305169b4477beb2d037c6b63c75f19ab
-    section: "TP §10, TASK_NOTIFICATION_RECORD"
+    section: "TP §10.2.5, TASK_NOTIFICATION_RECORD"
     kind: typo
-    corrects_text: false
+    corrects_text: true
     description: >-
-      The attribute reciever of TASK_NOTIFICATION_RECORD is misspelt. The
-      spelling is the wire name of the published model, so FerroTASK keeps
-      it and no patch is kept.
+      The class table misspells the TASK_NOTIFICATION_RECORD attribute that
+      names the receiving party; the word is receiver.
     behaviour: >-
-      FerroTASK reads and writes reciever as the text spells it, and the
-      model diff test lists the spelling as this declared exception.
-    tests: ["pending:#120"]
+      FerroTASK reads and writes receiver, the one name, and refuses a
+      record carrying the misspelt member as unknown.
+    tests: ["errata:ERR-TP-006", "pending:#120"]
     upstream_report: 104
     implemented_by: 120
+    patch: docs/specs/proc/patches/0003-task-notification-record-receiver.patch
+    asserts:
+      - file: docs/UML/classes/task_notification_record.adoc
+        present: "|*receiver*:"
+        absent: "|*reciever*:"
+      - file: docs/task_planning.html
+        present: "<strong>receiver</strong>"
+        absent: "<strong>reciever</strong>"
 
   - id: ERR-TP-007
     specification: openEHR PROC
@@ -370,13 +375,13 @@ entries:
     specification: openEHR PROC
     corpus: proc
     pin: 4b367a8f305169b4477beb2d037c6b63c75f19ab
-    section: "TP §5.2 EXPR_TYPE_DEF"
+    section: "TP §5.2, the type-definition class"
     kind: missing
     corrects_text: false
     description: >-
-      Context variables are typed with EXPR_TYPE_DEF, which the text
-      marks for replacement by a BMM equivalent that was never
-      published.
+      Context variables are typed with the type-definition class, named
+      EL_TYPE_DEF once ERR-TP-019 corrects the text, which the text marks
+      for replacement by a BMM equivalent that was never published.
     behaviour: >-
       FerroTASK types each context value with a BASE foundation type or
       an RM DATA_VALUE type, declared by the call that populates the
@@ -384,6 +389,56 @@ entries:
       at load.
     tests: ["pending:#56"]
     implemented_by: 56
+
+  - id: ERR-TP-019
+    specification: openEHR PROC
+    corpus: proc
+    pin: 4b367a8f305169b4477beb2d037c6b63c75f19ab
+    section: "TP §5.2, §5.2.1.2; the class at §5.3.3.2"
+    kind: typo
+    corrects_text: true
+    description: >-
+      The model overview and the CONTEXT_VALUE description name the
+      type-definition class EXPR_TYPE_DEF, a class no specification
+      defines; the PARAMETER_DEF table names EL_TYPE_DEF, which LANG
+      defines.
+    behaviour: >-
+      FerroTASK names the type-definition class EL_TYPE_DEF only, and
+      refuses any other name for it.
+    tests: ["errata:ERR-TP-019", "pending:#119"]
+    upstream_report: 103
+    implemented_by: 119
+    patch: docs/specs/proc/patches/0004-type-definition-class.patch
+    asserts:
+      - file: docs/task_planning/master05-model_overview.adoc
+        present: "openEHR type system (`EL_TYPE_DEF`)"
+        absent: "EXPR_TYPE_DEF"
+      - file: docs/UML/classes/context_value.adoc
+        present: "represented by `EL_TYPE_DEF` descendants"
+        absent: "EXPR_TYPE_DEF"
+      - file: docs/task_planning.html
+        present: "represented by <code>EL_TYPE_DEF</code> descendants"
+        absent: "EXPR_TYPE_DEF"
+
+  - id: ERR-TP-020
+    specification: openEHR PROC
+    corpus: proc
+    pin: 4b367a8f305169b4477beb2d037c6b63c75f19ab
+    section: "the UML export table of I_TASK_PLAN_DEFINITION, which TP §11.4 names"
+    kind: typo
+    corrects_text: true
+    description: >-
+      The export table of I_TASK_PLAN_DEFINITION misspells the operation
+      that links a performed action; the word is performed.
+    behaviour: >-
+      FerroTASK models no TP §11 interface (ERR-TP-004); the model names
+      the operation link_performed_action only.
+    tests: ["errata:ERR-TP-020"]
+    patch: docs/specs/proc/patches/0005-link-performed-action.patch
+    asserts:
+      - file: docs/UML/classes/i_task_plan_definition.adoc
+        present: "|*link_performed_action*"
+        absent: "|*link_perfomed_action*"
 
   - id: ERR-TPX-001
     specification: openEHR TP-examples
@@ -489,17 +544,26 @@ entries:
     corpus: cds
     pin: 99f5bb102e31d5ec76f041c9cac7930e21232d84
     section: "GDL2 §5.2.2.4"
-    kind: contradiction
-    corrects_text: false
+    kind: typo
+    corrects_text: true
     description: >-
-      The class table names the attribute DATA_BINDING.bindings, while every
-      example in the text and in the corpus uses elements.
+      The class table names the DATA_BINDING attribute that maps gt-codes to
+      elements bindings, while every example in the text and in the corpus
+      names it elements.
     behaviour: >-
-      FerroTASK reads either name and refuses a data binding that carries
-      both, a recorded tolerance.
-    tests: ["pending:#124"]
+      FerroTASK reads elements, the one name, and refuses at load a data
+      binding carrying bindings as an unknown member.
+    tests: ["errata:ERR-GDL2-002", "pending:#124"]
     upstream_report: 108
     implemented_by: 124
+    patch: docs/specs/cds/patches/0002-data-binding-elements.patch
+    asserts:
+      - file: docs/UML/classes/data_binding.adoc
+        present: "|*elements*:"
+        absent: "|*bindings*:"
+      - file: docs/GDL2.html
+        present: "<strong>elements</strong>"
+        absent: "<strong>bindings</strong>: <code><a href=\"/releases/BASE/latest/foundation_types.html#_hash_class\">"
 
   - id: ERR-GDL2-003
     specification: openEHR CDS
@@ -991,6 +1055,29 @@ entries:
       entry after the read.
     tests: ["pending:#70"]
     implemented_by: 70
+
+  - id: ERR-GDL2-026
+    specification: openEHR CDS
+    corpus: cds
+    pin: 99f5bb102e31d5ec76f041c9cac7930e21232d84
+    section: "GDL2 §5.4.2.1 TERMINOLOGY.has_terminology and has_term_code"
+    kind: typo
+    corrects_text: true
+    description: >-
+      Two functions of the TERMINOLOGY table return boolean, a type BASE
+      does not define; the link targets the BASE Boolean class, and the
+      sibling has_language returns Boolean.
+    behaviour: >-
+      FerroTASK's model types both results Boolean.
+    tests: ["errata:ERR-GDL2-026"]
+    patch: docs/specs/cds/patches/0003-terminology-boolean.patch
+    asserts:
+      - file: docs/UML/classes/terminology.adoc
+        present: "#_boolean_class[Boolean^]`"
+        absent: "#_boolean_class[boolean^]`"
+      - file: docs/GDL2.html
+        present: "rel=\"noopener\">Boolean</a>"
+        absent: "rel=\"noopener\">boolean</a>"
 
   - id: ERR-LIC-001
     specification: openEHR PROC
