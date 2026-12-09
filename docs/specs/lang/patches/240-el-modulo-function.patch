@@ -1,0 +1,16 @@
+Issue: #240
+Attribution: the text is (c) openEHR Foundation, licensed under CC BY-ND 3.0
+(https://creativecommons.org/licenses/by-nd/3.0/). This patch is a FerroTASK
+correction applied only to an unpublished build copy; it is not an openEHR
+publication.
+
+--- a/docs/EL.html
++++ b/docs/EL.html
+@@ -1402 +1402 @@
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>modulus()</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>modulo()</code></p></td>
+--- a/docs/EL/master05-expressions.adoc
++++ b/docs/EL/master05-expressions.adoc
+@@ -42 +42 @@
+-|`%`           |`modulus()`                |Modulo (whole number) division
++|`%`           |`modulo()`                 |Modulo (whole number) division

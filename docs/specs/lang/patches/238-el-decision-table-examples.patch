@@ -1,0 +1,170 @@
+Issue: #238
+Attribution: the text is (c) openEHR Foundation, licensed under CC BY-ND 3.0
+(https://creativecommons.org/licenses/by-nd/3.0/). This patch is a FerroTASK
+correction applied only to an unpublished build copy; it is not an openEHR
+publication.
+
+--- a/docs/EL.html
++++ b/docs/EL.html
+@@ -1790,7 +1790,5 @@
+-<span class="tok-w">            </span><span class="tok-o">=============================================</span>
+-<span class="tok-w">            </span><span class="tok-n">age</span><span class="tok-w"> </span><span class="tok-o">&gt;</span><span class="tok-w"> </span><span class="tok-m">60</span><span class="tok-w">                             </span><span class="tok-o">?</span><span class="tok-w"> </span><span class="tok-m">1</span><span class="tok-w"> </span><span class="tok-p">:</span><span class="tok-w"> </span><span class="tok-m">0</span><span class="tok-p">,</span>
+-<span class="tok-w">            </span><span class="tok-n">staging</span><span class="tok-w"> </span><span class="tok-err">∈</span><span class="tok-w"> </span><span class="tok-p">{</span><span class="tok-err">#</span><span class="tok-n">stage_III</span><span class="tok-p">,</span><span class="tok-w"> </span><span class="tok-err">#</span><span class="tok-n">stage_IV</span><span class="tok-p">}</span><span class="tok-w">    </span><span class="tok-o">?</span><span class="tok-w"> </span><span class="tok-m">1</span><span class="tok-w"> </span><span class="tok-p">:</span><span class="tok-w"> </span><span class="tok-m">0</span><span class="tok-p">,</span>
+-<span class="tok-w">            </span><span class="tok-n">ldh</span><span class="tok-p">.</span><span class="tok-na">in_range</span><span class="tok-w"> </span><span class="tok-p">(</span><span class="tok-err">#</span><span class="tok-n">normal</span><span class="tok-p">)</span><span class="tok-w">               </span><span class="tok-o">?</span><span class="tok-w"> </span><span class="tok-m">1</span><span class="tok-w"> </span><span class="tok-p">:</span><span class="tok-w"> </span><span class="tok-m">0</span><span class="tok-p">,</span>
+-<span class="tok-w">            </span><span class="tok-n">ecog</span><span class="tok-w"> </span><span class="tok-o">&gt;</span><span class="tok-w"> </span><span class="tok-m">1</span><span class="tok-w">                             </span><span class="tok-o">?</span><span class="tok-w"> </span><span class="tok-m">1</span><span class="tok-w"> </span><span class="tok-p">:</span><span class="tok-w"> </span><span class="tok-m">0</span><span class="tok-p">,</span>
+-<span class="tok-w">            </span><span class="tok-n">extranodal_sites</span><span class="tok-w"> </span><span class="tok-o">&gt;</span><span class="tok-w"> </span><span class="tok-m">1</span><span class="tok-w">                 </span><span class="tok-o">?</span><span class="tok-w"> </span><span class="tok-m">1</span><span class="tok-w"> </span><span class="tok-p">:</span><span class="tok-w"> </span><span class="tok-m">0</span>
+-<span class="tok-w">            </span><span class="tok-o">=============================================</span>
++            age &gt; 60                                   ? 1 : 0,
++            staging matches {#stage_III, #stage_IV}    ? 1 : 0,
++            ldh.in_range (#normal)                     ? 1 : 0,
++            ecog &gt; 1                                   ? 1 : 0,
++            extranodal_sites &gt; 1                       ? 1 : 0
+@@ -1815 +1813 @@
+-<span class="tok-w">            </span><span class="tok-o">|</span><span class="tok-m">10</span><span class="tok-w"> </span><span class="tok-o">-</span><span class="tok-w"> </span><span class="tok-m">20</span><span class="tok-o">|</span><span class="tok-p">:</span><span class="tok-w">  </span><span class="tok-m">0.75</span><span class="tok-p">,</span>
++            |10..20|:   0.75,
+@@ -1835,8 +1833,4 @@
+-<span class="tok-w">            </span><span class="tok-n">True</span><span class="tok-p">:</span><span class="tok-w">   </span><span class="tok-n">case</span>
+-<span class="tok-w">                    </span><span class="tok-n">appl_risk_score</span>
+-<span class="tok-w">                    </span><span class="tok-k">in</span>
+-<span class="tok-w">                    </span><span class="tok-o">--------------------------------</span>
+-<span class="tok-w">                    </span><span class="tok-o">|</span><span class="tok-err">≤</span><span class="tok-m">120</span><span class="tok-o">|</span><span class="tok-p">:</span><span class="tok-w">     </span><span class="tok-n">case</span>
+-<span class="tok-w">                                </span><span class="tok-n">credit_score</span>
+-<span class="tok-w">                                </span><span class="tok-k">in</span>
+-<span class="tok-w">                                </span><span class="tok-o">--------------------</span>
++            True:   case appl_risk_score in
++                    ================================
++                    |≤120|:     case credit_score in
++                                ====================
+@@ -1846,6 +1840,4 @@
+-<span class="tok-w">                                </span><span class="tok-o">--------------------</span>
+-<span class="tok-w">                                </span><span class="tok-p">;,</span>
+-<span class="tok-w">                    </span><span class="tok-o">|&gt;</span><span class="tok-m">120</span><span class="tok-o">|</span><span class="tok-p">:</span><span class="tok-w">     </span><span class="tok-n">case</span>
+-<span class="tok-w">                                </span><span class="tok-n">credit_score</span>
+-<span class="tok-w">                                </span><span class="tok-k">in</span>
+-<span class="tok-w">                                </span><span class="tok-o">--------------------</span>
++                                ====================
++                                ,
++                    |&gt;120|:     case credit_score in
++                                ====================
+@@ -1855,12 +1847,7 @@
+-<span class="tok-w">                                </span><span class="tok-o">--------------------</span>
+-<span class="tok-w">                                </span><span class="tok-p">;</span>
+-<span class="tok-w">                    </span><span class="tok-o">--------------------------------</span>
+-<span class="tok-w">                    </span><span class="tok-p">;,</span>
+-<span class="tok-w">            </span><span class="tok-n">False</span><span class="tok-p">:</span><span class="tok-w">  </span><span class="tok-n">case</span>
+-<span class="tok-w">                    </span><span class="tok-n">appl_risk_score</span>
+-<span class="tok-w">                    </span><span class="tok-k">in</span>
+-<span class="tok-w">                    </span><span class="tok-o">--------------------------------</span>
+-<span class="tok-w">                    </span><span class="tok-o">|</span><span class="tok-err">≤</span><span class="tok-m">100</span><span class="tok-o">|</span><span class="tok-p">:</span><span class="tok-w">     </span><span class="tok-n">case</span>
+-<span class="tok-w">                                </span><span class="tok-n">credit_score</span>
+-<span class="tok-w">                                </span><span class="tok-k">in</span>
+-<span class="tok-w">                                </span><span class="tok-o">--------------------</span>
++                                ====================
++                    ================================
++                    ,
++            False:  case appl_risk_score in
++                    ================================
++                    |≤100|:     case credit_score in
++                                ====================
+@@ -1870,6 +1857,4 @@
+-<span class="tok-w">                                </span><span class="tok-o">--------------------</span>
+-<span class="tok-w">                                </span><span class="tok-p">;,</span>
+-<span class="tok-w">                    </span><span class="tok-o">|&gt;</span><span class="tok-m">100</span><span class="tok-o">|</span><span class="tok-p">:</span><span class="tok-w">     </span><span class="tok-n">case</span>
+-<span class="tok-w">                                </span><span class="tok-n">credit_score</span>
+-<span class="tok-w">                                </span><span class="tok-k">in</span>
+-<span class="tok-w">                                </span><span class="tok-o">--------------------</span>
++                                ====================
++                                ,
++                    |&gt;100|:     case credit_score in
++                                ====================
+@@ -1879,4 +1864,2 @@
+-<span class="tok-w">                                </span><span class="tok-o">--------------------</span>
+-<span class="tok-w">                                </span><span class="tok-p">;</span>
+-<span class="tok-w">                    </span><span class="tok-o">--------------------------------</span>
+-<span class="tok-w">                    </span><span class="tok-p">;</span>
++                                ====================
++                    ================================
+@@ -1884 +1866,0 @@
+-<span class="tok-w">            </span><span class="tok-p">;</span>
+--- a/docs/EL/master06-decision_tables.adoc
++++ b/docs/EL/master06-decision_tables.adoc
+@@ -84,7 +84,5 @@
+-            =============================================
+-            age > 60                             ? 1 : 0,
+-            staging ∈ {#stage_III, #stage_IV}    ? 1 : 0,
+-            ldh.in_range (#normal)               ? 1 : 0,
+-            ecog > 1                             ? 1 : 0,
+-            extranodal_sites > 1                 ? 1 : 0
+-            =============================================
++            age > 60                                   ? 1 : 0,
++            staging matches {#stage_III, #stage_IV}    ? 1 : 0,
++            ldh.in_range (#normal)                     ? 1 : 0,
++            ecog > 1                                   ? 1 : 0,
++            extranodal_sites > 1                       ? 1 : 0
+@@ -107 +105 @@
+-            |10 - 20|:  0.75,
++            |10..20|:   0.75,
+@@ -124,8 +122,4 @@
+-            True:   case 
+-                    appl_risk_score 
+-                    in
+-                    --------------------------------
+-                    |≤120|:     case 
+-                                credit_score 
+-                                in
+-                                --------------------
++            True:   case appl_risk_score in
++                    ================================
++                    |≤120|:     case credit_score in
++                                ====================
+@@ -135,6 +129,4 @@
+-                                --------------------
+-                                ;,
+-                    |>120|:     case
+-                                credit_score
+-                                in
+-                                --------------------
++                                ====================
++                                ,
++                    |>120|:     case credit_score in
++                                ====================
+@@ -144,12 +136,7 @@
+-                                --------------------
+-                                ;
+-                    --------------------------------
+-                    ;,
+-            False:  case 
+-                    appl_risk_score 
+-                    in
+-                    --------------------------------
+-                    |≤100|:     case
+-                                credit_score
+-                                in
+-                                --------------------
++                                ====================
++                    ================================
++                    ,
++            False:  case appl_risk_score in
++                    ================================
++                    |≤100|:     case credit_score in
++                                ====================
+@@ -159,6 +146,4 @@
+-                                --------------------
+-                                ;,
+-                    |>100|:     case
+-                                credit_score
+-                                in
+-                                --------------------
++                                ====================
++                                ,
++                    |>100|:     case credit_score in
++                                ====================
+@@ -168,4 +153,2 @@
+-                                --------------------
+-                                ;
+-                    --------------------------------
+-                    ;
++                                ====================
++                    ================================
+@@ -173 +155,0 @@
+-            ;
