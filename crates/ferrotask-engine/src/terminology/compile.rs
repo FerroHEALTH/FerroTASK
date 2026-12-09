@@ -59,7 +59,8 @@ impl TermBindings {
 }
 
 /// One bound code, classified at load.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind", content = "value")]
 pub enum BoundCode {
     /// A code of `system`, asked with `CodeSystem/$subsumes`, or compared
     /// inside the artefact for the local terminology.
@@ -79,7 +80,7 @@ pub enum BoundCode {
 
 /// The classified bindings of one guideline: per gt-code, the codes under
 /// each FHIR system.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CompiledBindings {
     mapping: SystemMapping,
     translate: bool,

@@ -21,6 +21,8 @@ authors.workspace = true
 ferrobridge-fhirpath.workspace = true
 hmac.workspace = true
 jiff = { workspace = true, features = ["serde"] }
+openehr-cds.workspace = true
+openehr-its.workspace = true
 openehr-rm.workspace = true
 rust_decimal.workspace = true
 serde.workspace = true
@@ -33,6 +35,8 @@ thiserror.workspace = true
 # from the testkit's fixture terminology adapter.
 ferrotask-testkit = { path = "../../tools/ferrotask-testkit" }
 jiff.workspace = true
+openehr-base.workspace = true
+openehr-cds.workspace = true
 openehr-rm.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt", "macros"] }
