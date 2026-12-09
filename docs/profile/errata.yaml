@@ -1,0 +1,480 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+#
+# FerroTASK's errata: every defect, contradiction and silence it meets in a
+# specification it implements, in FerroTASK's own words, with no copied
+# specification text (docs/architecture.md section 14.1; no specification
+# governs this file: our own design). The schema is
+# docs/profile/errata.schema.json, and scripts/checks/errata.sh holds every
+# entry to it, to its tests, to its upstream report and to its patch.
+#
+# Fields of an entry:
+#   id              ERR-<SPEC>-<NNN>, unique, never reused.
+#   specification   the text, as docs/VERSIONS.md names its corpus row.
+#   corpus          the tree under docs/specs/ the entry is about.
+#   pin             the commit of that tree's docs/VERSIONS.md row.
+#   section         the section anchor or anchors in the text.
+#   kind            typo, missing, contradiction, silent or broken-link.
+#   corrects_text   true when a patch corrects the text; such an entry names
+#                   its patch, and every other entry has none.
+#   description     what is wrong, in FerroTASK's words.
+#   behaviour       what FerroTASK does at that point.
+#   tests           the tests that pin the behaviour, each one of:
+#                     rust:<file>::<fn>     a test function in a tracked file
+#                     check:<file>#<case>   a self-test case of a guard
+#                     errata:<id>           the guard's own check of a patch,
+#                                           through the entry's asserts
+#                     pending:#<n>          the test lands with open issue n;
+#                                           the guard fails once n closes
+#   upstream_report the open upstream-report issue, where one is filed.
+#   implemented_by  the issue that implements the behaviour, where one is.
+#   patch           docs/specs/<corpus>/patches/NNNN-<slug>.patch.
+#   asserts         for a patch: files of the patched tree with an
+#                   identifier that must be present and one that must be
+#                   absent after the patches apply.
+#
+# Engine code that applies an entry cites its id in a `// NOTE:`.
+
+schema: 1
+entries:
+  - id: ERR-TP-001
+    specification: openEHR PROC
+    corpus: proc
+    pin: 4b367a8f305169b4477beb2d037c6b63c75f19ab
+    section: "TP §6.2.3.1, §6.2.3.2, §7.3.1, §7.3.2"
+    kind: contradiction
+    corrects_text: false
+    description: >-
+      The planning algorithms and the task semantics name an initial task
+      state, while the lifecycle enumeration starts at planned and has no
+      such value. Two corrections are possible, so no patch is kept.
+    behaviour: >-
+      Initial is the state before planned: a task exists in planned from
+      materialisation, and an algorithm result of Initial means the task is
+      not yet materialised.
+    tests: ["pending:#115"]
+    upstream_report: 99
+    implemented_by: 115
+
+  - id: ERR-TP-002
+    specification: openEHR PROC
+    corpus: proc
+    pin: 4b367a8f305169b4477beb2d037c6b63c75f19ab
+    section: "TP §7.1.3; the class at §6.7.5.6"
+    kind: typo
+    corrects_text: true
+    description: >-
+      The execution text evaluates an attribute of DECISION_GROUP named
+      test; the class defines that value as the attribute value.
+    behaviour: >-
+      FerroTASK reads DECISION_GROUP.value and refuses a member named test
+      as unknown.
+    tests: ["errata:ERR-TP-002", "pending:#116"]
+    upstream_report: 100
+    implemented_by: 116
+    patch: docs/specs/proc/patches/0001-decision-group-value.patch
+    asserts:
+      - file: docs/task_planning/master07-global_semantics.adoc
+        present: "DECISION_GROUP._value_"
+        absent: "DECISION_GROUP._test_"
+      - file: docs/task_planning.html
+        present: "DECISION_GROUP.<em>value</em>"
+        absent: "DECISION_GROUP.<em>test</em>"
+
+  - id: ERR-TP-003
+    specification: openEHR PROC
+    corpus: proc
+    pin: 4b367a8f305169b4477beb2d037c6b63c75f19ab
+    section: "TP §8.1.1, §10.1; the class at §10.2.1"
+    kind: typo
+    corrects_text: true
+    description: >-
+      Two passages name the root of the execution history by a class name
+      the model does not define; the class is TASK_PLAN_EXECUTION_HISTORY.
+    behaviour: >-
+      FerroTASK creates and names the history root
+      TASK_PLAN_EXECUTION_HISTORY.
+    tests: ["errata:ERR-TP-003", "pending:#117"]
+    upstream_report: 101
+    implemented_by: 117
+    patch: docs/specs/proc/patches/0002-task-plan-execution-history.patch
+    asserts:
+      - file: docs/task_planning/master08-execution_model_overview.adoc
+        present: "`TASK_PLAN_EXECUTION_HISTORY` is also created"
+        absent: "`EXECUTION_HISTORY` is also created"
+      - file: docs/task_planning/master10-model_history.adoc
+        present: "`TASK_PLAN_EXECUTION_HISTORY` is the root"
+        absent: "`EXECUTION_HISTORY` is the root"
+      - file: docs/task_planning.html
+        present: "<code>TASK_PLAN_EXECUTION_HISTORY</code> is the root"
+        absent: "<code>EXECUTION_HISTORY</code> is the root"
+
+  - id: ERR-TP-004
+    specification: openEHR PROC
+    corpus: proc
+    pin: 4b367a8f305169b4477beb2d037c6b63c75f19ab
+    section: "TP §11.4.3, §11.4.4"
+    kind: missing
+    corrects_text: false
+    description: >-
+      The service interfaces repeat two interface classes and one operation
+      returns a class no section defines. The section is marked as to be
+      confirmed, and no single correction follows from the text.
+    behaviour: >-
+      FerroTASK models no TP §11 interface; its REST API is its own design.
+    tests: ["pending:#118"]
+    upstream_report: 102
+    implemented_by: 118
+
+  - id: ERR-TP-005
+    specification: openEHR PROC
+    corpus: proc
+    pin: 4b367a8f305169b4477beb2d037c6b63c75f19ab
+    section: "TP §5.2, §5.3.3.1"
+    kind: missing
+    corrects_text: false
+    description: >-
+      SYSTEM_CALL.definition carries an unfinished placeholder type, and the
+      type-definition class goes by two names, one of them marked for a
+      replacement that was never published.
+    behaviour: >-
+      FerroTASK takes a system call's signature from the configured system
+      and reads both type-definition names as one type reference resolved
+      to a BASE or RM type.
+    tests: ["pending:#119"]
+    upstream_report: 103
+    implemented_by: 119
+
+  - id: ERR-TP-006
+    specification: openEHR PROC
+    corpus: proc
+    pin: 4b367a8f305169b4477beb2d037c6b63c75f19ab
+    section: "TP §10, TASK_NOTIFICATION_RECORD"
+    kind: typo
+    corrects_text: false
+    description: >-
+      The attribute reciever of TASK_NOTIFICATION_RECORD is misspelt. The
+      spelling is the wire name of the published model, so FerroTASK keeps
+      it and no patch is kept.
+    behaviour: >-
+      FerroTASK reads and writes reciever as the text spells it, and the
+      model diff test lists the spelling as this declared exception.
+    tests: ["pending:#120"]
+    upstream_report: 104
+    implemented_by: 120
+
+  - id: ERR-TP-007
+    specification: openEHR PROC
+    corpus: proc
+    pin: 4b367a8f305169b4477beb2d037c6b63c75f19ab
+    section: "TP §6.2.3.1, Figure 13"
+    kind: missing
+    corrects_text: false
+    description: >-
+      The task lifecycle transitions appear only in a figure; the text
+      states them in no table or list.
+    behaviour: >-
+      FerroTASK encodes the figure as one closed transition table, uses its
+      names as API verbs and refuses every other move.
+    tests: ["pending:#121"]
+    upstream_report: 105
+    implemented_by: 121
+
+  - id: ERR-TP-008
+    specification: openEHR PROC
+    corpus: proc
+    pin: 4b367a8f305169b4477beb2d037c6b63c75f19ab
+    section: "TP §4.6.5; CHOICE_GROUP.override_type"
+    kind: contradiction
+    corrects_text: false
+    description: >-
+      The prohibited override value forbids overriding a branch choice, while
+      the adaptive modification principle leaves the performer the last word
+      and makes system tasks advisory.
+    behaviour: >-
+      FerroTASK honours prohibited for branch selection, keeps a performer's
+      cancel and abandon, and refuses at load a prohibited group whose
+      branches hold a care-changing task with no performer.
+    tests: ["pending:#127"]
+    upstream_report: 112
+    implemented_by: 127
+
+  - id: ERR-TP-009
+    specification: openEHR PROC
+    corpus: proc
+    pin: 4b367a8f305169b4477beb2d037c6b63c75f19ab
+    section: "TP §4.6.3, §6.4.1, §6.5, §6.9.5"
+    kind: contradiction
+    corrects_text: false
+    description: >-
+      A dispatchable task with wait set to false completes on dispatch, with
+      no confirmation that the work happened, while the text elsewhere makes
+      task states depend on input from performers.
+    behaviour: >-
+      FerroTASK accepts wait = False on any dispatchable task and records the
+      completion only in the TP history; nothing clinical is committed on
+      it, and the commit-time automation check still applies.
+    tests: ["pending:#128"]
+    upstream_report: 113
+    implemented_by: 128
+
+  - id: ERR-TP-010
+    specification: openEHR PROC
+    corpus: proc
+    pin: 4b367a8f305169b4477beb2d037c6b63c75f19ab
+    section: "TP §6.3.7.4, §7.3.2"
+    kind: missing
+    corrects_text: false
+    description: >-
+      TASK_GROUP.execution_rules lists EXECUTION_RULE, a class with no
+      attributes and an unfinished description, while the execution text
+      makes the group state depend on those rules.
+    behaviour: >-
+      FerroTASK refuses at load a task group with a non-empty
+      execution_rules.
+    tests: ["pending:#139"]
+    upstream_report: 137
+    implemented_by: 139
+
+  - id: ERR-TPX-001
+    specification: openEHR TP-examples
+    corpus: tp-examples
+    pin: 74a458e8573ced3301a02a7a9e939697994ddd9b
+    section: "the scenario JSON task plans"
+    kind: contradiction
+    corrects_text: false
+    description: >-
+      The example task plans do not conform to the Task Planning model: a
+      performer and a description are plain strings where the model has
+      TASK_PARTICIPATION and DV_TEXT.
+    behaviour: >-
+      FerroTASK writes each scenario as its own conformant definition and
+      never edits the vendored files.
+    tests: ["pending:#126"]
+    upstream_report: 111
+    implemented_by: 126
+
+  - id: ERR-EL-001
+    specification: openEHR LANG (EL)
+    corpus: lang
+    pin: 46406fe57c606aba7c0c7a9fd60a31bc7749c175
+    section: "EL Appendix A (masterAppA-syntax.adoc)"
+    kind: broken-link
+    corrects_text: true
+    description: >-
+      The syntax appendix links and includes the grammar from a path of
+      openEHR-antlr4 that does not exist, so the published page shows an
+      unresolved directive. The grammar is under reader_common. The include
+      attribute is defined outside the vendored tree, so the patch corrects
+      the link of the rendered page.
+    behaviour: >-
+      FerroTASK reads EL through openehr-lang, which vendors the grammar from
+      reader_common at the commit the EL grammar row of docs/VERSIONS.md
+      pins; FerroTASK keeps no copy.
+    tests: ["errata:ERR-EL-001", "pending:#122"]
+    upstream_report: 106
+    implemented_by: 122
+    patch: docs/specs/lang/patches/0001-el-grammar-link.patch
+    asserts:
+      - file: docs/EL.html
+        present: "openEHR-antlr4/tree/3494da942f3ed35963279837447b3039dd098e20/reader_common/src/main/antlr"
+        absent: "openEHR-antlr4/tree/master/combined/src/main/antlr"
+
+  - id: ERR-EL-002
+    specification: openEHR LANG (EL)
+    corpus: lang
+    pin: 46406fe57c606aba7c0c7a9fd60a31bc7749c175
+    section: "EL §Precedence and Parentheses, §Primitive Operators, Appendix A"
+    kind: contradiction
+    corrects_text: false
+    description: >-
+      The precedence table puts or above xor, while the grammar the appendix
+      includes binds xor tighter at the pinned grammar commit and puts both
+      on one level in the restructured grammar.
+    behaviour: >-
+      FerroTASK parses EL through openehr-lang, which follows the precedence
+      table.
+    tests: ["pending:#122"]
+    upstream_report: 114
+    implemented_by: 122
+
+  - id: ERR-EL-003
+    specification: openEHR LANG (EL)
+    corpus: lang
+    pin: 46406fe57c606aba7c0c7a9fd60a31bc7749c175
+    section: "EL §5.4 Decision Tables; Appendix A, the dlCaseTable and dlConditionTable productions"
+    kind: contradiction
+    corrects_text: false
+    description: >-
+      The EL text has a decision tables chapter and the BMM 3 expression
+      model has case tables, while the grammar files those productions under
+      the Decision Language prefix, and the Decision Language is paused. No
+      line of text is proven wrong, so no patch is kept.
+    behaviour: >-
+      FerroTASK reads case tables as EL, as the text and the BMM agree; no
+      TP or GDL2 construct uses one, and openehr-lang refuses them until
+      FerroEHR #7356.
+    tests: ["pending:#56"]
+    implemented_by: 56
+
+  - id: ERR-GDL2-001
+    specification: openEHR CDS
+    corpus: cds
+    pin: 99f5bb102e31d5ec76f041c9cac7930e21232d84
+    section: "GDL2 §6.1"
+    kind: broken-link
+    corrects_text: false
+    description: >-
+      The expression grammar is linked in a repository that does not exist,
+      so no normative GDL2 grammar is published. No target exists to correct
+      the link to.
+    behaviour: >-
+      FerroTASK's GDL2 expression grammar is its own, written from the GDL2
+      text and documented as EBNF labelled as its own design.
+    tests: ["pending:#123"]
+    upstream_report: 107
+    implemented_by: 123
+
+  - id: ERR-GDL2-002
+    specification: openEHR CDS
+    corpus: cds
+    pin: 99f5bb102e31d5ec76f041c9cac7930e21232d84
+    section: "GDL2 §5.2.2.4"
+    kind: contradiction
+    corrects_text: false
+    description: >-
+      The class table names the attribute DATA_BINDING.bindings, while every
+      example in the text and in the corpus uses elements.
+    behaviour: >-
+      FerroTASK reads either name and refuses a data binding that carries
+      both, a recorded tolerance.
+    tests: ["pending:#124"]
+    upstream_report: 108
+    implemented_by: 124
+
+  - id: ERR-GDL2-003
+    specification: openEHR CDS
+    corpus: cds
+    pin: 99f5bb102e31d5ec76f041c9cac7930e21232d84
+    section: "the CDS component index; GDL2 §5.3.2.7"
+    kind: broken-link
+    corrects_text: false
+    description: >-
+      The component index links the GDL1-era JavaCC grammar, which lacks
+      log1p and the rest of the GDL2 function set. No GDL2 grammar exists to
+      link instead.
+    behaviour: >-
+      FerroTASK's own grammar covers the full FUNCTION_KIND set, log1p
+      included.
+    tests: ["pending:#123"]
+    upstream_report: 109
+    implemented_by: 123
+
+  - id: ERR-GDL2-004
+    specification: openEHR CDS
+    corpus: cds
+    pin: 99f5bb102e31d5ec76f041c9cac7930e21232d84
+    section: "GDL2 §4.3.5, §5.2.2.3, the RULE class description"
+    kind: contradiction
+    corrects_text: false
+    description: >-
+      The attribute definition limits a when to input variables, the local
+      variables section admits them in assertions, and the RULE description
+      admits environment variables in conditions.
+    behaviour: >-
+      FerroTASK follows the attribute definition: a when may read INPUT-bound
+      variables and $currentDateTime, and any other read is refused with
+      WhenReadsNonInput, except under the sequential dialect of ERR-GDL2-005.
+    tests: ["pending:#136"]
+    upstream_report: 138
+    implemented_by: 136
+
+  - id: ERR-GDL2-005
+    specification: openEHR CDS
+    corpus: cds
+    pin: 99f5bb102e31d5ec76f041c9cac7930e21232d84
+    section: "GDL2 §5.2.2.3, §3.5"
+    kind: contradiction
+    corrects_text: false
+    description: >-
+      723 of the 1149 corpus guidelines with a definition read a non-input
+      variable in a when, against the attribute definition, and both Cambio
+      engines evaluate those reads against values earlier rules assigned.
+    behaviour: >-
+      The sequential dialect, a recorded tolerance read and never written:
+      a when may read a variable that default_actions or an earlier rule in
+      the priority order assigns, named in the load report and counted; a
+      read of a variable nothing earlier assigns is still refused.
+    tests: ["pending:#136"]
+    implemented_by: 136
+
+  - id: ERR-GDL2-006
+    specification: openEHR CDS
+    corpus: cds
+    pin: 99f5bb102e31d5ec76f041c9cac7930e21232d84
+    section: "GDL2 §5.3.2.5 OPERATOR_KIND"
+    kind: silent
+    corrects_text: false
+    description: >-
+      The operator set has no fired operator, while 119 of the 1150 corpus
+      guidelines and both Cambio engines use it.
+    behaviour: >-
+      A recorded tolerance read and never written: fired is true when the
+      named rule fired earlier in the same pass, and a reference to a later
+      rule refuses the artefact at load.
+    tests: ["pending:#134"]
+    implemented_by: 134
+
+  - id: ERR-GDL2-007
+    specification: openEHR CDS
+    corpus: cds
+    pin: 99f5bb102e31d5ec76f041c9cac7930e21232d84
+    section: "GDL2 §5.2.2, GUIDELINE.gdl_version"
+    kind: silent
+    corrects_text: false
+    description: >-
+      263 corpus guidelines declare gdl_version 2.1, a version no
+      specification defines, whose only difference found is four metadata
+      keys.
+    behaviour: >-
+      A recorded tolerance read and never written: under 2.1, exactly uuid,
+      keywords, translatedKeywords and translatedDescriptions are read into
+      the metadata, and any other unknown key is refused.
+    tests: ["pending:#135"]
+    implemented_by: 135
+
+  - id: ERR-GDL2-008
+    specification: openEHR CDS
+    corpus: cds
+    pin: 99f5bb102e31d5ec76f041c9cac7930e21232d84
+    section: "GDL2 §5.3.2.5, the comparison operators over DV_QUANTITY"
+    kind: silent
+    corrects_text: false
+    description: >-
+      The text does not say how two quantities in different units compare.
+    behaviour: >-
+      Decided as FerroTASK's own design in #129: either a UCUM conversion
+      through a family crate or the comparison refused as unknown.
+    tests: ["pending:#129"]
+    implemented_by: 129
+
+  - id: ERR-LIC-001
+    specification: openEHR PROC
+    corpus: proc
+    pin: 4b367a8f305169b4477beb2d037c6b63c75f19ab
+    section: "the repository LICENSE of every openEHR specification corpus"
+    kind: contradiction
+    corrects_text: false
+    description: >-
+      The repository LICENSE files state CC BY-SA 3.0 (Apache-2.0 for
+      ITS-REST), while the rendered documents and the governance page state
+      CC BY-ND 3.0 for the specifications. The entry stands for the proc,
+      cds, lang and its-rest corpora alike.
+    behaviour: >-
+      Each openEHR PROVENANCE.md records every statement and treats
+      CC BY-ND 3.0 as governing; scripts/checks/versions.sh fails a corpus
+      without them.
+    tests:
+      - "check:scripts/checks/versions.sh#an openEHR provenance without the licence statements"
+      - "check:scripts/checks/versions.sh#an openEHR provenance with the four licence statements"
+    upstream_report: 110

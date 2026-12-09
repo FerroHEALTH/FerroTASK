@@ -86,7 +86,12 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   only). A correction is a patch under `docs/specs/<corpus>/patches/`,
   never an edit (`docs/architecture.md` section 14.1). FerroTASK keeps no
   copy of the EL grammar, which lives in `openehr-lang`.
-- `scripts/vendor/`: one fetch script per corpus over
+- `docs/profile/`: `errata.yaml`, every defect, contradiction and silence
+  FerroTASK meets in a specification, in its own words, with its schema
+  `errata.schema.json` (`docs/architecture.md` section 14.1).
+- `scripts/vendor/`: `apply-patches.sh`, which applies each corpus's
+  zero-context patches to an ignored copy under `target/specs-patched/`,
+  and one fetch script per corpus over
   `scripts/vendor/lib/corpus.sh`, which downloads the pinned commit and
   refuses a tree whose digest (`scripts/lib/tree-digest.sh`) differs from
   its pin.
@@ -100,12 +105,14 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `changelog-released.sh`, `todo-issues.sh`, `versions.sh` (the pin matrix,
   the digest and licence statements of every vendored tree, and the SPDX
   header of every first-party file), `corpus-isolation.sh` (no corpus
-  reachable from the server's build), `writing-style.sh`,
-  `bash-compat.sh`, and `affected.sh`, which reads the packages a change
-  reaches for the Rust tier of CI. `scripts/release/changelog.sh` checks
-  and assembles the fragments, and `scripts/release/plan.sh` writes the
-  release notes with the support period's end month;
-  `scripts/lib/guard-args.sh` is the guards' shared argument reader.
+  reachable from the server's build), `errata.sh` (the errata file against
+  its tests, upstream reports and patches, and each patch applied to the
+  pinned text), `writing-style.sh`, `bash-compat.sh`, and `affected.sh`,
+  which reads the packages a change reaches for the Rust tier of CI.
+  `scripts/release/changelog.sh` checks and assembles the fragments, and
+  `scripts/release/plan.sh` writes the release notes with the support
+  period's end month; `scripts/lib/guard-args.sh` is the guards' shared
+  argument reader.
 - `SECURITY.md` and `docs/post-market.md`: the vulnerability reporting
   channels, the five-year support period of CRA Art 13(8) and the steps
   this repository follows for a fixed vulnerability.

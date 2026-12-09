@@ -23,8 +23,11 @@ the `openEHR gdl-guideline-models` row of docs/VERSIONS.md and a re-run of the s
 - Repository licence: the Apache License, Version 2.0, in the repository's
   `LICENSE`, vendored here verbatim.
 - Archetypes and templates keep the licence statement each carries in its own
-  description (most say Creative Commons Attribution-ShareAlike 3.0 or 4.0;
-  some name Cambio CDS), kept verbatim with the file (owner decision 14).
+  description, kept verbatim with the file (owner decision 14). Most state
+  Creative Commons Attribution-ShareAlike 3.0 or 4.0. A file whose licence
+  field says only "Cambio CDS" or "@CambioCDS" names its author: that
+  is an attribution line and no licence, so the repository's Apache-2.0
+  `LICENSE` governs it (orchestrator ruling of 2026-12-09).
 - Not for clinical use: the README says the apps "have been published for
   **demonstration purposes** only and should **NOT** be used to make medical
   decisions in their current state", which the script checks. FerroTASK uses
