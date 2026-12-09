@@ -226,6 +226,15 @@ jobs:
           bash scripts/checks/readme-badges.sh --self-test
           bash scripts/checks/readme-badges.sh
 
+      # ---- conformance -------------------------------------------------
+      # The badges under conformance/badges/ and the README block agree with
+      # the pins, the patches and the pass lists they are drawn from.
+      - name: conformance
+        if: ${{ !cancelled() }}
+        run: |
+          bash scripts/checks/conformance.sh --self-test
+          bash scripts/checks/conformance.sh --check
+
       # ---- conflict-markers --------------------------------------------
       # No tracked file keeps an unresolved merge conflict.
       - name: conflict-markers
