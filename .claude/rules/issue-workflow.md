@@ -152,6 +152,28 @@ release never leaves its milestone open. Both call
 `scripts/release/milestone.sh` (`.claude/rules/ci-cd.md`). After a manual or
 recovery release, check that the milestone is closed.
 
+## Architecture review
+
+**Before a milestone's first implementation issue starts, an independent
+reviewer checks `docs/architecture.md` against the primary specifications
+and laws for the parts that milestone builds, and the findings are fixed in
+the record first.** The reviewer is a fresh reader, not the author of the
+sections under review, and reads the governing text itself (the openEHR
+PROC, CDS, LANG and ITS-REST texts, HL7 CDS Hooks, and the EU texts of
+section 13 of the record). Each finding is fixed in `docs/architecture.md`
+through its own pull request, or filed as an `upstream-report` when the
+specification is at fault.
+
+Every milestone from v0.0.2 on carries one issue, "Architecture review for
+vX.Y.Z", a `Task` labelled `documentation`, that blocks every other issue of
+that milestone (`scripts/gh/rel.sh blocked-by <n> <review>`). It closes when
+the review is done and its findings are fixed in the record. A new milestone
+gets its review issue when it is created.
+
+No specification governs this gate: our own design, so the record a
+milestone builds from has been checked against its sources before code
+follows it.
+
 ## The fix-first cadence
 
 **An issue filed while working a unit is FIXED before the next unit starts.**

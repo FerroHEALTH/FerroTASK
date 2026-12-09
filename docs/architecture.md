@@ -25,6 +25,12 @@ tracker, the working discipline and the CI tier that needs no Rust. Every
 crate, lane and page below lands through its own issue, in the order of
 section 18.
 
+The record was amended on 2026-12-09 (issue #21) under the owner's rule that
+FerroTASK reuses the family's published crates and never duplicates them:
+section 24 names every family crate FerroTASK takes, the Expression Language
+comes from `openehr-lang` instead of a FerroTASK crate, and the owner calls
+FerroTASK can settle itself are decided as its own design (section 22).
+
 ## 0. Contents
 
 1. The picture
@@ -50,6 +56,7 @@ section 18.
 21. Upstream reports
 22. Owner calls
 23. What is outside
+24. Reuse
 
 ## 1. The picture
 
@@ -112,7 +119,7 @@ fixtures with no server (section 9.1).
 | Task Planning (TP), PROC Release-1.7.0 | RETIRED on every document; development line PAUSED (SPECPROC-56) | implements the release text, marked RETIRED, section 7 |
 | Decision Language (DL), PROC | PAUSED; execution model "TBD" | not implemented; decision logic goes to GDL2, section 5.3 |
 | TP Visual Modelling Language (TP-VML), PROC | PAUSED | read as iconography for the console's plan graph, no interchange format |
-| Expression Language (EL), LANG development | DEVELOPMENT | the language of TP conditions, parsed from its ANTLR4 grammar, section 5.1 |
+| Expression Language (EL), LANG development | DEVELOPMENT | the language of TP conditions, parsed by the EL parser of the family's `openehr-lang` crate, section 5.1 |
 | GDL2, CDS Release 2.0.1 | STABLE | implemented in full, section 6; the expression grammar is our own, section 5.2 |
 | ITS-REST 1.1.0 | EHR, Query, Definition, System STABLE | the CDR wire, through the published `openehr-its` client, section 9 |
 | HL7 CDS Hooks 2.0.1 | STU 2 Release 2 | the decision-time push to the EPD, section 11.2 |
@@ -143,18 +150,53 @@ publishing a modified copy of the text is not. FerroTASK vendors it verbatim
 (section 14) and carries every correction it needs as an upstream report
 (section 21), never as an edited copy.
 
-**Watched question: the CC0 decision and a possible fork.** On 2026-10-26 the
-openEHR Specifications Editorial Committee asked the Foundation Board to move
-the TP specifications from CC BY-ND to CC0, so that another party could fork
-and develop them
-(<https://discourse.openehr.org/t/community-consultation-task-planning-specification-licensing-change/17430>).
-The consultation closed on 2026-11-25; the CIC Board considers it at its
-December 2026 meeting. No decision was published by 2026-12-09. One TP author
-has said he would fork the text as it stands and republish it if CC0 is
-adopted. Issue #5 tracks the outcome. If a fork appears, FerroTASK keeps the
-openEHR 1.7.0 text as its pin and adds a fork only as a second, separately
-pinned line behind an explicit selector, never as a silent move (owner call
-OC8, section 22).
+**Watched question: a licence change for Task Planning.** The openEHR
+Licensing Changes Policy v1.0 (approved 2026-07-08) sets how openEHR changes
+the licence of a specification, and it applies to PAUSED specifications
+only. Task Planning is PAUSED, so it is in scope. GDL2 is STABLE, so it stays
+under CC BY-ND and the policy does not touch it.
+
+Under the policy, the Specifications Editorial Committee recommends a licence
+to the CIC Board, the members get 30 days' notice in which to object or
+propose another licence, the Chair and the CEO review the replies, and the
+Foundation Board ratifies the outcome. The policy offers three outcomes:
+
+- **CC BY-SA:** anyone may fork the text, and openEHR can never take a fork
+  back under ND.
+- **CC BY or CC0:** anyone may fork the text, and openEHR may take a fork
+  back under ND.
+- **Ceasing publication:** openEHR stops publishing and transfers the IP,
+  possibly to a single main author, who may then publish it under any
+  licence.
+
+A copy already published under ND stays under ND. Only an explicit
+republication carries the new licence, and a republished version is no
+longer part of the openEHR community's work or focus. For Task Planning the
+Committee recommended CC0 and opened a member consultation on 2026-10-26
+(<https://discourse.openehr.org/t/community-consultation-task-planning-specification-licensing-change/17430>);
+it closed on 2026-11-25, and the CIC Board considers it at its December 2026
+meeting. No outcome was published by 2026-12-09. Issue #5 tracks it.
+
+What this means for FerroTASK:
+
+1. FerroTASK pins PROC Release-1.7.0 under ND today, and that copy stays ND
+   whatever the outcome. If Task Planning is republished under a new
+   licence, FerroTASK's pin moves to the republished version, with a new
+   corpus pin and a new `PROVENANCE.md` (section 14).
+2. A republished Task Planning sits outside openEHR's development, so a
+   maintained line has to come from someone else: a third-party fork, or
+   FerroHEALTH itself.
+3. Ceasing publication in favour of a single author is a risk: the licence
+   of the text FerroTASK implements would then rest on that one person.
+4. **Decision:** FerroTASK takes no fork now. OC8 stays the owner's call and
+   is decided once the outcome is published. Until then FerroTASK's answer to
+   the text's silences, defects and ambiguities is the **FerroTASK
+   implementation profile**, a document of its own that names every point
+   where the PROC, GDL2 or EL text is silent, wrong or ambiguous and states,
+   with its citation, exactly what FerroTASK does there. The profile is
+   FerroTASK's text about the specifications, never a modified copy of
+   theirs (CC BY-ND 3.0 allows no derivatives), and the upstream reports of
+   section 21 stay as filed.
 
 ### 2.2 The two specification licences
 
@@ -176,7 +218,7 @@ tag or a `latest` URL.
 | Task Planning (PROC) | Release-1.7.0, `openEHR/specifications-PROC` tag `Release-1.7.0` at `4b367a8f305169b4477beb2d037c6b63c75f19ab`; status RETIRED, development PAUSED | the last released text; section 2.1 |
 | GDL2 (CDS) | Release-2.0.1, `openEHR/specifications-CDS` at `99f5bb102e31d5ec76f041c9cac7930e21232d84` (2024-07-31); GDL2 document 2.0.0, STABLE | the only STABLE text in scope; the development text is unchanged in content |
 | Expression Language (LANG) | development, `openEHR/specifications-LANG` at `46406fe57c606aba7c0c7a9fd60a31bc7749c175`; EL DEVELOPMENT | TP conditions are EL strings (TP §5.2); no released EL text exists (LANG Release-1.0.0 predates EL) |
-| EL grammar | `openEHR/openEHR-antlr4` at `767ce2137eef5fbf4e74251280244a831c2c874c`, `reader_common/src/main/antlr/{ElParser,ElLexer}.g4` and the cADL2 and ODIN grammars they import; Apache-2.0 | the grammar EL Appendix A names; its published include path is wrong (upstream report 8) |
+| EL grammar | the grammar `openehr-lang` vendors and parses: `openEHR/openEHR-antlr4` `reader_common/src/main/antlr/{ElParser,ElLexer}.g4` with their imports, at `3494da942f3ed35963279837447b3039dd098e20` in `openehr-lang` 0.8.1; the move to the restructured grammar at `767ce2137eef5fbf4e74251280244a831c2c874c` (2026-10-09) is an `openehr-lang` issue; Apache-2.0 | the grammar EL Appendix A names; its published include path is wrong (upstream report 8); FerroTASK takes the pin of the crate that parses it, section 24 |
 | BASE | Release-1.2.0 (STABLE) | the foundation types TP and GDL2 use (`Iso8601_*`, `Hash`, `List`, `Interval`, `AUTHORED_RESOURCE`) |
 | RM | 1.1.0, the released generation, through the `v1_1` module of the published `openehr-rm` crate | the RM TP's examples and GDL2's bindings name; the reference CDR emits RM 1.1.0 and 1.2.0 side by side and defaults to 1.2.0 (open question Q15) |
 | AQL (QUERY) | Release-1.1.0 (STABLE) | the query language of input bindings and stored queries |
@@ -186,6 +228,7 @@ tag or a `latest` URL.
 | PostgreSQL | 19 | the family's database line (the reference CDR refuses an older server) |
 | Rust toolchain | as `docs/VERSIONS.md` pins it (1.99.1, MSRV 1.98, edition 2024) | the family toolchain rule |
 | FerroUI | `ferrohealth-ui`, pinned exactly | the family's console library, section 12 |
+| Family crates | as `docs/VERSIONS.md` pins them, set by the issue that adds each dependency; the `openehr-*` crates at 0.8.1 on 2026-12-09 | section 24 |
 
 ## 4. The models
 
@@ -229,18 +272,20 @@ shaped by TP §8 and §9 and named in the code as FerroTASK types, never as
 
 ### 4.2 The openEHR RM: the published crates
 
-The RM types, the canonical JSON codec, the OPT models and the ITS-REST
-client come from the published `openehr-*` crates (`openehr-base`,
-`openehr-rm`, `openehr-am`, `openehr-its`, `openehr-query`, `openehr-term`),
-as in FerroBRIDGE. Nothing in FerroTASK re-models a class those crates
-define; a missing feature is an issue on the crates' owning repository
-(the family's shared-crate rule).
+The RM types, the canonical JSON codec, the OPT models, the ITS-REST
+client, AQL, the template formats, ADL2 and the Expression Language come from
+FerroEHR's published `openehr-*` crates, as in FerroBRIDGE; section 24 lists
+each one and what FerroTASK takes from it. Nothing in FerroTASK re-models a
+class those crates define; a missing feature is an issue on the crates'
+owning repository (the family's shared-crate rule).
 
 ### 4.3 The serialised forms FerroTASK reads
 
 - **GDL2:** JSON, the form of every file in the corpus and in the
-  specification's own example directory. GDL2 §4.3.1 also admits ODIN; ODIN
-  reading is open question Q4.
+  specification's own example directory. GDL2 §4.3.1 also admits ODIN, which
+  FerroTASK reads with `openehr-lang`'s ODIN reader (`v1_1::odin`) and maps
+  onto the same GDL2 model as the JSON form, so one validation serves both
+  (Q4, settled).
 - **Task Planning definitions:** no specification defines a serialisation for
   TP instances: TP §4.5 places definitions in archetypes and templates of the
   definition classes, and no ITS-JSON schema covers them. FerroTASK reads a
@@ -251,7 +296,7 @@ define; a missing feature is an issue on the crates' owning repository
 - **Unknown members are refused.** A member the model does not define is a
   load error with its JSON path, in both formats, under the strictness rule
   of `.claude/rules/spec-adherence.md`. The recorded extensions in section
-  6.7 are the only exceptions, each an owner call.
+  6.7 are the only exceptions.
 
 ## 5. Expressions
 
@@ -264,28 +309,51 @@ its `BOOLEAN_CONTEXT_EXPRESSION` subtype (TP §5.2), used by
 Expression Language as their language and carries the note "this section needs
 to be upgraded to latest EL and BMM model".
 
-**Decision:** TP conditions are parsed as EL from the ANTLR4 grammar
-`ElParser.g4` and `ElLexer.g4` (openEHR-antlr4 at `767ce213`, Apache-2.0),
-with the parser written in Rust. The grammar file is the oracle; the Rust
-parser is FerroTASK's own code that follows it production by production, and
-a test parses every production's examples from the EL text. No ANTLR runtime
-is used: the openEHR artefact has no Rust target, and a generated parser
-would add a runtime dependency for a grammar of 343 lines. `ElParser.g4`
-imports `Cadl2Parser`, which pulls the cADL2 and ODIN grammars from the same
-directory; FerroTASK implements the productions EL reaches and refuses the
-rest with a typed error (open question Q2).
+**Decision:** TP conditions are parsed as EL by the EL parser of the
+family's `openehr-lang` crate (FerroEHR), and FerroTASK has no EL parser of
+its own. Ground: the family rule that a published crate is reused and never
+duplicated, and `openehr-lang` 0.8.1 already carries a hand-written EL parser
+that follows the vendored `ElParser.g4` and `ElLexer.g4` with their cADL2
+imports, with no ANTLR runtime, over the workspace's one lexer for the ADL,
+ODIN, BEL and EL family. The parser is generic over a builder trait,
+`openehr_lang::v1_1::el::ElBuilder`: FerroTASK implements the builder and gets
+its own expression tree back, with the variables resolved against the plan's
+context variables as the tree is built. Productions the parser does not
+realise are typed refusals (`ElError::Unsupported`), and FerroTASK refuses an
+artefact that meets one.
+
+What FerroTASK reuses and what goes upstream:
+
+| Piece | Where it lives |
+|---|---|
+| Lexing EL, parsing every boolean production, operator precedence from the EL tables, literals as Foundation Types | reused: `openehr-lang` 0.8.1 (`v1_1::el`, `v1_1::lexer`) |
+| The FerroTASK expression tree, name resolution against context variables, the classification of free variables for the automation policy (section 10.1) | FerroTASK's own, in the `ElBuilder` it implements in `ferrotask-engine` |
+| A public entry point for a general `elExpression`: only `parse_boolean_expression_with` is public, and `DECISION_GROUP.value` is not boolean | upstream issue on `openehr-lang` |
+| The move to the restructured grammar at openEHR-antlr4 `767ce213` (2026-10-09): stratified expressions, the ternary `?`, `when` condition tables, `\|\|` comments | upstream issue on `openehr-lang` |
+| Decision tables (`dlCaseTable`, `dlConditionTable`), the `matches` constraint leaf and the quantifiers, each refused today | upstream issue on `openehr-lang` |
+| A type checker over EL trees against a caller's type environment | upstream issue on `openehr-lang` |
+| An evaluator of EL trees against a caller's value environment, with absent values as section 6.3 defines them | upstream issue on `openehr-lang` |
+
+Until the upstream pieces ship, FerroTASK accepts the boolean conditions the
+released parser reads (`SUBJECT_PRECONDITION`, `CONDITION_BRANCH`,
+`STATE_TRIGGER`, the repeat terminate condition) and refuses an artefact whose
+`DECISION_GROUP.value` or other non-boolean expression it cannot parse; the TP
+work that needs a piece waits for its release, and no FerroTASK copy stands
+in (the family's shared-crate rule). Q2 is closed: the EL subset is the one
+`openehr-lang` realises.
 
 EL is DEVELOPMENT and its object model, the BMM3 expression package, is
-PAUSED. FerroTASK records the EL commit it parses, and a change upstream is a
-new pin, never a silent one.
+PAUSED. FerroTASK records the `openehr-lang` version it parses with, and a
+change upstream is a new pin, never a silent one.
 
 **Typing.** TP §5.2 types context variables with `EXPR_TYPE_DEF`, which it
 marks for replacement by a BMM equivalent that was never published.
 FerroTASK types each context value with a BASE foundation type or an RM
 `DATA_VALUE` type, declared by the variable's populating call (a stored AQL
 query's select clause, or a GDL2 guideline's output), and type-checks every
-expression at artefact load. An expression that does not type-check refuses
-the artefact. Our own design.
+expression at artefact load with the `openehr-lang` type checker, handing it
+that type environment. An expression that does not type-check refuses the
+artefact. The type environment is our own design.
 
 ### 5.2 GDL2 expressions: a grammar of our own
 
@@ -340,9 +408,9 @@ ATC) is answered by the deployment's FHIR terminology server through
 family's terminology rule). `local::` codes resolve inside the artefact's own
 terminology. A terminology call that fails is a typed evaluation failure
 carrying the server's status and `OperationOutcome`, never a "not
-subsumed" answer. The client is the family's `ferrobridge-term` crate; it
-has `$lookup`, `$translate` and `$validate-code` and no `$subsumes` yet, so
-that operation is an issue on FerroBRIDGE (open question Q5).
+subsumed" answer. The client is the family's `ferrobridge-term` crate, which
+carries `CodeSystem/$subsumes` beside `$lookup`, `$translate` and
+`$validate-code` and answers it as a typed `SubsumesOutcome` (Q5, settled).
 
 ## 6. GDL2 evaluation
 
@@ -452,23 +520,30 @@ for byte.
 
 ### 6.7 Recorded extensions
 
-Two corpus dialects fall outside the GDL2 text. Each needs the owner's
-decision under the strictness rule (owner call OC4), and until it is made the
-engine refuses both with a named error.
+Three corpus dialects fall outside the GDL2 text. **Decision:** FerroTASK
+accepts each as a documented extension that it reads and never writes: no
+artefact, export or document FerroTASK writes uses one, and the load report
+of every artefact that uses one names it. No specification governs this: our
+own design, taken because the corpus uses them widely (`fired()` in 119 and
+`gdl_version 2.1` in 263 of the 1150 guidelines, `elements` in every example)
+and refusing them would refuse working artefacts over a point the text does
+not settle. The crate documentation lists each extension with the corpus
+evidence.
 
 - **`fired($gtNNNN)` and `!fired($gtNNNN)`**, used by 119 of 1150 corpus
-  guidelines and by both Cambio engines, absent from `OPERATOR_KIND`.
-  Proposed: accept as a recorded extension, true when the named rule fired
-  earlier in the pass (6.2), named in the artefact's load report.
+  guidelines and by both Cambio engines, absent from `OPERATOR_KIND`: true
+  when the named rule fired earlier in the same pass (6.2), false otherwise; a
+  reference to a rule that comes later in the pass order refuses the artefact
+  at load, since it could never be true.
 - **`gdl_version: "2.1"`**, in 263 corpus guidelines and in no specification,
   whose only difference found is extra metadata keys (`uuid`, `keywords`,
-  `translatedKeywords`, `translatedDescriptions`). Proposed: accept those four
-  keys under `2.1` as a recorded extension, refuse any other unknown key.
-
-The attribute name `bindings` (GDL2 §5.2.2.4) against `elements` (every
-example in the specification and the corpus) is a contradiction in the
-specification itself, upstream report 10. Proposed: read either name, refuse a
-data binding that carries both (owner call OC5).
+  `translatedKeywords`, `translatedDescriptions`): those four keys are read
+  under `2.1` into the artefact's metadata, and any other unknown key is still
+  refused.
+- **`bindings` and `elements`.** The attribute name `bindings` (GDL2
+  §5.2.2.4) against `elements` (every example in the specification and the
+  corpus) is a contradiction in the specification itself, upstream report 10.
+  FerroTASK reads either name and refuses a data binding that carries both.
 
 ### 6.8 Compile at load
 
@@ -686,8 +761,18 @@ start under an advisory lock.
 
 The store holds EHR ids, which are pseudonymous personal data, and never a
 clinical value, name or other identifier (section 8.4 for the one opt-in
-exception). Retention is configured per table group; the default for history
-is an owner call (OC12).
+exception). Retention is configured per table group. **Decision:** the
+default for history and decision records is the legal minimum the research
+pass found, three years from the event, the period EHDS Art 9(2) sets for the
+access information a natural person can see ("available for at least three
+years from each date of access"); the access records of section 11.5 keep
+`ehds-logging`'s own retention, which never goes under that floor. A
+deployment may set a longer period where its own law asks for one, for
+example where it files decision records with the medical record and the
+Dutch WGBO period (Burgerlijk Wetboek Art 7:454(3)) applies, and may never set
+a shorter one. A row past its period is deleted by the scheduler in a
+transaction that keeps the hash chain verifiable from the oldest kept row.
+The choice of default is our own design under GDPR Art 5(1)(e).
 
 ### 8.2 Transitions
 
@@ -741,9 +826,14 @@ Each evaluation, of a GDL2 guideline or of a TP condition, writes one
 
 The record holds references, not values: an openEHR composition version is
 immutable, so a version uid and a path reproduce the value as long as the CDR
-keeps the version, and the digest proves what was read. A deployment may turn
-on value snapshots, and then FerroTASK stores priority-category data (owner
-call OC9). This record serves GDPR Art 15(1)(h) ("meaningful information about
+keeps the version, and the digest proves what was read. **Decision:** value
+snapshots are off by default and a deployment may turn them on with
+`[decision_record] value_snapshots = true`, a per-deployment opt-in. Turned
+on, each input's canonical JSON is stored beside its digest, FerroTASK then
+stores priority-category data, the server says so at start and in its health
+document, and the retention of section 8.1 applies to the snapshots too. No
+specification governs this: our own design, under GDPR Art 25(2) (only the
+data each purpose needs, by default). This record serves GDPR Art 15(1)(h) ("meaningful information about
 the logic involved"), the explanation endpoint (section 11.4) and the
 evidence a customer's device file needs.
 
@@ -776,7 +866,10 @@ and body, never an empty result: an AQL failure is not "no data".
 
 A GDL2 `INPUT` binding (archetype, optional template, element paths,
 predicates) compiles at load into one AQL query per binding, parameterised by
-EHR id, selecting the composition version uid and the bound paths. Predicates
+EHR id, selecting the composition version uid and the bound paths. The query
+is built as an `openehr-query` syntax tree and printed by its canonical
+printer, never joined from strings, and a stored query a deployment registers
+is parsed by the same crate before FerroTASK relies on its select clause. Predicates
 on paths compile into the `WHERE` clause; `max` and `min` predicates compile
 into `ORDER BY` with the tie-break of 6.4. TP `QUERY_CALL`s use stored queries,
 which a deployment registers on the CDR through `PUT /definition/query/...`.
@@ -804,7 +897,10 @@ a task's capture data set at its `DATASET_COMMIT_GROUP` completion step (TP
 through, and a plan's termination record where the artefact asks for one.
 
 - **What is committed:** standard RM 1.1.0 compositions built from the
-  customer's templates, never a TP class. Each entry carries
+  customer's templates, never a TP class. A composition is built through the
+  template's Web Template with `openehr-sdt` and checked as an RM instance
+  before it is sent, so a malformed composition is refused in FerroTASK with
+  its path, before the CDR sees it. Each entry carries
   `ENTRY.workflow_id` (an `OBJECT_REF` to the FerroTASK task, namespace
   `ferrotask`) for TP work, which TP §12.2 names for exactly this, and
   `CARE_ENTRY.guideline_id` (an `OBJECT_REF` to the artefact by id and hash)
@@ -828,9 +924,9 @@ through, and a plan's termination record where the artefact asks for one.
 ### 9.5 Identity on every call
 
 A call made for a person carries that person's identity: the caller's token,
-exchanged for a CDR token by OAuth 2.0 Token Exchange (RFC 8693), as
-FerroBRIDGE's onward exchange does, so the CDR's own logs and access control
-see the clinician. A commit made for a clinician names the clinician as the
+exchanged for a CDR token by OAuth 2.0 Token Exchange (RFC 8693) with
+`ferrohealth-smart`'s onward exchange (`client::onward`), as FerroBRIDGE's CDR
+lane does, so the CDR's own logs and access control see the clinician. A commit made for a clinician names the clinician as the
 committer in `AUDIT_DETAILS`. An unattended A2b commit names FerroTASK's own
 software party as the committer, never a shared account and never a person who
 did not act, and its audit description carries the decision record id, the
@@ -1158,6 +1254,10 @@ is the manufacturer of every release. FerroTASK is a default-category product
 (self-assessment, module A). It adopts FerroBRIDGE's CRA lane unchanged
 (section 17) and adds the support-period statement (Art 13(8)), the Annex VII
 technical documentation and the Annex V declaration by 11 December 2027;
+**decision:** the support period follows the family's policy, at least five
+years of security fixes after each release, shipped in the newest release
+only (Art 13(10)), with the end month printed in each release's notes (Art
+13(19)), as FerroBRIDGE's `SECURITY.md` states it;
 Art 14 reporting has applied since 11 September 2026. NEN 7510, 7512 and 7513
 bind the hospital (Besluit elektronische gegevensverwerking door
 zorgaanbieders); FerroTASK supports them through the access record of section
@@ -1199,27 +1299,31 @@ vendored files.
 ## 15. Workspace layout
 
 `[workspace] resolver = "3"`, members `crates/*`, `app/*` and `tools/*`, with
-the family's lint tables and release profile copied from FerroPIX. Library
-crates hold their crates.io names at 0.0.0 until a first publish (owner call
-OC10).
+the family's lint tables and release profile copied from FerroPIX.
+**Decision:** the reusable library crates are published on crates.io as the
+family publishes its crates, through Trusted Publishing from the release
+lane, each holding its crates.io name at 0.0.0 until its first publish:
+`ferrotask-tp`, `ferrotask-gdl2`, `ferrotask-engine`, `ferrotask-cds-hooks`
+and `ferrotask-operator-api`. The store, the CDR adapter, the binaries and
+the testkit are not published. Our own design, the family's practice.
 
 | Path | Role | Layer |
 |---|---|---|
 | `crates/ferrotask-tp` | the TP `definition` and `history` models, canonical JSON reading, the diff test against the class tables | hand-written |
-| `crates/ferrotask-el` | the EL lexer, parser, AST and type checker, following `ElParser.g4` and `ElLexer.g4` | hand-written |
 | `crates/ferrotask-gdl2` | the GDL2 model, the JSON reader, the expression grammar of section 5.2, validation and the compiled program | hand-written |
-| `crates/ferrotask-engine` | the core with no I/O: the GDL2 evaluator, the TP materialiser and executor, the transition table, the automation policy, decision records as values, and the port traits (CDR, terminology, clock) | hand-written |
+| `crates/ferrotask-engine` | the core with no I/O: the GDL2 evaluator, the TP materialiser and executor, the `ElBuilder` FerroTASK gives `openehr-lang` and the expression tree it builds, the transition table, the automation policy, decision records as values, and the port traits (CDR, terminology, clock) | hand-written |
 | `crates/ferrotask-store` | the PostgreSQL 19 store: migrations, artefacts, approvals, grants, instances, transitions, durable timers, history with its hash chain, commit points | hand-written |
-| `crates/ferrotask-cdr` | the CDR port's ITS-REST adapter over `openehr-its` `rest-client`, the AQL compilation of bindings, the change-feed reader and the AQL poller, commit points with reconciliation | hand-written |
+| `crates/ferrotask-cdr` | the CDR port's ITS-REST adapter over `openehr-its` `rest-client`, the AQL compilation of bindings into `openehr-query` trees, composition building through `openehr-sdt`, the change-feed reader and the AQL poller, commit points with reconciliation | hand-written |
 | `crates/ferrotask-cds-hooks` | CDS Hooks 2.0.1 discovery, request, response, card and feedback types and the service surface | hand-written |
 | `crates/ferrotask-operator-api` | the operator documents as serde types, shared by the server and the console | hand-written |
-| `app/ferrotask-server` | the binary `ferrotask`: `serve`, `config check`, `healthcheck`, `artefact check`, `migrate`; the REST API, CDS Hooks, the scheduler, the SMART resource server, the audit lane, on the `ferrohealth-*` crates (config, secret, telemetry, health, server, usage report) | hand-written |
+| `app/ferrotask-server` | the binary `ferrotask`: `serve`, `config check`, `healthcheck`, `artefact check`, `migrate`; the REST API, CDS Hooks, the scheduler, the SMART resource server, the audit lane, on the family crates of section 24 | hand-written |
 | `app/ferrotask-console` | the operator console of section 12 | hand-written |
 | `tools/ferrotask-testkit` | the fixture CDR adapter, the corpus runners, the clock sidecars, containers (PostgreSQL 19 and the reference CDR, each image by digest) behind an end-to-end gate | test support |
 | `docs/specs/` | the vendored corpora of section 14 | vendored |
 
 No crate is generated. The engine core depends on no async runtime, database
-client or HTTP crate; a boundary test holds that.
+client or HTTP crate; a boundary test holds that. The family crates FerroTASK
+takes are listed in section 24.
 
 ## 16. Verification
 
@@ -1238,8 +1342,9 @@ client or HTTP crate; a boundary test holds that.
 - **End to end**, behind the gate, against the reference CDR: a GDL2
   evaluation over committed compositions, a plan through to its commit points,
   reconciliation after a killed commit, the change feed and the poller.
-- **Fuzzing** of the GDL2 JSON reader, the GDL2 expression parser and the EL
-  parser once each exists.
+- **Fuzzing** of the GDL2 JSON reader, the GDL2 expression parser and the TP
+  JSON reader once each exists; the EL parser is fuzzed where it lives, in
+  `openehr-lang`.
 - **Performance** is measured against the previous release before v0.1.0
   and every stable release after it (the family's perf gate).
 
@@ -1266,7 +1371,7 @@ release.
 ```mermaid
 flowchart LR
     A["v0.0.1<br/>foundation: discipline, CI,<br/>this record, workspace,<br/>vendored corpora, store,<br/>server shape, release lane"] --> B["v0.0.2<br/>GDL2 evaluation:<br/>model, grammar, evaluator,<br/>decision records, corpus"]
-    A --> C["v0.0.3<br/>TP execution:<br/>model, EL, materialise,<br/>lifecycle, timers, policy"]
+    A --> C["v0.0.3<br/>TP execution:<br/>model, EL via openehr-lang,<br/>materialise, lifecycle,<br/>timers, policy"]
     B --> D["v0.0.4<br/>CDR round trip:<br/>ITS-REST port, AQL bindings,<br/>commit points, change feed"]
     C --> D
     D --> E["v0.0.5<br/>CDS Hooks and worklist:<br/>REST API, SMART, cards,<br/>feedback, explanations, audit"]
@@ -1286,8 +1391,9 @@ flowchart LR
   semantics of section 6, the terminology port with `$subsumes`, decision
   records, `ferrotask artefact check`, and the corpus pass list with its
   badge.
-- **v0.0.3, TP execution.** The TP model with the diff test, the EL parser
-  and type checker, materialisation and activation, the transition table,
+- **v0.0.3, TP execution.** The TP model with the diff test, TP conditions
+  through `openehr-lang`'s EL with FerroTASK's builder, materialisation and
+  activation, the transition table,
   groups and their aggregate state, waits, events and durable timers, resume,
   the automation policy at load, run time and commit, and FerroTASK's own TP
   cases.
@@ -1312,11 +1418,18 @@ flowchart LR
 | Decision | Choice | Ground | Rejected |
 |---|---|---|---|
 | TP text | PROC Release-1.7.0 at `4b367a8`, quoted RETIRED, development PAUSED | last released text; content equals 1.6.0 and development (2.1) | the development snapshot `6e4559b`; not implementing TP |
-| CC0 and a fork | watched; a fork only as a second, separately pinned line | consultation undecided on 2026-12-09 (2.1) | a silent move to a fork |
+| TP licence change | watched; no fork now; the implementation profile answers the text's gaps; the pin moves to a republished version; OC8 after the outcome | openEHR Licensing Changes Policy v1.0 (approved 2026-07-08); outcome unpublished on 2026-12-09 (2.1) | taking a fork now; a modified copy of the text |
 | TP and GDL2 models | hand-written with a diff test against the class tables | no official machine-readable source (4.1) | the archie PROC BMM; an XMI reader |
 | RM | the published `openehr-*` crates, RM 1.1.0 | family rule; RM 1.1.0 is released (4.2) | a local RM model |
 | TP serialisation | canonical JSON applied to the TP classes | no specification defines one: our own design (4.3) | an invented format |
-| TP conditions | EL from `ElParser.g4`, parser in Rust | TP §5.2 names EL (5.1) | BEL; an ANTLR runtime |
+| TP conditions | EL through `openehr-lang`'s parser and FerroTASK's `ElBuilder`; missing pieces upstream | TP §5.2 names EL; the family reuse rule (5.1, 24) | BEL; an ANTLR runtime; a `ferrotask-el` crate |
+| Family crates | reuse every published family crate that covers a need, never a local copy | the owner's reuse rule (24) | local models, clients or parsers |
+| Corpus dialects | `fired()`, `gdl_version 2.1` and `bindings`/`elements` as documented extensions, read and never written | the corpus uses them widely; GDL2 silent or self-contradictory: our own design (6.7) | refusing them; writing them |
+| Value snapshots | off by default, a per-deployment opt-in | GDPR Art 25(2): our own design (8.4) | always on; forbidden |
+| Retention | configurable; default three years, never shorter | EHDS Art 9(2); GDPR Art 5(1)(e) (8.1) | unbounded history |
+| Crates.io | the reusable library crates published as the family does | family practice (15) | publishing nothing |
+| CRA support period | the family policy: five years after each release, fixes in the newest release | CRA Art 13(8), (10), (19) (13.6) | a FerroTASK-only period |
+| FHIR exposure | through FerroBRIDGE later, never in FerroTASK | the family split of products (23) | FHIR resources in FerroTASK |
 | Decision Language | not implemented; decision logic in GDL2 | DL PAUSED, execution model TBD (5.3) | an own language under DL's name |
 | GDL2 grammar | our own, from the text and the corpus | the normative link is a 404 (5.2) | the GDL1 JavaCC file; the gdl-tools file |
 | GDL2 semantics | one pass by priority descending, gt-code tie-break, Kleene logic, absent never defaulted, explicit guideline sets, injected clock | GDL2 silent: our own design (6) | Drools-style forward chaining; hash order |
@@ -1347,18 +1460,19 @@ Each becomes a tracker issue, settled by the work of its milestone.
 - **Q1. Loading ADL2 `TASK_PLANNING` archetypes and templates.** TP §4.5
   expects definitions as archetypes and templates of the TP classes, and the
   only examples are ADL2 (`adl-archetypes` `093c77e`). The `openehr-*` crates
-  model no TP class; reading them needs an ADL2 parser over a TP class model.
+  model no TP class; reading them needs an ADL2 parser over a TP class model,
+  which `openehr-adl`'s ADL2 parser and flattener give for the syntax.
   Settled in v0.0.3, after OC6.
-- **Q2. The EL subset.** Which cADL2 and ODIN productions EL reaches through
-  `import Cadl2Parser`, and how EL's BMM-based typing maps onto BASE and RM
-  types while BMM3 is PAUSED.
+- **Q2. The EL subset.** Closed by the amendment of section 5.1: the subset
+  is the one `openehr-lang` realises, and the missing productions and the
+  typing are `openehr-lang` issues.
 - **Q3. Units.** Whether quantity comparisons with different units convert by
   UCUM (and through which crate) or refuse; GDL2 is silent.
-- **Q4. ODIN GDL2.** Whether an ODIN reader exists in the `openehr-*` crates
-  that FerroTASK can use for the GDL2 ODIN form GDL2 §4.3.1 admits.
-- **Q5. `$subsumes` in `ferrobridge-term`.** An issue on FerroBRIDGE for the
-  operation, and the behaviour when the terminology server lacks the code
-  system.
+- **Q4. ODIN GDL2.** Settled: `openehr-lang`'s `v1_1::odin` reader reads the
+  ODIN form GDL2 §4.3.1 admits (section 4.3).
+- **Q5. `$subsumes` in `ferrobridge-term`.** Settled for the operation, which
+  the crate carries (section 5.4); the behaviour when the terminology server
+  lacks the code system remains, settled in v0.0.2.
 - **Q6. The change-feed contract.** The reference CDR's feed wire, its grant,
   and the cursor FerroTASK keeps; the polling interval and its cost on a large
   CDR.
@@ -1431,8 +1545,22 @@ by a second reader, and posted only with the owner's approval.
     advanced to completed" on dispatch (§6.9.5), which records work as done
     with no confirmation that it happened, against §4.6.3's statement that
     task states rely "entirely" on input from performers.
+16. **EL:** the precedence table (LANG EL §Precedence and Parentheses, with
+    the operator tables of §Primitive Operators) puts `or` above `xor`; the
+    grammar it includes as its normative syntax binds `xor` tighter than
+    `or` at `3494da94` (the `elBooleanExpr` alternatives in that order) and
+    puts them on one level at `767ce213` (`elOrBinop`). `openehr-lang`
+    follows the table.
 
 ## 22. Owner calls
+
+The amendment of 2026-12-09 decided seven of the thirteen calls as
+FerroTASK's own design, each recorded where it applies: OC4 and OC5, the
+corpus dialects (section 6.7); OC9, value snapshots (section 8.4); OC10,
+publishing crates (section 15); OC11, the CRA support period (section 13.6);
+OC12, history retention (section 8.1); OC13, FHIR exposure (section 23). The
+calls below remain the owner's; their numbers are kept so earlier references
+stay valid.
 
 - **OC1. The intended purpose and the qualification rationale.** Sign-off of
   the wording in section 13.1 and a written qualification rationale against
@@ -1444,10 +1572,6 @@ by a second reader, and posted only with the owner's approval.
   components.
 - **OC3. EHDS Art 8 per Member State.** The restriction handling of section
   11.3 checked against the Member State rules, starting with the Netherlands.
-- **OC4. The corpus dialects.** Whether `fired()` and `gdl_version 2.1`
-  metadata are accepted as recorded extensions (section 6.7).
-- **OC5. `bindings` and `elements`.** Reading either name in GDL2 data
-  bindings (section 6.7).
 - **OC6. The TP example archetypes.** Whether to vendor `openEHR/adl-archetypes`
   TP material before its licence is confirmed (the owner's examples ruling
   says only once confirmed), and asking openEHR to state it.
@@ -1455,27 +1579,21 @@ by a second reader, and posted only with the owner's approval.
   (GDPR Art 28, EHDS Art 26(2) "offered as a service"), and the "not a medical
   device, no clinical content" statement in the licence and documentation
   against the Product Liability Directive (EU) 2024/2853.
-- **OC8. The fork policy** if the TP licence moves to CC0 and a fork is
-  published (section 2.1).
-- **OC9. Value snapshots.** Whether a deployment may turn on value snapshots
-  in decision records at all, which makes FerroTASK store priority-category
-  data (section 8.4).
-- **OC10. Publishing crates.** Which library crates are published to
-  crates.io, and when.
-- **OC11. The CRA support period** stated under Art 13(8).
-- **OC12. History retention.** The default retention of history and decision
-  records, set against the storage limitation of GDPR Art 5(1)(e) and the
-  record-keeping periods of medical law.
-- **OC13. FHIR exposure.** Whether `PlanDefinition`, `Task` or `CarePlan`
-  views of FerroTASK's state are wanted, and if so through FerroBRIDGE.
+- **OC8. The fork policy** once the outcome of the Task Planning licence
+  change under the openEHR Licensing Changes Policy v1.0 is published: which
+  maintained line FerroTASK follows (a third-party fork or FerroHEALTH's
+  own), and how it is pinned (section 2.1).
 
 ## 23. What is outside
 
 - **The Decision Language** (section 5.3), until openEHR publishes an
   execution model.
 - **FHIR clinical reasoning** (`PlanDefinition/$apply`, CQL). FerroTASK runs
-  openEHR artefacts; a FHIR view of its state belongs to FerroBRIDGE if it is
-  wanted (OC13).
+  openEHR artefacts. **Decision (OC13):** FHIR exposure of FerroTASK's state
+  (`PlanDefinition`, `Task`, `CarePlan`) goes through FerroBRIDGE later, never
+  into FerroTASK; FerroTASK keeps its own API and CDS Hooks, and takes
+  `fhir-types` only for the FHIR resources CDS Hooks carries. Our own design,
+  the family's split of products by protocol.
 - **A clinical viewer.** Clinicians see FerroTASK's outputs in their own EPD
   (section 12).
 - **Clinical content.** Cadasto ships no guideline or plan for production use
@@ -1483,3 +1601,66 @@ by a second reader, and posted only with the owner's approval.
 - **Resource allocation**, which TP leaves "TBD" (§8.2.3), and appointment
   booking, which TP places outside (§2.2.2).
 - **Learned or statistical components** (owner decision 2).
+
+## 24. Reuse
+
+The owner's rule: FerroTASK reuses the family's published crates and never
+duplicates them. A need a family crate covers is met through that crate; a
+gap in one is an issue on its owning repository, fixed and released there,
+and the FerroTASK work that needs it waits for the release (the family's
+shared-crate rule). No FerroTASK module models, parses or speaks what a family
+crate already does. Versions are pinned in `docs/VERSIONS.md` by the issue
+that adds each dependency.
+
+### 24.1 From FerroEHR: the openEHR crates
+
+| Crate | What FerroTASK takes |
+|---|---|
+| `openehr-base` | the BASE foundation types (`Iso8601_*`, identifiers, `Interval`), the types EL literals and context variables carry |
+| `openehr-rm` | the RM 1.1.0 types (`v1_1`) for compositions, entries, `OBJECT_REF`, `AUDIT_DETAILS` and data values |
+| `openehr-its` | the canonical JSON codec, and the generated ITS-REST 1.1.0 client (`rest-client`), which is the production CDR adapter of section 9.1 |
+| `openehr-query` | the AQL lexer, parser, typed AST and canonical printer: GDL2 bindings built as AQL trees and printed, stored queries parsed (section 9.2) |
+| `openehr-sdt` | the Web Template and FLAT formats and RM instance checks: compositions built through the customer's template and checked before commit (section 9.4) |
+| `openehr-adl` | ADL2 parsing and flattening, for the TP archetypes and templates of Q1 |
+| `openehr-am` | the OPT and AOM2 models, for resolving binding paths against an archetype or template at load (section 6.8) |
+| `openehr-term` | the openEHR terminology and its code sets (composition category, setting, ISM states) used in committed compositions |
+| `openehr-lang` | the EL parser through `ElBuilder` (section 5.1) and the ODIN reader for the GDL2 ODIN form (section 4.3) |
+
+### 24.2 From FerroSYS, FerroSMART and FerroUI: the `ferrohealth-*` crates
+
+| Crate | Home | What FerroTASK takes |
+|---|---|---|
+| `ferrohealth-config` | FerroSYS | the configuration tree: file, environment, `--set`, `deny_unknown_fields` |
+| `ferrohealth-secret` | FerroSYS | `_file` secrets and secret strings for the store, CDR and terminology credentials and the HMAC key of section 8.4 |
+| `ferrohealth-telemetry` | FerroSYS | the console and request log that carries the route template and never a body |
+| `ferrohealth-health` | FerroSYS | the health indicator registry and lifecycle (store, CDR, terminology, scheduler) |
+| `ferrohealth-server` | FerroSYS | the HTTP stack, TLS listener, bounded drain, `serve`, `config check` and `healthcheck` |
+| `ferrohealth-usage-report` | FerroSYS | the FerroPULSE usage report |
+| `ferrohealth-perf` | FerroSYS | the perf gate against the previous release (section 16) |
+| `ferrohealth-smart` | FerroSMART | the SMART App Launch 2.x resource server, JWT checks for CDS clients, and the RFC 8693 onward exchange of section 9.5 |
+| `ferrohealth-session` | FerroSMART | the operator console's sign-in (section 12) |
+| `ferrohealth-ui` | FerroUI | the server-drawn console components, pinned exactly (section 12) |
+
+### 24.3 From FerroAUDIT
+
+| Crate | What FerroTASK takes |
+|---|---|
+| `ehds-logging` | one EHDS Annex II §3.2 access record per access to patient data, with its retention floor (sections 8.1, 11.5) |
+| `ihe-atna` | the BALP `AuditEvent` sent to the deployment's audit record repository (section 11.5) |
+
+### 24.4 From FerroBRIDGE
+
+| Crate | What FerroTASK takes |
+|---|---|
+| `fhir-types` | the FHIR R4 resources CDS Hooks 2.0.1 carries in hook context (`draftOrders` and the like) |
+| `ferrobridge-term` | the FHIR terminology client: `CodeSystem/$subsumes` for GDL2 `is_a` (section 5.4) |
+| `ferrobridge-fhirpath` | not taken: FerroTASK asks for no CDS Hooks `prefetch` (section 11.2); taken only if prefetch templates are adopted later |
+
+### 24.5 What goes upstream
+
+Each gap below is an issue on the crate's owning repository, filed with the
+backlog of section 18, and no FerroTASK copy stands in for it:
+
+- `openehr-lang`: a public entry point for a general EL expression; the move
+  to the openEHR-antlr4 grammar at `767ce213`; decision tables, the `matches`
+  leaf and the quantifiers; a type checker; an evaluator.
