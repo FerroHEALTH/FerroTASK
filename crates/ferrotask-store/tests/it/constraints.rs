@@ -30,9 +30,9 @@ async fn upload(store: &Store) {
 fn grant(hash: &str, approver: &str, art22: &str, art9: &str) -> String {
     format!(
         "INSERT INTO automation_grant (artefact_hash, actions, approver, reason, risk_reference, \
-         art22_ground, art9_ground, measures_reference, dpia_reference) \
+         art22_ground, art9_ground, measures_reference, dpia_reference, journal_entry) \
          VALUES ({hash}, ARRAY['score'], '{approver}', 'reason', 'risk-1', '{art22}', '{art9}', \
-         'measures-1', 'dpia-1')"
+         'measures-1', 'dpia-1', decode(repeat('ee', 32), 'hex'))"
     )
 }
 
@@ -52,8 +52,8 @@ async fn an_approver_never_uploaded_or_wrote_the_artefact() {
     upload(&application).await;
     let approval = |approver: &str| {
         format!(
-            "INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes) \
-             VALUES ({ARTEFACT}, 'approved', '{approver}', 'clinical-approver', 'ok', 'risk-1', '{{\"out\": \"score\"}}')"
+            "INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes, journal_entry) \
+             VALUES ({ARTEFACT}, 'approved', '{approver}', 'clinical-approver', 'ok', 'risk-1', '{{\"out\": \"score\"}}', decode(repeat('ee', 32), 'hex'))"
         )
     };
     refused_by(&application, &approval("uploader"), "approver_not_uploader").await;
@@ -96,8 +96,8 @@ async fn an_action_class_outside_the_closed_list_is_refused() {
     let application = login_as(&postgres, &owner, "ferrotask_application").await;
     upload(&application).await;
     let statement = format!(
-        "INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes) \
-         VALUES ({ARTEFACT}, 'approved', 'approver', 'clinical-approver', 'ok', 'risk-1', '{{\"out\": \"prescribe\"}}')"
+        "INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes, journal_entry) \
+         VALUES ({ARTEFACT}, 'approved', 'approver', 'clinical-approver', 'ok', 'risk-1', '{{\"out\": \"prescribe\"}}', decode(repeat('ee', 32), 'hex'))"
     );
     let error = run(&application, statement).await.unwrap_err();
     assert_eq!(CHECK_VIOLATION, sqlstate(&error));
@@ -120,8 +120,8 @@ async fn a_user_mapping_takes_a_second_administrator() {
     let application = login_as(&postgres, &owner, "ferrotask_application").await;
     let row = |version: i32, state: &str, by: &str| {
         format!(
-            "INSERT INTO user_mapping (mapping_id, version, client_iss, user_id, cdr_subject, state, set_by) \
-             VALUES ('00000000-0000-4000-8000-0000000000cc', {version}, 'https://ehr.example', 'u1', 'cdr-u1', '{state}', '{by}')"
+            "INSERT INTO user_mapping (mapping_id, version, client_iss, user_id, cdr_subject, state, set_by, journal_entry) \
+             VALUES ('00000000-0000-4000-8000-0000000000cc', {version}, 'https://ehr.example', 'u1', 'cdr-u1', '{state}', '{by}', decode(repeat('ee', 32), 'hex'))"
         )
     };
     refused_by(
@@ -167,28 +167,83 @@ async fn an_erasure_candidate_is_decided_once_with_a_reason_or_a_reference() {
     .unwrap();
     refused_by(
         &privacy,
-        "UPDATE erasure_candidate SET decision = 'dismissed', decided_by = 'dpo', decided_at = now()",
+        "UPDATE erasure_candidate SET decision = 'dismissed', decided_by = 'dpo', decided_at = now(), \
+         decision_journal_entry = decode(repeat('ee', 32), 'hex')",
         "erasure_candidate_dismissal_reason",
     )
     .await;
     refused_by(
         &privacy,
-        "UPDATE erasure_candidate SET decision = 'confirmed', decided_by = 'dpo', decided_at = now()",
+        "UPDATE erasure_candidate SET decision = 'confirmed', decided_by = 'dpo', decided_at = now(), \
+         decision_journal_entry = decode(repeat('ee', 32), 'hex')",
         "erasure_candidate_confirm_reference",
     )
     .await;
     run(
         &privacy,
         "UPDATE erasure_candidate SET decision = 'confirmed', decided_by = 'dpo', decided_at = now(), \
-         confirm_reference = 'audit-1'",
+         confirm_reference = 'audit-1', decision_journal_entry = decode(repeat('ee', 32), 'hex')",
     )
     .await
     .unwrap();
     refused_by(
         &privacy,
         "UPDATE erasure_candidate SET decision = 'dismissed', decided_by = 'dpo', decided_at = now(), \
-         reason = 'r', confirm_reference = NULL",
+         reason = 'r', confirm_reference = NULL, decision_journal_entry = decode(repeat('ee', 32), 'hex')",
         "erasure_candidate_decided_once",
     )
     .await;
+}
+
+#[tokio::test]
+async fn every_control_plane_change_names_its_journal_entry() {
+    if !admitted("every_control_plane_change_names_its_journal_entry") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    let privacy = login_as(&postgres, &owner, "ferrotask_privacy").await;
+    upload(&application).await;
+    for statement in [
+        "INSERT INTO halt (scope, halted, set_by, reason) VALUES ('global', true, 'operator', 'recall')",
+        "INSERT INTO erasure_request (ehr_index, origin) VALUES (decode(repeat('11', 32), 'hex'), 'privacy_request')",
+    ] {
+        let error = run(&application, statement).await.unwrap_err();
+        assert_eq!(
+            "23502",
+            sqlstate(&error),
+            "{statement} names no journal entry"
+        );
+    }
+    run(
+        &privacy,
+        "INSERT INTO erasure_candidate (ehr_index, existence) VALUES (decode(repeat('22', 32), 'hex'), 'unknown')",
+    )
+    .await
+    .unwrap();
+    refused_by(
+        &privacy,
+        "UPDATE erasure_candidate SET decision = 'dismissed', decided_by = 'dpo', decided_at = now(), reason = 'r'",
+        "erasure_candidate_decision_journalled",
+    )
+    .await;
+    let columns: Vec<String> = sqlx::query_scalar(
+        "SELECT column_name::text FROM information_schema.columns \
+         WHERE table_name = 'commit_point' AND column_name = 'origin'",
+    )
+    .fetch_all(owner.pool())
+    .await
+    .unwrap();
+    assert!(columns.is_empty(), "commit_point holds engine commits only");
+    let pins: String = sqlx::query_scalar(
+        "SELECT column_default FROM information_schema.columns \
+         WHERE table_name = 'worklist_priority' AND column_name = 'pins'",
+    )
+    .fetch_one(owner.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        "false", pins,
+        "a priority row pins nothing unless it says so"
+    );
 }
