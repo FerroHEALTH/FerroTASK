@@ -36,12 +36,28 @@ the `openEHR gdl-guideline-models` row of docs/VERSIONS.md and a re-run of the s
 
 ## What it is
 
-The GDL2 conformance corpus: 1146 guidelines and 694
-`*.test.yml` cases under `guidelines/`, with the fixtures, archetypes and
-templates they read. The `*.test.yml` format is a Cambio tooling convention
-defined in no openEHR specification, so its expected outputs are judged
-against the GDL2 text, never trusted (docs/architecture.md section 14). Read
-by the GDL2 corpus runner of the testkit.
+The GDL2 conformance corpus, with the fixtures, archetypes and
+templates its guidelines read. A guideline file is a JSON file under
+`guidelines/` other than a `*.test.json` case. The git tree at the pin
+holds 1151 guideline files: 1148 named `*.gdl2.json` and
+3 other guideline JSON files. This tree holds 1149, as a
+case-insensitive checkout of the repository does, because names that differ
+only by case keep one name each (below). Beside them are 694
+`*.test.yml` cases. The `*.test.yml` format is a Cambio tooling
+convention defined in no openEHR specification, so its expected outputs are
+judged against the GDL2 text, never trusted (docs/architecture.md section
+14). Read by the GDL2 corpus runner of the testkit.
+
+## Names that differ only by case
+
+The git tree at the pin holds names that differ only by case. A
+case-insensitive file system can hold one name of each, so the script keeps
+the last name in byte order of each group, which is one blob with the names
+it drops, and drops the others before extraction. Every file system then
+stages the same tree:
+
+- `guidelines/BSA_Dubois_calculation.v0.0.1.gdl2.json`, the same blob as `guidelines/BSA_dubois_calculation.v0.0.1.gdl2.json`, which is kept
+- `guidelines/Rule_of_Nines.v0.0.1.gdl2.json`, the same blob as `guidelines/Rule_of_nines.v0.0.1.gdl2.json`, which is kept
 
 ## Files
 

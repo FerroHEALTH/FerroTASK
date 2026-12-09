@@ -15,6 +15,12 @@
 #   points at the pinned commit;
 # - downloads that commit as a tarball and proves the archive carries it
 #   (GitHub names the top directory `<repo>-<commit>`);
+# - lists the archive and reads every group of member names, under the named
+#   paths, that differ only by case: a case-insensitive file system holds one
+#   name of each, so the staged tree would depend on where the script runs.
+#   A group whose members are one blob keeps the last name in byte order and
+#   drops the others before extraction, so every file system stages the
+#   same tree; a group whose members differ in content is refused;
 # - copies the named paths at their upstream layout into a staging tree and
 #   fails, before it touches docs/specs/, when the staging tree's digest
 #   (scripts/lib/tree-digest.sh) differs from the Tree sha256 cell, so every
@@ -86,12 +92,63 @@ corpus_resolve_tag() {
   printf '%s\n' "$sha"
 }
 
+# The groups of names in $1 (one path per line, sorted in byte order) that
+# lie under one of the paths $2... and differ only by case, one group per
+# line with its names in byte order, joined by the unit separator (0x1f).
+corpus_case_groups() {
+  local members="$1"
+  shift
+  awk -v paths="$*" '
+    BEGIN { n = split(paths, p, " ") }
+    {
+      taken = 0
+      for (i = 1; i <= n; i++) if ($0 == p[i] || index($0, p[i] "/") == 1) taken = 1
+      if (!taken) next
+      key = tolower($0)
+      names[key] = (key in names) ? names[key] "\037" $0 : $0
+      count[key]++
+    }
+    END { for (key in names) if (count[key] > 1) print names[key] }
+  ' <<< "$members" | LC_ALL=C sort
+}
+
+# Reads the archive's member list into corpus_members (one path per line,
+# the top directory removed, in byte order) and sets corpus_case_dropped to
+# one `dropped<TAB>kept` line per name dropped as the case twin of a name it
+# shares one blob with. Dies on a group whose members differ in content (no
+# specification governs this: our own design).
+corpus_read_members() {
+  local top="$1" group name kept first sha
+  shift
+  corpus_members="$(tar -tzf "$corpus_scratch/corpus.tar.gz" | grep -v '/$' |
+    sed "s#^$top/##" | LC_ALL=C sort)"
+  corpus_case_dropped=""
+  while IFS= read -r group; do
+    [ -n "$group" ] || continue
+    kept="" first=""
+    while IFS= read -r name; do
+      sha="$(tar -xzOf "$corpus_scratch/corpus.tar.gz" "$top/$name" | tree_sha256)"
+      if [ -z "$first" ]; then
+        first="$sha"
+      elif [ "$sha" != "$first" ]; then
+        die "the archive holds names that differ only by case and in content ($(tr '\037' ' ' <<< "$group")); a case-insensitive file system cannot hold both, so the corpus cannot be vendored as pinned"
+      fi
+      kept="$name"
+    done < <(tr '\037' '\n' <<< "$group")
+    while IFS= read -r name; do
+      [ "$name" = "$kept" ] || corpus_case_dropped+="$name"$'\t'"$kept"$'\n'
+    done < <(tr '\037' '\n' <<< "$group")
+  done < <(corpus_case_groups "$corpus_members" "$@")
+}
+
 # corpus_fetch ITEM PATH...
 #
 # Fetches the commit the row ITEM pins and stages PATH... from it. Sets
 # corpus_repo, corpus_tag, corpus_commit, corpus_digest and corpus_stage
-# (the staging tree), and corpus_upstream (the whole extracted archive, for
-# the statement checks of the calling script).
+# (the staging tree), corpus_upstream (the whole extracted archive, for the
+# statement checks of the calling script), corpus_members (the archive's
+# member list, the tree as git holds it) and corpus_case_dropped (the names
+# dropped as case twins).
 corpus_fetch() {
   local item="$1" pin path
   shift
@@ -123,8 +180,16 @@ corpus_fetch() {
     -o "$corpus_scratch/corpus.tar.gz" "https://codeload.github.com/$corpus_repo/tar.gz/$corpus_commit" ||
     die "the download of $corpus_repo at $corpus_commit failed"
   mkdir -p "$corpus_scratch/tree" "$corpus_scratch/stage"
-  tar -xzf "$corpus_scratch/corpus.tar.gz" -C "$corpus_scratch/tree"
-  corpus_upstream="$corpus_scratch/tree/${corpus_repo##*/}-$corpus_commit"
+  local top="${corpus_repo##*/}-$corpus_commit" excludes=() dropped
+  corpus_read_members "$top" "$@"
+  while IFS=$'\t' read -r dropped _; do
+    [ -n "$dropped" ] || continue
+    # NOTE: no specification governs this: our own design; tar reads an exclude as a pattern, so its metacharacters are escaped.
+    # shellcheck disable=SC2001 # one bracket class of four metacharacters, which ${var//} cannot spell in one pass
+    excludes+=(--exclude "$top/$(sed 's/[][*?\\]/\\&/g' <<< "$dropped")")
+  done <<< "$corpus_case_dropped"
+  tar -xzf "$corpus_scratch/corpus.tar.gz" -C "$corpus_scratch/tree" ${excludes[@]+"${excludes[@]}"}
+  corpus_upstream="$corpus_scratch/tree/$top"
   [ -d "$corpus_upstream" ] || die "the archive of $corpus_repo does not carry commit $corpus_commit"
 
   corpus_stage="$corpus_scratch/stage"
@@ -159,7 +224,7 @@ corpus_expect() {
 # and what reads it.
 corpus_vendor() {
   local dir="$1" title="$2" statements="$3" about="$4"
-  local dest="docs/specs/$dir" keep files rows source pin_line
+  local dest="docs/specs/$dir" keep files rows source pin_line case_note=""
   if [ "${VENDOR_DIGEST_ONLY:-}" = "1" ]; then
     printf '%s %s\n' "$dir" "$corpus_digest"
     return 0
@@ -183,6 +248,9 @@ corpus_vendor() {
 
   files="$(find "$dest" -type f ! -path "$dest/PROVENANCE.md" ! -path "$dest/patches/*" | wc -l | tr -d '[:space:]')"
   rows="$(tree_listing "$dest" | awk '{ p = $0; sub(/^[0-9a-f]+  \.\//, "", p); printf "| `%s` | `%s` |\n", p, $1 }')"
+  if [ -n "$corpus_case_dropped" ]; then
+    case_note=$'\n'"$(corpus_case_note)"$'\n'
+  fi
   source="https://github.com/$corpus_repo"
   if [ -n "$corpus_tag" ]; then
     pin_line="tag \`$corpus_tag\`, verified to resolve to commit \`$corpus_commit\`"
@@ -218,7 +286,7 @@ $statements
 ## What it is
 
 $about
-
+${case_note}
 ## Files
 
 | File | sha256 |
@@ -226,6 +294,24 @@ $about
 $rows
 PROV
   say "$files files, tree digest $corpus_digest"
+}
+
+# The PROVENANCE.md section on names dropped as case twins, empty when the
+# archive held none.
+corpus_case_note() {
+  [ -n "$corpus_case_dropped" ] || return 0
+  printf '## Names that differ only by case\n\n'
+  printf '%s\n' "The git tree at the pin holds names that differ only by case. A
+case-insensitive file system can hold one name of each, so the script keeps
+the last name in byte order of each group, which is one blob with the names
+it drops, and drops the others before extraction. Every file system then
+stages the same tree:"
+  printf '\n'
+  while IFS=$'\t' read -r dropped kept; do
+    [ -n "$dropped" ] || continue
+    # shellcheck disable=SC2016 # the backticks are Markdown in the provenance
+    printf -- '- `%s`, the same blob as `%s`, which is kept\n' "$dropped" "$kept"
+  done <<< "$corpus_case_dropped"
 }
 
 # The licence statements of an openEHR specification repository, the three

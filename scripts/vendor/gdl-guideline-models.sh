@@ -24,7 +24,14 @@ corpus_expect LICENSE "Apache License"
 corpus_expect LICENSE "Version 2.0, January 2004"
 corpus_expect README.md "should **NOT** be used to make medical decisions"
 
-guidelines="$(find "$corpus_stage/guidelines" -type f -name '*.gdl2.json' | wc -l | tr -d '[:space:]')"
+# A guideline file is a JSON file under guidelines/ other than a `*.test.json`
+# case (docs/architecture.md sections 6.2.1 and 14). The git tree's count
+# reads the archive's member list; the checkout's reads the staged tree, which
+# keeps one name of each case pair.
+guideline_files() { grep -E '^guidelines/.*\.json$' | grep -vE '\.test\.json$'; }
+in_tree="$(guideline_files <<< "$corpus_members" | wc -l | tr -d '[:space:]')"
+named_gdl2="$(guideline_files <<< "$corpus_members" | grep -cE '\.gdl2\.json$')"
+in_checkout="$( (cd "$corpus_stage" && find guidelines -type f) | guideline_files | wc -l | tr -d '[:space:]')"
 cases="$(find "$corpus_stage/guidelines" -type f -name '*.test.yml' | wc -l | tr -d '[:space:]')"
 
 statements="- Repository licence: the Apache License, Version 2.0, in the repository's
@@ -41,11 +48,16 @@ statements="- Repository licence: the Apache License, Version 2.0, in the reposi
   them for development, tests and demonstration only (owner decision 7), and
   the server binary carries none of them."
 
-about="The GDL2 conformance corpus: $guidelines guidelines and $cases
-\`*.test.yml\` cases under \`guidelines/\`, with the fixtures, archetypes and
-templates they read. The \`*.test.yml\` format is a Cambio tooling convention
-defined in no openEHR specification, so its expected outputs are judged
-against the GDL2 text, never trusted (docs/architecture.md section 14). Read
-by the GDL2 corpus runner of the testkit."
+about="The GDL2 conformance corpus, with the fixtures, archetypes and
+templates its guidelines read. A guideline file is a JSON file under
+\`guidelines/\` other than a \`*.test.json\` case. The git tree at the pin
+holds $in_tree guideline files: $named_gdl2 named \`*.gdl2.json\` and
+$((in_tree - named_gdl2)) other guideline JSON files. This tree holds $in_checkout, as a
+case-insensitive checkout of the repository does, because names that differ
+only by case keep one name each (below). Beside them are $cases
+\`*.test.yml\` cases. The \`*.test.yml\` format is a Cambio tooling
+convention defined in no openEHR specification, so its expected outputs are
+judged against the GDL2 text, never trusted (docs/architecture.md section
+14). Read by the GDL2 corpus runner of the testkit."
 
 corpus_vendor gdl-guideline-models "openEHR gdl-guideline-models" "$statements" "$about"
