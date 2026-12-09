@@ -68,11 +68,63 @@ impl Store {
         Ok(Self { pool })
     }
 
+    /// Returns a pool of at most `connections` sessions that opens none
+    /// until one is asked for, each checked as [`Store::connect`] checks
+    /// them, so a server starts while its database is down and reports it.
+    #[must_use]
+    pub fn lazy(options: &StoreOptions, connections: u32) -> Self {
+        let pool = PgPoolOptions::new()
+            .max_connections(connections)
+            .after_connect(|connection, _meta| Box::pin(verify_session(connection)))
+            .connect_lazy_with(options.connect().clone());
+        Self { pool }
+    }
+
     /// Returns the pool.
     #[must_use]
     pub fn pool(&self) -> &PgPool {
         &self.pool
     }
+
+    /// Reads which migrations of this build the store's owner has applied.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Connect`] when no session opens or the read fails.
+    pub async fn schema(&self) -> Result<Schema, StoreError> {
+        let applied: Vec<i64> =
+            sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success")
+                .fetch_all(&self.pool)
+                .await
+                .map_err(StoreError::Connect)?;
+        let missing = MIGRATOR
+            .iter()
+            .filter(|migration| !applied.contains(&migration.version))
+            .count();
+        Ok(if missing == 0 {
+            Schema::Current
+        } else {
+            Schema::Behind { missing }
+        })
+    }
+
+    /// Closes every session of the pool.
+    pub async fn close(&self) {
+        self.pool.close().await;
+    }
+}
+
+/// How the store's schema stands against the migrations of this build.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Schema {
+    /// Every migration of this build is applied.
+    Current,
+    /// Some migrations of this build are not applied yet; `ferrotask migrate`
+    /// applies them under the owner's credential.
+    Behind {
+        /// How many are missing.
+        missing: usize,
+    },
 }
 
 /// Applies every pending migration over one owner session, under the
