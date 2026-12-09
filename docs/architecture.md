@@ -1487,7 +1487,8 @@ snapshots are off by default and a deployment may turn them on with
 on, each input's canonical JSON is stored beside its digest, encrypted under
 the EHR's key of 8.5 so that an erasure removes it with the key. FerroTASK
 then stores priority-category data, the server says so at start and in its
-health document, and the retention of section 8.1 applies to the snapshots
+health document (a `value_snapshots` readiness indicator, degraded and so
+still ready), and the retention of section 8.1 applies to the snapshots
 too. No specification governs this: our own design, under GDPR Art 25(2)
 (only the data each purpose needs, by default). This record serves GDPR
 Art 15(1)(h) ("meaningful information about the logic involved"), the
@@ -4236,7 +4237,9 @@ carries a clinical value, an EHR id or a token.
 ### 25.9 Keys
 
 Every HMAC digest and every anchor signature records the id of the key that
-made it. A rotation adds a new current key; a retired key stays for
+made it. The digest keys are `[[decision_record.keys]]` entries, each an id
+with its `secret_file`, and `[decision_record] current_key` names the one
+that digests. A rotation adds a new current key; a retired key stays for
 verification only, for at least the retention period of the records it covers,
 and never makes a new digest or signature. A compromised key is retired at
 once, and the records it covers are marked in the console as digested with a

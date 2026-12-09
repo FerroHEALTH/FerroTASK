@@ -13,6 +13,7 @@
 //! key or its `<key>_file` sibling. No specification governs the
 //! configuration: our own design, in the family's shape.
 
+pub mod decision;
 pub mod error;
 pub mod store;
 pub mod terminology;
@@ -25,6 +26,7 @@ use ferrohealth_server::section::ServerSection;
 use ferrohealth_telemetry::section::TelemetrySection;
 use serde::{Deserialize, Serialize};
 
+use crate::config::decision::{DecisionRecordSection, DecisionRecordSettings};
 use crate::config::error::Error;
 use crate::config::store::{StoreSection, StoreSettings};
 use crate::config::terminology::{TerminologySection, TerminologySettings};
@@ -71,6 +73,8 @@ pub struct Config {
     pub store: StoreSection,
     /// The terminology mapping (`[terminology]`).
     pub terminology: TerminologySection,
+    /// The decision record's snapshots and digest keys (`[decision_record]`).
+    pub decision_record: DecisionRecordSection,
 }
 
 /// Every section, resolved: values checked and secret files read, so a
@@ -87,6 +91,8 @@ pub struct Settings {
     pub store: StoreSettings,
     /// The terminology mapping.
     pub terminology: TerminologySettings,
+    /// The decision record's snapshots and digest keys.
+    pub decision_record: DecisionRecordSettings,
 }
 
 impl Config {
@@ -119,8 +125,8 @@ impl Config {
     ///
     /// # Errors
     ///
-    /// Returns every [`Error`] of [`StoreSection::resolve`] and
-    /// [`TerminologySection::resolve`].
+    /// Returns every [`Error`] of [`StoreSection::resolve`],
+    /// [`TerminologySection::resolve`] and [`DecisionRecordSection::resolve`].
     pub fn resolve(&self) -> Result<Settings, Error> {
         Ok(Settings {
             profile: self.profile,
@@ -128,6 +134,7 @@ impl Config {
             telemetry: self.telemetry.clone(),
             store: self.store.resolve(self.profile)?,
             terminology: self.terminology.resolve()?,
+            decision_record: self.decision_record.resolve(self.profile)?,
         })
     }
 }
