@@ -1,0 +1,260 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! Each of the four roles holds its grants and nothing else, and the
+//! row-level policies hold the retention role to anchored, oldest-first
+//! segments.
+
+use ferrotask_store::store::Store;
+
+use crate::support::{admitted, login_as, migrated, run, sqlstate};
+
+/// The SQLSTATE PostgreSQL answers a missing privilege or a row-level
+/// policy's refused insert with.
+const INSUFFICIENT_PRIVILEGE: &str = "42501";
+
+const INSTANCE: &str = "00000000-0000-4000-8000-000000000001";
+
+/// Appends `count` rows to the chain of [`INSTANCE`], each past its
+/// retention when `expired`, as `store`.
+async fn append(store: &Store, from: i64, count: i64, expired: bool) {
+    for seq in from..from + count {
+        let retain = if expired { "-1 day" } else { "1 year" };
+        let prev = if seq == 0 {
+            "NULL".to_owned()
+        } else {
+            format!("decode(repeat('{:02x}', 32), 'hex')", seq - 1)
+        };
+        let statement = format!(
+            "INSERT INTO history (instance_id, seq, event_kind, retain_until, body, prev_hash, chain_hash) \
+             VALUES ('{INSTANCE}', {seq}, 'transition', clock_timestamp() + interval '{retain}', \
+             '\\x00', {prev}, decode(repeat('{seq:02x}', 32), 'hex'))"
+        );
+        run(store, statement).await.unwrap();
+    }
+}
+
+/// Signs an anchor over `first..=last` of [`INSTANCE`] as `store`.
+async fn anchor(store: &Store, first: i64, last: i64) -> Result<(), sqlx::Error> {
+    let statement = format!(
+        "INSERT INTO history_anchor (instance_id, first_seq, last_seq, head_hash, key_id, signature) \
+         VALUES ('{INSTANCE}', {first}, {last}, decode(repeat('{last:02x}', 32), 'hex'), 'anchor-1', \
+         decode(repeat('ab', 64), 'hex'))"
+    );
+    run(store, statement).await.map(|_| ())
+}
+
+async fn rows(store: &Store) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM history")
+        .fetch_one(store.pool())
+        .await
+        .unwrap()
+}
+
+async fn refused(store: &Store, statement: &str) {
+    let error = run(store, statement.to_owned()).await.unwrap_err();
+    assert_eq!(
+        INSUFFICIENT_PRIVILEGE,
+        sqlstate(&error),
+        "{statement} is refused"
+    );
+}
+
+#[tokio::test]
+async fn the_application_role_cannot_change_or_delete_the_history() {
+    if !admitted("the_application_role_cannot_change_or_delete_the_history") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    append(&application, 0, 2, true).await;
+    refused(&application, "UPDATE history SET event_kind = 'x'").await;
+    refused(&application, "DELETE FROM history").await;
+    refused(&application, "DELETE FROM subject_key").await;
+    refused(&application, "UPDATE subject_key SET kek_id = 'x'").await;
+    refused(&application, "SELECT * FROM history_anchor").await;
+    refused(&application, "SELECT * FROM erasure_request").await;
+    assert_eq!(2, rows(&application).await, "the history is whole");
+    // Not even the owner changes a history row.
+    let error = run(&owner, "UPDATE history SET event_kind = 'x'")
+        .await
+        .unwrap_err();
+    assert_eq!(INSUFFICIENT_PRIVILEGE, sqlstate(&error));
+}
+
+#[tokio::test]
+async fn the_retention_role_deletes_only_an_anchored_expired_oldest_segment() {
+    if !admitted("the_retention_role_deletes_only_an_anchored_expired_oldest_segment") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    let signer = login_as(&postgres, &owner, "ferrotask_signer").await;
+    let retention = login_as(&postgres, &owner, "ferrotask_retention").await;
+    append(&application, 0, 4, true).await;
+    append(&application, 4, 2, false).await;
+
+    // Without an anchor the purge reaches no row.
+    run(&retention, "DELETE FROM history").await.unwrap();
+    assert_eq!(6, rows(&owner).await, "nothing goes without an anchor");
+
+    // The signer anchors only a segment the purge may delete.
+    let error = anchor(&signer, 1, 2).await.unwrap_err();
+    assert_eq!(
+        INSUFFICIENT_PRIVILEGE,
+        sqlstate(&error),
+        "a segment not at the oldest row"
+    );
+    let error = anchor(&signer, 0, 4).await.unwrap_err();
+    assert_eq!(
+        INSUFFICIENT_PRIVILEGE,
+        sqlstate(&error),
+        "a segment with a row still kept"
+    );
+    refused(&retention, "INSERT INTO history_anchor (instance_id, first_seq, last_seq, head_hash, key_id, signature) VALUES ('00000000-0000-4000-8000-000000000001', 0, 1, decode(repeat('01', 32), 'hex'), 'k', decode(repeat('ab', 64), 'hex'))").await;
+    anchor(&signer, 0, 2).await.unwrap();
+
+    run(&retention, "DELETE FROM history").await.unwrap();
+    let left: Vec<i64> = sqlx::query_scalar("SELECT seq FROM history ORDER BY seq")
+        .fetch_all(owner.pool())
+        .await
+        .unwrap();
+    assert_eq!(vec![3, 4, 5], left, "exactly the anchored segment went");
+
+    // The signer and the retention role write nothing else.
+    refused(&signer, "DELETE FROM history").await;
+    refused(&signer, "INSERT INTO history (instance_id, seq, event_kind, retain_until, body, chain_hash) VALUES ('00000000-0000-4000-8000-000000000002', 0, 'x', now(), '\\x00', decode(repeat('00', 32), 'hex'))").await;
+    refused(&signer, "SELECT * FROM subject_key").await;
+    refused(&retention, "INSERT INTO history (instance_id, seq, event_kind, retain_until, body, chain_hash) VALUES ('00000000-0000-4000-8000-000000000002', 0, 'x', now(), '\\x00', decode(repeat('00', 32), 'hex'))").await;
+    refused(&retention, "DELETE FROM history_anchor").await;
+}
+
+/// Two subjects, each with a key, an instance and its runtime rows.
+const SUBJECTS: [(&str, &str, &str); 2] = [
+    (
+        "00000000-0000-4000-8000-0000000000aa",
+        "11",
+        "00000000-0000-4000-8000-0000000000a1",
+    ),
+    (
+        "00000000-0000-4000-8000-0000000000bb",
+        "22",
+        "00000000-0000-4000-8000-0000000000b1",
+    ),
+];
+
+async fn two_subjects(application: &Store) {
+    run(
+        application,
+        "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader) \
+         VALUES (decode(repeat('aa', 32), 'hex'), 'tp', 'plan', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader')",
+    )
+    .await
+    .unwrap();
+    for (key, index, instance) in SUBJECTS {
+        run(
+            application,
+            format!(
+                "INSERT INTO subject_key (key_id, ehr_index, wrapped_key, kek_id) \
+                 VALUES ('{key}', decode(repeat('{index}', 32), 'hex'), '\\x01', 'kek-1'); \
+                 INSERT INTO plan_instance (instance_id, artefact_hash, key_id, ehr_id_sealed, plan_state, materialised) \
+                 VALUES ('{instance}', decode(repeat('aa', 32), 'hex'), '{key}', decode(repeat('cc', 40), 'hex'), 'active', '{{}}'); \
+                 INSERT INTO task_state (instance_id, task_path, lifecycle_state) VALUES ('{instance}', '/t1', 'available'); \
+                 INSERT INTO timer (timer_id, instance_id, kind, due_at, idempotency_key) \
+                 VALUES (gen_random_uuid(), '{instance}', 'wait', now(), '{instance}-t1'); \
+                 INSERT INTO worklist_priority (instance_id, task_definition_id, priority, artefact_hash, decision_record) \
+                 VALUES ('{instance}', 't1', 5, decode(repeat('aa', 32), 'hex'), 'd1')"
+            ),
+        )
+        .await
+        .unwrap();
+    }
+}
+
+async fn count(store: &Store, table: &str) -> i64 {
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
+        .fetch_one(store.pool())
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn the_privacy_role_erases_one_subject_and_keeps_the_history() {
+    if !admitted("the_privacy_role_erases_one_subject_and_keeps_the_history") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    let privacy = login_as(&postgres, &owner, "ferrotask_privacy").await;
+    two_subjects(&application).await;
+    append(&application, 0, 1, false).await;
+    run(
+        &application,
+        "INSERT INTO erasure_request (ehr_index, origin) VALUES (decode(repeat('11', 32), 'hex'), 'cdr_erase_event')",
+    )
+    .await
+    .unwrap();
+
+    // Without the subject named, the privacy role's deletes reach nothing.
+    run(&privacy, "DELETE FROM task_state").await.unwrap();
+    assert_eq!(
+        2,
+        count(&owner, "task_state").await,
+        "no subject, no delete"
+    );
+
+    let (key, _, instance) = SUBJECTS[0];
+    run(
+        &privacy,
+        format!(
+            "BEGIN; \
+             SET LOCAL ferrotask.erasing_key = '{key}'; \
+             UPDATE plan_instance SET plan_state = 'abandoned' WHERE key_id = '{key}'; \
+             DELETE FROM task_state; DELETE FROM timer; DELETE FROM commit_point; \
+             DELETE FROM subscription; DELETE FROM worklist_item; DELETE FROM worklist_priority; \
+             DELETE FROM subject_key WHERE key_id = '{key}'; \
+             DELETE FROM erasure_request WHERE ehr_index = decode(repeat('11', 32), 'hex'); \
+             COMMIT"
+        ),
+    )
+    .await
+    .unwrap();
+    for table in ["task_state", "timer", "worklist_priority", "subject_key"] {
+        assert_eq!(
+            1,
+            count(&owner, table).await,
+            "only the erased subject's {table} rows went"
+        );
+    }
+    let state: String = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT plan_state FROM plan_instance WHERE instance_id = '{instance}'"
+    )))
+    .fetch_one(owner.pool())
+    .await
+    .unwrap();
+    assert_eq!("abandoned", state);
+
+    refused(&privacy, "DELETE FROM history").await;
+    refused(&privacy, "DELETE FROM plan_instance").await;
+    refused(&privacy, "UPDATE plan_instance SET materialised = '{}'").await;
+    refused(&privacy, "SELECT * FROM task_state").await;
+    assert_eq!(1, rows(&owner).await, "the history keeps its rows");
+}
+
+#[tokio::test]
+async fn the_application_role_holds_no_candidate_and_no_priority_change() {
+    if !admitted("the_application_role_holds_no_candidate_and_no_priority_change") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    two_subjects(&application).await;
+    refused(&application, "SELECT * FROM erasure_candidate").await;
+    refused(
+        &application,
+        "INSERT INTO erasure_candidate (ehr_index, existence) VALUES (decode(repeat('11', 32), 'hex'), 'unknown')",
+    )
+    .await;
+    refused(&application, "UPDATE worklist_priority SET priority = 1").await;
+    refused(&application, "DELETE FROM worklist_priority").await;
+}

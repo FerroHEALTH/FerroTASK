@@ -1,0 +1,194 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The keys and constraints of section 8.1, and the approval rules of
+//! section 10.2.
+
+use ferrotask_store::store::Store;
+
+use crate::support::{admitted, constraint, login_as, migrated, run, sqlstate};
+
+/// The SQLSTATE of a refused check.
+const CHECK_VIOLATION: &str = "23514";
+
+const ARTEFACT: &str = "decode(repeat('aa', 32), 'hex')";
+const ANONYMOUS: &str = "decode(repeat('bb', 32), 'hex')";
+
+async fn upload(store: &Store) {
+    for (hash, authors) in [
+        (ARTEFACT, "ARRAY['author']"),
+        (ANONYMOUS, "ARRAY[]::text[]"),
+    ] {
+        let statement = format!(
+            "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader) \
+             VALUES ({hash}, 'gdl2', 'demo', '1.0.0', '\\x7b7d', {authors}, 'uploader')"
+        );
+        run(store, statement).await.unwrap();
+    }
+}
+
+fn grant(hash: &str, approver: &str, art22: &str, art9: &str) -> String {
+    format!(
+        "INSERT INTO automation_grant (artefact_hash, actions, approver, reason, risk_reference, \
+         art22_ground, art9_ground, measures_reference, dpia_reference) \
+         VALUES ({hash}, ARRAY['score'], '{approver}', 'reason', 'risk-1', '{art22}', '{art9}', \
+         'measures-1', 'dpia-1')"
+    )
+}
+
+async fn refused_by(store: &Store, statement: &str, name: &str) {
+    let error = run(store, statement.to_owned()).await.unwrap_err();
+    assert_eq!(CHECK_VIOLATION, sqlstate(&error), "{statement}");
+    assert_eq!(name, constraint(&error), "{statement}");
+}
+
+#[tokio::test]
+async fn an_approver_never_uploaded_or_wrote_the_artefact() {
+    if !admitted("an_approver_never_uploaded_or_wrote_the_artefact") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    upload(&application).await;
+    let approval = |approver: &str| {
+        format!(
+            "INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes) \
+             VALUES ({ARTEFACT}, 'approved', '{approver}', 'clinical-approver', 'ok', 'risk-1', '{{\"out\": \"score\"}}')"
+        )
+    };
+    refused_by(&application, &approval("uploader"), "approver_not_uploader").await;
+    run(&application, approval("approver")).await.unwrap();
+    refused_by(
+        &application,
+        &grant(ARTEFACT, "uploader", "c", "a"),
+        "approver_not_uploader",
+    )
+    .await;
+    refused_by(
+        &application,
+        &grant(ARTEFACT, "author", "c", "a"),
+        "approver_not_author",
+    )
+    .await;
+    refused_by(
+        &application,
+        &grant(ANONYMOUS, "approver", "c", "a"),
+        "grant_needs_author",
+    )
+    .await;
+    refused_by(
+        &application,
+        &grant(ARTEFACT, "approver", "a", "g"),
+        "contract_needs_consent",
+    )
+    .await;
+    run(&application, grant(ARTEFACT, "approver", "b", "g"))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn an_action_class_outside_the_closed_list_is_refused() {
+    if !admitted("an_action_class_outside_the_closed_list_is_refused") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    upload(&application).await;
+    let statement = format!(
+        "INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes) \
+         VALUES ({ARTEFACT}, 'approved', 'approver', 'clinical-approver', 'ok', 'risk-1', '{{\"out\": \"prescribe\"}}')"
+    );
+    let error = run(&application, statement).await.unwrap_err();
+    assert_eq!(CHECK_VIOLATION, sqlstate(&error));
+    let grant_beyond_a2b =
+        grant(ARTEFACT, "approver", "b", "g").replace("ARRAY['score']", "ARRAY['order']");
+    let error = run(&application, grant_beyond_a2b).await.unwrap_err();
+    assert_eq!(
+        CHECK_VIOLATION,
+        sqlstate(&error),
+        "a grant names A2b actions only"
+    );
+}
+
+#[tokio::test]
+async fn a_user_mapping_takes_a_second_administrator() {
+    if !admitted("a_user_mapping_takes_a_second_administrator") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    let row = |version: i32, state: &str, by: &str| {
+        format!(
+            "INSERT INTO user_mapping (mapping_id, version, client_iss, user_id, cdr_subject, state, set_by) \
+             VALUES ('00000000-0000-4000-8000-0000000000cc', {version}, 'https://ehr.example', 'u1', 'cdr-u1', '{state}', '{by}')"
+        )
+    };
+    refused_by(
+        &application,
+        &row(1, "approved", "admin-a"),
+        "mapping_approval_needs_proposal",
+    )
+    .await;
+    run(&application, row(1, "proposed", "admin-a"))
+        .await
+        .unwrap();
+    refused_by(
+        &application,
+        &row(2, "approved", "admin-a"),
+        "mapping_approver_not_proposer",
+    )
+    .await;
+    run(&application, row(2, "approved", "admin-b"))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn an_erasure_candidate_is_decided_once_with_a_reason_or_a_reference() {
+    if !admitted("an_erasure_candidate_is_decided_once_with_a_reason_or_a_reference") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let privacy = login_as(&postgres, &owner, "ferrotask_privacy").await;
+    refused_by(
+        &privacy,
+        "INSERT INTO erasure_candidate (ehr_index, existence, cdr_audit_reference) \
+         VALUES (decode(repeat('22', 32), 'hex'), 'unknown', 'audit-1')",
+        "erasure_candidate_deletion_only_when_deleted",
+    )
+    .await;
+    run(
+        &privacy,
+        "INSERT INTO erasure_candidate (ehr_index, existence, cdr_deleted_at, cdr_audit_reference) \
+         VALUES (decode(repeat('22', 32), 'hex'), 'deleted', now(), 'audit-1')",
+    )
+    .await
+    .unwrap();
+    refused_by(
+        &privacy,
+        "UPDATE erasure_candidate SET decision = 'dismissed', decided_by = 'dpo', decided_at = now()",
+        "erasure_candidate_dismissal_reason",
+    )
+    .await;
+    refused_by(
+        &privacy,
+        "UPDATE erasure_candidate SET decision = 'confirmed', decided_by = 'dpo', decided_at = now()",
+        "erasure_candidate_confirm_reference",
+    )
+    .await;
+    run(
+        &privacy,
+        "UPDATE erasure_candidate SET decision = 'confirmed', decided_by = 'dpo', decided_at = now(), \
+         confirm_reference = 'audit-1'",
+    )
+    .await
+    .unwrap();
+    refused_by(
+        &privacy,
+        "UPDATE erasure_candidate SET decision = 'dismissed', decided_by = 'dpo', decided_at = now(), \
+         reason = 'r', confirm_reference = NULL",
+        "erasure_candidate_decided_once",
+    )
+    .await;
+}

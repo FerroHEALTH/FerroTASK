@@ -1,0 +1,20 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The store against PostgreSQL 19 in a container pinned by digest, served
+//! over TLS 1.3 alone. Each case says it skipped and returns at once without
+//! `FERROTASK_E2E=1`.
+//!
+//! The modules carry `#[cfg(test)]`, which an integration test always has, so
+//! the test-scoped relaxations of `clippy.toml` reach their helpers too.
+
+#[cfg(test)]
+mod constraints;
+#[cfg(test)]
+mod migrate;
+#[cfg(test)]
+mod roles;
+#[cfg(test)]
+mod support;
+#[cfg(test)]
+mod transport;

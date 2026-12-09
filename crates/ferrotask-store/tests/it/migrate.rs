@@ -1,0 +1,78 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The migrations apply once under the advisory lock, and create the tables
+//! and roles of the store.
+
+use ferrotask_store::store::{MIGRATOR, ROLES, Store, migrate};
+use ferrotask_testkit::containers::postgres;
+
+use crate::support::{admitted, owner};
+
+/// The tables of docs/architecture.md section 8.1.
+const TABLES: [&str; 22] = [
+    "approval",
+    "artefact",
+    "automation_grant",
+    "commit_point",
+    "deployment",
+    "erasure_candidate",
+    "erasure_request",
+    "feed_position",
+    "halt",
+    "head_checkpoint",
+    "history",
+    "history_anchor",
+    "plan_instance",
+    "restore_epoch",
+    "subject_key",
+    "subscription",
+    "task_state",
+    "timer",
+    "user_mapping",
+    "worklist_item",
+    "worklist_priority",
+    "_sqlx_migrations",
+];
+
+#[tokio::test]
+async fn two_replicas_migrating_at_once_apply_each_migration_once() {
+    if !admitted("two_replicas_migrating_at_once_apply_each_migration_once") {
+        return;
+    }
+    let postgres = postgres().await.unwrap();
+    let (one, other) = (owner(&postgres), owner(&postgres));
+    let (first, second) = tokio::join!(migrate(&one), migrate(&other));
+    first.unwrap();
+    second.unwrap();
+    let store = Store::connect(&owner(&postgres), 1).await.unwrap();
+    let applied: i64 = sqlx::query_scalar("SELECT count(*) FROM _sqlx_migrations WHERE success")
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        i64::try_from(MIGRATOR.iter().count()).unwrap(),
+        applied,
+        "each migration is applied once"
+    );
+    // A later start finds nothing to apply.
+    migrate(&owner(&postgres)).await.unwrap();
+    let mut tables: Vec<String> = sqlx::query_scalar(
+        "SELECT tablename::text FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
+    )
+    .fetch_all(store.pool())
+    .await
+    .unwrap();
+    tables.sort();
+    let mut expected: Vec<String> = TABLES.iter().map(|table| (*table).to_owned()).collect();
+    expected.sort();
+    assert_eq!(expected, tables, "the tables of section 8.1 exist");
+    for role in ROLES {
+        let login: bool = sqlx::query_scalar("SELECT rolcanlogin FROM pg_roles WHERE rolname = $1")
+            .bind(role)
+            .fetch_one(store.pool())
+            .await
+            .unwrap();
+        assert!(!login, "{role} is a group role without a login");
+    }
+}
