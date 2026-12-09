@@ -153,15 +153,15 @@ async fn an_erasure_candidate_is_decided_once_with_a_reason_or_a_reference() {
     let privacy = login_as(&postgres, &owner, "ferrotask_privacy").await;
     refused_by(
         &privacy,
-        "INSERT INTO erasure_candidate (ehr_index, existence, cdr_audit_reference) \
-         VALUES (decode(repeat('22', 32), 'hex'), 'unknown', 'audit-1')",
+        "INSERT INTO erasure_candidate (ehr_index, lookup_key_id, ehr_index_algorithm, existence, cdr_audit_reference) \
+         VALUES (decode(repeat('22', 32), 'hex'), 'lookup-1', 'hmac-sha-256', 'unknown', 'audit-1')",
         "erasure_candidate_deletion_only_when_deleted",
     )
     .await;
     run(
         &privacy,
-        "INSERT INTO erasure_candidate (ehr_index, existence, cdr_deleted_at, cdr_audit_reference) \
-         VALUES (decode(repeat('22', 32), 'hex'), 'deleted', now(), 'audit-1')",
+        "INSERT INTO erasure_candidate (ehr_index, lookup_key_id, ehr_index_algorithm, existence, cdr_deleted_at, cdr_audit_reference) \
+         VALUES (decode(repeat('22', 32), 'hex'), 'lookup-1', 'hmac-sha-256', 'deleted', now(), 'audit-1')",
     )
     .await
     .unwrap();
@@ -206,7 +206,8 @@ async fn every_control_plane_change_names_its_journal_entry() {
     upload(&application).await;
     for statement in [
         "INSERT INTO halt (scope, halted, set_by, reason) VALUES ('global', true, 'operator', 'recall')",
-        "INSERT INTO erasure_request (ehr_index, origin) VALUES (decode(repeat('11', 32), 'hex'), 'privacy_request')",
+        "INSERT INTO erasure_request (ehr_index, lookup_key_id, ehr_index_algorithm, origin) \
+         VALUES (decode(repeat('11', 32), 'hex'), 'lookup-1', 'hmac-sha-256', 'privacy_request')",
     ] {
         let error = run(&application, statement).await.unwrap_err();
         assert_eq!(
@@ -217,7 +218,8 @@ async fn every_control_plane_change_names_its_journal_entry() {
     }
     run(
         &privacy,
-        "INSERT INTO erasure_candidate (ehr_index, existence) VALUES (decode(repeat('22', 32), 'hex'), 'unknown')",
+        "INSERT INTO erasure_candidate (ehr_index, lookup_key_id, ehr_index_algorithm, existence) \
+         VALUES (decode(repeat('22', 32), 'hex'), 'lookup-1', 'hmac-sha-256', 'unknown')",
     )
     .await
     .unwrap();
@@ -302,7 +304,7 @@ async fn the_sixth_review_tables_hold_their_rules() {
     run(
         &application,
         "UPDATE journal_head SET seq = 1, entry_hash = decode(repeat('ee', 32), 'hex'), \
-         cluster_system_identifier = 7, cluster_timeline = 1",
+         hash_algorithm = 'sha-256', cluster_system_identifier = 7, cluster_timeline = 1",
     )
     .await
     .unwrap();

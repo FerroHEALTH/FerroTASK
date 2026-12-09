@@ -6,12 +6,12 @@ publication.
 
 --- a/docs/GDL2.html
 +++ b/docs/GDL2.html
-@@ -1737,0 +1738,7 @@
+@@ -1738,0 +1739,7 @@
 +<tr>
 +<th class="tableblock halign-center valign-top"></th>
 +<td class="tableblock halign-left valign-top"><p class="tableblock">FIRED</p></td>
 +<td class="tableblock halign-left valign-top"><div class="content"><div class="paragraph">
-+<p>Rule-fired operator ('fired'). Its operand is the gt-code of a rule of the same guideline, and it is <code>True</code> when that rule fired earlier in the same execution of the guideline, <code>False</code> otherwise.</p>
++<p>Rule-fired operator ('fired'). Its operand is a <code>VARIABLE</code> whose <code><em>code</em></code> is the gt-code of a rule of the same guideline. It is <code>True</code> if and only if that rule fired earlier in the same execution of the guideline, and <code>False</code> otherwise, so a reference to the rule itself or to a rule that executes later is <code>False</code>.</p>
 +</div></div></td>
 +</tr>
 --- a/docs/UML/classes/operator_kind.adoc
@@ -20,4 +20,4 @@ publication.
 +
 +h|
 +|FIRED
-+a|Rule-fired operator ('fired'). Its operand is the gt-code of a rule of the same guideline, and it is `True` when that rule fired earlier in the same execution of the guideline, `False` otherwise.
++a|Rule-fired operator ('fired'). Its operand is a `VARIABLE` whose `_code_` is the gt-code of a rule of the same guideline. It is `True` if and only if that rule fired earlier in the same execution of the guideline, and `False` otherwise, so a reference to the rule itself or to a rule that executes later is `False`.

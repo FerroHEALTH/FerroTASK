@@ -25,6 +25,27 @@ ignore = [
   # of security/vex/rust-advisories.toml.
   # https://rustsec.org/advisories/RUSTSEC-2026-0440
   { id = "RUSTSEC-2026-0440", reason = "reached only through testcontainers in the ferrotask-testkit test harness, which no shipped artefact links" },
+  # 2026-12-09: rsa 0.9, the Marvin timing sidechannel; rsa 0.10 is fixed,
+  # but pgp 0.21.1, the line ferrohealth-openpgp-pq 0.1.0 names, requires
+  # ^0.9.10. Its OpenVEX statement is the RUSTSEC-2023-0071 entry of
+  # security/vex/rust-advisories.toml. DELETING EVENT: a pgp release on rsa
+  # 0.10 taken by ferrohealth-openpgp-pq.
+  # https://rustsec.org/advisories/RUSTSEC-2023-0071
+  { id = "RUSTSEC-2023-0071", reason = "reached only through pgp under the store's test signatures; FerroTASK signs with ML-DSA-65+Ed25519 alone" },
+  # 2026-12-09: crypto-bigint 0.5.5, timing variability in operations meant
+  # to be constant-time; only 0.7.6 and later are fixed and no release of pgp
+  # or cx448 leaves 0.5. Its OpenVEX statement is the RUSTSEC-2026-0387 entry
+  # of security/vex/rust-advisories.toml. DELETING EVENT: a pgp release on
+  # crypto-bigint 0.7.6 or later taken by ferrohealth-openpgp-pq.
+  # https://rustsec.org/advisories/RUSTSEC-2026-0387
+  { id = "RUSTSEC-2026-0387", reason = "reached only through pgp under the store's test signatures; no ECDSA or Ed448 key signs in FerroTASK" },
+  # 2026-12-09: curve25519-dalek 4.1.3, a wrong scalar multiplication in the
+  # AVX-512 backend; only 5.1.0 is fixed and pgp 0.21.1 requires ^4.1.3. Its
+  # OpenVEX statement is the RUSTSEC-2026-0620 entry of
+  # security/vex/rust-advisories.toml. DELETING EVENT: a pgp release on
+  # curve25519-dalek 5.1 taken by ferrohealth-openpgp-pq.
+  # https://rustsec.org/advisories/RUSTSEC-2026-0620
+  { id = "RUSTSEC-2026-0620", reason = "4.1.3 compiles its AVX-512 backend only on a nightly rustc, and every build uses the pinned stable toolchain" },
 ]
 
 [licenses]
@@ -68,9 +89,14 @@ exceptions = [
   { allow = ["BUSL-1.1"], crate = "ferrohealth-server" },
   { allow = ["BUSL-1.1"], crate = "ferrohealth-telemetry" },
   { allow = ["BUSL-1.1"], crate = "ferrohealth-health" },
+  # FerroSYS's RFC 9980 OpenPGP signatures (docs/architecture.md section 26).
+  { allow = ["BUSL-1.1"], crate = "ferrohealth-openpgp-pq" },
   # FerroBRIDGE's FHIR terminology client, the terminology port's adapter
   # (docs/architecture.md section 24.4).
   { allow = ["BUSL-1.1"], crate = "ferrobridge-term" },
+  # FerroBRIDGE's FHIRPath crate, taken for its UCUM conversion
+  # (docs/architecture.md section 6.6).
+  { allow = ["BUSL-1.1"], crate = "ferrobridge-fhirpath" },
   # The test support, never published (docs/architecture.md section 15).
   { allow = ["BUSL-1.1"], crate = "ferrotask-testkit" },
 ]

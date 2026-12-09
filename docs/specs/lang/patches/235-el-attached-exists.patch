@@ -1,0 +1,37 @@
+Issue: #235
+Attribution: the text is (c) openEHR Foundation, licensed under CC BY-ND 3.0
+(https://creativecommons.org/licenses/by-nd/3.0/). This patch is a FerroTASK
+correction applied only to an unpublished build copy; it is not an openEHR
+publication.
+
+--- a/docs/EL.html
++++ b/docs/EL.html
+@@ -84 +84 @@
+-<li><a href="#_attached_predicate">4.5.1. Attached() Predicate</a></li>
++<li><a href="#_attached_predicate">4.5.1. Attached Predicate</a></li>
+@@ -1279 +1279 @@
+-<h4 id="_attached_predicate"><a class="anchor" href="#_attached_predicate"></a>4.5.1. Attached() Predicate</h4>
++<h4 id="_attached_predicate"><a class="anchor" href="#_attached_predicate"></a>4.5.1. Attached Predicate</h4>
+@@ -1281 +1281 @@
+-<p>The <code>attached()</code> predicate is the EL equivalent of the expressions such as <code>someVar == null</code> (C, C++, C#, Java), <code>some_var is None</code> (Python) and similar. In EL, a reference is understood as being <em>attached</em> (or not) to a value. Attached status is therefore tested using <code>attached (ref)</code>, and may be applied to any target of a <a href="https://specifications.openehr.org/releases/LANG/development/bmm.html#_expressions" target="_blank" rel="noopener">BMM <code>EL_INSTANCE_REF</code></a>, which includes references to variables, properties, constants, functions and tuples.</p>
++<p>The <code>∃</code> predicate (<code>there_exists</code> in words) is the EL equivalent of the expressions such as <code>someVar == null</code> (C, C++, C#, Java), <code>some_var is None</code> (Python) and similar. In EL, a reference is understood as being <em>attached</em> (or not) to a value. Attached status is therefore tested using <code>∃ ref</code>, and may be applied to any target of a <a href="https://specifications.openehr.org/releases/LANG/development/bmm.html#_expressions" target="_blank" rel="noopener">BMM <code>EL_INSTANCE_REF</code></a>, which includes references to variables, properties, constants, functions and tuples.</p>
+@@ -1284 +1284 @@
+-<p><code>Attached()</code> returns a Boolean value, and thus may be negated, to form expressions such as:</p>
++<p><code>∃ ref</code> returns a Boolean value, and thus may be negated, to form expressions such as:</p>
+@@ -1288 +1288 @@
+-<pre class="pygments highlight"><code data-lang="kotlin"><span></span><span class="tok-w">    </span><span class="tok-n">not</span><span class="tok-w"> </span><span class="tok-n">attached</span><span class="tok-w"> </span><span class="tok-p">(</span><span class="tok-n">test_result</span><span class="tok-p">)</span><span class="tok-w"> </span><span class="tok-n">or</span><span class="tok-w"> </span><span class="tok-k">else</span><span class="tok-w"> </span><span class="tok-n">test_result</span><span class="tok-p">.</span><span class="tok-na">data</span><span class="tok-p">.</span><span class="tok-na">events</span><span class="tok-o">[</span><span class="tok-m">1</span><span class="tok-o">]</span><span class="tok-p">.</span><span class="tok-na">data</span><span class="tok-p">.</span><span class="tok-na">value</span><span class="tok-w"> </span><span class="tok-o">&gt;</span><span class="tok-w"> </span><span class="tok-m">6.5</span></code></pre>
++<pre class="pygments highlight"><code data-lang="kotlin"><span></span>    not ∃ test_result or else test_result.data.events[1].data.value &gt; 6.5</code></pre>
+--- a/docs/EL/master04-terminal_entities.adoc
++++ b/docs/EL/master04-terminal_entities.adoc
+@@ -266 +266 @@
+-=== Attached() Predicate
++=== Attached Predicate
+@@ -268 +268 @@
+-The `attached()` predicate is the EL equivalent of the expressions such as `someVar == null` (C, C++, C#, Java), `some_var is None` (Python) and similar. In EL, a reference is understood as being _attached_ (or not) to a value. Attached status is therefore tested using `attached (ref)`, and may be applied to any target of a {openehr_bmm}#_expressions[BMM `EL_INSTANCE_REF`^], which includes references to variables, properties, constants, functions and tuples.
++The `∃` predicate (`there_exists` in words) is the EL equivalent of the expressions such as `someVar == null` (C, C++, C#, Java), `some_var is None` (Python) and similar. In EL, a reference is understood as being _attached_ (or not) to a value. Attached status is therefore tested using `∃ ref`, and may be applied to any target of a {openehr_bmm}#_expressions[BMM `EL_INSTANCE_REF`^], which includes references to variables, properties, constants, functions and tuples.
+@@ -270 +270 @@
+-`Attached()` returns a Boolean value, and thus may be negated, to form expressions such as:
++`∃ ref` returns a Boolean value, and thus may be negated, to form expressions such as:
+@@ -274 +274 @@
+-    not attached (test_result) or else test_result.data.events[1].data.value > 6.5
++    not ∃ test_result or else test_result.data.events[1].data.value > 6.5

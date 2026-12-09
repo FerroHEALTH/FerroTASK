@@ -3,7 +3,7 @@
 
 ---
 name: ferrotask-owner-decisions
-description: FerroTASK owner decisions 1 to 15 of 2026-12-09 plus the reuse, fork and review rules: generic engine, no AI, hosting, licence, examples, console without patient data, the full automation policy, spec defects implemented properly, no consultation reply, spec patches in our own repo, errata issues as the one record, no fork before the TP licence outcome, architecture review per milestone, reuse family crates
+description: FerroTASK owner decisions 1 to 17 of 2026-12-09 plus the reuse, fork and review rules: generic engine, no AI, hosting, licence, examples, console without patient data, the full automation policy, spec defects implemented properly, no consultation reply, spec patches in our own repo, errata issues as the one record, dynamic runtime settings, no fork before the TP licence outcome, architecture review per milestone, reuse family crates, post-quantum safe from the start
 metadata:
   type: project
 ---
@@ -47,3 +47,20 @@ Owner, 2026-12-09, on the FerroTASK regulatory study:
 - Code stays BUSL-1.1, and examples are for development and tests only (decision 7).
 
 **Issues are the record (owner, 2026-12-09, decision 15):** GitHub issues are the one record of every spec defect, silence and FerroTASK decision. `docs/profile/errata.yaml`, its schema, `docs/profile/profile.md` and their generator are deleted, because markdown and YAML records go stale fast; issue #42 closed as superseded. Every such issue carries the `errata` label, and its body holds the corpus and pin, section, kind, the defect in our words, FerroTASK's behaviour, the tests or pending implementing issue and the patch under an "Errata record" heading. The label's issue list is the implementation profile. A spec patch is named by its issue, `docs/specs/<corpus>/patches/<issue>-<slug>.patch`, with `Issue: #<issue>` in its header and no errata id; patches apply in issue-number order. Code cites the issue (`// NOTE: FerroTASK #N …`). `scripts/checks/errata.sh` holds each patch to its issue and to the pinned text.
+
+**Dynamic settings (owner, 2026-12-09, decision 16):** FerroTASK's settings are dynamic, so it never repeats the family products' constant breaking changes to the TOML file with each release (`docs/architecture.md` section 25.11).
+- The TOML file holds bootstrap only: what a process needs before it reaches its store and admits its first operator (profile, server and TLS, telemetry, store URLs, the journal sink, `[keys]`, `[credentials]`, `[auth]` with the administrator claim, the usage report). It keeps `deny_unknown_fields` and holds every secret; no secret ever enters the store.
+- Every operational setting is a runtime setting in the store's `setting` table: read by every replica, changed through the REST and operator APIs and the console, validated on write against a typed, versioned schema (`422` with every field path before storing), journalled through the outbox, effective without a restart.
+- A schema change is a migration of the stored settings run by `ferrotask migrate`, never a TOML key rename; no release note asks an operator to rewrite a file for an operational setting.
+- Rights by class: operational by one administrator; security by a second administrator; clinical safety by a clinical approver or a second administrator (A2b on needs a clinical approver); privacy by the privacy officer; a change in the safe direction by one person at once. Every step in the access record.
+- A fresh deployment starts on safe defaults: A2b off, no trusted CDS client (so no cards), no CDR or terminology server, until an operator sets them.
+
+**How to apply:** never add an operational key to the TOML file; add a field to a settings group's schema with its migration, its validation, its rights class and its default.
+
+**Post-quantum safe from the start (owner, 2026-12-09, decision 17):** FerroTASK is post-quantum safe from the start, the same way the family already is, reusing the family's choices and crates and duplicating nothing (`docs/architecture.md` section 26):
+- Every TLS connection is TLS 1.3 and offers X25519MLKEM768 first (RFC 10024) through `ferrohealth-server` and rustls's `prefer-post-quantum` provider; a PostgreSQL server agrees on it only once its `ssl_groups` lists it.
+- FerroTASK's anchors, checkpoints, restore epochs, lost-instance records, journal entries and fork records are OpenPGP v6 signatures by ML-DSA-65+Ed25519 (RFC 9980 algorithm ID 30) through `ferrohealth-openpgp-pq`; a classical key stops the start.
+- Its user assertions and client assertions are ML-DSA-65 JWS (RFC 9964) through `ferrohealth-smart`, which has no composite JOSE algorithm; access tokens verify with ML-DSA alone by default; CDS client JWTs verify with ES384, RS384 or ML-DSA, since CDS Hooks 2.0.1 recommends the first two and closes no list.
+- AES-256-GCM, HMAC-SHA-256 with 256-bit keys and SHA-256 stay (NIST IR 8547 §4.1.3), and every signature, digest, chain hash and sealed value names its algorithm, so a later change needs no data migration.
+
+**How to apply:** never add an Ed25519-only, RSA or ECDSA signature of FerroTASK's own, a TLS library other than rustls over aws-lc-rs, or a FerroTASK cryptography crate; a family crate that lacks a post-quantum piece gets an issue on its repository. Related: [[no-half-solutions]].

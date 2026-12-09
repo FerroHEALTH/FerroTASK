@@ -119,6 +119,7 @@ value of a Pin cell against each file the row's "Repeated in" cell names.
 | openEHR RM | `1.1.0`, the `v1_1` module of `openehr-rm` | the RM TP's examples and GDL2's bindings name | `docs/architecture.md` |
 | openEHR AQL | `Release-1.1.0`, `openEHR/specifications-QUERY` at `b03c48000d17eeae1e4f8868bfba3dfb59df8b3f`; STABLE | the query language of input bindings and stored queries, read through `openehr-query` | `docs/architecture.md` |
 | HL7 CDS Hooks | `2.0.1` (STU 2 Release 2), <https://cds-hooks.hl7.org/2.0.1/> | the decision-time integration an EPD speaks | `docs/architecture.md` |
+| HL7 FHIR terminology | `R4`, the terminology module | the version every terminology query of section 5.4 speaks, through `ferrobridge-term` | `docs/architecture.md` |
 | SMART App Launch | `2.x`, through `ferrohealth-smart` | the family's resource-server crate | `docs/architecture.md` |
 | PostgreSQL | `19` | the family's database line | `docs/architecture.md` |
 
@@ -129,7 +130,7 @@ newest release on crates.io on 2026-12-09, the day the row was added. A
 crate is pinned here before the issue that adds it as a dependency, and that
 issue moves the row to the release of its day. Once the root `Cargo.toml`
 exists, `scripts/checks/versions.sh` fails a dependency line that names a
-crate of this table with another version. `ferrohealth-ui` is pinned exactly.
+crate of this table with another version. `ferrohealth-ui` and `ferrohealth-openpgp-pq` are pinned exactly.
 
 | Crate | Pin | Home |
 |---|---|---|
@@ -151,6 +152,7 @@ crate of this table with another version. `ferrohealth-ui` is pinned exactly.
 | `ferrohealth-server` | `0.16.3` | FerroSYS |
 | `ferrohealth-usage-report` | `0.8.0` | FerroSYS |
 | `ferrohealth-perf` | `0.29.0` | FerroSYS |
+| `ferrohealth-openpgp-pq` | `=0.1.0` | FerroSYS |
 | `ferrohealth-smart` | `0.41.3` | FerroSMART |
 | `ferrohealth-session` | `0.39.0` | FerroSMART |
 | `ferrohealth-ui` | `=0.6.11` | FerroUI |
@@ -158,3 +160,4 @@ crate of this table with another version. `ferrohealth-ui` is pinned exactly.
 | `ihe-atna` | `0.45.0` | FerroAUDIT |
 | `fhir-types` | `0.9.0` | FerroBRIDGE |
 | `ferrobridge-term` | `0.34.1` | FerroBRIDGE |
+| `ferrobridge-fhirpath` | `0.11.0` | FerroBRIDGE |
