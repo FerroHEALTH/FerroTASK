@@ -37,7 +37,11 @@ Actions Security Cheat Sheet, SLSA v1.0, OpenSSF Scorecard, and Sigstore.
   without `--all-features`), `nextest` (`cargo nextest run --workspace
   --locked`, with and without `--all-features`, and `cargo test --doc`),
   `rustdoc` (`RUSTDOCFLAGS=-D warnings`) and `cargo-deny` run when it
-  reaches one, all needed by `conclusion`. A push to `main`, a merge group
+  reaches one, all needed by `conclusion`. `e2e` runs the container suites
+  of the testkit, the store and the server with `FERROTASK_E2E=1` against
+  the images `docs/VERSIONS.md` pins by digest, when the change reaches one
+  of those packages (`affected.sh`'s `e2e_packages`), and never in a merge
+  group, which the pull request already proved. A push to `main`, a merge group
   and a dispatch run every lane over every package, clippy included (owner
   decision, 2026-12-09). The cargo tools are pinned in `docs/VERSIONS.md`.
 - `.github/workflows/codeql.yml`: CodeQL over the `actions` and `rust`

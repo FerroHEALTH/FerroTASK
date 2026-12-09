@@ -155,7 +155,7 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   (`github-actions` and `cargo`), `actionlint.yaml`, `zizmor.yml`, the
   `setup-rust` action and five workflows. `ci.yml` runs the workflow, shell
   and guard tier (the `lint`, `guards` and `changelog-guard` jobs) and the
-  Rust tier (`detect`, `rustfmt`, `clippy`, `nextest`, `rustdoc`,
+  Rust tier (`detect`, `rustfmt`, `clippy`, `nextest`, `e2e`, `rustdoc`,
   `cargo-deny`), and its `conclusion` job is the single required check on
   `main`; `pr-guards.yml` re-runs the changelog guard when its escape label
   changes; `codeql.yml` analyses the `actions` and `rust` languages;
