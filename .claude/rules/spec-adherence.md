@@ -1,0 +1,72 @@
+<!-- SPDX-FileCopyrightText: Cadasto B.V. -->
+<!-- SPDX-License-Identifier: BUSL-1.1 -->
+
+# Spec adherence (the published specifications are the oracle)
+
+FerroTASK answers to these sources, never to memory and never to how another
+implementation behaves. Each will be vendored under `docs/specs/` at the
+version `docs/VERSIONS.md` pins, once the architecture research settles the
+pins, and every spec-facing decision cites them section by section. Until a
+corpus is vendored, read and cite the published page, naming its release or
+the development branch:
+
+1. **openEHR Process (PROC)**: the
+   [Task Planning](https://specifications.openehr.org/releases/PROC/development/task_planning.html)
+   specification (the plan, its tasks, their lifecycle and the work plan
+   that runs them), the
+   [Task Planning Visual Modelling Language](https://specifications.openehr.org/releases/PROC/development/tp_vml.html)
+   and the
+   [Decision Language](https://specifications.openehr.org/releases/PROC/development/decision_language.html)
+   for the rules inside a plan.
+2. **openEHR Clinical Decision Support (CDS)**:
+   [GDL2](https://specifications.openehr.org/releases/CDS/development/GDL2.html),
+   the Guideline Definition Language, for guidelines and their rules.
+3. **openEHR ITS-REST 1.1.0** and **AQL** (the QUERY component): the wire
+   FerroTASK reads the patient's data over and commits its results through,
+   as a client of the CDR.
+4. **The openEHR Reference Model and Archetype Model** (RM, AM, BASE), for the
+   data a plan or a guideline reads by archetype and template path, through
+   the published `openehr-*` crates.
+5. **The docs.rs pages of the pinned crates**, the Rust book and reference,
+   for every question about the tools.
+
+## The Task Planning licence
+
+The Task Planning specifications are published under CC BY-ND 3.0, like
+every openEHR specification. The Process component's Release-1.7.0
+documents are RETIRED, its development line is PAUSED ("not recommended for
+new implementations"), and the normative text is unchanged since
+Release-1.6.0; the architecture of record says which text FerroTASK
+implements and why. Implementing the text is permitted, publishing a
+modified copy is not: a vendored copy is verbatim (`vendored-inputs.md`),
+and a correction FerroTASK needs is an `upstream-report` issue, never an
+edited copy. The Specifications Editorial Committee asked the Foundation
+Board to move Task Planning to CC0; the README's Specification status
+section records the decision once it is published.
+
+## Hard rules
+
+- **Read the governing section before implementing or reviewing** a plan
+  element, a task state, a rule, a guideline construct or a CDR exchange,
+  and cite it (document and section) in the `// NOTE:` or the pull request.
+- **NEVER LAX. Strictness is a hard rule.** FerroTASK accepts exactly what the
+  governing specification admits. Everything a specification refuses, we
+  refuse, and every refusal is an asserted negative test, so a silently
+  loosened check is a failing build rather than quiet drift. A tolerance
+  outside the specification is recorded on the tracker with the owner's
+  decision, flagged "no specification governs this: our own design", and
+  never widened without a new decision.
+- **Cite only durable references**: the sources above or official external
+  documentation. Never cite an internal markdown file as a design authority.
+  Where no specification governs a decision (the store, the process model,
+  the scheduling, the configuration), flag it: "no specification governs
+  this: our own design".
+- **Other implementations are prior art**, never the oracle. Where an
+  existing GDL2 or Task Planning tool and a specification disagree, the
+  specification wins, and the difference is settled on the tracker, never by
+  editing a test.
+- **Never claim a property no test or citation shows.**
+- **A defect in a published specification is recorded as an
+  `upstream-report` issue**, with what the specification says, what this
+  implementation does and the resolution an upstream would need. The issue
+  is the record and stays here.

@@ -1,0 +1,242 @@
+<!-- SPDX-FileCopyrightText: Cadasto B.V. -->
+<!-- SPDX-License-Identifier: BUSL-1.1 -->
+
+# CLAUDE.md
+
+**FerroTASK** is the FerroHEALTH family's task planning and decision support
+server for openEHR, in pure Rust. It is planned to execute task plans written
+to the openEHR Task Planning specification (the PROC component), evaluate the
+rules in them with the Decision Language, and evaluate guidelines written in
+GDL2 (the CDS component). Both read the patient's data by archetype and
+template path, so FerroTASK reads from and commits to an openEHR CDR over the
+ITS-REST API and holds no clinical record of its own. A server-drawn viewer
+on FerroUI is planned beside the server. Every other product reaches it, and
+it reaches every other product, only over a published protocol
+(`.claude/memory/family-architecture.md`).
+
+FerroTASK in prose, `ferrotask` in identifiers. Its site is `ferrotask.eu`.
+
+## Status: the design phase
+
+FerroTASK is in its design phase. The repository holds the licence, the
+brand, the tracker, this working discipline and the CI tier that needs no
+Rust. There is no Cargo workspace and no code.
+
+- **`docs/architecture.md` is the output of the architecture research
+  issue.** It does not exist until that research closes. It will record the
+  decisions with their ground: which Task Planning text FerroTASK
+  implements and why, the pins, the process model, where plan and task
+  state live, the evaluation of the Decision Language and GDL2, the CDR
+  client, the viewer, and the release. Where a specification is silent, the
+  document names the decision as FerroTASK's own; keep that labelling in
+  code and docs.
+- **Nothing is scaffolded before its issues are filed.** The workspace, each
+  crate and each lane lands through its own issue, after the architecture of
+  record says where it goes (`.claude/memory/owner-work-style.md`).
+- **The Task Planning specifications are not a live standard.** PROC
+  Release-1.7.0 is RETIRED, the development line is PAUSED ("not
+  recommended for new implementations"), and the normative text is
+  unchanged since Release-1.6.0. They are CC BY-ND 3.0 like every openEHR
+  specification: implementing them is permitted, publishing a modified copy
+  of the text is not. The README's Specification status section tracks the
+  licensing decision (`.claude/rules/spec-adherence.md`).
+
+The build order is the milestones. v0.0.1 is the foundation: this
+discipline, CI without Rust, and the root README.
+
+## Repo map
+
+- `README.md` and the community set: `CONTRIBUTING.md`, `SECURITY.md`,
+  `SUPPORT.md`, `CODE_OF_CONDUCT.md`, `GOVERNANCE.md`, `MAINTAINERS.md`,
+  with `LICENSE` and `NOTICE`.
+- `assets/brand/`: the icon and `tokens.css` (emerald), part of the Licensed
+  Work; the lockups follow with the brand set.
+- `CHANGELOG.md` and `changelog.d/`: Keep a Changelog 1.1.0, fed by
+  fragments (`changelog.d/README.md`, `.claude/rules/changelog.md`).
+- `docs/VERSIONS.md`: the pin matrix, the single source of truth for every
+  version pin, held by `scripts/checks/versions.sh`.
+- `scripts/gh/`: the tracker helpers. `fields.sh` (type, priority, effort,
+  and `new` to file an issue with all three), `rel.sh` (sub-issue and
+  dependency edges), `labels.sh` (the label set) and `project.sh` (a stub:
+  there is no roadmap board).
+- `scripts/checks/`: the guards that need no Rust, each with `--self-test`:
+  `comment-style.sh`, `conflict-markers.sh`, `changelog-guard.sh`,
+  `changelog-structure.sh`, `changelog-security.sh`,
+  `changelog-released.sh`, `todo-issues.sh`, `versions.sh` (the pin matrix
+  and the SPDX header of every first-party file), `writing-style.sh` and
+  `bash-compat.sh`. `scripts/release/changelog.sh` checks and assembles the
+  fragments; `scripts/lib/guard-args.sh` is the guards' shared argument
+  reader.
+- `.github/`: the issue templates and the pull request template.
+- `.claude/`: the working discipline (below).
+
+## Issue workflow (the loop)
+
+The tracker is GitHub Issues; the open issue list is the worklist
+(`.claude/rules/issue-workflow.md`). Type, priority and effort are GitHub's
+native issue type and the organisation's `Priority` and `Effort` fields, set
+with `scripts/gh/fields.sh`; every issue is filed with `scripts/gh/fields.sh
+new`. A Task carries exactly one work-kind label, and domain labels
+(`spec:PROC`, `spec:CDS`, `spec:openEHR`, `research`) are added as needed.
+Read an issue with `gh issue view <n> --json title,body,comments`, never
+`--comments`. Milestones are releases, stepping by 0.0.x. Native sub-issue
+and dependency edges are set only with `scripts/gh/rel.sh`
+(`.claude/rules/issue-relationships.md`). There is no roadmap board
+(`.claude/rules/project-board.md`). A PR declares `Closes #N`, one keyword
+per issue, and is armed with `gh pr merge <n> --auto`. New work found en
+route is filed and fixed before the next unit starts.
+
+## Model orchestration (workflows and subagents)
+
+**When the session runs on Fable 5 (effort `high`), Fable is the orchestrator,
+not the implementer.** Fable plans, coordinates, reviews, and does the taste-
+and intelligence-heavy work itself; it fans implementation out to subagents
+via the `Agent` tool (`model: 'opus'`, the newest Opus; the
+`.claude/agents/*` definitions with `model: opus` pick it up), never a
+`Workflow`, whose agents cannot be messaged (owner 2026-11-01). Every
+subagent runs on Opus, research and review included; never pass `fable` to
+`Agent` (owner 2026-10-30). The main loop does not auto-delegate, so this
+section is the standing instruction that it should.
+
+| model     | cost | intelligence | taste |
+|-----------|------|--------------|-------|
+| fable-5   | 2    | 9            | 9     |
+| opus-5    | 4    | 8            | 8     |
+
+Only these two models are used. Sonnet and Haiku are not used in this
+project; never pass them to `Agent` or `Workflow`.
+
+- **Orchestrator (Fable 5, high):** owns the issue loop, the architecture
+  research and its decisions, spec-conformance judgement, and the hard
+  bespoke logic (the task lifecycle, the evaluation semantics of the
+  Decision Language and GDL2, the commit of results to the CDR).
+- **Delegate to Opus 5 subagents:** bulk implementation on a clear spec,
+  file-heavy investigation and codebase analysis. Up to 10 implementation
+  workers at once across the family (owner cap since 2026-11-03). Prefer one
+  worker with the full spec over splitting a coherent task. Tell workers not
+  to spawn their own subagents, to write scratch files only under their own
+  scratchpad subfolder, and never to wait with a self-matching `pgrep -f`.
+- **Reviews:** spec questions go to `spec-researcher`; bounded
+  implementation to `implementer`. Both are handed the governing spec
+  sections in the prompt.
+
+Discipline is unchanged for subagents: they obey the hard rules below.
+
+## IMPORTANT hard rules
+
+- **Family rules carried in `.claude/memory/` (index `MEMORY.md`).** A removal
+  aid lives exactly one release and the next release deletes it fully; no
+  legacy support is ever kept (owner hard rule 2026-11-09,
+  `no-compat-shims.md`). Build the proper solution even when it breaks an API
+  and moves the minor version (owner 2026-11-08, `no-half-solutions.md`). A
+  production value map goes only through the terminology server, never an
+  embedded copy (owner 2026-11-09, `terminology-via-server.md`). Where the
+  EHDS Regulation conflicts with an openEHR or other standard's text, the
+  Regulation wins (owner 2026-11-09, `ehds-above-openehr.md`). A family-wide
+  rule lands in every family repository, this one included
+  (`family-memories-every-repo.md`).
+- **The specification text is the oracle**: openEHR PROC (Task Planning,
+  the Task Planning Visual Modelling Language, the Decision Language), CDS
+  (GDL2), ITS-REST and AQL, and the openEHR reference and archetype models.
+  Read the governing section before implementing or reviewing, and cite it
+  in every `// NOTE:`; never resolve a question from memory or from another
+  implementation. Where none governs a decision, say so: "no specification
+  governs this: our own design" (`.claude/rules/spec-adherence.md`).
+- **No clinical data leaks**: no clinical value, identifier, token or
+  password in a log line, a `Debug` rendering or an error message. No
+  patient data in a fixture, ever.
+- **Never send the user's email address to any service**, a `User-Agent`
+  header included.
+- **Never hand-edit a `// @generated` file**, here or in a dependency.
+- **Comments follow RFC 505 and RFC 1574 with hard budgets**: line comments
+  only, `// TODO(#NNNN):` naming its issue, `// NOTE:` as a citation and one
+  sentence (`.claude/rules/comments.md`, enforced by
+  `scripts/checks/comment-style.sh`).
+- **Prose follows `.claude/rules/writing-style.md`**: no em dashes, no "not
+  X but Y", no decorative triads, no filler buzzwords
+  (`scripts/checks/writing-style.sh` catches the mechanical half).
+- **Branches use conventional types** (`feat/`, `fix/`, `chore/`, `docs/`,
+  `refactor/`, `perf/`, `test/`, `ci/`, `build/`, `release/`) as
+  `<type>/<kebab-case-slug>`, in a worktree under `.claude/worktrees/`. Every
+  commit is signed; `main` takes changes only through squash-merged pull
+  requests. Never force-push `main`, never merge with `--admin`.
+- **NEVER add AI or Claude attribution** to a commit, PR, issue, comment, or
+  code comment: no `Co-Authored-By`, no "Generated with", no emoji footer,
+  ever. A `PreToolUse` hook blocks a commit or PR command carrying one.
+- **Keep the changelog.** `CHANGELOG.md` follows Keep a Changelog 1.1.0:
+  every change with user-visible effect adds one fragment,
+  `changelog.d/<issue>-<kebab-slug>.<section>.md`, in the same PR and never
+  edits `[Unreleased]`; the release cut assembles the fragments
+  (`changelog.d/README.md`, `.claude/rules/changelog.md`,
+  `scripts/checks/changelog-guard.sh`).
+- **The README says what is built and what is planned.** Until the book
+  exists, a change that builds a planned item updates the README in the
+  same PR, and nothing unbuilt is described as existing.
+- **Never weaken, skip, or delete a test** to make a build pass
+  (`.claude/rules/testing.md`).
+- **Record progress on the tracker and commit before ending a session.**
+- **Remove a worktree once its PR merges.**
+
+## Licence
+
+The project's own code and text are under the **Business Source License 1.1**
+(`LICENSE`, `NOTICE`), Licensor Cadasto B.V. (info@cadasto.com), Change
+License Apache 2.0 four years after each version. Cadasto B.V. handles the
+business side, the commercial licence included; the maintainer handles the
+technical side. Every first-party file carries
+`SPDX-FileCopyrightText: Cadasto B.V.` and `SPDX-License-Identifier: BUSL-1.1`
+in its header, held by `scripts/checks/versions.sh`. A contribution is
+licensed under the same terms (CONTRIBUTING.md § Licensing of
+contributions), accepted by opening the pull request. Vendored
+specifications keep their upstream terms, recorded in a `PROVENANCE.md`
+beside each tree (`.claude/memory/license-busl.md`).
+
+## Working discipline (`.claude/`)
+
+- Rules: `writing-style` (copied verbatim from the family), `comments`,
+  `reliability`, `rust-style`, `testing` (standing for the first Rust
+  file), `spec-adherence`, `vendored-inputs`, `changelog`,
+  `issue-workflow`, `issue-relationships`, `project-board`. The rules for
+  CI, code generation, crate publishing, the book and the viewer join with
+  their lanes.
+- Agents: `spec-researcher`, `implementer` (both on Opus 5).
+- Skills: `/spec-lookup`, `/next-task`, `/phase-done`, `/phase-status`.
+- Hooks: `no_attribution_guard.sh`, `block_dangerous.sh` (with
+  `--self-test`), `conflict_markers_guard.sh`, `docs_style.sh` (the
+  writing-style guard over an edited page of the published prose),
+  `session_start_issues.sh`. `rust_fmt_clippy.sh` joins with the workspace.
+- Memory: `.claude/memory/MEMORY.md` is the index; every learning is a
+  tracked file there.
+
+## Sibling projects
+
+All under FerroHEALTH, read-only prior art from here: read their code, rules
+and history freely, and change them only in their own checkout, branch and
+pull request under their own `CLAUDE.md`
+(`.claude/memory/sibling-projects.md`).
+
+- **FerroEHR** (`../FerroEHR`): the openEHR CDR, the reference CDR FerroTASK
+  will read from and commit to over ITS-REST, never a compile-time
+  dependency; it publishes the `openehr-*` crates.
+- **FerroBRIDGE** (`../FerroBRIDGE`), **FerroFED** (`../FerroFED`),
+  **FerroPIX** (`../FerroPIX`) and **FerroTERM** (`../FerroTERM`): the other
+  products. FerroPIX and FerroBRIDGE are the models for this repository's
+  setup.
+- **FerroSMART** (`../FerroSMART`): the SMART App Launch 2.x authorization
+  server and the `ferrohealth-smart`, `-authz` and `-session` crates.
+- **FerroSYS**, **FerroAUDIT** and **FerroUI** (`../FerroUI`): the shared
+  crates for system plumbing, audit, and the server-drawn console
+  components the viewer will use.
+- **FerroHEALTH** (`../FerroHEALTH`): the family site and book.
+
+## References
+
+- openEHR Task Planning:
+  <https://specifications.openehr.org/releases/PROC/development/task_planning.html>
+- openEHR Decision Language:
+  <https://specifications.openehr.org/releases/PROC/development/decision_language.html>
+- openEHR GDL2:
+  <https://specifications.openehr.org/releases/CDS/development/GDL2.html>
+- openEHR ITS-REST 1.1.0:
+  <https://specifications.openehr.org/releases/ITS-REST/Release-1.1.0/>
+- The tracker: `gh issue list --state open`.
