@@ -56,8 +56,10 @@ FerroTASK reads from and commits to an openEHR CDR and holds no clinical
 record of its own.
 
 FerroTASK is being designed. This repository holds its licence, its brand,
-its tracker, the specification texts it implements and an empty Cargo
-workspace with the family lint set, and no engine code or release yet.
+its tracker, the specification texts it implements, and a Cargo workspace
+with the family lint set and the execution store's PostgreSQL schema
+(tables, database roles and verified TLS 1.3), and no engine code or
+release yet.
 Everything below that
 describes the server is planned, and the tracker records each decision as
 it is made.
