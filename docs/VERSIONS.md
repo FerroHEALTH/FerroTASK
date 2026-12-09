@@ -26,6 +26,20 @@ architecture study.
 | Minimum supported Rust version | `1.98` | `Cargo.toml` `[workspace.package] rust-version`, once the workspace lands |
 | Edition | `2024` | `Cargo.toml` `[workspace.package] edition`, `rustfmt.toml`, once the workspace lands |
 
+## CI tools
+
+The linters the `lint` job of `.github/workflows/ci.yml` installs or runs.
+actionlint runs from its official image, pinned by tag and digest; zizmor
+and shellcheck come through `taiki-e/install-action`, which checks each
+download against its manifest. The workflow actions themselves are pinned by
+commit digest in each workflow and moved by Dependabot.
+
+| Item | Pin | Repeated in |
+|---|---|---|
+| actionlint | `1.7.12` | `.github/workflows/ci.yml` |
+| shellcheck | `0.11.0` | `.github/workflows/ci.yml` |
+| zizmor | `1.33.1` | `.github/workflows/ci.yml` |
+
 ## Specification corpora
 
 None is vendored yet. The architecture research decides which openEHR texts

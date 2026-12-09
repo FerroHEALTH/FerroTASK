@@ -67,7 +67,13 @@ discipline, CI without Rust, and the root README.
   `bash-compat.sh`. `scripts/release/changelog.sh` checks and assembles the
   fragments; `scripts/lib/guard-args.sh` is the guards' shared argument
   reader.
-- `.github/`: the issue templates and the pull request template.
+- `.github/`: the issue templates, the pull request template, Dependabot
+  (`github-actions`), `actionlint.yaml`, `zizmor.yml` and four workflows.
+  `ci.yml` runs the workflow, shell and guard tier (the `lint`, `guards`
+  and `changelog-guard` jobs), and its `conclusion` job is the single
+  required check on `main`; `pr-guards.yml` re-runs the changelog guard when
+  its escape label changes; `codeql.yml` analyses the `actions` language;
+  `scorecard.yml` runs OpenSSF Scorecard (`.claude/rules/ci-cd.md`).
 - `.claude/`: the working discipline (below).
 
 ## Issue workflow (the loop)
@@ -196,9 +202,9 @@ beside each tree (`.claude/memory/license-busl.md`).
 - Rules: `writing-style` (copied verbatim from the family), `comments`,
   `reliability`, `rust-style`, `testing` (standing for the first Rust
   file), `spec-adherence`, `vendored-inputs`, `changelog`,
-  `issue-workflow`, `issue-relationships`, `project-board`. The rules for
-  CI, code generation, crate publishing, the book and the viewer join with
-  their lanes.
+  `issue-workflow`, `issue-relationships`, `project-board`, `ci-cd`. The
+  rules for code generation, crate publishing, the book and the viewer join
+  with their lanes.
 - Agents: `spec-researcher`, `implementer` (both on Opus 5).
 - Skills: `/spec-lookup`, `/next-task`, `/phase-done`, `/phase-status`.
 - Hooks: `no_attribution_guard.sh`, `block_dangerous.sh` (with
