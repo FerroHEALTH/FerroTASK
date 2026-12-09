@@ -1,0 +1,22 @@
+Issue: #221 (upstream report)
+Attribution: the text is (c) openEHR Foundation, licensed under CC BY-ND 3.0
+(https://creativecommons.org/licenses/by-nd/3.0/). This patch is a FerroTASK
+correction applied only to an unpublished build copy; it is not an openEHR
+publication.
+
+--- a/docs/UML/classes/terminology.adoc
++++ b/docs/UML/classes/terminology.adoc
+@@ -51 +51 @@
+-): `link:/releases/BASE/{base_release}/foundation_types.html#_boolean_class[boolean^]`
++): `link:/releases/BASE/{base_release}/foundation_types.html#_boolean_class[Boolean^]`
+@@ -58 +58 @@
+-): `link:/releases/BASE/{base_release}/foundation_types.html#_boolean_class[boolean^]`
++): `link:/releases/BASE/{base_release}/foundation_types.html#_boolean_class[Boolean^]`
+--- a/docs/GDL2.html
++++ b/docs/GDL2.html
+@@ -2525 +2525 @@
+-): <code><a href="/releases/BASE/latest/foundation_types.html#_boolean_class" target="_blank" rel="noopener">boolean</a></code></p></td>
++): <code><a href="/releases/BASE/latest/foundation_types.html#_boolean_class" target="_blank" rel="noopener">Boolean</a></code></p></td>
+@@ -2535 +2535 @@
+-): <code><a href="/releases/BASE/latest/foundation_types.html#_boolean_class" target="_blank" rel="noopener">boolean</a></code></p></td>
++): <code><a href="/releases/BASE/latest/foundation_types.html#_boolean_class" target="_blank" rel="noopener">Boolean</a></code></p></td>

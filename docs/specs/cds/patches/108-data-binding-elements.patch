@@ -1,0 +1,16 @@
+Issue: #108 (upstream report), implemented by #124
+Attribution: the text is (c) openEHR Foundation, licensed under CC BY-ND 3.0
+(https://creativecommons.org/licenses/by-nd/3.0/). This patch is a FerroTASK
+correction applied only to an unpublished build copy; it is not an openEHR
+publication.
+
+--- a/docs/UML/classes/data_binding.adoc
++++ b/docs/UML/classes/data_binding.adoc
+@@ -24 +24 @@
+-|*bindings*: `link:/releases/BASE/{base_release}/foundation_types.html#_hash_class[Hash^]<link:/releases/BASE/{base_release}/foundation_types.html#_string_class[String^],<<_element_class,ELEMENT>>>`
++|*elements*: `link:/releases/BASE/{base_release}/foundation_types.html#_hash_class[Hash^]<link:/releases/BASE/{base_release}/foundation_types.html#_string_class[String^],<<_element_class,ELEMENT>>>`
+--- a/docs/GDL2.html
++++ b/docs/GDL2.html
+@@ -1284 +1284 @@
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>bindings</strong>: <code><a href="/releases/BASE/latest/foundation_types.html#_hash_class">Hash<sup></a>&lt;<a href="/releases/BASE/latest/foundation_types.html#_string_class">String</sup></a>,<a href="#_element_class">ELEMENT</a>&gt;</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>elements</strong>: <code><a href="/releases/BASE/latest/foundation_types.html#_hash_class">Hash<sup></a>&lt;<a href="/releases/BASE/latest/foundation_types.html#_string_class">String</sup></a>,<a href="#_element_class">ELEMENT</a>&gt;</code></p></td>
