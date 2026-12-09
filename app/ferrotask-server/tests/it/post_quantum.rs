@@ -6,11 +6,21 @@
 //! (RFC 10024) first, and the store's PostgreSQL, set to offer the hybrid
 //! group, agrees on it with that provider and on X25519 with a
 //! classical-only client.
+//!
+//! The listener, the terminology client and the OTLP export agree on
+//! X25519MLKEM768 with a side that offers it and on X25519 with a
+//! classical-only one (RFC 8446 section 4.2.7), against the family's test
+//! peer and probe, `ferrohealth_server::test_peer`. The peer's certificate
+//! is trusted by no root, so each client's call ends after the key exchange,
+//! which the peer has recorded by then.
 
 use std::io::{Read as _, Write as _};
 use std::net::TcpStream;
 use std::sync::Arc;
+use std::time::Duration;
 
+use ferrohealth_server::test_peer::{KxPeer, kx_probe};
+use ferrotask_engine::terminology::TerminologyPort as _;
 use ferrotask_testkit::containers::{E2E_GATE, E2E_GATE_VALUE, e2e_enabled, postgres};
 use rustls::crypto::{CryptoProvider, SupportedKxGroup, aws_lc_rs};
 use rustls::pki_types::pem::PemObject as _;
@@ -112,4 +122,122 @@ async fn the_store_connection_agrees_on_x25519mlkem768() {
     .unwrap();
     assert_eq!(NamedGroup::X25519MLKEM768, hybrid);
     assert_eq!(NamedGroup::X25519, classical);
+}
+
+/// A peer that offers the hybrid group after X25519, so the client's
+/// preference decides, and a classical-only one, each with the group the
+/// client agrees on.
+fn peers() -> [(KxPeer, NamedGroup); 2] {
+    [
+        (
+            KxPeer::start(vec![
+                aws_lc_rs::kx_group::X25519,
+                aws_lc_rs::kx_group::X25519MLKEM768,
+            ])
+            .unwrap(),
+            NamedGroup::X25519MLKEM768,
+        ),
+        (
+            KxPeer::start(vec![aws_lc_rs::kx_group::X25519]).unwrap(),
+            NamedGroup::X25519,
+        ),
+    ]
+}
+
+#[test]
+fn the_listener_agrees_on_x25519mlkem768_and_still_on_x25519() {
+    let generated = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).unwrap();
+    let certificate = crate::support::file(&generated.cert.pem());
+    let key = crate::support::file(&generated.signing_key.serialize_pem());
+    let address = crate::support::free_address();
+    let config = crate::support::file(&format!(
+        "profile = \"development\"\n\
+         [server]\nlisten = \"{address}\"\nshutdown_timeout = \"5s\"\n\
+         [server.tls]\ncertificate_file = {:?}\nkey_file = {:?}\n\
+         [store]\nurl = \"postgres://app:pw@localhost:1/ferrotask?sslmode=verify-full\"\n",
+        certificate.path().display().to_string(),
+        key.path().display().to_string(),
+    ));
+    let server = crate::support::serve(config.path(), address);
+    let mut roots = RootCertStore::empty();
+    roots.add(generated.cert.der().clone()).unwrap();
+    let roots = Arc::new(roots);
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    for (offered, expected) in [
+        (
+            vec![
+                aws_lc_rs::kx_group::X25519MLKEM768,
+                aws_lc_rs::kx_group::X25519,
+            ],
+            NamedGroup::X25519MLKEM768,
+        ),
+        (vec![aws_lc_rs::kx_group::X25519], NamedGroup::X25519),
+    ] {
+        let name = ServerName::try_from("localhost").unwrap();
+        let agreed = runtime.block_on(kx_probe(address, name, Arc::clone(&roots), offered));
+        assert_eq!(expected, agreed.unwrap());
+    }
+    let status = crate::support::terminate(server, Duration::from_secs(10));
+    assert!(status.success(), "a drained stop exits 0: {status:?}");
+}
+
+#[tokio::test]
+async fn the_terminology_client_prefers_x25519mlkem768_and_falls_back_to_x25519() {
+    use ferrobridge_term::client::Client;
+    use ferrobridge_term::config::{Config, RetryPolicy, WireVersion};
+    for (peer, expected) in peers() {
+        let base = url::Url::parse(&format!("{}fhir", peer.url())).unwrap();
+        let config = Config::new(base, WireVersion::R4)
+            .with_timeout(Duration::from_secs(5))
+            .with_retry(RetryPolicy {
+                max_attempts: 1,
+                initial_backoff: Duration::from_millis(1),
+                max_backoff: Duration::from_millis(1),
+            });
+        let adapter =
+            ferrotask_server::terminology::ServerTerminology::new(Client::new(config).unwrap());
+        let answer = adapter
+            .subsumes("http://snomed.info/sct", "372862008", "372756006")
+            .await;
+        assert!(
+            answer.is_err(),
+            "the peer's certificate is trusted by no root"
+        );
+        assert_eq!(Some(expected), peer.first().unwrap());
+    }
+}
+
+// NOTE: ferrotask_server::telemetry installs what ferrohealth_server::telemetry::build
+// returns; the build alone is taken, since a process holds one installed subscriber.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_otlp_export_prefers_x25519mlkem768_and_falls_back_to_x25519() {
+    use ferrohealth_secret::secret_url::SecretUrl;
+    use ferrohealth_telemetry::section::{OtlpSection, TelemetrySection};
+    use ferrohealth_telemetry::telemetry::Service;
+    for (peer, expected) in peers() {
+        let section = TelemetrySection {
+            otlp: Some(OtlpSection {
+                endpoint: SecretUrl::new(format!("https://{}", peer.address())),
+                ..OtlpSection::default()
+            }),
+            ..TelemetrySection::default()
+        };
+        let (telemetry, clearing) =
+            ferrohealth_server::telemetry::build(&section, Service::new("ferrotask", "0.0.0"))
+                .unwrap();
+        assert!(clearing.is_none(), "no trust_roots_file, so no clearing");
+        telemetry
+            .meter("ferrotask_server")
+            .u64_counter("ferrotask.post_quantum")
+            .build()
+            .add(1, &[]);
+        let flushed = tokio::task::spawn_blocking(move || telemetry.shutdown())
+            .await
+            .unwrap();
+        assert!(
+            flushed.is_err(),
+            "the peer's certificate is trusted by no root"
+        );
+        assert_eq!(Some(expected), peer.first().unwrap());
+    }
 }
