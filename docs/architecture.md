@@ -413,7 +413,7 @@ of text proves wrong.
 
 **The EL text against the grammar.** Where the EL text and the grammar of
 its Appendix A differ, the grammar is the syntax, precedence included, and
-the text is patched to it (upstream reports 16, 21 and 22). Where both are
+the text is patched to it (upstream reports 16, 21, 22 and 23). Where both are
 silent, FerroTASK adopts the decision `openehr-lang` implements, each
 recorded once in its `errata` issue: the decided silences of FerroEHR #7362,
 #7373, #7377, #7381 and #7383, from the nesting bound to the three-valued
@@ -3912,6 +3912,12 @@ FerroTASK's decided, cited and tested behaviour (owner decision 10).
     them (#237, no patch: the defect is in the grammar).
 22. **EL:** the operator tables name `not()` and `modulus()`, which BASE
     names `negation` and `modulo` (#239, #240).
+23. **EL:** more of the text's syntax is outside the grammar, each patched
+    to it: `in` and `|` in the quantifiers where the grammar has `:` and
+    `¦` (#287), `or else` (#288), `:=` assignments and declarations in the
+    examples (#289), `[i]` item access where the grammar has the `item`
+    call (#290), and the `++` and `--` date operators, lexed with no
+    production (#291).
 
 ## 22. Owner calls
 
