@@ -9,9 +9,3 @@
 //! CDR, the terminology server and the clock. It is empty until the issues
 //! that build those parts land, and it depends on no async runtime, database
 //! client or HTTP crate.
-
-/// A deliberate `clippy::integer_division` warning that proves the lane fails.
-#[must_use]
-pub fn deliberate_warning(a: u32) -> u32 {
-    a / 2
-}
