@@ -22,17 +22,24 @@ FerroTASK is in its design phase. The repository holds the licence, the
 brand, the tracker, this working discipline and the CI tier that needs no
 Rust. There is no Cargo workspace and no code.
 
-- **`docs/architecture.md` is the output of the architecture research
-  issue.** It does not exist until that research closes. It will record the
-  decisions with their ground: which Task Planning text FerroTASK
-  implements and why, the pins, the process model, where plan and task
-  state live, the evaluation of the Decision Language and GDL2, the CDR
-  client, the viewer, and the release. Where a specification is silent, the
-  document names the decision as FerroTASK's own; keep that labelling in
-  code and docs.
+- **`docs/architecture.md` is the design of record. Read it first.** It is
+  the output of the research pass of 2026-12-09 (issue #16), amended by
+  #21, and records each decision with its ground: the Task Planning text
+  FerroTASK implements (PROC Release-1.7.0, RETIRED), the pins, the models,
+  EL through `openehr-lang` and FerroTASK's own GDL2 grammar and semantics,
+  the execution store, the CDR port, the automation policy, the API and CDS
+  Hooks, the operator console with no patient data, the regulatory frame,
+  the family crates FerroTASK reuses (section 24), the build order, the
+  upstream reports and the owner calls. Where a specification is silent,
+  the document names the decision as FerroTASK's own; keep that labelling
+  in code and docs.
 - **Nothing is scaffolded before its issues are filed.** The workspace, each
   crate and each lane lands through its own issue, after the architecture of
   record says where it goes (`.claude/memory/owner-work-style.md`).
+- **Reuse the family's published crates, never duplicate them.** A need an
+  `openehr-*`, `ferrohealth-*`, FerroAUDIT or FerroBRIDGE crate covers is met
+  through that crate; a gap in one is an issue on its owning repository
+  (`docs/architecture.md` section 24).
 - **The Task Planning specifications are not a live standard.** PROC
   Release-1.7.0 is RETIRED, the development line is PAUSED ("not
   recommended for new implementations"), and the normative text is
@@ -41,8 +48,10 @@ Rust. There is no Cargo workspace and no code.
   of the text is not. The README's Specification status section tracks the
   licensing decision (`.claude/rules/spec-adherence.md`).
 
-The build order is the milestones. v0.0.1 is the foundation: this
-discipline, CI without Rust, and the root README.
+The build order is the milestones (`docs/architecture.md` section 18):
+v0.0.1 the foundation, v0.0.2 GDL2 evaluation, v0.0.3 Task Planning
+execution, v0.0.4 the CDR round trip, v0.0.5 CDS Hooks and the worklist,
+v0.0.6 the operator console and v0.1.0 the first stable release.
 
 ## Repo map
 
