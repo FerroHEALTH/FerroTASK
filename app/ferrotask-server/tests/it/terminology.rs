@@ -13,8 +13,8 @@ use ferrobridge_term::config::{Config as ClientConfig, RetryPolicy, WireVersion}
 use ferrotask_engine::terminology::Subsumption;
 use ferrotask_engine::terminology::TerminologyPort;
 use ferrotask_engine::terminology::compile::{LoadError, Refusal, TermBindings, compile};
-use ferrotask_engine::terminology::evaluate::{Answer, Operation, Tested, is_a};
-use ferrotask_engine::terminology::mapping::SHIPPED_VERSION;
+use ferrotask_engine::terminology::evaluate::{Answer, Operation, Tested, Unknown, is_a};
+use ferrotask_engine::terminology::mapping::{SHIPPED_VERSION, SystemEntry, SystemMapping};
 use ferrotask_server::config::Config;
 use ferrotask_server::config::error::Error;
 use ferrotask_server::terminology::ServerTerminology;
@@ -103,7 +103,7 @@ async fn an_is_a_over_a_code_is_answered_by_the_server() {
         "/terminology/term_bindings/SNOMED-CT/bindings/gt0020/codes",
     );
     let reached = BTreeSet::from(["gt0020".to_owned()]);
-    let mapping = ferrotask_engine::terminology::mapping::SystemMapping::shipped();
+    let mapping = SystemMapping::shipped();
     let compiled = compile(&bindings, &reached, &mapping, false, &port)
         .await
         .unwrap();
@@ -113,6 +113,71 @@ async fn an_is_a_over_a_code_is_answered_by_the_server() {
     };
     let answer = is_a(&compiled, "gt0020", value, &port).await.unwrap();
     assert_eq!(Answer::False, answer, "not-subsumed is false");
+}
+
+#[tokio::test]
+async fn a_code_uri_asks_subsumes_and_several_codes_combine_as_any_of() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/fhir/CodeSystem/$subsumes"))
+        .and(body_string_contains(r#""valueCode":"I48""#))
+        .respond_with(json(
+            200,
+            &parameters("outcome", r#""valueCode":"not-subsumed""#),
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/fhir/CodeSystem/$subsumes"))
+        .and(body_string_contains(r#""valueCode":"I49""#))
+        .respond_with(json(
+            200,
+            &parameters("outcome", r#""valueCode":"subsumes""#),
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let port = adapter(&server);
+    let entries = BTreeMap::from([(
+        "ICD10".to_owned(),
+        SystemEntry::new("http://hl7.org/fhir/sid/icd-10")
+            .with_code_prefix("http://who.int/icd10/id/"),
+    )]);
+    let mapping = SystemMapping::deployed(Some("test-prefix"), entries).unwrap();
+    let bindings = TermBindings::new().with(
+        "ICD10",
+        "gt0105",
+        vec![
+            "http://who.int/icd10/id/I48".to_owned(),
+            "ICD10::I49".to_owned(),
+        ],
+        "/terminology/term_bindings/ICD10/bindings/gt0105/codes",
+    );
+    let reached = BTreeSet::from(["gt0105".to_owned()]);
+    let compiled = compile(&bindings, &reached, &mapping, false, &port)
+        .await
+        .unwrap();
+    let value = Tested::Coded {
+        terminology_id: "ICD-10",
+        code: "I49.1",
+    };
+    let answer = is_a(&compiled, "gt0105", value, &port).await.unwrap();
+    assert_eq!(Answer::True, answer, "the second code answers true");
+    let loinc = Tested::Coded {
+        terminology_id: "LOINC",
+        code: "2160-0",
+    };
+    let other = is_a(&compiled, "gt0105", loinc, &port).await.unwrap();
+    assert!(
+        matches!(other, Answer::Unknown(Unknown::NoBinding { .. })),
+        "a LOINC value against an ICD-10-only gt-code: {other:?}"
+    );
+    assert_eq!(
+        2,
+        server.received_requests().await.unwrap().len(),
+        "the LOINC value made no call"
+    );
 }
 
 #[tokio::test]
@@ -156,7 +221,7 @@ async fn a_server_failure_fails_the_is_a_never_false() {
         "/terminology/term_bindings/SNOMED-CT/bindings/gt0020/codes",
     );
     let reached = BTreeSet::from(["gt0020".to_owned()]);
-    let mapping = ferrotask_engine::terminology::mapping::SystemMapping::shipped();
+    let mapping = SystemMapping::shipped();
     let compiled = compile(&bindings, &reached, &mapping, false, &port)
         .await
         .unwrap();
@@ -254,7 +319,7 @@ async fn expand_with_count_zero_tells_a_known_value_set_from_an_unknown_one() {
         "/terminology/term_bindings/SNOMED-CT/bindings/gt0020/codes",
     );
     let reached = BTreeSet::from(["gt0020".to_owned()]);
-    let mapping = ferrotask_engine::terminology::mapping::SystemMapping::shipped();
+    let mapping = SystemMapping::shipped();
     let refused = compile(&bindings, &reached, &mapping, false, &port)
         .await
         .unwrap_err();
