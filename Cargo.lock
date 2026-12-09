@@ -1802,6 +1802,7 @@ dependencies = [
  "ferrohealth-openpgp-pq",
  "ferrohealth-secret",
  "ferrotask-testkit",
+ "hex",
  "pgp",
  "serde",
  "serde_json",
