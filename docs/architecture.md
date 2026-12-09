@@ -20,8 +20,9 @@ named and listed in section 21 as an upstream report. The official sources
 lead: where this document adds what no source asks for, or disagrees with
 one, the source wins and this document changes.
 
-Nothing here is built yet. The repository holds the licence, the brand, the
-tracker, the working discipline and the CI tier that needs no Rust. Every
+Almost nothing here is built yet. The repository holds the licence, the
+brand, the tracker, the working discipline, the CI tiers, the vendored
+corpora and the Cargo workspace with one empty crate (section 15). Every
 crate, lane and page below lands through its own issue, in the order of
 section 18.
 
@@ -53,6 +54,17 @@ keys are wrapped under a key held outside the store, and erasure has an
 executor, a trigger and a backup horizon (section 8.5). The tamper evidence
 gains published chain heads and a separate signer, and the GDL2 sequential
 dialect becomes an opt-in (section 6.2.1).
+
+A third independent review amended it again (issue #159). A CDR `404`
+never erases: erasure is queued only by a privacy-role request or the
+CDR's `erase` event, and a reconciliation `404` raises a candidate (section
+8.5). Reprioritisation is FerroTASK's own `worklist_priority`, the second
+A2b action class (section 10.1). Background reads run under FerroTASK's
+service identity, which the CDR holds to restrictions, and a `404` for the
+EHR reads as absent inputs (sections 9.1 and 11.3). No CDR error body is
+kept or shown (section 9.1). A halt holds pending commit points (section
+25.10), a restore is signed as a restore epoch (section 8.5), and each CDS
+client's declared assurance travels as `acr` (section 11.3).
 
 ## 0. Contents
 
@@ -595,27 +607,32 @@ across guidelines, in topological order (6.5).
 
 **The sequential dialect, an explicit opt-in.** The corpus breaks this rule
 widely. The corpus at `f11cfd534d6fb4bd5def85b0c96d6ed17a5defe0` holds 1151
-guideline files, counted in the git tree at the pin (two pairs of names
-differ only by case, so a checkout on a case-insensitive file system shows
-1149). Of the 1151, 1149 carry a definition, and 726 have a `when` that
-mentions a non-input variable: 711 an `OUTPUT`-bound one and 30 an internal
-one, with some guidelines doing both. Both Cambio engines evaluate those
-mentions against the values earlier rules assigned. FerroTASK reads this as
-a documented dialect under the handling of 6.7, and only where a deployment
-turns it on with `[gdl2] sequential_when = true`; the default is `false`.
-With the dialect off, every such guideline is refused at load with
-`WhenReadsNonInput`. With it on, the dialect is read and never written,
-named in the load report of every artefact that uses it and counted. The
-GDL2 corpus runner of section 14 turns it on, since the corpus is written
-in it. The dialect admits exactly one shape: a mention of a variable that a
-`default_actions` assignment or a rule earlier in the order of 6.2 assigns.
-A mention of a variable that nothing earlier assigns could only ever read
-absent, so it is refused with `WhenReadsNonInput` even under the dialect.
-Thirty-five corpus guidelines fall in that refused case. §4.3.5 lets local
-variables be used "within assertions and assignments", which contradicts
-§5.2.2.3 for a `when` (upstream report 18); FerroTASK follows the attribute
-definition of §5.2.2.3 and reads the local-variable case under the dialect.
-The opt-in and its default are our own design.
+guideline files, counted in the git tree at the pin: 1148 `*.gdl2.json` files
+and three other guideline JSON files, with the one `*.test.json` left out. Two
+pairs of names differ only by case (`BSA_Dubois_calculation.v0.0.1.gdl2.json`
+and `Rule_of_Nines.v0.0.1.gdl2.json`), and each pair is the same blob, so a
+checkout on a case-insensitive file system shows 1149. Of the 1151, 1149 carry
+a definition, and 726 have a `when` that mentions a non-input variable: 711 an
+`OUTPUT`-bound one and 30 an internal one, with some guidelines doing both.
+Both Cambio engines evaluate those mentions against the values earlier rules
+assigned. FerroTASK reads this as a documented dialect under the handling of
+6.7, and only where a deployment turns it on with `[gdl2] sequential_when =
+true`; the default is `false`. With the dialect off, every such guideline is
+refused at load with `WhenReadsNonInput`. Turning the dialect off while a
+loaded or approved artefact uses it is refused by `config check` and at start,
+naming each such artefact, until those artefacts are retired (section 25.10).
+With it on, the dialect is read and never written, named in the load report of
+every artefact that uses it and counted. The GDL2 corpus runner of section 14
+turns it on, since the corpus is written in it. The dialect admits exactly one
+shape: a mention of a variable that a `default_actions` assignment or a rule
+earlier in the order of 6.2 assigns. A mention of a variable that nothing
+earlier assigns could only ever read absent, so it is refused with
+`WhenReadsNonInput` even under the dialect. Thirty-five corpus guidelines fall
+in that refused case. §4.3.5 lets local variables be used "within assertions
+and assignments", which contradicts §5.2.2.3 for a `when` (upstream report
+18); FerroTASK follows the attribute definition of §5.2.2.3 and reads the
+local-variable case under the dialect. The opt-in and its default are our own
+design.
 
 ### 6.3 Absent values and three-valued assertions
 
@@ -1057,7 +1074,8 @@ holding-back mechanism is our own design.
 Worker task lists are outside TP: it "does not cover the model of worker
 task lists" (§2.2.1); the worklist is FerroTASK's own index
 over runtime state (AQL over a definition cannot answer "open tasks", as the
-TP-examples issue list found). Our own design.
+TP-examples issue list found). An A2b grant may order the worklist by
+`worklist_priority` (section 10.1). Our own design.
 
 ### 7.8 Resume
 
@@ -1087,11 +1105,15 @@ start under an advisory lock.
 | `timer` | timer id, instance, kind, due instant, idempotency key, claim, firing record | section 8.3 |
 | `history` | every event: transitions, evaluations, commits, overrides, feedback; ids and HMAC digests only, with every subject identifier pseudonymised (8.5) | insert only for the application role; whole segments deleted only by the retention role (8.5) |
 | `history_anchor` | one signed checkpoint per deleted segment: instance, the range of deleted sequence numbers, the chain head hash at the cut, the signing key id, the signature | insert only, by the signer role (8.5) |
+| `head_checkpoint` | each signed aggregate head of 8.5: the time, every active chain's head as a leaf, the Merkle root, the previous root, the signing key id, the signature | insert only, by the signer role (8.5) |
+| `restore_epoch` | each signed restore epoch of 8.5: the restore point, the root of the restored heads, the checkpoint it falls behind, the lost window, the signing key id, the signature | insert only, by the signer role (8.5) |
 | `subject_key` | one pseudonymisation key per EHR: a random key id, an HMAC index of the EHR id, and the key wrapped under the key-encryption key held outside the store (8.5) | insert by the application role; deleted only by the privacy role's erasure (8.5) |
-| `erasure_request` | pending erasures: the HMAC index, the origin (a controller request or a detected CDR deletion), the time | insert by the application and privacy roles; drained by the privacy role (8.5) |
+| `erasure_request` | pending erasures: the HMAC index, the origin (a privacy-role request, a confirmed candidate, or a CDR `erase` event), the time | insert by the application and privacy roles; drained by the privacy role (8.5) |
+| `erasure_candidate` | EHRs the daily reconciliation read as `404`: the HMAC index, the time, and the privacy role's decision (confirmed or dismissed, by whom, when, why) | insert by the application role; decided only by the privacy role (8.5) |
 | `user_mapping` | the CDS Hooks user mapping of section 11.3: client `iss`, `context.userId`, CDR subject, who set the row and when | versioned rows; every change audited |
 | `halt` | the per-artefact and global halt switches of section 25.10, with who set them, when and why | append only; the current state is the latest row |
-| `commit_point` | the intent and outcome of each CDR commit | section 9.4 |
+| `commit_point` | the intent and outcome of each CDR commit, its state (`intent`, `committed`, `commit pending`, `held`, `discarded`) and, for a refusal, the CDR status, the typed refusal class and the request id, never the CDR's error body | sections 9.4 and 25.10 |
+| `worklist_item` | the worklist index of section 7.7: instance, task path or decision record, role, state, and the optional `worklist_priority` of section 10.1 | rebuilt from runtime state; `worklist_priority` written only by an A2b grant's use |
 | `subscription` | change-detection cursors and the expressions they re-evaluate | moved by the scheduler |
 
 Every column in any table that resolves to the subject (the EHR id, a
@@ -1163,7 +1185,9 @@ form a SHA-256 hash chain, so an altered row, or a row removed from inside
 the chain, breaks the chain. Rows removed from the newest end leave a
 shorter chain that still verifies, so the chain heads are also published
 outside the store (8.5), and a chain whose head falls behind its last
-published head is detected. The
+published head is detected. A point-in-time restore is the one legitimate
+way a chain falls behind or forks, and verification accepts it only at a
+signed restore epoch (8.5). The
 history holds no clinical value: only ids, references and HMAC digests, with
 every subject identifier pseudonymised (8.5). The history's task rows
 carry the fields of TP's `TASK_EVENT_RECORD` (§10.2: `task_id`,
@@ -1213,98 +1237,169 @@ No specification governs this: our own design, under GDPR Art 4(5),
 Art 5(1)(e) and Art 17.
 
 **Four roles.** Each runs with its own database role and its own credential
-(a `_file` secret through `ferrohealth-secret`), so a compromise of one
+(a `_file` secret through `ferrohealth-secret`). A compromise of one role
 cannot do another's work:
 
 | Role | Runs as | Holds |
 |---|---|---|
-| application | `ferrotask serve` | inserts history rows; no `UPDATE` or `DELETE` on `history`, `history_anchor` or `subject_key` |
-| signer | `ferrotask anchor sign`, a scheduled job | the anchor signing key, outside the store; `INSERT` on `history_anchor`; nothing else |
-| retention | `ferrotask retention run`, a scheduled job | `DELETE` on `history` under the row-level policy below; no key and no `INSERT` on `history_anchor` |
-| privacy | `ferrotask erasure run`, run by the customer's privacy role | the erasure of a subject: `DELETE` on `subject_key` and on the erased subject's operational rows, `INSERT` on `history` |
+| application | `ferrotask serve` | `INSERT` on `history`, `erasure_request` and `erasure_candidate`; no `UPDATE` or `DELETE` on `history`, `history_anchor`, `head_checkpoint`, `restore_epoch` or `subject_key` |
+| signer | `ferrotask anchor sign` (a scheduled job) and `ferrotask restore-anchor` | the anchor signing key, outside the store; `SELECT` on `history`; `SELECT` and `INSERT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; write access to the published-head sink; nothing else |
+| retention | `ferrotask retention run`, a scheduled job | `SELECT` on `history_anchor`; `SELECT` and `DELETE` on `history` under the row-level policy below; no key and no `INSERT` on any anchor table |
+| privacy | `ferrotask erasure run`, `erasure confirm` and `erasure dismiss`, run by the customer's privacy role | the erasure of a subject: `DELETE` on `subject_key` and on the erased subject's operational rows, `SELECT` and `DELETE` on `erasure_request`, `SELECT` and `UPDATE` of the decision on `erasure_candidate`, `INSERT` on `history` |
 
-**Segments and signed anchors.** History is deleted in whole segments only:
-for one instance, the contiguous run of its oldest rows whose events are
-all past their retention period. The signer writes one `history_anchor`
-row per segment before it goes: the instance, the range of sequence numbers,
-the chain hash of the last row in the range (the chain head at the cut),
-the time, and an Ed25519 signature over those fields by the deployment's
-anchor key, with that key's id. A row-level security policy that the
-migrations write limits the retention role's `DELETE` to rows that a
-signed anchor covers, whose events are past the configured retention, and
-whose range starts at the instance's oldest remaining row, so deletion runs
-oldest first and never opens a gap. The same policy's check on `INSERT`
-holds the signer to segments that meet those conditions. A verifier starts
-the remaining chain from the newest anchor and checks its signature, so the
-chain still verifies after a purge, and a deletion without an anchor, or one
-that does not meet the anchor's range, is detected. A compromised retention
-credential can delete only what a valid anchor already covers, and a
-compromised signer can delete nothing. Retired anchor keys stay for
-verification only (section 25.9).
+The signer reads `history` because it builds each anchor and each checkpoint
+from the chain rows, and because the row-level policy checks its inserts
+against them. The retention role reads `history_anchor` because its delete
+policy tests each row against an anchor.
+
+**Segments and signed anchors.** History is deleted in whole segments only.
+A segment is, for one instance, the contiguous run of its oldest rows whose
+events are all past their retention period. The signer writes one
+`history_anchor` row per segment before it goes. The row holds the
+instance, the range of sequence numbers, the chain hash of the last row in
+the range (the chain head at the cut) and the time. It also holds an
+Ed25519 signature over those fields by the deployment's anchor key, with
+that key's id.
+
+A row-level security policy, written by the migrations, limits the
+retention role's `DELETE` to rows that meet three conditions:
+
+- a signed anchor covers the row;
+- its events are past the configured retention;
+- the anchor's range starts at the instance's oldest remaining row, so
+  deletion runs oldest first and never opens a gap.
+
+The same policy's check on `INSERT` holds the signer to segments that meet
+those conditions. A verifier starts the remaining chain from the newest
+anchor and checks its signature, so the chain still verifies after a purge.
+A deletion without an anchor, or one that does not match the anchor's
+range, is detected. A compromised retention credential can delete only what
+a valid anchor already covers, and a compromised signer can delete nothing.
+Retired anchor keys stay for verification only (section 25.9).
 
 **Published chain heads.** On each anchor, and at a configured interval
-(hourly by default), the signer signs a checkpoint of every instance's
-current chain head and publishes it outside the store: to the audit lane of
-section 11.5 (`ehds-logging` or the ATNA repository) or to a configured
-append-only sink. A verifier compares the store's heads with the latest
-published checkpoint, so rows deleted from the newest end of a chain are
-detected. Rows newer than the latest checkpoint are covered at the next
-one, so the interval is the detection window.
+(hourly by default), the signer writes one `head_checkpoint`. It lists every
+active chain's head (instance, sequence number, chain hash), sorted by
+instance id, and the Merkle root over that list (SHA-256, RFC 6962 §2.1
+tree hashing). The signer signs the root, the time, the leaf count and the
+previous checkpoint's root, and publishes that signed aggregate head, one
+per interval and not one per instance. The leaves stay in the store.
+
+The destination is a configured append-only sink outside the store: a file
+on a file system that enforces append-only (for example `chattr +a` on
+Linux), or an object store with object lock in compliance mode. The audit
+lane of section 11.5 is no checkpoint sink: `ehds-logging` writes access
+records and nothing else. A verifier checks the latest published root
+against the stored leaves, and each leaf against the chain row at its
+sequence number. Rows deleted from the newest end of a chain then fail the
+leaf check, and a changed leaf list fails the root. Rows newer than the
+latest checkpoint are covered at the next one, so the interval is the
+detection window.
+
+**Restore epochs.** A point-in-time restore (section 25.1) brings back
+chains whose heads lie behind the last published checkpoint, and new rows
+then fork them. Before the server serves again, the signer runs
+`ferrotask restore-anchor`. It writes and publishes a signed
+`restore_epoch` with these fields:
+
+- the restore point;
+- the Merkle root of the restored heads;
+- the last published checkpoint the restore falls behind;
+- the lost window, from the restore point to the time of the restore.
+
+Verification accepts a chain that falls behind or forks from a published
+checkpoint only at a signed restore epoch that names that checkpoint and
+whose restored root matches the restored heads. Any other fork is
+tampering. The history and decision records of the lost window are gone.
+The explanation endpoint answers a decision id from that window with
+"record lost in restore at T" (section 11.4). The audit lane keeps the
+access records of that window, since a restore of the store does not roll
+them back.
 
 **Pseudonymised subject identifiers under a separate key.** Every
 identifier that resolves to the subject (8.1) is stored encrypted under
 that EHR's own key from `subject_key` (AES-256-GCM, a fresh key per EHR on
-first use). The key row is found by an HMAC of the EHR id under a deployment
-secret, and every other row names the key by its
-random key id. The per-EHR keys are stored wrapped under a key-encryption key
-that is never in the database or its backups: it is held through
-`ferrohealth-secret` or a KMS the deployment configures, so the additional
-information that attributes the data "is kept separately", as GDPR Art 4(5)
-requires. Reading the database, or a backup of it, gives ciphertext and
-wrapped keys only. The hash chain is computed over the stored ciphertext.
-The explanation endpoint (section 11.4) decrypts with the EHR's key under
-the caller's access.
+first use). The key row is found by an HMAC of the EHR id under a
+deployment secret. Every other row names the key by its random key id.
 
-**Erasure (GDPR Art 17).** The privacy role runs every erasure with
-`ferrotask erasure run --ehr <id>`, and each run is logged in the history and
-through the audit lane. A request reaches it in one of two ways:
+The per-EHR keys are stored wrapped under a key-encryption key that is
+never in the database or its backups. FerroTASK takes it through
+`ferrohealth-secret`, as a `_file` secret or an environment value, so the
+additional information that attributes the data "is kept separately", as
+GDPR Art 4(5) requires. `ferrohealth-secret` has no KMS support today.
+Holding the key in a KMS and wrapping there is FerroSYS #622, and FerroTASK
+takes it when it ships (section 24.5). Reading the database, or a backup of
+it, gives ciphertext and wrapped keys only. The hash chain is computed over
+the stored ciphertext. The explanation endpoint (section 11.4) decrypts
+with the EHR's key under the caller's access.
 
-- **A controller's Art 17 request.** The controller's privacy officer runs
-  the command for the EHR. Whether an exception of Art 17(3) applies, for
-  example a legal obligation to keep the record (Art 17(3)(b)), is the
-  controller's call, made before the run.
-- **A deletion in the CDR.** The server detects that the CDR deleted an EHR,
-  from a deletion event on the change feed where the CDR's feed carries one
-  (section 9.3), or from a periodic reconciliation (daily by default) that
-  reads `GET /ehr/{ehr_id}` for each EHR with a key. Only a `404` counts as a
-  deletion; any other failure is retried and never read as one. The server
-  writes an `erasure_request` row, and `ferrotask erasure run --pending`,
-  the privacy role's scheduled job, drains the queue with the same
-  erasure.
+**Erasure (GDPR Art 17).** The privacy role runs every erasure. Each run is
+logged in the history and through the audit lane. An erasure is queued only
+by an explicit signal, and there are two:
+
+- **A privacy-role request.** The controller's privacy officer runs
+  `ferrotask erasure run --ehr <id>` for a controller's Art 17 request.
+  Whether an exception of Art 17(3) applies, for example a legal obligation
+  to keep the record (Art 17(3)(b)), is the controller's call, made before
+  the run.
+- **An erasure event on the CDR's change feed.** The reference CDR writes
+  one `erase` event per EHR it deletes, in the deleting transaction, and
+  carries it on the clinical domain of its feed (FerroEHR
+  `app/ferroehr/src/service/admin/delete.rs`, `write_erase_tombstones`,
+  which grounds it in GDPR Art 19; `app/ferroehr/src/extensions/outbox/mod.rs`,
+  `OutboxDomain::Clinical`). FerroTASK's feed reader (section 9.3) turns
+  each such event into an `erasure_request` row, and
+  `ferrotask erasure run --pending`, the privacy role's scheduled job,
+  drains the queue with the same erasure. ITS-REST 1.1.0 has no EHR
+  deletion at all, and the CDR's delete is its own admin extension.
+
+A `404` never queues an erasure. A CDR answers `404` for an unknown EHR and
+for an EHDS Art 8 restriction or an opt-out alike, with nothing in the body
+that tells them apart (FerroEHR
+`app/ferroehr-rest/src/extensions/access/ehr_access.rs`). FerroTASK therefore
+runs a daily reconciliation that only raises candidates:
+
+- It reads `GET /ehr/{ehr_id}` for each EHR with a key, under FerroTASK's
+  service identity (its client-credentials token through
+  `ferrohealth-smart`, a system caller to the CDR, sections 9.5 and 11.3).
+- A `404` writes an `erasure_candidate` row. The instances keep running,
+  and nothing is erased.
+- The privacy role confirms a candidate with `ferrotask erasure confirm`,
+  which queues the erasure, or dismisses it with `ferrotask erasure dismiss
+  --reason`. Both are logged in the history and through the audit lane.
+- Any other failure is retried and raises nothing.
+
+On a CDR with no change feed, the candidates are the only automatic
+signal, and every erasure passes through the privacy role.
 
 One erasure abandons the subject's running instances with a history
-record, deletes the operational rows (`task_state`, `timer`, `commit_point`,
-`subscription`) of every instance of that EHR, finished ones included, and
-destroys the EHR's `subject_key` row (crypto-shredding). The history keeps
-its rows, so every chain still verifies. What remains in FerroTASK's store
-is ciphertext under a destroyed key (the identifiers, the `plan_instance`
-link to the EHR, the opt-in value snapshots), keyed digests of values with
-no subject, and random key and instance ids that resolve to nothing in the
-store. The erasure record names only the HMAC index of the destroyed key.
+record. It deletes the operational rows (`task_state`, `timer`,
+`commit_point`, `subscription`) of every instance of that EHR, finished
+ones included, and destroys the EHR's `subject_key` row (crypto-shredding).
+The history keeps its rows, so every chain still verifies. What remains in
+FerroTASK's store is:
+
+- ciphertext under a destroyed key (the identifiers, the `plan_instance`
+  link to the EHR, the opt-in value snapshots);
+- keyed digests of values with no subject;
+- random key and instance ids that resolve to nothing in the store.
+
+The erasure record names only the HMAC index of the destroyed key.
 
 **What FerroTASK's erasure does not reach.** Each entry FerroTASK committed
 carries the instance id in its `ENTRY.workflow_id` (section 9.4). That entry
 is the CDR's record, and while the CDR keeps it, the instance id still links
-to the EHR there. The CDR's own erasure removes that link; FerroTASK never
+to the EHR there. The CDR's own erasure removes that link. FerroTASK never
 updates or deletes a committed entry (the never-list, section 10.4).
 
 **Backups.** A backup taken before an erasure still holds the wrapped key
 (section 25.1). The key-encryption key is outside the backup, but a backup
-together with it could still decrypt, so an erasure is complete when the
-oldest backup that holds the wrapped key expires. The backup retention is
-configurable and defaults to 35 days, so by default an erasure is complete
-35 days after it runs. A restore within that horizon replays the erasures
-made after the restore point before serving (section 25.1).
+together with it could still decrypt. An erasure is therefore complete in
+FerroTASK's store when the oldest backup that holds the wrapped key
+expires. The backup retention is configurable and defaults to 35 days, so
+by default that is 35 days after the run. A restore within that horizon
+replays the erasures made after the restore point before serving (section
+25.1).
 
 ## 9. The CDR
 
@@ -1328,8 +1423,25 @@ shape follows the CQF clinical-reasoning engine's single repository port,
 which tests domain logic with in-memory repositories.
 
 Every call carries the identity it acts for (9.5). Every failure (a refusal,
-a timeout, a `4xx` with its body) is a typed error with the upstream status
-and body, never an empty result: an AQL failure is not "no data".
+a timeout, a `4xx`) is a typed error with the upstream status, the typed
+refusal class and the request id, never an empty result: an AQL failure is
+not "no data". The adapter reads the CDR's error body only to choose the
+typed class, then discards it. The body is never stored, logged or shown,
+since a CDR's error body can carry an EHR id or a clinical value (FerroEHR's
+`ehr_not_found` names the EHR, and an `openehr-sdt` validation message
+quotes the value it refused). An operator follows the request id in the
+CDR's own logs. The terminology port (section 5.4) treats the terminology
+server's error bodies the same way. Our own design.
+
+**One exception: a `404` for the EHR during an evaluation means its inputs
+are absent.** A `404` on subject resolution (`GET /ehr?subject_id`) or on a
+read of the evaluated EHR's data covers both an EHR that does not exist and
+an EHDS Art 8 restriction or opt-out. The reference CDR makes the two
+indistinguishable on purpose (FerroEHR
+`app/ferroehr-rest/src/extensions/access/ehr_access.rs`). The evaluation
+then proceeds with those inputs absent (section 6.3) and completes. It is
+never a `500`, and the trace says "not available" without saying why. Every
+other `4xx` stays a typed error. Our own design under EHDS Art 8.
 
 ### 9.2 Input bindings over AQL
 
@@ -1355,8 +1467,14 @@ event outbox); FerroTASK's adapter is labelled as an extension, and AQL
 polling over `commit_audit/time_committed` is the portable baseline every
 ITS-REST CDR supports. A change event names an EHR and a composition; the
 scheduler re-evaluates the subscriptions whose bindings it can affect. The
-same two paths detect an EHR the CDR deleted, which starts an erasure
-(section 8.5). Our own
+feed reader reads under FerroTASK's service identity, whose
+`read_change_feed` grant names it, and the reference CDR withholds from the
+feed the events of an EHR the evaluator does not let that reader read
+(FerroEHR `app/ferroehr/src/extensions/outbox/judge.rs`). An EHR the CDR
+deleted reaches FerroTASK by the feed's `erase` event, which queues an
+erasure, or as a candidate from the daily reconciliation of section 8.5,
+which the privacy role confirms or dismisses. AQL polling over
+`commit_audit` sees no deletion. Our own
 design, the same split FerroBRIDGE's ETL makes between its batch path and its
 change-feed adapter.
 
@@ -1403,7 +1521,9 @@ through, and a plan's termination record where the artefact asks for one.
   erasure (section 8.5).
 - **Refusal:** a CDR refusal of the composition (a template violation, a
   `409`, a `412`) is a typed failure of the commit point, shown to the
-  operator with the CDR's error body; FerroTASK never reshapes the
+  operator as the CDR status, the typed refusal class and the request id
+  (9.1). The error body is discarded once mapped, and the operator follows
+  the request id in the CDR's own logs. FerroTASK never reshapes the
   composition to get it accepted.
 - **Never an update of someone else's entry:** FerroTASK only creates
   compositions. It never updates or deletes a composition another party
@@ -1426,6 +1546,14 @@ logs and access control see the clinician:
   `actor_token`. The issued token names the user, its `act` claim names
   FerroTASK, and its scopes are the intersection of the user's own grant
   and FerroTASK's ceiling (section 11.3).
+- **A background call with no user.** Timer-driven evaluations, TP
+  `STATE_TRIGGER` evaluations, the change-feed reader, the daily
+  reconciliation of section 8.5 and A2b commits run under FerroTASK's service
+  identity: an OAuth 2.0 client-credentials token from the CDR's authorisation
+  server, obtained and renewed through `ferrohealth-smart` (authenticating
+  with a client secret or `client::assertion`), which the CDR reads as a
+  system caller. Section 11.3 says what that identity may see and what its
+  reads may lead to.
 
 A commit made for a clinician names the clinician as the committer in
 `AUDIT_DETAILS`. An unattended A2b commit names FerroTASK's own
@@ -1462,20 +1590,22 @@ enforces it is our own design.
 | **A0 bookkeeping** | materialising and activating plans on a person's request, transitions caused by performer input, timers, history, the worklist index | on |
 | **A1 logistics** | notifications, reminders, worklist items, scheduling proposals, allocation, branching that only changes which advisory tasks are offered, `ADMIN_ENTRY` commits of an approved artefact whose output is classified `logistics`; triggered by time or a workflow event only | on |
 | **A2a proposals** | GDL2 outputs as cards and suggestions, proposed orders as drafts awaiting a clinician, proposed task cancellations and branch selections awaiting a performer, tasks made available and plans proposed for activation from patient data, notifications and reminders triggered by patient data, proposals in the store | on |
-| **A2b unattended derived scores and reprioritisation** | exactly the two actions owner decision 9 names: an unattended commit of a computed score (an output classified `score`, committed as `OBSERVATION` or `EVALUATION`), and reprioritising tasks from patient values | off; on only with a grant, the controller's recorded basis and the deployment switch (10.2) |
+| **A2b unattended derived scores and reprioritisation** | exactly the two actions owner decision 9 names: an unattended commit of a computed score (an output classified `score`, committed as `OBSERVATION` or `EVALUATION`), and reprioritising the worklist from patient values (an output classified `worklist_priority`, written to FerroTASK's own worklist and never to the CDR) | off; on only with a grant, the controller's recorded basis and the deployment switch (10.2) |
 | **Never** | the list in 10.4, which includes cancelling tasks and branching that removes tasks unattended | refused in the engine |
 
 An action is classified by three facts the engine checks without knowing any
 clinical meaning:
 
-- **The action class of each output, assigned at approval.** The
-  non-author clinical approver (10.2) classifies every output archetype or
-  template an artefact can commit into one closed action class: `order`,
-  `order_cancel`, `discharge_transfer` (admission, discharge and transfer
-  events), `dose_change`, `score`, `observation_note`, `logistics`,
-  `task_cancel` or `other_clinical`. The list is closed: a new class is a
-  FerroTASK release, not a configuration value. The classification is
-  part of the approval row and lapses with the hash.
+- **The action class of each output, declared at upload and confirmed at
+  approval.** Neither GDL2 nor TP carries an action class, so the uploader
+  declares one per output in the artefact's upload manifest, and the
+  non-author clinical approver (10.2) confirms or corrects it. Every output
+  archetype or template an artefact can commit or write falls in one closed
+  action class: `order`, `order_cancel`, `discharge_transfer` (admission,
+  discharge and transfer events), `dose_change`, `score`, `worklist_priority`,
+  `observation_note`, `logistics`, `task_cancel` or `other_clinical`. The list
+  is closed: a new class is a FerroTASK release, not a configuration value.
+  The classification is part of the approval row and lapses with the hash.
 - **The RM class it commits.** `INSTRUCTION` and `ACTION` are orders and
   performed care; `OBSERVATION` and `EVALUATION` are derived clinical data;
   `ADMIN_ENTRY` is administrative. The class is read from the artefact's
@@ -1493,7 +1623,8 @@ clinical meaning:
   patient data) or activating a plan from patient data is a proposal to a
   human, since TP holds that "Tasks posted to be done by the system are
   always advisory" (§4.6.5) and the performer still decides whether the work
-  is done. The one exception is reprioritising tasks from patient values,
+  is done. The one exception is reprioritising the worklist from patient
+  values,
   which is A2b, as owner decision 9 names it and as MDCG 2019-11 rev.1
   Annex I f.1 qualifies "automatic reprioritisation of the order based on
   patient data" as medical device software. That example is from the
@@ -1501,10 +1632,29 @@ clinical meaning:
   it as the closest guidance on reprioritising from patient values. A2b
   therefore stays exactly the two actions of the table.
 
-**The never-list fails closed.** An unattended commit is allowed only when
+**Reprioritisation is FerroTASK's own worklist ordering.** TP has no task
+priority: PROC Release-1.7.0 defines no priority attribute on any TP class.
+**Decision:** reprioritising means setting `worklist_priority`, an integer
+attribute of a FerroTASK worklist item (section 7.7) that orders the
+worklist, higher first and then by due time. It is on no TP class, never
+appears in a TP history record and is never written to the CDR. An approved
+artefact derives it from patient values: a GDL2 output whose approver
+classified it `worklist_priority`. The value is A2b: off by default, set
+only under a grant that names `worklist_priority`, with the controller's
+basis and the deployment switch (10.2). Each use writes a decision record
+and a history record naming the grant and the item. Without the grant the
+derived value is shown to the performer as a proposal (A2a) and the order
+is left as it was. A performer may always reorder their own view, and the
+priority moves no task between states and assigns no work. Our own design.
+The tests of section 16 cover it with and without each of the three
+conditions.
+
+**The never-list fails closed.** An unattended action is allowed only when
 every check passes: the action class is one the action's automation class
-permits (`logistics` for A1, `score` for A2b), the RM class matches it, and
-the trigger fits the class. A built-in deny-list of action classes is
+permits (`logistics` for A1; exactly `score` and `worklist_priority` for
+A2b), the RM class matches it (`OBSERVATION` or `EVALUATION` for `score`;
+no RM class for `worklist_priority`, which commits nothing), and the
+trigger fits the class. A built-in deny-list of action classes is
 refused for every unattended commit whatever the RM class: `order`,
 `order_cancel`, `discharge_transfer`, `dose_change` and `task_cancel`. An
 output with no classification is treated as never-allowed for every
@@ -1560,15 +1710,50 @@ A2b runs only when all three hold:
 Cadasto never sets a grant, and no artefact ships with one. Every use of a
 grant writes a history record naming it.
 
+**The safeguards of Art 22(3).** Where the ground is Art 22(2)(a) or (c),
+the controller "shall implement suitable measures ..., at least the right
+to obtain human intervention on the part of the controller, to express his
+or her point of view and to contest the decision" (Art 22(3)). The measures
+are the controller's. FerroTASK gives each one a hook for every A2b output,
+and offers the same hooks under a ground (b):
+
+- **Human intervention.** A clinician can override every A2b output. A
+  committed score is superseded by an entry the clinician commits under
+  their own identity, which FerroTASK never overwrites (10.4). A
+  `worklist_priority` is reset by a clinician through the worklist API. The
+  approver can withdraw the grant, and the halt of section 25.10 stops the
+  artefact at once.
+- **Expressing a point of view.** The controller's staff record the data
+  subject's statement against the decision record through the contest
+  route of section 11.1. The statement is stored encrypted under the EHR's
+  key (8.5) and joins the decision record.
+- **Contesting.** The same route marks the decision contested. A contested
+  `worklist_priority` falls back to the unprioritised order at once. A
+  contested score is put on the worklist of the deployment's reviewing
+  role, since FerroTASK never deletes a committed entry (10.4). The
+  reviewer upholds it or commits a superseding entry, and the outcome,
+  the reviewer and the reason are recorded.
+
+Each step writes a history record and an access record. FerroTASK has no
+patient-facing surface, so a data subject reaches these through the
+controller. Our own design under GDPR Art 22(3).
+
 ### 10.3 Where the engine checks
 
-- **At artefact load:** an artefact that can produce a never-list action is
-  refused, with the action and its path. An artefact that can produce A2b
-  actions loads, and its load report lists them.
-- **At deployment and approval:** the approver assigns the action class of
-  every output (10.1), and the approval shows the A2b actions the grant
-  would cover. Enabling a grant is refused without the controller's recorded
-  basis and the reference to its Art 35 assessment (10.2).
+- **At artefact load:** each output must have a declared action class
+  from the closed list of 10.1 that its path allows, and the load refuses
+  any output that fails, with the output and its path. An output with no
+  declared class, a class outside the list, a deny-listed class on an
+  unattended path, an `INSTRUCTION` or `ACTION` on an unattended path, or a
+  `worklist_priority` output bound to anything but the worklist is
+  refused. Load proves only what the declared class and the RM class show,
+  and the commit check below catches the rest. An artefact that can produce
+  A2b actions loads, and its load report lists them.
+- **At deployment and approval:** the approver confirms or corrects the
+  declared action class of every output (10.1), and the approval records the
+  confirmed classes and shows the A2b actions the grant would cover. Enabling
+  a grant is refused without the controller's recorded basis and the reference
+  to its Art 35 assessment (10.2).
 - **At run time:** before an A2b action, the engine checks the grant for the
   current hash, its recorded basis and the deployment switch; without all
   three, the action becomes an A2a proposal (a worklist item or a card for a
@@ -1632,18 +1817,23 @@ against the handlers:
 
 | Resource | Operations |
 |---|---|
-| Artefacts | upload (parse, validate, compile, report), read, list, the load report, retire, halt and release (section 25.10) |
+| Artefacts | upload with its manifest of declared action classes (parse, validate, compile, report), read, list, the load report, retire (section 25.10) |
 | Approvals and grants | approve, retire, grant A2b, list; each a separate person from the uploader where section 10.2 says so |
 | Deployments | bind approved artefacts to hooks, guideline sets, triggers, timeouts and windows |
 | Plan instances | materialise for an EHR, change before activation, activate, terminate, read state and history |
 | Tasks | the Figure 13 verbs of section 7.3 that a performer may cause, with `If-Match` on the task's row version; claim and release |
-| Worklist | the caller's open items, filtered by role and access (11.3) |
+| Worklist | the caller's open items, filtered by role and re-checked under the caller's own token at list time (11.3), ordered by `worklist_priority` where an A2b grant set one (10.1); claim, release, and a clinician's reset of a priority |
 | Explanations | one decision record by reference (11.4) |
+| Contests | record a data subject's point of view on an A2b output, mark it contested, record the reviewer's outcome (section 10.2, GDPR Art 22(3)); by the controller's staff under their roles |
+| User mapping | the CDS Hooks `user_mapping` rows of section 11.3: propose, approve, retire, list. A change takes effect only when a second administrator, who is not its proposer, approves it, and every step is audited |
+| Halts | set and release the per-artefact and global halts of section 25.10, and release or discard the commit points a halt holds; by the clinical approver or administrator role |
 | Callbacks | `SYSTEM_NOTIFICATION` and `CALLBACK_NOTIFICATION` from configured systems, each authenticated as that system |
 | Evaluations | evaluate a deployed guideline or set for an EHR, returning outputs and the decision record id |
 
 The operator API, which the console reads, is a separate route group that
-returns no EHR id and no clinical value (section 12).
+returns no EHR id, no clinical value and no CDR or terminology error body.
+A failed call appears there as the upstream status, the typed refusal class
+and the request id only (sections 9.1 and 12).
 
 ### 11.2 CDS Hooks 2.0.1
 
@@ -1705,35 +1895,60 @@ FerroTASK is a CDS Service (CDS Hooks 2.0.1):
   statuses, specifically 4xx and 5xx HTTP error codes". FerroTASK answers
   `200` with an empty card list only when the evaluation completed and
   nothing fired. Data the user may not see is absent to the evaluation
-  (11.3), so an evaluation over it still completes. Every failure answers
-  with an HTTP error and a log line carrying the typed reason, never with an
-  empty card list:
+  (11.3), so an evaluation over it still completes. A CDR `404` for the
+  hook's patient, on subject resolution or on a read of that EHR's data, is
+  such absence and never a failure (section 9.1): a patient with no EHR and
+  a patient whose restriction excludes the user give the same completed
+  evaluation. Every failure answers with an HTTP error and a log line
+  carrying the typed reason, never with an empty card list:
   - `503` with `Retry-After` for an outage: the CDR, the terminology server
     or the user's authorisation server unreachable, a timeout, or the client
     over its concurrency limit (sections 25.6 and 25.8);
+  - `503` with `Retry-After` when the CDS client's key set at its `jku` or
+    its configured key set cannot be fetched, or the shared `jti` replay
+    store cannot answer, so the JWT cannot be checked (FerroSMART #1189);
+  - `503` with no `Retry-After` when the service's artefact, or every
+    artefact, is halted (section 25.10), since no retry helps until an
+    operator releases it;
   - `401` when the CDS client's JWT fails a check of the trust rules above;
   - `403` when the user cannot act: no `context.userId`, a user with no
     mapping, or a token exchange the authorisation server refuses (11.3);
+  - `403` when the CDR answers `401` or `403` to a read made with the
+    exchanged token, for example the RFC 9470 §3 step-up challenge
+    (`insufficient_user_authentication`) of an assurance minimum the
+    client's declared level does not meet (11.3). The CDR's challenge is
+    logged with the request id and is not passed on, since the CDS client
+    cannot step up a token it never held;
   - `500` for any other failure, a terminology failure that is no outage
     among them (section 5.4).
 
-  The status table is our own design.
+  CDS Hooks 2.0.1 requires `412` when "the CDS Service is unable to obtain
+  required data because it cannot access the FHIR server and the request
+  did not contain the necessary prefetch keys". FerroTASK asks for no
+  prefetch and reads no FHIR server, so `412` never applies, and a missing
+  openEHR input is absence (section 6.3). The status table is our own
+  design.
 - **Latency budget.** CDS Hooks 2.0.1 says "CDS Services SHOULD respond
   quickly (on the order of 500 ms.)". FerroTASK's budget is p99 400 ms at
   the service, from the request's arrival to the response's last byte,
   token exchange, AQL and terminology calls included, measured on the perf
-  gate's reference setup and held by the perf gate (section 16). Our own
-  design.
+  gate's reference setup and held by the perf gate (section 16). The
+  exchanged CDR token is cached per (subject, scope set) until its `exp`
+  minus the configured clock skew, in memory only and never in the store,
+  so a user's repeated calls pay for one assertion and one exchange per
+  token lifetime. Our own design.
 
 ### 11.3 Acting for the user, and EHDS Art 8
 
 The worklist, the explanation and every CDS Hooks evaluation run on behalf of
 the user, under that user's access. "The fact that a natural person has
 restricted access … shall not be visible to healthcare providers" (EHDS
-Art 8). **Our own design** for meeting it rests on one property: every CDR
-read is made with a token issued for the user, so the CDR enforces an Art 8
-restriction on the user's own token, and FerroTASK can never see more than
-the user could. Data the user may not see is absent to the evaluation, and
+Art 8). **Our own design** for meeting it rests on one property: the CDR
+enforces every restriction on the identity each read is made under. A read
+for a user is made with a token issued for that user, so FerroTASK can
+never show a user more than the user could see. A read with no user is made
+under FerroTASK's service identity, which the CDR holds to restrictions as
+well (below). Data the reader may not see is absent to the evaluation, and
 the trace says "not available" without saying why (section 6.3).
 
 **API calls.** The caller's SMART token is exchanged for a CDR token (RFC
@@ -1765,17 +1980,26 @@ FerroTASK builds that token itself, in six steps:
    server (for example `Practitioner/123`), unknown to the CDR's
    authorisation server, and it sits in the request body, which the client's
    JWT does not sign. FerroTASK maps the pair (`iss`, `context.userId`) to a
-   CDR subject through the `user_mapping` table (section 8.1), which an
-   administrator maintains and whose every change is audited. A call with no
+   CDR subject through the `user_mapping` table (section 8.1). One
+   administrator proposes a change and a second administrator, who is not
+   the proposer, approves it before it takes effect, so no single person
+   can map an EPD user to a CDR subject alone; every step is audited
+   (section 11.1). A call with no
    `context.userId`, or with a pair the table does not map, is not
    evaluated and answers `403` (11.2). The mapping trusts the client's
    assertion of its user, on the strength of its verified JWT and TLS, and
    the table bounds which subjects each client may name.
-3. **Mint a user assertion.** FerroTASK signs a short JWT of its own: `iss`
-   FerroTASK, `sub` the mapped CDR subject, `aud` the CDR's authorisation
-   server, a fresh `jti`, `iat` and an `exp` at most 5 minutes later, and,
-   for audit, the CDS client's `iss` and the hook instance as claims. The
-   assertion is single-use, and the client's raw JWT is never forwarded.
+3. **Mint a user assertion.** FerroTASK signs a short JWT of its own, with
+   the header `typ` `user-assertion+jwt`, so it can never be read as a
+   client assertion (RFC 8725 §3.11, explicit typing). Its claims are `iss`
+   FerroTASK's client id at the authorisation server, `sub` the mapped CDR
+   subject, `aud` the authorisation server's token endpoint URL (which RFC
+   7523 §3 admits as the value that identifies the authorisation server), a
+   fresh `jti`, `iat`, an `exp` at most 5 minutes later, and `acr`, the
+   client's declared assurance level (below). For audit it also carries the
+   CDS client's `iss` and the hook instance. The assertion is single-use,
+   and the client's raw JWT is never forwarded. These values match
+   FerroSMART #1188 and #1190.
 4. **Exchange it.** FerroTASK presents the assertion to the CDR's
    authorisation server as the RFC 8693 `subject_token`, with
    `subject_token_type` `urn:ietf:params:oauth:token-type:jwt` (RFC 8693
@@ -1783,9 +2007,13 @@ FerroTASK builds that token itself, in six steps:
    credentials or an RFC 7523 client assertion (`ferrohealth-smart`'s
    `client::assertion`).
 5. **What the issued token may carry.** It names the mapped subject, and an
-   RFC 8693 §4.1 `act` claim names FerroTASK, so the CDR's EHDS Annex II
-   access record names both the user and FerroTASK as the system acting for
-   them. Its scopes are the intersection of the user's own grant and
+   RFC 8693 §4.1 `act` claim names FerroTASK's client, so the CDR's EHDS
+   Annex II access record names both the user and FerroTASK as the system
+   acting for them. The reference CDR records that chain today only for a
+   user bound to a party; recording it for every user is FerroEHR #7364.
+   The token carries `acr` as RFC 9068 §2.2.1 allows: the assertion's
+   level, capped by the authorisation server at the maximum configured for
+   the issuer. Its scopes are the intersection of the user's own grant and
    FerroTASK's configured ceiling, read-only by default for CDS evaluation.
    It never carries a purpose-of-use override or break-glass access, no
    refresh token is issued with it, and its lifetime is at most the
@@ -1797,19 +2025,62 @@ FerroTASK builds that token itself, in six steps:
    configured, which leaves the existing SMART flows as they are (section
    24.5).
 
-**Failing closed.** An authorisation server without that capability gives
-no cards: the exchange is refused, and FerroTASK answers `403` and logs the
-refusal. An outage of the authorisation server answers `503` with
-`Retry-After` (11.2). FerroTASK never reads the CDR under its own identity
-for a user-facing evaluation. The cost is interoperability: most third-party
-authorisation servers will not accept FerroTASK's assertion, so their EPDs
-get no cards from FerroTASK, and that is the intended outcome.
+**The assurance level.** The reference CDR can require an authentication
+assurance level on every patient-data request (`[authz.assurance]`
+`minimum`, under EHDS Annex II 3.1's "reliable mechanisms for the
+identification and authentication of health professionals") and refuses a
+token below it with the RFC 9470 §3 step-up challenge. FerroTASK never sees
+the EPD's login, so it vouches for no level of its own. **Decision:** each
+trusted CDS client's EHR authentication assurance is declared in
+FerroTASK's trust configuration as an eIDAS level (`low`, `substantial` or
+`high`, Regulation (EU) No 910/2014 Art 8(2)). That is the scale the CDR's
+`[authz.assurance]` reads, written as the `acr` URI
+`http://eidas.europa.eu/LoA/<level>` that FerroSMART issues
+(`ferrohealth_smart::assurance`). The declaration is the customer's
+statement about that EPD's login, made when the client is trusted.
+FerroTASK copies it into the assertion's `acr`. The authorisation server
+caps it at the maximum it allows that issuer and puts the result in the
+exchanged token (FerroSMART #1190). A client with no declared level sends
+no `acr`, and on a CDR with a minimum its users get the `403` of 11.2. Our
+own design.
 
-**The worklist** shows an item only when the user's CDR token can read the
-item's EHR; an item that fails the check is left out silently, and no count
-or page size reveals it. A timer-driven evaluation with no user writes a
-worklist item only, and the item's output is evaluated again under the
-user's access when the user opens it.
+**Failing closed.** An authorisation server without that capability gives no
+cards: the exchange is refused, and FerroTASK answers `403` and logs the
+refusal. A CDR that answers `401` or `403` to a read under the exchanged
+token, a step-up challenge among them, gives `403` to the CDS client, and
+FerroTASK logs it with the request id (11.2). An outage of the authorisation
+server answers `503` with `Retry-After` (11.2). FerroTASK never reads the CDR
+under its own identity for a user-facing evaluation. The cost is
+interoperability: most third-party authorisation servers will not accept
+FerroTASK's assertion, so their EPDs get no cards from FerroTASK, and that is
+the intended outcome.
+
+**Background reads under FerroTASK's service identity.** Timer-driven and
+`STATE_TRIGGER` evaluations, the change-feed reader, the daily
+reconciliation and A2b commits have no user, and they read under
+FerroTASK's service identity (section 9.5). The property above holds for
+them through the CDR. The CDR applies an EHDS Art 8 restriction to that
+identity as to any accessor outside the patient's chosen access, so
+restricted data is absent to FerroTASK. The reference CDR does this today:
+its decision procedure binds a `restriction` directive to "professionals,
+the systems that act for a provider and the access services" (FerroEHR
+`app/ferroehr/src/access_eval/procedure.rs`, step 2), and
+`app/ferroehr/src/access_eval/directive.rs` (`binds`) applies it to the
+`System` caller kind a client-credentials token is. FerroTASK depends on
+this: a CDR that exempts service clients from restrictions cannot run
+FerroTASK's background work within Art 8, and the deployment guide says so.
+Two rules follow:
+
+- **Worklist items** written by a background evaluation are shown to a user
+  only after a re-check under that user's exchanged token at list time: the
+  item's EHR is read and its output evaluated again under that token. An
+  item that fails is filtered silently, and no count, page size or ordering
+  reveals it, so the filter reveals no restriction.
+- **A2b commits** are evaluated only on inputs read under the service
+  identity, with restricted inputs absent. An input the artefact requires
+  that is absent makes the rule unknown under the Kleene logic of section
+  6.3, so it does not fire and nothing is committed. A committed score can
+  therefore never carry restricted data into a new entry.
 
 This identification of the user is our own design, recorded in the
 implementation profile, and the EHDS Art 8 argument of this section rests
@@ -1823,9 +2094,11 @@ section 8.4 under the caller's access: the artefact and its hash, the engine
 version, the instant, each input as EHR id, composition version uid, path and
 digest, each rule with its outcome and reason, and the outputs. It returns
 references and no values: the EPD resolves the values under its own access
-control. It serves GDPR Art 15(1)(h) as the CJEU read it in C-203/22 *Dun &
-Bradstreet Austria* (an explanation of "the procedure and principles actually
-applied").
+control. A decision id from the lost window of a point-in-time restore answers
+"record lost in restore at T", with T the restore point the signed restore
+epoch names (section 8.5). It serves GDPR Art 15(1)(h) as the CJEU read it in
+C-203/22 *Dun & Bradstreet Austria* (an explanation of "the procedure and
+principles actually applied").
 
 ### 11.5 Authentication and access logging
 
@@ -1874,8 +2147,12 @@ instance writes an operator audit record. It shows:
   palette's terms allow (open question Q12);
 - running instances by FerroTASK instance id, with the materialised graph,
   task states, timers and the history;
-- queues, commit points in the `commit pending` state (section 25.8) with the
-  CDR's error body, timers overdue and scheduler health;
+- queues, commit points in the `commit pending` and `held` states
+  (sections 25.8 and 25.10) with the CDR status, the typed refusal class
+  and the request id only, timers overdue and scheduler health. The console
+  never shows a CDR or terminology error body, which FerroTASK discards
+  once mapped (section 9.1), and the operator follows the request id in the
+  CDR's own logs;
 - acceptance and override rates per artefact (section 10.5);
 - the halt switches of section 25.10;
 - the audit of operator actions.
@@ -1941,22 +2218,23 @@ healthcare providers in patient care (Art 2(2)(k)). Plan state and rule
 outputs can themselves be category (a) data: Annex I lists "Medical alerts"
 and "Plan of care" among patient summary contents, and Recital 25 applies the
 rules to individual entries processed apart from the summary. **Design:**
-clinicians see FerroTASK's outputs in their own EPD, and the console is
-built to fall outside Art 2(2)(k) on both of its limbs. The definition
+clinicians see FerroTASK's outputs in their own EPD, and the console is built
+to fall outside Art 2(2)(k) on its intended-purpose limb. The definition
 covers software that lets priority-category data be "viewed" and that is
 "intended by the manufacturer to be used by healthcare providers when
-providing patient care or by patients when accessing their electronic
-health data". The console is intended for operators running the service,
-and its intended purpose (13.1) and documentation say so. It shows
-pseudonymised instance data with no direct identifier, no clinical value
-and no way to resolve an instance to a patient (section 12), so nobody can
-use it to see a known patient's plan of care, and a support case that needs
-the patient goes through the customer's EHR or CDR. That data is still
-personal data under the GDPR (Recital 26) and is handled as such (section
-12); the EHDS question is whether the screen serves patient care, and it is
-neither intended for that nor usable for it. The engine API's exposure
-under "intermediated", which the Regulation does not define, remains
-(owner call OC2).
+providing patient care or by patients when accessing their electronic health
+data". The console is intended for operators running the service, and its
+intended purpose (13.1) and documentation say so. That is the ground FerroTASK
+rests on. The "viewed" limb does not carry it alone: the task states of a plan
+are pseudonymised plan-of-care data even with no identifier beside them. What
+the design adds is that nobody can use the console for patient care. It shows
+no direct identifier, no clinical value and no CDR or terminology error body,
+and it has no way to resolve an instance to a patient (section 12), so nobody
+can use it to see a known patient's plan of care. A support case that needs
+the patient goes through the customer's EHR or CDR. The instance data is still
+personal data under the GDPR (Recital 26) and is handled as such (section 12).
+The engine API's exposure under "intermediated", which the Regulation does not
+define, remains (owner call OC2).
 
 Art 25(2) bears on that question: "This Chapter shall not apply to general
 purpose software used in a healthcare environment." Chapter III holds the
@@ -1998,7 +2276,14 @@ is proposed; none is planned.
   (b) or (c) ground, an Art 9(2)(a) or (g) ground as Art 22(4) requires,
   the suitable measures and the reference to the controller's Art 35
   assessment) before the grant can be enabled, and keeps it with every
-  use. FerroTASK does not hold or judge that basis (section 10.2).
+  use. FerroTASK does not hold or judge that basis (section 10.2). For the
+  Art 22(3) safeguards under grounds (a) and (c), "at least the right to
+  obtain human intervention on the part of the controller, to express his
+  or her point of view and to contest the decision", FerroTASK gives the
+  controller a hook for each: a clinician's override of every A2b output,
+  a recorded statement of the data subject's point of view, and a contest
+  that reverts a `worklist_priority` and sends a score to review (section
+  10.2). The measures themselves are the controller's.
 - **Art 4(5) and Recital 26:** subject identifiers are pseudonymised under
   per-EHR keys wrapped by a key held outside the store (section 8.5), and
   the console's instance data is handled as the pseudonymised personal data
@@ -2012,9 +2297,13 @@ is proposed; none is planned.
   controller's Art 35 assessment, and FerroTASK does not judge whether the
   processing needs one (section 10.2).
 - **Art 17:** erasure by crypto-shredding the per-EHR key, run by the
-  privacy role, with the hash chain left verifiable, complete once the
-  oldest backup holding the wrapped key expires (35 days by default); the
-  CDR's committed entries are erased by the CDR (section 8.5).
+  privacy role, with the hash chain left verifiable (section 8.5). It is
+  complete in FerroTASK's store, backups included, once the oldest backup
+  holding the wrapped key expires (35 days by default). It does not reach
+  the CDR: each entry FerroTASK committed carries the instance id in its
+  `workflow_id`, so the instance stays linkable to the EHR through the CDR
+  for as long as the CDR keeps that entry, and the CDR's own erasure
+  removes it.
 - **Art 28:** where Cadasto hosts FerroTASK it is a processor (owner call
   OC7).
 
@@ -2067,7 +2356,7 @@ is vendored with that licence kept verbatim.
 
 | Corpus | Pin | Licence | Use |
 |---|---|---|---|
-| `openEHR/gdl-guideline-models` | `f11cfd534d6fb4bd5def85b0c96d6ed17a5defe0` | Apache-2.0; README: "demonstration purposes only and should NOT be used to make medical decisions" | the main GDL2 corpus: 1151 guideline files (section 6.2.1), 694 `*.test.yml`, 88 fixtures, archetypes and OPTs |
+| `openEHR/gdl-guideline-models` | `f11cfd534d6fb4bd5def85b0c96d6ed17a5defe0` | Apache-2.0; README: "demonstration purposes only and should NOT be used to make medical decisions" | the main GDL2 corpus: 1151 guideline files in the git tree (1149 on a case-insensitive checkout, section 6.2.1), 694 `*.test.yml`, 88 fixtures, archetypes and OPTs |
 | `bjornna/gdl2` test resources (the preserved Cambio GDL2 interpreter) | `139ce841b15cd9547737dc203ded3d2cf50cea2f` | Apache-2.0 | 29 language-feature cases |
 | `openEHR/specifications-CDS`, `docs/GDL2/` | `99f5bb102e31d5ec76f041c9cac7930e21232d84` | CC BY-ND 3.0 (documents), CC BY-SA 3.0 (repository) | the GDL2 text oracle and its four examples |
 | `openEHR/specifications-PROC`, `docs/` | `4b367a8f305169b4477beb2d037c6b63c75f19ab` | CC BY-ND 3.0 (documents), CC BY-SA 3.0 (repository) | the TP text oracle, the class tables for the diff test, the process examples |
@@ -2076,6 +2365,10 @@ is vendored with that licence kept verbatim.
 | `openEHR/specifications-ITS-REST` | `24058992d5fa96e8dfbd855d9c133f328387fc09` | CC BY-ND 3.0 (documents' `info.license`), Apache-2.0 (repository `LICENSE`) | the CDR wire, as FerroBRIDGE vendors it |
 | `openEHR/adl-archetypes`, `Example/openEHR/task_planning/` and `ADL2-reference/validity/templates/openehr-TASK_PLANNING-*` | `093c77ea003742b9540e3dd377d615e2b26f2996` | none stated in the repository | never committed: fetched at build time into an ignored directory with its provenance (owner decision 14) |
 | `openEHR/TP-examples` | `74a458e8573ced3301a02a7a9e939697994ddd9b` | CC BY-SA 3.0 (its `LICENSE` at the pin), kept verbatim | scenario input; its JSON does not conform to the TP model (upstream report 13), so FerroTASK writes its own TP cases from these scenarios and never edits the vendored files |
+
+The corpus `PROVENANCE.md` says "1146 guidelines", which counts only the
+`*.gdl2.json` names of a case-insensitive checkout; its correction is
+#166. The counts of this record are those of section 6.2.1.
 
 **Expected outputs are judged, never trusted.** The `*.test.yml` format is a
 Cambio tooling convention defined in no openEHR specification, and its
@@ -2158,8 +2451,12 @@ disagree. No specification governs this: our own design.
 
 ## 15. Workspace layout
 
-`[workspace] resolver = "3"`, members `crates/*`, `app/*` and `tools/*`, with
-the family's lint tables and release profile copied from FerroPIX.
+`[workspace] resolver = "3"` with the family's lint tables and release
+profile copied from FerroPIX. The members today are `crates/*`, which
+matches one crate, `crates/ferrotask-engine`. Cargo refuses a member glob
+that matches no folder, so `app/*` and `tools/*` join the member list with
+the first crate in each folder, and each crate in the table below joins
+through its own issue. The table is the layout the workspace grows into.
 **Decision:** the reusable library crates are published on crates.io as the
 family publishes its crates, through Trusted Publishing from the release
 lane, each holding its crates.io name at 0.0.0 until its first publish:
@@ -2229,17 +2526,49 @@ takes are listed in section 24.
   heads, the store and its backups hold no unwrapped subject key, and after
   an erasure no row for that EHR decrypts, the operational rows of its
   finished instances are gone, and every chain still verifies. A CDR
-  deletion found by the change feed or the reconciliation queues the same
-  erasure, and a non-`404` failure never does.
+  `erase` event on the change feed queues the erasure. A reconciliation
+  `404` only raises a candidate, and the negative test holds that a
+  restriction's `404` never erases and never stops an instance until the
+  privacy role confirms; a dismissed candidate erases nothing, and a
+  non-`404` failure raises nothing. Each published aggregate head verifies
+  against its stored leaves, and a changed leaf list or a truncated chain
+  fails it. After a restore, verification accepts the fork at the signed
+  restore epoch and refuses any fork without one, and the explanation
+  endpoint answers "record lost in restore at T" for the lost window. The
+  signer, retention and privacy roles each hold exactly the grants of
+  section 8.5, and the store tests refuse every other statement.
 - **CDS Hooks identity and errors:** an unmapped user, a missing
-  `context.userId`, a refused exchange and an authorisation server outage
-  each answer their status of section 11.2 with no card list; the user
-  assertion carries the claims of section 11.3, lives at most 5 minutes and
-  is refused on reuse; the exchanged token's scopes never exceed the
-  ceiling; no response carries `systemActions`, and an artefact that would
-  need them is refused at load.
+  `context.userId`, a refused exchange, an authorisation server outage, a
+  key set or replay store that cannot answer, a halted artefact, and a CDR
+  `401` step-up or `403` each answer their status of section 11.2 with no
+  card list. A CDR `404` for the patient completes the evaluation with the
+  inputs absent, and a restricted patient and a patient with no EHR give
+  the same answer. The user assertion carries the header and claims of
+  section 11.3 (`typ`, `aud` the token endpoint, the declared `acr`), lives
+  at most 5 minutes and is refused on reuse. The exchanged token's scopes
+  never exceed the ceiling, and it is cached in memory per (subject, scope
+  set) and never past `exp` minus the skew. A `user_mapping` change takes
+  effect only on a second administrator's approval. No response carries
+  `systemActions`, and an artefact that would need them is refused at load.
+- **Background reads and the worklist:** a worklist item from a background
+  evaluation is listed only after the re-check under the user's token, and
+  an item that fails changes no count, page or order. An A2b rule whose
+  required input is absent under the service identity commits nothing.
+- **Error bodies:** a CDR or terminology error body is never stored, logged
+  or returned by the operator API or the console; a refusal carries the
+  status, the typed class and the request id only.
+- **A2b worklist ordering and contests:** `worklist_priority` is set only
+  with the grant, the basis and the switch, and is a proposal without them;
+  it is never written to the CDR. A contest reverts a priority at once and
+  sends a score to review, and each step is recorded.
 - **The halt switches** of section 25.10 stop evaluations and new instances
-  at once, with no redeploy, and are logged.
+  at once, with no redeploy, and are logged. A halt holds every pending
+  commit point of the halted artefact, nothing of it reaches the CDR while
+  halted, and after the release each held point is committed or discarded
+  only by an operator's recorded decision.
+- **The sequential dialect:** turning `[gdl2] sequential_when` off while a
+  loaded or approved artefact uses it is refused by `config check` and at
+  start until those artefacts are retired.
 - **Timers** are tested for exactly-once effect across two schedulers on one
   store and across a kill and restart.
 - **End to end**, behind the gate, against the reference CDR: a GDL2
@@ -2357,24 +2686,24 @@ flowchart LR
 | Transition table | Figure 13 as a closed table, its names as API verbs | the only place the transitions exist (7.3) | an own vocabulary |
 | Timeout and callbacks | a timeout abandons by default and never completes; callback edges per the §6.9.5.1 table; a callback with no Figure 13 edge from the current state recorded and posted to the performer, never chained; next states Figure 13 cannot reach refused at load, `TASK_WAIT` timeouts and `REMINDER`s included; global timeout required at deployment | TP §6.9.4.3, §6.9.5.1; never-list (7.3, 7.5) | a default timeout; completion by timeout |
 | Dispatch | hand-off to worklist, external request with callback, system request to configured systems with `cdr.aql` and `gdl2.evaluate` built in | TP §7.2 TBD: our own design (7.6) | |
-| Recall | per-artefact and global halt switches that stop evaluation and new instances at once, logged, with no redeploy | our own design (25.10) | retirement as the only stop |
+| Recall | per-artefact and global halt switches that stop evaluation and new instances at once, logged, with no redeploy; a halt holds the artefact's pending commit points, released or discarded only by an operator's recorded decision after the halt is lifted | our own design (25.10) | retirement as the only stop; committing pending points after a halt |
 | Store | PostgreSQL 19, verified TLS, `sqlx` | family line and TLS rule (8) | an embedded store |
 | Timers | claim, effect and mark in one transaction with `SKIP LOCKED` | exactly-once effect across replicas and restarts (8.3) | an in-memory scheduler |
-| History | append-only, hash-chained, chain heads published outside the store; ids and HMAC digests only, subject identifiers pseudonymised per EHR; one record serves audit, decision record and TP history | TP §10.1 permits history in the application; GDPR Art 4(5) (8.4, 8.5) | separate audit and history stores |
-| Erasure | crypto-shredding the per-EHR key, wrapped under a key held outside the store; run by the privacy role, from a controller request or a detected CDR deletion; complete when the oldest backup holding the wrapped key expires (35 days by default); chains stay verifiable; the CDR's `workflow_id` erased by the CDR | GDPR Art 4(5), Art 17: our own design (8.5) | deleting rows and breaking the chain; no erasure |
+| History | append-only, hash-chained; one signed aggregate head per interval, a Merkle root over every active chain head, published to an append-only sink; a fork accepted only at a signed restore epoch; ids and HMAC digests only, subject identifiers pseudonymised per EHR; one record serves audit, decision record and TP history | TP §10.1 permits history in the application; GDPR Art 4(5); RFC 6962 §2.1 (8.4, 8.5) | separate audit and history stores; one published head per instance; `ehds-logging` as the checkpoint sink |
+| Erasure | crypto-shredding the per-EHR key, wrapped under a key held outside the store; run by the privacy role, queued only by a privacy-role request or a CDR `erase` event on the change feed; a reconciliation `404` only raises a candidate the privacy role confirms or dismisses; complete in FerroTASK's store when the oldest backup holding the wrapped key expires (35 days by default); chains stay verifiable; the CDR's `workflow_id` erased by the CDR | GDPR Art 4(5), Art 17, Art 19; EHDS Art 8 (a restriction answers `404`): our own design (8.5) | deleting rows and breaking the chain; no erasure; erasing on a `404` |
 | Input digests | HMAC-SHA-256 with a deployment key | a plain digest of a low-entropy value is reversible (8.4) | plain SHA-256; stored values by default |
 | CDR access | one port; ITS-REST adapter; fixture adapter in the testkit | testability without a server (9.1) | direct client calls from the core |
 | Change detection | the reference CDR's change feed as an extension, AQL polling as the baseline | ITS-REST has no feed (9.3) | polling only; feed only |
 | Commit idempotence | intent with a deterministic key in `workflow_id`, reconciled by AQL | ITS-REST has no idempotency key (9.4) | blind retry |
-| Identity | token exchange (RFC 8693) of the API caller's token from the CDR's authorisation server; for CDS Hooks the verified client's (`iss`, `context.userId`) mapped through an audited table to a CDR subject, a single-use FerroTASK user assertion of at most 5 minutes as the `subject_token` (type `jwt`) with no `actor_token`, an issued token with `act` naming FerroTASK and scopes within the user's grant and FerroTASK's ceiling; FerroTASK's software party for A2b | RFC 8693 §2.1, §3, §4.1; RFC 7519 §4.1.3; CDS Hooks 2.0.1 §Trusting CDS Clients; EHDS Art 8 and Annex II §3.2; never-list: our own design (9.5, 11.3) | a shared service account; `fhirAuthorization` as a user token; the client's JWT as `actor_token` |
-| Automation | owner decision 9; A2b exactly derived scores and reprioritisation; classified by approver-assigned action class, RM class and trigger, failing closed; A2b enabled only with the controller's recorded basis and the reference to its Art 35 assessment; checked at load, run time and commit | GDPR Art 22(2), 22(4), 35(3); MDR Rules 11 and 22; TP "always advisory" (10) | configuration flags without engine checks; classification by RM class alone |
+| Identity | token exchange (RFC 8693) of the API caller's token from the CDR's authorisation server; for CDS Hooks the verified client's (`iss`, `context.userId`) mapped through an audited table to a CDR subject, a mapping change approved by a second administrator, a single-use FerroTASK user assertion of at most 5 minutes (`typ` `user-assertion+jwt`, `aud` the token endpoint URL, `acr` the client's declared assurance) as the `subject_token` (type `jwt`) with no `actor_token`, an issued token with `act` naming FerroTASK, scopes within the user's grant and FerroTASK's ceiling and `acr` capped by the authorisation server; the service identity for background work; FerroTASK's software party for A2b | RFC 8693 §2.1, §3, §4.1; RFC 7523 §3; RFC 8725 §3.11; RFC 9068 §2.2.1; EHDS Annex II 3.1; RFC 7519 §4.1.3; CDS Hooks 2.0.1 §Trusting CDS Clients; EHDS Art 8 and Annex II §3.2; never-list: our own design (9.5, 11.3) | a shared service account; `fhirAuthorization` as a user token; the client's JWT as `actor_token` |
+| Automation | owner decision 9; A2b exactly the action classes `score` and `worklist_priority` (FerroTASK's own worklist ordering, never written to the CDR); classified by an action class declared at upload and confirmed by the approver, RM class and trigger, failing closed; the Art 22(3) hooks of override, point of view and contest; A2b enabled only with the controller's recorded basis and the reference to its Art 35 assessment; checked at load, run time and commit | GDPR Art 22(2), 22(4), 35(3); MDR Rules 11 and 22; TP "always advisory" (10) | configuration flags without engine checks; classification by RM class alone |
 | `ADMIN_ENTRY` artefact reference | `LOCATABLE.feeder_audit` | RM 1.1.0 has `guideline_id` on `CARE_ENTRY` only: our own design (9.4) | `links`; `other_participations` |
 | `wait = False` | accepted on any dispatchable task; completes in TP history only, commits nothing clinical | TP §6.5, §6.9.5 (7.3) | refusing spec-valid artefacts |
 | Errata and patches | `docs/profile/errata.yaml` in FerroTASK's words, the diff tests' exception table and the profile's source; `-U0` patches with attribution under `docs/specs/<corpus>/patches/`, applied only to an ignored build copy | CC BY-ND 3.0 allows no shared adaptation: our own design, revisited after the licence decision (14.1) | editing the vendored copy; publishing a patched text |
 | API | own REST API plus CDS Hooks 2.0.1 with Feedback | no openEHR API exists (11) | FHIR `PlanDefinition/$apply` in FerroTASK |
-| CDS Hooks answers | `200` with an empty card list only for a completed evaluation with nothing fired; `503` with `Retry-After`, `401`, `403` or `500` for every failure, logged; no `systemActions`; p99 400 ms at the service | CDS Hooks 2.0.1 (empty cards, 4xx and 5xx, "on the order of 500 ms"); `reliability.md` (11.2) | empty cards on failure; `systemActions` for A1 |
-| Art 8 | every CDR read on a token issued for the user, so the CDR enforces the restriction; without such a token, an HTTP error and a logged refusal | EHDS Art 8 (11.3) | evaluating with a service identity |
-| Console | FerroUI, server-drawn; no direct identifier, no clinical value and no instance-to-patient resolution; its pseudonymised instance data role-gated and every view logged | owner decision 8; GDPR Recital 26; EHDS Art 2(2)(k) (12, 13.3) | a clinical viewer; an "open in EPD" action |
+| CDS Hooks answers | `200` with an empty card list only for a completed evaluation with nothing fired; `503` with or without `Retry-After`, `401`, `403` or `500` for every failure, logged, a CDR `401` or `403` answered `403`; no `412`, since FerroTASK reads no FHIR; no `systemActions`; p99 400 ms at the service with the exchanged token cached in memory | CDS Hooks 2.0.1 (empty cards, 4xx and 5xx, "on the order of 500 ms"); `reliability.md` (11.2) | empty cards on failure; `systemActions` for A1 |
+| Art 8 | every user-facing CDR read on a token issued for the user; background reads under FerroTASK's service identity, which the CDR holds to restrictions; worklist items re-checked under the user's token at list time; A2b commits only from inputs the service identity reads, an absent required input committing nothing; a CDR `404` for the EHR read as absent inputs | EHDS Art 8; the reference CDR binds restrictions to system callers (11.3, 9.1) | a user-facing evaluation under the service identity; a `404` as a `500` |
+| Console | FerroUI, server-drawn; no direct identifier, no clinical value, no CDR or terminology error body (status, typed class and request id only) and no instance-to-patient resolution; its pseudonymised instance data role-gated and every view logged | owner decision 8; GDPR Recital 26; EHDS Art 2(2)(k) (12, 13.3) | a clinical viewer; an "open in EPD" action |
 | Examples | vendored verbatim, kept out of the binary, judged against the text | owner decision 7 (14) | treating Cambio's outputs as the oracle |
 
 ## 20. Open questions
@@ -2569,7 +2898,7 @@ that adds each dependency.
 | Crate | Home | What FerroTASK takes |
 |---|---|---|
 | `ferrohealth-config` | FerroSYS | the configuration tree: file, environment, `--set`, `deny_unknown_fields` |
-| `ferrohealth-secret` | FerroSYS | `_file` secrets and secret strings for the store, CDR and terminology credentials and the HMAC key of section 8.4 |
+| `ferrohealth-secret` | FerroSYS | `_file` and environment secrets and secret strings for the store, CDR and terminology credentials, the HMAC keys of section 8.4, the anchor signing key and the key-encryption key of section 8.5, and the user-assertion signing key of section 11.3 (a KMS is FerroSYS #622, section 24.5) |
 | `ferrohealth-telemetry` | FerroSYS | the console and request log that carries the route template and never a body |
 | `ferrohealth-health` | FerroSYS | the health indicator registry and lifecycle (store, CDR, terminology, scheduler) |
 | `ferrohealth-server` | FerroSYS | the HTTP stack, TLS listener, bounded drain, `serve`, `config check` and `healthcheck` |
@@ -2620,12 +2949,17 @@ backlog of section 18, and no FerroTASK copy stands in for it:
     DPoP proofs and logout tokens). The verified client is a caller
     FerroTASK maps (section 11.3); its JWT is never forwarded.
   - **#1188, the client side of the onward exchange for an asserted user:**
-    `client::onward` sends a JWT user assertion the product signs itself as
-    the `subject_token` (`urn:ietf:params:oauth:token-type:jwt`) with no
-    `actor_token`, authenticates as the product, and refuses an issued token
-    that does not name the asserted subject, lacks the `act` claim naming
-    the product, exceeds the configured scope ceiling or outlives the
-    assertion. Today `SubjectToken::from_caller` takes only a token the
+    `client::onward` sends a JWT user assertion the product signs itself
+    (header `typ` `user-assertion+jwt`, `aud` the authorisation server's
+    token endpoint URL) as the `subject_token`
+    (`urn:ietf:params:oauth:token-type:jwt`) with no `actor_token`,
+    authenticates as the product, and refuses an issued token that does not
+    name the asserted subject, lacks the `act` claim naming the product,
+    grants a scope beyond the request (the configured ceiling) or outlives
+    the assertion. FerroTASK asks on the issue that the client also refuse
+    a response carrying a refresh token and carry the declared `acr` into
+    the assertion; the absence of a refresh token is otherwise the server's
+    rule (#1190). Today `SubjectToken::from_caller` takes only a token the
     caller presented. The issue's first design, the client's JWT as
     `actor_token`, cannot work, since that JWT's audience is FerroTASK's
     endpoint (RFC 7519 §4.1.3), and is corrected on the issue.
@@ -2634,16 +2968,27 @@ backlog of section 18, and no FerroTASK copy stands in for it:
     an access token it issued and refuses an `actor_token`. The new server
     capability accepts a JWT subject token from a configured trusted
     assertion issuer, scoped per issuer by the subjects it may name, the
-    audience and the scopes; checks the assertion's signature, `aud`, an
+    audience and the scopes; checks the assertion's signature, its header
+    `typ` `user-assertion+jwt`, its `aud` against the token endpoint URL, an
     `exp` at most 5 minutes ahead and its single use; issues a token naming
     the subject with an `act` claim naming the issuer, scopes within the
-    subject's own grant and the issuer's ceiling, no purpose-of-use
+    subject's own grant and the issuer's ceiling, the assertion's `acr`
+    capped at the maximum configured for the issuer, no purpose-of-use
     override, no break-glass, no refresh token and a lifetime no longer
     than the assertion's. It is off unless configured, and the existing
     SMART flows stay as they are.
 
   An authorisation server without the third piece cannot serve FerroTASK's
   CDS Hooks users, and evaluation fails closed (section 11.3).
+- `ferrohealth-secret` (FerroSYS #622): a key-encryption key held in a KMS,
+  with data keys wrapped and unwrapped there. Until it ships, FerroTASK
+  takes the key-encryption key as a `_file` secret or an environment value
+  (section 8.5).
+- The reference CDR (FerroEHR #7364, milestone v6.0.0): the access record
+  names the `act` chain of a delegated token for every user, not only one
+  bound to a party (section 11.3). FerroTASK's design does not wait on it;
+  until it lands, the record of an unbound user says the access was
+  delegated without naming FerroTASK.
 
 ## 25. Operations
 
@@ -2676,7 +3021,14 @@ serves:
   there.
 - **Anchors and keys** come back with the store; the anchor key, the HMAC
   keys and the key-encryption key that wraps the per-EHR keys live in the
-  secret store or a KMS, outside the backup (25.9).
+  secret store, outside the backup (25.9).
+- **The restore epoch.** The restored chains lie behind the last published
+  aggregate head. Before the server serves, the signer role runs
+  `ferrotask restore-anchor`, which signs and publishes a restore epoch
+  recording the restored heads and the lost window (section 8.5).
+  Verification accepts a fork only at such an epoch. The decision records
+  of the lost window are gone, and the explanation endpoint answers
+  "record lost in restore at T" for them (section 11.4).
 
 ### 25.2 One deployment per tenant
 
@@ -2732,7 +3084,8 @@ carries a clinical value, an EHR id or a token.
 - Calls are retried with bounded exponential backoff and jitter, and every
   attempt is in the history.
 - A commit point whose retries run out moves to a visible `commit pending`
-  state, shown in the operator console with the last CDR error; it is never
+  state, shown in the operator console with the last CDR status, typed refusal
+  class and request id, never the error body (section 9.1); it is never
   dropped, and it is retried on the next schedule or by an operator action,
   with reconciliation (section 9.4) before each new attempt.
 - A CDS Hooks call answers `503` with `Retry-After` and logs the reason,
@@ -2746,14 +3099,16 @@ carries a clinical value, an EHR id or a token.
 
 Every HMAC digest and every anchor signature records the id of the key that
 made it. A rotation adds a new current key; a retired key stays for
-verification only, for at least the retention period of the records it
-covers, and never makes a new digest or signature. A compromised key is
-retired at once, and the records it covers are marked in the console as
-digested with a compromised key. Keys live in the secret store through
-`ferrohealth-secret`, or in a KMS for the key-encryption key of section
-8.5. Rotating the key-encryption key rewraps every per-EHR key in one
-transaction, and the old key is destroyed once the oldest backup that
-needs it expires.
+verification only, for at least the retention period of the records it covers,
+and never makes a new digest or signature. A compromised key is retired at
+once, and the records it covers are marked in the console as digested with a
+compromised key. Keys live in the secret store through `ferrohealth-secret`,
+as `_file` secrets or environment values: the HMAC keys, the anchor signing
+key, the key-encryption key of section 8.5 and the key that signs the user
+assertions of section 11.3. A KMS for the key-encryption key waits on FerroSYS
+#622, which adds one to `ferrohealth-secret`. Rotating the key-encryption key
+rewraps every per-EHR key in one transaction, and the old key is destroyed
+once the oldest backup that needs it expires.
 
 ### 25.10 Running plans and new versions
 
@@ -2776,6 +3131,16 @@ the halted artefact (all evaluations, for the global halt) is refused, a
 hook call to it answers `503` with no `Retry-After`, a `gdl2.evaluate` on it
 fails as a system request, no new instance of a halted plan is
 materialised or activated, and the timers of its running instances are held
-and shown as halted while performers can still record their work. Each
-halt and each release is a history record and an audit record naming who
-set it and why. Releasing a halt fires the held timers in due order.
+and shown as halted while performers can still record their work.
+
+A halt also holds every pending commit point of the halted artefact: those
+in `intent` or `commit pending`, and every new one whose decision record
+names the halted hash. Each moves to a `held` state shown in the console,
+and nothing of the halted artefact reaches the CDR while it is halted.
+After lifting the halt, and only then, an operator decides each held point:
+release it, which commits it with the reconciliation of section 9.4, or
+discard it with a recorded reason. Lifting a halt never commits a held
+point by itself. Each decision is a history record and an audit record.
+
+Each halt and each release is a history record and an audit record naming
+who set it and why. Releasing a halt fires the held timers in due order.
