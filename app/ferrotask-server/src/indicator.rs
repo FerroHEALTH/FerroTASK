@@ -1,17 +1,24 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The readiness indicators of the store and of the value snapshots.
+//! The readiness indicators of the store, the settings and the value
+//! snapshots, and the facts of the info document.
 //!
 //! The store is down while no session reaches PostgreSQL or the schema
-//! owner has not applied every migration of this build. The snapshot
-//! indicator is degraded while snapshots are on, so the health document
-//! says the store holds priority-category data.
+//! owner has not applied every migration of this build. The settings are
+//! down while the replica cannot serve them. The snapshot indicator is
+//! degraded while snapshots are on, so the health document says the store
+//! holds priority-category data.
 //!
 //! No specification governs health probes: our own design.
 
 use ferrohealth_health::registry::{Check, HealthIndicator, Outcome};
+use std::sync::Arc;
+
 use ferrotask_store::store::{Schema, Store};
+
+use crate::settings::SCHEMA_VERSION;
+use crate::settings::snapshot::SettingsCache;
 
 /// The name the indicator answers under in the readiness document.
 pub const NAME: &str = "store";
@@ -49,14 +56,62 @@ impl HealthIndicator for StoreIndicator {
     }
 }
 
+/// The name the settings indicator answers under.
+pub const SETTINGS: &str = "settings";
+
 /// The name the snapshot indicator answers under in the readiness document.
 pub const SNAPSHOTS: &str = "value_snapshots";
 
-/// Says in the health document that value snapshots are on: registered only
-/// then, and always degraded, which keeps the server ready
+/// What the start log and the health document say while snapshots are on.
+pub const SNAPSHOT_NOTICE: &str =
+    "value snapshots are on: decision records store each input's value, priority-category data";
+
+/// Down while the replica cannot serve its settings: not read, not seeded,
+/// unreadable, or in a schema version this build does not know
+/// (`docs/architecture.md` section 25.11).
+#[derive(Debug, Clone)]
+pub struct SettingsIndicator {
+    cache: Arc<SettingsCache>,
+}
+
+impl SettingsIndicator {
+    /// Returns the indicator over `cache`.
+    #[must_use]
+    pub fn new(cache: Arc<SettingsCache>) -> Self {
+        Self { cache }
+    }
+}
+
+impl HealthIndicator for SettingsIndicator {
+    fn name(&self) -> &'static str {
+        SETTINGS
+    }
+
+    fn check(&self) -> Check<'_> {
+        Box::pin(async move {
+            match self.cache.current() {
+                Ok(_) => Outcome::up(),
+                Err(reason) => Outcome::down(reason.to_string()),
+            }
+        })
+    }
+}
+
+/// Degraded while value snapshots are on, so the health document says the
+/// store holds priority-category data; up otherwise, and so still ready
 /// (`docs/architecture.md` section 8.4).
-#[derive(Debug, Clone, Copy, Default)]
-pub struct SnapshotIndicator;
+#[derive(Debug, Clone)]
+pub struct SnapshotIndicator {
+    cache: Arc<SettingsCache>,
+}
+
+impl SnapshotIndicator {
+    /// Returns the indicator over `cache`.
+    #[must_use]
+    pub fn new(cache: Arc<SettingsCache>) -> Self {
+        Self { cache }
+    }
+}
 
 impl HealthIndicator for SnapshotIndicator {
     fn name(&self) -> &'static str {
@@ -64,10 +119,54 @@ impl HealthIndicator for SnapshotIndicator {
     }
 
     fn check(&self) -> Check<'_> {
-        Box::pin(async move { Outcome::degraded(SNAPSHOT_NOTICE) })
+        Box::pin(async move {
+            if self
+                .cache
+                .current()
+                .is_ok_and(|snapshot| snapshot.groups().decision_record.value_snapshots)
+            {
+                Outcome::degraded(SNAPSHOT_NOTICE)
+            } else {
+                Outcome::up()
+            }
+        })
     }
 }
 
-/// What the start log and the health document say while snapshots are on.
-pub const SNAPSHOT_NOTICE: &str =
-    "value snapshots are on: decision records store each input's value, priority-category data";
+/// The facts `/health/info` names: the settings version, the schema
+/// version, each group still at its default, and whether value snapshots
+/// are on.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the info document is a wire seam whose facts ferrohealth-server takes as JSON values"
+)]
+pub fn facts(
+    cache: Arc<SettingsCache>,
+) -> impl Fn() -> serde_json::Map<String, serde_json::Value> + Send + Sync {
+    move || {
+        let mut facts = serde_json::Map::new();
+        facts.insert("settings_schema_version".to_owned(), SCHEMA_VERSION.into());
+        match cache.current() {
+            Ok(snapshot) => {
+                facts.insert("settings_version".to_owned(), snapshot.version().into());
+                facts.insert(
+                    "settings_at_default".to_owned(),
+                    snapshot
+                        .defaults()
+                        .iter()
+                        .map(|group| serde_json::Value::from(group.name()))
+                        .collect::<Vec<_>>()
+                        .into(),
+                );
+                facts.insert(
+                    "value_snapshots".to_owned(),
+                    snapshot.groups().decision_record.value_snapshots.into(),
+                );
+            }
+            Err(reason) => {
+                facts.insert("settings_unavailable".to_owned(), reason.to_string().into());
+            }
+        }
+        facts
+    }
+}

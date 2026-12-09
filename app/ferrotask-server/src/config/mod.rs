@@ -13,10 +13,10 @@
 //! key or its `<key>_file` sibling. No specification governs the
 //! configuration: our own design, in the family's shape.
 
-pub mod decision;
+pub mod auth;
 pub mod error;
+pub mod keys;
 pub mod store;
-pub mod terminology;
 
 use std::collections::BTreeMap;
 
@@ -26,10 +26,10 @@ use ferrohealth_server::section::ServerSection;
 use ferrohealth_telemetry::section::TelemetrySection;
 use serde::{Deserialize, Serialize};
 
-use crate::config::decision::{DecisionRecordSection, DecisionRecordSettings};
+use crate::config::auth::AuthSection;
 use crate::config::error::Error;
+use crate::config::keys::{KeySettings, KeysSection};
 use crate::config::store::{StoreSection, StoreSettings};
-use crate::config::terminology::{TerminologySection, TerminologySettings};
 
 /// The prefix of every environment override and of `FERROTASK_CONFIG`.
 pub const PREFIX: &str = "FERROTASK";
@@ -71,10 +71,10 @@ pub struct Config {
     pub telemetry: TelemetrySection,
     /// The execution store (`[store]`).
     pub store: StoreSection,
-    /// The terminology mapping (`[terminology]`).
-    pub terminology: TerminologySection,
-    /// The decision record's snapshots and digest keys (`[decision_record]`).
-    pub decision_record: DecisionRecordSection,
+    /// Every key source (`[keys]`).
+    pub keys: KeysSection,
+    /// The administrator claim (`[auth]`).
+    pub auth: AuthSection,
 }
 
 /// Every section, resolved: values checked and secret files read, so a
@@ -89,10 +89,10 @@ pub struct Settings {
     pub telemetry: TelemetrySection,
     /// The execution store.
     pub store: StoreSettings,
-    /// The terminology mapping.
-    pub terminology: TerminologySettings,
-    /// The decision record's snapshots and digest keys.
-    pub decision_record: DecisionRecordSettings,
+    /// The keys.
+    pub keys: KeySettings,
+    /// The administrator claim.
+    pub auth: AuthSection,
 }
 
 impl Config {
@@ -125,16 +125,16 @@ impl Config {
     ///
     /// # Errors
     ///
-    /// Returns every [`Error`] of [`StoreSection::resolve`],
-    /// [`TerminologySection::resolve`] and [`DecisionRecordSection::resolve`].
+    /// Returns every [`Error`] of [`StoreSection::resolve`] and
+    /// [`KeysSection::resolve`].
     pub fn resolve(&self) -> Result<Settings, Error> {
         Ok(Settings {
             profile: self.profile,
             server: self.server.clone(),
             telemetry: self.telemetry.clone(),
             store: self.store.resolve(self.profile)?,
-            terminology: self.terminology.resolve()?,
-            decision_record: self.decision_record.resolve(self.profile)?,
+            keys: self.keys.resolve(self.profile)?,
+            auth: self.auth.clone(),
         })
     }
 }

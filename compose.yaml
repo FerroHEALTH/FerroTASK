@@ -16,6 +16,8 @@
 #     "$(cat secrets/ferrotask-owner-password)" "$root" > secrets/ferrotask-owner-url
 #   printf 'postgresql://ferrotask:%s@postgres:5432/ferrotask?%s' \
 #     "$(cat secrets/ferrotask-password)" "$root" > secrets/ferrotask-url
+#   docker run --rm ghcr.io/ferrohealth/ferrotask:0.0.0 keys journal-key \
+#     > secrets/ferrotask-journal-key
 #   docker compose up --wait
 #   curl http://localhost:8080/health/readiness
 #
@@ -25,7 +27,7 @@
 # release plan (scripts/release/plan.sh) refuses a tag this file does not
 # pull. Pin the digest the release names for anything you keep.
 #
-# SECRETS. The five files under ./secrets are yours to create before the first
+# SECRETS. The six files under ./secrets are yours to create before the first
 # `docker compose up`, as above; compose refuses to start a service whose
 # secret source is missing. Each is mounted under /run/secrets/ and read from
 # there, never from the environment. Docker mounts a file secret with the
@@ -160,9 +162,12 @@ services:
     environment:
       FERROTASK__STORE__URL_FILE: /run/secrets/ferrotask-url
       FERROTASK__STORE__OWNER_URL_FILE: /run/secrets/ferrotask-owner-url
+      # The application journal key that signs the settings seed.
+      FERROTASK__KEYS__JOURNAL_FILE: /run/secrets/ferrotask-journal-key
     secrets:
       - ferrotask-url
       - ferrotask-owner-url
+      - ferrotask-journal-key
     volumes:
       - dev-ca:/etc/dev-ca:ro
     read_only: true
@@ -235,6 +240,8 @@ secrets:
     file: ./secrets/ferrotask-owner-url
   ferrotask-url:
     file: ./secrets/ferrotask-url
+  ferrotask-journal-key:
+    file: ./secrets/ferrotask-journal-key
 
 configs:
   dev-tls-sh:

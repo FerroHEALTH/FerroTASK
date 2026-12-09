@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The terminology adapter over `ferrobridge-term`, against a `wiremock`
-//! FHIR R4 terminology server, and the `[terminology]` section.
+//! FHIR R4 terminology server.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -14,9 +14,7 @@ use ferrotask_engine::terminology::Subsumption;
 use ferrotask_engine::terminology::TerminologyPort;
 use ferrotask_engine::terminology::compile::{LoadError, Refusal, TermBindings, compile};
 use ferrotask_engine::terminology::evaluate::{Answer, Operation, Tested, Unknown, is_a};
-use ferrotask_engine::terminology::mapping::{SHIPPED_VERSION, SystemEntry, SystemMapping};
-use ferrotask_server::config::Config;
-use ferrotask_server::config::error::Error;
+use ferrotask_engine::terminology::mapping::{SystemEntry, SystemMapping};
 use ferrotask_server::terminology::ServerTerminology;
 use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -366,69 +364,5 @@ async fn translate_keeps_the_equivalent_matches_in_the_target_system() {
         vec!["NPU01796".to_owned()],
         codes,
         "only the equivalent match"
-    );
-}
-
-// ---- the [terminology] section --------------------------------------------
-
-fn terminology(
-    text: &str,
-) -> Result<ferrotask_server::config::terminology::TerminologySettings, Error> {
-    let config = Config::from_sources(Some(text), &BTreeMap::new())?;
-    config.terminology.resolve()
-}
-
-#[test]
-fn no_terminology_section_is_the_shipped_mapping() {
-    let settings = terminology("").unwrap();
-    assert_eq!(
-        SHIPPED_VERSION,
-        settings.mapping.version(),
-        "the shipped version"
-    );
-    assert!(!settings.translate, "translation is off by default");
-    assert_eq!(None, settings.mapping.system("NPU"), "no NPU default");
-}
-
-#[test]
-fn a_deployment_maps_npu_under_its_own_version() {
-    let settings = terminology(
-        "[terminology]\nversion = \"site-1\"\ntranslate = true\n[terminology.systems.NPU]\nuri = \"urn:oid:1.2.208.176.2.1\"\n[terminology.systems.ICD10]\nuri = \"http://hl7.org/fhir/sid/icd-10\"\ncode_prefixes = [\"http://who.int/icd10/id/\"]\n",
-    )
-    .unwrap();
-    assert_eq!(
-        "site-1",
-        settings.mapping.version(),
-        "the deployment's version"
-    );
-    assert!(settings.translate, "translation turned on");
-    assert_eq!(
-        Some("urn:oid:1.2.208.176.2.1"),
-        settings.mapping.system("NPU"),
-        "NPU"
-    );
-    assert_eq!(
-        vec!["http://who.int/icd10/id/".to_owned()],
-        settings.mapping.entry("ICD10").unwrap().code_prefixes(),
-        "the code URI prefix"
-    );
-}
-
-#[test]
-fn an_entry_without_a_version_is_refused_by_its_key() {
-    let refused =
-        terminology("[terminology.systems.NPU]\nuri = \"urn:oid:1.2.208.176.2.1\"\n").unwrap_err();
-    assert!(
-        matches!(&refused, Error::Value { key, .. } if key == "terminology.version"),
-        "{refused:?}"
-    );
-}
-
-#[test]
-fn an_unknown_terminology_key_is_refused() {
-    let refused = terminology("[terminology]\nsystem = \"x\"\n").unwrap_err();
-    assert!(
-        refused.to_string().contains("terminology.system"),
-        "{refused}"
     );
 }
