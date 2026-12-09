@@ -285,6 +285,72 @@ async fn three_roles_read_the_journal_head_and_the_cluster_identity() {
     refused(&retention, "UPDATE journal_head SET seq = seq").await;
 }
 
+/// One journal entry at `seq`, as `role` signs it.
+fn entry(seq: i64, role: &str) -> String {
+    let prev = if seq == 1 {
+        "NULL".to_owned()
+    } else {
+        "decode(repeat('aa', 32), 'hex')".to_owned()
+    };
+    format!(
+        "INSERT INTO journal_outbox (seq, prev_hash, cluster_system_identifier, cluster_timeline, \
+         signing_role, entry, signature, entry_hash) VALUES ({seq}, {prev}, 7, 1, '{role}', '\\x00', \
+         decode(repeat('ab', 64), 'hex'), decode(repeat('aa', 32), 'hex'))"
+    )
+}
+
+#[tokio::test]
+async fn the_outbox_takes_entries_and_only_the_publisher_marks_them() {
+    if !admitted("the_outbox_takes_entries_and_only_the_publisher_marks_them") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    let signer = login_as(&postgres, &owner, "ferrotask_signer").await;
+    let privacy = login_as(&postgres, &owner, "ferrotask_privacy").await;
+    let retention = login_as(&postgres, &owner, "ferrotask_retention").await;
+    run(&application, entry(1, "application")).await.unwrap();
+    run(&signer, entry(2, "signer")).await.unwrap();
+    run(&privacy, entry(3, "privacy")).await.unwrap();
+    refused(&retention, &entry(4, "application")).await;
+    let error = run(&privacy, entry(3, "privacy")).await.unwrap_err();
+    assert_eq!("23505", sqlstate(&error), "a sequence is written once");
+
+    refused(&signer, "UPDATE journal_outbox SET published_at = now()").await;
+    refused(&privacy, "UPDATE journal_outbox SET published_at = now()").await;
+    refused(
+        &application,
+        "UPDATE journal_outbox SET entry = '\\x01' WHERE seq = 1",
+    )
+    .await;
+    refused(&application, "DELETE FROM journal_outbox").await;
+    run(
+        &application,
+        "UPDATE journal_outbox SET published_at = now() WHERE seq = 1",
+    )
+    .await
+    .unwrap();
+    refused(
+        &application,
+        "UPDATE journal_outbox SET published_at = now() WHERE seq = 1",
+    )
+    .await;
+
+    run(
+        &signer,
+        "INSERT INTO safe_mode (state, journal_seq, journal_entry, window_store_seq, window_sink_seq) \
+         VALUES ('entered', 2, decode(repeat('ee', 32), 'hex'), 1, 3)",
+    )
+    .await
+    .unwrap();
+    refused(
+        &privacy,
+        "INSERT INTO safe_mode (state, journal_seq, journal_entry, window_store_seq, window_sink_seq) \
+         VALUES ('entered', 3, decode(repeat('ee', 32), 'hex'), 1, 3)",
+    )
+    .await;
+}
+
 #[tokio::test]
 async fn the_application_role_holds_no_candidate_and_no_priority_change() {
     if !admitted("the_application_role_holds_no_candidate_and_no_priority_change") {

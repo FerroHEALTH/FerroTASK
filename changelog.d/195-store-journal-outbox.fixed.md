@@ -1,0 +1,1 @@
+- The store holds the control-plane journal as a transactional outbox: each change writes its signed entry into `journal_outbox` with the next sequence in its own transaction, only the publisher marks an entry published, `journal_head` records the cluster identity of the last commit, and a safe-mode entry records its replay window.
