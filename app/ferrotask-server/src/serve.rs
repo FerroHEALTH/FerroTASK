@@ -27,6 +27,7 @@ use crate::METER;
 use crate::config::Settings;
 use crate::indicator::{SettingsIndicator, SnapshotIndicator, StoreIndicator, facts};
 use crate::settings::snapshot::SettingsCache;
+use crate::usage_report::Reported;
 
 /// How often a replica rereads the settings besides on each notification.
 // TODO(#60): read the settings on each scheduler tick once the scheduler exists.
@@ -56,11 +57,15 @@ pub enum ServeError {
 /// [`ServeError::Serve`] when its TLS cannot be set up or serving fails.
 pub async fn serve(settings: Settings, telemetry: Arc<Telemetry>) -> Result<(), ServeError> {
     let Settings {
+        profile,
         server,
         telemetry: section,
         store,
+        usage_report,
         ..
     } = settings;
+    let started = std::time::Instant::now();
+    let window = Arc::new(crate::usage_report::window());
     let store = Store::lazy(&store.application, store.pool_size);
     let cache = SettingsCache::new(store.clone());
     let follower = tokio::spawn(Arc::clone(&cache).follow(REFRESH_TICK));
@@ -71,10 +76,18 @@ pub async fn serve(settings: Settings, telemetry: Arc<Telemetry>) -> Result<(), 
     let lifecycle = Lifecycle::default();
     let meter = telemetry.meter(METER);
     let policy = StackPolicy {
-        request_log: RequestLog::new(&section.logged_query_parameters).with_metrics(&meter),
+        request_log: RequestLog::new(&section.logged_query_parameters)
+            .with_metrics(&meter)
+            .with_recorder(window.clone()),
         meter: Some(meter),
         ..StackPolicy::default()
     };
+    let reported = Reported::new(
+        profile,
+        registry.clone(),
+        lifecycle.clone(),
+        Arc::clone(&window),
+    );
     let app = stack::app(
         Router::new(),
         Health::new(registry, lifecycle.clone()).with_info(
@@ -93,6 +106,8 @@ pub async fn serve(settings: Settings, telemetry: Arc<Telemetry>) -> Result<(), 
         version = env!("CARGO_PKG_VERSION"),
         "ferrotask serving"
     );
+    let ci = ferrohealth_usage_report::section::ci_of(|name| std::env::var(name).ok());
+    let report = crate::usage_report::start(&usage_report, reported, started, ci).await;
     let draining = lifecycle.clone();
     let signal = async move {
         shutdown_signal().await;
@@ -103,6 +118,9 @@ pub async fn serve(settings: Settings, telemetry: Arc<Telemetry>) -> Result<(), 
         .map(|_drained| ())
         .map_err(ServeError::Serve);
     follower.abort();
+    if let Some(report) = report {
+        report.abort();
+    }
     store.close().await;
     served
 }

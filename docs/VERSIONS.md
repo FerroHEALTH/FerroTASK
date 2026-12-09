@@ -150,7 +150,7 @@ crate of this table with another version. `ferrohealth-ui` and `ferrohealth-open
 | `ferrohealth-telemetry` | `0.6.3` | FerroSYS |
 | `ferrohealth-health` | `0.1.1` | FerroSYS |
 | `ferrohealth-server` | `0.16.3` | FerroSYS |
-| `ferrohealth-usage-report` | `0.8.0` | FerroSYS |
+| `ferrohealth-usage-report` | `0.9.0` | FerroSYS |
 | `ferrohealth-perf` | `0.29.0` | FerroSYS |
 | `ferrohealth-openpgp-pq` | `=0.1.0` | FerroSYS |
 | `ferrohealth-smart` | `0.41.3` | FerroSMART |
@@ -161,3 +161,14 @@ crate of this table with another version. `ferrohealth-ui` and `ferrohealth-open
 | `fhir-types` | `0.9.0` | FerroBRIDGE |
 | `ferrobridge-term` | `0.34.1` | FerroBRIDGE |
 | `ferrobridge-fhirpath` | `0.11.0` | FerroBRIDGE |
+
+## Contracts
+
+The machine-readable contracts of family services FerroTASK reports to,
+vendored for its tests by the script each row names. The pin is the
+repository, the commit and the sha256 of the schema; the script refuses a
+schema whose digest differs.
+
+| Item | Pin | Fetched by |
+|---|---|---|
+| FerroPULSE report envelope v2 | `FerroHEALTH/FerroPULSE` at `798d724fb71b4fb874e39072f6d7b9432b3155ea`, schema sha256 `df975be68676ee6c4373bf21d2825207dafdcec59e2c41c280a7c6a504501446` | `scripts/vendor/ferropulse-schemas.sh` |
