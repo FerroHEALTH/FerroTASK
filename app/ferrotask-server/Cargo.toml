@@ -59,7 +59,7 @@ ferrotask-store = { path = "../../crates/ferrotask-store" }
 ferrobridge-term.workspace = true
 serde.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "net", "macros", "signal", "time"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "macros", "signal", "sync", "time"] }
 tracing.workspace = true
 
 [dev-dependencies]

@@ -19,12 +19,14 @@ authors.workspace = true
 
 [dependencies]
 ferrobridge-fhirpath.workspace = true
+hex.workspace = true
 hmac.workspace = true
 jiff = { workspace = true, features = ["serde"] }
 openehr-rm.workspace = true
 rust_decimal.workspace = true
 serde.workspace = true
 sha2.workspace = true
+subtle.workspace = true
 zeroize.workspace = true
 thiserror.workspace = true
 

@@ -1744,6 +1744,7 @@ version = "0.0.0"
 dependencies = [
  "ferrobridge-fhirpath",
  "ferrotask-testkit",
+ "hex",
  "hmac 0.13.0",
  "jiff 1.1.1",
  "openehr-rm",
@@ -1751,6 +1752,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.3",
+ "subtle",
  "thiserror",
  "tokio",
  "zeroize",

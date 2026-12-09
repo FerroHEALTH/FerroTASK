@@ -459,21 +459,12 @@ async fn a_failed_outbox_write_refuses_the_change() {
     );
 }
 
-/// Waits until `cache` holds a snapshot at `version` or later.
+/// Waits until `cache` holds a snapshot at `version` or later, on the
+/// cache's own signal, bounded so a missed notification fails the case.
 async fn reaches(cache: &SettingsCache, version: i64) {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while cache
-        .current()
-        .map(|snapshot| snapshot.version())
-        .unwrap_or_default()
-        < version
-    {
-        assert!(
-            Instant::now() < deadline,
-            "the replica reads version {version} within 10 s"
-        );
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    tokio::time::timeout(Duration::from_secs(30), cache.reached(version))
+        .await
+        .unwrap_or_else(|_elapsed| panic!("the replica reads version {version}"));
 }
 
 #[tokio::test]
@@ -496,7 +487,9 @@ async fn two_replicas_follow_one_change_and_an_acting_transaction_reads_the_row(
         })
         .collect();
     for cache in &replicas {
-        cache.refresh().await;
+        tokio::time::timeout(Duration::from_secs(30), cache.listening())
+            .await
+            .expect("the replica listens before the change commits");
     }
     let seeded = version(&stores.application, Group::Automation).await;
     let Committed::Proposed { proposal } = service
