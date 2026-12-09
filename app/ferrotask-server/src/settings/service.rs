@@ -26,7 +26,7 @@ use serde_json::value::RawValue;
 
 use crate::settings::rights::{Class, Person, classify};
 use crate::settings::validate::{Context, Invalid, parse, typed};
-use crate::settings::{Group, GroupValue, SCHEMA_VERSION};
+use crate::settings::{Group, GroupValue, Refused, SCHEMA_VERSION, judge};
 
 /// What a committed step did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,6 +81,10 @@ pub enum Refusal {
     /// The step could not be encoded.
     #[error("the settings step could not be encoded")]
     Encode(#[from] serde_json::Error),
+    /// The store is in safe mode, or entered it because its cluster
+    /// identity changed (`503`).
+    #[error("the store is in safe mode; no settings change is taken")]
+    SafeMode,
 }
 
 /// The settings service of one replica.
@@ -110,6 +114,7 @@ struct Entry<'a> {
     proposal: Option<i64>,
     proposer: &'a str,
     approver: Option<&'a str>,
+    refuser: Option<&'a str>,
     value: &'a RawValue,
 }
 
@@ -134,6 +139,13 @@ impl SettingsService {
         }
     }
 
+    async fn refused(&self, error: SettingsError) -> Refusal {
+        match judge(&self.store, self.signer.as_ref(), error).await {
+            Refused::SafeMode => Refusal::SafeMode,
+            Refused::Other(error) => Refusal::Store(error),
+        }
+    }
+
     fn context(&self) -> Context<'_> {
         Context {
             administrator_claim: &self.administrator_claim,
@@ -148,8 +160,9 @@ impl SettingsService {
     ///
     /// Returns [`Refusal::Invalid`] with every failing field,
     /// [`Refusal::Stale`] for an older version, [`Refusal::Forbidden`] when
-    /// the person may not propose this class, and [`Refusal::Store`] when
-    /// the commit fails.
+    /// the person may not propose this class, [`Refusal::SafeMode`] in safe
+    /// mode or when the store's cluster identity changed, and
+    /// [`Refusal::Store`] when the commit fails.
     pub async fn propose(
         &self,
         person: &Person,
@@ -192,9 +205,10 @@ impl SettingsService {
             proposal: None,
             proposer: person.subject(),
             approver,
+            refuser: None,
             value: &raw,
         };
-        let (id, _seq) = insert(
+        let inserted = insert(
             &mut tx,
             NewRow {
                 group: group.name(),
@@ -205,11 +219,19 @@ impl SettingsService {
                 proposal: None,
                 proposer: person.subject(),
                 approver,
+                refuser: None,
             },
             &RawValue::from_string(serde_json::to_string(&entry)?)?,
             self.signer.as_ref(),
         )
-        .await?;
+        .await;
+        let (id, _seq) = match inserted {
+            Ok(written) => written,
+            Err(error) => {
+                drop(tx);
+                return Err(self.refused(error).await);
+            }
+        };
         tx.commit().await.map_err(SettingsError::from)?;
         Ok(if at_once {
             Committed::Approved { version: id }
@@ -299,6 +321,7 @@ impl SettingsService {
         }
         let raw = RawValue::from_string(open.value.clone())?;
         let approver = (state == State::Approved).then(|| person.subject());
+        let refuser = (state == State::Refused).then(|| person.subject());
         let entry = Entry {
             kind: "setting",
             step: state.name(),
@@ -308,9 +331,10 @@ impl SettingsService {
             proposal: Some(proposal),
             proposer: &open.proposer,
             approver,
+            refuser,
             value: &raw,
         };
-        let (id, _seq) = insert(
+        let inserted = insert(
             &mut tx,
             NewRow {
                 group: group.name(),
@@ -321,11 +345,19 @@ impl SettingsService {
                 proposal: Some(proposal),
                 proposer: &open.proposer,
                 approver,
+                refuser,
             },
             &RawValue::from_string(serde_json::to_string(&entry)?)?,
             self.signer.as_ref(),
         )
-        .await?;
+        .await;
+        let (id, _seq) = match inserted {
+            Ok(written) => written,
+            Err(error) => {
+                drop(tx);
+                return Err(self.refused(error).await);
+            }
+        };
         tx.commit().await.map_err(SettingsError::from)?;
         Ok(match state {
             State::Approved => Committed::Approved { version: id },

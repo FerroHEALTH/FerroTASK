@@ -13,6 +13,8 @@ mod algorithms;
 #[cfg(test)]
 mod constraints;
 #[cfg(test)]
+mod journal;
+#[cfg(test)]
 mod migrate;
 #[cfg(test)]
 mod roles;

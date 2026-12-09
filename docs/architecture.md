@@ -1690,7 +1690,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `erase_event_pending` | CDR `erase` events the feed reader read while the sink could not be written (8.5): the random `subject_key` id of the event's EHR, the feed position of the event, the time | insert by the application role's feed reader; deleted by it in the transaction that journals the event's erasure request once the sink can be written; not a control-plane table |
 | `erasure_candidate` | EHRs the daily reconciliation found `deleted` or `unknown` on the CDR's existence check: the random `subject_key` id of the EHR, the existence status read, the CDR's deletion time and audit reference where it gave them, the time, and the privacy role's decision (confirmed or dismissed, by whom, when, why, and the CDR reference a confirm cites) | insert and decision only by the privacy role (8.5) |
 | `user_mapping` | the CDS Hooks user mapping of section 11.3: client `iss`, `context.userId`, CDR subject, who set the row and when | versioned rows; every change audited |
-| `setting` | the runtime settings of section 25.11: one row per settings group and settings version, with the schema version, the value, its state (`proposed`, `approved`, `refused`, `withdrawn`), the proposer, the approver, the times and the journal entry | append only; the current value is the latest approved row per group |
+| `setting` | the runtime settings of section 25.11: one row per settings group and settings version, with the schema version, the value, its state (`proposed`, `approved`, `refused`, `withdrawn`), the proposer, the approver or the refuser, the times and the journal entry | append only; the current value is the latest approved row per group |
 | `halt` | the per-artefact and global halt switches of section 25.10, with who set them, when and why | append only; the current state is the latest row |
 | `safe_mode` | the safe mode of section 25.1: entered or lifted, the journal sequence of the entry that did it, for an entry the replay window (the store's `journal_head` and the sink's highest sequence when it was entered), who lifted it and when | append only; the current state is the latest row, and only a lift entry ends it |
 | `journal_head` | one row: the sequence number and hash of the newest journal entry the store has committed with its hash algorithm (8.5, 26), and the store's cluster identity at that commit | updated in the same transaction as each control-plane change |
@@ -5005,8 +5005,11 @@ ships a migration of the stored rows from the previous schema version.
 `ferrotask migrate` runs the settings migrations after the store
 migrations, one transaction per group, each journalled as a control-plane
 change (the group, the schema version from and to) under the application
-journal key. It runs the publisher for its own rows before it exits, as
-every CLI that writes a control-plane change does (8.5). A replica refuses to serve settings of a schema version it
+journal key. Each transaction takes the settings write lock and reads the
+group's current row again, so a row approved after the migration was
+planned is migrated in its turn and never overwritten. It runs the
+publisher for its own rows before it exits, as every CLI that writes a
+control-plane change does (8.5). A replica refuses to serve settings of a schema version it
 does not know and says so in its health document. No release renames a
 TOML key to reshape an operational setting, and no release note asks an
 operator to rewrite a file for one.

@@ -7,7 +7,7 @@
 
 use ferrotask_store::store::Store;
 
-use crate::support::{admitted, login_as, migrated, run, signed, sqlstate};
+use crate::support::{admitted, constraint, login_as, migrated, run, signed, sqlstate};
 
 /// The SQLSTATE PostgreSQL answers a missing privilege or a row-level
 /// policy's refused insert with.
@@ -323,8 +323,8 @@ fn entry(seq: i64, role: &str) -> String {
 }
 
 #[tokio::test]
-async fn the_outbox_takes_entries_and_only_the_publisher_marks_them() {
-    if !admitted("the_outbox_takes_entries_and_only_the_publisher_marks_them") {
+async fn the_outbox_takes_entries_and_each_publisher_marks_them() {
+    if !admitted("the_outbox_takes_entries_and_each_publisher_marks_them") {
         return;
     }
     let (postgres, owner) = migrated().await;
@@ -339,8 +339,26 @@ async fn the_outbox_takes_entries_and_only_the_publisher_marks_them() {
     let error = run(&privacy, entry(3, "privacy")).await.unwrap_err();
     assert_eq!("23505", sqlstate(&error), "a sequence is written once");
 
-    refused(&signer, "UPDATE journal_outbox SET published_at = now()").await;
-    refused(&privacy, "UPDATE journal_outbox SET published_at = now()").await;
+    for (publisher, seq) in [(&signer, 2), (&privacy, 3)] {
+        run(
+            publisher,
+            "SELECT seq, entry FROM journal_outbox WHERE published_at IS NULL",
+        )
+        .await
+        .unwrap();
+        refused(
+            publisher,
+            &format!("UPDATE journal_outbox SET entry = '\\x01' WHERE seq = {seq}"),
+        )
+        .await;
+        run(
+            publisher,
+            format!("UPDATE journal_outbox SET published_at = now() WHERE seq = {seq}"),
+        )
+        .await
+        .unwrap();
+    }
+    refused(&retention, "SELECT seq FROM journal_outbox").await;
     refused(
         &application,
         "UPDATE journal_outbox SET entry = '\\x01' WHERE seq = 1",
@@ -467,4 +485,21 @@ async fn the_settings_rows_are_appended_by_the_application_and_read_by_retention
     );
     let error = run(&application, setting(1, "refused")).await.unwrap_err();
     assert_eq!("23514", sqlstate(&error), "a refusal decides a proposal");
+    let proposal: i64 = sqlx::query_scalar("SELECT id FROM setting")
+        .fetch_one(owner.pool())
+        .await
+        .unwrap();
+    let decided = |refuser: &str| {
+        format!(
+            "INSERT INTO setting (setting_group, schema_version, value, state, proposal, proposer, refuser, journal_seq) \
+             VALUES ('limits', 1, '{{}}'::jsonb, 'refused', {proposal}, 'a1', {refuser}, 1)"
+        )
+    };
+    let error = run(&application, decided("NULL")).await.unwrap_err();
+    assert_eq!(
+        "setting_refused_by_someone",
+        constraint(&error),
+        "a refusal names its refuser"
+    );
+    run(&application, decided("'a2'")).await.unwrap();
 }
