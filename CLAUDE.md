@@ -25,8 +25,8 @@ workspace with the family lint set, a `ferrotask-engine` that holds its
 clock and terminology ports, the execution store's schema in
 `ferrotask-store`, the `ferrotask` binary's shape in `ferrotask-server` with
 the terminology adapter, and the `ferrotask-testkit` with its container
-gate, clock sidecars and fixture terminology adapter. There is no evaluator
-yet.
+gate, clock sidecars and fixture terminology adapter. The engine compiles
+and evaluates a GDL2 guideline; no API serves an evaluation yet.
 
 - **`docs/architecture.md` is the design of record. Read it first.** It is
   the output of the research pass of 2026-12-09 (issue #16), amended by
@@ -77,7 +77,8 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   compiler (`gdl2`), which compiles a guideline read onto `openehr-cds`
   once at load into an immutable program keyed by its hash and every OPT
   hash, resolving each binding path against its OPT through the definition
-  port, and the
+  port, and evaluates it for one subject at one instant through a data
+  port, returning its outputs, renderings and decision record, and the
   terminology port (`terminology`): the versioned mapping from openEHR
   terminology ids to FHIR systems with the shipped defaults, the load-time
   classification of every reached binding with the value set check, and

@@ -316,6 +316,8 @@ pub(crate) fn compile_rules(
                         then.push(Statement::Assign(Box::new(assign)));
                     }
                 }
+                // NOTE: FerroTASK #231, patched GDL2 §5.2.2.3: a then holds assignments and
+                // use_template statements, run in the order given.
                 CdsStatement::UseTemplate(use_template) => {
                     if !state.templates.contains(&use_template.template_id) {
                         state.refuse(

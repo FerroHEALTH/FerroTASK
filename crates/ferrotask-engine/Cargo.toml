@@ -21,11 +21,13 @@ authors.workspace = true
 ferrobridge-fhirpath.workspace = true
 hmac.workspace = true
 jiff = { workspace = true, features = ["serde"] }
+libm.workspace = true
 openehr-cds.workspace = true
 openehr-its.workspace = true
 openehr-rm.workspace = true
 rust_decimal.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 sha2.workspace = true
 zeroize.workspace = true
 thiserror.workspace = true

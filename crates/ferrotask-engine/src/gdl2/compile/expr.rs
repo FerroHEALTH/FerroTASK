@@ -71,6 +71,8 @@ pub(crate) fn lower(
         ExpressionItem::IntegerConstant(c) => {
             Some(constant(Constant::Integer(i64::from(c.value)), Ty::Integer))
         }
+        // NOTE: FerroTASK #123, patched GDL2 §5.3.2.21: the reader converted the literal
+        // once to the nearest binary64, which the program keeps.
         ExpressionItem::RealConstant(c) => Some(constant(Constant::Real(c.value), Ty::Real)),
         ExpressionItem::StringConstant(c) => {
             Some(constant(Constant::String(c.value.clone()), Ty::String))
@@ -84,7 +86,7 @@ pub(crate) fn lower(
             Ty::CodePhrase,
         )),
         ExpressionItem::CodedTextConstant(c) => Some(constant(
-            Constant::CodePhrase(c.value.defining_code.clone()),
+            Constant::CodedText(c.value.clone()),
             Ty::CodePhrase,
         )),
         ExpressionItem::OrdinalConstant(c) => Some(constant(
@@ -445,8 +447,10 @@ fn binary_operator(
     }
 }
 
-/// Checks the operands of an `is_a`: a bound element of a text type on the
-/// left, a code of the artefact's own terminology on the right.
+/// Checks the operands of an `is_a`: an input element of a text type on the
+/// left, a code of the artefact's own terminology on the right. The input
+/// rule lets every terminology call run with the read, before the rules
+/// (our own design, `docs/architecture.md` section 6.1).
 pub(crate) fn is_a_operands(
     left: &ExpressionItem,
     right: &ExpressionItem,
@@ -464,7 +468,8 @@ pub(crate) fn is_a_operands(
             .variables
             .get(&variable.code)
             .filter(|info| {
-                !info.types.is_empty()
+                matches!(info.origin, Origin::Input { .. })
+                    && !info.types.is_empty()
                     && info
                         .types
                         .iter()

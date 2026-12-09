@@ -9,9 +9,9 @@
 //! `is_a` into a terminology call. [`decision`] is the decision record an
 //! evaluation returns, with its keyed input digests, and [`quantity`]
 //! compares two quantities, across units by UCUM. [`gdl2`] compiles a GDL2
-//! guideline once at load into an immutable program.
+//! guideline once at load into an immutable program and evaluates it.
 //!
-//! This crate is planned to hold the GDL2 evaluator, the Task Planning
+//! This crate is planned to hold the Task Planning
 //! materialiser and executor, the transition table, the automation policy
 //! and the CDR port; each joins with the issue
 //! that builds it. It depends on no async runtime, database client or HTTP

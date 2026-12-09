@@ -146,9 +146,9 @@ pub enum Fault {
         /// The code.
         code: String,
     },
-    /// `is_a` whose left operand is no coded element or whose right operand
-    /// is no local gt-code.
-    #[error("is_a tests a bound text element against a local gt-code")]
+    /// `is_a` whose left operand is no input text element or whose right
+    /// operand is no local gt-code.
+    #[error("is_a tests an input text element against a local gt-code")]
     IsAOperand,
     /// A `when` or pre-condition reads an output or local variable that no
     /// earlier assignment sets (FerroTASK #138).
