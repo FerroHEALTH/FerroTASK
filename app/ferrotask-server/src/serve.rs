@@ -19,12 +19,13 @@ use ferrohealth_server::serve::{ServeError as StackError, run, shutdown_signal};
 use ferrohealth_server::stack::{self, StackPolicy};
 use ferrohealth_telemetry::request_log::RequestLog;
 use ferrohealth_telemetry::telemetry::Telemetry;
+use ferrotask_engine::decision::Snapshots;
 use ferrotask_store::store::Store;
 use tokio::net::TcpListener;
 
 use crate::METER;
 use crate::config::Settings;
-use crate::indicator::StoreIndicator;
+use crate::indicator::{SNAPSHOT_NOTICE, SnapshotIndicator, StoreIndicator};
 
 /// A failure to serve.
 #[derive(Debug, thiserror::Error)]
@@ -53,10 +54,15 @@ pub async fn serve(settings: Settings, telemetry: Arc<Telemetry>) -> Result<(), 
         server,
         telemetry: section,
         store,
+        decision_record,
         ..
     } = settings;
     let store = Store::lazy(&store.application, store.pool_size);
-    let registry = Registry::default().and(Arc::new(StoreIndicator::new(store.clone())));
+    let mut registry = Registry::default().and(Arc::new(StoreIndicator::new(store.clone())));
+    if decision_record.snapshots == Snapshots::On {
+        tracing::warn!("{SNAPSHOT_NOTICE}");
+        registry = registry.and(Arc::new(SnapshotIndicator));
+    }
     let lifecycle = Lifecycle::default();
     let meter = telemetry.meter(METER);
     let policy = StackPolicy {

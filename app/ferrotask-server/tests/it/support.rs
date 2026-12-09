@@ -58,6 +58,45 @@ pub(crate) fn serve(config: &Path, address: SocketAddr) -> Child {
     child
 }
 
+/// Starts `ferrotask serve` under `config` with its standard output and
+/// error written to `log`, and waits until `address` accepts a connection.
+pub(crate) fn serve_logged(config: &Path, address: SocketAddr, log: &Path) -> Child {
+    let out = std::fs::File::create(log).unwrap();
+    let err = out.try_clone().unwrap();
+    let child = Command::new(BINARY)
+        .arg("--config")
+        .arg(config)
+        .arg("serve")
+        .env_remove("RUST_LOG")
+        .stdout(out)
+        .stderr(err)
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while TcpStream::connect(address).is_err() {
+        assert!(Instant::now() < deadline, "the server listens within 20 s");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    child
+}
+
+/// Returns the body `GET path` answers on `address`, over plain HTTP/1.1.
+pub(crate) fn get(address: SocketAddr, path: &str) -> String {
+    use std::io::Read as _;
+    let mut stream = TcpStream::connect(address).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    write!(
+        stream,
+        "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    answer
+}
+
 /// Sends `SIGTERM` to `child` and waits for it to exit, at most `bound`.
 pub(crate) fn terminate(mut child: Child, bound: Duration) -> ExitStatus {
     let pid = rustix::process::Pid::from_raw(i32::try_from(child.id()).unwrap()).unwrap();

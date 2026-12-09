@@ -34,7 +34,10 @@ pub enum Tested<'a> {
 }
 
 /// Why an element was tested without a call: it names no concept.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
 pub enum Missing {
     /// The element is a `DV_TEXT` with no `defining_code`.
     Uncoded,
@@ -43,7 +46,8 @@ pub enum Missing {
 }
 
 /// Why a coded value's `is_a` is unknown.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
 pub enum Unknown {
     /// The mapping does not name the value's terminology id.
     UnmappedTerminology {

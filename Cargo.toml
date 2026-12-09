@@ -70,6 +70,12 @@ thiserror = "2.0.21"
 # `$currentDateTime` (docs/architecture.md section 6.6), with no time zone
 # read from the host. Verified against crates.io on 2026-12-09.
 jiff = { version = "1.1.1", default-features = false, features = ["std"] }
+# The decision record's keyed input digests (docs/architecture.md section
+# 8.4) and the zeroing of their key material. Verified against crates.io on
+# 2026-12-09.
+hmac = "0.13.0"
+sha2 = "0.11.3"
+zeroize = "1.9.2"
 # The testkit's clock sidecars. Verified against crates.io on 2026-12-09.
 toml = { version = "1.2.3", default-features = false, features = ["std", "parse", "serde"] }
 tokio = { version = "1.54.1", default-features = false }
