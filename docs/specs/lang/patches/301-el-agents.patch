@@ -1,0 +1,116 @@
+Issue: #301
+Attribution: the text is (c) openEHR Foundation, licensed under CC BY-ND 3.0
+(https://creativecommons.org/licenses/by-nd/3.0/). This patch is a FerroTASK
+correction applied only to an unpublished build copy; it is not an openEHR
+publication.
+
+--- a/docs/EL.html
++++ b/docs/EL.html
+@@ -86 +85,0 @@
+-<li><a href="#_agents">4.6. Agents</a></li>
+@@ -502 +501 @@
+-<p>functions and agents (lambdas).</p>
++<p>functions.</p>
+@@ -769 +768 @@
+-<p>Terminal entities in EL correspond to the <code>EL_TERMINAL</code> meta-type in BMM, and its descendants. These come in three categories:</p>
++<p>Terminal entities in EL correspond to the <code>EL_TERMINAL</code> meta-type in BMM, and its descendants. These come in two categories:</p>
+@@ -775,3 +773,0 @@
+-</li>
+-<li>
+-<p><em>predicates</em>: logical conditions on instance references;</p>
+@@ -780 +776 @@
+-<p><em>agents</em>: delayed routine call objects.</p>
++<p><em>predicates</em>: logical conditions on instance references.</p>
+@@ -1040,3 +1036 @@
+-    blood_pressure.history.events.item (3).data.data.systolic
+-
+-<span class="tok-w">    </span><span class="tok-n">agent</span><span class="tok-w"> </span><span class="tok-n">obstetric_risks</span><span class="tok-p">.</span><span class="tok-na">basic_risk</span></code></pre>
++    blood_pressure.history.events.item (3).data.data.systolic</code></pre>
+@@ -1082 +1076 @@
+-<p>More complex function calls may include arguments of other function calls, agents, tuples, operator expressions and normal instance references.</p>
++<p>More complex function calls may include arguments of other function calls, tuples, operator expressions and normal instance references.</p>
+@@ -1168,4 +1161,0 @@
+-<div class="sect2">
+-<h3 id="_agents"><a class="anchor" href="#_agents"></a>4.6. Agents</h3>
+-<div class="paragraph">
+-<p>Delayed routine calls for both functions and procedures may occur as terminals in an EL expression. The evaluation type (<code><em>eval_type</em></code>) of an agent is its <code><em>signature</em></code>. Syntactically, these take various forms. An agent can be created using a function or procedure visible in the current scope, using the keyword <code>agent</code>. The arguments list may range from empty to full. For a completely empty list, the routine name on its own may be used.</p>
+@@ -1173,19 +1162,0 @@
+-<div class="listingblock">
+-<div class="content">
+-<pre class="pygments highlight"><code data-lang="kotlin"><span></span>    ||
+-    || define a naive obstetric risk function
+-    ||
+-<span class="tok-w">    </span><span class="tok-n">obstetric_risk</span><span class="tok-w"> </span><span class="tok-p">(</span><span class="tok-n">age</span><span class="tok-p">:</span><span class="tok-w"> </span><span class="tok-n">Duration</span><span class="tok-o">[</span><span class="tok-m">1</span><span class="tok-o">]</span><span class="tok-p">;</span><span class="tok-w"> </span><span class="tok-n">previous_pregnancies</span><span class="tok-p">:</span><span class="tok-w"> </span><span class="tok-n">Integer</span><span class="tok-o">[</span><span class="tok-m">1</span><span class="tok-o">]</span><span class="tok-p">):</span><span class="tok-w"> </span><span class="tok-n">Coded_term</span><span class="tok-o">[</span><span class="tok-m">1</span><span class="tok-o">]</span>
+-
+-    ||
+-    || generate an agent with signature &lt;[Duration, Integer], Coded_term&gt;
+-    ||
+-<span class="tok-w">    </span><span class="tok-n">agent</span><span class="tok-w"> </span><span class="tok-n">obstetric_risk</span></code></pre>
+-</div>
+-</div>
+-<div class="paragraph">
+-<p>For a partial argument list, <code>?</code> symbols are used for the non-filled arguments. This generates an agent whose signature corresponds to the remaining open arguments. In the following example, an agent of the signature <code>&lt;[Integer], Coded_term&gt;</code> is generated, which, since the age of 38 years is supplied, may be thought of as a new function called <code>obstetric_risk_38_years()</code>.</p>
+-</div>
+-<div class="listingblock">
+-<div class="content">
+-<pre class="pygments highlight"><code data-lang="kotlin"><span></span><span class="tok-w">    </span><span class="tok-n">agent</span><span class="tok-w"> </span><span class="tok-n">obstetric_risk</span><span class="tok-w"> </span><span class="tok-p">(</span><span class="tok-err">&#39;</span><span class="tok-n">P38Y</span><span class="tok-err">&#39;</span><span class="tok-p">,</span><span class="tok-w"> </span><span class="tok-o">?</span><span class="tok-p">)</span></code></pre>
+@@ -1193,10 +1163,0 @@
+-</div>
+-<div class="paragraph">
+-<p>Theoretically, an agent could be created with all arguments supplied, without the intention of immediate execution, e.g. <code>agent obstetric_risk ('P38Y', 2)</code>, which would generate an agent of signature <code>&lt;[],Coded_term&gt;</code>. This could be later executed by simply using the receiver variable or parameter reference in the normal way, in a later expression.</p>
+-</div>
+-<div class="paragraph">
+-<p>Agents for procedure calls can be created in the same way as described above. In each case, the evaluation type is a signature of the form <code>&lt;[args]&gt;</code>, i.e. having no return type.</p>
+-</div>
+-</div>
+-</div>
+-</div>
+--- a/docs/EL/master02-overview.adoc
++++ b/docs/EL/master02-overview.adoc
+@@ -42 +42 @@
+-* functions and agents (lambdas).
++* functions.
+--- a/docs/EL/master04-terminal_entities.adoc
++++ b/docs/EL/master04-terminal_entities.adoc
+@@ -3 +3 @@
+-Terminal entities in EL correspond to the `EL_TERMINAL` meta-type in BMM, and its descendants. These come in three categories: 
++Terminal entities in EL correspond to the `EL_TERMINAL` meta-type in BMM, and its descendants. These come in two categories: 
+@@ -6,2 +6 @@
+-* _predicates_: logical conditions on instance references;
+-* _agents_: delayed routine call objects.
++* _predicates_: logical conditions on instance references.
+@@ -110,2 +108,0 @@
+-    
+-    agent obstetric_risks.basic_risk
+@@ -142 +139 @@
+-More complex function calls may include arguments of other function calls, agents, tuples, operator expressions and normal instance references.
++More complex function calls may include arguments of other function calls, tuples, operator expressions and normal instance references.
+@@ -192,28 +188,0 @@
+-
+-== Agents
+-
+-Delayed routine calls for both functions and procedures may occur as terminals in an EL expression. The evaluation type (`_eval_type_`) of an agent is its `_signature_`. Syntactically, these take various forms. An agent can be created using a function or procedure visible in the current scope, using the keyword `agent`. The arguments list may range from empty to full. For a completely empty list, the routine name on its own may be used.
+-
+-[source,kotlin]
+-----
+-    ||
+-    || define a naive obstetric risk function
+-    ||
+-    obstetric_risk (age: Duration[1]; previous_pregnancies: Integer[1]): Coded_term[1] 
+-
+-    ||
+-    || generate an agent with signature <[Duration, Integer], Coded_term>
+-    ||
+-    agent obstetric_risk                
+-----
+-
+-For a partial argument list, `?` symbols are used for the non-filled arguments. This generates an agent whose signature corresponds to the remaining open arguments. In the following example, an agent of the signature `<[Integer], Coded_term>` is generated, which, since the age of 38 years is supplied, may be thought of as a new function called `obstetric_risk_38_years()`.
+-
+-[source,kotlin]
+-----
+-    agent obstetric_risk ('P38Y', ?)
+-----
+-
+-Theoretically, an agent could be created with all arguments supplied, without the intention of immediate execution, e.g. `agent obstetric_risk ('P38Y', 2)`, which would generate an agent of signature `<[],Coded_term>`. This could be later executed by simply using the receiver variable or parameter reference in the normal way, in a later expression.
+-
+-Agents for procedure calls can be created in the same way as described above. In each case, the evaluation type is a signature of the form `<[args]>`, i.e. having no return type.

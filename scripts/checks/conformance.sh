@@ -10,7 +10,9 @@
 #
 #   standards   one badge per specification FerroTASK implements, its message
 #               the version docs/VERSIONS.md pins, linking to the provenance.
-#   patches     the count of patches under docs/specs/*/patches/.
+#   errata      the live count of open issues labelled errata, a shields.io
+#               GitHub badge read at view time and never a committed number,
+#               so a pull request that adds a patch rewrites no badge.
 #   corpora     the pass list conformance/<corpus>/pass-list.txt of each
 #               measured corpus, once its runner commits one: a passing case
 #               is its path, a failing one `fail <path>: <reason>`, and the
@@ -133,11 +135,6 @@ total_of() {
   sed -n 's/^total \([0-9][0-9]*\)$/\1/p' "$1"
 }
 
-# The number of patches under docs/specs/*/patches/.
-patch_count() {
-  find docs/specs -path '*/patches/*.patch' -type f | wc -l | tr -d ' '
-}
-
 # True when CHANGELOG.md holds a released section.
 released() {
   grep -qE '^## \[[0-9]+\.[0-9]+\.[0-9]+[^]]*\] - ' CHANGELOG.md
@@ -205,7 +202,6 @@ write_badges() {
     version="$(version_of "$row")" || return 1
     endpoint "$label" "$version" blue "$logo" > "$out/$file.json" || return 1
   done
-  endpoint "spec patches" "$(patch_count)" blue document > "$out/spec-patches.json" || return 1
   for entry in "${CORPORA[@]}"; do
     IFS='|' read -r corpus label logo <<< "$entry"
     list="conformance/$corpus/pass-list.txt"
@@ -265,7 +261,6 @@ render_block() {
   echo
   echo '**Specification errata**<br>'
   echo "[![Open errata](https://img.shields.io/github/issues/$REPO/errata?logo=github&label=errata)](https://github.com/$REPO/issues?q=is%3Aissue%20is%3Aopen%20label%3Aerrata)"
-  echo "[![Spec patches](${ENDPOINT}spec-patches.json)](docs/architecture.md#141-errata-and-patches)"
   for entry in "${CORPORA[@]}"; do
     IFS='|' read -r corpus label logo <<< "$entry"
     [[ -f "$out/$corpus.json" ]] || continue
@@ -411,8 +406,15 @@ self_test() {
   expect 1 "$d" check "a moved pin" || failed=1
   expect 0 "$d" update "the update after the pin" || failed=1
   : > "$d/docs/specs/proc/patches/2-b.patch"
-  expect 1 "$d" check "a new patch" || failed=1
-  expect 0 "$d" update "the update after the patch" || failed=1
+  expect 0 "$d" check "a new patch, which no committed badge counts" || failed=1
+  if [[ -e "$d/conformance/badges/spec-patches.json" ]] || grep -q 'spec-patches' "$d/README.md"; then
+    echo "conformance: self-test FAILED: a committed patch-count badge is written" >&2
+    failed=1
+  fi
+  grep -qF 'img.shields.io/github/issues/' "$d/README.md" || {
+    echo "conformance: self-test FAILED: the live errata count badge is missing" >&2
+    failed=1
+  }
   mkdir -p "$d/conformance/gdl2-corpus"
   printf 'a.yml\nfail b.yml: reason\ntotal 2\n' > "$d/conformance/gdl2-corpus/pass-list.txt"
   expect 1 "$d" check "a new pass list" || failed=1
