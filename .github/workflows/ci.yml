@@ -1,13 +1,18 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
 # SPDX-License-Identifier: BUSL-1.1
 
-# CI (no specification governs this: our own design, the FerroHEALTH
-# family's).
+# CI in two tiers (no specification governs this: our own design, the
+# FerroHEALTH family's).
 #
-# Today it is the workflow, shell and guard tier, which needs no Rust: the
-# linters, the committed guards with their self-tests, and the changelog
-# guard. The Rust tier (fmt, clippy, nextest, rustdoc, cargo-deny) joins
-# with the Cargo workspace, after the architecture study.
+#   1. The workflow, shell and guard tier needs no Rust and runs on every
+#      change: the linters, the committed guards with their self-tests, and
+#      the changelog guard.
+#   2. The Rust tier: rustfmt, clippy with and without every feature,
+#      nextest and the doctests, rustdoc and cargo-deny. The `detect` job
+#      reads which packages the change reaches (scripts/checks/affected.sh):
+#      on a pull request that reaches none the tier is skipped, and a push to
+#      main, a merge group and a dispatch run it over every package. Clippy
+#      runs in the merge group too (owner decision, 2026-12-09).
 #
 # The `conclusion` job is the single required status check on main.
 name: CI
@@ -118,7 +123,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          for guard in comment-style versions bash-compat todo-issues changelog-guard changelog-released changelog-security changelog-structure writing-style conflict-markers; do
+          for guard in comment-style versions corpus-isolation bash-compat todo-issues changelog-guard changelog-released changelog-security changelog-structure writing-style conflict-markers; do
             bash "scripts/checks/$guard.sh" --self-test
           done
       - name: self-tests / The changelog assembler checks fragments and cuts them into a release
@@ -137,10 +142,18 @@ jobs:
         run: bash scripts/checks/comment-style.sh --all
 
       # ---- versions ----------------------------------------------------
-      # The pin matrix, the vendored trees and the licence headers.
+      # The pin matrix, the vendored trees with their digests and licence
+      # statements, and the licence headers.
       - name: versions
         if: ${{ !cancelled() }}
         run: bash scripts/checks/versions.sh
+
+      # ---- corpus-isolation --------------------------------------------
+      # No vendored corpus under docs/specs/ is reachable from the server's
+      # build: only tests, benches and the testkit read them.
+      - name: corpus-isolation
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/corpus-isolation.sh
 
       # ---- bash-compat -------------------------------------------------
       # Every shell program runs under the bash macOS ships, 3.2, or
@@ -235,15 +248,171 @@ jobs:
           fi
           bash scripts/checks/changelog-guard.sh "$BASE" "$HEAD"
 
+  # ---- Tier 2: the Rust tier ------------------------------------------------
+  # Which packages the change reaches. A pull request runs on GitHub's merge
+  # commit, whose first parent is the base it merges into, so HEAD^1..HEAD is
+  # the change; every other event runs everything.
+  detect:
+    name: detect
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      rust: ${{ steps.affected.outputs.rust }}
+      packages: ${{ steps.affected.outputs.packages }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      # The runner's own stable cargo reads the manifests, so a job that
+      # compiles nothing installs no toolchain for `cargo metadata --no-deps`.
+      - name: The classification still answers as designed
+        env:
+          RUSTUP_TOOLCHAIN: stable
+        run: bash scripts/checks/affected.sh --self-test
+      - name: The packages this change reaches
+        id: affected
+        env:
+          EVENT: ${{ github.event_name }}
+          RUSTUP_TOOLCHAIN: stable
+        run: |
+          set -euo pipefail
+          parents="$(git rev-list --parents -n 1 HEAD | wc -w)"
+          if [ "$EVENT" = pull_request ] && [ "$parents" -eq 3 ]; then
+            bash scripts/checks/affected.sh --base HEAD^1 --head HEAD | tee -a "$GITHUB_OUTPUT"
+          else
+            bash scripts/checks/affected.sh --all | tee -a "$GITHUB_OUTPUT"
+          fi
+
+  fmt:
+    name: rustfmt
+    needs: detect
+    if: needs.detect.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # rustfmt compiles nothing, so this lane keeps no build cache.
+      - uses: ./.github/actions/setup-rust
+        with:
+          components: rustfmt
+          cache: "false"
+      - run: cargo fmt --all --check
+
+  # Every lint warns or denies at -D warnings, with and without every
+  # feature (.claude/rules/rust-style.md). The build caches are saved from
+  # main only, so a pull request restores main's and never evicts it.
+  clippy:
+    name: clippy
+    needs: detect
+    if: needs.detect.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          components: clippy
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+
+  # --no-tests=warn keeps a workspace whose members hold no test yet from
+  # failing the run, as FerroPIX runs it; nextest runs no doctest, so the
+  # doctests run beside it.
+  test:
+    name: nextest
+    needs: detect
+    if: needs.detect.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-nextest@0.9.152
+          # Installed against the pinned action's manifest checksum; a version
+          # it does not list fails here instead of falling back to
+          # cargo-binstall (taiki-e/install-action README, "Supported tools").
+          fallback: none
+      - run: cargo nextest run --workspace --locked --no-tests=warn
+      - run: cargo nextest run --workspace --all-features --locked --no-tests=warn
+      - run: cargo test --doc --workspace --all-features --locked
+
+  doc:
+    name: rustdoc
+    needs: detect
+    if: needs.detect.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      RUSTDOCFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo doc --locked --workspace --all-features --no-deps --document-private-items
+
+  # The only advisory gate: cargo deny reads the RustSec database cargo audit
+  # does and adds yanked crates, licences, bans and sources (deny.toml).
+  cargo-deny:
+    name: cargo-deny
+    needs: detect
+    if: needs.detect.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache: "false"
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-deny@0.22.2
+          fallback: none
+      - run: cargo deny check
+
   # ---- The single required check --------------------------------------------
   # It needs every other job and runs on always(), so it reports even when a
-  # job is skipped; it fails when a needed job failed or was cancelled.
+  # job is skipped, as the Rust tier is on a change that reaches no package; it fails when a needed job failed or was cancelled.
   conclusion:
     name: conclusion
     needs:
       - lint
       - guards
       - changelog-guard
+      - detect
+      - fmt
+      - clippy
+      - test
+      - doc
+      - cargo-deny
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

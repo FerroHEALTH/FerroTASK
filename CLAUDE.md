@@ -20,9 +20,9 @@ FerroTASK in prose, `ferrotask` in identifiers. Its site is `ferrotask.eu`.
 
 FerroTASK is in its design phase. The repository holds the licence, the
 brand, the tracker, this working discipline, the CI tier that needs no
-Rust, and the Cargo workspace with the family lint set, an empty
-`ferrotask-engine` and the `ferrotask-testkit` skeleton. There is no engine
-code yet.
+Rust, the vendored specification texts and example corpora, and the Cargo
+workspace with the family lint set, an empty `ferrotask-engine` and the
+`ferrotask-testkit` skeleton. There is no engine code yet.
 
 - **`docs/architecture.md` is the design of record. Read it first.** It is
   the output of the research pass of 2026-12-09 (issue #16), amended by
@@ -82,7 +82,21 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
 - `CHANGELOG.md` and `changelog.d/`: Keep a Changelog 1.1.0, fed by
   fragments (`changelog.d/README.md`, `.claude/rules/changelog.md`).
 - `docs/VERSIONS.md`: the pin matrix, the single source of truth for every
-  version pin, held by `scripts/checks/versions.sh`.
+  version pin, held by `scripts/checks/versions.sh`: the corpora with their
+  tree digests, the specifications without a vendored tree and the family
+  crates.
+- `docs/specs/`: the vendored corpora, each verbatim at its pin with a
+  `PROVENANCE.md` that records its licence statements and the sha256 of
+  every file: the PROC (Task Planning, RETIRED), CDS (GDL2), LANG (the EL
+  text) and ITS-REST texts, and the example corpora gdl-guideline-models,
+  the bjornna/gdl2 test resources and TP-examples (test and demonstration
+  only). A correction is a patch under `docs/specs/<corpus>/patches/`,
+  never an edit (`docs/architecture.md` section 14.1). FerroTASK keeps no
+  copy of the EL grammar, which lives in `openehr-lang`.
+- `scripts/vendor/`: one fetch script per corpus over
+  `scripts/vendor/lib/corpus.sh`, which downloads the pinned commit and
+  refuses a tree whose digest (`scripts/lib/tree-digest.sh`) differs from
+  its pin.
 - `scripts/gh/`: the tracker helpers. `fields.sh` (type, priority, effort,
   and `new` to file an issue with all three), `rel.sh` (sub-issue and
   dependency edges), `labels.sh` (the label set) and `project.sh` (a stub:
@@ -90,22 +104,29 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
 - `scripts/checks/`: the guards that need no Rust, each with `--self-test`:
   `comment-style.sh`, `conflict-markers.sh`, `changelog-guard.sh`,
   `changelog-structure.sh`, `changelog-security.sh`,
-  `changelog-released.sh`, `todo-issues.sh`, `versions.sh` (the pin matrix
-  and the SPDX header of every first-party file), `writing-style.sh` and
-  `bash-compat.sh`. `scripts/release/changelog.sh` checks and assembles the
-  fragments, and `scripts/release/plan.sh` writes the release notes with
-  the support period's end month; `scripts/lib/guard-args.sh` is the
-  guards' shared argument reader.
+  `changelog-released.sh`, `todo-issues.sh`, `versions.sh` (the pin matrix,
+  the digest and licence statements of every vendored tree, and the SPDX
+  header of every first-party file), `corpus-isolation.sh` (no corpus
+  reachable from the server's build), `writing-style.sh`,
+  `bash-compat.sh`, and `affected.sh`, which reads the packages a change
+  reaches for the Rust tier of CI. `scripts/release/changelog.sh` checks
+  and assembles the fragments, and `scripts/release/plan.sh` writes the
+  release notes with the support period's end month;
+  `scripts/lib/guard-args.sh` is the guards' shared argument reader.
 - `SECURITY.md` and `docs/post-market.md`: the vulnerability reporting
   channels, the five-year support period of CRA Art 13(8) and the steps
   this repository follows for a fixed vulnerability.
 - `.github/`: the issue templates, the pull request template, Dependabot
-  (`github-actions`), `actionlint.yaml`, `zizmor.yml` and four workflows.
-  `ci.yml` runs the workflow, shell and guard tier (the `lint`, `guards`
-  and `changelog-guard` jobs), and its `conclusion` job is the single
-  required check on `main`; `pr-guards.yml` re-runs the changelog guard when
-  its escape label changes; `codeql.yml` analyses the `actions` language;
-  `scorecard.yml` runs OpenSSF Scorecard (`.claude/rules/ci-cd.md`).
+  (`github-actions` and `cargo`), `actionlint.yaml`, `zizmor.yml`, the
+  `setup-rust` action and five workflows. `ci.yml` runs the workflow, shell
+  and guard tier (the `lint`, `guards` and `changelog-guard` jobs) and the
+  Rust tier (`detect`, `rustfmt`, `clippy`, `nextest`, `rustdoc`,
+  `cargo-deny`), and its `conclusion` job is the single required check on
+  `main`; `pr-guards.yml` re-runs the changelog guard when its escape label
+  changes; `codeql.yml` analyses the `actions` and `rust` languages;
+  `sonar.yml` runs the SonarQube Cloud analysis with the coverage of an
+  instrumented run; `scorecard.yml` runs OpenSSF Scorecard
+  (`.claude/rules/ci-cd.md`).
 - `.claude/`: the working discipline (below).
 
 ## Issue workflow (the loop)

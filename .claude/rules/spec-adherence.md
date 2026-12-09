@@ -4,11 +4,11 @@
 # Spec adherence (the published specifications are the oracle)
 
 FerroTASK answers to these sources, never to memory and never to how another
-implementation behaves. Each will be vendored under `docs/specs/` at the
-version `docs/VERSIONS.md` pins, once the architecture research settles the
-pins, and every spec-facing decision cites them section by section. Until a
-corpus is vendored, read and cite the published page, naming its release or
-the development branch:
+implementation behaves. The PROC, CDS, LANG (EL) and ITS-REST texts are
+vendored under `docs/specs/` at the versions `docs/VERSIONS.md` pins, and
+every spec-facing decision cites them section by section. For a source with
+no vendored tree (BASE, RM, AQL), read and cite the published page, naming
+its release:
 
 1. **openEHR Process (PROC)**: the
    [Task Planning](https://specifications.openehr.org/releases/PROC/development/task_planning.html)
