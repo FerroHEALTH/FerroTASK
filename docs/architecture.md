@@ -597,12 +597,19 @@ terms: it is the "Subsumption operator" (§5.3.2.5), a binding ties a term
 to concepts of external terminologies (§3.3, §5.4.2), and the §2 example
 reads its predicate as "the diagnosis is gt0105". A plain `DV_TEXT` with no
 `defining_code` names no concept, and an absent element names nothing, so
-neither can be subsumed by a binding. GDL2 does not say this outright
-(errata entry ERR-GDL2-016). FerroTASK's `is_a` on such an element is false
-with no terminology call, and `!is_a` is true. The evaluation counts each
-case in the uncoded `is_a` metric of section 25.7, labelled by artefact and
-binding, and the decision record names the entry and whether its element
-was uncoded or absent.
+neither can be subsumed by a binding. Free text can still name the bound
+concept, so neither can be shown outside it either. GDL2 does not say this
+outright (errata entry ERR-GDL2-016). FerroTASK makes no terminology call
+for such an element, and `is_a` and `!is_a` answer alike:
+
+- in a data-binding predicate, the entry is dropped (below);
+- in a `when` or a pre-condition, both give unknown (6.3), as for a value
+  in another terminology, so the rule does not fire and the guideline
+  does not apply. An author tests absence with `== null`.
+
+The evaluation counts each case in the uncoded `is_a` metric of section
+25.7, labelled by artefact and binding, and the decision record names the
+entry and whether its element was uncoded or absent.
 
 **`is_a` in a data-binding predicate.** A data binding's `predicates` may
 test an element with `is_a`. The corpus writes 21 such predicates, in 9
@@ -614,9 +621,10 @@ the candidate entries without it, and the engine then tests each entry
 through the calls above:
 
 - true keeps the entry;
-- false drops it. An entry whose tested element is uncoded or absent is
-  false (above), so it is not selected and never makes the variable
-  unknown. A free-text "Creatinine" entry is therefore dropped, but it is
+- false drops it;
+- an entry whose tested element is uncoded or absent is dropped under
+  `is_a` and `!is_a` alike (above), so it is not selected and never makes
+  the variable unknown. A free-text "Creatinine" entry is therefore dropped, but it is
   named in the decision record and counted in the metric, so the operator
   sees it and it is never lost silently;
 - unknown, from a value in another terminology or under an unmapped
@@ -793,9 +801,10 @@ case under the dialect. The opt-in and its default are our own design.
 
 An element with no value read is **absent**. `== null` is true for an absent
 operand and false for a present one; `!= null` the reverse (the corpus uses
-both; GDL2 defines neither). `is_a` and `!is_a` on an absent element follow
-section 5.4. Every other operator with an absent operand gives
-**unknown**. `&&`, `||` and `!` follow Kleene's three-valued logic (`false &&
+both; GDL2 defines neither). `is_a` and `!is_a` on an absent element drop
+the entry in a data-binding predicate and give unknown elsewhere (section
+5.4). Every other operator with an absent operand, a function or an
+arithmetic operator included, gives **unknown**. `&&`, `||` and `!` follow Kleene's three-valued logic (`false &&
 unknown` is false, `true || unknown` is true, `!unknown` is unknown). At a
 rule boundary or a pre-condition, unknown counts as not satisfied: the rule
 does not fire, and the trace records the assertion and the absent input. An
@@ -879,8 +888,8 @@ The functions GDL2 §5.3.2.7 defines follow its text:
   **`floor`** returns "the largest double value that is less than or equal to the
   argument and is equal to a mathematical integer". Both stay binary64.
 - **`abs`** "Returns the absolute value of a double value".
-- A function or arithmetic operator with an absent operand gives an absent
-  result, and a comparison on it gives unknown (6.3).
+- An absent or unknown operand follows section 6.3: the result is
+  unknown.
 
 Two constructs the text names without semantics are our own design:
 
@@ -1317,7 +1326,7 @@ that every migration of its build is applied.
 | `halt` | the per-artefact and global halt switches of section 25.10, with who set them, when and why | append only; the current state is the latest row |
 | `safe_mode` | the safe mode of section 25.1: entered or lifted, the journal sequence of the entry that did it, for an entry the replay window (the store's `journal_head` and the sink's highest sequence when it was entered), who lifted it and when | append only; the current state is the latest row, and only a lift entry ends it |
 | `journal_head` | one row: the sequence number and hash of the newest journal entry the store has committed (8.5), and the store's cluster identity at that commit | updated in the same transaction as each control-plane change |
-| `journal_outbox` | one row per control-plane journal entry (8.5): the gap-free sequence number, the previous entry's hash, the cluster identity, the entry signed by the acting role, when the publisher appended it to the sink, and whether `journal resolve-fork` superseded it | insert by the role making the change, in the change's own transaction; the published mark set only by a publisher: the server's, or the one a CLI runs before it exits (8.5); the superseded mark set only by the signer's `journal resolve-fork` (8.5) |
+| `journal_outbox` | one row per control-plane journal entry (8.5): the gap-free sequence number, the previous entry's hash, the cluster identity, the entry signed by the acting role, when the publisher appended it to the sink, and whether `journal resolve-fork` superseded it. The key is (sequence, superseded mark), so a superseded row and the sink's entry replayed at the same sequence (8.5) are two rows, and at most one row per sequence is not superseded | insert by the role making the change, in the change's own transaction; the published mark set only by a publisher: the server's, or the one a CLI runs before it exits (8.5); the superseded mark set only by the signer's `journal resolve-fork` (8.5) |
 | `commit_point` | the intent and outcome of each engine commit (section 9.4), its state (`intent`, `committed`, `commit pending`, `held`, `discarded`) and, for a refusal, the CDR status, the typed refusal class and the request id, never the CDR's error body | sections 9.4 and 25.10 |
 | `worklist_item` | the worklist index of section 7.7: the item key (plan instance, task definition id), task path or decision record, role, state | rebuilt from runtime state, with each priority re-attached from `worklist_priority` |
 | `worklist_priority` | each `worklist_priority` value of section 10.1: the item key, the value (none for a reset or a contest), whether the row pins the item (section 10.2), the artefact hash, the decision record id, `computed_at` | append only, by the application role: a value only under an A2b grant, and a reset, a contest, a reviewer's outcome or a pin clear with or without one; the current value is the latest row per item key |
@@ -1617,7 +1626,9 @@ journal resolve-fork`:
 - the store's forked row and every later unpublished row are marked
   superseded, each logged with its sequence, role and entry type. A row
   of a control-plane table that names a superseded entry no longer takes
-  effect;
+  effect, and the publisher skips every superseded row. The sink's entry
+  replayed at a superseded row's sequence is a row of its own beside it,
+  under the outbox key of section 8.1;
 - the command signs a fork record under the signer journal key, listing
   every superseded entry, and publishes it to the sink, allocated above
   the sink's highest. A superseded entry that entered safe mode is not
@@ -1872,7 +1883,10 @@ FerroTASK's store when the oldest backup that holds the wrapped key
 expires. The backup retention is configurable and defaults to 35 days, so
 by default that is 35 days after the run. A restore within that horizon
 replays the erasures made after the restore point before the server leaves
-safe mode (section 25.1).
+safe mode (section 25.1). For a CDR `erase` event parked in
+`erase_event_pending` during a sink outage, that holds only on a CDR with a
+positioned feed (FerroEHR #7368), as "What a restore can lose" above and
+section 25.1 say.
 
 ## 9. The CDR
 
@@ -2632,12 +2646,20 @@ FerroTASK builds that token itself, in six steps:
    - `sub`, the mapped CDR subject;
    - `aud`, the authorisation server's token endpoint URL, which RFC 7523
      §3 admits as the value that identifies the authorisation server;
-   - a fresh `jti`, `iat`, and an `exp` at most 5 minutes later;
+   - a fresh `jti`, `iat`, and an `exp` 60 seconds later, the default
+     lifetime of `ferrohealth-smart`'s `client::onward::AssertedUser`,
+     which never allows more than 5 minutes;
    - `acr`, the client's declared assurance level (below).
 
-   For audit it also carries the CDS client's `iss` and the hook instance. The assertion is single-use,
-   and the client's raw JWT is never forwarded. These values match
-   FerroSMART #1188 and #1190.
+   Beside `acr`, its one extra claim is `cds_client`, the CDS client's
+   `iss`, and both stay the same for one user through one client. The hook
+   instance stays out of the assertion and goes in FerroTASK's own access
+   record (section 11.5). `Onward::assert_user` caches the exchanged token
+   under the user and the extra claims (FerroSMART #1191), so a per-call
+   claim would force a fresh exchange on every call and break the 400 ms
+   budget of 11.2, while `cds_client` keeps one client's token from serving
+   another. The assertion is single-use, and the client's raw JWT is never
+   forwarded. These values match FerroSMART #1188 and #1190.
 4. **Exchange it.** FerroTASK presents the assertion to the CDR's
    authorisation server as the RFC 8693 `subject_token`, with
    `subject_token_type` `urn:ietf:params:oauth:token-type:jwt` (RFC 8693
@@ -2659,9 +2681,12 @@ FerroTASK builds that token itself, in six steps:
 6. **What the authorisation server must support.** It must be configured to
    accept FerroTASK as a trusted assertion issuer for token exchange, scoped
    per issuer by the set of subjects it may name, the audience and the
-   scopes. For FerroSMART that is a new server capability, off unless
-   configured, which leaves the existing SMART flows as they are (section
-   24.5).
+   scopes. For FerroSMART that is a `[[ferrosmart.assertion_issuer]]`
+   entry (FerroSMART #1192), off unless configured, which leaves the
+   existing SMART flows as they are (section 24.5). FerroSMART exchanges an
+   assertion only for a professional, a subject with a live grant of their
+   own and a `Practitioner` or `PractitionerRole` `fhirUser`, and no
+   configuration widens that.
 
 **The assurance level.** The reference CDR can require an authentication
 assurance level on every patient-data request (`[authz.assurance]`
@@ -2808,7 +2833,8 @@ the scope it needs, refusals as typed errors. Every access to patient data
 through FerroTASK, attended or unattended, writes one EHDS Annex II §3.2
 access record through `ehds-logging`. It holds the provider, the
 natural person or the process and its approving person, the data
-categories, the time and the origin. It also sends the BALP `AuditEvent`
+categories, the time and the origin, and for a CDS Hooks call the CDS
+client and the hook instance (11.3). It also sends the BALP `AuditEvent`
 through `ihe-atna` to the deployment's audit record repository, as
 FerroBRIDGE's audit lane does. The same record carries
 the content of a logged event NEN 7513:2024 §5 asks for (who, which patient,
@@ -3075,9 +3101,10 @@ is vendored with that licence kept verbatim.
 | `openEHR/adl-archetypes`, `Example/openEHR/task_planning/` and `ADL2-reference/validity/templates/openehr-TASK_PLANNING-*` | `093c77ea003742b9540e3dd377d615e2b26f2996` | none stated in the repository | never committed: fetched at build time into an ignored directory with its provenance (owner decision 14) |
 | `openEHR/TP-examples` | `74a458e8573ced3301a02a7a9e939697994ddd9b` | CC BY-SA 3.0 (its `LICENSE` at the pin), kept verbatim | scenario input; its JSON does not conform to the TP model (upstream report 13), so FerroTASK writes its own TP cases from these scenarios and never edits the vendored files |
 
-The corpus `PROVENANCE.md` says "1146 guidelines", which counts only the
-`*.gdl2.json` names of a case-insensitive checkout; its correction is
-#166. The counts of this record are those of section 6.2.1.
+The corpus `PROVENANCE.md` counts 1151 guideline files in the git tree at
+the pin and 1149 vendored, the count a case-insensitive file system
+leaves. The counts of this record are those of section 6.2.1, over the
+1151.
 
 The GDL2 files of the corpus and of the specification's example directory
 are not the class model's canonical JSON: they write `ontology` for
@@ -3261,7 +3288,12 @@ takes are listed in section 24.
   `defining_code`, and one with no `at0024`, are each dropped with no
   terminology call, leave the variable known, are named in the decision
   record as uncoded or absent and are counted in the uncoded `is_a`
-  metric. A `max` over that binding picks among the kept entries only.
+  metric, and a `!is_a` predicate drops them the same way. A rule whose
+  `when` is `$gt0010|Current medication| !is_a local::gt0020|Anticoagulant|`
+  does not fire on a free-text "warfarin" medication entry with no
+  `defining_code`, nor on an absent one: the assertion is unknown, with no
+  terminology call, recorded and counted, and an `is_a` pre-condition on
+  the same entry leaves the guideline not applying. A `max` over that binding picks among the kept entries only.
   With an unknown member, `count`, `sum`, `max` and `min` give unknown,
   arithmetic on unknown gives unknown, `FOR_ALL` takes it under Kleene
   logic, and a `then` that assigns from it leaves an unknown output that
@@ -3826,8 +3858,10 @@ backlog of section 18, and no FerroTASK copy stands in for it:
     only from an allow-listed `jku`, requires `kid` and `typ`, and records
     each `jti` in a replay store replicas can share. The verified client is
     a caller FerroTASK maps (section 11.3); its JWT is never forwarded.
-  - **#1188, the client side of the onward exchange for an asserted user:**
-    `client::onward` sends a JWT user assertion the product signs itself
+  - **#1188, the client side of the onward exchange for an asserted user,
+    done:** PR #1191 merged on 2026-12-09 and closed it, as
+    `client::onward::AssertedUser` and `Onward::assert_user`, and it waits
+    only for a release of the crate. `client::onward` sends a JWT user assertion the product signs itself
     (header `typ` `user-assertion+jwt`, `aud` the authorisation server's
     token endpoint URL). It sends it as the `subject_token`
     (`urn:ietf:params:oauth:token-type:jwt`) with no `actor_token`, and
@@ -3835,10 +3869,10 @@ backlog of section 18, and no FerroTASK copy stands in for it:
     name the asserted subject, lacks the `act` claim naming the product,
     grants a scope beyond the request (the configured ceiling) or outlives
     the assertion. The client also refuses a response carrying a refresh
-    token and carries the declared `acr` into the assertion. Today
-    `SubjectToken::from_caller` takes only a token the caller presented.
+    token and carries the declared `acr` into the assertion.
   - **FerroSMART #1190, the authorisation server's trusted assertion
-    issuer:** FerroSMART's token endpoint takes as an exchange subject only
+    issuer, done:** PR #1192 merged on 2026-12-09 and closed it, as
+    `[[ferrosmart.assertion_issuer]]`, for professionals only. FerroSMART's token endpoint takes as an exchange subject only
     an access token it issued and refuses an `actor_token`. The new server
     capability accepts a JWT subject token from a configured trusted
     assertion issuer, scoped per issuer by the subjects it may name, the
