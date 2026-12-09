@@ -59,7 +59,8 @@
 # a `service_healthy` dependent would then never start.
 #
 # HARDENING. Every service drops every capability it does not need, gains no
-# new privileges, and runs on a read-only root where its image allows one.
+# new privileges, and runs on a read-only root except PostgreSQL, whose inline
+# configs Compose refuses to mount into one.
 #
 # IMAGES. Every image is pinned by tag and by the digest of its image index;
 # the PostgreSQL image is the one the testkit pins in docs/VERSIONS.md.
@@ -79,8 +80,11 @@ services:
     volumes:
       - postgres-tls:/postgres
       - dev-ca:/ca
+    # Root writes into the two volumes whoever owns them: Podman hands a new
+    # named volume to the user of a container that mounts it, which for the
+    # CA's volume is the server's 65532.
     cap_drop: [ALL]
-    cap_add: [CHOWN]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
     security_opt:
       - no-new-privileges:true
 
@@ -133,10 +137,9 @@ services:
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     security_opt:
       - no-new-privileges:true
-    read_only: true
-    tmpfs:
-      - /tmp
-      - /run/postgresql
+    # NOT read_only: Compose refuses an inline config in a read-only service
+    # ("`file` is the sole supported option"), and the inline init script and
+    # pg_hba.conf are what keep this file self-contained.
     shm_size: 256mb
 
   # Applies the store's migrations as the owner, then exits.

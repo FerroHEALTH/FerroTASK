@@ -455,17 +455,36 @@ jobs:
           tool: cargo-deny@0.22.2
           fallback: none
       - run: cargo deny check
-      # The OpenVEX document under security/vex/ against the gate above: it
-      # is regenerated from deny.toml and its prose and must match byte for
-      # byte, each statement names the dependency path cargo resolves, and no
-      # exception outlives the finding it judges (security/vex/README.md).
-      - name: vex / The generated document matches deny.toml
+
+  # The OpenVEX document under security/vex/ against the advisory gate, on
+  # every change, since deny.toml, the prose and the graph all move it: the
+  # document is regenerated from deny.toml and its prose and must match byte
+  # for byte, each statement names the dependency path cargo resolves, and no
+  # exception outlives the finding it judges (security/vex/README.md).
+  vex:
+    name: vex
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache: "false"
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-deny@0.22.2
+          fallback: none
+      - name: The generated document matches deny.toml
         if: ${{ !cancelled() }}
         run: bash scripts/checks/vex-advisories.sh
-      - name: vex / Each statement names the path cargo resolves
+      - name: Each statement names the path cargo resolves
         if: ${{ !cancelled() }}
         run: bash scripts/checks/vex-reachability.sh
-      - name: vex / No exception outlives its finding
+      - name: No exception outlives its finding
         if: ${{ !cancelled() }}
         run: bash scripts/checks/advisory-exceptions.sh
 
@@ -485,6 +504,7 @@ jobs:
       - e2e
       - doc
       - cargo-deny
+      - vex
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
