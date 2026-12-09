@@ -45,6 +45,24 @@ commit digest in each workflow and moved by Dependabot.
 | cargo-deny | `0.22.2` | `.github/workflows/ci.yml` |
 | cargo-llvm-cov | `0.9.2` | `.github/workflows/sonar.yml` |
 
+## Container images (the end-to-end tests)
+
+The container-backed tests start real servers behind the `FERROTASK_E2E`
+gate. Every image is pinned by tag and by the digest of its image index,
+because a tag can be re-pointed and a digest cannot; the digest is what the
+container runtime resolves. The one place each pin is written in code is the
+matching constant in `tools/ferrotask-testkit/src/containers.rs`, and the
+testkit's `pins` test compares the two. PostgreSQL is the 19 line the
+family runs (`docs/architecture.md` section 3), and the reference CDR is
+FerroEHR's 6.0.0 line, the first that runs on PostgreSQL 19 and verifies its
+database's certificate.
+
+| Item | Pin | Repeated in |
+|---|---|---|
+| PostgreSQL test image | `postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e` | `tools/ferrotask-testkit/src/containers.rs` |
+| Reference CDR image | `ghcr.io/ferrohealth/ferroehr:6.0.0-rc7@sha256:f4933808c82d76dd6a5d2d7a1c52059735a3ba4f24511704ba734175f892186f` | `tools/ferrotask-testkit/src/containers.rs` |
+| Reference CDR database image | `ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc7@sha256:a95646fdb4f9f39e12617918793be71fb98dfe43ae1105402a99e6700c6458cd` | `tools/ferrotask-testkit/src/containers.rs` |
+
 ## Specification corpora
 
 Each tree under `docs/specs/` is fetched by its `scripts/vendor/<corpus>.sh`

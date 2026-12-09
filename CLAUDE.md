@@ -21,8 +21,8 @@ FerroTASK in prose, `ferrotask` in identifiers. Its site is `ferrotask.eu`.
 FerroTASK is in its design phase. The repository holds the licence, the
 brand, the tracker, this working discipline, the CI tier that needs no
 Rust, the vendored specification texts and example corpora, and the Cargo
-workspace with the family lint set and one empty member,
-`ferrotask-engine`. There is no engine code yet.
+workspace with the family lint set, an empty `ferrotask-engine` and the
+`ferrotask-testkit` skeleton. There is no engine code yet.
 
 - **`docs/architecture.md` is the design of record. Read it first.** It is
   the output of the research pass of 2026-12-09 (issue #16), amended by
@@ -63,10 +63,17 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   copied from FerroPIX; `rust-toolchain.toml` and `rustfmt.toml` at the
   toolchain of `docs/VERSIONS.md`; `clippy.toml` with the test scoping and
   the banned APIs; `deny.toml`, the advisory, licence, ban and source gate;
-  and `Cargo.lock`. Its one member is `crates/ferrotask-engine`, the engine
-  core with no I/O, empty and holding its crates.io name at 0.0.0. Every
-  other crate of section 15 joins through its own issue, and `app/*` and
-  `tools/*` join the member list with the first crate in each folder.
+  and `Cargo.lock`. Its members are `crates/ferrotask-engine`, the engine
+  core with no I/O, empty and holding its crates.io name at 0.0.0, and
+  `tools/ferrotask-testkit`. Every other crate of section 15 joins through
+  its own issue, and `app/*` joins the member list with its first crate.
+- `tools/ferrotask-testkit`: the test support, a path-only dev-dependency
+  no shipped crate links (its `boundary` test holds that). `containers`
+  starts PostgreSQL 19 and the reference CDR behind `FERROTASK_E2E=1`,
+  every image pinned by digest in `docs/VERSIONS.md` (the `pins` test) and
+  every database reached over TLS 1.3 with the server verified under a
+  certificate authority made per run (`tls`). The fixture CDR adapter, the
+  corpus runners and the clock sidecars join it with their issues.
 - `README.md` and the community set: `CONTRIBUTING.md`, `SECURITY.md`,
   `SUPPORT.md`, `CODE_OF_CONDUCT.md`, `GOVERNANCE.md`, `MAINTAINERS.md`,
   with `LICENSE` and `NOTICE`.

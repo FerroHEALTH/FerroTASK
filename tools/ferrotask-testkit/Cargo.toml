@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# The test support of docs/architecture.md section 15, taken by a suite as a
+# path-only dev-dependency and never shipped.
+[package]
+name = "ferrotask-testkit"
+version = "0.0.0"
+description = "Test support for the FerroTASK suites: the container harness behind FERROTASK_E2E and the pin-matrix reader; never shipped"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+rcgen.workspace = true
+reqwest.workspace = true
+testcontainers.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["time"] }
+
+[dev-dependencies]
+# The smoke test connects to the started PostgreSQL over TLS with the
+# server verified (sslmode=verify-full).
+sqlx = { workspace = true, features = ["tls-rustls-aws-lc-rs"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
+
+[lints]
+workspace = true

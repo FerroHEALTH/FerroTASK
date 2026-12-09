@@ -17,7 +17,15 @@ yanked = "deny"
 # (https://embarkstudios.github.io/cargo-deny/checks/advisories/cfg.html).
 unmaintained = "all"
 # An exception is dated and names the event that deletes it.
-ignore = []
+ignore = [
+  # 2026-12-09: astral-tokio-tar is unmaintained since 2026-11-03, and
+  # testcontainers is its one carrier: 0.28.0, the newest release, needs
+  # ^0.6.1. DELETING EVENT: a testcontainers release that no longer depends
+  # on astral-tokio-tar.
+  # TODO(#39): the OpenVEX statement under security/vex/ joins with the release lane.
+  # https://rustsec.org/advisories/RUSTSEC-2026-0440
+  { id = "RUSTSEC-2026-0440", reason = "reached only through testcontainers in the ferrotask-testkit test harness, which no shipped artefact links" },
+]
 
 [licenses]
 version = 2
@@ -38,6 +46,8 @@ allow = [
   "Zlib",
   "Unicode-3.0",
   "CC0-1.0",
+  # The Mozilla root store webpki-roots carries for sqlx's rustls engine.
+  "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.9
 # The project's own crates and the family's crates are under the Business
@@ -46,6 +56,8 @@ confidence-threshold = 0.9
 exceptions = [
   # The engine core (docs/architecture.md section 15).
   { allow = ["BUSL-1.1"], crate = "ferrotask-engine" },
+  # The test support, never published (docs/architecture.md section 15).
+  { allow = ["BUSL-1.1"], crate = "ferrotask-testkit" },
 ]
 
 [bans]
