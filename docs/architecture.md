@@ -1782,6 +1782,22 @@ a committed `scripts/vendor/<corpus>.sh`, with a `PROVENANCE.md` recording its
 source, commit, licence statements and the "not for clinical use" status. The
 server binary carries no example; only the testkit loads them.
 
+**Licences of example content (owner decision 14, 2026-12-09; OC6
+closed).** The industry standard applies:
+
+- Third-party archetypes and templates keep their upstream licence
+  verbatim. openEHR CKM and Foundation content is CC BY-SA 3.0.
+- Content with no stated licence is never committed. Its vendor script
+  fetches it at build time into an ignored directory and writes its
+  provenance beside it there. `openEHR/adl-archetypes` states no licence,
+  so its TP material is handled this way.
+- FerroTASK's own example archetypes, templates, task plans and guidelines
+  are CC BY-SA 4.0.
+- The code stays BUSL-1.1.
+
+`openEHR/TP-examples` states CC BY-SA 3.0 in its `LICENSE` at the pin, so it
+is vendored with that licence kept verbatim.
+
 | Corpus | Pin | Licence | Use |
 |---|---|---|---|
 | `openEHR/gdl-guideline-models` | `f11cfd534d6fb4bd5def85b0c96d6ed17a5defe0` | Apache-2.0; README: "demonstration purposes only and should NOT be used to make medical decisions" | the main GDL2 corpus: 1150 guidelines, 694 `*.test.yml`, 88 fixtures, archetypes and OPTs |
@@ -1791,8 +1807,8 @@ server binary carries no example; only the testkit loads them.
 | `openEHR/specifications-LANG` | `46406fe57c606aba7c0c7a9fd60a31bc7749c175` | CC BY-ND 3.0 (documents), CC BY-SA 3.0 (repository) | the EL text |
 | `openEHR/openEHR-antlr4`, `reader_common/src/main/antlr/` | `3494da942f3ed35963279837447b3039dd098e20`, the commit `openehr-lang` 0.8.1 parses (section 3) | Apache-2.0 | not vendored by FerroTASK: the grammar lives in `openehr-lang`, which vendors it, and FerroTASK records only the pin, which moves with `openehr-lang` (FerroEHR #7355) |
 | `openEHR/specifications-ITS-REST` | `24058992d5fa96e8dfbd855d9c133f328387fc09` | CC BY-ND 3.0 (documents' `info.license`), Apache-2.0 (repository `LICENSE`) | the CDR wire, as FerroBRIDGE vendors it |
-| `openEHR/adl-archetypes`, `Example/openEHR/task_planning/` and `ADL2-reference/validity/templates/openehr-TASK_PLANNING-*` | `093c77ea003742b9540e3dd377d615e2b26f2996` | unclear: no licence in the repository | vendored only after owner call OC6 |
-| `openEHR/TP-examples` | `74a458e8573ced3301a02a7a9e939697994ddd9b` | CC BY-SA 3.0 | scenario input; its JSON does not conform to the TP model (upstream report 13), so FerroTASK writes its own TP cases from these scenarios and never edits the vendored files |
+| `openEHR/adl-archetypes`, `Example/openEHR/task_planning/` and `ADL2-reference/validity/templates/openehr-TASK_PLANNING-*` | `093c77ea003742b9540e3dd377d615e2b26f2996` | none stated in the repository | never committed: fetched at build time into an ignored directory with its provenance (owner decision 14) |
+| `openEHR/TP-examples` | `74a458e8573ced3301a02a7a9e939697994ddd9b` | CC BY-SA 3.0 (its `LICENSE` at the pin), kept verbatim | scenario input; its JSON does not conform to the TP model (upstream report 13), so FerroTASK writes its own TP cases from these scenarios and never edits the vendored files |
 
 **Expected outputs are judged, never trusted.** The `*.test.yml` format is a
 Cambio tooling convention defined in no openEHR specification, and its
@@ -2066,7 +2082,7 @@ Each becomes a tracker issue, settled by the work of its milestone.
   only examples are ADL2 (`adl-archetypes` `093c77e`). The `openehr-*` crates
   model no TP class; reading them needs an ADL2 parser over a TP class model,
   which `openehr-adl`'s ADL2 parser and flattener give for the syntax.
-  Settled in v0.0.3, after OC6.
+  Settled in v0.0.3, reading the build-time fetch of section 14.
 - **Q2. The EL subset.** Closed by the amendment of section 5.1: the subset
   is the one `openehr-lang` realises, and the missing productions and the
   typing are `openehr-lang` issues.
@@ -2174,7 +2190,8 @@ The amendment of 2026-12-09 decided seven of the thirteen calls as
 FerroTASK's own design, each recorded where it applies: OC4 and OC5, the
 corpus dialects (section 6.7); OC9, value snapshots (section 8.4); OC10,
 publishing crates (section 15); OC11, the CRA support period (section 13.6);
-OC12, history retention (section 8.1); OC13, FHIR exposure (section 23). The
+OC12, history retention (section 8.1); OC13, FHIR exposure (section 23).
+The owner closed OC6, the example licences, by decision 14 (section 14). The
 calls below remain the owner's; their numbers are kept so earlier references
 stay valid.
 
@@ -2190,9 +2207,6 @@ stay valid.
   of time with the family's `eehrxf` and `ehds-logging` components.
 - **OC3. EHDS Art 8 per Member State.** The restriction handling of section
   11.3 checked against the Member State rules, starting with the Netherlands.
-- **OC6. The TP example archetypes.** Whether to vendor `openEHR/adl-archetypes`
-  TP material before its licence is confirmed (the owner's examples ruling
-  says only once confirmed), and asking openEHR to state it.
 - **OC7. Hosting and liability.** The processor terms when Cadasto hosts
   (GDPR Art 28, EHDS Art 26(2) "offered as a service"), and the "not a medical
   device, no clinical content" statement in the licence and documentation

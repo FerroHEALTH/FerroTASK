@@ -22,7 +22,7 @@ Owner, 2026-12-09, on the FerroTASK regulatory study:
 
 **Automation (owner, 2026-12-09, decision 9):** build the full product from the start ("we should not lower the scope"). The complete automation policy ships in the first releases, enforced in the engine by openEHR entry type and trigger (`docs/architecture.md` section 10):
 - A0 bookkeeping, A1 logistics and A2a proposals are on by default.
-- A2b (an unattended commit of a derived score or classification, reprioritising or cancelling tasks from patient values, value-driven branching that removes tasks) is implemented and shipped, off by default. It runs only with a per-artefact grant tied to the content hash, from a clinical approver who is not the author, plus the deployment-wide switch `[automation] unattended_clinical = true`, and every use is recorded.
+- A2b (exactly the two actions the decision names: an unattended commit of a derived score, and reprioritising tasks from patient values) is implemented and shipped, off by default. Cancelling tasks and branching that removes tasks are on the never-list (review fix, #86). It runs only with a per-artefact grant tied to the content hash, from a clinical approver who is not the author, plus the deployment-wide switch `[automation] unattended_clinical = true`, and every use is recorded.
 - The never-allowed list is refused in the engine whatever the configuration: unattended orders, cancellations, discharges and dose changes; commits under another identity or an anonymous or shared account; completion by timeout; overwriting, amending or deleting a human-authored entry; pre-approved grants; hiding an output from the explanation or defaulting a missing input.
 - Ground: GDPR Art 22(4), MDR Rules 11 and 22, and the TP text ("tasks posted to be done by the system are always advisory").
 
@@ -37,3 +37,11 @@ Owner, 2026-12-09, on the FerroTASK regulatory study:
 **Architecture review gate (owner and orchestrator, 2026-12-09):** before a milestone's first implementation issue starts, an independent reviewer checks `docs/architecture.md` against the primary specifications and laws for the parts that milestone builds, and the findings are fixed in the record first. Each milestone from v0.0.2 on has one "Architecture review for vX.Y.Z" issue that blocks its other issues (`.claude/rules/issue-workflow.md` § Architecture review).
 
 **Reuse the family crates, never duplicate them (owner, 2026-12-09):** FerroTASK takes the `openehr-*` crates of FerroEHR, the `ferrohealth-*` crates of FerroSYS, FerroSMART and FerroUI, `ehds-logging` and `ihe-atna` of FerroAUDIT, and `fhir-types` and `ferrobridge-term` of FerroBRIDGE (`docs/architecture.md` section 24). Where a family crate is close to a need but lacks a piece, the piece is an upstream change in that crate, filed in its active milestone, never a FerroTASK copy: the Expression Language comes from `openehr-lang`, with its entry point, grammar re-pin, decision tables, type checker and evaluator filed as FerroEHR #7354 to #7358.
+
+**BMM-generated models (owner, 2026-12-09, decision 13):** the TP and GDL2 models are generated from FerroHEALTH-authored P_BMM schemas (structure only, no specification prose, errata applied, marked unofficial), kept in FerroEHR beside its vendored BMMs and emitted by its `openehr-codegen` as the published crates `openehr-proc` and `openehr-cds` (FerroEHR #7361). FerroTASK hand-writes only what the specifications do not define: the materialised runtime model, the engine and the store (`docs/architecture.md` section 4.1).
+
+**Example licences, the industry standard (owner, 2026-12-09, decision 14; OC6 closed):**
+- Third-party archetypes and templates keep their upstream licence verbatim; openEHR CKM and Foundation content is CC BY-SA 3.0.
+- Content whose licence is unstated is never committed: it is fetched at build time into an ignored directory with its provenance (for example `openEHR/adl-archetypes`, which states no licence).
+- FerroTASK's own example archetypes, templates, task plans and guidelines are CC BY-SA 4.0.
+- Code stays BUSL-1.1, and examples are for development and tests only (decision 7).
