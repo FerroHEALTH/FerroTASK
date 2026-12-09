@@ -580,6 +580,33 @@ entries:
     tests: ["pending:#48"]
     implemented_by: 48
 
+  - id: ERR-GDL2-015
+    specification: openEHR CDS
+    corpus: cds
+    pin: 99f5bb102e31d5ec76f041c9cac7930e21232d84
+    section: "GDL2 §2.3, rule gt0026"
+    kind: typo
+    corrects_text: true
+    description: >-
+      The overview example's total-score rule writes the first operand of
+      its sum as gt0009.value, without the dollar sign that each other
+      operand of the expression and every variable reference of the §4.3
+      examples carries.
+    behaviour: >-
+      FerroTASK reads the example with the dollar sign restored, and its
+      expression grammar takes a variable reference only in the $gtNNNN
+      form.
+    tests: ["errata:ERR-GDL2-015"]
+    upstream_report: 191
+    patch: docs/specs/cds/patches/0001-rule-gt0026-variable-reference.patch
+    asserts:
+      - file: docs/GDL2/master02-overview.adoc
+        present: "magnitude = $gt0009.value"
+        absent: "magnitude = gt0009.value"
+      - file: docs/GDL2.html
+        present: "magnitude = $gt0009.value"
+        absent: "magnitude = gt0009.value"
+
   - id: ERR-GDL2-016
     specification: openEHR CDS
     corpus: cds
