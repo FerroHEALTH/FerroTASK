@@ -463,36 +463,41 @@ GDL2's `OPERATOR_KIND` by patch. No normative GDL2 grammar exists.
 GDL2 text. It takes:
 
 - the operator set of `OPERATOR_KIND` (§5.3.2.5) as patched, `FIRED`
-  included, written `fired($gtNNNN)` with a rule's gt-code as its operand
-  (6.7); `!fired($gtNNNN)` is `NOT` applied to it;
+  included, written `fired($gtNNNN)`, whose operand is a `VARIABLE`
+  holding a rule's gt-code (6.7); `!fired($gtNNNN)` is `NOT` applied to it;
 - the function set of `FUNCTION_KIND` (§5.3.2.7);
-- the constant forms of §5.3 (String, Integer, Boolean, DateTime,
-  CodePhrase, CodedText, Ordinal, Quantity), and decimal real literals
-  (below);
+- the constant classes of §5.3.2 as patched: String, Integer, Real (#123,
+  below), Boolean, DateTime, CodePhrase, CodedText, Ordinal and Quantity;
 - variable references `$gtNNNN` with their attribute suffixes
   (`.magnitude`, `.units`, `.precision`, `.value`, `.defining_code` and the
   rest the RM data value defines), and `$currentDateTime`;
 - in a data binding's `predicates`, an archetype path as an operand
   (`/data[at0001]/items[at0002.1] is_a local::gt0105`, the GDL2 §2.3
-  example) and `max(path)` and `min(path)` (6.4). §5.2.2.4 says predicates
-  "can only mention gt-codes of variables", which its own §2.3 example
-  contradicts (errata issue #45). FerroTASK follows the example.
+  example) and `max(path)` and `min(path)` (6.4). The published §5.2.2.4
+  limits predicates to gt-codes of variables, which its own §2.3 example
+  contradicts (errata issue #45). `45-data-binding-predicates-paths.patch`
+  corrects `DATA_BINDING.predicates`: a predicate "may take as an operand
+  an archetype path within the bound archetype", and `max(path)` and
+  `min(path)` "keep the entry with the greatest or the least value at the
+  path".
 
-**Real literals.** GDL2 §5.3.2 defines no real constant: its constant
-classes are the eight above, and `INTEGER_CONSTANT.value` is an `Integer`.
-Its own §4.3.3 examples write `/ 10.0` and `* 0.2119377108760385200000000`,
-and 257 of the 1151 corpus guideline files (6.2.1) write a decimal literal
-outside a string, a label, a code and a quantity constant (errata issue
-#123). FerroTASK's grammar accepts a decimal real literal (digits,
-a point, digits, and an optional exponent of `E` or `e`, an optional sign
-and digits) and reads it as an exact decimal. Two of the 257 write the
-exponent form: `2.72399E-4` in `Progesterone_to_Estrogen_Ratio.v1` and
-`1.0E-6` in `Urinary_Protein_Excretion_Estimation.v1`. The compiler converts it
-once to the nearest binary64 value, ties to even, the number type of 6.6,
-so no literal is rounded twice. The tree holds it as a `REAL_CONSTANT`, a
-`CONSTANT` subtype that FerroHEALTH's GDL2 BMM schema (4.1) adds as the
-correction for #123: the exact decimal spelling in the `name` every
-`CONSTANT` carries, and the binary64 value in `value`. Our own design.
+**Real literals.** The published GDL2 §5.3.2 defines no real constant: its
+constant classes are the other eight above, and `INTEGER_CONSTANT.value` is
+an `Integer`. Its own §4.3.3 examples write `/ 10.0` and
+`* 0.2119377108760385200000000`, and 257 of the 1151 corpus guideline files
+(6.2.1) write a decimal literal outside a string, a label, a code and a
+quantity constant (errata issue #123). `123-real-constant.patch` adds
+`REAL_CONSTANT` to §5.3.2: "Constant of type Real, written as a decimal
+literal: one or more digits, a point, one or more digits, and an optional
+exponent of `E` or `e`, an optional sign and one or more digits". Its
+`name` "is the literal as written", and its `value` is "the decimal number
+the literal writes, rounded once to the nearest Real, ties to even".
+FerroTASK reads `Real` as IEEE 754 binary64, the number type of 6.6, so the
+compiler converts the exact decimal once to the nearest binary64 value and
+no literal is rounded twice. Two of the 257 write the exponent form:
+`2.72399E-4` in `Progesterone_to_Estrogen_Ratio.v1` and `1.0E-6` in
+`Urinary_Protein_Excretion_Estimation.v1`. FerroHEALTH's GDL2 BMM schema
+(4.1) carries the class from the patched table.
 
 The corpus at `f11cfd53` is the evidence
 for the concrete syntax the text leaves open (literal spelling, precedence,
@@ -675,11 +680,13 @@ templates (§4.4). It also governs four points this section builds on:
 - **Rule order.** `RULE.priority` "Indicates the evaluation order of Rules
   within a Guideline. Rules with a higher priority value are executed first"
   (§5.2.2.3), and §2 repeats it ("Higher priorities are executed earlier").
-- **What a rule reads and writes.** "The when assertions may only mention
-  'input' type variables", and each `then` action "is in the form of an
-  assignment to an 'output' type variable" (§5.2.2.3), with the class
-  description admitting "input and/or environment variables (e.g.time,
-  date etc)" in conditions.
+- **What a rule reads and writes**, as patched (#138, #231). "The when
+  assertions may mention 'input' type variables, environment variables,
+  and 'output' type and local variables that a default_actions assignment
+  or a rule executed earlier in priority order assigns" (§5.2.2.3). Each
+  `then` action "is a STATEMENT, either an ASSIGNMENT or a USE_TEMPLATE";
+  an assignment "assigns an 'output' type variable or a local variable",
+  and "an 'input' type variable is never assigned".
 - **Chaining.** "It shall be possible to chain the execution of several
   guidelines" (§3.5), and when a guideline does not apply, "execution will
   pass to other guidelines or terminate" (§4.3.2).
@@ -718,14 +725,16 @@ The steps, in order:
 3. **Run `default_actions`** in declaration order.
 4. **Run the rules** (6.2).
 5. **Collect the outputs**: the `OUTPUT` bindings' element values and the
-   rendered output templates (`use_template`, GDL2 §4.4).
+   renderings the `USE_TEMPLATE` statements made (6.2, GDL2 §4.4), in the
+   order they were made.
 
 ### 6.2 Rule order: one pass by priority
 
 Rules run ordered by `priority` descending, the higher number first, as GDL2
 §5.2.2.3 requires ("Rules with a higher priority value are executed
 first"). Three choices inside that order are our own design, since the text
-does not make them:
+does not make them (the ties, the single pass and no re-firing); the
+statements a `then` holds come from the patched text:
 
 - **Ties** between equal priorities are broken by the rule's gt-code in
   ascending numeric order. This replaces the reference interpreter's
@@ -736,20 +745,26 @@ does not make them:
   the GDL2 §2.3 rule `gt0026` has none and must run to set its total
   (errata issue #48). A single pass is the GDL2 interpreter's model
   and makes the trace a list a reader can follow.
-- **`use_template` in `then`.** GDL2 §4.3.3 and §4.4 place
-  `use_template($gtNNNN)` in a `then`, while `RULE.then` is a list of
-  `ASSIGNMENT` and `STATEMENT` has no other subtype that could hold it
-  (§5.2.2.3, §5.3.2). #231 decides the gap with a model class,
-  `USE_TEMPLATE`, a `STATEMENT` subtype with `template_id` (the gt-code of
-  an entry of `templates`) and optional template-local `assignments`, and
-  `RULE.then` holds `ASSIGNMENT` and `USE_TEMPLATE` statements. It is
-  written `use_template($gtNNNN)` or
-  `use_template($gtNNNN($gtA=expr;$gtB=expr))`, the gdl-lang/gdl2 form the
-  bjornna/gdl2 test resources use, and read and written. When its rule
-  fires it marks the template for rendering at output collection (6.1 step
-  5). A template-local assignment binds its variable only while that
-  template is rendered. The target and the assignments are checked at load
-  (6.8). Our own design where the text is silent.
+- **`use_template` in `then`.** The published §4.3.3 and §4.4 place
+  `use_template($gtNNNN)` in a `then`, while the published `RULE.then` is a
+  list of `ASSIGNMENT` and `STATEMENT` has no subtype that could hold it
+  (errata issue #231). `231-rule-then-statements.patch` retypes `RULE.then`
+  as a list of `STATEMENT`, "either an `ASSIGNMENT` or a `USE_TEMPLATE`,
+  and the actions execute in the order given", widens §4.4 to name the
+  statement, and adds the `USE_TEMPLATE` class to §5.3.2, so `RULE.then`,
+  §4.3.3 ("then Statement(s)") and §4.4 agree. `USE_TEMPLATE` has
+  `template_id`, "a key of `GUIDELINE_DEFINITION.templates`", and optional
+  template-local `assignments`, and is written `use_template($gtNNNN)` or
+  `use_template($gtNNNN($gtA=expr;$gtB=expr))`, the form the bjornna/gdl2
+  test resources use; FerroTASK reads and writes both. "Each execution of
+  the statement renders the template once, when it executes": its
+  template-local assignments are evaluated in order, every `{}` mention
+  takes the current value of its variable, and a template-local variable
+  holds its value "only within the rendering this execution makes". The
+  renderings join the output in the order they were made, so the two
+  statements of `use_template_with_quantity_twice_set_value_test.v0.1` give
+  two renderings. The target and the assignments are checked at load
+  (6.8).
 - **No re-firing.** A rule never fires twice in the same evaluation, and a
   later assignment never re-evaluates an earlier rule. An assignment to the
   same variable twice keeps the last value; both are in the trace.
@@ -762,9 +777,11 @@ description to one sequential reading that agrees with §4.3.5: a `when`
 may mention an `INPUT`-bound variable, `$currentDateTime` (the environment
 variable the description admits) and an `OUTPUT`-bound or internal variable
 that a `default_actions` assignment or a rule earlier in the order of 6.2
-assigns, and it reads the value the last of those assignments set. Both
-Cambio engines evaluate a guideline this way, and the corpus is written in
-it, as the counts below show.
+assigns, and it reads the value the last of those assignments set. The
+gdl-lang/gdl2 interpreter evaluates a guideline this way, in one
+priority-ordered pass. gdl-tools runs a Drools agenda, which can activate a
+rule again after a later assignment; the patched text does not admit that.
+The corpus is written in the sequential reading, as the counts below show.
 
 The corpus at `f11cfd534d6fb4bd5def85b0c96d6ed17a5defe0` holds 1151
 guideline files, counted in the git tree at the pin: 1148 `*.gdl2.json`
@@ -797,9 +814,9 @@ the rule, the statement, the variable and its JSON path:
   `$gt0004|Interdialytic period|.magnitude = $gt0004|Interdialytic
   period|.magnitude / 60` in `Residual_Renal_Function_RRF_Calculation.v0.0.2`.
 
-A `then` statement, and a `default_actions` one, assigns an `OUTPUT`-bound
-variable or an internal variable, so a calculation can keep an
-intermediate value. A `then` expression may read input, output and
+An assignment in a `then` or in `default_actions` assigns an
+`OUTPUT`-bound variable or an internal variable, so a calculation can keep
+an intermediate value. A `then` expression may read input, output and
 internal variables, including what earlier assignments set (the §4.3.3
 QRISK2 example accumulates its output that way). Within one guideline a
 rule's output feeds a later rule's condition this way; across guidelines,
@@ -820,8 +837,11 @@ does not fire, and the trace records the assertion and the absent input. An
 absent input is never defaulted to a value (the never-list of section 10).
 A false assertion likewise means a rule that does not fire or a guideline
 that does not apply, as `RULE.when` (§5.2.2.3) and §4.3.2 say, and never an
-exception, although `ASSERTION` (§5.3.2) says a false one "generates an
-exception at runtime" (errata issue #48).
+exception. The published `ASSERTION` (§5.3.2) raised one at runtime, against
+both (errata issue #48); `48-assertion-no-exception.patch` makes it say "An
+assertion that is not `True` generates no exception: in a rule's when the
+rule is not fired, in pre_conditions the guideline does not apply, and in a
+data binding's predicates the entry is not bound".
 
 **An unknown value.** A bound variable that section 5.4 makes unknown, and
 every value computed from it, carries unknown through the rest of the
@@ -928,7 +948,13 @@ and never compares two values. Units that do not convert, because they are
 not commensurable, are no UCUM expression, or are a special or arbitrary
 unit the module refuses, and a `convert` that returns `Overflow` for a
 magnitude outside the decimal range, give unknown (6.3), never an error
-and never false. Our own design, implemented by #129.
+and never false. So does a `units_system` other than UCUM, which the RM
+reads an absent one as; two values whose units and units system are
+written alike compare directly. Many corpus literals use spellings that
+are no UCUM expression (`gm/dl`, `mEq/l`, `lb`, and `u/l` for enzyme
+units, which UCUM reads as the atomic mass unit), so each compares as
+unknown against a value in another unit; the engine's suite pins these
+spellings. Our own design, implemented by #129.
 
 Two constructs the text names without semantics are our own design:
 
@@ -959,32 +985,47 @@ for byte.
 
 ### 6.7 Corpus constructs adopted by patch
 
-The corpus and both Cambio engines use constructs the GDL2 text lacks or
-names differently. Each is adopted into the text by a patch under its own
-`errata` issue (section 14.1), and FerroTASK reads and writes it like any
-other member of the patched text:
+The corpus uses constructs the GDL2 text lacks or names differently. Each
+is adopted into the text by a patch under its own `errata` issue (section
+14.1), and FerroTASK reads and writes it like any other member of the
+patched text:
 
 - **`FIRED`** (#134). The patch adds `FIRED` to `OPERATOR_KIND`
-  (§5.3.2.5), written `fired($gtNNNN)` with the gt-code of a rule of the
-  same guideline as its operand; `!fired($gtNNNN)` is `NOT` applied to it.
-  It is true when the named rule fired earlier in the same evaluation, in
-  the order of 6.2, and false otherwise, as both Cambio engines evaluate it
-  (the gdl-lang/gdl2 interpreter checks the set of rules fired so far in its
-  priority-ordered pass; gdl-tools matches a `FiredRuleReference` fact its
-  converter inserts when a rule fires). A reference to the rule itself, to
-  a rule later in the order or to no rule of the guideline is refused at
-  load, since it could never be true. It appears in 120 of the 1151 corpus
+  (§5.3.2.5), written `fired($gtNNNN)`. "Its operand is a `VARIABLE` whose
+  code is the gt-code of a rule of the same guideline. It is `True` if and
+  only if that rule fired earlier in the same execution of the guideline,
+  and `False` otherwise, so a reference to the rule itself or to a rule
+  that executes later is `False`." Earlier means earlier in the order of
+  6.2. `!fired($gtNNNN)` is `NOT` applied to it, so `!fired` of the rule
+  itself or of a later rule is true. An operand that names no rule of the
+  guideline is refused at load, since the patched text requires a rule.
+  The gdl-lang/gdl2 interpreter evaluates it this way, checking the set of
+  rules fired so far in its priority-ordered pass. gdl-tools matches a
+  `FiredRuleReference` fact its converter inserts when a rule fires, and in
+  its Drools agenda a fact a lower-salience rule inserts can still activate
+  a higher-salience rule, so there a reference to a later rule can be true;
+  FerroTASK follows the patched text. It appears in 120 of the 1151 corpus
   guideline files and in 7 of the 25 guideline files of the bjornna/gdl2
-  test resources.
-- **The `gdl_version 2.1` members** (#135). 264 of the 1151 corpus
-  guideline files declare `gdl_version` `2.1`, and only they carry six
-  top-level members the GUIDELINE table lacks: `uuid` (110 files), `date`
-  and `tags` (90
-  each), `keywords`, `translatedKeywords` and `translatedDescriptions` (45
-  each). The patch adds all six to GUIDELINE as optional members under
-  those names, with the classes `TRANSLATED_KEYWORDS` (`language`,
-  `values`) and `TRANSLATED_DESCRIPTION` (`language`, `value`) for the two
-  translated lists. `gdl_version` is the plain `String` the table defines
+  test resources. Five of them reference the rule itself or a later rule,
+  and each loads and evaluates by the patched text: the `!fired` guard on
+  the rule itself (the Drools no-loop idiom) in `RAADS-14.v1` (4 rules),
+  `IES-R.v1` (9) and `Pediatrics_Sirs2.v1` (2), and in the test resource
+  `Stroke_prevention_dashboard_case.v1` (2), and the 15 references to later
+  rules in `tPA_Contraindications_for_Ischemic_Stroke_guideline.v0`, most
+  of them the tautology `fired(x)||!fired(x)`.
+- **The `gdl_version 2.1` members** (#135). Six top-level members the
+  GUIDELINE table lacks appear in the corpus: `uuid` (110 files), `date`
+  and `tags` (90 each), `keywords`, `translatedKeywords` and
+  `translatedDescriptions` (45 each). Every file that carries one declares
+  `gdl_version` `2.1` (264 of the 1151 do), except
+  `rome_iv_diagnostic_criteria_for_child_cyclic_vomiting_syndrome.v0.1.0`,
+  which declares `2.0` and carries `date` and `tags`. The patch adds all
+  six to GUIDELINE as optional members under those names, with the classes
+  `TRANSLATED_KEYWORDS` (`language`, `values`) and `TRANSLATED_DESCRIPTION`
+  (`language`, `value`) for the two translated lists. `uuid` "is a `String`
+  with no constraint on its form, so the empty string is a value": 13 of
+  the 110 `uuid` values are empty, and FerroTASK reads them as values like
+  any other. `gdl_version` is the plain `String` the table defines
   and gates nothing: a guideline declaring `0.1` (16 test files), `2.0` or
   `2.1` reads by the same rules, and every member is read in every version.
 - **The sequential `when`** (#138), described in 6.2.1.
@@ -3243,7 +3284,9 @@ A defect in a published text is an `upstream-report` issue (section 21); a
 decision on a silence is recorded on the issue that implements it.
 
 **Patches correct text; a silence stays an issue.** Where a specification is
-wrong (a typo, a wrong attribute name, a broken include path), FerroTASK
+wrong, missing or self-contradictory (a typo, a wrong attribute name, a
+broken include path, a member or class its own examples use and its tables
+lack, two statements that disagree), FerroTASK
 keeps a patch in its own repository, at
 `docs/specs/<corpus>/patches/<issue>-<slug>.patch`, named by the `errata`
 issue that records the defect, one defect per patch; no other name is
@@ -3251,8 +3294,11 @@ accepted. Each is a unified diff with zero context (`-U0`), so it carries
 only the lines it changes. Each starts with a header naming that issue
 (`Issue: #<issue>`), and an attribution line: the text is © openEHR
 Foundation under CC BY-ND 3.0, and the patch is a FerroTASK correction, not
-an openEHR publication. Where a specification is silent, there is nothing to
-correct, and the issue stands alone with no patch.
+an openEHR publication. Where a specification is silent, so that the text
+says nothing and nothing in it disagrees, there is nothing to correct, and
+the issue stands alone with no patch. The code implements the patched text
+exactly: no class, member or refusal of FerroTASK's comes from a point the
+text gets wrong without a patch for it.
 
 **One name, never an alias.** Once a patch corrects a name, FerroTASK reads
 and writes the corrected name only and refuses the published misspelling as
@@ -3354,8 +3400,7 @@ takes are listed in section 24.
   - a `when` that reads a variable nothing earlier assigns
     (`WhenReadsUnassigned`), and a `then` or `default_actions` statement
     that assigns an input variable (`ThenAssignsInput`) (6.2.1);
-  - a `fired()` reference to the rule itself, a later rule or no rule
-    (6.7);
+  - a `fired()` operand that names no rule of the guideline (6.7);
   - an `is_a` over a binding of no kind section 5.4 answers, over a
     terminology id the mapping does not name, and over a value set URI
     the server does not know;
@@ -3366,7 +3411,11 @@ takes are listed in section 24.
 - **GDL2 evaluation points:** a real literal, the exponent form
   `2.72399E-4` included, evaluates as the nearest binary64 to its exact
   decimal and prints back as written; a rule with no
-  `when` fires; a false assertion fires nothing and raises nothing; `is_a`
+  `when` fires; a false assertion fires nothing and raises nothing;
+  `fired` of the rule itself or of a later rule gives false and `!fired`
+  of it true, and the five files of 6.7 that write them load; two
+  `use_template` statements of one template give two renderings in
+  execution order; `is_a`
   over a code asks `$subsumes`, over a ref-set, a value set or an
   expression asks `$validate-code`, and a server that lacks the operation
   or the value set gives a typed failure, never false. A code URI under a
@@ -3685,7 +3734,7 @@ flowchart LR
 | TP serialisation | canonical JSON applied to the TP classes | no specification defines one: our own design (4.3) | an invented format |
 | TP conditions | EL through `openehr-lang`'s parser and FerroTASK's `ElBuilder`; the missing pieces are FerroEHR features | TP §5.2 names EL; the family reuse rule (5.1, 24) | BEL; an ANTLR runtime; a `ferrotask-el` crate |
 | Family crates | reuse every published family crate that covers a need | the owner's reuse rule (24) | local models, clients or parsers |
-| Corpus constructs | `FIRED`, the six `gdl_version 2.1` members, the sequential `when` and the member name `ontology` adopted into the GDL2 text by patch, each under its own `errata` issue (#134, #135, #138, #230), read and written; `gdl_version` gates nothing; `use_template` in `then` a decided `USE_TEMPLATE` statement (#231) | the corpus and both Cambio engines use them; GDL2 silent, misnamed or self-contradictory: our own design where the text is silent (6.2, 6.2.1, 6.7) | a tolerance or an opt-in beside the text; refusing them |
+| Corpus constructs and text corrections | `FIRED`, the six `gdl_version 2.1` members, the sequential `when`, the member name `ontology`, the `USE_TEMPLATE` statement in `then`, `REAL_CONSTANT`, path predicates and an `ASSERTION` that raises nothing, adopted into the GDL2 text by patch, each under its own `errata` issue (#45, #48, #123, #134, #135, #138, #230, #231), read and written as the patched text says; `gdl_version` gates nothing | the corpus, the release's examples or the Cambio engines use them, and the published GDL2 text lacks, misnames or contradicts them; a missing or contradictory text is patched and the code implements the patch (5.2, 6.2, 6.2.1, 6.3, 6.7, 14.1) | a tolerance or an opt-in beside the text; a class or a refusal with no text; refusing them |
 | Value snapshots | off by default, a per-deployment opt-in | GDPR Art 25(2): our own design (8.4) | always on; forbidden |
 | Retention | configurable per table group, artefact kind and data category; default three years with a configurable floor of the same default, lowered only with the controller's recorded Art 5(1)(e) assessment; deleted only by a separate retention role under a row-level policy, oldest segment first, behind anchors a separate signer signs | our own design under GDPR Art 5(1)(e); EHDS Annex II 3.4; the period borrowed from Art 9(2) (8.1, 8.5) | unbounded history; deletion by the application role |
 | Crates.io | the reusable library crates published as the family does | family practice (15) | publishing nothing |
@@ -3828,8 +3877,8 @@ FerroTASK's decided, cited and tested behaviour (owner decision 10).
     class with no attributes and the text "TODO: define detail" (§6.3.7.4),
     while §7.3.2 says a group's state is "affected according to these
     rules".
-18. **GDL2:** §5.2.2.3 says "The when assertions may only mention 'input'
-    type variables", while §4.3.5 lets local variables be used "within
+18. **GDL2:** the published §5.2.2.3 says "The when assertions may only
+    mention 'input' type variables", while §4.3.5 lets local variables be used "within
     assertions and assignments", and the class description of `RULE` admits
     "environment variables" in conditions. #138 patches §5.2.2.3 to one
     sequential reading (6.2.1).
@@ -3837,7 +3886,8 @@ FerroTASK's decided, cited and tested behaviour (owner decision 10).
     member `terminology`; the release's own example files and every corpus
     file name it `ontology` (#230).
 20. **GDL2:** §4.3.3 and §4.4 put `use_template` in a `then`, which
-    `RULE.then` and `STATEMENT` cannot hold (#231, decided in 6.2).
+    `RULE.then` and `STATEMENT` cannot hold (#231, patched by
+    `231-rule-then-statements.patch`, 6.2).
 21. **EL:** the text writes the syntax otherwise than the grammar it
     includes, and each difference is patched to the grammar: `--` and `|`
     comments where the grammar has `||` (#232), `choice in … :` condition

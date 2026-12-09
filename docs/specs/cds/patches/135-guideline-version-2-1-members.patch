@@ -14,12 +14,12 @@ publication.
 @@ -88,0 +89,2 @@
 +<li><a href="#_translated_keywords_class">5.2.2.7. TRANSLATED_KEYWORDS Class</a></li>
 +<li><a href="#_translated_description_class">5.2.2.8. TRANSLATED_DESCRIPTION Class</a></li>
-@@ -1094,0 +1097,42 @@
+@@ -1095,0 +1098,42 @@
 +<tr>
 +<th class="tableblock halign-center valign-top"><p class="tableblock"><strong>0..1</strong></p></th>
 +<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>uuid</strong>: <code><a href="/releases/BASE/latest/foundation_types.html#_string_class" target="_blank" rel="noopener">String</a></code></p></td>
 +<td class="tableblock halign-left valign-top"><div class="content"><div class="paragraph">
-+<p>Universally unique identifier of the guideline.</p>
++<p>Identifier of the guideline, meant to be universally unique. It is a <code>String</code> with no constraint on its form, so the empty string is a value.</p>
 +</div></div></td>
 +</tr>
 +<tr>
@@ -57,12 +57,7 @@ publication.
 +<p>Description of the guideline in each language it is translated to.</p>
 +</div></div></td>
 +</tr>
-@@ -1413,0 +1458,82 @@
-+</div></div></td>
-+</tr>
-+</tbody>
-+</table>
-+</div>
+@@ -1419,0 +1464,82 @@
 +<div class="sect4">
 +<h5 id="_translated_keywords_class"><a class="anchor" href="#_translated_keywords_class"></a>5.2.2.7. TRANSLATED_KEYWORDS Class</h5>
 +<table class="tableblock frame-all grid-all stretch">
@@ -140,13 +135,18 @@ publication.
 +<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>value</strong>: <code><a href="/releases/BASE/latest/foundation_types.html#_string_class" target="_blank" rel="noopener">String</a></code></p></td>
 +<td class="tableblock halign-left valign-top"><div class="content"><div class="paragraph">
 +<p>The description in that language.</p>
++</div></div></td>
++</tr>
++</tbody>
++</table>
++</div>
 --- a/docs/UML/classes/guideline.adoc
 +++ b/docs/UML/classes/guideline.adoc
 @@ -44,0 +45,24 @@
 +
 +h|*0..1*
 +|*uuid*: `link:/releases/BASE/{base_release}/foundation_types.html#_string_class[String^]`
-+a|Universally unique identifier of the guideline.
++a|Identifier of the guideline, meant to be universally unique. It is a `String` with no constraint on its form, so the empty string is a value.
 +
 +h|*0..1*
 +|*date*: `link:/releases/BASE/{base_release}/foundation_types.html#_string_class[String^]`

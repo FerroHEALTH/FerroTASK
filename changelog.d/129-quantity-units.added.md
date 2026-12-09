@@ -1,0 +1,1 @@
+- Quantities in different units compare by UCUM through `ferrobridge-fhirpath`'s `ucum` module: `1 g` is more than `500 mg`, and units that do not convert (not commensurable, no UCUM expression, an arbitrary or unsupported special unit, another units system, a magnitude outside the decimal range) compare as unknown, never as an error or false.
