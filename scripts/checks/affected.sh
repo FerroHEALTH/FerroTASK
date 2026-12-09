@@ -91,6 +91,9 @@ classify() {
     scripts/checks/errata.sh | scripts/checks/vex-coverage.sh) echo inert ;;
     scripts/checks/vex-advisories.sh | scripts/checks/vex-reachability.sh) echo inert ;;
     scripts/checks/advisory-exceptions.sh) echo inert ;;
+    # The badge gate and the badges and pass lists it holds; a corpus test
+    # that reads a pass list names it here when it lands.
+    scripts/checks/conformance.sh | conformance/*) echo inert ;;
     # The release lane's inputs, which no cargo result reads: the image, the
     # quickstart and the scanner's configuration (release-dry-run.yml
     # rehearses them), and the VEX documents (the `vex` job reads them on
