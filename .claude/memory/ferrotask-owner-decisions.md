@@ -3,7 +3,7 @@
 
 ---
 name: ferrotask-owner-decisions
-description: FerroTASK owner decisions 1 to 11 of 2026-12-09 plus the reuse, fork and review rules: generic engine, no AI, hosting, licence, examples, console without patient data, the full automation policy, spec defects implemented properly, no consultation reply, no fork before the TP licence outcome, architecture review per milestone, reuse family crates
+description: FerroTASK owner decisions 1 to 12 of 2026-12-09 plus the reuse, fork and review rules: generic engine, no AI, hosting, licence, examples, console without patient data, the full automation policy, spec defects implemented properly, no consultation reply, spec patches in our own repo, no fork before the TP licence outcome, architecture review per milestone, reuse family crates
 metadata:
   type: project
 ---
@@ -29,6 +29,8 @@ Owner, 2026-12-09, on the FerroTASK regulatory study:
 **Spec defects are implemented properly (owner, 2026-12-09, decision 10):** every upstream report and every spec gap gets a paired, milestoned implementation issue in the milestone that builds that part, stating FerroTASK's own, cited behaviour, where the implementation profile records it, and the tests that pin it (corpus cases included). The product never waits on an upstream fix; the `upstream-report` issue stays open, unmilestoned, until the upstream changes.
 
 **No reply to the openEHR licensing consultation (owner, 2026-12-09, decision 11).** Never plan or draft one.
+
+**Spec patches in our own repo (owner, 2026-12-09, decision 12):** each spec defect gets a zero-context `.patch` against the verbatim vendored text, applied at build time into an ignored tree that the tests and models read; the vendored text itself is never edited and the patched tree is never committed or published. Nothing is reported upstream for now, maybe later by the owner's call: the `upstream-report` issues stay in FerroTASK's own tracker only, and nothing is filed on an openEHR channel.
 
 **No fork before the Task Planning licence outcome (owner and orchestrator, 2026-12-09):** the openEHR Licensing Changes Policy v1.0 (approved 2026-07-08, on the openEHR member SharePoint; cite it by name, no link, no quote) covers PAUSED specifications only, so Task Planning is in scope and GDL2 (STABLE) is not. The SEC recommends a licence to the CIC Board, members get 30 days to object or propose another, the Chair and CEO review, the Foundation Board ratifies. The outcomes: CC BY-SA (forkable, never taken back as ND), CC BY or CC0 (forkable, openEHR may take a fork back as ND), or ceasing publication with the IP transferred, possibly to one author. Copies published under ND stay ND; only an explicit republication carries the new licence and leaves openEHR's work. FerroTASK pins PROC 1.7.0 under ND, moves its pin to a republished version if one appears (issue #43), and takes no fork now. Until the outcome the FerroTASK implementation profile (issue #42) is the answer to the text's gaps: FerroTASK's own text about the specifications, never a modified copy. OC8 is decided by the owner after the outcome (`docs/architecture.md` section 2.1).
 
