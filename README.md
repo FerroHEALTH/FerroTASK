@@ -73,19 +73,19 @@ of its design research, recorded on the tracker before any code lands.
 ## Specification status
 
 The openEHR Task Planning (TP) specifications, the core of what FerroTASK
-executes, are published under Creative Commons Attribution-NoDerivatives
-(CC-ND) and have a paused status: the openEHR Software Engineering Committee
-does not maintain or develop them actively at present. On 26 October 2026
-the openEHR Foundation opened a 30-day community consultation, which closed
-on 25 November 2026, on moving the TP specifications from CC-ND to the CC0
-public-domain dedication, so that other parties can develop them further
-([Task Planning specification licensing change](https://discourse.openehr.org/t/community-consultation-task-planning-specification-licensing-change/17430)).
+executes, are not a live standard today. The Process component's
+Release-1.7.0 documents are marked RETIRED, its development line is PAUSED,
+which openEHR describes as "not recommended for new implementations", and
+the normative text has not changed since Release-1.6.0. FerroTASK's
+architecture records which text it implements and why.
 
-The consultation applies to the TP specifications only. FerroTASK
-implements the specifications as published and does not adapt their text,
-which CC-ND permits. The outcome decides whether a maintained, forked line
-of TP becomes a second source to follow, and this section records it with
-its source once the openEHR Foundation publishes it.
+TP is published under CC BY-ND 3.0, like every openEHR specification, so
+implementing it is permitted and publishing a modified copy of its text is
+not. The openEHR Specifications Editorial Committee asked the Foundation
+Board to move TP to CC0 so that others can develop it further, and the
+community consultation on that change closed on 25 November 2026
+([Task Planning specification licensing change](https://discourse.openehr.org/t/community-consultation-task-planning-specification-licensing-change/17430)).
+The CIC Board decides at its December meeting, and the decision is pending.
 
 ## Quick start
 
