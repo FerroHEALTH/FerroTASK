@@ -11,6 +11,6 @@ publication.
 +|*receiver*: `link:/releases/RM/{rm_release}/common.html#_party_proxy_class[PARTY_PROXY^]`
 --- a/docs/task_planning.html
 +++ b/docs/task_planning.html
-@@ -8973 +8973 @@
+@@ -8966 +8966 @@
 -<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>reciever</strong>: <code><a href="/releases/RM/latest/common.html#_party_proxy_class" target="_blank" rel="noopener">PARTY_PROXY</a></code></p></td>
 +<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>receiver</strong>: <code><a href="/releases/RM/latest/common.html#_party_proxy_class" target="_blank" rel="noopener">PARTY_PROXY</a></code></p></td>

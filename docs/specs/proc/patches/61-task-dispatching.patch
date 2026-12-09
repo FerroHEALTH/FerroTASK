@@ -1,0 +1,37 @@
+Issue: #61
+Attribution: the text is (c) openEHR Foundation, licensed under CC BY-ND 3.0
+(https://creativecommons.org/licenses/by-nd/3.0/). This patch is a FerroTASK
+correction applied only to an unpublished build copy; it is not an openEHR
+publication.
+
+--- a/docs/task_planning.html
++++ b/docs/task_planning.html
+@@ -7852,2 +7852,2 @@
+-<div class="paragraph tbd">
+-<p>TBD:</p>
++<div class="paragraph">
++<p>A Hand-off is dispatched by posting a work item for the linked Task Plan to the performer or role that Task Plan&#8217;s <code><em>principal_performer</em></code> names; the performer who claims the item executes the linked Task Plan (see <a href="#_worker_allocation">Section 8.2.1</a>).</p>
+@@ -7858,2 +7858,2 @@
+-<div class="paragraph tbd">
+-<p>TBD:</p>
++<div class="paragraph">
++<p>An External Request is dispatched by posting the request, with its <code><em>request_id</em></code> and <code><em>other_details</em></code>, to the service endpoint configured for the <code><em>organisation</em></code> it names. If the Task waits, its <code><em>callback</em></code> is triggered only by a <code>CALLBACK_NOTIFICATION</code> whose <code><em>request_id</em></code> is the request&#8217;s <code><em>request_id</em></code>.</p>
+@@ -7864,2 +7864,2 @@
+-<div class="paragraph tbd">
+-<p>TBD:</p>
++<div class="paragraph">
++<p>A System Request is dispatched by invoking <code>SYSTEM_CALL.<em>call_name</em></code> on the system configured for <code>SYSTEM_CALL.<em>system_id</em></code>, with the arguments that <code><em>bound_parameters</em></code> fixes and that <code><em>parameter_map</em></code> reads from the Work Plan context variables.</p>
+--- a/docs/task_planning/master07-global_semantics.adoc
++++ b/docs/task_planning/master07-global_semantics.adoc
+@@ -43,2 +43 @@
+-[.tbd]
+-TBD:
++A Hand-off is dispatched by posting a work item for the linked Task Plan to the performer or role that Task Plan's `_principal_performer_` names; the performer who claims the item executes the linked Task Plan (see <<Worker Allocation>>).
+@@ -48,2 +47 @@
+-[.tbd]
+-TBD:
++An External Request is dispatched by posting the request, with its `_request_id_` and `_other_details_`, to the service endpoint configured for the `_organisation_` it names. If the Task waits, its `_callback_` is triggered only by a `CALLBACK_NOTIFICATION` whose `_request_id_` is the request's `_request_id_`.
+@@ -53,2 +51 @@
+-[.tbd]
+-TBD:
++A System Request is dispatched by invoking `SYSTEM_CALL._call_name_` on the system configured for `SYSTEM_CALL._system_id_`, with the arguments that `_bound_parameters_` fixes and that `_parameter_map_` reads from the Work Plan context variables.

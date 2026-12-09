@@ -16,9 +16,9 @@ publication.
 +The history of execution events from a Work Plan execution is represented in the runtime instances of classes defined in the `proc.task_planning.history` package, of which `TASK_PLAN_EXECUTION_HISTORY` is the root.
 --- a/docs/task_planning.html
 +++ b/docs/task_planning.html
-@@ -8110 +8110 @@
+@@ -8113 +8113 @@
 -<p>At materialisation time, an instance of <code>EXECUTION_HISTORY</code> is also created, proving a root point to accumulate Plan execution event records.</p>
 +<p>At materialisation time, an instance of <code>TASK_PLAN_EXECUTION_HISTORY</code> is also created, proving a root point to accumulate Plan execution event records.</p>
-@@ -8678 +8678 @@
+@@ -8681 +8681 @@
 -<p>The history of execution events from a Work Plan execution is represented in the runtime instances of classes defined in the <code>proc.task_planning.history</code> package, of which <code>EXECUTION_HISTORY</code> is the root.</p>
 +<p>The history of execution events from a Work Plan execution is represented in the runtime instances of classes defined in the <code>proc.task_planning.history</code> package, of which <code>TASK_PLAN_EXECUTION_HISTORY</code> is the root.</p>
