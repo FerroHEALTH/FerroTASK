@@ -7,126 +7,26 @@
 #   - a recursive forced delete, unless every target is a directory the same
 #     command created with `mktemp -d` or a path under /tmp or $TMPDIR, and
 #     none lies inside the repository
-#   - a force push whose target ref is main or master, and a force push that
-#     names no conventional-type branch
 #   - deletion of LICENSE or CLAUDE.md (the licence and the working discipline)
 #
 # Reads the tool-call JSON on stdin. Exit 2 blocks; exit 0 allows.
 #
 #   .claude/hooks/block_dangerous.sh --self-test   # run the built-in cases
 #
-# The force-push rule reads only an actual `git push` invocation: the command
-# is split into simple commands at ; & | and newlines, and only one whose
-# words are `git [global options] push …` is checked, by its own arguments.
-# A protected name elsewhere (a sed string, an issue body) is never read.
+# Force pushes, rebases, process kills, wait loops and container removal are
+# worker_discipline.sh's to refuse.
 #
-# The delete rules read only an actual `rm` or `git rm` invocation. A perl
-# tokenizer splits the command the way the shell does (quotes, `$( … )`,
+# The delete rules read only an actual `rm` or `git rm` invocation. The perl
+# tokenizer lib/tokenize.pl splits the command the way the shell does (quotes, `$( … )`,
 # here-documents, comments and redirections), so the words inside an argument
 # such as an issue body are never judged. The command a `trap`, `eval`,
 # `bash -c`, `find -exec`, `xargs` or `sudo` runs is judged too.
 
 set -euo pipefail
 
-# The conventional branch types a force push may name.
-readonly BRANCH_TYPES='feat|fix|chore|docs|refactor|perf|test|ci|build|release'
-
-# Splits stdin into simple commands as the shell would, removing quotes and
-# dropping redirections, comments and here-document bodies. Prints each
-# command's words joined by 0x1f, the commands joined by 0x1e.
-# shellcheck disable=SC2016 # perl source: perl expands its own variables
-readonly TOKENIZER='
-use strict; use warnings;
-local $/; my $s = <STDIN>; $s = "" unless defined $s;
-my $n = length $s; my $i = 0; my $SQ = chr 39;
-my (@cmds, @words, @pending); my $w = ""; my $in = 0; my $skip = 0; my $doc = 0;
-sub word_end {
-  if ($in) {
-    if ($doc) { push @pending, [$w, $doc == 2]; $doc = 0 }
-    elsif ($skip) { $skip = 0 }
-    else { push @words, $w }
-  }
-  $w = ""; $in = 0;
-}
-sub cmd_end { word_end(); push @cmds, join("\x1f", @words) if @words; @words = () }
-sub subst_end {
-  my ($j) = @_; my $d = 0;
-  while ($j < $n) {
-    my $c = substr($s, $j, 1);
-    if ($c eq "\\") { $j += 2; next }
-    if ($c eq $SQ) { my $k = index($s, $SQ, $j + 1); return $n if $k < 0; $j = $k + 1; next }
-    if ($c eq "\"") {
-      $j++;
-      while ($j < $n && substr($s, $j, 1) ne "\"") { $j++ if substr($s, $j, 1) eq "\\"; $j++ }
-      $j++; next;
-    }
-    if ($c eq "(") { $d++ } elsif ($c eq ")") { $d--; return $j + 1 if $d == 0 }
-    $j++;
-  }
-  return $n;
-}
-while ($i < $n) {
-  my $c = substr($s, $i, 1);
-  if ($c eq "\\") {
-    if (substr($s, $i + 1, 1) ne "\n") { $w .= substr($s, $i + 1, 1); $in = 1 }
-    $i += 2; next;
-  }
-  if ($c eq $SQ) {
-    my $k = index($s, $SQ, $i + 1); $k = $n if $k < 0;
-    $w .= substr($s, $i + 1, $k - $i - 1); $in = 1; $i = $k + 1; next;
-  }
-  if ($c eq "\"") {
-    $in = 1; $i++;
-    while ($i < $n) {
-      my $d = substr($s, $i, 1);
-      last if $d eq "\"";
-      if ($d eq "\\" && index("\$`\"\\\n", substr($s, $i + 1, 1)) >= 0) {
-        $w .= substr($s, $i + 1, 1); $i += 2; next;
-      }
-      if ($d eq "\$" && substr($s, $i + 1, 1) eq "(") {
-        my $e = subst_end($i); $w .= substr($s, $i, $e - $i); $i = $e; next;
-      }
-      $w .= $d; $i++;
-    }
-    $i++; next;
-  }
-  if ($c eq "\$" && substr($s, $i + 1, 1) eq "(") {
-    my $e = subst_end($i); $w .= substr($s, $i, $e - $i); $in = 1; $i = $e; next;
-  }
-  if ($c eq "`") {
-    my $k = index($s, "`", $i + 1); $k = $n - 1 if $k < 0;
-    $w .= substr($s, $i, $k - $i + 1); $in = 1; $i = $k + 1; next;
-  }
-  if ($c eq "#" && !$in) { my $k = index($s, "\n", $i); $i = $k < 0 ? $n : $k; next }
-  if ($c eq " " || $c eq "\t") { word_end(); $i++; next }
-  if ($c eq "\n") {
-    cmd_end(); $i++;
-    for my $h (@pending) {
-      my ($delim, $tabs) = @$h;
-      while ($i < $n) {
-        my $k = index($s, "\n", $i); $k = $n if $k < 0;
-        my $line = substr($s, $i, $k - $i); $i = $k + 1;
-        $line =~ s/^\t+// if $tabs;
-        last if $line eq $delim;
-      }
-    }
-    @pending = (); next;
-  }
-  if (index(";&|()", $c) >= 0) { cmd_end(); $i++; next }
-  if ($c eq "<" || $c eq ">") {
-    if ($in && $w =~ /^\d+$/) { $w = ""; $in = 0 } else { word_end() }
-    my $k = $i; $k++ while $k < $n && index("<>&", substr($s, $k, 1)) >= 0;
-    my $op = substr($s, $i, $k - $i);
-    if ($op eq "<<") {
-      my $tabs = substr($s, $k, 1) eq "-"; $k++ if $tabs; $doc = $tabs ? 2 : 1;
-    } else { $skip = 1 }
-    $i = $k; next;
-  }
-  $w .= $c; $in = 1; $i++;
-}
-cmd_end();
-print join("\x1e", @cmds);
-'
+# The tokenizer the PreToolUse hooks share.
+TOKENIZER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/tokenize.pl"
+readonly TOKENIZER
 
 # The roots of the repository and of its main checkout, and the temporary
 # directory, set below or by the self-test; and the names the command being
@@ -138,7 +38,7 @@ mktemp_vars=" "
 # Prints the simple commands of $1, as TOKENIZER describes.
 tokenize() {
   local text="$1"
-  printf '%s' "$text" | perl -e "$TOKENIZER"
+  printf '%s' "$text" | perl "$TOKENIZER"
 }
 
 # Records every word of the form NAME=$(mktemp -d …) among the arguments.
@@ -370,85 +270,11 @@ judge_string() {
   return 0
 }
 
-# Prints the reason and returns 2 when the simple command $1 is a force push
-# that targets main or master or names no conventional-type branch.
-check_push() {
-  local command="$1"
-  local -a words
-  local i=0 word force=0 named=0 ref dst
-  read -r -a words <<< "$command" || true
-  # Leading environment assignments and a subshell parenthesis.
-  while [[ "$i" -lt "${#words[@]}" ]] && [[ "${words[$i]}" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; do
-    i=$((i + 1))
-  done
-  [[ "$i" -lt "${#words[@]}" ]] || return 0
-  word="${words[$i]#(}"
-  [[ "$word" == "git" ]] || return 0
-  i=$((i + 1))
-  # Global options before the subcommand; -C and -c take a value.
-  while [[ "$i" -lt "${#words[@]}" ]] && [[ "${words[$i]}" == -* ]]; do
-    case "${words[$i]}" in
-      -C | -c) i=$((i + 2)) ;;
-      *) i=$((i + 1)) ;;
-    esac
-  done
-  [[ "$i" -lt "${#words[@]}" && "${words[$i]}" == "push" ]] || return 0
-  i=$((i + 1))
-
-  local -a refs=()
-  for word in "${words[@]:$i}"; do
-    word="${word//\"/}"
-    word="${word//\'/}"
-    word="${word%)}"
-    case "$word" in
-      --force | -f | --force-if-includes) force=1 ;;
-      --force-with-lease) force=1 ;;
-      --force-with-lease=*)
-        force=1
-        ref="${word#--force-with-lease=}"
-        refs+=("${ref%%:*}")
-        ;;
-      -*) ;;
-      +*)
-        force=1
-        refs+=("${word#+}")
-        ;;
-      *) refs+=("$word") ;;
-    esac
-  done
-  [[ "$force" -eq 1 ]] || return 0
-
-  for ref in "${refs[@]+"${refs[@]}"}"; do
-    dst="${ref##*:}"
-    dst="${dst#refs/heads/}"
-    case "$dst" in
-      main | master)
-        echo "BLOCKED: force-push touching main or master is forbidden (CLAUDE.md hard rule)."
-        return 2
-        ;;
-      *) ;;
-    esac
-    [[ "$dst" =~ ^($BRANCH_TYPES)/ ]] && named=1
-  done
-  if [[ "$named" -eq 0 ]]; then
-    echo "BLOCKED: bare force-push refused. Force-push (prefer --force-with-lease) only an explicit conventional-type branch (feat/, fix/, chore/, docs/, refactor/, perf/, test/, ci/, build/, release/)."
-    return 2
-  fi
-  return 0
-}
-
 # Prints the reason and returns 2 when the command $1 must be blocked.
 verdict() {
-  local cmd="$1" segment status
+  local cmd="$1"
   mktemp_vars=" "
-  judge_string "$cmd" || return $?
-
-  while IFS= read -r segment; do
-    status=0
-    check_push "$segment" || status=$?
-    [[ "$status" -eq 0 ]] || return "$status"
-  done < <(printf '%s\n' "$cmd" | tr ';&|' '\n')
-  return 0
+  judge_string "$cmd"
 }
 
 # Runs every case: a command and the exit status the hook must give it. A
@@ -468,17 +294,6 @@ self_test() {
       failed=1
     fi
   done << 'CASES'
-2	git push --force origin main
-2	git push --force-with-lease origin main
-2	git push -f origin master
-2	git push origin +main
-2	git push --force-with-lease origin feat/x:main
-2	git push --force-with-lease origin refs/heads/main
-2	cd /repo && git push --force-with-lease origin main
-2	git -C /repo push --force origin HEAD:main
-2	git push --force-with-lease=main origin feat/x:main
-2	git push --force
-2	git push --force-with-lease origin some-branch
 2	rm -rf build
 2	rm -r -f build
 2	rm -fr build
@@ -519,13 +334,7 @@ self_test() {
 2	git -C /repo rm -f crates/x/LICENSE
 2	rm CLAUDE.md
 2	rm -f ./CLAUDE.md
-0	git push --force-with-lease origin feat/maintenance
-0	git push --force-with-lease origin fix/main-menu
-0	git push --force-with-lease origin feat/x && sed -i 's/main/trunk/' notes.txt
-0	gh issue create --title "force push" --body "never git push --force-with-lease origin main"
 0	sed -n '/--force-with-lease/p' notes.md; echo main
-0	git push origin main
-0	git push -u origin feat/x
 0	git log --oneline main
 0	rm -rf /tmp/scratch
 0	rm -rf /private/tmp/scratch
