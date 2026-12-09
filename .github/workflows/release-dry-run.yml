@@ -68,6 +68,10 @@ jobs:
         uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: cargo-auditable@0.7.8,cargo-cyclonedx@0.5.10,syft@1.57.2
+      # The commit being built, which the server reads at compile time as
+      # FERROTASK_GIT_SHA and the packaging checks the binary carries.
+      - name: Name the revision being built
+        run: bash scripts/release/build.sh revision
       - name: Build the server
         env:
           TARGET: ${{ matrix.target }}
