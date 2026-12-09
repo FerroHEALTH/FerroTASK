@@ -39,15 +39,15 @@ The expression grammar is linked in a repository that does not exist, so no norm
 #### ERR-GDL2-002
 
 - **Section:** GDL2 §5.2.2.4, at `99f5bb102e31` of `cds`
-- **Kind:** contradiction
+- **Kind:** typo
 - **Upstream report:** [#108](https://github.com/FerroHEALTH/FerroTASK/issues/108)
 - **Implemented by:** [#124](https://github.com/FerroHEALTH/FerroTASK/issues/124)
-- **Patch:** none, the text is not corrected
-- **Tests:** pending: [#124](https://github.com/FerroHEALTH/FerroTASK/issues/124)
+- **Patch:** [`cds/patches/108-data-binding-elements.patch`](../specs/cds/patches/108-data-binding-elements.patch)
+- **Tests:** `errata:ERR-GDL2-002`, pending: [#124](https://github.com/FerroHEALTH/FerroTASK/issues/124)
 
-The class table names the attribute DATA_BINDING.bindings, while every example in the text and in the corpus uses elements.
+The class table names the DATA_BINDING attribute that maps gt-codes to elements bindings, while every example in the text and in the corpus names it elements.
 
-**What FerroTASK does:** FerroTASK reads either name and refuses a data binding that carries both, a recorded tolerance.
+**What FerroTASK does:** FerroTASK reads elements, the one name, and refuses at load a data binding carrying bindings as an unknown member.
 
 #### ERR-GDL2-003
 
@@ -348,6 +348,19 @@ Bindings are agnostic to the EHR data model, and the text names no query form no
 
 **What FerroTASK does:** FerroTASK compiles each binding into an AQL query tree and never carries an is_a predicate into it; an is_a predicate is tested per entry after the read.
 
+#### ERR-GDL2-026
+
+- **Section:** GDL2 §5.4.2.1 TERMINOLOGY.has_terminology and has_term_code, at `99f5bb102e31` of `cds`
+- **Kind:** typo
+- **Upstream report:** [#221](https://github.com/FerroHEALTH/FerroTASK/issues/221)
+- **Implemented by:** no issue named
+- **Patch:** [`cds/patches/221-terminology-boolean.patch`](../specs/cds/patches/221-terminology-boolean.patch)
+- **Tests:** `errata:ERR-GDL2-026`
+
+Two functions of the TERMINOLOGY table return boolean, a type BASE does not define; the link targets the BASE Boolean class, and the sibling has_language returns Boolean.
+
+**What FerroTASK does:** FerroTASK's model types both results Boolean.
+
 ### openEHR LANG (EL)
 
 #### ERR-EL-001
@@ -458,29 +471,29 @@ The service interfaces repeat two interface classes and one operation returns a 
 
 #### ERR-TP-005
 
-- **Section:** TP §5.2, §5.3.3.1, at `4b367a8f3051` of `proc`
+- **Section:** TP §5.3.3.1, at `4b367a8f3051` of `proc`
 - **Kind:** missing
 - **Upstream report:** [#103](https://github.com/FerroHEALTH/FerroTASK/issues/103)
 - **Implemented by:** [#119](https://github.com/FerroHEALTH/FerroTASK/issues/119)
 - **Patch:** none, the text is not corrected
 - **Tests:** pending: [#119](https://github.com/FerroHEALTH/FerroTASK/issues/119)
 
-SYSTEM_CALL.definition carries an unfinished placeholder type, and the type-definition class goes by two names, one of them marked for a replacement that was never published.
+SYSTEM_CALL.definition carries an unfinished placeholder type that names no class. No single correction follows from the text, so no patch is kept.
 
-**What FerroTASK does:** FerroTASK takes a system call's signature from the configured system and reads both type-definition names as one type reference resolved to a BASE or RM type.
+**What FerroTASK does:** FerroTASK takes a system call's signature from the configured system.
 
 #### ERR-TP-006
 
-- **Section:** TP §10, TASK_NOTIFICATION_RECORD, at `4b367a8f3051` of `proc`
+- **Section:** TP §10.2.5, TASK_NOTIFICATION_RECORD, at `4b367a8f3051` of `proc`
 - **Kind:** typo
 - **Upstream report:** [#104](https://github.com/FerroHEALTH/FerroTASK/issues/104)
 - **Implemented by:** [#120](https://github.com/FerroHEALTH/FerroTASK/issues/120)
-- **Patch:** none, the text is not corrected
-- **Tests:** pending: [#120](https://github.com/FerroHEALTH/FerroTASK/issues/120)
+- **Patch:** [`proc/patches/104-task-notification-receiver.patch`](../specs/proc/patches/104-task-notification-receiver.patch)
+- **Tests:** `errata:ERR-TP-006`, pending: [#120](https://github.com/FerroHEALTH/FerroTASK/issues/120)
 
-The attribute reciever of TASK_NOTIFICATION_RECORD is misspelt. The spelling is the wire name of the published model, so FerroTASK keeps it and no patch is kept.
+The class table misspells the TASK_NOTIFICATION_RECORD attribute that names the receiving party; the word is receiver.
 
-**What FerroTASK does:** FerroTASK reads and writes reciever as the text spells it, and the model diff test lists the spelling as this declared exception.
+**What FerroTASK does:** FerroTASK reads and writes receiver, the one name, and refuses a record carrying the misspelt member as unknown.
 
 #### ERR-TP-007
 
@@ -627,16 +640,42 @@ The principal performer counts as allocated once the work is claimed and a live 
 
 #### ERR-TP-018
 
-- **Section:** TP §5.2 EXPR_TYPE_DEF, at `4b367a8f3051` of `proc`
+- **Section:** TP §5.2, the type-definition class, at `4b367a8f3051` of `proc`
 - **Kind:** missing
 - **Upstream report:** none filed
 - **Implemented by:** [#56](https://github.com/FerroHEALTH/FerroTASK/issues/56)
 - **Patch:** none, the text is not corrected
 - **Tests:** pending: [#56](https://github.com/FerroHEALTH/FerroTASK/issues/56)
 
-Context variables are typed with EXPR_TYPE_DEF, which the text marks for replacement by a BMM equivalent that was never published.
+Context variables are typed with the type-definition class, named EL_TYPE_DEF once ERR-TP-019 corrects the text, which the text marks for replacement by a BMM equivalent that was never published.
 
 **What FerroTASK does:** FerroTASK types each context value with a BASE foundation type or an RM DATA_VALUE type, declared by the call that populates the variable, and hands that type environment to the EL type checker at load.
+
+#### ERR-TP-019
+
+- **Section:** TP §5.2, §5.2.1.2; the class at §5.3.3.2, at `4b367a8f3051` of `proc`
+- **Kind:** typo
+- **Upstream report:** [#103](https://github.com/FerroHEALTH/FerroTASK/issues/103)
+- **Implemented by:** [#119](https://github.com/FerroHEALTH/FerroTASK/issues/119)
+- **Patch:** [`proc/patches/103-type-definition-class.patch`](../specs/proc/patches/103-type-definition-class.patch)
+- **Tests:** `errata:ERR-TP-019`, pending: [#119](https://github.com/FerroHEALTH/FerroTASK/issues/119)
+
+The model overview and the CONTEXT_VALUE description name the type-definition class EXPR_TYPE_DEF, a class no specification defines; the PARAMETER_DEF table names EL_TYPE_DEF, which LANG defines.
+
+**What FerroTASK does:** FerroTASK names the type-definition class EL_TYPE_DEF only, and refuses any other name for it.
+
+#### ERR-TP-020
+
+- **Section:** the UML export table of I_TASK_PLAN_DEFINITION, which TP §11.4 names, at `4b367a8f3051` of `proc`
+- **Kind:** typo
+- **Upstream report:** [#220](https://github.com/FerroHEALTH/FerroTASK/issues/220)
+- **Implemented by:** no issue named
+- **Patch:** [`proc/patches/220-link-performed-action.patch`](../specs/proc/patches/220-link-performed-action.patch)
+- **Tests:** `errata:ERR-TP-020`
+
+The export table of I_TASK_PLAN_DEFINITION misspells the operation that links a performed action; the word is performed.
+
+**What FerroTASK does:** FerroTASK models no TP §11 interface (ERR-TP-004); the model names the operation link_performed_action only.
 
 ### openEHR TP-examples
 
@@ -666,7 +705,7 @@ governs.
 
 ### Corpus dialects
 
-- **Choice:** `fired()`, `gdl_version 2.1`, `bindings`/`elements` and sequential `when` reads as documented extensions, read and never written, each with its tracker issue; the sequential `when` reads only under the per-deployment opt-in `[gdl2] sequential_when`, strict by default, turned on by the corpus runner
+- **Choice:** `fired()`, `gdl_version 2.1` and sequential `when` reads as documented extensions, read and never written, each with its tracker issue; the sequential `when` reads only under the per-deployment opt-in `[gdl2] sequential_when`, strict by default, turned on by the corpus runner
 - **Ground:** the corpus uses them widely; GDL2 silent or self-contradictory: our own design, decided by the orchestrator under the owner's delegation (6.2.1, 6.7)
 - **Rejected:** refusing them; writing them
 
