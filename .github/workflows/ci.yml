@@ -280,6 +280,7 @@ jobs:
     outputs:
       rust: ${{ steps.affected.outputs.rust }}
       packages: ${{ steps.affected.outputs.packages }}
+      release: ${{ steps.affected.outputs.release }}
       e2e: ${{ steps.affected.outputs.e2e }}
       e2e-packages: ${{ steps.affected.outputs.e2e_packages }}
     steps:
@@ -456,6 +457,17 @@ jobs:
           fallback: none
       - run: cargo deny check
 
+  # The release rehearsal (release-dry-run.yml), when the change reaches the
+  # shipped server or touches the release lane: a call and nothing else, and
+  # `conclusion` needs it, so a red rehearsal blocks the merge.
+  release-dry-run:
+    name: release dry run
+    needs: detect
+    if: needs.detect.outputs.release == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-dry-run.yml
+
   # The OpenVEX document under security/vex/ against the advisory gate, on
   # every change, since deny.toml, the prose and the graph all move it: the
   # document is regenerated from deny.toml and its prose and must match byte
@@ -490,7 +502,9 @@ jobs:
 
   # ---- The single required check --------------------------------------------
   # It needs every other job and runs on always(), so it reports even when a
-  # job is skipped, as the Rust tier is on a change that reaches no package; it fails when a needed job failed or was cancelled.
+  # job is skipped, as the Rust tier is on a change that reaches no package
+  # and the release rehearsal on one that reaches neither the server nor the
+  # lane; it fails when a needed job failed or was cancelled.
   conclusion:
     name: conclusion
     needs:
@@ -505,6 +519,7 @@ jobs:
       - doc
       - cargo-deny
       - vex
+      - release-dry-run
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

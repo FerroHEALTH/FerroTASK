@@ -58,10 +58,16 @@ Actions Security Cheat Sheet, SLSA v1.0, OpenSSF Scorecard, and Sigstore.
 - `.github/dependabot.yml`: the `github-actions` ecosystem, weekly, with a
   seven-day cooldown.
 
-The lanes that join later, each with its own issue: the release
-lane (signed tags, SBOMs, SLSA Build Level 3 provenance, images pushed by
-digest and scanned with OpenVEX judgements) with the first release; the
-pin-freshness and ratchet lanes with the pins and ratchets they read.
+- The release lane (`docs/release.md`): `release.yml`, dormant until a `v*`
+  tag, with the reusable `release-build.yml` and `release-image.yml`, which
+  keep the signing identity out of reach of the build steps (SLSA Build
+  Level 3), `scan-and-tag.yml`, and the weekly `image-scan.yml`.
+  `release-dry-run.yml` is its rehearsal: `ci.yml` calls it when the
+  `detect` job's `release` output is true, and `conclusion` needs it, so a
+  red rehearsal blocks the merge and a skipped one passes.
+
+The lanes that join later, each with its own issue: the pin-freshness and
+ratchet lanes with the pins and ratchets they read.
 
 ## Workflow security (every workflow, no exceptions)
 

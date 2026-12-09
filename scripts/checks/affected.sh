@@ -21,6 +21,10 @@
 #   all            true when a changed path reaches everything
 #   packages       the affected packages, space-separated, in workspace order
 #   rust           true when any package is affected
+#   release        true when the change reaches ferrotask-server, the binary
+#                  the release ships, or touches an input of the release lane
+#                  itself (release_input below), so the CI `release-dry-run`
+#                  job rehearses the release
 #   e2e            true when a package whose suite starts containers behind
 #                  FERROTASK_E2E is affected
 #   e2e_packages   those packages, space-separated
@@ -156,8 +160,22 @@ has() {
 }
 
 # Prints the outputs for a set of affected members.
+# The paths the release lane reads beside the code it builds: its
+# workflows, the image, the quickstart, its scripts and the VEX record. They
+# are inert to the Rust tier, so they decide the rehearsal on their own.
+release_input() {
+  case "$1" in
+    .github/workflows/release*.yml | .github/workflows/scan-and-tag.yml) return 0 ;;
+    .dockerignore | docker/* | compose.yaml | trivy.yaml | .trivyignore.yaml) return 0 ;;
+    scripts/release/* | scripts/checks/vex-coverage.sh | security/vex/*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# emit ALL PACKAGES [LANE]: the outputs, where LANE is true when a changed
+# path is a release_input.
 emit() {
-  local all="$1" packages="$2" flag p e2e=""
+  local all="$1" packages="$2" lane="${3:-false}" flag p e2e=""
   for p in $E2E_PACKAGES; do
     if has "$packages" "$p"; then e2e+="${e2e:+ }$p"; fi
   done
@@ -165,6 +183,8 @@ emit() {
   echo "packages=$packages"
   if [[ -n "$packages" ]]; then flag=true; else flag=false; fi
   echo "rust=$flag"
+  if [[ "$lane" = true ]] || has "$packages" ferrotask-server; then flag=true; else flag=false; fi
+  echo "release=$flag"
   if [[ -n "$e2e" ]]; then flag=true; else flag=false; fi
   echo "e2e=$flag"
   echo "e2e_packages=$e2e"
@@ -395,6 +415,38 @@ source = ${q}registry+https://github.com/rust-lang/crates.io-index${q}"
     echo "self-test: the e2e outputs of the engine alone read '$lane'" >&2
     failures=$((failures + 1))
   fi
+  # The rehearsal runs for the shipped server and for the lane's own inputs,
+  # and for nothing else.
+  local release
+  release="$(emit false "ferrotask-engine ferrotask-server" | grep '^release=')"
+  [[ "$release" = release=true ]] || {
+    echo "self-test: a change reaching the server reads '$release'" >&2
+    failures=$((failures + 1))
+  }
+  release="$(emit false "ferrotask-engine" | grep '^release=')"
+  [[ "$release" = release=false ]] || {
+    echo "self-test: a change reaching the engine alone reads '$release'" >&2
+    failures=$((failures + 1))
+  }
+  release="$(emit false "" true | grep '^release=')"
+  [[ "$release" = release=true ]] || {
+    echo "self-test: a release-lane input reads '$release'" >&2
+    failures=$((failures + 1))
+  }
+  local input
+  for input in compose.yaml docker/Dockerfile .github/workflows/release-dry-run.yml \
+    .github/workflows/scan-and-tag.yml scripts/release/build.sh security/vex/rust-advisories.toml; do
+    release_input "$input" || {
+      echo "self-test: $input is not a release-lane input" >&2
+      failures=$((failures + 1))
+    }
+  done
+  for input in README.md .github/workflows/codeql.yml crates/ferrotask-engine/src/lib.rs; do
+    if release_input "$input"; then
+      echo "self-test: $input is taken for a release-lane input" >&2
+      failures=$((failures + 1))
+    fi
+  done
   # Every guard under scripts/checks/ has a rule of its own: one whose CI step
   # runs on every change is inert, so no guard falls through to `global`.
   local guard
@@ -448,8 +500,12 @@ fi
 
 changed="$(git diff --name-only "$base" "$head" --)"
 packages="$(printf '%s\n' "$changed" | affected_of "$graph")"
+lane=false
+while IFS= read -r path; do
+  if [[ -n "$path" ]] && release_input "$path"; then lane=true; fi
+done <<<"$changed"
 if [[ "$packages" = ALL ]]; then
-  emit true "$(jq -r "$MEMBER_NAMES" <<<"$graph")"
+  emit true "$(jq -r "$MEMBER_NAMES" <<<"$graph")" "$lane"
 else
-  emit false "$packages"
+  emit false "$packages" "$lane"
 fi

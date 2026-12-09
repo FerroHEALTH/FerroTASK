@@ -159,8 +159,8 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `release.yml`, dormant until a `v*` tag, with the reusable
   `release-build.yml` and `release-image.yml` (SLSA Build Level 3),
   `scan-and-tag.yml` and the weekly `image-scan.yml`, and
-  `release-dry-run.yml`, the rehearsal on a pull request that touches the
-  lane; `docker/Dockerfile` on distroless static by digest; `compose.yaml`,
+  `release-dry-run.yml`, the rehearsal `ci.yml` calls for a change that
+  reaches the server or touches the lane, whose result `conclusion` needs; `docker/Dockerfile` on distroless static by digest; `compose.yaml`,
   the quickstart, with PostgreSQL over verified TLS and the hardening set;
   `trivy.yaml`, `.trivyignore.yaml` and `security/vex/`, the OpenVEX
   judgements a release is refused without.
