@@ -301,13 +301,15 @@ async fn the_sixth_review_tables_hold_their_rules() {
     assert_eq!("42501", sqlstate(&error), "the lookup key is one row");
     run(
         &application,
-        "UPDATE journal_head SET seq = 1, entry_hash = decode(repeat('ee', 32), 'hex')",
+        "UPDATE journal_head SET seq = 1, entry_hash = decode(repeat('ee', 32), 'hex'), \
+         cluster_system_identifier = 7, cluster_timeline = 1",
     )
     .await
     .unwrap();
     run(
         &application,
-        "INSERT INTO safe_mode (state, journal_seq, journal_entry) VALUES ('entered', 1, decode(repeat('ee', 32), 'hex'))",
+        "INSERT INTO safe_mode (state, journal_seq, journal_entry, window_store_seq, window_sink_seq) \
+         VALUES ('entered', 1, decode(repeat('ee', 32), 'hex'), 1, 3)",
     )
     .await
     .unwrap();
