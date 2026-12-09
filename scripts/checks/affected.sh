@@ -90,7 +90,7 @@ classify() {
     scripts/checks/corpus-isolation.sh | scripts/checks/writing-style.sh) echo inert ;;
     scripts/checks/errata.sh | scripts/checks/vex-coverage.sh) echo inert ;;
     scripts/checks/vex-advisories.sh | scripts/checks/vex-reachability.sh) echo inert ;;
-    scripts/checks/advisory-exceptions.sh | scripts/checks/profile.sh) echo inert ;;
+    scripts/checks/advisory-exceptions.sh) echo inert ;;
     # The release lane's inputs, which no cargo result reads: the image, the
     # quickstart and the scanner's configuration (release-dry-run.yml
     # rehearses them), and the VEX documents (the `vex` job reads them on
