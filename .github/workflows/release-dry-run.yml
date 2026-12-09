@@ -175,8 +175,8 @@ jobs:
           set -euo pipefail
           version="$(sed -nE 's|^[[:space:]]*image:[[:space:]]*ghcr\.io/ferrohealth/ferrotask:\$\{FERROTASK_VERSION:-([^}]+)\}.*|\1|p' compose.yaml | head -n1)"
           docker tag ferrotask-dry-run:amd64 "ghcr.io/ferrohealth/ferrotask:${version}"
-          mkdir -p secrets
-          umask 077
+          mkdir -m 0700 secrets
+          umask 022
           openssl rand -hex 16 > secrets/postgres-password
           openssl rand -hex 16 > secrets/ferrotask-owner-password
           openssl rand -hex 16 > secrets/ferrotask-password
