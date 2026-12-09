@@ -33,7 +33,7 @@ const SHIPPED: [(&str, &str); 8] = [
 pub const LOCAL: &str = "local";
 
 /// One terminology id's FHIR system and the code URI prefixes under it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SystemEntry {
     uri: String,
     code_prefixes: Vec<String>,
@@ -188,7 +188,7 @@ fn check_prefixes(entries: &BTreeMap<String, SystemEntry>) -> Result<(), Mapping
 }
 
 /// The versioned mapping from openEHR terminology ids to FHIR systems.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SystemMapping {
     version: String,
     systems: BTreeMap<String, SystemEntry>,

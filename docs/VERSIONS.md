@@ -134,9 +134,9 @@ crate of this table with another version. `ferrohealth-ui` and `ferrohealth-open
 
 | Crate | Pin | Home |
 |---|---|---|
-| `openehr-base` | `0.8.1` | FerroEHR |
-| `openehr-rm` | `0.8.1` | FerroEHR |
-| `openehr-its` | `0.8.1` | FerroEHR |
+| `openehr-base` | `0.9.0` | FerroEHR |
+| `openehr-rm` | `0.9.0` | FerroEHR |
+| `openehr-its` | `0.9.0` | FerroEHR |
 | `openehr-query` | `0.8.1` | FerroEHR |
 | `openehr-sdt` | `0.8.1` | FerroEHR |
 | `openehr-adl` | `0.8.1` | FerroEHR |
@@ -144,7 +144,7 @@ crate of this table with another version. `ferrohealth-ui` and `ferrohealth-open
 | `openehr-term` | `0.8.1` | FerroEHR |
 | `openehr-lang` | `0.8.1` | FerroEHR |
 | `openehr-proc` | unpublished, FerroEHR #7361 | FerroEHR |
-| `openehr-cds` | unpublished, FerroEHR #7361 | FerroEHR |
+| `openehr-cds` | `0.9.0` | FerroEHR |
 | `ferrohealth-config` | `0.5.2` | FerroSYS |
 | `ferrohealth-secret` | `0.2.2` | FerroSYS |
 | `ferrohealth-telemetry` | `0.6.3` | FerroSYS |

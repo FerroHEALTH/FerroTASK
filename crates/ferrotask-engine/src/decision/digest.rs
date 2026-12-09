@@ -205,12 +205,12 @@ impl KeyRing {
 }
 
 /// The digest bytes as lower-case hexadecimal in serialised form.
-mod hex_bytes {
+pub(crate) mod hex_bytes {
     use serde::{Deserialize, Deserializer, Serializer};
 
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
 
-    pub(super) fn encode(bytes: &[u8; 32]) -> String {
+    pub(crate) fn encode(bytes: &[u8; 32]) -> String {
         bytes
             .iter()
             .flat_map(|byte| [byte >> 4, byte & 0x0f])

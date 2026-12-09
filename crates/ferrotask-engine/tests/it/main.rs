@@ -14,6 +14,8 @@ mod boundary;
 #[cfg(test)]
 mod decision;
 #[cfg(test)]
+mod gdl2;
+#[cfg(test)]
 mod quantity;
 #[cfg(test)]
 mod terminology;
