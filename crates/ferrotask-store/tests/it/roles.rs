@@ -7,7 +7,7 @@
 
 use ferrotask_store::store::Store;
 
-use crate::support::{admitted, login_as, migrated, run, sqlstate};
+use crate::support::{admitted, login_as, migrated, run, signed, sqlstate};
 
 /// The SQLSTATE PostgreSQL answers a missing privilege or a row-level
 /// policy's refused insert with.
@@ -26,9 +26,9 @@ async fn append(store: &Store, from: i64, count: i64, expired: bool) {
             format!("decode(repeat('{:02x}', 32), 'hex')", seq - 1)
         };
         let statement = format!(
-            "INSERT INTO history (instance_id, seq, event_kind, retain_until, body, prev_hash, chain_hash) \
+            "INSERT INTO history (instance_id, seq, event_kind, retain_until, body, prev_hash, chain_hash, hash_algorithm) \
              VALUES ('{INSTANCE}', {seq}, 'transition', clock_timestamp() + interval '{retain}', \
-             '\\x00', {prev}, decode(repeat('{seq:02x}', 32), 'hex'))"
+             '\\x00', {prev}, decode(repeat('{seq:02x}', 32), 'hex'), 'sha-256')"
         );
         run(store, statement).await.unwrap();
     }
@@ -36,10 +36,13 @@ async fn append(store: &Store, from: i64, count: i64, expired: bool) {
 
 /// Signs an anchor over `first..=last` of [`INSTANCE`] as `store`.
 async fn anchor(store: &Store, first: i64, last: i64) -> Result<(), sqlx::Error> {
+    let key_id = signed().key_id();
+    let signature = signed().signature();
     let statement = format!(
-        "INSERT INTO history_anchor (instance_id, first_seq, last_seq, head_hash, key_id, signature) \
-         VALUES ('{INSTANCE}', {first}, {last}, decode(repeat('{last:02x}', 32), 'hex'), 'anchor-1', \
-         decode(repeat('ab', 64), 'hex'))"
+        "INSERT INTO history_anchor (instance_id, first_seq, last_seq, head_hash, key_id, signature, \
+         signature_algorithm, hash_algorithm) \
+         VALUES ('{INSTANCE}', {first}, {last}, decode(repeat('{last:02x}', 32), 'hex'), {key_id}, \
+         {signature}, 'openpgp-v6-id30', 'sha-256')"
     );
     run(store, statement).await.map(|_| ())
 }
@@ -80,8 +83,13 @@ async fn the_application_role_cannot_change_or_delete_the_history() {
     .unwrap();
     refused(
         &application,
-        "INSERT INTO head_checkpoint (leaf_count, leaves, merkle_root, key_id, signature) \
-         VALUES (0, '[]', decode(repeat('00', 32), 'hex'), 'k', decode(repeat('ab', 64), 'hex'))",
+        &format!(
+            "INSERT INTO head_checkpoint (leaf_count, leaves, merkle_root, key_id, signature, \
+             signature_algorithm, hash_algorithm) \
+             VALUES (0, '[]', decode(repeat('00', 32), 'hex'), {}, {}, 'openpgp-v6-id30', 'sha-256')",
+            signed().key_id(),
+            signed().signature()
+        ),
     )
     .await;
     refused(&application, "SELECT * FROM erasure_request").await;
@@ -122,7 +130,17 @@ async fn the_retention_role_deletes_only_an_anchored_expired_oldest_segment() {
         sqlstate(&error),
         "a segment with a row still kept"
     );
-    refused(&retention, "INSERT INTO history_anchor (instance_id, first_seq, last_seq, head_hash, key_id, signature) VALUES ('00000000-0000-4000-8000-000000000001', 0, 1, decode(repeat('01', 32), 'hex'), 'k', decode(repeat('ab', 64), 'hex'))").await;
+    refused(
+        &retention,
+        &format!(
+            "INSERT INTO history_anchor (instance_id, first_seq, last_seq, head_hash, key_id, signature, \
+             signature_algorithm, hash_algorithm) VALUES ('00000000-0000-4000-8000-000000000001', 0, 1, \
+             decode(repeat('01', 32), 'hex'), {}, {}, 'openpgp-v6-id30', 'sha-256')",
+            signed().key_id(),
+            signed().signature()
+        ),
+    )
+    .await;
     anchor(&signer, 0, 2).await.unwrap();
 
     run(&retention, "DELETE FROM history").await.unwrap();
@@ -134,9 +152,9 @@ async fn the_retention_role_deletes_only_an_anchored_expired_oldest_segment() {
 
     // The signer and the retention role write nothing else.
     refused(&signer, "DELETE FROM history").await;
-    refused(&signer, "INSERT INTO history (instance_id, seq, event_kind, retain_until, body, chain_hash) VALUES ('00000000-0000-4000-8000-000000000002', 0, 'x', now(), '\\x00', decode(repeat('00', 32), 'hex'))").await;
+    refused(&signer, "INSERT INTO history (instance_id, seq, event_kind, retain_until, body, chain_hash, hash_algorithm) VALUES ('00000000-0000-4000-8000-000000000002', 0, 'x', now(), '\\x00', decode(repeat('00', 32), 'hex'), 'sha-256')").await;
     refused(&signer, "SELECT * FROM subject_key").await;
-    refused(&retention, "INSERT INTO history (instance_id, seq, event_kind, retain_until, body, chain_hash) VALUES ('00000000-0000-4000-8000-000000000002', 0, 'x', now(), '\\x00', decode(repeat('00', 32), 'hex'))").await;
+    refused(&retention, "INSERT INTO history (instance_id, seq, event_kind, retain_until, body, chain_hash, hash_algorithm) VALUES ('00000000-0000-4000-8000-000000000002', 0, 'x', now(), '\\x00', decode(repeat('00', 32), 'hex'), 'sha-256')").await;
     refused(&retention, "DELETE FROM history_anchor").await;
 }
 
@@ -166,10 +184,12 @@ async fn two_subjects(application: &Store) {
         run(
             application,
             format!(
-                "INSERT INTO subject_key (key_id, ehr_index, wrapped_key, kek_id, lookup_key_id, ehr_id_sealed) \
-                 VALUES ('{key}', decode(repeat('{index}', 32), 'hex'), '\\x01', 'kek-1', 'lookup-1', decode(repeat('dd', 40), 'hex')); \
-                 INSERT INTO plan_instance (instance_id, artefact_hash, key_id, ehr_id_sealed, plan_state, materialised) \
-                 VALUES ('{instance}', decode(repeat('aa', 32), 'hex'), '{key}', decode(repeat('cc', 40), 'hex'), 'active', '{{}}'); \
+                "INSERT INTO subject_key (key_id, ehr_index, wrapped_key, kek_id, lookup_key_id, ehr_id_sealed, \
+                 ehr_index_algorithm, wrap_algorithm, seal_algorithm) \
+                 VALUES ('{key}', decode(repeat('{index}', 32), 'hex'), '\\x01', 'kek-1', 'lookup-1', decode(repeat('dd', 40), 'hex'), \
+                 'hmac-sha-256', 'aes-256-gcm', 'aes-256-gcm'); \
+                 INSERT INTO plan_instance (instance_id, artefact_hash, key_id, ehr_id_sealed, seal_algorithm, plan_state, materialised) \
+                 VALUES ('{instance}', decode(repeat('aa', 32), 'hex'), '{key}', decode(repeat('cc', 40), 'hex'), 'aes-256-gcm', 'active', '{{}}'); \
                  INSERT INTO task_state (instance_id, task_path, lifecycle_state) VALUES ('{instance}', '/t1', 'available'); \
                  INSERT INTO timer (timer_id, instance_id, kind, due_at, idempotency_key) \
                  VALUES (gen_random_uuid(), '{instance}', 'wait', now(), '{instance}-t1'); \
@@ -201,8 +221,8 @@ async fn the_privacy_role_erases_one_subject_and_keeps_the_history() {
     append(&application, 0, 1, false).await;
     run(
         &application,
-        "INSERT INTO erasure_request (ehr_index, origin, journal_entry) \
-         VALUES (decode(repeat('11', 32), 'hex'), 'cdr_erase_event', decode(repeat('ee', 32), 'hex'))",
+        "INSERT INTO erasure_request (ehr_index, lookup_key_id, ehr_index_algorithm, origin, journal_entry) \
+         VALUES (decode(repeat('11', 32), 'hex'), 'lookup-1', 'hmac-sha-256', 'cdr_erase_event', decode(repeat('ee', 32), 'hex'))",
     )
     .await
     .unwrap();
@@ -292,10 +312,13 @@ fn entry(seq: i64, role: &str) -> String {
     } else {
         "decode(repeat('aa', 32), 'hex')".to_owned()
     };
+    let key_id = signed().key_id();
+    let signature = signed().signature();
     format!(
         "INSERT INTO journal_outbox (seq, prev_hash, cluster_system_identifier, cluster_timeline, \
-         signing_role, entry, signature, entry_hash) VALUES ({seq}, {prev}, 7, 1, '{role}', '\\x00', \
-         decode(repeat('ab', 64), 'hex'), decode(repeat('aa', 32), 'hex'))"
+         signing_role, entry, signature, entry_hash, key_id, signature_algorithm, hash_algorithm) \
+         VALUES ({seq}, {prev}, 7, 1, '{role}', '\\x00', {signature}, decode(repeat('aa', 32), 'hex'), \
+         {key_id}, 'openpgp-v6-id30', 'sha-256')"
     )
 }
 
@@ -362,7 +385,8 @@ async fn the_application_role_holds_no_candidate_and_no_priority_change() {
     refused(&application, "SELECT * FROM erasure_candidate").await;
     refused(
         &application,
-        "INSERT INTO erasure_candidate (ehr_index, existence) VALUES (decode(repeat('11', 32), 'hex'), 'unknown')",
+        "INSERT INTO erasure_candidate (ehr_index, lookup_key_id, ehr_index_algorithm, existence) \
+         VALUES (decode(repeat('11', 32), 'hex'), 'lookup-1', 'hmac-sha-256', 'unknown')",
     )
     .await;
     run(&application, "DELETE FROM timer; DELETE FROM subscription")
@@ -387,7 +411,8 @@ async fn the_application_role_holds_no_candidate_and_no_priority_change() {
     .unwrap();
     run(
         &application,
-        "UPDATE subject_key SET ehr_index = decode(repeat('33', 32), 'hex'), lookup_key_id = 'lookup-2' \
+        "UPDATE subject_key SET ehr_index = decode(repeat('33', 32), 'hex'), lookup_key_id = 'lookup-2', \
+         ehr_index_algorithm = 'hmac-sha-256' \
          WHERE key_id = '00000000-0000-4000-8000-0000000000aa'",
     )
     .await

@@ -76,6 +76,12 @@ jiff = { version = "1.1.1", default-features = false, features = ["std"] }
 hmac = "0.13.0"
 sha2 = "0.11.3"
 zeroize = "1.9.2"
+# The RFC 9980 ML-DSA-65+Ed25519 OpenPGP signatures of the anchors,
+# checkpoints, restore epochs and journal entries (docs/architecture.md
+# section 26), pinned exactly, with the rPGP line its public API names.
+# Verified against crates.io on 2026-12-09.
+ferrohealth-openpgp-pq = { version = "=0.1.0", default-features = false }
+pgp = { version = "0.21.1", default-features = false }
 # The testkit's clock sidecars. Verified against crates.io on 2026-12-09.
 toml = { version = "1.2.3", default-features = false, features = ["std", "parse", "serde"] }
 tokio = { version = "1.54.1", default-features = false }

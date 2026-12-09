@@ -9,6 +9,8 @@
 //! the test-scoped relaxations of `clippy.toml` reach their helpers too.
 
 #[cfg(test)]
+mod algorithms;
+#[cfg(test)]
 mod constraints;
 #[cfg(test)]
 mod migrate;

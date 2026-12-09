@@ -129,7 +129,7 @@ newest release on crates.io on 2026-12-09, the day the row was added. A
 crate is pinned here before the issue that adds it as a dependency, and that
 issue moves the row to the release of its day. Once the root `Cargo.toml`
 exists, `scripts/checks/versions.sh` fails a dependency line that names a
-crate of this table with another version. `ferrohealth-ui` is pinned exactly.
+crate of this table with another version. `ferrohealth-ui` and `ferrohealth-openpgp-pq` are pinned exactly.
 
 | Crate | Pin | Home |
 |---|---|---|
@@ -151,6 +151,7 @@ crate of this table with another version. `ferrohealth-ui` is pinned exactly.
 | `ferrohealth-server` | `0.16.3` | FerroSYS |
 | `ferrohealth-usage-report` | `0.8.0` | FerroSYS |
 | `ferrohealth-perf` | `0.29.0` | FerroSYS |
+| `ferrohealth-openpgp-pq` | `=0.1.0` | FerroSYS |
 | `ferrohealth-smart` | `0.41.3` | FerroSMART |
 | `ferrohealth-session` | `0.39.0` | FerroSMART |
 | `ferrohealth-ui` | `=0.6.11` | FerroUI |

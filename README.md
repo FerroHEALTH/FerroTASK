@@ -58,7 +58,8 @@ record of its own.
 FerroTASK is being designed. This repository holds its licence, its brand,
 its tracker, the specification texts it implements, and a Cargo workspace
 with the family lint set, the execution store's PostgreSQL schema
-(tables, database roles and verified TLS 1.3) and the `ferrotask` binary's
+(tables, database roles, verified TLS 1.3, and the post-quantum
+OpenPGP signature and algorithm-id checks) and the `ferrotask` binary's
 shape (`serve` with its health routes, `config check`, `healthcheck` and
 `migrate`), the engine's clock port and the terminology port that answers
 a GDL2 `is_a` through a FHIR terminology server, and no evaluator or
