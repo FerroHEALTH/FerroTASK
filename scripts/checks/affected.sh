@@ -21,6 +21,9 @@
 #   all            true when a changed path reaches everything
 #   packages       the affected packages, space-separated, in workspace order
 #   rust           true when any package is affected
+#   e2e            true when a package whose suite starts containers behind
+#                  FERROTASK_E2E is affected
+#   e2e_packages   those packages, space-separated
 #
 # A path under a member's directory reaches that member. A member reached so
 # reaches its normal and build dependants, transitively, and their
@@ -43,13 +46,18 @@ usage() {
   exit 2
 }
 
+# The members whose suites start containers behind FERROTASK_E2E, which the
+# CI `e2e` job runs.
+readonly E2E_PACKAGES="ferrotask-testkit ferrotask-store ferrotask-server"
+
 # The jq program that lists the workspace members of a `cargo metadata` graph.
 readonly MEMBER_NAMES='[.members[].name] | join(" ")'
 
 # How one changed path is classified: `inert` (no cargo result reads it),
-# `global` (it reaches everything), `manifest` and `lock` (the root manifest
-# and the lockfile, read line by line), or `member` (it lies under crates/,
-# app/ or tools/ and maps to the member owning it). A path no rule names is
+# `global` (it reaches everything), `packages <names>` (it reaches the named
+# members as their own files would), `manifest` and `lock` (the root
+# manifest and the lockfile, read line by line), or `member` (it lies under
+# crates/, app/ or tools/ and maps to the member owning it). A path no rule names is
 # global, so a build or test input is never marked inert by omission.
 classify() {
   local path="$1"
@@ -59,6 +67,8 @@ classify() {
     # The Rust tier's own definition, and this script.
     .github/workflows/ci.yml | .github/actions/setup-rust/* | scripts/checks/affected.sh) echo global ;;
     .github/*) echo inert ;;
+    # Read by the testkit's pins test, which holds every image to its row.
+    docs/VERSIONS.md) echo "packages ferrotask-testkit" ;;
     .claude/* | .idea/* | assets/* | scripts/gh/* | scripts/release/* | scripts/lib/*) echo inert ;;
     # The prose under docs/; a vendored corpus under docs/specs/ is read by
     # tests and stays global.
@@ -139,11 +149,17 @@ has() {
 
 # Prints the outputs for a set of affected members.
 emit() {
-  local all="$1" packages="$2" flag
+  local all="$1" packages="$2" flag p e2e=""
+  for p in $E2E_PACKAGES; do
+    if has "$packages" "$p"; then e2e+="${e2e:+ }$p"; fi
+  done
   echo "all=$all"
   echo "packages=$packages"
   if [[ -n "$packages" ]]; then flag=true; else flag=false; fi
   echo "rust=$flag"
+  if [[ -n "$e2e" ]]; then flag=true; else flag=false; fi
+  echo "e2e=$flag"
+  echo "e2e_packages=$e2e"
 }
 
 # The zero-context diff of the root manifest, and the lockfile at the old or
@@ -246,7 +262,12 @@ affected_of() {
         fi
         seeds+=" $effect"
         ;;
-      member) members+="$path"$'\n' ;;
+      packages\ *) seeds+=" ${class#packages }" ;;
+      member)
+        members+="$path"$'\n'
+        # The testkit's boundary test reads every member's manifest.
+        case "$path" in */Cargo.toml) seeds+=" ferrotask-testkit" ;; *) ;; esac
+        ;;
       *) ;;
     esac
   done <<<"$paths"
@@ -331,7 +352,12 @@ source = ${q}registry+https://github.com/rust-lang/crates.io-index${q}"
   check "a long list that opens with a global path reaches everything" \
     "$(printf 'rust-toolchain.toml\n'; seq -f 'crates/ferrotask-engine/src/m%g.rs' 1 20000)" ALL
   check "the design record is inert" "docs/architecture.md" ""
-  check "the pin matrix is inert" "docs/VERSIONS.md" ""
+  check "the pin matrix reaches the testkit's pins test" "docs/VERSIONS.md" \
+    "+ferrotask-testkit -ferrotask-engine"
+  check "a member's manifest reaches the testkit's boundary test" \
+    "crates/ferrotask-engine/Cargo.toml" "+ferrotask-engine +ferrotask-testkit"
+  check "the store reaches the server built on it" "crates/ferrotask-store/src/store.rs" \
+    "+ferrotask-store +ferrotask-server -ferrotask-engine"
   check "the changelog is inert" "CHANGELOG.md" ""
   check "a changelog fragment is inert" "changelog.d/38-rust-tier.added.md" ""
   check "another workflow is inert" ".github/workflows/codeql.yml" ""
@@ -348,6 +374,19 @@ source = ${q}registry+https://github.com/rust-lang/crates.io-index${q}"
   check "the setup action reaches everything" ".github/actions/setup-rust/action.yml" ALL
   check "this script reaches everything" "scripts/checks/affected.sh" ALL
   check "the engine reaches itself" "crates/ferrotask-engine/src/lib.rs" "+ferrotask-engine"
+  # The e2e lane runs exactly the reached members whose suites start
+  # containers.
+  local lane
+  lane="$(emit false "ferrotask-engine ferrotask-store" | grep '^e2e')"
+  if [[ "$lane" != $'e2e=true\ne2e_packages=ferrotask-store' ]]; then
+    echo "self-test: the e2e outputs of engine and store read '$lane'" >&2
+    failures=$((failures + 1))
+  fi
+  lane="$(emit false "ferrotask-engine" | grep '^e2e')"
+  if [[ "$lane" != $'e2e=false\ne2e_packages=' ]]; then
+    echo "self-test: the e2e outputs of the engine alone read '$lane'" >&2
+    failures=$((failures + 1))
+  fi
   # Every guard under scripts/checks/ has a rule of its own: one whose CI step
   # runs on every change is inert, so no guard falls through to `global`.
   local guard

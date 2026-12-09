@@ -8,7 +8,8 @@
 #      change: the linters, the committed guards with their self-tests, and
 #      the changelog guard.
 #   2. The Rust tier: rustfmt, clippy with and without every feature,
-#      nextest and the doctests, rustdoc and cargo-deny. The `detect` job
+#      nextest and the doctests, the container suites behind FERROTASK_E2E,
+#      rustdoc and cargo-deny. The `detect` job
 #      reads which packages the change reaches (scripts/checks/affected.sh):
 #      on a pull request that reaches none the tier is skipped, and a push to
 #      main, a merge group and a dispatch run it over every package. Clippy
@@ -271,6 +272,8 @@ jobs:
     outputs:
       rust: ${{ steps.affected.outputs.rust }}
       packages: ${{ steps.affected.outputs.packages }}
+      e2e: ${{ steps.affected.outputs.e2e }}
+      e2e-packages: ${{ steps.affected.outputs.e2e_packages }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -366,6 +369,43 @@ jobs:
       - run: cargo nextest run --workspace --all-features --locked --no-tests=warn
       - run: cargo test --doc --workspace --all-features --locked
 
+  # The container suites (#185): FERROTASK_E2E admits the cases that start
+  # PostgreSQL 19 and the reference CDR on the runner's Docker, each image
+  # pinned by digest in docs/VERSIONS.md, over the packages the change
+  # reaches. The pull request ran them on the same change, so a merge group
+  # skips them, as FerroPIX's e2e lane does.
+  e2e:
+    name: e2e
+    needs: detect
+    if: github.event_name != 'merge_group' && needs.detect.outputs.e2e == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      FERROTASK_E2E: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-nextest@0.9.152
+          fallback: none
+      - name: The container suites of the reached packages
+        env:
+          PACKAGES: ${{ needs.detect.outputs.e2e-packages }}
+        run: |
+          set -euo pipefail
+          selection=()
+          for package in $PACKAGES; do
+            selection+=(-p "$package")
+          done
+          cargo nextest run --locked "${selection[@]}"
+
   doc:
     name: rustdoc
     needs: detect
@@ -421,6 +461,7 @@ jobs:
       - fmt
       - clippy
       - test
+      - e2e
       - doc
       - cargo-deny
     if: always()
