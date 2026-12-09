@@ -46,9 +46,9 @@ tracing = "0.1.44"
 # The family crates the server is built on (docs/architecture.md section
 # 24.2), at the pins of docs/VERSIONS.md. Verified against crates.io on
 # 2026-12-09.
-ferrohealth-config = "0.5.2"
+ferrohealth-config = "0.5.3"
 ferrohealth-health = { version = "0.1.1", default-features = false }
-ferrohealth-server = { version = "0.16.3", default-features = false }
+ferrohealth-server = { version = "0.16.4", default-features = false }
 ferrohealth-telemetry = { version = "0.6.3", default-features = false }
 # The server suite sends SIGTERM to the binary it started and writes the
 # store's certificate authority to a file. Verified against crates.io on
