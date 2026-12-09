@@ -1,0 +1,22 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! Test support for the FerroTASK suites, taken as a path-only
+//! dev-dependency so it never ships.
+//!
+//! [`containers`] starts PostgreSQL 19 and the reference CDR behind the
+//! `FERROTASK_E2E` gate, each image pinned by digest and every database
+//! reached over TLS with the server verified; [`tls`] makes the throwaway
+//! certificate authority they serve under; [`pins`] reads the container
+//! image rows of `docs/VERSIONS.md`. The fixture CDR adapter
+//! (`docs/architecture.md` section 9.1), the corpus runners (section 14) and
+//! the clock sidecars join this crate as modules of their own with the
+//! issues that build them.
+//!
+//! No specification governs the test topology: our own design, after
+//! FerroPIX's and FerroBRIDGE's testkits.
+#![doc(test(attr(deny(warnings))))]
+
+pub mod containers;
+pub mod pins;
+pub mod tls;
