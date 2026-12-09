@@ -72,7 +72,18 @@ async fn the_application_role_cannot_change_or_delete_the_history() {
     refused(&application, "DELETE FROM history").await;
     refused(&application, "DELETE FROM subject_key").await;
     refused(&application, "UPDATE subject_key SET kek_id = 'x'").await;
-    refused(&application, "SELECT * FROM history_anchor").await;
+    run(
+        &application,
+        "SELECT * FROM history_anchor, head_checkpoint, restore_epoch",
+    )
+    .await
+    .unwrap();
+    refused(
+        &application,
+        "INSERT INTO head_checkpoint (leaf_count, leaves, merkle_root, key_id, signature) \
+         VALUES (0, '[]', decode(repeat('00', 32), 'hex'), 'k', decode(repeat('ab', 64), 'hex'))",
+    )
+    .await;
     refused(&application, "SELECT * FROM erasure_request").await;
     assert_eq!(2, rows(&application).await, "the history is whole");
     // Not even the owner changes a history row.
@@ -190,7 +201,8 @@ async fn the_privacy_role_erases_one_subject_and_keeps_the_history() {
     append(&application, 0, 1, false).await;
     run(
         &application,
-        "INSERT INTO erasure_request (ehr_index, origin) VALUES (decode(repeat('11', 32), 'hex'), 'cdr_erase_event')",
+        "INSERT INTO erasure_request (ehr_index, origin, journal_entry) \
+         VALUES (decode(repeat('11', 32), 'hex'), 'cdr_erase_event', decode(repeat('ee', 32), 'hex'))",
     )
     .await
     .unwrap();
@@ -255,6 +267,9 @@ async fn the_application_role_holds_no_candidate_and_no_priority_change() {
         "INSERT INTO erasure_candidate (ehr_index, existence) VALUES (decode(repeat('11', 32), 'hex'), 'unknown')",
     )
     .await;
+    run(&application, "DELETE FROM timer; DELETE FROM subscription")
+        .await
+        .unwrap();
     refused(&application, "UPDATE worklist_priority SET priority = 1").await;
     refused(&application, "DELETE FROM worklist_priority").await;
 }

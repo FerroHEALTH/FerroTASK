@@ -75,6 +75,7 @@ impl StoreOptions {
     /// [`TransportError::Unverified`] when its `sslmode` is anything but
     /// `verify-full`, the driver's default `prefer` included.
     pub fn from_url(url: &SecretUrl) -> Result<Self, TransportError> {
+        // TODO(#179): judge the URL through ferrohealth-config's strict rule once FerroSYS#623 ships.
         // NOTE: the driver's parse error may quote the URL, password included, so it is dropped.
         let connect = PgConnectOptions::from_str(url.expose())
             .map_err(|_unreadable| TransportError::Unreadable)?;
