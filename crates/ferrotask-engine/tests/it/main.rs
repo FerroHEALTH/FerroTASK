@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The engine's integration suite: the core links no runtime, database or
-//! HTTP crate, and the terminology port's rules for `is_a` hold, answered by
+//! HTTP crate, the corpus's quantity comparisons convert by UCUM, and the terminology port's rules for `is_a` hold, answered by
 //! the testkit's fixture adapter.
 //!
 //! The modules carry `#[cfg(test)]`, which an integration test always has, so
@@ -10,5 +10,7 @@
 
 #[cfg(test)]
 mod boundary;
+#[cfg(test)]
+mod quantity;
 #[cfg(test)]
 mod terminology;

@@ -6,7 +6,8 @@
 //! The core does no I/O and reads no clock of its own: every source of time
 //! and data is a port the caller injects. [`clock`] is the clock port and
 //! [`terminology`] the terminology port with the rules that turn a GDL2
-//! `is_a` into a terminology call.
+//! `is_a` into a terminology call. [`quantity`] compares two quantities,
+//! across units by UCUM.
 //!
 //! This crate is planned to hold the GDL2 evaluator, the Task Planning
 //! materialiser and executor, the transition table, the automation policy,
@@ -15,4 +16,5 @@
 //! crate.
 
 pub mod clock;
+pub mod quantity;
 pub mod terminology;

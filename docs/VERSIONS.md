@@ -158,3 +158,4 @@ crate of this table with another version. `ferrohealth-ui` is pinned exactly.
 | `ihe-atna` | `0.45.0` | FerroAUDIT |
 | `fhir-types` | `0.9.0` | FerroBRIDGE |
 | `ferrobridge-term` | `0.34.1` | FerroBRIDGE |
+| `ferrobridge-fhirpath` | `0.11.0` | FerroBRIDGE |

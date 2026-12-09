@@ -69,7 +69,9 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   the banned APIs; `deny.toml`, the advisory, licence, ban and source gate;
   and `Cargo.lock`. Its members are `crates/ferrotask-engine`, the engine
   core with no I/O, holding its crates.io name at 0.0.0, with the clock
-  port (`clock`), the one source of time an evaluation reads, and the
+  port (`clock`), the one source of time an evaluation reads, the
+  quantity comparison across units by UCUM through
+  `ferrobridge-fhirpath`'s `ucum` module (`quantity`), and the
   terminology port (`terminology`): the versioned mapping from openEHR
   terminology ids to FHIR systems with the shipped defaults, the load-time
   classification of every reached binding with the value set check, and

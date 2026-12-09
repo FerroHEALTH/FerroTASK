@@ -925,7 +925,13 @@ and never compares two values. Units that do not convert, because they are
 not commensurable, are no UCUM expression, or are a special or arbitrary
 unit the module refuses, and a `convert` that returns `Overflow` for a
 magnitude outside the decimal range, give unknown (6.3), never an error
-and never false. Our own design, implemented by #129.
+and never false. So does a `units_system` other than UCUM, which the RM
+reads an absent one as; two values whose units and units system are
+written alike compare directly. Many corpus literals use spellings that
+are no UCUM expression (`gm/dl`, `mEq/l`, `lb`, and `u/l` for enzyme
+units, which UCUM reads as the atomic mass unit), so each compares as
+unknown against a value in another unit; the engine's suite pins these
+spellings. Our own design, implemented by #129.
 
 Two constructs the text names without semantics are our own design:
 
