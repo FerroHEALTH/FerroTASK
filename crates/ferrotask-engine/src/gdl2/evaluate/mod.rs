@@ -88,6 +88,8 @@ pub enum Read {
     Entries(Vec<Entry>),
     /// The CDR answered `404` for the EHR: the inputs are absent (9.1).
     NotAvailable,
+    /// An earlier member of a guideline set left the value unknown (6.5).
+    Unknown,
 }
 
 /// The CDR reads an evaluation makes.
@@ -483,6 +485,6 @@ fn precise(data: DataValue, precision: Option<&value::Value>) -> Result<DataValu
     clippy::expect_used,
     reason = "a data value serialises with string keys only, so serde_json cannot fail on it"
 )]
-fn canonical_json(data: &DataValue) -> Vec<u8> {
+pub(crate) fn canonical_json(data: &DataValue) -> Vec<u8> {
     serde_json::to_vec(data).expect("a data value should serialise to JSON")
 }

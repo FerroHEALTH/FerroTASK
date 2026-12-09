@@ -11,4 +11,5 @@
 pub mod compile;
 pub mod evaluate;
 pub mod program;
+pub mod set;
 pub mod types;
