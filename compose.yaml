@@ -7,7 +7,7 @@
 # end. Download it, make the secrets, and start it:
 #
 #   curl -fsSLO https://github.com/FerroHEALTH/FerroTASK/releases/latest/download/compose.yaml
-#   mkdir -p secrets && umask 077
+#   mkdir -m 0700 secrets && umask 022
 #   openssl rand -hex 16 > secrets/postgres-password
 #   openssl rand -hex 16 > secrets/ferrotask-owner-password
 #   openssl rand -hex 16 > secrets/ferrotask-password
@@ -28,7 +28,10 @@
 # SECRETS. The five files under ./secrets are yours to create before the first
 # `docker compose up`, as above; compose refuses to start a service whose
 # secret source is missing. Each is mounted under /run/secrets/ and read from
-# there, never from the environment. Never commit them.
+# there, never from the environment. Docker mounts a file secret with the
+# owner and mode it has on your disk, so each file is readable by every user
+# (umask 022) for the containers' own users, and the directory's mode 0700
+# keeps the files private on your machine. Never commit them.
 #
 # THE DATABASE ROLES. PostgreSQL's init script (the ferrotask-roles config)
 # makes two login roles: `ferrotask_owner`, which owns the `ferrotask`
@@ -275,6 +278,14 @@ configs:
     content: |
       #!/usr/bin/env bash
       set -euo pipefail
+      # psql's \set from a command that fails sets an empty string, so each
+      # password file is held to being readable and non-empty first.
+      for secret in ferrotask-owner-password ferrotask-password; do
+        if [ ! -r "/run/secrets/$$secret" ] || [ ! -s "/run/secrets/$$secret" ]; then
+          echo "10-ferrotask-roles: /run/secrets/$$secret is missing, unreadable or empty" >&2
+          exit 1
+        fi
+      done
       psql -v ON_ERROR_STOP=1 --username "$$POSTGRES_USER" --dbname "$$POSTGRES_DB" <<'SQL'
       \set owner_password `cat /run/secrets/ferrotask-owner-password`
       \set password `cat /run/secrets/ferrotask-password`
