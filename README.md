@@ -117,6 +117,11 @@ Planned, as across the FerroHEALTH family:
 - **Conformance:** a badge per measured specification corpus, each linking
   its pass list.
 
+Each release will carry security fixes for at least five years, shipped in
+the newest release only, with the end month in its release notes; the
+[security policy](SECURITY.md) states the support period and how to report a
+vulnerability.
+
 The source is public and every feature will be in this repository; there is
 no paid edition with extra functions.
 

@@ -124,6 +124,9 @@ jobs:
       - name: self-tests / The changelog assembler checks fragments and cuts them into a release
         if: ${{ !cancelled() }}
         run: bash scripts/release/changelog.sh --self-test
+      - name: self-tests / The release notes carry the changelog section and the support period's end month
+        if: ${{ !cancelled() }}
+        run: bash scripts/release/plan.sh --self-test
       - name: self-tests / The destructive-command hook
         if: ${{ !cancelled() }}
         run: bash .claude/hooks/block_dangerous.sh --self-test
