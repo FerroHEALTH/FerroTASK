@@ -1,0 +1,23 @@
+Issue: #134
+Attribution: the text is (c) openEHR Foundation, licensed under CC BY-ND 3.0
+(https://creativecommons.org/licenses/by-nd/3.0/). This patch is a FerroTASK
+correction applied only to an unpublished build copy; it is not an openEHR
+publication.
+
+--- a/docs/GDL2.html
++++ b/docs/GDL2.html
+@@ -1737,0 +1738,7 @@
++<tr>
++<th class="tableblock halign-center valign-top"></th>
++<td class="tableblock halign-left valign-top"><p class="tableblock">FIRED</p></td>
++<td class="tableblock halign-left valign-top"><div class="content"><div class="paragraph">
++<p>Rule-fired operator ('fired'). Its operand is the gt-code of a rule of the same guideline, and it is <code>True</code> when that rule fired earlier in the same execution of the guideline, <code>False</code> otherwise.</p>
++</div></div></td>
++</tr>
+--- a/docs/UML/classes/operator_kind.adoc
++++ b/docs/UML/classes/operator_kind.adoc
+@@ -81,0 +82,4 @@
++
++h|
++|FIRED
++a|Rule-fired operator ('fired'). Its operand is the gt-code of a rule of the same guideline, and it is `True` when that rule fired earlier in the same execution of the guideline, `False` otherwise.

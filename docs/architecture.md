@@ -337,9 +337,10 @@ owning repository (the family's shared-crate rule).
   onto the same GDL2 model as the JSON form, so one validation serves both
   (Q4, settled).
 - **The published GDL2 JSON is not the class model's canonical JSON.** The
-  specification's examples and the corpus write `ontology` where the model
-  has `terminology`, write every expression as a string, and carry no
-  `_type`. The canonical JSON codec `openehr-cds` generates therefore does
+  specification's examples and the corpus write every expression as a string
+  and carry no `_type`. The guideline's terminology member is `ontology`,
+  the one name of the patched GUIDELINE table (#230), so the reader holds no
+  rename. The canonical JSON codec `openehr-cds` generates therefore does
   not read a GDL2 file. `ferrotask-gdl2` maps the published JSON form and
   the ODIN form onto the generated types itself (#44). Our own design.
 - **Task Planning definitions:** no specification defines a serialisation for
@@ -351,8 +352,8 @@ owning repository (the family's shared-crate rule).
   `TASK_PLANNING` archetypes and templates is open question Q1.
 - **Unknown members are refused.** A member the model does not define is a
   load error with its JSON path, in both formats, under the strictness rule
-  of `.claude/rules/spec-adherence.md`. The recorded extensions in section
-  6.7 are the only exceptions.
+  of `.claude/rules/spec-adherence.md`, with no exception: the corpus
+  constructs of section 6.7 are members of the patched text.
 
 ## 5. Expressions
 
@@ -444,13 +445,15 @@ specifications" and links
 which answers 404: the repository does not exist (upstream report 9). The CDS
 component page links the GDL1-era `expression.jj`, which has no `log1p` and
 none of the GDL2 function token set (upstream report 11). `openEHR/gdl-tools`
-carries a newer `expression.jj` that adds `fired`, which is not in GDL2's
-`OPERATOR_KIND`. No normative GDL2 grammar exists.
+carries a newer `expression.jj` that adds `fired`, which #134 adds to
+GDL2's `OPERATOR_KIND` by patch. No normative GDL2 grammar exists.
 
 **Decision:** FerroTASK's GDL2 expression grammar is its own, written from the
 GDL2 text. It takes:
 
-- the operator set of `OPERATOR_KIND` (§5.3.2.5);
+- the operator set of `OPERATOR_KIND` (§5.3.2.5) as patched, `FIRED`
+  included, written `fired($gtNNNN)` with a rule's gt-code as its operand
+  (6.7); `!fired($gtNNNN)` is `NOT` applied to it;
 - the function set of `FUNCTION_KIND` (§5.3.2.7);
 - the constant forms of §5.3 (String, Integer, Boolean, DateTime,
   CodePhrase, CodedText, Ordinal, Quantity), and decimal real literals
@@ -725,80 +728,71 @@ does not make them:
 - **`use_template` in `then`.** GDL2 §4.3.3 and §4.4 place
   `use_template($gtNNNN)` in a `then`, while `RULE.then` is a list of
   `ASSIGNMENT` and `STATEMENT` has no other subtype that could hold it
-  (§5.2.2.3, §5.3.2; errata issue #48). FerroTASK follows §4.4:
-  the call is a `then` statement that marks the named output template for
-  rendering at output collection (6.1 step 5), checked at load (6.8).
+  (§5.2.2.3, §5.3.2). #231 decides the gap with a model class,
+  `USE_TEMPLATE`, a `STATEMENT` subtype with `template_id` (the gt-code of
+  an entry of `templates`) and optional template-local `assignments`, and
+  `RULE.then` holds `ASSIGNMENT` and `USE_TEMPLATE` statements. It is
+  written `use_template($gtNNNN)` or
+  `use_template($gtNNNN($gtA=expr;$gtB=expr))`, the gdl-lang/gdl2 form the
+  bjornna/gdl2 test resources use, and read and written. When its rule
+  fires it marks the template for rendering at output collection (6.1 step
+  5). A template-local assignment binds its variable only while that
+  template is rendered. The target and the assignments are checked at load
+  (6.8). Our own design where the text is silent.
 - **No re-firing.** A rule never fires twice in the same evaluation, and a
   later assignment never re-evaluates an earlier rule. An assignment to the
   same variable twice keeps the last value; both are in the trace.
 
 ### 6.2.1 What a rule may read and assign
 
-GDL2 §5.2.2.3 says "The when assertions may only mention 'input' type
-variables". FerroTASK enforces it at load. A `when` may mention a variable
-bound by an `INPUT` data binding and `$currentDateTime`, the environment
-variable the class description admits ("input and/or environment variables
-(e.g.time, date etc)"). A mention of a variable bound only by an `OUTPUT`
-data binding, or of an internal variable (§4.3.5), is refused with the typed
-diagnostic `WhenReadsNonInput`, which names the rule, the assertion, the
-variable and its JSON path. This strict rule holds in every deployment
-that has not opted into the dialect below.
+GDL2 §5.2.2.3, §4.3.5 and the `RULE` description disagree on what a `when`
+may read (upstream report 18). #138 patches §5.2.2.3 and the `RULE`
+description to one sequential reading that agrees with §4.3.5: a `when`
+may mention an `INPUT`-bound variable, `$currentDateTime` (the environment
+variable the description admits) and an `OUTPUT`-bound or internal variable
+that a `default_actions` assignment or a rule earlier in the order of 6.2
+assigns, and it reads the value the last of those assignments set. Both
+Cambio engines evaluate a guideline this way, and the corpus is written in
+it, as the counts below show.
+
+The corpus at `f11cfd534d6fb4bd5def85b0c96d6ed17a5defe0` holds 1151
+guideline files, counted in the git tree at the pin: 1148 `*.gdl2.json`
+files and three other guideline JSON files, with the one `*.test.json` left
+out. Two pairs of names differ only by case
+(`BSA_Dubois_calculation.v0.0.1.gdl2.json` and
+`Rule_of_Nines.v0.0.1.gdl2.json`), and each pair is the same blob, so a
+checkout on a case-insensitive file system shows 1149. Every corpus count
+in this record is over the 1151 files, each blob of a case pair counted. A
+mention is a `$gtNNNN` in an expression, outside a `|label|` and outside
+the argument of `fired()`, which names a rule. Of the 1151, 1149 carry a
+definition, and 725 have a `when` that mentions a non-input variable: 711
+an `OUTPUT`-bound one and 26 an internal one, with some guidelines doing
+both.
+
+Two shapes stay refused at load, each with a typed diagnostic that names
+the rule, the statement, the variable and its JSON path:
+
+- **`WhenReadsUnassigned`:** a `when` mention of an `OUTPUT`-bound or
+  internal variable that no `default_actions` assignment and no earlier
+  rule assigns. It could only ever read absent, and the patched text admits
+  only a variable an earlier assignment sets. Thirty-one corpus guidelines
+  fall in this case.
+- **`ThenAssignsInput`:** a `then` or `default_actions` statement that
+  assigns an `INPUT`-bound variable. The patched `RULE.then` admits an
+  output or a local variable and says an input variable is never assigned,
+  so the value read from the CDR is the value every statement reads, and
+  the check of section 10.3 that every bound input was read present runs
+  on it. Seventeen corpus guidelines assign one, for example
+  `$gt0004|Interdialytic period|.magnitude = $gt0004|Interdialytic
+  period|.magnitude / 60` in `Residual_Renal_Function_RRF_Calculation.v0.0.2`.
 
 A `then` statement, and a `default_actions` one, assigns an `OUTPUT`-bound
-variable or an internal variable. §5.2.2.3 admits only the first ("an
-assignment to an 'output' type variable"), and §4.3.5 lets local variables
-be used "within assertions and assignments" (errata issue #136).
-FerroTASK takes both, so a calculation can keep an intermediate value. An
-assignment to an `INPUT`-bound variable is refused at load with
-`ThenAssignsInput`, naming the rule, the statement, the variable and its
-JSON path. A `then` expression may read input, output and internal
-variables, including what earlier assignments set (the §4.3.3 QRISK2
-example accumulates its output that way), so an internal variable is read
-in a later `then` and never in a `when`.
-
-In strict mode, then, one rule's output does not feed another rule's
-condition inside one guideline: a `when` reads only inputs, and no
-statement assigns one. Chaining as GDL2 §3.5 requires it runs across
-guidelines, in topological order (6.5).
-
-**The sequential dialect, an explicit opt-in.** The corpus breaks these rules
-widely. The corpus at `f11cfd534d6fb4bd5def85b0c96d6ed17a5defe0` holds 1151
-guideline files, counted in the git tree at the pin: 1148 `*.gdl2.json` files
-and three other guideline JSON files, with the one `*.test.json` left out. Two
-pairs of names differ only by case (`BSA_Dubois_calculation.v0.0.1.gdl2.json`
-and `Rule_of_Nines.v0.0.1.gdl2.json`), and each pair is the same blob, so a
-checkout on a case-insensitive file system shows 1149. Every corpus count in
-this record is over the 1151 files, each blob of a case pair counted. A
-mention is a `$gtNNNN` in an expression, outside a `|label|` and outside the
-argument of `fired()`, which names a rule. Of the 1151, 1149 carry a
-definition, and 725 have a `when` that mentions a non-input variable: 711 an
-`OUTPUT`-bound one and 26 an internal one, with some guidelines doing both.
-Seventeen assign an `INPUT`-bound variable in `then` or `default_actions`,
-for example `$gt0004|Interdialytic period|.magnitude =
-$gt0004|Interdialytic period|.magnitude / 60` in
-`Residual_Renal_Function_RRF_Calculation.v0.0.2`. Both Cambio engines
-evaluate those mentions against the values earlier rules assigned.
-FerroTASK reads this as a documented dialect under the handling of 6.7, and
-only where a deployment turns it on with `[gdl2] sequential_when = true`;
-the default is `false`. With the dialect off, every such guideline is
-refused at load with `WhenReadsNonInput` or `ThenAssignsInput`. Turning the dialect off while a
-loaded or approved artefact uses it is refused by `config check` and at start,
-naming each such artefact, until those artefacts are retired (section 25.10).
-With it on, the dialect is read and never written, named in the load report of
-every artefact that uses it and counted. The GDL2 corpus runner of section 14
-turns it on, since the corpus is written in it. The dialect admits exactly two
-shapes. The first is a `when` mention of a variable that a `default_actions`
-assignment or a rule earlier in the order of 6.2 assigns. A mention of a
-variable that nothing earlier assigns could only ever read absent, so it is
-refused with `WhenReadsNonInput` even under the dialect. Thirty-one corpus
-guidelines fall in that refused case. The second is an assignment to an
-`INPUT`-bound variable, which later statements and `when`s read in place of
-the value read from the CDR. The check of section 10.3 that every bound
-input was read present still runs on the values read, before the rules.
-§4.3.5 lets local variables be used "within assertions and assignments",
-which contradicts §5.2.2.3 for a `when` (upstream report 18). FerroTASK
-follows the attribute definition of §5.2.2.3 and reads the local-variable
-case under the dialect. The opt-in and its default are our own design.
+variable or an internal variable, so a calculation can keep an
+intermediate value. A `then` expression may read input, output and
+internal variables, including what earlier assignments set (the §4.3.3
+QRISK2 example accumulates its output that way). Within one guideline a
+rule's output feeds a later rule's condition this way; across guidelines,
+chaining as GDL2 §3.5 requires runs in topological order (6.5).
 
 ### 6.3 Absent values and three-valued assertions
 
@@ -875,11 +869,9 @@ GDL2 requires chaining: "It shall be possible to chain the execution of
 several guidelines in order to support complex decision making process"
 (§3.5), and when a guideline's pre-conditions fail, "execution will pass to
 other guidelines or terminate" (§4.3.2). It names no mechanism, so the
-mechanism below is our own design. In strict mode a `when` reads only
-input variables (6.2.1), so chaining across guidelines is the one way one
-rule's result reaches another rule's condition. A deployment that opts into
-the sequential dialect also lets a later rule of the same guideline read an
-earlier rule's assignment (6.2.1).
+mechanism below is our own design. Inside one guideline a later rule
+reads an earlier rule's assignment (6.2.1); chaining carries one
+guideline's result to another guideline's condition.
 
 FerroTASK runs a **guideline set**, a deployment record that names its
 members: each member's `OUTPUT` elements may feed another member's `INPUT`
@@ -960,46 +952,48 @@ as a `jiff` timestamp with its offset; the core has no other source of time.
 Same program, same inputs, same instant: same outputs and same trace, byte
 for byte.
 
-### 6.7 Recorded extensions
+### 6.7 Corpus constructs adopted by patch
 
-Three corpus dialects fall outside the GDL2 text: the two below and the
-sequential `when` reads of 6.2.1. **Decision:** FerroTASK accepts each as a
-documented extension that it reads and never writes: no artefact, export or
-document FerroTASK writes uses one, and the load report of every artefact
-that uses one names it. The two below are always read; the sequential
-`when` reads are read only in a deployment that opts in (6.2.1). No
-specification governs this: our own design, taken because the corpus uses
-them widely and refusing them would refuse working artefacts. Of the 1151
-guideline files at the pin, counted as 6.2.1 defines, `fired()` appears in
-120, `gdl_version 2.1` in 264, sequential `when` reads in 725 and
-assignments to an input variable in 17. The crate documentation lists each
-extension with the corpus evidence.
+The corpus and both Cambio engines use constructs the GDL2 text lacks or
+names differently. Each is adopted into the text by a patch under its own
+`errata` issue (section 14.1), and FerroTASK reads and writes it like any
+other member of the patched text:
 
-Each extension is a tolerance outside the specification, which the
-strictness rule (`.claude/rules/spec-adherence.md`) records on the tracker
-with its decision. The owner delegated these decisions to the orchestrator
-under the decide-and-act rule, and the orchestrator decided each one on
-2026-12-09 for the reason above. Each has its own tracker issue stating the
-decision, its bounds and its negative tests (`fired()` #134, `gdl_version
-2.1` #135, the sequential `when` reads #136), and is never widened without
-a new decision.
+- **`FIRED`** (#134). The patch adds `FIRED` to `OPERATOR_KIND`
+  (§5.3.2.5), written `fired($gtNNNN)` with the gt-code of a rule of the
+  same guideline as its operand; `!fired($gtNNNN)` is `NOT` applied to it.
+  It is true when the named rule fired earlier in the same evaluation, in
+  the order of 6.2, and false otherwise, as both Cambio engines evaluate it
+  (the gdl-lang/gdl2 interpreter checks the set of rules fired so far in its
+  priority-ordered pass; gdl-tools matches a `FiredRuleReference` fact its
+  converter inserts when a rule fires). A reference to the rule itself, to
+  a rule later in the order or to no rule of the guideline is refused at
+  load, since it could never be true. It appears in 120 of the 1151 corpus
+  guideline files and in 7 of the 25 guideline files of the bjornna/gdl2
+  test resources.
+- **The `gdl_version 2.1` members** (#135). 264 of the 1151 corpus
+  guideline files declare `gdl_version` `2.1`, and only they carry six
+  top-level members the GUIDELINE table lacks: `uuid` (110 files), `date`
+  and `tags` (90
+  each), `keywords`, `translatedKeywords` and `translatedDescriptions` (45
+  each). The patch adds all six to GUIDELINE as optional members under
+  those names, with the classes `TRANSLATED_KEYWORDS` (`language`,
+  `values`) and `TRANSLATED_DESCRIPTION` (`language`, `value`) for the two
+  translated lists. `gdl_version` is the plain `String` the table defines
+  and gates nothing: a guideline declaring `0.1` (16 test files), `2.0` or
+  `2.1` reads by the same rules, and every member is read in every version.
+- **The sequential `when`** (#138), described in 6.2.1.
+- **`ontology`** (#230). The GUIDELINE table, the §2.3 and §4 examples and
+  their prose say `terminology`; the release's own example files, every
+  corpus file and both Cambio models say `ontology`. The patch makes
+  `ontology` the one name, and a top-level `terminology` is refused as an
+  unknown member.
 
-- **`fired($gtNNNN)` and `!fired($gtNNNN)`**, used by 120 of the 1151 corpus
-  guidelines and by both Cambio engines, absent from `OPERATOR_KIND`. It is
-  true when the named rule fired earlier in the same pass (6.2), false
-  otherwise. A reference to a rule that comes later in the pass order refuses the artefact
-  at load, since it could never be true.
-- **`gdl_version: "2.1"`**, in 264 corpus guidelines and in no specification.
-  Its only difference found is extra metadata keys (`uuid`, `keywords`,
-  `translatedKeywords`, `translatedDescriptions`). Those four keys are read
-  under `2.1` into the artefact's metadata, and any other unknown key is still
-  refused.
-
-A misspelt or misnamed attribute is no dialect. The §5.2.2.4 table names the
-data binding's element map `bindings` while every example and every corpus
-file writes `elements`, upstream report 10; #108 patches the table,
-so `elements` is the one name, and a data binding carrying `bindings` is
-refused at load as an unknown member (4.3, #124).
+A misspelt or misnamed attribute is corrected the same way. The §5.2.2.4
+table names the data binding's element map `bindings` while every example
+and every corpus file writes `elements`, upstream report 10; #108 patches
+the table, so `elements` is the one name, and a data binding carrying
+`bindings` is refused at load as an unknown member (4.3, #124).
 
 ### 6.8 Compile at load
 
@@ -1010,8 +1004,8 @@ A guideline is parsed, validated and compiled once, when it is uploaded:
 - every binding path resolved against the archetype or the OPT, fetched
   through the CDR's definition API;
 - every type checked;
-- every `use_template` target and gt-code checked against the terminology
-  section.
+- every `use_template` target checked against `templates`, and every
+  gt-code against the `ontology`.
 
 The compiled program is immutable and keyed by the artefact's content hash
 and the SHA-256 content hash of every OPT it compiled against. The store
@@ -1493,7 +1487,8 @@ snapshots are off by default and a deployment may turn them on with
 on, each input's canonical JSON is stored beside its digest, encrypted under
 the EHR's key of 8.5 so that an erasure removes it with the key. FerroTASK
 then stores priority-category data, the server says so at start and in its
-health document, and the retention of section 8.1 applies to the snapshots
+health document (a `value_snapshots` readiness indicator, degraded and so
+still ready), and the retention of section 8.1 applies to the snapshots
 too. No specification governs this: our own design, under GDPR Art 25(2)
 (only the data each purpose needs, by default). This record serves GDPR
 Art 15(1)(h) ("meaningful information about the logic involved"), the
@@ -3164,8 +3159,8 @@ leaves. The counts of this record are those of section 6.2.1, over the
 1151.
 
 The GDL2 files of the corpus and of the specification's example directory
-are not the class model's canonical JSON: they write `ontology` for
-`terminology`, write expressions as strings and carry no `_type`. FerroTASK
+are not the class model's canonical JSON: they write expressions as
+strings and carry no `_type`. FerroTASK
 reads them through its own mapping onto `openehr-cds`'s generated types
 (section 4.3), never through the generated codec.
 
@@ -3337,10 +3332,11 @@ takes are listed in section 24.
     longer applies, or is already present, fails with "drop or rebase this
     patch", so an upstream fix is noticed.
 - **The GDL2 load refusals** each have an asserted negative test:
-  - a `when` that reads a non-input variable, and a `then` or
-    `default_actions` statement that assigns an input variable, with the
-    sequential dialect off, the default, and a `when` outside its admitted
-    shape with it on (6.2.1);
+  - a `when` that reads a variable nothing earlier assigns
+    (`WhenReadsUnassigned`), and a `then` or `default_actions` statement
+    that assigns an input variable (`ThenAssignsInput`) (6.2.1);
+  - a `fired()` reference to the rule itself, a later rule or no rule
+    (6.7);
   - an `is_a` over a binding of no kind section 5.4 answers, over a
     terminology id the mapping does not name, and over a value set URI
     the server does not know;
@@ -3562,9 +3558,6 @@ takes are listed in section 24.
   its artefact until it is approved again and lapses its grant for good:
   after the re-approval A2b stays off until a new grant is made on the new
   OPT hashes. An upload over 1 MiB is refused.
-- **The sequential dialect:** turning `[gdl2] sequential_when` off while a
-  loaded or approved artefact uses it is refused by `config check` and at
-  start until those artefacts are retired.
 - **Timers** are tested for exactly-once effect across two schedulers on one
   store and across a kill and restart.
 - **End to end**, behind the gate, against the reference CDR: a GDL2
@@ -3673,7 +3666,7 @@ flowchart LR
 | TP serialisation | canonical JSON applied to the TP classes | no specification defines one: our own design (4.3) | an invented format |
 | TP conditions | EL through `openehr-lang`'s parser and FerroTASK's `ElBuilder`; the missing pieces are FerroEHR features | TP §5.2 names EL; the family reuse rule (5.1, 24) | BEL; an ANTLR runtime; a `ferrotask-el` crate |
 | Family crates | reuse every published family crate that covers a need | the owner's reuse rule (24) | local models, clients or parsers |
-| Corpus dialects | `fired()`, `gdl_version 2.1` and sequential `when` reads as documented extensions, read and never written, each with its tracker issue; the sequential `when` reads only under the per-deployment opt-in `[gdl2] sequential_when`, strict by default, turned on by the corpus runner | the corpus uses them widely; GDL2 silent or self-contradictory: our own design, decided by the orchestrator under the owner's delegation (6.2.1, 6.7) | refusing them; writing them |
+| Corpus constructs | `FIRED`, the six `gdl_version 2.1` members, the sequential `when` and the member name `ontology` adopted into the GDL2 text by patch, each under its own `errata` issue (#134, #135, #138, #230), read and written; `gdl_version` gates nothing; `use_template` in `then` a decided `USE_TEMPLATE` statement (#231) | the corpus and both Cambio engines use them; GDL2 silent, misnamed or self-contradictory: our own design where the text is silent (6.2, 6.2.1, 6.7) | a tolerance or an opt-in beside the text; refusing them |
 | Value snapshots | off by default, a per-deployment opt-in | GDPR Art 25(2): our own design (8.4) | always on; forbidden |
 | Retention | configurable per table group, artefact kind and data category; default three years with a configurable floor of the same default, lowered only with the controller's recorded Art 5(1)(e) assessment; deleted only by a separate retention role under a row-level policy, oldest segment first, behind anchors a separate signer signs | our own design under GDPR Art 5(1)(e); EHDS Annex II 3.4; the period borrowed from Art 9(2) (8.1, 8.5) | unbounded history; deletion by the application role |
 | Crates.io | the reusable library crates published as the family does | family practice (15) | publishing nothing |
@@ -3818,13 +3811,20 @@ FerroTASK's decided, cited and tested behaviour (owner decision 10).
 18. **GDL2:** §5.2.2.3 says "The when assertions may only mention 'input'
     type variables", while §4.3.5 lets local variables be used "within
     assertions and assignments", and the class description of `RULE` admits
-    "environment variables" in conditions.
+    "environment variables" in conditions. #138 patches §5.2.2.3 to one
+    sequential reading (6.2.1).
+19. **GDL2:** the GUIDELINE table and the §2.3 and §4 examples name the
+    member `terminology`; the release's own example files and every corpus
+    file name it `ontology` (#230).
+20. **GDL2:** §4.3.3 and §4.4 put `use_template` in a `then`, which
+    `RULE.then` and `STATEMENT` cannot hold (#231, decided in 6.2).
 
 ## 22. Owner calls
 
 OC4, OC5 and OC9 to OC13 are decided as FerroTASK's own design:
 
-- OC4 and OC5, the corpus dialects (section 6.7);
+- OC4 and OC5, the corpus constructs, adopted into the text by patch
+  (section 6.7);
 - OC9, value snapshots (section 8.4);
 - OC10, publishing crates (section 15);
 - OC11, the CRA support period (section 13.6);
@@ -4242,7 +4242,9 @@ carries a clinical value, an EHR id or a token.
 ### 25.9 Keys
 
 Every HMAC digest and every anchor signature records the id of the key that
-made it. A rotation adds a new current key; a retired key stays for
+made it. The digest keys are `[[decision_record.keys]]` entries, each an id
+with its `secret_file`, and `[decision_record] current_key` names the one
+that digests. A rotation adds a new current key; a retired key stays for
 verification only, for at least the retention period of the records it covers,
 and never makes a new digest or signature. A compromised key is retired at
 once, and the records it covers are marked in the console as digested with a

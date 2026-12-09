@@ -11,6 +11,6 @@ publication.
 +            then = <"$gt0016.magnitude = $gt0009.value + $gt0010.value + $gt0011.value + $gt0015.value + $gt0012.value + $gt0013.value + $gt0014.value">
 --- a/docs/GDL2.html
 +++ b/docs/GDL2.html
-@@ -557 +557 @@
+@@ -559 +559 @@
 -<span class="tok-w">            </span><span class="tok-nc">then</span><span class="tok-w"> </span><span class="tok-o">=</span><span class="tok-w"> </span><span class="tok-p">&lt;</span><span class="tok-s">&quot;$gt0016.magnitude = gt0009.value + $gt0010.value + $gt0011.value + $gt0015.value + $gt0012.value + $gt0013.value + $gt0014.value&quot;</span><span class="tok-p">&gt;</span>
 +<span class="tok-w">            </span><span class="tok-nc">then</span><span class="tok-w"> </span><span class="tok-o">=</span><span class="tok-w"> </span><span class="tok-p">&lt;</span><span class="tok-s">&quot;$gt0016.magnitude = $gt0009.value + $gt0010.value + $gt0011.value + $gt0015.value + $gt0012.value + $gt0013.value + $gt0014.value&quot;</span><span class="tok-p">&gt;</span>

@@ -70,7 +70,9 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   and `Cargo.lock`. Its members are `crates/ferrotask-engine`, the engine
   core with no I/O, holding its crates.io name at 0.0.0, with the clock
   port (`clock`), the one source of time an evaluation reads, the
-  quantity comparison across units by UCUM through
+  decision record as a value (`decision`) with its HMAC-SHA-256 input
+  digests under a key ring that records each key id and keeps retired keys
+  to verify, the quantity comparison across units by UCUM through
   `ferrobridge-fhirpath`'s `ucum` module (`quantity`), and the
   terminology port (`terminology`): the versioned mapping from openEHR
   terminology ids to FHIR systems with the shipped defaults, the load-time
@@ -92,7 +94,9 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `healthcheck` subcommands. `migrate` applies the store's migrations under
   the schema owner's credential (`store.owner_url_file`); `serve` connects
   as the application role only and reports the store not ready until every
-  migration of its build is applied. `[terminology]` configures the
+  migration of its build is applied. `[decision_record]` turns value
+  snapshots on, which the start log and a degraded `value_snapshots`
+  readiness indicator report, and names the digest keys. `[terminology]` configures the
   mapping's entries, its version and the translation switch, and
   `terminology` is the terminology port's adapter over FerroBRIDGE's
   `ferrobridge-term`. The API routes join with their issues,
