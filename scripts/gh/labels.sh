@@ -256,6 +256,7 @@ label research        c5def5 "A design-phase investigation; the deliverable is c
 echo "== workflow labels =="
 label blocked-upstream 6f42c1 "Waiting on an upstream specification or tool release."
 label upstream-report  990000 "An outbound report of a defect in a published specification."
+label errata           b60205 "The record of a specification defect or silence and FerroTASK's decision on it."
 label no-changelog     bfdadc "PR escape hatch: the change has no user-visible effect."
 
 echo "done."

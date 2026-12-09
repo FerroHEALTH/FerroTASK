@@ -150,8 +150,8 @@ because it is an unreleased branch with the same text.
 
 The text is published under CC BY-ND 3.0. Implementing it is permitted;
 publishing a modified copy of the text is not. FerroTASK vendors it verbatim
-(section 14). It records every correction it needs as an errata entry and
-as an upstream report (section 21). Where the text is wrong, a minimal patch
+(section 14). It records every correction it needs as an `errata` issue,
+an upstream report where the text is at fault (section 21). Where the text is wrong, a minimal patch
 is applied only to an unpublished build copy (section 14.1). The vendored
 copy is never edited and the patched text is never published.
 
@@ -201,17 +201,15 @@ What this means for FerroTASK:
 4. **Decision:** FerroTASK takes no fork now. OC8 stays the owner's call and
    is decided once the outcome is published. Until then FerroTASK's answer to
    the text's silences, defects and ambiguities is the **FerroTASK
-   implementation profile**, a document of its own. It names every point
-   where the PROC, GDL2 or EL text is silent, wrong or ambiguous, and states
-   with its citation exactly what FerroTASK does there. It is generated
-   from the errata file `docs/profile/errata.yaml` (section 14.1) and the
-   rows of the decision register (section 19) whose ground is our own
-   design, so it has one source: `scripts/checks/profile.sh --write` writes
-   `docs/profile/profile.md`, and the same script fails CI when the
-   committed profile differs from a fresh generation. The profile is
-   FerroTASK's text about the specifications and no modified copy of
-   theirs (CC BY-ND 3.0 allows no derivatives), and the upstream reports of
-   section 21 stay as filed.
+   implementation profile**: the FerroTASK issues labelled `errata`
+   (section 14.1). They name every point where the PROC, GDL2 or EL text is
+   silent, wrong or ambiguous, and state with a citation exactly what
+   FerroTASK does there; the decision register (section 19) holds the rest
+   of FerroTASK's own design. No profile document is kept beside the
+   issues, so the record has one source (owner decision of 2026-12-09). The
+   profile is FerroTASK's text about the specifications and no modified
+   copy of theirs (CC BY-ND 3.0 allows no derivatives), and the upstream
+   reports of section 21 stay as filed.
 
 ### 2.2 The two specification licences
 
@@ -278,12 +276,12 @@ classes). They live in FerroEHR under `tools/openehr-codegen/authored/bmm/`
 - **Taken from the class tables:** class names, attributes, types,
   cardinalities and inheritance, with a section reference per class.
 - **Self-contained in FerroEHR.** FerroEHR #7361 vendors the PROC and CDS
-  texts it reads the class tables from, at the pins of section 3, and keeps
-  its own list of the corrections its schemas make where the text is
-  defective, in `tools/openehr-codegen/src/plan/authored.rs`. Each
-  correction names the FerroTASK errata id (section 14.1)
-  as a reference, so the two records can be compared, and FerroEHR reads
-  nothing from FerroTASK at build or test time.
+  texts it reads the class tables from, at the pins of section 3. FerroEHR
+  applies FerroTASK's patches (section 14.1), the same files under the same
+  `<issue>-<slug>.patch` names, to an ignored copy of its vendored text, and
+  its class-table test reads that copy, so a corrected name needs no
+  correction in the schemas. FerroEHR reads nothing from FerroTASK at build
+  or test time.
 - **Not taken:** no specification prose. The schemas carry the model's
   structure only and no CC BY-ND text.
 - **Labelled:** each schema is marked as FerroHEALTH-authored and
@@ -307,12 +305,11 @@ patched specification tree (section 14.1; TP §5 to §6 and §10, GDL2 §5) and
 compares
 every class name, attribute name, multiplicity and type with the BMM and the
 generated model. Every class and attribute in the tables must be in the
-BMM, and every difference must be declared as an errata entry (the
-placeholder type of `SYSTEM_CALL.definition` is one, ERR-TP-005). A
-misspelling is no such difference: its patch corrects the table, and the
-BMM carries the corrected name only (section 14.1). The
-test reads the errata file as its exception table, and an entry that no
-longer matches a real difference fails it too. A specification update means
+BMM, and every difference must be declared in the test as an exception
+citing its `errata` issue (the placeholder type of `SYSTEM_CALL.definition`
+is one, #103). A misspelling is no such difference: its patch corrects the
+table, and the BMM carries the corrected name only (section 14.1). An
+exception that no longer matches a real difference fails the test too. A specification update means
 updating the BMM, then regenerating. No specification governs the test: our
 own design.
 
@@ -408,7 +405,7 @@ far served ADL2 rules, which need only boolean assertions.
 the grammar files the productions under the Decision Language prefix
 (`dlCaseTable`, `dlConditionTable`), and the Decision Language is PAUSED.
 The text and the BMM agree, so FerroTASK reads case tables as EL. The
-inconsistency is an errata entry (section 14.1), with a patch only if a line
+inconsistency is an `errata` issue, #56 (section 14.1), with a patch only if a line
 of text proves wrong.
 
 **What exists today and what does not.** `openehr-lang` 0.8.1 parses EL. It
@@ -427,7 +424,7 @@ EL is DEVELOPMENT and its object model, the BMM3 expression package, is
 PAUSED. FerroTASK records the `openehr-lang` version it parses with, and a
 change upstream is a new, recorded pin.
 
-**Typing.** TP §5.2 types context variables with `EL_TYPE_DEF` (ERR-TP-019
+**Typing.** TP §5.2 types context variables with `EL_TYPE_DEF` (#226
 patches the text's `EXPR_TYPE_DEF`, a name no specification defines), which
 it marks for replacement by a BMM equivalent that was never published.
 FerroTASK types each context value with a BASE foundation type or an RM
@@ -465,14 +462,14 @@ GDL2 text. It takes:
   (`/data[at0001]/items[at0002.1] is_a local::gt0105`, the GDL2 §2.3
   example) and `max(path)` and `min(path)` (6.4). §5.2.2.4 says predicates
   "can only mention gt-codes of variables", which its own §2.3 example
-  contradicts (errata entry ERR-GDL2-011). FerroTASK follows the example.
+  contradicts (errata issue #45). FerroTASK follows the example.
 
 **Real literals.** GDL2 §5.3.2 defines no real constant: its constant
 classes are the eight above, and `INTEGER_CONSTANT.value` is an `Integer`.
 Its own §4.3.3 examples write `/ 10.0` and `* 0.2119377108760385200000000`,
 and 257 of the 1151 corpus guideline files (6.2.1) write a decimal literal
-outside a string, a label, a code and a quantity constant (errata entry
-ERR-GDL2-009). FerroTASK's grammar accepts a decimal real literal (digits,
+outside a string, a label, a code and a quantity constant (errata issue
+#123). FerroTASK's grammar accepts a decimal real literal (digits,
 a point, digits, and an optional exponent of `E` or `e`, an optional sign
 and digits) and reads it as an exact decimal. Two of the 257 write the
 exponent form: `2.72399E-4` in `Progesterone_to_Estrogen_Ratio.v1` and
@@ -480,14 +477,14 @@ exponent form: `2.72399E-4` in `Progesterone_to_Estrogen_Ratio.v1` and
 once to the nearest binary64 value, ties to even, the number type of 6.6,
 so no literal is rounded twice. The tree holds it as a `REAL_CONSTANT`, a
 `CONSTANT` subtype that FerroHEALTH's GDL2 BMM schema (4.1) adds as the
-correction for ERR-GDL2-009: the exact decimal spelling in the `name` every
+correction for #123: the exact decimal spelling in the `name` every
 `CONSTANT` carries, and the binary64 value in `value`. Our own design.
 
 The corpus at `f11cfd53` is the evidence
 for the concrete syntax the text leaves open (literal spelling, precedence,
 whitespace). The grammar is written down in the crate's documentation as an
 EBNF, labelled "no specification governs this: our own design", and is
-recorded with report 9 and its errata entry. The two JavaCC files are read
+recorded with report 9 and its `errata` issues, #107 and #109. The two JavaCC files are read
 as prior art only.
 
 Operator precedence and associativity follow the order the GDL1 JavaCC
@@ -523,7 +520,7 @@ bind to a concept "in one or several external reference terminologies",
 to multiple concepts, and to ref-sets. `OPERATOR_KIND` defines `IS_A` only
 as the "Subsumption operator" (§5.3.2.5). Nothing says how a binding
 becomes a terminology query, which bindings apply to a value, or what a
-value in another terminology gives (errata entry ERR-GDL2-016). The rules
+value in another terminology gives (errata issue #47). The rules
 below are FerroTASK's own design. The deployment's FHIR terminology server
 answers every query through the FHIR R4 terminology module, with no code
 system embedded (the family's terminology rule).
@@ -605,7 +602,7 @@ reads its predicate as "the diagnosis is gt0105". A plain `DV_TEXT` with no
 `defining_code` names no concept, and an absent element names nothing, so
 neither can be subsumed by a binding. Free text can still name the bound
 concept, so neither can be shown outside it either. GDL2 does not say this
-outright (errata entry ERR-GDL2-016). FerroTASK makes no terminology call
+outright (errata issue #47). FerroTASK makes no terminology call
 for such an element, and `is_a` and `!is_a` answer alike:
 
 - in a data-binding predicate, the entry is dropped (below);
@@ -723,12 +720,12 @@ does not make them:
   before it left. When its `when` holds, its `then` statements run in
   declaration order. A rule with no `when` fires: `RULE.when` is 0..1, and
   the GDL2 §2.3 rule `gt0026` has none and must run to set its total
-  (errata entry ERR-GDL2-014). A single pass is the GDL2 interpreter's model
+  (errata issue #48). A single pass is the GDL2 interpreter's model
   and makes the trace a list a reader can follow.
 - **`use_template` in `then`.** GDL2 §4.3.3 and §4.4 place
   `use_template($gtNNNN)` in a `then`, while `RULE.then` is a list of
   `ASSIGNMENT` and `STATEMENT` has no other subtype that could hold it
-  (§5.2.2.3, §5.3.2; errata entry ERR-GDL2-012). FerroTASK follows §4.4:
+  (§5.2.2.3, §5.3.2; errata issue #48). FerroTASK follows §4.4:
   the call is a `then` statement that marks the named output template for
   rendering at output collection (6.1 step 5), checked at load (6.8).
 - **No re-firing.** A rule never fires twice in the same evaluation, and a
@@ -750,7 +747,7 @@ that has not opted into the dialect below.
 A `then` statement, and a `default_actions` one, assigns an `OUTPUT`-bound
 variable or an internal variable. §5.2.2.3 admits only the first ("an
 assignment to an 'output' type variable"), and §4.3.5 lets local variables
-be used "within assertions and assignments" (errata entry ERR-GDL2-010).
+be used "within assertions and assignments" (errata issue #136).
 FerroTASK takes both, so a calculation can keep an intermediate value. An
 assignment to an `INPUT`-bound variable is refused at load with
 `ThenAssignsInput`, naming the rule, the statement, the variable and its
@@ -819,7 +816,7 @@ absent input is never defaulted to a value (the never-list of section 10).
 A false assertion likewise means a rule that does not fire or a guideline
 that does not apply, as `RULE.when` (§5.2.2.3) and §4.3.2 say, and never an
 exception, although `ASSERTION` (§5.3.2) says a false one "generates an
-exception at runtime" (errata entry ERR-GDL2-013).
+exception at runtime" (errata issue #48).
 
 **An unknown value.** A bound variable that section 5.4 makes unknown, and
 every value computed from it, carries unknown through the rest of the
@@ -857,7 +854,7 @@ Quantities in different units compare by UCUM conversion (section 6.6).
 **Aggregates over no entries.** GDL2 defines `count` as "Count of
 instances of an element" and `sum` as "Total sum of N element values"
 (§5.3.2.7) and says nothing of a binding that selected no entry after
-its predicates (errata entry ERR-GDL2-017). FerroTASK decides:
+its predicates (errata issue #48). FerroTASK decides:
 
 - `count` gives 0 and `sum` gives 0, the empty sum. An empty `sum` over a
   `DV_QUANTITY` element gives 0 in the binding's declared unit, or unknown
@@ -917,7 +914,7 @@ The functions GDL2 §5.3.2.7 defines follow its text:
   unknown.
 
 **Quantities in different units.** GDL2 does not say how two `DV_QUANTITY`
-values in different units compare (errata entry ERR-GDL2-008).
+values in different units compare (errata issue #129).
 **Decision:** a comparison converts by UCUM through the family's
 implementation, the `ucum` module of FerroBRIDGE's published
 `ferrobridge-fhirpath` crate, which reads the vendored UCUM 2.2 essence
@@ -994,7 +991,7 @@ a new decision.
 
 A misspelt or misnamed attribute is no dialect. The §5.2.2.4 table names the
 data binding's element map `bindings` while every example and every corpus
-file writes `elements`, upstream report 10; ERR-GDL2-002 patches the table,
+file writes `elements`, upstream report 10; #108 patches the table,
 so `elements` is the one name, and a data binding carrying `bindings` is
 refused at load as an unknown member (4.3, #124).
 
@@ -2860,8 +2857,7 @@ ships, on a CDR with a minimum, every background read answers `401`:
 
 Our own design.
 
-This identification of the user is our own design, recorded in the
-implementation profile, and the EHDS Art 8 argument of this section rests
+This identification of the user is our own design, and the EHDS Art 8 argument of this section rests
 on it. The restriction mechanisms are Member State rules (Art 8, fourth
 paragraph), so this design is checked per jurisdiction (owner call OC3).
 
@@ -3206,47 +3202,53 @@ the engine's injected clock (6.6). Our own design.
 ### 14.1 Errata and patches
 
 The vendored corpora stay verbatim under `docs/specs/<corpus>/`, fetched and
-sha256-pinned as before (the vendored-inputs rule). **Decision:** FerroTASK
-records every defect, contradiction and silence it meets in a specification
-in one machine-readable file of its own, `docs/profile/errata.yaml`, written
-in FerroTASK's words with no copied specification text. Each entry carries:
+sha256-pinned as before (the vendored-inputs rule). **Decision (owner,
+2026-12-09):** the FerroTASK issues labelled `errata` are the one record of
+every defect, contradiction and silence FerroTASK meets in a specification,
+and of its decision on each. No errata or profile file is kept beside them,
+because a second record goes stale. Each `errata` issue holds, under an
+"Errata record" heading per point and in FerroTASK's words with no copied
+specification text:
 
-- an id (`ERR-TP-007`, `ERR-GDL2-018`);
-- the specification and its pin (section 3);
+- the corpus and its pin (section 3);
 - the section anchor;
 - the defect kind: `typo`, `missing`, `contradiction`, `silent` or
   `broken-link`;
-- a short description in FerroTASK's words;
+- the defect, described;
 - FerroTASK's behaviour at that point;
-- the ids of the tests that pin that behaviour;
-- the number of the `upstream-report` issue, where one is filed;
-- the path of its patch, for an entry that corrects text.
+- the tests that pin that behaviour, or the open issue they land with;
+- the implementing issue, where it is another issue;
+- the patch, for a point that corrects text.
 
-**Patches correct text; a silence stays an entry.** Where a specification is
+A defect in a published text is an `upstream-report` issue (section 21); a
+decision on a silence is recorded on the issue that implements it.
+
+**Patches correct text; a silence stays an issue.** Where a specification is
 wrong (a typo, a wrong attribute name, a broken include path), FerroTASK
 keeps a patch in its own repository, at
-`docs/specs/<corpus>/patches/<issue>-<slug>.patch`, named by the FerroTASK
-issue that records the defect, one defect per patch (the older patches keep
-their `NNNN-<slug>.patch` names). Each
-is a unified diff with zero context (`-U0`), so it carries only the lines it
-changes. Each starts with a header naming the FerroTASK issue (an older
-patch also names its errata id), and an attribution line: the text is © openEHR Foundation under
-CC BY-ND 3.0, and the patch is a FerroTASK correction, not an openEHR
-publication. Where a specification is silent, there is nothing to correct,
-and the errata entry stands alone with no patch.
+`docs/specs/<corpus>/patches/<issue>-<slug>.patch`, named by the `errata`
+issue that records the defect, one defect per patch; no other name is
+accepted. Each is a unified diff with zero context (`-U0`), so it carries
+only the lines it changes. Each starts with a header naming that issue
+(`Issue: #<issue>`), and an attribution line: the text is © openEHR
+Foundation under CC BY-ND 3.0, and the patch is a FerroTASK correction, not
+an openEHR publication. Where a specification is silent, there is nothing to
+correct, and the issue stands alone with no patch.
 
 **One name, never an alias.** Once a patch corrects a name, FerroTASK reads
 and writes the corrected name only and refuses the published misspelling as
 an unknown member. No alias, dual reading or rename layer is kept around a
 specification mistake (owner decision of 2026-12-09, the family rule that
-keeps no legacy support). A naming mistake is a `typo` entry with
-`corrects_text: true`. FerroTASK does not send
+keeps no legacy support). A naming mistake is a `typo` with a patch.
+FerroTASK does not send
 these patches upstream for now; the `upstream-report` issues stay the
 record.
 
 **Applying them.** `scripts/vendor/apply-patches.sh` applies a corpus's
-patches in order to a copy in an ignored build directory,
-`target/specs-patched/<corpus>/`. The patched text is never committed and
+patches in the order of their issue numbers to a copy in an ignored build
+directory,
+`target/specs-patched/<corpus>/`; a patch that needs another applied first
+says so in its header. The patched text is never committed and
 never put in a release artefact, image, crate or book. The model diff tests,
 the corpus runners and the grammar-derived tests read the patched tree;
 everything else reads the verbatim one.
@@ -3268,14 +3270,14 @@ stated here. FerroTASK keeps each patch to the fewest lines that fix its
 defect, and the owner revisits the format once the Task Planning licence
 decision is published (section 2.1, OC8).
 
-**How the code uses the errata.** The model diff tests of section 4.1 read
-the errata entries as declared, named exceptions. A difference between the
-class tables and the Rust model that no entry declares fails, and so does an
-entry that no longer matches a real difference. Engine code that applies an
-entry cites its id in a `// NOTE:`. The errata file is the source of the
-implementation profile (section 2.1), which is generated from it and from
-the design decisions of this document, so the profile and the tests never
-disagree. No specification governs this: our own design.
+**How the code uses the errata.** The model diff tests of section 4.1
+declare their exceptions in the test, each citing its `errata` issue. A
+difference between the class tables and the Rust model that no exception
+declares fails, and so does an exception that no longer matches a real
+difference. Engine code that applies a correction cites its issue in a
+`// NOTE: FerroTASK #<n>`. The issue list under the `errata` label is the
+implementation profile of section 2.1. No specification governs this: our
+own design.
 
 ## 15. Workspace layout
 
@@ -3305,7 +3307,6 @@ the testkit are not published. Our own design, the family's practice.
 | `app/ferrotask-console` | the operator console of section 12 | hand-written |
 | `tools/ferrotask-testkit` | the fixture CDR adapter, the fixture terminology adapter, the corpus runners, the clock sidecars, containers (PostgreSQL 19 and the reference CDR, each image by digest) behind an end-to-end gate | test support |
 | `docs/specs/` | the vendored corpora of section 14, and FerroTASK's own patches beside each (section 14.1) | vendored; patches hand-written |
-| `docs/profile/` | `errata.yaml` (section 14.1) and the implementation profile generated from it | hand-written source, generated profile |
 
 No FerroTASK crate is generated: the generated TP and GDL2 models come from
 FerroEHR's `openehr-proc` and `openehr-cds` (section 4.1). The engine core
@@ -3319,17 +3320,17 @@ takes are listed in section 24.
   exhaustively: every state and verb pair, allowed or refused. GDL2 evaluation
   is property-tested for determinism (the same inputs in any read order give
   the same trace).
-- **The model diff tests** of section 4.1, with the errata file of section
-  14.1 as their only exception table.
-- **The errata and patch guard**, `scripts/checks/errata.sh` in CI:
-  - every errata entry names at least one test id that exists;
-  - every open `upstream-report` issue on a specification has an errata
-    entry, and every entry with an issue number names an existing one;
-  - every patch has an errata entry and a test, and every entry that
-    corrects text has a patch;
+- **The model diff tests** of section 4.1, with the exceptions they declare,
+  each citing its `errata` issue (section 14.1), as their only exception
+  table.
+- **The patch guard**, `scripts/checks/errata.sh` in CI:
+  - every patch file name starts with the number of an existing FerroTASK
+    issue labelled `errata`, and its header names that same issue;
+  - every patch is zero-context;
+  - every `upstream-report` issue carries the `errata` label;
   - each patch applies cleanly to the pinned verbatim text. A patch that no
-    longer applies, or is already present (it reverse-applies), fails with
-    "drop or rebase this patch", so an upstream fix is noticed.
+    longer applies, or is already present, fails with "drop or rebase this
+    patch", so an upstream fix is noticed.
 - **The GDL2 load refusals** each have an asserted negative test:
   - a `when` that reads a non-input variable, and a `then` or
     `default_actions` statement that assigns an input variable, with the
@@ -3616,8 +3617,7 @@ flowchart LR
 - **v0.0.1, the foundation.** The working discipline, the CI tier without
   Rust and the README (in flight), and this record. Then the Cargo workspace
   with every lint, the vendor scripts and `PROVENANCE.md` files with their
-  `docs/VERSIONS.md` rows, and the errata file with its guard (section
-  14.1). Then the store's first migrations with verified TLS, the server
+  `docs/VERSIONS.md` rows, and the patch guard (section 14.1). Then the store's first migrations with verified TLS, the server
   shape on the `ferrohealth-*` crates (`serve`, `config check`,
   `healthcheck`), the testkit skeleton, and the release lane (Dockerfile,
   compose, release workflows, the CRA documents).
@@ -3662,8 +3662,8 @@ flowchart LR
 | Decision | Choice | Ground | Rejected |
 |---|---|---|---|
 | TP text | PROC Release-1.7.0 at `4b367a8`, quoted RETIRED, development PAUSED | last released text; content equals 1.6.0 and development (2.1) | the development snapshot `6e4559b`; not implementing TP |
-| TP licence change | watched; no fork now; the implementation profile answers the text's gaps; the pin moves to a republished version; OC8 after the outcome | the public record: the openEHR member consultation of 2026-10-26 recommending CC0 for Task Planning, the PAUSED state in the openEHR change process, the CC BY-ND 3.0 licence on the published text, and no outcome published on 2026-12-09 (2.1) | taking a fork now; a modified copy of the text |
-| TP and GDL2 models | generated by FerroEHR's `openehr-codegen` from FerroHEALTH-authored, unofficial P_BMM schemas into `openehr-proc` and `openehr-cds`; a diff test against the patched class tables with the errata as exceptions | owner decision 2026-12-09; no official BMM in ITS-BMM at `1c678406`; the family generates every openEHR model (4.1) | hand-written models; the archie PROC BMM; an XMI reader |
+| TP licence change | watched; no fork now; the `errata` issues answer the text's gaps; the pin moves to a republished version; OC8 after the outcome | the public record: the openEHR member consultation of 2026-10-26 recommending CC0 for Task Planning, the PAUSED state in the openEHR change process, the CC BY-ND 3.0 licence on the published text, and no outcome published on 2026-12-09 (2.1) | taking a fork now; a modified copy of the text |
+| TP and GDL2 models | generated by FerroEHR's `openehr-codegen` from FerroHEALTH-authored, unofficial P_BMM schemas into `openehr-proc` and `openehr-cds`; a diff test against the patched class tables with exceptions citing their `errata` issues | owner decision 2026-12-09; no official BMM in ITS-BMM at `1c678406`; the family generates every openEHR model (4.1) | hand-written models; the archie PROC BMM; an XMI reader |
 | RM | the published `openehr-*` crates, RM 1.1.0 | family rule; RM 1.1.0 is released (4.2) | a local RM model |
 | TP serialisation | canonical JSON applied to the TP classes | no specification defines one: our own design (4.3) | an invented format |
 | TP conditions | EL through `openehr-lang`'s parser and FerroTASK's `ElBuilder`; the missing pieces are FerroEHR features | TP §5.2 names EL; the family reuse rule (5.1, 24) | BEL; an ANTLR runtime; a `ferrotask-el` crate |
@@ -3697,7 +3697,7 @@ flowchart LR
 | Automation | owner decision 9; A2b exactly the action classes `score` and `worklist_priority` (FerroTASK's own worklist ordering on declared (plan, task definition) targets, stored in its own table, never written to the CDR); every bound input present for any A2b output; a stored priority applied at read time only while its grant, artefact, switch and the CDR's declaration allow; a reset or contest pins the item until a clinician clears it; classified by an action class declared at upload and confirmed by the approver, RM class and trigger, failing closed; the Art 22(3) hooks of override, point of view and contest; A2b enabled only with the controller's recorded basis and the reference to its Art 35 assessment; checked at load, run time and commit | GDPR Art 22(2), 22(4), 35(3); MDR Rules 11 and 22; TP "always advisory" (10) | configuration flags without engine checks; classification by RM class alone |
 | `ADMIN_ENTRY` artefact reference | `LOCATABLE.feeder_audit` | RM 1.1.0 has `guideline_id` on `CARE_ENTRY` only: our own design (9.4) | `links`; `other_participations` |
 | `wait = False` | accepted on any dispatchable task; completes in TP history only, commits nothing clinical | TP §6.5, §6.9.5 (7.3) | refusing spec-valid artefacts |
-| Errata and patches | `docs/profile/errata.yaml` in FerroTASK's words, the diff tests' exception table and the profile's source; `-U0` patches with attribution under `docs/specs/<corpus>/patches/`, applied only to an ignored build copy | CC BY-ND 3.0 allows no shared adaptation: our own design, revisited after the licence decision (14.1) | editing the vendored copy; publishing a patched text |
+| Errata and patches | the FerroTASK issues labelled `errata`, in FerroTASK's words, as the one record and the implementation profile, with no errata or profile file; `-U0` patches with attribution under `docs/specs/<corpus>/patches/<issue>-<slug>.patch`, applied only to an ignored build copy | CC BY-ND 3.0 allows no shared adaptation: our own design, revisited after the licence decision (14.1) | editing the vendored copy; publishing a patched text |
 | API | own REST API plus CDS Hooks 2.0.1 with Feedback | no openEHR API exists (11) | FHIR `PlanDefinition/$apply` in FerroTASK |
 | CDS Hooks answers | `200` with an empty card list only for a completed evaluation with nothing fired; `503` with or without `Retry-After`, `401`, `403` or `500` for every failure, logged, a CDR `401` or `403` answered `403`; no `412`, since FerroTASK reads no FHIR; no `systemActions`; p99 400 ms at the service with the exchanged token cached in memory | CDS Hooks 2.0.1 (empty cards, 4xx and 5xx, "on the order of 500 ms"); `reliability.md` (11.2) | empty cards on failure; `systemActions` for A1 |
 | Art 8 | every user-facing CDR read on a token issued for the user; background reads under FerroTASK's service identity, which must be bound by every restriction on the EHR whoever it names; A2b unavailable until the CDR declares that (FerroEHR #7365), read once the CDR is reached and re-checked periodically; worklist items re-checked under the user's token at list time; an A2b output only with every bound input present; a CDR `404` for the EHR read as absent inputs | EHDS Art 8; FerroEHR `access_eval/directive.rs` binds a system caller by unscoped restrictions only (11.3, 9.1) | a user-facing evaluation under the service identity; a `404` as a `500`; A2b on a CDR that lets scoped restrictions pass a system caller |
@@ -3753,7 +3753,7 @@ Each becomes a tracker issue, settled by the work of its milestone.
 
 Each is an `upstream-report` issue on FerroTASK's tracker with what the
 specification says, what FerroTASK does and the resolution an upstream would
-need, and each has an errata entry (section 14.1), with a patch where the
+need, and each carries the `errata` label (section 14.1), with a patch where the
 text is wrong. By owner decision of 2026-12-09 nothing goes upstream for
 now: the reports and the patches stay in this repository, and the issue is
 the record. Every report has a milestoned implementation issue carrying

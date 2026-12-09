@@ -5,7 +5,7 @@
 //!
 //! GDL2 names `is_a` the subsumption operator (§5.3.2.5) and lets a
 //! `term_bindings` entry name terms, concepts or ref-sets (§5.4.2), and says
-//! nothing of how a binding becomes a query (errata entry ERR-GDL2-016). The
+//! nothing of how a binding becomes a query (errata issue #47). The
 //! rules here are FerroTASK's own design (`docs/architecture.md` section
 //! 5.4):
 //!
