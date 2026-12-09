@@ -3,7 +3,7 @@
 
 ---
 name: ferrotask-owner-decisions
-description: FerroTASK is a generic engine with no clinical content, contains no AI, self-hostable or Cadasto-hosted, BUSL-1.1 (owner 2026-12-09)
+description: FerroTASK owner decisions 1 to 11 of 2026-12-09 plus the reuse, fork and review rules: generic engine, no AI, hosting, licence, examples, console without patient data, the full automation policy, spec defects implemented properly, no consultation reply, no fork before the TP licence outcome, architecture review per milestone, reuse family crates
 metadata:
   type: project
 ---
@@ -13,10 +13,25 @@ Owner, 2026-12-09, on the FerroTASK regulatory study:
 - **No AI.** FerroTASK contains no AI; rules are authored by people and executed deterministically, so the AI Act is out of scope (Recital 12).
 - **Hosting** works as for every family product: customers self-host, and Cadasto may host it.
 - **Licence** is BUSL-1.1, like the rest of the family.
-- Still open, to be researched for the best design: whether the viewer shows or edits priority-category data (EHDS EHR-system status), and whether anything may commit care-changing results without a clinician.
 
 **How to apply:** design FerroTASK and word its docs to these points; never add shipped clinical content or a medical claim without the owner. Related: [[product-scope]].
 
 **Examples (owner, 2026-12-09):** FerroTASK ships example task plans and guidelines for development, testing and demos only, never for production or real-world clinical use. Each example is marked that way in its file and in the docs. Prefer borrowing them, vendored verbatim with a PROVENANCE.md each, from openly licensed sources: openEHR/gdl-guideline-models (Apache-2.0), the openEHR specification examples (keep their CC licence, never modify CC BY-ND text) and the openEHR Task Planning example archetypes (use only once their licence is confirmed).
 
-**Viewer and automation (owner, 2026-12-09):** the viewer is an operator console with no patient data; clinicians see results in their own EHR through CDS Hooks cards and a worklist API, with an explanation endpoint by reference. The full automation policy ships from the start ("we should not lower the scope"): proposals and logistics on by default, unattended score commits and reprioritisation implemented but off by default behind a per-artefact grant from a non-author clinical approver plus a deployment switch, and the never-allowed list (unattended orders and the like) refused in the engine.
+**Viewer (owner, 2026-12-09, decision 8):** the viewer is an operator console with no patient data; clinicians see results in their own EHR through CDS Hooks cards and a worklist API, with an explanation endpoint by reference. This settles the EHDS question the study left open (`docs/architecture.md` section 12).
+
+**Automation (owner, 2026-12-09, decision 9):** build the full product from the start ("we should not lower the scope"). The complete automation policy ships in the first releases, enforced in the engine by openEHR entry type and trigger (`docs/architecture.md` section 10):
+- A0 bookkeeping, A1 logistics and A2a proposals are on by default.
+- A2b (an unattended commit of a derived score or classification, reprioritising or cancelling tasks from patient values, value-driven branching that removes tasks) is implemented and shipped, off by default. It runs only with a per-artefact grant tied to the content hash, from a clinical approver who is not the author, plus the deployment-wide switch `[automation] unattended_clinical = true`, and every use is recorded.
+- The never-allowed list is refused in the engine whatever the configuration: unattended orders, cancellations, discharges and dose changes; commits under another identity or an anonymous or shared account; completion by timeout; overwriting, amending or deleting a human-authored entry; pre-approved grants; hiding an output from the explanation or defaulting a missing input.
+- Ground: GDPR Art 22(4), MDR Rules 11 and 22, and the TP text ("tasks posted to be done by the system are always advisory").
+
+**Spec defects are implemented properly (owner, 2026-12-09, decision 10):** every upstream report and every spec gap gets a paired, milestoned implementation issue in the milestone that builds that part, stating FerroTASK's own, cited behaviour, where the implementation profile records it, and the tests that pin it (corpus cases included). The product never waits on an upstream fix; the `upstream-report` issue stays open, unmilestoned, until the upstream changes.
+
+**No reply to the openEHR licensing consultation (owner, 2026-12-09, decision 11).** Never plan or draft one.
+
+**No fork before the Task Planning licence outcome (owner and orchestrator, 2026-12-09):** the openEHR Licensing Changes Policy v1.0 (approved 2026-07-08, on the openEHR member SharePoint; cite it by name, no link, no quote) covers PAUSED specifications only, so Task Planning is in scope and GDL2 (STABLE) is not. The SEC recommends a licence to the CIC Board, members get 30 days to object or propose another, the Chair and CEO review, the Foundation Board ratifies. The outcomes: CC BY-SA (forkable, never taken back as ND), CC BY or CC0 (forkable, openEHR may take a fork back as ND), or ceasing publication with the IP transferred, possibly to one author. Copies published under ND stay ND; only an explicit republication carries the new licence and leaves openEHR's work. FerroTASK pins PROC 1.7.0 under ND, moves its pin to a republished version if one appears (issue #43), and takes no fork now. Until the outcome the FerroTASK implementation profile (issue #42) is the answer to the text's gaps: FerroTASK's own text about the specifications, never a modified copy. OC8 is decided by the owner after the outcome (`docs/architecture.md` section 2.1).
+
+**Architecture review gate (owner and orchestrator, 2026-12-09):** before a milestone's first implementation issue starts, an independent reviewer checks `docs/architecture.md` against the primary specifications and laws for the parts that milestone builds, and the findings are fixed in the record first. Each milestone from v0.0.2 on has one "Architecture review for vX.Y.Z" issue that blocks its other issues (`.claude/rules/issue-workflow.md` § Architecture review).
+
+**Reuse the family crates, never duplicate them (owner, 2026-12-09):** FerroTASK takes the `openehr-*` crates of FerroEHR, the `ferrohealth-*` crates of FerroSYS, FerroSMART and FerroUI, `ehds-logging` and `ihe-atna` of FerroAUDIT, and `fhir-types` and `ferrobridge-term` of FerroBRIDGE (`docs/architecture.md` section 24). Where a family crate is close to a need but lacks a piece, the piece is an upstream change in that crate, filed in its active milestone, never a FerroTASK copy: the Expression Language comes from `openehr-lang`, with its entry point, grammar re-pin, decision tables, type checker and evaluator filed as FerroEHR #7354 to #7358.
