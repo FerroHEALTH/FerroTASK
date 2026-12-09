@@ -621,8 +621,9 @@ entries:
       becomes a code system, whether is_a against a ref-set or a query
       means subsumption or membership, how several codes or terminologies
       combine, what a value coded in a terminology the gt-code does not
-      bind gives, what a value under an unmapped terminology id gives, or
-      where an is_a in a data-binding predicate is evaluated.
+      bind gives, what a value under an unmapped terminology id gives,
+      what an uncoded text value or an absent element gives, or where an
+      is_a in a data-binding predicate is evaluated.
     behaviour: >-
       A configured, versioned mapping turns each terminology id into a FHIR
       system URI, and an unmapped binding id that an is_a reaches is
@@ -637,9 +638,13 @@ entries:
       test true. A value in another terminology gives unknown, never false
       and never an error. A CDR value under an unmapped terminology id gives
       unknown too, counted in a metric and named with its id in the
-      decision record. An is_a predicate of a data binding is never
-      compiled into AQL: the engine tests each entry the AQL read, keeps it
-      when true, drops it when false, makes the bound variable unknown for
+      decision record. An is_a on a text value with no defining code, or on
+      an absent element, is false with no terminology call, since it names
+      no concept a binding could subsume; each case is counted in a metric
+      and named in the decision record. An is_a predicate of a data
+      binding is never compiled into AQL: the engine tests each entry the AQL read, keeps it
+      when true, drops it when false (an uncoded or absent element
+      included), makes the bound variable unknown for
       the evaluation when unknown, and fails the evaluation with a typed
       error when a call fails.
     tests: ["pending:#47"]

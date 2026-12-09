@@ -592,8 +592,21 @@ through `ConceptMap/$translate` is a stated option a deployment may turn on
 (`[terminology] translate`); it is off by default, and FerroTASK does not
 translate unless it is configured.
 
+**An uncoded or absent tested element.** GDL2 reads `is_a` over coded
+terms: it is the "Subsumption operator" (§5.3.2.5), a binding ties a term
+to concepts of external terminologies (§3.3, §5.4.2), and the §2 example
+reads its predicate as "the diagnosis is gt0105". A plain `DV_TEXT` with no
+`defining_code` names no concept, and an absent element names nothing, so
+neither can be subsumed by a binding. GDL2 does not say this outright
+(errata entry ERR-GDL2-016). FerroTASK's `is_a` on such an element is false
+with no terminology call, and `!is_a` is true. The evaluation counts each
+case in the uncoded `is_a` metric of section 25.7, labelled by artefact and
+binding, and the decision record names the entry and whether its element
+was uncoded or absent.
+
 **`is_a` in a data-binding predicate.** A data binding's `predicates` may
-test an element with `is_a`. The corpus writes 43 such predicates, such as
+test an element with `is_a`. The corpus writes 21 such predicates, in 9
+guidelines, such as
 `.../items[at0024] is_a local::gt0052|Creatinine code|` in
 `CKID_U25_EGFR.v0.1.0`, which selects the creatinine analyte entry. An
 `is_a` predicate is never compiled into AQL (9.2). The binding's AQL fetches
@@ -601,7 +614,11 @@ the candidate entries without it, and the engine then tests each entry
 through the calls above:
 
 - true keeps the entry;
-- false drops it;
+- false drops it. An entry whose tested element is uncoded or absent is
+  false (above), so it is not selected and never makes the variable
+  unknown. A free-text "Creatinine" entry is therefore dropped, but it is
+  named in the decision record and counted in the metric, so the operator
+  sees it and it is never lost silently;
 - unknown, from a value in another terminology or under an unmapped
   terminology id, keeps no entry as a match and makes the bound variable
   unknown (6.3) for this evaluation, `== null` and `!= null` of it
@@ -776,7 +793,8 @@ case under the dialect. The opt-in and its default are our own design.
 
 An element with no value read is **absent**. `== null` is true for an absent
 operand and false for a present one; `!= null` the reverse (the corpus uses
-both; GDL2 defines neither). Every other operator with an absent operand gives
+both; GDL2 defines neither). `is_a` and `!is_a` on an absent element follow
+section 5.4. Every other operator with an absent operand gives
 **unknown**. `&&`, `||` and `!` follow Kleene's three-valued logic (`false &&
 unknown` is false, `true || unknown` is true, `!unknown` is unknown). At a
 rule boundary or a pre-condition, unknown counts as not satisfied: the rule
@@ -786,6 +804,23 @@ A false assertion likewise means a rule that does not fire or a guideline
 that does not apply, as `RULE.when` (§5.2.2.3) and §4.3.2 say, and never an
 exception, although `ASSERTION` (§5.3.2) says a false one "generates an
 exception at runtime" (errata entry ERR-GDL2-013).
+
+**An unknown value.** A bound variable that section 5.4 makes unknown, and
+every value computed from it, carries unknown through the rest of the
+evaluation:
+
+- `count`, `sum`, `max` and `min` over a list with any unknown member give
+  unknown;
+- a function or arithmetic operator with an unknown operand gives unknown,
+  and so does a comparison on it;
+- `FOR_ALL` (6.6) takes an unknown entry under Kleene logic;
+- a `then` that assigns from an unknown expression assigns unknown;
+- an output whose value is unknown is never committed, applied or sent,
+  and the decision record names it and the binding that made it unknown;
+- an unknown input counts as not present for the check of section 10.3.
+
+GDL2 has no unknown value; this is FerroTASK's own design, the reading of
+6.3's three-valued logic carried through values.
 
 The trace says "not available" for an absent input and does not distinguish
 data the CDR does not hold from data the caller may not see, so an EHDS Art 8
@@ -1251,8 +1286,10 @@ No specification governs the store: our own design throughout, on PostgreSQL
 19 with every connection over TLS 1.3 with the server certificate verified
 (the family rule; no shipped configuration ever disables verification). The
 client is `sqlx` from the workspace's pinned set, with queries checked at
-build time. Schema changes are forward-only migrations the server applies at
-start under an advisory lock.
+build time. Schema changes are forward-only migrations. `ferrotask migrate`
+applies them under the schema owner's credential and an advisory lock, and
+`serve`, which never holds that credential, only checks through readiness
+that every migration of its build is applied.
 
 ### 8.1 What it holds
 
@@ -1280,7 +1317,7 @@ start under an advisory lock.
 | `halt` | the per-artefact and global halt switches of section 25.10, with who set them, when and why | append only; the current state is the latest row |
 | `safe_mode` | the safe mode of section 25.1: entered or lifted, the journal sequence of the entry that did it, for an entry the replay window (the store's `journal_head` and the sink's highest sequence when it was entered), who lifted it and when | append only; the current state is the latest row, and only a lift entry ends it |
 | `journal_head` | one row: the sequence number and hash of the newest journal entry the store has committed (8.5), and the store's cluster identity at that commit | updated in the same transaction as each control-plane change |
-| `journal_outbox` | one row per control-plane journal entry (8.5): the gap-free sequence number, the previous entry's hash, the cluster identity, the entry signed by the acting role, and when the publisher appended it to the sink | insert by the role making the change, in the change's own transaction; the published mark set only by a publisher: the server's, or the one a CLI runs before it exits (8.5) |
+| `journal_outbox` | one row per control-plane journal entry (8.5): the gap-free sequence number, the previous entry's hash, the cluster identity, the entry signed by the acting role, when the publisher appended it to the sink, and whether `journal resolve-fork` superseded it | insert by the role making the change, in the change's own transaction; the published mark set only by a publisher: the server's, or the one a CLI runs before it exits (8.5); the superseded mark set only by the signer's `journal resolve-fork` (8.5) |
 | `commit_point` | the intent and outcome of each engine commit (section 9.4), its state (`intent`, `committed`, `commit pending`, `held`, `discarded`) and, for a refusal, the CDR status, the typed refusal class and the request id, never the CDR's error body | sections 9.4 and 25.10 |
 | `worklist_item` | the worklist index of section 7.7: the item key (plan instance, task definition id), task path or decision record, role, state | rebuilt from runtime state, with each priority re-attached from `worklist_priority` |
 | `worklist_priority` | each `worklist_priority` value of section 10.1: the item key, the value (none for a reset or a contest), whether the row pins the item (section 10.2), the artefact hash, the decision record id, `computed_at` | append only, by the application role: a value only under an A2b grant, and a reset, a contest, a reviewer's outcome or a pin clear with or without one; the current value is the latest row per item key |
@@ -1423,7 +1460,7 @@ cannot do another's work:
 | Role | Runs as | Holds |
 |---|---|---|
 | application | `ferrotask serve` and `ferrotask keys rotate-lookup` | exactly: `SELECT` and `INSERT` on `artefact`, `template`, `compiled_program`, `approval`, `automation_grant`, `deployment`, `user_mapping`, `halt`, `safe_mode`, `history`, `subject_key` and `worklist_priority`; `UPDATE` of the index and lookup key id columns of `subject_key`, for a lookup-key rotation; `SELECT` and `UPDATE` on `journal_head` and `lookup_key`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published mark; `EXECUTE` on `pg_control_system()`; `SELECT`, `INSERT` and `UPDATE` on `plan_instance`, `task_state`, `commit_point` and `feed_position`; `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `timer`, `subscription` and `worklist_item`; `SELECT`, `INSERT` and `DELETE` on `erase_event_pending`; `SELECT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; `INSERT` on `erasure_request`; nothing on `erasure_candidate`; the key-encryption key, the lookup keys, the digest keys of section 8.4, the user-assertion key of section 11.3 and the application journal key; append and read access to the published-head sink, and no delete |
-| signer | `ferrotask anchor sign` (a scheduled job), `ferrotask restore-anchor` and `restore-anchor --lost-instances` | the anchor signing key, outside the store; `SELECT` on `history`; `SELECT` and `INSERT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; `SELECT` and `INSERT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published mark; `EXECUTE` on `pg_control_system()`; the signer journal key; append and read access to the published-head sink, and no delete; nothing else |
+| signer | `ferrotask anchor sign` (a scheduled job), `ferrotask restore-anchor`, `restore-anchor --lost-instances` and `journal resolve-fork` | the anchor signing key, outside the store; `SELECT` on `history`; `SELECT` and `INSERT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; `SELECT` and `INSERT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published and superseded marks; `EXECUTE` on `pg_control_system()`; the signer journal key; append and read access to the published-head sink, and no delete; nothing else |
 | retention | `ferrotask retention run`, a scheduled job | `SELECT` on `history_anchor`; `SELECT` and `DELETE` on `history` under the row-level policy below; no key and no `INSERT` on any anchor table |
 | privacy | `ferrotask erasure run` (`--ehr <id>` and `--pending`), `erasure reconcile`, `erasure confirm`, `erasure dismiss` and `erasure replay`, run by the customer's privacy role | exactly: `SELECT` on `subject_key`, `plan_instance` and `history`; `DELETE` on `subject_key`; `UPDATE` of the state column of `plan_instance`, to abandon instances; `DELETE` on `task_state`, `timer`, `commit_point`, `subscription`, `worklist_item` and `worklist_priority`, each limited by a row-level policy to the instances of the subject being erased; `SELECT`, `INSERT` and `DELETE` on `erasure_request`; `SELECT`, `INSERT` and `UPDATE` of the decision on `erasure_candidate`; `INSERT` on `history`; `SELECT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published mark; `EXECUTE` on `pg_control_system()`; the lookup keys; the key-encryption key, used only by `erasure reconcile`; the privacy journal key; append and read access to the published-head sink, and no delete; and its own CDR client credentials holding only the CDR's existence-check scope |
 
@@ -1435,7 +1472,8 @@ against them. The application, privacy and signer roles read and update
 check below; none reads another role's tables for it. Each reads the
 outbox, sets its published mark and appends to the sink because each runs
 the publisher below. The signer inserts
-into `safe_mode` because a restore epoch enters safe mode (below). The retention role reads `history_anchor` because its delete
+into `safe_mode` because a restore epoch and a fork record enter safe mode
+(below), and sets the superseded mark because it resolves a fork. The retention role reads `history_anchor` because its delete
 policy tests each row against an anchor.
 
 **Segments and signed anchors.** History is deleted in whole segments only.
@@ -1490,7 +1528,7 @@ journal key of the role allowed to make it:
 |---|---|
 | application | each artefact upload, with its canonical bytes and the hashes of the OPTs it compiled against; each approval and retirement; each grant enabled or withdrawn; each halt and its release, the global halt included; safe mode entered and its lift; each `deployment` change; each `user_mapping` proposal and approval; each erasure request from a CDR `erase` event; each `worklist_priority` reset, pin clear, contest and reviewer's outcome, and each reviewer's outcome on a contested score |
 | privacy | each privacy-role erasure request; each confirmation and dismissal of a candidate; the completion of `erasure replay` |
-| signer | each restore epoch, which enters safe mode when it is not yet set, and its lost-instance record (below) |
+| signer | each restore epoch, which enters safe mode when it is not yet set, and its lost-instance record (below); each fork record of `journal resolve-fork` (below) |
 
 The three journal keys are Ed25519 keys distinct from each other and from
 the anchor key. A replay refuses an entry signed under any other role's
@@ -1527,11 +1565,10 @@ row's own sequence:
 
 - no entry at that sequence: the normal case. The publisher appends the
   row when the sink's entry one sequence below has the hash the row names
-  as its previous, and enters safe mode when it does not;
+  as its previous; when it does not, the row is a fork (below);
 - the same entry: an earlier publish ended before its mark, or a restore
   lost the mark, so the publisher marks the row and appends nothing;
-- a different entry at that sequence: a fork, and the replica enters safe
-  mode (below).
+- a different entry at that sequence: a fork (below).
 
 A store restored to a point between a commit and its mark, or a standby
 that lags by the mark, therefore holds rows the sink already has; the
@@ -1543,9 +1580,9 @@ change (section 25.1) is applied under its original sequence and its row
 written already marked; it never writes a new journal entry, so the sink
 holds each change once.
 
-Every CLI that writes a control-plane change (`restore-anchor` and
-`restore-anchor --lost-instances`, the erasure commands and `keys
-rotate-lookup`) commits its entry through the outbox and runs the
+Every CLI that writes a control-plane change (`restore-anchor`,
+`restore-anchor --lost-instances` and `journal resolve-fork`, the erasure
+commands and `keys rotate-lookup`) commits its entry through the outbox and runs the
 publisher before it exits, under the same sink lock. In sequence order that
 publishes every unpublished row up to its own, other roles' rows included,
 each already signed, so the loss bound holds while no server runs. While
@@ -1563,6 +1600,34 @@ transaction. The unpublished backlog therefore stays within one interval
 plus the halts made during the outage. No entry reaches the sink without
 its store commit, so the journal has no orphan and needs no void. Our own
 design.
+
+**A journal fork.** At a fork the replica enters safe mode (below), and
+the publisher stops at the forked row, so no later row publishes. A fork
+is never resolved automatically. It comes from a second writer, such as an
+old primary left unfenced after a failover (section 25.1), or from a
+compromised appender. After a human review of the store's rows and the
+sink's entries from the fork point, the signer role runs `ferrotask
+journal resolve-fork`:
+
+- the signed out-of-store sink is authoritative. The command writes a
+  `safe_mode` row whose replay window runs from the entry below the fork
+  point to the sink's highest, so the server replays the sink's entries
+  that the store lacks as step 2 of section 25.1 does, and `journal_head`
+  takes the sink's highest entry;
+- the store's forked row and every later unpublished row are marked
+  superseded, each logged with its sequence, role and entry type. A row
+  of a control-plane table that names a superseded entry no longer takes
+  effect;
+- the command signs a fork record under the signer journal key, listing
+  every superseded entry, and publishes it to the sink, allocated above
+  the sink's highest. A superseded entry that entered safe mode is not
+  needed: the fork record enters safe mode when the sink does not yet
+  record it, as a restore epoch does.
+
+The operator re-applies through the normal API any superseded change that
+is still wanted, and the privacy role makes a superseded erasure request
+again before the lift, as the restore report lists it. The publisher then
+resumes, and the lift can be published. Our own design.
 
 **The check.** At every start, on every scheduler tick, and in the
 transaction of every acting request (an evaluation, a timer claim, a
@@ -1622,7 +1687,14 @@ window. Its global halt holds wherever a halt was lost, A2b stays
 suspended, and the restore report states the window, from the newest
 published entry to the loss. A lost approval, grant, upload or mapping
 change is made again; a lost withdrawal or retirement is held by the
-global halt until the operator makes it again before the lift.
+global halt until the operator makes it again before the lift. A CDR
+`erase` event parked in `erase_event_pending` during a sink outage is in
+neither the sink nor the journal. With a CDR that serves a feed read from
+a named position (FerroEHR #7368), the restored `feed_position` lies below
+the event and the feed serves it again, so it is not lost. Without one, a
+store lost during a sink outage loses that event until a reconciliation or
+a privacy-role request finds the EHR again, so a production deployment
+needs a CDR with a positioned feed (section 25.1).
 
 **Restore epochs.** A point-in-time restore (section 25.1) brings back
 chains whose heads lie behind the last published checkpoint, and new rows
@@ -1854,8 +1926,8 @@ canonical printer with no string joining, and a stored query a deployment
 registers is parsed by the same crate before FerroTASK relies on its select
 clause. Predicates on paths compile into the `WHERE` clause; `max` and
 `min` predicates compile into `ORDER BY` with the tie-break of 6.4. An
-`is_a` predicate is never compiled into AQL: the query selects the coded
-element it tests, the engine tests each entry after the read (5.4), and
+`is_a` predicate is never compiled into AQL: the query selects the
+element it tests, coded or not, the engine tests each entry after the read (5.4), and
 `max` or `min` then picks among the entries the test kept. TP
 `QUERY_CALL`s use stored queries, which a deployment registers on the CDR
 through `PUT /definition/query/...`. Our own design (GDL2 §1.7 makes
@@ -2301,7 +2373,8 @@ controller. Our own design under GDPR Art 22(3).
   its last check, that it binds a system caller by every restriction
   (section 11.3).
 - **Every bound input present.** An A2b output is committed or applied only
-  when every input the artefact binds was read present in that evaluation.
+  when every input the artefact binds was read present, and none unknown
+  (6.3), in that evaluation.
   The check runs on the evaluation's inputs, before and apart from the
   rules. If any bound input is absent, for whatever reason (no data, a
   restriction, a `404`), nothing is committed and no priority is set. The
@@ -3012,6 +3085,15 @@ are not the class model's canonical JSON: they write `ontology` for
 reads them through its own mapping onto `openehr-cds`'s generated types
 (section 4.3), never through the generated codec.
 
+**The corpus runner's terminology mapping.** Ten corpus guidelines bind
+NPU, which the FHIR R4 registry does not name, and strict load refuses an
+`is_a` that reaches an unmapped id (5.4). The corpus runner therefore
+configures a test-only `[terminology] systems` mapping for NPU and any
+other id of the corpora that an `is_a` reaches and the shipped defaults do
+not name, with the URI its terminology server under test serves. That
+mapping lives in the testkit's conformance tree and is never a shipped
+default. FerroTASK's own design.
+
 **Expected outputs are judged, never trusted.** The `*.test.yml` format is a
 Cambio tooling convention defined in no openEHR specification, and its
 expected outputs were produced by Cambio's engine, which is closed. Each case
@@ -3115,7 +3197,7 @@ the testkit are not published. Our own design, the family's practice.
 | `crates/ferrotask-cdr` | the CDR port's ITS-REST adapter over `openehr-its` `rest-client`, the AQL compilation of bindings into `openehr-query` trees, composition building through `openehr-sdt`, the change-feed reader and the AQL poller, commit points with reconciliation | hand-written |
 | `crates/ferrotask-cds-hooks` | CDS Hooks 2.0.1 discovery, request, response, card and feedback types and the service surface | hand-written |
 | `crates/ferrotask-operator-api` | the operator documents as serde types, shared by the server and the console | hand-written |
-| `app/ferrotask-server` | the binary `ferrotask`: `serve`, `config check`, `healthcheck`, `artefact check`, `migrate`, and the separately credentialled jobs of section 8.5: `retention run` (retention role), `anchor sign`, `restore-anchor` and `restore-anchor --lost-instances` (signer role), and `erasure run --ehr <id>`, `erasure run --pending`, `erasure reconcile`, `erasure confirm`, `erasure dismiss` and `erasure replay` (privacy role); the REST API, CDS Hooks, the scheduler, the SMART resource server, the audit lane, on the family crates of section 24 | hand-written |
+| `app/ferrotask-server` | the binary `ferrotask`: `serve`, `config check`, `healthcheck`, `artefact check`, `migrate`, and the separately credentialled jobs of section 8.5: `retention run` (retention role), `anchor sign`, `restore-anchor`, `restore-anchor --lost-instances` and `journal resolve-fork` (signer role), and `erasure run --ehr <id>`, `erasure run --pending`, `erasure reconcile`, `erasure confirm`, `erasure dismiss` and `erasure replay` (privacy role); the REST API, CDS Hooks, the scheduler, the SMART resource server, the audit lane, on the family crates of section 24 | hand-written |
 | `app/ferrotask-console` | the operator console of section 12 | hand-written |
 | `tools/ferrotask-testkit` | the fixture CDR adapter, the corpus runners, the clock sidecars, containers (PostgreSQL 19 and the reference CDR, each image by digest) behind an end-to-end gate | test support |
 | `docs/specs/` | the vendored corpora of section 14, and FerroTASK's own patches beside each (section 14.1) | vendored; patches hand-written |
@@ -3174,8 +3256,16 @@ takes are listed in section 24.
   analyte is dropped, a LOINC-coded analyte entry makes the creatinine
   variable unknown, `== null` of it included, so the rule reading it does
   not fire and the decision record names the entry and LOINC, and a failed
-  `$subsumes` call fails the evaluation with a typed error. A `max` over
-  that binding picks among the kept entries only. A CDR value under a
+  `$subsumes` call fails the evaluation with a typed error. An analyte
+  entry whose `at0024` is a plain `DV_TEXT` "Creatinine" with no
+  `defining_code`, and one with no `at0024`, are each dropped with no
+  terminology call, leave the variable known, are named in the decision
+  record as uncoded or absent and are counted in the uncoded `is_a`
+  metric. A `max` over that binding picks among the kept entries only.
+  With an unknown member, `count`, `sum`, `max` and `min` give unknown,
+  arithmetic on unknown gives unknown, `FOR_ALL` takes it under Kleene
+  logic, and a `then` that assigns from it leaves an unknown output that
+  is never committed. A CDR value under a
   terminology id the mapping does not name gives unknown with no call, is
   counted in the metric per id and is named in the decision record.
   `SNOMED-CT`, `SNOMED CT` and `SNOMED_CT` all resolve to
@@ -3240,7 +3330,13 @@ takes are listed in section 24.
   store or the sink. A kill between a sink append and its published mark
   leads the next publisher to mark the row with no second append, and a
   publisher that finds another entry at the row's sequence enters safe
-  mode. A point-in-time restore to a point between a commit and its mark,
+  mode and publishes no later row. An unfenced old primary that publishes
+  up to 91 and then appends its own 92 after the promoted standby's
+  replica committed safe-mode entry 92 leaves a fork that no process
+  resolves by itself; after `journal resolve-fork` the sink's 92 is
+  replayed, the standby's 92 and every later unpublished row are marked
+  superseded and listed in the published fork record, the publisher
+  resumes, and the lift publishes and the deployment leaves safe mode. A point-in-time restore to a point between a commit and its mark,
   with later entries in the sink, enters safe mode; the publisher marks the
   restored rows the sink holds and appends the safe mode entry, the replay
   applies each later entry under its original sequence with no new journal
@@ -3248,7 +3344,9 @@ takes are listed in section 24.
   A CLI that writes a control-plane change with no server running publishes
   it before it exits. An `erase` event read while the sink cannot be
   written goes to `erase_event_pending`, the feed reader moves past it, and
-  its erasure request is journalled once the sink can be written. A start beside another replica's change in flight enters no safe
+  its erasure request is journalled once the sink can be written. A store
+  lost during that outage and restored below the event, on a CDR with a
+  positioned feed, reads the event again and erases the EHR. A start beside another replica's change in flight enters no safe
   mode. A store restored behind the sink replays every sink entry above
   its `journal_head`, and the restore report states the unpublished
   window. A snapshot restore that kept the cluster identity and left
@@ -3796,6 +3894,15 @@ backups, since a backup older than the erasure still holds the wrapped key
 when the sink took an entry after the restore point, behind the
 out-of-store sink of section 8.5.
 
+**Fencing, a deployment requirement.** On any failover the deployment
+fences the old primary before the standby is promoted, so the old primary
+commits nothing after the promotion (for example through the cluster
+manager's fencing, or by revoking its network or storage access).
+FerroTASK cannot see an unfenced old primary. Its commits after the
+promotion fork the journal (section 8.5), which keeps the deployment in
+safe mode until the signer resolves the fork as below. The deployment
+guide states this requirement. Our own design.
+
 **Safe mode.** The server runs the check of section 8.5 at every start,
 on every scheduler tick and in every acting request. When a replica finds
 a restore, it enters safe mode at once: it stops acting, and commits a
@@ -3885,11 +3992,22 @@ recorded:
    artefacts and the CDR entries that name them, and the operator decides
    whether to start a new instance.
 
+**A journal fork.** When the publisher reports a fork (section 8.5), no
+step resolves it by itself. A human reviews the store's rows and the
+sink's entries from the fork point, and the signer role then runs
+`ferrotask journal resolve-fork`. The sink stays authoritative: the
+command extends the replay window so step 2 replays the sink's entries the
+store lacks, marks the forked row and every later unpublished row
+superseded, logs them, and publishes a signed fork record listing them.
+The operator re-applies any superseded change still wanted through the
+normal API, and the privacy role makes each superseded erasure request
+again. The publisher then resumes, and the lift can be published.
+
 **Leaving safe mode.** The server writes a restore report: the epoch, the
 replayed journal entries and any it refused, the unpublished window whose
 changes are lost (section 8.5), the erasures run, the held
-commit points, the artefacts refused for a changed OPT and the lost
-instances. After reading it, the clinical approver or administrator
+commit points, the artefacts refused for a changed OPT, the lost
+instances and the entries a fork record superseded. After reading it, the clinical approver or administrator
 role lifts safe mode through the halt API (section 25.10). The lift is a
 journal entry that writes the lifted `safe_mode` row. It releases safe mode's global halt and the A2b suspension,
 while a halt the journal re-applied stays on until it is released on its
@@ -3903,8 +4021,13 @@ secret store, outside the backup (25.9).
 
 **Until the CDR serves a feed read from a named position** (FerroEHR
 #7368), step 3 reads no `erase` event of the lost window from the feed. The
-journal still holds every erasure request queued in the window, those from
-feed events included, so no erasure is lost. The restore re-runs the lost
+journal still holds every erasure request it queued in the window, those
+from feed events included. An `erase` event parked in
+`erase_event_pending` during a sink outage is not journalled, and the feed
+position has moved past it, so a store lost during that outage loses it
+until a reconciliation or a privacy-role request finds the EHR. A
+positioned feed replays such an event from the restored position, which is
+why a production deployment needs a CDR that serves one (FerroEHR #7368). The restore re-runs the lost
 window's subscriptions by the AQL poll over `commit_audit/time_committed`
 from the restore point. It finds lost instances by an AQL query for
 `ferrotask` `workflow_id`s committed in the window. A `410` from a CDR whose
@@ -3957,7 +4080,9 @@ Metrics and traces go out through `ferrohealth-telemetry` over
 OpenTelemetry: evaluation counts and latencies per artefact, timer lag,
 commit-point outcomes, CDR and terminology call latencies and errors,
 CDR values under a terminology id the mapping does not name, per id
-(section 5.4), and queue depths. The CDS Hooks latency is measured against its budget of p99
+(section 5.4), entries an `is_a` found uncoded or absent, per artefact and
+binding (section 5.4), unknown values an evaluation left uncommitted, per
+artefact (section 6.3), and queue depths. The CDS Hooks latency is measured against its budget of p99
 400 ms at the service (section 11.2). No metric label, span attribute or log line
 carries a clinical value, an EHR id or a token.
 
