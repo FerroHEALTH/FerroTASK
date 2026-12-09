@@ -397,9 +397,12 @@ entries:
     kind: contradiction
     corrects_text: false
     description: >-
-      723 of the 1149 corpus guidelines with a definition read a non-input
-      variable in a when, against the attribute definition, and both Cambio
-      engines evaluate those reads against values earlier rules assigned.
+      725 of the 1149 corpus guideline files with a definition read a
+      non-input variable in a when, against the attribute definition, and
+      both Cambio engines evaluate those reads against values earlier rules
+      assigned. Counted over the 1151 guideline files of the git tree at the
+      corpus pin, each blob of a case pair counted, a read being a gt-code
+      mention outside a label and outside a fired() argument.
     behaviour: >-
       The sequential dialect, a recorded tolerance read and never written:
       a when may read a variable that default_actions or an earlier rule in
@@ -416,8 +419,9 @@ entries:
     kind: silent
     corrects_text: false
     description: >-
-      The operator set has no fired operator, while 119 of the 1150 corpus
-      guidelines and both Cambio engines use it.
+      The operator set has no fired operator, while 120 of the 1151 corpus
+      guideline files of the git tree at the corpus pin, each blob of a case
+      pair counted, and both Cambio engines use it.
     behaviour: >-
       A recorded tolerance read and never written: fired is true when the
       named rule fired earlier in the same pass, and a reference to a later
@@ -433,9 +437,10 @@ entries:
     kind: silent
     corrects_text: false
     description: >-
-      263 corpus guidelines declare gdl_version 2.1, a version no
-      specification defines, whose only difference found is four metadata
-      keys.
+      264 of the 1151 corpus guideline files of the git tree at the corpus
+      pin, each blob of a case pair counted, declare gdl_version 2.1, a
+      version no specification defines, whose only difference found is four
+      metadata keys.
     behaviour: >-
       A recorded tolerance read and never written: under 2.1, exactly uuid,
       keywords, translatedKeywords and translatedDescriptions are read into
@@ -457,6 +462,122 @@ entries:
       through a family crate or the comparison refused as unknown.
     tests: ["pending:#129"]
     implemented_by: 129
+
+  - id: ERR-GDL2-009
+    specification: openEHR CDS
+    corpus: cds
+    pin: 99f5bb102e31d5ec76f041c9cac7930e21232d84
+    section: "GDL2 §5.3.2 the constant classes, against §4.3.3"
+    kind: missing
+    corrects_text: false
+    description: >-
+      The expression model defines no real constant, while the rule
+      examples divide and multiply by decimal literals, and 257 of the 1151
+      corpus guideline files of the git tree at the corpus pin, each blob of
+      a case pair counted, write a decimal literal outside a string, a
+      label, a code and a quantity constant.
+    behaviour: >-
+      The grammar accepts a decimal real literal, read as an exact decimal
+      and converted once at compile to the nearest binary64 value, ties to
+      even. FerroHEALTH's GDL2 schema adds a REAL_CONSTANT class for it,
+      holding the literal's spelling and its value.
+    tests: ["pending:#123"]
+    implemented_by: 123
+
+  - id: ERR-GDL2-010
+    specification: openEHR CDS
+    corpus: cds
+    pin: 99f5bb102e31d5ec76f041c9cac7930e21232d84
+    section: "GDL2 §5.2.2.3 RULE.then, against §4.3.5"
+    kind: contradiction
+    corrects_text: false
+    description: >-
+      The attribute definition limits every then action to an assignment to
+      an output variable, while the local variables section admits local
+      variables in assignments. Neither says whether an input variable may
+      be assigned, and 17 of the 1151 corpus guideline files of the git tree
+      at the corpus pin, each blob of a case pair counted, assign one in
+      then or default_actions.
+    behaviour: >-
+      A then or default_actions statement assigns an output or an internal
+      variable. An assignment to an input variable is refused at load with
+      ThenAssignsInput, except under the sequential dialect, which reads it
+      and never writes it. An internal variable is read in a later then
+      expression and never in a when.
+    tests: ["pending:#136"]
+    implemented_by: 136
+
+  - id: ERR-GDL2-011
+    specification: openEHR CDS
+    corpus: cds
+    pin: 99f5bb102e31d5ec76f041c9cac7930e21232d84
+    section: "GDL2 §5.2.2.4 DATA_BINDING.predicates, against §2.3"
+    kind: contradiction
+    corrects_text: false
+    description: >-
+      The attribute definition says predicates mention only gt-codes of
+      variables, while the overview example writes a predicate over an
+      archetype path, as 10 of the 1151 corpus guideline files of the git
+      tree at the corpus pin, each blob of a case pair counted, do beside
+      the max and min path forms.
+    behaviour: >-
+      A predicate may take an archetype path as an operand, and max(path)
+      and min(path); each compiles into the binding's AQL query.
+    tests: ["pending:#45"]
+    implemented_by: 45
+
+  - id: ERR-GDL2-012
+    specification: openEHR CDS
+    corpus: cds
+    pin: 99f5bb102e31d5ec76f041c9cac7930e21232d84
+    section: "GDL2 §4.3.3, §4.4, against §5.2.2.3 RULE.then and §5.3.2 STATEMENT"
+    kind: contradiction
+    corrects_text: false
+    description: >-
+      The rules and reporting sections place a use_template call in a then
+      list, while RULE.then is a list of assignments and STATEMENT has no
+      subtype that could hold the call.
+    behaviour: >-
+      A use_template call is a then statement that marks the named output
+      template for rendering at output collection, its target checked at
+      load.
+    tests: ["pending:#48"]
+    implemented_by: 48
+
+  - id: ERR-GDL2-013
+    specification: openEHR CDS
+    corpus: cds
+    pin: 99f5bb102e31d5ec76f041c9cac7930e21232d84
+    section: "GDL2 §5.3.2 ASSERTION, against §5.2.2.3 RULE.when and §4.3.2"
+    kind: contradiction
+    corrects_text: false
+    description: >-
+      The assertion class raises a runtime exception when its condition is
+      false, while a false when assertion means the rule does not fire and a
+      false pre-condition means the guideline does not apply.
+    behaviour: >-
+      A false or unknown assertion never raises: in a when the rule does not
+      fire, and in a pre-condition the guideline does not apply, both
+      recorded in the trace.
+    tests: ["pending:#48"]
+    implemented_by: 48
+
+  - id: ERR-GDL2-014
+    specification: openEHR CDS
+    corpus: cds
+    pin: 99f5bb102e31d5ec76f041c9cac7930e21232d84
+    section: "GDL2 §5.2.2.3 RULE.when, §2.3"
+    kind: silent
+    corrects_text: false
+    description: >-
+      The when list is optional and the overview example has a rule without
+      one, as 63 of the 1151 corpus guideline files of the git tree at the
+      corpus pin, each blob of a case pair counted, do, but the text does
+      not say whether such a rule fires.
+    behaviour: >-
+      A rule with no when fires, in its place in the priority order.
+    tests: ["pending:#48"]
+    implemented_by: 48
 
   - id: ERR-LIC-001
     specification: openEHR PROC
