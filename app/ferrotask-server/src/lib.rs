@@ -34,7 +34,7 @@ use ferrohealth_server::tls::{HealthcheckTls, TlsKeys};
 use ferrohealth_telemetry::section::TelemetrySection;
 use ferrohealth_telemetry::telemetry::Service;
 
-use crate::cli::{Cli, Command, KeysCommand};
+use crate::cli::{AnchorCommand, Cli, Command, KeysCommand};
 use crate::config::error::Error;
 use crate::config::{Config, Settings};
 
@@ -57,11 +57,11 @@ pub const HEALTHCHECK_TIMEOUT: Duration = Duration::from_secs(3);
 /// Returns the [`Failure`] of a configuration that does not resolve (exit
 /// 78, or exit 1 for `healthcheck`) and of a job that fails.
 pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
-    if let Command::Keys {
-        command: KeysCommand::JournalKey,
-    } = cli.command
-    {
-        return journal_key();
+    if let Command::Keys { command } = &cli.command {
+        return match command {
+            KeysCommand::JournalKey => make_key("FerroTASK application journal key"),
+            KeysCommand::AnchorKey => make_key("FerroTASK anchor key"),
+        };
     }
     let loaded = Config::load(&cli.config).and_then(|loaded| {
         loaded
@@ -71,7 +71,9 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
     });
     let (loaded, settings) = loaded.map_err(|error| match &cli.command {
         Command::Common(common) => common.refused(error),
-        Command::Migrate | Command::Keys { .. } => Failure::refused_configuration(error),
+        Command::Migrate | Command::Anchor { .. } | Command::Verify | Command::Keys { .. } => {
+            Failure::refused_configuration(error)
+        }
     })?;
     match cli.command {
         Command::Common(Common::Config {
@@ -80,22 +82,26 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
         Command::Common(Common::Healthcheck) => Ok(healthcheck(&settings.server).await),
         Command::Common(Common::Serve) => serve(settings).await,
         Command::Migrate => migrate(settings).await,
-        Command::Keys { .. } => journal_key(),
+        Command::Anchor {
+            command: AnchorCommand::Sign,
+        } => anchor_sign(settings).await,
+        Command::Verify => verify(settings).await,
+        Command::Keys { .. } => Ok(ExitCode::SUCCESS),
     }
 }
 
-/// Writes a new journal key to standard output.
+/// Writes a new ML-DSA-65+Ed25519 key with the user id `name` to standard
+/// output.
 #[expect(
     clippy::print_stdout,
     reason = "the job writes the key it makes on standard output"
 )]
-fn journal_key() -> Result<ExitCode, Failure> {
+fn make_key(name: &str) -> Result<ExitCode, Failure> {
     use ferrohealth_openpgp_pq::encoding::{Encoding, encode};
-    let key = ferrohealth_openpgp_pq::key::Key::generate(&["FerroTASK application journal key"])
-        .map_err(|error| Failure::from(error).with_context("the journal key could not be made"))?;
-    let armored = encode(&[key.signed().clone()], Encoding::Armored).map_err(|error| {
-        Failure::from(error).with_context("the journal key could not be written")
-    })?;
+    let key = ferrohealth_openpgp_pq::key::Key::generate(&[name])
+        .map_err(|error| Failure::from(error).with_context("the key could not be made"))?;
+    let armored = encode(&[key.signed().clone()], Encoding::Armored)
+        .map_err(|error| Failure::from(error).with_context("the key could not be written"))?;
     print!("{}", String::from_utf8_lossy(&armored));
     Ok(ExitCode::SUCCESS)
 }
@@ -216,4 +222,74 @@ async fn migrate(settings: Settings) -> Result<ExitCode, Failure> {
         println!("ferrotask: the {group} settings are migrated from schema version {from} to {to}");
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// Returns the setting `key` names, or the refusal that it is missing.
+fn required<T>(value: Option<T>, key: &str) -> Result<T, Failure> {
+    value.ok_or_else(|| {
+        Failure::refused_configuration(Error::Missing {
+            key: key.to_owned(),
+        })
+    })
+}
+
+/// Runs `anchor sign` as the role `store.url` connects as: anchors, one
+/// head checkpoint and the publication of every unpublished checkpoint.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job's report goes to standard output"
+)]
+async fn anchor_sign(settings: Settings) -> Result<ExitCode, Failure> {
+    let key = required(settings.keys.anchor, "keys.anchor_file")?;
+    let sink = required(settings.journal.sink, "journal.sink")?;
+    let store = ferrotask_store::store::Store::connect(&settings.store.application, 1)
+        .await
+        .map_err(|error| Failure::from(error).with_context("the store does not answer"))?;
+    let run = ferrotask_store::anchor::run(store.pool(), key.as_ref(), &sink).await;
+    store.close().await;
+    let run = run.map_err(|error| Failure::from(error).with_context("the signer run failed"))?;
+    println!(
+        "ferrotask: {} anchors written, head checkpoint {} written, {} checkpoints published",
+        run.anchors.len(),
+        run.checkpoint
+            .map_or_else(|| "not".to_owned(), |id| id.to_string()),
+        run.published.len()
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Runs `verify` and prints each finding; exits 1 when anything does not
+/// verify.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job's report goes to standard output"
+)]
+async fn verify(settings: Settings) -> Result<ExitCode, Failure> {
+    let sink = required(settings.journal.sink, "journal.sink")?;
+    if settings.keys.anchor_certificates.is_empty() {
+        return Err(Failure::refused_configuration(Error::Missing {
+            key: "keys.anchor_certificate_files".to_owned(),
+        }));
+    }
+    let store = ferrotask_store::store::Store::connect(&settings.store.application, 1)
+        .await
+        .map_err(|error| Failure::from(error).with_context("the store does not answer"))?;
+    let report =
+        ferrotask_store::verify::verify(store.pool(), &sink, &settings.keys.anchor_certificates)
+            .await;
+    store.close().await;
+    let report =
+        report.map_err(|error| Failure::from(error).with_context("the verify step failed"))?;
+    for finding in &report.findings {
+        println!("ferrotask: does not verify: {finding:?}");
+    }
+    println!(
+        "ferrotask: {} anchors, {} chains, {} checkpoints and {} published heads checked",
+        report.anchors, report.chains, report.checkpoints, report.published
+    );
+    Ok(if report.verified() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
 }

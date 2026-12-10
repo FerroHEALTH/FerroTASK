@@ -37,6 +37,7 @@ GRANT SELECT, INSERT ON history_anchor, head_checkpoint, restore_epoch, safe_mod
   TO ferrotask_signer;
 GRANT SELECT, UPDATE ON journal_head TO ferrotask_signer;
 GRANT UPDATE (published_at) ON journal_outbox TO ferrotask_signer;
+GRANT UPDATE (published_at) ON head_checkpoint TO ferrotask_signer;
 
 -- The retention role: `ferrotask retention run`.
 GRANT SELECT ON history_anchor, setting TO ferrotask_retention;

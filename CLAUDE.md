@@ -164,7 +164,12 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   compare and its history record in one transaction. `journal` writes a control-plane
   change's signed outbox entry and moves `journal_head` in the change's own
   transaction under the sequence lock; `settings` reads and appends the
-  settings rows and notifies on commit. Its suite runs against the
+  settings rows and notifies on commit. `sink` is the published-head
+  sink outside the database, a directory on an append-only file system or
+  an S3 bucket with object lock in compliance mode; `anchor` is the signer
+  role's segment anchors and head checkpoints over the `merkle` tree hash
+  of RFC 6962, published under the sink lock; `verify` checks the chains,
+  the anchors and the published heads. Its suite runs against the
   testkit's PostgreSQL behind `FERROTASK_E2E=1`.
 - `tools/ferrotask-testkit`: the test support, a path-only dev-dependency
   no shipped crate links (its `boundary` test holds that). `containers`

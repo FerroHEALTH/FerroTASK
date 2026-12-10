@@ -50,9 +50,10 @@ pub enum Error {
         #[source]
         source: ferrotask_engine::decision::digest::KeyError,
     },
-    /// A journal key that does not read or does not unlock.
+    /// A journal key, an anchor key or an anchor certificate that does not
+    /// read or does not unlock.
     #[error("{key} is refused: {rule}")]
-    JournalKey {
+    SigningKey {
         /// The key.
         key: String,
         /// The rule the value breaks.

@@ -78,6 +78,7 @@ const APPLICATION: &[(&str, &[&str])] = &[
 // TODO(#174): add the state checkpoint's reads and the superseded mark with the fork record.
 const SIGNER: &[(&str, &[&str])] = &[
     ("head_checkpoint", &["INSERT", "SELECT"]),
+    ("head_checkpoint.published_at", &["UPDATE"]),
     ("history", &["SELECT"]),
     ("history_anchor", &["INSERT", "SELECT"]),
     ("journal_head", &["SELECT", "UPDATE"]),

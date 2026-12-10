@@ -86,6 +86,10 @@ subtle = "2.6.1"
 # Verified against crates.io on 2026-12-09.
 ferrohealth-openpgp-pq = { version = "=0.1.0", default-features = false }
 pgp = { version = "0.21.1", default-features = false }
+# The suites make a classical OpenPGP key, which every signing key and
+# certificate of FerroTASK refuses, with the randomness rPGP takes. Verified
+# against crates.io on 2026-12-10.
+rand = { version = "0.8.5", default-features = false, features = ["std", "getrandom"] }
 # The FerroPULSE installation report (docs/architecture.md section 24.2),
 # at the pin of docs/VERSIONS.md. Verified against crates.io on 2026-12-09.
 ferrohealth-usage-report = { version = "0.9.0", default-features = false }

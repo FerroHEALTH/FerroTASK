@@ -192,8 +192,34 @@ CREATE TABLE head_checkpoint (
   signature_algorithm text NOT NULL,
   CONSTRAINT head_checkpoint_signature_algorithm CHECK (signature_algorithm IN ('openpgp-v6-id30')),
   hash_algorithm text NOT NULL,
-  CONSTRAINT head_checkpoint_hash_algorithm CHECK (hash_algorithm IN ('sha-256'))
+  CONSTRAINT head_checkpoint_hash_algorithm CHECK (hash_algorithm IN ('sha-256')),
+  -- Set once the sink holds the checkpoint: the signer commits it, appends
+  -- it under the sink lock and then marks it, so a run that cannot reach
+  -- the sink leaves it for the next run.
+  published_at timestamptz
 );
+CREATE INDEX head_checkpoint_unpublished ON head_checkpoint (checkpoint_id)
+  WHERE published_at IS NULL;
+
+-- A head checkpoint is never changed, and its published mark is set once.
+CREATE FUNCTION refuse_checkpoint_change() RETURNS trigger
+LANGUAGE plpgsql AS $refuse$
+BEGIN
+  IF (NEW.checkpoint_id, NEW.signed_at, NEW.leaf_count, NEW.leaves, NEW.merkle_root,
+      NEW.previous_root, NEW.key_id, NEW.signature, NEW.signature_algorithm, NEW.hash_algorithm)
+     IS DISTINCT FROM
+     (OLD.checkpoint_id, OLD.signed_at, OLD.leaf_count, OLD.leaves, OLD.merkle_root,
+      OLD.previous_root, OLD.key_id, OLD.signature, OLD.signature_algorithm, OLD.hash_algorithm)
+     OR OLD.published_at IS NOT NULL THEN
+    RAISE EXCEPTION 'a head checkpoint is never changed, and is marked published once'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN NEW;
+END
+$refuse$;
+
+CREATE TRIGGER head_checkpoint_immutable BEFORE UPDATE ON head_checkpoint
+  FOR EACH ROW EXECUTE FUNCTION refuse_checkpoint_change();
 
 -- Each signed restore epoch, and the record that follows it once the replay
 -- has found the lost instances. Both chain to the previous published head

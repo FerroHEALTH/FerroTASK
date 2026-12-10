@@ -64,6 +64,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 jsonschema.workspace = true
+rand.workspace = true
 # The post-quantum suite's handshakes with the store's PostgreSQL, the
 # family's key exchange test peer and probe, and the listener's certificate.
 rustls.workspace = true
