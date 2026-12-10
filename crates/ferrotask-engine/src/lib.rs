@@ -14,8 +14,9 @@
 //! guideline sets. [`system_call`] holds the signature a Task Planning
 //! `SYSTEM_CALL` takes from the system it names, and refuses a call that
 //! disagrees with it. [`automation`] is the automation policy both the GDL2
-//! and the Task Planning paths call, and [`cdr`] is the CDR port every read
-//! and commit goes through.
+//! and the Task Planning paths call, [`cdr`] is the CDR port every read
+//! and commit goes through, and [`halt`] the halt switches every evaluation
+//! is refused under.
 //!
 //! This crate is planned to hold the Task Planning materialiser and
 //! executor and the transition table; each joins with the issue that builds
@@ -27,6 +28,7 @@ pub mod clock;
 pub mod condition;
 pub mod decision;
 pub mod gdl2;
+pub mod halt;
 pub mod quantity;
 pub mod system_call;
 pub mod terminology;

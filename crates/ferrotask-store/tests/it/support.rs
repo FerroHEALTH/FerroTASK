@@ -66,6 +66,16 @@ pub(crate) async fn login_as(postgres: &Postgres, owner: &Store, group: &str) ->
     Store::connect(&options(postgres, &url), 2).await.unwrap()
 }
 
+/// Returns a second pool, another replica, connected as the login role
+/// [`login_as`] made for `group`.
+pub(crate) async fn reconnect(postgres: &Postgres, group: &str) -> Store {
+    let login = format!("{group}_login");
+    let url = postgres.url();
+    let (_, rest) = url.split_once('@').unwrap();
+    let url = format!("postgres://{login}:{login}@{rest}");
+    Store::connect(&options(postgres, &url), 2).await.unwrap()
+}
+
 /// Runs `statement`, a test's own SQL, as `store`.
 pub(crate) async fn run(
     store: &Store,

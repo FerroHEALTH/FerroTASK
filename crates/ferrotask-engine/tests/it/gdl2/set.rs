@@ -16,6 +16,7 @@ use ferrotask_engine::decision::{
 use ferrotask_engine::gdl2::evaluate::{DataPort, Evaluated, Evaluation, Read, evaluate};
 use ferrotask_engine::gdl2::program::{Program, ReadPlan};
 use ferrotask_engine::gdl2::set::{GuidelineSet, Member, SetError};
+use ferrotask_engine::halt::Halts;
 use ferrotask_testkit::terminology::FixtureTerminology;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -115,6 +116,7 @@ fn template<'a>(
             process: "test".to_owned(),
             approver: "approver".to_owned(),
         },
+        halts: &NO_HALTS,
     }
 }
 
@@ -350,3 +352,6 @@ async fn a_cycle_names_only_its_own_members() {
             .map(|s| s.order().len())
     );
 }
+
+/// No switch is on.
+static NO_HALTS: Halts = Halts::none();
