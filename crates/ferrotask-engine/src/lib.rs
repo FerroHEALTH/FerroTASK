@@ -23,3 +23,4 @@ pub mod decision;
 pub mod gdl2;
 pub mod quantity;
 pub mod terminology;
+pub mod timing;

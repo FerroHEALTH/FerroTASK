@@ -18,6 +18,8 @@
 //! No specification governs the store: our own design.
 
 pub mod journal;
+pub mod scope;
 pub mod settings;
 pub mod store;
+pub mod timer;
 pub mod transport;

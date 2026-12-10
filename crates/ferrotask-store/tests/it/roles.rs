@@ -191,8 +191,11 @@ async fn two_subjects(application: &Store) {
                  INSERT INTO plan_instance (instance_id, artefact_hash, key_id, ehr_id_sealed, seal_algorithm, plan_state, materialised) \
                  VALUES ('{instance}', decode(repeat('aa', 32), 'hex'), '{key}', decode(repeat('cc', 40), 'hex'), 'aes-256-gcm', 'active', '{{}}'); \
                  INSERT INTO task_state (instance_id, task_path, lifecycle_state) VALUES ('{instance}', '/t1', 'available'); \
-                 INSERT INTO timer (timer_id, instance_id, kind, due_at, idempotency_key) \
-                 VALUES (gen_random_uuid(), '{instance}', 'wait', now(), '{instance}-t1'); \
+                 INSERT INTO scope (scope_id, instance_id, kind, path, execution) \
+                 VALUES (gen_random_uuid(), '{instance}', 'work_plan', '/', 1); \
+                 INSERT INTO timer (timer_id, instance_id, scope_id, kind, due_at, idempotency_key) \
+                 SELECT gen_random_uuid(), '{instance}', scope_id, 'wait', now(), '{instance}-t1' \
+                 FROM scope WHERE instance_id = '{instance}'; \
                  INSERT INTO worklist_priority (instance_id, task_definition_id, priority, artefact_hash, decision_record) \
                  VALUES ('{instance}', 't1', 5, decode(repeat('aa', 32), 'hex'), 'd1')"
             ),
@@ -244,14 +247,20 @@ async fn the_privacy_role_erases_one_subject_and_keeps_the_history() {
              UPDATE plan_instance SET plan_state = 'abandoned' WHERE key_id = '{key}'; \
              DELETE FROM task_state; DELETE FROM timer; DELETE FROM commit_point; \
              DELETE FROM subscription; DELETE FROM worklist_item; DELETE FROM worklist_priority; \
-             DELETE FROM subject_key WHERE key_id = '{key}'; \
+             DELETE FROM scope; DELETE FROM subject_key WHERE key_id = '{key}'; \
              DELETE FROM erasure_request WHERE ehr_index = decode(repeat('11', 32), 'hex'); \
              COMMIT"
         ),
     )
     .await
     .unwrap();
-    for table in ["task_state", "timer", "worklist_priority", "subject_key"] {
+    for table in [
+        "task_state",
+        "scope",
+        "timer",
+        "worklist_priority",
+        "subject_key",
+    ] {
         assert_eq!(
             1,
             count(&owner, table).await,

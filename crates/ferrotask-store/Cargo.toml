@@ -19,17 +19,21 @@ publish = false
 [dependencies]
 ferrohealth-secret.workspace = true
 hex.workspace = true
+jiff.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 sha2.workspace = true
-sqlx = { workspace = true, features = ["macros", "migrate", "tls-rustls-aws-lc-rs"] }
+sqlx = { workspace = true, features = ["macros", "migrate", "tls-rustls-aws-lc-rs", "uuid"] }
 thiserror.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 ferrohealth-openpgp-pq.workspace = true
 pgp.workspace = true
 ferrotask-testkit = { path = "../../tools/ferrotask-testkit" }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+jiff.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true
