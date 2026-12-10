@@ -6,7 +6,8 @@
 -- writes its signed entry into journal_outbox in its own transaction,
 -- journal_head records the newest entry and the cluster identity of the
 -- last control-plane commit, and a safe-mode entry records its replay
--- window. An entry is an OpenPGP v6 signature packet by public-key
+-- window. A fork resolution marks rows superseded, and a replay records
+-- the window entries it refused. An entry is an OpenPGP v6 signature packet by public-key
 -- algorithm ID 30 (RFC 9580 section 5.2.3, RFC 9980) with its key's v6
 -- fingerprint, and names its algorithms (section 26). No specification
 -- governs this: our own design.
@@ -34,9 +35,13 @@ CREATE TABLE journal_head (
 INSERT INTO journal_head (seq, entry_hash) VALUES (0, NULL);
 
 -- One row per journal entry, written by the acting role in the change's own
--- transaction; only the publisher's mark is ever set afterwards.
+-- transaction; only the publisher's mark and the superseded mark are ever
+-- set afterwards. The superseded mark is the sequence of the fork record of
+-- the `journal resolve-fork` that superseded the row, empty for a live row:
+-- a live row is unique by sequence, a superseded row by (sequence, fork
+-- record). Every control-plane row names its entry by hash.
 CREATE TABLE journal_outbox (
-  seq bigint PRIMARY KEY CHECK (seq > 0),
+  seq bigint NOT NULL CHECK (seq > 0),
   prev_hash bytea CHECK (octet_length(prev_hash) = 32),
   CONSTRAINT journal_outbox_chain_starts_once CHECK ((seq = 1) = (prev_hash IS NULL)),
   cluster_system_identifier bigint NOT NULL,
@@ -46,7 +51,9 @@ CREATE TABLE journal_outbox (
   signature bytea NOT NULL,
   CONSTRAINT journal_outbox_signature_packet CHECK (openpgp_signature_names(signature, 30, key_id)),
   entry_hash bytea NOT NULL CHECK (octet_length(entry_hash) = 32),
+  CONSTRAINT journal_outbox_entry_hash UNIQUE (entry_hash),
   published_at timestamptz,
+  superseded_by bigint CHECK (superseded_by > 0),
   key_id bytea NOT NULL,
   CONSTRAINT journal_outbox_key_fingerprint CHECK (octet_length(key_id) = 32),
   signature_algorithm text NOT NULL,
@@ -54,10 +61,15 @@ CREATE TABLE journal_outbox (
   hash_algorithm text NOT NULL,
   CONSTRAINT journal_outbox_hash_algorithm CHECK (hash_algorithm IN ('sha-256'))
 );
-CREATE INDEX journal_outbox_unpublished ON journal_outbox (seq) WHERE published_at IS NULL;
+CREATE UNIQUE INDEX journal_outbox_live ON journal_outbox (seq) WHERE superseded_by IS NULL;
+CREATE UNIQUE INDEX journal_outbox_superseded ON journal_outbox (seq, superseded_by)
+  WHERE superseded_by IS NOT NULL;
+CREATE INDEX journal_outbox_unpublished ON journal_outbox (seq)
+  WHERE published_at IS NULL AND superseded_by IS NULL;
 
 -- An entry, its key and its algorithm ids are never changed once written;
--- the published mark is set once.
+-- the published mark and the superseded mark are each set once, and a
+-- superseded row is never marked published.
 CREATE FUNCTION refuse_entry_change() RETURNS trigger
 LANGUAGE plpgsql AS $refuse$
 BEGIN
@@ -68,8 +80,11 @@ BEGIN
      (OLD.seq, OLD.prev_hash, OLD.cluster_system_identifier, OLD.cluster_timeline,
       OLD.signing_role, OLD.entry, OLD.signature, OLD.entry_hash, OLD.key_id,
       OLD.signature_algorithm, OLD.hash_algorithm)
-     OR OLD.published_at IS NOT NULL THEN
-    RAISE EXCEPTION 'a journal entry is never changed, and is marked published once'
+     OR (OLD.published_at IS NOT NULL AND NEW.published_at IS DISTINCT FROM OLD.published_at)
+     OR (OLD.superseded_by IS NOT NULL AND NEW.superseded_by IS DISTINCT FROM OLD.superseded_by)
+     OR (OLD.superseded_by IS NOT NULL AND NEW.published_at IS DISTINCT FROM OLD.published_at)
+     OR (OLD.published_at IS NOT NULL AND NEW.superseded_by IS NOT NULL) THEN
+    RAISE EXCEPTION 'a journal entry is never changed, and each mark is set once'
       USING ERRCODE = 'insufficient_privilege';
   END IF;
   RETURN NEW;
@@ -99,4 +114,20 @@ CREATE TABLE safe_mode (
     (state = 'entered') = (window_store_seq IS NOT NULL)
     AND (state = 'entered') = (window_sink_seq IS NOT NULL)
   )
+);
+
+-- Each sink entry of a replay window the replay refused (section 25.1): a
+-- signature under another role's key or of another algorithm, a broken
+-- chain, an entry type its role may not write, or a frame that does not
+-- read. The restore report lists them, and the window is replayed once
+-- every sequence in it holds a live outbox row or a refusal. Insert only.
+CREATE TABLE journal_refused (
+  safe_mode_id bigint NOT NULL REFERENCES safe_mode (safe_mode_id),
+  seq bigint NOT NULL CHECK (seq > 0),
+  entry_hash bytea CHECK (octet_length(entry_hash) = 32),
+  reason text NOT NULL CHECK (reason IN (
+    'wrong_role_key', 'signature', 'chain', 'entry_type', 'frame'
+  )),
+  refused_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (safe_mode_id, seq)
 );
