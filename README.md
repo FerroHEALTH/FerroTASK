@@ -96,7 +96,9 @@ health routes and journal publisher, `config check`, `healthcheck`,
 port and the terminology port that answers a subsumption test through a
 FHIR terminology server, the decision record, the EL expression check
 of the CDS 3.0.0 and PROC 2.0.0 drafts (the profile, the names, the
-temporal, quantity and interval forms and the types), the
+temporal, quantity and interval forms and the types), the loader of
+Task Planning 2.0.0 draft definitions with the draft's definition rules
+D1 to D5 and D8, the
 automation policy's checks at load, approval, run time, commit and dispatch,
 the CDR port with its ITS-REST 1.1.0 adapter (subject to EHR id, AQL ad hoc
 and stored, a composition at a version, an OPT, a contribution commit, each

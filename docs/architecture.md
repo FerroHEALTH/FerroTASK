@@ -4479,7 +4479,7 @@ the testkit are not published. FerroTASK's own design, the family's practice.
 
 | Path | Role | Layer |
 |---|---|---|
-| `crates/ferrotask-tp` | TP definition validation over `openehr-proc`'s generated model, the materialised runtime model (section 4.1), and the diff test against the patched class tables | hand-written over a generated model |
+| `crates/ferrotask-tp` | the PROC 2.0.0 draft's definitions read onto `openehr-proc`'s generated model and held to the draft's definition rules, the loaded set keyed by content hash, and the materialised runtime model (section 4.1) | hand-written over a generated model |
 | `crates/ferrotask-engine` | the core with no I/O: the terminology classification of section 5.4, the TP materialiser and executor, the EL type and value environments FerroTASK gives `openehr-lang` and the free-variable walk over its `ast::Expr`, the transition table, the automation policy, decision records as values, and the port traits (CDR, terminology, clock) | hand-written |
 | `crates/ferrotask-store` | the PostgreSQL store (18 or 19): migrations, artefacts, approvals, grants, instances, transitions, durable timers, history with its hash chain, commit points | hand-written |
 | `crates/ferrotask-cdr` | the CDR port's ITS-REST adapter over `openehr-its` `rest-client`, the AQL compilation of bindings into `openehr-query` trees, composition building through `openehr-sdt`, the change-feed reader and the AQL poller, commit points with reconciliation | hand-written |

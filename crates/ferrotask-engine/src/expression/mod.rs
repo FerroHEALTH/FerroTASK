@@ -19,8 +19,9 @@
 //! that shadows a name, types the tree and holds its type to the declared
 //! one. Each refusal is an [`ExpressionErrorKind`] with the byte offset of
 //! the node, which the CDS loader names by its `L-EXPR-*` code and the PROC
-//! loader by rule D4.
+//! loader by rule D4, through [`proc::ProcExpressions`].
 
+pub mod proc;
 mod profile;
 pub mod scope;
 pub mod types;

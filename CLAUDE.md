@@ -95,10 +95,22 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   a subject to its EHR id, run an AQL query ad hoc or stored, read a
   composition at a version, fetch an OPT and commit a contribution, with
   the `404` for the EHR answered as absent and no subject identifier or
-  value in a `Debug` rendering, `crates/ferrotask-cdr`,
+  value in a `Debug` rendering, `crates/ferrotask-tp`, `crates/ferrotask-cdr`,
   `crates/ferrotask-store`, `app/ferrotask-server`
   and `tools/ferrotask-testkit`. Every other crate of section 15 joins through
   its own issue.
+- `crates/ferrotask-tp`: the PROC 2.0.0 draft's definitions, holding its
+  crates.io name at 0.0.0. `read` reads a `WORK_PLAN` or `TASK_DEFINITION`
+  from canonical JSON onto `openehr-proc`'s `draft::proc_2_0` model,
+  refusing every member the model does not define with its JSON pointer;
+  `id` reads a `DEFINITION_ID` and a CDS `MODULE_ID` by their grammars;
+  `rules` checks the definition rules D1 to D5 of the draft's Conformance
+  chapter, each refusal naming its rule, its invariant and its JSON pointer,
+  through the ports of `source` (the loaded definitions, the loaded CDS
+  modules and the engine's expression check, `ProcExpressions`); `library`
+  is the loaded set, each version immutable and keyed by its SHA-256
+  content hash, with the lifecycle moves of D8. The decision call checks
+  of D6 join with #507 and the template check of D7 with #375.
 - `crates/ferrotask-cdr`: the CDR port's ITS-REST 1.1.0 adapter over the
   generated `openehr-its` `rest-client`, never published. `adapter` reads
   the base URL from a `Location` on every call (the server's
