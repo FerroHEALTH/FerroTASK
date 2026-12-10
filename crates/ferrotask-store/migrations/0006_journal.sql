@@ -134,10 +134,12 @@ CREATE TABLE journal_refused (
 
 -- Whether a fork record superseded the journal entry with hash `named`: a
 -- control-plane row naming such an entry no longer takes effect (section
--- 8.5). It runs as its owner, so a role that reads a control-plane table
--- tells a live row from a superseded one without reading the outbox.
+-- 8.5). It runs as its owner, the schema owner, with its search path
+-- pinned and the temporary schema last, so a role that reads a
+-- control-plane table tells a live row from a superseded one without
+-- reading the outbox; it answers that boolean and nothing else.
 CREATE FUNCTION journal_entry_superseded(named bytea) RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
 RETURN EXISTS (
   SELECT 1 FROM journal_outbox o
   WHERE o.entry_hash = journal_entry_superseded.named AND o.superseded_by IS NOT NULL
