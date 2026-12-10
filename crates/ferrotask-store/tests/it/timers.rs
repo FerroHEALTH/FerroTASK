@@ -306,7 +306,12 @@ async fn the_database_clock_decides_when_a_timer_is_due() {
     let pool = owner.pool().clone();
     let id = instance(&owner).await;
     let (_, task_plan) = plan_scopes(&pool, id).await;
-    let now = Timestamp::now();
+    let micros: i64 =
+        sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let now = Timestamp::from_microsecond(micros).unwrap();
     let past = arm_committed(&pool, id, task_plan, now - minutes(60), "past").await;
     arm_committed(&pool, id, task_plan, now + minutes(60), "future").await;
     let mut fired = Vec::new();

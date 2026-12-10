@@ -184,7 +184,7 @@ CREATE INDEX subscription_armed_by_scope ON subscription (scope_id) WHERE disarm
 CREATE FUNCTION refuse_arm_outside_live_scope() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE
-  target uuid := CASE WHEN TG_TABLE_NAME = 'scope' THEN NEW.enclosing_scope ELSE NEW.scope_id END;
+  target uuid := (to_jsonb(NEW) ->> TG_ARGV[0])::uuid;
   left_seq bigint;
 BEGIN
   IF target IS NULL THEN
@@ -199,11 +199,11 @@ BEGIN
 END
 $$;
 CREATE TRIGGER scope_in_live_scope BEFORE INSERT ON scope
-  FOR EACH ROW EXECUTE FUNCTION refuse_arm_outside_live_scope();
+  FOR EACH ROW EXECUTE FUNCTION refuse_arm_outside_live_scope('enclosing_scope');
 CREATE TRIGGER timer_in_live_scope BEFORE INSERT ON timer
-  FOR EACH ROW EXECUTE FUNCTION refuse_arm_outside_live_scope();
+  FOR EACH ROW EXECUTE FUNCTION refuse_arm_outside_live_scope('scope_id');
 CREATE TRIGGER subscription_in_live_scope BEFORE INSERT ON subscription
-  FOR EACH ROW EXECUTE FUNCTION refuse_arm_outside_live_scope();
+  FOR EACH ROW EXECUTE FUNCTION refuse_arm_outside_live_scope('scope_id');
 
 -- A scope is left once and never reopened, and its kind, place and
 -- instance never change.
