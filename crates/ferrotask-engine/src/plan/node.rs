@@ -12,6 +12,7 @@ use openehr_proc::v1_7::task_planning::definition::adhoc_branch::AdhocBranch;
 use openehr_proc::v1_7::task_planning::definition::condition_branch::ConditionBranch;
 use openehr_proc::v1_7::task_planning::definition::decision_branch::DecisionBranch;
 use openehr_proc::v1_7::task_planning::definition::event_branch::EventBranch;
+use openehr_proc::v1_7::task_planning::definition::execution_type::ExecutionType;
 use openehr_proc::v1_7::task_planning::definition::plan_item::PlanItem;
 use openehr_proc::v1_7::task_planning::definition::task_group::TaskGroup;
 use openehr_proc::v1_7::task_planning::definition::task_repeat::TaskRepeat;
@@ -61,19 +62,35 @@ impl<'a> Node<'a> {
         }
     }
 
-    /// Reports whether the item is a task, which has no members.
-    pub(crate) fn is_task(self) -> bool {
-        matches!(
-            self,
-            Self::Item(PlanItem::DispatchableTask(_) | PlanItem::PerformableTask(_))
-        )
+    /// Reports whether every member starts when the item is reached: the
+    /// members of a parallel group, and the branches of a choice group, which
+    /// are all on offer when the group is reached (TP §6.3.2, §6.7).
+    pub(crate) fn starts_members_together(self) -> bool {
+        let parallel = |kind: &Option<ExecutionType>| matches!(kind, Some(ExecutionType::Parallel));
+        match self {
+            Self::Item(PlanItem::DispatchableTask(_) | PlanItem::PerformableTask(_)) => false,
+            Self::Item(PlanItem::TaskGroup(group)) | Self::Group(group) => match group {
+                TaskGroup::AdhocGroup(_)
+                | TaskGroup::ConditionGroup(_)
+                | TaskGroup::DecisionGroup(_)
+                | TaskGroup::EventGroup(_) => true,
+                TaskGroup::AdhocBranch(g) => parallel(&g.execution_type),
+                TaskGroup::ConditionBranch(g) => parallel(&g.execution_type),
+                TaskGroup::DecisionBranch(g) => parallel(&g.execution_type),
+                TaskGroup::EventBranch(g) => parallel(&g.execution_type),
+                TaskGroup::TaskGroup(g) => parallel(&g.execution_type),
+            },
+            Self::Adhoc(b) => parallel(&b.execution_type),
+            Self::Condition(b) => parallel(&b.execution_type),
+            Self::Decision(b) => parallel(&b.execution_type),
+            Self::Event(b) => parallel(&b.execution_type),
+        }
     }
 
     /// Returns the item's members in definition order; a task has none.
     pub(crate) fn members(self) -> Vec<Node<'a>> {
-        let items = |members: &'a Option<Vec<PlanItem>>| {
-            members.iter().flatten().map(Node::Item).collect()
-        };
+        let items =
+            |members: &'a Option<Vec<PlanItem>>| members.iter().flatten().map(Node::Item).collect();
         match self {
             Self::Item(PlanItem::DispatchableTask(_) | PlanItem::PerformableTask(_)) => Vec::new(),
             Self::Item(PlanItem::TaskGroup(group)) | Self::Group(group) => match group {

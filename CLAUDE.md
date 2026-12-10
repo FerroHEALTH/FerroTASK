@@ -79,7 +79,11 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   hash, resolving each binding path against its OPT through the definition
   port, and evaluates it for one subject at one instant through a data
   port, returning its outputs, renderings and decision record, and runs a
-  guideline set in the order of its output-to-input edges, and the
+  guideline set in the order of its output-to-input edges, the plan
+  instance (`plan`), which materialises a work plan with its repeat
+  sections unrolled to the end of the runtime window, activates it with
+  every timeline moment turned into an instant in the deployment's zone,
+  and hands back each durable timer once as the window advances, and the
   terminology port (`terminology`): the versioned mapping from openEHR
   terminology ids to FHIR systems with the shipped defaults, the load-time
   classification of every reached binding with the value set check, and

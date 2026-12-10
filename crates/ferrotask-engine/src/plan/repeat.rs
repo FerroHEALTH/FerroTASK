@@ -30,13 +30,19 @@ pub struct RepeatSchedule {
 }
 
 /// A `TASK_REPEAT` the materialiser cannot unroll.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, thiserror::Error)]
 #[non_exhaustive]
 pub enum RepeatError {
     /// A bound of `repeats` is negative or past the iterations FerroTASK
     /// counts.
-    #[error("repeats bound {0} is not an iteration count")]
-    Bound(i64),
+    #[error("repeats bound {value} is not an iteration count")]
+    Bound {
+        /// The bound as an iteration count.
+        value: i64,
+        /// Why it is no count.
+        #[source]
+        source: std::num::TryFromIntError,
+    },
     /// The least number of iterations exceeds the most.
     #[error("repeats asks for at least {least} and at most {most} iterations")]
     Inverted {
@@ -53,7 +59,7 @@ pub enum RepeatError {
     ZeroPeriod,
     /// An iteration's start lies past the last representable instant.
     #[error("an iteration starts past the last representable instant")]
-    OutOfRange,
+    OutOfRange(#[source] jiff::Error),
 }
 
 impl TryFrom<&TaskRepeat> for RepeatSchedule {
@@ -85,19 +91,21 @@ impl TryFrom<&TaskRepeat> for RepeatSchedule {
 fn bounds(repeats: &Interval<i32>) -> Result<(u32, Option<u32>), RepeatError> {
     let count = |value: i32, shift: i64| {
         let shifted = i64::from(value) + shift;
-        u32::try_from(shifted).map_err(|_| RepeatError::Bound(shifted))
+        u32::try_from(shifted).map_err(|source| RepeatError::Bound {
+            value: shifted,
+            source,
+        })
     };
     let least = match repeats.lower() {
         Some(&lower) if !repeats.lower_unbounded() => {
-            count(lower, if repeats.lower_included() { 0 } else { 1 })?
+            count(lower, i64::from(!repeats.lower_included()))?
         }
         _ => 0,
     };
     let most = match repeats.upper() {
-        Some(&upper) if !repeats.upper_unbounded() => Some(count(
-            upper,
-            if repeats.upper_included() { 0 } else { -1 },
-        )?),
+        Some(&upper) if !repeats.upper_unbounded() => {
+            Some(count(upper, -i64::from(!repeats.upper_included()))?)
+        }
         _ => None,
     };
     if let Some(most) = most
@@ -144,20 +152,21 @@ impl RepeatSchedule {
         };
         let offset = period
             .checked_mul(i64::from(index))
-            .map_err(|_| RepeatError::OutOfRange)?;
+            .map_err(RepeatError::OutOfRange)?;
         entry
             .to_zoned_datetime(zone.clone())
             .checked_add(offset)
             .map(|start| Some(start.timestamp()))
-            .map_err(|_| RepeatError::OutOfRange)
+            .map_err(RepeatError::OutOfRange)
     }
 
     /// Returns how many iterations a section entered at `entry` holds once
     /// `window` has reached it, given the `unrolled` it holds already.
     ///
-    /// With a period, every iteration whose start the window reaches is
-    /// unrolled, up to the most. With none, one iteration is unrolled ahead,
-    /// and the executor unrolls the next when it ends. The count never goes
+    /// With a period and a known entry, every iteration whose start the
+    /// window reaches is unrolled, up to the most. With no period, or an
+    /// entry no window can place yet, one iteration is unrolled ahead, and
+    /// the executor unrolls the next when it can place it. The count never goes
     /// below `unrolled`: a window never takes an iteration back.
     ///
     /// # Errors
@@ -166,15 +175,15 @@ impl RepeatSchedule {
     /// representable instant.
     pub fn unrolled_through(
         &self,
-        entry: Timestamp,
+        entry: Option<Timestamp>,
         zone: &TimeZone,
         window: &RuntimeWindow,
         unrolled: u32,
     ) -> Result<u32, RepeatError> {
         let cap = self.most.unwrap_or(u32::MAX);
-        if self.period.is_none() {
+        let Some(entry) = entry.filter(|_| self.period.is_some()) else {
             return Ok(unrolled.max(cap.min(1)));
-        }
+        };
         let mut count = unrolled;
         while count < cap {
             match self.start_of(count, entry, zone)? {

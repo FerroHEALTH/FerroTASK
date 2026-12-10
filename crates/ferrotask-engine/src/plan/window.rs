@@ -47,18 +47,20 @@ impl Default for WindowLength {
 }
 
 /// A refused window length.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, thiserror::Error)]
 #[non_exhaustive]
 pub enum WindowError {
     /// The length is under the eight-hour working shift of TP §8.1.2.
-    #[error("a runtime window of {length:#} is shorter than the eight-hour working shift of TP §8.1.2")]
+    #[error(
+        "a runtime window of {length:#} is shorter than the eight-hour working shift of TP §8.1.2"
+    )]
     ShorterThanAShift {
         /// The length asked for.
         length: SignedDuration,
     },
     /// The window's end lies past the last instant the clock can name.
     #[error("the runtime window ends past the last representable instant")]
-    OutOfRange,
+    OutOfRange(#[source] jiff::Error),
 }
 
 /// One position of the runtime window: the instants from `start`, included,
@@ -79,7 +81,7 @@ impl RuntimeWindow {
     pub fn opening_at(start: Timestamp, length: WindowLength) -> Result<Self, WindowError> {
         let end = start
             .checked_add(length.duration())
-            .map_err(|_| WindowError::OutOfRange)?;
+            .map_err(WindowError::OutOfRange)?;
         Ok(Self { start, end })
     }
 
@@ -123,9 +125,11 @@ mod tests {
     #[test]
     fn a_window_under_a_shift_is_refused() {
         let short = SignedDuration::from_hours(7);
-        assert_eq!(
-            Err(WindowError::ShorterThanAShift { length: short }),
-            WindowLength::new(short),
+        assert!(
+            matches!(
+                WindowLength::new(short),
+                Err(WindowError::ShorterThanAShift { length }) if length == short
+            ),
             "seven hours is under the eight-hour shift"
         );
         assert!(

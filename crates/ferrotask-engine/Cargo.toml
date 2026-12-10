@@ -20,6 +20,7 @@ authors.workspace = true
 [dependencies]
 ferrobridge-fhirpath.workspace = true
 hex.workspace = true
+ferrotask-tp = { path = "../ferrotask-tp" }
 hmac.workspace = true
 jiff = { workspace = true, features = ["serde"] }
 libm.workspace = true
@@ -40,6 +41,7 @@ thiserror.workspace = true
 # The suite reads the corpus guidelines' term bindings and answers is_a
 # from the testkit's fixture terminology adapter.
 ferrotask-testkit = { path = "../../tools/ferrotask-testkit" }
+ferrotask-tp = { path = "../ferrotask-tp" }
 jiff.workspace = true
 openehr-base.workspace = true
 openehr-cds.workspace = true

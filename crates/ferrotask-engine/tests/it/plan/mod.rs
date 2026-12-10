@@ -4,6 +4,7 @@
 //! Materialisation and activation (TP §8.1): plan time to clock time and the
 //! unrolling of repeat sections.
 
+mod instance;
 mod repeat;
 mod timeline;
 
@@ -16,6 +17,6 @@ fn amsterdam() -> TimeZone {
 }
 
 /// An ISO 8601 duration as the canonical JSON of `openehr-base` writes it.
-fn duration(value: &str) -> serde_json::Value {
-    serde_json::json!({"_type": "Iso8601_duration", "value": value})
+fn duration(value: &str) -> String {
+    format!(r#"{{"_type": "Iso8601_duration", "value": "{value}"}}"#)
 }

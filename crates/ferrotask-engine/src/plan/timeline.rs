@@ -69,7 +69,7 @@ impl CustomaryTimes {
 }
 
 /// A `TIMELINE_MOMENT` that does not resolve to an instant.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, thiserror::Error)]
 #[non_exhaustive]
 pub enum TimelineError {
     /// Neither `timeline_offset` nor `fixed_time` is set, which TP §6.9.2.1
@@ -88,14 +88,26 @@ pub enum TimelineError {
         origin: &'static str,
     },
     /// The offset is not an ISO 8601 duration FerroTASK reads.
-    #[error("timeline_offset {0:?} is not an ISO 8601 duration")]
-    Duration(String),
+    #[error("timeline_offset {value:?} is not an ISO 8601 duration")]
+    Duration {
+        /// The value as written.
+        value: String,
+        /// Why it does not read.
+        #[source]
+        source: jiff::Error,
+    },
     /// The offset is negative, a point before its own origin.
     #[error("timeline_offset {0:?} is negative")]
     NegativeOffset(String),
     /// The clock time is not an ISO 8601 time of day.
-    #[error("fixed_time {0:?} is not an ISO 8601 time of day")]
-    ClockTime(String),
+    #[error("fixed_time {value:?} is not an ISO 8601 time of day")]
+    ClockTime {
+        /// The value as written.
+        value: String,
+        /// Why it does not read.
+        #[source]
+        source: jiff::Error,
+    },
     /// The clock time names a zone of its own; every clock time is read in
     /// the deployment's zone.
     #[error("fixed_time {0:?} names a zone; clock times are read in the deployment's zone")]
@@ -110,7 +122,7 @@ pub enum TimelineError {
     },
     /// The instant lies past the range the clock can name.
     #[error("the moment lies past the last representable instant")]
-    OutOfRange,
+    OutOfRange(#[source] jiff::Error),
 }
 
 /// Returns the instant `moment` names, from the origin it selects in
@@ -140,9 +152,7 @@ pub fn resolve(
     let mut point = origin.to_zoned_datetime(zone.clone());
     if let Some(offset) = &moment.timeline_offset {
         let span = span_of(offset)?;
-        point = point
-            .checked_add(span)
-            .map_err(|_| TimelineError::OutOfRange)?;
+        point = point.checked_add(span).map_err(TimelineError::OutOfRange)?;
     }
     let Some(fixed) = &moment.fixed_time else {
         return Ok(point.timestamp());
@@ -152,17 +162,17 @@ pub fn resolve(
         .date()
         .to_datetime(time)
         .to_zoned_datetime(zone.clone())
-        .map_err(|_| TimelineError::OutOfRange)?;
+        .map_err(TimelineError::OutOfRange)?;
     if today.timestamp() >= point.timestamp() {
         return Ok(today.timestamp());
     }
     let tomorrow = point
         .date()
         .tomorrow()
-        .map_err(|_| TimelineError::OutOfRange)?
+        .map_err(TimelineError::OutOfRange)?
         .to_datetime(time)
         .to_zoned_datetime(zone.clone())
-        .map_err(|_| TimelineError::OutOfRange)?;
+        .map_err(TimelineError::OutOfRange)?;
     Ok(tomorrow.timestamp())
 }
 
@@ -197,7 +207,10 @@ pub(crate) fn span_of(duration: &Iso8601Duration) -> Result<Span, TimelineError>
     let span: Span = duration
         .value
         .parse()
-        .map_err(|_| TimelineError::Duration(duration.value.clone()))?;
+        .map_err(|source| TimelineError::Duration {
+            value: duration.value.clone(),
+            source,
+        })?;
     if span.is_negative() {
         return Err(TimelineError::NegativeOffset(duration.value.clone()));
     }
@@ -220,18 +233,13 @@ fn time_of(fixed: &TimeSpecifier, customary: &CustomaryTimes) -> Result<Time, Ti
 }
 
 fn clock_time(time: &Iso8601Time) -> Result<Time, TimelineError> {
-    let refused = || TimelineError::ClockTime(time.value.clone());
     if time.timezone().is_some() {
         return Err(TimelineError::ZonedClockTime(time.value.clone()));
     }
-    let hour = time.hour().ok_or_else(refused)?;
-    let minute = time.minute().unwrap_or(0);
-    let second = time.second().unwrap_or(0);
-    Time::new(
-        i8::try_from(hour).map_err(|_| refused())?,
-        i8::try_from(minute).map_err(|_| refused())?,
-        i8::try_from(second).map_err(|_| refused())?,
-        0,
-    )
-    .map_err(|_| refused())
+    time.value
+        .parse()
+        .map_err(|source| TimelineError::ClockTime {
+            value: time.value.clone(),
+            source,
+        })
 }
