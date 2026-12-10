@@ -16,6 +16,8 @@ mod decision;
 #[cfg(test)]
 mod gdl2;
 #[cfg(test)]
+mod plan;
+#[cfg(test)]
 mod quantity;
 #[cfg(test)]
 mod terminology;

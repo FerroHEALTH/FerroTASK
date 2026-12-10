@@ -21,5 +21,6 @@
 pub mod clock;
 pub mod decision;
 pub mod gdl2;
+pub mod plan;
 pub mod quantity;
 pub mod terminology;
