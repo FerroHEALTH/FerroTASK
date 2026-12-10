@@ -295,9 +295,9 @@ classes). They live in FerroEHR under `tools/openehr-codegen/authored/bmm/`
 `openehr-codegen` emits two published crates from them under FerroEHR's
 naming rule, `openehr-proc` (module `v1_7`) and `openehr-cds` (module
 `v2_0`). They come with the generated-file banner, the drift check in CI,
-byte-determinism and the family's codegen rules. Neither is on crates.io
-yet. FerroTASK depends on both from crates.io once FerroEHR cuts the release
-that publishes them, like the other `openehr-*` crates. It hand-writes only what the specifications do not
+byte-determinism and the family's codegen rules. Both are on crates.io (0.10.0
+on 2026-12-10), and FerroTASK depends on both from there, like the other
+`openehr-*` crates. It hand-writes only what the specifications do not
 define: the materialised runtime model, the engine and the store. If
 openEHR publishes an official PROC or CDS BMM, it replaces FerroHEALTH's
 schema.
@@ -6029,9 +6029,9 @@ backlog of section 18, and no FerroTASK copy stands in for it:
   release that publishes them.
 - `openehr-proc` and `openehr-cds` (FerroEHR #7361, milestone v6.0.0): the
   FerroHEALTH-authored PROC and CDS BMMs and the crates generated from them
-  (section 4.1). FerroEHR PR #7363 built both crates, and neither is
-  published yet. The GDL2 and TP model work of v0.0.2 and v0.0.3 waits on
-  the release that publishes them.
+  (section 4.1), built by FerroEHR PR #7363. Both are on crates.io, at
+  0.10.0 on 2026-12-10, and the GDL2 and TP model work of v0.0.2 and
+  v0.0.3 takes them from there.
 - `openehr-adl` and `openehr-proc` (FerroEHR, milestone v6.0.0), three
   pieces for the ADL2 TP definitions of section 4.3, all blocking #375:
   - **#7416, the class tables of `openehr-proc` and `openehr-cds`:**
