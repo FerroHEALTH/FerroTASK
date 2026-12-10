@@ -333,17 +333,38 @@ owning repository (the family's shared-crate rule).
 ### 4.3 The serialised forms FerroTASK reads
 
 - **GDL2:** JSON, the form of every file in the corpus and in the
-  specification's own example directory. GDL2 §4.3.1 also admits ODIN, which
-  FerroTASK reads with `openehr-lang`'s ODIN reader (`v1_1::odin`) and maps
-  onto the same GDL2 model as the JSON form, so one validation serves both
-  (Q4, settled).
-- **The published GDL2 JSON is not the class model's canonical JSON.** The
-  specification's examples and the corpus write every expression as a string
-  and carry no `_type`. The guideline's terminology member is `ontology`,
-  the one name of the patched GUIDELINE table (#230), so the reader holds no
-  rename. The canonical JSON codec `openehr-cds` generates therefore does
-  not read a GDL2 file. `ferrotask-gdl2` maps the published JSON form and
-  the ODIN form onto the generated types itself (#44). FerroTASK's own design.
+  specification's own example directory, read by `ferrotask-gdl2` (#44).
+  GDL2 §4.3.1 also admits ODIN, which FerroTASK reads with `openehr-lang`'s
+  ODIN reader (`v1_1::odin`) onto the same GDL2 model (#325), so one
+  validation serves both (Q4, settled). The specification's ODIN examples
+  and snippets are patched to that model's structure (#323), so ODIN and
+  JSON are two serialisations of one model.
+- **The published GDL2 JSON is the form of the patched tables.** The
+  published class tables contradicted the text's own JSON examples, which
+  every one of the 1170 corpus guideline files follows. #323 patches the
+  tables to that form: a `language` object holding `original_language`; a
+  `description` of GDL2's own `GDL2_RESOURCE_DESCRIPTION` and
+  `GDL2_RESOURCE_DESCRIPTION_ITEM`, with no other `AUTHORED_RESOURCE`
+  member; `term_definitions` per language as `{id, terms}`, whose terms carry
+  `id`, `text` and an optional `description`; `term_bindings` per
+  terminology as `{id, bindings}` of `{id, codes, termText, uri}`; no
+  `is_differential`, `original_language` or `concept_code` in the
+  terminology, since the guideline's `language` and `concept` hold them; and
+  the optional `id`, `data_type`, `allowed_values`, `units` and rule
+  `description` members. Every `id` that repeats its map key must equal it,
+  and an empty `term_bindings` is an empty map. The guideline's terminology
+  member is `ontology` (#230).
+- **The reader reads that form directly.** Expressions are strings and
+  nothing carries a `_type`, so the canonical JSON codec `openehr-cds`
+  generates does not read a GDL2 file; `ferrotask-gdl2` reads the form
+  itself and parses each expression (5.2) (#44). Corpus files that break
+  the patched form are corrected by corpus patches under their own `errata`
+  issues (14.1): a term without text (#327), a data binding without type
+  (#328), a description nested in `language` (#329), an `id` unequal to its
+  key (#330), and the non-GDL2 `termId` and `terminology` (#331). The
+  corpus runner reads the corrected copies, and the reader refuses each
+  uncorrected form, which its negative tests show on the unpatched files.
+  FerroTASK's own design.
 - **Task Planning definitions:** no specification defines a serialisation for
   TP instances: TP §4.5 places definitions in archetypes and templates of the
   definition classes, and no ITS-JSON schema covers them. FerroTASK reads a
@@ -478,12 +499,37 @@ GDL2 text. It takes:
   and `FOR_ALL` written `∀(...)` only, the one form §5.3.2.5 gives it
   ('∀'). The GDL1 JavaCC spelling `for_all(...)` is refused at load as an
   unknown operator, and no corpus guideline writes either form (6.6);
-- the function set of `FUNCTION_KIND` (§5.3.2.7);
+- `UNARY_MINUS` (#335), a prefix `-` that binds as `!` does, the negation
+  of a numeric or quantity operand, so `(-1)` and `(-1),1` read as
+  parenthesised negations; a negative ordinal (`-2|local::at0006|50 to
+  59|`) is the ordinal constant's signed value;
+- the function set of `FUNCTION_KIND` (§5.3.2.7), with `max` and `min`
+  taking one argument: a second is refused (#336);
 - the constant classes of §5.3.2 as patched: String, Integer, Real (#123,
-  below), Boolean, DateTime, CodePhrase, CodedText, Ordinal and Quantity;
-- variable references `$gtNNNN` with their attribute suffixes
-  (`.magnitude`, `.units`, `.precision`, `.value`, `.defining_code` and the
-  rest the RM data value defines), and `$currentDateTime`;
+  below, and the reserved word `e` for Euler's number, #335), Boolean,
+  DateTime, Date (`DATE_CONSTANT`, `(YYYY-MM-DD)`, #335, which compares
+  with a `DV_DATE` and is refused against a `DV_DATE_TIME` at compile),
+  CodePhrase, CodedText, Ordinal and Quantity,
+  and the literal `null`, a `NULL_CONSTANT` (#321) that is an operand of
+  `==` and `!=` only: `x == null` is true when `x` is known absent, false
+  when it is present, and unknown only when `x` is unknown (6.3), and
+  `!= null` is its negation;
+- variable references `$gtNNNN`, with an optional `|label|` held in
+  `VARIABLE.name` and never read by evaluation, and an optional attribute
+  after a dot held in `VARIABLE.attribute` (#321), and `$currentDateTime`,
+  a `VARIABLE` whose value is a `DV_DATE_TIME`. The attribute is one name
+  of the table `321-variable-attribute-path.patch` adds to VARIABLE, each
+  with the RM types it admits and the value it reads or sets: `magnitude`
+  (`DV_QUANTITY`, `DV_COUNT`), `unit` (`DV_QUANTITY.units`), `precision`,
+  `numerator`, `denominator`, `value`, `term` (the coded text, or the
+  ordinal's symbol text), `code` and `terminology_id` (of the defining
+  code), `year`, `month` and `day` (of a date or date-time) and
+  `null_flavor` (of the `ELEMENT`). Each attribute has one name: the
+  spelling the GDL2 text writes (§4.3.3 writes `.unit`), and otherwise the
+  corpus majority. The minority spellings are refused at load as unknown
+  attributes, with their corpus counts on #321: `units` (43), `count` (36,
+  where `magnitude` names a `DV_COUNT` 775 times), `label` (2, which `term`
+  names), and the test-resource forms `sum` (3) and `create(...)` (3);
 - in a data binding's `predicates`, an archetype path as an operand
   (`/data[at0001]/items[at0002.1] is_a local::gt0105`, the GDL2 §2.3
   example) and `max(path)` and `min(path)` (6.4). The published §5.2.2.4
@@ -492,7 +538,9 @@ GDL2 text. It takes:
   corrects `DATA_BINDING.predicates`: a predicate "may take as an operand
   an archetype path within the bound archetype", and `max(path)` and
   `min(path)` "keep the entry with the greatest or the least value at the
-  path".
+  path". The path operand is a `VARIABLE` whose `path` holds the archetype
+  path and whose `code` is the binding's gt-code (#321); a path anywhere
+  else is refused at load.
 
 **Real literals.** The published GDL2 §5.3.2 defines no real constant: its
 constant classes are the other eight above, and `INTEGER_CONSTANT.value` is
@@ -847,8 +895,8 @@ chaining as GDL2 §3.5 requires runs in topological order (6.5).
 ### 6.3 Absent values and three-valued assertions
 
 An element with no value read is **absent**. `== null` is true for an absent
-operand and false for a present one; `!= null` the reverse (the corpus uses
-both; GDL2 defines neither). `is_a` and `!is_a` on an absent element drop
+operand, false for a present one and unknown for an unknown one; `!= null`
+the reverse (the patched `NULL_CONSTANT`, #321). `is_a` and `!is_a` on an absent element drop
 the entry in a data-binding predicate and give unknown elsewhere (section
 5.4). Every other operator with an absent operand, a function or an
 arithmetic operator included, gives **unknown**, except `count` and `sum`
@@ -893,7 +941,8 @@ list. The aggregate functions `count`, `sum`, `max` and `min` take the list.
 Any other use of a multi-valued element gives an **ambiguous input** outcome
 for the rule or pre-condition that uses it, which does not fire, recorded with
 the binding and the count. GDL2 data bindings commonly select one entry with a
-`max(/data/events/time)` predicate; FerroTASK evaluates that predicate form as
+`max(/data/events/time)` predicate, whose operand is a `VARIABLE` holding
+the path in `VARIABLE.path` (5.2); FerroTASK evaluates that predicate form as
 "the entry with the greatest value at the path", ties broken by the
 composition version uid, so the selection is deterministic. FerroTASK's own design.
 Quantities in different units compare by UCUM conversion (section 6.6). The
@@ -1071,11 +1120,16 @@ A guideline is parsed, validated and compiled once, when it is uploaded:
 
 - every expression parsed;
 - every variable resolved to a binding or an internal variable;
+- every variable attribute checked against the RM type of the bound
+  element, from the closed table of VARIABLE (5.2, #321), and every
+  `VARIABLE.path` held to an operand of its binding's `predicates`;
 - every binding path resolved against the archetype or the OPT, fetched
   through the CDR's definition API;
 - every type checked;
 - every `use_template` target checked against `templates`, and every
-  gt-code against the `ontology`.
+  gt-code against the `ontology`;
+- every output template's `object` checked to parse as a JSON object, and
+  kept as the JSON text the source writes (#335).
 
 The compiled program is immutable and keyed by the artefact's content hash
 and the SHA-256 content hash of every OPT it compiled against. The store
@@ -1186,30 +1240,39 @@ the result for an empty input set, and denotes the state before `planned`,
 in which the members of the Task Group are not yet materialised". Completed and cancelled are success, abandoned is
 failure and terminates the plan with a failure status (§4.6.3).
 
-**The engine's dispatch edges.** The patched §4.6.3 (#113) says setting
-task states "is entirely reliant on the system receiving input from
-performers, with one exception: a Dispatchable Task whose `_wait_` is
-`False` is advanced to `completed` on dispatch, which records only that the
-work was dispatched". The patched §6.9.5 says "the Task dispatch operation
-is performed either automatically, or in the case of an External Request,
-manually", and then "if `DISPATCHABLE_TASK._wait_` is `True`: the Task
-enters the `underway` state until a callback (or timeout) occurs". The
-engine therefore causes `commenced` and `done` on an automatic dispatch,
-and nowhere else. An automatic dispatch is one of:
+**The engine's own moves.** The patched §4.6.3 (#113) says setting task
+states "is entirely reliant on the system receiving input from performers,
+with three exceptions, which the system causes itself: a Dispatchable Task
+whose `_wait_` is `False` is advanced to `completed` on dispatch, which
+records only that the work was dispatched; a Dispatchable Task whose
+`_wait_` is `True` and whose dispatch is performed automatically enters the
+`underway` state on dispatch, until a callback (or timeout) occurs; and a
+Task that a timeout unblocks, the Work Plan global timeout included, is
+transitioned to the `abandoned` state". These are the moves the patched
+§6.9.5 states: "the Task dispatch operation is performed either
+automatically, or in the case of an External Request, manually", "if
+`DISPATCHABLE_TASK._wait_` is `True`: the Task enters the `underway` state
+until a callback (or timeout) occurs", and "the Work Plan global timeout
+will be triggered to unblock the Task and transition it to the `abandoned`
+state". The engine therefore causes `done` and `commenced` only on an
+automatic dispatch, `done` with `wait = False` and `commenced` with
+`wait = True`, and causes the timeout edges to abandoned (section 7.5). An
+automatic dispatch is one of:
 
-- a `SYSTEM_REQUEST` the engine calls unattended, which is an operation of
-  class `logistics` on a workflow trigger (section 7.6);
+- a `SYSTEM_REQUEST` the engine calls unattended to an operation of class
+  `logistics` on a workflow trigger (section 7.6);
+- a `SYSTEM_REQUEST` to a built-in system, `cdr.aql` or `gdl2.evaluate`,
+  an internal read of class `logistics` (section 7.6);
 - a `HAND_OFF`, which posts a work item for the linked task plan and does
-  no clinical work itself (section 7.6);
-- the completion of a task with `wait = False` on its dispatch, which
-  records only the dispatch in the TP history and commits nothing to the
-  EHR (below).
+  no clinical work itself (section 7.6).
 
-With `wait = True` the engine moves the task to underway when it
-dispatches, and with `wait = False` to completed. An `EXTERNAL_REQUEST` and
-a dispatch held as a proposal take these edges only on the performer's own
-dispatch. The engine never completes a clinical task by itself: the work a
-task stands for is reported done by a performer or by a callback from the
+This list is closed. Every other dispatch is made by a performer: an
+`EXTERNAL_REQUEST`, and a dispatch held as a proposal. These take the same
+edges, underway with `wait = True` and completed with `wait = False`, only
+on the performer's own dispatch, inside the performer's request. A
+`wait = False` completion, automatic or the performer's, records only the
+dispatch in the TP history and commits nothing to the EHR (below). The
+engine never completes a clinical task by itself: the work a task stands for is reported done by a performer or by a callback from the
 remote performer, and a `wait = False` completion records a dispatch, never
 the work (never-list item 3, section 10.4). FerroTASK's own design under
 owner decision 9, within the patched text.
@@ -1253,6 +1316,11 @@ FerroTASK decides each such case, FerroTASK's own design:
   worklist item asks the principal performer to decide (an A2a proposal,
   section 10.1). FerroTASK never chains two edges to reach the mapped
   state.
+- **A status that maps to the current state**, for example ISM `active`
+  (mapped to underway) while the task is underway: the callback is
+  recorded with its status, the task stays where it is, and nothing is
+  proposed. The §6.9.5.1 order-tracking table expects it ("May catch
+  multiple callbacks via use of `underway` target state").
 - **A task in a terminal state** (completed, cancelled or abandoned): the
   callback is recorded and changes nothing.
 - **A task not yet dispatched** (planned or available): the callback is
@@ -1324,7 +1392,7 @@ These checks are FerroTASK's own design, grounded in owner decision 9 and
 fork, and the stroke example of §6.5 uses one on a hand-off. The published
 text completes it on dispatch while §4.6.3 makes task states depend on
 performer input (upstream report 15). #113 patches the three passages to one
-reading: §4.6.3 names the exception, and §6.9.5 says "the Task transitions
+reading: §4.6.3 names it among the system's own moves, and §6.9.5 says "the Task transitions
 to the `completed` state; this state records in the Task Plan execution
 history that the work was dispatched, is no confirmation that the work was
 performed, and causes nothing to be committed to the EHR". FerroTASK
@@ -1488,16 +1556,22 @@ external operation can carry. `systems` is a security-class setting, so a
 second administrator approves each declaration (section 25.11). The
 artefact's approval also lists every operation the artefact calls with its
 declared class, which the approver confirms (section 10.3). The two
-built-in systems read and commit nothing outside FerroTASK's own
-evaluation, so they carry no class: what their results lead to is
-classified where it is committed or written (section 10.3).
+built-in systems are internal read operations with no external effect:
+`cdr.aql` reads the CDR and `gdl2.evaluate` evaluates a guideline into
+the plan's context variables. Both are of class `logistics` (A1), and the
+engine calls them automatically on whatever trigger reaches them, patient
+data included, since a read changes nothing outside FerroTASK. A commit
+that follows from their result is checked by the automation policy where
+it is committed or written, like any other (section 10.3). FerroTASK's own
+design under owner decision 9.
 
 **When the engine calls an operation unattended.** A `SYSTEM_REQUEST` the
 engine reaches and an `EVENT_ACTION.system_call` fired by non-human input
-(section 7.3) are unattended. Unattended, the engine calls only an
-operation of class `logistics`, as A1, and only when nothing that fires the
-dispatch reads patient data (a timer, a transition, plan state; section
-10.1). Every other unattended dispatch becomes a proposal on the worklist
+(section 7.3) are unattended. Unattended, the engine calls a built-in
+system on any trigger, and a configured operation only when it is of class
+`logistics`, as A1, and nothing that fires the dispatch reads patient data
+(a timer, a transition, plan state; section 10.1). Every other unattended
+dispatch becomes a proposal on the worklist
 (A2a): the operation, its arguments and the decision record that led to
 it. The deny-list classes (`order`, `order_cancel`, `discharge_transfer`,
 `dose_change`, `task_cancel`) are never called unattended, whatever a
@@ -1563,8 +1637,22 @@ callback itself when the receiving performer completes the handed-off work
 on the worklist: when the linked task plan ends completed, the callback
 carries the standard status `success`, and when it ends abandoned, `fail`.
 It carries the hand-off's correlation id and instance-level task id like
-any callback, and the global timeout bounds the wait. FerroTASK's own
-design.
+any callback, and the global timeout bounds the wait. A `wait = True`
+`HAND_OFF` therefore uses the standard callback model of §6.9.5.1. One whose
+`DISPATCHABLE_TASK` sets `order_tags` (the order-tracking model) or whose
+`callback` sets `custom_actions` (the custom model) expects statuses
+FerroTASK never produces for it, and is refused at load with the element's
+path. FerroTASK's own design.
+
+**The callback of a built-in call.** A `SYSTEM_REQUEST` to `cdr.aql` or
+`gdl2.evaluate` with `wait = True` moves its task to underway on dispatch,
+and the engine produces its `CALLBACK_NOTIFICATION` itself when the call
+completes: `success` with the call's result bound to the plan's context
+variables, or `fail` with a typed reason recorded in the history (the query
+or evaluation refused, the CDR unreachable). It carries the dispatch's
+correlation id and instance-level task id like any callback, and its
+standard status takes the task to completed or abandoned through the
+§6.9.5.1 table. FerroTASK's own design.
 
 **An operation missing at dispatch.** An artefact that names an operation
 or an organisation endpoint the `systems` setting does not configure is
@@ -3719,7 +3807,10 @@ only the lines it changes. Each starts with a header naming that issue
 Foundation under CC BY-ND 3.0, and the patch is a FerroTASK correction, not
 an openEHR publication. A patch to the `openEHR/TP-examples` corpus attributes
 that corpus's contributors under its CC BY-SA 3.0 instead, and shares the
-patch under the same licence. Where a specification is silent, so that the text
+patch under the same licence. A patch to the gdl-guideline-models or the
+bjornna/gdl2 test resources attributes that corpus's contributors under the
+Apache License 2.0 and shares the patch under the same licence.
+Where a specification is silent, so that the text
 says nothing and nothing in it disagrees, there is nothing to correct, and
 the issue stands alone with no patch. The code implements the patched text
 exactly: no class, member or refusal of FerroTASK's comes from a point the
@@ -3836,6 +3927,8 @@ takes are listed in section 24.
     cancelled (7.3);
   - a `QUERY_CALL` with neither `query_id` nor `query_text`, or with both,
     and a `query_text` that `openehr-query` refuses (7.6);
+  - a `wait = True` `HAND_OFF` that sets `order_tags` or
+    `callback.custom_actions` (7.6);
   - an output that would need a CDS Hooks `systemActions` entry (11.2).
 - **GDL2 evaluation points:** a real literal, the exponent form
   `2.72399E-4` included, evaluates as the nearest binary64 to its exact
@@ -3922,13 +4015,21 @@ takes are listed in section 24.
   a `system_call` refused at dispatch holds its event action and leaves
   the task's state unchanged; and a `wait = True` hand-off receives
   `success` when its linked task plan completes and `fail` when it is
-  abandoned. For correlation, two instances of one artefact dispatching
+  abandoned. A `SYSTEM_REQUEST` to `cdr.aql` and one to `gdl2.evaluate`,
+  each fired by a timer and by a `STATE_TRIGGER` on patient data, is
+  called with no proposal; with `wait = True` it moves its task to
+  underway, and the engine's callback takes it to completed with the
+  result bound on success and to abandoned with the typed reason recorded
+  on failure; with `wait = False` it moves its task to completed. For
+  correlation, two instances of one artefact dispatching
   the same `EXTERNAL_REQUEST` get distinct correlation ids and each
   callback reaches its own task; a callback with the right `request_id`
   but another instance's correlation id or `task_id` is refused; a
   repeated status under one correlation id applies once while a new
-  status applies; and a callback for a dispatch superseded by a retry
-  changes nothing. For cancellation (never-list item 7), a
+  status applies; a status that maps to the task's current state, ISM
+  `scheduled` then `active` on an underway task, is recorded, leaves the
+  task underway and posts no worklist item; and a callback for a dispatch
+  superseded by a retry changes nothing. For cancellation (never-list item 7), a
   callback whose status maps to cancelled leaves the task where it is and
   posts a proposal, and a `SYSTEM_NOTIFICATION` cancels nothing. For
   resumes, a forward and an alternate-path resume that can cancel a task
@@ -4234,7 +4335,7 @@ flowchart LR
 | Transition table | Figure 13 as a closed table, its names as API verbs | Figure 13 and the table #105 patches into §6.2.3 (7.3) | an own vocabulary |
 | Timeout and callbacks | a timeout abandons by default and never completes; callback edges per the §6.9.5.1 table; a callback with no Figure 13 edge from the current state recorded and posted to the performer, never chained; next states Figure 13 cannot reach refused at load, `TASK_WAIT` timeouts and `REMINDER`s included; a callback or `SYSTEM_NOTIFICATION` never cancels, a status mapped to cancelled posted to the performer; callbacks matched on a per-dispatch correlation id and the instance-level task id, never on `request_id` alone; the engine takes `commenced` and `done` only on an automatic dispatch; global timeout required at deployment, running from activation and abandoning every open task when it fires |
  TP §6.9.4.3, §6.9.5.1; §6.9.5 as #60 patches it; never-list (7.3, 7.5) | a default timeout; completion by timeout |
-| Dispatch | hand-off to worklist; an external request always manual, posted inside the performer's dispatch to the endpoint configured for its organisation, with no class; system request and `system_call` automatic, to configured systems with `cdr.aql` and `gdl2.evaluate` built in, every operation declared in `systems` with one closed action class and confirmed at approval; an unattended call only for `logistics` on a workflow trigger, every other one a proposal a performer carries out under their own identity, the task left available until then; a `system_call` fired by a human action attended; a deny-listed class never called unattended; `query_text` registered as a stored query at deployment; an undeclared operation refused at load, and one removed after load holding the task | TP §7.2.1 to §7.2.3 as #61 patches them, `SYSTEM_CALL` as #103 patches it; the configured systems and their classes are FerroTASK's own design under owner decision 9 (7.6, 10.4) | an external call outside the automation policy; classifying only what is committed |
+| Dispatch | hand-off to worklist; an external request always manual, posted inside the performer's dispatch to the endpoint configured for its organisation, with no class; system request and `system_call` automatic, to configured systems with `cdr.aql` and `gdl2.evaluate` built in as internal reads of class `logistics` called on any trigger, their `wait = True` callback produced by the engine, every operation declared in `systems` with one closed action class and confirmed at approval; an unattended call only for `logistics` on a workflow trigger, every other one a proposal a performer carries out under their own identity, the task left available until then; a `system_call` fired by a human action attended; a deny-listed class never called unattended; `query_text` registered as a stored query at deployment; an undeclared operation refused at load, and one removed after load holding the task | TP §7.2.1 to §7.2.3 as #61 patches them, `SYSTEM_CALL` as #103 patches it; the configured systems and their classes are FerroTASK's own design under owner decision 9 (7.6, 10.4) | an external call outside the automation policy; classifying only what is committed |
 | Recall | per-artefact and global halt switches that stop evaluation and new instances at once, logged, with no redeploy; a halt holds the stored commit points, which are the engine's (A1 `logistics`, A2b, system tasks), each reconciled by key first and released or discarded only by an operator's recorded decision after the halt is lifted; a performer's commit is made only in the performer's own request and never stored | FerroTASK's own design (9.4, 25.10) | retirement as the only stop; committing pending points after a halt; holding human documentation; retrying a performer's commit under another identity |
 | Store | PostgreSQL 19, verified TLS, `sqlx` | family line and TLS rule (8) | an embedded store |
 | Post-quantum | owner decision 17: every TLS 1.3 key exchange offers X25519MLKEM768 first; FerroTASK's anchors, checkpoints, restore epochs, lost-instance records, journal entries and fork records are OpenPGP v6 signatures by ML-DSA-65+Ed25519 and a classical key stops the start; its user assertions and client assertions are ML-DSA-65 JWS; access tokens verify with ML-DSA alone by default; CDS client JWTs verify with ES384, RS384 or ML-DSA; AES-256-GCM, HMAC-SHA-256 with 256-bit keys and SHA-256 stay; every signature, digest, chain hash and sealed value names its algorithm | RFC 10024; RFC 9980 §2.1, §3.2; RFC 9964 §5; RFC 9881; NIST IR 8547 §3.2.2, §4.1.1 to §4.1.3; CDS Hooks 2.0.1 §JWT Signing Algorithm; the family's practice (26) | Ed25519 alone; ML-DSA for CDS clients only; a FerroTASK cryptography crate |
@@ -4250,7 +4351,7 @@ flowchart LR
 | Automation | owner decision 9; A2b exactly the action classes `score` and `worklist_priority` (FerroTASK's own worklist ordering on declared (plan, task definition) targets, stored in its own table, never written to the CDR); every bound input present for any A2b output; a stored priority applied at read time only while its grant, artefact, switch and the CDR's declaration allow; a reset or contest pins the item until a clinician clears it; classified by an action class declared at upload and confirmed by the approver, RM class and trigger, failing closed; every external operation classified the same way in `systems` (7.6); the Art 22(3) hooks of override, point of view and contest; A2b enabled only with the controller's recorded basis and the reference to its Art 35 assessment; checked at load, run time and commit | GDPR Art 22(2), 22(4), 35(3); MDR Rules 11 and 22; TP "always advisory" (10) | configuration flags without engine checks; classification by RM class alone |
 | Settings | a small TOML bootstrap file (listen address and TLS, store URLs, the journal sink, key and credential sources, the authorisation server and administrator claim, telemetry, the usage report) with `deny_unknown_fields`; every operational setting a typed, versioned runtime setting in the store, validated on write, journalled through the outbox, effective without a restart, approved by a second person by class, migrated by `ferrotask migrate`; safe defaults at first start | owner decision 16; FerroTASK's own design (25.11) | operational settings in the TOML file, renamed with each release; secrets in the store |
 | `ADMIN_ENTRY` artefact reference | `LOCATABLE.feeder_audit` | RM 1.1.0 has `guideline_id` on `CARE_ENTRY` only: FerroTASK's own design (9.4) | `links`; `other_participations` |
-| `wait = False` | accepted on any dispatchable task; completes in TP history only, commits nothing clinical | TP §6.5, §4.6.3 and §6.9.5 as #113 patches them (7.3) | refusing spec-valid artefacts |
+| The engine's own moves | `wait = False` accepted on any dispatchable task, completing in TP history only and committing nothing clinical; underway on an automatic dispatch with `wait = True`; abandoned on a timeout, the global timeout included; the closed list of automatic dispatches (an unattended `logistics` operation, a built-in system call, a `HAND_OFF`) | TP §6.5, §4.6.3 and §6.9.5 as #113 patches them (7.3) | refusing spec-valid artefacts; an engine move §4.6.3 does not name |
 | Errata and patches | the FerroTASK issues labelled `errata`, in FerroTASK's words, as the one record and the implementation profile, with no errata or profile file; `-U0` patches with attribution under `docs/specs/<corpus>/patches/<issue>-<slug>.patch`, applied only to an ignored build copy | CC BY-ND 3.0 allows no shared adaptation: FerroTASK's own design, revisited after the licence decision (14.1) | editing the vendored copy; publishing a patched text |
 | API | own REST API plus CDS Hooks 2.0.1 with Feedback | no openEHR API exists (11) | FHIR `PlanDefinition/$apply` in FerroTASK |
 | CDS Hooks answers | `200` with an empty card list only for a completed evaluation with nothing fired; `503` with or without `Retry-After`, `401`, `403` or `500` for every failure, logged, a CDR `401` or `403` answered `403`; no `412`, since FerroTASK reads no FHIR; no `systemActions`; p99 400 ms at the service with the exchanged token cached in memory | CDS Hooks 2.0.1 (empty cards, 4xx and 5xx, "on the order of 500 ms"); `reliability.md` (11.2) | empty cards on failure; `systemActions` for A1 |
@@ -4366,7 +4467,10 @@ FerroTASK's decided, cited and tested behaviour (owner decision 10).
     "transitions to the completed state"). That records work as done with
     no confirmation that it happened, against §4.6.3's statement that task
     states are "entirely reliant on the system receiving input from
-    performers". Patched by `113-dispatch-without-wait.patch`.
+    performers". Patched by `113-dispatch-without-wait.patch`, which makes
+    §4.6.3 name the system's own moves that §6.9.5 states: the
+    `wait = False` completion, underway on an automatic dispatch with
+    `wait = True`, and abandoned on a timeout.
 16. **EL:** the operator tables (LANG EL §5.2, normative by §5.2.2) put
     `or` above `xor`, the relational operators on one level and `not` below
     them. The grammar the appendix includes puts `or` and `xor` on one level

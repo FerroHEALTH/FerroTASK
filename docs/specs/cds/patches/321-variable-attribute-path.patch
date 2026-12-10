@@ -1,0 +1,220 @@
+Issue: #321
+Attribution: the text is (c) openEHR Foundation, licensed under CC BY-ND 3.0
+(https://creativecommons.org/licenses/by-nd/3.0/). This patch is a FerroTASK
+correction applied only to an unpublished build copy; it is not an openEHR
+publication.
+
+--- a/docs/GDL2/master05-model.adoc
++++ b/docs/GDL2/master05-model.adoc
+@@ -70,0 +71 @@
++include::{uml_export_dir}/classes/null_constant.adoc[leveloffset=+1]
+--- a/docs/GDL2.html
++++ b/docs/GDL2.html
+@@ -121,0 +122 @@
++<li><a href="#_null_constant_class">5.3.2.23. NULL_CONSTANT Class</a></li>
+@@ -1342 +1343 @@
+-<p>Predicates (constraints) that need to be satisfied before rule execution can occur. Generally speaking, predicates are constraints on variable values. A predicate may mention gt-codes of variables, and may take as an operand an archetype path within the bound archetype, as in <code>/data[at0001]/items[at0002.1] is_a local::gt0105</code>; <code>max(path)</code> and <code>min(path)</code> keep the entry with the greatest or the least value at the path.</p>
++<p>Predicates (constraints) that need to be satisfied before rule execution can occur. Generally speaking, predicates are constraints on variable values. A predicate may mention gt-codes of variables, and may take as an operand an archetype path within the bound archetype, a <code>VARIABLE</code> with a <code><em>path</em></code>, as in <code>/data[at0001]/items[at0002.1] is_a local::gt0105</code>; <code>max(path)</code> and <code>min(path)</code> keep the entry with the greatest or the least value at the path.</p>
+@@ -2427 +2428 @@
+-<p>Terminal expression element representing a named variable with a definition provided by the <code><em>code</em></code> attribute, containing a gt-code.</p>
++<p>Terminal expression element representing a named variable with a definition provided by the <code><em>code</em></code> attribute, containing a gt-code. It is written <code>$gtNNNN</code>, optionally followed by its label between bars (<code>$gtNNNN|BMI|</code>) and by a dot and an attribute (<code>$gtNNNN|BMI|.magnitude</code>). In a data binding&#8217;s <code><em>predicates</em></code> it may instead be an archetype path within the bound archetype (<code>/data[at0001]/items[at0002.1]</code>). The environment variable <code>$currentDateTime</code> is a <code>VARIABLE</code> whose <code><em>code</em></code> is <code>currentDateTime</code> and whose value is a <code>DV_DATE_TIME</code>.</p>
+@@ -2443 +2444 @@
+-<p>Variable symbolic name.</p>
++<p>Variable symbolic name: the label written between bars, or the empty string when none is written. It carries no meaning for evaluation.</p>
+@@ -2450 +2451,107 @@
+-<p>Internal gt-code defining the meaning of this variable.</p>
++<p>Internal gt-code defining the meaning of this variable. For a path operand, the gt-code of the data binding whose predicate holds it.</p>
++</div></div></td>
++</tr>
++<tr>
++<th class="tableblock halign-center valign-top"><p class="tableblock"><strong>0..1</strong></p></th>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>attribute</strong>: <code><a href="/releases/BASE/latest/foundation_types.html#_string_class" target="_blank" rel="noopener">String</a></code></p></td>
++<td class="tableblock halign-left valign-top"><div class="content"><div class="paragraph">
++<p>The attribute written after the dot, one of the names of the table below, which states the RM type of the bound element each name admits and the value it reads or sets. An attribute the table does not name, or one the bound element&#8217;s RM type does not admit, is invalid. With no attribute, the variable stands for the whole data value of the bound element.</p>
++</div>
++<table class="tableblock frame-all grid-all stretch">
++<colgroup>
++<col style="width: 16.6666%;">
++<col style="width: 33.3333%;">
++<col style="width: 50.0001%;">
++</colgroup>
++<thead>
++<tr>
++<th class="tableblock halign-left valign-top">Attribute</th>
++<th class="tableblock halign-left valign-top">RM type of the bound element</th>
++<th class="tableblock halign-left valign-top">Value read or set</th>
++</tr>
++</thead>
++<tbody>
++<tr>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>magnitude</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DV_QUANTITY</code>, <code>DV_COUNT</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code><em>magnitude</em></code></p></td>
++</tr>
++<tr>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>unit</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DV_QUANTITY</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code><em>units</em></code></p></td>
++</tr>
++<tr>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>precision</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DV_QUANTITY</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code><em>precision</em></code></p></td>
++</tr>
++<tr>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>numerator</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DV_PROPORTION</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code><em>numerator</em></code></p></td>
++</tr>
++<tr>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>denominator</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DV_PROPORTION</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code><em>denominator</em></code></p></td>
++</tr>
++<tr>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>value</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DV_TEXT</code>, <code>DV_CODED_TEXT</code>, <code>DV_BOOLEAN</code>, <code>DV_DATE_TIME</code>, <code>DV_DATE</code>, <code>DV_TIME</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code><em>value</em></code></p></td>
++</tr>
++<tr>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>value</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DV_ORDINAL</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code><em>value</em></code>, the ordinal&#8217;s integer</p></td>
++</tr>
++<tr>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>term</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DV_CODED_TEXT</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code><em>value</em></code>, the text of the coded term</p></td>
++</tr>
++<tr>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>term</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DV_ORDINAL</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code><em>symbol.value</em></code>, the text of the ordinal&#8217;s symbol</p></td>
++</tr>
++<tr>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>code</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DV_CODED_TEXT</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code><em>defining_code.code_string</em></code></p></td>
++</tr>
++<tr>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>code</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DV_ORDINAL</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code><em>symbol.defining_code.code_string</em></code></p></td>
++</tr>
++<tr>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>terminology_id</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DV_CODED_TEXT</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code><em>defining_code.terminology_id.value</em></code></p></td>
++</tr>
++<tr>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>terminology_id</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DV_ORDINAL</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code><em>symbol.defining_code.terminology_id.value</em></code></p></td>
++</tr>
++<tr>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>year</code>, <code>month</code>, <code>day</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DV_DATE_TIME</code>, <code>DV_DATE</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock">the calendar year, month (1 to 12) and day of the month of <code><em>value</em></code>, as Integers</p></td>
++</tr>
++<tr>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><code>null_flavor</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock">any</p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock">the <code><em>null_flavor</em></code> of the bound <code>ELEMENT</code></p></td>
++</tr>
++</tbody>
++</table>
++</div></td>
++</tr>
++<tr>
++<th class="tableblock halign-center valign-top"><p class="tableblock"><strong>0..1</strong></p></th>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>path</strong>: <code><a href="/releases/BASE/latest/foundation_types.html#_string_class" target="_blank" rel="noopener">String</a></code></p></td>
++<td class="tableblock halign-left valign-top"><div class="content"><div class="paragraph">
++<p>An archetype path within the archetype of the data binding named by <code><em>code</em></code>. A path is valid only as an operand in that binding&#8217;s <code><em>predicates</em></code>, including the operand of <code>max(path)</code> and <code>min(path)</code>, and invalid anywhere else. A variable with a path has no attribute.</p>
+@@ -2650,0 +2758,26 @@
++<div class="sect4">
++<h5 id="_null_constant_class"><a class="anchor" href="#_null_constant_class"></a>5.3.2.23. NULL_CONSTANT Class</h5>
++<table class="tableblock frame-all grid-all stretch">
++<colgroup>
++<col style="width: 11.1111%;">
++<col style="width: 33.3333%;">
++<col style="width: 55.5556%;">
++</colgroup>
++<tbody>
++<tr>
++<th class="tableblock halign-center valign-top"><p class="tableblock"><strong>Class</strong></p></th>
++<th class="tableblock halign-center valign-top" colspan="2"><p class="tableblock"><strong>NULL_CONSTANT</strong></p></th>
++</tr>
++<tr>
++<th class="tableblock halign-center valign-top"><p class="tableblock"><strong>Description</strong></p></th>
++<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
++<p>Terminal expression element for the literal <code>null</code>, valid only as an operand of <code>==</code> (<code>EQUALITY</code>) and <code>!=</code> (<code>INEQUALITY</code>). <code>x == null</code> is <code>True</code> when <code>x</code> is known to be absent, <code>False</code> when <code>x</code> is present, and unknown only when <code>x</code> is unknown; <code>x != null</code> is its negation.</p>
++</div></div></td>
++</tr>
++<tr>
++<th class="tableblock halign-center valign-top"><p class="tableblock"><strong>Inherit</strong></p></th>
++<td class="tableblock halign-left valign-top" colspan="2"><p class="tableblock"><code><a href="#_expression_item_class">EXPRESSION_ITEM</a></code></p></td>
++</tr>
++</tbody>
++</table>
++</div>
+--- a/docs/UML/classes/data_binding.adoc
++++ b/docs/UML/classes/data_binding.adoc
+@@ -29 +29 @@
+-a|Predicates (constraints) that need to be satisfied before rule execution can occur. Generally speaking, predicates are constraints on variable values. A predicate may mention gt-codes of variables, and may take as an operand an archetype path within the bound archetype, as in `/data[at0001]/items[at0002.1] is_a local::gt0105`; `max(path)` and `min(path)` keep the entry with the greatest or the least value at the path.
++a|Predicates (constraints) that need to be satisfied before rule execution can occur. Generally speaking, predicates are constraints on variable values. A predicate may mention gt-codes of variables, and may take as an operand an archetype path within the bound archetype, a `VARIABLE` with a `_path_`, as in `/data[at0001]/items[at0002.1] is_a local::gt0105`; `max(path)` and `min(path)` keep the entry with the greatest or the least value at the path.
+--- /dev/null
++++ b/docs/UML/classes/null_constant.adoc
+@@ -0,0 +1,13 @@
++=== NULL_CONSTANT Class
++
++[cols="^1,3,5"]
++|===
++h|*Class*
++2+^h|*NULL_CONSTANT*
++
++h|*Description*
++2+a|Terminal expression element for the literal `null`, valid only as an operand of `==` (`EQUALITY`) and `!=` (`INEQUALITY`). `x == null` is `True` when `x` is known to be absent, `False` when `x` is present, and unknown only when `x` is unknown; `x != null` is its negation.
++
++h|*Inherit*
++2+|`<<_expression_item_class,EXPRESSION_ITEM>>`
++|===
+--- a/docs/UML/classes/variable.adoc
++++ b/docs/UML/classes/variable.adoc
+@@ -9 +9 @@
+-2+a|Terminal expression element representing a named variable with a definition provided by the `_code_` attribute, containing a gt-code.
++2+a|Terminal expression element representing a named variable with a definition provided by the `_code_` attribute, containing a gt-code. It is written `$gtNNNN`, optionally followed by its label between bars (`$gtNNNN\|BMI\|`) and by a dot and an attribute (`$gtNNNN\|BMI\|.magnitude`). In a data binding's `_predicates_` it may instead be an archetype path within the bound archetype (`/data[at0001]/items[at0002.1]`). The environment variable `$currentDateTime` is a `VARIABLE` whose `_code_` is `currentDateTime` and whose value is a `DV_DATE_TIME`.
+@@ -20 +20 @@
+-a|Variable symbolic name.
++a|Variable symbolic name: the label written between bars, or the empty string when none is written. It carries no meaning for evaluation.
+@@ -24 +24,30 @@
+-a|Internal gt-code defining the meaning of this variable.
++a|Internal gt-code defining the meaning of this variable. For a path operand, the gt-code of the data binding whose predicate holds it.
++
++h|*0..1*
++|*attribute*: `link:/releases/BASE/{base_release}/foundation_types.html#_string_class[String^]`
++a|The attribute written after the dot, one of the names of the table below, which states the RM type of the bound element each name admits and the value it reads or sets. An attribute the table does not name, or one the bound element's RM type does not admit, is invalid. With no attribute, the variable stands for the whole data value of the bound element.
++
++[cols="1,2,3"]
++!===
++!Attribute !RM type of the bound element !Value read or set
++
++!`magnitude` !`DV_QUANTITY`, `DV_COUNT` !`_magnitude_`
++!`unit` !`DV_QUANTITY` !`_units_`
++!`precision` !`DV_QUANTITY` !`_precision_`
++!`numerator` !`DV_PROPORTION` !`_numerator_`
++!`denominator` !`DV_PROPORTION` !`_denominator_`
++!`value` !`DV_TEXT`, `DV_CODED_TEXT`, `DV_BOOLEAN`, `DV_DATE_TIME`, `DV_DATE`, `DV_TIME` !`_value_`
++!`value` !`DV_ORDINAL` !`_value_`, the ordinal's integer
++!`term` !`DV_CODED_TEXT` !`_value_`, the text of the coded term
++!`term` !`DV_ORDINAL` !`_symbol.value_`, the text of the ordinal's symbol
++!`code` !`DV_CODED_TEXT` !`_defining_code.code_string_`
++!`code` !`DV_ORDINAL` !`_symbol.defining_code.code_string_`
++!`terminology_id` !`DV_CODED_TEXT` !`_defining_code.terminology_id.value_`
++!`terminology_id` !`DV_ORDINAL` !`_symbol.defining_code.terminology_id.value_`
++!`year`, `month`, `day` !`DV_DATE_TIME`, `DV_DATE` !the calendar year, month (1 to 12) and day of the month of `_value_`, as Integers
++!`null_flavor` !any !the `_null_flavor_` of the bound `ELEMENT`
++!===
++
++h|*0..1*
++|*path*: `link:/releases/BASE/{base_release}/foundation_types.html#_string_class[String^]`
++a|An archetype path within the archetype of the data binding named by `_code_`. A path is valid only as an operand in that binding's `_predicates_`, including the operand of `max(path)` and `min(path)`, and invalid anywhere else. A variable with a path has no attribute.
