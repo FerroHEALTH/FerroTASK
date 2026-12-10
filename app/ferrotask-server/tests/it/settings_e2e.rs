@@ -112,7 +112,7 @@ pub(crate) async fn stores() -> Stores {
     }
 }
 
-fn service(stores: &Stores, declared: bool) -> SettingsService {
+pub(crate) fn service(stores: &Stores, declared: bool) -> SettingsService {
     SettingsService::new(
         stores.application.clone(),
         stores.lane(&stores.application),
@@ -121,7 +121,7 @@ fn service(stores: &Stores, declared: bool) -> SettingsService {
     )
 }
 
-async fn version(store: &Store, group: Group) -> i64 {
+pub(crate) async fn version(store: &Store, group: Group) -> i64 {
     let mut tx = store.pool().begin().await.unwrap();
     current_in(&mut tx, group.name()).await.unwrap().unwrap().id
 }
