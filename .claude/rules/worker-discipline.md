@@ -132,6 +132,15 @@ undo.
 - **Settings are runtime data with one schema,** never a file format that
   grows a key every release. A key that a release renames or removes is
   deleted with no compatibility shim (`no-compat-shims.md`).
+- **The store schema is edited in place until v0.1.0.** It is a small set
+  of per-purpose files under `crates/ferrotask-store/migrations/` (roles,
+  artefacts, runtime, history, erasure, journal, settings, grants), each
+  creating its objects in their final form. A change to a table goes into
+  the `CREATE` in its file, and a grant into the grants file; a new file
+  only for a new purpose. No `ALTER TABLE` of an earlier object, no `DROP`
+  of one, no review-named file. A database made before v0.1.0 is recreated,
+  never upgraded; from v0.1.0 on, changes are forward-only migrations
+  (`store-schema-in-place.md`).
 - **The design record states the design as it is.** Review rounds, their
   findings and their fixes live on the issues and pull requests;
   `scripts/checks/design-record.sh` refuses review history in `docs/` and a

@@ -2720,10 +2720,15 @@ No specification governs the store: FerroTASK's own design throughout, on Postgr
 (the family rule; no shipped configuration ever disables verification),
 offering the hybrid key exchange X25519MLKEM768 first (section 26). The
 client is `sqlx` from the workspace's pinned set, with queries checked at
-build time. Schema changes are forward-only migrations. `ferrotask migrate`
-applies them under the schema owner's credential and an advisory lock, and
-`serve`, which never holds that credential, only checks through readiness
-that every migration of its build is applied. `ferrotask migrate` also
+build time. Until the first stable release, v0.1.0, the schema is a small
+set of per-purpose files (roles, artefacts, runtime, history, erasure,
+journal, settings, grants), each creating its objects in their final form
+and edited in place; a database made before v0.1.0 is recreated, never
+upgraded (owner decision, 2026-12-10). From v0.1.0 on, schema changes are
+forward-only migrations. `ferrotask migrate` applies the files under the
+schema owner's credential and an advisory lock, and `serve`, which never
+holds that credential, only checks through readiness that every file of
+its build is applied as its build carries it. `ferrotask migrate` also
 seeds and migrates the runtime settings, each a control-plane change it
 signs under the application journal key, which it is given as a `_file`
 secret, and it publishes its own rows before it exits (sections 8.5 and
@@ -6591,8 +6596,10 @@ at, or from a settings document in the same schema for an offline check:
 a JSON object with `schema_version` and every group under `settings`, a
 missing group at its default.
 
-**Schema changes are migrations.** A release that changes a group's schema
-ships a migration of the stored rows from the previous schema version.
+**Schema changes are migrations from v0.1.0 on.** Until then a group's
+schema changes in place and a database is recreated, as the store's schema
+is (section 8). From v0.1.0, a release that changes a group's schema ships
+a migration of the stored rows from the previous schema version.
 `ferrotask migrate` runs the settings migrations after the store
 migrations, one transaction per group, each journalled as a control-plane
 change (the group, the schema version from and to) under the application
