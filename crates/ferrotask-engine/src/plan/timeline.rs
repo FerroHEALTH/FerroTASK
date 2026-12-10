@@ -12,7 +12,7 @@
 
 use std::collections::BTreeMap;
 
-use jiff::civil::Time;
+use jiff::civil::{DateTime, Time};
 use jiff::tz::TimeZone;
 use jiff::{Span, Timestamp};
 use openehr_base::v1_2::foundation_types::time::iso8601_duration::Iso8601Duration;
@@ -242,4 +242,19 @@ fn clock_time(time: &Iso8601Time) -> Result<Time, TimelineError> {
             value: time.value.clone(),
             source,
         })
+}
+
+/// Reads a `CALENDAR_EVENT` time: an instant when it names its offset,
+/// otherwise a local date and time read in `zone` (section 7.5).
+///
+/// # Errors
+///
+/// Returns the parse failure of a value that is neither.
+pub(crate) fn calendar_instant(value: &str, zone: &TimeZone) -> Result<Timestamp, jiff::Error> {
+    // NOTE: section 7.5: a calendar time with no offset is local to the deployment's zone.
+    if let Ok(instant) = value.parse::<Timestamp>() {
+        return Ok(instant);
+    }
+    let local: DateTime = value.parse()?;
+    Ok(local.to_zoned_datetime(zone.clone())?.timestamp())
 }

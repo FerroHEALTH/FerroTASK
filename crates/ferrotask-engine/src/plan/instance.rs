@@ -14,7 +14,6 @@
 //! is the executor's (section 7.5).
 
 use ferrotask_tp::materialised::{ItemPath, MaterialisedWorkPlan, Repeats};
-use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 use openehr_proc::v1_7::task_planning::definition::calendar_event::CalendarEvent;
@@ -27,7 +26,7 @@ use openehr_proc::v1_7::task_planning::definition::work_plan::WorkPlan;
 use crate::gdl2::program::ContentHash;
 use crate::plan::node::Node;
 use crate::plan::repeat::{RepeatError, RepeatSchedule};
-use crate::plan::timeline::{CustomaryTimes, Origins, TimelineError, resolve};
+use crate::plan::timeline::{CustomaryTimes, Origins, TimelineError, calendar_instant, resolve};
 use crate::plan::window::{RuntimeWindow, WindowError, WindowLength};
 
 /// What a deployment sets for the instances of one artefact: the runtime
@@ -151,6 +150,9 @@ pub enum PlanError {
     CalendarTime {
         /// The path of the item holding it.
         path: String,
+        /// Why the time does not read.
+        #[source]
+        source: jiff::Error,
     },
     /// An instant lies past the clock's range.
     #[error("an instant lies past the last representable instant")]
@@ -478,7 +480,8 @@ impl Walk<'_> {
                 );
                 Ok(())
             }
-            // NOTE: TP §6.9.2.1: a moment counted from a repeat entry no window can place yet is placed when the executor enters the iteration.
+            // NOTE: TP §6.9.2.1: a moment counted from an iteration entry no window
+            // places yet is placed when the executor enters the iteration.
             Err(TimelineError::OriginUnknown { .. }) => Ok(()),
             Err(source) => Err(PlanError::Timeline {
                 path: key.to_owned(),
@@ -494,9 +497,10 @@ impl Walk<'_> {
         key: &str,
         new: bool,
     ) -> Result<(), PlanError> {
-        let due = calendar_instant(&event.time.value, &self.terms.zone).ok_or_else(|| {
+        let due = calendar_instant(&event.time.value, &self.terms.zone).map_err(|source| {
             PlanError::CalendarTime {
                 path: key.to_owned(),
+                source,
             }
         })?;
         self.offer(
@@ -522,18 +526,4 @@ impl Walk<'_> {
             self.timers.push(timer);
         }
     }
-}
-
-/// Reads a calendar time: an instant when it names its offset, otherwise a
-/// local date and time in `zone` (section 7.5).
-fn calendar_instant(value: &str, zone: &TimeZone) -> Option<Timestamp> {
-    // NOTE: section 7.5: a value with no offset is read in the deployment's zone; its absence of an offset is the form, never a defect.
-    if let Ok(instant) = value.parse::<Timestamp>() {
-        return Some(instant);
-    }
-    let local: DateTime = value.parse().ok()?;
-    local
-        .to_zoned_datetime(zone.clone())
-        .ok()
-        .map(|at| at.timestamp())
 }
