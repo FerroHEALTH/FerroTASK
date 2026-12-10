@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# The Task Planning republication watcher (#371): reads the tags of
+# openEHR/specifications-PROC, the licence statements at the head of its
+# default branch and the consultation topic, and files one issue per signal
+# for the re-pin of docs/architecture.md section 2.1. A transport failure or
+# an unexpected shape is a red run; a quiet poll and a poll that files are
+# green. The mechanism lives in scripts/watch/tp-republication.sh.
+name: Task Planning republication watcher
+
+on:
+  schedule:
+    - cron: "23 7 * * 1" # Monday 07:23 UTC
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Report signals without filing issues"
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: tp-republication-watcher
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write # file one issue per republication signal
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Poll the three sources, file an issue per signal
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run == true && '1' || '0' }}
+        run: bash scripts/watch/tp-republication.sh

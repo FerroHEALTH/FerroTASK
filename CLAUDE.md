@@ -201,6 +201,12 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   and `new` to file an issue with all three), `rel.sh` (sub-issue and
   dependency edges), `labels.sh` (the label set) and `project.sh` (a stub:
   there is no roadmap board).
+- `scripts/watch/tp-republication.sh`: the weekly Task Planning republication
+  watcher of `docs/architecture.md` section 2.1, run by
+  `.github/workflows/tp-republication-watcher.yml`. It reads the PROC tags, the
+  licence statements at the head of the default branch and the consultation
+  topic, files one issue per signal, and has a `--self-test` that the guard
+  tier runs.
 - `scripts/checks/`: the guards that need no Rust, each with `--self-test`:
   `comment-style.sh`, `conflict-markers.sh`, `changelog-guard.sh`,
   `changelog-structure.sh`, `changelog-security.sh`,
