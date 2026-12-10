@@ -1925,6 +1925,8 @@ dependencies = [
  "openehr-base",
  "openehr-cds",
  "openehr-its",
+ "openehr-lang",
+ "openehr-proc",
  "openehr-rm",
  "rust_decimal",
  "serde",

@@ -9,6 +9,7 @@
 //! `Default` is its safe default. No specification governs this: our own
 //! design.
 
+use ferrotask_engine::system_call::Operation;
 use serde::{Deserialize, Serialize};
 
 /// `terminology`: the terminology server and the versioned id-to-URI
@@ -179,6 +180,9 @@ impl Default for Cdr {
 
 /// One external system an `EXTERNAL_REQUEST` or `SYSTEM_REQUEST` reaches
 /// (sections 7.6, 11.1); none by default.
+///
+/// A `SYSTEM_CALL` takes its signature from the operation of this system it
+/// names (PROC TP §5.3.3.1, patched by FerroTASK #103).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct System {
@@ -189,6 +193,9 @@ pub struct System {
     /// Whether it may send callbacks.
     #[serde(default)]
     pub callbacks: bool,
+    /// The operations it publishes, each with its signature.
+    #[serde(default)]
+    pub operations: Vec<Operation>,
 }
 
 /// `limits`: the evaluation concurrency per client (section 25.6).
