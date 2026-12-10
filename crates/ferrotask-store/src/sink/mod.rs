@@ -11,7 +11,7 @@
 //! a file system that enforces append-only ([`file::FileSink`]) or a bucket
 //! with object lock in compliance mode ([`object_lock::ObjectLockSink`]).
 //! Neither deletes: no FerroTASK role holds a delete on the sink. The
-//! caller serialises its appends under the sink lock. No specification
+//! caller serialises its appends under [`SINK_LOCK`]. No specification
 //! governs this: our own design.
 
 pub mod file;
@@ -25,6 +25,11 @@ use jiff::Timestamp;
 use crate::sink::file::FileSink;
 use crate::sink::object_lock::ObjectLockSink;
 use crate::sink::record::{HeadRecord, JournalRecord, Record, SegmentRecord};
+
+/// The transaction-level advisory lock every publisher holds while it
+/// appends to the sink and marks what it appended, so one writer appends
+/// at a time (`docs/architecture.md` section 8.5, "The publisher").
+pub const SINK_LOCK: i64 = 0x4654_534e_4b4c_4f01;
 
 /// A sink operation that failed.
 #[derive(Debug, thiserror::Error)]
