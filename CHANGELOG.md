@@ -16,9 +16,16 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ### Added
 
+- `ferrotask anchor sign`, the signer role's scheduled job: a signed anchor per instance over its oldest rows past retention, so the retention role can delete them, and a head checkpoint over every active chain head with its RFC 6962 Merkle root chained to the previous checkpoint, both signed with the ML-DSA-65+Ed25519 anchor key (`keys.anchor_file`), each checkpoint published to the sink and marked published once. `ferrotask verify` checks every chain from its signed anchor, every checkpoint against its leaves and every published head against the store, so a chain cut short from its newest end is found, and exits 1 when anything does not verify. `ferrotask keys anchor-key` makes an anchor key; a classical anchor key or certificate (`keys.anchor_certificate_files`) stops `config check` and the start (#155).
 - Per-artefact and global halt switches for a recall: a clinical approver or an administrator sets and releases each through the halt service, each step committed with its signed journal entry and taking effect at once on every replica with no redeploy. Every GDL2 evaluation of a halted artefact, and every evaluation under the global halt, is refused before it reads anything. Safe mode holds the global halt, a halt is taken during a sink outage and in safe mode while a release is not, a journal replay re-applies every halt and release, and safe mode is lifted through the halt service once its replay is complete (#157).
 - Every control-plane change reaches the out-of-store sink: each entry type is accepted only under its role's journal key, the publisher appends the committed outbox rows in sequence order, marks a row the sink already holds and stops at a fork, and the check at start and on every pass enters safe mode on a new cluster, a new timeline or a store behind the sink. While the sink cannot be written only a halt or a safe mode entry is taken. `ferrotask journal resolve-fork` resolves a fork under the signer journal key with the sink authoritative, superseding the store's forked rows in a published fork record. The replay of a safe mode's window verifies every entry's ML-DSA-65+Ed25519 signature under its role's key and records each refusal, and safe mode lifts only once the window is replayed. A segment anchor opens a sink segment and a state checkpoint restates every control-plane row in force, so the chain verifies from the oldest remaining segment. `serve` and `migrate` need `keys.journal_file` and `[journal.sink]`, and `migrate` publishes its own rows before it exits; the `journal` runtime setting gains `segment_interval_months` (#174).
 - Deploying an approved artefact: the store reads whether an artefact may be deployed (uploaded, approved for exactly the OPT hashes it names, not retired, and halted neither globally nor itself) and writes each `deployment` version with its signed control-plane journal entry in one transaction. The server's deployer runs every deployment step against the CDR through the CDR port before it writes, so a failed step leaves no current deployment and reports the step with the CDR status and request id and never the CDR's error body, and it reads the readiness again under the deployment lock before the write (#402).
+- `serve` runs a scheduler loop on every replica. Each tick rereads the
+  runtime settings, runs the journal check, and fires the timers due by the
+  database clock, each exactly once across replicas. No timer fires in safe
+  mode, and a halt holds the timers of its artefact. On shutdown the loop
+  finishes the firing in hand within `server.shutdown_timeout` and claims
+  nothing more (#477).
 - The execution store keeps the execution scopes of section 7.5. Leaving a
   scope leaves every scope inside it and disarms its timers and
   subscriptions in the same transaction, and nothing is armed in a left
@@ -42,6 +49,10 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 ### Removed
 
 - The untyped `scope` of a `retention` period and the history's `retain_until` column are removed. A row's expiry is computed from the `retention` setting each time the purge runs (#65).
+
+### Fixed
+
+- A durable timer whose effect fails is free for the next loop as soon as the firing returns: the claim is rolled back at once, where it stayed locked until its database connection was used again (#494).
 
 ## [0.0.1] - 2026-12-10
 
