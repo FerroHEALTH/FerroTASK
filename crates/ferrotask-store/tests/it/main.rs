@@ -16,6 +16,8 @@ mod anchor;
 #[cfg(test)]
 mod constraints;
 #[cfg(test)]
+mod decision;
+#[cfg(test)]
 mod deployment;
 #[cfg(test)]
 mod erasure;
