@@ -60,7 +60,7 @@ pub enum Finding {
 /// # Errors
 ///
 /// Returns [`JournalError::Store`] when a read fails.
-// TODO(#155): also check that the store holds every chain head of the newest published checkpoint.
+// TODO(#504): also check that the store holds every chain head of the newest published checkpoint.
 pub async fn check(pool: &PgPool, sink: Option<SinkHead>) -> Result<Finding, JournalError> {
     let mut connection = pool.acquire().await?;
     if let Some(mode) = safe_mode(&mut connection).await? {
