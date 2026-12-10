@@ -36,9 +36,9 @@ serde_json = { workspace = true, features = ["raw_value"] }
 sha2.workspace = true
 sqlx = { workspace = true, features = ["macros", "migrate", "tls-rustls-aws-lc-rs", "uuid"] }
 thiserror.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util"] }
 tracing.workspace = true
 uuid.workspace = true
-tokio = { workspace = true, features = ["fs", "io-util"] }
 
 [dev-dependencies]
 openehr-base.workspace = true
@@ -47,6 +47,8 @@ rand.workspace = true
 ferrotask-testkit = { path = "../../tools/ferrotask-testkit" }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync"] }
+jiff.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true
