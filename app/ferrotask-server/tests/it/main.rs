@@ -15,6 +15,8 @@
 #[cfg(test)]
 mod config;
 #[cfg(test)]
+mod deploy_e2e;
+#[cfg(test)]
 mod e2e;
 #[cfg(test)]
 mod post_quantum;

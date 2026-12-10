@@ -6,13 +6,14 @@
 //! `OpenPGP` signature to store.
 
 use std::fmt::Write as _;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use ferrohealth_openpgp_pq::certificate::Certificate;
 use ferrohealth_openpgp_pq::encoding::{Encoding, encode};
 use ferrohealth_openpgp_pq::key::Key;
 use ferrohealth_openpgp_pq::mode::Mode;
 use ferrohealth_secret::secret_url::SecretUrl;
+use ferrotask_store::journal::{JournalSigner, SigningRole};
 use ferrotask_store::store::{Store, migrate};
 use ferrotask_store::transport::StoreOptions;
 use ferrotask_testkit::containers::{E2E_GATE, E2E_GATE_VALUE, Postgres, e2e_enabled, postgres};
@@ -154,4 +155,38 @@ pub(crate) fn bytea(bytes: &[u8]) -> String {
     }
     literal.push_str("', 'hex')");
     literal
+}
+
+/// The application journal key every case signs with.
+pub(crate) struct Signer {
+    pub(crate) key: Key,
+    pub(crate) certificate: Certificate,
+}
+
+impl JournalSigner for Signer {
+    fn role(&self) -> SigningRole {
+        SigningRole::Application
+    }
+
+    fn fingerprint(&self) -> [u8; 32] {
+        self.key.fingerprint().as_bytes().try_into().unwrap()
+    }
+
+    fn sign(&self, entry: &[u8]) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
+        let signature = self
+            .key
+            .unlock(&Password::empty())?
+            .sign(entry, Mode::Binary)?;
+        Ok(encode(&[signature], Encoding::Binary)?)
+    }
+}
+
+pub(crate) fn signer() -> Arc<Signer> {
+    static SIGNER: OnceLock<Arc<Signer>> = OnceLock::new();
+    Arc::clone(SIGNER.get_or_init(|| {
+        let key =
+            Key::generate(&["FerroTASK application journal <journal@ferrotask.invalid>"]).unwrap();
+        let certificate = key.certificate().clone();
+        Arc::new(Signer { key, certificate })
+    }))
 }

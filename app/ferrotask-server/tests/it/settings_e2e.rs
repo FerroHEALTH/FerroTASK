@@ -28,7 +28,7 @@ use sqlx::AssertSqlSafe;
 
 use crate::support::{file, free_address, get, job, serve_logged, terminate};
 
-fn admitted(case: &str) -> bool {
+pub(crate) fn admitted(case: &str) -> bool {
     let admitted = e2e_enabled();
     if !admitted {
         eprintln!("skipped {case}: set {E2E_GATE}={E2E_GATE_VALUE} to start the containers");
@@ -44,17 +44,17 @@ fn key() -> &'static Key {
     })
 }
 
-fn journal() -> Arc<JournalKey> {
+pub(crate) fn journal() -> Arc<JournalKey> {
     Arc::new(JournalKey::from_key(key()).unwrap())
 }
 
-struct Stores {
-    postgres: Postgres,
-    owner: Store,
-    application: Store,
+pub(crate) struct Stores {
+    pub(crate) postgres: Postgres,
+    pub(crate) owner: Store,
+    pub(crate) application: Store,
 }
 
-async fn stores() -> Stores {
+pub(crate) async fn stores() -> Stores {
     let postgres = postgres().await.unwrap();
     let owner_options = StoreOptions::from_url(&SecretUrl::new(postgres.url()))
         .unwrap()

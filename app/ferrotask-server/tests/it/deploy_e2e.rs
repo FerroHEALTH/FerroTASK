@@ -1,0 +1,228 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! Deploying an approved artefact against PostgreSQL 19: the refusals, the
+//! steps run against the CDR before the version is written, and a failing
+//! step that leaves no deployment. Each case says it skipped and returns at
+//! once without `FERROTASK_E2E=1`.
+
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+
+use ferrotask_cdr::adapter::{Config, ItsRestCdr, client_tls};
+use ferrotask_cdr::error::{CdrError, Operation};
+use ferrotask_engine::cdr::{CdrPort, TemplateId};
+use ferrotask_server::deploy::{DeployError, Deployer, Request, Step};
+use ferrotask_store::deployment::Unready;
+use ferrotask_store::store::Store;
+use ferrotask_testkit::cdr::FixtureCdr;
+use openehr_its::rest::client::{Credentials, RetryPolicy};
+use serde_json::value::RawValue;
+use sqlx::AssertSqlSafe;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+use crate::settings_e2e::{Stores, admitted, journal, stores};
+
+const ARTEFACT: [u8; 32] = [0xaa; 32];
+const TEMPLATE: [u8; 32] = [0xbb; 32];
+
+async fn run(store: &Store, statement: String) {
+    sqlx::raw_sql(AssertSqlSafe(statement))
+        .execute(store.pool())
+        .await
+        .unwrap();
+}
+
+/// Uploads the artefact and approves it for `TEMPLATE` as `state`.
+async fn approved(stores: &Stores, state: &str) {
+    let artefact = hex::encode(ARTEFACT);
+    let template = hex::encode(TEMPLATE);
+    run(
+        &stores.owner,
+        format!(
+            "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
+             VALUES (decode('{artefact}', 'hex'), 'gdl2', 'demo', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))"
+        ),
+    )
+    .await;
+    run(
+        &stores.owner,
+        format!(
+            "INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes, journal_entry, template_hashes) \
+             VALUES (decode('{artefact}', 'hex'), '{state}', 'approver', 'clinical-approver', 'ok', 'risk-1', '{{\"out\": \"score\"}}', decode(repeat('ee', 32), 'hex'), ARRAY[decode('{template}', 'hex')])"
+        ),
+    )
+    .await;
+}
+
+async fn deployments(store: &Store) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM deployment")
+        .fetch_one(store.pool())
+        .await
+        .unwrap()
+}
+
+/// A step that fetches one template, recording that it ran.
+struct FetchTemplate {
+    ran: Arc<Mutex<Vec<&'static str>>>,
+    name: &'static str,
+}
+
+impl<C: CdrPort + Sync> Step<C> for FetchTemplate {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    fn run<'a>(
+        &'a self,
+        cdr: &'a C,
+    ) -> Pin<Box<dyn Future<Output = Result<(), C::Error>> + Send + 'a>> {
+        Box::pin(async move {
+            self.ran.lock().unwrap().push(self.name);
+            cdr.template(&TemplateId::Adl14("t1".to_owned()))
+                .await
+                .map(|_| ())
+        })
+    }
+}
+
+fn request<'a>(settings: &'a RawValue) -> Request<'a> {
+    Request {
+        deployment: None,
+        artefact_hash: ARTEFACT,
+        template_hashes: vec![TEMPLATE],
+        settings,
+        set_by: "deployer",
+    }
+}
+
+fn settings() -> Box<RawValue> {
+    RawValue::from_string(r#"{"hooks":["patient-view"]}"#.to_owned()).unwrap()
+}
+
+#[tokio::test]
+async fn an_unapproved_artefact_is_refused_before_any_step() {
+    if !admitted("an_unapproved_artefact_is_refused_before_any_step") {
+        return;
+    }
+    let stores = stores().await;
+    approved(&stores, "draft").await;
+    let ran = Arc::new(Mutex::new(Vec::new()));
+    let deployer: Deployer<FixtureCdr> = Deployer::new(
+        stores.application.clone(),
+        journal(),
+        vec![Box::new(FetchTemplate {
+            ran: Arc::clone(&ran),
+            name: "fetch",
+        })],
+    );
+    let settings = settings();
+    let refused = deployer
+        .deploy(&FixtureCdr::default(), &request(&settings))
+        .await;
+    assert!(
+        matches!(refused, Err(DeployError::Unready(Unready::NotApproved))),
+        "{refused:?}"
+    );
+    assert!(ran.lock().unwrap().is_empty(), "no step ran");
+    assert_eq!(0, deployments(&stores.owner).await);
+}
+
+#[tokio::test]
+async fn every_step_runs_in_order_before_the_version_is_written() {
+    if !admitted("every_step_runs_in_order_before_the_version_is_written") {
+        return;
+    }
+    let stores = stores().await;
+    approved(&stores, "approved").await;
+    let ran = Arc::new(Mutex::new(Vec::new()));
+    let steps: Vec<Box<dyn Step<FixtureCdr>>> = vec![
+        Box::new(FetchTemplate {
+            ran: Arc::clone(&ran),
+            name: "first",
+        }),
+        Box::new(FetchTemplate {
+            ran: Arc::clone(&ran),
+            name: "second",
+        }),
+    ];
+    let deployer = Deployer::new(stores.application.clone(), journal(), steps);
+    let cdr = FixtureCdr::default().with_template(
+        TemplateId::Adl14("t1".to_owned()),
+        ferrotask_engine::cdr::Template::Adl14("<template/>".to_owned()),
+    );
+    let settings = settings();
+    let written = deployer.deploy(&cdr, &request(&settings)).await.unwrap();
+    assert_eq!(1, written.version);
+    assert_eq!(vec!["first", "second"], *ran.lock().unwrap());
+    assert_eq!(1, deployments(&stores.owner).await);
+}
+
+#[tokio::test]
+async fn a_failing_step_leaves_no_deployment_and_names_its_status_and_request_id() {
+    if !admitted("a_failing_step_leaves_no_deployment_and_names_its_status_and_request_id") {
+        return;
+    }
+    let stores = stores().await;
+    approved(&stores, "approved").await;
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/openehr/v1/definition/template/adl1.4/t1"))
+        .respond_with(ResponseTemplate::new(503))
+        .mount(&server)
+        .await;
+    let base = url::Url::parse(&format!("{}/openehr/v1", server.uri())).unwrap();
+    let config = Config::new(client_tls(rustls::RootCertStore::empty()).unwrap()).with_retry(
+        RetryPolicy {
+            max_attempts: 1,
+            initial_backoff: std::time::Duration::from_millis(1),
+            max_backoff: std::time::Duration::from_millis(1),
+        },
+    );
+    let cdr = ItsRestCdr::new(&config, move || Some(base.clone()), Credentials::bearer("t")).unwrap();
+    let ran = Arc::new(Mutex::new(Vec::new()));
+    let deployer: Deployer<ItsRestCdr> = Deployer::new(
+        stores.application.clone(),
+        journal(),
+        vec![Box::new(FetchTemplate {
+            ran: Arc::clone(&ran),
+            name: "fetch",
+        })],
+    );
+    let settings = settings();
+    let failed = deployer.deploy(&cdr, &request(&settings)).await.unwrap_err();
+    let DeployError::Step { step, source } = failed else {
+        panic!("a step failure: {failed:?}");
+    };
+    assert_eq!("fetch", step);
+    assert!(
+        matches!(
+            source,
+            CdrError::Failed {
+                operation: Operation::FetchTemplate,
+                status: http::StatusCode::SERVICE_UNAVAILABLE,
+                ..
+            }
+        ),
+        "{source:?}"
+    );
+    let sent = server.received_requests().await.unwrap()[0]
+        .headers
+        .get("x-request-id")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(Some(sent.as_str()), source.request_id().map(|id| id.as_str()));
+    assert_eq!(0, deployments(&stores.owner).await, "nothing is written");
+    let failing = FixtureCdr::default().failing();
+    let fixture_deployer: Deployer<FixtureCdr> = Deployer::new(
+        stores.application.clone(),
+        journal(),
+        vec![Box::new(FetchTemplate { ran, name: "fetch" })],
+    );
+    assert!(fixture_deployer.deploy(&failing, &request(&settings)).await.is_err());
+    assert_eq!(0, deployments(&stores.owner).await, "nor with the fixture CDR");
+}

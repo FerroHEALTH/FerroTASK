@@ -12,11 +12,13 @@
 //! four database roles (application, signer, retention and privacy) with
 //! their grants, and the row-level policies that hold the retention role to
 //! anchored segments of the history. [`journal`] writes a control-plane
-//! change's signed outbox entry in the change's own transaction, and
-//! [`settings`] keeps the runtime settings rows.
+//! change's signed outbox entry in the change's own transaction,
+//! [`settings`] keeps the runtime settings rows, and [`deployment`] reads
+//! whether an artefact may be deployed and writes each deployment version.
 //!
 //! No specification governs the store: our own design.
 
+pub mod deployment;
 pub mod journal;
 pub mod settings;
 pub mod store;
