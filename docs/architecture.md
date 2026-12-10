@@ -6746,8 +6746,9 @@ pages on 2026-12-09, and IR 8547 against its final text.
 
 - **Key exchange.** `ferrohealth-server` 0.16 offers X25519MLKEM768 first on
   its listener, then X25519, P-256 and P-384 for a peer without it.
-  FerroTASK installs that provider as the rustls process default, which
-  every `reqwest` client of the binary takes, and `sqlx` builds from the
+  Its `run::Run`, which the binary starts through, installs that provider as
+  the rustls process default (0.16.5), which every `reqwest` client of the
+  binary takes, and `sqlx` builds from the
   aws-lc-rs default provider, which also offers the hybrid group first
   (FerroSYS `crates/ferrohealth-server/src/tls.rs`). It speaks
   TLS 1.3 alone unless `min_version` lowers it, and FerroTASK never lowers
