@@ -1,0 +1,39 @@
+{
+  "benchmark": "history",
+  "samples": 500,
+  "append": [
+    {
+      "length": 1,
+      "p50_micros": 2403,
+      "p99_micros": 3508
+    },
+    {
+      "length": 1000,
+      "p50_micros": 2641,
+      "p99_micros": 3452
+    },
+    {
+      "length": 10000,
+      "p50_micros": 2549,
+      "p99_micros": 3630
+    },
+    {
+      "length": 100000,
+      "p50_micros": 1965,
+      "p99_micros": 3269
+    }
+  ],
+  "append_p99_growth": 0.932,
+  "append_p99_growth_limit": 1.1,
+  "concurrent": {
+    "executions": 50000,
+    "workers": 32,
+    "records": 60000,
+    "records_per_second": 3260,
+    "p99_micros": 16145
+  },
+  "verify": {
+    "records": 100499,
+    "millis": 148
+  }
+}

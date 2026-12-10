@@ -103,6 +103,8 @@ exceptions = [
   { allow = ["BUSL-1.1"], crate = "ferrobridge-fhirpath" },
   # The test support, never published (docs/architecture.md section 15).
   { allow = ["BUSL-1.1"], crate = "ferrotask-testkit" },
+  # The store benchmarks, never shipped (#430).
+  { allow = ["BUSL-1.1"], crate = "ferrotask-bench" },
   # openehr-term arrives under openehr-rm. Its code is Apache-2.0; the
   # CC-BY-SA-3.0 half covers only the openEHR terminology XML it carries
   # verbatim from openEHR/specifications-TERM, which no FerroTASK file
