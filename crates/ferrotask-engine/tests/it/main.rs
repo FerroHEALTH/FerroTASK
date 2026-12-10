@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The engine's integration suite: the core links no runtime, database or
+//! The engine's integration suite: the automation policy classifies and
+//! refuses as section 10 sets, the core links no runtime, database or
 //! HTTP crate, TP conditions compile and evaluate through `openehr-lang`,
 //! the decision record keeps keyed digests and ids, the
 //! corpus's quantity comparisons convert by UCUM, and the terminology port's
@@ -10,6 +11,8 @@
 //! The modules carry `#[cfg(test)]`, which an integration test always has, so
 //! the test-scoped relaxations of `clippy.toml` reach their helpers too.
 
+#[cfg(test)]
+mod automation;
 #[cfg(test)]
 mod boundary;
 #[cfg(test)]

@@ -78,8 +78,9 @@ shape (`serve` with its health routes, `config check`, `healthcheck` and
 a GDL2 `is_a` through a FHIR terminology server, the GDL2 compiler that
 turns a guideline into an immutable program keyed by its hash and the hash
 of every OPT its bindings resolve against, the GDL2 evaluator that runs one
-program for one subject at one instant and returns its decision record, and
-no API that serves an evaluation or release yet.
+program for one subject at one instant and returns its decision record, the
+automation policy's load classification and grant checks, and no API that
+serves an evaluation or release yet.
 Everything below that
 describes the server is planned, and the tracker records each decision as
 it is made.
