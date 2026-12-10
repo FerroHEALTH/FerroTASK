@@ -5523,7 +5523,11 @@ validates it again against the settings current at that moment.
 `ferrotask artefact check` reads the settings from the store it is pointed
 at, or from a settings document in the same schema for an offline check:
 a JSON object with `schema_version` and every group under `settings`, a
-missing group at its default.
+missing group at its default. It names the artefact's kind (`--kind gdl2`)
+and takes the OPTs its bindings resolve against as files (`--template`,
+once per template, each keyed by the `template_id` it states), so it reads
+no CDR; it prints the load report of section 6.8 and exits 1 when the
+artefact or the settings document is refused. FerroTASK's own design.
 
 **Schema changes are migrations.** A release that changes a group's schema
 ships a migration of the stored rows from the previous schema version.
