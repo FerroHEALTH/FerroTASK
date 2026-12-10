@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The server's integration suite: the configuration's refusals, the
+//! anchor key and certificates, the
 //! `ferrotask` binary served, probed and stopped, the runtime settings'
 //! schema and rights, the terminology adapter against a stubbed
 //! terminology server, the post-quantum key exchange, the FerroPULSE
@@ -12,6 +13,8 @@
 //! The modules carry `#[cfg(test)]`, which an integration test always has, so
 //! the test-scoped relaxations of `clippy.toml` reach their helpers too.
 
+#[cfg(test)]
+mod anchor_keys;
 #[cfg(test)]
 mod artefact;
 #[cfg(test)]

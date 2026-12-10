@@ -2065,6 +2065,7 @@ dependencies = [
  "openehr-its",
  "oxilangtag",
  "pgp",
+ "rand 0.8.8",
  "rcgen",
  "rustix",
  "rustls",

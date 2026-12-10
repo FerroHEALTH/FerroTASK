@@ -44,6 +44,7 @@ GRANT SELECT, UPDATE ON journal_head TO ferrotask_signer;
 GRANT UPDATE (published_at, superseded_by) ON journal_outbox TO ferrotask_signer;
 GRANT SELECT ON approval, automation_grant, deployment, halt, setting, user_mapping
   TO ferrotask_signer;
+GRANT UPDATE (published_at) ON head_checkpoint TO ferrotask_signer;
 
 -- The retention role: `ferrotask retention run`.
 GRANT SELECT ON history_anchor, setting TO ferrotask_retention;

@@ -85,9 +85,11 @@ on an append-only file system, or an S3 bucket with object lock in
 compliance mode), the signed control-plane journal published to that sink
 with its safe mode, fork resolution and replay, its task transitions in one
 transaction, its hash-chained history and its retention by the runtime
-`retention` setting, and the `ferrotask` binary's shape (`serve` with its
+`retention` setting, the signer's anchors and published head checkpoints
+with the step that verifies them, and the `ferrotask` binary's shape (`serve` with its
 health routes and journal publisher, `config check`, `healthcheck`,
-`migrate`, `retention run` and `journal resolve-fork`), the engine's clock
+`migrate`, `retention run`, `journal resolve-fork`, `anchor sign` and
+`verify`), the engine's clock
 port and the terminology port that answers a GDL2 `is_a` through a FHIR
 terminology server, the GDL2 reader in `ferrotask-gdl2`, which reads and
 writes the published GDL2 JSON form onto `openehr-cds`'s model with its own

@@ -75,6 +75,7 @@ http.workspace = true
 # The key exchange tests name the groups the family's test peer offers.
 rustls.workspace = true
 jsonschema.workspace = true
+rand.workspace = true
 # The family's key exchange test peer and probe, and the listener's certificate.
 ferrohealth-server = { workspace = true, features = ["test-peer"] }
 rcgen.workspace = true
