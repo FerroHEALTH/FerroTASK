@@ -401,8 +401,8 @@ source = ${q}registry+https://github.com/rust-lang/crates.io-index${q}"
   check "the toolchain reaches everything" "rust-toolchain.toml" ALL
   check "the lint configuration reaches everything" "clippy.toml" ALL
   check "the deny configuration reaches everything" "deny.toml" ALL
-  check "a vendored corpus reaches everything" "docs/specs/openehr-proc/x.adoc" ALL
-  check "a vendor script reaches everything" "scripts/vendor/proc.sh" ALL
+  check "a vendored corpus reaches everything" "docs/specs/lang/x.adoc" ALL
+  check "a vendor script reaches everything" "scripts/vendor/lang.sh" ALL
   check "an unknown root file reaches everything" "something-new.toml" ALL
   check "an orphan crate directory reaches everything" "crates/not-a-member/src/lib.rs" ALL
   check "ci.yml reaches everything" ".github/workflows/ci.yml" ALL

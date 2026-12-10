@@ -42,9 +42,6 @@ ferrohealth-telemetry = { workspace = true, features = ["axum", "otlp"] }
 # The FerroPULSE installation report, and the request log feeding its window.
 ferrohealth-usage-report = { workspace = true, features = ["telemetry"] }
 ferrotask-engine = { path = "../../crates/ferrotask-engine" }
-# The GDL2 reader `artefact check` reads a guideline with, and the OPT 1.4
-# model it reads each template file into.
-ferrotask-gdl2 = { path = "../../crates/ferrotask-gdl2" }
 openehr-its.workspace = true
 # The application role's journal key, an RFC 9980 ML-DSA-65+Ed25519 key.
 ferrohealth-openpgp-pq.workspace = true

@@ -5,9 +5,9 @@
 
 **FerroTASK** is the FerroHEALTH family's task planning and decision support
 server for openEHR, in pure Rust. It is planned to execute task plans written
-to the openEHR Task Planning specification (the PROC component), evaluate the
-rules in them with the Decision Language, and evaluate guidelines written in
-GDL2 (the CDS component). Both read the patient's data by archetype and
+to FerroHEALTH's Task Planning 2.0.0 draft and evaluate guidelines written to
+its CDS 3.0.0 draft (`docs/drafts/`), which replace PROC Release-1.7.0 and
+GDL2 2.0.1 by the owner decision of 2026-12-10. Both read the patient's data by archetype and
 template path, so FerroTASK reads from and commits to an openEHR CDR over the
 ITS-REST API and holds no clinical record of its own. A server-drawn viewer
 on FerroUI is planned beside the server. Every other product reaches it, and
@@ -26,14 +26,13 @@ clock, terminology and CDR ports, the CDR port's ITS-REST adapter in
 `ferrotask-cdr`, the execution store's schema in
 `ferrotask-store`, the `ferrotask` binary's shape in `ferrotask-server` with
 the terminology adapter, and the `ferrotask-testkit` with its container
-gate, clock sidecars and fixture terminology and CDR adapters. The engine compiles
-and evaluates a GDL2 guideline; no API serves an evaluation yet.
+gate, clock sidecars and fixture terminology and CDR adapters. No artefact
+language has a reader yet: the readers for the two drafts are planned.
 
 - **`docs/architecture.md` is the design of record. Read it first.** It is
   the output of the research pass of 2026-12-09 (issue #16), amended by
   #21, and records each decision with its ground: the Task Planning text
-  FerroTASK implements (PROC Release-1.7.0, RETIRED), the pins, the models,
-  EL through `openehr-lang` and FerroTASK's own GDL2 grammar and semantics,
+  FerroTASK implements, the pins, the models, EL through `openehr-lang`,
   the execution store, the CDR port, the automation policy, the API and CDS
   Hooks, the operator console with no patient data, the regulatory frame,
   the family crates FerroTASK reuses (section 24), the build order, the
@@ -74,14 +73,8 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   decision record as a value (`decision`) with its HMAC-SHA-256 input
   digests under a key ring, each digest naming its algorithm and key id,
   and retired keys kept to verify, the quantity comparison across units by UCUM through
-  `ferrobridge-fhirpath`'s `ucum` module (`quantity`), the GDL2
-  compiler (`gdl2`), which compiles a guideline read onto `openehr-cds`
-  once at load into an immutable program keyed by its hash and every OPT
-  hash, resolving each binding path against its OPT through the definition
-  port, and evaluates it for one subject at one instant through a data
-  port, returning its outputs, renderings and decision record, and runs a
-  guideline set in the order of its output-to-input edges, the
-  terminology port (`terminology`): the versioned mapping from openEHR
+  `ferrobridge-fhirpath`'s `ucum` module (`quantity`), the key an approval
+  and a grant cover (`artefact`), the terminology port (`terminology`): the versioned mapping from openEHR
   terminology ids to FHIR systems with the shipped defaults, the load-time
   classification of every reached binding with the value set check, and
   the `is_a` answers with unknown for another terminology or an unmapped
@@ -98,7 +91,7 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   composition at a version, fetch an OPT and commit a contribution, with
   the `404` for the EHR answered as absent and no subject identifier or
   value in a `Debug` rendering, `crates/ferrotask-cdr`,
-  `crates/ferrotask-gdl2`, `crates/ferrotask-store`, `app/ferrotask-server`
+  `crates/ferrotask-store`, `app/ferrotask-server`
   and `tools/ferrotask-testkit`. Every other crate of section 15 joins through
   its own issue.
 - `crates/ferrotask-cdr`: the CDR port's ITS-REST 1.1.0 adapter over the
@@ -149,10 +142,10 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   recall, set and released by a clinical approver or an administrator,
   and the lift of safe mode.
   `terminology` is the terminology port's adapter over FerroBRIDGE's
-  `ferrobridge-term`. `artefact` is `ferrotask artefact check`: a GDL2
-  guideline read through `ferrotask-gdl2` and compiled with no CDR against
-  the OPT files `--template` names, under a `--settings` document or the
-  store's settings, printing the load report and exiting 1 on a refusal.
+  `ferrobridge-term`. `artefact` is `ferrotask artefact check`: the OPT
+  files `--template` names read with no CDR, under a `--settings` document
+  or the store's settings, and every artefact refused until a reader for
+  one of the two drafts lands.
   `cdr` reads the CDR's base URL from the `cdr` runtime setting, and the
   `cdr` readiness indicator is degraded while none is set.
   `usage_report` is the FerroPULSE installation report
@@ -163,17 +156,6 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   report against FerroPULSE's envelope v2 schema, vendored under
   `tests/fixtures/ferropulse/` by `scripts/vendor/ferropulse-schemas.sh`.
   The API routes join with their issues.
-- `crates/ferrotask-gdl2`: GDL2 for FerroTASK, holding its crates.io name
-  at 0.0.0. `read` reads the published JSON form (the patched GDL2 tables,
-  #323) onto `openehr-cds`'s generated model with no mapping layer,
-  refusing every member the model does not define, every `id` unequal to
-  its key and every repeated member with its JSON pointer; `write` writes
-  the same form back. `expression` is FerroTASK's own GDL2 expression
-  grammar, written down as EBNF in its module documentation: the parser
-  into the `openehr-cds` expression classes and the printer that writes
-  them back, read back to the same tree. Its corpus test reads every
-  vendored guideline as published and pins each refusal with the `errata`
-  issue of its defect.
 - `crates/ferrotask-store`: the execution store of `docs/architecture.md`
   section 8 on PostgreSQL 18 or 19, never published. `transport` accepts only a
   `sslmode=verify-full` URL, judged by `ferrohealth-config`'s strict
@@ -258,10 +240,7 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   every named location to the tree.
 - `docs/specs/`: the vendored corpora, each verbatim at its pin with a
   `PROVENANCE.md` that records its licence statements and the sha256 of
-  every file: the PROC (Task Planning, RETIRED), CDS (GDL2), LANG (the EL
-  text) and ITS-REST texts, and the example corpora gdl-guideline-models,
-  the bjornna/gdl2 test resources and TP-examples (test and demonstration
-  only). A correction is a patch,
+  every file: the LANG (the EL text) and ITS-REST texts. A correction is a patch,
   `docs/specs/<corpus>/patches/<issue>-<slug>.patch`, never an edit
   (`docs/architecture.md` section 14.1). The issues labelled `errata` are
   the one record of every defect, contradiction and silence and of

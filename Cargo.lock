@@ -2012,7 +2012,6 @@ dependencies = [
  "jiff 1.1.1",
  "libm",
  "openehr-base",
- "openehr-cds",
  "openehr-its",
  "openehr-lang",
  "openehr-proc",
@@ -2025,18 +2024,6 @@ dependencies = [
  "thiserror",
  "tokio",
  "zeroize",
-]
-
-[[package]]
-name = "ferrotask-gdl2"
-version = "0.0.0"
-dependencies = [
- "openehr-base",
- "openehr-cds",
- "openehr-rm",
- "serde",
- "serde_json",
- "thiserror",
 ]
 
 [[package]]
@@ -2054,7 +2041,6 @@ dependencies = [
  "ferrohealth-telemetry",
  "ferrohealth-usage-report",
  "ferrotask-engine",
- "ferrotask-gdl2",
  "ferrotask-store",
  "ferrotask-testkit",
  "jiff 1.1.1",
@@ -3662,17 +3648,6 @@ dependencies = [
  "serde_json",
  "thiserror",
  "uuid",
-]
-
-[[package]]
-name = "openehr-cds"
-version = "0.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "42637e596af2a22d5e49ecae7fbaaa90b16bce4fe13a19cc9997ad67b9416a55"
-dependencies = [
- "openehr-base",
- "openehr-rm",
- "serde",
 ]
 
 [[package]]

@@ -3,8 +3,8 @@
 
 # Security Policy
 
-FerroTASK is the FerroHEALTH family's server for openEHR Task Planning and
-GDL2, in its design phase. This document carries what is particular to
+FerroTASK is the FerroHEALTH family's task planning and decision support
+server for openEHR, in its design phase. This document carries what is particular to
 FerroTASK: the versions that receive security fixes, where to report, the
 response times it commits to, its scope, and how a fixed vulnerability is
 published.

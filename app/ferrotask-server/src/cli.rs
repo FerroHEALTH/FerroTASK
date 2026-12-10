@@ -67,17 +67,14 @@ pub enum Command {
 /// The jobs of `ferrotask artefact`.
 #[derive(Debug, Subcommand)]
 pub enum ArtefactCommand {
-    /// Reads, validates and compiles an artefact file with no CDR and prints
-    /// its load report, exiting 1 when it is refused.
+    /// Checks an artefact file with no CDR and prints its report, exiting 1
+    /// when it is refused.
     Check(CheckArgs),
 }
 
 /// The arguments of `ferrotask artefact check`.
 #[derive(Debug, Args)]
 pub struct CheckArgs {
-    /// The artefact's kind.
-    #[arg(long, value_enum)]
-    pub kind: crate::artefact::Kind,
     /// A settings document to check against instead of the settings in the
     /// store the configuration names.
     #[arg(long, value_name = "FILE")]

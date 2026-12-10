@@ -63,8 +63,6 @@ readonly ENDPOINT="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubu
 
 # One standard per line: badge file, label, docs/VERSIONS.md row, logo, link.
 readonly STANDARDS=(
-  "spec-tp|openEHR TP|openEHR PROC|award|docs/specs/proc/PROVENANCE.md"
-  "spec-gdl2|openEHR GDL2|openEHR CDS|award|docs/specs/cds/PROVENANCE.md"
   "spec-el|openEHR EL|openEHR LANG (EL)|award|docs/specs/lang/PROVENANCE.md"
   "spec-its-rest|openEHR ITS-REST|openEHR ITS-REST|exchange|docs/specs/its-rest/PROVENANCE.md"
   "spec-cds-hooks|CDS Hooks|HL7 CDS Hooks|message|docs/VERSIONS.md#specifications-without-a-vendored-tree"
@@ -72,9 +70,8 @@ readonly STANDARDS=(
 )
 
 # One measured corpus per line: directory under conformance/, label, logo.
-# The GDL2 corpus is #52 and the TP cases are #66.
+# The TP cases are #66.
 readonly CORPORA=(
-  "gdl2-corpus|GDL2 corpus|award"
   "tp-cases|TP cases|award"
 )
 
@@ -380,7 +377,7 @@ run() {
   badge_logo_check "$work/badges/"*.json || status=1
   badge_length_check "$work/badges/"*.json || status=1
   badge_color_check "$work/badges/"*.json || status=1
-  if [[ -f "$work/badges/gdl2-corpus.json" || -f "$work/badges/tp-cases.json" ]]; then
+  if [[ -f "$work/badges/tp-cases.json" ]]; then
     badge_caption_check "$work/README.md" || status=1
   fi
   rm -rf "$work"
@@ -408,24 +405,22 @@ self_test() {
   local work d failed=0
   work="$(mktemp -d)"
   d="$work/repo"
-  mkdir -p "$d/docs/specs/proc/patches" "$d/crates/a" "$d/.github/workflows"
+  mkdir -p "$d/docs/specs/lang/patches" "$d/crates/a" "$d/.github/workflows"
   # shellcheck disable=SC2016 # the backticks are Markdown in the fixture
   printf '%s\n' '| Item | Pin |' '|---|---|' \
-    '| openEHR PROC | `openEHR/specifications-PROC` tag `Release-1.7.0` at `4b36` |' \
-    '| openEHR CDS | `openEHR/specifications-CDS` tag `Release-2.0.1` at `99f5` |' \
     '| openEHR LANG (EL) | `openEHR/specifications-LANG` at `4640`; EL DEVELOPMENT |' \
     '| openEHR ITS-REST | `openEHR/specifications-ITS-REST` tag `Release-1.1.0` at `2405` |' \
     '| HL7 CDS Hooks | `2.0.1` (STU 2 Release 2) |' \
     '| HL7 FHIR terminology | `R4`, through `ferrobridge-term` |' > "$d/docs/VERSIONS.md"
   printf '# Changelog\n\n## [Unreleased]\n' > "$d/CHANGELOG.md"
   printf '[package]\nname = "a"\nversion = "0.0.0"\n' > "$d/crates/a/Cargo.toml"
-  : > "$d/docs/specs/proc/patches/1-a.patch"
+  : > "$d/docs/specs/lang/patches/1-a.patch"
   printf '# R\n\n<!-- badges:begin -->\n<!-- badges:end -->\n\n## Next\n' > "$d/README.md"
   expect 1 "$d" check "a README whose block was never rendered" || failed=1
   expect 0 "$d" update "the update" || failed=1
   expect 0 "$d" check "the rendered README" || failed=1
-  grep -q '"message":"1.7.0"' "$d/conformance/badges/spec-tp.json" || {
-    echo "conformance: self-test FAILED: the TP badge does not read 1.7.0" >&2
+  grep -q '"message":"1.1.0"' "$d/conformance/badges/spec-its-rest.json" || {
+    echo "conformance: self-test FAILED: the ITS-REST badge does not read 1.1.0" >&2
     failed=1
   }
   grep -q '"message":"development"' "$d/conformance/badges/spec-el.json" || {
@@ -436,14 +431,14 @@ self_test() {
     echo "conformance: self-test FAILED: the FHIR badge does not read R4" >&2
     failed=1
   }
-  if grep -qE 'releases/latest|crates\.io|perf%20gate|gdl2-corpus' "$d/README.md"; then
+  if grep -qE 'releases/latest|crates\.io|perf%20gate|tp-cases' "$d/README.md"; then
     echo "conformance: self-test FAILED: a badge without its source is rendered" >&2
     failed=1
   fi
-  sed -i.bak 's/Release-1.7.0/Release-1.8.0/' "$d/docs/VERSIONS.md"
+  sed -i.bak 's/Release-1.1.0/Release-1.2.0/' "$d/docs/VERSIONS.md"
   expect 1 "$d" check "a moved pin" || failed=1
   expect 0 "$d" update "the update after the pin" || failed=1
-  : > "$d/docs/specs/proc/patches/2-b.patch"
+  : > "$d/docs/specs/lang/patches/2-b.patch"
   expect 0 "$d" check "a new patch, which no committed badge counts" || failed=1
   if [[ -e "$d/conformance/badges/spec-patches.json" ]] || grep -q 'spec-patches' "$d/README.md"; then
     echo "conformance: self-test FAILED: a committed patch-count badge is written" >&2
@@ -453,23 +448,23 @@ self_test() {
     echo "conformance: self-test FAILED: the live errata count badge is missing" >&2
     failed=1
   }
-  mkdir -p "$d/conformance/gdl2-corpus"
-  printf 'a.yml\nfail b.yml: reason\ntotal 2\n' > "$d/conformance/gdl2-corpus/pass-list.txt"
+  mkdir -p "$d/conformance/tp-cases"
+  printf 'a.yml\nfail b.yml: reason\ntotal 2\n' > "$d/conformance/tp-cases/pass-list.txt"
   expect 1 "$d" check "a new pass list" || failed=1
   expect 0 "$d" update "the update after the pass list" || failed=1
-  grep -q '"message":"1 / 2","color":"yellow"' "$d/conformance/badges/gdl2-corpus.json" || {
-    echo "conformance: self-test FAILED: the GDL2 corpus badge does not read 1 / 2 in yellow" >&2
+  grep -q '"message":"1 / 2","color":"yellow"' "$d/conformance/badges/tp-cases.json" || {
+    echo "conformance: self-test FAILED: the TP cases badge does not read 1 / 2 in yellow" >&2
     failed=1
   }
   grep -qxF "$badge_caption<br>" "$d/README.md" || {
     echo "conformance: self-test FAILED: the caption is missing beside the conformance badges" >&2
     failed=1
   }
-  printf 'total 2\n' > "$d/conformance/gdl2-corpus/pass-list.txt"
+  printf 'total 2\n' > "$d/conformance/tp-cases/pass-list.txt"
   expect 1 "$d" check "a pass list that lost a pass" || failed=1
-  printf 'a.yml\n' > "$d/conformance/gdl2-corpus/pass-list.txt"
+  printf 'a.yml\n' > "$d/conformance/tp-cases/pass-list.txt"
   expect 1 "$d" update "a pass list with no total" || failed=1
-  rm -r "$d/conformance/gdl2-corpus"
+  rm -r "$d/conformance/tp-cases"
   expect 1 "$d" check "a badge whose pass list is gone" || failed=1
   expect 0 "$d" update "the update after the pass list is gone" || failed=1
   printf '# Changelog\n\n## [Unreleased]\n\n## [0.0.1] - 2026-12-09\n' > "$d/CHANGELOG.md"
