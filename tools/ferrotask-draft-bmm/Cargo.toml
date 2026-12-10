@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# The generator of the two specification drafts' P_BMM schemas from the class
+# tables of their text, and the drift check scripts/checks/draft-bmm.sh runs;
+# never shipped.
+[package]
+name = "ferrotask-draft-bmm"
+version = "0.0.0"
+description = "Generates the P_BMM schemas of FerroTASK's Task Planning and Decision Modules drafts from their class tables, and checks them for drift; never shipped"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+thiserror.workspace = true
+
+[lints]
+workspace = true

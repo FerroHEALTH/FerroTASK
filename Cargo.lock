@@ -2002,6 +2002,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferrotask-draft-bmm"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "ferrotask-engine"
 version = "0.0.0"
 dependencies = [

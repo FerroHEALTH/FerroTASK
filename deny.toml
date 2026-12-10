@@ -110,6 +110,8 @@ exceptions = [
   { allow = ["BUSL-1.1"], crate = "ferrotask-testkit" },
   # The store benchmarks, never shipped (#430).
   { allow = ["BUSL-1.1"], crate = "ferrotask-bench" },
+  # The draft schema generator, never shipped (#489).
+  { allow = ["BUSL-1.1"], crate = "ferrotask-draft-bmm" },
   # openehr-term arrives under openehr-rm, and the CDR adapter takes its
   # audit codes. Its code is Apache-2.0; the
   # CC-BY-SA-3.0 half covers only the openEHR terminology XML it carries
