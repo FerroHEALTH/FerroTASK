@@ -152,6 +152,18 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash scripts/watch/tp-republication.sh --self-test
 
+      # ---- draft-bmm ---------------------------------------------------
+      # The two specification drafts' schemas against what
+      # tools/ferrotask-draft-bmm generates from their class tables (#489).
+      - uses: ./.github/actions/setup-rust
+        if: ${{ !cancelled() }}
+      - name: self-tests / The draft schema guard
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/draft-bmm.sh --self-test
+      - name: draft-bmm
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/draft-bmm.sh
+
       # ---- comment-style -----------------------------------------------
       - name: comment-style
         if: ${{ !cancelled() }}
