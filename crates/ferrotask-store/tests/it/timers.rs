@@ -17,7 +17,7 @@ use serde_json::value::RawValue;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::support::{admitted, login_as, migrated, run};
+use crate::support::{self, admitted, login_as, migrated, run};
 
 /// The instant the tests drive.
 fn noon() -> Timestamp {
@@ -502,11 +502,11 @@ async fn nothing_opens_or_arms_in_a_left_scope() {
     let mut tx = pool.begin().await.unwrap();
     let opened = open(&mut tx, id, ScopeKind::Group, "/plan/g", Some(task_plan)).await;
     assert!(matches!(opened, Err(ScopeError::Left)), "{opened:?}");
-    drop(tx);
+    tx.rollback().await.unwrap();
     let mut tx = pool.begin().await.unwrap();
     let armed = arm(&mut tx, id, task_plan, noon(), "late").await;
     assert!(matches!(armed, Err(TimerError::ScopeLeft)), "{armed:?}");
-    drop(tx);
+    tx.rollback().await.unwrap();
     let mut tx = pool.begin().await.unwrap();
     let again = scope::leave(&mut tx, task_plan, row_version(&pool, task_plan).await, 2).await;
     assert!(
@@ -562,12 +562,33 @@ async fn a_claimed_timer_that_is_not_fired_is_refused_at_commit() {
     assert_eq!(Some("timer_claim_fires"), constraint, "{refused}");
 }
 
+/// Waits until the backend `pid` waits on a lock, by the server's own
+/// account of it.
+async fn blocked_on_a_lock(pool: &PgPool, pid: i32) {
+    for _ in 0..100_000 {
+        let waiting: bool = sqlx::query_scalar(
+            "SELECT coalesce(wait_event_type = 'Lock', false) FROM pg_stat_activity WHERE pid = $1",
+        )
+        .bind(pid)
+        .fetch_optional(pool)
+        .await
+        .unwrap()
+        .unwrap_or(false);
+        if waiting {
+            return;
+        }
+        tokio::task::yield_now().await;
+    }
+    panic!("backend {pid} never waited on a lock");
+}
+
 #[tokio::test]
 async fn a_claim_and_a_leave_of_its_scope_serialise_on_the_timer() {
     if !admitted("a_claim_and_a_leave_of_its_scope_serialise_on_the_timer") {
         return;
     }
-    let (_postgres, owner) = migrated().await;
+    let (postgres, owner) = migrated().await;
+    let observer = Store::connect(&support::owner(&postgres), 1).await.unwrap();
     let pool = owner.pool().clone();
     let id = instance(&owner).await;
     let (_, task_plan) = plan_scopes(&pool, id).await;
@@ -580,15 +601,22 @@ async fn a_claim_and_a_leave_of_its_scope_serialise_on_the_timer() {
         .unwrap()
         .unwrap();
     let version = row_version(&pool, task_plan).await;
+    let (pid_sender, pid) = tokio::sync::oneshot::channel();
     let leaving = {
         let pool = pool.clone();
         tokio::spawn(async move {
             let mut tx = pool.begin().await.unwrap();
+            let backend: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+            pid_sender.send(backend).unwrap();
             let left = scope::leave(&mut tx, task_plan, version, 3).await.unwrap();
             tx.commit().await.unwrap();
             left
         })
     };
+    blocked_on_a_lock(observer.pool(), pid.await.unwrap()).await;
     timer::mark_fired(&mut claim, &due, &firing(&due))
         .await
         .unwrap();
