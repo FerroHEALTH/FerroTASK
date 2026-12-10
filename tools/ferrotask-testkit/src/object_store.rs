@@ -15,10 +15,9 @@ use reqsign_aws_v4::{RequestSigner, StaticCredentialProvider};
 use reqsign_core::{Context, Signer};
 use reqsign_crypto_rustcrypto::RustCryptoProvider;
 use testcontainers::core::IntoContainerPort as _;
-use testcontainers::runners::AsyncRunner as _;
 use testcontainers::{ContainerAsync, GenericImage, ImageExt as _};
 
-use crate::containers::{HarnessError, OBJECT_STORE, container_error};
+use crate::containers::{self, HarnessError, OBJECT_STORE, container_error};
 use crate::tls::TlsMaterial;
 
 /// The S3 port inside the container.
@@ -118,7 +117,7 @@ impl ObjectStore {
 /// refuses the bucket.
 pub async fn object_store() -> Result<ObjectStore, HarnessError> {
     let material = TlsMaterial::generate(&["localhost", "127.0.0.1"]).map_err(HarnessError::Tls)?;
-    let container = OBJECT_STORE
+    let request = OBJECT_STORE
         .image()
         .with_exposed_port(PORT.tcp())
         .with_entrypoint("/bin/sh")
@@ -127,10 +126,8 @@ pub async fn object_store() -> Result<ObjectStore, HarnessError> {
             "/tls/server.crt",
             material.server_certificate().as_bytes().to_vec(),
         )
-        .with_cmd(["-c", START])
-        .start()
-        .await
-        .map_err(|source| container_error(OBJECT_STORE, source))?;
+        .with_cmd(["-c", START]);
+    let container = containers::start(OBJECT_STORE, request, Vec::new()).await?;
     let port = container
         .get_host_port_ipv4(PORT.tcp())
         .await
