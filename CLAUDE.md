@@ -91,9 +91,23 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   composition at a version, fetch an OPT and commit a contribution, with
   the `404` for the EHR answered as absent and no subject identifier or
   value in a `Debug` rendering, `crates/ferrotask-cdr`,
-  `crates/ferrotask-store`, `app/ferrotask-server`
+  `crates/ferrotask-cds`, `crates/ferrotask-store`, `app/ferrotask-server`
   and `tools/ferrotask-testkit`. Every other crate of section 15 joins through
   its own issue.
+- `crates/ferrotask-cds`: the CDS 3.0.0 decision module loader, never
+  published and with no I/O. `read` reads a module's JSON form onto the
+  generated `openehr-cds` draft model and holds it to its one serialised
+  form; `canonical` is the RFC 8785 canonical form and its SHA-256 and
+  SHA3-512 digests; `trust` is the deployment's keyring and the `openpgp`
+  and `jws` signature checks; `artefact` resolves entry and composition
+  paths in the operational templates the caller fetched from the CDR;
+  `cell` reads decision table cells and decides overlap and completeness;
+  `check` runs every load check of the draft's Conformance chapter, each
+  refusal with its `L-` code and JSON pointer (`refusal`), typing every
+  expression through `ferrotask-engine`'s EL check; `set` is the loaded
+  module set by complete identifier, the `ModuleSource` Task Planning
+  reads, with each module's canonical bytes, resolved imports and typed
+  expressions, and the deployment check.
 - `crates/ferrotask-cdr`: the CDR port's ITS-REST 1.1.0 adapter over the
   generated `openehr-its` `rest-client`, never published. `adapter` reads
   the base URL from a `Location` on every call (the server's
