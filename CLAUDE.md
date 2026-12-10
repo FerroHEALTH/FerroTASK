@@ -93,8 +93,8 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   re-checks every entry at the commit point and every call at dispatch, and
   holds the proposal a person confirms (its `boundary` test holds the core
   to no runtime, database or HTTP crate),
-  `crates/ferrotask-store`, `app/ferrotask-server` and
-  `tools/ferrotask-testkit`. Every other crate of section 15 joins through
+  `crates/ferrotask-gdl2`, `crates/ferrotask-store`, `app/ferrotask-server`
+  and `tools/ferrotask-testkit`. Every other crate of section 15 joins through
   its own issue.
 - `app/ferrotask-server`: the one binary, `ferrotask`, a thin `main.rs`
   over the library's run path on the FerroSYS crates: `ferrohealth-config`
@@ -135,6 +135,17 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   report against FerroPULSE's envelope v2 schema, vendored under
   `tests/fixtures/ferropulse/` by `scripts/vendor/ferropulse-schemas.sh`.
   The API routes join with their issues.
+- `crates/ferrotask-gdl2`: GDL2 for FerroTASK, holding its crates.io name
+  at 0.0.0. `read` reads the published JSON form (the patched GDL2 tables,
+  #323) onto `openehr-cds`'s generated model with no mapping layer,
+  refusing every member the model does not define, every `id` unequal to
+  its key and every repeated member with its JSON pointer; `write` writes
+  the same form back. `expression` is FerroTASK's own GDL2 expression
+  grammar, written down as EBNF in its module documentation: the parser
+  into the `openehr-cds` expression classes and the printer that writes
+  them back, read back to the same tree. Its corpus test reads every
+  vendored guideline as published and pins each refusal with the `errata`
+  issue of its defect.
 - `crates/ferrotask-store`: the execution store of `docs/architecture.md`
   section 8 on PostgreSQL 19, never published. `transport` accepts only a
   `sslmode=verify-full` URL and refuses a session the server does not
@@ -214,6 +225,12 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   and `new` to file an issue with all three), `rel.sh` (sub-issue and
   dependency edges), `labels.sh` (the label set) and `project.sh` (a stub:
   there is no roadmap board).
+- `scripts/watch/tp-republication.sh`: the weekly Task Planning republication
+  watcher of `docs/architecture.md` section 2.1, run by
+  `.github/workflows/tp-republication-watcher.yml`. It reads the PROC tags, the
+  licence statements at the head of the default branch and the consultation
+  topic, files one issue per signal, and has a `--self-test` that the guard
+  tier runs.
 - `scripts/checks/`: the guards that need no Rust, each with `--self-test`:
   `comment-style.sh`, `conflict-markers.sh`, `changelog-guard.sh`,
   `changelog-structure.sh`, `changelog-security.sh`,

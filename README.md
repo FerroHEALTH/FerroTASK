@@ -80,7 +80,9 @@ with its safe mode, fork resolution and replay, and the `ferrotask`
 binary's shape (`serve` with its health routes and journal publisher,
 `config check`, `healthcheck`, `migrate` and `journal resolve-fork`), the
 engine's clock port and the terminology port that answers
-a GDL2 `is_a` through a FHIR terminology server, the GDL2 compiler that
+a GDL2 `is_a` through a FHIR terminology server, the GDL2 reader in
+`ferrotask-gdl2`, which reads and writes the published GDL2 JSON form onto
+`openehr-cds`'s model with its own expression grammar, the GDL2 compiler that
 turns a guideline into an immutable program keyed by its hash and the hash
 of every OPT its bindings resolve against, the GDL2 evaluator that runs one
 program for one subject at one instant and returns its decision record, the
