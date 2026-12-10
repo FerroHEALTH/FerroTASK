@@ -226,6 +226,18 @@ pub struct Automation {
     pub grant: Option<String>,
 }
 
+/// Whether an evaluation read a bound input present (section 10.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InputState {
+    /// Every element the binding names was read with a value.
+    Present,
+    /// The read returned no entry, or an element with no value.
+    Absent,
+    /// The read could not be known (sections 5.4 and 6.5).
+    Unknown,
+}
+
 /// Who the evaluation acted for; its `Debug` rendering names no subject.
 #[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case", tag = "kind")]
@@ -320,6 +332,9 @@ pub struct DecisionRecord {
     pub actor: Actor,
     /// The terminology notes.
     pub notes: Vec<TerminologyNote>,
+    /// The bound inputs read absent or unknown that withheld an A2b output
+    /// (section 10.3), by binding.
+    pub withheld_by: Vec<String>,
 }
 
 impl DecisionRecord {
@@ -342,6 +357,7 @@ impl DecisionRecord {
             automation,
             actor,
             notes: Vec::new(),
+            withheld_by: Vec::new(),
         }
     }
 

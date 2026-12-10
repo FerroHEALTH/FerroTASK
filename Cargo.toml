@@ -113,17 +113,27 @@ rust_decimal = { version = "1.43.0", default-features = false, features = ["std"
 # (docs/architecture.md section 26.3), over the aws-lc-rs provider every
 # client of the server takes. Verified against crates.io on 2026-12-09.
 rustls = { version = "0.23.48", default-features = false, features = ["std", "aws_lc_rs"] }
+# The published-head sink as an object store with object lock in compliance
+# mode (docs/architecture.md section 8.5): AWS Signature Version 4 through
+# OpenDAL's own signer, the request types it signs, the base64 checksum S3
+# asks of a locked upload and the XML of an object listing. Verified against
+# crates.io on 2026-12-10.
+base64 = "0.22.1"
+http = "1.6.0"
+quick-xml = { version = "0.42.0", features = ["serialize"] }
+reqsign-aws-v4 = "4.0.0"
+reqsign-core = "4.0.0"
+reqsign-crypto-rustcrypto = "1.0.0"
 # The testkit's clock sidecars. Verified against crates.io on 2026-12-09.
 toml = { version = "1.2.3", default-features = false, features = ["std", "parse", "serde"] }
 tokio = { version = "1.54.1", default-features = false }
 # The CDR adapter (crates/ferrotask-cdr, docs/architecture.md section 9.1):
-# the generated client's async-trait credential seam, the status type of its
-# errors, the openEHR codes of a commit's audit, the service identity's
-# client credentials token, and the request id each call carries. Verified
-# against crates.io on 2026-12-10.
+# the generated client's async-trait credential seam, the openEHR codes of a
+# commit's audit, the service identity's client credentials token, and the
+# request id each call carries; it takes the status type from `http` above.
+# Verified against crates.io on 2026-12-10.
 async-trait = "0.1.92"
 ferrohealth-smart = { version = "0.41.4", default-features = false }
-http = "1.6.0"
 openehr-term = "0.10.0"
 uuid = { version = "1.29.3", default-features = false, features = ["std"] }
 

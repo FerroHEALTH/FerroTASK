@@ -88,15 +88,19 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   id and a typed failure for a failed call, the automation policy
   (`automation`) that classifies an artefact at load by each output's
   declared action class, RM class and trigger, refuses what the never-list
-  forbids, records the approver's confirmed classes and enables an A2b grant
-  only on its checks (its `boundary` test holds the core to no runtime,
-  database or HTTP crate), and the CDR port (`cdr`): resolve a subject to
-  its EHR id, run an AQL query ad hoc or stored, read a composition at a
-  version, fetch an OPT and commit a contribution, with the `404` for the
-  EHR answered as absent and no subject identifier or value in a `Debug`
-  rendering, `crates/ferrotask-cdr`, `crates/ferrotask-store`,
-  `app/ferrotask-server` and `tools/ferrotask-testkit`. Every other crate of
-  section 15 joins through its own issue.
+  forbids, records the approver's confirmed classes, enables an A2b grant
+  only on its checks, decides each A2b action at run time from the grant,
+  the switch, the CDR's declaration and the presence of every bound input,
+  re-checks every entry at the commit point and every call at dispatch, and
+  holds the proposal a person confirms (its `boundary` test holds the core
+  to no runtime, database or HTTP crate), and the CDR port (`cdr`): resolve
+  a subject to its EHR id, run an AQL query ad hoc or stored, read a
+  composition at a version, fetch an OPT and commit a contribution, with
+  the `404` for the EHR answered as absent and no subject identifier or
+  value in a `Debug` rendering, `crates/ferrotask-cdr`,
+  `crates/ferrotask-store`, `app/ferrotask-server` and
+  `tools/ferrotask-testkit`. Every other crate of section 15 joins through
+  its own issue.
 - `crates/ferrotask-cdr`: the CDR port's ITS-REST 1.1.0 adapter over the
   generated `openehr-its` `rest-client`, never published. `adapter` reads
   the base URL from a `Location` on every call (the server's
