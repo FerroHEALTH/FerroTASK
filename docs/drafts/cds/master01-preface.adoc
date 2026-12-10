@@ -11,7 +11,7 @@ The intended readers are authors of decision support content, the developers of 
 A decision module answers one question for one subject at one instant: is this guideline applicable, what does it compute, and what does it propose. It does so with:
 
 * typed expressions in the openEHR Expression Language (EL), checked when the module is loaded;
-* declared data requirements that compile to AQL, with time windows, freshness and ordering stated in the artefact;
+* declared data requirements, each compiled to one AQL query, with time windows, freshness and ordering stated in the artefact and applied by the engine;
 * temporal arithmetic whose every case is decided in this text;
 * terminology references with versions, answered by a FHIR terminology server;
 * decision tables with a declared hit policy;
@@ -29,7 +29,7 @@ The draft does not keep compatibility with GDL2. No GDL2 form constrains a choic
 
 == Licence of this text
 
-This text is FerroHEALTH's own work, under the Business Source License 1.1 with Cadasto B.V. as the Licensor and the Apache License 2.0 as the Change License (the `LICENSE` file at the root of the repository). It contains no prose from any openEHR specification. Where it builds on an openEHR concept it names the source document and section, and the reader should read that source for its wording. `PROVENANCE.md` beside this document records every source with its pin and licence.
+This text is FerroHEALTH's own work, under the Business Source License 1.1 with Cadasto B.V. as the Licensor and the Apache License 2.0 as the Change License (the `LICENSE` file at the root of the repository). It contains no prose from any openEHR specification. Where it builds on an openEHR concept it names the source document and section, and the reader should read that source for its wording. `SOURCES.md` beside this document records every source with its pin and licence.
 
 == Base versions
 

@@ -10,14 +10,15 @@ Each rule below is FerroHEALTH's own design within the ITS-JSON shape.
 
 * *Encoding.* UTF-8 (RFC 8259 §8.1), with no byte order mark.
 * *`_type` everywhere.* Every object of this specification's classes, and every RM or BASE object such as a `COMPOSITION` in a test case or an `OBJECT_VERSION_ID`, carries a `_type` member naming its class. A missing `_type`, or one that does not name the declared type or a descendant of it, is refused. Ground: one rule for every object gives one serialised form for the digest, and it is the form FerroEHR's generated canonical JSON codec writes.
-* *Members.* A member name is the attribute name. A member the class does not define is refused. An optional attribute with no value is omitted; `null` is refused. An empty list is omitted, never written as `[]`.
+* *Members.* A member name is the attribute name. A member the class does not define is refused. An optional attribute with no value is omitted; `null` is refused. An empty list is omitted, never written as `[]`. `RESOURCE_DESCRIPTION.parent_resource`, mandatory in the schema, is the back reference to the module: it is never serialised, and a reader sets it.
+* *Hashes.* A `Hash<String, V>` is a JSON object whose member names are the keys and whose values are the `V` values. The object itself carries no `_type`; each value carries its own.
 * *Lists* are JSON arrays in the order of the list.
 * *Enumerations* are the literal name as a JSON string, such as `"collect"`.
 * *Booleans and integers* are JSON `true`, `false` and numbers with no fraction or exponent.
 * *Strings* hold expressions, paths, names and term codes as written.
 * *`MODULE_ID`* is an object with `_type` and `value`, as ITS-JSON writes `ARCHETYPE_ID`: `{"_type": "MODULE_ID", "value": "org.example::cha2ds2_vasc.v1.0.0"}`.
 * *Foundation types* are objects, as FerroEHR's generated BASE codec writes them. An `Iso8601_date`, `Iso8601_date_time`, `Iso8601_time` or `Iso8601_duration` is `{"_type": "Iso8601_date", "value": "2027-12-01"}`, the value in the ISO 8601 extended form. An `Interval<T>` is an object with the BASE attributes `lower`, `upper`, `lower_included`, `upper_included`, `lower_unbounded` and `upper_unbounded`, the bound members omitted on an unbounded side. A `Terminology_code` is written as ITS-JSON writes a `CODE_PHRASE`: `_type` `CODE_PHRASE`, a `TERMINOLOGY_ID` object in `terminology_id`, and `code_string`.
-* *Inherited `AUTHORED_RESOURCE` members* serialise under their BASE names: `original_language`, `description`, `translations`, `is_controlled`, `annotations`, `uid`. `RESOURCE_DESCRIPTION.parent_resource` is the back reference to the module and is never serialised.
+* *Inherited `AUTHORED_RESOURCE` members.* The closure holds two `AUTHORED_RESOURCE` classes, in BASE 1.3.0 and in RM 1.2.0; the RM 1.2.0 class applies, as the later schema of the closure. Its members are `original_language` (a `CODE_PHRASE`), `description`, `translations`, `is_controlled` and `revision_history`.
 
 A file holding one module SHOULD use the extension `.cdsm.json`.
 
@@ -29,12 +30,12 @@ BASE Artefact Identification describes a semantic view of an archetype for hashi
 
 == Digests and signatures
 
-A digest is SHA-256 (FIPS 180-4) or SHA3-512 (FIPS 202) over the canonical bytes, written in lower-case hexadecimal, with the algorithm named `sha-256` or `sha3-512`. An engine SHALL compute and check both; a publisher SHALL use one of them.
+A digest is SHA-256 (FIPS 180-4) or SHA3-512 (FIPS 202) over the canonical bytes, written in lower-case hexadecimal, with the algorithm named `sha-256` or `sha3-512`. A publisher uses one of them; an engine SHALL support both and checks each digest with the algorithm it names.
 
 A signature is detached and covers the same canonical bytes:
 
-* `openpgp`: an OpenPGP version 6 signature packet of type 0x00, binary document (RFC 9580), base64 encoded. A publisher SHOULD sign with the composite ML-DSA-65 and Ed25519 algorithm of RFC 9980, so the signature stays sound against a quantum adversary while Ed25519 holds against a classical one. `key_id` is the version 6 key fingerprint in hexadecimal.
-* `jws`: a JWS compact serialisation (RFC 7515) with a detached, unencoded payload (RFC 7797, `"b64": false`). A publisher SHOULD use an ML-DSA algorithm (RFC 9964). `key_id` is the JWS `kid`.
+* `openpgp`: an OpenPGP version 6 signature packet of type 0x00, binary document (RFC 9580), base64 encoded. A publisher SHOULD sign with the composite ML-DSA-65 and Ed25519 algorithm of RFC 9980 (Post-Quantum Cryptography in OpenPGP, June 2026), so the signature stays sound against a quantum adversary while Ed25519 holds against a classical one. `key_id` is the version 6 key fingerprint in hexadecimal.
+* `jws`: a JWS compact serialisation (RFC 7515) with a detached, unencoded payload (RFC 7797, `"b64": false`). A publisher SHOULD use an ML-DSA algorithm of RFC 9964 (ML-DSA for JOSE and COSE, May 2026). `key_id` is the JWS `kid`.
 
 An engine SHALL refuse to load a `published` module whose digest does not match its canonical form or none of whose signatures verifies under a key the deployment trusts for the signer's namespace. Which keys a deployment trusts is the deployment's configuration.
 

@@ -13,7 +13,7 @@ An output is a named expression with a type, an action class and, when it can be
 An output is committed to an EHR only by the caller, never by the evaluation, and only:
 
 * by a person, in one act under their own identity; or
-* without a person, when the output's action class is one the deployment's ceiling admits (<<_automation_ceiling_and_action_classes>>), its `rm_class` is admitted for that class, the output's value is present, and every input and data requirement of the module was read present in that evaluation.
+* without a person, only for an output of class `score` (committed) or `worklist_priority` (applied), and only when every check of <<_automation_ceiling_and_action_classes>> holds, a grant included.
 
 An output whose value is absent or unknown is never committed, applied or sent.
 
@@ -21,10 +21,10 @@ An output whose value is absent or unknown is never committed, applied or sent.
 
 An action is a proposal. Its kind says what it proposes:
 
-* `draft_entry`: a draft composition of the action's template, with values set by path, for a clinician to complete and commit. Every `DYNAMIC_VALUE.path` SHALL resolve in the operational template to a node whose RM type conforms to the expression's type. Nodes the action does not set are left for the clinician. A dynamic value whose expression is absent or unknown leaves its node unset and is recorded.
-* `plan_activation`: a proposal to activate a Task Planning work plan, named by its definition identifier, for the subject. The dynamic values bind the plan's context variables by name.
+* `draft_entry`: a draft composition of the action's template, with values set by path, for a clinician to complete and commit. Every `DYNAMIC_VALUE.target` SHALL resolve in the operational template to a node whose RM type conforms to the expression's type. Nodes the action does not set are left for the clinician. A dynamic value whose expression is absent or unknown leaves its node unset and is recorded.
+* `plan_activation`: a proposal to activate a Task Planning work plan definition for the subject, named by its complete definition identifier, which the dependency manifest pins with its digest. The dynamic values bind only the plan's parameter variables (Task Planning `PARAMETER_VARIABLE`), by name, since those are the values a plan takes when it is created. A plan definition whose subject is a group is refused at load, since an evaluation is for one EHR.
 
-An action emitted by a rule reaches a person unless its action class is `logistics`, `score` or `worklist_priority` and the ceiling and the checks of <<_outputs>> admit it. An action of a never-unattended class (<<_automation_ceiling_and_action_classes>>) always reaches a person.
+Every action reaches a person, whatever its class and whatever the ceiling: a `draft_entry` is committed only by a clinician under their own identity, and a `plan_activation` only by a person's act. No grant can name an action.
 
 == Cards
 
@@ -139,7 +139,7 @@ a|The template.
 
 h|*1..1*
 |*path*: `String`
-a|A path from the composition root, in the `composition-path` grammar, to a node whose RM type conforms to the output's type.
+a|A path from the composition root, in the `composition-path` grammar, to a node whose RM type conforms to the output's type. A primitive value is written into the matching data value: an `Integer` or `Integer64` as `DV_COUNT.magnitude`, a `Boolean` as `DV_BOOLEAN.value`, a `String` as `DV_TEXT.value`; any other type SHALL be the node's RM type.
 |===
 
 === ACTION_DEFINITION class
@@ -150,7 +150,7 @@ h|*Class*
 2+^h|*ACTION_DEFINITION*
 
 h|*Description*
-2+a|A proposal a rule may emit.
+2+a|A proposal a rule may emit. It always reaches a person.
 
 h|*Attributes*
 ^h|*Signature*
@@ -178,7 +178,7 @@ a|For a `draft_entry`, the template of the draft composition.
 
 h|*0..1*
 |*plan_id*: `String`
-a|For a `plan_activation`, the identifier of the work plan definition.
+a|For a `plan_activation`, the complete identifier of the work plan definition, in the `module-id` form of <<_grammar>> that Task Planning definition identifiers share, pinned in the dependency manifest.
 
 h|*0..1*
 |*values*: `List<DYNAMIC_VALUE>`
@@ -229,7 +229,7 @@ h|*Attributes*
 
 h|*1..1*
 |*target*: `String`
-a|For a `draft_entry`, a path from the composition root in the `composition-path` grammar; for a `plan_activation`, the name of a context variable of the plan.
+a|For a `draft_entry`, a path from the composition root in the `composition-path` grammar; for a `plan_activation`, the name of a parameter variable of the plan.
 
 h|*1..1*
 |*expression*: `String`

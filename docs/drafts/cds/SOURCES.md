@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Cadasto B.V. -->
 <!-- SPDX-License-Identifier: BUSL-1.1 -->
 
-# Provenance: openEHR Decision Modules, CDS 3.0.0-draft
+# Sources: openEHR Decision Modules, CDS 3.0.0-draft
 
 This directory holds a FerroHEALTH-authored draft specification for openEHR
 clinical decision support, the candidate successor to GDL2. It is not an
@@ -80,8 +80,9 @@ which brings `openehr_base_1.3.0`. That is the include FerroEHR's
 `tools/openehr-codegen` takes for a draft schema (its `plan::drafts` table),
 so the schema can be generated into `openehr-cds` as a draft module. A
 trial run on FerroEHR at `1376271726` (in a scratch clone, FerroEHR
-untouched) emitted 166 draft files with `emit-drafts`, `openehr-cds`
+untouched) emitted 174 draft files with `emit-drafts`, `openehr-cds`
 compiled with them, and the example read and wrote back unchanged through
-the generated codec.
+the generated codec. The schema carries every class invariant of the text
+by name.
 Function signatures with a type parameter are widened to its constraint,
 which the schema's description states.

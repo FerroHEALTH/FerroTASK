@@ -8,10 +8,11 @@ GDL2 defines nothing an evaluation returns besides output values and renderings,
 
 == Inputs are references
 
-An input record names the data it stands for and does not copy it: the EHR, the composition version, the entry's position, the requirement it served, and a digest of the entry's canonical form. Ground: the CDR keeps every version, so a reference reproduces the value, and a result that carries no clinical value can be kept and shown under narrower access rules. A deployment that needs values in the result keeps them in a store of its own, outside this class. FerroHEALTH's own design, after FerroTASK's decision record.
+An input record names the EHR data it stands for and does not copy it: the EHR, the composition version, the entry's position, the requirement it served, and a digest of the entry's canonical form. Ground: the CDR keeps every version, so a reference reproduces the value. The result still holds clinical values, in the caller's supplied inputs and in the output values, so it is clinical data, kept and shown under the same access rules as the EHR it was computed from. FerroHEALTH's own design, after FerroTASK's decision record.
 
 == Status
 
+[[cds-evaluation-status]]
 [cols="1,4",options="header"]
 |===
 |Status |Meaning
@@ -30,6 +31,17 @@ An input record names the data it stands for and does not copy it: the EHR, the 
 |===
 
 GuidanceResponse's `data-requested` and `data-required` collapse into `data_required`, since a decision module never asks a person for data mid-evaluation; `in-progress` and `entered-in-error` describe asynchronous services and records, which an evaluation result is not.
+
+== The evaluation service
+
+[[cds-evaluation-service]]
+An engine offers three operations, defined by the interface class `DECISION_SERVICE`. Their transport, such as a REST binding, is the engine's; this specification fixes what each takes and returns.
+
+* `evaluate(request: EVALUATION_REQUEST): HIER_OBJECT_ID` admits the request by the checks of <<_request_refusals>>, runs the evaluation and returns the result's `uid`. A refused request returns its refusal code and creates no result.
+* `get_result(uid: HIER_OBJECT_ID): EVALUATION_RESULT` returns a result by its `uid` to a caller allowed to read the subject's EHR. An unknown `uid`, or one the caller may not read, is refused with `R-RESULT-UNKNOWN`, the same code for both so the refusal reveals nothing.
+* `data_requirements(module: MODULE_ID, instant: Iso8601_date_time, time_zone: String): List<DATA_REQUIREMENT_READOUT>` returns, for every data requirement in the module's import closure, its compiled query and its window bounds at that instant.
+
+An engine keeps every result it created for as long as the deployment keeps decision records, and at least as long as any task plan that holds its `uid` runs. Task Planning keeps the `uid` a `DECISION_CALL` returns and reads the result with `get_result`.
 
 == Classes
 
@@ -62,6 +74,14 @@ a|The digest of the module as loaded.
 h|*0..1*
 |*request_id*: `String`
 a|The caller's identifier for the request, such as a CDS Hooks `hookInstance`.
+
+h|*1..1*
+|*requested_by*: `String`
+a|The identity of the person or system that made the request.
+
+h|*1..1*
+|*clinical_use*: `Boolean`
+a|Whether the request was for clinical use.
 
 h|*1..1*
 |*subject*: `HIER_OBJECT_ID`
@@ -234,8 +254,8 @@ h|*0..1*
 a|For a row per event, the event's position in the history, from 1.
 
 h|*0..1*
-|*anchor_time*: `Iso8601_date_time`
-a|The row's anchor time.
+|*anchor_time*: `String`
+a|The row's anchor time, as the ISO 8601 date-time or date the entry records.
 
 h|*1..1*
 |*digest*: `CONTENT_DIGEST`
@@ -681,6 +701,209 @@ a|A reader should know.
 h|
 |*failure*
 a|The evaluation failed.
+|===
+
+=== EVALUATION_REQUEST class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*EVALUATION_REQUEST*
+
+h|*Description*
+2+a|A request to evaluate one module version for one subject at one instant.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*module*: `MODULE_ID`
+a|The complete identifier of the module version.
+
+h|*1..1*
+|*subject*: `HIER_OBJECT_ID`
+a|The EHR identifier of the subject.
+
+h|*1..1*
+|*instant*: `Iso8601_date_time`
+a|The evaluation instant, with offset.
+
+h|*1..1*
+|*time_zone*: `String`
+a|The IANA time zone name.
+
+h|*0..1*
+|*inputs*: `List<NAMED_VALUE>`
+a|Supplied input values.
+
+h|*0..1*
+|*parameters*: `List<NAMED_VALUE>`
+a|Parameter values other than the deployment's.
+
+h|*1..1*
+|*clinical_use*: `Boolean`
+a|Whether the result will reach clinical care; `R-NOT-CLINICAL` checks it.
+
+h|*1..1*
+|*requested_by*: `String`
+a|The identity of the person or system making the request.
+
+h|*1..1*
+|*requested_time*: `Iso8601_date_time`
+a|When the request was made, which may differ from `instant`.
+
+h|*0..1*
+|*request_id*: `String`
+a|The caller's own identifier for the request.
+|===
+
+=== DECISION_SERVICE class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*DECISION_SERVICE*
+
+h|*Description*
+2+a|The operations an engine offers (<<_the_evaluation_service>>).
+
+h|*Functions*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*evaluate* (request: `EVALUATION_REQUEST`): `HIER_OBJECT_ID`
+a|Evaluate and return the result's `uid`.
+
+h|
+|*get_result* (uid: `HIER_OBJECT_ID`): `EVALUATION_RESULT`
+a|The result with that `uid`.
+
+h|
+|*data_requirements* (module: `MODULE_ID`, instant: `Iso8601_date_time`, time_zone: `String`): `List<DATA_REQUIREMENT_READOUT>`
+a|The compiled queries and window bounds of the module's import closure.
+|===
+
+=== DATA_REQUIREMENT_READOUT class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*DATA_REQUIREMENT_READOUT*
+
+h|*Description*
+2+a|One data requirement as an engine compiles it, for a deployer or a caller.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*module*: `MODULE_ID`
+a|The module that declares the requirement.
+
+h|*1..1*
+|*requirement*: `String`
+a|The requirement's name.
+
+h|*1..1*
+|*query*: `String`
+a|The compiled AQL, with `$ehr_id` as its parameter.
+
+h|*0..1*
+|*window_lower*: `Iso8601_date_time`
+a|The window's lower bound at the instant asked.
+
+h|*0..1*
+|*window_upper*: `Iso8601_date_time`
+a|The window's upper bound at the instant asked.
+|===
+
+=== UNATTENDED_ACT_RECORD class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*UNATTENDED_ACT_RECORD*
+
+h|*Description*
+2+a|The record an engine keeps of each act it performed without a person (<<_automation_ceiling_and_action_classes>>).
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*result*: `HIER_OBJECT_ID`
+a|The evaluation result whose output was acted on; its inputs are the act's inputs.
+
+h|*1..1*
+|*output*: `String`
+a|The output's name.
+
+h|*1..1*
+|*kind*: `UNATTENDED_ACT_KIND`
+a|Commit or apply.
+
+h|*1..1*
+|*grant*: `HIER_OBJECT_ID`
+a|The grant that authorised it.
+
+h|*1..1*
+|*approver*: `String`
+a|The grant's approver, copied so the record stands alone.
+
+h|*1..1*
+|*module_digest*: `CONTENT_DIGEST`
+a|The digest of the module acted for.
+
+h|*1..1*
+|*value*: `String`
+a|The value written, as in `OUTPUT_VALUE.value`.
+
+h|*0..1*
+|*committed_version*: `OBJECT_VERSION_ID`
+a|For a commit, the composition version created.
+
+h|*0..1*
+|*worklist_items*: `List<String>`
+a|For an apply, the keys of the worklist items it set.
+
+h|*1..1*
+|*time*: `Iso8601_date_time`
+a|When the act happened.
+
+h|*1..1*
+|*actor*: `String`
+a|The system identity that acted.
+
+h|*Invariants*
+2+a|
+* *Kind_target*: `kind = commit` implies `committed_version` present; `kind = apply` implies `worklist_items` present.
+|===
+
+=== UNATTENDED_ACT_KIND enumeration
+
+[cols="^1,3,5"]
+|===
+h|*Enumeration*
+2+^h|*UNATTENDED_ACT_KIND*
+
+h|*Description*
+2+a|The two acts that may run without a person.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*commit*
+a|A `score` output committed as an entry.
+
+h|
+|*apply*
+a|A `worklist_priority` output applied to worklist items.
 |===
 
 == Evaluation message codes

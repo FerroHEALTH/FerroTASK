@@ -46,13 +46,14 @@ The EL document describes an evaluator that evaluates expressions against a data
 
 One evaluation runs these steps, in this order:
 
-. *Admit the request.* The engine checks that the request names a loaded module by its complete identifier, a subject, an instant with an offset and an IANA time zone, and that every supplied input and parameter value is declared and of its type. A request that fails is refused before any data is read (<<_request_refusals>>). A required input that is neither supplied nor filled by its data requirement ends the evaluation with status `data_required`.
-. *Read the data.* For each data requirement the engine runs its compiled AQL for the subject, applies the window, the currency and the terminology filters, orders the remaining entries and applies the cardinality and the reduction. Entries left out are counted by reason.
+. *Admit the request.* The engine checks the `EVALUATION_REQUEST` (<<_the_evaluation_service>>): a loaded module named by its complete identifier, a subject, an instant with an offset, an IANA time zone, and every supplied input and parameter value declared and of its type. A request that fails is refused before any data is read (<<_request_refusals>>).
+. *Read the data.* For each data requirement the engine runs its compiled AQL for the subject, applies the window, the currency and the selection, orders the remaining entries and applies the cardinality and the reduction. Entries left out are counted by reason.
+. *Fill the inputs.* Each input the caller did not supply and a data requirement fills takes its value from that requirement. A required input that is still not filled ends the evaluation with status `data_required`.
 . *Test applicability.* Every applicability condition of the module must be `True`. If one is `False` or unknown, the evaluation ends with status `not_applicable`, and no output, proposal or card is produced.
 . *Evaluate.* The engine evaluates the outputs, the decision tables and the rule sets. Definitions are evaluated when first read, at most once per evaluation. Nothing is assigned: every value is a function of the inputs, the data, the parameters, the instant and the terminology answers.
 . *Collect.* The engine builds the evaluation result: the status, the input records, the exclusions, every rule and table outcome, the output values, the proposals and the cards.
 
-The evaluation is a pure function of the module, the request, the data the compiled queries return and the terminology answers. Two evaluations with the same five give the same result, byte for byte in the serialised form of <<_serialisation>>, apart from the result's own `uid`.
+The evaluation is a pure function of the module, the request, the data the compiled queries return and the terminology answers. Two evaluations with the same five give the same result, byte for byte in the serialised form of <<_serialisation>>, apart from the result's own `uid` and the version 5 UUIDs derived from it.
 
 == Design principles
 
@@ -64,7 +65,7 @@ Each principle below is a decision of this draft with its ground.
 . *One meaning for time.* Every temporal operation has one exact definition (<<_temporal_semantics>>). Ground: the public GDL2 corpus computes age three ways that disagree near a birthday.
 . *Absence is not a value.* An absent datum is never replaced by a default, and an unknown result never satisfies a condition (<<_absent_and_unknown_values>>).
 . *The terminology server answers.* Membership, subsumption and equivalence are answered by a FHIR terminology server at the versions the module pins (<<_terminology>>).
-. *Automation is declared and bounded.* Every output and proposal carries an action class from a closed list, and the module states the highest automation it is written for. An engine can only lower that ceiling (<<_automation_ceiling_and_action_classes>>). Ground: Regulation (EU) 2017/745 (MDR) Annex VIII Rule 11 with MDCG 2019-11 rev.1, and Regulation (EU) 2016/679 (GDPR) Art 22.
+. *Automation is declared and bounded.* Every output and proposal carries an action class from a closed list. Only two acts may ever run without a person, committing a score and applying a worklist priority, and only under a recorded grant bound to the module's digest; every action is a proposal a person confirms (<<_automation_ceiling_and_action_classes>>). Ground: Regulation (EU) 2017/745 (MDR) Annex VIII Rule 11 with MDCG 2019-11 rev.1, and Regulation (EU) 2016/679 (GDPR) Art 22.
 . *Explanation is data.* The evaluation result records every input by reference, every rule and table outcome with its reason, and every excluded entry (<<_the_evaluation_result>>). Ground: FHIR GuidanceResponse (R4 §14.12) and the Decision Language's requirement to return the reasoning chain (DL, Requirements, Caller Interaction).
 . *Tested in the artefact.* A module reaches `published` only with test suites that pass (<<_test_suites>>). No HL7 or OMG standard defines a test model for decision logic; this is FerroHEALTH's own design.
 
@@ -77,10 +78,16 @@ Each principle below is a decision of this draft with its ground.
 
 == Task Planning calls
 
-FerroHEALTH's Task Planning 2.0.0-draft defines how a plan calls a decision module. The boundary is agreed between the two drafts:
+[[cds-task-planning]]
+FerroHEALTH's Task Planning 2.0.0-draft (`docs/drafts/proc/openehr_proc.adoc` in this repository) defines how a plan calls a decision module and reads its definitions. The boundary is agreed between the two drafts:
 
-* `DECISION_CALL` (a `SYSTEM_CALL`, defined in the Task Planning draft) names a module by `module: MODULE_ID`, binds the module's inputs with `input_map`, binds named outputs back to context variables with `output_map`, and may keep the evaluation result's `uid` in `result_variable`.
-* `CONTEXT_EXPRESSION` in the Task Planning draft may carry `library_ref: MODULE_ID` and `expression_name: String` in place of inline expression text. The name resolves to a definition of that module whose `visibility` is `public`, and the definition's type is the expression's type.
-* `EXTERNAL_VARIABLE.data_requirements` in the Task Planning draft is a list of this specification's `DATA_REQUIREMENT`, of which Task Planning reads `archetype_id`, `template_id`, `elements` and `currency`.
+* `DECISION_CALL` is a subtype of Task Planning's `SYSTEM_CALL` whose operation is this specification's `evaluate` (<<_the_evaluation_service>>). It names a module by `module: MODULE_ID`, maps plan values onto the module's inputs, maps named outputs back to context variables, and may keep the evaluation result's `uid` in `result_variable`, from which `get_result` returns the result.
+* Each Task Planning `PARAMETER_MAPPING` of a call becomes one `NAMED_VALUE` input of the `EVALUATION_REQUEST`. The plan states whether the call is for clinical use, which sets `EVALUATION_REQUEST.clinical_use`.
+* The plan maps the evaluation status onto the task: `completed` and `not_applicable` finish it, with every output absent under `not_applicable`; `data_required` and `failed` fail it with the status as the coded reason.
+* `CONTEXT_EXPRESSION` in the Task Planning draft may carry `library_ref: MODULE_ID` and `expression_name: String` in place of inline expression text. The name resolves to a definition of that module whose `visibility` is `public`, and the definition's type is the expression's type. A module named this way SHALL have no required input, since an expression has nothing to bind it with.
+* `EXTERNAL_VARIABLE.data_requirements` in the Task Planning draft is a list of this specification's `DATA_REQUIREMENT`. A plan sets `name` to a name unique within its variable and `cardinality` to `many`, and reads only `archetype_id`, `template_id`, `elements` and `currency`; it sets no `selection`, `window`, `order` or `reduction`, and an engine refuses a plan that does.
+* A plan watches `DECISION_MODULE.all_data_requirements()` of a module it calls to know when a new evaluation could give another answer.
+* `currency` has one definition, in <<_windows_and_currency>>: the greatest age of an entry's anchor time. A read cache, if a plan wants one, is a separate Task Planning setting.
 * A plan in a released lifecycle state SHALL NOT name a module identifier that carries a version modifier, the same rule <<_identity_and_versions>> sets for imports.
-* An engine SHALL refuse at load a call whose `input_map` names an input the module does not declare, whose `output_map` names an output the module does not declare, whose mapped variable type does not conform to the declared type, or that leaves a required input unbound when no data requirement fills it.
+* An engine SHALL refuse at load a call that maps an input the module does not declare or an output it does not declare, whose mapped variable type does not conform to the declared type, or that leaves a required input unbound when no data requirement fills it.
+* The expression foundations of both drafts live here: the function library `DECISION_CONTEXT` (<<_the_decision_context>>), the temporal semantics (<<_temporal_semantics>>) and the absent and unknown values (<<_absent_and_unknown_values>>). Task Planning cites them by the stable anchors `cds-decision-context`, `cds-temporal` and `cds-absent-unknown`.

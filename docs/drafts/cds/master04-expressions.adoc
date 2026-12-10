@@ -80,18 +80,21 @@ Type rules, each decided by FerroHEALTH where EL and BASE do not fix it:
 * `DV_CODED_TEXT` and `CODE_PHRASE` convert to `Terminology_code` where one is expected, through `defining_code`.
 * A data requirement of cardinality `one` has the type of the entry's bound elements as a tuple of named features; of cardinality `many`, a `List` of that tuple (<<_data_requirements_and_the_retrieve>>).
 * Every comparison operand pair SHALL have conformant types after these conversions; otherwise the module is refused.
+* `Temporal` in a signature of `DECISION_CONTEXT` admits `Iso8601_date`, `Iso8601_date_time`, `DV_DATE` and `DV_DATE_TIME`, and a result typed `Temporal` has the type of the function's first temporal argument. The schema writes these signatures with BASE `Temporal`; the type checker applies this rule, since P_BMM has no overloading. Likewise `List<T>`, `Interval<T>` and a result `T` in those signatures are generic over the argument's item type, though the schema widens them to `Any` and `Ordered`.
 
 == Absent and unknown values
 
+[[cds-absent-unknown]]
 Every value an expression produces is in one of three states:
 
 * *present*: a value of the expression's type;
 * *absent*: known to be missing, such as an element the CDR does not hold, an input the caller did not supply with `min` 0, a reduction over no entries, or `[i]` outside a list;
-* *unknown*: not determinable, such as a terminology question the server answers as unknown, a comparison of partial dates inside their uncertainty, a comparison of quantities whose units do not convert, or any operation on an absent or unknown operand.
+* *unknown*: not determinable, such as a terminology question about a code in a terminology the module does not reference, a comparison of partial dates inside their uncertainty, a comparison of quantities whose units do not convert, or any operation on an absent or unknown operand.
 
 GDL2 defines no null semantics, CQL defines a single null with per-operator rules (CQL Author's Guide, Missing Information), and the Decision Language separates an unavailable value from a failure (DL, DLM Syntax, Unavailable Values). This draft separates absent from unknown because a clinician acts differently on "not recorded" than on "could not be decided". The rules:
 
-. *Operators and functions* give unknown when any operand is absent or unknown, except the functions this section names.
+. *Feature and item access* on an absent value gives absent, and on an unknown value gives unknown: `hba1c.result` is absent when the requirement found no row, so `is_present(hba1c.result)` is `False`.
+. *Operators and functions* give unknown when any operand is absent or unknown, except where this list says otherwise: feature and item access, the logical operators, the presence functions, equality, conditional choices, quantifiers, aggregates, `null_flavour`, and the terminology functions, which give absent for an absent argument (<<_the_terminology_functions>>).
 . *Logical operators* follow Kleene's strong three-valued logic, absent counting as unknown: `False and x` is `False`, `True or x` is `True`, `not unknown` is unknown, `x implies y` is `(not x) or y`, and `xor` is unknown when either operand is unknown.
 . *Presence functions* never give unknown from absence: `is_present(x)` is `True` for present, `False` for absent and unknown for unknown; `is_absent(x)` is its negation; `is_known(x)` is `True` for present or absent and `False` for unknown.
 . *Equality* `=` and `!=` give unknown when either operand is absent or unknown. An author tests presence with `is_present`.
@@ -104,6 +107,7 @@ GDL2 defines no null semantics, CQL defines a single null with per-operator rule
 
 == Numbers
 
+[[cds-numbers]]
 `Real` and `Double` are IEEE 754 binary64, `Integer` a 32-bit and `Integer64` a 64-bit two's-complement integer (EL, Terminal Entities, Literals; BASE foundation types). Decided by FerroHEALTH, so that two engines give the same answer:
 
 * Addition, subtraction, multiplication, division and square root of `Real` values are correctly rounded, round half to even, as IEEE 754 requires.
@@ -114,6 +118,7 @@ GDL2 defines no null semantics, CQL defines a single null with per-operator rule
 
 == Quantities
 
+[[cds-quantities]]
 `DV_QUANTITY` values compare and add only after conversion by UCUM (The Unified Code for Units of Measure, version 2.2). Two quantities are compared by converting the second into the first's unit. Units that are not commensurable, a unit that is not a valid UCUM expression, a `units_system` other than UCUM (an absent `units_system` reads as UCUM, as the RM states), and a conversion that overflows all give unknown. `convert(q, unit)` gives `q` in `unit` by the same rules, and `magnitude_in(q, unit)` gives the converted magnitude as a `Real`. Addition and subtraction of quantities give the first operand's unit. Multiplication and division of a quantity by a number scale the magnitude and keep the unit; multiplication and division of two quantities are refused at load, since the unit algebra of a product is rarely what a clinical author means, and `magnitude_in` states it explicitly.
 
 == Text
@@ -240,6 +245,7 @@ a|Visible inside the module only.
 
 == The decision context
 
+[[cds-decision-context]]
 `DECISION_CONTEXT` is the library class every module class inherits. Its features are the only functions a module calls beyond its own and those of the BASE and RM types it reads (EL, Terminal Entities, Built-in Functions: an EL environment supplies its utility functions through an imported model). Arguments marked `Temporal` take any of `Iso8601_date`, `Iso8601_date_time`, `DV_DATE` and `DV_DATE_TIME`; both arguments of a two-point function SHALL be of the same kind, date or date-time. The meaning of each temporal function is defined in <<_temporal_semantics>>.
 
 === DECISION_CONTEXT class

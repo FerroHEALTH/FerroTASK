@@ -2,15 +2,17 @@
 // SPDX-License-Identifier: BUSL-1.1
 = Temporal semantics
 
+[[cds-temporal]]
 This chapter gives one exact definition for every temporal operation a module can perform. GDL2 defines none, and the public GDL2 corpus computes age in three ways that disagree around a birthday: a date minus a quantity in UCUM years of 365.25 days (93 uses in 14 guidelines), a date difference divided by that year (22 uses in 17 guidelines), and the difference of calendar year numbers (37 guidelines), which overstates age until the birthday. BASE offers both exact arithmetic with an average year and calendar arithmetic (BASE Release-1.2.0, foundation types, `Iso8601_date.add()` and `add_nominal()`) and leaves the choice to the user. CQL (Author's Guide, Date and Time Arithmetic; Computing Durations and Differences) and DMN FEEL (1.5, durations) keep calendar and exact units apart. This draft does the same and fixes each rule. Every rule in this chapter is FerroHEALTH's own design unless it names a source.
 
 == The time model
 
+[[cds-time-model]]
 * *The evaluation instant* is a date-time with a UTC offset. *The evaluation zone* is an IANA time zone name. A request whose offset differs from the zone's offset at that instant is refused. Every result records the instant, the zone and the version of the IANA time zone database the engine used.
 * *Instants* compare on the UTC time line. A date-time from data that carries an offset is that instant. A date-time with no offset is a civil date-time and is read in the evaluation zone.
 * *Leap seconds* are not counted: every UTC day has 86 400 seconds, as POSIX time counts them.
 * *A calendar date* of a date-time is its civil date in the evaluation zone (`date_of`), except where this chapter says otherwise.
-* *Dates and date-times do not mix.* An operation that takes two temporal points SHALL be given two dates or two date-times; a mix is refused at load. `date_of` converts.
+* *Dates and date-times do not mix.* An operation that takes two temporal points SHALL be given two dates or two date-times; a mix is refused at load. `date_of` converts. The one place a date meets a date-time is an anchor time against a window, below.
 
 == Partial dates and times
 
@@ -24,6 +26,7 @@ Ground: CQL compares date and time values of different precision with an uncerta
 
 == Durations
 
+[[cds-durations]]
 A duration is a BASE `Iso8601_duration`, written in the ISO 8601-1 form `PnYnMnWnDTnHnMnS`. Its components fall in two groups, as ISO 8601-1 calls them nominal and exact:
 
 * *Calendar components:* years `Y`, months `M`, weeks `W` and days `D`. A year is 12 calendar months. A month is one step of the calendar month. A week is 7 calendar days. A day is one step of the calendar date in the evaluation zone, which lasts 23, 24 or 25 hours of elapsed time across a daylight saving change.
@@ -39,6 +42,7 @@ Rules for durations in a module:
 
 == Moving a point: plus and minus
 
+[[cds-plus-minus]]
 `plus(t, d)` moves `t` by `d` in four steps, in this order:
 
 . *Months.* Add `12 × years + months` to the calendar year and month of `t`. Keep the day of the month; if the target month has fewer days, use its last day. For a date-time, this works on its civil date in the evaluation zone.
@@ -79,6 +83,7 @@ The order of the steps follows ISO 8601-1's split between nominal and exact dura
 
 == Differences
 
+[[cds-differences]]
 For a calendar unit `U` of years, months, weeks or days, `U_between(a, b)` is:
 
 * when `b` is not before `a`: the greatest whole number `n` for which `plus(a, n U)` is not after `b`;
@@ -90,6 +95,7 @@ So every difference is defined by `plus`, and `plus(a, years_between(a, b) Y) <=
 
 == Calendar age
 
+[[cds-calendar-age]]
 `age_in_years(birth)` is `years_between(birth, today())`, and `age_in_months` and `age_in_days` follow the same pattern. A date-time of birth is first reduced to the calendar date it records in its own offset, or as written if it has none, since a date of birth is the civil date at the place of birth.
 
 This makes age, and every age threshold, follow from the one rule for adding years:
@@ -120,6 +126,7 @@ The three corpus idioms give other answers for the same person. For a birth on 1
 
 == Intervals and relations
 
+[[cds-intervals]]
 An interval is a BASE `Interval<T>` over an ordered type, with a lower and an upper bound, each included or excluded or unbounded (EL, Basics, Interval Type). A point `p` given where an interval is expected is the closed interval `[p, p]`.
 
 *Normal form.* Before a relation is computed, each interval is put in closed form. For a discrete type (`Integer`, `Iso8601_date`) an excluded bound moves to the adjacent value: `[2025-01-01, 2025-02-01)` becomes `[2025-01-01, 2025-01-31]`. For a continuous type (`Real`, `Iso8601_date_time`) an excluded bound cannot be closed; a relation over such an interval is refused at load when the interval is a literal and gives unknown when it is computed. An unbounded side compares as less than, or greater than, every value.
@@ -159,10 +166,13 @@ A relation with a partial point or bound follows the partial-value rule above.
 
 == Windows and currency
 
+[[cds-currency]]
 A data requirement can carry a time window and a currency (<<_data_requirements_and_the_retrieve>>). Both are measured on the entry's *anchor time*, which <<_time_window_and_anchor>> defines.
 
 * *Window.* The window is the closed interval `[plus(now(), start_offset), plus(now(), end_offset)]`. An absent `start_offset` leaves the lower side unbounded, and an absent `end_offset` makes the upper bound `now()`. Offsets are durations, negative for the past: `-P90D` is ninety calendar days before the instant. An entry is inside when its anchor time lies in the window, outside when it does not, and uncertain when its anchor is partial and the window cuts its covered interval.
-* *Currency.* An entry is stale when its anchor time is before `minus(now(), currency)`. The Decision Language describes currency as the age after which a sample is out of date (DL, DLM Syntax, Tracked Variables); this draft measures it with the same arithmetic as the window.
+* *Currency.* An entry is stale when its anchor time is before `minus(now(), currency)`. This is the one definition of currency for both this specification and Task Planning. The Decision Language describes currency as the age after which a sample is out of date (DL, DLM Syntax, Tracked Variables); this draft measures it with the same arithmetic as the window.
+
+*A date anchor.* An anchor of type `DV_DATE` is read as the interval of its whole day, from its start to its end in the evaluation zone, by the partial-value rule above: it is inside a window when its whole day lies in the window, outside when no part of its day does, and uncertain otherwise. For currency, it is stale when its whole day ends before `minus(now(), currency)`, and uncertain when that instant falls within its day.
 
 Outside and stale entries are left out and counted by reason in the evaluation result. An uncertain entry makes the requirement's value unknown, since the engine cannot tell whether it belongs.
 

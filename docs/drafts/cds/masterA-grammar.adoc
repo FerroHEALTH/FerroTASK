@@ -72,7 +72,7 @@ escaped-brace   = "{{" / "}}"
 text-char       = %x09 / %x0A / %x0D / %x20-7A / %x7C / %x7E-10FFFF   ; any character except { and }
 ----
 
-`{{` and `}}` render as a single `{` and `}`.
+`{{` and `}}` render as a single `{` and `}`. The text is read left to right and `{{` always matches `escaped-brace` first, so `{{name}}` renders as the literal text `{name}` and is no placeholder.
 
 == Durations
 

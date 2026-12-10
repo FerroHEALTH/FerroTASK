@@ -59,33 +59,37 @@ The intended use states for whom the module is written and how far it may run wi
 
 == Automation ceiling and action classes
 
-Every output, action and card of a module carries an *action class* from the closed list `ACTION_CLASS`. The module declares its *automation ceiling*, the most automation its author writes it for. Ground: MDR Annex VIII Rule 11 classifies software by the decisions its information is used to take, and MDCG 2019-11 rev.1 shows that taking the clinician out of the path can change the class; GDPR Art 22 restricts decisions based solely on automated processing. An artefact that does not say what kind of action each result is leaves the engine unable to apply either. The classes and the rules below are FerroHEALTH's own design, taken from FerroTASK's automation policy.
+[[cds-automation]]
+Every output, action and card of a module carries an *action class* from the closed list `ACTION_CLASS`, and the module declares its *automation ceiling*, the most automation its author writes it for. Ground: MDR Annex VIII Rule 11 classifies software by the decisions its information is used to take, and MDCG 2019-11 rev.1 shows that taking the clinician out of the path can change the class; GDPR Art 22 restricts decisions based solely on automated processing, and Art 22(4) adds a further condition where they rest on health data. An artefact that does not say what kind of action each result is leaves the engine unable to apply either. The rules below follow FerroTASK's automation policy (A2b): FerroHEALTH's own design.
 
-[cols="1,3",options="header"]
-|===
-|Ceiling |What an engine MAY do without a person, at most
+*What may run without a person.* Exactly two acts, and nothing else:
 
-|`proposal`
-|Nothing. Every output, action and card reaches a person, who decides.
+. committing a present value of an output of class `score` as the `OBSERVATION` or `EVALUATION` entry its target names;
+. applying a present value of an output of class `worklist_priority` to the subject's worklist items, which writes nothing to the EHR.
 
-|`unattended_logistics`
-|Act without a person on outputs and actions of class `logistics` only, such as a reminder or a worklist item.
+Every action, of either kind, and every card always reaches a person, who confirms or rejects it: a `draft_entry` is committed only by a clinician under their own identity, and a `plan_activation` only by a person's act.
 
-|`unattended_score`
-|In addition, commit an output of class `score` as an `OBSERVATION` or `EVALUATION` entry, and apply an output of class `worklist_priority` to a worklist, without a person.
-|===
+*What authorises an unattended act.* An unattended act runs only when all of these hold, checked at the moment of the act:
 
-Load-time rules, each a refusal (<<_conformance>>):
+* the module's `automation_ceiling` is `unattended_derived`;
+* the deployment's ceiling for the module is `unattended_derived`. A deployment ceiling only limits: it defaults to `proposal`, it SHALL NOT exceed the module's, and it authorises nothing by itself;
+* an `AUTOMATION_GRANT` held by the deployment names the output, and is bound to the module's complete identifier, its content digest and the digest of every operational template pin of its manifest, so any change to the module or a template lapses it;
+* the grant was approved by a person who is neither an author named in the module's `description` nor the person who deployed it, and it records the GDPR Art 22(2) ground, the Art 9(2) ground that Art 22(4) requires, and references to the suitable measures and the impact assessment;
+* the grant is not withdrawn;
+* the output's value is present, and every input and every data requirement of the module was read present, and none unknown, in that evaluation.
 
-* An output or action of class `order`, `order_cancel`, `discharge_transfer`, `dose_change` or `task_cancel` is a *never-unattended* class: whatever the ceiling, it reaches a person.
-* An output or action whose `rm_class` is `INSTRUCTION` or `ACTION` is never-unattended, whatever its class.
-* An output of class `score` SHALL have `rm_class` `OBSERVATION` or `EVALUATION`. An output of class `worklist_priority` SHALL have no `rm_class` and SHALL have type `DV_COUNT` or `Integer`.
-* A ceiling of `unattended_score` requires every output of class `score` or `worklist_priority` to be typed so that its value can be absent or unknown, and an engine SHALL NOT act on such an output unless every input and data requirement of the module was read present in that evaluation (<<_absent_and_unknown_values>>).
-* A deployment MAY lower the ceiling and SHALL NOT raise it.
+If any check fails, the output reaches a person as a proposal instead. Every unattended act is recorded as an `UNATTENDED_ACT_RECORD` (<<_the_evaluation_result>>), naming the result, the output, the grant and its approver, the module digest and what was written.
+
+*Load-time rules*, each a refusal (<<_conformance>>):
+
+* An output or action of class `order`, `order_cancel`, `discharge_transfer`, `dose_change` or `task_cancel`, or with `rm_class` `INSTRUCTION` or `ACTION`, is *never unattended*; a module that marks one unattended is refused, and no grant can name it.
+* An output of class `score` SHALL have `rm_class` `OBSERVATION` or `EVALUATION` and a target. An output of class `worklist_priority` SHALL have no `rm_class`, no target, and type `DV_COUNT` or `Integer`.
+* A ceiling of `unattended_derived` requires at least one output of class `score` or `worklist_priority`.
 
 == Inputs, parameters and the signature
 
-An *input* is a value the caller supplies with the request. An input MAY name a data requirement that fills it when the caller supplies no value; the requirement's reduced value then binds the input. An input with `min` 1 that the caller does not supply and no data requirement fills makes the request refused (status `data_required`, <<_the_evaluation_result>>). An input is never defaulted.
+[[cds-inputs]]
+An *input* is a value the caller supplies with the request. An input MAY name a data requirement and one of its elements that fill it when the caller supplies no value. The typing rule is exact: with a requirement of cardinality `one`, the input's type SHALL conform to the element's `rm_type`, and the input takes that element of the one row, absent when the requirement is absent and unknown when it is unknown; with cardinality `many`, the input's type SHALL be a `List` of a type the element's `rm_type` conforms to, and the input takes that element of every row in order. An input with `min` 1 that the caller does not supply and no data requirement fills makes the request refused (status `data_required`, <<_the_evaluation_result>>). An input is never defaulted.
 
 A *parameter* is a deployment setting, such as a threshold a local protocol sets. It has a default literal and MAY have a constraint. Parameter values in force are part of every request and are recorded in the result, since they change the logic's answer.
 
@@ -227,6 +231,10 @@ h|
 |*signature*: `MODULE_SIGNATURE`
 a|The inputs and outputs as typed items.
 
+h|
+|*all_data_requirements*: `List<DATA_REQUIREMENT>`
+a|The data requirements of the module and of every module in its import closure, as loaded, each once; what a caller watches to know when a new evaluation could give another answer.
+
 h|*Invariants*
 2+a|
 * *Names_unique*: every name of an input, parameter, data requirement, definition, function, decision table and output is unique across those lists.
@@ -235,6 +243,7 @@ h|*Invariants*
 * *Decision_shape*: `kind = decision` implies at least one rule set.
 * *Published_complete*: `lifecycle_state = published` implies `authentication` present with at least one signature, at least one test suite, and an `id` with no version modifier.
 * *Lifecycle_text*: the inherited `description.lifecycle_state` equals the literal of `lifecycle_state`.
+* *Published_approved*: `lifecycle_state = published` implies `lifecycle` present with `approval_date` present.
 |===
 
 === MODULE_ID class
@@ -245,7 +254,7 @@ h|*Class*
 2+^h|*MODULE_ID*
 
 h|*Description*
-2+a|The complete identifier of one version of a decision module. Like BASE `ARCHETYPE_ID`, it holds the identifier's string form in `value`, and its parts are functions of that string.
+2+a|The complete identifier of one version of a decision module. It has the shape of BASE `ARCHETYPE_ID`, the identifier's string form in `value` with its parts as functions of that string, and does not inherit `OBJECT_ID`: a new descendant of `OBJECT_ID` would widen every RM attribute typed `OBJECT_ID` to admit a module identifier, which no RM attribute means.
 
 h|*Attributes*
 ^h|*Signature*
@@ -392,9 +401,6 @@ h|*0..1*
 |*endorsers*: `List<String>`
 a|Names of the endorsing bodies.
 
-h|*Invariants*
-2+a|
-* *Published_approved*: a module in `published` has `approval_date` present.
 |===
 
 === INTENDED_USE class
@@ -443,12 +449,130 @@ h|
 a|Every result reaches a person.
 
 h|
-|*unattended_logistics*
-a|`logistics` results may act without a person.
+|*unattended_derived*
+a|`score` and `worklist_priority` outputs may act without a person, under a grant.
+|===
+
+=== AUTOMATION_GRANT class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*AUTOMATION_GRANT*
+
+h|*Description*
+2+a|A deployment's recorded permission for named outputs of one module version to act without a person. It is held by the deployment, never carried in a module, and no module ships with one.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*uid*: `HIER_OBJECT_ID`
+a|The grant's identifier.
+
+h|*1..1*
+|*module*: `MODULE_ID`
+a|The complete identifier of the module version.
+
+h|*1..1*
+|*module_digest*: `CONTENT_DIGEST`
+a|The module's content digest.
+
+h|*0..1*
+|*template_digests*: `List<CONTENT_DIGEST>`
+a|The digest of every operational template pin of the module's manifest.
+
+h|*1..1*
+|*outputs*: `List<String>`
+a|Names of the outputs covered, each of class `score` or `worklist_priority`.
+
+h|*1..1*
+|*approver*: `String`
+a|The identity of the approving person.
+
+h|*1..1*
+|*approved*: `Iso8601_date_time`
+a|When the grant was approved.
+
+h|*1..1*
+|*reason*: `String`
+a|The approver's reason.
+
+h|*1..1*
+|*art22_ground*: `ART22_GROUND`
+a|The GDPR Art 22(2) ground.
+
+h|*1..1*
+|*art9_ground*: `ART9_GROUND`
+a|The GDPR Art 9(2) ground that Art 22(4) requires.
+
+h|*1..1*
+|*measures_reference*: `String`
+a|A reference to the controller's suitable measures.
+
+h|*1..1*
+|*impact_assessment_reference*: `String`
+a|A reference to the controller's Art 35 assessment.
+
+h|*0..1*
+|*withdrawn*: `Iso8601_date_time`
+a|When the grant was withdrawn; absent while it holds.
+
+h|*Invariants*
+2+a|
+* *Outputs_class*: every named output is of class `score` or `worklist_priority` in the module.
+* *Approver_independent*: the approver is no author named in the module's `description` and not the person who deployed the module.
+|===
+
+=== ART22_GROUND enumeration
+
+[cols="^1,3,5"]
+|===
+h|*Enumeration*
+2+^h|*ART22_GROUND*
+
+h|*Description*
+2+a|The grounds of GDPR Art 22(2).
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
 
 h|
-|*unattended_score*
-a|In addition, `score` and `worklist_priority` results may act without a person.
+|*contract*
+a|Art 22(2)(a), necessary for a contract between the data subject and the controller.
+
+h|
+|*law*
+a|Art 22(2)(b), authorised by Union or Member State law that lays down suitable measures.
+
+h|
+|*explicit_consent*
+a|Art 22(2)(c), the data subject's explicit consent.
+|===
+
+=== ART9_GROUND enumeration
+
+[cols="^1,3,5"]
+|===
+h|*Enumeration*
+2+^h|*ART9_GROUND*
+
+h|*Description*
+2+a|The GDPR Art 9(2) grounds Art 22(4) admits.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*explicit_consent*
+a|Art 9(2)(a).
+
+h|
+|*substantial_public_interest*
+a|Art 9(2)(g).
 |===
 
 === INPUT_DEFINITION class
@@ -483,11 +607,16 @@ a|With `type` a `List`, the most items; absent means no limit. SHALL be absent f
 
 h|*0..1*
 |*data_requirement*: `String`
-a|Name of a data requirement whose reduced value fills the input when the caller supplies none.
+a|Name of a data requirement that fills the input when the caller supplies none.
+
+h|*0..1*
+|*element*: `String`
+a|The name of the requirement's element that fills the input.
 
 h|*Invariants*
 2+a|
-* *Requirement_type*: when `data_requirement` is present, the requirement's result type conforms to `type`.
+* *Requirement_pair*: `data_requirement` and `element` are both present or both absent, and `element` names an element of that requirement.
+* *Requirement_type*: for a requirement of cardinality `one`, `type` conforms to the element's `rm_type`; for cardinality `many`, `type` is a `List` of a type the element's `rm_type` conforms to (<<_inputs_parameters_and_the_signature>>).
 |===
 
 === PARAMETER_DEFINITION class
@@ -577,6 +706,10 @@ a|Its `max`, as on the input; absent for an output of a non-list type.
 h|*0..1*
 |*data_requirement*: `String`
 a|For an input, the data requirement that fills it, if any.
+
+h|*0..1*
+|*element*: `String`
+a|For an input, the element of that requirement that fills it.
 |===
 
 === MODULE_IMPORT class
@@ -661,9 +794,10 @@ a|Every module imported directly or transitively, each with its digest.
 
 h|*Invariants*
 2+a|
-* *Artefacts_complete*: every `archetype_id` and `template_id` named anywhere in the module appears in `artefacts`.
+* *Artefacts_complete*: every `archetype_id`, `template_id` and `plan_id` named anywhere in the module appears in `artefacts`.
 * *Modules_complete*: every module in the transitive import closure appears in `modules`, once.
-* *Published_digests*: in a `published` module every module pin and every `operational_template` pin has a digest. An archetype pin MAY omit it, since ITS-REST 1.1.0 serves operational templates and no archetypes.
+* *Published_digests*: in a `published` module every module pin, every `operational_template` pin and every `work_plan` pin has a digest. An archetype pin MAY omit it, since ITS-REST 1.1.0 serves operational templates and no archetypes.
+* *Released_plans*: in a `published` or `deprecated` module no `work_plan` pin carries a version modifier.
 |===
 
 === ARTEFACT_PIN class
@@ -686,7 +820,7 @@ a|Archetype or operational template.
 
 h|*1..1*
 |*id*: `String`
-a|The archetype identifier, or the template identifier as the CDR names the operational template.
+a|The archetype identifier, the template identifier as the CDR names the operational template, or the complete identifier of a work plan definition.
 
 h|*0..1*
 |*digest*: `CONTENT_DIGEST`
@@ -714,6 +848,10 @@ a|An archetype, as named in an AQL `CONTAINS` predicate.
 h|
 |*operational_template*
 a|An operational template, as served by the CDR's definition endpoint.
+
+h|
+|*work_plan*
+a|A Task Planning work plan definition a `plan_activation` action names, by its complete definition identifier.
 |===
 
 === MODULE_PIN class

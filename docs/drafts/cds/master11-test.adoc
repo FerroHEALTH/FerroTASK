@@ -20,6 +20,7 @@ No HL7 or OMG text defines a test model for decision logic: CQL, the FHIR Clinic
 * *Output value*: for an output with a `precision`, the values after rounding to that precision are equal; for `Integer`, `Boolean`, `String`, a code or a date, equal; for `DV_QUANTITY`, equal magnitude after rounding and equal unit, compared as written; for any other RM type, equal canonical JSON.
 * *Rule outcomes, table outcomes*: equal outcome, equal row names.
 * *Actions, cards*: the same names, in the same order.
+* *Unattended acts*: the outputs the engine would act on without a person, judged by <<_automation_ceiling_and_action_classes>> against the case's ceiling and grant, are exactly `expected_unattended`. An engine computes this without acting.
 * *Expected refusal*: the case's request is refused with the stated request refusal code (`R-` codes of <<_conformance>>), and no evaluation runs. A module that is itself refused cannot run its own tests; refusals at load are tested by the conformance suite of <<_conformance>>.
 
 == Classes
@@ -78,8 +79,28 @@ h|*1..1*
 a|The IANA time zone name.
 
 h|*0..1*
+|*tzdb_version*: `String`
+a|The IANA time zone database version the case was written against. An engine with another version runs the case and reports the difference beside its outcome.
+
+h|*0..1*
 |*parameters*: `List<NAMED_VALUE>`
 a|Parameter values other than the defaults.
+
+h|*1..1*
+|*clinical_use*: `Boolean`
+a|The request's `clinical_use`.
+
+h|*0..1*
+|*deployment_ceiling*: `AUTOMATION_CEILING`
+a|The deployment ceiling for the case; absent means `proposal`.
+
+h|*0..1*
+|*grant*: `AUTOMATION_GRANT`
+a|A grant the deployment holds for the case.
+
+h|*0..1*
+|*expected_unattended*: `List<String>`
+a|The outputs the engine acts on without a person in the case; absent means none. Every other output and every action reaches a person.
 
 h|*0..1*
 |*inputs*: `List<NAMED_VALUE>`

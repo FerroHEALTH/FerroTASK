@@ -26,7 +26,7 @@ This chapter makes every rule of the specification testable. It names the confor
 |A core engine that also answers the terminology functions through a FHIR terminology server by <<_terminology>>.
 
 |*Automation engine*
-|A core engine that also enforces the automation ceiling and the never-unattended classes of <<_automation_ceiling_and_action_classes>> and <<_outputs>> wherever it acts on an output or action without a person.
+|A core engine that also acts without a person exactly as <<_automation_ceiling_and_action_classes>> allows, under a grant, records every such act, refuses every act of the `A-` group, and gives every `expected_unattended` of the conformance suite.
 
 |*CDS Hooks engine*
 |A core engine that also renders cards by <<_card_rendering_to_cds_hooks>>.
@@ -43,7 +43,7 @@ An engine of class *Core engine* SHALL refuse to load a module that fails any ch
 |Code |The module is refused when
 
 |`L-JSON-MEMBER` |a member is unknown to its class, is `null` or is an empty list, or an object lacks `_type` or carries one that is not the declared type or a descendant.
-|`L-JSON-SHAPE` |a member's JSON value does not have the shape its attribute type requires, or a mandatory member is missing.
+|`L-JSON-SHAPE` |a member's JSON value does not have the shape its attribute type requires, or a mandatory member is missing; `RESOURCE_DESCRIPTION.parent_resource` is never serialised and is exempt.
 |`L-LANG-VERSION` |`language_version` names a version the engine does not implement.
 |`L-ID-GRAMMAR` |`id`, or any `MODULE_ID` in the module, does not match the `module-id` rule.
 |`L-ID-STATE` |the version modifier does not fit the lifecycle state: `development` needs `alpha` or `beta`, `release_candidate` needs `rc`, and `published` and `deprecated` need none.
@@ -88,9 +88,10 @@ An engine of class *Core engine* SHALL refuse to load a module that fails any ch
 |`L-TABLE-PRIORITY` |a `priority` table lacks `priority_values` for its first output, or they miss a literal output entry.
 |`L-RULE` |two rules of a set share a priority, two rules share a name, or a rule emits a name that is no action or card.
 |`L-OUTPUT` |an output breaks an `OUTPUT_DEFINITION` invariant, or its precision is outside 0 to 15 or set on a type that is not `Real` or `DV_QUANTITY`.
-|`L-ACTION` |an action breaks an `ACTION_DEFINITION` invariant, or a dynamic value target does not resolve to a node or variable of a conformant type.
+|`L-ACTION` |an action breaks an `ACTION_DEFINITION` invariant, a dynamic value target does not resolve to a template node or a plan parameter variable of a conformant type, a `plan_id` names no pinned work plan definition, or that definition's subject is a group.
 |`L-CARD` |a card has suggestions and no selection behaviour, a suggestion names no action, or an override reason names no code reference.
 |`L-EVIDENCE` |a rule or row cites a name that is no evidence reference.
+|`L-AUTOMATION` |a module breaks a load-time rule of <<_automation_ceiling_and_action_classes>>: a never-unattended output marked otherwise, a `score` output without `OBSERVATION` or `EVALUATION` class and a target, a `worklist_priority` output with an RM class, target or other type, or a ceiling of `unattended_derived` with no such output.
 |`L-CEILING` |a deployment sets a ceiling above the module's `automation_ceiling` (deployment).
 |`L-DEPRECATED` |a new deployment names a `deprecated` module (deployment).
 |===
@@ -109,10 +110,30 @@ An engine SHALL refuse a request, before reading any data, when it fails any che
 |`R-INPUT` |it supplies an input the module does not declare, or a value that is not of the input's type.
 |`R-PARAMETER` |it sets a parameter the module does not declare, or a value that fails the parameter's type or constraint.
 |`R-EFFECTIVE` |the date of the instant in the evaluation zone lies outside `lifecycle.effective_period`.
-|`R-NOT-CLINICAL` |the request is for clinical use and the module is in `development` or `release_candidate`, or is `experimental`.
+|`R-NOT-CLINICAL` |`clinical_use` is `True` and the module is in `development` or `release_candidate`, or is `experimental`.
+|`R-RESULT-UNKNOWN` |`get_result` names a `uid` the engine does not hold or the caller may not read.
 |===
 
 A missing required input is no refusal: it gives status `data_required` (<<_the_evaluation_result>>).
+
+== Automation refusals
+
+An engine of class *Automation engine* SHALL refuse to act without a person, and send the output to a person instead, when any check below fails, and SHALL record the code with the result.
+
+[cols="2,5",options="header"]
+|===
+|Code |The unattended act is refused when
+
+|`A-KIND` |it is anything other than committing a `score` output or applying a `worklist_priority` output: every action and card is refused here.
+|`A-CEILING` |the module's or the deployment's ceiling is `proposal`.
+|`A-NO-GRANT` |no grant held by the deployment names the output.
+|`A-GRANT-BINDING` |the grant's module identifier, module digest or template digests differ from the module as loaded.
+|`A-GRANT-WITHDRAWN` |the grant is withdrawn.
+|`A-GRANT-BASIS` |the grant lacks an approver, a GDPR ground or a reference it requires, or its approver is an author or the deployer.
+|`A-VALUE` |the output's value is absent or unknown.
+|`A-INPUTS` |an input or data requirement of the module was absent or unknown in that evaluation.
+|===
+
 
 == Evaluation rules
 
@@ -124,6 +145,7 @@ A conformance suite for this specification consists of:
 
 * *valid modules* whose test cases cover every rule of evaluation, each case stating every expectation it can, and together covering each row of the temporal tables, each three-valued rule, each hit policy with an unknown row, each retrieve step and reason, each terminology outcome including a failure, and each evaluation status;
 * *invalid modules*, at least one per load refusal code, each with the code and JSON pointer it is expected to be refused with;
-* *refused requests*, at least one per request refusal code.
+* *refused requests*, at least one per request refusal code;
+* *automation cases*, at least one per automation refusal code and one where an act is allowed, each a test case with a deployment ceiling, a grant and `expected_unattended`.
 
 An engine conforms to a class when it loads every valid module, refuses every invalid module with the expected code and pointer, refuses every refused request with the expected code, and passes every test case, all for the parts of the specification its class covers. The example module of <<_example>> is part of the valid set.

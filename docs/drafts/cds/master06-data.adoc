@@ -66,9 +66,8 @@ The engine reads elements, anchors and events from the returned entry object by 
 
 * a conjunction of comparisons `=`, `!=`, `<`, `<=`, `>`, `>=` between an element attribute path of type `String`, `Boolean` or `Integer`, or the `code_string` or `terminology_id/value` of a `CODE_PHRASE`, and a literal or a parameter;
 * `matches` of such a path with a literal set, compiled to AQL `matches` (AQL Release-1.1.0, §3.8.1.2);
-* a window lower bound as `>=` on a path that every kept row's anchor is at or after.
 
-A comparison of a quantity magnitude, a date or a date-time is never compiled, since AQL compares neither by UCUM nor by this draft's temporal rules. A terminology function is never compiled into `TERMINOLOGY()`, since the module's version pins would not reach the CDR's terminology service. The engine applies the whole selection itself in every case, so a compiled predicate only narrows what the CDR returns.
+A comparison of a quantity magnitude, a date or a date-time is never compiled, since AQL compares neither by UCUM nor by this draft's temporal rules; the window and the currency are always applied by the engine. The compiled query therefore reads every candidate entry of the archetype for one subject, which is bounded by one EHR. A terminology function is never compiled into `TERMINOLOGY()`, since the module's version pins would not reach the CDR's terminology service. The engine applies the whole selection itself in every case, so a compiled predicate only narrows what the CDR returns.
 
 An engine SHALL make the compiled query of each requirement, with its parameters, available to the deployer, and SHALL return for a module and an instant the list of its requirements with their compiled queries and window bounds: the analogue of FHIR's `$data-requirements` operation (R4 §14.11). A CDS Hooks client cannot prefetch with it, since CDS Hooks prefetch templates are FHIR queries (CDS Hooks 2.0.1, Prefetch Template); an engine reads the CDR itself.
 
@@ -144,7 +143,7 @@ h|*Invariants*
 * *Currency_positive*: `currency`, when present, is not negative.
 |===
 
-The value of a requirement of cardinality `one` is a record with one feature per element, of the element's `rm_type`, and the feature `anchor_time`. With cardinality `many` it is a `List` of such records. An expression reads `hba1c.result.magnitude` or `count(readings)`.
+The value of a requirement of cardinality `one` is a record with one feature per element, of the element's `rm_type`, and the feature `anchor_time`, of type `Iso8601_date_time`, or `Iso8601_date` for a `DV_DATE` anchor. With cardinality `many` it is a `List` of such records. An expression reads `hba1c.result.magnitude` or `count(readings)`.
 
 === ELEMENT_BINDING class
 
@@ -201,7 +200,7 @@ a|The upper bound as `plus(now(), end_offset)`; absent means `now()`.
 
 h|*Invariants*
 2+a|
-* *Ordered*: when both are present, `plus(t, start_offset) <= plus(t, end_offset)` for every `t`, which holds when each component of `end_offset - start_offset` is not negative.
+* *Ordered*: when both are present, the window is never empty. The check: subtract `start_offset` from `end_offset` component by component, with a year as 12 months and a week as 7 days, and take the least length the difference can have, counting a positive month as 28 days and a negative one as 31, a positive day as 23 hours and a negative one as 25, and hours, minutes and seconds as they are; that least length is not negative. So `-P1M` to `-P20D` is admitted (at least 8 days) and `-P1M` to `-P30D` is refused (at least -2 days).
 |===
 
 === ORDER_KEY class
