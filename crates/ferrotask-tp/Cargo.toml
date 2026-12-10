@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# LOCAL STAND-IN until #55 lands; replaced by the merged crate.
+[package]
+name = "ferrotask-tp"
+version = "0.0.0"
+description = "stand-in"
+readme = false
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[dependencies]
+openehr-proc.workspace = true
+
+[lints]
+workspace = true
