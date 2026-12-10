@@ -51,6 +51,7 @@ const APPLICATION: &[(&str, &[&str])] = &[
     ("head_checkpoint", &["SELECT"]),
     ("history", &["INSERT", "SELECT"]),
     ("history_anchor", &["SELECT"]),
+    ("journal_entry_superseded()", &["EXECUTE"]),
     ("journal_head", &["SELECT", "UPDATE"]),
     ("journal_outbox", &["INSERT", "SELECT"]),
     ("journal_outbox.published_at", &["UPDATE"]),
@@ -84,6 +85,7 @@ const SIGNER: &[(&str, &[&str])] = &[
     ("head_checkpoint", &["INSERT", "SELECT"]),
     ("history", &["SELECT"]),
     ("history_anchor", &["INSERT", "SELECT"]),
+    ("journal_entry_superseded()", &["EXECUTE"]),
     ("journal_head", &["SELECT", "UPDATE"]),
     ("journal_outbox", &["INSERT", "SELECT"]),
     ("journal_outbox.published_at", &["UPDATE"]),
@@ -101,6 +103,7 @@ const SIGNER: &[(&str, &[&str])] = &[
 const RETENTION: &[(&str, &[&str])] = &[
     ("history", &["DELETE", "SELECT"]),
     ("history_anchor", &["SELECT"]),
+    ("journal_entry_superseded()", &["EXECUTE"]),
     ("schema public", &["USAGE"]),
     ("setting", &["SELECT"]),
 ];
@@ -117,6 +120,7 @@ const PRIVACY: &[(&str, &[&str])] = &[
     ("erasure_candidate.reason", &["UPDATE"]),
     ("erasure_request", &["DELETE", "INSERT", "SELECT"]),
     ("history", &["INSERT", "SELECT"]),
+    ("journal_entry_superseded()", &["EXECUTE"]),
     ("journal_head", &["SELECT", "UPDATE"]),
     ("journal_outbox", &["INSERT", "SELECT"]),
     ("journal_outbox.published_at", &["UPDATE"]),

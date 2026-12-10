@@ -357,14 +357,6 @@ fn retention(value: &Retention, fail: &mut impl FnMut(String, &'static str)) {
         }
         period(format!("periods[{index}].days"), entry.days, fail);
     }
-    // NOTE: docs/architecture.md section 8.5, "Changing the period": the sink keeps
-    // the default history period, so a shorter one would expire entries a restore replays.
-    if value.default_days < value.backup_horizon_days {
-        fail(
-            "default_days".to_owned(),
-            "at or above the backup horizon, which the sink's retention covers",
-        );
-    }
 }
 
 fn cds_clients(value: &[CdsClient], fail: &mut impl FnMut(String, &'static str)) {

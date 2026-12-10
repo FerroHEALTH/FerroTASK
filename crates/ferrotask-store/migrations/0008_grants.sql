@@ -74,5 +74,8 @@ GRANT SELECT ON journal_refused TO ferrotask_signer, ferrotask_privacy;
 -- The start check reads the cluster identity: the system identifier of the
 -- control data, beside the timeline of the current WAL file. PostgreSQL 19
 -- lets every role execute pg_control_system(); the grant states the need.
+REVOKE ALL ON FUNCTION journal_entry_superseded(bytea) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION journal_entry_superseded(bytea)
+  TO ferrotask_application, ferrotask_signer, ferrotask_retention, ferrotask_privacy;
 GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system()
   TO ferrotask_application, ferrotask_signer, ferrotask_privacy;

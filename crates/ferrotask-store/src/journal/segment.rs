@@ -99,8 +99,7 @@ const IN_FORCE: [(&str, &str, &str); 6] = [
     ),
 ];
 
-const LIVE: &str = "NOT EXISTS (SELECT 1 FROM journal_outbox o \
-                    WHERE o.entry_hash = x.journal_entry AND o.superseded_by IS NOT NULL)";
+const LIVE: &str = "NOT journal_entry_superseded(x.journal_entry)";
 
 /// Returns the state checkpoint entry: every row in force of the six
 /// tables, each with the sequence of the entry that set it.
