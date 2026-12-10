@@ -17,6 +17,7 @@ authors.workspace = true
 publish = false
 
 [dependencies]
+ferrohealth-config.workspace = true
 ferrohealth-secret.workspace = true
 hex.workspace = true
 serde.workspace = true

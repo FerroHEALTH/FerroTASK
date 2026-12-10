@@ -1803,6 +1803,7 @@ dependencies = [
 name = "ferrotask-store"
 version = "0.0.0"
 dependencies = [
+ "ferrohealth-config",
  "ferrohealth-openpgp-pq",
  "ferrohealth-secret",
  "ferrotask-testkit",
