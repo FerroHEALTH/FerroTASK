@@ -185,8 +185,11 @@ republication carries the new licence, and a republished version is no
 longer part of the openEHR community's work or focus. For Task Planning the
 Committee recommended CC0 and opened a member consultation on 2026-10-26
 (<https://discourse.openehr.org/t/community-consultation-task-planning-specification-licensing-change/17430>);
-it closed on 2026-11-25, and the CIC Board considers it at its December 2026
-meeting. No outcome was published by 2026-12-09. Issue #5 tracks it.
+it closed on 2026-11-25, and the closing post of 2026-11-30 says the CIC
+Board considers it at its December 2026 meeting. No outcome was published by
+2026-12-10: the topic holds no later post, and `openEHR/specifications-PROC`
+holds no tag after `Release-1.7.0` and no change of its `LICENSE` or of the
+documents' licence line. Issue #5 tracks the outcome.
 
 What this means for FerroTASK:
 
@@ -211,6 +214,58 @@ What this means for FerroTASK:
    profile is FerroTASK's text about the specifications and no modified
    copy of theirs (CC BY-ND 3.0 allows no derivatives), and the upstream
    reports of section 21 stay as filed.
+
+**Detecting a republication (decision, #43).** A republication can appear in
+three places, and a scheduled watcher reads all three (#371): a new tag on
+`openEHR/specifications-PROC`, of any name, since a republication need not be
+a `Release-X.Y.Z`; a changed licence statement in that repository's `LICENSE`
+or in the five rendered documents at the head of its default branch, read for
+the statements `scripts/vendor/proc.sh` checks at the pin; and a new post in
+the consultation topic, where the outcome and any announced republication or
+fork are posted. Each signal files one issue carrying the steps below. A
+quiet poll files nothing, and a poll that cannot read a source fails the run.
+FerroEHR's release watcher reads only `Release-X.Y.Z` tags of the same
+repository and files on FerroEHR's tracker, so it does not cover this. No
+specification governs the watcher: FerroTASK's own design.
+
+**Moving to a republished text (decision, #43).** OC8 comes first: the owner
+picks the line FerroTASK follows, and the pin stays at Release-1.7.0 until
+then. The move then takes these steps, in one pull request per repository:
+
+1. **The pin.** The PROC row of `docs/VERSIONS.md` names the republished
+   text by repository and commit, with its tag where it has one, and a new
+   tree digest. The corpus keeps its directory, `docs/specs/proc/`, so its
+   patches and every reader keep their paths. `scripts/vendor/proc.sh`
+   checks the republished licence and status statements in place of CC
+   BY-ND and RETIRED, and the regenerated `PROVENANCE.md` states them.
+   `scripts/checks/versions.sh` asks every corpus fetched from
+   `openEHR/specifications-*` for the CC BY-ND governing statement, so for
+   this corpus it takes the republished licence instead; a text published
+   outside `openEHR/` is not asked for the openEHR statements at all.
+2. **The patches.** `scripts/vendor/apply-patches.sh proc` runs over the
+   new text, and each patch takes one of three outcomes. One that applies at
+   its line stays. One that reverse-applies means the republished text
+   corrects the defect: the patch is deleted, its `errata` issue records the
+   pin that corrects it, and its upstream report closes. One that no longer
+   applies at its line is rebased: regenerated with zero context at the new
+   lines, under the same name and `Issue:` header, with the same correction.
+   A rebase never changes what a patch corrects; where the republished text
+   changes the defective passage another way, the point is decided again on
+   its `errata` issue.
+3. **FerroEHR.** FerroEHR vendors the same PROC text and applies the same
+   patch files for its class-table test (section 4.1), so its pin and its
+   copies of the patches move in a FerroEHR issue filed beside FerroTASK's.
+   FerroTASK's model diff test runs over its new patched tree against the
+   published `openehr-proc`. If the class tables changed, the BMM and
+   `openehr-proc` move first and FerroTASK takes the release.
+4. **The record.** The status FerroTASK quotes changes from RETIRED to the
+   republished text's own status, in sections 2, 2.1 and 3, the README and
+   the corpus row of section 14.
+5. **The licence consequences.** Under CC BY or CC0 the bar on sharing an
+   adaptation falls away, so the owner revisits the patch format of owner
+   decision 12 and the residual risk paragraph of section 14.1 goes or
+   changes with it. Under CC BY-SA the patched text may be shared only under
+   CC BY-SA.
 
 ### 2.2 The two specification licences
 
@@ -295,9 +350,9 @@ classes). They live in FerroEHR under `tools/openehr-codegen/authored/bmm/`
 `openehr-codegen` emits two published crates from them under FerroEHR's
 naming rule, `openehr-proc` (module `v1_7`) and `openehr-cds` (module
 `v2_0`). They come with the generated-file banner, the drift check in CI,
-byte-determinism and the family's codegen rules. Neither is on crates.io
-yet. FerroTASK depends on both from crates.io once FerroEHR cuts the release
-that publishes them, like the other `openehr-*` crates. It hand-writes only what the specifications do not
+byte-determinism and the family's codegen rules. Both are on crates.io (0.10.0
+on 2026-12-10), and FerroTASK depends on both from there, like the other
+`openehr-*` crates. It hand-writes only what the specifications do not
 define: the materialised runtime model, the engine and the store. If
 openEHR publishes an official PROC or CDS BMM, it replaces FerroHEALTH's
 schema.
@@ -370,8 +425,30 @@ owning repository (the family's shared-crate rule).
   definition classes, and no ITS-JSON schema covers them. FerroTASK reads a
   work plan definition as openEHR canonical JSON applied to the TP classes
   (the `_type` discriminator and attribute names of ITS-JSON, the class and
-  attribute names of the TP text). FerroTASK's own design. Loading ADL2
-  `TASK_PLANNING` archetypes and templates is open question Q1.
+  attribute names of the TP text). FerroTASK's own design.
+- **Task Planning archetypes and templates (Q1, settled on #67):** TP §4.5
+  places a work plan at design time in "openEHR templated archetype(s)
+  based on the Task Planning definition model", instantiated for a subject
+  "from its templated archetypes", which the planner "may adjust ... in any
+  way that maintains conformance with its archetypes and template".
+  FerroTASK follows that split. ADL2 archetypes and templates of the TP
+  classes go into a definition library, an `openehr-adl`
+  `ArchetypeRepository`; each is validated with `openehr_adl::validate`
+  against the RM extended by the PROC TP 1.7.0 class table, and each
+  template is compiled to an OPT2 with `openehr_adl::opt::create_opt`
+  (#375). The definition itself stays the canonical-JSON instance above.
+  One whose `archetype_details.template_id` (RM `ARCHETYPED`) names a
+  loaded template is checked for conformance with that OPT2 before it
+  becomes an artefact (section 7.2), and one naming a template the library
+  lacks is refused. FerroTASK writes no ADL parser, validator, flattener,
+  class table or instance checker: `openehr-adl` 0.9.0 parses and flattens
+  all 25 TP artefacts of the `adl-archetypes` fetch and compiles its five
+  templates to OPT2, and three FerroEHR issues carry the rest (section
+  24.5). The conformance runner holds each of the 25 verdicts: the four
+  validity artefacts against their `regression` marker, and the eight
+  examples that use pre-1.7.0 attribute names refused with VCARM (upstream
+  report #376). FerroTASK's own example archetypes and templates are CC
+  BY-SA 4.0 (section 14).
 - **Unknown members are refused.** A member the model does not define is a
   load error with its JSON path, in both formats, under the strictness rule
   of `.claude/rules/spec-adherence.md`, with no exception: the corpus
@@ -4655,7 +4732,7 @@ is vendored with that licence kept verbatim.
 | `openEHR/specifications-LANG` | `46406fe57c606aba7c0c7a9fd60a31bc7749c175` | CC BY-ND 3.0 (documents), CC BY-SA 3.0 (repository) | the EL text |
 | `openEHR/openEHR-antlr4`, `reader_common/src/main/antlr/` | `3494da942f3ed35963279837447b3039dd098e20`, the commit `openehr-lang` 0.8.1 parses, moving to `767ce2137eef5fbf4e74251280244a831c2c874c` with `openehr-lang` 0.9.0 (section 3) | Apache-2.0 | not vendored by FerroTASK: the grammar lives in `openehr-lang`, which vendors it, and FerroTASK records only the pin, which moves with `openehr-lang` |
 | `openEHR/specifications-ITS-REST` | `24058992d5fa96e8dfbd855d9c133f328387fc09` | CC BY-ND 3.0 (documents' `info.license`), Apache-2.0 (repository `LICENSE`) | the CDR wire, as FerroBRIDGE vendors it |
-| `openEHR/adl-archetypes`, `Example/openEHR/task_planning/` and `ADL2-reference/validity/templates/openehr-TASK_PLANNING-*` | `093c77ea003742b9540e3dd377d615e2b26f2996` | none stated in the repository | never committed: fetched at build time into an ignored directory with its provenance (owner decision 14) |
+| `openEHR/adl-archetypes`, `Example/openEHR/task_planning/` and `ADL2-reference/validity/templates/openehr-TASK_PLANNING-*` | `093c77ea003742b9540e3dd377d615e2b26f2996` | none stated in the repository; each of the 25 artefacts states CC BY 4.0 in its own `description.licence` item, which the provenance records | never committed: fetched at build time into an ignored directory with its provenance (owner decision 14, #374); the conformance corpus of the ADL2 TP definition library (section 4.3, #375) |
 | `openEHR/TP-examples` | `74a458e8573ced3301a02a7a9e939697994ddd9b` | CC BY-SA 3.0 (its `LICENSE` at the pin), kept verbatim | scenario input; its JSON does not conform to the TP model (upstream report 13), so #111 patches the four task plans to the patched model; FerroTASK writes its own TP cases from these scenarios, and the vendored files stay unedited |
 
 The corpus `PROVENANCE.md` counts 1151 guideline files in the git tree at
@@ -5620,10 +5697,11 @@ flowchart LR
 | Decision | Choice | Ground | Rejected |
 |---|---|---|---|
 | TP text | PROC Release-1.7.0 at `4b367a8`, quoted RETIRED, development PAUSED | last released text; content equals 1.6.0 and development (2.1) | the development snapshot `6e4559b`; not implementing TP |
-| TP licence change | watched; no fork now; the `errata` issues answer the text's gaps; the pin moves to a republished version; OC8 after the outcome | the public record: the openEHR member consultation of 2026-10-26 recommending CC0 for Task Planning, the PAUSED state in the openEHR change process, the CC BY-ND 3.0 licence on the published text, and no outcome published on 2026-12-09 (2.1) | taking a fork now; a modified copy of the text |
+| TP licence change | watched by a scheduled watcher over the PROC tags, its licence statements and the consultation topic; no fork now; the `errata` issues answer the text's gaps; after OC8 the pin moves to a republished version, its patches kept, rebased or dropped, in step with FerroEHR | the public record: the openEHR member consultation of 2026-10-26 recommending CC0 for Task Planning, the PAUSED state in the openEHR change process, the CC BY-ND 3.0 licence on the published text, and no outcome published on 2026-12-10 (2.1) | taking a fork now; a modified copy of the text |
 | TP and GDL2 models | generated by FerroEHR's `openehr-codegen` from FerroHEALTH-authored, unofficial P_BMM schemas into `openehr-proc` and `openehr-cds`; a diff test against the patched class tables with exceptions citing their `errata` issues | owner decision 2026-12-09; no official BMM in ITS-BMM at `1c678406`; the family generates every openEHR model (4.1) | hand-written models; the archie PROC BMM; an XMI reader |
 | RM | the published `openehr-*` crates, RM 1.1.0 | family rule; RM 1.1.0 is released (4.2) | a local RM model |
 | TP serialisation | canonical JSON applied to the TP classes | no specification defines one: FerroTASK's own design (4.3) | an invented format |
+| TP archetypes and templates | an `openehr-adl` definition library validated against the RM extended by the PROC TP class table, templates compiled to OPT2, and a definition naming a template checked against it | TP §4.5 places definitions in templated archetypes and requires conformance with them; the family reuse rule (4.3, 24.5) | a FerroTASK ADL reader or class table; loading the archetypes without reference-model validation |
 | TP conditions | EL parsed into `openehr-lang`'s `ast::Expr`, typed by its `check::check` and evaluated by its `eval::evaluate` over FerroTASK's type and value environments; free variables classified by a walk over the tree; waits on the `openehr-lang` 0.9.0 release | TP §5.2 names EL; the family reuse rule (5.1, 24) | BEL; an ANTLR runtime; a `ferrotask-el` crate; a FerroTASK tree through `ElBuilder`, which the crate's checker and evaluator cannot read |
 | Family crates | reuse every published family crate that covers a need | the owner's reuse rule (24) | local models, clients or parsers |
 | Corpus constructs and text corrections | `FIRED`, the six `gdl_version 2.1` members, the sequential `when`, the member name `ontology`, the `USE_TEMPLATE` statement in `then`, `REAL_CONSTANT`, path predicates and an `ASSERTION` that raises nothing, adopted into the GDL2 text by patch, each under its own `errata` issue (#45, #48, #123, #134, #135, #138, #230, #231), read and written as the patched text says; `gdl_version` gates nothing | the corpus, the release's examples or the Cambio engines use them, and the published GDL2 text lacks, misnames or contradicts them; a missing or contradictory text is patched and the code implements the patch (5.2, 6.2, 6.2.1, 6.3, 6.7, 14.1) | a tolerance or an opt-in beside the text; a class or a refusal with no text; refusing them |
@@ -5670,12 +5748,10 @@ flowchart LR
 
 Each becomes a tracker issue, settled by the work of its milestone.
 
-- **Q1. Loading ADL2 `TASK_PLANNING` archetypes and templates.** TP §4.5
-  expects definitions as archetypes and templates of the TP classes, and the
-  only examples are ADL2 (`adl-archetypes` `093c77e`). The `openehr-*` crates
-  model no TP class; reading them needs an ADL2 parser over a TP class model,
-  which `openehr-adl`'s ADL2 parser and flattener give for the syntax.
-  Settled in v0.0.3, reading the build-time fetch of section 14.
+- **Q1. Loading ADL2 `TASK_PLANNING` archetypes and templates.** Settled:
+  `openehr-adl` loads them into a definition library and validates them
+  against the RM extended by the PROC TP class table, and a definition
+  naming a template is checked against its OPT2 (section 4.3, #375).
 - **Q2. The EL subset.** Settled: the subset is the one `openehr-lang`
   realises (section 5.1).
 - **Q3. Units.** Settled: quantities in different units compare by UCUM
@@ -5960,7 +6036,7 @@ that adds each dependency.
 | `openehr-its` | the canonical JSON codec, the OPT 1.4 reader (`opt14::from_xml`) that the GDL2 compiler resolves binding paths with at load (section 6.8), and the generated ITS-REST 1.1.0 client (`rest-client`), which is the production CDR adapter of section 9.1 |
 | `openehr-query` | the AQL lexer, parser, typed AST and canonical printer: GDL2 bindings built as AQL trees and printed, stored queries parsed (section 9.2) |
 | `openehr-sdt` | the Web Template and FLAT formats and RM instance checks: compositions built through the customer's template and checked before commit (section 9.4) |
-| `openehr-adl` | ADL2 parsing and flattening, for the TP archetypes and templates of Q1 |
+| `openehr-adl` | ADL2 parsing, validation against the RM extended by the PROC TP class table, flattening and OPT2 compilation, for the TP definition library of section 4.3 |
 | `openehr-am` | the AOM 1.4 and AOM2 models the OPT reader of `openehr-its` builds on |
 | `openehr-term` | the openEHR terminology and its code sets (composition category, setting, ISM states) used in committed compositions |
 | `openehr-lang` | the EL parser, type checker and evaluator over `ast::Expr` (section 5.1) and the ODIN reader for the GDL2 ODIN form (section 4.3) |
@@ -6008,9 +6084,24 @@ backlog of section 18, and no FerroTASK copy stands in for it:
   release that publishes them.
 - `openehr-proc` and `openehr-cds` (FerroEHR #7361, milestone v6.0.0): the
   FerroHEALTH-authored PROC and CDS BMMs and the crates generated from them
-  (section 4.1). FerroEHR PR #7363 built both crates, and neither is
-  published yet. The GDL2 and TP model work of v0.0.2 and v0.0.3 waits on
-  the release that publishes them.
+  (section 4.1), built by FerroEHR PR #7363. Both are on crates.io, at
+  0.10.0 on 2026-12-10, and the GDL2 and TP model work of v0.0.2 and
+  v0.0.3 takes them from there.
+- `openehr-adl` and `openehr-proc` (FerroEHR, milestone v6.0.0), three
+  pieces for the ADL2 TP definitions of section 4.3, all blocking #375:
+  - **#7416, the class tables of `openehr-proc` and `openehr-cds`:**
+    `openehr-adl`'s `ExtendedRmModel` validates an archetype against the RM
+    extended by a package's class table (AOM2 RM adaptation), and
+    `openehr-proc` emits none, so under the RM alone every TP archetype
+    stops at VCORM.
+  - **#7417, a regular-form primitive type name matched case-insensitively:**
+    ADL2 §4.3 matches type names case-insensitively, and the regular form of
+    a primitive may carry the primitive node id (ADL2 §4.5); `openehr-adl`
+    reads `STRING[id9999]` as a complex object and raises VCOSU on three
+    valid TP examples.
+  - **#7418, an instance of a non-RM class model checked against an OPT2:**
+    the conformance check of TP §4.5. `openehr-sdt` checks RM instances
+    only, and `openehr-adl` checks no data.
 - `ferrohealth-smart` (FerroSMART, milestone ferrosmart-v0.12.1), three
   pieces, all blocking the CDS Hooks work of v0.0.5:
   - **#1187, a CDS Hooks 2.0.1 client JWT profile in the resource server,

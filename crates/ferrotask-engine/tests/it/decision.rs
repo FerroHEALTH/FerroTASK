@@ -90,6 +90,7 @@ fn the_record_carries_every_field_of_section_8_4() {
         "inputs",
         "composition_version_uid",
         "digest",
+        "algorithm",
         "key_id",
         "terminology_versions",
         "rules",
@@ -106,6 +107,10 @@ fn the_record_carries_every_field_of_section_8_4() {
             "{field} is recorded: {json}"
         );
     }
+    assert!(
+        json.contains(r#""algorithm":"hmac-sha-256""#),
+        "each digest names its algorithm: {json}"
+    );
     assert_eq!(
         env!("CARGO_PKG_VERSION"),
         record.engine_version,
