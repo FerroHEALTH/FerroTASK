@@ -15,6 +15,8 @@ mod constraints;
 #[cfg(test)]
 mod grants;
 #[cfg(test)]
+mod halt;
+#[cfg(test)]
 mod journal;
 #[cfg(test)]
 mod journal_sink;

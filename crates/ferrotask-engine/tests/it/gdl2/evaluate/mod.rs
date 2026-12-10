@@ -19,6 +19,7 @@ use ferrotask_engine::gdl2::evaluate::{
     OutputData, Read, evaluate,
 };
 use ferrotask_engine::gdl2::program::{Program, ReadPlan};
+use ferrotask_engine::halt::{Halted, Halts};
 use ferrotask_testkit::terminology::{FixtureError, FixtureTerminology};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -118,6 +119,16 @@ async fn run_with<D: DataPort + Sync>(
     data: &D,
     terminology: &FixtureTerminology,
 ) -> Result<Evaluated, EvalError<D::Error, FixtureError>> {
+    run_under(program, data, terminology, &NO_HALTS).await
+}
+
+/// Evaluates `program` over `data` with `terminology` under `halts`.
+async fn run_under<D: DataPort + Sync>(
+    program: &Program,
+    data: &D,
+    terminology: &FixtureTerminology,
+    halts: &Halts,
+) -> Result<Evaluated, EvalError<D::Error, FixtureError>> {
     let keys = KeyRing::new(DigestKey::new("k1", &[7u8; 32]).unwrap());
     let instant = instant();
     evaluate(
@@ -140,6 +151,7 @@ async fn run_with<D: DataPort + Sync>(
                 process: "test".to_owned(),
                 approver: "approver".to_owned(),
             },
+            halts,
         },
         data,
         terminology,
@@ -190,6 +202,56 @@ fn magnitude(data: Option<OutputData>) -> f64 {
         },
         other => panic!("a known output, got {other:?}"),
     }
+}
+
+/// A data port whose every read fails, so a case that reaches it fails.
+#[derive(Debug, Clone, Copy)]
+struct Unreadable;
+
+impl DataPort for Unreadable {
+    type Error = ReadFailed;
+
+    fn read(
+        &self,
+        _ehr_id: &str,
+        _plan: &ReadPlan,
+    ) -> impl Future<Output = Result<Read, ReadFailed>> + Send {
+        std::future::ready(Err(ReadFailed))
+    }
+}
+
+#[tokio::test]
+async fn a_halted_artefact_and_the_global_halt_refuse_the_evaluation_before_any_read() {
+    let program =
+        compiled(&input().rule("gt0100", 1, None, vec![set("gt0020", quantity(1.0, "g"))]))
+            .await
+            .unwrap();
+    let hash = program.key.artefact.as_str().to_owned();
+    let terminology = FixtureTerminology::new();
+    for (halts, expected) in [
+        (Halts::none().with_artefact(hash.clone()), Halted::Artefact),
+        (Halts::global(), Halted::Global),
+    ] {
+        let refused = run_under(&program, &Unreadable, &terminology, &halts)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(refused, EvalError::Halted(halted) if halted == expected),
+            "{expected:?}: {refused:?}"
+        );
+    }
+    let other = Halts::none().with_artefact("another artefact's hash");
+    let refused = run_under(&program, &Unreadable, &terminology, &other)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(refused, EvalError::Data { .. }),
+        "another artefact's halt does not hold this one, which reads: {refused:?}"
+    );
+    let data = Data(Read::Entries(vec![]));
+    run_under(&program, &data, &terminology, &Halts::none())
+        .await
+        .expect("a released switch evaluates again, with no restart");
 }
 
 #[tokio::test]
@@ -861,3 +923,6 @@ async fn a_non_finite_result_is_unknown_and_never_reaches_round() {
 }
 
 mod review;
+
+/// No switch is on.
+static NO_HALTS: Halts = Halts::none();

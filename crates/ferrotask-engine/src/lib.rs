@@ -14,7 +14,8 @@
 //! `SYSTEM_CALL` takes from the system it names, and refuses a call that
 //! disagrees with it.
 //! [`automation`] is the automation policy both the GDL2 and the Task
-//! Planning paths call.
+//! Planning paths call, and [`halt`] the halt switches every evaluation is
+//! refused under.
 //!
 //! This crate is planned to hold the Task Planning
 //! materialiser and executor, the transition table and the CDR port; each joins with the issue
@@ -25,6 +26,7 @@ pub mod automation;
 pub mod clock;
 pub mod decision;
 pub mod gdl2;
+pub mod halt;
 pub mod quantity;
 pub mod system_call;
 pub mod terminology;

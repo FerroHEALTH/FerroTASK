@@ -39,7 +39,7 @@ use tempfile::TempDir;
 use crate::support::{admitted, login_as, migrated, run};
 
 /// One role's journal key.
-struct RoleKey {
+pub(crate) struct RoleKey {
     role: SigningRole,
     key: Key,
 }
@@ -88,7 +88,7 @@ fn keys() -> &'static [RoleKey; 3] {
     })
 }
 
-fn application() -> &'static RoleKey {
+pub(crate) fn application() -> &'static RoleKey {
     &keys()[0]
 }
 
@@ -100,7 +100,7 @@ fn signer() -> &'static RoleKey {
     &keys()[2]
 }
 
-fn keyring() -> Keyring {
+pub(crate) fn keyring() -> Keyring {
     Keyring::new(
         application().certificate(),
         privacy().certificate(),
@@ -108,17 +108,17 @@ fn keyring() -> Keyring {
     )
 }
 
-const POLICY: SegmentPolicy = SegmentPolicy {
+pub(crate) const POLICY: SegmentPolicy = SegmentPolicy {
     interval_months: 1,
     period_days: 1095,
 };
 
-const UNREAD: SinkView = SinkView {
+pub(crate) const UNREAD: SinkView = SinkView {
     highest: None,
     writable: true,
 };
 
-fn sink() -> (TempDir, Sink) {
+pub(crate) fn sink() -> (TempDir, Sink) {
     let directory = tempfile::tempdir().unwrap();
     let sink = Sink::File(FileSink::new(directory.path()));
     (directory, sink)
@@ -188,7 +188,7 @@ fn record(
     }
 }
 
-async fn highest(sink: &Sink) -> Option<SinkHead> {
+pub(crate) async fn highest(sink: &Sink) -> Option<SinkHead> {
     sink.highest_journal()
         .await
         .unwrap()
@@ -439,7 +439,7 @@ async fn the_check_tells_a_restore_from_a_consistent_store() {
     ));
 }
 
-async fn highest_after_publish(store: &Store, sink: &Sink) -> Option<SinkHead> {
+pub(crate) async fn highest_after_publish(store: &Store, sink: &Sink) -> Option<SinkHead> {
     let run = publish(store.pool(), sink, POLICY).await.unwrap();
     assert_eq!(Outcome::Clean, run.outcome);
     run.highest
@@ -606,8 +606,12 @@ fn classical_signature(frame: &[u8]) -> Vec<u8> {
         HashAlgorithm::Sha256,
     )
     .unwrap();
-    config.hashed_subpackets =
-        vec![Subpacket::regular(SubpacketData::SignatureCreationTime(Timestamp::from_secs(1_765_324_800))).unwrap()];
+    config.hashed_subpackets = vec![
+        Subpacket::regular(SubpacketData::SignatureCreationTime(Timestamp::from_secs(
+            1_765_324_800,
+        )))
+        .unwrap(),
+    ];
     let signature = config
         .sign(&key.primary_key, &Password::empty(), frame)
         .unwrap();

@@ -126,6 +126,9 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   publish interval and `migrate` and `journal resolve-fork` run before they
   exit; `serve` and `migrate` refuse to start without a journal key and a
   sink.
+  `halt` is the halt service: the per-artefact and global switches of a
+  recall, set and released by a clinical approver or an administrator,
+  and the lift of safe mode.
   `terminology` is the terminology port's adapter over FerroBRIDGE's
   `ferrobridge-term`. `usage_report` is the FerroPULSE installation report
   through `ferrohealth-usage-report` (`Product::Task`), behind the
@@ -159,7 +162,9 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   store, `journal::fork` is the signer's `resolve-fork`, `journal::replay`
   applies a safe mode's replay window with its refusals, and
   `journal::segment` writes the segment anchor and state checkpoint and
-  verifies the chain from the oldest remaining segment; `settings` reads
+  verifies the chain from the oldest remaining segment; `halt` writes and
+  reads the halt switches, with safe mode holding the global halt;
+  `settings` reads
   and appends the settings rows and notifies on commit. Its suite runs against the
   testkit's PostgreSQL behind `FERROTASK_E2E=1`.
 - `tools/ferrotask-testkit`: the test support, a path-only dev-dependency
