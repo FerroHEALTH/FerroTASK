@@ -1,0 +1,1 @@
+- Every input digest of the decision record names its algorithm, `hmac-sha-256`, beside its key id, in the value and in its serialised form, and a digest that names another algorithm or none is refused when it is read for verification.

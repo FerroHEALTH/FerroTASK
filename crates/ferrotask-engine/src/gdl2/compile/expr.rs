@@ -81,6 +81,10 @@ pub(crate) fn lower(
             Constant::DateTime(c.value.value.clone()),
             Ty::DateTime,
         )),
+        ExpressionItem::DateConstant(c) => {
+            Some(constant(Constant::Date(c.value.value.clone()), Ty::Date))
+        }
+        ExpressionItem::NullConstant(_) => Some((Expr::Null, Ty::Null)),
         ExpressionItem::CodePhraseConstant(c) => Some(constant(
             Constant::CodePhrase(c.value.clone()),
             Ty::CodePhrase,
@@ -123,10 +127,19 @@ fn constant(value: Constant, ty: Ty) -> (Expr, Ty) {
     (Expr::Constant { value }, ty)
 }
 
-/// Returns the attribute a variable reads.
-// TODO(#321): read `VARIABLE.attribute` and `NULL_CONSTANT` once openehr-cds carries them.
-pub(crate) fn attribute_of(_variable: &Variable) -> Option<&str> {
-    None
+/// Returns the type a constant holds.
+pub(crate) fn constant_ty(constant: &Constant) -> Ty {
+    match constant {
+        Constant::Boolean(_) => Ty::Boolean,
+        Constant::Integer(_) => Ty::Integer,
+        Constant::Real(_) => Ty::Real,
+        Constant::String(_) => Ty::String,
+        Constant::DateTime(_) => Ty::DateTime,
+        Constant::Date(_) => Ty::Date,
+        Constant::CodePhrase(_) | Constant::CodedText(_) => Ty::CodePhrase,
+        Constant::Ordinal(_) => Ty::Rm(vec![RmType::DvOrdinal]),
+        Constant::Quantity(_) => Ty::Rm(vec![RmType::DvQuantity]),
+    }
 }
 
 /// Resolves the attribute `name` of a variable whose value has `types`.
@@ -169,7 +182,11 @@ fn read(
     scope: &Scope<'_>,
     found: &mut Found,
 ) -> Option<(Expr, Ty)> {
-    let attribute = attribute_of(variable);
+    if variable.path.is_some() {
+        found.faults.push(Fault::PathOperand);
+        return None;
+    }
+    let attribute = variable.attribute.as_deref();
     if variable.code == CURRENT_DATE_TIME {
         let Some(name) = attribute else {
             return Some((Expr::CurrentDateTime { attribute: None }, Ty::DateTime));
@@ -282,6 +299,22 @@ fn unary_operator(
                 Ty::Boolean,
             ))
         }
+        OperatorKind::UnaryMinus => {
+            let (operand, ty) = lower(operand, place, scope, found)?;
+            if !ty.is_numeric() && ty != Ty::Rm(vec![RmType::DvQuantity]) {
+                found.faults.push(Fault::Operand {
+                    operator: "-".to_owned(),
+                    found: ty.to_string(),
+                });
+                return None;
+            }
+            Some((
+                Expr::Negate {
+                    operand: Box::new(operand),
+                },
+                ty,
+            ))
+        }
         OperatorKind::ForAll => {
             let inner = boolean("∀", operand, place, scope, found)?;
             let mut bindings = BTreeSet::new();
@@ -330,7 +363,7 @@ fn mentioned_inputs(expr: &Expr, scope: &Scope<'_>, into: &mut BTreeSet<String>)
             mentioned_inputs(left, scope, into);
             mentioned_inputs(right, scope, into);
         }
-        Expr::Not { operand } | Expr::ForAll { operand, .. } => {
+        Expr::Not { operand } | Expr::Negate { operand } | Expr::ForAll { operand, .. } => {
             mentioned_inputs(operand, scope, into);
         }
         Expr::Function { argument, .. } => mentioned_inputs(argument, scope, into),
@@ -463,18 +496,22 @@ pub(crate) fn is_a_operands(
     }
     .filter(|code| code.terminology_id.value == LOCAL && scope.defined.contains(&code.code_string));
     let tested = match left {
-        ExpressionItem::Variable(variable) if attribute_of(variable).is_none() => scope
-            .variables
-            .get(&variable.code)
-            .filter(|info| {
-                matches!(info.origin, Origin::Input { .. })
-                    && !info.types.is_empty()
-                    && info
-                        .types
-                        .iter()
-                        .all(|t| matches!(t, RmType::DvText | RmType::DvCodedText))
-            })
-            .map(|_| variable.code.clone()),
+        ExpressionItem::Variable(variable)
+            if variable.attribute.is_none() && variable.path.is_none() =>
+        {
+            scope
+                .variables
+                .get(&variable.code)
+                .filter(|info| {
+                    matches!(info.origin, Origin::Input { .. })
+                        && !info.types.is_empty()
+                        && info
+                            .types
+                            .iter()
+                            .all(|t| matches!(t, RmType::DvText | RmType::DvCodedText))
+                })
+                .map(|_| variable.code.clone())
+        }
         _ => None,
     };
     if let (Some(tested), Some(code)) = (tested, code) {
@@ -492,7 +529,8 @@ fn natural(rm: RmType) -> Option<Ty> {
         RmType::DvBoolean => Some(Ty::Boolean),
         RmType::DvCount => Some(Ty::Integer),
         RmType::DvText | RmType::DvCodedText => Some(Ty::String),
-        RmType::DvDateTime | RmType::DvDate => Some(Ty::DateTime),
+        RmType::DvDateTime => Some(Ty::DateTime),
+        RmType::DvDate => Some(Ty::Date),
         _ => None,
     }
 }
@@ -519,7 +557,9 @@ pub(crate) fn comparable(relation: Relation, left: &Ty, right: &Ty) -> bool {
             let all = |rm: RmType| l.iter().chain(r.iter()).all(|t| *t == rm);
             all(RmType::DvQuantity)
                 || all(RmType::DvOrdinal)
-                || all(RmType::DvDateTime)
+                || l.iter()
+                    .chain(r.iter())
+                    .all(|t| matches!(t, RmType::DvDate | RmType::DvDateTime))
                 || (equality && l == r)
         }
         (Ty::Rm(types), Ty::CodePhrase) | (Ty::CodePhrase, Ty::Rm(types)) => {
@@ -535,7 +575,13 @@ pub(crate) fn comparable(relation: Relation, left: &Ty, right: &Ty) -> bool {
             if l.is_numeric() && r.is_numeric() {
                 return true;
             }
-            l == r && (equality || l == Ty::DateTime)
+            // NOTE: FerroTASK #335: a date compares with a date, and with a date and
+            // time only at date precision.
+            let temporal = |t: &Ty| matches!(t, Ty::Date | Ty::DateTime);
+            if temporal(&l) && temporal(&r) {
+                return true;
+            }
+            l == r && equality
         }
     }
 }
