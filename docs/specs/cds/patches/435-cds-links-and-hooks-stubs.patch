@@ -1,0 +1,80 @@
+Issue: #435
+Attribution: the text is (c) openEHR Foundation, licensed under CC BY-ND 3.0
+(https://creativecommons.org/licenses/by-nd/3.0/). This patch is a FerroTASK
+correction applied only to an unpublished build copy; it is not an openEHR
+publication.
+
+--- a/docs/GDL2.html
++++ b/docs/GDL2.html
+@@ -1156 +1156 @@
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>ontology</strong>: <code><a href="/releases/CDS/Release-2.0.1/terminology.html#_terminology_class" target="_blank" rel="noopener">TERMINOLOGY</a></code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>ontology</strong>: <code><a href="#_terminology_class">TERMINOLOGY</a></code></p></td>
+@@ -1255 +1255 @@
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>pre_conditions</strong>: <code><a href="/releases/BASE/latest/foundation_types.html#_list_class">List<sup></a>&lt;<a href="/releases/CDS/Release-2.0.1/expression.html#_assertion_class">ASSERTION</sup></a>&gt;</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>pre_conditions</strong>: <code><a href="/releases/BASE/latest/foundation_types.html#_list_class">List<sup></a>&lt;<a href="#_assertion_class">ASSERTION</sup></a>&gt;</code></p></td>
+@@ -1269 +1269 @@
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>default_actions</strong>: <code><a href="/releases/BASE/latest/foundation_types.html#_list_class">List<sup></a>&lt;<a href="/releases/CDS/Release-2.0.1/expression.html#_assignment_class">ASSIGNMENT</sup></a>&gt;</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>default_actions</strong>: <code><a href="/releases/BASE/latest/foundation_types.html#_list_class">List<sup></a>&lt;<a href="#_assignment_class">ASSIGNMENT</sup></a>&gt;</code></p></td>
+@@ -1283 +1283 @@
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>internal_variables</strong>: <code><a href="/releases/BASE/latest/foundation_types.html#_list_class">List<sup></a>&lt;<a href="/releases/CDS/Release-2.0.1/expression.html#_variable_class">VARIABLE</sup></a>&gt;</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>internal_variables</strong>: <code><a href="/releases/BASE/latest/foundation_types.html#_list_class">List<sup></a>&lt;<a href="#_variable_class">VARIABLE</sup></a>&gt;</code></p></td>
+@@ -1337 +1337 @@
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>when</strong>: <code><a href="/releases/BASE/latest/foundation_types.html#_list_class">List<sup></a>&lt;<a href="/releases/CDS/Release-2.0.1/expression.html#_assertion_class">ASSERTION</sup></a>&gt;</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>when</strong>: <code><a href="/releases/BASE/latest/foundation_types.html#_list_class">List<sup></a>&lt;<a href="#_assertion_class">ASSERTION</sup></a>&gt;</code></p></td>
+@@ -1344 +1344 @@
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>then</strong>: <code><a href="/releases/BASE/latest/foundation_types.html#_list_class">List<sup></a>&lt;<a href="/releases/CDS/Release-2.0.1/expression.html#_statement_class">STATEMENT</sup></a>&gt;</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>then</strong>: <code><a href="/releases/BASE/latest/foundation_types.html#_list_class">List<sup></a>&lt;<a href="#_statement_class">STATEMENT</sup></a>&gt;</code></p></td>
+@@ -1416 +1416 @@
+-<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>predicates</strong>: <code><a href="/releases/BASE/latest/foundation_types.html#_list_class">List<sup></a>&lt;<a href="/releases/CDS/Release-2.0.1/expression.html#_assertion_class">ASSERTION</sup></a>&gt;</code></p></td>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>predicates</strong>: <code><a href="/releases/BASE/latest/foundation_types.html#_list_class">List<sup></a>&lt;<a href="#_assertion_class">ASSERTION</sup></a>&gt;</code></p></td>
+--- a/docs/UML/class_index.adoc
++++ b/docs/UML/class_index.adoc
+@@ -6,19 +5,0 @@
+-==== Package cds_hooks
+-
+-[.xcode]
+-* link:/releases/CDS/{cds_release}/cds_hooks.html#_action_class[ACTION^]
+-[.xcode]
+-* link:/releases/CDS/{cds_release}/cds_hooks.html#_action_type_enumeration[ACTION_TYPE^]
+-[.xcode]
+-* link:/releases/CDS/{cds_release}/cds_hooks.html#_card_class[CARD^]
+-[.xcode]
+-* link:/releases/CDS/{cds_release}/cds_hooks.html#_cds_request_class[CDS_REQUEST^]
+-[.xcode]
+-* link:/releases/CDS/{cds_release}/cds_hooks.html#_cds_response_class[CDS_RESPONSE^]
+-[.xcode]
+-* link:/releases/CDS/{cds_release}/cds_hooks.html#_indicator_type_enumeration[INDICATOR_TYPE^]
+-[.xcode]
+-* link:/releases/CDS/{cds_release}/cds_hooks.html#_source_class[SOURCE^]
+-[.xcode]
+-* link:/releases/CDS/{cds_release}/cds_hooks.html#_suggestion_class[SUGGESTION^]
+-
+--- a/docs/UML/classes/data_binding.adoc
++++ b/docs/UML/classes/data_binding.adoc
+@@ -32 +32 @@
+-|*predicates*: `link:/releases/BASE/{base_release}/foundation_types.html#_list_class[List^]<link:/releases/CDS/{cds_release}/expression.html#_assertion_class[ASSERTION^]>`
++|*predicates*: `link:/releases/BASE/{base_release}/foundation_types.html#_list_class[List^]<<<_assertion_class,ASSERTION>>>`
+--- a/docs/UML/classes/guideline.adoc
++++ b/docs/UML/classes/guideline.adoc
+@@ -48 +48 @@
+-|*ontology*: `link:/releases/CDS/{cds_release}/terminology.html#_terminology_class[TERMINOLOGY^]`
++|*ontology*: `<<_terminology_class,TERMINOLOGY>>`
+--- a/docs/UML/classes/guideline_definition.adoc
++++ b/docs/UML/classes/guideline_definition.adoc
+@@ -25 +25 @@
+-|*pre_conditions*: `link:/releases/BASE/{base_release}/foundation_types.html#_list_class[List^]<link:/releases/CDS/{cds_release}/expression.html#_assertion_class[ASSERTION^]>`
++|*pre_conditions*: `link:/releases/BASE/{base_release}/foundation_types.html#_list_class[List^]<<<_assertion_class,ASSERTION>>>`
+@@ -33 +33 @@
+-|*default_actions*: `link:/releases/BASE/{base_release}/foundation_types.html#_list_class[List^]<link:/releases/CDS/{cds_release}/expression.html#_assignment_class[ASSIGNMENT^]>`
++|*default_actions*: `link:/releases/BASE/{base_release}/foundation_types.html#_list_class[List^]<<<_assignment_class,ASSIGNMENT>>>`
+@@ -41 +41 @@
+-|*internal_variables*: `link:/releases/BASE/{base_release}/foundation_types.html#_list_class[List^]<link:/releases/CDS/{cds_release}/expression.html#_variable_class[VARIABLE^]>`
++|*internal_variables*: `link:/releases/BASE/{base_release}/foundation_types.html#_list_class[List^]<<<_variable_class,VARIABLE>>>`
+--- a/docs/UML/classes/rule.adoc
++++ b/docs/UML/classes/rule.adoc
+@@ -28 +28 @@
+-|*when*: `link:/releases/BASE/{base_release}/foundation_types.html#_list_class[List^]<link:/releases/CDS/{cds_release}/expression.html#_assertion_class[ASSERTION^]>`
++|*when*: `link:/releases/BASE/{base_release}/foundation_types.html#_list_class[List^]<<<_assertion_class,ASSERTION>>>`
+@@ -32 +32 @@
+-|*then*: `link:/releases/BASE/{base_release}/foundation_types.html#_list_class[List^]<link:/releases/CDS/{cds_release}/expression.html#_statement_class[STATEMENT^]>`
++|*then*: `link:/releases/BASE/{base_release}/foundation_types.html#_list_class[List^]<<<_statement_class,STATEMENT>>>`
