@@ -98,6 +98,10 @@ where
         let mut entries = match read {
             Read::Entries(entries) => entries,
             Read::NotAvailable => Vec::new(),
+            Read::Unknown => {
+                inputs.bindings.insert(id.clone(), Bound::Unknown);
+                continue;
+            }
         };
         entries.sort_by(|a, b| a.composition_version_uid.cmp(&b.composition_version_uid));
         for entry in &entries {
