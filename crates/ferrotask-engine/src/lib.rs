@@ -13,13 +13,15 @@
 //! guideline sets. [`system_call`] holds the signature a Task Planning
 //! `SYSTEM_CALL` takes from the system it names, and refuses a call that
 //! disagrees with it.
+//! [`automation`] is the automation policy both the GDL2 and the Task
+//! Planning paths call.
 //!
 //! This crate is planned to hold the Task Planning
-//! materialiser and executor, the transition table, the automation policy
-//! and the CDR port; each joins with the issue
+//! materialiser and executor, the transition table and the CDR port; each joins with the issue
 //! that builds it. It depends on no async runtime, database client or HTTP
 //! crate.
 
+pub mod automation;
 pub mod clock;
 pub mod decision;
 pub mod gdl2;
