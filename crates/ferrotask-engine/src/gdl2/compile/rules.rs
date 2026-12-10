@@ -509,11 +509,7 @@ pub(crate) fn segments(object: &str) -> (Vec<Segment>, Vec<Fault>) {
                 types: "template mention".to_owned(),
             });
         }
-        if !mentions {
-            segments.push(Segment::Text {
-                text: format!("{before}{mention}"),
-            });
-        } else {
+        if mentions {
             if !before.is_empty() {
                 segments.push(Segment::Text {
                     text: before.to_owned(),
@@ -522,6 +518,10 @@ pub(crate) fn segments(object: &str) -> (Vec<Segment>, Vec<Fault>) {
             segments.push(Segment::Mention {
                 code: code.to_owned(),
                 attribute,
+            });
+        } else {
+            segments.push(Segment::Text {
+                text: format!("{before}{mention}"),
             });
         }
         rest = after;
