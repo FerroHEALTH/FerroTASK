@@ -16,6 +16,7 @@ use std::fmt;
 use serde_json::value::RawValue;
 use sqlx::{PgConnection, Postgres, Transaction};
 
+use crate::artefact::{ArtefactError, Use, admit};
 use crate::journal::{JournalError, JournalSigner, append};
 
 /// The id of a deployment, a UUID the store makes for its first version.
@@ -83,43 +84,50 @@ pub enum DeploymentError {
     /// The journal entry could not be framed.
     #[error("the deployment's journal entry could not be framed")]
     Frame(#[source] serde_json::Error),
+    /// The artefact's approval could not be read.
+    #[error("the artefact's approval could not be read")]
+    Artefact(#[source] ArtefactError),
     /// The deployment id names no deployment.
     #[error("no deployment {0} exists")]
     UnknownDeployment(DeploymentId),
 }
 
 /// Returns whether the artefact `artefact_hash` may be deployed against the
-/// OPTs `template_hashes`, in the order the artefact compiled against them.
+/// OPTs `template_hashes`, in any order.
+///
+/// The artefact is admitted as [`artefact::admit`](crate::artefact::admit)
+/// admits a deployment, under its shared lock, so a retirement waits for
+/// the writing transaction; its latest approval must cover exactly these
+/// OPT hashes, and neither halt may be set.
 ///
 /// # Errors
 ///
-/// Returns [`DeploymentError::Store`] when a read fails.
+/// Returns [`DeploymentError::Artefact`] when the approval does not read and
+/// [`DeploymentError::Store`] when a read fails.
 pub async fn readiness(
     conn: &mut PgConnection,
     artefact_hash: &[u8; 32],
     template_hashes: &[[u8; 32]],
 ) -> Result<Result<(), Unready>, DeploymentError> {
-    let known: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM artefact WHERE content_hash = $1)")
-            .bind(artefact_hash.as_slice())
-            .fetch_one(&mut *conn)
-            .await?;
-    if !known {
-        return Ok(Err(Unready::Unknown));
+    match admit(&mut *conn, artefact_hash, Use::Deployment).await {
+        Ok(()) => {}
+        Err(ArtefactError::Unknown) => return Ok(Err(Unready::Unknown)),
+        Err(ArtefactError::NotApproved) => return Ok(Err(Unready::NotApproved)),
+        Err(ArtefactError::Retired) => return Ok(Err(Unready::Retired)),
+        Err(other) => return Err(DeploymentError::Artefact(other)),
     }
     let templates: Vec<&[u8]> = template_hashes.iter().map(<[u8; 32]>::as_slice).collect();
-    let state: Option<String> = sqlx::query_scalar(
-        "SELECT state FROM approval WHERE artefact_hash = $1 AND template_hashes = $2 \
-         ORDER BY approval_id DESC LIMIT 1",
+    let covered: bool = sqlx::query_scalar(
+        "SELECT template_hashes @> $2 AND template_hashes <@ $2 \
+         AND cardinality(template_hashes) = cardinality($2) FROM approval \
+         WHERE artefact_hash = $1 ORDER BY approval_id DESC LIMIT 1",
     )
     .bind(artefact_hash.as_slice())
     .bind(&templates)
-    .fetch_optional(&mut *conn)
+    .fetch_one(&mut *conn)
     .await?;
-    match state.as_deref() {
-        Some("approved") => {}
-        Some("retired") => return Ok(Err(Unready::Retired)),
-        _ => return Ok(Err(Unready::NotApproved)),
+    if !covered {
+        return Ok(Err(Unready::NotApproved));
     }
     let global: Option<bool> = sqlx::query_scalar(
         "SELECT halted FROM halt WHERE scope = 'global' ORDER BY halt_id DESC LIMIT 1",

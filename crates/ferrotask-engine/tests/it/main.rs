@@ -3,9 +3,12 @@
 
 //! The engine's integration suite: the automation policy classifies and
 //! refuses as section 10 sets, the core links no runtime, database or
-//! HTTP crate, the decision record keeps keyed digests and ids, the
+//! HTTP crate, TP conditions compile and evaluate through `openehr-lang`,
+//! the decision record keeps keyed digests and ids, the
 //! corpus's quantity comparisons convert by UCUM, and the terminology port's
-//! rules for `is_a` hold, answered by the testkit's fixture adapter.
+//! rules for `is_a` hold, answered by the testkit's fixture adapter, and
+//! a Task Planning system call agrees with the signature its system
+//! publishes.
 //!
 //! The modules carry `#[cfg(test)]`, which an integration test always has, so
 //! the test-scoped relaxations of `clippy.toml` reach their helpers too.
@@ -15,10 +18,14 @@ mod automation;
 #[cfg(test)]
 mod boundary;
 #[cfg(test)]
+mod condition;
+#[cfg(test)]
 mod decision;
 #[cfg(test)]
 mod gdl2;
 #[cfg(test)]
 mod quantity;
+#[cfg(test)]
+mod system_call;
 #[cfg(test)]
 mod terminology;

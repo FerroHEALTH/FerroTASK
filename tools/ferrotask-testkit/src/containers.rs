@@ -116,7 +116,7 @@ impl PinnedImage {
 
     /// Returns the image with the digest in the tag position, which is how
     /// `testcontainers` spells a reference (`name:tag`).
-    fn image(&self) -> GenericImage {
+    pub(crate) fn image(&self) -> GenericImage {
         GenericImage::new(
             self.repository.to_owned(),
             format!("{}@{}", self.tag, self.digest),
@@ -124,14 +124,27 @@ impl PinnedImage {
     }
 }
 
-/// PostgreSQL 19, the execution store's database (`docs/architecture.md`
-/// section 8), as the official image publishes it.
+/// PostgreSQL 19, the execution store's default database
+/// (`docs/architecture.md` section 8), as the official image publishes it.
 pub const POSTGRES: PinnedImage = PinnedImage {
     item: "PostgreSQL test image",
     repository: "postgres",
     tag: "19.0",
     digest: "sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e",
 };
+
+/// PostgreSQL 18, the oldest release the execution store runs on, which
+/// [`POSTGRES_RELEASE`] set to `18` starts in place of [`POSTGRES`].
+pub const POSTGRES_18: PinnedImage = PinnedImage {
+    item: "PostgreSQL 18 test image",
+    repository: "postgres",
+    tag: "18.7",
+    digest: "sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328",
+};
+
+/// The environment variable that chooses the store's PostgreSQL release:
+/// unset or `19` starts [`POSTGRES`], `18` starts [`POSTGRES_18`].
+pub const POSTGRES_RELEASE: &str = "FERROTASK_E2E_POSTGRES";
 
 /// The reference openEHR CDR, which speaks ITS-REST 1.1.0
 /// (`docs/architecture.md` section 9).
@@ -151,8 +164,45 @@ pub const CDR_POSTGRES: PinnedImage = PinnedImage {
     digest: "sha256:a95646fdb4f9f39e12617918793be71fb98dfe43ae1105402a99e6700c6458cd",
 };
 
+/// The Versity S3 gateway, an S3 API with object lock over a POSIX
+/// directory: the object store the published-head sink's suite writes to
+/// (`docs/architecture.md` section 8.5).
+pub const OBJECT_STORE: PinnedImage = PinnedImage {
+    item: "Object store test image",
+    repository: "versity/versitygw",
+    tag: "v1.11.0",
+    digest: "sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5",
+};
+
 /// Every image the harness starts.
-pub const IMAGES: [PinnedImage; 3] = [POSTGRES, CDR, CDR_POSTGRES];
+pub const IMAGES: [PinnedImage; 5] = [POSTGRES, POSTGRES_18, CDR, CDR_POSTGRES, OBJECT_STORE];
+
+/// Returns the store's PostgreSQL image that [`POSTGRES_RELEASE`] chooses.
+///
+/// # Errors
+///
+/// Returns [`HarnessError::PostgresRelease`] when the variable holds
+/// anything but `18` or `19`.
+pub fn store_postgres() -> Result<PinnedImage, HarnessError> {
+    match std::env::var(POSTGRES_RELEASE) {
+        Err(std::env::VarError::NotPresent) => Ok(POSTGRES),
+        Ok(value) => postgres_release(&value),
+        Err(std::env::VarError::NotUnicode(_)) => Err(HarnessError::PostgresRelease {
+            value: String::from("a value that is not UTF-8"),
+        }),
+    }
+}
+
+/// Returns the image of the PostgreSQL release `value` names.
+fn postgres_release(value: &str) -> Result<PinnedImage, HarnessError> {
+    match value {
+        "19" => Ok(POSTGRES),
+        "18" => Ok(POSTGRES_18),
+        other => Err(HarnessError::PostgresRelease {
+            value: other.to_owned(),
+        }),
+    }
+}
 
 /// A container could not be started, or did not become usable.
 #[derive(Debug, thiserror::Error)]
@@ -179,6 +229,12 @@ pub enum HarnessError {
         #[source]
         source: reqwest::Error,
     },
+    /// [`POSTGRES_RELEASE`] names a release the harness does not pin.
+    #[error("{POSTGRES_RELEASE} must be 18 or 19, got {value}")]
+    PostgresRelease {
+        /// What the variable held.
+        value: String,
+    },
     /// The service did not answer its readiness probe inside the budget.
     #[error("{url} did not become ready within {}s", budget.as_secs())]
     NotReady {
@@ -189,7 +245,7 @@ pub enum HarnessError {
     },
 }
 
-/// A started PostgreSQL 19 that accepts TCP connections over TLS 1.3 alone,
+/// A started PostgreSQL that accepts TCP connections over TLS 1.3 alone,
 /// torn down when it is dropped.
 #[derive(Debug)]
 pub struct Postgres {
@@ -252,30 +308,32 @@ impl Postgres {
     }
 }
 
-/// Starts PostgreSQL 19 for the execution store and returns it once it
-/// accepts connections.
+/// Starts the PostgreSQL [`store_postgres`] chooses for the execution store
+/// and returns it once it accepts connections.
 ///
 /// The superuser and its password are `task_super` and the database is
 /// `ferrotask`. The server certificate names `localhost` and `127.0.0.1`.
 ///
 /// # Errors
 ///
-/// Returns [`HarnessError::Tls`] when the certificates cannot be made and
-/// [`HarnessError::Container`] when the container runtime refuses the
-/// container or the published port cannot be read.
+/// Returns [`HarnessError::PostgresRelease`] when [`POSTGRES_RELEASE`]
+/// names no pinned release, [`HarnessError::Tls`] when the certificates
+/// cannot be made and [`HarnessError::Container`] when the container runtime
+/// refuses the container or the published port cannot be read.
 pub async fn postgres() -> Result<Postgres, HarnessError> {
+    let image = store_postgres()?;
     let material = TlsMaterial::generate(&["localhost", "127.0.0.1"]).map_err(HarnessError::Tls)?;
-    let container = tls_postgres_request(POSTGRES, &material, POSTGRES_ROLE, POSTGRES_DB)
+    let container = tls_postgres_request(image, &material, POSTGRES_ROLE, POSTGRES_DB)
         .with_env_var("POSTGRES_USER", POSTGRES_ROLE)
         .with_env_var("POSTGRES_PASSWORD", POSTGRES_ROLE)
         .with_env_var("POSTGRES_DB", POSTGRES_DB)
         .start()
         .await
-        .map_err(|source| container_error(POSTGRES, source))?;
+        .map_err(|source| container_error(image, source))?;
     let port = container
         .get_host_port_ipv4(POSTGRES_PORT.tcp())
         .await
-        .map_err(|source| container_error(POSTGRES, source))?;
+        .map_err(|source| container_error(image, source))?;
     Ok(Postgres {
         container,
         port,
@@ -498,7 +556,7 @@ async fn await_readiness(url: &str) -> Result<(), HarnessError> {
 }
 
 /// Wraps a `testcontainers` failure with the image it concerns.
-fn container_error(
+pub(crate) fn container_error(
     image: PinnedImage,
     source: testcontainers::TestcontainersError,
 ) -> HarnessError {
@@ -511,8 +569,8 @@ fn container_error(
 #[cfg(test)]
 mod tests {
     use super::{
-        CDR, IMAGES, POSTGRES, POSTGRES_DB, POSTGRES_ROLE, PinnedImage, cdr_request,
-        tls_postgres_request,
+        CDR, HarnessError, IMAGES, POSTGRES, POSTGRES_18, POSTGRES_DB, POSTGRES_ROLE, PinnedImage,
+        cdr_request, postgres_release, tls_postgres_request,
     };
     use crate::tls::TlsMaterial;
     use testcontainers::Image;
@@ -564,6 +622,21 @@ mod tests {
             request.image().tag(),
             "the request must resolve the image by digest"
         );
+    }
+
+    #[test]
+    fn the_store_release_is_18_or_19_and_nothing_else() {
+        assert_eq!(POSTGRES, postgres_release("19").unwrap());
+        assert_eq!(POSTGRES_18, postgres_release("18").unwrap());
+        for refused in ["", "17", "19.0", " 18"] {
+            assert!(
+                matches!(
+                    postgres_release(refused),
+                    Err(HarnessError::PostgresRelease { .. })
+                ),
+                "{refused:?} is refused"
+            );
+        }
     }
 
     #[test]

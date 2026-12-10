@@ -1,0 +1,102 @@
+-- SPDX-FileCopyrightText: Cadasto B.V.
+-- SPDX-License-Identifier: BUSL-1.1
+--
+-- The control-plane journal as a transactional outbox, its head and safe
+-- mode (docs/architecture.md sections 8.1, 8.5 and 25.1): each change
+-- writes its signed entry into journal_outbox in its own transaction,
+-- journal_head records the newest entry and the cluster identity of the
+-- last control-plane commit, and a safe-mode entry records its replay
+-- window. An entry is an OpenPGP v6 signature packet by public-key
+-- algorithm ID 30 (RFC 9580 section 5.2.3, RFC 9980) with its key's v6
+-- fingerprint, and names its algorithms (section 26). No specification
+-- governs this: our own design.
+
+-- One row: the sequence and hash of the newest journal entry whose change
+-- the store holds, moved in the transaction of each control-plane change,
+-- and the cluster identity of that commit: the system identifier of
+-- pg_control_system() and the timeline of the current WAL file. Each is
+-- unset until the first commit.
+CREATE TABLE journal_head (
+  only_row boolean PRIMARY KEY DEFAULT true CHECK (only_row),
+  seq bigint NOT NULL CHECK (seq >= 0),
+  entry_hash bytea CHECK (octet_length(entry_hash) = 32),
+  CONSTRAINT journal_head_starts_empty CHECK ((seq = 0) = (entry_hash IS NULL)),
+  cluster_system_identifier bigint,
+  cluster_timeline bigint CHECK (cluster_timeline > 0),
+  CONSTRAINT journal_head_identity CHECK (
+    (seq = 0) = (cluster_system_identifier IS NULL)
+    AND (seq = 0) = (cluster_timeline IS NULL)
+  ),
+  hash_algorithm text,
+  CONSTRAINT journal_head_hash_algorithm CHECK (hash_algorithm IN ('sha-256')),
+  CONSTRAINT journal_head_hash_names_its_algorithm CHECK ((entry_hash IS NULL) = (hash_algorithm IS NULL))
+);
+INSERT INTO journal_head (seq, entry_hash) VALUES (0, NULL);
+
+-- One row per journal entry, written by the acting role in the change's own
+-- transaction; only the publisher's mark is ever set afterwards.
+CREATE TABLE journal_outbox (
+  seq bigint PRIMARY KEY CHECK (seq > 0),
+  prev_hash bytea CHECK (octet_length(prev_hash) = 32),
+  CONSTRAINT journal_outbox_chain_starts_once CHECK ((seq = 1) = (prev_hash IS NULL)),
+  cluster_system_identifier bigint NOT NULL,
+  cluster_timeline bigint NOT NULL CHECK (cluster_timeline > 0),
+  signing_role text NOT NULL CHECK (signing_role IN ('application', 'privacy', 'signer')),
+  entry bytea NOT NULL,
+  signature bytea NOT NULL,
+  CONSTRAINT journal_outbox_signature_packet CHECK (openpgp_signature_names(signature, 30, key_id)),
+  entry_hash bytea NOT NULL CHECK (octet_length(entry_hash) = 32),
+  published_at timestamptz,
+  key_id bytea NOT NULL,
+  CONSTRAINT journal_outbox_key_fingerprint CHECK (octet_length(key_id) = 32),
+  signature_algorithm text NOT NULL,
+  CONSTRAINT journal_outbox_signature_algorithm CHECK (signature_algorithm IN ('openpgp-v6-id30')),
+  hash_algorithm text NOT NULL,
+  CONSTRAINT journal_outbox_hash_algorithm CHECK (hash_algorithm IN ('sha-256'))
+);
+CREATE INDEX journal_outbox_unpublished ON journal_outbox (seq) WHERE published_at IS NULL;
+
+-- An entry, its key and its algorithm ids are never changed once written;
+-- the published mark is set once.
+CREATE FUNCTION refuse_entry_change() RETURNS trigger
+LANGUAGE plpgsql AS $refuse$
+BEGIN
+  IF (NEW.seq, NEW.prev_hash, NEW.cluster_system_identifier, NEW.cluster_timeline,
+      NEW.signing_role, NEW.entry, NEW.signature, NEW.entry_hash, NEW.key_id,
+      NEW.signature_algorithm, NEW.hash_algorithm)
+     IS DISTINCT FROM
+     (OLD.seq, OLD.prev_hash, OLD.cluster_system_identifier, OLD.cluster_timeline,
+      OLD.signing_role, OLD.entry, OLD.signature, OLD.entry_hash, OLD.key_id,
+      OLD.signature_algorithm, OLD.hash_algorithm)
+     OR OLD.published_at IS NOT NULL THEN
+    RAISE EXCEPTION 'a journal entry is never changed, and is marked published once'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN NEW;
+END
+$refuse$;
+
+CREATE TRIGGER journal_outbox_immutable BEFORE UPDATE ON journal_outbox
+  FOR EACH ROW EXECUTE FUNCTION refuse_entry_change();
+
+-- Append only; the current state is the latest row, and only a lift entry
+-- ends safe mode (section 25.1). An entry records the replay window: the
+-- store's journal_head and the sink's highest sequence when it was entered.
+CREATE TABLE safe_mode (
+  safe_mode_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  state text NOT NULL CHECK (state IN ('entered', 'lifted')),
+  journal_seq bigint NOT NULL CHECK (journal_seq >= 0),
+  journal_entry bytea NOT NULL CHECK (octet_length(journal_entry) = 32),
+  lifted_by text CHECK (lifted_by <> ''),
+  lifted_at timestamptz,
+  CONSTRAINT safe_mode_lift_names_its_lifter CHECK (
+    (state = 'lifted') = (lifted_by IS NOT NULL) AND (state = 'lifted') = (lifted_at IS NOT NULL)
+  ),
+  recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  window_store_seq bigint CHECK (window_store_seq >= 0),
+  window_sink_seq bigint CHECK (window_sink_seq >= 0),
+  CONSTRAINT safe_mode_entry_window CHECK (
+    (state = 'entered') = (window_store_seq IS NOT NULL)
+    AND (state = 'entered') = (window_sink_seq IS NOT NULL)
+  )
+);

@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The store against PostgreSQL 19 in a container pinned by digest, served
+//! The store against PostgreSQL 19, or 18 under `FERROTASK_E2E_POSTGRES=18`,
+//! in a container pinned by digest, served
 //! over TLS 1.3 alone. Each case says it skipped and returns at once without
 //! `FERROTASK_E2E=1`.
 //!
@@ -17,12 +18,18 @@ mod deployment;
 #[cfg(test)]
 mod grants;
 #[cfg(test)]
+mod history;
+#[cfg(test)]
 mod journal;
 #[cfg(test)]
 mod migrate;
 #[cfg(test)]
 mod roles;
 #[cfg(test)]
+mod sink;
+#[cfg(test)]
 mod support;
 #[cfg(test)]
 mod transport;
+#[cfg(test)]
+mod versions;

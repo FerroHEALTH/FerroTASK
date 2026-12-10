@@ -435,7 +435,7 @@ pub fn classify(
     for decl in &artefact.moves {
         report.moves.push(MoveReport {
             path: decl.path.clone(),
-            handling: classify_move(decl.action),
+            handling: move_handling(decl.action),
         });
     }
     for handler in &artefact.handlers {
@@ -586,6 +586,7 @@ fn classify_dispatch(
 }
 
 /// Returns how a call to a configured operation of `class` is handled.
+#[must_use]
 pub(crate) fn dispatch_handling(class: ActionClass, firing: Firing, trigger: Trigger) -> Handling {
     match firing {
         Firing::Human if class.is_denied() => Handling::ConfirmFirst,
@@ -597,9 +598,11 @@ pub(crate) fn dispatch_handling(class: ActionClass, firing: Firing, trigger: Tri
     }
 }
 
-/// Classifies one engine move: every move patient data can steer is a
-/// proposal unless a person makes it.
-pub(crate) fn classify_move(action: Move) -> Handling {
+/// Classifies one engine move, at load and again when it is made: every move
+/// patient data can steer is a proposal unless a person makes it, and a
+/// resume patient data can steer is one whatever fires it.
+#[must_use]
+pub fn move_handling(action: Move) -> Handling {
     match action {
         Move::Activate {
             firing: Firing::Human,

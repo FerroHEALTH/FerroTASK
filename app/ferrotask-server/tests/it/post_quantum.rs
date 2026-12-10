@@ -7,7 +7,8 @@
 //! group, agrees on it with that provider and on X25519 with a
 //! classical-only client.
 //!
-//! The listener, the terminology client and the OTLP export agree on
+//! The listener, the terminology client, the OTLP export and the
+//! object-lock sink agree on
 //! X25519MLKEM768 with a side that offers it and on X25519 with a
 //! classical-only one (RFC 8446 section 4.2.7), against the family's test
 //! peer and probe, `ferrohealth_server::test_peer`. The peer's certificate
@@ -42,8 +43,8 @@ fn groups(provider: &CryptoProvider) -> Vec<NamedGroup> {
 
 #[test]
 fn every_client_takes_the_aws_lc_rs_provider_with_x25519mlkem768_first() {
-    // NOTE: sqlx 0.9 builds its client from aws_lc_rs::default_provider(), and
-    // reqwest 0.13 (the terminology client) does when no default is installed.
+    // NOTE: sqlx 0.9 builds its client from aws_lc_rs::default_provider(); reqwest
+    // 0.13 takes the process default `install_tls_provider` sets.
     let default = groups(&aws_lc_rs::default_provider());
     assert_eq!(Some(&NamedGroup::X25519MLKEM768), default.first());
     assert!(default.contains(&NamedGroup::X25519), "{default:?}");
@@ -124,9 +125,9 @@ async fn the_store_connection_agrees_on_x25519mlkem768() {
     assert_eq!(NamedGroup::X25519, classical);
 }
 
-/// A peer that offers the hybrid group after X25519, so the client's
-/// preference decides, and a classical-only one, each with the group the
-/// client agrees on.
+/// A peer that offers the hybrid group after X25519, and a classical-only one
+/// that offers P-384 before X25519, so the client's preference decides
+/// each time, with the group the client agrees on.
 fn peers() -> [(KxPeer, NamedGroup); 2] {
     [
         (
@@ -138,7 +139,12 @@ fn peers() -> [(KxPeer, NamedGroup); 2] {
             NamedGroup::X25519MLKEM768,
         ),
         (
-            KxPeer::start(vec![aws_lc_rs::kx_group::X25519]).unwrap(),
+            KxPeer::start(vec![
+                aws_lc_rs::kx_group::SECP384R1,
+                aws_lc_rs::kx_group::X25519,
+                aws_lc_rs::kx_group::SECP256R1,
+            ])
+            .unwrap(),
             NamedGroup::X25519,
         ),
     ]
@@ -185,6 +191,7 @@ fn the_listener_agrees_on_x25519mlkem768_and_still_on_x25519() {
 async fn the_terminology_client_prefers_x25519mlkem768_and_falls_back_to_x25519() {
     use ferrobridge_term::client::Client;
     use ferrobridge_term::config::{Config, RetryPolicy, WireVersion};
+    ferrotask_server::install_tls_provider();
     for (peer, expected) in peers() {
         let base = url::Url::parse(&format!("{}fhir", peer.url())).unwrap();
         let config = Config::new(base, WireVersion::R4)
@@ -201,6 +208,30 @@ async fn the_terminology_client_prefers_x25519mlkem768_and_falls_back_to_x25519(
             .await;
         assert!(
             answer.is_err(),
+            "the peer's certificate is trusted by no root"
+        );
+        assert_eq!(Some(expected), peer.first().unwrap());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_object_lock_sink_prefers_x25519mlkem768_and_falls_back_to_x25519() {
+    use ferrohealth_secret::secret::Secret;
+    use ferrotask_store::sink::object_lock::{ObjectLockConfig, ObjectLockSink};
+    ferrotask_server::install_tls_provider();
+    for (peer, expected) in peers() {
+        let sink = ObjectLockSink::new(ObjectLockConfig {
+            endpoint: peer.url().parse().unwrap(),
+            bucket: "ferrotask-sink".to_owned(),
+            prefix: "heads".to_owned(),
+            region: "eu-west-1".to_owned(),
+            access_key_id: "id".to_owned(),
+            secret_access_key: Secret::new("secret"),
+            root_certificate: None,
+        })
+        .unwrap();
+        assert!(
+            sink.segments().await.is_err(),
             "the peer's certificate is trusted by no root"
         );
         assert_eq!(Some(expected), peer.first().unwrap());

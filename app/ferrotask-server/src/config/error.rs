@@ -67,8 +67,17 @@ pub enum Error {
     Transport {
         /// The key.
         key: String,
-        /// The store's transport refusal, naming the `sslmode`.
+        /// The store's transport refusal, naming the key and the `sslmode`.
         #[source]
         source: ferrotask_store::transport::TransportError,
+    },
+    /// A published-head sink its client refuses.
+    #[error("{key} is refused")]
+    Sink {
+        /// The key.
+        key: String,
+        /// Why the sink refuses its configuration.
+        #[source]
+        source: ferrotask_store::sink::SinkError,
     },
 }

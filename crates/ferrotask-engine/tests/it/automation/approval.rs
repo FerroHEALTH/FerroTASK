@@ -15,9 +15,8 @@ use ferrotask_engine::automation::load::{
     ArtefactDecl, Dispatch, DispatchDecl, Handling, OutputDecl, Refusal,
 };
 use ferrotask_engine::automation::trigger::Trigger;
-use ferrotask_engine::gdl2::program::{ContentHash, ProgramKey};
 
-use crate::automation::{FixedPlans, FixedSystems, SYSTEM, unattended};
+use crate::automation::{FixedPlans, FixedSystems, SYSTEM, grant_request, key, unattended};
 
 fn score_artefact() -> ArtefactDecl {
     ArtefactDecl {
@@ -186,36 +185,8 @@ fn an_operation_whose_class_is_not_confirmed_is_refused() {
     );
 }
 
-fn key(artefact: &str, template: &str) -> ProgramKey {
-    ProgramKey {
-        artefact: ContentHash::of(artefact.as_bytes()),
-        templates: BTreeMap::from([(
-            "ferrotask_test".to_owned(),
-            ContentHash::of(template.as_bytes()),
-        )]),
-    }
-}
-
 fn request() -> GrantRequest {
-    GrantRequest {
-        key: key("artefact-1", "opt-1"),
-        actions: BTreeSet::from([A2bAction::Score]),
-        approver: "approver-test-1".to_owned(),
-        clinical_approver: true,
-        authors: vec![Author {
-            name: "Author Test".to_owned(),
-            identity: Some("author-test-1".to_owned()),
-        }],
-        uploader: "uploader-test-1".to_owned(),
-        reason: "validated against the local score".to_owned(),
-        risk_reference: "RISK-TEST-1".to_owned(),
-        basis: BasisRequest {
-            art22: Some(Art22Ground::B),
-            art9: Some(Art9Ground::G),
-            measures_reference: Some("MEASURES-TEST-1".to_owned()),
-            assessment_reference: Some("DPIA-TEST-1".to_owned()),
-        },
-    }
+    grant_request(key("artefact-1", "opt-1"), &[A2bAction::Score])
 }
 
 fn problems(request: GrantRequest) -> Vec<GrantProblem> {

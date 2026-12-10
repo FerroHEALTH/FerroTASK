@@ -32,7 +32,7 @@ pub(crate) fn admitted(case: &str) -> bool {
 
 /// The options of `url`, verified under the container's authority.
 pub(crate) fn options(postgres: &Postgres, url: &str) -> StoreOptions {
-    StoreOptions::from_url(&SecretUrl::new(url))
+    StoreOptions::from_url("store.url", &SecretUrl::new(url))
         .unwrap()
         .with_root_certificate(postgres.ca().as_bytes().to_vec())
 }
@@ -159,7 +159,8 @@ pub(crate) fn bytea(bytes: &[u8]) -> String {
 
 /// The application journal key every case signs with.
 pub(crate) struct Signer {
-    pub(crate) key: Key,
+    key: Key,
+    /// The key's certificate, which verifies its signatures.
     pub(crate) certificate: Certificate,
 }
 
@@ -181,6 +182,7 @@ impl JournalSigner for Signer {
     }
 }
 
+/// Returns the application journal key, made once per run.
 pub(crate) fn signer() -> Arc<Signer> {
     static SIGNER: OnceLock<Arc<Signer>> = OnceLock::new();
     Arc::clone(SIGNER.get_or_init(|| {

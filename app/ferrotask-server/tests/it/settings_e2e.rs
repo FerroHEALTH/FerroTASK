@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The runtime settings against PostgreSQL 19: the seed, each step with its
+//! The runtime settings against PostgreSQL 19 (or 18): the seed, each step with its
 //! journal entry, the rights, the reload on every replica, the schema
 //! migration and the health document. Each case says it skipped and returns
 //! at once without `FERROTASK_E2E=1`.
@@ -56,7 +56,7 @@ pub(crate) struct Stores {
 
 pub(crate) async fn stores() -> Stores {
     let postgres = postgres().await.unwrap();
-    let owner_options = StoreOptions::from_url(&SecretUrl::new(postgres.url()))
+    let owner_options = StoreOptions::from_url("store.owner_url", &SecretUrl::new(postgres.url()))
         .unwrap()
         .with_root_certificate(postgres.ca().as_bytes().to_vec());
     migrate(&owner_options).await.unwrap();
@@ -72,9 +72,10 @@ pub(crate) async fn stores() -> Stores {
         .split_once('@')
         .map(|(a, b)| (a.to_owned(), b.to_owned()))
         .unwrap();
-    let application_options = StoreOptions::from_url(&SecretUrl::new(format!(
-        "postgres://task_app:task_app@{rest}"
-    )))
+    let application_options = StoreOptions::from_url(
+        "store.url",
+        &SecretUrl::new(format!("postgres://task_app:task_app@{rest}")),
+    )
     .unwrap()
     .with_root_certificate(postgres.ca().as_bytes().to_vec());
     let application = Store::connect(&application_options, 4).await.unwrap();

@@ -1,0 +1,342 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The commit point's re-check (`docs/architecture.md` section 10.3) and the
+//! never-list items 1, 2, 4 and 5 at commit.
+
+use std::collections::BTreeMap;
+
+use ferrotask_engine::automation::class::{A2bAction, ActionClass, Never, RmClass};
+use ferrotask_engine::automation::commit::{
+    Change, Commit, CommitRefusal, Committer, Entry, Mode, check,
+};
+use ferrotask_engine::automation::run::{
+    A2bCheck, A2bVerdict, Authorised, Deployment, HeldGrant, authorise,
+};
+use ferrotask_engine::automation::trigger::Trigger;
+use ferrotask_engine::decision::InputState;
+
+use crate::automation::{grant_on, key, record};
+
+fn entry(rm: RmClass) -> Vec<Entry> {
+    vec![Entry {
+        output: "gt0002".to_owned(),
+        rm_class: Some(rm),
+    }]
+}
+
+fn approved(class: ActionClass) -> BTreeMap<String, ActionClass> {
+    BTreeMap::from([("gt0002".to_owned(), class)])
+}
+
+fn logistics() -> Mode {
+    Mode::Logistics {
+        trigger: Trigger::Workflow,
+    }
+}
+
+fn refusals(
+    mode: Mode,
+    committer: Committer,
+    entries: &[Entry],
+    approved: &BTreeMap<String, ActionClass>,
+) -> Vec<CommitRefusal> {
+    check(&Commit {
+        mode,
+        committer,
+        change: Change::Create,
+        entries,
+        approved,
+    })
+    .err()
+    .map(|refused| refused.refusals)
+    .unwrap_or_default()
+}
+
+/// An authorisation for `action`, from a run-time check that passed.
+fn authorised(action: A2bAction) -> Authorised {
+    let key = key("artefact-1", "opt-1");
+    let grant = HeldGrant {
+        id: "grant-7".to_owned(),
+        grant: grant_on(key.clone(), &[action]),
+    };
+    let inputs = BTreeMap::from([("gt0001".to_owned(), InputState::Present)]);
+    match authorise(
+        &A2bCheck {
+            action,
+            key: &key,
+            grant: Some(&grant),
+            deployment: Deployment {
+                unattended_clinical: true,
+                cdr_binds_system_caller: true,
+            },
+            inputs: &inputs,
+        },
+        &mut record(),
+    ) {
+        A2bVerdict::Apply(authorised) => authorised,
+        other => panic!("expected the action to apply, got {other:?}"),
+    }
+}
+
+#[test]
+fn an_unattended_logistics_admin_entry_commits() {
+    assert_eq!(
+        refusals(
+            logistics(),
+            Committer::Service,
+            &entry(RmClass::AdminEntry),
+            &approved(ActionClass::Logistics)
+        ),
+        Vec::<CommitRefusal>::new()
+    );
+}
+
+#[test]
+fn every_deny_listed_class_is_refused_for_an_unattended_commit() {
+    for class in ActionClass::ALL.into_iter().filter(|c| c.is_denied()) {
+        let found = refusals(
+            logistics(),
+            Committer::Service,
+            &entry(RmClass::AdminEntry),
+            &approved(class),
+        );
+        assert_eq!(
+            found,
+            [CommitRefusal::Denied {
+                output: "gt0002".to_owned(),
+                class
+            }],
+            "{class}"
+        );
+        assert_eq!(found[0].never(), Some(Never::UnattendedOrder));
+    }
+}
+
+#[test]
+fn an_unattended_discharge_written_as_an_admin_entry_is_refused_at_commit() {
+    assert_eq!(
+        refusals(
+            logistics(),
+            Committer::Service,
+            &entry(RmClass::AdminEntry),
+            &approved(ActionClass::DischargeTransfer)
+        ),
+        [CommitRefusal::Denied {
+            output: "gt0002".to_owned(),
+            class: ActionClass::DischargeTransfer
+        }]
+    );
+}
+
+#[test]
+fn an_unclassified_output_is_never_committed_unattended() {
+    let found = refusals(
+        logistics(),
+        Committer::Service,
+        &entry(RmClass::AdminEntry),
+        &BTreeMap::new(),
+    );
+    assert_eq!(found, [CommitRefusal::Unclassified("gt0002".to_owned())]);
+    assert_eq!(found[0].never(), Some(Never::UnattendedOrder));
+}
+
+#[test]
+fn a_template_that_now_carries_an_instruction_is_refused_at_commit() {
+    for rm in [RmClass::Instruction, RmClass::Action] {
+        let found = refusals(
+            logistics(),
+            Committer::Service,
+            &entry(rm),
+            &approved(ActionClass::Logistics),
+        );
+        assert_eq!(
+            found,
+            [
+                CommitRefusal::OrderOrCare {
+                    output: "gt0002".to_owned(),
+                    rm
+                },
+                CommitRefusal::NotPermitted {
+                    output: "gt0002".to_owned(),
+                    class: ActionClass::Logistics
+                },
+            ],
+            "{rm:?}"
+        );
+    }
+}
+
+#[test]
+fn a_logistics_commit_fired_by_patient_data_is_not_committed_unattended() {
+    assert_eq!(
+        refusals(
+            Mode::Logistics {
+                trigger: Trigger::PatientData
+            },
+            Committer::Service,
+            &entry(RmClass::AdminEntry),
+            &approved(ActionClass::Logistics)
+        ),
+        [CommitRefusal::NotPermitted {
+            output: "gt0002".to_owned(),
+            class: ActionClass::Logistics
+        }]
+    );
+}
+
+#[test]
+fn an_authorised_score_commits_as_an_observation_or_evaluation_only() {
+    for rm in [RmClass::Observation, RmClass::Evaluation] {
+        assert_eq!(
+            refusals(
+                Mode::Score(authorised(A2bAction::Score)),
+                Committer::Service,
+                &entry(rm),
+                &approved(ActionClass::Score)
+            ),
+            Vec::<CommitRefusal>::new(),
+            "{rm:?}"
+        );
+    }
+    assert_eq!(
+        refusals(
+            Mode::Score(authorised(A2bAction::Score)),
+            Committer::Service,
+            &entry(RmClass::AdminEntry),
+            &approved(ActionClass::Score)
+        ),
+        [CommitRefusal::NotPermitted {
+            output: "gt0002".to_owned(),
+            class: ActionClass::Score
+        }]
+    );
+}
+
+#[test]
+fn a_worklist_priority_authorisation_commits_nothing_to_the_cdr() {
+    assert_eq!(
+        refusals(
+            Mode::Score(authorised(A2bAction::WorklistPriority)),
+            Committer::Service,
+            &entry(RmClass::Observation),
+            &approved(ActionClass::Score)
+        ),
+        [CommitRefusal::NotPermitted {
+            output: "gt0002".to_owned(),
+            class: ActionClass::Score
+        }]
+    );
+}
+
+#[test]
+fn every_class_but_logistics_and_score_is_refused_for_an_unattended_commit() {
+    for class in ActionClass::ALL
+        .into_iter()
+        .filter(|c| !c.is_denied() && !matches!(c, ActionClass::Logistics | ActionClass::Score))
+    {
+        for mode in [logistics(), Mode::Score(authorised(A2bAction::Score))] {
+            assert!(
+                !refusals(
+                    mode,
+                    Committer::Service,
+                    &entry(RmClass::Observation),
+                    &approved(class)
+                )
+                .is_empty(),
+                "{class}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_clinician_commits_an_instruction_in_one_action_under_their_identity() {
+    assert_eq!(
+        refusals(
+            Mode::Person {
+                triggered_by: "practitioner-test-1".to_owned()
+            },
+            Committer::Person("practitioner-test-1".to_owned()),
+            &entry(RmClass::Instruction),
+            &approved(ActionClass::Order)
+        ),
+        Vec::<CommitRefusal>::new()
+    );
+}
+
+#[test]
+fn a_person_triggered_commit_under_another_identity_is_refused() {
+    for committer in [
+        Committer::Person("practitioner-test-2".to_owned()),
+        Committer::Service,
+        Committer::Shared,
+    ] {
+        let found = refusals(
+            Mode::Person {
+                triggered_by: "practitioner-test-1".to_owned(),
+            },
+            committer.clone(),
+            &entry(RmClass::Observation),
+            &approved(ActionClass::ObservationNote),
+        );
+        assert_eq!(found, [CommitRefusal::ForeignIdentity], "{committer:?}");
+        assert_eq!(found[0].never(), Some(Never::ForeignIdentity));
+    }
+}
+
+#[test]
+fn an_unattended_commit_under_a_person_identity_is_refused() {
+    assert_eq!(
+        refusals(
+            logistics(),
+            Committer::Person("practitioner-test-1".to_owned()),
+            &entry(RmClass::AdminEntry),
+            &approved(ActionClass::Logistics)
+        ),
+        [CommitRefusal::ForeignIdentity]
+    );
+}
+
+#[test]
+fn a_change_to_a_human_authored_entry_is_refused() {
+    for change in [
+        Change::Amend {
+            human_authored: true,
+        },
+        Change::Delete {
+            human_authored: true,
+        },
+    ] {
+        let entries = entry(RmClass::Observation);
+        let approved = approved(ActionClass::Score);
+        let refused = check(&Commit {
+            mode: Mode::Score(authorised(A2bAction::Score)),
+            committer: Committer::Service,
+            change,
+            entries: &entries,
+            approved: &approved,
+        })
+        .unwrap_err();
+        assert_eq!(refused.refusals, [CommitRefusal::HumanEntryChanged]);
+        assert_eq!(refused.refusals[0].never(), Some(Never::HumanEntryChanged));
+    }
+}
+
+#[test]
+fn an_engine_authored_entry_may_be_amended() {
+    let entries = entry(RmClass::Observation);
+    let approved = approved(ActionClass::Score);
+    assert!(
+        check(&Commit {
+            mode: Mode::Score(authorised(A2bAction::Score)),
+            committer: Committer::Service,
+            change: Change::Amend {
+                human_authored: false
+            },
+            entries: &entries,
+            approved: &approved,
+        })
+        .is_ok()
+    );
+}

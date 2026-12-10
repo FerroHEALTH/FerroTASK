@@ -7,7 +7,7 @@
 
 use ferrohealth_openpgp_pq::signature::read_all;
 use ferrotask_store::journal::{
-    ClusterIdentity, JournalError, JournalSigner, append, enter_safe_mode,
+    ClusterIdentity, JournalError, JournalSigner as _, append, enter_safe_mode,
 };
 use ferrotask_store::store::Store;
 use serde_json::value::RawValue;
