@@ -1216,17 +1216,17 @@ names the state and the verb.
 |---|---|---|---|
 | planned | `enable` | available | the engine, when §6.2.3.2's availability holds, including the initial tasks at activation (§7.1.2) and the first task of every branch of a parallel group, choice groups included (§6.3.2, §6.7.1), except the branches a condition or decision group does not follow (§7.1.3, section 7.4) |
 | planned | `override` | available | a performer; records a `TASK_EVENT_RECORD` of the override (§6.2.3.2); refused on a closed task (section 7.5) and, as a branch choice, on a branch of an undecided choice group whose `override_type` accepts no override (section 7.4, Table B) |
-| planned | `not_needed` | cancelled | a performer, a `TASK_WAIT.next_state` fired by a human action (§6.9.4.3), or the engine on a branch a group decision leaves unchosen (§6.3.2, §7.1.3, section 7.4) or through a resume a human action fires (§7.2.4, section 7.8) |
-| planned | `cant_do` | abandoned | a performer, a `TASK_WAIT.next_state` fired by time or performer input (§6.9.4.3), a `TASK_WAIT` timeout or a `REMINDER` fired by time (§6.9.4.1, §6.9.4.2), a group's own timeout on the first tasks of its branches while it is undecided (§7.1.3, section 7.4), or the global timeout on a task whose live wait it unblocks, the first tasks of an undecided group included (section 7.5) |
+| planned | `not_needed` | cancelled | a performer, a `TASK_WAIT.next_state` fired by a human action (§6.9.4.3), a `REMINDER` fired by a human action whose handler names cancelled (§6.9.4.2), or the engine on a branch a group decision leaves unchosen (§6.3.2, §7.1.3, section 7.4) or through a resume a human action fires, on an intermediate with no `wait_spec` (§7.2.4) or on a task the resume leaves open on the path it departs (FerroTASK's own correction in the patched §4.6.3, section 7.8) |
+| planned | `cant_do` | abandoned | a performer, a `TASK_WAIT.next_state` of abandoned fired by time or performer input (§6.9.4.3), a `TASK_WAIT` timeout (§6.9.4.1), a `REMINDER` or other `TIMER_WAIT` handler naming abandoned, fired by time or by a human action (§6.9.3.2, §6.9.4.2), a group's own timeout on the first tasks of its branches while it is undecided (§7.1.3, section 7.4), or the global timeout on a task whose live wait it unblocks, the first tasks of an undecided group included (section 7.5) |
 | available | `commenced` | underway | a performer, or the engine on an automatic dispatch with `wait = True` (§6.9.5, section 7.6) |
 | available | `done` | completed | a performer, or the engine on an automatic dispatch with `wait = False` (§6.9.5, section 7.6) |
-| available | `not_needed` | cancelled | a performer, or the engine on a branch a group decision leaves unchosen (§6.3.2, §7.1.3, section 7.4) or through a resume a human action fires (§7.2.4, section 7.8) |
-| available | `cant_complete` | abandoned | a performer, a `REMINDER` fired by time (§6.9.4.2), a group's own timeout or the global timeout on the first tasks of an undecided `ADHOC_GROUP`, whose wait for a choice it breaks (§7.1.3, sections 7.4 and 7.5), or the engine on a dispatch withheld because its wait would begin at or after the global due instant (section 7.5) |
+| available | `not_needed` | cancelled | a performer, a `REMINDER` fired by a human action whose handler names cancelled (§6.9.4.2), or the engine on a branch a group decision leaves unchosen (§6.3.2, §7.1.3, section 7.4) or through a resume a human action fires, on an intermediate with no `wait_spec` (§7.2.4) or on a task the resume leaves open on the path it departs (FerroTASK's own correction in the patched §4.6.3, section 7.8) |
+| available | `cant_complete` | abandoned | a performer, a `REMINDER` or other `TIMER_WAIT` handler naming abandoned, fired by time or by a human action (§6.9.3.2, §6.9.4.2), a group's own timeout or the global timeout on the first tasks of an undecided `ADHOC_GROUP`, whose wait for a choice it breaks (§7.1.3, sections 7.4 and 7.5), or the engine on a dispatch withheld because its wait would begin at or after the global due instant (section 7.5) |
 | underway | `suspend` | suspended | a performer, a callback, or a timeout whose handler names suspended (§6.9.5.1) |
 | suspended | `resume` | underway | a performer, or a callback (§6.9.5.1) |
 | suspended | `cant_complete` | abandoned | a performer, a callback, or a timeout, the global timeout included on a blocking dispatchable task that waits for its callback (§6.9.5.1, section 7.5) |
 | underway | `finished` | completed | a performer, or a callback (§6.9.5.1) |
-| underway | `not_needed` | cancelled | a performer, or the engine through a resume a human action fires (§7.2.4, section 7.8) |
+| underway | `not_needed` | cancelled | a performer, or the engine through a resume a human action fires, on an intermediate with no `wait_spec` (§7.2.4) or on a task the resume leaves open on the path it departs (FerroTASK's own correction in the patched §4.6.3, section 7.8) |
 | underway | `cant_complete` | abandoned | a performer, a callback, or a timeout, the global timeout included on a blocking dispatchable task that waits for its callback (§6.9.5.1, section 7.5) |
 | cancelled | `retry` | available | the engine, only through a resume, on any trigger, as a new execution of the task: at a resume location earlier on the current path and on its re-run, or at a resume location on a branch the choice of another branch cancelled and on the tasks of that branch control flow reaches after it (§7.2.4, section 7.8) |
 | completed | `redo` | available | the engine, only through a resume, on any trigger, as a new execution of the task: at a resume location earlier on the current path and on its re-run, or at a resume location on a branch the choice of another branch cancelled (§7.2.4, section 7.8) |
@@ -1273,17 +1273,26 @@ logic is a performer commencing any Task of a branch through
 `_commenced_` or `_done_`, or a resume to a location on a branch, when
 that comes first, every Task of each remaining branch not yet in a
 terminal state is transitioned to `cancelled`, effectively cancelling the
-non-chosen branches (sections 6.3.2, 6.7.1, 7.1.3 and 7.2.4); and a
-resume, including one that the `_resume_action_` of an Event Action fired
-by a timer causes, cancels each Task it leaves open on the path it
-departs and each intermediate Task with no `_wait_spec_` on its way to a
-resume location ahead or on an alternate path, and puts the Task or Group
-at a resume location earlier on the current path, or on a branch that the
-choice of another branch has cancelled, back into the `available` state
-through `_retry_` from `cancelled` or `_redo_` from `completed` (section
-7.2.4)". Each exception
-rests on the sections it cites, so the list is the whole set of moves the
-text gives the execution engine or the system itself.
+non-chosen branches (sections 6.3.2, 6.7.1, 7.1.3 and 7.2.4); a resume
+that a performer's action fires cancels each Task it leaves open on the
+path it departs, and each intermediate Task with no `_wait_spec_` on its
+way to a resume location ahead or on an alternate path, which section
+7.2.4 says may be automatically cancelled; a resume that any other input
+fires, a timer included, cancels no Task, has no intermediate Task with
+no `_wait_spec_` on its way, and holds, offering each Task it leaves open
+to its performer, until a performer has brought each of them to a
+terminal state; and a resume on any input, including one that the
+`_resume_action_` of an Event Action fired by a timer causes, puts the
+Task or Group at a resume location earlier on the current path, or on a
+branch that the choice of another branch has cancelled, back into the
+`available` state through `_retry_` from `cancelled` or `_redo_` from
+`completed` (section 7.2.4)". Each exception rests on the sections it
+cites, so the list is the whole set of moves the text gives the execution
+engine or the system itself. One exception cites none: §7.2.4 says
+nothing of the path a resume leaves, so the cancellation of the Tasks a
+resume leaves open on the path it departs, only when a performer's action
+fires the resume, and the hold of a resume on other input are
+FerroTASK's own correction (section 7.8).
 
 FerroTASK takes exactly those moves as the engine's, each a row of the
 table above, and no other. Where the text leaves a move's scope open, the
@@ -1308,7 +1317,8 @@ bullet says how far FerroTASK takes it and labels that as its own design:
   its due instant included, a withheld dispatch's task among them (section
   7.5).
 - **A `REMINDER` or other `TIMER_WAIT` handler's next state**, which the
-  load check below limits to abandoned when time fires it.
+  load check below limits to abandoned when time fires it, and to
+  cancelled or abandoned when a human action fires a `REMINDER`.
 - **The XOR cancellation**: `not_needed` on the branches a group decision
   leaves unchosen in a parallel group with XOR logic, a choice group
   included (§6.3.2, §6.7.1). It is part of the decision, made in the
@@ -1319,12 +1329,17 @@ bullet says how far FerroTASK takes it and labels that as its own design:
   cancellation deciding nothing, and the whole branch as the
   cancellation's scope are FerroTASK's own design within §6.3.2 and
   §7.1.3.
-- **The moves of a resume** (section 7.8): `not_needed` on each task left
-  open on the path the resume departs and on each intermediate task with
-  no `wait_spec`, from planned, available or underway, only on a resume a
-  human action fires, and `retry` or `redo` at a resume location earlier
-  on the current path or on a branch the choice of another branch
-  cancelled, on any trigger, a timer included (§7.2.4). On the re-run that
+- **The moves of a resume** (section 7.8): `not_needed`, from planned,
+  available or underway, only on a resume a human action fires, on each
+  intermediate task with no `wait_spec` ("may be automatically
+  cancelled", §7.2.4) and on each task left open on the path the resume
+  departs (FerroTASK's own correction: §7.2.4 says nothing of that path);
+  a resume on non-human input cancels nothing and holds, with a worklist
+  item, until a performer acts; and `retry` or `redo` at a resume
+  location earlier on the current path or on a branch the choice of
+  another branch cancelled, on any trigger, a timer included (§7.2.4). A
+  resume onto a branch of a group with XOR logic that patient data fires
+  is a proposal (section 7.8). On the re-run that
   follows a current-path resume, the engine also takes `retry` or `redo`
   on each finished task control flow reaches again, each a new execution
   of the task that replaces the first, and after an alternate-path
@@ -1435,8 +1450,12 @@ only cancelled or abandoned, the states Figure 13 reaches from planned. A
 Figure 13 reaches from underway or suspended, as the §6.9.5.1 table says
 ("Only target states reachable from underway can be used"). Any other value,
 for example planned to underway, refuses the artefact at load with the
-element's path. For a non-blocking task (§6.9.5.2) the next state applies to
-the enclosing group and may name only cancelled or abandoned. Two handlers
+element's path. For a non-blocking task (§6.9.5.2) the next state of a
+callback or timeout applies "_with respect to the Task Group enclosing the
+current point of execution_, which may be the top-level Group of the Task
+Plan", and may name only cancelled or abandoned. Neither a callback nor a
+timer is a human action, so the never-list below leaves only abandoned,
+"the whole Plan abandoned (`abandon`)" (Table A row 19). Two handlers
 fire while the task may still be planned, so the same planned rule holds for
 them. One is the action of a `TASK_WAIT` timeout, which fires before the
 task is available. The other is the action of a `REMINDER` (§6.9.4.2),
@@ -1475,7 +1494,9 @@ therefore refuses at load:
   abandons its task plan (§4.6.3) and so removes tasks on a patient value.
   A timer or timeout may still abandon;
 - a `resume_action` that can cancel a task on an event action that no
-  human action fires (section 7.8, never-list item 7).
+  human action fires (section 7.8, never-list item 7). A `resume_action`
+  that patient data can fire onto a branch of a group with XOR logic
+  loads as a proposal (section 7.8).
 
 These checks are FerroTASK's own design, grounded in owner decision 9 and
 §4.6.3.
@@ -1491,8 +1512,11 @@ performed, and causes nothing to be committed to the EHR". FerroTASK
 accepts it on any dispatchable task and records the completion in the TP
 history only. A performer's commit is made only inside that performer's own
 request (section 9.4), and the automation policy still applies at commit
-(section 10.3). A later callback is processed against the enclosing group
-as §6.9.5.2 says.
+(section 10.3). A later callback or timeout is processed "_with respect
+to the Task Group enclosing the current point of execution_, which may be
+the top-level Group of the Task Plan" (§6.9.5.2): its expectation is an
+arm of the task plan's scope (section 7.5), and a next state it names
+abandons the task plan (Table A row 19).
 
 ### 7.4 Groups and aggregate state
 
@@ -1542,30 +1566,49 @@ as §6.9.5.2 says.
     justification recorded (§6.7.1: "a justification may be provided at
     execution-time for having overridden or made a particular adhoc
     choice");
-  - a resume to a location on one of its branches (section 7.8).
+  - a resume to a location on one of its branches, "or a resume to a
+    location on a branch, when that comes first" (patched §4.6.3), on an
+    undecided group and on a decided group the resume enters again
+    (section 7.8).
 
   A decision fired by patient data is a proposal (section 10.1): a
-  condition or decision group whose conditions read patient data, or an
+  condition or decision group whose conditions read patient data, an
   `EVENT_GROUP` branch event that is a `STATE_TRIGGER` or `EVENT_VARIABLE`
-  on patient data, posts the branch to the principal performer, and the
-  group is decided when a performer confirms one, a human action. A
+  on patient data, or a resume onto one of its branches whose
+  `resume_action` such an event fires, posts the branch to the principal
+  performer, and the group is decided when a performer confirms one, a
+  human action (never-list item 7). The load check of section 7.8
+  classifies every such resume as a proposal. A
   choice group whose `override_type` allows override posts its evaluated
   branch, or the branch of its first event, the same way, and the
   performer confirms it or chooses another, giving the reason where the
-  value is `allowed_with_reason`. Until then the group is undecided and a
-  further branch event posts its branch beside the first. Every decision,
+  value is `allowed_with_reason`; a resume onto one of its branches that
+  no human action fires is posted the same way. Until then the group is
+  undecided and a further branch event posts its branch beside the first.
+  Every decision,
   and every commencement of a task on a branch of an undecided group with
   XOR logic, writes the group's scope row with its row version compared
   (section 8.2) in the transaction that would commence the task. Of two
   concurrent decisions exactly one commits, and the other is refused with
   a conflict before its task commences; a losing event is recorded with
-  no effect. A group that a timeout unblocks before it is decided, its own
-  `timeout` (a `TIMER_WAIT`, "Timeout handler to use if `CHOICE_GROUP`
+  no effect. A timeout that unblocks a group before it is decided, its
+  own `timeout` (a `TIMER_WAIT`, "Timeout handler to use if `CHOICE_GROUP`
   blocks unexpectedly", PROC `CHOICE_GROUP`) or the global timeout
-  (section 7.5), is decided with no branch chosen: the first task of each
-  branch not yet terminal takes the timeout transition of section 7.3,
-  which a timer may only take to abandoned, and the plan's outcome follows
-  by aggregation. A branch's own `TASK_WAIT` timeout decides nothing: it
+  (section 7.5), decides nothing: the text gives a timeout no branch, and
+  the group's own one is set "to force processing if none of the
+  specified events occurs" (§7.1.3). The group is a Plan Item the timeout
+  unblocks, which the patched §4.6.3 transitions "to the state that the
+  `_success_action_` of the timeout names in
+  `EVENT_ACTION._receiver_thread_next_state_`, and otherwise to the
+  `abandoned` state". A group's state is derived from its members
+  (§7.3.1), so the first task not yet terminal of each branch takes the
+  timeout transition of section 7.3, which a timer may only take to
+  abandoned: `cant_do` from planned and `cant_complete` from available.
+  That abandons the task plan (§7.3.1), whose end leaves the group
+  undecided (Table A rows 3 and 9). The text is silent on what a group
+  timeout decides, so deciding nothing, and moving the group through its
+  first tasks, are FerroTASK's own design. A branch's own `TASK_WAIT`
+  timeout decides nothing either: it
   is no branch event ("The `TIMER_WAIT` generates a timer event if no
   other event is received", §6.9.4.1). Its task takes `cant_do`, which
   abandons the task plan (§7.3.1), and the task plan's end leaves the
@@ -1623,21 +1666,22 @@ labelled; §16 tests each row.
 
 **Table B: group decisions**
 
-| Group | First branch event | Commencing any task of a branch | An override, then commencement | Cancelling a first task | Evaluation | A performer's choice where `override_type` allows override | Branch timeouts | The global timeout | Two branches race |
-|---|---|---|---|---|---|---|---|---|---|
-| `EVENT_GROUP` | decides for its branch, "processed by waiting for one of the events on the branches to occur" (§7.1.3; patched §4.6.3); on patient data a proposal decided on the performer's confirmation (section 10.1); where `override_type` allows override, a proposal (column 7) | decides for its branch (patched §4.6.3); before the first event a task is available only through an override (next column) | accepted only where `override_type` is `allowed`, or `allowed_with_reason` with the reason, and the commencement decides (patched §4.6.3, §6.7.1); refused where it is `prohibited` or unset, as an override of the branch choice (PROC `OVERRIDE_TYPE`, #112; unset read as `prohibited`, own design) | decides nothing; the task's wait and timeout leave scope with its execution, and the branch holds until the group is decided for it (own design within §6.3.2) | none: the group has no condition | "runtime processing must enter a wait state" (PROC `CHOICE_GROUP.override_type`): the first event proposes its branch, and the performer's confirmation or choice of another branch, with the reason for `allowed_with_reason`, decides (patched §4.6.3, §6.7.1) | decide nothing: a `TASK_WAIT` timeout is no branch event (§6.9.4.1); its task takes `cant_do`, the only state time may give, which abandons the task plan (§7.3.1; Table A rows 3 and 9); after the decision a timeout on an unchosen branch reaches a disarmed arm and does nothing (section 7.5) | undecided: decided with no branch chosen, "a global timeout will break the wait state" (§7.1.3), the first task not yet terminal of each branch taking `cant_do` (patched §4.6.3); decided: its scope has ended, nothing | the decision writes the group's scope row with its row version compared (section 8.2): one of two events, an event and a commencement, or two commencements commits; a losing event is recorded with no effect and a losing performer is refused before the task commences (own design) |
-| `ADHOC_GROUP` | decides nothing: the group waits for user input (§7.1.3); an event that exits a first task's own wait makes that task available | decides for its branch, "for any Task Group with XOR logic is a performer commencing any Task of a branch through `_commenced_` or `_done_`" (patched §4.6.3); a held automatic dispatch is commenced by the performer's choice of its branch (section 11.1) | decides for its branch; the choice is the performer's by definition (§6.7.1 "ad hoc"), so no `override_type` applies | decides nothing; the branch holds until the group is decided for it (own design within §6.3.2) | none: no criteria are defined (§6.7.1) | no effect: nothing is evaluated, and the choice is already the performer's (own design) | a first task's `TASK_WAIT` timeout, or a `REMINDER` fired by time, abandons it and decides nothing; the task plan is abandoned (§7.3.1; Table A rows 3 and 9) | undecided: its "implicit wait state" is broken (§7.1.3), the first task not yet terminal of each branch taking `cant_do` or `cant_complete`, and a held automatic dispatch is never sent; decided: nothing | as `EVENT_GROUP`: serialised on the group's scope row, the loser refused before it commences |
-| `xor_one_path` | decides nothing: the group has no branch events; an event that exits a first task's own wait makes that task available | decides for its branch, "as soon as one branch is chosen by a performer transitioning a Task from the `available` state" (§6.3.2), read as `commenced` or `done` (own design) | decides for its branch, as in an `ADHOC_GROUP` | decides nothing; the branch holds until the group is decided for it (own design within §6.3.2) | none | none: `override_type` is an attribute of `CHOICE_GROUP` only | as `ADHOC_GROUP` | the text gives it no wait state, so an undecided group's available first tasks stay; a reached first task behind an armed `TASK_WAIT` takes `cant_do` (section 7.5) | as `ADHOC_GROUP` |
-| `CONDITION_GROUP` | decides nothing: "there is no wait state involved" (§7.1.3) | before the decision no task of the group is available, so a commencement needs an override first (next column); after it, ordinary control flow on the chosen branch | on the evaluated branch while the decision is pending, decides it as the performer's confirmation; on another branch, decides only where `override_type` allows override, with the reason for `allowed_with_reason`, and is refused otherwise (PROC `OVERRIDE_TYPE`, #112) | decides nothing; on a pending decision the branch holds until the group is decided for it (own design within §6.3.2) | decides at once on workflow facts with `override_type` `prohibited` or unset, "in-order processing, with the first matching path followed" (§7.1.3), the other branches cancelled (patched §4.6.3); on patient data a proposal decided on the performer's confirmation (section 10.1, never-list item 7) | a wait state (PROC `CHOICE_GROUP.override_type`): the evaluated branch is proposed, and the performer's confirmation or choice of another branch decides, its reason recorded (§6.7.1) | none before the decision: no branch is reached, so no branch wait is armed; after it, as for any task on the chosen branch | a pending decision is decided with no branch chosen, the first task of each branch taking `cant_do` (section 7.5); decided: nothing | as `EVENT_GROUP` |
-| `DECISION_GROUP` | as `CONDITION_GROUP` | as `CONDITION_GROUP` | as `CONDITION_GROUP` | as `CONDITION_GROUP` | as `CONDITION_GROUP`, finding "the first branch whose `_value_constraint_` (a value range) contains the value" (§7.1.3) | as `CONDITION_GROUP` | as `CONDITION_GROUP` | as `CONDITION_GROUP` | as `CONDITION_GROUP` |
-| `or_first_completed` | no decision: "One or more branches may be commenced" (§6.3.2) | decides nothing; the other branches stay available | decides nothing | decides nothing; control flow goes on in its branch (§6.2.3.2, §4.6.4) | none | none: not a `CHOICE_GROUP` | abandons the task and its task plan (§7.3.1), and the OR-join gives the group abandoned (§7.3.2) | abandons its live waits (section 7.5); no group decision | the first branch to finish finishes the group, "treat _any_ finishing branch (`abandoned` or `completed`) as finishing the group" (§7.3.2): branch completions write the group's scope row with its row version compared, the first commits, and Table A row 5 closes the other branches; a later completion is recorded on its closed task (own design) |
-| parallel (`and_all_paths`, `or_all_started`) | no decision: "All branches are followed" (`and_all_paths`), "One or more branches may be commence[d]" (`or_all_started`; §6.3.2) | decides nothing; in an `or_all_started` group the branch becomes one the group waits for ("complete when all branches commenced have completed", §6.3.2) | decides nothing, as the previous column | decides nothing; control flow goes on in its branch (§6.2.3.2, §4.6.4) | none | none: not a `CHOICE_GROUP` | abandons the task and its task plan (§7.3.1) | abandons its live waits (section 7.5) | nothing to decide; each transition serialises on its task row (section 8.2), and an `or_all_started` group's completion is evaluated at each branch completion (Table A row 6) |
+| Group | First branch event | Commencing any task of a branch | An override, then commencement | Cancelling a first task | Evaluation | A performer's choice where `override_type` allows override | A resume onto a branch | The choice group's own `timeout` | Branch timeouts | The global timeout | Two branches race |
+|---|---|---|---|---|---|---| --- | --- |---|---|---|
+| `EVENT_GROUP` | decides for its branch, "processed by waiting for one of the events on the branches to occur" (§7.1.3; patched §4.6.3); on patient data a proposal decided on the performer's confirmation (section 10.1); where `override_type` allows override, a proposal (column 7) | decides for its branch (patched §4.6.3); before the first event a task is available only through an override (next column) | accepted only where `override_type` is `allowed`, or `allowed_with_reason` with the reason, and the commencement decides (patched §4.6.3, §6.7.1); refused where it is `prohibited` or unset, as an override of the branch choice (PROC `OVERRIDE_TYPE`, #112; unset read as `prohibited`, own design) | decides nothing; the task's wait and timeout leave scope with its execution, and the branch holds until the group is decided for it (own design within §6.3.2) | none: the group has no condition | "runtime processing must enter a wait state" (PROC `CHOICE_GROUP.override_type`): the first event proposes its branch, and the performer's confirmation or choice of another branch, with the reason for `allowed_with_reason`, decides (patched §4.6.3, §6.7.1) | undecided: decides for its branch, "or a resume to a location on a branch, when that comes first" (patched §4.6.3), on a human action and on other workflow input such as a timer; a resume whose `resume_action` patient data fires (a `STATE_TRIGGER` or `EVENT_VARIABLE` on a CDR-populated variable) is a proposal, and the group is decided only when a performer confirms it (section 10.1, never-list item 7; classified at load, section 7.8); where `override_type` allows override, a resume no human action fires is a proposal as in column 7; decided: the resume enters the group again as a new group scope and decides it by the same rules once nothing it departs is open (Table A row 15; own design within §7.2.4) | undecided: decides nothing; the group is a Plan Item the timeout unblocks, which goes "to the state that the `_success_action_` of the timeout names in `EVENT_ACTION._receiver_thread_next_state_`, and otherwise to the `abandoned` state" (patched §4.6.3), and time may give only abandoned: the first task not yet terminal of each branch takes `cant_do`, the task plan is abandoned (§7.3.1) and its end leaves the group undecided (Table A rows 3 and 9; the text is silent on a decision, so deciding nothing is own design); decided: the timeout left scope with the group at the decision (Table A row 4), nothing | decide nothing: a `TASK_WAIT` timeout is no branch event (§6.9.4.1); its task takes `cant_do`, the only state time may give, which abandons the task plan (§7.3.1; Table A rows 3 and 9); after the decision a timeout on an unchosen branch reaches a disarmed arm and does nothing (section 7.5) | undecided: decides nothing, as the group's own `timeout`: "a global timeout will break the wait state" (§7.1.3), the first task not yet terminal of each branch taking `cant_do` (patched §4.6.3); decided: its scope has ended, nothing | the decision writes the group's scope row with its row version compared (section 8.2): one of two events, an event and a commencement, or two commencements commits; a losing event is recorded with no effect and a losing performer is refused before the task commences (own design) |
+| `ADHOC_GROUP` | decides nothing: the group waits for user input (§7.1.3); an event that exits a first task's own wait makes that task available | decides for its branch, "for any Task Group with XOR logic is a performer commencing any Task of a branch through `_commenced_` or `_done_`" (patched §4.6.3); a held automatic dispatch is commenced by the performer's choice of its branch (section 11.1) | decides for its branch; the choice is the performer's by definition (§6.7.1 "ad hoc"), so no `override_type` applies | decides nothing; the branch holds until the group is decided for it (own design within §6.3.2) | none: no criteria are defined (§6.7.1) | no effect: nothing is evaluated, and the choice is already the performer's (own design) | as `EVENT_GROUP`: undecided, decides for its branch (patched §4.6.3), a proposal when patient data fires it (never-list item 7); decided, enters the group again (Table A row 15); `override_type` has no effect (column 7) | as `EVENT_GROUP`: decides nothing; the timeout "can be used to defined actions if no user input supplied" (§7.1.3), and the first task not yet terminal of each branch takes `cant_do` from planned or `cant_complete` from available (patched §4.6.3), a held automatic dispatch never sent; decided: nothing | a first task's `TASK_WAIT` timeout, or a `REMINDER` fired by time, abandons it and decides nothing; the task plan is abandoned (§7.3.1; Table A rows 3 and 9) | undecided: its "implicit wait state" is broken (§7.1.3), the first task not yet terminal of each branch taking `cant_do` or `cant_complete`, and a held automatic dispatch is never sent; decided: nothing | as `EVENT_GROUP`: serialised on the group's scope row, the loser refused before it commences |
+| `xor_one_path` | decides nothing: the group has no branch events; an event that exits a first task's own wait makes that task available | decides for its branch, "as soon as one branch is chosen by a performer transitioning a Task from the `available` state" (§6.3.2), read as `commenced` or `done` (own design) | decides for its branch, as in an `ADHOC_GROUP` | decides nothing; the branch holds until the group is decided for it (own design within §6.3.2) | none | none: `override_type` is an attribute of `CHOICE_GROUP` only | as `ADHOC_GROUP` | none: `timeout` is an attribute of `CHOICE_GROUP` only (PROC `CHOICE_GROUP`) | as `ADHOC_GROUP` | the text gives it no wait state, so an undecided group's available first tasks stay; a reached first task behind an armed `TASK_WAIT` takes `cant_do` (section 7.5) | as `ADHOC_GROUP` |
+| `CONDITION_GROUP` | decides nothing: "there is no wait state involved" (§7.1.3) | before the decision no task of the group is available, so a commencement needs an override first (next column); after it, ordinary control flow on the chosen branch | on the evaluated branch while the decision is pending, decides it as the performer's confirmation; on another branch, decides only where `override_type` allows override, with the reason for `allowed_with_reason`, and is refused otherwise (PROC `OVERRIDE_TYPE`, #112) | decides nothing; on a pending decision the branch holds until the group is decided for it (own design within §6.3.2) | decides at once on workflow facts with `override_type` `prohibited` or unset, "in-order processing, with the first matching path followed" (§7.1.3), the other branches cancelled (patched §4.6.3); on patient data a proposal decided on the performer's confirmation (section 10.1, never-list item 7) | a wait state (PROC `CHOICE_GROUP.override_type`): the evaluated branch is proposed, and the performer's confirmation or choice of another branch decides, its reason recorded (§6.7.1) | on a pending decision (a patient-data proposal or an `override_type` wait): decides for its branch in place of the evaluation (patched §4.6.3), a proposal when patient data fires it (never-list item 7, section 7.8), and, where `override_type` allows override, when no human action fires it (column 7); a forward resume that reaches the group before its evaluation passes it as an intermediate, traversed only "if the relevant conditions and/or events are known to be true" (§7.2.4, section 7.8); decided: as `EVENT_GROUP` | armed only while a decision is pending, since an evaluation on workflow facts decides at arrival and the timeout leaves scope with the group (Table A row 4): decides nothing, the first task of each branch, still planned, taking `cant_do` (patched §4.6.3), and the task plan's end leaving the group undecided (as `EVENT_GROUP`, own design) | none before the decision: no branch is reached, so no branch wait is armed; after it, as for any task on the chosen branch | a pending decision decides nothing, as the group's own `timeout`: the first task of each branch taking `cant_do` (section 7.5); decided: nothing | as `EVENT_GROUP` |
+| `DECISION_GROUP` | as `CONDITION_GROUP` | as `CONDITION_GROUP` | as `CONDITION_GROUP` | as `CONDITION_GROUP` | as `CONDITION_GROUP`, finding "the first branch whose `_value_constraint_` (a value range) contains the value" (§7.1.3) | as `CONDITION_GROUP` | as `CONDITION_GROUP` | as `CONDITION_GROUP` | as `CONDITION_GROUP` | as `CONDITION_GROUP` | as `CONDITION_GROUP` |
+| `or_first_completed` | no decision: "One or more branches may be commenced" (§6.3.2) | decides nothing; the other branches stay available | decides nothing | decides nothing; control flow goes on in its branch (§6.2.3.2, §4.6.4) | none | none: not a `CHOICE_GROUP` | no decision: every branch is on the execution path, so a resume there is a current-path or forward resume (section 7.8), which decides nothing | none: not a `CHOICE_GROUP` | abandons the task and its task plan (§7.3.1), and the OR-join gives the group abandoned (§7.3.2) | abandons its live waits (section 7.5); no group decision | the first branch to finish finishes the group, "treat _any_ finishing branch (`abandoned` or `completed`) as finishing the group" (§7.3.2): branch completions write the group's scope row with its row version compared, the first commits, and Table A row 5 closes the other branches; a later completion is recorded on its closed task (own design) |
+| parallel (`and_all_paths`, `or_all_started`) | no decision: "All branches are followed" (`and_all_paths`), "One or more branches may be commence[d]" (`or_all_started`; §6.3.2) | decides nothing; in an `or_all_started` group the branch becomes one the group waits for ("complete when all branches commenced have completed", §6.3.2) | decides nothing, as the previous column | decides nothing; control flow goes on in its branch (§6.2.3.2, §4.6.4) | none | none: not a `CHOICE_GROUP` | no decision, as `or_first_completed` | none: not a `CHOICE_GROUP` | abandons the task and its task plan (§7.3.1) | abandons its live waits (section 7.5) | nothing to decide; each transition serialises on its task row (section 8.2), and an `or_all_started` group's completion is evaluated at each branch completion (Table A row 6) |
 
-The decision moments, the patient-data proposal, the performer's choice
-under `override_type`, the reading of "commencing", the hold on a branch
-whose task a performer cancelled, the whole-branch scope and the hold on
-automatic dispatch are FerroTASK's own design within §6.3.2, §6.7.1 and
-§7.1.3; the cancellation itself is one of the engine's own moves the
+The decision moments, the patient-data proposal, a resume onto a branch
+as a proposal when patient data fires it, the performer's choice under
+`override_type`, the reading of "commencing", the hold on a branch whose
+task a performer cancelled, a group timeout deciding nothing, the
+whole-branch scope and the hold on automatic dispatch are FerroTASK's own
+design within §6.3.2, §6.7.1, §7.1.3 and §7.2.4; the cancellation itself is one of the engine's own moves the
 patched §4.6.3 names (section 7.3).
 
 - **`TASK_GROUP.execution_rules`** (§6.3) is a list of `EXECUTION_RULE`,
@@ -1717,7 +1761,7 @@ Each kind of arm belongs to the scope this table gives:
 | a group's own `TASK_WAIT` and a choice group's own `timeout` | the group |
 | a task's `REMINDER`s and other `TIMER_WAIT`s | the task's execution |
 | the callback expectation and the callback timeout of a `wait = True` dispatch | the task's execution |
-| the callback of a `wait = False` dispatch | the scope enclosing the task, since §6.9.5.2 processes it against the enclosing group |
+| the callback expectation and the callback timeout of a `wait = False` dispatch | the task plan holding the task: patched §6.9.5.2 processes their next state "_with respect to the Task Group enclosing the current point of execution_, which may be the top-level Group of the Task Plan", so the arm stays armed while the task plan has a current point of execution, whichever group encloses it, and its effect falls on that group when it fires (Table A row 19) |
 | the work item a `wait = True` `HAND_OFF` posts, and the linked task plan, a scope inside the execution once a performer claims the item | the hand-off's execution |
 | the work item a `wait = False` `HAND_OFF` posts, and its linked task plan | the work plan: the dispatch completes the hand-off and passes the work on as a context fork (§6.5, §6.9.5) |
 | the worklist item of an available task, which a performer claims | the task's execution |
@@ -1773,24 +1817,25 @@ FerroTASK's own design; "left" and "closed" are the two rules above, and
 
 | # | Exit | Inner scopes | planned | available | underway | suspended | Arms | Claimable work items | In-flight external dispatch |
 |---|---|---|---|---|---|---|---|---|---|
-| 1 | a task completes: `done`, `finished`, a `wait = False` completion, a callback | its execution is left, with a `wait = True` hand-off's linked task plan if one still runs (row 16) | not affected; control flow goes on (§6.2.3.2) | not affected | not affected | not affected | its execution's: `REMINDER`s, `TIMER_WAIT`s, the callback expectation and timeout, its proposals and held calls; a `wait = False` callback stays armed in the enclosing scope (§6.9.5.2) | its own item withdrawn, and a `wait = True` hand-off's unclaimed item | a callback completes it; a performer's `finished` before the callback disarms the expectation, and a later callback "is recorded and changes nothing" (section 7.3, a task in a terminal state) |
-| 2 | a task is cancelled: a performer's `not_needed`, a human-fired `TASK_WAIT.next_state`, the XOR cancellation (row 4), a human-fired resume (rows 13 to 15) | as row 1 | not affected; a cancelled predecessor lets control flow go on (§6.2.3.2), except in an undecided group with XOR logic, where the branch holds (Table B) | not affected | not affected | not affected | as row 1 | as row 1 | an underway task's expectation is disarmed, with a notice that the order is still out; FerroTASK sends no cancel (never-list item 8) |
-| 3 | a task is abandoned: a performer's `cant_do` or `cant_complete`, a timeout, a `REMINDER` fired by time, a group's own timeout, the global timeout, a withheld dispatch, a callback | as row 1, then "the effect is to cause the current run of the enclosing Task Plan to be `abandoned`" (§7.3.1): row 9 | row 9 | row 9 | row 9 | row 9 | as row 1, then row 9 | as row 1, then row 9 | a timeout's abandonment leaves the order out, with a notice; then row 9 |
+| 1 | a task completes: `done`, `finished`, a `wait = False` completion, a callback | its execution is left, with a `wait = True` hand-off's linked task plan if one still runs (row 16) | not affected; control flow goes on (§6.2.3.2) | not affected | not affected | not affected | its execution's: `REMINDER`s, `TIMER_WAIT`s, the callback expectation and timeout, its proposals and held calls; a `wait = False` callback stays armed in the task plan's scope (§6.9.5.2, row 19) | its own item withdrawn, and a `wait = True` hand-off's unclaimed item | a callback completes it; a performer's `finished` before the callback disarms the expectation, and a later callback "is recorded and changes nothing" (section 7.3, a task in a terminal state) |
+| 2 | a task is cancelled: a performer's `not_needed`, a human-fired `TASK_WAIT.next_state`, a human-fired `REMINDER` whose handler names cancelled (§6.9.4.2), the XOR cancellation (row 4), a human-fired resume (rows 13 to 15) | as row 1 | not affected; a cancelled predecessor lets control flow go on (§6.2.3.2), except in an undecided group with XOR logic, where the branch holds (Table B) | not affected | not affected | not affected | as row 1 | as row 1 | an underway task's expectation is disarmed, with a notice that the order is still out; FerroTASK sends no cancel (never-list item 8) |
+| 3 | a task is abandoned: a performer's `cant_do` or `cant_complete`, a `TASK_WAIT.next_state` of abandoned (§6.9.4.3), a timeout, a `REMINDER` or other `TIMER_WAIT` handler naming abandoned, fired by time or by a human action (§6.9.3.2, §6.9.4.2), a group's own timeout, the global timeout, a withheld dispatch, a callback | as row 1, then "the effect is to cause the current run of the enclosing Task Plan to be `abandoned`" (§7.3.1): row 9 | row 9 | row 9 | row 9 | row 9 | as row 1, then row 9 | as row 1, then row 9 | a timeout's abandonment leaves the order out, with a notice; then row 9 |
 | 4 | a group with XOR logic is decided (Table B) | every unchosen branch is left, and the group's own scope, since it is "equivalent to a sequential Group, once a branch is chosen" (§6.3.2); the chosen branch runs on in the enclosing scope | cancelled through `not_needed`, the XOR cancellation: "every Task of each remaining branch not yet in a terminal state is transitioned to `cancelled`" (patched §4.6.3) | cancelled the same way; no performer commenced it, since a commencement is itself the decision (Table B) | none on an unchosen branch: the first commencement of any task decides and a concurrent one is refused before it commences (Table B); a re-entering resume decides only once nothing it departs is open (row 15) | none, as underway | every arm of the unchosen branches and the group's own: their `TASK_WAIT`s and timeouts, the `CHOICE_GROUP.timeout`, their subscriptions, and the proposals of other branches, withdrawn | the unchosen branches' items withdrawn, a held automatic dispatch's included | none on an unchosen branch: no automatic dispatch before the decision (section 7.4), and a performer's dispatch is a commencement |
 | 5 | an `or_first_completed` group completes: its first branch completes | the group's scope and every other branch are left: "as soon as one branch in the Group completes, the Group is considered `completed`, and no more Tasks from other branches are available to perform" (patched §6.3.2) | closed, never enabled | closed, no longer offered ("no more Tasks ... are available to perform") | closed, with a notice; never cancelled (never-list item 7) | closed, with a notice | every arm of the other branches | withdrawn | the expectation is disarmed, with a notice that the order is still out; a later callback is recorded and changes nothing |
 | 6 | an `or_all_started` group completes: every commenced branch has completed, "equivalent to an AND consisting of all commenced branches" (§6.3.2) | the group's scope and every branch no performer or automatic dispatch commenced are left | closed, never enabled (own design: the text is silent on the branches not commenced) | closed: the first tasks of branches never commenced | none: a branch holding one is commenced, so the group is not complete | none, as underway | every arm of the branches not commenced | withdrawn | none: a dispatch commences its branch |
-| 7 | a sequential or `and_all_paths` group, or a branch, ends | its scopes are left | none open: "a Task Group at runtime is in a terminal state only if all recursively contained Tasks and/or other Task Groups are in terminal states" (§7.3.1) | none open (§7.3.1) | none open (§7.3.1) | none open (§7.3.1) | what is still armed in it, a `wait = False` callback included | none left | a `wait = False` callback reaches a disarmed arm and is recorded |
-| 8 | a task plan completes: its path completes "due to finishing" (§8.1.3) | its scope and every scope inside it are left | none open, except tasks rows 5 and 6 closed (§7.3.1) | as planned | as planned | as planned | what is still armed in it; a `wait = True` hand-off waiting on it receives `success` (section 7.6) | none left | as row 7 |
+| 7 | a sequential or `and_all_paths` group, or a branch, ends | its scopes are left | none open: "a Task Group at runtime is in a terminal state only if all recursively contained Tasks and/or other Task Groups are in terminal states" (§7.3.1) | none open (§7.3.1) | none open (§7.3.1) | none open (§7.3.1) | what is still armed in it; a `wait = False` callback of a task in it stays armed in the task plan's scope (row 19) | none left | none: a `wait = False` callback stays armed in the task plan's scope |
+| 8 | a task plan completes: its path completes "due to finishing" (§8.1.3) | its scope and every scope inside it are left | none open, except tasks rows 5 and 6 closed (§7.3.1) | as planned | as planned | as planned | what is still armed in it, a `wait = False` callback included; a `wait = True` hand-off waiting on it receives `success` (section 7.6) | none left | a `wait = False` callback reaches a disarmed arm and is recorded |
 | 9 | a task plan is abandoned: "abandonment at an intermediate Task" (§8.1.3), through row 3 | its scope and every scope inside it are left, the linked task plans of its `wait = True` hand-offs included | closed, never enabled | closed; a claimant gets a notice | closed, with a notice; never cancelled or completed (never-list items 3 and 7) | closed, with a notice | every arm in it; held calls and confirmation proposals withdrawn and never made; a `wait = True` hand-off waiting on it receives `fail` (section 7.6) | withdrawn, hand-off items included | the expectation is disarmed, with a notice that the order is still out; a later callback is recorded and changes nothing |
 | 10 | terminate, through the API (section 11.1) | the work plan and every scope inside it are left, the instance ending abandoned with the caller recorded (own design: the text names no terminate) | as row 9 | as row 9 | as row 9 | as row 9 | as row 9, the global timeout included | as row 9 | as row 9 |
 | 11 | a version move: "the current version if already in use will be abandoned in favour of a newer version" (§8.1.4) | as row 10, the history naming the new instance (section 25.10) | as row 9 | as row 9 | as row 9 | as row 9 | as row 10 | as row 9 | as row 9 |
-| 12 | the work plan ends: "A Work Plan terminates when all member Task Plans have terminated" (§8.1.3) | the work plan's scope, every task plan already left | none live: every task plan has ended | none live | none live | none live | the global timeout, and a `wait = False` callback or hand-off fork still armed | none left | as row 7 |
+| 12 | the work plan ends: "A Work Plan terminates when all member Task Plans have terminated" (§8.1.3) | the work plan's scope, every task plan already left | none live: every task plan has ended | none live | none live | none live | the global timeout, and a `wait = False` hand-off fork still armed; every `wait = False` callback left with its task plan (rows 8 and 9) | none left | as row 8 |
 | 13 | a current-path resume, its re-run replacing executions (section 7.8) | every execution on the path after the resume location that is not open is replaced and left; an open one is left when it is cancelled | a reached one is replaced and its arms disarmed, with no move; one never reached waits for control flow | cancelled through `not_needed` on a human-fired resume ("cancels each Task it leaves open on the path it departs", patched §4.6.3); on a non-human one held with a worklist item until a performer cancels it | as available | holds the resume on any trigger: Figure 13 has no suspended to cancelled edge; the performer resumes and cancels it, or abandons it | the replaced executions' arms disarmed at once, on any trigger, since disarming moves no task; an open execution's arms stay until it is cancelled or finishes | the replaced executions' items withdrawn; an open task keeps its item beside the resume's | an open dispatch stays tracked until its task is cancelled, with a notice that the order is still out, or its callback finishes it, which also lets the resume go on |
 | 14 | a forward resume: the resume location is ahead of the current point (§7.2.4) | the executions it departs, as row 13; each intermediate's execution is left when it is cancelled or traversed | a departed one as row 13; an intermediate with no `wait_spec` cancelled on a human-fired resume ("may be automatically cancelled", §7.2.4); one with a `wait_spec` traversed if its events have been received, otherwise the resume stops there until a performer overrides it ("manually overridden", §7.2.4); the resume location takes `enable` when §6.2.3.2's availability holds | a departed or intermediate one cancelled on a human-fired resume; a departed one held otherwise (a non-human resume that could cancel an intermediate is refused at load, section 7.8) | as available | as row 13 | as row 13; a stopped intermediate keeps its wait armed, and its event lets the resume go on | as row 13 | as row 13 |
-| 15 | an alternate-path resume: the resume location is on another branch (§7.2.4) | the executions on the current path after the most recent common location, as row 13; a decided group on the way is entered again as a new group scope, which the resume decides for its branch once nothing it departs is open (patched §4.6.3, Table B) | a departed one as row 13, then cancelled by the new decision's XOR cancellation; on the resume's branch, an intermediate cancelled by an earlier decision stays cancelled with no `wait_spec`, and with one is traversed if its events have been received, otherwise a performer's override is recorded and it stays cancelled (own design within §7.2.4); the resume location takes `retry` from cancelled (patched §4.6.3), and each later cancelled task of its branch `retry` when control flow reaches it (own design within §7.2.4); on an undecided group the resume location takes `enable` | as row 14 | as row 13 | as row 13 | as row 14 | as row 13 | as row 13 |
+| 15 | an alternate-path resume: the resume location is on another branch (§7.2.4) | the executions on the current path after the most recent common location, as row 13; a decided group on the way is entered again as a new group scope, which the resume decides for its branch once nothing it departs is open (patched §4.6.3, Table B); a departed task left open is cancelled in the same transaction on a human-fired resume and holds the resume with a worklist item on any other trigger (row 13); a resume whose `resume_action` patient data fires is a proposal on an undecided and on a decided group, and decides nothing until a performer confirms it, the confirmation a human action (never-list item 7, section 7.8) | a departed one as row 13, then cancelled by the new decision's XOR cancellation; on the resume's branch, an intermediate cancelled by an earlier decision stays cancelled with no `wait_spec`, and with one is traversed if its events have been received, otherwise a performer's override is recorded and it stays cancelled (own design within §7.2.4); the resume location takes `retry` from cancelled (patched §4.6.3), and each later cancelled task of its branch `retry` when control flow reaches it (own design within §7.2.4); on an undecided group the resume decides the group, the XOR cancellation applies to the other branches, and the resume location takes `enable` | as row 14 | as row 13 | as row 13 | as row 14 | as row 13 | as row 13 |
 | 16 | a hand-off is cancelled or replaced: a performer's `not_needed`, a human-fired resume, a re-run, an enclosing exit | a `wait = True` hand-off's linked task plan, once claimed, is left as in row 9, with the cause recorded and no termination status, since no hand-off waits for one (own design); a `wait = False` hand-off is completed on dispatch and cannot be cancelled, and a re-run's redo posts a new item while the first run's linked task plan, in the work plan's scope, runs on | the linked task plan's, as row 9 | as row 9 | as row 9 | as row 9 | the hand-off's callback expectation and timeout, and every arm of the linked task plan | the unclaimed work item withdrawn; a claim on it is refused | none: the dispatch is the work item, and FerroTASK produces the hand-off's callback itself, producing none once the hand-off's execution is left (section 7.6) |
 | 17 | the global timeout fires (section 7.5) | none by itself: each task it abandons leaves its execution (row 3), and its task plan is abandoned (row 9) | `cant_do` on a reached task whose `TASK_WAIT` is armed and not exited, and on the first task not yet terminal of each branch of an undecided group whose processing waits: "a Plan Item that a timeout unblocks is transitioned to ... the `abandoned` state, which is the state the Work Plan global timeout always gives" (patched §4.6.3); otherwise by row 9 if its task plan is abandoned, else untouched | `cant_complete` on the first task not yet terminal of each branch of an undecided `ADHOC_GROUP` or choice group waiting for its decision; otherwise untouched, a task that waits only for a performer (below) | `cant_complete` when it awaits a callback: "the Work Plan global timeout will be triggered to unblock the Task and transition it to the `abandoned` state" (§6.9.5.1); untouched when it awaits none | as underway | its own timer fires once; held calls and confirmation proposals are withdrawn and never made, so they stay bounded (patched §6.9.5; own design); the rest by rows 3 and 9 | by rows 3 and 9 | an abandoned dispatch's order is still out: a notice says so; a later callback is recorded and changes nothing |
-| 18 | a dispatch after the due instant (below) | none by itself: rows 3 and 9 | a task reached then whose `TASK_WAIT` would begin takes `cant_do` as it is reached; a group whose decision would wait is decided with no branch chosen | a `wait = True` dispatch is withheld: `cant_complete` before anything is sent, a performer's request refused with the reason; a `wait = False` dispatch is sent (own design) | none newly: row 17 already abandoned those awaiting a callback | none newly | none is armed: the wait never begins | by rows 3 and 9 | none: nothing is sent |
+| 18 | a dispatch after the due instant (below) | none by itself: rows 3 and 9 | a task reached then whose `TASK_WAIT` would begin takes `cant_do` as it is reached; a group whose decision would wait decides nothing, its first tasks abandoned as by row 17 | a `wait = True` dispatch is withheld: `cant_complete` before anything is sent, a performer's request refused with the reason; a `wait = False` dispatch is sent (own design) | none newly: row 17 already abandoned those awaiting a callback | none newly | none is armed: the wait never begins | by rows 3 and 9 | none: nothing is sent |
+| 19 | the callback or timeout of a `wait = False` dispatch names a next state (§6.9.5.2) | patched §6.9.5.2: "the next state processing, _if explicit next states are set_, is _with respect to the Task Group enclosing the current point of execution_, which may be the top-level Group of the Task Plan", and with `abandon` "the whole Plan abandoned": the task plan holding that point is abandoned, its history naming the callback or timeout as the cause, and its scope and every scope inside it are left as in row 9 (own design within §6.9.5.2: the text names no task that takes the abandonment); a `cancel` never loads, since neither a callback nor a timer is a human action (section 7.3, never-list item 7); with no next state set, "The default next-state processing is 'no change'" (§6.9.5.2): the callback is recorded and nothing moves | closed, never enabled, as row 9 | closed, as row 9; a claimant gets a notice | closed, with a notice; never cancelled or completed (never-list items 3 and 7) | closed, with a notice | the callback arm fires once and is spent; every other arm of the task plan as row 9, a `wait = True` hand-off waiting on it receiving `fail` (section 7.6) | as row 9 | as row 9; the source task stays completed, its dispatch recorded (patched §6.9.5), and FerroTASK sends no cancel to the remote task (never-list item 8) |
 
 Clock times (`fixed_time`, `CALENDAR_EVENT`, `TIMELINE_MOMENT`) are read in
 the deployment's time zone with the rules of section 25.3. A `CUSTOMARY_TIME`
@@ -1829,8 +1874,8 @@ timeout will be triggered to unblock the Task and transition it to the
 - an undecided group, which waits for its decision: an `EVENT_GROUP` for
   its events, an `ADHOC_GROUP` in its "implicit wait state", and a choice
   group whose decision waits for a performer to confirm a proposal or to
-  choose under its `override_type` (section 7.4). The group is decided
-  with no branch chosen, and the first task not yet terminal of each
+  choose under its `override_type` (section 7.4). The timeout decides
+  nothing (section 7.4), and the first task not yet terminal of each
   branch is abandoned, through `cant_do` from planned and `cant_complete`
   from available. That breaks the group's wait state as §7.1.3 says ("a
   global timeout will break the wait state");
@@ -1852,7 +1897,8 @@ failure status (§4.6.3), and the task plan's end leaves every scope in it
 is unblocked as it begins, so every wait of the instance stays bounded as
 §6.9.5 requires: a `TASK_WAIT` reached then takes `cant_do`, and a group
 whose decision would wait, an `EVENT_GROUP`, an `ADHOC_GROUP` or a
-proposed choice, is decided with no branch chosen. A dispatch whose wait
+proposed choice, decides nothing and has its first tasks abandoned as the
+global timeout would (section 7.4). A dispatch whose wait
 would begin at or after the due instant is never sent, so no order is
 left in flight with nothing tracking it. The engine does not make an
 automatic dispatch, and a performer's dispatch is answered with the
@@ -2117,15 +2163,24 @@ TP-examples issue list found). An A2b grant may order the worklist by
 
 Forward, alternate-path and current-path resume follow §7.2.4, and
 `retry` and `redo` are used only here. The patched §4.6.3 names a
-resume's moves among the engine's own (section 7.3): a resume "cancels
-each Task it leaves open on the path it departs and each intermediate
-Task with no `_wait_spec_` on its way to a resume location ahead or on an
-alternate path, and puts the Task or Group at a resume location earlier
-on the current path, or on a branch that the choice of another branch has
-cancelled, back into the `available` state through `_retry_` from
-`cancelled` or `_redo_` from `completed`", including on a resume a
-timer's event action causes. Table A rows 13 to 15 give each kind's
-effect on everything a scope holds, and this section derives them.
+resume's moves among the engine's own (section 7.3): "a resume that a
+performer's action fires cancels each Task it leaves open on the path it
+departs, and each intermediate Task with no `_wait_spec_` on its way to a
+resume location ahead or on an alternate path, which section 7.2.4 says
+may be automatically cancelled; a resume that any other input fires, a
+timer included, cancels no Task, has no intermediate Task with no
+`_wait_spec_` on its way, and holds, offering each Task it leaves open to
+its performer, until a performer has brought each of them to a terminal
+state; and a resume on any input, including one that the
+`_resume_action_` of an Event Action fired by a timer causes, puts the
+Task or Group at a resume location earlier on the current path, or on a
+branch that the choice of another branch has cancelled, back into the
+`available` state through `_retry_` from `cancelled` or `_redo_` from
+`completed` (section 7.2.4)". §7.2.4 grounds the intermediates and the
+`retry` and `redo`; the rule for the path a resume departs is FerroTASK's
+own correction, which #113 writes into §4.6.3 (below). Table A rows 13 to
+15 give each kind's effect on everything a scope holds, and this section
+derives them.
 
 **Every resume leaves the path it departs.** The path a resume departs is
 every execution the current execution path holds, on every thread, after
@@ -2145,8 +2200,8 @@ callback that finishes it also releases the resume. Figure 13 has no edge
 from suspended to cancelled, so on any trigger a suspended task holds the
 resume, and the worklist item asks the performer to resume it and cancel
 it, or to abandon it. The resume runs on once nothing on the path it
-departs is open. FerroTASK's own design within §7.2.4, which says nothing
-of the path a resume leaves.
+departs is open. §7.2.4 says nothing of the path a resume leaves, so this
+rule is FerroTASK's own correction, written into the patched §4.6.3.
 
 **Intermediates.** An intermediate is a task between the most recent
 common location and the resume location. One with no `wait_spec` "may be
@@ -2175,7 +2230,9 @@ location is planned, since control flow has not reached it, and takes
 group with XOR logic, the only group whose branches are not all on the
 execution path. When the group is undecided, the resume decides it for
 the resume location's branch, and the XOR cancellation applies to the
-other branches as at any decision (section 7.4). When the group is
+other branches as at any decision (section 7.4); a resume patient data
+fires is a proposal that decides only on a performer's confirmation
+(below). When the group is
 decided, the resume enters it again as a new group scope (section 7.5)
 and decides it for its branch once nothing it departs is open, so the new
 decision's XOR cancellation meets only planned tasks, and cancelled and
@@ -2249,7 +2306,31 @@ states and conditions "can be determined easily enough", which is what
 the load computes. Every other resume loads on any trigger, since one
 fired by non-human input cancels nothing on the path it departs (above),
 and a resume fired by a human action loads whatever it cancels.
-FerroTASK's own design, grounded in owner decision 9.
+
+**A resume onto a branch that patient data fires is a proposal.** A
+resume to a location on a branch of a group with XOR logic decides the
+group (patched §4.6.3, section 7.4), and its XOR cancellation removes the
+other branches' tasks. The load classifies each `resume_action` that
+loads by its trigger and its location: one on an event action that a
+`STATE_TRIGGER` or an `EVENT_VARIABLE` reading a CDR-populated variable
+can fire, whose resume location is on a branch of a group with XOR logic,
+undecided or decided, is a proposal. When its event fires, the engine
+changes nothing and posts the resume to the principal performer as a
+worklist item (an A2a proposal, section 10.1) naming the branch and every
+task the resume would cancel. The resume takes effect, and decides the
+group, only when a performer confirms it; the confirmation is a human
+action, so the confirmed resume is one a human action fires. A performer
+may dismiss it instead, and a proposal whose scope is left is withdrawn
+(section 7.5). Never-list item 7 forbids "branching on patient values in
+a way that removes tasks unattended", and the XOR cancellation is
+unattended only on workflow facts. Where a choice group's
+`override_type` allows override, a resume onto its branch that no human
+action fires is posted the same way (Table B). A resume onto a branch
+fired by other non-human input, such as a timer, decides the group on a
+workflow fact.
+
+These load checks and the proposal are FerroTASK's own design, grounded
+in owner decision 9.
 
 ## 8. The execution store
 
@@ -4628,7 +4709,9 @@ takes are listed in section 24.
     task; the global timeout abandoning the items it unblocks whatever
     handlers say;
   - a `REMINDER` fired by time whose handler names abandoned, on a planned
-    and on an available task;
+    and on an available task; a `REMINDER` fired by a
+    `MANUAL_NOTIFICATION` whose handler names cancelled, on each; another
+    `TIMER_WAIT` fired by time whose handler names abandoned;
   - the group decision and the XOR cancellation: in an `xor_one_path`
     group and an `ADHOC_GROUP`, a performer's `commenced` and a
     performer's `done` on a task of one branch, its first task and a later
@@ -4685,10 +4768,13 @@ takes are listed in section 24.
      `wait = True` hand-off finished by its performer leaving its linked
      task plan;
   2. a task cancelled by a performer, by a human-fired `TASK_WAIT` next
-     state and by a human-fired resume disarms its arms, its successor
+     state, by a human-fired `REMINDER` and by a human-fired resume
+     disarms its arms, its successor
      enabled outside an XOR group and held inside an undecided one, and
      an underway cancellation raising the order-still-out notice;
-  3. a task abandoned by each cause abandons its task plan, then row 9;
+  3. a task abandoned by each cause, a `TASK_WAIT.next_state` of
+     abandoned and a `REMINDER` and another `TIMER_WAIT` naming abandoned
+     included, abandons its task plan, then row 9;
   4. a group decision of each kind cancels every planned and available
      task of the unchosen branches and disarms their arms and the group's
      `timeout`, and no unchosen branch ever holds an underway or
@@ -4703,8 +4789,12 @@ takes are listed in section 24.
   6. an `or_all_started` group completing closes the first tasks of the
      branches never commenced;
   7. a sequential and an `and_all_paths` group ending leave no open task,
-     and a later `wait = False` callback is recorded with no effect;
-  8. a task plan completing sends `success` to its `wait = True` hand-off;
+     and a `wait = False` callback of a task in it that arrives after the
+     group ended, its handler naming abandoned, still abandons the task
+     plan (row 19);
+  8. a task plan completing sends `success` to its `wait = True` hand-off
+     and disarms a `wait = False` callback, a later one recorded with no
+     effect;
   9. a task plan abandoned closes its tasks in every state, withdraws
      every work item, held call and confirmation proposal, leaves a
      `wait = True` hand-off's linked task plan, sends `fail` to the
@@ -4715,7 +4805,7 @@ takes are listed in section 24.
      and completes none, and disarms the global timeout;
   11. a version move does the same, its history naming the new instance;
   12. the work plan ending disarms the global timeout and any `wait =
-     False` fork's callback;
+     False` hand-off fork;
   13. a current-path resume, fired by a `MANUAL_NOTIFICATION` and by a
      timer, as below;
   14. a forward resume fired by a `MANUAL_NOTIFICATION` departs an
@@ -4728,13 +4818,20 @@ takes are listed in section 24.
      holds until the performer cancels the departed task;
   15. an alternate-path resume onto a branch an `xor_one_path`, an
      `EVENT_GROUP` and a `CONDITION_GROUP` decision cancelled departs the
-     chosen branch, holds while a task there is underway, then enters the
-     group again as a new scope, cancels the departed branch's planned
+     chosen branch: fired by a `MANUAL_NOTIFICATION`, it cancels an
+     underway task there in the same transaction with the
+     order-still-out notice; fired by a timer, it holds while that task
+     is underway, with a worklist item, until the performer cancels it;
+     either way it then enters the group again as a new scope, cancels the departed branch's planned
      tasks, records an override on a cancelled intermediate with a
      `wait_spec`, takes `retry` at the resume location with a new
      correlation id and on each later task of the branch, and runs the
      plan to completion; onto an undecided
      `EVENT_GROUP` it decides the group and enables the resume location;
+     fired by a `STATE_TRIGGER` on patient data, onto an undecided and a
+     decided group, it posts a proposal, moves and cancels nothing, and
+     decides the group only on a performer's confirmation, a dismissed
+     proposal leaving the plan as it was;
   16. a `wait = True` hand-off cancelled by its performer, by a
      human-fired resume and by a re-run, before and after its work item is
      claimed, withdraws the item, refuses a later claim, leaves the
@@ -4751,7 +4848,16 @@ takes are listed in section 24.
   18. after the due instant a reached `TASK_WAIT` is abandoned as reached,
      a `wait = True` dispatch, automatic and a performer's, is withheld
      with its task abandoned and nothing sent, and a `wait = False`
-     dispatch is sent.
+     dispatch is sent;
+  19. a `wait = False` dispatch's callback whose handler names abandoned,
+     arriving while the current point is in the source task's group, in a
+     later group and in the top-level group, abandons the task plan and
+     closes its tasks in every state as in row 9, cancelling and
+     completing none, the source task staying completed; its timeout
+     fired by time does the same; with no next state set the callback is
+     recorded and nothing moves; after the task plan has ended it is
+     recorded with no effect; and a handler naming cancelled is refused at
+     load.
 - **Group decisions** (section 7.4, Table B): one test per row, each
   asserting every column of it:
   - `EVENT_GROUP`: the first event deciding; a patient-data event
@@ -4767,16 +4873,26 @@ takes are listed in section 24.
     on the undecided group; an event racing an event, an event racing a
     commencement and two commencements, each committing one decision with
     a losing event recorded and a losing performer refused before the
-    task commences;
+    task commences; a resume onto a branch fired by a
+    `MANUAL_NOTIFICATION` and by a timer deciding the group, one fired by
+    a `STATE_TRIGGER` on patient data proposing and deciding only on the
+    performer's confirmation, and with `override_type` `allowed` one
+    fired by a timer proposing; the group's own `timeout` before any
+    event deciding nothing, abandoning each branch's first task and the
+    task plan, and after the decision never firing;
   - `ADHOC_GROUP`: a commencement of a first task, a commencement of a
     later task after an override, and the choice of a branch whose first
     task is a held automatic dispatch each deciding; a cancellation
     deciding nothing and holding its branch; an `override_type` of
     `prohibited` changing nothing; a first task's `TASK_WAIT` timeout
     abandoning the task plan; the global timeout on the undecided group
-    with no held dispatch sent; two concurrent commencements;
+    with no held dispatch sent; two concurrent commencements; a resume
+    onto a branch fired by a timer deciding and one fired by patient data
+    proposing; the group's own `timeout` deciding nothing, abandoning the
+    available first tasks and the task plan, with no held dispatch sent;
   - `xor_one_path`: the same as `ADHOC_GROUP`, except that the global
-    timeout leaves the undecided group's available first tasks;
+    timeout leaves the undecided group's available first tasks and the
+    group has no own `timeout`;
   - `CONDITION_GROUP` and `DECISION_GROUP`: evaluation on workflow facts
     with `override_type` unset and `prohibited` deciding at once with no
     branch armed; evaluation on patient data proposing; with
@@ -4786,12 +4902,16 @@ takes are listed in section 24.
     proposed branch deciding and on another branch refused unless
     `override_type` allows it; a cancellation on a pending decision
     deciding nothing; the global timeout on a pending decision; two
-    concurrent choices;
+    concurrent choices; a resume onto a branch on a pending decision
+    deciding it, and one fired by patient data proposing; the group's own
+    `timeout` on a pending decision deciding nothing and abandoning the
+    task plan, and on workflow facts never armed past the evaluation;
   - `or_first_completed`: commencements and cancellations deciding
     nothing; two branches completing at once, one completing the group and
     the other recorded on its closed task; a branch timeout abandoning the
-    task plan and the group;
-  - `and_all_paths` and `or_all_started`: nothing deciding; an
+    task plan and the group; a resume onto a branch deciding nothing;
+  - `and_all_paths` and `or_all_started`: nothing deciding, a resume
+    onto a branch included; an
     `or_all_started` group completing when its commenced branches have,
     with an uncommenced branch's first task closed.
 - **No arm outlives its scope** (section 7.5): a property test generates
@@ -5100,8 +5220,8 @@ flowchart LR
 | Terminology | `$subsumes` on the terminology server | the family terminology rule (5.4) | an embedded code system |
 | Plan storage | FerroTASK's store | RM 1.1.0 has no `WORK_PLAN`; TP §8.3 (7.1) | TP compositions in the CDR |
 | Transition table | Figure 13 as a closed table, its names as API verbs | Figure 13 and the table #105 patches into §6.2.3 (7.3) | an own vocabulary |
-| Timeout and callbacks | a timeout abandons by default and never completes; callback edges per the §6.9.5.1 table; a callback with no Figure 13 edge from the current state recorded and posted to the performer, never chained; next states Figure 13 cannot reach refused at load, `TASK_WAIT` timeouts and `REMINDER`s included; a callback or `SYSTEM_NOTIFICATION` never cancels, a status mapped to cancelled posted to the performer; callbacks matched on a per-dispatch correlation id and the instance-level task id, never on `request_id` alone; the engine takes `commenced` and `done` by itself only on an automatic dispatch; global timeout required at deployment, running from activation and abandoning only what it unblocks (a reached task whose wait is armed and not exited, a blocking task awaiting its callback, an undecided `EVENT_GROUP`, `ADHOC_GROUP`, proposed choice or choice waiting under its `override_type`, a held call), the plan's outcome by aggregation, a wait that begins at or after its instant unblocked as it begins, and a dispatch whose wait would begin then never sent, its task abandoned before dispatch | TP §4.6.3, §6.9.4.3, §6.9.5.1 and §7.1.3; §6.9.5 as #60 patches it; never-list (7.3, 7.5) | a default timeout; completion by timeout |
-| Scopes and group decisions | every wait, timer, timeout, subscription, callback expectation, pending proposal, claimable work item and held call belongs to one live scope (a task execution, a branch, a group, a task plan, the work plan), and leaving a scope leaves every scope inside it and disarms their arms in the same transaction, whatever the cause, as Table A gives each exit; a task whose scope is left otherwise than by its own end is closed: it keeps its state, takes no engine move and no dispatch, and its performer gets a notice and may record its outcome; a group with XOR logic decided by the first of the actions Table B gives its kind: an `EVENT_GROUP`'s first event, a condition or decision group's evaluation, the performer's choice where `override_type` allows override, a performer commencing any task of a branch (an overridden one included), or a resume onto a branch, each a proposal when patient data fires it; a cancellation decides nothing and holds its branch; concurrent decisions serialised on the group's scope row, the loser refused before it commences; the unchosen branches cancelled whole and disarmed as part of the decision; no automatic dispatch in an undecided group with XOR logic; every resume leaves the path it departs, disarming it on any trigger and cancelling its open tasks only on a human action, and an alternate-path resume onto a cancelled branch enters the group again and takes `retry` at its location | TP §4.6.3 as #113 patches it, §6.3.2, §6.7.1, `CHOICE_GROUP.override_type`, §6.9.5.2, §7.1.3, §7.2.4, §7.3.1, §7.3.2 and §8.1.3; the scopes, the closed task and their invariant are FerroTASK's own design (7.4, 7.5, 7.8, 8.3) | arms disarmed rule by rule; cancelling the open tasks of a left scope; deciding a group only on a first task; a proposal to cancel unchosen branches; dispatching every branch's first task on arrival |
+| Timeout and callbacks | a timeout abandons by default and never completes; callback edges per the §6.9.5.1 table; a callback with no Figure 13 edge from the current state recorded and posted to the performer, never chained; next states Figure 13 cannot reach refused at load, `TASK_WAIT` timeouts and `REMINDER`s included; a callback or `SYSTEM_NOTIFICATION` never cancels, a status mapped to cancelled posted to the performer; a non-blocking callback's or timeout's next state taken "with respect to the Task Group enclosing the current point of execution", abandoned the only value that loads; callbacks matched on a per-dispatch correlation id and the instance-level task id, never on `request_id` alone; the engine takes `commenced` and `done` by itself only on an automatic dispatch; global timeout required at deployment, running from activation and abandoning only what it unblocks (a reached task whose wait is armed and not exited, a blocking task awaiting its callback, an undecided `EVENT_GROUP`, `ADHOC_GROUP`, proposed choice or choice waiting under its `override_type`, a held call), the plan's outcome by aggregation, a wait that begins at or after its instant unblocked as it begins, and a dispatch whose wait would begin then never sent, its task abandoned before dispatch | TP §4.6.3, §6.9.4.3, §6.9.5.1, §6.9.5.2 and §7.1.3; §6.9.5 as #60 patches it; never-list (7.3, 7.5) | a default timeout; completion by timeout |
+| Scopes and group decisions | every wait, timer, timeout, subscription, callback expectation, pending proposal, claimable work item and held call belongs to one live scope (a task execution, a branch, a group, a task plan, the work plan), and leaving a scope leaves every scope inside it and disarms their arms in the same transaction, whatever the cause, as Table A gives each exit; a task whose scope is left otherwise than by its own end is closed: it keeps its state, takes no engine move and no dispatch, and its performer gets a notice and may record its outcome; a group with XOR logic decided by the first of the actions Table B gives its kind: an `EVENT_GROUP`'s first event, a condition or decision group's evaluation, the performer's choice where `override_type` allows override, a performer commencing any task of a branch (an overridden one included), or a resume onto a branch, each a proposal when patient data fires it, the load classifying such a resume as one; a group's own `timeout` and the global timeout decide nothing and abandon the first tasks of the undecided group, so the task plan's end leaves it; a cancellation decides nothing and holds its branch; concurrent decisions serialised on the group's scope row, the loser refused before it commences; the unchosen branches cancelled whole and disarmed as part of the decision; no automatic dispatch in an undecided group with XOR logic; every resume leaves the path it departs, disarming it on any trigger and cancelling its open tasks only on a human action, and an alternate-path resume onto a cancelled branch enters the group again and takes `retry` at its location; a `wait = False` dispatch's callback and timeout armed in the task plan's scope, a next state of abandoned abandoning the task plan as Table A row 19 gives it | TP §4.6.3 as #113 patches it, §6.3.2, §6.7.1, `CHOICE_GROUP.override_type`, §6.9.5.2, §7.1.3, §7.2.4, §7.3.1, §7.3.2 and §8.1.3; the scopes, the closed task and their invariant are FerroTASK's own design (7.4, 7.5, 7.8, 8.3) | arms disarmed rule by rule; cancelling the open tasks of a left scope; deciding a group only on a first task; a proposal to cancel unchosen branches; dispatching every branch's first task on arrival |
 | Dispatch | hand-off to worklist; an external request always manual, posted inside the performer's dispatch to the endpoint configured for its organisation, with no class; system request and `system_call` automatic, to configured systems with `cdr.aql` and `gdl2.evaluate` built in as internal reads of class `logistics` called on any trigger, their `wait = True` callback produced by the engine, every operation declared in `systems` with one closed action class and confirmed at approval; an unattended call only for `logistics` on a workflow trigger, every other one a proposal a performer carries out under their own identity, the task left available until then; a `system_call` fired by a human action attended; a deny-listed class never called unattended; `query_text` registered as a stored query at deployment; an undeclared operation refused at load, and one removed after load holding the task | TP §7.2.1 to §7.2.3 as #61 patches them, `SYSTEM_CALL` as #103 patches it; the configured systems and their classes are FerroTASK's own design under owner decision 9 (7.6, 10.4) | an external call outside the automation policy; classifying only what is committed |
 | Recall | per-artefact and global halt switches that stop evaluation and new instances at once, logged, with no redeploy; a halt holds the stored commit points, which are the engine's (A1 `logistics`, A2b, system tasks), each reconciled by key first and released or discarded only by an operator's recorded decision after the halt is lifted; a performer's commit is made only in the performer's own request and never stored | FerroTASK's own design (9.4, 25.10) | retirement as the only stop; committing pending points after a halt; holding human documentation; retrying a performer's commit under another identity |
 | Store | PostgreSQL 19, verified TLS, `sqlx` | family line and TLS rule (8) | an embedded store |
@@ -5118,7 +5238,7 @@ flowchart LR
 | Automation | owner decision 9; A2b exactly the action classes `score` and `worklist_priority` (FerroTASK's own worklist ordering on declared (plan, task definition) targets, stored in its own table, never written to the CDR); every bound input present for any A2b output; a stored priority applied at read time only while its grant, artefact, switch and the CDR's declaration allow; a reset or contest pins the item until a clinician clears it; classified by an action class declared at upload and confirmed by the approver, RM class and trigger, failing closed; every external operation classified the same way in `systems` (7.6); the built-in internal reads `cdr.aql` and `gdl2.evaluate` run on any trigger with no proposal, their bound variables patient-derived, and a commit from their result checked where it is committed (10.1); the Art 22(3) hooks of override, point of view and contest; A2b enabled only with the controller's recorded basis and the reference to its Art 35 assessment; checked at load, run time and commit | GDPR Art 22(2), 22(4), 35(3); MDR Rules 11 and 22; TP "always advisory" (10) | configuration flags without engine checks; classification by RM class alone |
 | Settings | a small TOML bootstrap file (listen address and TLS, store URLs, the journal sink, key and credential sources, the authorisation server and administrator claim, telemetry, the usage report) with `deny_unknown_fields`; every operational setting a typed, versioned runtime setting in the store, validated on write, journalled through the outbox, effective without a restart, approved by a second person by class, migrated by `ferrotask migrate`; safe defaults at first start | owner decision 16; FerroTASK's own design (25.11) | operational settings in the TOML file, renamed with each release; secrets in the store |
 | `ADMIN_ENTRY` artefact reference | `LOCATABLE.feeder_audit` | RM 1.1.0 has `guideline_id` on `CARE_ENTRY` only: FerroTASK's own design (9.4) | `links`; `other_participations` |
-| The engine's own moves | exactly the moves the patched §4.6.3 names: `enable` when availability holds (§6.2.3.2, §6.3.2, §7.1.2); a `TASK_WAIT.next_state` (§6.9.4.3); the `wait = False` completion, accepted on any dispatchable task, completing in TP history only and committing nothing clinical (§6.4.1, §6.9.5); underway on an automatic dispatch with `wait = True` (§6.9.5); the timeout transition, abandoned by default and the global timeout always, on the plan items it unblocks, or the state the timeout's handler names, such as suspended, never completed (§6.9.4.1, §6.9.5.1); a `REMINDER` or other `TIMER_WAIT` handler's next state (§6.9.3.1, §6.9.3.2, §6.9.4.2); the XOR cancellation of the branches a group decision leaves unchosen, choice groups included, cancelling every open task of those branches, none of them commenced, in the decision's transaction (§6.3.2, §7.1.3; the decision moments and the whole-branch scope are FerroTASK's own design); a resume's cancellations, only on a resume a human action fires, and its `retry` and `redo` on any trigger, a timer-caused resume included (§7.2.4), with the current-path re-run taking `retry` or `redo` on each finished task it reaches (FerroTASK's own design within §7.2.4); the closed list of automatic dispatches (an unattended `logistics` operation, a built-in system call, a `HAND_OFF`) | TP §4.6.3, §6.4.1, §6.5 and §6.9.5 as #113 patches them (7.3) | refusing spec-valid artefacts; an engine move §4.6.3 does not name |
+| The engine's own moves | exactly the moves the patched §4.6.3 names: `enable` when availability holds (§6.2.3.2, §6.3.2, §7.1.2); a `TASK_WAIT.next_state` (§6.9.4.3); the `wait = False` completion, accepted on any dispatchable task, completing in TP history only and committing nothing clinical (§6.4.1, §6.9.5); underway on an automatic dispatch with `wait = True` (§6.9.5); the timeout transition, abandoned by default and the global timeout always, on the plan items it unblocks, or the state the timeout's handler names, such as suspended, never completed (§6.9.4.1, §6.9.5.1); a `REMINDER` or other `TIMER_WAIT` handler's next state (§6.9.3.1, §6.9.3.2, §6.9.4.2); the XOR cancellation of the branches a group decision leaves unchosen, choice groups included, cancelling every open task of those branches, none of them commenced, in the decision's transaction (§6.3.2, §7.1.3; the decision moments and the whole-branch scope are FerroTASK's own design); a resume's cancellations, of intermediates with no `wait_spec` (§7.2.4) and of the tasks it leaves open on the path it departs (FerroTASK's own correction, written into the patched §4.6.3), only on a resume a human action fires, a resume on other input cancelling nothing and holding with a worklist item until a performer acts, and its `retry` and `redo` on any trigger, a timer-caused resume included (§7.2.4), with the current-path re-run taking `retry` or `redo` on each finished task it reaches (FerroTASK's own design within §7.2.4); the closed list of automatic dispatches (an unattended `logistics` operation, a built-in system call, a `HAND_OFF`) | TP §4.6.3, §6.4.1, §6.5 and §6.9.5 as #113 patches them (7.3) | refusing spec-valid artefacts; an engine move §4.6.3 does not name |
 | Errata and patches | the FerroTASK issues labelled `errata`, in FerroTASK's words, as the one record and the implementation profile, with no errata or profile file; `-U0` patches with attribution under `docs/specs/<corpus>/patches/<issue>-<slug>.patch`, applied only to an ignored build copy | CC BY-ND 3.0 allows no shared adaptation: FerroTASK's own design, revisited after the licence decision (14.1) | editing the vendored copy; publishing a patched text |
 | API | own REST API plus CDS Hooks 2.0.1 with Feedback | no openEHR API exists (11) | FHIR `PlanDefinition/$apply` in FerroTASK |
 | CDS Hooks answers | `200` with an empty card list only for a completed evaluation with nothing fired; `503` with or without `Retry-After`, `401`, `403` or `500` for every failure, logged, a CDR `401` or `403` answered `403`; no `412`, since FerroTASK reads no FHIR; no `systemActions`; p99 400 ms at the service with the exchanged token cached in memory | CDS Hooks 2.0.1 (empty cards, 4xx and 5xx, "on the order of 500 ms"); `reliability.md` (11.2) | empty cards on failure; `systemActions` for A1 |
@@ -5248,9 +5368,16 @@ FerroTASK's decided, cited and tested behaviour (owner decision 10).
     each kind of group is decided, the performer's choice where
     `override_type` allows override, a performer commencing any Task of a
     branch and a resume onto a branch included (§6.3.2, §6.7.1, §7.1.3),
-    and a resume's cancellations, of the Tasks it leaves open and of
-    intermediates, and its `retry` and `redo`, at a location earlier on the
-    current path or on a branch another branch's choice cancelled (§7.2.4).
+    a resume's cancellations of intermediates with no `wait_spec`
+    (§7.2.4) and of the Tasks it leaves open on the path it departs, each
+    only on a resume a performer's action fires, a resume on other input,
+    a timer included, cancelling nothing and holding until a performer has
+    ended each Task it leaves open, and a resume's `retry` and `redo` on
+    any input, at a location earlier on the current path or on a branch
+    another branch's choice cancelled (§7.2.4). §7.2.4 says nothing of the
+    path a resume departs, so the cancellation there, and its limit to a
+    performer's action, are FerroTASK's own correction, held to the rule
+    that no input other than a performer's cancels a Task.
     The same patch has the `enable` of a parallel group's branches leave
     out the branches a condition or decision group does not follow
     (§7.1.3). §7.1.3 says a condition group proceeds "instantaneously,
