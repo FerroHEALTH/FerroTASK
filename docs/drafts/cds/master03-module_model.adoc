@@ -1,0 +1,1071 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+= The module model
+
+The package `org.openehr.cds.module` holds the module, its identity, lifecycle, intended use, inputs, parameters, imports, dependency manifest and authentication. Every class name in this document is unique across the RM, BASE and LANG schemas the module schema includes, so the merged schema holds one class per name.
+
+Collections of named members are lists whose members carry their own `name`. A name is unique within its list and, for the features of the module class (inputs, parameters, data requirements, definitions, functions, decision tables and outputs), unique across all of those lists together, since each becomes one feature of one class. Ground: one rule for every collection, with the key inside the member, avoids the defect class where a map key and an `id` member disagree. FerroHEALTH's own design.
+
+== Identity and versions
+
+A module identifier follows the human-readable identifier of BASE Artefact Identification (development line, Source Artefact Identification, Formal Model; Version Numbering), with the reference model class part removed, since a module is no archetype of an RM class:
+
+* the namespace is the publisher's reverse domain name and is never omitted;
+* the concept identifier names the module;
+* the version is a three-part semantic version, optionally followed by a version modifier `-alpha`, `-beta` or `-rc` with an optional build count.
+
+The string form is `namespace '::' concept_id '.v' release_version ['-' version_modifier]`, for example `org.example::cha2ds2_vasc.v1.0.0` or `org.example::cha2ds2_vasc.v1.1.0-rc.2`. The grammar is in <<_grammar>>.
+
+The version rules of BASE Artefact Identification (Version Numbering, Change Semantics) apply, made specific to modules:
+
+* *Major:* a change to the module's interface. The interface is the inputs (name, type, `min`, `max`), the outputs (name, type, action class), the public definitions and functions (name, type, parameters), and the parameters (name, type). Removing or changing any of these, or adding a required input, is a major change.
+* *Minor:* any other change to logic, data requirements, decision tables, rules, outputs' expressions, actions, cards, terminology references or the dependency manifest, and any addition to the interface that does not break a caller: a new optional input, a new output, a new public definition.
+* *Patch:* a change that leaves every value an evaluation can produce unchanged: term texts other than card texts, descriptions, translations, review dates, and added test cases. A change to card text is minor, since a clinician reads it.
+* A module first created is a `0.N.P` version, and while the major version is 0 any change may move the minor or patch number (BASE Artefact Identification, Lifecycle-based Versioning).
+
+*References pin one version.* Every reference to a module, from an import, a `DECISION_CALL` or a `CONTEXT_EXPRESSION.library_ref`, names the complete identifier with its full three-part version. BASE Artefact Identification also defines reduced references (major only, or major and minor) that match the latest release (Referencing); a decision module does not admit them. Ground: an evaluation must be reproducible from its result, and a reference that floats would make the same request mean different logic on different days. FerroHEALTH's own design.
+
+*Released modules import released modules.* A module whose lifecycle state is `published` or `deprecated` SHALL NOT import an identifier that carries a version modifier. A module in `development` or `release_candidate` MAY.
+
+== Lifecycle
+
+The lifecycle states are the macro-states of BASE Artefact Identification (development line, Lifecycle Model, Conceptual Model), minus `unmanaged`, since a module always carries a namespace:
+
+[cols="1,4",options="header"]
+|===
+|State |Meaning for a decision module
+
+|`development`
+|Being written. The version carries `-alpha` or `-beta`. An engine MAY load it for testing and SHALL NOT evaluate it for a request that a clinician will see.
+
+|`release_candidate`
+|Offered for testing by users. The version carries `-rc`. Same evaluation rule as `development`.
+
+|`published`
+|Released. The version carries no modifier. The module SHALL have a complete dependency manifest, at least one test suite, every test case passing on the evaluating engine, a digest and at least one signature. An engine evaluates only `published` modules for clinical use.
+
+|`deprecated`
+|No longer recommended. The version is unchanged. An engine SHALL refuse a new deployment of a deprecated module and SHALL keep evaluating an existing deployment until the deployer withdraws it, recording the state in every result.
+
+|`rejected`
+|Abandoned before release. An engine SHALL refuse to load it.
+|===
+
+The transitions follow the BASE text: `development` to `release_candidate` or `published`; `release_candidate` to `published` or back to `development`; `published` to `deprecated`; `development` to `rejected`. A transition to `published` produces a new version identifier with no modifier and a new digest; the module content of a published version never changes afterwards. GDL2 carried the lifecycle state as free text (`RESOURCE_DESCRIPTION.lifecycle_state`, a `String` in BASE), and the public GDL2 corpus spells it nine ways; a closed set removes that. The `lifecycle_state` attribute of the inherited `RESOURCE_DESCRIPTION` SHALL equal the module's `lifecycle_state` literal.
+
+== Intended use
+
+The intended use states for whom the module is written and how far it may run without a person. The purpose, use and misuse stay where BASE puts them, as translated prose in the inherited `description.details` (`RESOURCE_DESCRIPTION_ITEM.purpose`, `use`, `misuse`). GDL2 had only that prose, which no engine can read; the automation ceiling is the part an engine enforces.
+
+== Automation ceiling and action classes
+
+[[cds-automation]]
+Every output, action and card of a module carries an *action class* from the closed list `ACTION_CLASS`, and the module declares its *automation ceiling*, the most automation its author writes it for. Ground: MDR Annex VIII Rule 11 classifies software by the decisions its information is used to take, and MDCG 2019-11 rev.1 shows that taking the clinician out of the path can change the class; GDPR Art 22 restricts decisions based solely on automated processing, and Art 22(4) adds a further condition where they rest on health data. An artefact that does not say what kind of action each result is leaves the engine unable to apply either. The rules below follow FerroTASK's automation policy (A2b): FerroHEALTH's own design.
+
+*What may run without a person.* Exactly two acts, and nothing else:
+
+. committing a present value of an output of class `score` as the `OBSERVATION` or `EVALUATION` entry its target names;
+. applying a present value of an output of class `worklist_priority` to the subject's worklist items, which writes nothing to the EHR.
+
+Every action, of either kind, and every card always reaches a person, who confirms or rejects it: a `draft_entry` is committed only by a clinician under their own identity, and a `plan_activation` only by a person's act.
+
+*What authorises an unattended act.* An unattended act runs only when all of these hold, checked at the moment of the act:
+
+* the module's `automation_ceiling` is `unattended_derived`;
+* the deployment's ceiling for the module is `unattended_derived`. A deployment ceiling only limits: it defaults to `proposal`, it SHALL NOT exceed the module's, and it authorises nothing by itself;
+* an `AUTOMATION_GRANT` held by the deployment names the output, and is bound to the module's complete identifier, its content digest and the digest of every operational template pin of its manifest, so any change to the module or a template lapses it;
+* the grant was approved by a person who is neither an author named in the module's `description` nor the person who deployed it, and it records the GDPR Art 22(2) ground, the Art 9(2) ground that Art 22(4) requires, and references to the suitable measures and the impact assessment;
+* the grant is not withdrawn;
+* the output's value is present, and every input and every data requirement of the module was read present, and none unknown, in that evaluation.
+
+If any check fails, the output reaches a person as a proposal instead. Every unattended act is recorded as an `UNATTENDED_ACT_RECORD` (<<_the_evaluation_result>>), naming the result, the output, the grant and its approver, the module digest and what was written.
+
+*Load-time rules*, each a refusal (<<_conformance>>):
+
+* An output or action of class `order`, `order_cancel`, `discharge_transfer`, `dose_change` or `task_cancel`, or with `rm_class` `INSTRUCTION` or `ACTION`, is *never unattended*; a module that marks one unattended is refused, and no grant can name it.
+* An output of class `score` SHALL have `rm_class` `OBSERVATION` or `EVALUATION` and a target. An output of class `worklist_priority` SHALL have no `rm_class`, no target, and type `DV_COUNT` or `Integer`.
+* A ceiling of `unattended_derived` requires at least one output of class `score` or `worklist_priority`.
+
+== Inputs, parameters and the signature
+
+[[cds-inputs]]
+An *input* is a value the caller supplies with the request. An input MAY name a data requirement and one of its elements that fill it when the caller supplies no value. The typing rule is exact: with a requirement of cardinality `one`, the input's type SHALL conform to the element's `rm_type`, and the input takes that element of the one row, absent when the requirement is absent and unknown when it is unknown; with cardinality `many`, the input's type SHALL be a `List` of a type the element's `rm_type` conforms to, and the input takes that element of every row in order. An input with `min` 1 that the caller does not supply and no data requirement fills makes the request refused (status `data_required`, <<_the_evaluation_result>>). An input is never defaulted.
+
+A *parameter* is a deployment setting, such as a threshold a local protocol sets. It has a default literal and MAY have a constraint. Parameter values in force are part of every request and are recorded in the result, since they change the logic's answer.
+
+The *signature* of a module is its inputs and outputs as typed items. It is computed from the module by `DECISION_MODULE.signature()`, never written twice. A caller such as a task plan reads it to type-check its bindings, as FHIR Library's `parameter` does with `ParameterDefinition` (R4 §14.11).
+
+== Imports and visibility
+
+A module imports another by its complete identifier and gives it an alias. In an expression, `alias.name` reads a public definition, or calls a public function, of the imported module, using EL qualified referencing (EL, Terminal Entities, Qualified Referencing). An imported module is evaluated in the same evaluation, for the same subject, instant, zone and terminology pins, and its data requirements are read like the importing module's own. Its inputs are bound by the importer: an import lists, for each required input of the imported module, the importer's expression that supplies it.
+
+Rules:
+
+* The import graph SHALL be acyclic.
+* Only definitions and functions whose `visibility` is `public` are visible to an importer. Data requirements, inputs, parameters, outputs, tables and rules are not.
+* A module of kind `library` has no outputs, actions, cards or rule sets, and SHALL have at least one public definition or function.
+* The importer's dependency manifest SHALL list every module it imports, directly or through another import, with its digest.
+
+Ground: CQL `include ... version ... called` and FHIR `Library` for reuse with a pinned version (CQL Author's Guide, Libraries; FHIR R4 §14.11), and the Decision Language's module import (DL, DLM Syntax). FerroHEALTH's own design for the input binding of an import.
+
+== Classes
+
+=== DECISION_MODULE class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*DECISION_MODULE*
+
+h|*Description*
+2+a|A versioned unit of decision logic for one clinical purpose, evaluated for one subject at one instant. Its descriptive metadata, authorship and translations come from the inherited `AUTHORED_RESOURCE` of BASE.
+
+h|*Inherit*
+2+|`AUTHORED_RESOURCE`
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*id*: `MODULE_ID`
+a|The complete identifier of this version of the module.
+
+h|*1..1*
+|*kind*: `MODULE_KIND`
+a|What the module produces.
+
+h|*1..1*
+|*lifecycle_state*: `MODULE_LIFECYCLE_STATE`
+a|The lifecycle state of this version.
+
+h|*1..1*
+|*language_version*: `String`
+a|The version of this specification the module is written to, `3.0.0-draft` for this text. An engine SHALL refuse a version it does not implement.
+
+h|*1..1*
+|*rm_release*: `String`
+a|The RM release whose BMM types the module, for example `1.2.0`.
+
+h|*0..1*
+|*lifecycle*: `LIFECYCLE_RECORD`
+a|Approval, review and effective dates and the reviewing parties.
+
+h|*1..1*
+|*intended_use*: `INTENDED_USE`
+a|What the module is for and its automation ceiling.
+
+h|*0..1*
+|*inputs*: `List<INPUT_DEFINITION>`
+a|Values a caller supplies.
+
+h|*0..1*
+|*parameters*: `List<PARAMETER_DEFINITION>`
+a|Deployment settings with defaults.
+
+h|*0..1*
+|*imports*: `List<MODULE_IMPORT>`
+a|Other modules this one reads.
+
+h|*0..1*
+|*data_requirements*: `List<DATA_REQUIREMENT>`
+a|The data the module reads from the EHR.
+
+h|*0..1*
+|*applicability*: `List<String>`
+a|EL expressions of type `Boolean`. The module applies only when every one is `True`.
+
+h|*0..1*
+|*definitions*: `List<DEFINITION>`
+a|Named, typed expressions.
+
+h|*0..1*
+|*functions*: `List<FUNCTION_DEFINITION>`
+a|Named, typed functions.
+
+h|*0..1*
+|*decision_tables*: `List<DECISION_TABLE>`
+a|Tables with a hit policy.
+
+h|*0..1*
+|*rule_sets*: `List<RULE_SET>`
+a|Conditions that emit actions and cards.
+
+h|*0..1*
+|*outputs*: `List<OUTPUT_DEFINITION>`
+a|Typed results.
+
+h|*0..1*
+|*actions*: `List<ACTION_DEFINITION>`
+a|Proposals a rule may emit.
+
+h|*0..1*
+|*cards*: `List<CARD_DEFINITION>`
+a|Card renderings a rule may emit.
+
+h|*0..1*
+|*evidence*: `List<EVIDENCE_REFERENCE>`
+a|The evidence rules and table rows cite.
+
+h|*1..1*
+|*terminology*: `MODULE_TERMINOLOGY`
+a|Term texts and terminology references.
+
+h|*1..1*
+|*dependencies*: `DEPENDENCY_MANIFEST`
+a|The pinned versions this module was written and tested against.
+
+h|*0..1*
+|*test_suites*: `List<TEST_SUITE>`
+a|The module's tests.
+
+h|*0..1*
+|*authentication*: `MODULE_AUTHENTICATION`
+a|The digest of the module and its signatures. It is not part of the content it digests.
+
+h|*Functions*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*signature*: `MODULE_SIGNATURE`
+a|The inputs and outputs as typed items.
+
+h|
+|*all_data_requirements*: `List<DATA_REQUIREMENT>`
+a|The data requirements of the module and of every module in its import closure, as loaded, each once; what a caller watches to know when a new evaluation could give another answer.
+
+h|*Invariants*
+2+a|
+* *Names_unique*: every name of an input, parameter, data requirement, definition, function, decision table and output is unique across those lists.
+* *Library_shape*: `kind = library` implies no outputs, actions, cards or rule sets, and at least one public definition or function.
+* *Calculator_shape*: `kind = calculator` implies at least one output and no actions, cards or rule sets.
+* *Decision_shape*: `kind = decision` implies at least one rule set.
+* *Published_complete*: `lifecycle_state = published` implies `authentication` present with at least one signature, at least one test suite, and an `id` with no version modifier.
+* *Lifecycle_text*: the inherited `description.lifecycle_state` equals the literal of `lifecycle_state`.
+* *Published_approved*: `lifecycle_state = published` implies `lifecycle` present with `approval_date` present.
+|===
+
+=== MODULE_ID class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*MODULE_ID*
+
+h|*Description*
+2+a|The complete identifier of one version of a decision module. It has the shape of BASE `ARCHETYPE_ID`, the identifier's string form in `value` with its parts as functions of that string, and does not inherit `OBJECT_ID`: a new descendant of `OBJECT_ID` would widen every RM attribute typed `OBJECT_ID` to admit a module identifier, which no RM attribute means.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*value*: `String`
+a|The string form, matching the `module-id` rule of <<_grammar>>.
+
+h|*Functions*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*namespace*: `String`
+a|Reverse domain name of the publisher, for example `org.example`.
+
+h|
+|*concept_id*: `String`
+a|The module's concept name.
+
+h|
+|*release_version*: `String`
+a|Three-part numeric version `M.N.P`.
+
+h|
+|*version_modifier*: `String`
+a|`alpha`, `beta` or `rc`, optionally followed by `.` and a build count; absent for a release.
+
+h|
+|*major_version*: `Integer`
+a|The first part of `release_version`.
+
+h|
+|*is_release*: `Boolean`
+a|True when `version_modifier` is absent.
+
+h|*Invariants*
+2+a|
+* *Value_grammar*: `value` matches the `module-id` rule of <<_grammar>>.
+|===
+
+=== MODULE_KIND enumeration
+
+[cols="^1,3,5"]
+|===
+h|*Enumeration*
+2+^h|*MODULE_KIND*
+
+h|*Description*
+2+a|What a module produces.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*library*
+a|Public definitions and functions for other modules and task plans; no outputs, actions, cards or rules.
+
+h|
+|*calculator*
+a|Outputs only, such as a score or a derived value.
+
+h|
+|*decision*
+a|Rule sets that emit actions and cards, and optionally outputs.
+|===
+
+=== MODULE_LIFECYCLE_STATE enumeration
+
+[cols="^1,3,5"]
+|===
+h|*Enumeration*
+2+^h|*MODULE_LIFECYCLE_STATE*
+
+h|*Description*
+2+a|The lifecycle states of <<_lifecycle>>.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*development*
+a|Being written; version modifier `alpha` or `beta`.
+
+h|
+|*release_candidate*
+a|Offered for testing; version modifier `rc`.
+
+h|
+|*published*
+a|Released; no version modifier.
+
+h|
+|*deprecated*
+a|No longer recommended.
+
+h|
+|*rejected*
+a|Abandoned before release.
+|===
+
+=== LIFECYCLE_RECORD class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*LIFECYCLE_RECORD*
+
+h|*Description*
+2+a|Dates and parties of a module's approval and review, after FHIR's knowledge artefact metadata (R4 §14.3.0.1.1).
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*experimental*: `Boolean`
+a|True when the module is for testing or teaching and SHALL NOT be evaluated for clinical use.
+
+h|*0..1*
+|*effective_period*: `Interval<Iso8601_date>`
+a|The dates within which the content is valid. An engine SHALL refuse an evaluation instant whose date, in the evaluation zone, lies outside it.
+
+h|*0..1*
+|*approval_date*: `Iso8601_date`
+a|When the publisher approved this version.
+
+h|*0..1*
+|*last_review_date*: `Iso8601_date`
+a|When the content was last reviewed.
+
+h|*0..1*
+|*next_review_date*: `Iso8601_date`
+a|When the content is due for review. An engine SHALL record in every result when the evaluation date is after it.
+
+h|*0..1*
+|*reviewers*: `List<String>`
+a|Names of the reviewing parties.
+
+h|*0..1*
+|*endorsers*: `List<String>`
+a|Names of the endorsing bodies.
+
+|===
+
+=== INTENDED_USE class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*INTENDED_USE*
+
+h|*Description*
+2+a|The population, users and automation ceiling of a module. The purpose, use and misuse texts are those of the inherited `description.details` of BASE `RESOURCE_DESCRIPTION_ITEM`, one per language, and are not repeated here. The texts below are local term codes, so they translate.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*0..1*
+|*population*: `String`
+a|Term code of the text describing the patient population.
+
+h|*0..1*
+|*intended_users*: `List<String>`
+a|Term codes of the user groups, such as general practitioners.
+
+h|*1..1*
+|*automation_ceiling*: `AUTOMATION_CEILING`
+a|The most automation the module is written for.
+|===
+
+=== AUTOMATION_CEILING enumeration
+
+[cols="^1,3,5"]
+|===
+h|*Enumeration*
+2+^h|*AUTOMATION_CEILING*
+
+h|*Description*
+2+a|The levels of <<_automation_ceiling_and_action_classes>>, in increasing order.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*proposal*
+a|Every result reaches a person.
+
+h|
+|*unattended_derived*
+a|`score` and `worklist_priority` outputs may act without a person, under a grant.
+|===
+
+=== AUTOMATION_GRANT class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*AUTOMATION_GRANT*
+
+h|*Description*
+2+a|A deployment's recorded permission for named outputs of one module version to act without a person. It is held by the deployment, never carried in a module, and no module ships with one.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*uid*: `HIER_OBJECT_ID`
+a|The grant's identifier.
+
+h|*1..1*
+|*module*: `MODULE_ID`
+a|The complete identifier of the module version.
+
+h|*1..1*
+|*module_digest*: `CONTENT_DIGEST`
+a|The module's content digest.
+
+h|*0..1*
+|*template_digests*: `List<CONTENT_DIGEST>`
+a|The digest of every operational template pin of the module's manifest.
+
+h|*1..1*
+|*outputs*: `List<String>`
+a|Names of the outputs covered, each of class `score` or `worklist_priority`.
+
+h|*1..1*
+|*approver*: `String`
+a|The identity of the approving person.
+
+h|*1..1*
+|*approved*: `Iso8601_date_time`
+a|When the grant was approved.
+
+h|*1..1*
+|*reason*: `String`
+a|The approver's reason.
+
+h|*1..1*
+|*art22_ground*: `ART22_GROUND`
+a|The GDPR Art 22(2) ground.
+
+h|*1..1*
+|*art9_ground*: `ART9_GROUND`
+a|The GDPR Art 9(2) ground that Art 22(4) requires.
+
+h|*1..1*
+|*measures_reference*: `String`
+a|A reference to the controller's suitable measures.
+
+h|*1..1*
+|*impact_assessment_reference*: `String`
+a|A reference to the controller's Art 35 assessment.
+
+h|*0..1*
+|*withdrawn*: `Iso8601_date_time`
+a|When the grant was withdrawn; absent while it holds.
+
+h|*Invariants*
+2+a|
+* *Outputs_class*: every named output is of class `score` or `worklist_priority` in the module.
+* *Approver_independent*: the approver is no author named in the module's `description` and not the person who deployed the module.
+|===
+
+=== ART22_GROUND enumeration
+
+[cols="^1,3,5"]
+|===
+h|*Enumeration*
+2+^h|*ART22_GROUND*
+
+h|*Description*
+2+a|The grounds of GDPR Art 22(2).
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*contract*
+a|Art 22(2)(a), necessary for a contract between the data subject and the controller.
+
+h|
+|*law*
+a|Art 22(2)(b), authorised by Union or Member State law that lays down suitable measures.
+
+h|
+|*explicit_consent*
+a|Art 22(2)(c), the data subject's explicit consent.
+|===
+
+=== ART9_GROUND enumeration
+
+[cols="^1,3,5"]
+|===
+h|*Enumeration*
+2+^h|*ART9_GROUND*
+
+h|*Description*
+2+a|The GDPR Art 9(2) grounds Art 22(4) admits.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*explicit_consent*
+a|Art 9(2)(a).
+
+h|
+|*substantial_public_interest*
+a|Art 9(2)(g).
+|===
+
+=== INPUT_DEFINITION class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*INPUT_DEFINITION*
+
+h|*Description*
+2+a|A typed value the caller supplies, or that a data requirement fills when the caller does not.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*name*: `String`
+a|The feature name, matching the `name` rule of <<_grammar>>.
+
+h|*1..1*
+|*type*: `String`
+a|A BMM type name from BASE, the RM release of the module, or a generic `List<T>` of one.
+
+h|*1..1*
+|*min*: `Integer`
+a|For a type that is not a `List`, 0 (optional) or 1 (required). For a `List`, the least number of items.
+
+h|*0..1*
+|*max*: `Integer`
+a|With `type` a `List`, the most items; absent means no limit. SHALL be absent for a non-list type.
+
+h|*0..1*
+|*data_requirement*: `String`
+a|Name of a data requirement that fills the input when the caller supplies none.
+
+h|*0..1*
+|*element*: `String`
+a|The name of the requirement's element that fills the input.
+
+h|*Invariants*
+2+a|
+* *Requirement_pair*: `data_requirement` and `element` are both present or both absent, and `element` names an element of that requirement.
+* *Requirement_type*: for a requirement of cardinality `one`, `type` conforms to the element's `rm_type`; for cardinality `many`, `type` is a `List` of a type the element's `rm_type` conforms to (<<_inputs_parameters_and_the_signature>>).
+|===
+
+=== PARAMETER_DEFINITION class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*PARAMETER_DEFINITION*
+
+h|*Description*
+2+a|A deployment setting with a default.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*name*: `String`
+a|The feature name.
+
+h|*1..1*
+|*type*: `String`
+a|A BMM type name of a primitive or RM data value type.
+
+h|*1..1*
+|*default_value*: `String`
+a|An EL literal of `type`.
+
+h|*0..1*
+|*constraint*: `String`
+a|An EL `Boolean` expression over the name `value`. A deployment value for which it is not `True` is refused at deployment.
+|===
+
+=== MODULE_SIGNATURE class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*MODULE_SIGNATURE*
+
+h|*Description*
+2+a|The typed interface of a module, computed by `DECISION_MODULE.signature()`.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*0..1*
+|*inputs*: `List<SIGNATURE_ITEM>`
+a|One item per input definition.
+
+h|*0..1*
+|*outputs*: `List<SIGNATURE_ITEM>`
+a|One item per output definition.
+|===
+
+=== SIGNATURE_ITEM class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*SIGNATURE_ITEM*
+
+h|*Description*
+2+a|One typed item of a signature.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*name*: `String`
+a|The input or output name.
+
+h|*1..1*
+|*type*: `String`
+a|Its BMM type name.
+
+h|*1..1*
+|*min*: `Integer`
+a|For an input, its `min`; for an output, 0.
+
+h|*0..1*
+|*max*: `Integer`
+a|Its `max`, as on the input; absent for an output of a non-list type.
+
+h|*0..1*
+|*data_requirement*: `String`
+a|For an input, the data requirement that fills it, if any.
+
+h|*0..1*
+|*element*: `String`
+a|For an input, the element of that requirement that fills it.
+|===
+
+=== MODULE_IMPORT class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*MODULE_IMPORT*
+
+h|*Description*
+2+a|A pinned import of another module.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*module*: `MODULE_ID`
+a|The complete identifier of the imported version.
+
+h|*1..1*
+|*alias*: `String`
+a|The name by which expressions qualify the imported module's public features.
+
+h|*0..1*
+|*input_bindings*: `List<INPUT_BINDING>`
+a|For each input of the imported module, the importer's expression that supplies it.
+
+h|*Invariants*
+2+a|
+* *Alias_unique*: the alias differs from every other alias and every feature name of the importing module.
+|===
+
+=== INPUT_BINDING class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*INPUT_BINDING*
+
+h|*Description*
+2+a|Binds one input of an imported module to an expression of the importer.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*input*: `String`
+a|The name of the imported module's input.
+
+h|*1..1*
+|*expression*: `String`
+a|An EL expression of the importer, whose type conforms to the input's type.
+|===
+
+=== DEPENDENCY_MANIFEST class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*DEPENDENCY_MANIFEST*
+
+h|*Description*
+2+a|What the module was written and tested against. An approval covers the module's digest, and the digest covers this manifest, so a changed dependency is a changed module. After the CRMI manifest Library (CRMI 2.0.0, Version Manifest).
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*rm_release*: `String`
+a|Equal to `DECISION_MODULE.rm_release`.
+
+h|*0..1*
+|*artefacts*: `List<ARTEFACT_PIN>`
+a|Every archetype and template a data requirement, output target or action names, each with its digest.
+
+h|*0..1*
+|*modules*: `List<MODULE_PIN>`
+a|Every module imported directly or transitively, each with its digest.
+
+h|*Invariants*
+2+a|
+* *Artefacts_complete*: every `archetype_id`, `template_id` and `plan_id` named anywhere in the module appears in `artefacts`.
+* *Modules_complete*: every module in the transitive import closure appears in `modules`, once.
+* *Published_digests*: in a `published` module every module pin, every `operational_template` pin and every `work_plan` pin has a digest. An archetype pin MAY omit it, since ITS-REST 1.1.0 serves operational templates and no archetypes.
+* *Released_plans*: in a `published` or `deprecated` module no `work_plan` pin carries a version modifier.
+|===
+
+=== ARTEFACT_PIN class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*ARTEFACT_PIN*
+
+h|*Description*
+2+a|One archetype or operational template the module depends on.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*kind*: `ARTEFACT_KIND`
+a|Archetype or operational template.
+
+h|*1..1*
+|*id*: `String`
+a|The archetype identifier, the template identifier as the CDR names the operational template, or the complete identifier of a work plan definition.
+
+h|*0..1*
+|*digest*: `CONTENT_DIGEST`
+a|Digest of the artefact as the CDR serves it (<<_digests_and_signatures>>).
+|===
+
+=== ARTEFACT_KIND enumeration
+
+[cols="^1,3,5"]
+|===
+h|*Enumeration*
+2+^h|*ARTEFACT_KIND*
+
+h|*Description*
+2+a|Kinds of pinned artefact.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*archetype*
+a|An archetype, as named in an AQL `CONTAINS` predicate.
+
+h|
+|*operational_template*
+a|An operational template, as served by the CDR's definition endpoint.
+
+h|
+|*work_plan*
+a|A Task Planning work plan definition a `plan_activation` action names, by its complete definition identifier.
+|===
+
+=== MODULE_PIN class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*MODULE_PIN*
+
+h|*Description*
+2+a|One module in the import closure.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*module*: `MODULE_ID`
+a|The complete identifier.
+
+h|*0..1*
+|*digest*: `CONTENT_DIGEST`
+a|The module's content digest.
+|===
+
+=== MODULE_AUTHENTICATION class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*MODULE_AUTHENTICATION*
+
+h|*Description*
+2+a|The module's content digest and the signatures over it, after the integrity check and signing scheme of BASE Artefact Identification (development line, Artefact Authentication).
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*digest*: `CONTENT_DIGEST`
+a|Digest of the canonical form of the module (<<_canonical_form>>).
+
+h|*0..1*
+|*signatures*: `List<ARTEFACT_SIGNATURE>`
+a|Detached signatures over the same canonical bytes.
+|===
+
+=== CONTENT_DIGEST class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*CONTENT_DIGEST*
+
+h|*Description*
+2+a|A cryptographic digest with its algorithm.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*algorithm*: `String`
+a|`sha-256` or `sha3-512` (<<_digests_and_signatures>>).
+
+h|*1..1*
+|*value*: `String`
+a|The digest in lower-case hexadecimal.
+|===
+
+=== ARTEFACT_SIGNATURE class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*ARTEFACT_SIGNATURE*
+
+h|*Description*
+2+a|One detached signature over a module's canonical bytes.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*format*: `SIGNATURE_FORMAT`
+a|The signature format.
+
+h|*1..1*
+|*signer*: `String`
+a|The signing organisation, by the namespace it publishes under.
+
+h|*1..1*
+|*key_id*: `String`
+a|The signing key's fingerprint, as its format defines it.
+
+h|*1..1*
+|*created*: `Iso8601_date_time`
+a|When the signature was made.
+
+h|*1..1*
+|*value*: `String`
+a|The signature, base64 encoded (RFC 4648 §4).
+|===
+
+=== SIGNATURE_FORMAT enumeration
+
+[cols="^1,3,5"]
+|===
+h|*Enumeration*
+2+^h|*SIGNATURE_FORMAT*
+
+h|*Description*
+2+a|Signature formats.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*openpgp*
+a|An OpenPGP version 6 detached signature packet (RFC 9580).
+
+h|
+|*jws*
+a|A JWS compact serialisation with a detached, unencoded payload (RFC 7515, RFC 7797).
+|===
+
+=== EVIDENCE_REFERENCE class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*EVIDENCE_REFERENCE*
+
+h|*Description*
+2+a|A citation that supports a rule or a table row, with the quality of the evidence and the strength of the recommendation, after CPG-on-FHIR 2.0.0's recommendation definition extensions.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*name*: `String`
+a|The name rules and rows cite it by.
+
+h|*1..1*
+|*citation*: `String`
+a|Term code of the citation text.
+
+h|*0..1*
+|*uri*: `String`
+a|A resolvable identifier of the source, such as a DOI URI.
+
+h|*0..1*
+|*quality*: `EVIDENCE_QUALITY`
+a|The quality of the evidence.
+
+h|*0..1*
+|*strength*: `RECOMMENDATION_STRENGTH`
+a|The strength of the recommendation.
+|===
+
+=== EVIDENCE_QUALITY enumeration
+
+[cols="^1,3,5"]
+|===
+h|*Enumeration*
+2+^h|*EVIDENCE_QUALITY*
+
+h|*Description*
+2+a|Quality of evidence, the four GRADE levels CPG-on-FHIR 2.0.0 uses.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*high*
+a|High.
+
+h|
+|*moderate*
+a|Moderate.
+
+h|
+|*low*
+a|Low.
+
+h|
+|*very_low*
+a|Very low.
+|===
+
+=== RECOMMENDATION_STRENGTH enumeration
+
+[cols="^1,3,5"]
+|===
+h|*Enumeration*
+2+^h|*RECOMMENDATION_STRENGTH*
+
+h|*Description*
+2+a|Strength of recommendation, the two GRADE levels CPG-on-FHIR 2.0.0 uses.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*strong*
+a|Strong.
+
+h|
+|*weak*
+a|Weak, also called conditional.
+|===
