@@ -1993,6 +1993,7 @@ name = "ferrotask-store"
 version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
+ "ferrohealth-config",
  "ferrohealth-openpgp-pq",
  "ferrohealth-secret",
  "ferrotask-testkit",
