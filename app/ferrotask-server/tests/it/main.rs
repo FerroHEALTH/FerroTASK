@@ -15,6 +15,8 @@
 #[cfg(test)]
 mod artefact;
 #[cfg(test)]
+mod cdr;
+#[cfg(test)]
 mod config;
 #[cfg(test)]
 mod deploy_e2e;
