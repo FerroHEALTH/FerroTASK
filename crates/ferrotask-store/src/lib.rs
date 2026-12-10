@@ -35,6 +35,7 @@
 pub mod anchor;
 pub mod artefact;
 pub mod chain;
+pub mod decision;
 pub mod deployment;
 pub mod erasure;
 pub mod halt;
