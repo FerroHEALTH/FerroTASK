@@ -4,8 +4,9 @@
 -- The runtime settings of docs/architecture.md section 25.11 (owner
 -- decision 16): one row per settings group and settings version, append
 -- only, the current value the latest approved row per group, each row
--- written with its journal entry in the change's own transaction. No
--- specification governs this: our own design.
+-- written with its journal entry in the change's own transaction, and a
+-- refused row names the person who refused it, as its journal entry does.
+-- No specification governs this: our own design.
 
 CREATE TABLE setting (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -25,7 +26,9 @@ CREATE TABLE setting (
   approver text CHECK (approver <> ''),
   CONSTRAINT setting_approved_by_someone CHECK ((state = 'approved') = (approver IS NOT NULL)),
   recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  journal_seq bigint NOT NULL REFERENCES journal_outbox (seq)
+  journal_seq bigint NOT NULL REFERENCES journal_outbox (seq),
+  refuser text CHECK (refuser <> ''),
+  CONSTRAINT setting_refused_by_someone CHECK ((state = 'refused') = (refuser IS NOT NULL))
 );
 CREATE INDEX setting_current ON setting (setting_group, id DESC) WHERE state = 'approved';
 CREATE INDEX setting_open_proposals ON setting (proposal) WHERE proposal IS NOT NULL;
@@ -41,6 +44,3 @@ $refuse$;
 
 CREATE TRIGGER setting_immutable BEFORE UPDATE OR DELETE ON setting
   FOR EACH ROW EXECUTE FUNCTION refuse_setting_change();
-
-GRANT SELECT, INSERT ON setting TO ferrotask_application;
-GRANT SELECT ON setting TO ferrotask_retention, ferrotask_privacy;

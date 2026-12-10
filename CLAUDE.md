@@ -87,9 +87,12 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   id and a typed failure for a failed call, and the automation policy
   (`automation`) that classifies an artefact at load by each output's
   declared action class, RM class and trigger, refuses what the never-list
-  forbids, records the approver's confirmed classes and enables an A2b grant
-  only on its checks (its `boundary` test holds the core to no runtime,
-  database or HTTP crate),
+  forbids, records the approver's confirmed classes, enables an A2b grant
+  only on its checks, decides each A2b action at run time from the grant,
+  the switch, the CDR's declaration and the presence of every bound input,
+  re-checks every entry at the commit point and every call at dispatch, and
+  holds the proposal a person confirms (its `boundary` test holds the core
+  to no runtime, database or HTTP crate),
   `crates/ferrotask-gdl2`, `crates/ferrotask-store`, `app/ferrotask-server`
   and `tools/ferrotask-testkit`. Every other crate of section 15 joins through
   its own issue.
@@ -145,8 +148,9 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   section 8 on PostgreSQL 19, never published. `transport` accepts only a
   `sslmode=verify-full` URL and refuses a session the server does not
   report as TLS 1.3; `store` opens a role's pool and applies the
-  forward-only migrations under `migrations/` as the schema owner, under
-  PostgreSQL's advisory lock. The migrations create the tables of section
+  per-purpose schema files under `migrations/` as the schema owner, under
+  PostgreSQL's advisory lock; until v0.1.0 each file is edited in place and
+  a database is recreated, never upgraded. The migrations create the tables of section
   8.1, the four group roles of section 8.5 (application, signer, retention,
   privacy) with their grants, the row-level policies that hold the
   retention role to anchored, expired, oldest-first history segments and
@@ -212,6 +216,12 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   and `new` to file an issue with all three), `rel.sh` (sub-issue and
   dependency edges), `labels.sh` (the label set) and `project.sh` (a stub:
   there is no roadmap board).
+- `scripts/watch/tp-republication.sh`: the weekly Task Planning republication
+  watcher of `docs/architecture.md` section 2.1, run by
+  `.github/workflows/tp-republication-watcher.yml`. It reads the PROC tags, the
+  licence statements at the head of the default branch and the consultation
+  topic, files one issue per signal, and has a `--self-test` that the guard
+  tier runs.
 - `scripts/checks/`: the guards that need no Rust, each with `--self-test`:
   `comment-style.sh`, `conflict-markers.sh`, `changelog-guard.sh`,
   `changelog-structure.sh`, `changelog-security.sh`,

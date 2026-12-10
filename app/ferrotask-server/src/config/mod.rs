@@ -15,6 +15,7 @@
 
 pub mod auth;
 pub mod error;
+pub mod journal;
 pub mod keys;
 pub mod store;
 
@@ -29,6 +30,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::auth::AuthSection;
 use crate::config::error::Error;
+use crate::config::journal::{JournalSection, JournalSettings};
 use crate::config::keys::{KeySettings, KeysSection};
 use crate::config::store::{StoreSection, StoreSettings};
 
@@ -72,6 +74,8 @@ pub struct Config {
     pub telemetry: TelemetrySection,
     /// The execution store (`[store]`).
     pub store: StoreSection,
+    /// The published-head sink (`[journal]`).
+    pub journal: JournalSection,
     /// Every key source (`[keys]`).
     pub keys: KeysSection,
     /// The administrator claim (`[auth]`).
@@ -92,6 +96,8 @@ pub struct Settings {
     pub telemetry: TelemetrySection,
     /// The execution store.
     pub store: StoreSettings,
+    /// The published-head sink.
+    pub journal: JournalSettings,
     /// The keys.
     pub keys: KeySettings,
     /// The administrator claim.
@@ -130,14 +136,15 @@ impl Config {
     ///
     /// # Errors
     ///
-    /// Returns every [`Error`] of [`StoreSection::resolve`] and
-    /// [`KeysSection::resolve`].
+    /// Returns every [`Error`] of [`StoreSection::resolve`],
+    /// [`JournalSection::resolve`] and [`KeysSection::resolve`].
     pub fn resolve(&self) -> Result<Settings, Error> {
         Ok(Settings {
             profile: self.profile,
             server: self.server.clone(),
             telemetry: self.telemetry.clone(),
             store: self.store.resolve(self.profile)?,
+            journal: self.journal.resolve(self.profile)?,
             keys: self.keys.resolve(self.profile)?,
             auth: self.auth.clone(),
             usage_report: self.usage_report.clone(),

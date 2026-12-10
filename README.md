@@ -72,17 +72,20 @@ FerroTASK is being designed. This repository holds its licence, its brand,
 its tracker, the specification texts it implements, and a Cargo workspace
 with the family lint set, the execution store's PostgreSQL schema
 (tables, database roles, verified TLS 1.3, and the post-quantum
-OpenPGP signature and algorithm-id checks) and the `ferrotask` binary's
+OpenPGP signature and algorithm-id checks), the append-only sink outside
+the database that holds the published heads and the journal (a directory
+on an append-only file system, or an S3 bucket with object lock in
+compliance mode) and the `ferrotask` binary's
 shape (`serve` with its health routes, `config check`, `healthcheck` and
 `migrate`), the engine's clock port and the terminology port that answers
 a GDL2 `is_a` through a FHIR terminology server, the GDL2 reader in
 `ferrotask-gdl2`, which reads and writes the published GDL2 JSON form onto
-`openehr-cds`'s model with its own expression grammar, the GDL2 compiler
-that turns a guideline into an immutable program keyed by its hash and the
-hash of every OPT its bindings resolve against, the GDL2 evaluator that
-runs one program for one subject at one instant and returns its decision
-record, the automation policy's load classification and grant checks, and
-no API that serves an evaluation or release yet.
+`openehr-cds`'s model with its own expression grammar, the GDL2 compiler that
+turns a guideline into an immutable program keyed by its hash and the hash
+of every OPT its bindings resolve against, the GDL2 evaluator that runs one
+program for one subject at one instant and returns its decision record, the
+automation policy's checks at load, approval, run time, commit and dispatch,
+and no API that serves an evaluation or release yet.
 Everything below that
 describes the server is planned, and the tracker records each decision as
 it is made.
