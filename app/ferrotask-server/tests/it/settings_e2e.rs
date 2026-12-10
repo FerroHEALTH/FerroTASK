@@ -77,7 +77,7 @@ impl Stores {
 
 async fn stores() -> Stores {
     let postgres = postgres().await.unwrap();
-    let owner_options = StoreOptions::from_url(&SecretUrl::new(postgres.url()))
+    let owner_options = StoreOptions::from_url("store.owner_url", &SecretUrl::new(postgres.url()))
         .unwrap()
         .with_root_certificate(postgres.ca().as_bytes().to_vec());
     migrate(&owner_options).await.unwrap();
@@ -93,9 +93,10 @@ async fn stores() -> Stores {
         .split_once('@')
         .map(|(a, b)| (a.to_owned(), b.to_owned()))
         .unwrap();
-    let application_options = StoreOptions::from_url(&SecretUrl::new(format!(
-        "postgres://task_app:task_app@{rest}"
-    )))
+    let application_options = StoreOptions::from_url(
+        "store.url",
+        &SecretUrl::new(format!("postgres://task_app:task_app@{rest}")),
+    )
     .unwrap()
     .with_root_certificate(postgres.ca().as_bytes().to_vec());
     let application = Store::connect(&application_options, 4).await.unwrap();
