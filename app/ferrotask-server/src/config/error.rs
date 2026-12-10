@@ -71,4 +71,13 @@ pub enum Error {
         #[source]
         source: ferrotask_store::transport::TransportError,
     },
+    /// A published-head sink its client refuses.
+    #[error("{key} is refused")]
+    Sink {
+        /// The key.
+        key: String,
+        /// Why the sink refuses its configuration.
+        #[source]
+        source: ferrotask_store::sink::SinkError,
+    },
 }

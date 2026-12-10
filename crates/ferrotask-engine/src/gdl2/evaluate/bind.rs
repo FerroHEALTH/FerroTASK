@@ -231,7 +231,9 @@ fn collect(expr: &Expr, into: &mut Vec<(String, String, bool)>) {
             collect(left, into);
             collect(right, into);
         }
-        Expr::Not { operand } | Expr::ForAll { operand, .. } => collect(operand, into),
+        Expr::Not { operand } | Expr::Negate { operand } | Expr::ForAll { operand, .. } => {
+            collect(operand, into);
+        }
         Expr::Function { argument, .. } => collect(argument, into),
         Expr::Constant { .. }
         | Expr::Null

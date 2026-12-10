@@ -157,8 +157,8 @@ where
     let defined = defined_codes(guideline);
     let bound = bindings::bind(definition, &templates, &mut diagnostics);
     let compiled = rules::compile_rules(guideline, &bound, &defined, &mut diagnostics);
-    // TODO(#321): read the two-level term_bindings of the patched TERMINOLOGY.
-    let term_bindings = TermBindings::new();
+    let term_bindings = term_bindings(guideline);
+    diagnostics.extend(unbound(guideline, &compiled.reached));
     let terminology = match crate::terminology::compile::compile(
         &term_bindings,
         &compiled.reached,
@@ -274,9 +274,27 @@ fn defined_codes(guideline: &Guideline) -> BTreeSet<String> {
     guideline
         .ontology
         .term_definitions
-        .get(&guideline.ontology.original_language)
-        .map(|terms| terms.keys().cloned().collect())
+        .get(&guideline.language.original_language.code_string)
+        .map(|definitions| definitions.terms.keys().cloned().collect())
         .unwrap_or_default()
+}
+
+/// Returns the two-level term bindings of the patched `TERMINOLOGY`
+/// (FerroTASK #323) as the terminology classification reads them, each
+/// code list with its JSON path.
+fn term_bindings(guideline: &Guideline) -> TermBindings {
+    let mut table = TermBindings::new();
+    for (terminology_id, binding) in guideline.ontology.term_bindings.iter().flatten() {
+        for (gt_code, codes) in binding.bindings.iter().flatten() {
+            table = table.with(
+                terminology_id.clone(),
+                gt_code.clone(),
+                codes.codes.clone().unwrap_or_default(),
+                format!("/ontology/term_bindings/{terminology_id}/bindings/{gt_code}/codes"),
+            );
+        }
+    }
+    table
 }
 
 fn refusal_path(refusal: &crate::terminology::compile::Refusal) -> &str {
@@ -286,4 +304,24 @@ fn refusal_path(refusal: &crate::terminology::compile::Refusal) -> &str {
         | Refusal::Unclassified { path, .. }
         | Refusal::UnknownValueSet { path, .. } => path,
     }
+}
+
+/// Refuses every gt-code an `is_a` reaches that the term bindings bind under
+/// no terminology: such an `is_a` could only read unknown (section 6.8).
+fn unbound(guideline: &Guideline, reached: &BTreeSet<String>) -> Vec<Diagnostic> {
+    let bound: BTreeSet<&str> = guideline
+        .ontology
+        .term_bindings
+        .iter()
+        .flatten()
+        .flat_map(|(_, binding)| binding.bindings.iter().flatten().map(|(gt, _)| gt.as_str()))
+        .collect();
+    reached
+        .iter()
+        .filter(|code| !bound.contains(code.as_str()))
+        .map(|code| Diagnostic {
+            path: "/ontology/term_bindings".to_owned(),
+            fault: Fault::IsAWithoutBinding { code: code.clone() },
+        })
+        .collect()
 }
