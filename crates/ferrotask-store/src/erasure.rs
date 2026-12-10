@@ -76,16 +76,6 @@ struct ErasureBody {
     destroyed_key_id: Uuid,
 }
 
-/// The instant from which the erasure's records are kept, in microseconds
-/// since the Unix epoch, as the store's clock reads it.
-async fn now_micros(connection: &mut PgConnection) -> Result<i64, ErasureError> {
-    Ok(sqlx::query_scalar(
-        "SELECT (extract(epoch FROM date_trunc('microseconds', clock_timestamp())) * 1000000)::bigint",
-    )
-    .fetch_one(&mut *connection)
-    .await?)
-}
-
 /// Appends one erasure history record of `event_kind` to `instance`'s chain.
 async fn record(
     connection: &mut PgConnection,
@@ -96,7 +86,6 @@ async fn record(
     let body = serde_json::to_vec(&ErasureBody {
         destroyed_key_id: key_id,
     })?;
-    let recorded = now_micros(connection).await?;
     history::append(
         connection,
         instance,
@@ -104,7 +93,6 @@ async fn record(
             event_kind: event_kind.to_owned(),
             artefact_kind: ArtefactKind::Tp,
             data_category: ERASURE_CATEGORY.to_owned(),
-            retain_until_micros: recorded,
             body: Body::Clear(body),
         },
     )

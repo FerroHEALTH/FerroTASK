@@ -5,10 +5,11 @@
 //!
 //! It carries the family's `serve`, `config check` and `healthcheck`;
 //! `migrate`, which applies the store's migrations under the schema owner's
-//! credential and seeds the runtime settings; `erasure run`, the privacy
-//! role's erasure; `keys journal-key`, which makes a journal key, and
-//! `keys rotate-lookup`; and `artefact check`, which reads, validates and
-//! compiles an artefact file with no CDR.
+//! credential and seeds the runtime settings; `retention run`, which purges
+//! the history past its retention under the retention role's credential;
+//! `erasure run`, the privacy role's erasure; `keys journal-key`, which
+//! makes a journal key, and `keys rotate-lookup`; and `artefact check`,
+//! which reads, validates and compiles an artefact file with no CDR.
 
 use std::path::PathBuf;
 
@@ -42,6 +43,12 @@ pub enum Command {
         /// The job to run.
         #[command(subcommand)]
         command: ErasureCommand,
+    },
+    /// The retention role's job.
+    Retention {
+        /// The job to run.
+        #[command(subcommand)]
+        command: RetentionCommand,
     },
     /// Key material the bootstrap file names.
     Keys {
@@ -83,6 +90,15 @@ pub struct CheckArgs {
     pub artefact: PathBuf,
 }
 
+/// The jobs of `ferrotask retention`.
+#[derive(Debug, Subcommand)]
+pub enum RetentionCommand {
+    /// Deletes the history rows past the periods of the `retention` runtime
+    /// setting that a signed anchor covers, oldest segment first, under the
+    /// retention role's credential (`store.retention_url_file`).
+    Run,
+}
+
 /// The keys `ferrotask keys` makes.
 #[derive(Debug, Subcommand)]
 pub enum KeysCommand {
@@ -104,7 +120,7 @@ pub enum KeysCommand {
 #[derive(Debug, Subcommand)]
 pub enum ErasureCommand {
     /// Erases one subject, or drains the erasure queue, as the privacy role
-    /// (`store.url`) under the lookup keys (`keys.lookup`); it holds no
+    /// (`store.privacy_url`) under the lookup keys (`keys.lookup`); it holds no
     /// key-encryption key and decrypts nothing.
     Run {
         /// The EHR id to erase, for a controller's GDPR Art 17 request.

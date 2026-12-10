@@ -8,17 +8,19 @@
 //! environment into one [`config::Settings`], `ferrohealth-telemetry`
 //! installs the console, the export and the panic hook, and [`mod@serve`] serves
 //! the health routes until the process is asked to stop. `migrate` applies
-//! the store's migrations under the schema owner's credential, [`artefact`]
-//! checks an artefact file with no CDR, and [`cdr`] reads where the CDR is
-//! from the runtime settings. `main.rs` only hands in the arguments and
-//! returns the exit code. No specification governs the run path: our own
-//! design, the family's shape.
+//! the store's migrations under the schema owner's credential, `retention
+//! run` purges the history under the retention role's, [`artefact`] checks
+//! an artefact file with no CDR, and [`cdr`] reads where the CDR is from the
+//! runtime settings. `main.rs` only hands in the arguments and returns the
+//! exit code. No specification governs the run path: our own design, the
+//! family's shape.
 
 pub mod artefact;
 pub mod cdr;
 pub mod cli;
 pub mod config;
 pub mod indicator;
+pub mod retention;
 pub mod serve;
 pub mod settings;
 pub mod terminology;
@@ -39,7 +41,9 @@ use ferrohealth_telemetry::section::TelemetrySection;
 use ferrohealth_telemetry::telemetry::Service;
 
 use crate::artefact::{CheckTerminology, Report, Templates};
-use crate::cli::{ArtefactCommand, CheckArgs, Cli, Command, ErasureCommand, KeysCommand};
+use crate::cli::{
+    ArtefactCommand, CheckArgs, Cli, Command, ErasureCommand, KeysCommand, RetentionCommand,
+};
 use crate::config::error::Error;
 use crate::config::{Config, Settings};
 
@@ -101,6 +105,7 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
         Command::Common(common) => common.refused(error),
         Command::Migrate
         | Command::Erasure { .. }
+        | Command::Retention { .. }
         | Command::Keys { .. }
         | Command::Artefact { .. } => Failure::refused_configuration(error),
     })?;
@@ -120,6 +125,9 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
         Command::Keys {
             command: KeysCommand::JournalKey,
         } => journal_key(),
+        Command::Retention {
+            command: RetentionCommand::Run,
+        } => retention_run(settings).await,
         Command::Artefact {
             command: ArtefactCommand::Check(args),
         } => artefact_check(&loaded, args).await,
@@ -344,9 +352,17 @@ async fn migrate(settings: Settings) -> Result<ExitCode, Failure> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// Connects as the role `store.url` names, with one session.
-async fn connect(settings: &Settings) -> Result<ferrotask_store::store::Store, Failure> {
-    ferrotask_store::store::Store::connect(&settings.store.application, 1)
+/// Connects with one session over `options`, the connection `key` names.
+async fn connect(
+    options: Option<&ferrotask_store::transport::StoreOptions>,
+    key: &str,
+) -> Result<ferrotask_store::store::Store, Failure> {
+    let options = options.ok_or_else(|| {
+        Failure::refused_configuration(Error::Missing {
+            key: key.to_owned(),
+        })
+    })?;
+    ferrotask_store::store::Store::connect(options, 1)
         .await
         .map_err(|error| Failure::from(error).with_context("the store does not answer"))
 }
@@ -363,7 +379,7 @@ async fn erasure_run(
     pending: bool,
 ) -> Result<ExitCode, Failure> {
     use ferrotask_store::erasure::{self, Erasure};
-    let store = connect(&settings).await?;
+    let store = connect(settings.store.privacy.as_ref(), "store.privacy_url").await?;
     let outcomes = match (ehr, pending) {
         (Some(ehr), false) => erasure::erase_ehr(store.pool(), ehr, &settings.keys.lookup)
             .await
@@ -418,12 +434,39 @@ async fn rotate_lookup(settings: Settings, to: &str) -> Result<ExitCode, Failure
             key: String::from("keys.kek"),
         })
     })?;
-    let store = connect(&settings).await?;
+    let store = connect(Some(&settings.store.application), "store.url").await?;
     let rewritten =
         ferrotask_store::subject::rotate_lookup(store.pool(), &settings.keys.lookup, to, kek).await;
     store.close().await;
     let rewritten = rewritten
         .map_err(|error| Failure::from(error).with_context("the lookup-key rotation failed"))?;
     println!("ferrotask: {rewritten} subject keys re-indexed under lookup key {to}");
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Runs `retention run`: the history rows past the periods of the
+/// `retention` runtime setting purged under the retention role's
+/// credential, as the store's row-level policy admits them.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job reports its one answer on standard output"
+)]
+async fn retention_run(settings: Settings) -> Result<ExitCode, Failure> {
+    let options = settings.store.retention.ok_or_else(|| {
+        Failure::refused_configuration(Error::Missing {
+            key: String::from("store.retention_url"),
+        })
+    })?;
+    let store = ferrotask_store::store::Store::connect(&options, 1)
+        .await
+        .map_err(|error| Failure::from(error).with_context("the store does not answer"))?;
+    let report = retention::run(&store).await;
+    store.close().await;
+    let report =
+        report.map_err(|error| Failure::from(error).with_context("the retention run failed"))?;
+    println!(
+        "ferrotask: {} history rows past retention are deleted",
+        report.deleted
+    );
     Ok(ExitCode::SUCCESS)
 }

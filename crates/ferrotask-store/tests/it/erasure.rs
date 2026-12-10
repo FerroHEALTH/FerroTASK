@@ -81,7 +81,6 @@ async fn instance(application: &Store, key: &SubjectKey, ehr: &str, state: &str,
             event_kind: "decision_record".to_owned(),
             artefact_kind: ArtefactKind::Tp,
             data_category: "default".to_owned(),
-            retain_until_micros: 4_000_000_000_000_000,
             body: Body::Sealed {
                 key_id: key.key_id(),
                 seal_algorithm: "aes-256-gcm",

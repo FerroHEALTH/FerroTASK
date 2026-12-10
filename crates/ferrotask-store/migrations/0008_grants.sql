@@ -34,6 +34,8 @@ GRANT SELECT (version, checksum, success) ON _sqlx_migrations TO ferrotask_appli
 -- The signer role: `ferrotask anchor sign` and `ferrotask restore-anchor`,
 -- and the publisher of its own journal entries.
 GRANT SELECT ON history TO ferrotask_signer;
+-- The signer reads the retention periods its anchor policy tests.
+GRANT SELECT ON setting TO ferrotask_signer;
 GRANT SELECT, INSERT ON history_anchor, head_checkpoint, restore_epoch, safe_mode, journal_outbox
   TO ferrotask_signer;
 GRANT SELECT, UPDATE ON journal_head TO ferrotask_signer;

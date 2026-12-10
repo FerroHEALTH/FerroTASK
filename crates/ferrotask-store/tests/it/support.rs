@@ -192,3 +192,33 @@ pub(crate) fn signer() -> Arc<Signer> {
         Arc::new(Signer { key, certificate })
     }))
 }
+
+/// Commits `value` as the approved `retention` setting, with its journal
+/// entry, as `owner`.
+pub(crate) async fn approve_retention(owner: &Store, value: &str) {
+    let value = serde_json::value::RawValue::from_string(value.to_owned()).unwrap();
+    let entry = serde_json::value::RawValue::from_string(
+        r#"{"type":"setting_approved","group":"retention"}"#.to_owned(),
+    )
+    .unwrap();
+    let mut tx = owner.pool().begin().await.unwrap();
+    ferrotask_store::settings::insert(
+        &mut tx,
+        ferrotask_store::settings::NewRow {
+            group: "retention",
+            schema_version: 1,
+            value: &value,
+            state: ferrotask_store::settings::State::Approved,
+            replaces: None,
+            proposal: None,
+            proposer: "administrator",
+            approver: Some("privacy-officer"),
+            refuser: None,
+        },
+        &entry,
+        signer().as_ref(),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
