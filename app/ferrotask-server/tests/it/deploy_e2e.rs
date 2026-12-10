@@ -88,7 +88,7 @@ impl<C: CdrPort + Sync> Step<C> for FetchTemplate {
     }
 }
 
-fn request<'a>(settings: &'a RawValue) -> Request<'a> {
+fn request(settings: &RawValue) -> Request<'_> {
     Request {
         deployment: None,
         artefact_hash: ARTEFACT,
@@ -174,14 +174,18 @@ async fn a_failing_step_leaves_no_deployment_and_names_its_status_and_request_id
         .mount(&server)
         .await;
     let base = url::Url::parse(&format!("{}/openehr/v1", server.uri())).unwrap();
-    let config = Config::new(client_tls(rustls::RootCertStore::empty()).unwrap()).with_retry(
-        RetryPolicy {
+    let config =
+        Config::new(client_tls(rustls::RootCertStore::empty()).unwrap()).with_retry(RetryPolicy {
             max_attempts: 1,
             initial_backoff: std::time::Duration::from_millis(1),
             max_backoff: std::time::Duration::from_millis(1),
-        },
-    );
-    let cdr = ItsRestCdr::new(&config, move || Some(base.clone()), Credentials::bearer("t")).unwrap();
+        });
+    let cdr = ItsRestCdr::new(
+        &config,
+        move || Some(base.clone()),
+        Credentials::bearer("t"),
+    )
+    .unwrap();
     let ran = Arc::new(Mutex::new(Vec::new()));
     let deployer: Deployer<ItsRestCdr> = Deployer::new(
         stores.application.clone(),
@@ -192,7 +196,10 @@ async fn a_failing_step_leaves_no_deployment_and_names_its_status_and_request_id
         })],
     );
     let settings = settings();
-    let failed = deployer.deploy(&cdr, &request(&settings)).await.unwrap_err();
+    let failed = deployer
+        .deploy(&cdr, &request(&settings))
+        .await
+        .unwrap_err();
     let DeployError::Step { step, source } = failed else {
         panic!("a step failure: {failed:?}");
     };
@@ -215,7 +222,12 @@ async fn a_failing_step_leaves_no_deployment_and_names_its_status_and_request_id
         .to_str()
         .unwrap()
         .to_owned();
-    assert_eq!(Some(sent.as_str()), source.request_id().map(|id| id.as_str()));
+    assert_eq!(
+        Some(sent.as_str()),
+        source
+            .request_id()
+            .map(ferrotask_cdr::error::RequestId::as_str)
+    );
     assert_eq!(0, deployments(&stores.owner).await, "nothing is written");
     let failing = FixtureCdr::default().failing();
     let fixture_deployer: Deployer<FixtureCdr> = Deployer::new(
@@ -223,6 +235,15 @@ async fn a_failing_step_leaves_no_deployment_and_names_its_status_and_request_id
         journal(),
         vec![Box::new(FetchTemplate { ran, name: "fetch" })],
     );
-    assert!(fixture_deployer.deploy(&failing, &request(&settings)).await.is_err());
-    assert_eq!(0, deployments(&stores.owner).await, "nor with the fixture CDR");
+    assert!(
+        fixture_deployer
+            .deploy(&failing, &request(&settings))
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        0,
+        deployments(&stores.owner).await,
+        "nor with the fixture CDR"
+    );
 }

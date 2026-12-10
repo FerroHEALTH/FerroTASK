@@ -69,6 +69,11 @@ tracing.workspace = true
 rustls.workspace = true
 
 [dev-dependencies]
+# The deployment suite runs its steps against the ITS-REST adapter over a
+# stubbed CDR and the fixture CDR, and names the hashes it deploys.
+ferrotask-cdr = { path = "../../crates/ferrotask-cdr" }
+hex.workspace = true
+http.workspace = true
 jsonschema.workspace = true
 # The family's key exchange test peer and probe, and the listener's certificate.
 ferrohealth-server = { workspace = true, features = ["test-peer"] }

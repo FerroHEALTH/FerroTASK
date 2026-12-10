@@ -89,7 +89,11 @@ impl<C: CdrPort> std::fmt::Debug for Deployer<C> {
         f.debug_struct("Deployer")
             .field(
                 "steps",
-                &self.steps.iter().map(|step| step.name()).collect::<Vec<_>>(),
+                &self
+                    .steps
+                    .iter()
+                    .map(|step| step.name())
+                    .collect::<Vec<_>>(),
             )
             .finish_non_exhaustive()
     }
