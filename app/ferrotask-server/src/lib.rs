@@ -34,7 +34,7 @@ use ferrohealth_server::tls::{HealthcheckTls, TlsKeys};
 use ferrohealth_telemetry::section::TelemetrySection;
 use ferrohealth_telemetry::telemetry::Service;
 
-use crate::cli::{Cli, Command, KeysCommand};
+use crate::cli::{Cli, Command, ErasureCommand, KeysCommand};
 use crate::config::error::Error;
 use crate::config::{Config, Settings};
 
@@ -71,7 +71,9 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
     });
     let (loaded, settings) = loaded.map_err(|error| match &cli.command {
         Command::Common(common) => common.refused(error),
-        Command::Migrate | Command::Keys { .. } => Failure::refused_configuration(error),
+        Command::Migrate | Command::Erasure { .. } | Command::Keys { .. } => {
+            Failure::refused_configuration(error)
+        }
     })?;
     match cli.command {
         Command::Common(Common::Config {
@@ -80,7 +82,15 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
         Command::Common(Common::Healthcheck) => Ok(healthcheck(&settings.server).await),
         Command::Common(Common::Serve) => serve(settings).await,
         Command::Migrate => migrate(settings).await,
-        Command::Keys { .. } => journal_key(),
+        Command::Erasure {
+            command: ErasureCommand::Run { ehr, pending },
+        } => erasure_run(settings, ehr.as_deref(), pending).await,
+        Command::Keys {
+            command: KeysCommand::RotateLookup { to },
+        } => rotate_lookup(settings, &to).await,
+        Command::Keys {
+            command: KeysCommand::JournalKey,
+        } => journal_key(),
     }
 }
 
@@ -215,5 +225,89 @@ async fn migrate(settings: Settings) -> Result<ExitCode, Failure> {
     for (group, from, to) in &report.migrated {
         println!("ferrotask: the {group} settings are migrated from schema version {from} to {to}");
     }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Connects as the role `store.url` names, with one session.
+async fn connect(settings: &Settings) -> Result<ferrotask_store::store::Store, Failure> {
+    ferrotask_store::store::Store::connect(&settings.store.application, 1)
+        .await
+        .map_err(|error| Failure::from(error).with_context("the store does not answer"))
+}
+
+/// Runs `erasure run --ehr` or `--pending` and reports each outcome; a run
+/// that finds no subject key exits 1, never as a success.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job's report goes to standard output"
+)]
+async fn erasure_run(
+    settings: Settings,
+    ehr: Option<&str>,
+    pending: bool,
+) -> Result<ExitCode, Failure> {
+    use ferrotask_store::erasure::{self, Erasure};
+    let store = connect(&settings).await?;
+    let outcomes = match (ehr, pending) {
+        (Some(ehr), false) => erasure::erase_ehr(store.pool(), ehr, &settings.keys.lookup)
+            .await
+            .map(|outcome| vec![outcome]),
+        _ => erasure::erase_pending(store.pool())
+            .await
+            .map(|outcomes| outcomes.into_iter().map(|(_, outcome)| outcome).collect()),
+    };
+    store.close().await;
+    let outcomes =
+        outcomes.map_err(|error| Failure::from(error).with_context("the erasure failed"))?;
+    let mut found = true;
+    for outcome in &outcomes {
+        match outcome {
+            Erasure::Erased {
+                key_id,
+                abandoned,
+                instances,
+            } => {
+                tracing::info!(%key_id, abandoned = abandoned.len(), instances = instances.len(), "subject erased");
+                println!(
+                    "ferrotask: subject key {key_id} destroyed, {} instances abandoned, the operational rows of {} instances deleted",
+                    abandoned.len(),
+                    instances.len()
+                );
+            }
+            Erasure::NoSubjectKey => {
+                tracing::warn!("erasure found no subject key");
+                println!("ferrotask: no_subject_key");
+                found = false;
+            }
+        }
+    }
+    if outcomes.is_empty() {
+        println!("ferrotask: the erasure queue is empty");
+    }
+    Ok(if found || pending {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+
+/// Runs `keys rotate-lookup --to`.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job's report goes to standard output"
+)]
+async fn rotate_lookup(settings: Settings, to: &str) -> Result<ExitCode, Failure> {
+    let kek = settings.keys.kek.as_ref().ok_or_else(|| {
+        Failure::refused_configuration(Error::Missing {
+            key: String::from("keys.kek"),
+        })
+    })?;
+    let store = connect(&settings).await?;
+    let rewritten =
+        ferrotask_store::subject::rotate_lookup(store.pool(), &settings.keys.lookup, to, kek).await;
+    store.close().await;
+    let rewritten = rewritten
+        .map_err(|error| Failure::from(error).with_context("the lookup-key rotation failed"))?;
+    println!("ferrotask: {rewritten} subject keys re-indexed under lookup key {to}");
     Ok(ExitCode::SUCCESS)
 }

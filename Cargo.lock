@@ -1967,6 +1967,7 @@ dependencies = [
  "ferrotask-engine",
  "ferrotask-store",
  "ferrotask-testkit",
+ "hex",
  "jiff 1.1.1",
  "jsonschema",
  "oxilangtag",
@@ -1984,18 +1985,21 @@ dependencies = [
  "tracing",
  "url",
  "wiremock",
+ "zeroize",
 ]
 
 [[package]]
 name = "ferrotask-store"
 version = "0.0.0"
 dependencies = [
+ "aes-gcm 0.10.3",
  "base64 0.22.1",
  "ferrohealth-config",
  "ferrohealth-openpgp-pq",
  "ferrohealth-secret",
  "ferrotask-testkit",
  "hex",
+ "hmac 0.13.0",
  "http",
  "jiff 1.1.1",
  "openehr-base",
@@ -2014,6 +2018,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]

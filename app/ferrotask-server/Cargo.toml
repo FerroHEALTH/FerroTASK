@@ -61,6 +61,10 @@ serde.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "macros", "signal", "sync", "time"] }
 tracing.workspace = true
+# The lookup and key-encryption keys, read as 64 hexadecimal digits and
+# zeroed once read.
+hex.workspace = true
+zeroize.workspace = true
 
 [dev-dependencies]
 jsonschema.workspace = true

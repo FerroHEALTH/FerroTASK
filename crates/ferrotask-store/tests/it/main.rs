@@ -13,6 +13,8 @@ mod algorithms;
 #[cfg(test)]
 mod constraints;
 #[cfg(test)]
+mod erasure;
+#[cfg(test)]
 mod grants;
 #[cfg(test)]
 mod history;

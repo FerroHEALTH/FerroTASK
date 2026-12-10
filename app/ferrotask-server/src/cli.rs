@@ -5,8 +5,9 @@
 //!
 //! It carries the family's `serve`, `config check` and `healthcheck`;
 //! `migrate`, which applies the store's migrations under the schema owner's
-//! credential and seeds the runtime settings; and `keys journal-key`, which
-//! makes a journal key.
+//! credential and seeds the runtime settings; `erasure run`, the privacy
+//! role's erasure; `keys journal-key`, which makes a journal key; and
+//! `keys rotate-lookup`.
 
 use clap::{Parser, Subcommand};
 use ferrohealth_server::cli::{Common, ConfigArgs};
@@ -33,6 +34,12 @@ pub enum Command {
     /// credential (`store.owner_url_file`), then seeds and migrates the
     /// runtime settings under the journal key (`keys.journal_file`).
     Migrate,
+    /// The privacy role's erasures by crypto-shredding.
+    Erasure {
+        /// The job to run.
+        #[command(subcommand)]
+        command: ErasureCommand,
+    },
     /// Key material the bootstrap file names.
     Keys {
         /// The key to make.
@@ -48,4 +55,28 @@ pub enum KeysCommand {
     /// to standard output, for `keys.journal_file`; it reads no
     /// configuration.
     JournalKey,
+    /// Re-indexes every subject key under the lookup key `--to`, which
+    /// `keys.lookup` lists, and names it current; run as the application
+    /// role (`store.url`) with the key-encryption key (`keys.kek`).
+    RotateLookup {
+        /// The id of the new current lookup key.
+        #[arg(long)]
+        to: String,
+    },
+}
+
+/// The privacy role's erasure jobs.
+#[derive(Debug, Subcommand)]
+pub enum ErasureCommand {
+    /// Erases one subject, or drains the erasure queue, as the privacy role
+    /// (`store.url`) under the lookup keys (`keys.lookup`); it holds no
+    /// key-encryption key and decrypts nothing.
+    Run {
+        /// The EHR id to erase, for a controller's GDPR Art 17 request.
+        #[arg(long, conflicts_with = "pending", required_unless_present = "pending")]
+        ehr: Option<String>,
+        /// Drains the queued erasure requests.
+        #[arg(long)]
+        pending: bool,
+    },
 }

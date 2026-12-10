@@ -221,8 +221,11 @@ async fn the_privacy_role_erases_one_subject_and_keeps_the_history() {
     append(&application, 0, 1, false).await;
     run(
         &application,
-        "INSERT INTO erasure_request (ehr_index, lookup_key_id, ehr_index_algorithm, origin, journal_entry) \
-         VALUES (decode(repeat('11', 32), 'hex'), 'lookup-1', 'hmac-sha-256', 'cdr_erase_event', decode(repeat('ee', 32), 'hex'))",
+        format!(
+            "INSERT INTO erasure_request (key_id, origin, journal_entry) \
+             VALUES ('{}', 'cdr_erase_event', decode(repeat('ee', 32), 'hex'))",
+            SUBJECTS[0].0
+        ),
     )
     .await
     .unwrap();
@@ -245,7 +248,7 @@ async fn the_privacy_role_erases_one_subject_and_keeps_the_history() {
              DELETE FROM task_state; DELETE FROM timer; DELETE FROM commit_point; \
              DELETE FROM subscription; DELETE FROM worklist_item; DELETE FROM worklist_priority; \
              DELETE FROM subject_key WHERE key_id = '{key}'; \
-             DELETE FROM erasure_request WHERE ehr_index = decode(repeat('11', 32), 'hex'); \
+             DELETE FROM erasure_request WHERE key_id = '{key}'; \
              COMMIT"
         ),
     )
@@ -403,8 +406,8 @@ async fn the_application_role_holds_no_candidate_and_no_priority_change() {
     refused(&application, "SELECT * FROM erasure_candidate").await;
     refused(
         &application,
-        "INSERT INTO erasure_candidate (ehr_index, lookup_key_id, ehr_index_algorithm, existence) \
-         VALUES (decode(repeat('11', 32), 'hex'), 'lookup-1', 'hmac-sha-256', 'unknown')",
+        "INSERT INTO erasure_candidate (key_id, existence) \
+         VALUES ('00000000-0000-4000-8000-0000000000aa', 'unknown')",
     )
     .await;
     run(&application, "DELETE FROM timer; DELETE FROM subscription")

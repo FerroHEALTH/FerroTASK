@@ -72,13 +72,15 @@ FerroTASK is being designed. This repository holds its licence, its brand,
 its tracker, the specification texts it implements, and a Cargo workspace
 with the family lint set, the execution store's PostgreSQL schema
 (tables, database roles, verified TLS 1.3, and the post-quantum
-OpenPGP signature and algorithm-id checks), the append-only sink outside
+OpenPGP signature and algorithm-id checks, and the per-EHR keys that
+pseudonymise every subject identifier with erasure by crypto-shredding),
+the append-only sink outside
 the database that holds the published heads and the journal (a directory
 on an append-only file system, or an S3 bucket with object lock in
 compliance mode), its task transitions in one transaction and its
 hash-chained history, and the `ferrotask` binary's
-shape (`serve` with its health routes, `config check`, `healthcheck` and
-`migrate`), the engine's clock port and the terminology port that answers
+shape (`serve` with its health routes, `config check`, `healthcheck`,
+`migrate`, `erasure run` and `keys rotate-lookup`), the engine's clock port and the terminology port that answers
 a GDL2 `is_a` through a FHIR terminology server, the GDL2 reader in
 `ferrotask-gdl2`, which reads and writes the published GDL2 JSON form onto
 `openehr-cds`'s model with its own expression grammar, the GDL2 compiler that

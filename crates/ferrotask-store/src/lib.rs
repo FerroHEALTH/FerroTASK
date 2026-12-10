@@ -21,10 +21,13 @@
 //! No specification governs the store: our own design.
 
 pub mod chain;
+pub mod erasure;
 pub mod history;
 pub mod journal;
+pub mod seal;
 pub mod settings;
 pub mod sink;
 pub mod store;
+pub mod subject;
 pub mod transition;
 pub mod transport;
