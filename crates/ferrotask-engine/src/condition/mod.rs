@@ -1,0 +1,23 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! Task Planning conditions through `openehr-lang`'s EL.
+//!
+//! TP keeps every condition as a string in the openEHR Expression Language
+//! (`CONTEXT_EXPRESSION.expression`, TP §5.2). FerroTASK has no EL parser,
+//! tree, type checker or evaluator of its own (`docs/architecture.md`
+//! section 5.1): [`openehr_lang::v1_1::el::ast::parse_expression`] reads the
+//! text, [`openehr_lang::v1_1::el::check::check`] types it against the
+//! [`context::PlanContext`], the type environment over the plan's context
+//! values, and [`openehr_lang::v1_1::el::eval::evaluate`] evaluates it
+//! against [`values::ContextValues`], the value environment.
+//!
+//! [`compile::Condition`] is one expression compiled at load: its tree, its
+//! type and its free variables, each classified as patient-derived or
+//! workflow for the automation policy (section 10.1).
+
+pub mod compile;
+pub mod context;
+mod rm;
+pub mod values;
+mod walk;

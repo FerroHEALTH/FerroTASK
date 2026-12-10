@@ -16,6 +16,8 @@
 #[cfg(test)]
 mod anchor_keys;
 #[cfg(test)]
+mod artefact;
+#[cfg(test)]
 mod config;
 #[cfg(test)]
 mod e2e;

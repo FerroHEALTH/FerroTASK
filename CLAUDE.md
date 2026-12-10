@@ -121,7 +121,11 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `/health/info` facts read it), the seed and schema migrations
   `migrate` runs, and the settings document of an offline check.
   `terminology` is the terminology port's adapter over FerroBRIDGE's
-  `ferrobridge-term`. `usage_report` is the FerroPULSE installation report
+  `ferrobridge-term`. `artefact` is `ferrotask artefact check`: a GDL2
+  guideline read through `ferrotask-gdl2` and compiled with no CDR against
+  the OPT files `--template` names, under a `--settings` document or the
+  store's settings, printing the load report and exiting 1 on a refusal.
+  `usage_report` is the FerroPULSE installation report
   through `ferrohealth-usage-report` (`Product::Task`), behind the
   `[usage_report]` bootstrap switch: its closed `status` (the profile and
   the store's and the settings' readiness) and its request groups by route
