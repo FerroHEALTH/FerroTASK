@@ -42,7 +42,7 @@ An engine of class *Core engine* SHALL refuse to load a module that fails any ch
 |===
 |Code |The module is refused when
 
-|`L-JSON-MEMBER` |a member is unknown to its class, is `null`, is an empty list, or carries a `_type` that is not the declared type or a descendant.
+|`L-JSON-MEMBER` |a member is unknown to its class, is `null` or is an empty list, or an object lacks `_type` or carries one that is not the declared type or a descendant.
 |`L-JSON-SHAPE` |a member's JSON value does not have the shape its attribute type requires, or a mandatory member is missing.
 |`L-LANG-VERSION` |`language_version` names a version the engine does not implement.
 |`L-ID-GRAMMAR` |`id`, or any `MODULE_ID` in the module, does not match the `module-id` rule.

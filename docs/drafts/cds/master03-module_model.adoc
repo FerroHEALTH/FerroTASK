@@ -245,35 +245,35 @@ h|*Class*
 2+^h|*MODULE_ID*
 
 h|*Description*
-2+a|The complete identifier of one version of a decision module. Serialised as its string form.
+2+a|The complete identifier of one version of a decision module. Like BASE `ARCHETYPE_ID`, it holds the identifier's string form in `value`, and its parts are functions of that string.
 
 h|*Attributes*
 ^h|*Signature*
 ^h|*Meaning*
 
 h|*1..1*
-|*namespace*: `String`
-a|Reverse domain name of the publisher, for example `org.example`.
-
-h|*1..1*
-|*concept_id*: `String`
-a|The module's concept name, lower case letters, digits and underscores, starting with a letter.
-
-h|*1..1*
-|*release_version*: `String`
-a|Three-part numeric version `M.N.P`.
-
-h|*0..1*
-|*version_modifier*: `String`
-a|`alpha`, `beta` or `rc`, optionally followed by `.` and a build count, written after a `-` in the string form.
+|*value*: `String`
+a|The string form, matching the `module-id` rule of <<_grammar>>.
 
 h|*Functions*
 ^h|*Signature*
 ^h|*Meaning*
 
 h|
-|*value*: `String`
-a|The string form.
+|*namespace*: `String`
+a|Reverse domain name of the publisher, for example `org.example`.
+
+h|
+|*concept_id*: `String`
+a|The module's concept name.
+
+h|
+|*release_version*: `String`
+a|Three-part numeric version `M.N.P`.
+
+h|
+|*version_modifier*: `String`
+a|`alpha`, `beta` or `rc`, optionally followed by `.` and a build count; absent for a release.
 
 h|
 |*major_version*: `Integer`
@@ -285,7 +285,7 @@ a|True when `version_modifier` is absent.
 
 h|*Invariants*
 2+a|
-* *Value_grammar*: `value()` matches the `module-id` rule of <<_grammar>>.
+* *Value_grammar*: `value` matches the `module-id` rule of <<_grammar>>.
 |===
 
 === MODULE_KIND enumeration

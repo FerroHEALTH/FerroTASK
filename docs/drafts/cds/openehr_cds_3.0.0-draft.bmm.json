@@ -8,14 +8,8 @@
     "schema_description": "openEHR Decision Modules (CDS 3.0.0-draft), the FerroHEALTH-authored successor draft to GDL2: the module, logic, context, data, terminology, output, result and test packages, built from the class tables of docs/drafts/cds in FerroHEALTH/FerroTASK. Unofficial: not an openEHR publication. Function signatures with a type parameter are widened to its constraint (T to Any; Interval<T> to Interval<Ordered>); the specification text is the authority.",
     "schema_author": "FerroHEALTH (FerroHEALTH/FerroTASK#450), draft for review",
     "includes": {
-        "openehr_base_1.3.0": {
-            "id": "openehr_base_1.3.0"
-        },
         "openehr_rm_1.2.0": {
             "id": "openehr_rm_1.2.0"
-        },
-        "openehr_lang_1.1.0-bmm3": {
-            "id": "openehr_lang_1.1.0-bmm3"
         }
     },
     "packages": {
@@ -3199,40 +3193,44 @@
         },
         "MODULE_ID": {
             "name": "MODULE_ID",
-            "documentation": "CDS 3.0.0-draft, MODULE_ID: The complete identifier of one version of a decision module. Serialised as its string form.",
+            "documentation": "CDS 3.0.0-draft, MODULE_ID: The complete identifier of one version of a decision module. Like BASE `ARCHETYPE_ID`, it holds the identifier's string form in `value`, and its parts are functions of that string.",
             "properties": {
-                "namespace": {
+                "value": {
                     "_type": "P_BMM_SINGLE_PROPERTY",
-                    "name": "namespace",
-                    "documentation": "`MODULE_ID.namespace`: Reverse domain name of the publisher, for example `org.example`.",
+                    "name": "value",
+                    "documentation": "`MODULE_ID.value`: The string form, matching the `module-id` rule of <<_grammar>>.",
                     "type": "String",
                     "is_mandatory": true
-                },
-                "concept_id": {
-                    "_type": "P_BMM_SINGLE_PROPERTY",
-                    "name": "concept_id",
-                    "documentation": "`MODULE_ID.concept_id`: The module's concept name, lower case letters, digits and underscores, starting with a letter.",
-                    "type": "String",
-                    "is_mandatory": true
-                },
-                "release_version": {
-                    "_type": "P_BMM_SINGLE_PROPERTY",
-                    "name": "release_version",
-                    "documentation": "`MODULE_ID.release_version`: Three-part numeric version `M.N.P`.",
-                    "type": "String",
-                    "is_mandatory": true
-                },
-                "version_modifier": {
-                    "_type": "P_BMM_SINGLE_PROPERTY",
-                    "name": "version_modifier",
-                    "documentation": "`MODULE_ID.version_modifier`: `alpha`, `beta` or `rc`, optionally followed by `.` and a build count, written after a `-` in the string form.",
-                    "type": "String"
                 }
             },
             "functions": {
-                "value": {
-                    "name": "value",
-                    "documentation": "`MODULE_ID.value()`: The string form.",
+                "namespace": {
+                    "name": "namespace",
+                    "documentation": "`MODULE_ID.namespace()`: Reverse domain name of the publisher, for example `org.example`.",
+                    "result": {
+                        "_type": "P_BMM_SIMPLE_TYPE",
+                        "type": "String"
+                    }
+                },
+                "concept_id": {
+                    "name": "concept_id",
+                    "documentation": "`MODULE_ID.concept_id()`: The module's concept name.",
+                    "result": {
+                        "_type": "P_BMM_SIMPLE_TYPE",
+                        "type": "String"
+                    }
+                },
+                "release_version": {
+                    "name": "release_version",
+                    "documentation": "`MODULE_ID.release_version()`: Three-part numeric version `M.N.P`.",
+                    "result": {
+                        "_type": "P_BMM_SIMPLE_TYPE",
+                        "type": "String"
+                    }
+                },
+                "version_modifier": {
+                    "name": "version_modifier",
+                    "documentation": "`MODULE_ID.version_modifier()`: `alpha`, `beta` or `rc`, optionally followed by `.` and a build count; absent for a release.",
                     "result": {
                         "_type": "P_BMM_SIMPLE_TYPE",
                         "type": "String"

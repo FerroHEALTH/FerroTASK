@@ -9,14 +9,13 @@ A decision module, an evaluation result and every class of this specification se
 Each rule below is FerroHEALTH's own design within the ITS-JSON shape.
 
 * *Encoding.* UTF-8 (RFC 8259 §8.1), with no byte order mark.
-* *Root.* The root object of a module carries `"_type": "DECISION_MODULE"`, and of a result `"_type": "EVALUATION_RESULT"`.
-* *`_type` elsewhere.* An object of this specification's classes carries `_type` only where its declared type is abstract; every class of this specification is concrete, so in practice only the root carries it. An RM or BASE object, such as a `COMPOSITION` in a test case or an `OBJECT_VERSION_ID`, carries `_type` as ITS-JSON writes it. A `_type` that does not name the declared type or a descendant of it is refused.
+* *`_type` everywhere.* Every object of this specification's classes, and every RM or BASE object such as a `COMPOSITION` in a test case or an `OBJECT_VERSION_ID`, carries a `_type` member naming its class. A missing `_type`, or one that does not name the declared type or a descendant of it, is refused. Ground: one rule for every object gives one serialised form for the digest, and it is the form FerroEHR's generated canonical JSON codec writes.
 * *Members.* A member name is the attribute name. A member the class does not define is refused. An optional attribute with no value is omitted; `null` is refused. An empty list is omitted, never written as `[]`.
 * *Lists* are JSON arrays in the order of the list.
 * *Enumerations* are the literal name as a JSON string, such as `"collect"`.
 * *Booleans and integers* are JSON `true`, `false` and numbers with no fraction or exponent.
 * *Strings* hold expressions, paths, names and term codes as written.
-* *`MODULE_ID`* is its string form, `"org.example::cha2ds2_vasc.v1.0.0"`, never an object.
+* *`MODULE_ID`* is an object with `_type` and `value`, as ITS-JSON writes `ARCHETYPE_ID`: `{"_type": "MODULE_ID", "value": "org.example::cha2ds2_vasc.v1.0.0"}`.
 * *Foundation types* are strings in their ISO 8601 extended form for `Iso8601_date`, `Iso8601_date_time`, `Iso8601_time` and `Iso8601_duration`. An `Interval<T>` is an object with the BASE attributes `lower`, `upper`, `lower_included`, `upper_included`, `lower_unbounded` and `upper_unbounded`, the bound members omitted on an unbounded side. A `Terminology_code` is an object with `terminology_id`, `code_string`, and optionally `terminology_version` and `uri`.
 * *Inherited `AUTHORED_RESOURCE` members* serialise under their BASE names: `original_language`, `description`, `translations`, `is_controlled`, `annotations`, `uid`. `RESOURCE_DESCRIPTION.parent_resource` is the back reference to the module and is never serialised.
 
