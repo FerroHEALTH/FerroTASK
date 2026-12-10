@@ -360,10 +360,15 @@ pub async fn scopes(tx: &mut PgConnection, instance_id: Uuid) -> Result<Vec<Scop
 }
 
 /// The scope `scope`, locked for the caller's transaction.
+///
+/// The lock is `FOR NO KEY UPDATE`: it excludes the `FOR SHARE` an arm and
+/// a scope opened inside take, so they wait for a leave, and admits the
+/// `FOR KEY SHARE` of a timer's foreign key check, so a claim firing in the
+/// scope commits while a leave waits on its timer instead of deadlocking.
 async fn locked(tx: &mut PgConnection, scope: ScopeId) -> Result<ScopeRow, ScopeError> {
     let row: Option<StoredScope> = sqlx::query_as(
         "SELECT scope_id, kind, path, execution, enclosing_scope, decided_branch, left_at_seq, row_version \
-         FROM scope WHERE scope_id = $1 FOR UPDATE",
+         FROM scope WHERE scope_id = $1 FOR NO KEY UPDATE",
     )
     .bind(scope.0)
     .fetch_optional(&mut *tx)
