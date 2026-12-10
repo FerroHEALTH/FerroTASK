@@ -274,8 +274,8 @@ async fn a_chain_or_a_seal_under_an_unknown_algorithm_is_refused() {
     let (_postgres, owner) = migrated().await;
     let history = |hash: &str, key: &str, seal: &str| {
         format!(
-            "INSERT INTO history (instance_id, seq, event_kind, retain_until, body, chain_hash, hash_algorithm, key_id, seal_algorithm) \
-             VALUES (gen_random_uuid(), 0, 'transition', now(), '\\x00', decode(repeat('00', 32), 'hex'), '{hash}', {key}, {seal})"
+            "INSERT INTO history (instance_id, seq, event_kind, retain_until, artefact_kind, data_category, body, chain_hash, hash_algorithm, key_id, seal_algorithm) \
+             VALUES (gen_random_uuid(), 0, 'transition', now(), 'tp', 'default', '\\x00', decode(repeat('00', 32), 'hex'), '{hash}', {key}, {seal})"
         )
     };
     let key = KEY;

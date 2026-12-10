@@ -13,11 +13,16 @@
 //! subject, in one transaction. No specification governs the mechanics:
 //! FerroTASK's own design.
 
+use std::collections::BTreeMap;
+
+use openehr_base::v1_2::foundation_types::time::iso8601_date_time::Iso8601DateTime;
+use openehr_proc::v1_7::task_planning::history::task_plan_event_record::TaskPlanEventRecord;
 use serde_json::value::RawValue;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::artefact::{ArtefactError, Use, admit};
+use crate::history::{self, ArtefactKind, Body, Event, HistoryError, Record};
 
 /// The state of an instance materialised and not yet activated.
 pub const MATERIALISED: &str = "materialised";
@@ -73,6 +78,12 @@ pub enum InstanceError {
     /// Another transaction changed the instance first.
     #[error("the instance changed under the restart")]
     Conflict,
+    /// A history record of the restart could not be written.
+    #[error("the restart's history record")]
+    History(#[from] HistoryError),
+    /// A history record of the restart could not be encoded.
+    #[error("the restart's history record could not be encoded")]
+    Encode(#[source] serde_json::Error),
     /// The store refused a statement.
     #[error("the instance statement failed")]
     Store(#[from] sqlx::Error),
@@ -118,6 +129,13 @@ pub struct Restart<'a> {
     pub artefact: &'a [u8; 32],
     /// The new instance's materialised plan.
     pub materialised: &'a RawValue,
+    /// The instant of the restart, an ISO 8601 date and time.
+    pub at: &'a str,
+    /// The data category the two history records' retention follows.
+    pub data_category: &'a str,
+    /// The instant their retention ends, in microseconds since the Unix
+    /// epoch.
+    pub retain_until_micros: i64,
 }
 
 /// The running instance a restart reads.
@@ -131,9 +149,11 @@ struct Running {
     row_version: i64,
 }
 
-/// Moves the subject of `restart.old` to a new instance on a newer version
-/// of its artefact inside `tx`: the old instance ends abandoned, and the
-/// new one is materialised for the same subject (section 25.10).
+/// Moves the subject of `restart.old` to a newer version of its artefact.
+///
+/// Inside `tx`, the old instance ends abandoned, the new one is materialised for the same subject, and each history names the other,
+/// the old one's last plan event `replaced_by` the new instance and the new
+/// one's first `replaces` the old (section 25.10).
 ///
 /// # Errors
 ///
@@ -194,5 +214,50 @@ pub async fn restart(tx: &mut PgConnection, restart: &Restart<'_>) -> Result<(),
     if abandoned.rows_affected() != 1 {
         return Err(InstanceError::Conflict);
     }
+    link(
+        tx,
+        restart.old,
+        restart,
+        "abandoned in favour of a newer version",
+        "replaced_by",
+        restart.new,
+    )
+    .await?;
+    link(
+        tx,
+        restart.new,
+        restart,
+        "materialised in place of an abandoned instance",
+        "replaces",
+        restart.old,
+    )
+    .await
+}
+
+/// Appends to the history of `instance` the plan event that names the other
+/// instance of a restart under `role`.
+async fn link(
+    tx: &mut PgConnection,
+    instance: Uuid,
+    restart: &Restart<'_>,
+    description: &str,
+    role: &str,
+    other: Uuid,
+) -> Result<(), InstanceError> {
+    let event = Event::Plan(TaskPlanEventRecord {
+        time: Iso8601DateTime {
+            value: restart.at.to_owned(),
+        },
+        description: Some(description.to_owned()),
+        details: BTreeMap::from([(role.to_owned(), other.to_string())]),
+    });
+    let record = Record {
+        event_kind: event.kind().to_owned(),
+        artefact_kind: ArtefactKind::Tp,
+        data_category: restart.data_category.to_owned(),
+        retain_until_micros: restart.retain_until_micros,
+        body: Body::Clear(event.encode().map_err(InstanceError::Encode)?),
+    };
+    history::append(tx, instance, &record).await?;
     Ok(())
 }

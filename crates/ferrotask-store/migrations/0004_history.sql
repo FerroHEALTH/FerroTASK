@@ -114,16 +114,21 @@ END
 $names$;
 
 -- One row per event of one instance's chain: ids, references and HMAC
--- digests only, every subject identifier sealed (body is the stored
--- record, over which chain_hash is computed). retain_until is set at insert
--- from the retention configured for the event's artefact kind and data
--- category (section 8.1).
+-- digests only, every subject identifier sealed. chain_hash is the hash of
+-- the row's frame (ferrotask_store::chain, section 8.4), over the body as
+-- stored. retain_until is set at insert from the retention configured for
+-- the event's artefact kind and data category, both of which the row names
+-- (section 8.1).
 CREATE TABLE history (
   instance_id uuid NOT NULL,
   seq bigint NOT NULL CHECK (seq >= 0),
   event_kind text NOT NULL CHECK (event_kind <> ''),
   recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   retain_until timestamptz NOT NULL,
+  artefact_kind text NOT NULL,
+  CONSTRAINT history_artefact_kind CHECK (artefact_kind IN ('gdl2', 'tp')),
+  data_category text NOT NULL,
+  CONSTRAINT history_data_category CHECK (data_category <> ''),
   key_id uuid,
   body bytea NOT NULL,
   prev_hash bytea CHECK (octet_length(prev_hash) = 32),

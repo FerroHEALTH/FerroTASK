@@ -1998,6 +1998,8 @@ dependencies = [
  "hex",
  "http",
  "jiff 1.1.1",
+ "openehr-base",
+ "openehr-proc",
  "pgp",
  "quick-xml",
  "reqsign-aws-v4",

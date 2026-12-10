@@ -10,6 +10,7 @@
 use ferrotask_store::artefact::{
     ApprovalState, ArtefactError, Retirement, Use, admit, grant, retire, state,
 };
+use ferrotask_store::history::{self, Event};
 use ferrotask_store::instance::{
     ABANDONED, InstanceError, MATERIALISED, NewInstance, Restart, materialise, restart,
 };
@@ -99,6 +100,18 @@ async fn retire_now(store: &Store, artefact: &[u8; 32]) -> Result<i64, ArtefactE
     Ok(seq)
 }
 
+/// The detail the last plan event of `id`'s history names, with the history
+/// holding that one event.
+async fn last_link(store: &Store, id: Uuid) -> Option<(String, String)> {
+    let rows = history::rows(store.pool(), id).await.unwrap();
+    assert_eq!(1, rows.len(), "one plan event in the history of {id}");
+    let row = rows.last()?;
+    match Event::decode(&row.event_kind, &row.body).unwrap()? {
+        Event::Plan(plan) => plan.details.into_iter().next(),
+        Event::Task(_) => None,
+    }
+}
+
 async fn instance_row(store: &Store, id: Uuid) -> (Vec<u8>, String, Uuid, Vec<u8>) {
     sqlx::query_as(
         "SELECT artefact_hash, plan_state, key_id, ehr_id_sealed FROM plan_instance WHERE instance_id = $1",
@@ -124,6 +137,9 @@ async fn restart_once(
             new,
             artefact,
             materialised: &materialised,
+            at: "2026-12-10T10:00:00Z",
+            data_category: "default",
+            retain_until_micros: 1_900_000_000_000_000,
         },
     )
     .await?;
@@ -279,6 +295,25 @@ async fn terminate_and_restart_abandons_the_old_instance_for_the_new_version() {
         instance_row(&application, new).await,
         "the new instance runs the new version for the same subject"
     );
+    assert_eq!(
+        Some(("replaced_by".to_owned(), new.to_string())),
+        last_link(&application, old).await,
+        "the old history names the new instance"
+    );
+    assert_eq!(
+        Some(("replaces".to_owned(), old.to_string())),
+        last_link(&application, new).await,
+        "the new history's root names the old instance"
+    );
+    for id in [old, new] {
+        assert!(
+            history::verify(application.pool(), id)
+                .await
+                .unwrap()
+                .is_some(),
+            "each chain verifies"
+        );
+    }
     assert!(
         matches!(
             restart_to(&V2, Uuid::from_u128(13)).await,
@@ -311,6 +346,9 @@ async fn a_restart_onto_a_retired_version_is_refused() {
             new: Uuid::from_u128(21),
             artefact: &V2,
             materialised: &materialised,
+            at: "2026-12-10T10:00:00Z",
+            data_category: "default",
+            retain_until_micros: 1_900_000_000_000_000,
         },
     )
     .await;
