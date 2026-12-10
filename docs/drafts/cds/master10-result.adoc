@@ -679,7 +679,7 @@ h|
 a|A reader should know.
 
 h|
-|*error*
+|*failure*
 a|The evaluation failed.
 |===
 
@@ -694,7 +694,7 @@ a|The evaluation failed.
 |`terminology_unmatched` |information |A coded value named a terminology no code system reference matches, and gave unknown.
 |`review_date_passed` |warning |The evaluation date is after the module's `next_review_date`.
 |`module_deprecated` |warning |The module is `deprecated`.
-|`terminology_failure` |error |The terminology server failed; status `failed`.
-|`cdr_failure` |error |The CDR failed to answer a compiled query; status `failed`.
-|`engine_fault` |error |The engine could not finish for a reason of its own; status `failed`.
+|`terminology_failure` |failure |The terminology server failed; status `failed`.
+|`cdr_failure` |failure |The CDR failed to answer a compiled query; status `failed`.
+|`engine_fault` |failure |The engine could not finish for a reason of its own; status `failed`.
 |===

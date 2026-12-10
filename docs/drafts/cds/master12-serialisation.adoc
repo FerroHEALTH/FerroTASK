@@ -16,7 +16,7 @@ Each rule below is FerroHEALTH's own design within the ITS-JSON shape.
 * *Booleans and integers* are JSON `true`, `false` and numbers with no fraction or exponent.
 * *Strings* hold expressions, paths, names and term codes as written.
 * *`MODULE_ID`* is an object with `_type` and `value`, as ITS-JSON writes `ARCHETYPE_ID`: `{"_type": "MODULE_ID", "value": "org.example::cha2ds2_vasc.v1.0.0"}`.
-* *Foundation types* are strings in their ISO 8601 extended form for `Iso8601_date`, `Iso8601_date_time`, `Iso8601_time` and `Iso8601_duration`. An `Interval<T>` is an object with the BASE attributes `lower`, `upper`, `lower_included`, `upper_included`, `lower_unbounded` and `upper_unbounded`, the bound members omitted on an unbounded side. A `Terminology_code` is an object with `terminology_id`, `code_string`, and optionally `terminology_version` and `uri`.
+* *Foundation types* are objects, as FerroEHR's generated BASE codec writes them. An `Iso8601_date`, `Iso8601_date_time`, `Iso8601_time` or `Iso8601_duration` is `{"_type": "Iso8601_date", "value": "2027-12-01"}`, the value in the ISO 8601 extended form. An `Interval<T>` is an object with the BASE attributes `lower`, `upper`, `lower_included`, `upper_included`, `lower_unbounded` and `upper_unbounded`, the bound members omitted on an unbounded side. A `Terminology_code` is written as ITS-JSON writes a `CODE_PHRASE`: `_type` `CODE_PHRASE`, a `TERMINOLOGY_ID` object in `terminology_id`, and `code_string`.
 * *Inherited `AUTHORED_RESOURCE` members* serialise under their BASE names: `original_language`, `description`, `translations`, `is_controlled`, `annotations`, `uid`. `RESOURCE_DESCRIPTION.parent_resource` is the back reference to the module and is never serialised.
 
 A file holding one module SHOULD use the extension `.cdsm.json`.
@@ -42,7 +42,7 @@ A digest of an operational template in an `ARTEFACT_PIN` is SHA-256 or SHA3-512 
 
 == Example
 
-The module below computes the CHA2DS2-VASc score as a `collect` decision table with a `sum`, names the data it reads, tests applicability, emits a card from a rule, and carries three test cases: the second and third show the age rule on the day before and on the 65th birthday. Archetype paths and terminology codes are illustrative; the example carries no data of a real person and is not for clinical use (`experimental` is `true`).
+The module below reads and writes back unchanged through the canonical JSON codec FerroEHR's `tools/openehr-codegen` generates from the schema of this directory. It computes the CHA2DS2-VASc score as a `collect` decision table with a `sum`, names the data it reads, tests applicability, emits a card from a rule, and carries three test cases: the second and third show the age rule on the day before and on the 65th birthday. Archetype paths and terminology codes are illustrative; the example carries no data of a real person and is not for clinical use (`experimental` is `true`).
 
 [source,json]
 ----

@@ -3162,7 +3162,7 @@
             "item_names": [
                 "information",
                 "warning",
-                "error"
+                "failure"
             ]
         },
         "MODULE_AUTHENTICATION": {

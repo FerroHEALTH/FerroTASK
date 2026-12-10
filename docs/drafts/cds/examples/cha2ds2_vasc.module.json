@@ -9,7 +9,11 @@
   "language_version": "3.0.0-draft",
   "rm_release": "1.2.0",
   "original_language": {
-    "terminology_id": "ISO_639-1",
+    "_type": "CODE_PHRASE",
+    "terminology_id": {
+      "_type": "TERMINOLOGY_ID",
+      "value": "ISO_639-1"
+    },
     "code_string": "en"
   },
   "description": {
@@ -22,7 +26,11 @@
       "en": {
         "_type": "RESOURCE_DESCRIPTION_ITEM",
         "language": {
-          "terminology_id": "ISO_639-1",
+          "_type": "CODE_PHRASE",
+          "terminology_id": {
+            "_type": "TERMINOLOGY_ID",
+            "value": "ISO_639-1"
+          },
           "code_string": "en"
         },
         "purpose": "Compute the CHA2DS2-VASc stroke risk score for an adult with atrial fibrillation and suggest considering anticoagulation from a score of 2.",
@@ -33,7 +41,10 @@
   "lifecycle": {
     "_type": "LIFECYCLE_RECORD",
     "experimental": true,
-    "next_review_date": "2027-12-01"
+    "next_review_date": {
+      "_type": "Iso8601_date",
+      "value": "2027-12-01"
+    }
   },
   "intended_use": {
     "_type": "INTENDED_USE",
@@ -727,7 +738,10 @@
         {
           "_type": "TEST_CASE",
           "name": "female_76_af_hypertension",
-          "instant": "2026-03-31T10:00:00+02:00",
+          "instant": {
+            "_type": "Iso8601_date_time",
+            "value": "2026-03-31T10:00:00+02:00"
+          },
           "time_zone": "Europe/Amsterdam",
           "inputs": [
             {
@@ -1035,7 +1049,10 @@
         {
           "_type": "TEST_CASE",
           "name": "male_day_before_65th_birthday",
-          "instant": "2025-06-14T09:00:00+02:00",
+          "instant": {
+            "_type": "Iso8601_date_time",
+            "value": "2025-06-14T09:00:00+02:00"
+          },
           "time_zone": "Europe/Amsterdam",
           "inputs": [
             {
@@ -1236,7 +1253,10 @@
         {
           "_type": "TEST_CASE",
           "name": "male_on_65th_birthday",
-          "instant": "2025-06-15T09:00:00+02:00",
+          "instant": {
+            "_type": "Iso8601_date_time",
+            "value": "2025-06-15T09:00:00+02:00"
+          },
           "time_zone": "Europe/Amsterdam",
           "inputs": [
             {

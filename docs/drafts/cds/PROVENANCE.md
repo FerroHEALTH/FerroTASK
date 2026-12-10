@@ -78,6 +78,10 @@ class definition, with its attributes, cardinalities, functions and
 literals. The one include is `openehr_rm_1.2.0` of ITS-BMM at the pin above,
 which brings `openehr_base_1.3.0`. That is the include FerroEHR's
 `tools/openehr-codegen` takes for a draft schema (its `plan::drafts` table),
-so the schema can be generated into `openehr-cds` as a draft module.
+so the schema can be generated into `openehr-cds` as a draft module. A
+trial run on FerroEHR at `1376271726` (in a scratch clone, FerroEHR
+untouched) emitted 166 draft files with `emit-drafts`, `openehr-cds`
+compiled with them, and the example read and wrote back unchanged through
+the generated codec.
 Function signatures with a type parameter are widened to its constraint,
 which the schema's description states.
