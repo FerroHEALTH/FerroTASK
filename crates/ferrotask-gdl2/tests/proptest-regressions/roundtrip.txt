@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 9cf9c8fc9b9b81b043cde1d788a22e68eade524fe320b9d56dee7c4adec3a2cc # shrinks to text = "∀((2000-01-01) + $gt0001)"
+cc 26378d85d7e265fb7698043f7e4eae91fa8ac55c733b760743a7e0f5d972d0fb # shrinks to text = "($gt0001 == $gt0001 == null)"

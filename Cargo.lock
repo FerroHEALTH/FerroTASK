@@ -1761,6 +1761,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferrotask-gdl2"
+version = "0.0.0"
+dependencies = [
+ "openehr-base",
+ "openehr-cds",
+ "openehr-rm",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "ferrotask-server"
 version = "0.0.0"
 dependencies = [

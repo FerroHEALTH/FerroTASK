@@ -75,9 +75,12 @@ with the family lint set, the execution store's PostgreSQL schema
 OpenPGP signature and algorithm-id checks) and the `ferrotask` binary's
 shape (`serve` with its health routes, `config check`, `healthcheck` and
 `migrate`), the engine's clock port and the terminology port that answers
-a GDL2 `is_a` through a FHIR terminology server, the GDL2 compiler that
-turns a guideline into an immutable program keyed by its hash and the hash
-of every OPT its bindings resolve against, and no evaluator or release yet.
+a GDL2 `is_a` through a FHIR terminology server, the GDL2 reader in
+`ferrotask-gdl2`, which reads and writes the published GDL2 JSON form onto
+`openehr-cds`'s model with its own expression grammar, the GDL2 compiler
+that turns a guideline into an immutable program keyed by its hash and the
+hash of every OPT its bindings resolve against, and no evaluator or release
+yet.
 Everything below that
 describes the server is planned, and the tracker records each decision as
 it is made.
