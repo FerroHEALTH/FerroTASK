@@ -79,6 +79,8 @@ exceptions = [
   { allow = ["BUSL-1.1"], crate = "ferrotask-engine" },
   # The Task Planning reader over openehr-proc (docs/architecture.md section 15).
   { allow = ["BUSL-1.1"], crate = "ferrotask-tp" },
+  # The GDL2 reader and expression grammar (docs/architecture.md section 15).
+  { allow = ["BUSL-1.1"], crate = "ferrotask-gdl2" },
   # The execution store, never published (docs/architecture.md section 15).
   { allow = ["BUSL-1.1"], crate = "ferrotask-store" },
   # FerroSYS's secret types, which the store's connection URLs use.
