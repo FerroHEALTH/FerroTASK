@@ -27,7 +27,6 @@ openehr-base.workspace = true
 openehr-cds.workspace = true
 openehr-its.workspace = true
 openehr-lang.workspace = true
-openehr-cds.workspace = true
 openehr-proc.workspace = true
 openehr-query.workspace = true
 openehr-rm.workspace = true
