@@ -24,8 +24,20 @@ use jiff::ZonedDateTime;
 use crate::decision::digest::{Digest, KeyRing};
 use crate::terminology::evaluate::{Missing, Selected, Unknown};
 
+/// A selection that names an entry its read did not return, a caller
+/// defect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("the selection names entry {index}, outside the {entries} entries its read returned")]
+pub struct SelectionMismatch {
+    /// The entry index the selection names.
+    pub index: usize,
+    /// How many entries the read returned.
+    pub entries: usize,
+}
+
 /// Whether each input's canonical JSON is kept beside its digest; off
-/// unless the deployment turns it on (`[decision_record] value_snapshots`).
+/// unless the caller passes the deployment's `value_snapshots` choice from
+/// the `decision_record` runtime setting (section 25.11).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Snapshots {
     /// Only the digest is kept.
@@ -125,6 +137,8 @@ pub enum Reason {
         assertion: usize,
         /// The gt-codes of the absent or unknown inputs it read.
         inputs: Vec<String>,
+        /// What made it unknown.
+        cause: Cause,
     },
     /// The binding left several entries where one value was read.
     Ambiguous {
@@ -157,9 +171,25 @@ pub enum OutputValue {
     },
     /// Unknown, so never committed, applied or sent (section 6.3).
     Unknown {
-        /// The binding that made it unknown.
-        because_of: String,
+        /// What made it unknown.
+        because_of: Cause,
     },
+}
+
+/// What made a value unknown (sections 6.3 and 6.6).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum Cause {
+    /// A binding read nothing or could not be known: the root binding.
+    Binding {
+        /// The binding's gt-code.
+        binding: String,
+    },
+    /// A division by zero or another operation with no finite result.
+    NonFinite,
+    /// Two values that do not compare, such as quantities in units that do
+    /// not convert.
+    Incomparable,
 }
 
 /// One output in the record.
@@ -248,6 +278,13 @@ pub enum TerminologyNote {
         /// Why, with the value's terminology id.
         unknown: Unknown,
     },
+    /// An aggregate left out an entry whose element is absent (section 6.4).
+    Skipped {
+        /// The binding gt-code.
+        binding: String,
+        /// The entry.
+        entry: EntryRef,
+    },
     /// A `when` or pre-condition read an element unknown or missing for
     /// `is_a`.
     Condition {
@@ -328,25 +365,41 @@ impl DecisionRecord {
 
     /// Records the notes of a data-binding predicate's selection over
     /// `entries`, the entries its read returned in order.
-    pub fn select(&mut self, binding: &str, entries: &[EntryRef], selected: &Selected) {
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SelectionMismatch`] when `selected` names an entry outside
+    /// `entries`, and records no note, so no excluded entry is lost
+    /// silently.
+    pub fn select(
+        &mut self,
+        binding: &str,
+        entries: &[EntryRef],
+        selected: &Selected,
+    ) -> Result<(), SelectionMismatch> {
+        let entry = |index: usize| {
+            entries.get(index).cloned().ok_or(SelectionMismatch {
+                index,
+                entries: entries.len(),
+            })
+        };
+        let mut notes = Vec::new();
         for (index, missing) in selected.excluded() {
-            if let Some(entry) = entries.get(*index) {
-                self.notes.push(TerminologyNote::Excluded {
-                    binding: binding.to_owned(),
-                    entry: entry.clone(),
-                    missing: *missing,
-                });
-            }
+            notes.push(TerminologyNote::Excluded {
+                binding: binding.to_owned(),
+                entry: entry(*index)?,
+                missing: *missing,
+            });
         }
         for (index, unknown) in selected.unknown() {
-            if let Some(entry) = entries.get(*index) {
-                self.notes.push(TerminologyNote::UnknownEntry {
-                    binding: binding.to_owned(),
-                    entry: entry.clone(),
-                    unknown: unknown.clone(),
-                });
-            }
+            notes.push(TerminologyNote::UnknownEntry {
+                binding: binding.to_owned(),
+                entry: entry(*index)?,
+                unknown: unknown.clone(),
+            });
         }
+        self.notes.append(&mut notes);
+        Ok(())
     }
 
     /// Returns how many entries of `binding` a predicate excluded as uncoded

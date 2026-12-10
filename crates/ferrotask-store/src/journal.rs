@@ -186,7 +186,7 @@ async fn write(
 ) -> Result<[u8; 32], JournalError> {
     let frame = serde_json::to_vec(&Frame {
         seq,
-        prev_hash: prev.map(hex),
+        prev_hash: prev.map(hex::encode),
         cluster_system_identifier: identity.system_identifier,
         cluster_timeline: identity.timeline,
         signing_role: signer.role().name(),
@@ -342,15 +342,4 @@ pub async fn enter_safe_mode(
     .await?;
     tx.commit().await?;
     Ok(Some(seq))
-}
-
-fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-    bytes
-        .iter()
-        .fold(String::with_capacity(bytes.len() * 2), |mut out, byte| {
-            // NOTE: writing to a String never fails (std::fmt::Write for String).
-            let _written: std::fmt::Result = write!(out, "{byte:02x}");
-            out
-        })
 }
