@@ -61,9 +61,7 @@ jobs:
           cache: "false"
       - name: Install the musl toolchain
         if: ${{ contains(matrix.target, 'musl') }}
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends musl-tools
+        run: bash scripts/lib/apt-install.sh musl-tools
       - name: Install the build and SBOM tools
         uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
