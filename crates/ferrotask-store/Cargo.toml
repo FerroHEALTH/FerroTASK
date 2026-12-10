@@ -28,6 +28,7 @@ reqsign-aws-v4.workspace = true
 reqsign-core.workspace = true
 reqsign-crypto-rustcrypto.workspace = true
 reqwest = { workspace = true, features = ["rustls"] }
+openehr-base.workspace = true
 openehr-proc.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
