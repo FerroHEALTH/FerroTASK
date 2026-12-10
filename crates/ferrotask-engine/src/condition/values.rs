@@ -1,0 +1,199 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The EL value environment over a plan's context values.
+//!
+//! A variable the caller has not set is absent, and an expression that reads
+//! it is unknown rather than a default (`docs/architecture.md` section 6.3).
+//! A context expression is evaluated where it is read, over the same values,
+//! so its value always follows the variables it depends on (TP §5.2: "Context
+//! Expressions are updated when changes to their dependent variables are
+//! detected").
+
+use std::collections::BTreeMap;
+
+use openehr_lang::v1_1::el::check::conforms;
+use openehr_lang::v1_1::el::eval::evaluate;
+use openehr_lang::v1_1::el::types::ElType;
+use openehr_lang::v1_1::el::value::{
+    ElEvalError, ElEvalErrorKind, ElIntervalValue, ElValue, ValueEnv, ValueScope,
+};
+use openehr_rm::v1_1::data_types::basic::data_value::DataValue;
+
+use crate::condition::context::{ContextError, Declared, PlanContext, VariableName};
+use crate::condition::rm;
+
+/// The values of a plan's context variables for one evaluation.
+#[derive(Debug, Clone)]
+pub struct ContextValues<'c> {
+    context: &'c PlanContext,
+    values: BTreeMap<VariableName, ElValue>,
+}
+
+impl<'c> ContextValues<'c> {
+    /// Returns an environment over `context` in which every variable is
+    /// absent.
+    #[must_use]
+    pub fn new(context: &'c PlanContext) -> Self {
+        Self {
+            context,
+            values: BTreeMap::new(),
+        }
+    }
+
+    /// Sets the variable `name` to `value`.
+    ///
+    /// # Errors
+    ///
+    /// [`ValueError::Name`] for a name that is no identifier,
+    /// [`ValueError::Unknown`] for a name the context does not declare,
+    /// [`ValueError::NotAVariable`] for a constant or an expression, and
+    /// [`ValueError::Mismatch`] for a value of another type than the
+    /// variable's.
+    pub fn set(&mut self, name: &str, value: ElValue) -> Result<(), ValueError> {
+        let key = VariableName::new(name).map_err(ValueError::Name)?;
+        let declared = match self.context.declared(&key) {
+            None => {
+                return Err(ValueError::Unknown {
+                    name: name.to_owned(),
+                });
+            }
+            Some(Declared::Variable { ty, .. }) => ty,
+            Some(Declared::Constant { .. } | Declared::Expression(_)) => {
+                return Err(ValueError::NotAVariable {
+                    name: name.to_owned(),
+                });
+            }
+        };
+        let found = value_type(&value);
+        if !conforms(&found, declared, self.context) {
+            return Err(ValueError::Mismatch {
+                name: name.to_owned(),
+                declared: declared.clone(),
+                found,
+            });
+        }
+        self.values.insert(key, value);
+        Ok(())
+    }
+
+    /// Sets the variable `name` to the RM data value `value`.
+    ///
+    /// # Errors
+    ///
+    /// [`ValueError::DataValueJson`] or [`ValueError::DataValueType`] when the
+    /// value has no canonical JSON naming its class, and the errors of
+    /// [`Self::set`].
+    pub fn set_data_value(&mut self, name: &str, value: &DataValue) -> Result<(), ValueError> {
+        let object = rm::object(value)?;
+        self.set(name, object)
+    }
+}
+
+impl ValueEnv for ContextValues<'_> {
+    fn feature(
+        &self,
+        scope: ValueScope<'_>,
+        name: &str,
+        args: Option<&[Option<ElValue>]>,
+        at: usize,
+    ) -> Result<Option<ElValue>, ElEvalError> {
+        match (scope, args) {
+            (ValueScope::Value(ElValue::Object(object)), None) => rm::read(object, name, at),
+            _ => Err(unresolved(name, at)),
+        }
+    }
+
+    fn bound_variable(&self, name: &str, at: usize) -> Result<Option<ElValue>, ElEvalError> {
+        let Ok(key) = VariableName::new(name) else {
+            return Err(unresolved(name, at));
+        };
+        match self.context.declared(&key) {
+            None => Err(unresolved(name, at)),
+            Some(Declared::Variable { .. }) => Ok(self.values.get(&key).cloned()),
+            Some(Declared::Constant { value, .. }) => Ok(Some(value.clone())),
+            Some(Declared::Expression(condition)) => evaluate(condition.tree(), self),
+        }
+    }
+}
+
+/// A name the environment does not hold.
+fn unresolved(name: &str, at: usize) -> ElEvalError {
+    ElEvalError {
+        at,
+        kind: ElEvalErrorKind::Unresolved {
+            name: name.to_owned(),
+        },
+    }
+}
+
+/// Returns the EL type of `value`: of a container, the type of its first
+/// item, and `Any` when it is empty.
+pub(super) fn value_type(value: &ElValue) -> ElType {
+    let first = |items: &[ElValue]| items.first().map_or(ElType::Any, value_type);
+    match value {
+        ElValue::Boolean(_) => ElType::Boolean,
+        ElValue::Integer(_) => ElType::Integer,
+        ElValue::Integer64(_) => ElType::Integer64,
+        ElValue::Real(_) => ElType::Real,
+        ElValue::Double(_) => ElType::Double,
+        ElValue::String(_) => ElType::String,
+        ElValue::Character(_) => ElType::Character,
+        ElValue::Date(_) => ElType::Date,
+        ElValue::Time(_) => ElType::Time,
+        ElValue::DateTime(_) => ElType::DateTime,
+        ElValue::Duration(_) => ElType::Duration,
+        ElValue::TerminologyCode(_) => ElType::TerminologyCode,
+        ElValue::List(items) => ElType::List(Box::new(first(items))),
+        ElValue::Set(items) => ElType::Set(Box::new(first(items))),
+        ElValue::Array(items) => ElType::Array(Box::new(first(items))),
+        ElValue::Map(entries) => entries.first().map_or_else(
+            || ElType::Map(Box::new(ElType::Any), Box::new(ElType::Any)),
+            |(key, value)| ElType::Map(Box::new(value_type(key)), Box::new(value_type(value))),
+        ),
+        ElValue::Interval(ElIntervalValue { lower, upper }) => {
+            let bound = lower.as_ref().or(upper.as_ref());
+            ElType::Interval(Box::new(
+                bound.map_or(ElType::Any, |(value, _)| value_type(value)),
+            ))
+        }
+        ElValue::Tuple(items) => ElType::Tuple(items.iter().map(value_type).collect()),
+        ElValue::Object(object) => ElType::Model(object.type_name().to_owned()),
+    }
+}
+
+/// A value the environment refuses to hold.
+#[derive(Debug, thiserror::Error)]
+pub enum ValueError {
+    /// A name that is no identifier.
+    #[error("the variable name does not read")]
+    Name(#[source] ContextError),
+    /// A name the plan context does not declare.
+    #[error("the plan context declares no variable `{name}`")]
+    Unknown {
+        /// The name as written.
+        name: String,
+    },
+    /// A constant or an expression, which the caller does not set.
+    #[error("`{name}` is a constant or an expression, not a variable")]
+    NotAVariable {
+        /// The name as written.
+        name: String,
+    },
+    /// A value of another type than the variable's.
+    #[error("the variable `{name}` is declared {declared} and was given a {found}")]
+    Mismatch {
+        /// The name as written.
+        name: String,
+        /// The variable's type.
+        declared: ElType,
+        /// The type of the value.
+        found: ElType,
+    },
+    /// An RM data value that does not serialise to JSON.
+    #[error("the data value does not serialise to JSON")]
+    DataValueJson(#[source] serde_json::Error),
+    /// An RM data value whose JSON names no `_type`.
+    #[error("the data value's JSON names no `_type`")]
+    DataValueType,
+}

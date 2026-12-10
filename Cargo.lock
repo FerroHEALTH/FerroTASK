@@ -1749,9 +1749,10 @@ dependencies = [
  "hmac 0.13.0",
  "jiff 1.1.1",
  "libm",
- "openehr-base",
+ "openehr-base 0.9.0",
  "openehr-cds",
  "openehr-its",
+ "openehr-lang 0.10.0",
  "openehr-rm",
  "rust_decimal",
  "serde",
@@ -3287,8 +3288,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "59c6ee76a16532314e4aceb43f241fb984b6b3c9ee880831c0222fbb758ae2af"
 dependencies = [
  "indexmap 2.14.2",
- "openehr-base",
- "openehr-lang",
+ "openehr-base 0.9.0",
+ "openehr-lang 0.9.0",
  "serde",
  "serde_json",
 ]
@@ -3306,12 +3307,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "openehr-base"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bc34a820954bc02cd5f26c0abf2a59afbceac5f0f25139967d519b97d2ef1afe"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "uuid",
+]
+
+[[package]]
 name = "openehr-cds"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c79fca9ba2410322fdd83dbfa809e6f854e74a802cbca43745269e65649393ee"
 dependencies = [
- "openehr-base",
+ "openehr-base 0.9.0",
  "openehr-rm",
  "serde",
 ]
@@ -3324,8 +3337,8 @@ checksum = "3ab1c686fe497727c4d14acbd99affda996a47d12c4d7904debbeab8ce417b8e"
 dependencies = [
  "indexmap 2.14.2",
  "openehr-am",
- "openehr-base",
- "openehr-lang",
+ "openehr-base 0.9.0",
+ "openehr-lang 0.9.0",
  "openehr-rm",
  "openehr-term",
  "quick-xml",
@@ -3347,7 +3360,24 @@ dependencies = [
  "indexmap 2.14.2",
  "libm",
  "logos",
- "openehr-base",
+ "openehr-base 0.9.0",
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "openehr-lang"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6aec7bf86e2519ed1256d252f4600cc2a22d0ad1f4928506f22f1778ece49aa1"
+dependencies = [
+ "chumsky",
+ "indexmap 2.14.2",
+ "libm",
+ "logos",
+ "openehr-base 0.10.0",
  "regex",
  "serde",
  "serde_json",
@@ -3360,7 +3390,7 @@ version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7acba4a7d2d9cbd6aa32f6a5767188d8e92c41e1bff5b5eb214b369a7e0424e5"
 dependencies = [
- "openehr-base",
+ "openehr-base 0.9.0",
  "openehr-term",
  "rust_decimal",
  "ryu-js",
@@ -3377,7 +3407,7 @@ version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7b3500e6a88a248e59ae264b98f995bc2df07ed3566235225c9efae521620969"
 dependencies = [
- "openehr-base",
+ "openehr-base 0.9.0",
  "roxmltree",
  "serde",
  "thiserror",

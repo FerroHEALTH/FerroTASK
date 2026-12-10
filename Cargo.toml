@@ -104,6 +104,9 @@ openehr-base = "0.9.0"
 openehr-rm = "0.9.0"
 openehr-cds = "0.9.0"
 openehr-its = { version = "0.9.0", default-features = false, features = ["opt14"] }
+# The EL parser, type checker and evaluator TP conditions run through
+# (docs/architecture.md section 5.1). Verified against crates.io on 2026-12-10.
+openehr-lang = "0.10.0"
 # UCUM conversion for quantities in different units (docs/architecture.md
 # section 6.6), with the decimal type its conversion takes. Verified against
 # crates.io on 2026-12-09.
