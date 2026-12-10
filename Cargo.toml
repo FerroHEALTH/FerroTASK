@@ -104,8 +104,11 @@ openehr-base = "0.10.0"
 openehr-rm = "0.10.0"
 openehr-cds = "0.10.0"
 openehr-its = { version = "0.10.0", default-features = false, features = ["opt14"] }
-# The EL parser, type checker and evaluator TP conditions run through
-# (docs/architecture.md section 5.1). Verified against crates.io on 2026-12-10.
+# The Task Planning model of PROC Release-1.7.0 and the Expression Language
+# type definitions its PARAMETER_DEF names (docs/architecture.md sections
+# 4.1 and 5.1), at the pins of docs/VERSIONS.md. Verified against crates.io
+# on 2026-12-10.
+openehr-proc = "0.10.0"
 openehr-lang = "0.10.0"
 # UCUM conversion for quantities in different units (docs/architecture.md
 # section 6.6), with the decimal type its conversion takes. Verified against

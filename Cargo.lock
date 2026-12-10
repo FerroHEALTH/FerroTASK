@@ -1926,6 +1926,7 @@ dependencies = [
  "openehr-cds",
  "openehr-its",
  "openehr-lang",
+ "openehr-proc",
  "openehr-rm",
  "rust_decimal",
  "serde",
@@ -1935,6 +1936,18 @@ dependencies = [
  "thiserror",
  "tokio",
  "zeroize",
+]
+
+[[package]]
+name = "ferrotask-gdl2"
+version = "0.0.0"
+dependencies = [
+ "openehr-base",
+ "openehr-cds",
+ "openehr-rm",
+ "serde",
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]
@@ -1978,6 +1991,7 @@ name = "ferrotask-store"
 version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
+ "ferrohealth-config",
  "ferrohealth-openpgp-pq",
  "ferrohealth-secret",
  "ferrotask-testkit",
@@ -3599,6 +3613,19 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+]
+
+[[package]]
+name = "openehr-proc"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4de4a32e7f75407f19af6bacccc749ee31b240bb1887cd978ba3d2f8996e61e1"
+dependencies = [
+ "openehr-base",
+ "openehr-lang",
+ "openehr-rm",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

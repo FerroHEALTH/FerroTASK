@@ -52,6 +52,7 @@ async fn serve_is_ready_once_the_owner_has_migrated() {
     let output = job(config.path(), &["migrate"]);
     assert!(output.status.success(), "{output:?}");
     let options = ferrotask_store::transport::StoreOptions::from_url(
+        "store.owner_url",
         &ferrohealth_secret::secret_url::SecretUrl::new(owner),
     )
     .unwrap();
