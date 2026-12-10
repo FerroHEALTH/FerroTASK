@@ -1,0 +1,1 @@
+- A durable timer whose effect fails is free for the next loop as soon as the firing returns: the claim is rolled back at once, where it stayed locked until its database connection was used again (#494).
