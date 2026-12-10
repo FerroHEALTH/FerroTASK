@@ -248,6 +248,21 @@ impl EntryType {
         )
     }
 
+    /// Returns whether the type is taken in safe mode once the journal
+    /// replay is complete: the privacy role's erasure steps of the recovery
+    /// and the lift (section 25.1, step 3).
+    #[must_use]
+    pub const fn after_replay(self) -> bool {
+        matches!(
+            self,
+            Self::ErasureRequest
+                | Self::CandidateConfirmed
+                | Self::CandidateDismissed
+                | Self::ErasureReplayComplete
+                | Self::SafeModeLifted
+        )
+    }
+
     /// Returns whether the type is taken while the sink cannot be written:
     /// a halt and a safe mode entry (section 8.5).
     #[must_use]
@@ -699,8 +714,8 @@ pub(crate) async fn advance(
 /// Under the sequence lock it runs the check of section 8.5 against
 /// `view`, what the replica last read of the sink: while the sink cannot
 /// be written only a halt or a safe mode entry is taken; in safe mode only
-/// a halt, the recovery steps and, once the replay window is replayed, the
-/// lift are taken; outside safe mode the cluster identity must be the one
+/// a halt and the recovery steps are taken, and once the replay window is
+/// replayed the privacy role's erasure steps and the lift; outside safe mode the cluster identity must be the one
 /// `journal_head` recorded and the store must hold the sink's highest
 /// entry. An entry made in safe mode is allocated above the sink (section
 /// 8.5), and the lift moves `journal_head` to itself.
@@ -737,7 +752,8 @@ pub async fn append(
         if kind == EntryType::SafeModeLifted && !replayed {
             return Err(JournalError::ReplayPending);
         }
-        if !kind.before_replay() && kind != EntryType::SafeModeLifted {
+        let taken = kind.before_replay() || (replayed && kind.after_replay());
+        if !taken {
             return Err(JournalError::SafeMode);
         }
         let mut slot = above(tx, &head, view.highest).await?;

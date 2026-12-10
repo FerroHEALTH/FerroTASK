@@ -92,7 +92,7 @@ pub(crate) fn application() -> &'static RoleKey {
     &keys()[0]
 }
 
-fn privacy() -> &'static RoleKey {
+pub(crate) fn privacy() -> &'static RoleKey {
     &keys()[1]
 }
 

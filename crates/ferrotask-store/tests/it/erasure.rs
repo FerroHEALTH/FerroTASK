@@ -9,12 +9,22 @@
 
 use ferrotask_store::erasure::{self, ABANDONED_EVENT, ERASURE_EVENT, Erasure, ErasureError};
 use ferrotask_store::history::{self, ArtefactKind, Body, Record};
+use ferrotask_store::privacy::Journal;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SealError, SubjectKey};
 use ferrotask_store::store::Store;
 use ferrotask_store::subject::{self, SUBJECT_KEY_LOCK, SubjectError};
 use uuid::Uuid;
 
+use crate::journal_sink::{UNREAD, privacy};
 use crate::support::{admitted, login_as, migrated, run};
+
+/// The privacy journal key a privacy-role request is committed under.
+fn journal() -> Journal<'static> {
+    Journal {
+        signer: privacy(),
+        view: UNREAD,
+    }
+}
 
 const EHR: &str = "8f6e3b4c-1a2d-4e5f-9a0b-0c1d2e3f4a5b";
 const OTHER_EHR: &str = "1b2c3d4e-5f60-4718-8293-a4b5c6d7e8f9";
@@ -216,6 +226,34 @@ async fn nothing_decrypts(
     );
 }
 
+/// Asserts that the one journal entry is the privacy-role request for
+/// `key_id`, holding no EHR id and no HMAC of one.
+async fn request_journalled(owner: &Store, key_id: Uuid, lookup: &LookupKeys) {
+    let journalled: Vec<(String, String)> = sqlx::query_as(
+        "SELECT signing_role, convert_from(entry, 'UTF8') FROM journal_outbox ORDER BY seq",
+    )
+    .fetch_all(owner.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        1,
+        journalled.len(),
+        "the privacy-role request is journalled once"
+    );
+    let (role, entry) = &journalled[0];
+    assert_eq!("privacy", role);
+    assert!(
+        entry.contains(&key_id.to_string()),
+        "names the key id: {entry}"
+    );
+    for index in lookup.indexes(EHR) {
+        assert!(
+            !entry.contains(EHR) && !entry.contains(&hex::encode(&index)),
+            "no EHR id and no HMAC of one: {entry}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn an_erasure_shreds_one_subject_and_every_chain_still_verifies() {
     if !admitted("an_erasure_shreds_one_subject_and_every_chain_still_verifies") {
@@ -238,15 +276,16 @@ async fn an_erasure_shreds_one_subject_and_every_chain_still_verifies() {
 
     // The application role cannot erase.
     assert!(
-        erasure::erase_ehr(application.pool(), EHR, &lookup)
+        erasure::erase_ehr(application.pool(), EHR, &lookup, journal())
             .await
             .is_err(),
         "only the privacy role erases"
     );
 
-    let outcome = erasure::erase_ehr(privacy.pool(), EHR, &lookup)
+    let outcome = erasure::erase_ehr(privacy.pool(), EHR, &lookup, journal())
         .await
         .unwrap();
+    request_journalled(&owner, key.key_id(), &lookup).await;
     let mut instances = vec![running, finished];
     instances.sort();
     assert_eq!(
@@ -320,7 +359,7 @@ async fn an_erasure_shreds_one_subject_and_every_chain_still_verifies() {
     // gone too; an unknown EHR reports no_subject_key.
     assert_eq!(
         Erasure::NoSubjectKey,
-        erasure::erase_ehr(privacy.pool(), "unknown-ehr", &lookup)
+        erasure::erase_ehr(privacy.pool(), "unknown-ehr", &lookup, journal())
             .await
             .unwrap()
     );
@@ -366,7 +405,7 @@ async fn the_queue_is_drained_by_subject_key_id() {
     .await;
     assert_eq!(0, columns, "no erasure row holds an HMAC of an EHR id");
     assert!(matches!(
-        erasure::erase_ehr(privacy.pool(), EHR, &ring(&[])).await,
+        erasure::erase_ehr(privacy.pool(), EHR, &ring(&[]), journal()).await,
         Err(ErasureError::NoLookupKey)
     ));
 }
@@ -434,7 +473,7 @@ async fn a_rotation_reindexes_every_row_and_an_erasure_finds_both_versions() {
     );
     for (ehr, key) in [(EHR, &first), (OTHER_EHR, &second)] {
         assert!(matches!(
-            erasure::erase_ehr(privacy.pool(), ehr, &both).await.unwrap(),
+            erasure::erase_ehr(privacy.pool(), ehr, &both, journal()).await.unwrap(),
             Erasure::Erased { key_id, .. } if key_id == key.key_id()
         ));
     }
