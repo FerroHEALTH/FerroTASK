@@ -20,6 +20,8 @@ mod history;
 #[cfg(test)]
 mod journal;
 #[cfg(test)]
+mod journal_sink;
+#[cfg(test)]
 mod migrate;
 #[cfg(test)]
 mod retention;
@@ -29,6 +31,8 @@ mod roles;
 mod sink;
 #[cfg(test)]
 mod support;
+#[cfg(test)]
+mod timers;
 #[cfg(test)]
 mod transport;
 #[cfg(test)]

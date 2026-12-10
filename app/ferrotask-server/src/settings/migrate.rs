@@ -11,17 +11,16 @@
 //! under the application journal key. No specification governs this: our
 //! own design.
 
-use ferrotask_store::journal::{JournalSigner, append};
+use ferrotask_store::journal::append;
 use ferrotask_store::settings::{
-    NewRow, Row, SettingsError, State, current, current_in, insert, insert_under, lock,
+    MIGRATE, NewRow, Row, SettingsError, State, current, current_in, insert, insert_under, lock,
 };
 use ferrotask_store::store::Store;
 use serde_json::value::RawValue;
 
+use crate::journal::{Lane, LaneError, Pass, policy};
+use crate::settings::snapshot::from_rows;
 use crate::settings::{Group, Refused, SCHEMA_VERSION, judge};
-
-/// The subject the migrations write as.
-pub const MIGRATE: &str = "ferrotask migrate";
 
 /// One step of a group's stored value from one schema version to the next.
 #[derive(Debug, Clone, Copy)]
@@ -46,6 +45,8 @@ pub struct Report {
     pub seeded: Vec<Group>,
     /// The groups migrated, with the versions from and to.
     pub migrated: Vec<(Group, i32, i32)>,
+    /// The publisher run before the job exits.
+    pub published: Option<Pass>,
 }
 
 /// A settings migration that failed; its group's transaction stored
@@ -85,12 +86,23 @@ pub enum MigrateError {
     /// identity changed.
     #[error("the store is in safe mode; no settings migration is written")]
     SafeMode,
+    /// The sink cannot be written, so no settings migration is written.
+    #[error("the journal sink cannot be written; no settings migration is written")]
+    SinkUnavailable,
+    /// The committed rows could not be published before the job exits; the
+    /// next publisher run appends them.
+    #[error("the settings rows are committed but not yet published to the sink")]
+    Publish(#[source] LaneError),
+    /// The settings the publisher reads do not read.
+    #[error("the settings do not read after the migration")]
+    Unreadable,
 }
 
 impl MigrateError {
-    async fn refused(store: &Store, signer: &dyn JournalSigner, error: SettingsError) -> Self {
-        match judge(store, signer, error).await {
+    async fn refused(lane: &Lane, error: SettingsError) -> Self {
+        match judge(lane, error).await {
             Refused::SafeMode => Self::SafeMode,
+            Refused::SinkUnavailable => Self::SinkUnavailable,
             Refused::Other(error) => Self::Store(error),
         }
     }
@@ -102,28 +114,34 @@ impl MigrateError {
 /// # Errors
 ///
 /// As [`run_to`].
-pub async fn run(store: &Store, signer: &dyn JournalSigner) -> Result<Report, MigrateError> {
-    run_to(store, signer, MIGRATIONS, SCHEMA_VERSION).await
+pub async fn run(store: &Store, lane: &Lane) -> Result<Report, MigrateError> {
+    run_to(store, lane, MIGRATIONS, SCHEMA_VERSION).await
 }
 
 /// Seeds every missing group and migrates every group to `target` with
-/// `migrations`.
+/// `migrations`, then publishes its rows through `lane` before it returns
+/// (`docs/architecture.md` section 8.5).
 ///
 /// # Errors
 ///
 /// Returns [`MigrateError`] for a group with no path to `target` or a step
-/// that refuses its value, before anything is written, and for a write the
-/// store refuses, when the groups committed before it stay committed.
+/// that refuses its value, before anything is written, for a write the
+/// store refuses, when the groups committed before it stay committed, and
+/// [`MigrateError::Publish`] when the committed rows do not reach the sink.
 pub async fn run_to(
     store: &Store,
-    signer: &dyn JournalSigner,
+    lane: &Lane,
     migrations: &[Migration],
     target: i32,
 ) -> Result<Report, MigrateError> {
     let mut report = Report::default();
-    seed(store, signer, &mut report).await?;
+    seed(store, lane, &mut report).await?;
+    let rows = current(store.pool()).await?;
+    let snapshot = from_rows(&rows).map_err(|_unreadable| MigrateError::Unreadable)?;
+    let policy = policy(snapshot.groups());
     let planned = plan(store, migrations, target).await?;
-    report.migrated = apply(store, signer, &planned).await?;
+    report.migrated = apply(store, lane, &planned).await?;
+    report.published = Some(lane.pass(policy).await.map_err(MigrateError::Publish)?);
     Ok(report)
 }
 
@@ -235,7 +253,7 @@ fn plan_group(
 /// committed before it stay committed.
 pub async fn apply(
     store: &Store,
-    signer: &dyn JournalSigner,
+    lane: &Lane,
     plan: &Plan<'_>,
 ) -> Result<Vec<(Group, i32, i32)>, MigrateError> {
     let mut migrated = Vec::new();
@@ -277,12 +295,13 @@ pub async fn apply(
                 refuser: None,
             },
             &entry,
-            signer,
+            lane.signer(),
+            lane.view(),
         )
         .await;
         if let Err(error) = inserted {
             drop(tx);
-            return Err(MigrateError::refused(store, signer, error).await);
+            return Err(MigrateError::refused(lane, error).await);
         }
         tx.commit().await.map_err(SettingsError::from)?;
         migrated.push((group, planned.from, planned.to));
@@ -310,11 +329,7 @@ struct SeedEntry<'a> {
 
 /// Seeds every group with no row, at its default, in one transaction under
 /// one journal entry.
-async fn seed(
-    store: &Store,
-    signer: &dyn JournalSigner,
-    report: &mut Report,
-) -> Result<(), MigrateError> {
+async fn seed(store: &Store, lane: &Lane, report: &mut Report) -> Result<(), MigrateError> {
     let mut tx = store.pool().begin().await.map_err(SettingsError::from)?;
     lock(&mut tx).await?;
     let present: Vec<String> =
@@ -346,11 +361,11 @@ async fn seed(
             .map(|(group, raw)| (group.name(), raw.as_ref()))
             .collect(),
     })?)?;
-    let seq = match append(&mut tx, signer, &entry).await {
-        Ok(seq) => seq,
+    let appended = match append(&mut tx, lane.signer(), &entry, lane.view()).await {
+        Ok(appended) => appended,
         Err(error) => {
             drop(tx);
-            return Err(MigrateError::refused(store, signer, error.into()).await);
+            return Err(MigrateError::refused(lane, error.into()).await);
         }
     };
     for (group, raw) in &values {
@@ -367,7 +382,7 @@ async fn seed(
                 approver: Some(MIGRATE),
                 refuser: None,
             },
-            seq,
+            appended,
         )
         .await?;
     }

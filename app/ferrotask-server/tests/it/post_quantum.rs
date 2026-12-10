@@ -44,7 +44,7 @@ fn groups(provider: &CryptoProvider) -> Vec<NamedGroup> {
 #[test]
 fn every_client_takes_the_aws_lc_rs_provider_with_x25519mlkem768_first() {
     // NOTE: sqlx 0.9 builds its client from aws_lc_rs::default_provider(); reqwest
-    // 0.13 takes the process default `install_tls_provider` sets.
+    // 0.13 takes the process default `ferrotask_server::RUN` installs.
     let default = groups(&aws_lc_rs::default_provider());
     assert_eq!(Some(&NamedGroup::X25519MLKEM768), default.first());
     assert!(default.contains(&NamedGroup::X25519), "{default:?}");
@@ -156,13 +156,17 @@ fn the_listener_agrees_on_x25519mlkem768_and_still_on_x25519() {
     let certificate = crate::support::file(&generated.cert.pem());
     let key = crate::support::file(&generated.signing_key.serialize_pem());
     let address = crate::support::free_address();
+    let journal = crate::support::Journal::new();
     let config = crate::support::file(&format!(
         "profile = \"development\"\n\
          [server]\nlisten = \"{address}\"\nshutdown_timeout = \"5s\"\n\
          [server.tls]\ncertificate_file = {:?}\nkey_file = {:?}\n\
-         [store]\nurl = \"postgres://app:pw@localhost:1/ferrotask?sslmode=verify-full\"\n",
+         [store]\nurl = \"postgres://app:pw@localhost:1/ferrotask?sslmode=verify-full\"\n\
+         [keys]\n{}{}",
         certificate.path().display().to_string(),
         key.path().display().to_string(),
+        journal.key_line(),
+        journal.sink_table(),
     ));
     let server = crate::support::serve(config.path(), address);
     let mut roots = RootCertStore::empty();
@@ -187,11 +191,29 @@ fn the_listener_agrees_on_x25519mlkem768_and_still_on_x25519() {
     assert!(status.success(), "a drained stop exits 0: {status:?}");
 }
 
-#[tokio::test]
-async fn the_terminology_client_prefers_x25519mlkem768_and_falls_back_to_x25519() {
+/// A binary with no argument of its own, so a case builds its clients inside
+/// [`ferrotask_server::RUN`], over the process default it installs.
+#[derive(Debug, clap::Parser)]
+struct Cli {}
+
+/// Runs `job` on the run path of the binary and asserts it succeeds.
+fn on_the_run_path<F: Future<Output = ()>>(job: F) {
+    let code = ferrotask_server::RUN.run(["ferrotask"], |_: Cli| async {
+        job.await;
+        Ok(std::process::ExitCode::SUCCESS)
+    });
+    assert_eq!(std::process::ExitCode::SUCCESS, code);
+}
+
+#[test]
+fn the_terminology_client_prefers_x25519mlkem768_and_falls_back_to_x25519() {
+    on_the_run_path(the_terminology_client_cases());
+}
+
+/// The terminology client against each of [`peers`].
+async fn the_terminology_client_cases() {
     use ferrobridge_term::client::Client;
     use ferrobridge_term::config::{Config, RetryPolicy, WireVersion};
-    ferrotask_server::install_tls_provider();
     for (peer, expected) in peers() {
         let base = url::Url::parse(&format!("{}fhir", peer.url())).unwrap();
         let config = Config::new(base, WireVersion::R4)
@@ -214,11 +236,15 @@ async fn the_terminology_client_prefers_x25519mlkem768_and_falls_back_to_x25519(
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn the_object_lock_sink_prefers_x25519mlkem768_and_falls_back_to_x25519() {
+#[test]
+fn the_object_lock_sink_prefers_x25519mlkem768_and_falls_back_to_x25519() {
+    on_the_run_path(the_object_lock_sink_cases());
+}
+
+/// The object-lock sink against each of [`peers`].
+async fn the_object_lock_sink_cases() {
     use ferrohealth_secret::secret::Secret;
     use ferrotask_store::sink::object_lock::{ObjectLockConfig, ObjectLockSink};
-    ferrotask_server::install_tls_provider();
     for (peer, expected) in peers() {
         let sink = ObjectLockSink::new(ObjectLockConfig {
             endpoint: peer.url().parse().unwrap(),

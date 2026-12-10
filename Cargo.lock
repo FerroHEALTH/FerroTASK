@@ -1832,9 +1832,9 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-server"
-version = "0.16.4"
+version = "0.16.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0e20b76de09cb349415e03c46200a6b9c982b4df0af2b0a7e8ddb371a6f15fc1"
+checksum = "979293dfb9b0ed8dbb6a5ef14214ddf8d82b873b0020a50699b1ec274c320667"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -1899,9 +1899,9 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-telemetry"
-version = "0.6.3"
+version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cd5aec6778512d7775e05df0b83bb5a5c2f6f00556814b9c5fd77c38338daf98"
+checksum = "159293548ef9a879cd8607dd12a2d433da2932352e65633ed509fb58be484393"
 dependencies = [
  "axum",
  "ferrohealth-config",
@@ -1929,9 +1929,9 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-usage-report"
-version = "0.9.0"
+version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ccea5eff799eea7713ed9dfab4343f6994ea3f609b932b7195cf7bb1f1a4178"
+checksum = "faceb644acf27a842cf519d31b5e3639b84c6437f6be6eded1e7bbcb1351a11d"
 dependencies = [
  "ferrohealth-config",
  "ferrohealth-server",
@@ -1957,6 +1957,24 @@ dependencies = [
  "portable-atomic",
  "rand 0.10.5",
  "web-time",
+]
+
+[[package]]
+name = "ferrotask-bench"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "ferrohealth-secret",
+ "ferrotask-store",
+ "ferrotask-testkit",
+ "openehr-base",
+ "openehr-proc",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -2075,6 +2093,7 @@ dependencies = [
  "openehr-proc",
  "pgp",
  "quick-xml",
+ "rand 0.8.8",
  "reqsign-aws-v4",
  "reqsign-core",
  "reqsign-crypto-rustcrypto",
@@ -2086,6 +2105,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
+ "tracing",
  "uuid",
 ]
 

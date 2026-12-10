@@ -194,8 +194,11 @@ async fn two_subjects(application: &Store) {
                  INSERT INTO plan_instance (instance_id, artefact_hash, key_id, ehr_id_sealed, seal_algorithm, plan_state, materialised) \
                  VALUES ('{instance}', decode(repeat('aa', 32), 'hex'), '{key}', decode(repeat('cc', 40), 'hex'), 'aes-256-gcm', 'active', '{{}}'); \
                  INSERT INTO task_state (instance_id, task_path, lifecycle_state) VALUES ('{instance}', '/t1', 'available'); \
-                 INSERT INTO timer (timer_id, instance_id, kind, due_at, idempotency_key) \
-                 VALUES (gen_random_uuid(), '{instance}', 'wait', now(), '{instance}-t1'); \
+                 INSERT INTO scope (scope_id, instance_id, kind, path, execution) \
+                 VALUES (gen_random_uuid(), '{instance}', 'work_plan', '/', 1); \
+                 INSERT INTO timer (timer_id, instance_id, scope_id, kind, due_at, idempotency_key) \
+                 SELECT gen_random_uuid(), '{instance}', scope_id, 'wait', now(), '{instance}-t1' \
+                 FROM scope WHERE instance_id = '{instance}'; \
                  INSERT INTO worklist_priority (instance_id, task_definition_id, priority, artefact_hash, decision_record) \
                  VALUES ('{instance}', 't1', 5, decode(repeat('aa', 32), 'hex'), 'd1')"
             ),
@@ -247,14 +250,20 @@ async fn the_privacy_role_erases_one_subject_and_keeps_the_history() {
              UPDATE plan_instance SET plan_state = 'abandoned' WHERE key_id = '{key}'; \
              DELETE FROM task_state; DELETE FROM timer; DELETE FROM commit_point; \
              DELETE FROM subscription; DELETE FROM worklist_item; DELETE FROM worklist_priority; \
-             DELETE FROM subject_key WHERE key_id = '{key}'; \
+             DELETE FROM scope; DELETE FROM subject_key WHERE key_id = '{key}'; \
              DELETE FROM erasure_request WHERE ehr_index = decode(repeat('11', 32), 'hex'); \
              COMMIT"
         ),
     )
     .await
     .unwrap();
-    for table in ["task_state", "timer", "worklist_priority", "subject_key"] {
+    for table in [
+        "task_state",
+        "scope",
+        "timer",
+        "worklist_priority",
+        "subject_key",
+    ] {
         assert_eq!(
             1,
             count(&owner, table).await,
@@ -308,6 +317,11 @@ async fn three_roles_read_the_journal_head_and_the_cluster_identity() {
     refused(&retention, "UPDATE journal_head SET seq = seq").await;
 }
 
+/// The SQL literal of the entry hash of the entry at `seq`.
+fn entry_hash(seq: i64) -> String {
+    format!("decode(lpad(to_hex({seq}), 64, '0'), 'hex')")
+}
+
 /// One journal entry at `seq`, as `role` signs it.
 fn entry(seq: i64, role: &str) -> String {
     let prev = if seq == 1 {
@@ -317,10 +331,11 @@ fn entry(seq: i64, role: &str) -> String {
     };
     let key_id = signed().key_id();
     let signature = signed().signature();
+    let hash = entry_hash(seq);
     format!(
         "INSERT INTO journal_outbox (seq, prev_hash, cluster_system_identifier, cluster_timeline, \
          signing_role, entry, signature, entry_hash, key_id, signature_algorithm, hash_algorithm) \
-         VALUES ({seq}, {prev}, 7, 1, '{role}', '\\x00', {signature}, decode(repeat('aa', 32), 'hex'), \
+         VALUES ({seq}, {prev}, 7, 1, '{role}', '\\x00', {signature}, {hash}, \
          {key_id}, 'openpgp-v6-id30', 'sha-256')"
     )
 }
@@ -447,8 +462,10 @@ async fn the_application_role_holds_no_candidate_and_no_priority_change() {
 fn setting(seq: i64, state: &str) -> String {
     let approver = if state == "approved" { "'a2'" } else { "NULL" };
     format!(
-        "INSERT INTO setting (setting_group, schema_version, value, state, proposer, approver, journal_seq) \
-         VALUES ('limits', 1, '{{}}'::jsonb, '{state}', 'a1', {approver}, {seq})"
+        "INSERT INTO setting (setting_group, schema_version, value, state, proposer, approver, \
+         journal_seq, journal_entry) \
+         VALUES ('limits', 1, '{{}}'::jsonb, '{state}', 'a1', {approver}, {seq}, {})",
+        entry_hash(seq)
     )
 }
 
@@ -479,6 +496,7 @@ async fn the_settings_rows_are_appended_by_the_application_and_read_by_the_other
     refused(&owner, "DELETE FROM setting").await;
     refused(&retention, &setting(1, "approved")).await;
     refused(&privacy, &setting(1, "approved")).await;
+    run(&signer, "SELECT * FROM setting").await.unwrap();
     refused(&signer, &setting(1, "approved")).await;
     let error = run(&application, setting(2, "approved")).await.unwrap_err();
     assert_eq!(
@@ -494,8 +512,10 @@ async fn the_settings_rows_are_appended_by_the_application_and_read_by_the_other
         .unwrap();
     let decided = |refuser: &str| {
         format!(
-            "INSERT INTO setting (setting_group, schema_version, value, state, proposal, proposer, refuser, journal_seq) \
-             VALUES ('limits', 1, '{{}}'::jsonb, 'refused', {proposal}, 'a1', {refuser}, 1)"
+            "INSERT INTO setting (setting_group, schema_version, value, state, proposal, proposer, refuser, \
+             journal_seq, journal_entry) \
+             VALUES ('limits', 1, '{{}}'::jsonb, 'refused', {proposal}, 'a1', {refuser}, 1, {})",
+            entry_hash(1)
         )
     };
     let error = run(&application, decided("NULL")).await.unwrap_err();

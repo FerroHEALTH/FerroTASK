@@ -139,6 +139,12 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `settings` and `value_snapshots` readiness indicators and the
   `/health/info` facts read it), the seed and schema migrations
   `migrate` runs, and the settings document of an offline check.
+  `journal` is each process's journal lane: its journal key, the sink of
+  `[journal.sink]`, and the publisher pass with the check and the safe mode
+  entry around it, which `serve` runs after each commit and on every
+  publish interval and `migrate` and `journal resolve-fork` run before they
+  exit; `serve` and `migrate` refuse to start without a journal key and a
+  sink.
   `terminology` is the terminology port's adapter over FerroBRIDGE's
   `ferrobridge-term`. `artefact` is `ferrotask artefact check`: a GDL2
   guideline read through `ferrotask-gdl2` and compiled with no CDR against
@@ -190,13 +196,21 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   history rows `history_expired` finds past the `retention` setting.
   `journal` writes a control-plane
   change's signed outbox entry and moves `journal_head` in the change's own
-  transaction under the sequence lock; `settings` reads and appends the
-  settings rows and notifies on commit; `artefact` admits a new instance
-  or evaluation only of an approved artefact, retires one with its signed
-  journal entry and finds the A2b grant that may act, none once retired;
-  `instance` materialises a plan instance, which keeps its artefact for
-  life, and moves a patient to a newer version by terminate-and-restart.
-  Its suite runs against the testkit's PostgreSQL behind `FERROTASK_E2E=1`.
+  transaction under the sequence lock, holding each entry type to its
+  role's key and refusing all but a halt while the sink cannot be written;
+  `journal::publish` appends the rows to the sink in sequence order and
+  stops at a fork, `journal::check` tells a restore from a consistent
+  store, `journal::fork` is the signer's `resolve-fork`, `journal::replay`
+  applies a safe mode's replay window with its refusals, and
+  `journal::segment` writes the segment anchor and state checkpoint and
+  verifies the chain from the oldest remaining segment; `settings` reads
+  and appends the settings rows and notifies on commit; `artefact` admits a
+  new instance or evaluation only of an approved artefact, retires one with
+  its signed journal entry and finds the A2b grant that may act, none once
+  retired; `instance` materialises a plan instance, which keeps its
+  artefact for life, and moves a patient to a newer version by
+  terminate-and-restart. Its suite runs against the testkit's PostgreSQL
+  behind `FERROTASK_E2E=1`.
 - `tools/ferrotask-testkit`: the test support, a path-only dev-dependency
   no shipped crate links (its `boundary` test holds that). `containers`
   starts PostgreSQL 19 (18 under `FERROTASK_E2E_POSTGRES=18`) and the
@@ -213,6 +227,14 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   the CDR port answered from a directory of synthetic files (`cdr.toml`,
   compositions, templates and result sets) with every call logged. The
   corpus runners join it with their issues.
+- `tools/ferrotask-bench`: the store benchmarks, never shipped.
+  `ferrotask-bench history` times the store's own `history::append` at 1,
+  1,000, 10,000 and 100,000 records, concurrent appends across 50,000
+  executions and `history::verify()` of the long chain, against the
+  testkit's PostgreSQL with synthetic data. It fails when append p99 grows
+  more than 10 percent with length. The scheduled `bench-history.yml` runs
+  it, and `conformance/bench/history.json` holds the committed results the
+  README badge is generated from (#430).
 - `README.md` and the community set: `CONTRIBUTING.md`, `SECURITY.md`,
   `SUPPORT.md`, `CODE_OF_CONDUCT.md`, `GOVERNANCE.md`, `MAINTAINERS.md`,
   with `LICENSE` and `NOTICE`.

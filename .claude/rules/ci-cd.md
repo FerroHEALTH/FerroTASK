@@ -66,6 +66,12 @@ Actions Security Cheat Sheet, SLSA v1.0, OpenSSF Scorecard, and Sigstore.
   `detect` job's `release` output is true, and `conclusion` needs it, so a
   red rehearsal blocks the merge and a skipped one passes.
 
+- `.github/workflows/bench-history.yml`: the execution history benchmark,
+  weekly and on dispatch, with synthetic data only (#430). It runs
+  `ferrotask-bench history`, fails when append p99 at 100,000 records
+  exceeds append p99 at 1 record by more than 10 percent, and uploads the
+  results a maintainer commits as `conformance/bench/history.json`.
+
 The lanes that join later, each with its own issue: the pin-freshness and
 ratchet lanes with the pins and ratchets they read.
 
