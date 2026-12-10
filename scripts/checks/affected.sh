@@ -95,6 +95,7 @@ classify() {
     scripts/checks/test-timing.sh | scripts/checks/one-form.sh) echo inert ;;
     scripts/checks/generated-files.sh | scripts/checks/generated.list) echo inert ;;
     scripts/checks/design-record.sh | scripts/checks/ci-gates.sh) echo inert ;;
+    scripts/checks/draft-bmm.sh) echo inert ;;
     scripts/checks/usage-report-off.sh | scripts/vendor/ferropulse-schemas.sh) echo inert ;;
     # The badge gate and the badges and pass lists it holds; a corpus test
     # that reads a pass list names it here when it lands.
