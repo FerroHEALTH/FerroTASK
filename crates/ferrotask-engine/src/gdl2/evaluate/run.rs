@@ -11,6 +11,7 @@ use jiff::ZonedDateTime;
 use openehr_rm::v1_1::data_types::basic::data_value::DataValue;
 use openehr_rm::v1_1::data_types::text::dv_text::DvText;
 
+use crate::decision::Cause;
 use crate::gdl2::evaluate::Failure;
 use crate::gdl2::evaluate::bind::{Bound, Inputs};
 use crate::gdl2::evaluate::value::{self, Value};
@@ -61,6 +62,12 @@ pub(crate) struct Env<'a> {
     pub reads: BTreeSet<String>,
     /// The `is_a` notes a condition met.
     pub notes: Vec<ConditionNote>,
+    /// The repeated bindings an assignment read outside an aggregate, with
+    /// their entry counts (section 6.4).
+    pub ambiguous: Vec<(String, usize)>,
+    /// The entries an aggregate skipped for an absent element: the binding,
+    /// the composition version uid and the path (section 6.4).
+    pub skipped: BTreeSet<(String, String, String)>,
 }
 
 impl<'a> Env<'a> {
@@ -80,20 +87,30 @@ impl<'a> Env<'a> {
             locals: None,
             reads: BTreeSet::new(),
             notes: Vec::new(),
+            ambiguous: Vec::new(),
+            skipped: BTreeSet::new(),
         }
     }
 
     /// Returns the entries of an input variable's binding the reads use.
     fn entry_value(&mut self, code: &str, attribute: Option<Attribute>) -> Result<Value, Stop> {
         let Some(info) = self.program.variables.get(code) else {
-            return Ok(Value::Unknown(code.to_owned()));
+            return Ok(Value::Unknown(Cause::Binding {
+                binding: code.to_owned(),
+            }));
         };
         let (Origin::Input { binding }, Some(path)) = (&info.origin, info.path.as_deref()) else {
-            return Ok(Value::Unknown(code.to_owned()));
+            return Ok(Value::Unknown(Cause::Binding {
+                binding: code.to_owned(),
+            }));
         };
         let entries = match self.inputs.bindings.get(binding) {
             Some(Bound::Entries(entries)) => entries,
-            Some(Bound::Unknown) | None => return Ok(Value::Unknown(binding.clone())),
+            Some(Bound::Unknown) | None => {
+                return Ok(Value::Unknown(Cause::Binding {
+                    binding: binding.clone(),
+                }));
+            }
         };
         let entry = match (&self.focus, entries.as_slice()) {
             (Some((focus, index)), _) if focus == binding => entries.get(*index),
@@ -141,18 +158,18 @@ impl<'a> Env<'a> {
                 )
             }
         };
-        if value.missing().is_some() {
+        if value.is_missing() {
             self.reads.insert(code.to_owned());
         }
         Ok(value)
     }
 
-    /// Evaluates a Boolean expression to a truth.
-    pub(crate) fn truth(&mut self, expr: &Expr) -> Result<Truth, Stop> {
+    /// Evaluates a Boolean expression to a truth and, when unknown, its cause.
+    pub(crate) fn truth(&mut self, expr: &Expr) -> Result<(Truth, Option<Cause>), Stop> {
         Ok(match self.eval(expr)? {
-            Value::Boolean(true) => Truth::True,
-            Value::Boolean(false) => Truth::False,
-            _ => Truth::Unknown,
+            Value::Boolean(true) => (Truth::True, None),
+            Value::Boolean(false) => (Truth::False, None),
+            other => (Truth::Unknown, other.cause()),
         })
     }
 
@@ -175,31 +192,22 @@ impl<'a> Env<'a> {
                 operator,
                 left,
                 right,
-            } => truth_value(self.relation(*operator, left, right)?),
-            Expr::And { left, right } => {
-                let l = self.truth(left)?;
-                if l == Truth::False {
-                    return Ok(Value::Boolean(false));
-                }
-                truth_value(value::and(l, self.truth(right)?))
-            }
-            Expr::Or { left, right } => {
-                let l = self.truth(left)?;
-                if l == Truth::True {
-                    return Ok(Value::Boolean(true));
-                }
-                truth_value(value::or(l, self.truth(right)?))
-            }
-            Expr::Not { operand } => truth_value(value::not(self.truth(operand)?)),
+            } => self.relation(*operator, left, right)?,
+            Expr::And { left, right } => self.junction(left, right, Truth::False)?,
+            Expr::Or { left, right } => self.junction(left, right, Truth::True)?,
+            Expr::Not { operand } => match self.eval(operand)? {
+                Value::Boolean(b) => Value::Boolean(!b),
+                other => other,
+            },
             Expr::IsA {
                 variable,
                 bound,
                 negated,
-            } => truth_value(self.is_a(variable, bound, *negated)?),
+            } => self.is_a(variable, bound, *negated)?,
             // NOTE: FerroTASK #134, patched GDL2 §5.3.2.5: fired() is true only for a
             // rule that fired earlier in this execution, never itself or a later one.
             Expr::Fired { rule } => Value::Boolean(self.fired.contains(rule)),
-            Expr::ForAll { binding, operand } => truth_value(self.for_all(binding, operand)?),
+            Expr::ForAll { binding, operand } => self.for_all(binding, operand)?,
             Expr::Function { function, argument } => {
                 let argument = self.eval(argument)?;
                 value::function(*function, &argument).map_err(Stop::Fail)?
@@ -212,6 +220,35 @@ impl<'a> Env<'a> {
         })
     }
 
+    /// Kleene's AND (with `dominant` false) or OR (with `dominant` true),
+    /// whose record does not depend on operand order: the dominant value of
+    /// either side decides, then the first stop, then the first unknown cause
+    /// in source order (section 6.3).
+    fn junction(&mut self, left: &Expr, right: &Expr, dominant: Truth) -> Result<Value, Stop> {
+        let sides = [self.truth(left), self.truth(right)];
+        if sides
+            .iter()
+            .any(|side| matches!(side, Ok((t, _)) if *t == dominant))
+        {
+            return Ok(Value::Boolean(dominant == Truth::True));
+        }
+        let combine = if dominant == Truth::False {
+            value::and
+        } else {
+            value::or
+        };
+        let mut truth = value::not(dominant);
+        let mut cause = None;
+        for side in sides {
+            let (t, c) = side?;
+            truth = combine(truth, t);
+            if t == Truth::Unknown {
+                cause.get_or_insert(c.unwrap_or(Cause::Incomparable));
+            }
+        }
+        Ok(known(truth, cause))
+    }
+
     fn now(&self, attribute: Option<Attribute>) -> Value {
         match attribute {
             Some(Attribute::Year) => Value::Integer(i64::from(self.instant.year())),
@@ -221,37 +258,44 @@ impl<'a> Env<'a> {
         }
     }
 
-    fn relation(&mut self, operator: Relation, left: &Expr, right: &Expr) -> Result<Truth, Stop> {
+    fn relation(&mut self, operator: Relation, left: &Expr, right: &Expr) -> Result<Value, Stop> {
         let null = match (left, right) {
             (Expr::Null, other) | (other, Expr::Null) => Some(other),
             _ => None,
         };
-        if let Some(other) = null {
-            let truth = value::is_null(&self.eval(other)?);
-            return Ok(if operator == Relation::NotEqual {
+        let (truth, cause) = if let Some(other) = null {
+            let operand = self.eval(other)?;
+            let truth = value::is_null(&operand);
+            let truth = if operator == Relation::NotEqual {
                 value::not(truth)
             } else {
                 truth
-            });
-        }
-        let (l, r) = (self.eval(left)?, self.eval(right)?);
-        Ok(value::relate(operator, &l, &r))
+            };
+            (truth, operand.cause())
+        } else {
+            let (l, r) = (self.eval(left)?, self.eval(right)?);
+            (
+                value::relate(operator, &l, &r),
+                l.cause().or_else(|| r.cause()),
+            )
+        };
+        Ok(match truth {
+            Truth::True => Value::Boolean(true),
+            Truth::False => Value::Boolean(false),
+            Truth::Unknown => Value::Unknown(cause.unwrap_or(Cause::Incomparable)),
+        })
     }
 
-    fn is_a(&mut self, variable: &str, bound: &str, negated: bool) -> Result<Truth, Stop> {
-        let Some(Origin::Input { binding }) = self
-            .program
-            .variables
-            .get(variable)
-            .map(|i| i.origin.clone())
-        else {
-            return Ok(Truth::Unknown);
-        };
+    fn is_a(&mut self, variable: &str, bound: &str, negated: bool) -> Result<Value, Stop> {
+        let binding = self.input_binding(variable);
+        let unknown = Value::Unknown(Cause::Binding {
+            binding: binding.clone(),
+        });
         let entries = match self.inputs.bindings.get(&binding) {
             Some(Bound::Entries(entries)) => entries.len(),
             Some(Bound::Unknown) | None => {
                 self.reads.insert(variable.to_owned());
-                return Ok(Truth::Unknown);
+                return Ok(unknown);
             }
         };
         let index = match (&self.focus, entries) {
@@ -269,46 +313,90 @@ impl<'a> Env<'a> {
         // no call and reads unknown in a condition.
         let (truth, note) = match index {
             None => (Truth::Unknown, Some(Note::Missing(Missing::Absent))),
-            Some(index) => self
-                .inputs
-                .answers
-                .get(&(variable.to_owned(), bound.to_owned(), negated))
-                .and_then(|answers| answers.get(index))
-                .cloned()
-                .unwrap_or((Truth::Unknown, None)),
+            Some(index) => self.answer(variable, bound, negated, index),
         };
         if let Some(note) = note {
             self.reads.insert(variable.to_owned());
             self.notes.push(ConditionNote { binding, note });
         }
-        Ok(truth)
+        Ok(match truth {
+            Truth::True => Value::Boolean(true),
+            Truth::False => Value::Boolean(false),
+            Truth::Unknown => unknown,
+        })
     }
 
-    fn for_all(&mut self, binding: &str, operand: &Expr) -> Result<Truth, Stop> {
+    /// Returns the binding of an `is_a`'s tested variable.
+    #[expect(
+        clippy::expect_used,
+        reason = "the compiler holds the tested operand of an is_a to an input element"
+    )]
+    fn input_binding(&self, variable: &str) -> String {
+        match self.program.variables.get(variable).map(|i| &i.origin) {
+            Some(Origin::Input { binding }) => Some(binding.clone()),
+            _ => None,
+        }
+        .expect("an is_a operand should be an input element")
+    }
+
+    /// Returns the answer step 1 gave an `is_a` for one entry.
+    #[expect(
+        clippy::expect_used,
+        reason = "step 1 answers every is_a of the program for every kept entry of its binding"
+    )]
+    fn answer(
+        &self,
+        variable: &str,
+        bound: &str,
+        negated: bool,
+        index: usize,
+    ) -> (Truth, Option<Note>) {
+        self.inputs
+            .answers
+            .get(&(variable.to_owned(), bound.to_owned(), negated))
+            .and_then(|answers| answers.get(index))
+            .cloned()
+            .expect("step 1 should have answered this is_a for this entry")
+    }
+
+    fn for_all(&mut self, binding: &str, operand: &Expr) -> Result<Value, Stop> {
+        let unknown = || {
+            Value::Unknown(Cause::Binding {
+                binding: binding.to_owned(),
+            })
+        };
         let count = match self.inputs.bindings.get(binding) {
             Some(Bound::Entries(entries)) => entries.len(),
-            Some(Bound::Unknown) | None => return Ok(Truth::Unknown),
+            Some(Bound::Unknown) | None => return Ok(unknown()),
         };
         // NOTE: docs/architecture.md section 6.6: a binding that selected no
         // entry gives unknown, never a vacuous true.
         if count == 0 {
-            return Ok(Truth::Unknown);
+            return Ok(unknown());
         }
         let outer = self.focus.take();
-        let mut result = Truth::True;
+        let mut sides = Vec::with_capacity(count);
         for index in 0..count {
             self.focus = Some((binding.to_owned(), index));
-            let truth = self.truth(operand);
-            match truth {
-                Ok(t) => result = value::and(result, t),
-                Err(stop) => {
-                    self.focus = outer;
-                    return Err(stop);
-                }
-            }
+            sides.push(self.truth(operand));
         }
         self.focus = outer;
-        Ok(result)
+        if sides
+            .iter()
+            .any(|side| matches!(side, Ok((Truth::False, _))))
+        {
+            return Ok(Value::Boolean(false));
+        }
+        let mut truth = Truth::True;
+        let mut cause = None;
+        for side in sides {
+            let (t, c) = side?;
+            truth = value::and(truth, t);
+            if t == Truth::Unknown {
+                cause.get_or_insert(c.unwrap_or(Cause::Incomparable));
+            }
+        }
+        Ok(known(truth, cause))
     }
 
     fn aggregate(
@@ -318,27 +406,45 @@ impl<'a> Env<'a> {
         attribute: Option<Attribute>,
     ) -> Result<Value, Stop> {
         let Some(info) = self.program.variables.get(code) else {
-            return Ok(Value::Unknown(code.to_owned()));
+            return Ok(Value::Unknown(Cause::Binding {
+                binding: code.to_owned(),
+            }));
         };
         let (Origin::Input { binding }, Some(path)) = (&info.origin, info.path.clone()) else {
-            return Ok(Value::Unknown(code.to_owned()));
+            return Ok(Value::Unknown(Cause::Binding {
+                binding: code.to_owned(),
+            }));
         };
         let entries = match self.inputs.bindings.get(binding) {
             Some(Bound::Entries(entries)) => entries,
             Some(Bound::Unknown) | None => {
                 self.reads.insert(code.to_owned());
-                return Ok(Value::Unknown(binding.clone()));
+                return Ok(Value::Unknown(Cause::Binding {
+                    binding: binding.clone(),
+                }));
             }
         };
-        let values: Vec<Value> = entries
-            .iter()
-            .filter_map(|e| e.elements.get(&path).and_then(|el| el.value.as_ref()))
-            .map(|v| match attribute {
-                Some(a) => value::attribute(v, a, binding),
-                None => Value::Data(Box::new(v.clone())),
-            })
-            .filter(|v| !matches!(v, Value::Absent(_)))
-            .collect();
+        let mut values = Vec::new();
+        for entry in entries {
+            let read = entry
+                .elements
+                .get(&path)
+                .and_then(|element| element.value.as_ref())
+                .map(|v| match attribute {
+                    Some(a) => value::attribute(v, a, binding),
+                    None => Value::Data(Box::new(v.clone())),
+                });
+            match read {
+                Some(Value::Absent(_)) | None => {
+                    self.skipped.insert((
+                        binding.clone(),
+                        entry.composition_version_uid.clone(),
+                        path.clone(),
+                    ));
+                }
+                Some(value) => values.push(value),
+            }
+        }
         let ty = match attribute {
             Some(a) => info.types.first().and_then(|t| t.attribute(a)),
             None => Some(Ty::Rm(info.types.clone())),
@@ -360,7 +466,10 @@ impl<'a> Env<'a> {
     pub(crate) fn assign(&mut self, assign: &Assign) -> Result<(), Failure> {
         let value = match self.eval(&assign.expression) {
             Ok(value) => value,
-            Err(Stop::Ambiguous { binding, .. }) => Value::Unknown(binding),
+            Err(Stop::Ambiguous { binding, entries }) => {
+                self.ambiguous.push((binding.clone(), entries));
+                Value::Unknown(Cause::Binding { binding })
+            }
             Err(Stop::Fail(failure)) => return Err(failure),
         };
         let slots = self.locals.as_mut().unwrap_or(&mut self.slots);
@@ -395,10 +504,9 @@ impl<'a> Env<'a> {
                 Segment::Text { text: t } => text.push_str(t),
                 Segment::Mention { code, attribute } => match self.read(code, *attribute) {
                     Ok(value) => match display(&value) {
-                        Some(shown) => text.push_str(&shown),
+                        Some(shown) => text.push_str(&json_escaped(&shown)),
                         None => {
-                            unknown
-                                .get_or_insert_with(|| value.missing().unwrap_or(code).to_owned());
+                            unknown.get_or_insert_with(|| cause_name(value.cause(), code));
                         }
                     },
                     Err(Stop::Ambiguous { binding, .. }) => {
@@ -413,14 +521,6 @@ impl<'a> Env<'a> {
         }
         self.locals = None;
         Ok(unknown.map_or(Ok(text), Err))
-    }
-}
-
-fn truth_value(truth: Truth) -> Value {
-    match truth {
-        Truth::True => Value::Boolean(true),
-        Truth::False => Value::Boolean(false),
-        Truth::Unknown => Value::Unknown(String::new()),
     }
 }
 
@@ -456,8 +556,8 @@ fn slot_value(
 pub(crate) fn assemble(slot: &Slot, types: &[RmType], code: &str) -> Value {
     let get = |a: Attribute| slot.attributes.get(&a);
     for value in slot.attributes.values() {
-        if value.missing().is_some() {
-            return Value::Unknown(value.missing().unwrap_or(code).to_owned());
+        if value.is_missing() {
+            return value.unknown_or(Cause::Incomparable);
         }
     }
     match types {
@@ -466,7 +566,11 @@ pub(crate) fn assemble(slot: &Slot, types: &[RmType], code: &str) -> Value {
                 let magnitude = match magnitude {
                     Value::Real(r) => *r,
                     Value::Integer(i) => value::real_of(*i),
-                    _ => return Value::Unknown(code.to_owned()),
+                    _ => {
+                        return Value::Unknown(Cause::Binding {
+                            binding: code.to_owned(),
+                        });
+                    }
                 };
                 let precision = match get(Attribute::Precision) {
                     Some(Value::Integer(p)) => i32::try_from(*p).ok(),
@@ -518,7 +622,9 @@ fn sum(values: &[Value], ty: Option<&Ty>, binding: &str) -> Result<Value, Failur
         Some(Ty::Real) => Value::Real(0.0),
         _ => {
             let Some(first) = values.first() else {
-                return Ok(Value::Unknown(binding.to_owned()));
+                return Ok(Value::Unknown(Cause::Binding {
+                    binding: binding.to_owned(),
+                }));
             };
             let mut total = first.clone();
             for value in values.iter().skip(1) {
@@ -544,7 +650,9 @@ fn add_quantity(left: &Value, right: &Value, binding: &str) -> Value {
         total.magnitude += b.magnitude;
         return Value::Data(Box::new(DataValue::DvQuantity(total)));
     }
-    Value::Unknown(binding.to_owned())
+    Value::Unknown(Cause::Binding {
+        binding: binding.to_owned(),
+    })
 }
 
 /// The greatest or least present value; absent over none, unknown when two
@@ -564,7 +672,11 @@ fn extreme_value(values: &[Value], greatest: bool, binding: &str) -> Value {
         match value::relate(operator, value, current) {
             Truth::True => best = Some(value),
             Truth::False => {}
-            Truth::Unknown => return Value::Unknown(binding.to_owned()),
+            Truth::Unknown => {
+                return Value::Unknown(Cause::Binding {
+                    binding: binding.to_owned(),
+                });
+            }
         }
     }
     best.cloned()
@@ -592,4 +704,36 @@ fn display(value: &Value) -> Option<String> {
             _ => return None,
         },
     })
+}
+
+/// Names what left a rendering unknown: the root binding, or the mention.
+fn cause_name(cause: Option<Cause>, code: &str) -> String {
+    match cause {
+        Some(Cause::Binding { binding }) if !binding.is_empty() => binding,
+        _ => code.to_owned(),
+    }
+}
+
+/// The value of a truth, an unknown one carrying `cause`.
+fn known(truth: Truth, cause: Option<Cause>) -> Value {
+    match truth {
+        Truth::True => Value::Boolean(true),
+        Truth::False => Value::Boolean(false),
+        Truth::Unknown => Value::Unknown(cause.unwrap_or(Cause::Incomparable)),
+    }
+}
+
+/// Escapes a shown value for the inside of a JSON string, so a value never
+/// ends the string or adds a member to the template's object (section 6.2).
+#[expect(
+    clippy::expect_used,
+    reason = "serde_json writes every string as one quoted JSON string"
+)]
+fn json_escaped(shown: &str) -> String {
+    let quoted = serde_json::to_string(shown).expect("a string should serialise to JSON");
+    quoted
+        .strip_prefix('"')
+        .and_then(|inner| inner.strip_suffix('"'))
+        .map(str::to_owned)
+        .expect("a JSON string should be quoted")
 }

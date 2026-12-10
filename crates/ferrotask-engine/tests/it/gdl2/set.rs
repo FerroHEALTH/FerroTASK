@@ -19,7 +19,7 @@ use ferrotask_engine::gdl2::set::{GuidelineSet, Member, SetError};
 use ferrotask_testkit::terminology::FixtureTerminology;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use openehr_cds::v2_0::expression::operator_kind::OperatorKind as Op;
+use openehr_cds::v2_0::expression::operator_kind::OperatorKind;
 
 use crate::gdl2::build::{
     BOOLEAN, Gdl, QUANTITY, SCORE, bin, boolean, compiled, quantity, set, var,
@@ -74,7 +74,7 @@ fn consumer(id: &str) -> Gdl {
                 "gt0100",
                 1,
                 Some(vec![bin(
-                    Op::GreaterThan,
+                    OperatorKind::GreaterThan,
                     var("gt0050"),
                     quantity(5.0, "g"),
                 )]),
@@ -199,7 +199,7 @@ async fn a_member_that_does_not_apply_produces_nothing_and_the_set_moves_on() {
         Gdl::new()
             .output("gt0002", &[("gt0020", SCORE)])
             .input("gt0003", &[("gt0030", BOOLEAN)])
-            .pre(bin(Op::Equality, var("gt0030"), boolean(true)))
+            .pre(bin(OperatorKind::Equality, var("gt0030"), boolean(true)))
             .rule("gt0100", 1, None, vec![set("gt0020", quantity(7.0, "g"))]),
         "a.v1",
     );
@@ -238,4 +238,115 @@ async fn a_guideline_outside_a_set_never_sees_another_s_outputs() {
     .await
     .unwrap();
     assert_eq!(Outcome::Unknown, rule(&alone));
+}
+
+#[tokio::test]
+async fn a_fed_binding_applies_its_read_filter_in_memory() {
+    let a = compiled(&producer("a.v1")).await.unwrap();
+    let b = named(
+        Gdl::new()
+            .binding(
+                "gt0001",
+                "INPUT",
+                &[("gt0050", SCORE)],
+                vec![crate::gdl2::build::assert(bin(
+                    OperatorKind::GreaterThan,
+                    var("gt0050"),
+                    quantity(10.0, "g"),
+                ))],
+            )
+            .rule(
+                "gt0100",
+                1,
+                Some(vec![bin(
+                    OperatorKind::GreaterThan,
+                    var("gt0050"),
+                    quantity(5.0, "g"),
+                )]),
+                vec![],
+            ),
+        "b.v1",
+    );
+    let b = compiled(&b).await.unwrap();
+    let set = GuidelineSet::new(vec![member(&a), member(&b)]).unwrap();
+    let keys = KeyRing::new(DigestKey::new("k1", &[7u8; 32]).unwrap());
+    let instant = Timestamp::from_second(1_765_324_800)
+        .unwrap()
+        .to_zoned_datetime(TimeZone::UTC);
+    let results = set
+        .evaluate(
+            &template(&a, &keys, &instant),
+            &Empty::default(),
+            &FixtureTerminology::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        Outcome::Unknown,
+        rule(&results[1]),
+        "7 g fails the > 10 g filter, so absent"
+    );
+}
+
+#[tokio::test]
+async fn a_fed_binding_never_reads_the_cdr_even_when_its_producer_does_not_apply() {
+    let a = named(
+        Gdl::new()
+            .output("gt0002", &[("gt0020", SCORE)])
+            .pre(boolean(false))
+            .rule("gt0100", 1, None, vec![set("gt0020", quantity(7.0, "g"))]),
+        "a.v1",
+    );
+    let a = compiled(&a).await.unwrap();
+    let b = compiled(&consumer("b.v1")).await.unwrap();
+    let set = GuidelineSet::new(vec![member(&a), member(&b)]).unwrap();
+    let keys = KeyRing::new(DigestKey::new("k1", &[7u8; 32]).unwrap());
+    let instant = Timestamp::from_second(1_765_324_800)
+        .unwrap()
+        .to_zoned_datetime(TimeZone::UTC);
+    let cdr = Empty::default();
+    set.evaluate(
+        &template(&a, &keys, &instant),
+        &cdr,
+        &FixtureTerminology::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        0,
+        *cdr.0.lock().unwrap(),
+        "one binding, read from memory only"
+    );
+}
+
+#[tokio::test]
+async fn a_cycle_names_only_its_own_members() {
+    let one = named(
+        Gdl::new()
+            .input("gt0001", &[("gt0050", SCORE)])
+            .output("gt0002", &[("gt0020", BOOLEAN)]),
+        "one.v1",
+    );
+    let two = named(
+        Gdl::new()
+            .input("gt0001", &[("gt0050", BOOLEAN)])
+            .output("gt0002", &[("gt0020", SCORE)]),
+        "two.v1",
+    );
+    let downstream = named(
+        Gdl::new().input("gt0001", &[("gt0050", BOOLEAN)]),
+        "three.v1",
+    );
+    let (one, two, downstream) = (
+        compiled(&one).await.unwrap(),
+        compiled(&two).await.unwrap(),
+        compiled(&downstream).await.unwrap(),
+    );
+    assert_eq!(
+        Err(SetError::Cycle {
+            members: vec!["one.v1".to_owned(), "two.v1".to_owned()]
+        }),
+        GuidelineSet::new(vec![member(&one), member(&two), member(&downstream)])
+            .map(|s| s.order().len())
+    );
 }

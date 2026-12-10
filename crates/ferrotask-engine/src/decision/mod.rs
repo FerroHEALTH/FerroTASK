@@ -136,6 +136,8 @@ pub enum Reason {
         assertion: usize,
         /// The gt-codes of the absent or unknown inputs it read.
         inputs: Vec<String>,
+        /// What made it unknown.
+        cause: Cause,
     },
     /// The binding left several entries where one value was read.
     Ambiguous {
@@ -168,9 +170,25 @@ pub enum OutputValue {
     },
     /// Unknown, so never committed, applied or sent (section 6.3).
     Unknown {
-        /// The binding that made it unknown.
-        because_of: String,
+        /// What made it unknown.
+        because_of: Cause,
     },
+}
+
+/// What made a value unknown (sections 6.3 and 6.6).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum Cause {
+    /// A binding read nothing or could not be known: the root binding.
+    Binding {
+        /// The binding's gt-code.
+        binding: String,
+    },
+    /// A division by zero or another operation with no finite result.
+    NonFinite,
+    /// Two values that do not compare, such as quantities in units that do
+    /// not convert.
+    Incomparable,
 }
 
 /// One output in the record.
@@ -258,6 +276,13 @@ pub enum TerminologyNote {
         entry: EntryRef,
         /// Why, with the value's terminology id.
         unknown: Unknown,
+    },
+    /// An aggregate left out an entry whose element is absent (section 6.4).
+    Skipped {
+        /// The binding gt-code.
+        binding: String,
+        /// The entry.
+        entry: EntryRef,
     },
     /// A `when` or pre-condition read an element unknown or missing for
     /// `is_a`.

@@ -14,7 +14,7 @@
 
 mod bind;
 mod run;
-mod value;
+pub(crate) mod value;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -26,12 +26,12 @@ use openehr_rm::v1_1::data_types::text::dv_coded_text::DvCodedText;
 
 use crate::decision::digest::KeyRing;
 use crate::decision::{
-    Actor, ArtefactRef, Automation, DecisionRecord, Outcome as RuleState, Output, OutputValue,
-    Reason, RuleOutcome, Snapshots, TerminologyNote,
+    Actor, ArtefactRef, Automation, Cause, DecisionRecord, Outcome, Output, OutputValue, Reason,
+    RuleOutcome, Snapshots, TerminologyNote,
 };
 use crate::gdl2::evaluate::bind::{Inputs, Reading};
 use crate::gdl2::evaluate::run::{Env, Stop, assemble};
-use crate::gdl2::program::{Expr, Origin, Program, ReadPlan, Statement};
+use crate::gdl2::program::{Expr, Origin, Program, ReadPlan, Segment, Statement};
 use crate::gdl2::types::{Attribute, RmType};
 use crate::terminology::TerminologyPort;
 use crate::terminology::evaluate::{IsAError, Note, Tally, Truth};
@@ -135,8 +135,8 @@ pub enum OutputData {
     Known(Box<DataValue>),
     /// Unknown, never committed, applied or sent (section 6.3).
     Unknown {
-        /// The binding that made it unknown.
-        because_of: String,
+        /// What made it unknown.
+        because_of: Cause,
     },
 }
 
@@ -144,7 +144,7 @@ impl fmt::Debug for OutputData {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Known(_) => f.write_str("Known"),
-            Self::Unknown { because_of } => write!(f, "Unknown({because_of})"),
+            Self::Unknown { because_of } => write!(f, "Unknown({because_of:?})"),
         }
     }
 }
@@ -226,6 +226,7 @@ pub enum EvalError<D: std::error::Error + 'static, T: std::error::Error + 'stati
         /// The rule's gt-code, `pre_conditions` or `default_actions`.
         rule: String,
         /// The failure.
+        #[source]
         failure: Failure,
     },
 }
@@ -279,8 +280,9 @@ where
                 rule: "pre_conditions".to_owned(),
                 failure,
             })?;
-        if outcome != RuleState::Fired {
+        if outcome != Outcome::Fired {
             evaluated.applies = false;
+            record_skipped(&mut env, evaluation.ehr_id, &mut evaluated);
             return Ok(evaluated);
         }
     }
@@ -290,6 +292,7 @@ where
             failure,
         })?;
     }
+    record_ambiguous(&mut env, "default_actions", &mut evaluated);
     for rule in &program.rules {
         let fail = |failure| EvalError::Failure {
             rule: rule.id.clone(),
@@ -301,14 +304,14 @@ where
             None => {
                 evaluated.record.rules.push(RuleOutcome {
                     rule: rule.id.clone(),
-                    outcome: RuleState::Fired,
+                    outcome: Outcome::Fired,
                     reason: Reason::NoCondition,
                 });
-                RuleState::Fired
+                Outcome::Fired
             }
             Some(when) => condition(&mut env, when, &rule.id, &mut evaluated).map_err(fail)?,
         };
-        if outcome != RuleState::Fired {
+        if outcome != Outcome::Fired {
             continue;
         }
         env.fired.insert(rule.id.clone());
@@ -319,11 +322,7 @@ where
                     template,
                     assignments,
                 } => {
-                    let segments = program
-                        .templates
-                        .get(template)
-                        .map(|t| t.segments.as_slice())
-                        .unwrap_or_default();
+                    let segments = template_segments(program, template);
                     let text = env.render(segments, assignments).map_err(fail)?;
                     evaluated.renderings.push(Rendering {
                         template: template.clone(),
@@ -332,7 +331,9 @@ where
                 }
             }
         }
+        record_ambiguous(&mut env, &rule.id, &mut evaluated);
     }
+    record_skipped(&mut env, evaluation.ehr_id, &mut evaluated);
     collect(&env, &evaluation, &mut evaluated).map_err(|failure| EvalError::Failure {
         rule: "outputs".to_owned(),
         failure,
@@ -347,10 +348,10 @@ fn condition(
     assertions: &[Expr],
     name: &str,
     evaluated: &mut Evaluated,
-) -> Result<RuleState, Failure> {
+) -> Result<Outcome, Failure> {
     let mut false_at = None;
     let mut ambiguous = None;
-    let mut unknown_at: Option<(usize, Vec<String>)> = None;
+    let mut unknown_at: Option<(usize, Vec<String>, Cause)> = None;
     for (index, assertion) in assertions.iter().enumerate() {
         env.reads.clear();
         env.notes.clear();
@@ -370,12 +371,18 @@ fn condition(
             });
         }
         match truth {
-            Ok(Truth::True) => {}
-            Ok(Truth::False) => {
+            Ok((Truth::True, _)) => {}
+            Ok((Truth::False, _)) => {
                 false_at.get_or_insert(index);
             }
-            Ok(Truth::Unknown) => {
-                unknown_at.get_or_insert_with(|| (index, env.reads.iter().cloned().collect()));
+            Ok((Truth::Unknown, cause)) => {
+                unknown_at.get_or_insert_with(|| {
+                    (
+                        index,
+                        env.reads.iter().cloned().collect(),
+                        cause.unwrap_or(Cause::Incomparable),
+                    )
+                });
             }
             Err(Stop::Ambiguous { binding, entries }) => {
                 ambiguous.get_or_insert((binding, entries));
@@ -384,14 +391,19 @@ fn condition(
         }
     }
     let (outcome, reason) = match (false_at, ambiguous, unknown_at) {
-        (Some(assertion), _, _) => (RuleState::NotFired, Reason::False { assertion }),
+        (Some(assertion), _, _) => (Outcome::NotFired, Reason::False { assertion }),
         (None, Some((binding, entries)), _) => {
-            (RuleState::Ambiguous, Reason::Ambiguous { binding, entries })
+            (Outcome::Ambiguous, Reason::Ambiguous { binding, entries })
         }
-        (None, None, Some((assertion, inputs))) => {
-            (RuleState::Unknown, Reason::Unknown { assertion, inputs })
-        }
-        (None, None, None) => (RuleState::Fired, Reason::Held),
+        (None, None, Some((assertion, inputs, cause))) => (
+            Outcome::Unknown,
+            Reason::Unknown {
+                assertion,
+                inputs,
+                cause,
+            },
+        ),
+        (None, None, None) => (Outcome::Fired, Reason::Held),
     };
     evaluated.record.rules.push(RuleOutcome {
         rule: name.to_owned(),
@@ -402,7 +414,8 @@ fn condition(
 }
 
 /// Collects every assigned output element: its value, rounded to its
-/// `.precision` as it leaves the evaluation (section 6.6), or unknown.
+/// `.precision` as it leaves the evaluation (section 6.6), or unknown with
+/// what made it so.
 fn collect(
     env: &Env<'_>,
     evaluation: &Evaluation<'_>,
@@ -414,30 +427,20 @@ fn collect(
             let Some(slot) = env.slots.get(element) else {
                 continue;
             };
-            let types = program
-                .variables
-                .get(element)
-                .filter(|i| matches!(i.origin, Origin::Output { .. }))
-                .map(|i| i.types.as_slice())
-                .unwrap_or_default();
+            let types = output_types(program, element);
             let whole = match &slot.whole {
                 Some(value) => value.clone(),
                 None => assemble(slot, types, element),
             };
-            let data = match whole {
-                value::Value::Data(data) => {
-                    precise(*data, slot.attributes.get(&Attribute::Precision))?
-                }
-                value::Value::Boolean(b) if types == [RmType::DvBoolean] => DataValue::DvBoolean(
-                    openehr_rm::v1_1::data_types::basic::dv_boolean::DvBoolean { value: b },
-                ),
-                other => {
-                    let because_of = other.missing().unwrap_or(element).to_owned();
-                    let because_of = if because_of.is_empty() {
-                        element.clone()
-                    } else {
-                        because_of
-                    };
+            let committed = match value::commit(&whole, types) {
+                Some(data) => precise(data, slot.attributes.get(&Attribute::Precision))?,
+                None => Err(whole.cause().unwrap_or(Cause::Binding {
+                    binding: element.clone(),
+                })),
+            };
+            let data = match committed {
+                Ok(data) => data,
+                Err(because_of) => {
                     evaluated.record.outputs.push(Output {
                         element: element.clone(),
                         path: path.clone(),
@@ -471,23 +474,58 @@ fn collect(
     Ok(())
 }
 
-/// Applies a `.precision` assignment to a quantity as it leaves the
-/// evaluation.
-fn precise(data: DataValue, precision: Option<&value::Value>) -> Result<DataValue, Failure> {
-    match (data, precision) {
-        (DataValue::DvQuantity(mut quantity), Some(value::Value::Integer(places))) => {
-            quantity.magnitude = value::round_places(quantity.magnitude, *places)?;
-            quantity.precision = i32::try_from(*places).ok();
-            Ok(DataValue::DvQuantity(quantity))
-        }
-        (DataValue::DvQuantity(mut quantity), None) => {
-            if let Some(places) = quantity.precision {
-                quantity.magnitude = value::round_places(quantity.magnitude, i64::from(places))?;
-            }
-            Ok(DataValue::DvQuantity(quantity))
-        }
-        (data, _) => Ok(data),
+/// Returns the RM types of an output element.
+#[expect(
+    clippy::expect_used,
+    reason = "every element of an OUTPUT binding is an output variable of the program"
+)]
+fn output_types<'p>(program: &'p Program, element: &str) -> &'p [RmType] {
+    program
+        .variables
+        .get(element)
+        .filter(|i| matches!(i.origin, Origin::Output { .. }))
+        .map(|i| i.types.as_slice())
+        .expect("an output element should be an output variable")
+}
+
+/// Returns the segments of a template a `use_template` names.
+#[expect(
+    clippy::expect_used,
+    reason = "the compiler refuses a use_template that names no template"
+)]
+fn template_segments<'p>(program: &'p Program, template: &str) -> &'p [Segment] {
+    program
+        .templates
+        .get(template)
+        .map(|t| t.segments.as_slice())
+        .expect("a use_template should name a template of the program")
+}
+
+/// The RM's `precision` that sets no limit.
+const NO_LIMIT: i64 = -1;
+
+/// Applies a quantity's precision as it leaves the evaluation: an assigned
+/// `.precision`, else the quantity's own; -1 sets no limit, as in the RM.
+/// An unknown `.precision` leaves the output unknown.
+fn precise(
+    data: DataValue,
+    precision: Option<&value::Value>,
+) -> Result<Result<DataValue, Cause>, Failure> {
+    let DataValue::DvQuantity(mut quantity) = data else {
+        return Ok(Ok(data));
+    };
+    let places = match precision {
+        Some(value::Value::Integer(places)) => Some(*places),
+        Some(other) => return Ok(Err(other.cause().unwrap_or(Cause::Incomparable))),
+        None => quantity.precision.map(i64::from),
+    };
+    if let Some(places) = places.filter(|p| *p != NO_LIMIT) {
+        quantity.magnitude = value::round_places(quantity.magnitude, places)?;
     }
+    if let Some(places) = places {
+        quantity.precision = i32::try_from(places).ok();
+    }
+    Ok(Ok(DataValue::DvQuantity(quantity)))
 }
 
 /// Returns the canonical JSON of an output value, which its digest keys.
@@ -497,4 +535,30 @@ fn precise(data: DataValue, precision: Option<&value::Value>) -> Result<DataValu
 )]
 pub(crate) fn canonical_json(data: &DataValue) -> Vec<u8> {
     serde_json::to_vec(data).expect("a data value should serialise to JSON")
+}
+
+/// Records each repeated binding an assignment of `rule` read outside an
+/// aggregate, with its entry count, as the rule's `then` outcome (6.4).
+fn record_ambiguous(env: &mut Env<'_>, rule: &str, evaluated: &mut Evaluated) {
+    for (binding, entries) in std::mem::take(&mut env.ambiguous) {
+        evaluated.record.rules.push(RuleOutcome {
+            rule: format!("{rule}/then"),
+            outcome: Outcome::Ambiguous,
+            reason: Reason::Ambiguous { binding, entries },
+        });
+    }
+}
+
+/// Records each entry an aggregate left out for an absent element (6.4).
+fn record_skipped(env: &mut Env<'_>, ehr_id: &str, evaluated: &mut Evaluated) {
+    for (binding, uid, path) in std::mem::take(&mut env.skipped) {
+        evaluated.record.notes.push(TerminologyNote::Skipped {
+            binding,
+            entry: crate::decision::EntryRef {
+                ehr_id: ehr_id.to_owned(),
+                composition_version_uid: uid,
+                path,
+            },
+        });
+    }
 }

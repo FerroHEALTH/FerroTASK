@@ -12,7 +12,7 @@ use std::future::Future;
 
 use ferrotask_engine::decision::digest::{DigestKey, KeyRing};
 use ferrotask_engine::decision::{
-    Actor, ArtefactRef, Automation, AutomationClass, Outcome, Reason, Snapshots,
+    Actor, ArtefactRef, Automation, AutomationClass, Cause, Outcome, Reason, Snapshots,
 };
 use ferrotask_engine::gdl2::evaluate::{
     Collected, DataPort, ElementValue, Entry, EvalError, Evaluated, Evaluation, Failure,
@@ -23,7 +23,7 @@ use ferrotask_testkit::terminology::{FixtureError, FixtureTerminology};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use openehr_cds::v2_0::expression::function_kind::FunctionKind;
-use openehr_cds::v2_0::expression::operator_kind::OperatorKind as Op;
+use openehr_cds::v2_0::expression::operator_kind::OperatorKind;
 use openehr_rm::v1_1::data_types::basic::data_value::DataValue;
 use openehr_rm::v1_1::data_types::basic::dv_boolean::DvBoolean;
 use openehr_rm::v1_1::data_types::text::dv_coded_text::DvCodedText;
@@ -253,7 +253,7 @@ async fn a_when_reads_the_last_value_an_earlier_rule_assigned() {
             .rule(
                 "gt0101",
                 2,
-                Some(vec![bin(Op::Equality, var("gt0030"), int(2))]),
+                Some(vec![bin(OperatorKind::Equality, var("gt0030"), int(2))]),
                 vec![set("gt0020", quantity(5.0, "g"))],
             ),
     )
@@ -265,7 +265,7 @@ async fn a_when_reads_the_last_value_an_earlier_rule_assigned() {
 
 #[tokio::test]
 async fn fired_is_true_only_for_an_earlier_rule() {
-    let fired = |code: &str| un(Op::Fired, var(code));
+    let fired = |code: &str| un(OperatorKind::Fired, var(code));
     let program = compiled(
         &input()
             .rule("gt0100", 3, None, vec![])
@@ -274,8 +274,8 @@ async fn fired_is_true_only_for_an_earlier_rule() {
                 2,
                 Some(vec![
                     fired("gt0100"),
-                    un(Op::Not, fired("gt0101")),
-                    un(Op::Not, fired("gt0102")),
+                    un(OperatorKind::Not, fired("gt0101")),
+                    un(OperatorKind::Not, fired("gt0102")),
                 ]),
                 vec![],
             )
@@ -296,11 +296,11 @@ async fn an_operator_on_an_absent_value_is_unknown_under_kleene() {
                 "gt0100",
                 3,
                 Some(vec![un(
-                    Op::Not,
+                    OperatorKind::Not,
                     bin(
-                        Op::And,
+                        OperatorKind::And,
                         boolean(false),
-                        bin(Op::GreaterThan, var("gt0010"), quantity(1.0, "g")),
+                        bin(OperatorKind::GreaterThan, var("gt0010"), quantity(1.0, "g")),
                     ),
                 )]),
                 vec![],
@@ -309,7 +309,7 @@ async fn an_operator_on_an_absent_value_is_unknown_under_kleene() {
                 "gt0101",
                 2,
                 Some(vec![bin(
-                    Op::GreaterThan,
+                    OperatorKind::GreaterThan,
                     var("gt0010"),
                     quantity(1.0, "g"),
                 )]),
@@ -319,8 +319,8 @@ async fn an_operator_on_an_absent_value_is_unknown_under_kleene() {
                 "gt0102",
                 1,
                 Some(vec![bin(
-                    Op::Or,
-                    bin(Op::GreaterThan, var("gt0010"), quantity(1.0, "g")),
+                    OperatorKind::Or,
+                    bin(OperatorKind::GreaterThan, var("gt0010"), quantity(1.0, "g")),
                     boolean(true),
                 )]),
                 vec![],
@@ -335,7 +335,10 @@ async fn an_operator_on_an_absent_value_is_unknown_under_kleene() {
             Outcome::Unknown,
             Reason::Unknown {
                 assertion: 0,
-                inputs: vec!["gt0010".to_owned()]
+                inputs: vec!["gt0010".to_owned()],
+                cause: Cause::Binding {
+                    binding: "gt0001".to_owned()
+                }
             }
         ),
         outcome(&evaluated, "gt0101")
@@ -360,7 +363,9 @@ async fn an_output_assigned_from_an_absent_value_is_unknown_and_never_handed_on(
     let evaluated = run(&program, vec![]).await;
     assert_eq!(
         Some(OutputData::Unknown {
-            because_of: "gt0001".to_owned()
+            because_of: Cause::Binding {
+                binding: "gt0001".to_owned()
+            }
         }),
         output(&evaluated, "gt0020")
     );
@@ -381,14 +386,14 @@ async fn aggregates_over_no_entries_give_zero_counts_and_absent_extremes() {
             .rule(
                 "gt0100",
                 2,
-                Some(vec![bin(Op::Equality, count("gt0010"), int(0))]),
+                Some(vec![bin(OperatorKind::Equality, count("gt0010"), int(0))]),
                 vec![],
             )
             .rule(
                 "gt0101",
                 1,
                 Some(vec![bin(
-                    Op::GreaterThan,
+                    OperatorKind::GreaterThan,
                     call(FunctionKind::Max, vec![var("gt0010")]),
                     quantity(1.0, "g"),
                 )]),
@@ -410,7 +415,7 @@ async fn a_repeated_element_is_ambiguous_outside_an_aggregate() {
                 "gt0100",
                 2,
                 Some(vec![bin(
-                    Op::GreaterThan,
+                    OperatorKind::GreaterThan,
                     var("gt0010"),
                     quantity(1.0, "g"),
                 )]),
@@ -420,7 +425,7 @@ async fn a_repeated_element_is_ambiguous_outside_an_aggregate() {
                 "gt0101",
                 1,
                 Some(vec![bin(
-                    Op::Equality,
+                    OperatorKind::Equality,
                     call(FunctionKind::Count, vec![var("gt0010")]),
                     int(2),
                 )]),
@@ -458,7 +463,7 @@ async fn quantities_compare_by_ucum_and_unknown_when_not_commensurable() {
                 "gt0100",
                 2,
                 Some(vec![bin(
-                    Op::GreaterThan,
+                    OperatorKind::GreaterThan,
                     var("gt0010"),
                     quantity(500.0, "mg"),
                 )]),
@@ -468,7 +473,7 @@ async fn quantities_compare_by_ucum_and_unknown_when_not_commensurable() {
                 "gt0101",
                 1,
                 Some(vec![bin(
-                    Op::GreaterThan,
+                    OperatorKind::GreaterThan,
                     var("gt0010"),
                     quantity(1.0, "umol/L"),
                 )]),
@@ -496,17 +501,14 @@ async fn quantities_compare_by_ucum_and_unknown_when_not_commensurable() {
 }
 
 #[tokio::test]
-async fn round_of_nan_is_a_typed_failure() {
+async fn round_out_of_range_is_a_typed_failure() {
     let program = compiled(&input().define("gt0030").rule(
         "gt0100",
         1,
         None,
         vec![set(
             "gt0030",
-            call(
-                FunctionKind::Round,
-                vec![call(FunctionKind::Log, vec![real("-1.0")])],
-            ),
+            call(FunctionKind::Round, vec![real("1.0E19")]),
         )],
     ))
     .await
@@ -534,7 +536,7 @@ async fn transcendental_functions_take_libm_bit_patterns() {
                 "gt0101",
                 0,
                 Some(vec![bin(
-                    Op::Equality,
+                    OperatorKind::Equality,
                     var("gt0030"),
                     real("2.7182818284590455"),
                 )]),
@@ -556,8 +558,8 @@ async fn transcendental_functions_take_libm_bit_patterns() {
 async fn for_all_takes_each_entry_under_kleene_and_no_entry_as_unknown() {
     let below = |limit: f64| {
         un(
-            Op::ForAll,
-            bin(Op::LessThan, var("gt0010"), quantity(limit, "g")),
+            OperatorKind::ForAll,
+            bin(OperatorKind::LessThan, var("gt0010"), quantity(limit, "g")),
         )
     };
     let program = compiled(
@@ -622,7 +624,7 @@ async fn two_use_template_statements_give_two_renderings_in_order() {
 async fn a_pre_condition_that_does_not_hold_leaves_the_guideline_not_applying() {
     let program = compiled(
         &input()
-            .pre(bin(Op::Equality, var("gt0012"), boolean(true)))
+            .pre(bin(OperatorKind::Equality, var("gt0012"), boolean(true)))
             .rule("gt0100", 1, None, vec![set("gt0020", quantity(1.0, "g"))]),
     )
     .await
@@ -641,7 +643,7 @@ async fn a_cdr_404_makes_the_inputs_absent_and_the_evaluation_completes() {
         "gt0100",
         1,
         Some(vec![bin(
-            Op::Equality,
+            OperatorKind::Equality,
             call(FunctionKind::Count, vec![var("gt0010")]),
             int(0),
         )]),
@@ -662,7 +664,7 @@ async fn any_read_order_gives_the_same_outputs_and_record() {
         "gt0100",
         1,
         Some(vec![bin(
-            Op::Equality,
+            OperatorKind::Equality,
             call(FunctionKind::Count, vec![var("gt0010")]),
             int(3),
         )]),
@@ -725,7 +727,7 @@ async fn sum_over_no_entries_is_zero() {
                 "gt0100",
                 1,
                 Some(vec![bin(
-                    Op::Equality,
+                    OperatorKind::Equality,
                     call(FunctionKind::Sum, vec![var("gt0013")]),
                     int(0),
                 )]),
@@ -753,7 +755,11 @@ async fn a_max_predicate_keeps_the_greatest_entry_and_the_first_uid_on_a_tie() {
             .rule(
                 "gt0100",
                 1,
-                Some(vec![bin(Op::Equality, var("gt0012"), boolean(true))]),
+                Some(vec![bin(
+                    OperatorKind::Equality,
+                    var("gt0012"),
+                    boolean(true),
+                )]),
                 vec![],
             ),
     )
@@ -813,3 +819,45 @@ async fn a_template_local_assignment_holds_only_within_its_rendering() {
 }
 
 mod terminology;
+
+#[tokio::test]
+async fn a_non_finite_result_is_unknown_and_never_reaches_round() {
+    let program = compiled(
+        &input()
+            .define("gt0030")
+            .rule(
+                "gt0100",
+                2,
+                None,
+                vec![set(
+                    "gt0030",
+                    call(
+                        FunctionKind::Round,
+                        vec![call(FunctionKind::Log, vec![real("-1.0")])],
+                    ),
+                )],
+            )
+            .rule(
+                "gt0101",
+                1,
+                Some(vec![bin(OperatorKind::GreaterThan, var("gt0030"), int(5))]),
+                vec![],
+            ),
+    )
+    .await
+    .unwrap();
+    let evaluated = run(&program, vec![]).await;
+    assert_eq!(
+        (
+            Outcome::Unknown,
+            Reason::Unknown {
+                assertion: 0,
+                inputs: vec!["gt0030".to_owned()],
+                cause: Cause::NonFinite
+            }
+        ),
+        outcome(&evaluated, "gt0101")
+    );
+}
+
+mod review;

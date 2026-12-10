@@ -303,14 +303,20 @@ async fn equal_priorities_order_by_gt_code_number_after_higher_priorities() {
         .rule("gt0300", 1, None, vec![])
         .rule("gt0050", 1, None, vec![])
         .rule("gt0200", 5, None, vec![])
-        .rule("gt0100", 1, None, vec![]);
+        .rule("gt0100", 1, None, vec![])
+        .rule("gt10000", 1, None, vec![])
+        .rule("gt9999", 1, None, vec![]);
     let order: Vec<_> = program(&gdl)
         .await
         .rules
         .iter()
         .map(|r| r.id.clone())
         .collect();
-    assert_eq!(vec!["gt0200", "gt0050", "gt0100", "gt0300"], order);
+    assert_eq!(
+        vec!["gt0200", "gt0050", "gt0100", "gt0300", "gt9999", "gt10000"],
+        order,
+        "numeric order, which lexical order would break"
+    );
 }
 
 #[tokio::test]
