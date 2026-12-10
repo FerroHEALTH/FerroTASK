@@ -1,0 +1,83 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! `ferrotask-bench`: the benchmarks of the execution store, against the
+//! testkit's PostgreSQL with synthetic data only.
+//!
+//! `ferrotask-bench history --out <file>` measures the hash-chained
+//! history of `docs/architecture.md` section 8.4: append latency against
+//! the length of one execution's history, concurrent appends across many
+//! executions, and the verification of the long chain. It writes the
+//! results as JSON and exits non-zero when append p99 at the longest length
+//! exceeds append p99 at the shortest by more than [`APPEND_GROWTH_LIMIT`].
+//! No specification governs the benchmark: FerroTASK's own design (#430).
+#![expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "a tool crate reports its measures on stdio"
+)]
+
+mod history;
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand};
+
+/// The largest ratio of append p99 at the longest history to append p99 at
+/// the shortest that the benchmark accepts (#430: within 10 percent).
+pub(crate) const APPEND_GROWTH_LIMIT: f64 = 1.10;
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "ferrotask-bench",
+    about = "Benchmarks of the FerroTASK execution store"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// The execution history: append, concurrent append and verification.
+    History(history::Options),
+}
+
+/// The results file a run writes.
+#[derive(Debug, clap::Args)]
+pub(crate) struct Output {
+    /// Where the results JSON is written.
+    #[arg(long)]
+    pub(crate) out: PathBuf,
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(e) => {
+            eprintln!("ferrotask-bench: the runtime does not start: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let result = match cli.command {
+        Command::History(options) => runtime.block_on(history::run(&options)),
+    };
+    match result {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(e) => {
+            eprintln!("ferrotask-bench: {e}");
+            let mut source = std::error::Error::source(&e);
+            while let Some(cause) = source {
+                eprintln!("  caused by: {cause}");
+                source = cause.source();
+            }
+            ExitCode::FAILURE
+        }
+    }
+}

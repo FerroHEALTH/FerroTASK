@@ -19,6 +19,10 @@
 #               last line `total <n>`. A corpus with no pass list has no badge.
 #   lanes       a workflow status badge for each lane once its workflow
 #               exists (the perf gate).
+#   benchmarks  the results conformance/bench/<name>.json of each benchmark
+#               a scheduled lane runs, once a run is committed: its message
+#               the p99 of the longest length the results measure. A
+#               benchmark with no committed results has no badge.
 #   post-quantum
 #               conformance/post-quantum.tsv, through the shared helper's
 #               badge_post_quantum: the safe uses of those a post-quantum
@@ -72,6 +76,12 @@ readonly STANDARDS=(
 readonly CORPORA=(
   "gdl2-corpus|GDL2 corpus|award"
   "tp-cases|TP cases|award"
+)
+
+# One benchmark per line: results name under conformance/bench/, badge
+# file, label, logo. The history benchmark is #430.
+readonly BENCHES=(
+  "history|bench-history|History append p99|database"
 )
 
 # One lane per line: workflow file, label. The perf gate is #97.
@@ -193,6 +203,13 @@ pq_locations() {
   return "$failed"
 }
 
+# The message of the benchmark results $1: the append p99 at the longest
+# length, in milliseconds, and that length (`1.24 ms at 100k`).
+bench_message() {
+  jq -er '.append | max_by(.length) |
+    "\((.p99_micros / 10 | round) / 100) ms at \(if .length >= 1000 and .length % 1000 == 0 then "\(.length / 1000)k" else .length end)"' "$1"
+}
+
 # Writes every endpoint badge into the directory $1.
 write_badges() {
   local out="$1" entry file label row logo link corpus list passed total version
@@ -213,6 +230,16 @@ write_badges() {
       return 1
     fi
     endpoint "$label" "$passed / $total" "$(badge_count_color "$passed" "$total")" "$logo" > "$out/$corpus.json" || return 1
+  done
+  for entry in "${BENCHES[@]}"; do
+    IFS='|' read -r corpus file label logo <<< "$entry"
+    list="conformance/bench/$corpus.json"
+    [[ -f "$list" ]] || continue
+    passed="$(bench_message "$list")" || {
+      echo "conformance: $list holds no append measure" >&2
+      return 1
+    }
+    endpoint "$label" "$passed" blue "$logo" > "$out/$file.json" || return 1
   done
   if [[ -f "$PQ_INVENTORY" ]]; then
     badge_post_quantum "$PQ_INVENTORY" > "$out/post-quantum.json" || return 1
@@ -272,6 +299,17 @@ render_block() {
       measured=1
     fi
     echo "[![$label]($ENDPOINT$corpus.json)](conformance/$corpus/pass-list.txt)"
+  done
+  measured=0
+  for entry in "${BENCHES[@]}"; do
+    IFS='|' read -r corpus file label logo <<< "$entry"
+    [[ -f "$out/$file.json" ]] || continue
+    if [[ "$measured" -eq 0 ]]; then
+      echo
+      echo '**Performance**<br>'
+      measured=1
+    fi
+    echo "[![$label]($ENDPOINT$file.json)](conformance/bench/$corpus.json)"
   done
   echo
   echo '**Security and compliance**<br>'
@@ -445,6 +483,25 @@ self_test() {
       failed=1
     }
   done
+  mkdir -p "$d/conformance/bench"
+  printf '%s\n' '{"append":[{"length":1,"p50_micros":800,"p99_micros":1180},{"length":100000,"p50_micros":820,"p99_micros":1238}]}' > "$d/conformance/bench/history.json"
+  expect 1 "$d" check "new benchmark results" || failed=1
+  expect 0 "$d" update "the update after the benchmark results" || failed=1
+  grep -q '"label":"History append p99","message":"1.24 ms at 100k","color":"blue"' "$d/conformance/badges/bench-history.json" || {
+    echo "conformance: self-test FAILED: the history benchmark badge does not read 1.24 ms at 100k" >&2
+    failed=1
+  }
+  grep -qF 'bench-history.json)](conformance/bench/history.json)' "$d/README.md" || {
+    echo "conformance: self-test FAILED: the README carries no history benchmark badge" >&2
+    failed=1
+  }
+  printf '%s\n' '{"append":[{"length":1,"p50_micros":800,"p99_micros":1180},{"length":100000,"p50_micros":820,"p99_micros":1300}]}' > "$d/conformance/bench/history.json"
+  expect 1 "$d" check "benchmark results the badge no longer shows" || failed=1
+  printf '{}\n' > "$d/conformance/bench/history.json"
+  expect 1 "$d" update "benchmark results with no append measure" || failed=1
+  rm -r "$d/conformance/bench"
+  expect 1 "$d" check "a badge whose benchmark results are gone" || failed=1
+  expect 0 "$d" update "the update after the benchmark results are gone" || failed=1
   mkdir -p "$d/app"
   : > "$d/app/listener.rs"
   # shellcheck disable=SC2154 # badge-logos/logo.sh sets it

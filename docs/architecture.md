@@ -2760,7 +2760,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `plan_instance` | instance id (a FerroTASK UUID), artefact hash, the subject key id, the EHR id encrypted under that key with the seal's algorithm (8.5, 26), plan state, materialised plan | optimistic concurrency by row version |
 | `task_state` | instance, task path, the instance-level task id (a FerroTASK UUID), lifecycle state, the correlation id of its open dispatch (section 7.6), claim, row version | changed only through the transition table |
 | `scope` | each execution scope of section 7.5: scope id, instance, kind (task execution, branch, group, task plan, work plan), path, execution number, the enclosing scope, the decided branch of a group with XOR logic, live or left with the history sequence of the transaction that left it, row version | a scope is opened live and left once, never reopened; a re-run opens new scopes |
-| `timer` | timer id, instance, the scope it is armed in, kind, due instant, idempotency key, claim, firing record, disarmed mark | section 8.3 |
+| `timer` | timer id, instance, the scope it is armed in, kind, due instant, the local rule of a clock time (section 25.3), idempotency key, claim, firing record, disarmed mark | section 8.3 |
 | `history` | every event: transitions, evaluations, commits, overrides, feedback; ids and HMAC digests only, with every subject identifier pseudonymised (8.5) | insert only for the application role; whole segments deleted only by the retention role (8.5) |
 | `history_anchor` | one signed checkpoint per deleted segment: instance, the range of deleted sequence numbers, the chain head hash at the cut with its hash algorithm, the signing key's fingerprint, the signature with its algorithm id (section 26) | insert only, by the signer role (8.5) |
 | `head_checkpoint` | each signed aggregate head of 8.5: the time, every active chain's head as a leaf, the Merkle root, the previous root, the hash algorithm, the signing key's fingerprint, the signature with its algorithm id (section 26) | insert only, by the signer role (8.5) |
@@ -6746,8 +6746,9 @@ pages on 2026-12-09, and IR 8547 against its final text.
 
 - **Key exchange.** `ferrohealth-server` 0.16 offers X25519MLKEM768 first on
   its listener, then X25519, P-256 and P-384 for a peer without it.
-  FerroTASK installs that provider as the rustls process default, which
-  every `reqwest` client of the binary takes, and `sqlx` builds from the
+  Its `run::Run`, which the binary starts through, installs that provider as
+  the rustls process default (0.16.5), which every `reqwest` client of the
+  binary takes, and `sqlx` builds from the
   aws-lc-rs default provider, which also offers the hybrid group first
   (FerroSYS `crates/ferrohealth-server/src/tls.rs`). It speaks
   TLS 1.3 alone unless `min_version` lowers it, and FerroTASK never lowers

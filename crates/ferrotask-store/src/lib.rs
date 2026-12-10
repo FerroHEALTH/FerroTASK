@@ -14,6 +14,8 @@
 //! anchored segments of the history. [`chain`] is the history's hash
 //! chain, [`history`] appends to it and verifies it, and [`transition`]
 //! applies a task transition and its history record in one transaction.
+//! [`scope`] keeps the execution scopes and disarms what a left scope
+//! holds, and [`timer`] arms and fires durable timers exactly once.
 //! [`artefact`] admits a new use of an artefact by its approval state,
 //! retires it and finds the A2b grant that may act on it, and [`instance`]
 //! materialises a plan instance and moves a patient to a new artefact
@@ -33,8 +35,10 @@ pub mod history;
 pub mod instance;
 pub mod journal;
 pub mod retention;
+pub mod scope;
 pub mod settings;
 pub mod sink;
 pub mod store;
+pub mod timer;
 pub mod transition;
 pub mod transport;
