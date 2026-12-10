@@ -10,7 +10,7 @@ openEHR publication. Issue #450 tracks it, and the research behind it is
 
 | File | What it is |
 |---|---|
-| `master.adoc` and `master01` to `masterB` | The specification text, in the chapter structure of an openEHR specification |
+| `openehr_cds.adoc`, which includes `master01` to `masterB` | The specification text, in the chapter structure of an openEHR specification |
 | `openehr_cds_3.0.0-draft.bmm.json` | A P_BMM 2.4 schema of every class the text defines, for FerroEHR's `openehr-codegen` |
 | `examples/cha2ds2_vasc.module.json` | A worked module with three test cases, synthetic and not for clinical use |
 
