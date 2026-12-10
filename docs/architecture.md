@@ -2958,6 +2958,23 @@ reconcile`:
   that answered `exists` and then `deleted` again.
 - Any failure of the check is retried and raises nothing.
 
+How the job does it (`ferrotask_store::reconcile`, the CDR crate's
+`existence` module): each unwrap is a `subject_key_unwrapped` record in the
+key's own history chain, committed before any id leaves the store, and
+each change of a key's answer is an `existence_checked` record holding only
+the status. A `deleted` or `unknown` answer raises a candidate when the
+status differs from the last recorded one or no candidate of that status
+was ever raised for the key, which gives the rules above. The check's URL
+is the ITS-REST base URL of the `cdr` setting without its two last
+segments, then `extensions/v1/admin/ehr-existence`, as the reference CDR
+lays out its routes; a `404` there is a CDR without the check. The identity
+is `[credentials.privacy_cdr]` (section 25.11): the token endpoint or
+issuer, the client id, the `private_key_jwt` key file, and the roots the
+CDR's certificate is verified against; the grant asks for
+`__ferroehr.ehr_existence` and nothing else. A failed check fails the run
+after every other batch has run, so the next daily run retries. Our own
+design.
+
 **What the privacy role sees before deciding.** For each candidate:
 
 - the existence status, and the CDR's deletion time and audit reference
@@ -2967,10 +2984,14 @@ reconcile`:
 - the number of FerroTASK instances linked to the key, running and
   finished, with their artefacts and states.
 
-No clinical value is shown. The privacy role confirms with
-`ferrotask erasure confirm --cdr-reference <ref>`, which queues the erasure
-and records the reference, or dismisses with `ferrotask erasure dismiss
---reason`. Both are logged in the history and through the audit lane.
+No clinical value is shown; `erasure reconcile` prints this view for every
+undecided candidate after its run. The privacy role confirms with
+`ferrotask erasure confirm <candidate> --cdr-reference <ref> --by <id>`,
+which queues the erasure and records the reference, or dismisses with
+`ferrotask erasure dismiss <candidate> --reason <text> --by <id>`, `--by`
+naming the privacy officer. Each is journalled under the privacy journal
+key and recorded in the key's history as `candidate_confirmed` or
+`candidate_dismissed`; the audit lane records it once it exists (#82).
 
 **A CDR without the check.** ITS-REST 1.1.0 has no existence check. On a
 CDR that offers none, `erasure reconcile` raises no candidates at all, and
@@ -6090,7 +6111,7 @@ names every change.
 | `[store]` | bootstrap | the application, owner and retention store URLs with their `_file` secrets, and the pool size: how the process reaches the settings at all |
 | `[journal] sink` | bootstrap | the location of the published-head sink (8.5); a restore checks the store against it, so it cannot live in the store it checks |
 | `[keys]` | bootstrap | every key source: the digest keys and the current digest key (8.4, 25.9), the lookup keys, the key-encryption key, the process role's journal key, the anchor signing key and the user-assertion key (8.5, 11.3), each of the algorithm section 26 requires; keys never enter the store |
-| `[credentials]` | bootstrap | the service identity's client key and mTLS certificate for the CDR (9.5), the privacy role's own CDR client credentials (8.5), and the client credentials of the terminology server and of each external system, as `_file` secrets |
+| `[credentials]` | bootstrap | the service identity's client key and mTLS certificate for the CDR (9.5), the privacy role's own CDR client credentials under `[credentials.privacy_cdr]` (8.5: `issuer` or `token_endpoint`, `client_id`, `assertion_key_file`, `assertion_key_id`, `cdr_trust_roots_file`), and the client credentials of the terminology server and of each external system, as `_file` secrets |
 | `[auth]` | bootstrap | the authorisation server issuer and audience the resource server trusts (11.5) its `post_quantum_only` switch (26), and the role claim that names the administrator: without them no operator can sign in to make the first change |
 | `[usage_report]` | bootstrap | the FerroPULSE switch of `ferrohealth-usage-report`, read at start and off in every test lane |
 | `terminology` | runtime | the terminology server URL and FHIR version, the versioned id-to-URI mapping (`systems`) with its code URI prefixes, and `translate` (5.4); its credentials are under `[credentials]` |

@@ -14,6 +14,7 @@
 //! configuration: our own design, in the family's shape.
 
 pub mod auth;
+pub mod credentials;
 pub mod error;
 pub mod journal;
 pub mod keys;
@@ -29,6 +30,7 @@ use ferrohealth_usage_report::section::UsageReportSection;
 use serde::{Deserialize, Serialize};
 
 use crate::config::auth::AuthSection;
+use crate::config::credentials::{CredentialsSection, CredentialsSettings};
 use crate::config::error::Error;
 use crate::config::journal::{JournalSection, JournalSettings};
 use crate::config::keys::{KeySettings, KeysSection};
@@ -78,6 +80,8 @@ pub struct Config {
     pub journal: JournalSection,
     /// Every key source (`[keys]`).
     pub keys: KeysSection,
+    /// The client credentials presented to other services (`[credentials]`).
+    pub credentials: CredentialsSection,
     /// The administrator claim (`[auth]`).
     pub auth: AuthSection,
     /// The FerroPULSE installation report (`[usage_report]`).
@@ -100,6 +104,8 @@ pub struct Settings {
     pub journal: JournalSettings,
     /// The keys.
     pub keys: KeySettings,
+    /// The client credentials.
+    pub credentials: CredentialsSettings,
     /// The administrator claim.
     pub auth: AuthSection,
     /// The FerroPULSE installation report.
@@ -137,7 +143,8 @@ impl Config {
     /// # Errors
     ///
     /// Returns every [`Error`] of [`StoreSection::resolve`],
-    /// [`JournalSection::resolve`] and [`KeysSection::resolve`].
+    /// [`JournalSection::resolve`], [`KeysSection::resolve`] and
+    /// [`CredentialsSection::resolve`].
     pub fn resolve(&self) -> Result<Settings, Error> {
         Ok(Settings {
             profile: self.profile,
@@ -146,6 +153,7 @@ impl Config {
             store: self.store.resolve(self.profile)?,
             journal: self.journal.resolve(self.profile)?,
             keys: self.keys.resolve(self.profile)?,
+            credentials: self.credentials.resolve()?,
             auth: self.auth.clone(),
             usage_report: self.usage_report.clone(),
         })

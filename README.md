@@ -91,7 +91,8 @@ transaction, its hash-chained history and its retention by the runtime
 with the step that verifies them, and the `ferrotask` binary's shape (`serve` with its
 health routes and journal publisher, `config check`, `healthcheck`,
 `migrate`, `retention run`, `journal resolve-fork`, `anchor sign`,
-`verify`, `erasure run` and `keys rotate-lookup`), the engine's clock
+`verify`, `erasure run`, `erasure reconcile`, `erasure confirm`,
+`erasure dismiss` and `keys rotate-lookup`), the engine's clock
 port and the terminology port that answers a subsumption test through a
 FHIR terminology server, the decision record, the
 automation policy's checks at load, approval, run time, commit and dispatch,

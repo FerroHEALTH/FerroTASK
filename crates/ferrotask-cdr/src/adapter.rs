@@ -216,7 +216,17 @@ impl ItsRestCdr {
 
     /// Returns the generated-client runtime at the current base URL.
     fn client(&self) -> Result<Client<ReqwestTransport>, CdrError> {
-        let base = self.location.base_url().ok_or(CdrError::Unset)?;
+        self.client_at(self.base_url()?)
+    }
+
+    /// Returns the current ITS-REST base URL.
+    pub(crate) fn base_url(&self) -> Result<Url, CdrError> {
+        self.location.base_url().ok_or(CdrError::Unset)
+    }
+
+    /// Returns the client runtime at `base`, acting for the adapter's
+    /// identity with its retry budget.
+    pub(crate) fn client_at(&self, base: Url) -> Result<Client<ReqwestTransport>, CdrError> {
         let client =
             Client::new(self.transport.clone(), base).map_err(|_base| CdrError::BaseUrl)?;
         Ok(client
@@ -276,7 +286,11 @@ macro_rules! renewing {
 
 /// Returns the typed failure of `source`, keeping no body and no engine
 /// message.
-fn failure(operation: Operation, request_id: &RequestId, source: ClientError) -> CdrError {
+pub(crate) fn failure(
+    operation: Operation,
+    request_id: &RequestId,
+    source: ClientError,
+) -> CdrError {
     let request_id = request_id.clone();
     let refused = |status, class| CdrError::Refused {
         operation,

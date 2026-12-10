@@ -34,6 +34,8 @@ mod migrate;
 #[cfg(test)]
 mod privacy;
 #[cfg(test)]
+mod reconcile;
+#[cfg(test)]
 mod retention;
 #[cfg(test)]
 mod roles;

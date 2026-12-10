@@ -32,6 +32,10 @@ mod halt_e2e;
 #[cfg(test)]
 mod post_quantum;
 #[cfg(test)]
+mod reconcile;
+#[cfg(test)]
+mod reconcile_e2e;
+#[cfg(test)]
 mod run;
 #[cfg(test)]
 mod scheduler_e2e;
