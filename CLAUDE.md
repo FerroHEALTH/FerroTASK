@@ -71,8 +71,8 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   core with no I/O, holding its crates.io name at 0.0.0, with the clock
   port (`clock`), the one source of time an evaluation reads, the
   decision record as a value (`decision`) with its HMAC-SHA-256 input
-  digests under a key ring that records each key id and keeps retired keys
-  to verify, the quantity comparison across units by UCUM through
+  digests under a key ring, each digest naming its algorithm and key id,
+  and retired keys kept to verify, the quantity comparison across units by UCUM through
   `ferrobridge-fhirpath`'s `ucum` module (`quantity`), the GDL2
   compiler (`gdl2`), which compiles a guideline read onto `openehr-cds`
   once at load into an immutable program keyed by its hash and every OPT
@@ -91,8 +91,8 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   only on its checks, decides each A2b action at run time from the grant,
   the switch, the CDR's declaration and the presence of every bound input,
   re-checks every entry at the commit point and every call at dispatch, and
-  holds the proposal a person confirms (its `boundary` test holds the core to no runtime,
-  database or HTTP crate),
+  holds the proposal a person confirms (its `boundary` test holds the core
+  to no runtime, database or HTTP crate),
   `crates/ferrotask-store`, `app/ferrotask-server` and
   `tools/ferrotask-testkit`. Every other crate of section 15 joins through
   its own issue.

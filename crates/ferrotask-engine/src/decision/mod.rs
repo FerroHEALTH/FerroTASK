@@ -36,7 +36,8 @@ pub struct SelectionMismatch {
 }
 
 /// Whether each input's canonical JSON is kept beside its digest; off
-/// unless the deployment turns it on (`[decision_record] value_snapshots`).
+/// unless the caller passes the deployment's `value_snapshots` choice from
+/// the `decision_record` runtime setting (section 25.11).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Snapshots {
     /// Only the digest is kept.
