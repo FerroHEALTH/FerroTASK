@@ -227,6 +227,14 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   the CDR port answered from a directory of synthetic files (`cdr.toml`,
   compositions, templates and result sets) with every call logged. The
   corpus runners join it with their issues.
+- `tools/ferrotask-bench`: the store benchmarks, never shipped.
+  `ferrotask-bench history` times the store's own `history::append` at 1,
+  1,000, 10,000 and 100,000 records, concurrent appends across 50,000
+  executions and `history::verify()` of the long chain, against the
+  testkit's PostgreSQL with synthetic data. It fails when append p99 grows
+  more than 10 percent with length. The scheduled `bench-history.yml` runs
+  it, and `conformance/bench/history.json` holds the committed results the
+  README badge is generated from (#430).
 - `README.md` and the community set: `CONTRIBUTING.md`, `SECURITY.md`,
   `SUPPORT.md`, `CODE_OF_CONDUCT.md`, `GOVERNANCE.md`, `MAINTAINERS.md`,
   with `LICENSE` and `NOTICE`.

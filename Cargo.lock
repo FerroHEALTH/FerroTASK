@@ -1960,6 +1960,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferrotask-bench"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "ferrohealth-secret",
+ "ferrotask-store",
+ "ferrotask-testkit",
+ "openehr-base",
+ "openehr-proc",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "ferrotask-cdr"
 version = "0.0.0"
 dependencies = [

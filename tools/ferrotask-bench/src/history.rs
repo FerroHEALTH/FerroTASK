@@ -1,0 +1,388 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The execution history benchmark (#430): the store's own
+//! `history::append` and `history::verify` against a fresh PostgreSQL, with
+//! synthetic records only.
+
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use ferrohealth_secret::secret_url::SecretUrl;
+use ferrotask_store::history::{self, ArtefactKind, Body, Event, HistoryError, Record};
+use ferrotask_store::store::{Store, StoreError, migrate};
+use ferrotask_store::transport::{StoreOptions, TransportError};
+use ferrotask_testkit::containers::{HarnessError, Postgres, postgres};
+use openehr_base::v1_2::foundation_types::time::iso8601_date_time::Iso8601DateTime;
+use openehr_proc::v1_7::task_planning::definition::task_lifecycle::TaskLifecycle;
+use openehr_proc::v1_7::task_planning::history::task_event_record::TaskEventRecord;
+use serde::Serialize;
+use uuid::Uuid;
+
+use crate::{APPEND_GROWTH_LIMIT, Output};
+
+/// The history benchmark's settings.
+#[derive(Debug, clap::Args)]
+pub(crate) struct Options {
+    #[command(flatten)]
+    output: Output,
+    /// The history lengths at which append latency is measured.
+    #[arg(long, value_delimiter = ',', default_value = "1,1000,10000,100000")]
+    lengths: Vec<usize>,
+    /// The appends measured at each length.
+    #[arg(long, default_value_t = 500)]
+    samples: usize,
+    /// The executions the concurrent appends spread over.
+    #[arg(long, default_value_t = 50_000)]
+    executions: usize,
+    /// The concurrent appenders.
+    #[arg(long, default_value_t = 32)]
+    workers: usize,
+    /// The records the concurrent appends write in all.
+    #[arg(long, default_value_t = 60_000)]
+    concurrent_records: usize,
+}
+
+/// A benchmark run that failed before it measured.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum BenchError {
+    /// The PostgreSQL container did not start.
+    #[error("the PostgreSQL container did not start")]
+    Harness(#[from] HarnessError),
+    /// A store URL was refused.
+    #[error("a store URL was refused")]
+    Transport(#[from] TransportError),
+    /// The store did not migrate or connect.
+    #[error("the store did not migrate or connect")]
+    Store(#[from] StoreError),
+    /// A setup statement failed.
+    #[error("a setup statement failed")]
+    Sql(#[from] sqlx::Error),
+    /// A history append or verification failed.
+    #[error("a history append or verification failed")]
+    History(#[from] HistoryError),
+    /// The chain did not verify to the expected head.
+    #[error("the chain verified to {got:?} records, {want} expected")]
+    Verified {
+        /// The records the verification reached.
+        got: Option<i64>,
+        /// The records appended.
+        want: usize,
+    },
+    /// An appender task failed.
+    #[error("an appender task failed")]
+    Join(#[from] tokio::task::JoinError),
+    /// A record or the results did not encode.
+    #[error("a record or the results did not encode")]
+    Encode(#[from] serde_json::Error),
+    /// The results file was not written.
+    #[error("the results file was not written")]
+    Io(#[from] std::io::Error),
+    /// A length list that is not ascending, or no samples.
+    #[error("the lengths must ascend from 1 and the samples be at least 1")]
+    Settings,
+    /// A count or a latency is too large for its column.
+    #[error("a count or a latency is out of range")]
+    Range(#[from] std::num::TryFromIntError),
+}
+
+/// Append latency at one history length.
+#[derive(Debug, Serialize)]
+struct Window {
+    length: usize,
+    p50_micros: u128,
+    p99_micros: u128,
+}
+
+/// The concurrent appends across executions.
+#[derive(Debug, Serialize)]
+struct Concurrent {
+    executions: usize,
+    workers: usize,
+    records: usize,
+    records_per_second: u128,
+    p99_micros: u128,
+}
+
+/// The verification of the long chain from its newest anchor.
+#[derive(Debug, Serialize)]
+struct Verify {
+    records: usize,
+    millis: u128,
+}
+
+/// The results file.
+#[derive(Debug, Serialize)]
+struct Results {
+    benchmark: &'static str,
+    samples: usize,
+    append: Vec<Window>,
+    append_p99_growth: f64,
+    append_p99_growth_limit: f64,
+    concurrent: Concurrent,
+    verify: Verify,
+}
+
+fn options(postgres: &Postgres, url: &str) -> Result<StoreOptions, TransportError> {
+    Ok(
+        StoreOptions::from_url("bench.store_url", &SecretUrl::new(url))?
+            .with_root_certificate(postgres.ca().as_bytes().to_vec()),
+    )
+}
+
+/// The application role's store, through a login made for the run.
+async fn application(
+    postgres: &Postgres,
+    owner: &Store,
+    connections: u32,
+) -> Result<Store, BenchError> {
+    sqlx::query(
+        "CREATE ROLE ferrotask_application_bench LOGIN PASSWORD 'bench' IN ROLE ferrotask_application",
+    )
+    .execute(owner.pool())
+    .await?;
+    let url = postgres.url();
+    let rest = url.split_once('@').map_or(url.as_str(), |(_, rest)| rest);
+    let url = format!("postgres://ferrotask_application_bench:bench@{rest}");
+    Ok(Store::connect(&options(postgres, &url)?, connections).await?)
+}
+
+/// Makes `count` active plan instances of one synthetic artefact and returns
+/// their ids.
+async fn instances(owner: &Store, count: usize) -> Result<Vec<Uuid>, BenchError> {
+    sqlx::query(
+        "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
+         VALUES (decode(repeat('aa', 32), 'hex'), 'tp', 'bench-plan', '1.0.0', '\\x7b7d', ARRAY['bench'], 'bench', decode(repeat('ee', 32), 'hex')) \
+         ON CONFLICT DO NOTHING",
+    )
+    .execute(owner.pool())
+    .await?;
+    let count = i64::try_from(count)?;
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "INSERT INTO plan_instance (instance_id, artefact_hash, key_id, ehr_id_sealed, seal_algorithm, plan_state, materialised) \
+         SELECT gen_random_uuid(), decode(repeat('aa', 32), 'hex'), gen_random_uuid(), decode(repeat('cc', 40), 'hex'), 'aes-256-gcm', 'active', '{}' \
+         FROM generate_series(1, $1) RETURNING instance_id",
+    )
+    .bind(count)
+    .fetch_all(owner.pool())
+    .await?;
+    Ok(ids)
+}
+
+/// A synthetic task event, the record every append writes.
+fn record() -> Result<Record, serde_json::Error> {
+    let event = Event::Task(TaskEventRecord {
+        time: Iso8601DateTime {
+            value: "2026-12-10T09:30:00Z".to_owned(),
+        },
+        description: None,
+        task_id: "/dialysis/session".to_owned(),
+        lifecycle_state: TaskLifecycle::Completed,
+        notifications_sent: None,
+        entry_instances: None,
+        preconditions_satisfied: true,
+        wait_conditions_satisfied: true,
+        lifecycle_transition_reason: Some("finished".to_owned()),
+    });
+    Ok(Record {
+        event_kind: event.kind().to_owned(),
+        artefact_kind: ArtefactKind::Tp,
+        data_category: "default".to_owned(),
+        body: Body::Clear(event.encode()?),
+    })
+}
+
+/// One append in its own transaction, as a transition commits it; returns
+/// its latency.
+async fn append(store: &Store, instance: Uuid, record: &Record) -> Result<Duration, BenchError> {
+    let started = Instant::now();
+    let mut tx = store.pool().begin().await?;
+    history::append(&mut tx, instance, record).await?;
+    tx.commit().await?;
+    Ok(started.elapsed())
+}
+
+/// The `percent` percentile of `samples`, nearest rank.
+fn percentile(samples: &mut [Duration], percent: usize) -> u128 {
+    samples.sort_unstable();
+    let rank = (samples.len() * percent).div_ceil(100).max(1);
+    samples.get(rank - 1).map_or(0, Duration::as_micros)
+}
+
+/// Grows one execution's history through every length and measures the
+/// appends at each.
+async fn windows(
+    store: &Store,
+    instance: Uuid,
+    record: &Record,
+    lengths: &[usize],
+    samples: usize,
+) -> Result<(Vec<Window>, usize), BenchError> {
+    let mut appended = 0usize;
+    let mut windows = Vec::new();
+    for &length in lengths {
+        while appended + 1 < length {
+            append(store, instance, record).await?;
+            appended += 1;
+        }
+        let mut measured = Vec::with_capacity(samples);
+        for _ in 0..samples {
+            measured.push(append(store, instance, record).await?);
+            appended += 1;
+        }
+        let p50_micros = percentile(&mut measured, 50);
+        let p99_micros = percentile(&mut measured, 99);
+        println!("append at {length}: p50 {p50_micros} us, p99 {p99_micros} us");
+        windows.push(Window {
+            length,
+            p50_micros,
+            p99_micros,
+        });
+    }
+    Ok((windows, appended))
+}
+
+/// Appends `records` records across `ids` from `workers` concurrent tasks.
+async fn concurrent(
+    store: &Store,
+    ids: Arc<[Uuid]>,
+    record: Arc<Record>,
+    workers: usize,
+    records: usize,
+) -> Result<Concurrent, BenchError> {
+    let next = Arc::new(AtomicUsize::new(0));
+    let started = Instant::now();
+    let mut tasks = Vec::with_capacity(workers);
+    for _ in 0..workers {
+        let (store, ids, record, next) = (store.clone(), ids.clone(), record.clone(), next.clone());
+        tasks.push(tokio::spawn(async move {
+            let mut latencies = Vec::new();
+            loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                if i >= records {
+                    break;
+                }
+                let Some(instance) = ids.get(i % ids.len().max(1)).copied() else {
+                    break;
+                };
+                latencies.push(append(&store, instance, &record).await?);
+            }
+            Ok::<_, BenchError>(latencies)
+        }));
+    }
+    let mut all = Vec::with_capacity(records);
+    for task in tasks {
+        all.extend(task.await??);
+    }
+    let elapsed = started.elapsed();
+    let records_per_second = (u128::try_from(records)? * 1_000_000)
+        .checked_div(elapsed.as_micros())
+        .unwrap_or(0);
+    let p99_micros = percentile(&mut all, 99);
+    println!(
+        "concurrent: {records} records over {} executions from {workers} workers: {records_per_second} records/s, p99 {p99_micros} us",
+        ids.len()
+    );
+    Ok(Concurrent {
+        executions: ids.len(),
+        workers,
+        records,
+        records_per_second,
+        p99_micros,
+    })
+}
+
+/// Runs the benchmark and writes its results; returns whether append p99
+/// stays within [`APPEND_GROWTH_LIMIT`].
+///
+/// # Errors
+///
+/// Returns [`BenchError`] when a step fails before its measure is taken.
+pub(crate) async fn run(options_in: &Options) -> Result<bool, BenchError> {
+    let lengths = &options_in.lengths;
+    if options_in.samples == 0
+        || lengths.first() != Some(&1)
+        || lengths.windows(2).any(|w| w.first() >= w.get(1))
+    {
+        return Err(BenchError::Settings);
+    }
+    let postgres = postgres().await?;
+    let owner_options = options(&postgres, &postgres.url())?;
+    migrate(&owner_options).await?;
+    let owner = Store::connect(&owner_options, 4).await?;
+    let connections = u32::try_from(options_in.workers + 2)?;
+    let store = application(&postgres, &owner, connections).await?;
+    let record = record()?;
+
+    let long = instances(&owner, 1).await?;
+    let instance = long.first().copied().ok_or(BenchError::Settings)?;
+    let (append, appended) =
+        windows(&store, instance, &record, lengths, options_in.samples).await?;
+
+    let started = Instant::now();
+    let head = history::verify(store.pool(), instance).await?;
+    let millis = started.elapsed().as_millis();
+    let reached = head.map(|h| h.seq + 1);
+    if reached != i64::try_from(appended).ok() {
+        return Err(BenchError::Verified {
+            got: reached,
+            want: appended,
+        });
+    }
+    println!("verify: {appended} records in {millis} ms");
+
+    let ids: Arc<[Uuid]> = instances(&owner, options_in.executions).await?.into();
+    let concurrent = concurrent(
+        &store,
+        ids,
+        Arc::new(record),
+        options_in.workers,
+        options_in.concurrent_records,
+    )
+    .await?;
+
+    let first = append.first().map_or(0, |w| w.p99_micros);
+    let last = append.last().map_or(0, |w| w.p99_micros);
+    let growth = if first == 0 {
+        f64::INFINITY
+    } else {
+        f64::from(u32::try_from(last)?) / f64::from(u32::try_from(first)?)
+    };
+    let growth = (growth * 1000.0).round() / 1000.0;
+    let results = Results {
+        benchmark: "history",
+        samples: options_in.samples,
+        append,
+        append_p99_growth: growth,
+        append_p99_growth_limit: APPEND_GROWTH_LIMIT,
+        concurrent,
+        verify: Verify {
+            records: appended,
+            millis,
+        },
+    };
+    write(&options_in.output.out, &results)?;
+    let within = growth <= APPEND_GROWTH_LIMIT;
+    if within {
+        println!(
+            "append p99 grows {growth}x from the shortest to the longest history: within {APPEND_GROWTH_LIMIT}x"
+        );
+    } else {
+        eprintln!(
+            "append p99 grows {growth}x from the shortest to the longest history: above {APPEND_GROWTH_LIMIT}x"
+        );
+    }
+    Ok(within)
+}
+
+fn write(path: &Path, results: &Results) -> Result<(), BenchError> {
+    let mut text = serde_json::to_string_pretty(results)?;
+    text.push('\n');
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, text)?;
+    Ok(())
+}
