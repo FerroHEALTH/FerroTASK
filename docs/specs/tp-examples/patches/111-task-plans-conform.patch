@@ -6,7 +6,7 @@ same licence; it is not an openEHR publication.
 
 --- a/10-nutrition/TP_Nutrition_Screening.json
 +++ b/10-nutrition/TP_Nutrition_Screening.json
-@@ -1,280 +1,671 @@
+@@ -1,280 +1,679 @@
 -[{
 -    "_type": "WORK_PLAN",
 -    "name": {
@@ -398,7 +398,8 @@ same licence; it is not an openEHR publication.
 +                                    "_type": "BOOLEAN_CONTEXT_EXPRESSION",
 +                                    "name": "bmi_below_20_5",
 +                                    "type": {
-+                                        "_type": "TYPE_DEF_BOOLEAN"
++                                        "_type": "TYPE_DEF_BOOLEAN",
++                                        "type_anchor": false
 +                                    },
 +                                    "expression": "_bmi.magnitude < 20.5"
 +                                }
@@ -436,7 +437,8 @@ same licence; it is not an openEHR publication.
 +                        "_type": "CONTEXT_EXPRESSION",
 +                        "name": "nutrition_score",
 +                        "type": {
-+                            "_type": "TYPE_DEF_INTEGER"
++                            "_type": "TYPE_DEF_INTEGER",
++                            "type_anchor": 0
 +                        },
 +                        "expression": "SELECT o/data[at0001]/events[at0002]/data[at0003]/items[at0032]/items[at0030]/value/magnitude as nutrition_score FROM COMPOSITION c  contains OBSERVATION o[openEHR-EHR-OBSERVATION.nutritional_risk_screening.v1] ORDER BY o/data[at0001]/events[at0002]/time desc"
 +                    },
@@ -458,7 +460,8 @@ same licence; it is not an openEHR publication.
 +                                "_type": "BOOLEAN_CONTEXT_EXPRESSION",
 +                                "name": "low_risk",
 +                                "type": {
-+                                    "_type": "TYPE_DEF_BOOLEAN"
++                                    "_type": "TYPE_DEF_BOOLEAN",
++                                    "type_anchor": false
 +                                },
 +                                "expression": "_nutrion_score <= 0"
 +                            },
@@ -499,7 +502,8 @@ same licence; it is not an openEHR publication.
 +                                "_type": "BOOLEAN_CONTEXT_EXPRESSION",
 +                                "name": "medium_risk",
 +                                "type": {
-+                                    "_type": "TYPE_DEF_BOOLEAN"
++                                    "_type": "TYPE_DEF_BOOLEAN",
++                                    "type_anchor": false
 +                                },
 +                                "expression": "_nutrion_score == 1 || _nutrition_score == 2"
 +                            },
@@ -552,7 +556,8 @@ same licence; it is not an openEHR publication.
 +                                "_type": "BOOLEAN_CONTEXT_EXPRESSION",
 +                                "name": "high_risk",
 +                                "type": {
-+                                    "_type": "TYPE_DEF_BOOLEAN"
++                                    "_type": "TYPE_DEF_BOOLEAN",
++                                    "type_anchor": false
 +                                },
 +                                "expression": "_nutrion_score >= 3"
 +                            },
@@ -731,7 +736,8 @@ same licence; it is not an openEHR publication.
 +                        "_type": "CONTEXT_EXPRESSION",
 +                        "name": "Evaluate effect",
 +                        "type": {
-+                            "_type": "TYPE_DEF_BOOLEAN"
++                            "_type": "TYPE_DEF_BOOLEAN",
++                            "type_anchor": false
 +                        },
 +                        "expression": "_hasEffect"
 +                    },
@@ -753,7 +759,8 @@ same licence; it is not an openEHR publication.
 +                                "_type": "BOOLEAN_CONTEXT_EXPRESSION",
 +                                "name": "has_effect",
 +                                "type": {
-+                                    "_type": "TYPE_DEF_BOOLEAN"
++                                    "_type": "TYPE_DEF_BOOLEAN",
++                                    "type_anchor": false
 +                                },
 +                                "expression": "_hasEffect"
 +                            },
@@ -794,7 +801,8 @@ same licence; it is not an openEHR publication.
 +                                "_type": "BOOLEAN_CONTEXT_EXPRESSION",
 +                                "name": "has_no_effect",
 +                                "type": {
-+                                    "_type": "TYPE_DEF_BOOLEAN"
++                                    "_type": "TYPE_DEF_BOOLEAN",
++                                    "type_anchor": false
 +                                },
 +                                "expression": "! _hasEffect"
 +                            },
@@ -961,28 +969,11 @@ same licence; it is not an openEHR publication.
 +]
 --- a/12-infection/tp_infection_general.json
 +++ b/12-infection/tp_infection_general.json
-@@ -2,3 +2,17 @@
+@@ -2,15 +2,8 @@
 -    "$type": "TASK_PLAN",
 -    "description": "This is a generic definition of the task plan to follow up patients on infection after surgery. It is just pseudo-code to get an overall idea",
 -    "guideline": "https://www.fhi.no/hn/helseregistre-og-registre/nois/[NOIS] ",
-+    "_type": "TASK_PLAN",
-+    "archetype_node_id": "at0019",
-+    "name": {
-+        "value": "Follow up of infection after surgery"
-+    },
-+    "description": {
-+        "value": "This is a generic definition of the task plan to follow up patients on infection after surgery. It is just pseudo-code to get an overall idea"
-+    },
-+    "best_practice_ref": {
-+        "_type": "DV_URI",
-+        "value": "https://www.fhi.no/hn/helseregistre-og-registre/nois/"
-+    },
-+    "indications": [
-+        {
-+            "value": "All patients with procecures in the NOIS set"
-+        }
-+    ],
-@@ -6,11 +20,3 @@
+-    "definition": {
 -        "$type": "TASK_GROUP",
 -        "description": "The reusable(?) task group for follow up of this patients",
 -        "execution_type": "sequence",
@@ -994,17 +985,30 @@ same licence; it is not an openEHR publication.
 -            },
 -            "event_offset": "0", // should be done after surgery
 -            "event_order": "after"
-+        "_type": "TASK_GROUP",
-+        "name": {
-+            "value": "Follow up of infection after surgery"
-@@ -18,14 +24,12 @@
++    "_type": "WORK_PLAN",
++    "name": {
++        "value": "Follow up after surgery"
++    },
++    "archetype_node_id": "at0020",
++    "original_language": {
++        "terminology_id": {
++            "value": "ISO_639-1"
+@@ -18,6 +11,8 @@
 -        "members": [{
 -                "$type": "DEFINED_TASK",
 -                "description": "Fill out form infection details after surgery",
 -                "prototype": "ACTION complete or some archtypes with the details after surgery? "
 -
 -            },
--            {
++        "code_string": "en"
++    },
++    "description": {
++        "original_author": {
++            "name": "openEHR TP-examples"
++        },
++        "lifecycle_state": "unmanaged",
++        "details": [
+@@ -25,7 +20,3 @@
 -                "$type": "TASK_GROUP",
 -                "description": "Examine patient and complete form with status of infection after survery",
 -                "execution_type": "sequence",
@@ -1012,37 +1016,14 @@ same licence; it is not an openEHR publication.
 -                    "$type": "EVENT_LINKED_TIMING",
 -                    "event_type": {
 -                        "code": "DISCHARGE"
-+        "archetype_node_id": "at0018",
-+        "description": {
-+            "value": "The reusable(?) task group for follow up of this patients"
-+        },
-+        "execution_type": "sequential",
-+        "wait_spec": {
-+            "_type": "TASK_WAIT",
-+            "events": [
-+                {
-+                    "_type": "MANUAL_NOTIFICATION",
-+                    "name": {
-+                        "value": "SURGERY"
-@@ -33,2 +37,15 @@
++                "language": {
++                    "terminology_id": {
++                        "value": "ISO_639-1"
+@@ -33,2 +24 @@
 -                    "event_offset": 0,
 -                    "event_order": "before"
-+                    "archetype_node_id": "at0001",
-+                    "description": "SURGERY"
-+                }
-+            ],
-+            "event_relation": "after"
-+        },
-+        "members": [
-+            {
-+                "_type": "PERFORMABLE_TASK",
-+                "name": {
-+                    "value": "Fill out form infection details after surgery"
-+                },
-+                "archetype_node_id": "at0003",
-+                "description": {
-+                    "value": "Fill out form infection details after surgery"
-@@ -36,17 +53,4 @@
++                    "code_string": "en"
+@@ -36,20 +26,37 @@
 -                "members": [{
 -                    "$type": "DEFINED_TASK",
 -                    "description": "Examine patient as described in.... ",
@@ -1060,15 +1041,47 @@ same licence; it is not an openEHR publication.
 -                    "$type": "EVENT_LINKED_TIMING",
 -                    "event_type": {
 -                        "code": "DISCHARGE"
-+                "action": {
-+                    "_type": "DEFINED_ACTION",
-+                    "name": {
-+                        "value": "ACTION complete or some archtypes with the details after surgery? "
-@@ -54,2 +58 @@
+-                    },
 -                    "event_offset": "PT30D", // 30 days after, 
 -                    "event_order": "after"
-+                    "archetype_node_id": "at0002"
-@@ -57,7 +60,74 @@
++                "purpose": "This is a generic definition of the task plan to follow up patients on infection after surgery. It is just pseudo-code to get an overall idea"
++            }
++        ]
++    },
++    "plans": [
++        {
++            "_type": "HIER_OBJECT_ID",
++            "value": "f3a46403-3ba4-5955-a7cf-044a1820f436"
++        }
++    ],
++    "calendar": {
++        "_type": "PLAN_CALENDAR"
++    },
++    "timeline": {
++        "_type": "PLAN_TIMELINE"
++    },
++    "top_level_plans": [
++        {
++            "_type": "TASK_PLAN",
++            "archetype_node_id": "at0019",
++            "uid": {
++                "_type": "HIER_OBJECT_ID",
++                "value": "f3a46403-3ba4-5955-a7cf-044a1820f436"
++            },
++            "name": {
++                "value": "Follow up of infection after surgery"
++            },
++            "description": {
++                "value": "This is a generic definition of the task plan to follow up patients on infection after surgery. It is just pseudo-code to get an overall idea"
++            },
++            "best_practice_ref": {
++                "_type": "DV_URI",
++                "value": "https://www.fhi.no/hn/helseregistre-og-registre/nois/"
++            },
++            "indications": [
++                {
++                    "value": "All patients with procecures in the NOIS set"
+@@ -57,7 +64,14 @@
 -            },{
 -                "$type":"DECISION_GROUP", 
 -                "description":"Is patient included in one year study (Hip Replacement", 
@@ -1076,81 +1089,21 @@ same licence; it is not an openEHR publication.
 -                , "paths": {
 -                    "test_expression": "isTrue", 
 -                    "members":[
-+            },
-+            {
++            ],
++            "definition": {
 +                "_type": "TASK_GROUP",
 +                "name": {
-+                    "value": "Examine patient and complete form with status of infection after survery"
++                    "value": "Follow up of infection after surgery"
 +                },
-+                "archetype_node_id": "at0009",
++                "archetype_node_id": "at0018",
 +                "description": {
-+                    "value": "Examine patient and complete form with status of infection after survery"
++                    "value": "The reusable(?) task group for follow up of this patients"
 +                },
 +                "execution_type": "sequential",
 +                "wait_spec": {
 +                    "_type": "TASK_WAIT",
 +                    "events": [
-+                        {
-+                            "_type": "MANUAL_NOTIFICATION",
-+                            "name": {
-+                                "value": "DISCHARGE"
-+                            },
-+                            "archetype_node_id": "at0004",
-+                            "description": "DISCHARGE"
-+                        }
-+                    ],
-+                    "event_relation": "before"
-+                },
-+                "members": [
-+                    {
-+                        "_type": "PERFORMABLE_TASK",
-+                        "name": {
-+                            "value": "Examine patient as described in.... "
-+                        },
-+                        "archetype_node_id": "at0006",
-+                        "description": {
-+                            "value": "Examine patient as described in.... "
-+                        },
-+                        "action": {
-+                            "_type": "DEFINED_ACTION",
-+                            "name": {
-+                                "value": "ACTION procedure completed"
-+                            },
-+                            "archetype_node_id": "at0005"
-+                        }
-+                    },
-+                    {
-+                        "_type": "PERFORMABLE_TASK",
-+                        "name": {
-+                            "value": "Complete form "
-+                        },
-+                        "archetype_node_id": "at0008",
-+                        "description": {
-+                            "value": "Complete form "
-+                        },
-+                        "action": {
-+                            "_type": "DEFINED_ACTION",
-+                            "name": {
-+                                "value": "EVALUATOIN/OBSERVATOIN infection state at discharge"
-+                            },
-+                            "archetype_node_id": "at0007"
-+                        }
-+                    }
-+                ]
-+            },
-+            {
-+                "_type": "PERFORMABLE_TASK",
-+                "name": {
-+                    "value": "Fill out self registratoin about infection status after 30 days"
-+                },
-+                "archetype_node_id": "at0012",
-+                "description": {
-+                    "value": "Fill out self registratoin about infection status after 30 days"
-+                },
-+                "wait_spec": {
-+                    "_type": "TASK_WAIT",
-+                    "events": [
-@@ -65,10 +135,7 @@
+@@ -65,10 +79,6 @@
 -                            "$type":"DEFINED_TASK", 
 -                            "description":"Fill out self registration after 365 days", 
 -                            "execution_time":{
@@ -1163,103 +1116,220 @@ same licence; it is not an openEHR publication.
 -                            }, "prototype":"EVALUATOIN/OBSERVATOIN infection state at discharge"
 +                            "_type": "MANUAL_NOTIFICATION",
 +                            "name": {
-+                                "value": "DISCHARGE"
++                                "value": "SURGERY"
 +                            },
-+                            "archetype_node_id": "at0010",
-+                            "delay": "P30D",
-+                            "description": "DISCHARGE"
-@@ -76 +143,9 @@
++                            "archetype_node_id": "at0001",
++                            "description": "SURGERY"
+@@ -76,2 +86,195 @@
 -                    ]
+-                }
 +                    ],
 +                    "event_relation": "after"
 +                },
-+                "action": {
-+                    "_type": "DEFINED_ACTION",
-+                    "name": {
-+                        "value": "Fill out self registratoin about infection status after 30 days"
-+                    },
-+                    "archetype_node_id": "at0011"
-@@ -77,0 +153,72 @@
-+            },
-+            {
-+                "_type": "DECISION_GROUP",
-+                "name": {
-+                    "value": "Is patient included in one year study (Hip Replacement"
-+                },
-+                "archetype_node_id": "at0017",
-+                "description": {
-+                    "value": "Is patient included in one year study (Hip Replacement"
-+                },
-+                "value": {
-+                    "_type": "CONTEXT_EXPRESSION",
-+                    "name": "included_in_study",
-+                    "type": {
-+                        "_type": "TYPE_DEF_BOOLEAN"
-+                    },
-+                    "expression": "procedure in NOIS-Procedures"
-+                },
 +                "members": [
 +                    {
-+                        "_type": "DECISION_BRANCH",
++                        "_type": "PERFORMABLE_TASK",
 +                        "name": {
-+                            "value": "Included in the study"
++                            "value": "Fill out form infection details after surgery"
 +                        },
-+                        "archetype_node_id": "at0016",
++                        "archetype_node_id": "at0003",
 +                        "description": {
-+                            "value": "Included in the study"
++                            "value": "Fill out form infection details after surgery"
 +                        },
-+                        "value_constraint": {
-+                            "_type": "BOOLEAN_CONTEXT_EXPRESSION",
-+                            "name": "is_true",
-+                            "type": {
-+                                "_type": "TYPE_DEF_BOOLEAN"
++                        "action": {
++                            "_type": "DEFINED_ACTION",
++                            "name": {
++                                "value": "ACTION complete or some archtypes with the details after surgery? "
 +                            },
-+                            "expression": "isTrue"
++                            "archetype_node_id": "at0002"
++                        }
++                    },
++                    {
++                        "_type": "TASK_GROUP",
++                        "name": {
++                            "value": "Examine patient and complete form with status of infection after survery"
++                        },
++                        "archetype_node_id": "at0009",
++                        "description": {
++                            "value": "Examine patient and complete form with status of infection after survery"
++                        },
++                        "execution_type": "sequential",
++                        "wait_spec": {
++                            "_type": "TASK_WAIT",
++                            "events": [
++                                {
++                                    "_type": "MANUAL_NOTIFICATION",
++                                    "name": {
++                                        "value": "DISCHARGE"
++                                    },
++                                    "archetype_node_id": "at0004",
++                                    "description": "DISCHARGE"
++                                }
++                            ],
++                            "event_relation": "before"
 +                        },
 +                        "members": [
 +                            {
 +                                "_type": "PERFORMABLE_TASK",
 +                                "name": {
-+                                    "value": "Fill out self registration after 365 days"
++                                    "value": "Examine patient as described in.... "
 +                                },
-+                                "archetype_node_id": "at0015",
++                                "archetype_node_id": "at0006",
 +                                "description": {
-+                                    "value": "Fill out self registration after 365 days"
++                                    "value": "Examine patient as described in.... "
 +                                },
-+                                "wait_spec": {
-+                                    "_type": "TASK_WAIT",
-+                                    "events": [
-+                                        {
-+                                            "_type": "MANUAL_NOTIFICATION",
-+                                            "name": {
-+                                                "value": "DISCHARGE"
-+                                            },
-+                                            "archetype_node_id": "at0013",
-+                                            "delay": "P1Y",
-+                                            "description": "DISCHARGE"
-+                                        }
-+                                    ],
-+                                    "event_relation": "after"
++                                "action": {
++                                    "_type": "DEFINED_ACTION",
++                                    "name": {
++                                        "value": "ACTION procedure completed"
++                                    },
++                                    "archetype_node_id": "at0005"
++                                }
++                            },
++                            {
++                                "_type": "PERFORMABLE_TASK",
++                                "name": {
++                                    "value": "Complete form "
++                                },
++                                "archetype_node_id": "at0008",
++                                "description": {
++                                    "value": "Complete form "
 +                                },
 +                                "action": {
 +                                    "_type": "DEFINED_ACTION",
 +                                    "name": {
 +                                        "value": "EVALUATOIN/OBSERVATOIN infection state at discharge"
 +                                    },
-+                                    "archetype_node_id": "at0014"
++                                    "archetype_node_id": "at0007"
 +                                }
++                            }
++                        ]
++                    },
++                    {
++                        "_type": "PERFORMABLE_TASK",
++                        "name": {
++                            "value": "Fill out self registratoin about infection status after 30 days"
++                        },
++                        "archetype_node_id": "at0012",
++                        "description": {
++                            "value": "Fill out self registratoin about infection status after 30 days"
++                        },
++                        "wait_spec": {
++                            "_type": "TASK_WAIT",
++                            "events": [
++                                {
++                                    "_type": "MANUAL_NOTIFICATION",
++                                    "name": {
++                                        "value": "DISCHARGE"
++                                    },
++                                    "archetype_node_id": "at0010",
++                                    "delay": {
++                                        "_type": "Iso8601_duration",
++                                        "value": "P30D"
++                                    },
++                                    "description": "DISCHARGE"
++                                }
++                            ],
++                            "event_relation": "after"
++                        },
++                        "action": {
++                            "_type": "DEFINED_ACTION",
++                            "name": {
++                                "value": "Fill out self registratoin about infection status after 30 days"
++                            },
++                            "archetype_node_id": "at0011"
++                        }
++                    },
++                    {
++                        "_type": "DECISION_GROUP",
++                        "name": {
++                            "value": "Is patient included in one year study (Hip Replacement"
++                        },
++                        "archetype_node_id": "at0017",
++                        "description": {
++                            "value": "Is patient included in one year study (Hip Replacement"
++                        },
++                        "value": {
++                            "_type": "CONTEXT_EXPRESSION",
++                            "name": "included_in_study",
++                            "type": {
++                                "_type": "TYPE_DEF_BOOLEAN",
++                                "type_anchor": false
++                            },
++                            "expression": "procedure in NOIS-Procedures"
++                        },
++                        "members": [
++                            {
++                                "_type": "DECISION_BRANCH",
++                                "name": {
++                                    "value": "Included in the study"
++                                },
++                                "archetype_node_id": "at0016",
++                                "description": {
++                                    "value": "Included in the study"
++                                },
++                                "value_constraint": {
++                                    "_type": "BOOLEAN_CONTEXT_EXPRESSION",
++                                    "name": "is_true",
++                                    "type": {
++                                        "_type": "TYPE_DEF_BOOLEAN",
++                                        "type_anchor": false
++                                    },
++                                    "expression": "isTrue"
++                                },
++                                "members": [
++                                    {
++                                        "_type": "PERFORMABLE_TASK",
++                                        "name": {
++                                            "value": "Fill out self registration after 365 days"
++                                        },
++                                        "archetype_node_id": "at0015",
++                                        "description": {
++                                            "value": "Fill out self registration after 365 days"
++                                        },
++                                        "wait_spec": {
++                                            "_type": "TASK_WAIT",
++                                            "events": [
++                                                {
++                                                    "_type": "MANUAL_NOTIFICATION",
++                                                    "name": {
++                                                        "value": "DISCHARGE"
++                                                    },
++                                                    "archetype_node_id": "at0013",
++                                                    "delay": {
++                                                        "_type": "Iso8601_duration",
++                                                        "value": "P1Y"
++                                                    },
++                                                    "description": "DISCHARGE"
++                                                }
++                                            ],
++                                            "event_relation": "after"
++                                        },
++                                        "action": {
++                                            "_type": "DEFINED_ACTION",
++                                            "name": {
++                                                "value": "EVALUATOIN/OBSERVATOIN infection state at discharge"
++                                            },
++                                            "archetype_node_id": "at0014"
++                                        }
++                                    }
++                                ]
 +                            }
 +                        ]
 +                    }
 +                ]
-@@ -81,2 +228 @@
+@@ -79,4 +282,3 @@
+-        ]
+-    }
 -
 -}
 \ No newline at end of file
++        }
++    ]
 +}
 --- a/13-stroke/TP_Follow_Up_Stroke.json
 +++ b/13-stroke/TP_Follow_Up_Stroke.json
-@@ -1,384 +1,710 @@
+@@ -1,384 +1,741 @@
 -[{
 -    "_type": "WORK_PLAN",
 -    "name": {
@@ -1766,7 +1836,8 @@ same licence; it is not an openEHR publication.
 +                                            "_type": "BOOLEAN_CONTEXT_EXPRESSION",
 +                                            "name": "mrs_precondition",
 +                                            "type": {
-+                                                "_type": "TYPE_DEF_BOOLEAN"
++                                                "_type": "TYPE_DEF_BOOLEAN",
++                                                "type_anchor": false
 +                                            },
 +                                            "expression": "<some expression expressed in openEHR expression syntax>"
 +                                        }
@@ -1913,10 +1984,16 @@ same licence; it is not an openEHR publication.
 +                                    "value": "Day 1 at 08:00"
 +                                },
 +                                "archetype_node_id": "at0015",
-+                                "timeline_offset": "P1D",
++                                "timeline_offset": {
++                                    "_type": "Iso8601_duration",
++                                    "value": "P1D"
++                                },
 +                                "fixed_time": {
 +                                    "_type": "CLOCK_TIME",
-+                                    "time": "08:00"
++                                    "time": {
++                                        "_type": "Iso8601_time",
++                                        "value": "08:00"
++                                    }
 +                                }
 +                            }
 +                        ],
@@ -1976,10 +2053,16 @@ same licence; it is not an openEHR publication.
 +                                    "value": "Day 2 at 08:00"
 +                                },
 +                                "archetype_node_id": "at0020",
-+                                "timeline_offset": "P2D",
++                                "timeline_offset": {
++                                    "_type": "Iso8601_duration",
++                                    "value": "P2D"
++                                },
 +                                "fixed_time": {
 +                                    "_type": "CLOCK_TIME",
-+                                    "time": "08:00"
++                                    "time": {
++                                        "_type": "Iso8601_time",
++                                        "value": "08:00"
++                                    }
 +                                }
 +                            }
 +                        ],
@@ -2068,10 +2151,16 @@ same licence; it is not an openEHR publication.
 +                                    "value": "Day 3 at 08:00"
 +                                },
 +                                "archetype_node_id": "at0028",
-+                                "timeline_offset": "P3D",
++                                "timeline_offset": {
++                                    "_type": "Iso8601_duration",
++                                    "value": "P3D"
++                                },
 +                                "fixed_time": {
 +                                    "_type": "CLOCK_TIME",
-+                                    "time": "08:00"
++                                    "time": {
++                                        "_type": "Iso8601_time",
++                                        "value": "08:00"
++                                    }
 +                                }
 +                            }
 +                        ],
@@ -2131,10 +2220,16 @@ same licence; it is not an openEHR publication.
 +                                    "value": "Day 4 at 08:00"
 +                                },
 +                                "archetype_node_id": "at0033",
-+                                "timeline_offset": "P4D",
++                                "timeline_offset": {
++                                    "_type": "Iso8601_duration",
++                                    "value": "P4D"
++                                },
 +                                "fixed_time": {
 +                                    "_type": "CLOCK_TIME",
-+                                    "time": "08:00"
++                                    "time": {
++                                        "_type": "Iso8601_time",
++                                        "value": "08:00"
++                                    }
 +                                }
 +                            }
 +                        ],
@@ -2223,10 +2318,16 @@ same licence; it is not an openEHR publication.
 +                                    "value": "Day 5 at 08:00"
 +                                },
 +                                "archetype_node_id": "at0041",
-+                                "timeline_offset": "P5D",
++                                "timeline_offset": {
++                                    "_type": "Iso8601_duration",
++                                    "value": "P5D"
++                                },
 +                                "fixed_time": {
 +                                    "_type": "CLOCK_TIME",
-+                                    "time": "08:00"
++                                    "time": {
++                                        "_type": "Iso8601_time",
++                                        "value": "08:00"
++                                    }
 +                                }
 +                            }
 +                        ],
@@ -2389,7 +2490,7 @@ same licence; it is not an openEHR publication.
 +        "_type": "WORK_PLAN",
 +        "name": {
 +            "value": "STORY-1-Write-A-Clinical-Note-Workplan"
-@@ -28,3 +7,37 @@
+@@ -28,3 +7,25 @@
 -        "execution_type": "sequence",
 -        "members": [
 -
@@ -2418,7 +2519,8 @@ same licence; it is not an openEHR publication.
 +            ]
 +        },
 +        "plans": [
-+            {
+@@ -32 +33,18 @@
+-                "_type": "DISPATCHABLE_TASK",
 +                "_type": "HIER_OBJECT_ID",
 +                "value": "ee3d27ed-ea63-5822-a52a-782f51eadaf6"
 +            }
@@ -2430,8 +2532,7 @@ same licence; it is not an openEHR publication.
 +            "_type": "PLAN_TIMELINE"
 +        },
 +        "top_level_plans": [
-@@ -32 +45,6 @@
--                "_type": "DISPATCHABLE_TASK",
++            {
 +                "_type": "TASK_PLAN",
 +                "archetype_node_id": "at0004",
 +                "uid": {
@@ -2470,7 +2571,7 @@ same licence; it is not an openEHR publication.
 -                    }
 +                    ],
 +                    "optionality": "mandatory"
-@@ -55,28 +66,87 @@
+@@ -55,28 +66,92 @@
 -                "action": {
 -                    "_type": "SYSTEM_REQUEST",
 -                    "system_call": {
@@ -2551,14 +2652,19 @@ same licence; it is not an openEHR publication.
 +                                        {
 +                                            "name": "workgroup_concept",
 +                                            "type": {
-+                                                "_type": "TYPE_DEF_STRING"
++                                                "_type": "TYPE_DEF_STRING",
++                                                "type_anchor": ""
 +                                            },
 +                                            "value": "SIGN_LAB"
 +                                        },
 +                                        {
 +                                            "name": "finish_date",
 +                                            "type": {
-+                                                "_type": "TYPE_DEF_DATE_TIME"
++                                                "_type": "TYPE_DEF_DATE_TIME",
++                                                "type_anchor": {
++                                                    "_type": "Iso8601_date_time",
++                                                    "value": "2018-06-20T00:00:00"
++                                                }
 +                                            },
 +                                            "value": "2018-06-20T00:00:00"
 +                                        }
@@ -2586,9 +2692,9 @@ same licence; it is not an openEHR publication.
 +                            }
 +                        }
 +                    ]
-@@ -84 +153,0 @@
+@@ -84 +158,0 @@
 -
-@@ -88 +157 @@
+@@ -88 +162 @@
 -}]
 \ No newline at end of file
 +]
