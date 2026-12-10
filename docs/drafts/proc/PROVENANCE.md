@@ -59,7 +59,7 @@ made after each pin.
 | AM, `openEHR/specifications-AM` | `522fdc1eed440440516fc41938855d0b670c5927` (2026-12-07); release 2.3.0 | CC BY-ND 3.0 | AOM2 and ADL2: `C_STRING` patterns, `ARCHETYPE_SLOT`, `C_ARCHETYPE_ROOT`, rules |
 | QUERY, `openEHR/specifications-QUERY` | `28575a39d6cda11b588892cc8d3376724e645b2e` (2026-10-30); release 1.1.0 | CC BY-ND 3.0 | AQL; the version predicates and the `LATEST_VERSION` default (SPECQUERY-38) |
 | ITS-REST, `openEHR/specifications-ITS-REST` | `9d25ea783f790512e05f908ef743626b4f7e8d2c` (2026-10-16); release 1.1.0 | CC BY-ND 3.0 (documents), Apache-2.0 (repository) | stored queries by name and version; the resource style of the informative layout |
-| ITS-BMM, `openEHR/specifications-ITS-BMM` | `1c67840603911a4e8a3e5ec74cd1593b76ce0e3d` (2026-10-12) | CC BY-SA 3.0 (computable artefacts, governance page) | schema ids `openehr_base_1.3.0`, `openehr_rm_1.2.0`, `openehr_lang_1.1.0-bmm3` and the P_BMM JSON shapes |
+| ITS-BMM, `openEHR/specifications-ITS-BMM` | `1c67840603911a4e8a3e5ec74cd1593b76ce0e3d` (2026-10-12) | CC BY-SA 3.0 (computable artefacts, governance page) | the P_BMM JSON shapes; the included `openehr_base_1.3.0` and `openehr_rm_1.2.0` come from the BASE and RM repositories' `computable/BMM/` at the pins above, as FerroEHR's codegen vendors them |
 | CDS, `openEHR/specifications-CDS` | `0d5c97ccac8483168b83d946b1e27679803e5742`; release 2.0.1 | CC BY-ND 3.0 | GDL2, the predecessor of the companion draft |
 | Companion draft, FerroHEALTH CDS 3.0.0 | `docs/drafts/cds/openehr_cds.adoc`, schema `openehr_cds_3.0.0-draft` | BUSL-1.1 | `MODULE_ID`, `DATA_REQUIREMENT`, `MODULE_SIGNATURE`, `EVALUATION_RESULT`, `DEFINITION` |
 
