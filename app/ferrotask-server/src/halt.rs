@@ -40,6 +40,10 @@ pub enum Refusal {
     /// (`409`).
     #[error("the journal replay of safe mode is not complete")]
     ReplayPending,
+    /// Safe mode cannot be lifted while the store lacks a chain head of the
+    /// newest published checkpoint (`409`).
+    #[error("the store lacks a chain head of the newest published checkpoint")]
+    HeadsMissing,
     /// The sink cannot be written, which takes a halt only (`503`).
     #[error("the journal sink cannot be written; only a halt is taken")]
     SinkUnavailable,
@@ -152,17 +156,24 @@ impl HaltService {
     ///
     /// Returns [`Refusal::Forbidden`] for another role,
     /// [`Refusal::ReplayPending`] before the replay is complete,
-    /// [`Refusal::SafeMode`] outside safe mode, and [`Refusal::Store`] when
-    /// the commit fails.
+    /// [`Refusal::HeadsMissing`] while the store lacks a chain head of the
+    /// newest published checkpoint, [`Refusal::SinkUnavailable`] when the
+    /// sink cannot be read, [`Refusal::SafeMode`] outside safe mode, and
+    /// [`Refusal::Store`] when the commit fails.
     pub async fn lift_safe_mode(&self, person: &Person) -> Result<i64, Refusal> {
         if !may_halt(person) {
             return Err(Refusal::Forbidden);
         }
+        let newest = match self.lane.newest_head().await {
+            Ok(newest) => newest,
+            Err(_unread) => return Err(Refusal::SinkUnavailable),
+        };
         let lifted = lift_safe_mode(
             self.store.pool(),
             self.lane.signer(),
             self.lane.view(),
             person.subject(),
+            newest.as_ref(),
         )
         .await;
         match lifted {
@@ -195,6 +206,7 @@ impl HaltService {
         match error {
             HaltError::Journal(JournalError::SafeMode) => Refusal::SafeMode,
             HaltError::Journal(JournalError::ReplayPending) => Refusal::ReplayPending,
+            HaltError::Journal(JournalError::HeadsMissing(_)) => Refusal::HeadsMissing,
             HaltError::Journal(JournalError::SinkUnavailable) => Refusal::SinkUnavailable,
             HaltError::Journal(error) if error.is_restore() => {
                 match self.lane.enter_safe_mode().await {

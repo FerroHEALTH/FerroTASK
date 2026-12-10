@@ -367,13 +367,13 @@ async fn the_check_tells_a_restore_from_a_consistent_store() {
         .unwrap();
     assert_eq!(
         Finding::Consistent,
-        check(store.pool(), first).await.unwrap(),
+        check(store.pool(), first, None).await.unwrap(),
         "a store ahead of the sink lost nothing"
     );
     let second = highest_after_publish(&store, &sink).await;
     assert_eq!(
         Finding::Consistent,
-        check(store.pool(), second).await.unwrap()
+        check(store.pool(), second, None).await.unwrap()
     );
 
     run(
@@ -384,7 +384,7 @@ async fn the_check_tells_a_restore_from_a_consistent_store() {
     .unwrap();
     assert!(
         matches!(
-            check(store.pool(), second).await.unwrap(),
+            check(store.pool(), second, None).await.unwrap(),
             Finding::Restore(Restore::NewTimeline { .. })
         ),
         "a new timeline"
@@ -398,7 +398,7 @@ async fn the_check_tells_a_restore_from_a_consistent_store() {
     .unwrap();
     assert!(
         matches!(
-            check(store.pool(), second).await.unwrap(),
+            check(store.pool(), second, None).await.unwrap(),
             Finding::Restore(Restore::NewCluster { .. })
         ),
         "a new cluster"
@@ -412,7 +412,7 @@ async fn the_check_tells_a_restore_from_a_consistent_store() {
     .unwrap();
     assert_eq!(
         Finding::Restore(Restore::Behind { store: 1, sink: 2 }),
-        check(store.pool(), second).await.unwrap(),
+        check(store.pool(), second, None).await.unwrap(),
         "a snapshot that kept the identity and lost entry 2"
     );
     let view = SinkView {
@@ -434,7 +434,7 @@ async fn the_check_tells_a_restore_from_a_consistent_store() {
             .unwrap();
     assert_eq!((1, 2), (window_store, window_sink), "the replay window");
     assert!(matches!(
-        check(store.pool(), second).await.unwrap(),
+        check(store.pool(), second, None).await.unwrap(),
         Finding::SafeMode(_)
     ));
 }
@@ -474,7 +474,7 @@ async fn a_replay_applies_the_window_refuses_another_roles_key_and_a_classical_s
     enter_safe_mode(store.pool(), application(), view.highest)
         .await
         .unwrap();
-    let pending = lift_safe_mode(store.pool(), application(), view, "operator")
+    let pending = lift_safe_mode(store.pool(), application(), view, "operator", None)
         .await
         .unwrap_err();
     assert!(
@@ -509,7 +509,7 @@ async fn a_replay_applies_the_window_refuses_another_roles_key_and_a_classical_s
         proposers,
         "the lost settings hold again"
     );
-    let lifted = lift_safe_mode(store.pool(), application(), view, "operator")
+    let lifted = lift_safe_mode(store.pool(), application(), view, "operator", None)
         .await
         .unwrap();
     let run = publish(store.pool(), &sink, POLICY).await.unwrap();
@@ -521,7 +521,7 @@ async fn a_replay_applies_the_window_refuses_another_roles_key_and_a_classical_s
     );
     assert_eq!(
         Finding::Consistent,
-        check(store.pool(), run.highest).await.unwrap()
+        check(store.pool(), run.highest, None).await.unwrap()
     );
     commit(
         &store,
@@ -731,7 +731,7 @@ async fn a_fork_stops_the_publisher_until_the_signer_resolves_it() {
         highest: highest(&sink).await,
         writable: true,
     };
-    let lifted = lift_safe_mode(store.pool(), application(), view, "operator")
+    let lifted = lift_safe_mode(store.pool(), application(), view, "operator", None)
         .await
         .unwrap();
     let run = publish(store.pool(), &sink, POLICY).await.unwrap();

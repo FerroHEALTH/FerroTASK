@@ -32,6 +32,8 @@ use std::sync::Mutex;
 use sha2::{Digest as _, Sha256};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 
+use crate::sink::record::HeadRecord;
+
 /// The advisory lock that allocates journal sequence numbers.
 pub const SEQUENCE_LOCK: i64 = 0x4654_4a4f_5552_4e01;
 
@@ -429,6 +431,10 @@ pub enum JournalError {
     /// Safe mode cannot be lifted before its replay window is replayed.
     #[error("the journal replay of safe mode is not complete")]
     ReplayPending,
+    /// Safe mode cannot be lifted while the store lacks a chain head of the
+    /// newest published checkpoint that no restore epoch supersedes.
+    #[error("the store lacks a chain head of the newest published checkpoint")]
+    HeadsMissing(check::Restore),
 }
 
 impl JournalError {
@@ -860,15 +866,23 @@ struct LiftEntry<'a> {
 /// # Errors
 ///
 /// Returns [`JournalError::ReplayPending`] before the replay window is
-/// replayed, [`JournalError::SafeMode`] outside safe mode, and another
+/// replayed, [`JournalError::HeadsMissing`] while the store lacks a chain
+/// head of `newest`, the newest head checkpoint the sink holds,
+/// [`JournalError::SafeMode`] outside safe mode, and another
 /// [`JournalError`] as [`append`] does.
 pub async fn lift_safe_mode(
     pool: &PgPool,
     signer: &dyn JournalSigner,
     view: SinkView,
     lifter: &str,
+    newest: Option<&HeadRecord>,
 ) -> Result<i64, JournalError> {
     let mut tx = pool.begin().await?;
+    if let Some(newest) = newest
+        && let Some(restore) = check::published_heads(&mut tx, newest).await?.restore()
+    {
+        return Err(JournalError::HeadsMissing(restore));
+    }
     let entry = serde_json::value::to_raw_value(&LiftEntry {
         kind: EntryType::SafeModeLifted.name(),
         lifted_by: lifter,
