@@ -1,1 +1,0 @@
-- The store looks up an A2b grant by its artefact hash and the set of OPT hashes it was approved against, through one index over both.

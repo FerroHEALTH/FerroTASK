@@ -154,7 +154,7 @@ services:
 
   # Applies the store's migrations as the owner, then exits.
   migrate:
-    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-0.0.0}
+    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-0.0.1}
     command: ["migrate"]
     depends_on:
       postgres:
@@ -196,7 +196,7 @@ services:
       - no-new-privileges:true
 
   ferrotask:
-    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-0.0.0}
+    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-0.0.1}
     restart: unless-stopped
     depends_on:
       grant:

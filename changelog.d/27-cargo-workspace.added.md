@@ -1,1 +1,0 @@
-- The Cargo workspace with the FerroHEALTH lint set, the release profile that keeps overflow checks and unwinding panics, the pinned toolchain, `cargo deny`, and the empty `ferrotask-engine` crate.
