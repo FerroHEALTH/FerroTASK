@@ -110,6 +110,9 @@ openehr-its = { version = "0.10.0", default-features = false, features = ["opt14
 # on 2026-12-10.
 openehr-proc = "0.10.0"
 openehr-lang = "0.10.0"
+# The instance, task and key ids of the execution store. Verified against
+# crates.io on 2026-12-10.
+uuid = { version = "1.29.3", default-features = false, features = ["std"] }
 # UCUM conversion for quantities in different units (docs/architecture.md
 # section 6.6), with the decimal type its conversion takes. Verified against
 # crates.io on 2026-12-09.
@@ -133,9 +136,6 @@ reqsign-crypto-rustcrypto = "1.0.0"
 # The testkit's clock sidecars. Verified against crates.io on 2026-12-09.
 toml = { version = "1.2.3", default-features = false, features = ["std", "parse", "serde"] }
 tokio = { version = "1.54.1", default-features = false }
-# The instance, task and key ids of the execution store. Verified against
-# crates.io on 2026-12-10.
-uuid = { version = "1.29.3", default-features = false, features = ["std"] }
 
 # The reliability bar (no specification governs it: our own design), the
 # FerroHEALTH family's lint set as FerroSMART carries it.

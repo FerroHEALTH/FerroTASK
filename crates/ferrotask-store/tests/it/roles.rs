@@ -26,9 +26,9 @@ async fn append(store: &Store, from: i64, count: i64, expired: bool) {
             format!("decode(repeat('{:02x}', 32), 'hex')", seq - 1)
         };
         let statement = format!(
-            "INSERT INTO history (instance_id, seq, event_kind, retain_until, body, prev_hash, chain_hash, hash_algorithm) \
+            "INSERT INTO history (instance_id, seq, event_kind, retain_until, artefact_kind, data_category, body, prev_hash, chain_hash, hash_algorithm) \
              VALUES ('{INSTANCE}', {seq}, 'transition', clock_timestamp() + interval '{retain}', \
-             '\\x00', {prev}, decode(repeat('{seq:02x}', 32), 'hex'), 'sha-256')"
+             'tp', 'default', '\\x00', {prev}, decode(repeat('{seq:02x}', 32), 'hex'), 'sha-256')"
         );
         run(store, statement).await.unwrap();
     }
