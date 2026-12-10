@@ -455,6 +455,16 @@ owning repository (the family's shared-crate rule).
   load error with its JSON path, in both formats, under the strictness rule
   of `.claude/rules/spec-adherence.md`, with no exception: the corpus
   constructs of section 6.7 are members of the patched text.
+- **A work plan definition nests at most 64 JSON levels.** The document is
+  level 1 and each object or array inside a member adds one. A scan over
+  the bytes, with no recursion, refuses a deeper document before the typed
+  read, with the JSON pointer of the first container past the bound, since
+  each `HAND_OFF` and `SUB_PLAN` nests a whole `TASK_PLAN` and the typed
+  read takes stack in proportion to the nesting. The typed read runs on a
+  thread of its own with a 64 MiB stack, about three times what a debug
+  build needs for the deepest admitted document of nested hand-offs; the
+  generated deserialisers' frame size is FerroHEALTH/FerroEHR#7425. No
+  specification governs the bound: our own design.
 
 ## 5. Expressions
 

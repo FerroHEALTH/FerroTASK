@@ -10,6 +10,8 @@
 //! the test-scoped relaxations of `clippy.toml` reach their helpers too.
 
 #[cfg(test)]
+mod depth;
+#[cfg(test)]
 mod diff;
 #[cfg(test)]
 mod materialised;

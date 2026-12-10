@@ -11,5 +11,6 @@
 //! [`materialised`] holds FerroTASK's own runtime model of a materialised
 //! plan, which TP §9.1 leaves non-normative.
 
+pub mod depth;
 pub mod materialised;
 pub mod read;

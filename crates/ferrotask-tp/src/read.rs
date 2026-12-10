@@ -12,6 +12,8 @@
 
 use openehr_proc::v1_7::task_planning::definition::work_plan::WorkPlan;
 
+use crate::depth::{MAX_DEPTH, too_deep};
+
 /// A work plan definition the reader refuses, with the JSON pointer of the
 /// member at fault.
 #[derive(Debug, thiserror::Error)]
@@ -49,16 +51,58 @@ pub enum ReadErrorKind {
     /// `_type` the slot does not admit.
     #[error("the Task Planning model refuses the member")]
     Model(#[source] serde_json::Error),
+    /// The document nests deeper than [`MAX_DEPTH`] levels; the pointer
+    /// names the first container past the bound.
+    #[error("the document nests deeper than {MAX_DEPTH} levels")]
+    TooDeep,
+    /// The thread the typed read runs on could not be started.
+    #[error("the reading thread could not be started")]
+    Thread(#[source] std::io::Error),
 }
+
+/// The stack of the thread the typed read runs on.
+///
+/// It is 64 MiB, about three times what a debug build needs to read a document [`MAX_DEPTH`] levels deep of
+/// nested hand-offs, the most stack-hungry shape (FerroHEALTH/FerroEHR#7425).
+pub const READ_STACK_BYTES: usize = 64 * 1024 * 1024;
 
 /// Reads one `WORK_PLAN` definition from openEHR canonical JSON.
 ///
 /// # Errors
 ///
-/// [`ReadErrorKind::NotJson`] when the bytes are not JSON, and
-/// [`ReadErrorKind::Model`] when the `openehr-proc` model refuses a member,
-/// each with the JSON pointer of the member at fault.
+/// [`ReadErrorKind::TooDeep`] when the document nests deeper than
+/// [`MAX_DEPTH`] levels, [`ReadErrorKind::NotJson`] when the bytes are not
+/// JSON, and [`ReadErrorKind::Model`] when the `openehr-proc` model refuses
+/// a member, each with the JSON pointer of the member at fault;
+/// [`ReadErrorKind::Thread`] when the reading thread does not start.
+///
+/// # Panics
+///
+/// Re-raises a panic of the typed read on the caller's thread.
 pub fn read_work_plan(json: &[u8]) -> Result<WorkPlan, ReadError> {
+    if let Some(pointer) = too_deep(json) {
+        return Err(ReadError {
+            pointer,
+            kind: ReadErrorKind::TooDeep,
+        });
+    }
+    std::thread::scope(|scope| {
+        let reader = std::thread::Builder::new()
+            .name("ferrotask-tp-read".to_owned())
+            .stack_size(READ_STACK_BYTES)
+            .spawn_scoped(scope, || typed(json))
+            .map_err(|e| ReadError {
+                pointer: String::new(),
+                kind: ReadErrorKind::Thread(e),
+            })?;
+        reader
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
+/// The typed read onto the model, on the thread [`read_work_plan`] starts.
+fn typed(json: &[u8]) -> Result<WorkPlan, ReadError> {
     let mut deserializer = serde_json::Deserializer::from_slice(json);
     let plan: WorkPlan = serde_path_to_error::deserialize(&mut deserializer).map_err(|e| {
         let pointer = pointer(e.path());
