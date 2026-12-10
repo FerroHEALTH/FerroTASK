@@ -1,0 +1,532 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+= Outputs, actions and cards
+
+A module produces three kinds of result. An *output* is a typed value, such as a score. An *action* is a proposal built from a template, such as a draft order for a clinician to sign. A *card* is a rendering for a person, with suggestions that point at actions. Every output and action carries an action class (<<_automation_ceiling_and_action_classes>>). The package is `org.openehr.cds.output`.
+
+GDL2 wrote outputs as archetype elements and output templates as JSON objects with `{$gtNNNN}` text substitution (GDL2 §4.4), so a typed value became text in an arbitrary structure, and the bjornna/gdl2 test resources hard-code a patient reference in such a template. FHIR builds proposals from an `ActivityDefinition` with `dynamicValue` pairs of a path and an expression, and `$apply` returns proposals, never committed orders (FHIR R4 §12.18, PlanDefinition; §12.17, ActivityDefinition). CDS Hooks 2.0.1 defines the card. This draft takes the typed-path idea over openEHR templates, and the card as a rendering of data.
+
+== Outputs
+
+An output is a named expression with a type, an action class and, when it can be committed, a target: a template and a path within it. Its value is part of the evaluation result whatever happens next. An output whose `type` is `Real` or `DV_QUANTITY` MAY declare a `precision`, the number of decimal places its value is rounded to when it leaves the evaluation, by the rounding rule of <<_numbers>>; every computation inside the evaluation keeps full precision.
+
+An output is committed to an EHR only by the caller, never by the evaluation, and only:
+
+* by a person, in one act under their own identity; or
+* without a person, when the output's action class is one the deployment's ceiling admits (<<_automation_ceiling_and_action_classes>>), its `rm_class` is admitted for that class, the output's value is present, and every input and data requirement of the module was read present in that evaluation.
+
+An output whose value is absent or unknown is never committed, applied or sent.
+
+== Actions
+
+An action is a proposal. Its kind says what it proposes:
+
+* `draft_entry`: a draft composition of the action's template, with values set by path, for a clinician to complete and commit. Every `DYNAMIC_VALUE.path` SHALL resolve in the operational template to a node whose RM type conforms to the expression's type. Nodes the action does not set are left for the clinician. A dynamic value whose expression is absent or unknown leaves its node unset and is recorded.
+* `plan_activation`: a proposal to activate a Task Planning work plan, named by its definition identifier, for the subject. The dynamic values bind the plan's context variables by name.
+
+An action emitted by a rule reaches a person unless its action class is `logistics`, `score` or `worklist_priority` and the ceiling and the checks of <<_outputs>> admit it. An action of a never-unattended class (<<_automation_ceiling_and_action_classes>>) always reaches a person.
+
+== Cards
+
+A card has a summary, an optional detail, an indicator, a source, suggestions, override reasons and links, all as term codes and references, so a card translates and its content is checked at load. A suggestion names actions of the module. The summary SHALL contain no placeholder, so its length is known at load; the detail MAY contain placeholders (<<_placeholders_in_card_texts>>).
+
+== Card rendering to CDS Hooks
+
+An engine that answers CDS Hooks 2.0.1 renders each emitted card as a CDS Hooks `Card`:
+
+[cols="2,3",options="header"]
+|===
+|CDS Hooks 2.0.1 Card member |From
+
+|`uuid`
+|A version 5 UUID (RFC 9562) whose namespace is the evaluation result's `uid` and whose name is the card's name, so feedback joins the result.
+
+|`summary`
+|The summary term's text in the rendering language. A text of 140 characters or more is refused at load, since CDS Hooks requires the summary to be shorter than 140 characters.
+
+|`detail`
+|The detail term's text with placeholders rendered, as GitHub Flavored Markdown with every character that Markdown gives a meaning escaped by a backslash, so the text reads as written.
+
+|`indicator`
+|`info`, `warning` or `critical`, from the card's indicator.
+
+|`source`
+|`label` from the source's term text, `url` from its URL.
+
+|`suggestions`
+|One per suggestion: `label` from its term, `uuid` a version 5 UUID from the result's `uid` and the suggestion's name, `isRecommended` from `recommended`. `actions` is present only when the deployment renders the suggestion's openEHR draft as a FHIR resource through a mapping outside this specification; otherwise the suggestion carries no actions, and the engine acts on the suggestion's actions when feedback accepts it.
+
+|`selectionBehavior`
+|`at-most-one` or `any`, from the card; present when there are suggestions.
+
+|`overrideReasons`
+|One `Coding` per override reason, from its code reference: `system`, `code` and `display`.
+
+|`links`
+|One per link: `label`, `url`, and `type` `absolute` or `smart`.
+|===
+
+The rendering never produces `systemActions`, which apply changes with no person in the path (CDS Hooks 2.0.1, CDS Service Response). CDS Hooks feedback (`accepted`, `overridden`, the override reason and the accepted suggestions) refers to the card and suggestion UUIDs, so an engine joins it to the evaluation result.
+
+== Classes
+
+=== OUTPUT_DEFINITION class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*OUTPUT_DEFINITION*
+
+h|*Description*
+2+a|A typed result of a module.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*name*: `String`
+a|The feature name.
+
+h|*1..1*
+|*type*: `String`
+a|The BMM type of the value.
+
+h|*1..1*
+|*expression*: `String`
+a|EL expression text whose type conforms to `type`.
+
+h|*0..1*
+|*precision*: `Integer`
+a|Decimal places, 0 to 15, for a `Real` or `DV_QUANTITY` value.
+
+h|*1..1*
+|*action_class*: `ACTION_CLASS`
+a|What kind of action committing the output is.
+
+h|*0..1*
+|*rm_class*: `RM_ENTRY_CLASS`
+a|The RM entry class the output is committed as, when it has a target.
+
+h|*0..1*
+|*target*: `OUTPUT_TARGET`
+a|Where the output is written when committed.
+
+h|*Invariants*
+2+a|
+* *Target_class*: `target` present implies `rm_class` present, and `rm_class` equals the RM class of the entry that holds the target path.
+* *Score_class*: `action_class = score` implies `rm_class` is `OBSERVATION` or `EVALUATION`.
+* *Priority_class*: `action_class = worklist_priority` implies no `rm_class`, no `target`, and `type` `Integer` or `DV_COUNT`.
+|===
+
+=== OUTPUT_TARGET class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*OUTPUT_TARGET*
+
+h|*Description*
+2+a|A node of an operational template that an output is written to.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*template_id*: `String`
+a|The template.
+
+h|*1..1*
+|*path*: `String`
+a|A path from the composition root, in the `composition-path` grammar, to a node whose RM type conforms to the output's type.
+|===
+
+=== ACTION_DEFINITION class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*ACTION_DEFINITION*
+
+h|*Description*
+2+a|A proposal a rule may emit.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*name*: `String`
+a|The action's name.
+
+h|*1..1*
+|*kind*: `ACTION_KIND`
+a|What the action proposes.
+
+h|*1..1*
+|*action_class*: `ACTION_CLASS`
+a|What kind of action it is.
+
+h|*0..1*
+|*rm_class*: `RM_ENTRY_CLASS`
+a|For a `draft_entry`, the RM class of the entry it drafts.
+
+h|*0..1*
+|*template_id*: `String`
+a|For a `draft_entry`, the template of the draft composition.
+
+h|*0..1*
+|*plan_id*: `String`
+a|For a `plan_activation`, the identifier of the work plan definition.
+
+h|*0..1*
+|*values*: `List<DYNAMIC_VALUE>`
+a|Values set by path or bound by name.
+
+h|*Invariants*
+2+a|
+* *Draft_shape*: `kind = draft_entry` implies `template_id` and `rm_class` present and `plan_id` absent.
+* *Plan_shape*: `kind = plan_activation` implies `plan_id` present and `template_id` absent.
+|===
+
+=== ACTION_KIND enumeration
+
+[cols="^1,3,5"]
+|===
+h|*Enumeration*
+2+^h|*ACTION_KIND*
+
+h|*Description*
+2+a|What an action proposes.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*draft_entry*
+a|A draft composition for a clinician to complete and commit.
+
+h|
+|*plan_activation*
+a|Activating a Task Planning work plan for the subject.
+|===
+
+=== DYNAMIC_VALUE class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*DYNAMIC_VALUE*
+
+h|*Description*
+2+a|A value an action sets, after FHIR's `dynamicValue`.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*target*: `String`
+a|For a `draft_entry`, a path from the composition root in the `composition-path` grammar; for a `plan_activation`, the name of a context variable of the plan.
+
+h|*1..1*
+|*expression*: `String`
+a|An EL expression of a type that conforms to the target's type.
+|===
+
+=== CARD_DEFINITION class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*CARD_DEFINITION*
+
+h|*Description*
+2+a|A card a rule may emit, as data.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*name*: `String`
+a|The card's name.
+
+h|*1..1*
+|*summary*: `String`
+a|Term code of the summary, with no placeholder.
+
+h|*0..1*
+|*detail*: `String`
+a|Term code of the detail, which may hold placeholders.
+
+h|*1..1*
+|*indicator*: `CARD_INDICATOR`
+a|Urgency.
+
+h|*1..1*
+|*source*: `CARD_SOURCE`
+a|Who stands behind the content.
+
+h|*0..1*
+|*suggestions*: `List<SUGGESTION_DEFINITION>`
+a|Choices the card offers.
+
+h|*0..1*
+|*selection_behavior*: `SELECTION_BEHAVIOR`
+a|How many suggestions a person may accept; required when there are suggestions.
+
+h|*0..1*
+|*override_reasons*: `List<String>`
+a|Names of code references a person may give when overriding.
+
+h|*0..1*
+|*links*: `List<CARD_LINK>`
+a|Links to further information or an application.
+|===
+
+=== CARD_INDICATOR enumeration
+
+[cols="^1,3,5"]
+|===
+h|*Enumeration*
+2+^h|*CARD_INDICATOR*
+
+h|*Description*
+2+a|Card urgency, the three CDS Hooks 2.0.1 values.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*info*
+a|Information.
+
+h|
+|*warning*
+a|A warning.
+
+h|
+|*critical*
+a|Critical.
+|===
+
+=== CARD_SOURCE class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*CARD_SOURCE*
+
+h|*Description*
+2+a|The source of a card's content.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*label*: `String`
+a|Term code of the source's name.
+
+h|*0..1*
+|*url*: `String`
+a|An absolute URL with more about the source.
+|===
+
+=== SUGGESTION_DEFINITION class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*SUGGESTION_DEFINITION*
+
+h|*Description*
+2+a|One suggestion of a card.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*name*: `String`
+a|The suggestion's name, unique within the card.
+
+h|*1..1*
+|*label*: `String`
+a|Term code of its label.
+
+h|*1..1*
+|*recommended*: `Boolean`
+a|Whether the module recommends it.
+
+h|*0..1*
+|*actions*: `List<String>`
+a|Names of the module's actions it carries out when accepted.
+|===
+
+=== SELECTION_BEHAVIOR enumeration
+
+[cols="^1,3,5"]
+|===
+h|*Enumeration*
+2+^h|*SELECTION_BEHAVIOR*
+
+h|*Description*
+2+a|How many suggestions a person may accept.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*at_most_one*
+a|At most one.
+
+h|
+|*any*
+a|Any number.
+|===
+
+=== CARD_LINK class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*CARD_LINK*
+
+h|*Description*
+2+a|A link on a card.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*label*: `String`
+a|Term code of its label.
+
+h|*1..1*
+|*url*: `String`
+a|An absolute URL.
+
+h|*1..1*
+|*kind*: `LINK_KIND`
+a|A page, or a SMART application to launch.
+|===
+
+=== LINK_KIND enumeration
+
+[cols="^1,3,5"]
+|===
+h|*Enumeration*
+2+^h|*LINK_KIND*
+
+h|*Description*
+2+a|Kinds of card link, the CDS Hooks 2.0.1 link types.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*absolute*
+a|A web page.
+
+h|
+|*smart*
+a|A SMART application launch URL.
+|===
+
+=== ACTION_CLASS enumeration
+
+[cols="^1,3,5"]
+|===
+h|*Enumeration*
+2+^h|*ACTION_CLASS*
+
+h|*Description*
+2+a|The closed list of action classes. A new class is a new version of this specification.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*order*
+a|Orders care: a medication, test or procedure. Never unattended.
+
+h|
+|*order_cancel*
+a|Cancels or stops an order. Never unattended.
+
+h|
+|*discharge_transfer*
+a|Admits, discharges or transfers. Never unattended.
+
+h|
+|*dose_change*
+a|Changes a dose. Never unattended.
+
+h|
+|*task_cancel*
+a|Cancels a task of a plan. Never unattended.
+
+h|
+|*score*
+a|A derived score or measure, committed as an `OBSERVATION` or `EVALUATION`.
+
+h|
+|*worklist_priority*
+a|A priority for a worklist item, never committed to the EHR.
+
+h|
+|*observation_note*
+a|Any other derived clinical statement.
+
+h|
+|*logistics*
+a|Administrative work with no clinical effect: a reminder, a worklist item, a scheduling proposal.
+
+h|
+|*other_clinical*
+a|Any other clinical action.
+|===
+
+=== RM_ENTRY_CLASS enumeration
+
+[cols="^1,3,5"]
+|===
+h|*Enumeration*
+2+^h|*RM_ENTRY_CLASS*
+
+h|*Description*
+2+a|The RM entry classes an output or action can produce.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*OBSERVATION*
+a|`OBSERVATION`.
+
+h|
+|*EVALUATION*
+a|`EVALUATION`.
+
+h|
+|*INSTRUCTION*
+a|`INSTRUCTION`; never unattended.
+
+h|
+|*ACTION*
+a|`ACTION`; never unattended.
+
+h|
+|*ADMIN_ENTRY*
+a|`ADMIN_ENTRY`.
+|===

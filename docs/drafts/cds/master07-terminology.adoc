@@ -1,0 +1,254 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+= Terminology
+
+A module's terminology has two parts: the term texts for every name a person reads, in each language the module is translated into, and the references to external code systems, value sets and codes, each with the version the module was tested against. The package is `org.openehr.cds.terminology`.
+
+GDL2 has one operator, `is_a`, described as subsumption, over bindings that may name terms, concepts or reference sets (GDL2 §5.3.2.5, §5.4.2), and leaves open when it means membership, which binding applies to a value, and which version answers. Terminology identifiers are free strings, which the public GDL2 corpus spells `SNOMED-CT`, `SNOMED CT` and `SNOMED_CT`. CQL declares code systems, value sets and codes with versions and separates `in`, `~`, `subsumes` and `subsumedBy` (CQL Author's Guide, Terminology). The FHIR terminology module answers each question with its own operation. CRMI pins the code system and value set versions of a release in its manifest (CRMI 2.0.0, Version Manifest).
+
+== Term texts
+
+Every name a person reads, and every text of the intended use, cards and evidence, is a *term code* of the module: a name that matches the `name` rule of <<_grammar>>, with a text and an optional description per language. A feature's term code is its own name, so an input `systolic` has its label under the term code `systolic`. Other texts take their own term codes. Ground: GDL2 §3.2 asks that a guideline be language independent; keeping term codes equal to feature names keeps expressions readable and still translatable. FerroHEALTH's own design.
+
+Every term code used anywhere in the module SHALL have a text in the original language of the inherited `AUTHORED_RESOURCE`, and in every other language the module claims through its translations.
+
+=== Placeholders in card texts
+
+A card text MAY contain placeholders `\{name}`, which name a definition or output of the module whose type is a primitive type or an RM data value type. When the card is rendered, each placeholder is replaced by the value's display form in the rendering language:
+
+* `Integer`, `Real`: the decimal form, rounded to the precision the output declares or, for a definition, as written by the shortest decimal form that reads back to the same value;
+* `DV_QUANTITY`: magnitude, a space, and the UCUM unit;
+* `DV_CODED_TEXT`: the `value` text;
+* a date or date-time: its ISO 8601 extended form;
+* absent or unknown: the term text of `not_available` in the rendering language, which every module that uses a placeholder SHALL define.
+
+A placeholder changes no value; it is a rendering of a value that the evaluation result also carries as data. The grammar of a card text is the `card-text` rule of <<_grammar>>.
+
+== Terminology references
+
+A *code system reference* names a FHIR code system by its canonical URI and version, and the identifier openEHR data uses for it in `TERMINOLOGY_ID`, so a coded value read from the EHR can be matched to it. A *value set reference* names a FHIR value set by canonical URL and version; an implicit value set such as a SNOMED CT reference set or ECL expression is named by its implicit URL (FHIR R4, Using SNOMED CT with HL7 Standards, implicit value sets). A *code reference* names one code in a referenced code system.
+
+In an expression, `#name` is the `Terminology_code` of the code reference `name`. A value set is passed to `in_value_set` by the name of its reference as a `String` literal.
+
+A module in `published` SHALL give every code system and value set reference a version. Ground: a membership answered today can change with the next release of a value set, and the module's tests prove its behaviour only at the versions they ran against.
+
+== The terminology functions
+
+Each function asks the deployment's FHIR terminology server one question at the versions the module pins. The server is the only source of terminology answers: an engine embeds no code system and no value set expansion. A function's arguments are `Terminology_code` values; an RM `DV_CODED_TEXT` or `CODE_PHRASE` converts through its `defining_code`, and its `terminology_id` is matched to a code system reference by `openehr_id`.
+
+[cols="2,3,3",options="header"]
+|===
+|Function |Server operation (FHIR R4) |Result
+
+|`in_value_set(c, vs)`
+|`ValueSet/$validate-code` with the value set's URL and version, `system`, `systemVersion` and `code`
+|`result`
+
+|`subsumes(a, b)`
+|`CodeSystem/$subsumes` with `codeA` = `a`, `codeB` = `b`, `system` and `version`
+|`True` for `equivalent` or `subsumes`; `False` for `subsumed-by` or `not-subsumed`
+
+|`subsumed_by(a, b)`
+|`CodeSystem/$subsumes` with `codeA` = `a`, `codeB` = `b`
+|`True` for `equivalent` or `subsumed-by`; `False` for `subsumes` or `not-subsumed`
+
+|`equivalent(a, b)`
+|`CodeSystem/$subsumes` when both codes are in one system; `ConceptMap/$translate` is not used
+|`True` for `equivalent`; `False` otherwise. Codes in two systems give unknown.
+|===
+
+Outcomes the functions share, each decided by FerroHEALTH:
+
+* *Unmatched terminology.* A value whose `terminology_id` matches no code system reference gives unknown, with no server call, and the result records the identifier.
+* *Different systems.* `subsumes` and `subsumed_by` of two codes in different systems give unknown.
+* *Uncoded or absent values.* A `DV_TEXT` with no `defining_code`, or an absent value, gives absent, so a condition is not satisfied and, in a selection, the row is left out under the absent element rule.
+* *Not a member.* `$validate-code` with `result` `false` gives `False` only when the response's issues hold no `fatal` issue and no `error` issue other than `not-in-vs`, `invalid-code` or `code-rule` (FHIR R4 terminology services, the `tx-issue-type` codes); any other response is a failure.
+* *Failure.* A server that does not answer, answers with an error, does not know the code system, value set or version, or cannot expand the value set, makes the evaluation fail with status `failed`, and the result records the operation and the server's status. A failure is never read as `False`.
+
+Every terminology answer an evaluation used is recorded with the system or value set and version that answered (<<_the_evaluation_result>>).
+
+== Classes
+
+=== MODULE_TERMINOLOGY class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*MODULE_TERMINOLOGY*
+
+h|*Description*
+2+a|The term texts and terminology references of a module.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*term_definitions*: `List<TERM_SET>`
+a|One set of term texts per language.
+
+h|*0..1*
+|*code_systems*: `List<CODE_SYSTEM_REF>`
+a|The code systems the module reads or tests codes in.
+
+h|*0..1*
+|*value_sets*: `List<VALUE_SET_REF>`
+a|The value sets the module tests membership in.
+
+h|*0..1*
+|*codes*: `List<CODE_REF>`
+a|The codes the module names.
+
+h|*Invariants*
+2+a|
+* *Languages_unique*: no two term sets have the same language.
+* *Original_language*: a term set exists for the original language of the module.
+* *Names_unique*: names are unique across code systems, value sets and codes.
+|===
+
+=== TERM_SET class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*TERM_SET*
+
+h|*Description*
+2+a|The term texts in one language.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*language*: `String`
+a|An IETF BCP 47 language tag, such as `en` or `nl-NL`.
+
+h|*1..1*
+|*terms*: `List<TERM>`
+a|The terms.
+
+h|*Invariants*
+2+a|
+* *Codes_unique*: term codes are unique within the set.
+|===
+
+=== TERM class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*TERM*
+
+h|*Description*
+2+a|The text of one term code in one language.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*code*: `String`
+a|The term code.
+
+h|*1..1*
+|*text*: `String`
+a|The short text, which for a card matches the `card-text` rule.
+
+h|*0..1*
+|*description*: `String`
+a|A longer explanation.
+|===
+
+=== CODE_SYSTEM_REF class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*CODE_SYSTEM_REF*
+
+h|*Description*
+2+a|A reference to a code system by canonical URI and version.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*name*: `String`
+a|The name code references use.
+
+h|*1..1*
+|*system*: `String`
+a|The canonical URI, such as `http://snomed.info/sct`.
+
+h|*0..1*
+|*version*: `String`
+a|The version, in the form the code system defines, such as a SNOMED CT edition and version URI.
+
+h|*0..1*
+|*openehr_ids*: `List<String>`
+a|The `TERMINOLOGY_ID` values by which openEHR data names this code system, such as `SNOMED-CT`.
+
+h|*Invariants*
+2+a|
+* *Ids_disjoint*: no `openehr_ids` value appears in two code system references.
+|===
+
+=== VALUE_SET_REF class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*VALUE_SET_REF*
+
+h|*Description*
+2+a|A reference to a value set by canonical URL and version.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*name*: `String`
+a|The name `in_value_set` takes.
+
+h|*1..1*
+|*url*: `String`
+a|The canonical URL, or an implicit value set URL.
+
+h|*0..1*
+|*version*: `String`
+a|The value set version. For an implicit value set, the version of its code system.
+|===
+
+=== CODE_REF class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*CODE_REF*
+
+h|*Description*
+2+a|A reference to one code.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*name*: `String`
+a|The name `#name` refers to.
+
+h|*1..1*
+|*system*: `String`
+a|The name of a code system reference.
+
+h|*1..1*
+|*code*: `String`
+a|The code.
+
+h|*0..1*
+|*display*: `String`
+a|A display text, for a reader only.
+|===

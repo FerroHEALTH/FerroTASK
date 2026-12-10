@@ -1,0 +1,98 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+= Preface
+
+== Purpose
+
+This document specifies openEHR Decision Modules: a model and a language for clinical decision support that reads openEHR data by archetype and template path and returns typed results, proposals and an account of how it reached them. It is a candidate successor to the Guideline Definition Language version 2 (GDL2) of the openEHR CDS component, Release 2.0.1.
+
+The intended readers are authors of decision support content, the developers of engines that evaluate it, the developers of authoring and testing tools, and the people who approve decision support for clinical use.
+
+A decision module answers one question for one subject at one instant: is this guideline applicable, what does it compute, and what does it propose. It does so with:
+
+* typed expressions in the openEHR Expression Language (EL), checked when the module is loaded;
+* declared data requirements that compile to AQL, with time windows, freshness and ordering stated in the artefact;
+* temporal arithmetic whose every case is decided in this text;
+* terminology references with versions, answered by a FHIR terminology server;
+* decision tables with a declared hit policy;
+* outputs, proposals and cards that carry an action class, so an engine can enforce what may run without a person;
+* an evaluation result that records every input, rule outcome and exclusion;
+* test suites inside the module, with a pinned clock and terminology answers.
+
+== Status
+
+This text is a draft written by FerroHEALTH, a family of openEHR and FHIR products. It is unofficial. No openEHR body has adopted it, and nothing here changes a published openEHR specification. The owner of FerroHEALTH offers it to the openEHR community as a proposal.
+
+GDL2 Release 2.0.1 is the latest release of the openEHR CDS component, and its development line has seen no change of content since. The openEHR Decision Language of the PROC component is PAUSED. This draft takes the requirements both name and gives them one model.
+
+The draft does not keep compatibility with GDL2. No GDL2 form constrains a choice here, and there is no translation from GDL2 artefacts. GDL2, its specification examples and the public guideline corpora are used as evidence of what clinical guidelines need, cited by count where a count supports a choice.
+
+== Licence of this text
+
+This text is FerroHEALTH's own work, under the Business Source License 1.1 with Cadasto B.V. as the Licensor and the Apache License 2.0 as the Change License (the `LICENSE` file at the root of the repository). It contains no prose from any openEHR specification. Where it builds on an openEHR concept it names the source document and section, and the reader should read that source for its wording. `PROVENANCE.md` beside this document records every source with its pin and licence.
+
+== Base versions
+
+The owner decided on 2026-12-10 that this draft builds on the openEHR development line, the `master` branch of each specification repository, beside the last releases. Each development source is pinned by commit below, so a change upstream is visible as a moved pin. Where the development text differs from the release in something this draft uses, the difference is stated beside the pin.
+
+[cols="2,2,3,4",options="header"]
+|===
+|Component |Last release |Development pin |What this draft uses, and the difference
+
+|BASE
+|Release-1.2.0
+|`openEHR/specifications-BASE` at `8c3b8514af0718c6e64360321cea2f4e95121443` (2026-12-04)
+|Foundation types (`Iso8601_*`, `Interval`, `Terminology_code`), `AUTHORED_RESOURCE`, and the Artefact Identification text. The development line moves Artefact Identification from AM into BASE and adds the `-beta` version modifier to the version grammar (Artefact Identification, Version Numbering); it also widens the time zone format to `±hh[:mm]` (SPECPR-184).
+
+|BMM schemas
+|none released for BASE 1.3.0
+|`openEHR/specifications-ITS-BMM` at `1c67840603911a4e8a3e5ec74cd1593b76ce0e3d` (2026-10-12)
+|The schema `openehr_base_1.3.0` (it defines `ARCHETYPE_ID`, `TEMPLATE_ID` and `Hrid`), `openehr_rm_1.2.0` and `openehr_lang_1.1.0-bmm3`, which all include `openehr_base_1.3.0`, so the closure holds one BASE.
+
+|RM
+|Release-1.1.0 (Release-1.2.0 published as a schema)
+|`openEHR/specifications-RM` at `86bdc8c0bdf80e840a8a8e67a93c1c2b63680bb3` (2026-11-06)
+|The data types (`DV_*`), `ELEMENT.null_flavour`, the entry classes and `COMPOSITION`. A module names the RM release it is typed against (<<_the_module_model>>).
+
+|QUERY (AQL)
+|Release-1.1.0
+|`openEHR/specifications-QUERY` at `28575a39d6cda11b588892cc8d3376724e645b2e` (2026-10-30)
+|The AQL a data requirement compiles to. The development line states that a `VERSION` class expression without a predicate selects the latest version (SPECQUERY-38); the compiled queries of <<_data_requirements_and_the_retrieve>> select `COMPOSITION` directly and so read the latest version under both texts.
+
+|LANG (EL, BMM 3)
+|Release-1.0.0 (predates EL)
+|`openEHR/specifications-LANG` at `46406fe57c606aba7c0c7a9fd60a31bc7749c175` (2026-10-31)
+|The Expression Language document and the BMM 3 expression model (`EL_*` classes, `EL_CASE_TABLE`). No released EL text exists, so the development pin is the only one.
+
+|AM
+|Release-2.3.0
+|`openEHR/specifications-AM` at `522fdc1eed440440516fc41938855d0b670c5927` (2026-12-07)
+|Archetype paths, as ADL 2 and AQL write them, and the `id`-code pattern for local terms.
+
+|EL grammar
+|none
+|`openEHR/openEHR-antlr4` at `767ce2137eef5fbf4e74251280244a831c2c874c` (2026-10-09)
+|`ElParser.g4` and `ElLexer.g4`, the concrete syntax of every expression in a module.
+
+|ITS-REST
+|Release-1.1.0
+|`openEHR/specifications-ITS-REST` at `9d25ea783f790512e05f908ef743626b4f7e8d2c` (2026-10-16)
+|The query and definition endpoints an engine uses to run compiled AQL and read operational templates. Neither the release nor the development line defines a decision support endpoint.
+
+|PROC Task Planning
+|Release-1.7.0 (RETIRED)
+|FerroHEALTH's Task Planning 2.0.0-draft, `docs/drafts/proc/openehr_proc.adoc` in this repository
+|`DECISION_CALL` and `CONTEXT_EXPRESSION.library_ref`, which name a decision module by `MODULE_ID` (<<_task_planning_calls>>).
+|===
+
+The external standards this draft builds on are pinned in <<_sources>>.
+
+== Related documents
+
+The reader should know the openEHR Reference Model, the openEHR Expression Language, AQL, and the archetype and template formalism. The FHIR terminology module (R4) and CDS Hooks 2.0.1 are used at two interfaces.
+
+== Conformance language
+
+The key words MUST, MUST NOT, REQUIRED, SHALL, SHALL NOT, SHOULD, SHOULD NOT, RECOMMENDED, MAY and OPTIONAL are to be interpreted as described in BCP 14 (RFC 2119 and RFC 8174) when, and only when, they appear in all capitals.
+
+A statement in this document is normative unless it is marked as an example or a note. The text leaves no question open: every rule is decided, with its reason. Where no cited source governs a choice, the text labels it "FerroHEALTH's own design" and gives the ground for it.

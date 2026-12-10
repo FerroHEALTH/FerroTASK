@@ -1,0 +1,86 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+= Overview
+
+== What a decision module is
+
+A *decision module* is a versioned, signed artefact that holds decision logic for one clinical purpose. It names the data it needs, the logic over that data, the results it computes, the proposals it may make, and the tests that show it behaves as written. A module is evaluated for one *subject* (one EHR) at one *evaluation instant* in one *time zone*. The evaluation reads data, never writes it, and returns an *evaluation result*.
+
+A module holds these parts, each defined in its own chapter:
+
+[cols="1,3",options="header"]
+|===
+|Part |Role
+
+|Identity and lifecycle
+|A namespaced identifier with a semantic version, a lifecycle state, approval and review dates, the intended use and the highest level of automation the author claims (<<_the_module_model>>).
+
+|Inputs and parameters
+|Values a caller supplies, each typed; parameters are deployment settings with a default (<<_inputs_parameters_and_the_signature>>).
+
+|Data requirements
+|Typed retrieves over one archetype within an optional template, with a selection, a time window, a currency, an order, a cardinality and a reduction, each compiled to one AQL query at load (<<_data_requirements_and_the_retrieve>>).
+
+|Definitions and functions
+|Named, typed EL expressions and functions; a definition marked public can be read by another module or by a task plan (<<_expressions_and_types>>).
+
+|Rule sets and decision tables
+|Conditions that emit proposals and cards, and tables with a hit policy (<<_decision_logic>>).
+
+|Outputs, actions and cards
+|Typed results with an action class, proposals built from a template by typed values, and card renderings (<<_outputs_actions_and_cards>>).
+
+|Terminology
+|Translatable term texts for every name, and versioned references to code systems, value sets and codes (<<_terminology>>).
+
+|Dependency manifest and authentication
+|The RM release, every archetype, template and imported module with its digest, and the module's own digest and signatures (<<_the_module_model>>, <<_serialisation>>).
+
+|Test suites
+|Cases with a pinned instant and zone, RM compositions as inputs, terminology answers and expected results (<<_test_suites>>).
+|===
+
+== Execution model
+
+The EL document describes an evaluator that evaluates expressions against a data context, which may be stated explicitly by a BMM model (EL, Overview, Execution Model). A decision module is that explicit context. At load, an engine turns a module into a type, here called its *module class*: each input, parameter, data requirement, definition, function, decision table and output becomes a feature of that class, and the class inherits the library class `DECISION_CONTEXT` (<<_the_decision_context>>). Every expression of the module is then an EL expression in the scope of the module class, type-checked against the BMM of the RM release the module names, together with BASE and the module class itself.
+
+One evaluation runs these steps, in this order:
+
+. *Admit the request.* The engine checks that the request names a loaded module by its complete identifier, a subject, an instant with an offset and an IANA time zone, and that every supplied input and parameter value is declared and of its type. A request that fails is refused before any data is read (<<_request_refusals>>). A required input that is neither supplied nor filled by its data requirement ends the evaluation with status `data_required`.
+. *Read the data.* For each data requirement the engine runs its compiled AQL for the subject, applies the window, the currency and the terminology filters, orders the remaining entries and applies the cardinality and the reduction. Entries left out are counted by reason.
+. *Test applicability.* Every applicability condition of the module must be `True`. If one is `False` or unknown, the evaluation ends with status `not_applicable`, and no output, proposal or card is produced.
+. *Evaluate.* The engine evaluates the outputs, the decision tables and the rule sets. Definitions are evaluated when first read, at most once per evaluation. Nothing is assigned: every value is a function of the inputs, the data, the parameters, the instant and the terminology answers.
+. *Collect.* The engine builds the evaluation result: the status, the input records, the exclusions, every rule and table outcome, the output values, the proposals and the cards.
+
+The evaluation is a pure function of the module, the request, the data the compiled queries return and the terminology answers. Two evaluations with the same five give the same result, byte for byte in the serialised form of <<_serialisation>>, apart from the result's own `uid`.
+
+== Design principles
+
+Each principle below is a decision of this draft with its ground.
+
+. *Typed before it runs.* Every expression is type-checked at load against BMM types. GDL2 had no types on its expression nodes and no published grammar (GDL2 §5.3.2, §6.1), so errors surfaced at evaluation or never. EL is typed by BMM (EL, Basics, Typing), so the RM data types and BASE foundation types are the type system with no new model.
+. *Functional evaluation.* A module assigns nothing. Outputs and definitions are expressions; rules only decide which proposals and cards are emitted. Ground: the GDL2 order-dependent assignment model needed four decisions the text left open (ties, passes, re-firing, what a condition reads) and its QRISK2 example (GDL2 §4.3.3) assigns one output thirty times to build a sum. The Decision Language already moved rules to functions in EL (DL, Rules Section). A functional model has no evaluation order to decide.
+. *Data needs are declared.* What a module reads, from which archetype, over which period, how fresh and how many, is in the artefact, compiled to AQL a reviewer can read. Ground: GDL2 data bindings stated none of this (GDL2 §5.2.2.4), so each engine invented it; FHIR declares `dataRequirement` on Library and PlanDefinition (FHIR R4 §14.11), CQL has a retrieve with filters (CQL Author's Guide, Retrieve), and the Decision Language has currency (DL, Tracked Variables).
+. *One meaning for time.* Every temporal operation has one exact definition (<<_temporal_semantics>>). Ground: the public GDL2 corpus computes age three ways that disagree near a birthday.
+. *Absence is not a value.* An absent datum is never replaced by a default, and an unknown result never satisfies a condition (<<_absent_and_unknown_values>>).
+. *The terminology server answers.* Membership, subsumption and equivalence are answered by a FHIR terminology server at the versions the module pins (<<_terminology>>).
+. *Automation is declared and bounded.* Every output and proposal carries an action class from a closed list, and the module states the highest automation it is written for. An engine can only lower that ceiling (<<_automation_ceiling_and_action_classes>>). Ground: Regulation (EU) 2017/745 (MDR) Annex VIII Rule 11 with MDCG 2019-11 rev.1, and Regulation (EU) 2016/679 (GDPR) Art 22.
+. *Explanation is data.* The evaluation result records every input by reference, every rule and table outcome with its reason, and every excluded entry (<<_the_evaluation_result>>). Ground: FHIR GuidanceResponse (R4 §14.12) and the Decision Language's requirement to return the reasoning chain (DL, Requirements, Caller Interaction).
+. *Tested in the artefact.* A module reaches `published` only with test suites that pass (<<_test_suites>>). No HL7 or OMG standard defines a test model for decision logic; this is FerroHEALTH's own design.
+
+== What this specification does not cover
+
+* *FHIR data.* A module reads openEHR data by archetype path over AQL. FHIR-facing decision support is the domain of FHIR Clinical Reasoning and CQL; the two meet through a mapping layer outside this specification.
+* *Auto-applied actions.* CDS Hooks `systemActions` apply changes with no person in the path. A module never declares one, and the CDS Hooks rendering of <<_card_rendering_to_cds_hooks>> never produces one.
+* *Plans.* Ordering work over time is the Task Planning specification's domain. A plan calls a module through `DECISION_CALL` (<<_task_planning_calls>>).
+* *Writing data.* An evaluation never commits to an EHR. A proposal is committed, if at all, by the caller under the rules of <<_automation_ceiling_and_action_classes>>.
+
+== Task Planning calls
+
+FerroHEALTH's Task Planning 2.0.0-draft defines how a plan calls a decision module. The boundary is agreed between the two drafts:
+
+* `DECISION_CALL` (a `SYSTEM_CALL`, defined in the Task Planning draft) names a module by `module: MODULE_ID`, binds the module's inputs with `input_map`, binds named outputs back to context variables with `output_map`, and may keep the evaluation result's `uid` in `result_variable`.
+* `CONTEXT_EXPRESSION` in the Task Planning draft may carry `library_ref: MODULE_ID` and `expression_name: String` in place of inline expression text. The name resolves to a definition of that module whose `visibility` is `public`, and the definition's type is the expression's type.
+* `EXTERNAL_VARIABLE.data_requirements` in the Task Planning draft is a list of this specification's `DATA_REQUIREMENT`, of which Task Planning reads `archetype_id`, `template_id`, `elements` and `currency`.
+* A plan in a released lifecycle state SHALL NOT name a module identifier that carries a version modifier, the same rule <<_identity_and_versions>> sets for imports.
+* An engine SHALL refuse at load a call whose `input_map` names an input the module does not declare, whose `output_map` names an output the module does not declare, whose mapped variable type does not conform to the declared type, or that leaves a required input unbound when no data requirement fills it.
