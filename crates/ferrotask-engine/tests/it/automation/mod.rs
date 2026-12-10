@@ -9,13 +9,13 @@
 mod approval;
 mod commit;
 mod dispatch;
-mod gdl2;
 mod load;
 mod proposal;
 mod run;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ferrotask_engine::artefact::{ContentHash, ProgramKey};
 use ferrotask_engine::automation::approval::{
     Art9Ground, Art22Ground, Author, BasisRequest, Confirmation, Grant, GrantRequest, approve,
 };
@@ -26,7 +26,6 @@ use ferrotask_engine::automation::load::{
 };
 use ferrotask_engine::automation::trigger::{Attendance, Trigger};
 use ferrotask_engine::decision::{Actor, ArtefactRef, Automation, AutomationClass, DecisionRecord};
-use ferrotask_engine::gdl2::program::{ContentHash, ProgramKey};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 

@@ -14,11 +14,11 @@
 
 use std::collections::BTreeMap;
 
+use crate::artefact::ProgramKey;
 use crate::automation::approval::Grant;
 use crate::automation::class::{A2bAction, Never};
 use crate::automation::trigger::{Firing, Trigger};
 use crate::decision::{AutomationClass, DecisionRecord, InputState};
-use crate::gdl2::program::ProgramKey;
 
 /// A grant as the store holds it, with its row id.
 #[derive(Debug, Clone, PartialEq, Eq)]

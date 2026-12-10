@@ -18,17 +18,12 @@ const NPU: &str = "urn:oid:1.2.208.176.2.1";
 const SCT: &str = "http://snomed.info/sct";
 const LOINC: &str = "http://loinc.org";
 
-/// The corpus guidelines, relative to this crate's manifest.
-const GUIDELINES: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../docs/specs/gdl-guideline-models/guidelines"
-);
+/// The term bindings of the `CKID_U25_EGFR.v0.1.0` guideline.
+const CKID: &str = r#"{"ontology":{"term_bindings":{"NPU":{"bindings":{"gt0052":{"codes":["NPU::NPU01796"]},"gt0053":{"codes":["NPU::NPU23745"]}}}}}}"#;
 
-/// The GDL2 examples of the CDS text, relative to this crate's manifest.
-const EXAMPLES: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../docs/specs/cds/docs/GDL2/examples"
-);
+/// The term bindings of the `QRISK2-2015_risk_calculation.v2` example that
+/// the cases reach, `gt3003` and `gt3005`.
+const QRISK2: &str = r#"{"ontology":{"term_bindings":{"READ2":{"bindings":{"gt3003":{"codes":["READ2::G5730"]},"gt3005":{"codes":["READ2::C10E"]}}},"ICD-10":{"bindings":{"gt3003":{"codes":["ICD-10::I48"]},"gt3005":{"codes":["ICD-10::E10"]}}},"ICD-10-UK":{"bindings":{"gt3003":{"codes":["ICD-10-UK::I48"]},"gt3005":{"codes":["ICD-10-UK::E10"]}}},"ICD-10-SE":{"bindings":{"gt3003":{"codes":["ICD-10-SE::I48"]},"gt3005":{"codes":["ICD-10-SE::E10"]}}},"CIE-10-CM-ES":{"bindings":{"gt3003":{"codes":["CIE-10-CM-ES::I48"]},"gt3005":{"codes":["CIE-10-CM-ES::E10"]}}},"SNOMED-CT":{"bindings":{"gt3003":{"codes":["SNOMED-CT::49436004"]},"gt3005":{"codes":["SNOMED-CT::46635009"]}}}}}}"#;
 
 #[derive(serde::Deserialize)]
 struct Guideline {
@@ -50,11 +45,10 @@ struct Codes {
     codes: Vec<String>,
 }
 
-/// Reads the term bindings of a guideline file in the corpus form, each
-/// code list with its JSON path.
-fn read_bindings(path: &str) -> TermBindings {
-    let guideline: Guideline =
-        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+/// Reads the term bindings of a guideline's JSON, each code list with its
+/// JSON path.
+fn read_bindings(json: &str) -> TermBindings {
+    let guideline: Guideline = serde_json::from_str(json).unwrap();
     let mut bindings = TermBindings::new();
     for (terminology_id, set) in guideline.ontology.term_bindings {
         for (gt, codes) in set.bindings {
@@ -99,7 +93,7 @@ async fn compiled(
 
 /// The `CKID_U25_EGFR.v0.1.0` analyte bindings with NPU configured.
 async fn ckid(port: &FixtureTerminology) -> CompiledBindings {
-    let bindings = read_bindings(&format!("{GUIDELINES}/CKID_U25_EGFR.v0.1.0.gdl2.json"));
+    let bindings = read_bindings(CKID);
     compiled(
         &bindings,
         &["gt0052", "gt0053"],
@@ -123,7 +117,7 @@ fn one_code(terminology_id: &str, gt: &str, code: &str) -> TermBindings {
 
 #[tokio::test]
 async fn an_unmapped_terminology_id_an_is_a_reaches_is_refused_at_load() {
-    let bindings = read_bindings(&format!("{GUIDELINES}/CKID_U25_EGFR.v0.1.0.gdl2.json"));
+    let bindings = read_bindings(CKID);
     let port = FixtureTerminology::new();
     let error = compile(
         &bindings,
@@ -150,7 +144,7 @@ async fn an_unmapped_terminology_id_an_is_a_reaches_is_refused_at_load() {
 
 #[tokio::test]
 async fn a_terminology_id_no_is_a_reaches_needs_no_mapping() {
-    let bindings = read_bindings(&format!("{GUIDELINES}/CKID_U25_EGFR.v0.1.0.gdl2.json"));
+    let bindings = read_bindings(CKID);
     let port = FixtureTerminology::new();
     let compiled = compiled(
         &bindings,
@@ -258,9 +252,7 @@ async fn a_code_of_no_form_is_refused_at_load() {
 
 #[tokio::test]
 async fn the_qrisk2_example_resolves_its_snomed_and_icd10_bindings_under_the_defaults() {
-    let bindings = read_bindings(&format!(
-        "{EXAMPLES}/QRISK2-2015_risk_calculation.v2.gdl2.json"
-    ));
+    let bindings = read_bindings(QRISK2);
     let port = FixtureTerminology::new();
     let error = compile(
         &bindings,
@@ -541,7 +533,7 @@ async fn a_value_in_another_terminology_is_unknown_with_no_call() {
 
 #[tokio::test]
 async fn translation_is_asked_only_when_the_deployment_turns_it_on() {
-    let bindings = read_bindings(&format!("{GUIDELINES}/CKID_U25_EGFR.v0.1.0.gdl2.json"));
+    let bindings = read_bindings(CKID);
     let port = FixtureTerminology::new().with_translation(LOINC, "2160-0", NPU, &["NPU01796"]);
     let compiled = compiled(&bindings, &["gt0052"], &npu_mapping(), true, &port).await;
     let answer = is_a(&compiled, "gt0052", coded("LOINC", "2160-0"), &port)

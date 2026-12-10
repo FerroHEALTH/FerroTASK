@@ -35,7 +35,7 @@ section 18.
 3. Pinned versions
 4. The models
 5. Expressions
-6. GDL2 evaluation
+6. Guideline evaluation
 7. Task Planning execution
 8. The execution store
 9. The CDR
@@ -77,7 +77,7 @@ flowchart LR
         HOOKS["CDS Hooks 2.0.1<br/>discovery, services, feedback"]
         CORE["Engine core, no I/O<br/>GDL2 evaluator, TP executor,<br/>automation policy"]
         LANG["openehr-lang<br/>EL parser; EL type checker<br/>and evaluator pending in FerroEHR"]
-        MODELS["openehr-proc, openehr-cds<br/>generated TP and GDL2 models<br/>pending in FerroEHR"]
+        MODELS["openehr-proc<br/>generated TP model<br/>pending in FerroEHR"]
         SCHED["Scheduler<br/>durable timers, change events"]
         PORT["CDR port<br/>reads, AQL, commits"]
         STORE[("Execution store<br/>PostgreSQL 18 or 19")]
@@ -124,148 +124,20 @@ fixtures with no server (section 9.1).
 | Decision Language (DL), PROC | PAUSED; execution model "TBD" | not implemented; decision logic goes to GDL2, section 5.3 |
 | TP Visual Modelling Language (TP-VML), PROC | PAUSED | read as iconography for the console's plan graph, no interchange format |
 | Expression Language (EL), LANG development | DEVELOPMENT | the language of TP conditions, parsed by the EL parser of the family's `openehr-lang` crate, section 5.1 |
-| GDL2, CDS Release 2.0.1 | STABLE | implemented in full, section 6; the expression grammar is our own, section 5.2 |
+| GDL2, CDS Release 2.0.1 | STABLE | not implemented: FerroHEALTH's CDS 3.0.0 draft replaces it (owner decision of 2026-12-10), section 6 |
 | ITS-REST 1.1.0 | EHR, Query, Definition, System STABLE | the CDR wire, through the published `openehr-its` client, section 9 |
 | HL7 CDS Hooks 2.0.1 | STU 2 Release 2 | the decision-time push to the EPD, section 11.2 |
 
-### 2.1 Task Planning is a retired text, implemented as released
+### 2.1 Task Planning: the 2.0.0 draft replaces Release-1.7.0
 
-The Task Planning text is not a live standard, and FerroTASK says so
-everywhere it names it. PROC Release-1.7.0 (2024-08-06, tag `Release-1.7.0` at
-`4b367a8f305169b4477beb2d037c6b63c75f19ab`) carries the status RETIRED on all
-five of its documents. The development line carries PAUSED. The openEHR
-change process defines it as: "the specification will not undergo further changes
-unless exceptional circumstances arise; specifications with this state are not
-recommended for new implementations, but may still be in use"
-(<https://specifications.openehr.org/governance/change_process>, lifecycle
-states). The normative content is unchanged since Release-1.6.0 (2021-06-11,
-TRIAL at the time). The 1.6.0, 1.7.0 and development texts differ only in the
-status line, the copyright years and the amendment record.
-
-**Decision:** FerroTASK implements the Release-1.7.0 text at `4b367a8`. Ground:
-it is the last released text, its normative content equals 1.6.0 and the
-development snapshot, and a release tag is a durable pin where a branch head
-is not. FerroTASK quotes its status as RETIRED and names the PAUSED development
-line beside it. The development snapshot `6e4559bc` was rejected as the pin
-because it is an unreleased branch with the same text.
-
-The text is published under CC BY-ND 3.0. Implementing it is permitted;
-publishing a modified copy of the text is not. FerroTASK vendors it verbatim
-(section 14). It records every correction it needs as an `errata` issue,
-an upstream report where the text is at fault (section 21). Where the text is wrong, a minimal patch
-is applied only to an unpublished build copy (section 14.1). The vendored
-copy is never edited and the patched text is never published.
-
-**Watched question: a licence change for Task Planning.** The member
-consultation of 2026-10-26 says "A protocol has been agreed between openEHR
-Foundation and openEHR International (Licensing Changes Policy)" for a
-licence change. That policy is not publicly published, and
-FerroTASK vendors no copy of it. The rest of this paragraph and the list
-below therefore rest on the copy the research pass read and on nothing
-vendored: a version 1.0, approved 2026-07-08, which applies to PAUSED
-specifications only. Task Planning is PAUSED, so it is in scope. GDL2 is STABLE, so it
-stays under CC BY-ND and the policy does not touch it. Once a durable copy
-is published, it is vendored and this summary is checked against it.
-
-Under the policy, the Specifications Editorial Committee recommends a licence
-to the CIC Board. The members get 30 days' notice in which to object or
-propose another licence. The Chair and the CEO review the replies, and the
-Foundation Board ratifies the outcome. The policy offers three outcomes:
-
-- **CC BY-SA:** anyone may fork the text, and openEHR can never take a fork
-  back under ND.
-- **CC BY or CC0:** anyone may fork the text, and openEHR may take a fork
-  back under ND.
-- **Ceasing publication:** openEHR stops publishing and transfers the IP,
-  possibly to a single main author, who may then publish it under any
-  licence.
-
-A copy already published under ND stays under ND. Only an explicit
-republication carries the new licence, and a republished version is no
-longer part of the openEHR community's work or focus. For Task Planning the
-Committee recommended CC0 and opened a member consultation on 2026-10-26
-(<https://discourse.openehr.org/t/community-consultation-task-planning-specification-licensing-change/17430>);
-it closed on 2026-11-25, and the closing post of 2026-11-30 says the CIC
-Board considers it at its December 2026 meeting. No outcome was published by
-2026-12-10: the topic holds no later post, and `openEHR/specifications-PROC`
-holds no tag after `Release-1.7.0` and no change of its `LICENSE` or of the
-documents' licence line. Issue #5 tracks the outcome.
-
-What this means for FerroTASK:
-
-1. FerroTASK pins PROC Release-1.7.0 under ND today, and that copy stays ND
-   whatever the outcome. If Task Planning is republished under a new
-   licence, FerroTASK's pin moves to the republished version, with a new
-   corpus pin and a new `PROVENANCE.md` (section 14).
-2. A republished Task Planning sits outside openEHR's development, so a
-   maintained line has to come from someone else: a third-party fork, or
-   FerroHEALTH itself.
-3. Ceasing publication in favour of a single author is a risk: the licence
-   of the text FerroTASK implements would then rest on that one person.
-4. **Decision:** FerroTASK takes no fork now. OC8 stays the owner's call and
-   is decided once the outcome is published. Until then FerroTASK's answer to
-   the text's silences, defects and ambiguities is the **FerroTASK
-   implementation profile**: the FerroTASK issues labelled `errata`
-   (section 14.1). They name every point where the PROC, GDL2 or EL text is
-   silent, wrong or ambiguous, and state with a citation exactly what
-   FerroTASK does there; the decision register (section 19) holds the rest
-   of FerroTASK's own design. No profile document is kept beside the
-   issues, so the record has one source (owner decision of 2026-12-09). The
-   profile is FerroTASK's text about the specifications and no modified
-   copy of theirs (CC BY-ND 3.0 allows no derivatives), and the upstream
-   reports of section 21 stay as filed.
-
-**Detecting a republication (decision, #43).** A republication can appear in
-three places, and a scheduled watcher reads all three (#371): a new tag on
-`openEHR/specifications-PROC`, of any name, since a republication need not be
-a `Release-X.Y.Z`; a changed licence statement in that repository's `LICENSE`
-or in the five rendered documents at the head of its default branch, read for
-the statements `scripts/vendor/proc.sh` checks at the pin; and a new post in
-the consultation topic, where the outcome and any announced republication or
-fork are posted. Each signal files one issue carrying the steps below. A
-quiet poll files nothing, and a poll that cannot read a source fails the run.
-FerroEHR's release watcher reads only `Release-X.Y.Z` tags of the same
-repository and files on FerroEHR's tracker, so it does not cover this. No
-specification governs the watcher: FerroTASK's own design.
-
-**Moving to a republished text (decision, #43).** OC8 comes first: the owner
-picks the line FerroTASK follows, and the pin stays at Release-1.7.0 until
-then. The move then takes these steps, in one pull request per repository:
-
-1. **The pin.** The PROC row of `docs/VERSIONS.md` names the republished
-   text by repository and commit, with its tag where it has one, and a new
-   tree digest. The corpus keeps its directory, `docs/specs/proc/`, so its
-   patches and every reader keep their paths. `scripts/vendor/proc.sh`
-   checks the republished licence and status statements in place of CC
-   BY-ND and RETIRED, and the regenerated `PROVENANCE.md` states them.
-   `scripts/checks/versions.sh` asks every corpus fetched from
-   `openEHR/specifications-*` for the CC BY-ND governing statement, so for
-   this corpus it takes the republished licence instead; a text published
-   outside `openEHR/` is not asked for the openEHR statements at all.
-2. **The patches.** `scripts/vendor/apply-patches.sh proc` runs over the
-   new text, and each patch takes one of three outcomes. One that applies at
-   its line stays. One that reverse-applies means the republished text
-   corrects the defect: the patch is deleted, its `errata` issue records the
-   pin that corrects it, and its upstream report closes. One that no longer
-   applies at its line is rebased: regenerated with zero context at the new
-   lines, under the same name and `Issue:` header, with the same correction.
-   A rebase never changes what a patch corrects; where the republished text
-   changes the defective passage another way, the point is decided again on
-   its `errata` issue.
-3. **FerroEHR.** FerroEHR vendors the same PROC text and applies the same
-   patch files for its class-table test (section 4.1), so its pin and its
-   copies of the patches move in a FerroEHR issue filed beside FerroTASK's.
-   FerroTASK's model diff test runs over its new patched tree against the
-   published `openehr-proc`. If the class tables changed, the BMM and
-   `openehr-proc` move first and FerroTASK takes the release.
-4. **The record.** The status FerroTASK quotes changes from RETIRED to the
-   republished text's own status, in sections 2, 2.1 and 3, the README and
-   the corpus row of section 14.
-5. **The licence consequences.** Under CC BY or CC0 the bar on sharing an
-   adaptation falls away, so the owner revisits the patch format of owner
-   decision 12 and the residual risk paragraph of section 14.1 goes or
-   changes with it. Under CC BY-SA the patched text may be shared only under
-   CC BY-SA.
+PROC Release-1.7.0 carries the status RETIRED on all five of its documents,
+and its development line carries PAUSED. By the owner decision of
+2026-12-10 FerroTASK never implements it and keeps no compatibility with
+it: FerroHEALTH writes its own Task Planning 2.0.0 draft
+(`docs/drafts/proc/`), which FerroTASK implements. The store's instance and
+history records keep the generated `openehr-proc` `v1_7` types until they
+move to the draft model (#64, #55), and the vendored Release-1.7.0 text
+and its patches are removed (#471).
 
 ### 2.2 The two specification licences
 
@@ -351,23 +223,12 @@ classes). They live in FerroEHR under `tools/openehr-codegen/authored/bmm/`
 naming rule, `openehr-proc` (module `v1_7`) and `openehr-cds` (module
 `v2_0`). They come with the generated-file banner, the drift check in CI,
 byte-determinism and the family's codegen rules. Both are on crates.io (0.10.0
-on 2026-12-10), and FerroTASK depends on both from there, like the other
-`openehr-*` crates. It hand-writes only what the specifications do not
+on 2026-12-10). FerroTASK depends on `openehr-proc` from there, like the
+other `openehr-*` crates, until its records move to the Task Planning 2.0.0
+draft model; it takes no `openehr-cds` (#471). It hand-writes only what the specifications do not
 define: the materialised runtime model, the engine and the store. If
 openEHR publishes an official PROC or CDS BMM, it replaces FerroHEALTH's
 schema.
-
-**The diff test.** FerroTASK's own test reads the class tables of its
-patched specification tree (section 14.1; TP §5 to §6 and §10, GDL2 §5) and
-compares
-every class name, attribute name, multiplicity and type with the BMM and the
-generated model. Every class and attribute in the tables must be in the
-BMM, and every difference must be declared in the test as an exception
-citing its `errata` issue. A misspelling is no such difference: its patch corrects the
-table, and the BMM carries the corrected name only (section 14.1). An
-exception that no longer matches a real difference fails the test too. A specification update means
-updating the BMM, then regenerating. No specification governs the test: our
-own design.
 
 **The materialised model is ours.** TP §9.1 says the materialised model
 "should not be considered either normative or complete", and §5 that it is
@@ -387,39 +248,6 @@ owning repository (the family's shared-crate rule).
 
 ### 4.3 The serialised forms FerroTASK reads
 
-- **GDL2:** JSON, the form of every file in the corpus and in the
-  specification's own example directory, read by `ferrotask-gdl2` (#44).
-  GDL2 §4.3.1 also admits ODIN, which FerroTASK reads with `openehr-lang`'s
-  ODIN reader (`v1_1::odin`) onto the same GDL2 model (#325), so one
-  validation serves both (Q4, settled). The specification's ODIN examples
-  and snippets are patched to that model's structure (#323), so ODIN and
-  JSON are two serialisations of one model.
-- **The published GDL2 JSON is the form of the patched tables.** The
-  published class tables contradicted the text's own JSON examples, which
-  every one of the 1170 corpus guideline files follows. #323 patches the
-  tables to that form: a `language` object holding `original_language`; a
-  `description` of GDL2's own `GDL2_RESOURCE_DESCRIPTION` and
-  `GDL2_RESOURCE_DESCRIPTION_ITEM`, with no other `AUTHORED_RESOURCE`
-  member; `term_definitions` per language as `{id, terms}`, whose terms carry
-  `id`, `text` and an optional `description`; `term_bindings` per
-  terminology as `{id, bindings}` of `{id, codes, termText, uri}`; no
-  `is_differential`, `original_language` or `concept_code` in the
-  terminology, since the guideline's `language` and `concept` hold them; and
-  the optional `id`, `data_type`, `allowed_values`, `units` and rule
-  `description` members. Every `id` that repeats its map key must equal it,
-  and an empty `term_bindings` is an empty map. The guideline's terminology
-  member is `ontology` (#230).
-- **The reader reads that form directly.** Expressions are strings and
-  nothing carries a `_type`, so the canonical JSON codec `openehr-cds`
-  generates does not read a GDL2 file; `ferrotask-gdl2` reads the form
-  itself and parses each expression (5.2) (#44). Corpus files that break
-  the patched form are corrected by corpus patches under their own `errata`
-  issues (14.1): a term without text (#327), a data binding without type
-  (#328), a description nested in `language` (#329), an `id` unequal to its
-  key (#330), and the non-GDL2 `termId` and `terminology` (#331). The
-  corpus runner reads the corrected copies, and the reader refuses each
-  uncorrected form, which its negative tests show on the unpatched files.
-  FerroTASK's own design.
 - **Task Planning definitions:** no specification defines a serialisation for
   TP instances: TP §4.5 places definitions in archetypes and templates of the
   definition classes, and no ITS-JSON schema covers them. FerroTASK reads a
@@ -441,18 +269,12 @@ owning repository (the family's shared-crate rule).
   loaded template is checked for conformance with that OPT2 before it
   becomes an artefact (section 7.2), and one naming a template the library
   lacks is refused. FerroTASK writes no ADL parser, validator, flattener,
-  class table or instance checker: `openehr-adl` 0.9.0 parses and flattens
-  all 25 vendored TP artefacts of `adl-archetypes` and compiles their five
-  templates to OPT2, and three FerroEHR issues carry the rest (section
-  24.5). The conformance runner holds each of the 25 verdicts: the four
-  validity artefacts against their `regression` marker, and the eight
-  examples that use pre-1.7.0 attribute names refused with VCARM (upstream
-  report #376). FerroTASK's own example archetypes and templates are CC
+  class table or instance checker, and three FerroEHR issues carry the
+  rest (section 24.5). FerroTASK's own example archetypes and templates are CC
   BY-SA 4.0 (section 14).
 - **Unknown members are refused.** A member the model does not define is a
   load error with its JSON path, in both formats, under the strictness rule
-  of `.claude/rules/spec-adherence.md`, with no exception: the corpus
-  constructs of section 6.7 are members of the patched text.
+  of `.claude/rules/spec-adherence.md`, with no exception.
 
 ## 5. Expressions
 
@@ -549,103 +371,12 @@ environment, and an expression that does not type-check refuses the
 artefact. FerroTASK never runs an expression it has not type-checked. The
 type environment is FerroTASK's own design.
 
-### 5.2 GDL2 expressions: a grammar of our own
+### 5.2 Guideline expressions
 
-The published GDL2 §6.1 says the expression grammar "is implemented using
-javaCC specifications" and links
-`https://github.com/gdl-lang/gdl2/blob/master/src/main/javacc/expressions.jj`,
-which answers 404: the repository does not exist (upstream report 9). The CDS
-component page offers the GDL1-era `expression.jj`, which has no `log1p` and
-none of the GDL2 function token set (upstream report 11). `openEHR/gdl-tools`
-carries a newer `expression.jj` that adds `fired`, which #134 adds to
-GDL2's `OPERATOR_KIND` by patch, and `log1p`, but it lacks `sin`, `cos`,
-`count` and `sum` of `FUNCTION_KIND`, so it is no GDL2 grammar either. No
-normative GDL2 grammar exists, and the patched text says so: #107 makes §6.1
-read "No grammar file for these expressions is published", and #109 makes
-the component page describe its file as "JavaCC rules for GDL 1; no grammar
-file for the GDL2 expressions is published".
-
-**Decision:** FerroTASK's GDL2 expression grammar is its own, written from the
-GDL2 text. It takes:
-
-- the operator set of `OPERATOR_KIND` (§5.3.2.5) as patched, `FIRED`
-  included, written `fired($gtNNNN)`, whose operand is a `VARIABLE`
-  holding a rule's gt-code (6.7); `!fired($gtNNNN)` is `NOT` applied to it;
-  and `FOR_ALL` written `∀(...)` only, the one form §5.3.2.5 gives it
-  ('∀'). The GDL1 JavaCC spelling `for_all(...)` is refused at load as an
-  unknown operator, and no corpus guideline writes either form (6.6);
-- `UNARY_MINUS` (#335), a prefix `-` that binds as `!` does, the negation
-  of a numeric or quantity operand, so `(-1)` and `(-1),1` read as
-  parenthesised negations; a negative ordinal (`-2|local::at0006|50 to
-  59|`) is the ordinal constant's signed value;
-- the function set of `FUNCTION_KIND` (§5.3.2.7), with `max` and `min`
-  taking one argument: a second is refused (#336);
-- the constant classes of §5.3.2 as patched: String, Integer, Real (#123,
-  below, and the reserved word `e` for Euler's number, #335), Boolean,
-  DateTime, Date (`DATE_CONSTANT`, `(YYYY-MM-DD)`, #335, which compares
-  with a `DV_DATE` and is refused against a `DV_DATE_TIME` at compile),
-  CodePhrase, CodedText, Ordinal and Quantity,
-  and the literal `null`, a `NULL_CONSTANT` (#321) that is an operand of
-  `==` and `!=` only: `x == null` is true when `x` is known absent, false
-  when it is present, and unknown only when `x` is unknown (6.3), and
-  `!= null` is its negation;
-- variable references `$gtNNNN`, with an optional `|label|` held in
-  `VARIABLE.name` and never read by evaluation, and an optional attribute
-  after a dot held in `VARIABLE.attribute` (#321), and `$currentDateTime`,
-  a `VARIABLE` whose value is a `DV_DATE_TIME`. The attribute is one name
-  of the table `321-variable-attribute-path.patch` adds to VARIABLE, each
-  with the RM types it admits and the value it reads or sets: `magnitude`
-  (`DV_QUANTITY`, `DV_COUNT`), `unit` (`DV_QUANTITY.units`), `precision`,
-  `numerator`, `denominator`, `value`, `term` (the coded text, or the
-  ordinal's symbol text), `code` and `terminology_id` (of the defining
-  code), `year`, `month` and `day` (of a date or date-time) and
-  `null_flavor` (of the `ELEMENT`). Each attribute has one name: the
-  spelling the GDL2 text writes (§4.3.3 writes `.unit`), and otherwise the
-  corpus majority. The minority spellings are refused at load as unknown
-  attributes, with their corpus counts on #321: `units` (43), `count` (36,
-  where `magnitude` names a `DV_COUNT` 775 times), `label` (2, which `term`
-  names), and the test-resource forms `sum` (3) and `create(...)` (3);
-- in a data binding's `predicates`, an archetype path as an operand
-  (`/data[at0001]/items[at0002.1] is_a local::gt0105`, the GDL2 §2.3
-  example) and `max(path)` and `min(path)` (6.4). The published §5.2.2.4
-  limits predicates to gt-codes of variables, which its own §2.3 example
-  contradicts (errata issue #45). `45-data-binding-predicates-paths.patch`
-  corrects `DATA_BINDING.predicates`: a predicate "may take as an operand
-  an archetype path within the bound archetype", and `max(path)` and
-  `min(path)` "keep the entry with the greatest or the least value at the
-  path". The path operand is a `VARIABLE` whose `path` holds the archetype
-  path and whose `code` is the binding's gt-code (#321); a path anywhere
-  else is refused at load.
-
-**Real literals.** The published GDL2 §5.3.2 defines no real constant: its
-constant classes are the other eight above, and `INTEGER_CONSTANT.value` is
-an `Integer`. Its own §4.3.3 examples write `/ 10.0` and
-`* 0.2119377108760385200000000`, and 257 of the 1151 corpus guideline files
-(6.2.1) write a decimal literal outside a string, a label, a code and a
-quantity constant (errata issue #123). `123-real-constant.patch` adds
-`REAL_CONSTANT` to §5.3.2: "Constant of type Real, written as a decimal
-literal: one or more digits, a point, one or more digits, and an optional
-exponent of `E` or `e`, an optional sign and one or more digits". Its
-`name` "is the literal as written", and its `value` is "the decimal number
-the literal writes, rounded once to the nearest Real, ties to even".
-FerroTASK reads `Real` as IEEE 754 binary64, the number type of 6.6, so the
-compiler converts the exact decimal once to the nearest binary64 value and
-no literal is rounded twice. Two of the 257 write the exponent form:
-`2.72399E-4` in `Progesterone_to_Estrogen_Ratio.v1` and `1.0E-6` in
-`Urinary_Protein_Excretion_Estimation.v1`. FerroHEALTH's GDL2 BMM schema
-(4.1) carries the class from the patched table.
-
-The corpus at `f11cfd53` is the evidence
-for the concrete syntax the text leaves open (literal spelling, precedence,
-whitespace). The grammar is written down in the crate's documentation as an
-EBNF, labelled "no specification governs this: FerroTASK's own design", and is
-recorded with report 9 and its `errata` issues, #107 and #109. The two JavaCC files are read
-as prior art only.
-
-Operator precedence and associativity follow the order the GDL1 JavaCC
-grammar encodes where GDL2 keeps the operator. Every GDL2 artefact in the
-corpus was written against an engine that derived from it. A difference
-between that order and an artefact's evident intent is recorded per case.
+The expression grammar of guidelines is defined by FerroHEALTH's CDS 3.0.0
+draft (`docs/drafts/cds/master04-expressions.adoc`), which FerroTASK reads
+once its reader lands. FerroTASK reads no GDL2 2.0.1 guideline (owner
+decision of 2026-12-10).
 
 ### 5.3 The Decision Language is not implemented
 
@@ -815,157 +546,26 @@ client is the family's `ferrobridge-term` crate, which carries
 (`Client::validate_code`), `ValueSet/$expand` with `count`
 (`Client::expand`), `$lookup` and `$translate` (Q5, settled).
 
-## 6. GDL2 evaluation
+## 6. Guideline evaluation
 
-GDL2 defines the model, the places expressions occur (§4.3.1), that
-pre-conditions gate the whole guideline (§4.3.2), that the assertions of a
-`when` combine with AND (§4.3.3), local variables (§4.3.5) and output
-templates (§4.4). It also governs four points this section builds on:
-
-- **Rule order.** `RULE.priority` "Indicates the evaluation order of Rules
-  within a Guideline. Rules with a higher priority value are executed first"
-  (§5.2.2.3), and §2 repeats it ("Higher priorities are executed earlier").
-- **What a rule reads and writes**, as patched (#138, #231). "The when
-  assertions may mention 'input' type variables, environment variables,
-  and 'output' type and local variables that a default_actions assignment
-  or a rule executed earlier in priority order assigns" (§5.2.2.3). Each
-  `then` action "is a STATEMENT, either an ASSIGNMENT or a USE_TEMPLATE";
-  an assignment "assigns an 'output' type variable or a local variable",
-  and "an 'input' type variable is never assigned".
-- **Chaining.** "It shall be possible to chain the execution of several
-  guidelines" (§3.5), and when a guideline does not apply, "execution will
-  pass to other guidelines or terminate" (§4.3.2).
-- **The functions.** `FUNCTION_KIND` defines `abs`, `ceil`, `floor` and
-  `round` (§5.3.2.7), and `OPERATOR_KIND` defines `FOR_ALL` (§5.3.2.5).
-
-It does not define ties between equal priorities, re-firing, conflict
-resolution, null semantics or the treatment of missing and repeated values.
-In the prior art the two Cambio engines disagree: one is a Drools
-production system with salience and `no-loop`, the other a single
-sequential pass with no tie-break. Each subsection below says which of its choices the text
-governs and labels the rest "no specification governs this: FerroTASK's own
-design". The choices are made for determinism and traceability and checked
-against the corpus (section 14), where a disagreement is adjudicated against
-the GDL2 text and never matched silently.
+Guideline evaluation follows FerroHEALTH's CDS 3.0.0 draft
+(`docs/drafts/cds/`), whose reader and evaluator land together. FerroTASK
+evaluates no GDL2 2.0.1 guideline (owner decision of 2026-12-10). The
+choices below that no specification governs, absent and repeated values,
+numbers and time, and compile at load, hold for every artefact the engine
+evaluates.
 
 ### 6.1 One evaluation
 
-One evaluation runs one compiled guideline (or one declared guideline set,
-6.5) for one subject at one instant. Its inputs are the compiled program,
-the subject's EHR id, the evaluation instant passed in by the caller, and a
-data port. Its output is a value: the outputs, and the decision record of
-section 8.4. The core reads no clock and does no I/O of its own.
-
-The steps, in order:
-
-1. **Bind the inputs.** For each `INPUT` data binding, read through the port
-   the entries of its `model_id` (within `template_id` when given), apply
-   its `predicates` (an `is_a` one per entry after the read, 5.4), and
-   bind each element gt-code to the values found.
-   Only the paths the guideline binds are read (GDPR Art 25).
-2. **Evaluate `pre_conditions`.** Every assertion must be true. If one is
-   false or unknown (6.3), the guideline "is considered by the execution
-   engine as not applying" (GDL2 §4.3.2): the evaluation ends with no output
-   and a record that says which pre-condition held it.
-3. **Run `default_actions`** in declaration order.
-4. **Run the rules** (6.2).
-5. **Collect the outputs**: the `OUTPUT` bindings' element values and the
-   renderings the `USE_TEMPLATE` statements made (6.2, GDL2 §4.4), in the
-   order they were made.
+The CDS 3.0.0 draft governs this (`docs/drafts/cds/`).
 
 ### 6.2 Rule order: one pass by priority
 
-Rules run ordered by `priority` descending, the higher number first, as GDL2
-§5.2.2.3 requires ("Rules with a higher priority value are executed
-first"). Three choices inside that order are FerroTASK's own design, since the text
-does not make them (the ties, the single pass and no re-firing); the
-statements a `then` holds come from the patched text:
-
-- **Ties** between equal priorities are broken by the rule's gt-code in
-  ascending numeric order. This replaces the reference interpreter's
-  hash-map order, the exact defect the prior art names.
-- **One pass.** Each rule is evaluated once against the state the rules
-  before it left. When its `when` holds, its `then` statements run in
-  declaration order. A rule with no `when` fires: `RULE.when` is 0..1, and
-  the GDL2 §2.3 rule `gt0026` has none and must run to set its total
-  (errata issue #48). A single pass is the GDL2 interpreter's model
-  and makes the trace a list a reader can follow.
-- **`use_template` in `then`.** The published §4.3.3 and §4.4 place
-  `use_template($gtNNNN)` in a `then`, while the published `RULE.then` is a
-  list of `ASSIGNMENT` and `STATEMENT` has no subtype that could hold it
-  (errata issue #231). `231-rule-then-statements.patch` retypes `RULE.then`
-  as a list of `STATEMENT`, "either an `ASSIGNMENT` or a `USE_TEMPLATE`,
-  and the actions execute in the order given", widens §4.4 to name the
-  statement, and adds the `USE_TEMPLATE` class to §5.3.2, so `RULE.then`,
-  §4.3.3 ("then Statement(s)") and §4.4 agree. `USE_TEMPLATE` has
-  `template_id`, "a key of `GUIDELINE_DEFINITION.templates`", and optional
-  template-local `assignments`, and is written `use_template($gtNNNN)` or
-  `use_template($gtNNNN($gtA=expr;$gtB=expr))`, the form the bjornna/gdl2
-  test resources use; FerroTASK reads and writes both. "Each execution of
-  the statement renders the template once, when it executes": its
-  template-local assignments are evaluated in order, every `{}` mention
-  takes the current value of its variable, and a template-local variable
-  holds its value "only within the rendering this execution makes". The
-  renderings join the output in the order they were made, so the two
-  statements of `use_template_with_quantity_twice_set_value_test.v0.1` give
-  two renderings. The target and the assignments are checked at load
-  (6.8).
-- **No re-firing.** A rule never fires twice in the same evaluation, and a
-  later assignment never re-evaluates an earlier rule. An assignment to the
-  same variable twice keeps the last value; both are in the trace.
+The CDS 3.0.0 draft governs this (`docs/drafts/cds/`).
 
 ### 6.2.1 What a rule may read and assign
 
-GDL2 §5.2.2.3, §4.3.5 and the `RULE` description disagree on what a `when`
-may read (upstream report 18). #138 patches §5.2.2.3 and the `RULE`
-description to one sequential reading that agrees with §4.3.5: a `when`
-may mention an `INPUT`-bound variable, `$currentDateTime` (the environment
-variable the description admits) and an `OUTPUT`-bound or internal variable
-that a `default_actions` assignment or a rule earlier in the order of 6.2
-assigns, and it reads the value the last of those assignments set. The
-gdl-lang/gdl2 interpreter evaluates a guideline this way, in one
-priority-ordered pass. gdl-tools runs a Drools agenda, which can activate a
-rule again after a later assignment; the patched text does not admit that.
-The corpus is written in the sequential reading, as the counts below show.
-
-The corpus at `f11cfd534d6fb4bd5def85b0c96d6ed17a5defe0` holds 1151
-guideline files, counted in the git tree at the pin: 1148 `*.gdl2.json`
-files and three other guideline JSON files, with the one `*.test.json` left
-out. Two pairs of names differ only by case
-(`BSA_Dubois_calculation.v0.0.1.gdl2.json` and
-`Rule_of_Nines.v0.0.1.gdl2.json`), and each pair is the same blob, so a
-checkout on a case-insensitive file system shows 1149. Every corpus count
-in this record is over the 1151 files, each blob of a case pair counted. A
-mention is a `$gtNNNN` in an expression, outside a `|label|` and outside
-the argument of `fired()`, which names a rule. Of the 1151, 1149 carry a
-definition, and 725 have a `when` that mentions a non-input variable: 711
-an `OUTPUT`-bound one and 26 an internal one, with some guidelines doing
-both.
-
-Two shapes stay refused at load, each with a typed diagnostic that names
-the rule, the statement, the variable and its JSON path:
-
-- **`WhenReadsUnassigned`:** a `when` mention of an `OUTPUT`-bound or
-  internal variable that no `default_actions` assignment and no earlier
-  rule assigns. It could only ever read absent, and the patched text admits
-  only a variable an earlier assignment sets. Thirty-one corpus guidelines
-  fall in this case.
-- **`ThenAssignsInput`:** a `then` or `default_actions` statement that
-  assigns an `INPUT`-bound variable. The patched `RULE.then` admits an
-  output or a local variable and says an input variable is never assigned,
-  so the value read from the CDR is the value every statement reads, and
-  the check of section 10.3 that every bound input was read present runs
-  on it. Seventeen corpus guidelines assign one, for example
-  `$gt0004|Interdialytic period|.magnitude = $gt0004|Interdialytic
-  period|.magnitude / 60` in `Residual_Renal_Function_RRF_Calculation.v0.0.2`.
-
-An assignment in a `then` or in `default_actions` assigns an
-`OUTPUT`-bound variable or an internal variable, so a calculation can keep
-an intermediate value. A `then` expression may read input, output and
-internal variables, including what earlier assignments set (the §4.3.3
-QRISK2 example accumulates its output that way). Within one guideline a
-rule's output feeds a later rule's condition this way; across guidelines,
-chaining as GDL2 §3.5 requires runs in topological order (6.5).
+The CDS 3.0.0 draft governs this (`docs/drafts/cds/`).
 
 ### 6.3 Absent values and three-valued assertions
 
@@ -1044,23 +644,7 @@ FerroTASK's own design where GDL2 is silent.
 
 ### 6.5 Chaining across guidelines
 
-GDL2 requires chaining: "It shall be possible to chain the execution of
-several guidelines in order to support complex decision making process"
-(§3.5), and when a guideline's pre-conditions fail, "execution will pass to
-other guidelines or terminate" (§4.3.2). It names no mechanism, so the
-mechanism below is FerroTASK's own design. Inside one guideline a later rule
-reads an earlier rule's assignment (6.2.1); chaining carries one
-guideline's result to another guideline's condition.
-
-FerroTASK runs a **guideline set**, a deployment record that names its
-members: each member's `OUTPUT` elements may feed another member's `INPUT`
-elements of the same archetype and path. The order is the topological order
-of those output-to-input edges, ties broken by guideline id; a cycle refuses
-the set at deployment. A member whose pre-conditions fail produces no output
-and the set moves on to the next member, as §4.3.2 says. Inside a set, an
-output is passed in memory; it is not committed to the CDR to be read back. A
-guideline outside a set never sees another's outputs. This replaces the
-reference interpreter's list order with no dependency analysis.
+The CDS 3.0.0 draft governs this (`docs/drafts/cds/`).
 
 ### 6.6 Numbers, time and determinism
 
@@ -1131,63 +715,9 @@ as a `jiff` timestamp with its offset; the core has no other source of time.
 Same program, same inputs, same instant: same outputs and same trace, byte
 for byte.
 
-### 6.7 Corpus constructs adopted by patch
+### 6.7 Constructs beyond the text
 
-The corpus uses constructs the GDL2 text lacks or names differently. Each
-is adopted into the text by a patch under its own `errata` issue (section
-14.1), and FerroTASK reads and writes it like any other member of the
-patched text:
-
-- **`FIRED`** (#134). The patch adds `FIRED` to `OPERATOR_KIND`
-  (§5.3.2.5), written `fired($gtNNNN)`. "Its operand is a `VARIABLE` whose
-  code is the gt-code of a rule of the same guideline. It is `True` if and
-  only if that rule fired earlier in the same execution of the guideline,
-  and `False` otherwise, so a reference to the rule itself or to a rule
-  that executes later is `False`." Earlier means earlier in the order of
-  6.2. `!fired($gtNNNN)` is `NOT` applied to it, so `!fired` of the rule
-  itself or of a later rule is true. An operand that names no rule of the
-  guideline is refused at load, since the patched text requires a rule.
-  The gdl-lang/gdl2 interpreter evaluates it this way, checking the set of
-  rules fired so far in its priority-ordered pass. gdl-tools matches a
-  `FiredRuleReference` fact its converter inserts when a rule fires, and in
-  its Drools agenda a fact a lower-salience rule inserts can still activate
-  a higher-salience rule, so there a reference to a later rule can be true;
-  FerroTASK follows the patched text. It appears in 120 of the 1151 corpus
-  guideline files and in 7 of the 25 guideline files of the bjornna/gdl2
-  test resources. Five of them reference the rule itself or a later rule,
-  and each loads and evaluates by the patched text: the `!fired` guard on
-  the rule itself (the Drools no-loop idiom) in `RAADS-14.v1` (4 rules),
-  `IES-R.v1` (9) and `Pediatrics_Sirs2.v1` (2), and in the test resource
-  `Stroke_prevention_dashboard_case.v1` (2), and the 15 references to later
-  rules in `tPA_Contraindications_for_Ischemic_Stroke_guideline.v0`, most
-  of them the tautology `fired(x)||!fired(x)`.
-- **The `gdl_version 2.1` members** (#135). Six top-level members the
-  GUIDELINE table lacks appear in the corpus: `uuid` (110 files), `date`
-  and `tags` (90 each), `keywords`, `translatedKeywords` and
-  `translatedDescriptions` (45 each). Every file that carries one declares
-  `gdl_version` `2.1` (264 of the 1151 do), except
-  `rome_iv_diagnostic_criteria_for_child_cyclic_vomiting_syndrome.v0.1.0`,
-  which declares `2.0` and carries `date` and `tags`. The patch adds all
-  six to GUIDELINE as optional members under those names, with the classes
-  `TRANSLATED_KEYWORDS` (`language`, `values`) and `TRANSLATED_DESCRIPTION`
-  (`language`, `value`) for the two translated lists. `uuid` "is a `String`
-  with no constraint on its form, so the empty string is a value": 13 of
-  the 110 `uuid` values are empty, and FerroTASK reads them as values like
-  any other. `gdl_version` is the plain `String` the table defines
-  and gates nothing: a guideline declaring `0.1` (16 test files), `2.0` or
-  `2.1` reads by the same rules, and every member is read in every version.
-- **The sequential `when`** (#138), described in 6.2.1.
-- **`ontology`** (#230). The GUIDELINE table, the §2.3 and §4 examples and
-  their prose say `terminology`; the release's own example files, every
-  corpus file and both Cambio models say `ontology`. The patch makes
-  `ontology` the one name, and a top-level `terminology` is refused as an
-  unknown member.
-
-A misspelt or misnamed attribute is corrected the same way. The §5.2.2.4
-table names the data binding's element map `bindings` while every example
-and every corpus file writes `elements`, upstream report 10; #108 patches
-the table, so `elements` is the one name, and a data binding carrying
-`bindings` is refused at load as an unknown member (4.3, #124).
+The CDS 3.0.0 draft governs this (`docs/drafts/cds/`).
 
 ### 6.8 Compile at load
 
@@ -4783,11 +4313,8 @@ closed).** The industry standard applies:
 
 - Third-party archetypes and templates keep their upstream licence
   verbatim. openEHR CKM content is CC BY-SA 3.0. An artefact's own
-  `description.licence` item is its upstream licence: the 25 Task Planning
-  artefacts of `openEHR/adl-archetypes` each state CC BY 4.0 there, though
-  the repository states none, so they are vendored under CC BY 4.0 with
-  each file's copyright and original author in the provenance (#374), and
-  the script takes only files that carry the statement.
+  `description.licence` item is its upstream licence, and a vendor script
+  takes only files that carry the statement.
 - Content with no stated licence is never committed. Its vendor script
   fetches it at build time into an ignored directory and writes its
   provenance beside it there.
@@ -4795,40 +4322,11 @@ closed).** The industry standard applies:
   are CC BY-SA 4.0.
 - The code stays BUSL-1.1.
 
-`openEHR/TP-examples` states CC BY-SA 3.0 in its `LICENSE` at the pin, so it
-is vendored with that licence kept verbatim.
-
 | Corpus | Pin | Licence | Use |
 |---|---|---|---|
-| `openEHR/gdl-guideline-models` | `f11cfd534d6fb4bd5def85b0c96d6ed17a5defe0` | Apache-2.0; README: "demonstration purposes only and should NOT be used to make medical decisions" | the main GDL2 corpus: 1151 guideline files in the git tree (1149 on a case-insensitive checkout, section 6.2.1), 694 `*.test.yml`, 88 fixture files (89 files under `fixtures/` with its `.gitkeep`), archetypes and OPTs |
-| `bjornna/gdl2` test resources (the preserved Cambio GDL2 interpreter) | `139ce841b15cd9547737dc203ded3d2cf50cea2f` | Apache-2.0 | 29 language-feature cases |
-| `openEHR/specifications-CDS`, `docs/GDL2/` | `99f5bb102e31d5ec76f041c9cac7930e21232d84` | CC BY-ND 3.0 (documents), CC BY-SA 3.0 (repository) | the GDL2 text oracle and its four examples |
-| `openEHR/specifications-PROC`, `docs/` | `4b367a8f305169b4477beb2d037c6b63c75f19ab` | CC BY-ND 3.0 (documents), CC BY-SA 3.0 (repository) | the TP text oracle, the class tables for the diff test, the process examples |
 | `openEHR/specifications-LANG` | `46406fe57c606aba7c0c7a9fd60a31bc7749c175` | CC BY-ND 3.0 (documents), CC BY-SA 3.0 (repository) | the EL text |
 | `openEHR/openEHR-antlr4`, `reader_common/src/main/antlr/` | `767ce2137eef5fbf4e74251280244a831c2c874c`, the commit `openehr-lang` 0.10.0 parses (section 3) | Apache-2.0 | not vendored by FerroTASK: the grammar lives in `openehr-lang`, which vendors it, and FerroTASK records only the pin, which moves with `openehr-lang` |
 | `openEHR/specifications-ITS-REST` | `24058992d5fa96e8dfbd855d9c133f328387fc09` | CC BY-ND 3.0 (documents' `info.license`), Apache-2.0 (repository `LICENSE`) | the CDR wire, as FerroBRIDGE vendors it |
-| `openEHR/adl-archetypes`, `Example/openEHR/task_planning/` and `ADL2-reference/validity/templates/openehr-TASK_PLANNING-*` | `093c77ea003742b9540e3dd377d615e2b26f2996` | CC BY 4.0, stated in each artefact's own `description.licence` item; none stated in the repository; kept verbatim with each file's attribution | vendored at `docs/specs/adl-archetypes/` (#374): the conformance corpus of the ADL2 TP definition library (section 4.3, #375) |
-| `openEHR/TP-examples` | `74a458e8573ced3301a02a7a9e939697994ddd9b` | CC BY-SA 3.0 (its `LICENSE` at the pin), kept verbatim | scenario input; its JSON does not conform to the TP model (upstream report 13), so #111 patches the four task plans to the patched model; FerroTASK writes its own TP cases from these scenarios, and the vendored files stay unedited |
-
-The corpus `PROVENANCE.md` counts 1151 guideline files in the git tree at
-the pin and 1149 vendored, the count a case-insensitive file system
-leaves. The counts of this record are those of section 6.2.1, over the
-1151.
-
-The GDL2 files of the corpus and of the specification's example directory
-are not the class model's canonical JSON: they write expressions as
-strings and carry no `_type`. FerroTASK
-reads them through its own mapping onto `openehr-cds`'s generated types
-(section 4.3), never through the generated codec.
-
-**The corpus runner's terminology mapping.** Ten corpus guidelines bind
-NPU, which the FHIR R4 registry does not name, and strict load refuses an
-`is_a` that reaches an unmapped id (5.4). The corpus runner therefore
-sets a test-only `terminology` runtime setting whose `systems` map NPU and any
-other id of the corpora that an `is_a` reaches and the shipped defaults do
-not name, with the URI its terminology server under test serves. That
-mapping lives in the testkit's conformance tree and is never a shipped
-default. FerroTASK's own design.
 
 **Expected outputs are judged, never trusted.** The `*.test.yml` format is a
 Cambio tooling convention defined in no openEHR specification, and its
@@ -4892,11 +4390,7 @@ only the lines it changes, and every hunk applies at the line its header
 names in the text the earlier patches leave, with no offset. Each starts with a header naming that issue
 (`Issue: #<issue>`), and an attribution line: the text is © openEHR
 Foundation under CC BY-ND 3.0, and the patch is a FerroTASK correction, not
-an openEHR publication. A patch to the `openEHR/TP-examples` corpus attributes
-that corpus's contributors under its CC BY-SA 3.0 instead, and shares the
-patch under the same licence. A patch to the gdl-guideline-models or the
-bjornna/gdl2 test resources attributes that corpus's contributors under the
-Apache License 2.0 and shares the patch under the same licence.
+an openEHR publication.
 Where a specification is silent, so that the text
 says nothing and nothing in it disagrees, there is nothing to correct, and
 the issue stands alone with no patch. The code implements the patched text
@@ -4958,15 +4452,14 @@ through its own issue. The table is the layout the workspace grows into.
 **Decision:** the reusable library crates are published on crates.io as the
 family publishes its crates, through Trusted Publishing from the release
 lane, each holding its crates.io name at 0.0.0 until its first publish:
-`ferrotask-tp`, `ferrotask-gdl2`, `ferrotask-engine`, `ferrotask-cds-hooks`
+`ferrotask-tp`, `ferrotask-engine`, `ferrotask-cds-hooks`
 and `ferrotask-operator-api`. The store, the CDR adapter, the binaries and
 the testkit are not published. FerroTASK's own design, the family's practice.
 
 | Path | Role | Layer |
 |---|---|---|
 | `crates/ferrotask-tp` | TP definition validation over `openehr-proc`'s generated model, the materialised runtime model (section 4.1), and the diff test against the patched class tables | hand-written over a generated model |
-| `crates/ferrotask-gdl2` | GDL2 reading onto `openehr-cds`'s generated model (JSON and ODIN), the expression grammar of section 5.2, the structural validation of the reader, and the diff test against the patched class tables | hand-written over a generated model |
-| `crates/ferrotask-engine` | the core with no I/O: the GDL2 compiler of section 6.8, which takes the `openehr-cds` model the reader fills and the terminology classification of section 5.4, and its compiled program, the GDL2 evaluator, the TP materialiser and executor, the EL type and value environments FerroTASK gives `openehr-lang` and the free-variable walk over its `ast::Expr`, the transition table, the automation policy, decision records as values, and the port traits (CDR, terminology, clock) | hand-written |
+| `crates/ferrotask-engine` | the core with no I/O: the terminology classification of section 5.4, the TP materialiser and executor, the EL type and value environments FerroTASK gives `openehr-lang` and the free-variable walk over its `ast::Expr`, the transition table, the automation policy, decision records as values, and the port traits (CDR, terminology, clock) | hand-written |
 | `crates/ferrotask-store` | the PostgreSQL store (18 or 19): migrations, artefacts, approvals, grants, instances, transitions, durable timers, history with its hash chain, commit points | hand-written |
 | `crates/ferrotask-cdr` | the CDR port's ITS-REST adapter over `openehr-its` `rest-client`, the AQL compilation of bindings into `openehr-query` trees, composition building through `openehr-sdt`, the change-feed reader and the AQL poller, commit points with reconciliation | hand-written |
 | `crates/ferrotask-cds-hooks` | CDS Hooks 2.0.1 discovery, request, response, card and feedback types and the service surface | hand-written |
@@ -4976,8 +4469,8 @@ the testkit are not published. FerroTASK's own design, the family's practice.
 | `tools/ferrotask-testkit` | the fixture CDR adapter, the fixture terminology adapter, the corpus runners, the clock sidecars, containers (PostgreSQL 19 or 18 and the reference CDR, each image by digest) behind an end-to-end gate | test support |
 | `docs/specs/` | the vendored corpora of section 14, and FerroTASK's own patches beside each (section 14.1) | vendored; patches hand-written |
 
-No FerroTASK crate is generated: the generated TP and GDL2 models come from
-FerroEHR's `openehr-proc` and `openehr-cds` (section 4.1). The engine core
+No FerroTASK crate is generated: the generated TP model comes from
+FerroEHR's `openehr-proc` (section 4.1). The engine core
 depends on no async runtime, database
 client or HTTP crate; a boundary test holds that. The family crates FerroTASK
 takes are listed in section 24.
@@ -6128,9 +5621,8 @@ that adds each dependency.
 | `openehr-adl` | ADL2 parsing, validation against the RM extended by the PROC TP class table, flattening and OPT2 compilation, for the TP definition library of section 4.3 |
 | `openehr-am` | the AOM 1.4 and AOM2 models the OPT reader of `openehr-its` builds on |
 | `openehr-term` | the openEHR terminology and its code sets (composition category, setting, ISM states) used in committed compositions |
-| `openehr-lang` | the EL parser, type checker and evaluator over `ast::Expr` (section 5.1) and the ODIN reader for the GDL2 ODIN form (section 4.3) |
+| `openehr-lang` | the EL parser, type checker and evaluator over `ast::Expr` (section 5.1) |
 | `openehr-proc` | the generated Task Planning `definition` and `history` model, from FerroHEALTH's PROC BMM (section 4.1, FerroEHR #7361) |
-| `openehr-cds` | the generated GDL2 model, from FerroHEALTH's CDS BMM (section 4.1, FerroEHR #7361) |
 
 ### 24.2 From FerroSYS, FerroSMART and FerroUI: the `ferrohealth-*` crates
 

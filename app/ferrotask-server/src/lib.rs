@@ -47,7 +47,7 @@ use ferrohealth_server::tls::{HealthcheckTls, TlsKeys};
 use ferrohealth_telemetry::section::TelemetrySection;
 use ferrohealth_telemetry::telemetry::Service;
 
-use crate::artefact::{CheckTerminology, Report, Templates};
+use crate::artefact::{Report, Templates};
 use crate::cli::{
     AnchorCommand, ArtefactCommand, CheckArgs, Cli, Command, ErasureCommand, JournalCommand,
     KeysCommand, RetentionCommand,
@@ -142,17 +142,18 @@ fn read(path: &std::path::Path) -> Result<String, Failure> {
     })
 }
 
-/// Runs `artefact check`: the artefact read, validated and compiled against
-/// the OPT files it is given, under the settings document it is given or
-/// the settings of the store the configuration names, and its load report
-/// printed; exit 1 when the artefact or the settings document is refused.
+/// Runs `artefact check`: the artefact and the OPT files it is given read,
+/// under the settings document it is given or the settings of the store the
+/// configuration names, and its report printed. It exits 1, since this build
+/// reads no artefact language (`artefact::Report::NoReader`).
 #[expect(
     clippy::print_stdout,
     reason = "the job's load report goes to standard output"
 )]
 async fn artefact_check(loaded: &Loaded<Config>, args: CheckArgs) -> Result<ExitCode, Failure> {
     let name = args.artefact.display().to_string();
-    let text = read(&args.artefact)?;
+    // The artefact file must read, so a missing one fails the check first.
+    read(&args.artefact)?;
     let mut files = Vec::with_capacity(args.templates.len());
     for path in &args.templates {
         files.push((path.display().to_string(), read(path)?));
@@ -187,15 +188,12 @@ async fn artefact_check(loaded: &Loaded<Config>, args: CheckArgs) -> Result<Exit
         }
         None => stored_settings(loaded).await?,
     };
-    let port = CheckTerminology::of(&groups.terminology).map_err(Failure::from)?;
-    let report: Report =
-        artefact::check(args.kind, &text, &templates, &groups.terminology, &port).await;
+    let report: Report = artefact::check(&groups.terminology);
+    for template_id in templates.ids() {
+        println!("ferrotask: {name}: template {template_id} reads");
+    }
     print!("ferrotask: {name}: {report}");
-    Ok(if report.loads() {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
-    })
+    Ok(ExitCode::FAILURE)
 }
 
 /// The current settings of the store the configuration names, read as the
@@ -387,6 +385,18 @@ fn journal_parts(
     Ok((key, sink))
 }
 
+/// Reads the segment policy of the settings in `store`.
+async fn store_policy(
+    store: &ferrotask_store::store::Store,
+) -> Result<ferrotask_store::journal::publish::SegmentPolicy, Failure> {
+    let rows = ferrotask_store::settings::current(store.pool())
+        .await
+        .map_err(|error| Failure::from(error).with_context("the settings do not read"))?;
+    let snapshot = settings::snapshot::from_rows(&rows)
+        .map_err(|error| Failure::from(error).with_context("the settings do not read"))?;
+    Ok(journal::policy(snapshot.groups()))
+}
+
 /// Runs `journal resolve-fork` as the signer role and reports every row
 /// the fork record superseded.
 #[expect(
@@ -400,14 +410,7 @@ async fn resolve_fork(settings: Settings) -> Result<ExitCode, Failure> {
     let store = ferrotask_store::store::Store::connect(&settings.store.application, 1)
         .await
         .map_err(|error| Failure::from(error).with_context("the store does not answer"))?;
-    let policy = ferrotask_store::settings::current(store.pool())
-        .await
-        .map_err(|error| Failure::from(error).with_context("the settings do not read"))
-        .and_then(|rows| {
-            settings::snapshot::from_rows(&rows)
-                .map_err(|error| Failure::from(error).with_context("the settings do not read"))
-        })
-        .map(|snapshot| journal::policy(snapshot.groups()));
+    let policy = store_policy(&store).await;
     let resolved = match policy {
         Ok(policy) => {
             ferrotask_store::journal::fork::resolve_fork(store.pool(), &sink, &key, policy)
@@ -546,6 +549,10 @@ async fn connect(
 
 /// Runs `erasure run --ehr` or `--pending` and reports each outcome; a run
 /// that finds no subject key exits 1, never as a success.
+///
+/// The job reads the sink first and refuses while it cannot be read, so the
+/// privacy-role request is checked against it; it commits the request under
+/// the privacy journal key and publishes before it exits.
 #[expect(
     clippy::print_stdout,
     reason = "the job's report goes to standard output"
@@ -556,18 +563,49 @@ async fn erasure_run(
     pending: bool,
 ) -> Result<ExitCode, Failure> {
     use ferrotask_store::erasure::{self, Erasure};
-    let store = connect(settings.store.privacy.as_ref(), "store.privacy_url").await?;
-    let outcomes = match (ehr, pending) {
-        (Some(ehr), false) => erasure::erase_ehr(store.pool(), ehr, &settings.keys.lookup)
-            .await
-            .map(|outcome| vec![outcome]),
-        _ => erasure::erase_pending(store.pool())
-            .await
-            .map(|outcomes| outcomes.into_iter().map(|(_, outcome)| outcome).collect()),
-    };
+    use ferrotask_store::journal::SigningRole;
+    use ferrotask_store::privacy::Journal;
+    let Settings {
+        store: stores,
+        keys,
+        journal: journal_settings,
+        ..
+    } = settings;
+    let (key, sink) = journal_parts(keys.journal, journal_settings.sink)?;
+    let store = connect(stores.privacy.as_ref(), "store.privacy_url").await?;
+    let lane = journal::Lane::new(
+        store.clone(),
+        sink,
+        Arc::new(key.into_role(SigningRole::Privacy)),
+    );
+    let ran = async {
+        let policy = store_policy(&store).await?;
+        lane.pass(policy).await.map_err(|error| {
+            Failure::from(error).with_context("the journal sink or the store refuses the erasure")
+        })?;
+        let journal = Journal {
+            signer: lane.signer(),
+            view: lane.view(),
+        };
+        let outcomes = match (ehr, pending) {
+            (Some(ehr), false) => erasure::erase_ehr(store.pool(), ehr, &keys.lookup, journal)
+                .await
+                .map(|outcome| vec![outcome]),
+            _ => erasure::erase_pending(store.pool())
+                .await
+                .map(|outcomes| outcomes.into_iter().map(|(_, outcome)| outcome).collect()),
+        }
+        .map_err(|error| Failure::from(error).with_context("the erasure failed"))?;
+        lane.pass(policy).await.map_err(|error| {
+            Failure::from(error).with_context(
+                "the erasure is committed but its journal entry is not yet published; the next publisher run appends it",
+            )
+        })?;
+        Ok::<_, Failure>(outcomes)
+    }
+    .await;
     store.close().await;
-    let outcomes =
-        outcomes.map_err(|error| Failure::from(error).with_context("the erasure failed"))?;
+    let outcomes = ran?;
     let mut found = true;
     for outcome in &outcomes {
         match outcome {

@@ -6,12 +6,6 @@ use std::cmp::Ordering;
 use ferrotask_engine::quantity::compare;
 use openehr_rm::v1_1::data_types::quantity::dv_quantity::DvQuantity;
 
-/// The corpus guidelines, relative to this crate's manifest.
-const GUIDELINES: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../docs/specs/gdl-guideline-models/guidelines"
-);
-
 fn quantity(magnitude: f64, units: &str) -> DvQuantity {
     DvQuantity {
         normal_status: None,
@@ -28,8 +22,8 @@ fn quantity(magnitude: f64, units: &str) -> DvQuantity {
     }
 }
 
-/// One corpus comparison: the guideline, its literal as written, and the
-/// outcome against a CDR value in another unit.
+/// One comparison: the guideline that wrote the literal, the literal, and
+/// the outcome against a CDR value in another unit.
 struct Case {
     guideline: &'static str,
     literal: &'static str,
@@ -40,7 +34,7 @@ struct Case {
 }
 
 // NOTE: FerroTASK #129, docs/architecture.md section 6.6, converts by UCUM and reads every unit that
-// does not convert as unknown; these literals are the corpus's own spellings.
+// does not convert as unknown; these literals are guideline authors' own spellings.
 const CASES: [Case; 9] = [
     Case {
         guideline: "A1C_calculator.v1",
@@ -117,16 +111,8 @@ const CASES: [Case; 9] = [
 ];
 
 #[test]
-fn the_corpus_unit_spellings_compare_by_ucum_or_as_unknown() {
+fn authored_unit_spellings_compare_by_ucum_or_as_unknown() {
     for case in CASES {
-        let text =
-            std::fs::read_to_string(format!("{GUIDELINES}/{}.gdl2.json", case.guideline)).unwrap();
-        assert!(
-            text.contains(case.literal),
-            "{} writes {}",
-            case.guideline,
-            case.literal
-        );
         let (magnitude, units) = case.value;
         assert_eq!(
             case.expected,

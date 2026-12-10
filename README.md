@@ -14,8 +14,8 @@
 <!--
 Badge plan. scripts/checks/conformance.sh renders the block below from
 committed data and CI holds it under --check (every-measure-a-badge). It
-adds each badge once its source exists: the GDL2 corpus with its pass list
-(#52), the TP cases with theirs (#66), the perf gate with its workflow
+adds each badge once its source exists: the TP cases with their pass list
+(#66), the perf gate with its workflow
 (#97), the release, GHCR, signed-release and SLSA badges with the first
 released changelog section, and crates.io and docs.rs per crate past 0.0.0.
 Docs joins when ferrotask.eu/docs is live (#92).
@@ -36,8 +36,6 @@ Docs joins when ferrotask.eu/docs is live (#92).
 [![SLSA Build L3](https://slsa.dev/images/gh-badge-level3.svg)](docs/release.md#the-legs)
 
 **Standards**<br>
-[![openEHR TP](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fspec-tp.json)](docs/specs/proc/PROVENANCE.md)
-[![openEHR GDL2](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fspec-gdl2.json)](docs/specs/cds/PROVENANCE.md)
 [![openEHR EL](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fspec-el.json)](docs/specs/lang/PROVENANCE.md)
 [![openEHR ITS-REST](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fspec-its-rest.json)](docs/specs/its-rest/PROVENANCE.md)
 [![CDS Hooks](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fspec-cds-hooks.json)](docs/VERSIONS.md#specifications-without-a-vendored-tree)
@@ -68,10 +66,10 @@ workflow engine that does not know the record, or in code written for one
 hospital.
 
 FerroTASK runs that half, in pure Rust. It executes task plans written to
-the openEHR Task Planning specification, from the
+FerroHEALTH's Task Planning 2.0.0 draft and evaluates guidelines written to
+its CDS 3.0.0 draft (`docs/drafts/`), which replace openEHR's
 [Process (PROC)](https://specifications.openehr.org/releases/PROC/development)
-component, and evaluates the rules in them with the Decision Language. It
-also evaluates guidelines written in GDL2, from the
+Task Planning and the GDL2 language of its
 [Clinical Decision Support (CDS)](https://specifications.openehr.org/releases/CDS/development)
 component. Both read the patient's data by archetype and template path, so
 FerroTASK reads from and commits to an openEHR CDR and holds no clinical
@@ -94,13 +92,8 @@ with the step that verifies them, and the `ferrotask` binary's shape (`serve` wi
 health routes and journal publisher, `config check`, `healthcheck`,
 `migrate`, `retention run`, `journal resolve-fork`, `anchor sign`,
 `verify`, `erasure run` and `keys rotate-lookup`), the engine's clock
-port and the terminology port that answers a GDL2 `is_a` through a FHIR
-terminology server, the GDL2 reader in `ferrotask-gdl2`, which reads and
-writes the published GDL2 JSON form onto `openehr-cds`'s model with its own
-expression grammar, the GDL2 compiler that
-turns a guideline into an immutable program keyed by its hash and the hash
-of every OPT its bindings resolve against, the GDL2 evaluator that runs one
-program for one subject at one instant and returns its decision record, the
+port and the terminology port that answers a subsumption test through a
+FHIR terminology server, the decision record, the
 automation policy's checks at load, approval, run time, commit and dispatch,
 the CDR port with its ITS-REST 1.1.0 adapter (subject to EHR id, AQL ad hoc
 and stored, a composition at a version, an OPT, a contribution commit, each
@@ -116,9 +109,9 @@ it is made.
 
 | Lane | Specifications | What it will do | Status |
 |---|---|---|---|
-| Task plans | openEHR PROC: Task Planning | Runs a plan for clinical work: which tasks are due, who performs them, and what happens when one is done, skipped or overdue | planned |
+| Task plans | FerroHEALTH Task Planning 2.0.0 draft | Runs a plan for clinical work: which tasks are due, who performs them, and what happens when one is done, skipped or overdue | planned |
 | Rules in plans | openEHR PROC: Decision Language | Evaluates the conditions and decisions inside a task plan against the patient's data | planned |
-| Guidelines | openEHR CDS: GDL2 | Evaluates a guideline against the patient's data and returns its recommendations | planned |
+| Guidelines | FerroHEALTH CDS 3.0.0 draft | Evaluates a guideline against the patient's data and returns its recommendations | planned |
 | The record | openEHR ITS-REST | Reads the patient's data from the CDR and commits each result back to it, as any ITS-REST client does | planned |
 | The viewer | none (FerroHEALTH's own design) | A server-drawn web viewer of plans, tasks and guideline results, built with FerroUI | planned |
 
