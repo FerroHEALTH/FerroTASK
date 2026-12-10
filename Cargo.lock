@@ -2041,7 +2041,7 @@ dependencies = [
 
 [[package]]
 name = "ferrotask-server"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "axum",
  "clap",
@@ -3738,6 +3738,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c5dc7ed7b7c9f893c2d68c1bbdb9b679bc8c9684e1533457c2b544383dfa0b5c"
 dependencies = [
  "openehr-base",
+ "openehr-cds",
  "openehr-lang",
  "openehr-rm",
  "serde",

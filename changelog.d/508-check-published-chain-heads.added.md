@@ -1,1 +1,0 @@
-- The journal check at every start and scheduler tick reads the newest head checkpoint the sink holds and finds a restore when the store lacks one of its chain heads, holds one with another chain hash, or holds no checkpoint with its root; safe mode is not lifted while such a head is missing, and a checkpoint a restore epoch supersedes is no longer compared.

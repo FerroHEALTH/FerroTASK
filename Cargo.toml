@@ -10,7 +10,7 @@ resolver = "3"
 members = ["crates/*", "app/*", "tools/*"]
 
 [workspace.package]
-version = "0.0.2"
+version = "0.0.3"
 edition = "2024"
 rust-version = "1.98"
 license = "BUSL-1.1"
@@ -110,13 +110,13 @@ libm = "0.2.16"
 openehr-base = "0.11.0"
 openehr-rm = "0.11.0"
 openehr-its = { version = "0.11.0", default-features = false, features = ["opt14"] }
-# The Task Planning model of PROC Release-1.7.0 and the Expression Language
-# type definitions its PARAMETER_DEF names (docs/architecture.md sections
-# 4.1 and 5.1), at the pins of docs/VERSIONS.md. Verified against crates.io
-# on 2026-12-10.
-openehr-proc = "0.11.0"
-openehr-lang = "0.11.0"
+# The Task Planning model, PROC Release-1.7.0 and the PROC 2.0.0 draft
+# behind `draft`, the CDS 3.0.0 draft model behind `draft`, and the
+# Expression Language (docs/architecture.md sections 4.1 and 5.1), at the
+# pins of docs/VERSIONS.md. Verified against crates.io on 2026-12-10.
+openehr-proc = { version = "0.11.0", features = ["draft"] }
 openehr-cds = { version = "0.11.0", features = ["draft"] }
+openehr-lang = "0.11.0"
 # The AQL tree and canonical printer a data requirement compiles to (CDS 3.0.0
 # draft, master06). Verified against crates.io on 2026-12-10.
 openehr-query = "0.11.0"
