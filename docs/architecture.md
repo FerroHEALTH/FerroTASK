@@ -6730,11 +6730,11 @@ pages on 2026-12-09, and IR 8547 against its final text.
 ### 26.2 What the family does, and what FerroTASK takes
 
 - **Key exchange.** `ferrohealth-server` 0.16 offers X25519MLKEM768 first on
-  its listener, then X25519, P-256 and P-384 for a peer without it, and
-  enables rustls's `prefer-post-quantum` feature. That puts the hybrid group
-  first in the aws-lc-rs provider every other rustls user of the binary
-  takes by default, `sqlx` and every `reqwest` client among them (FerroSYS
-  `Cargo.toml`; FerroEHR and FerroSMART `docs/post-quantum.md`). It speaks
+  its listener, then X25519, P-256 and P-384 for a peer without it.
+  FerroTASK installs that provider as the rustls process default, which
+  every `reqwest` client of the binary takes, and `sqlx` builds from the
+  aws-lc-rs default provider, which also offers the hybrid group first
+  (FerroSYS `crates/ferrohealth-server/src/tls.rs`). It speaks
   TLS 1.3 alone unless `min_version` lowers it, and FerroTASK never lowers
   it (section 8).
 - **OpenPGP signatures.** FerroEHR signs its access-log checkpoints, its
