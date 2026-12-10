@@ -2,20 +2,33 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The automation policy of `docs/architecture.md` section 10: the load
-//! classification, the approval of classes and the enabling of a grant.
+//! classification, the approval of classes and the enabling of a grant, the
+//! run-time, commit and dispatch checks and the confirmation of a proposal.
 //! Every system, operation, plan and person here is invented.
 
 mod approval;
+mod commit;
+mod dispatch;
 mod gdl2;
 mod load;
+mod proposal;
+mod run;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferrotask_engine::automation::class::{ActionClass, RmClass};
+use ferrotask_engine::automation::approval::{
+    Art9Ground, Art22Ground, Author, BasisRequest, Confirmation, Grant, GrantRequest, approve,
+};
+use ferrotask_engine::automation::class::{A2bAction, ActionClass, RmClass};
 use ferrotask_engine::automation::load::{
-    ExternalRef, LoadRefused, Operation, OutputDecl, PlanTasks, Sink, Systems,
+    ArtefactDecl, ExternalRef, LoadRefused, Operation, OutputDecl, PlanTasks, Sink, Systems,
+    WorklistTarget,
 };
 use ferrotask_engine::automation::trigger::{Attendance, Trigger};
+use ferrotask_engine::decision::{Actor, ArtefactRef, Automation, AutomationClass, DecisionRecord};
+use ferrotask_engine::gdl2::program::{ContentHash, ProgramKey};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 
 /// The invented system every configured operation lives on.
 pub(crate) const SYSTEM: &str = "lab.test";
@@ -94,4 +107,97 @@ pub(crate) fn refused<T: std::fmt::Debug>(
         Err(refused) => refused.refusals,
         Ok(other) => panic!("expected a refusal, got {other:?}"),
     }
+}
+
+/// The program key of an invented artefact and OPT text.
+pub(crate) fn key(artefact: &str, template: &str) -> ProgramKey {
+    ProgramKey {
+        artefact: ContentHash::of(artefact.as_bytes()),
+        templates: BTreeMap::from([(
+            "ferrotask_test".to_owned(),
+            ContentHash::of(template.as_bytes()),
+        )]),
+    }
+}
+
+/// The grant request every check of section 10.2 passes, for `actions`.
+pub(crate) fn grant_request(key: ProgramKey, actions: &[A2bAction]) -> GrantRequest {
+    GrantRequest {
+        key,
+        actions: actions.iter().copied().collect(),
+        approver: "approver-test-1".to_owned(),
+        clinical_approver: true,
+        authors: vec![Author {
+            name: "Author Test".to_owned(),
+            identity: Some("author-test-1".to_owned()),
+        }],
+        uploader: "uploader-test-1".to_owned(),
+        reason: "validated against the local score".to_owned(),
+        risk_reference: "RISK-TEST-1".to_owned(),
+        basis: BasisRequest {
+            art22: Some(Art22Ground::B),
+            art9: Some(Art9Ground::G),
+            measures_reference: Some("MEASURES-TEST-1".to_owned()),
+            assessment_reference: Some("DPIA-TEST-1".to_owned()),
+        },
+    }
+}
+
+/// An enabled grant on `key` for `actions`, on an artefact with an
+/// unattended score output and an unattended worklist priority output.
+pub(crate) fn grant_on(key: ProgramKey, actions: &[A2bAction]) -> Grant {
+    let worklist = OutputDecl {
+        id: "gt0003".to_owned(),
+        path: "definition/data_bindings/gt0003".to_owned(),
+        sink: Sink::Worklist(vec![WorklistTarget {
+            plan: "plan.test".to_owned(),
+            task: "task.review".to_owned(),
+        }]),
+        count: true,
+        ..unattended(ActionClass::WorklistPriority, RmClass::Observation)
+    };
+    let artefact = ArtefactDecl {
+        outputs: vec![
+            unattended(ActionClass::Score, RmClass::Observation),
+            worklist,
+        ],
+        ..ArtefactDecl::default()
+    };
+    let confirmation = Confirmation {
+        outputs: BTreeMap::from([
+            ("gt0002".to_owned(), ActionClass::Score),
+            ("gt0003".to_owned(), ActionClass::WorklistPriority),
+        ]),
+        operations: BTreeMap::new(),
+    };
+    let approved = approve(
+        &artefact,
+        &confirmation,
+        &FixedSystems::default(),
+        &FixedPlans::one(),
+    )
+    .expect("the approval holds");
+    Grant::enable(grant_request(key, actions), &approved).expect("the grant is enabled")
+}
+
+/// A decision record of an evaluation for an invented subject.
+pub(crate) fn record() -> DecisionRecord {
+    DecisionRecord::new(
+        ArtefactRef {
+            id: "ferrotask_test".to_owned(),
+            version_label: "v1".to_owned(),
+            content_hash: "0".repeat(64),
+        },
+        Timestamp::from_second(1_765_324_800)
+            .unwrap()
+            .to_zoned_datetime(TimeZone::UTC),
+        Automation {
+            class: AutomationClass::A2a,
+            grant: None,
+        },
+        Actor::Process {
+            process: "deployment-trigger".to_owned(),
+            approver: "approver-test-1".to_owned(),
+        },
+    )
 }

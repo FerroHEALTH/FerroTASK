@@ -21,6 +21,8 @@ mod migrate;
 #[cfg(test)]
 mod roles;
 #[cfg(test)]
+mod sink;
+#[cfg(test)]
 mod support;
 #[cfg(test)]
 mod transport;

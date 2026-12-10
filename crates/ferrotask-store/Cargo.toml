@@ -17,18 +17,28 @@ authors.workspace = true
 publish = false
 
 [dependencies]
+base64.workspace = true
 ferrohealth-secret.workspace = true
-hex.workspace = true
+hex = { workspace = true, features = ["serde"] }
+http.workspace = true
+jiff.workspace = true
+quick-xml.workspace = true
+reqsign-aws-v4.workspace = true
+reqsign-core.workspace = true
+reqsign-crypto-rustcrypto.workspace = true
+reqwest = { workspace = true, features = ["rustls"] }
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 sha2.workspace = true
 sqlx = { workspace = true, features = ["macros", "migrate", "tls-rustls-aws-lc-rs"] }
 thiserror.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util"] }
 
 [dev-dependencies]
 ferrohealth-openpgp-pq.workspace = true
 pgp.workspace = true
 ferrotask-testkit = { path = "../../tools/ferrotask-testkit" }
+tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 
 [lints]
