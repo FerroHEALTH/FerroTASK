@@ -1,0 +1,374 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! One contract test per port operation: the request FerroTASK sends and
+//! the answer it reads, in the ITS-REST 1.1.0 shapes.
+
+use std::collections::BTreeMap;
+
+use ferrotask_engine::cdr::{
+    CdrPort, Column, Commit, CommitVersion, EhrId, Parameter, Query, QueryRequest, Subject,
+    Template, TemplateId, VersionUid,
+};
+use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
+use openehr_rm::v1_2::composition::composition::Composition;
+use wiremock::matchers::{body_partial_json, header, header_exists, method, path, query_param};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+use crate::support::{EHR, TOKEN, VERSION, adapter};
+
+/// The synthetic composition of the testkit's fixture CDR.
+const COMPOSITION: &str = include_str!(
+    "../../../../tools/ferrotask-testkit/fixtures/cdr/compositions/7d44b88c-4199-4bad-97dc-d78268e01398/8849182c-82ad-4088-a07f-48ead4180515::ferroehr.test::1.json"
+);
+
+/// The `Ehr` example of the ITS-REST 1.1.0 EHR API.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a stubbed CDR answer is JSON on the wire"
+)]
+fn ehr_body() -> serde_json::Value {
+    serde_json::json!({
+        "system_id": { "value": "9624982A-9F42-41A5-9318-AE13D5F5031F" },
+        "ehr_id": { "value": EHR },
+        "ehr_status": {
+            "id": { "_type": "OBJECT_VERSION_ID", "value": "8849182c-82ad-4088-a07f-48ead4180515::openEHRSys.example.com::1" },
+            "namespace": "local",
+            "type": "EHR_STATUS"
+        },
+        "ehr_access": {
+            "id": { "_type": "OBJECT_VERSION_ID", "value": "59a8d0ac-140e-4feb-b2d6-af99f8e68af8::openEHRSys.example.com::1" },
+            "namespace": "local",
+            "type": "EHR_ACCESS"
+        },
+        "time_created": { "value": "2015-01-20T19:30:22.765+01:00" }
+    })
+}
+
+/// A result set in the shape of the ITS-REST 1.1.0 query API's example.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a stubbed CDR answer is JSON on the wire"
+)]
+fn result_set() -> serde_json::Value {
+    serde_json::json!({
+        "meta": { "_type": "RESULTSET", "_schema_version": "1.0.0" },
+        "q": "SELECT c/uid/value AS uid FROM EHR e CONTAINS COMPOSITION c",
+        "columns": [ { "name": "uid", "path": "/uid/value" }, { "name": "systolic" } ],
+        "rows": [ [ VERSION, 120 ], [ VERSION, { "_type": "DV_QUANTITY", "magnitude": 118.5, "units": "mm[Hg]" } ] ]
+    })
+}
+
+fn composition() -> Composition {
+    serde_json::from_str(COMPOSITION).unwrap()
+}
+
+fn committer() -> PartyProxy {
+    serde_json::from_value(serde_json::json!({ "_type": "PARTY_SELF" })).unwrap()
+}
+
+#[tokio::test]
+async fn a_subject_resolves_to_its_ehr_id() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/openehr/v1/ehr"))
+        .and(query_param("subject_id", "synthetic-subject-1"))
+        .and(query_param("subject_namespace", "ferrotask.test"))
+        .and(header("authorization", format!("Bearer {TOKEN}").as_str()))
+        .and(header_exists("x-request-id"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(ehr_body()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let found = adapter(&server.uri())
+        .ehr_of(&Subject::new("synthetic-subject-1", "ferrotask.test"))
+        .await
+        .unwrap();
+    assert_eq!(Some(EhrId::new(EHR)), found);
+}
+
+#[tokio::test]
+async fn a_404_for_the_subject_is_an_absent_ehr() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/openehr/v1/ehr"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    let found = adapter(&server.uri())
+        .ehr_of(&Subject::new("synthetic-subject-2", "ferrotask.test"))
+        .await
+        .unwrap();
+    assert_eq!(None, found, "no EHR and a restricted one read as absent");
+}
+
+#[tokio::test]
+async fn an_ad_hoc_query_posts_its_text_parameters_and_ehr_scope() {
+    let server = MockServer::start().await;
+    let aql =
+        "SELECT c/uid/value AS uid FROM EHR e CONTAINS COMPOSITION c WHERE c/name/value = $name";
+    Mock::given(method("POST"))
+        .and(path("/openehr/v1/query/aql"))
+        .and(header("openehr-ehr-id", EHR))
+        .and(header("content-type", "application/json"))
+        .and(body_partial_json(serde_json::json!({
+            "q": aql,
+            "offset": 0,
+            "fetch": 10,
+            "query_parameters": { "name": "Synthetic report", "limit": 3, "high": true, "ratio": 0.5 }
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(result_set()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let mut request = QueryRequest::new(Query::AdHoc(aql.to_owned()));
+    request.ehr = Some(EhrId::new(EHR));
+    request.offset = Some(0);
+    request.fetch = Some(10);
+    request.parameters = BTreeMap::from([
+        (
+            "name".to_owned(),
+            Parameter::Text("Synthetic report".to_owned()),
+        ),
+        ("limit".to_owned(), Parameter::Integer(3)),
+        ("high".to_owned(), Parameter::Boolean(true)),
+        ("ratio".to_owned(), Parameter::Real(0.5)),
+    ]);
+    let rows = adapter(&server.uri()).query(&request).await.unwrap();
+    assert_eq!(
+        vec![
+            Column {
+                name: "uid".to_owned(),
+                path: Some("/uid/value".to_owned())
+            },
+            Column {
+                name: "systolic".to_owned(),
+                path: None
+            },
+        ],
+        rows.columns
+    );
+    let cells: Vec<Vec<&str>> = rows
+        .rows
+        .iter()
+        .map(|row| row.iter().map(|cell| cell.get()).collect())
+        .collect();
+    assert_eq!(
+        vec![
+            vec![format!("\"{VERSION}\"").as_str(), "120"],
+            vec![
+                format!("\"{VERSION}\"").as_str(),
+                r#"{"_type":"DV_QUANTITY","magnitude":118.5,"units":"mm[Hg]"}"#
+            ],
+        ],
+        cells,
+        "each cell is the canonical JSON the CDR returned"
+    );
+}
+
+#[tokio::test]
+async fn a_population_query_sends_no_ehr_scope() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/openehr/v1/query/aql"))
+        .and(header_exists("openehr-ehr-id"))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/openehr/v1/query/aql"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(result_set()))
+        .mount(&server)
+        .await;
+    let request = QueryRequest::new(Query::AdHoc("SELECT e/ehr_id/value FROM EHR e".to_owned()));
+    let rows = adapter(&server.uri()).query(&request).await.unwrap();
+    assert_eq!(2, rows.rows.len());
+}
+
+#[tokio::test]
+async fn a_stored_query_posts_to_its_qualified_name() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/openehr/v1/query/org.ferrotask::systolic"))
+        .and(header("openehr-ehr-id", EHR))
+        .and(body_partial_json(serde_json::json!({ "fetch": 1 })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(result_set()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let mut request = QueryRequest::new(Query::Stored("org.ferrotask::systolic".to_owned()));
+    request.ehr = Some(EhrId::new(EHR));
+    request.fetch = Some(1);
+    let rows = adapter(&server.uri()).query(&request).await.unwrap();
+    assert_eq!(2, rows.columns.len());
+}
+
+#[tokio::test]
+async fn a_composition_reads_at_its_version() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(format!("/openehr/v1/ehr/{EHR}/composition/{VERSION}")))
+        .respond_with(ResponseTemplate::new(200).set_body_string(COMPOSITION))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let read = adapter(&server.uri())
+        .composition(&EhrId::new(EHR), &VersionUid::new(VERSION))
+        .await
+        .unwrap()
+        .expect("the version is read");
+    assert_eq!(&composition(), read.composition());
+    assert_eq!(
+        "CompositionVersion(..)",
+        format!("{read:?}"),
+        "no value renders"
+    );
+}
+
+#[tokio::test]
+async fn a_404_or_a_deleted_version_reads_as_absent() {
+    let server = MockServer::start().await;
+    let deleted = "c0f4b6a4-6f0c-4c3c-9f5a-3f4c2b9d1e10::ferroehr.test::2";
+    Mock::given(method("GET"))
+        .and(path(format!("/openehr/v1/ehr/{EHR}/composition/{VERSION}")))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!("/openehr/v1/ehr/{EHR}/composition/{deleted}")))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&server)
+        .await;
+    let cdr = adapter(&server.uri());
+    let ehr = EhrId::new(EHR);
+    assert!(
+        cdr.composition(&ehr, &VersionUid::new(VERSION))
+            .await
+            .unwrap()
+            .is_none(),
+        "404"
+    );
+    assert!(
+        cdr.composition(&ehr, &VersionUid::new(deleted))
+            .await
+            .unwrap()
+            .is_none(),
+        "204"
+    );
+}
+
+#[tokio::test]
+async fn an_adl14_template_is_fetched_as_xml_and_an_adl2_one_as_text() {
+    let server = MockServer::start().await;
+    let xml = "<template xmlns=\"http://schemas.openehr.org/v1\"/>";
+    let adl = "operational_template (adl_version=2.0.6; rm_release=1.1.0; generated)";
+    Mock::given(method("GET"))
+        .and(path(
+            "/openehr/v1/definition/template/adl1.4/ferrotask.synthetic_report.v1",
+        ))
+        .and(header("accept", "application/xml"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(xml, "application/xml"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(
+            "/openehr/v1/definition/template/adl2/ferrotask.synthetic_report.v1",
+        ))
+        .and(header("accept", "text/plain"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(adl, "text/plain"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let cdr = adapter(&server.uri());
+    assert_eq!(
+        Template::Adl14(xml.to_owned()),
+        cdr.template(&TemplateId::Adl14(
+            "ferrotask.synthetic_report.v1".to_owned()
+        ))
+        .await
+        .unwrap()
+    );
+    assert_eq!(
+        Template::Adl2(adl.to_owned()),
+        cdr.template(&TemplateId::Adl2(
+            "ferrotask.synthetic_report.v1".to_owned()
+        ))
+        .await
+        .unwrap()
+    );
+}
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "the received contribution is read back as the JSON the CDR got"
+)]
+#[tokio::test]
+async fn a_commit_posts_a_contribution_and_reads_its_uid_from_the_etag() {
+    let server = MockServer::start().await;
+    let preceding = "c0f4b6a4-6f0c-4c3c-9f5a-3f4c2b9d1e10::ferroehr.test::1";
+    Mock::given(method("POST"))
+        .and(path(format!("/openehr/v1/ehr/{EHR}/contribution")))
+        .and(header("prefer", "return=minimal"))
+        .and(body_partial_json(serde_json::json!({
+            "audit": {
+                "_type": "UPDATE_AUDIT",
+                "change_type": { "value": "creation", "defining_code": { "code_string": "249" } },
+                "description": { "_type": "DV_TEXT", "value": "decision record dr-1, artefact 00ff" },
+                "committer": { "_type": "PARTY_SELF" }
+            },
+            "versions": [
+                {
+                    "lifecycle_state": { "defining_code": { "code_string": "532" } },
+                    "commit_audit": { "change_type": { "defining_code": { "code_string": "249" } } },
+                    "data": { "_type": "COMPOSITION", "archetype_node_id": "openEHR-EHR-COMPOSITION.report.v1" }
+                },
+                {
+                    "preceding_version_uid": { "value": VERSION },
+                    "lifecycle_state": { "defining_code": { "code_string": "532" } },
+                    "commit_audit": { "change_type": { "defining_code": { "code_string": "251" } } }
+                },
+                {
+                    "preceding_version_uid": { "value": preceding },
+                    "lifecycle_state": { "defining_code": { "code_string": "523" } },
+                    "commit_audit": { "change_type": { "defining_code": { "code_string": "523" } } }
+                }
+            ]
+        })))
+        .respond_with(
+            ResponseTemplate::new(201)
+                .insert_header("etag", "\"f0e1d2c3-b4a5-4697-8879-6a5b4c3d2e1f\"")
+                .insert_header(
+                    "location",
+                    format!("https://cdr.test/openehr/v1/ehr/{EHR}/contribution/f0e1d2c3-b4a5-4697-8879-6a5b4c3d2e1f").as_str(),
+                ),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    let commit = Commit {
+        versions: vec![
+            CommitVersion::Create(Box::new(composition())),
+            CommitVersion::Modify {
+                preceding: VersionUid::new(VERSION),
+                composition: Box::new(composition()),
+            },
+            CommitVersion::Delete {
+                preceding: VersionUid::new(preceding),
+            },
+        ],
+        committer: committer(),
+        description: Some("decision record dr-1, artefact 00ff".to_owned()),
+    };
+    let uid = adapter(&server.uri())
+        .commit(&EhrId::new(EHR), &commit)
+        .await
+        .unwrap();
+    assert_eq!("f0e1d2c3-b4a5-4697-8879-6a5b4c3d2e1f", uid.as_str());
+    let received = server.received_requests().await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&received[0].body).unwrap();
+    assert!(
+        body["versions"][2].get("data").is_none(),
+        "a logical deletion carries no data"
+    );
+}

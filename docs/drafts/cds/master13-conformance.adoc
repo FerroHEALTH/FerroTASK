@@ -1,0 +1,151 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+= Conformance
+
+This chapter makes every rule of the specification testable. It names the conformance classes, lists every refusal with a code, and says how a conformance suite exercises each rule. An implementation that accepts what this specification refuses does not conform: every refusal below is a required negative test.
+
+== Conformance classes
+
+[cols="1,4",options="header"]
+|===
+|Class |Requirements
+
+|*Module*
+|A JSON document conforms when it parses by <<_serialisation>> and an engine of class *Core engine* loads it with no refusal of the `L-` group.
+
+|*Publisher*
+|Produces conforming modules, moves them through the lifecycle of <<_lifecycle>>, computes digests and signs by <<_digests_and_signatures>>, and publishes a module only when its test suites pass on at least one conforming engine.
+
+|*Core engine*
+|Loads modules with every `L-` check; refuses requests with every `R-` check; evaluates by <<_execution_model>>, <<_expressions_and_types>>, <<_temporal_semantics>>, <<_decision_logic>>, <<_outputs_actions_and_cards>> and <<_the_evaluation_result>>; runs test suites by <<_test_suites>>; and gives, for every test case of the conformance suite, the expected result.
+
+|*Data engine*
+|A core engine that also compiles data requirements and runs them against an openEHR CDR over ITS-REST by <<_data_requirements_and_the_retrieve>>, and returns the data requirements read-out.
+
+|*Terminology engine*
+|A core engine that also answers the terminology functions through a FHIR terminology server by <<_terminology>>.
+
+|*Automation engine*
+|A core engine that also acts without a person exactly as <<_automation_ceiling_and_action_classes>> allows, under a grant, records every such act, refuses every act of the `A-` group, and gives every `expected_unattended` of the conformance suite.
+
+|*CDS Hooks engine*
+|A core engine that also renders cards by <<_card_rendering_to_cds_hooks>>.
+|===
+
+A clinical deployment needs a core, data, terminology and automation engine. The CDS Hooks class is optional.
+
+== Load refusals
+
+An engine of class *Core engine* SHALL refuse to load a module that fails any check below, report every failing check with its code and the JSON pointer (RFC 6901) of the member it concerns, and load nothing of a refused module. Checks marked "deployment" run again when a deployment sets parameter values.
+
+[cols="2,5",options="header"]
+|===
+|Code |The module is refused when
+
+|`L-JSON-MEMBER` |a member is unknown to its class, is `null` or is an empty list, or an object lacks `_type` or carries one that is not the declared type or a descendant.
+|`L-JSON-SHAPE` |a member's JSON value does not have the shape its attribute type requires, or a mandatory member is missing; `RESOURCE_DESCRIPTION.parent_resource` is never serialised and is exempt.
+|`L-LANG-VERSION` |`language_version` names a version the engine does not implement.
+|`L-ID-GRAMMAR` |`id`, or any `MODULE_ID` in the module, does not match the `module-id` rule.
+|`L-ID-STATE` |the version modifier does not fit the lifecycle state: `development` needs `alpha` or `beta`, `release_candidate` needs `rc`, and `published` and `deprecated` need none.
+|`L-LIFECYCLE-REJECTED` |the lifecycle state is `rejected`.
+|`L-LIFECYCLE-TEXT` |`description.lifecycle_state` differs from the literal of `lifecycle_state`.
+|`L-PUBLISHED` |a `published` module lacks `authentication` with a signature, a test suite, `lifecycle.approval_date`, or a digest on a module or operational template pin.
+|`L-DIGEST` |`authentication.digest` does not match the canonical form.
+|`L-SIGNATURE` |a `published` module has no signature that verifies under a key the deployment trusts for the signer's namespace.
+|`L-NAME-GRAMMAR` |a name, alias or term code does not match the `name` rule.
+|`L-NAME-DUPLICATE` |a name is not unique where <<_the_module_model>>, a class invariant or the type environment requires it, or one name resolves at two levels of <<_the_type_environment>>.
+|`L-KIND` |the module breaks the invariant of its kind.
+|`L-IMPORT-UNRESOLVED` |an imported module is not loaded, or its digest differs from its manifest pin.
+|`L-IMPORT-CYCLE` |the import graph has a cycle.
+|`L-IMPORT-MODIFIER` |a `published` or `deprecated` module imports an identifier with a version modifier.
+|`L-IMPORT-VISIBILITY` |an expression reads a private feature of an imported module.
+|`L-IMPORT-BINDING` |an import does not bind a required input of the imported module, binds an input it lacks, or binds one with an expression of a type that does not conform.
+|`L-MANIFEST` |the dependency manifest misses an artefact or module, its `rm_release` differs from the module's, or an operational template pin's digest differs from the template the CDR serves.
+|`L-EXPR-PARSE` |an expression does not parse by the EL grammar at the pin of the preface.
+|`L-EXPR-PROFILE` |an expression uses a construct the EL profile refuses.
+|`L-EXPR-NAME` |a name in an expression resolves to nothing.
+|`L-EXPR-TYPE` |an expression does not type-check, its type does not conform to the declared type, or a condition is not `Boolean`.
+|`L-EXPR-CYCLE` |a definition reads itself, or a function calls itself, directly or through others.
+|`L-EXPR-TEMPORAL` |`+` or `-` is applied between a temporal point and a duration or between two temporal points, a date is mixed with a date-time, or a duration literal has a fraction outside seconds or elapsed components where a date is moved.
+|`L-EXPR-QUANTITY` |two quantities are multiplied or divided.
+|`L-EXPR-INTERVAL` |an interval literal with an excluded bound of a continuous type is given to a relation.
+|`L-DATA-ARCHETYPE` |`archetype_id` does not name an archetype of an RM entry class.
+|`L-DATA-PATH` |an element, anchor or target path does not resolve in the archetype or operational template, can match more than one node within a row, or does not end at a data value.
+|`L-DATA-RMTYPE` |an element's `rm_type` is neither the constrained type nor an ancestor of it.
+|`L-DATA-EVENTS` |the paths of one requirement name different events nodes.
+|`L-DATA-SHAPE` |a requirement breaks a `DATA_REQUIREMENT`, `TIME_WINDOW` or `ORDER_KEY` invariant.
+|`L-INPUT` |an input's data requirement does not exist or its value type does not conform to the input's type, or an input of non-list type has a `max`.
+|`L-PARAM` |a parameter's default is not a literal of its type or fails its constraint (deployment: the deployed value).
+|`L-TERM-TEXT` |a term code used in the module has no text in the original language or in a language the module claims.
+|`L-TERM-REF` |`#name` names no code reference, a value set name passed to `in_value_set` names no value set reference, or a code reference names no code system.
+|`L-TERM-VERSION` |a `published` module has a code system or value set reference with no version.
+|`L-TERM-IDS` |an `openehr_ids` value appears in two code system references.
+|`L-CARD-TEXT` |a card summary holds a placeholder or has 140 characters or more, a placeholder names no definition or output of a renderable type, or the module uses a placeholder and defines no `not_available` term.
+|`L-TABLE-CELL` |an input entry does not match the `cell` rule, or a test does not conform to the input's type.
+|`L-TABLE-SHAPE` |a table breaks a `DECISION_TABLE` invariant or an output entry does not type-check.
+|`L-TABLE-OVERLAP` |a `unique` table has overlapping rows, or an `any` table has overlapping rows with different output entries (deployment).
+|`L-TABLE-INCOMPLETE` |a table marked `complete` has a combination of input values no row matches (deployment).
+|`L-TABLE-PRIORITY` |a `priority` table lacks `priority_values` for its first output, or they miss a literal output entry.
+|`L-RULE` |two rules of a set share a priority, two rules share a name, or a rule emits a name that is no action or card.
+|`L-OUTPUT` |an output breaks an `OUTPUT_DEFINITION` invariant, or its precision is outside 0 to 15 or set on a type that is not `Real` or `DV_QUANTITY`.
+|`L-ACTION` |an action breaks an `ACTION_DEFINITION` invariant, a dynamic value target does not resolve to a template node or a plan parameter variable of a conformant type, a `plan_id` names no pinned work plan definition, or that definition's subject is a group.
+|`L-CARD` |a card has suggestions and no selection behaviour, a suggestion names no action, or an override reason names no code reference.
+|`L-EVIDENCE` |a rule or row cites a name that is no evidence reference.
+|`L-AUTOMATION` |a module breaks a load-time rule of <<_automation_ceiling_and_action_classes>>: a never-unattended output marked otherwise, a `score` output without `OBSERVATION` or `EVALUATION` class and a target, a `worklist_priority` output with an RM class, target or other type, or a ceiling of `unattended_derived` with no such output.
+|`L-CEILING` |a deployment sets a ceiling above the module's `automation_ceiling` (deployment).
+|`L-DEPRECATED` |a new deployment names a `deprecated` module (deployment).
+|===
+
+== Request refusals
+
+An engine SHALL refuse a request, before reading any data, when it fails any check below, and answer with the code.
+
+[cols="2,5",options="header"]
+|===
+|Code |The request is refused when
+
+|`R-MODULE` |it names no loaded module by its complete identifier.
+|`R-INSTANT` |its instant has no offset, or the offset differs from the evaluation zone's offset at that instant.
+|`R-ZONE` |its time zone is not a name in the engine's IANA time zone database.
+|`R-INPUT` |it supplies an input the module does not declare, or a value that is not of the input's type.
+|`R-PARAMETER` |it sets a parameter the module does not declare, or a value that fails the parameter's type or constraint.
+|`R-EFFECTIVE` |the date of the instant in the evaluation zone lies outside `lifecycle.effective_period`.
+|`R-NOT-CLINICAL` |`clinical_use` is `True` and the module is in `development` or `release_candidate`, or is `experimental`.
+|`R-RESULT-UNKNOWN` |`get_result` names a `uid` the engine does not hold or the caller may not read.
+|===
+
+A missing required input is no refusal: it gives status `data_required` (<<_the_evaluation_result>>).
+
+== Automation refusals
+
+An engine of class *Automation engine* SHALL refuse to act without a person, and send the output to a person instead, when any check below fails, and SHALL record the code with the result.
+
+[cols="2,5",options="header"]
+|===
+|Code |The unattended act is refused when
+
+|`A-KIND` |it is anything other than committing a `score` output or applying a `worklist_priority` output: every action and card is refused here.
+|`A-CEILING` |the module's or the deployment's ceiling is `proposal`.
+|`A-NO-GRANT` |no grant held by the deployment names the output.
+|`A-GRANT-BINDING` |the grant's module identifier, module digest or template digests differ from the module as loaded.
+|`A-GRANT-WITHDRAWN` |the grant is withdrawn.
+|`A-GRANT-BASIS` |the grant lacks an approver, a GDPR ground or a reference it requires, or its approver is an author or the deployer.
+|`A-VALUE` |the output's value is absent or unknown.
+|`A-INPUTS` |an input or data requirement of the module was absent or unknown in that evaluation.
+|===
+
+
+== Evaluation rules
+
+Every rule of evaluation is tested through test cases of the form of <<_test_suites>>: a module, a case that pins the instant, zone, inputs, parameters, compositions and terminology answers, and the expected status, outputs, outcomes, actions and cards. The rules that make a result exact are those of <<_absent_and_unknown_values>>, <<_numbers>>, <<_quantities>>, <<_temporal_semantics>>, <<_the_retrieve>>, <<_matching_and_hit_policies>>, <<_rule_sets>>, <<_the_terminology_functions>> and <<_outputs>>.
+
+== The conformance suite
+
+A conformance suite for this specification consists of:
+
+* *valid modules* whose test cases cover every rule of evaluation, each case stating every expectation it can, and together covering each row of the temporal tables, each three-valued rule, each hit policy with an unknown row, each retrieve step and reason, each terminology outcome including a failure, and each evaluation status;
+* *invalid modules*, at least one per load refusal code, each with the code and JSON pointer it is expected to be refused with;
+* *refused requests*, at least one per request refusal code;
+* *automation cases*, at least one per automation refusal code and one where an act is allowed, each a test case with a deployment ceiling, a grant and `expected_unattended`.
+
+An engine conforms to a class when it loads every valid module, refuses every invalid module with the expected code and pointer, refuses every refused request with the expected code, and passes every test case, all for the parts of the specification its class covers. The example module of <<_example>> is part of the valid set.

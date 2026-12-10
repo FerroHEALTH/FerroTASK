@@ -1,0 +1,45 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+= openEHR Decision Modules (CDS 3.0.0-draft)
+:doctype: book
+:toc: left
+:toclevels: 3
+:sectnums:
+:sectnumlevels: 4
+:icons: font
+:spec_status: DRAFT (FerroHEALTH-authored, unofficial)
+:language_version: 3.0.0-draft
+:schema_id: openehr_cds_3.0.0-draft
+
+[.text-center]
+*A FerroHEALTH-authored draft. It is not an openEHR publication and no openEHR body has adopted it.*
+
+include::master01-preface.adoc[leveloffset=+1]
+
+include::master02-overview.adoc[leveloffset=+1]
+
+include::master03-module_model.adoc[leveloffset=+1]
+
+include::master04-expressions.adoc[leveloffset=+1]
+
+include::master05-temporal.adoc[leveloffset=+1]
+
+include::master06-data.adoc[leveloffset=+1]
+
+include::master07-terminology.adoc[leveloffset=+1]
+
+include::master08-logic.adoc[leveloffset=+1]
+
+include::master09-outputs.adoc[leveloffset=+1]
+
+include::master10-result.adoc[leveloffset=+1]
+
+include::master11-test.adoc[leveloffset=+1]
+
+include::master12-serialisation.adoc[leveloffset=+1]
+
+include::master13-conformance.adoc[leveloffset=+1]
+
+include::masterA-grammar.adoc[leveloffset=+1]
+
+include::masterB-sources.adoc[leveloffset=+1]

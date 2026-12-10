@@ -10,7 +10,7 @@ resolver = "3"
 members = ["crates/*", "app/*", "tools/*"]
 
 [workspace.package]
-version = "0.0.0"
+version = "0.0.1"
 edition = "2024"
 rust-version = "1.98"
 license = "BUSL-1.1"
@@ -140,6 +140,14 @@ reqsign-crypto-rustcrypto = "1.0.0"
 # The testkit's clock sidecars. Verified against crates.io on 2026-12-09.
 toml = { version = "1.2.3", default-features = false, features = ["std", "parse", "serde"] }
 tokio = { version = "1.54.1", default-features = false }
+# The CDR adapter (crates/ferrotask-cdr, docs/architecture.md section 9.1):
+# the generated client's async-trait credential seam, the openEHR codes of a
+# commit's audit and the service identity's client credentials token; it
+# takes the status type from `http` and the request id from `uuid` above.
+# Verified against crates.io on 2026-12-10.
+async-trait = "0.1.92"
+ferrohealth-smart = { version = "0.41.4", default-features = false }
+openehr-term = "0.10.0"
 
 # The reliability bar (no specification governs it: our own design), the
 # FerroHEALTH family's lint set as FerroSMART carries it.

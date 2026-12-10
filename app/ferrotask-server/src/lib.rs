@@ -10,11 +10,13 @@
 //! the health routes until the process is asked to stop. `migrate` applies
 //! the store's migrations under the schema owner's credential and publishes
 //! its settings rows to the sink, [`journal`] is each process's journal
-//! lane, and [`artefact`] checks an artefact file with no CDR. `main.rs`
-//! only hands in the arguments and returns the exit code. No specification
-//! governs the run path: our own design, the family's shape.
+//! lane, [`artefact`] checks an artefact file with no CDR, and [`cdr`] reads
+//! where the CDR is from the runtime settings. `main.rs` only hands in the
+//! arguments and returns the exit code. No specification governs the run
+//! path: our own design, the family's shape.
 
 pub mod artefact;
+pub mod cdr;
 pub mod cli;
 pub mod config;
 pub mod indicator;

@@ -1,1 +1,0 @@
-- `[terminology]` and `[decision_record]` leave the bootstrap file for the `terminology` and `decision_record` runtime settings; the digest keys are `[[keys.digest]]` with `[keys] current_digest`, and an old file is refused with each unknown key's path. `ferrotask migrate` needs `[keys] journal_file`, and the quickstart makes it as a sixth secret.

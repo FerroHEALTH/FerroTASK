@@ -1,0 +1,363 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+= Decision logic
+
+A module's logic is its definitions and functions (<<_definitions_and_functions>>), its decision tables, and its rule sets. Tables turn combinations of input values into output values with a declared hit policy. Rule sets decide which actions and cards a module emits. Neither assigns: a table's outputs are values, and a rule's only effect is to emit. The package is `org.openehr.cds.logic`.
+
+GDL2 rules assign variables in priority order (GDL2 §5.2.2.3), which left ties, passes, re-firing and what a condition may read to each engine. Scores are written as one rule per row. DMN 1.5 decision tables declare a hit policy and can be checked for overlaps and gaps (DMN 1.5, clause 8, Decision Table); EL has case tables (EL, Decision Tables, Case Table); the Decision Language writes rules as EL functions (DL, DLM Syntax, Rules Section).
+
+== Decision tables
+
+A decision table has *inputs*, each an EL expression evaluated once per evaluation; *outputs*, each named and typed; and *rows*, each with one *input entry* per input and one *output entry* per output.
+
+=== Input entries
+
+An input entry is a cell in the `cell` grammar of <<_grammar>>. It is one of:
+
+* `-`, which matches any value, present, absent or unknown;
+* one or more tests separated by commas, of which the cell matches when any one does. A test is a literal (equality), a comparison with a literal (`< 18.5`, `>= 65`), an EL interval literal (`|18.5..<25.0|`), or `not(` tests `)`.
+
+Literals are EL literals, `#name` code references, or the name of a parameter of the module, so every cell is constant within a deployment. A cell's tests SHALL conform to the input's type; a comparison or interval requires an ordered type.
+
+A cell other than `-` against an absent or unknown input gives unknown. A comparison of quantities converts by UCUM, and partial dates follow <<_partial_dates_and_times>>; either can make a cell unknown.
+
+=== Matching and hit policies
+
+A row *matches* when every cell gives `True`, *fails* when any cell gives `False`, and is *unknown* otherwise. The hit policy decides the table's outputs from the rows' states, after the hit policies of DMN 1.5 (clause 8, Decision Table), with the unknown state, which DMN does not have, decided by FerroHEALTH so that an unknown row can never be passed over:
+
+[cols="1,4",options="header"]
+|===
+|Hit policy |Outputs
+
+|`unique`
+|At most one row can match any combination of inputs; this is checked at load. If any row is unknown, every output is unknown. If one row matches, its output entries; if none, every output is absent.
+
+|`any`
+|Rows may overlap only when their output entries are equal; this is checked at load. Then as `unique`.
+
+|`first`
+|Rows are read in order. The first row that matches gives the outputs. If a row is unknown before the first match, every output is unknown. If none matches, every output is absent.
+
+|`priority`
+|Among the matching rows, the one whose first output entry comes earliest in that output's `priority_values` gives the outputs. If any row is unknown, every output is unknown. If none matches, absent.
+
+|`collect`
+|Every output is a list of the matching rows' output entries in row order, or, with an aggregation, the aggregate of that list for a single numeric output: `sum`, `min`, `max` or `count`. If any row is unknown, every output is unknown. If none matches, an empty list, or the aggregate of the empty list as <<_absent_and_unknown_values>> defines it.
+|===
+
+An expression reads a table's output as `table_name.output_name`. Output entries are EL expressions of the output's type, evaluated only for the row that gives the outputs.
+
+=== Load-time checks
+
+Because every cell is constant within a deployment, an engine decides these properties at load, and again at deployment for the parameter values in force:
+
+* *Overlap.* Two rows overlap when, for every input, the sets of values their cells match intersect. A `unique` table with any overlap is refused; an `any` table with an overlap between rows of different output entries is refused.
+* *Completeness.* A table marked `complete` SHALL have, for every combination of input values, a row that matches it. For an ordered input the values range over the whole type, so the cells of the rows together cover it with no gap; for any other input the values are its `allowed_values`. An incomplete table marked `complete` is refused.
+* *Priority values.* A `priority` table SHALL list `priority_values` for its first output, containing every literal output entry of that output.
+
+DMN treats completeness as an analysis a tool may run; this draft makes it a declared property that an engine checks, since a gap in a clinical score table is a defect. FerroHEALTH's own design.
+
+== Rule sets
+
+A rule set is a list of rules, each with a priority, a condition and the names of the actions and cards it emits. The policy says how many rules may emit.
+
+* `all`: every rule whose condition is `True` emits.
+* `first`: rules are read by priority, the higher number first. The first rule whose condition is `True` emits, and no later rule is read. If a rule's condition is unknown or absent before that, no rule of the set emits, the set's outcome is unknown, and every later rule's outcome is `not_reached`.
+
+Priorities SHALL be unique within a rule set. Ground: equal priorities would leave the order to the engine, the defect GDL2's text left open; a unique priority removes it. FerroHEALTH's own design.
+
+Each rule's outcome is recorded: `fired` when its condition was `True`, `not_fired` when `False`, `unknown` when unknown or absent, with the names of the inputs, data requirements and terminology calls whose absent or unknown values the condition read, and `not_reached` under the `first` policy.
+
+The actions and cards a module emits are those of every fired rule, in rule-set order and, within a set, by priority, each listed once with every rule that emitted it.
+
+== Classes
+
+=== DECISION_TABLE class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*DECISION_TABLE*
+
+h|*Description*
+2+a|A table that maps combinations of input values to output values under a hit policy.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*name*: `String`
+a|The feature name.
+
+h|*1..1*
+|*inputs*: `List<TABLE_INPUT>`
+a|The input expressions, in column order.
+
+h|*1..1*
+|*outputs*: `List<TABLE_OUTPUT>`
+a|The outputs, in column order.
+
+h|*1..1*
+|*hit_policy*: `HIT_POLICY`
+a|How the matching rows give the outputs.
+
+h|*0..1*
+|*aggregation*: `AGGREGATION_KIND`
+a|For `collect` with one numeric output, the aggregate.
+
+h|*1..1*
+|*complete*: `Boolean`
+a|Whether every combination of inputs matches a row; checked at load when `True`.
+
+h|*1..1*
+|*rows*: `List<TABLE_ROW>`
+a|The rows, in order.
+
+h|*Invariants*
+2+a|
+* *Row_width*: every row has as many input entries as there are inputs and as many output entries as there are outputs.
+* *Aggregation_shape*: `aggregation` present implies `hit_policy = collect` and exactly one output, of a numeric type unless the aggregation is `count`.
+* *Rows_unique*: row names are unique within the table.
+|===
+
+=== TABLE_INPUT class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*TABLE_INPUT*
+
+h|*Description*
+2+a|One input column.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*name*: `String`
+a|The column name, unique within the table.
+
+h|*1..1*
+|*expression*: `String`
+a|An EL expression over the module's features.
+
+h|*0..1*
+|*allowed_values*: `List<String>`
+a|For an input of a type that is not ordered, the EL literals it can take, which a `complete` table SHALL cover.
+|===
+
+=== TABLE_OUTPUT class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*TABLE_OUTPUT*
+
+h|*Description*
+2+a|One output column.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*name*: `String`
+a|The output name, unique within the table.
+
+h|*1..1*
+|*type*: `String`
+a|Its BMM type.
+
+h|*0..1*
+|*priority_values*: `List<String>`
+a|For the first output of a `priority` table, its literals from highest to lowest priority.
+|===
+
+=== TABLE_ROW class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*TABLE_ROW*
+
+h|*Description*
+2+a|One row of a decision table.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*name*: `String`
+a|The row name, recorded when the row gives the outputs.
+
+h|*1..1*
+|*input_entries*: `List<String>`
+a|One cell per input, in the `cell` grammar.
+
+h|*1..1*
+|*output_entries*: `List<String>`
+a|One EL expression per output.
+
+h|*0..1*
+|*evidence*: `List<String>`
+a|Names of evidence references.
+|===
+
+=== HIT_POLICY enumeration
+
+[cols="^1,3,5"]
+|===
+h|*Enumeration*
+2+^h|*HIT_POLICY*
+
+h|*Description*
+2+a|Hit policies, after DMN 1.5 clause 8.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*unique*
+a|No overlap; one row or none.
+
+h|
+|*any*
+a|Overlapping rows agree.
+
+h|
+|*first*
+a|The first matching row in order.
+
+h|
+|*priority*
+a|The matching row with the highest priority output.
+
+h|
+|*collect*
+a|Every matching row, in order, optionally aggregated.
+|===
+
+=== AGGREGATION_KIND enumeration
+
+[cols="^1,3,5"]
+|===
+h|*Enumeration*
+2+^h|*AGGREGATION_KIND*
+
+h|*Description*
+2+a|Aggregates of a `collect` table.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*sum*
+a|Sum.
+
+h|
+|*min*
+a|Least value.
+
+h|
+|*max*
+a|Greatest value.
+
+h|
+|*count*
+a|Number of matching rows.
+|===
+
+=== RULE_SET class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*RULE_SET*
+
+h|*Description*
+2+a|Rules that decide which actions and cards a module emits.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*name*: `String`
+a|The set's name, unique among rule sets.
+
+h|*1..1*
+|*policy*: `RULE_SET_POLICY`
+a|How many rules may emit.
+
+h|*1..1*
+|*rules*: `List<RULE>`
+a|The rules.
+
+h|*Invariants*
+2+a|
+* *Priorities_unique*: no two rules have the same priority.
+* *Names_unique*: rule names are unique within the module.
+|===
+
+=== RULE class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*RULE*
+
+h|*Description*
+2+a|A condition that, when `True`, emits actions and cards.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*name*: `String`
+a|The rule's name; its term text is what a person reads in an explanation.
+
+h|*1..1*
+|*priority*: `Integer`
+a|Order under the `first` policy, higher first.
+
+h|*1..1*
+|*condition*: `String`
+a|An EL `Boolean` expression.
+
+h|*1..1*
+|*emits*: `List<String>`
+a|Names of actions and cards of the module.
+
+h|*0..1*
+|*evidence*: `List<String>`
+a|Names of evidence references.
+|===
+
+=== RULE_SET_POLICY enumeration
+
+[cols="^1,3,5"]
+|===
+h|*Enumeration*
+2+^h|*RULE_SET_POLICY*
+
+h|*Description*
+2+a|Rule set policies.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*all*
+a|Every rule whose condition is `True` emits.
+
+h|
+|*first*
+a|Only the first such rule by priority emits.
+|===
