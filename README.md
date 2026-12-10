@@ -101,7 +101,9 @@ automation policy's checks at load, approval, run time, commit and dispatch,
 the CDR port with its ITS-REST 1.1.0 adapter (subject to EHR id, AQL ad hoc
 and stored, a composition at a version, an OPT, a contribution commit, each
 failure typed with its status and request id) and a fixture adapter that
-answers it from files, and no API that serves an evaluation or release yet.
+answers it from files, the per-artefact and global halt switches of a
+recall that refuse every evaluation they hold, and no API that serves an
+evaluation or release yet.
 Everything below that
 describes the server is planned, and the tracker records each decision as
 it is made.

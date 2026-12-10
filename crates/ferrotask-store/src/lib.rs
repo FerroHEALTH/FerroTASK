@@ -22,16 +22,18 @@
 //! version. [`retention`] purges the history rows past the periods of the
 //! `retention` runtime setting. [`journal`] writes a control-plane change's
 //! signed outbox entry in the change's own transaction, [`settings`] keeps
-//! the runtime settings rows, [`sink`] is the append-only published-head
-//! sink outside the database, [`anchor`] is the signer role's anchors and
-//! head checkpoints over the [`merkle`] tree hash, and [`verify`] checks the
-//! chains, the anchors and the published heads against each other.
+//! the runtime settings rows, [`halt`] the halt switches of a recall,
+//! [`sink`] is the append-only published-head sink outside the database,
+//! [`anchor`] is the signer role's anchors and head checkpoints over the
+//! [`merkle`] tree hash, and [`verify`] checks the chains, the anchors and
+//! the published heads against each other.
 //!
 //! No specification governs the store: our own design.
 
 pub mod anchor;
 pub mod artefact;
 pub mod chain;
+pub mod halt;
 pub mod history;
 pub mod instance;
 pub mod journal;

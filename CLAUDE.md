@@ -145,6 +145,9 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   publish interval and `migrate` and `journal resolve-fork` run before they
   exit; `serve` and `migrate` refuse to start without a journal key and a
   sink.
+  `halt` is the halt service: the per-artefact and global switches of a
+  recall, set and released by a clinical approver or an administrator,
+  and the lift of safe mode.
   `terminology` is the terminology port's adapter over FerroBRIDGE's
   `ferrobridge-term`. `artefact` is `ferrotask artefact check`: a GDL2
   guideline read through `ferrotask-gdl2` and compiled with no CDR against
@@ -203,19 +206,20 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   store, `journal::fork` is the signer's `resolve-fork`, `journal::replay`
   applies a safe mode's replay window with its refusals, and
   `journal::segment` writes the segment anchor and state checkpoint and
-  verifies the chain from the oldest remaining segment; `settings` reads
-  and appends the settings rows and notifies on commit; `artefact` admits a
-  new instance or evaluation only of an approved artefact, retires one with
-  its signed journal entry and finds the A2b grant that may act, none once
-  retired; `instance` materialises a plan instance, which keeps its
-  artefact for life, and moves a patient to a newer version by
-  terminate-and-restart. `sink` is the published-head sink outside the
-  database, a directory on an append-only file system or an S3 bucket
-  with object lock in compliance mode; `anchor` is the signer role's
-  segment anchors and head checkpoints over the `merkle` tree hash of
-  RFC 6962, published under the sink lock; `verify` checks the chains,
-  the anchors and the published heads. Its suite runs against the testkit's PostgreSQL
-  behind `FERROTASK_E2E=1`.
+  verifies the chain from the oldest remaining segment; `halt` writes and
+  reads the halt switches, with safe mode holding the global halt;
+  `settings` reads and appends the settings rows and notifies on commit;
+  `artefact` admits a new instance or evaluation only of an approved
+  artefact, retires one with its signed journal entry and finds the A2b
+  grant that may act, none once retired; `instance` materialises a plan
+  instance, which keeps its artefact for life, and moves a patient to a
+  newer version by terminate-and-restart. `sink` is the published-head
+  sink outside the database, a directory on an append-only file system or
+  an S3 bucket with object lock in compliance mode; `anchor` is the signer
+  role's segment anchors and head checkpoints over the `merkle` tree hash
+  of RFC 6962, published under the sink lock; `verify` checks the chains,
+  the anchors and the published heads. Its suite runs against the
+  testkit's PostgreSQL behind `FERROTASK_E2E=1`.
 - `tools/ferrotask-testkit`: the test support, a path-only dev-dependency
   no shipped crate links (its `boundary` test holds that). `containers`
   starts PostgreSQL 19 (18 under `FERROTASK_E2E_POSTGRES=18`) and the
