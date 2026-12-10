@@ -54,6 +54,13 @@ and push to `main`. The guard fails when the newest version section of
   `scripts/release/changelog.sh --assemble X.Y.Z YYYY-MM-DD` again, and queue
   it again. The assembler removes each fragment with `git rm`, which refuses a
   fragment staged and not committed.
+- **The release commit merges through the queue, never past it.** A
+  release change that moves the workspace version also runs
+  `scripts/release/plan.sh fragments vX.Y.Z` in the `guards` job, so a cut
+  whose merge-group tree holds a fragment it did not assemble fails there,
+  and on the push to `main` when it was merged past the queue. At v0.0.2 the
+  queue refused the release pull request on this window and it was then
+  merged past the queue, leaving two fragments at the commit to be tagged.
 - **Tag right after the release commit merges** (§ The tag), so the window
   stays short.
 
