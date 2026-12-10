@@ -49,6 +49,21 @@ pub const RUN: Run = Run::new("ferrotask");
 /// five seconds a container `HEALTHCHECK` commonly allows.
 pub const HEALTHCHECK_TIMEOUT: Duration = Duration::from_secs(3);
 
+/// Installs `ferrohealth-server`'s `tls::provider()` as the rustls process
+/// default, unless one is installed, so a client built over the defaults
+/// offers X25519MLKEM768 first, then X25519, P-256 and P-384.
+pub fn install_tls_provider() {
+    // TODO(#452): drop once ferrohealth-server 0.16.5 installs it in `run::Run`.
+    // NOTE: RFC 10024; rustls 0.23.48 orders its default groups P-384 before
+    // X25519, and reqwest builds its rustls configuration over the process default.
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        // An `Err` means another caller installed one first, which serves.
+        drop(rustls::crypto::CryptoProvider::install_default(
+            Arc::unwrap_or_clone(ferrohealth_server::tls::provider()),
+        ));
+    }
+}
+
 /// Runs the job `cli` names on the runtime of [`RUN`] and returns its exit
 /// code.
 ///
@@ -57,6 +72,7 @@ pub const HEALTHCHECK_TIMEOUT: Duration = Duration::from_secs(3);
 /// Returns the [`Failure`] of a configuration that does not resolve (exit
 /// 78, or exit 1 for `healthcheck`) and of a job that fails.
 pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
+    install_tls_provider();
     if let Command::Keys {
         command: KeysCommand::JournalKey,
     } = cli.command
