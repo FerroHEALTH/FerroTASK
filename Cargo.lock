@@ -2075,6 +2075,7 @@ dependencies = [
  "openehr-proc",
  "pgp",
  "quick-xml",
+ "rand 0.8.8",
  "reqsign-aws-v4",
  "reqsign-core",
  "reqsign-crypto-rustcrypto",
@@ -2086,6 +2087,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
+ "tracing",
  "uuid",
 ]
 

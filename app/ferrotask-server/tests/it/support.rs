@@ -28,6 +28,55 @@ pub(crate) fn file(text: &str) -> NamedTempFile {
     file
 }
 
+/// A journal key file and a sink directory for a process that commits
+/// control-plane changes, with the bootstrap lines that name them.
+pub(crate) struct Journal {
+    key: NamedTempFile,
+    sink: tempfile::TempDir,
+}
+
+impl Journal {
+    /// Makes a new journal key and an empty sink directory.
+    pub(crate) fn new() -> Self {
+        let key = ferrohealth_openpgp_pq::key::Key::generate(&[
+            "FerroTASK application journal <journal@ferrotask.invalid>",
+        ])
+        .unwrap();
+        Self::of(&key)
+    }
+
+    /// Writes `key` to a file beside an empty sink directory.
+    pub(crate) fn of(key: &ferrohealth_openpgp_pq::key::Key) -> Self {
+        use ferrohealth_openpgp_pq::encoding::{Encoding, encode};
+        let armored = encode(&[key.signed().clone()], Encoding::Armored).unwrap();
+        Self {
+            key: file(&String::from_utf8(armored).unwrap()),
+            sink: tempfile::tempdir().unwrap(),
+        }
+    }
+
+    /// The `journal_file` line of `[keys]`.
+    pub(crate) fn key_line(&self) -> String {
+        format!(
+            "journal_file = {:?}\n",
+            self.key.path().display().to_string()
+        )
+    }
+
+    /// The `[journal.sink]` table, which goes after every other table.
+    pub(crate) fn sink_table(&self) -> String {
+        format!(
+            "[journal.sink]\nkind = \"file\"\ndirectory = {:?}\n",
+            self.sink.path().display().to_string()
+        )
+    }
+
+    /// The sink directory.
+    pub(crate) fn sink(&self) -> &Path {
+        self.sink.path()
+    }
+}
+
 /// Runs `ferrotask` with `args` under the configuration file `config`.
 pub(crate) fn job(config: &Path, args: &[&str]) -> Output {
     Command::new(BINARY)

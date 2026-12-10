@@ -193,8 +193,10 @@ async fn a_rows_period_is_the_longest_of_the_entries_that_match_it() {
     // nothing.
     run(
         &owner,
-        "INSERT INTO setting (setting_group, schema_version, value, state, proposer, approver, journal_seq) \
-         SELECT 'retention', 2, '{\"default_days\":1}', 'approved', 'a', 'b', seq FROM journal_outbox LIMIT 1",
+        "INSERT INTO setting (setting_group, schema_version, value, state, proposer, approver, \
+         journal_seq, journal_entry) \
+         SELECT 'retention', 2, '{\"default_days\":1}', 'approved', 'a', 'b', seq, entry_hash \
+         FROM journal_outbox LIMIT 1",
     )
     .await
     .unwrap();

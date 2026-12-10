@@ -7,8 +7,9 @@
 //! `migrate`, which applies the store's migrations under the schema owner's
 //! credential and seeds the runtime settings; `retention run`, which purges
 //! the history past its retention under the retention role's credential;
-//! `keys journal-key`, which makes a journal key; and `artefact check`,
-//! which reads, validates and compiles an artefact file with no CDR.
+//! `journal resolve-fork`, the signer's resolution of a journal fork; `keys
+//! journal-key`, which makes a journal key; and `artefact check`, which
+//! reads, validates and compiles an artefact file with no CDR.
 
 use std::path::PathBuf;
 
@@ -37,6 +38,12 @@ pub enum Command {
     /// credential (`store.owner_url_file`), then seeds and migrates the
     /// runtime settings under the journal key (`keys.journal_file`).
     Migrate,
+    /// The control-plane journal in the out-of-store sink.
+    Journal {
+        /// The journal job.
+        #[command(subcommand)]
+        command: JournalCommand,
+    },
     /// The retention role's job.
     Retention {
         /// The job to run.
@@ -81,6 +88,15 @@ pub struct CheckArgs {
     pub templates: Vec<PathBuf>,
     /// The artefact file.
     pub artefact: PathBuf,
+}
+
+/// The jobs of `ferrotask journal`.
+#[derive(Debug, Subcommand)]
+pub enum JournalCommand {
+    /// Resolves a journal fork after a human review, as the signer role:
+    /// `store.url_file` names the signer's credential and `keys.journal_file`
+    /// the signer journal key. The sink is authoritative.
+    ResolveFork,
 }
 
 /// The jobs of `ferrotask retention`.

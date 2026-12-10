@@ -7,7 +7,7 @@
 
 use ferrohealth_openpgp_pq::signature::read_all;
 use ferrotask_store::journal::{
-    ClusterIdentity, JournalError, JournalSigner as _, append, enter_safe_mode,
+    ClusterIdentity, JournalError, JournalSigner as _, SinkView, append, enter_safe_mode,
 };
 use ferrotask_store::store::Store;
 use serde_json::value::RawValue;
@@ -16,14 +16,20 @@ use sha2::{Digest as _, Sha256};
 use crate::support::{admitted, login_as, migrated, run, signer};
 
 fn entry(n: usize) -> Box<RawValue> {
-    RawValue::from_string(format!(r#"{{"type":"test","n":{n}}}"#)).unwrap()
+    RawValue::from_string(format!(r#"{{"type":"setting","n":{n}}}"#)).unwrap()
 }
+
+/// A replica that has read nothing of the sink yet.
+const UNREAD: SinkView = SinkView {
+    highest: None,
+    writable: true,
+};
 
 async fn append_one(store: &Store, n: usize) -> Result<i64, JournalError> {
     let mut tx = store.pool().begin().await.unwrap();
-    let seq = append(&mut tx, signer().as_ref(), &entry(n)).await?;
+    let appended = append(&mut tx, signer().as_ref(), &entry(n), UNREAD).await?;
     tx.commit().await.unwrap();
-    Ok(seq)
+    Ok(appended.seq)
 }
 
 /// The fields of a stored frame the chain test reads.
