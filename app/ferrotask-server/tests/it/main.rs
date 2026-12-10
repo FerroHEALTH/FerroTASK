@@ -19,6 +19,8 @@ mod cdr;
 #[cfg(test)]
 mod config;
 #[cfg(test)]
+mod deploy_e2e;
+#[cfg(test)]
 mod e2e;
 #[cfg(test)]
 mod halt_e2e;

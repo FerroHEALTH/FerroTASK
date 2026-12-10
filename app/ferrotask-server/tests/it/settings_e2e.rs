@@ -52,7 +52,7 @@ fn key() -> &'static Key {
     })
 }
 
-fn journal() -> Arc<JournalKey> {
+pub(crate) fn journal() -> Arc<JournalKey> {
     Arc::new(JournalKey::from_key(key()).unwrap())
 }
 

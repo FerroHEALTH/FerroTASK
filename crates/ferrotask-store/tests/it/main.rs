@@ -14,6 +14,8 @@ mod algorithms;
 #[cfg(test)]
 mod constraints;
 #[cfg(test)]
+mod deployment;
+#[cfg(test)]
 mod grants;
 #[cfg(test)]
 mod halt;
