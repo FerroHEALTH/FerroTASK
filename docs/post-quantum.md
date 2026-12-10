@@ -66,7 +66,9 @@ and `the_otlp_export_prefers_x25519mlkem768_and_falls_back_to_x25519` point
 each client at a peer that offers both groups and at a classical-only one.
 
 The decision record's input digests are HMAC-SHA-256 under keys of at least
-256 bits (`MIN_KEY_BYTES` in `ferrotask-engine`). The execution store's
+256 bits (`MIN_KEY_BYTES` in `ferrotask-engine`), and each names its
+algorithm, `hmac-sha-256`, beside its key id; a digest naming another
+algorithm or none does not read. The execution store's
 signed records, the user and client assertions, the access tokens and the
 CDS client JWTs of section 26.4 join this table with the code that makes
 or verifies them.
