@@ -226,7 +226,7 @@ fn is_archetype_ref(text: &str) -> bool {
 
 /// Whether a duration is zero in every component.
 fn is_zero(duration: &Duration) -> bool {
-    duration.months() == 0 && duration.days() == 0 && duration.elapsed().is_zero()
+    duration.months() == 0 && duration.days() == 0 && duration.exact().is_zero()
 }
 
 /// Whether the window from `start` to `end` can be empty
@@ -238,7 +238,7 @@ fn can_be_empty(start: &Duration, end: &Duration) -> bool {
         (
             sign * i128::from(duration.months()),
             sign * i128::from(duration.days()),
-            sign * duration.elapsed().as_nanos(),
+            sign * duration.exact().as_nanos(),
         )
     };
     let (start_months, start_days, start_nanos) = signed(start);

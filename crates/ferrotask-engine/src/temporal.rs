@@ -46,7 +46,7 @@ pub struct Duration {
     negative: bool,
     months: i64,
     days: i64,
-    elapsed: SignedDuration,
+    exact: SignedDuration,
 }
 
 impl Duration {
@@ -104,7 +104,7 @@ impl Duration {
             negative,
             months,
             days,
-            elapsed: SignedDuration::new(seconds, nanos),
+            exact: SignedDuration::new(seconds, nanos),
         })
     }
 
@@ -128,8 +128,8 @@ impl Duration {
 
     /// Returns `3600 × hours + 60 × minutes + seconds`, unsigned.
     #[must_use]
-    pub fn elapsed(&self) -> SignedDuration {
-        self.elapsed
+    pub fn exact(&self) -> SignedDuration {
+        self.exact
     }
 
     /// Returns the duration with its sign flipped.
@@ -157,8 +157,8 @@ pub fn plus(t: &ZonedDateTime, d: &Duration) -> Result<ZonedDateTime, OutOfRange
         .time_zone()
         .to_ambiguous_zoned_datetime(date.to_datetime(t.time()))
         .compatible()?;
-    let elapsed = if d.negative { -d.elapsed } else { d.elapsed };
-    Ok(joined.checked_add(elapsed)?)
+    let exact = if d.negative { -d.exact } else { d.exact };
+    Ok(joined.checked_add(exact)?)
 }
 
 /// Moves `t` back by `d`: `plus(t, -d)`.
@@ -226,7 +226,7 @@ mod tests {
     }
 
     #[test]
-    fn twenty_four_elapsed_hours_across_the_spring_change_end_an_hour_later() {
+    fn twenty_four_exact_hours_across_the_spring_change_end_an_hour_later() {
         let moved = plus(&amsterdam("2026-03-28T12:00:00+01:00"), &duration("PT24H")).unwrap();
         assert_eq!(amsterdam("2026-03-29T13:00:00+02:00"), moved);
     }
@@ -252,7 +252,7 @@ mod tests {
     #[test]
     fn a_fraction_of_seconds_is_kept() {
         let read = duration("PT1.5S");
-        assert_eq!(jiff::SignedDuration::new(1, 500_000_000), read.elapsed());
+        assert_eq!(jiff::SignedDuration::new(1, 500_000_000), read.exact());
     }
 
     #[test]
