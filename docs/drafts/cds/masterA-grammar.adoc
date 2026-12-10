@@ -1,0 +1,89 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+= Grammar
+
+Expressions are EL and follow the EL grammar at the pin of the preface; this specification adds no production to it. The text forms this specification does add are given below in ABNF (RFC 5234, with the case-sensitive string notation of RFC 7405). `ALPHA`, `DIGIT` and `HEXDIG` are the core rules of RFC 5234.
+
+== Names
+
+[source,abnf]
+----
+name            = LCALPHA *( LCALPHA / DIGIT / "_" )
+LCALPHA         = %x61-7A                ; a to z
+----
+
+A name is at most 64 characters long. Reserved names that SHALL NOT be used: `anchor_time`, `not_available` (except as the term code of <<_placeholders_in_card_texts>>), and the names of the features of `DECISION_CONTEXT`.
+
+== Module identifiers
+
+After BASE Artefact Identification (development line, Source Artefact Identification, Formal Model; Version Numbering), with `concept_id` in place of the RM-qualified root.
+
+[source,abnf]
+----
+module-id       = namespace "::" concept-id ".v" release-version [ "-" version-modifier ]
+namespace       = label *( "." label )
+label           = ALPHA [ *61( ALPHA / DIGIT / "-" ) ( ALPHA / DIGIT ) ]
+concept-id      = name
+release-version = number "." number "." number
+version-modifier = ( %s"alpha" / %s"beta" / %s"rc" ) [ "." number ]
+number          = "0" / ( %x31-39 *DIGIT )
+----
+
+Precedence of versions follows BASE Artefact Identification: for the same release version, `alpha` precedes `beta`, `beta` precedes `rc`, a lower build count precedes a higher one, and every modified version precedes the unmodified release.
+
+== Paths
+
+An entry path addresses a node within an entry, from the entry's root; a composition path addresses a node from the composition's root. Both use the archetype path syntax of ADL 2 and AQL (AQL Release-1.1.0, the openEHR path syntax it uses), restricted to absolute paths with node identifier predicates.
+
+[source,abnf]
+----
+entry-path       = 1*( "/" path-segment )
+composition-path = 1*( "/" path-segment )
+path-segment     = attribute-name [ "[" node-predicate "]" ]
+attribute-name   = LCALPHA *( LCALPHA / DIGIT / "_" )
+node-predicate   = node-id / archetype-ref
+node-id          = ( %s"at" / %s"id" ) 1*DIGIT *( "." 1*DIGIT )
+archetype-ref    = 1*( ALPHA / DIGIT / "-" / "_" / "." )   ; an archetype identifier
+----
+
+== Decision table cells
+
+[source,abnf]
+----
+cell            = "-" / test-list
+test-list       = test *( "," *SP test )
+test            = comparison / interval / negation / literal
+comparison      = ( "<=" / ">=" / "<" / ">" ) *SP literal
+interval        = "|" el-interval-body "|"          ; an EL interval literal, EL Terminal Entities, Literals
+negation        = %s"not(" *SP test-list *SP ")"
+literal         = el-literal / code-ref / name       ; name: a parameter of the module
+code-ref        = "#" name
+----
+
+`el-interval-body` and `el-literal` are the EL lexical forms of interval and primitive literals. `True` and `False` are EL boolean literals.
+
+== Card texts
+
+[source,abnf]
+----
+card-text       = *( text-char / placeholder / escaped-brace )
+placeholder     = "{" name "}"
+escaped-brace   = "{{" / "}}"
+text-char       = %x09 / %x0A / %x0D / %x20-7A / %x7C / %x7E-10FFFF   ; any character except { and }
+----
+
+`{{` and `}}` render as a single `{` and `}`. The text is read left to right and `{{` always matches `escaped-brace` first, so `{{name}}` renders as the literal text `{name}` and is no placeholder.
+
+== Durations
+
+A duration is an ISO 8601-1 duration in the extended form, with the ISO 8601-2 leading sign:
+
+[source,abnf]
+----
+duration        = [ "-" ] "P" ( date-part [ time-part ] / time-part )
+date-part       = 1*( number ( %s"Y" / %s"M" / %s"W" / %s"D" ) )
+time-part       = "T" 1*( number ( %s"H" / %s"M" ) / seconds )
+seconds         = number [ "." 1*DIGIT ] %s"S"
+----
+
+Within `date-part` the designators appear at most once each, in the order `Y`, `M`, `W`, `D`; within `time-part`, `H`, `M`, `S`.

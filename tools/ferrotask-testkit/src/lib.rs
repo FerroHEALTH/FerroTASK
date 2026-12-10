@@ -4,7 +4,7 @@
 //! Test support for the FerroTASK suites, taken as a path-only
 //! dev-dependency so it never ships.
 //!
-//! [`containers`] starts PostgreSQL 19 and the reference CDR behind the
+//! [`containers`] starts PostgreSQL (19, or 18 when chosen) and the reference CDR behind the
 //! `FERROTASK_E2E` gate, each image pinned by digest and every database
 //! reached over TLS with the server verified; [`object_store`] starts an
 //! S3 object store with an object-lock bucket for the published-head sink;
@@ -13,14 +13,16 @@
 //! image rows of `docs/VERSIONS.md`; [`clock`] reads the clock sidecar that
 //! fixes the instant and zone of a corpus case; [`terminology`] is the
 //! fixture terminology adapter an evaluation test runs against with no
-//! server. The fixture CDR adapter
-//! (`docs/architecture.md` section 9.1) and the corpus runners (section 14)
-//! join this crate as modules of their own with the issues that build them.
+//! server; [`cdr`] is the fixture CDR adapter, the CDR port answered from
+//! files (`docs/architecture.md` section 9.1). The corpus runners (section
+//! 14) join this crate as modules of their own with the issues that build
+//! them.
 //!
 //! No specification governs the test topology: our own design, after
 //! FerroPIX's and FerroBRIDGE's testkits.
 #![doc(test(attr(deny(warnings))))]
 
+pub mod cdr;
 pub mod clock;
 pub mod containers;
 pub mod object_store;

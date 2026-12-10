@@ -1,0 +1,179 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+= Temporal semantics
+
+[[cds-temporal]]
+This chapter gives one exact definition for every temporal operation a module can perform. GDL2 defines none, and the public GDL2 corpus computes age in three ways that disagree around a birthday: a date minus a quantity in UCUM years of 365.25 days (93 uses in 14 guidelines), a date difference divided by that year (22 uses in 17 guidelines), and the difference of calendar year numbers (37 guidelines), which overstates age until the birthday. BASE offers both exact arithmetic with an average year and calendar arithmetic (BASE Release-1.2.0, foundation types, `Iso8601_date.add()` and `add_nominal()`) and leaves the choice to the user. CQL (Author's Guide, Date and Time Arithmetic; Computing Durations and Differences) and DMN FEEL (1.5, durations) keep calendar and exact units apart. This draft does the same and fixes each rule. Every rule in this chapter is FerroHEALTH's own design unless it names a source.
+
+== The time model
+
+[[cds-time-model]]
+* *The evaluation instant* is a date-time with a UTC offset. *The evaluation zone* is an IANA time zone name. A request whose offset differs from the zone's offset at that instant is refused. Every result records the instant, the zone and the version of the IANA time zone database the engine used.
+* *Instants* compare on the UTC time line. A date-time from data that carries an offset is that instant. A date-time with no offset is a civil date-time and is read in the evaluation zone.
+* *Leap seconds* are not counted: every UTC day has 86 400 seconds, as POSIX time counts them.
+* *A calendar date* of a date-time is its civil date in the evaluation zone (`date_of`), except where this chapter says otherwise.
+* *Dates and date-times do not mix.* An operation that takes two temporal points SHALL be given two dates or two date-times; a mix is refused at load. `date_of` converts. The one place a date meets a date-time is an anchor time against a window, below.
+
+== Partial dates and times
+
+The RM admits partial dates and date-times (`DV_DATE` of `2014` or `2014-03`, a date-time with no seconds). A partial value denotes the interval of every complete value it covers: `2014` is every instant from the start of 1 January 2014 to the end of 31 December 2014 in the evaluation zone.
+
+* A comparison `a < b` is `True` when it holds for every pair of covered values, `False` when it fails for every pair, and unknown otherwise. `<=`, `>`, `>=` follow the same rule.
+* `a = b` is `True` only when both are complete to the same precision and equal, `False` when their covered intervals are disjoint, and unknown otherwise.
+* A function of this chapter applied to a partial value is computed at both ends of each covered interval; if every combination gives the same result, that is the result, and otherwise the result is unknown.
+
+Ground: CQL compares date and time values of different precision with an uncertainty that can give null (CQL Author's Guide, Comparing Dates and Times); this draft gives the same answers and names the result unknown.
+
+== Durations
+
+[[cds-durations]]
+A duration is a BASE `Iso8601_duration`, written in the ISO 8601-1 form `PnYnMnWnDTnHnMnS`. Its components fall in two groups, as ISO 8601-1 calls them nominal and exact:
+
+* *Calendar components:* years `Y`, months `M`, weeks `W` and days `D`. A year is 12 calendar months. A month is one step of the calendar month. A week is 7 calendar days. A day is one step of the calendar date in the evaluation zone, which lasts 23, 24 or 25 hours of elapsed time across a daylight saving change.
+* *Elapsed components:* hours `H`, minutes `M` and seconds `S`, being 3600, 60 and 1 seconds of elapsed time.
+
+Rules for durations in a module:
+
+* Only the seconds component may have a fraction. A fraction in any other component is refused at load.
+* A leading minus sign, as ISO 8601-2 permits, negates every component.
+* A year is never 365, 365.24 or 365.25 days, and a month is never 30 days or a twelfth of a year. No operation converts a calendar component into elapsed time.
+* A `DV_QUANTITY` in a UCUM unit of time (`a`, `mo`, `wk`, `d`, `h`, `min`, `s`) is a measured quantity, not a duration. It compares and converts with other quantities by UCUM (<<_quantities>>), where `a` is 365.25 days, and it cannot be given to `plus`, `minus` or a window. A `DV_DURATION` holds an `Iso8601_duration` in its `value` and is a duration.
+* The operators `+` and `-` between a temporal point and a duration, and `-` between two temporal points, are refused at load. A module calls `plus`, `minus` and the `*_between` functions, whose names say which arithmetic they do. Ground: BASE resolves `+` on `Iso8601_date` to `add()`, exact arithmetic with an average year, while a clinical author writing `birth + P65Y` means the 65th birthday; refusing the operator removes the ambiguity.
+
+== Moving a point: plus and minus
+
+[[cds-plus-minus]]
+`plus(t, d)` moves `t` by `d` in four steps, in this order:
+
+. *Months.* Add `12 × years + months` to the calendar year and month of `t`. Keep the day of the month; if the target month has fewer days, use its last day. For a date-time, this works on its civil date in the evaluation zone.
+. *Days.* Add `7 × weeks + days` calendar days to the date from step 1.
+. *Back to an instant.* For a date-time, join the date from step 2 with the civil time of day of `t` and resolve it in the evaluation zone. A civil time that does not exist, because the clock moved forward, moves forward by the length of the gap. A civil time that occurs twice, because the clock moved back, takes the earlier instant. A date-time with no offset stays a civil date-time and skips this resolution.
+. *Elapsed time.* Add `3600 × hours + 60 × minutes + seconds` seconds on the UTC time line.
+
+For a date, the duration SHALL have no elapsed components. A literal that has them is refused at load; a computed one gives unknown.
+
+`minus(t, d)` is `plus(t, -d)`. Because step 1 uses the last day of a short month, `minus(plus(t, d), d)` need not equal `t`: `plus(2025-01-31, P1M)` is `2025-02-28`, and `minus(2025-02-28, P1M)` is `2025-01-28`.
+
+The order of the steps follows ISO 8601-1's split between nominal and exact durations and CQL's rule that a calendar addition keeps the day of the month where it can (CQL Author's Guide, Date and Time Arithmetic). The resolution of a missing or repeated civil time is the one most date libraries call "compatible"; FerroHEALTH's own design.
+
+[cols="3,2,3",options="header"]
+|===
+|Expression (evaluation zone `Europe/Amsterdam`) |Result |Note
+
+|`plus(2024-02-29, P1Y)`
+|`2025-02-28`
+|no 29 February in 2025
+
+|`plus(2024-01-31, P1M)`
+|`2024-02-29`
+|leap year
+
+|`plus(2026-03-28T12:00:00+01:00, P1D)`
+|`2026-03-29T12:00:00+02:00`
+|one calendar day, 23 hours elapsed
+
+|`plus(2026-03-28T12:00:00+01:00, PT24H)`
+|`2026-03-29T13:00:00+02:00`
+|24 hours elapsed
+
+|`plus(2026-03-28T02:30:00+01:00, P1D)`
+|`2026-03-29T03:30:00+02:00`
+|02:30 does not exist on 29 March 2026
+|===
+
+== Differences
+
+[[cds-differences]]
+For a calendar unit `U` of years, months, weeks or days, `U_between(a, b)` is:
+
+* when `b` is not before `a`: the greatest whole number `n` for which `plus(a, n U)` is not after `b`;
+* when `b` is before `a`: `-U_between(b, a)`.
+
+So every difference is defined by `plus`, and `plus(a, years_between(a, b) Y) <= b` always holds. For two date-times, the comparison with `b` is on the UTC time line.
+
+`hours_between`, `minutes_between` and `seconds_between` take two date-times and give the elapsed seconds from `a` to `b` divided by 3600, 60 or 1, truncated toward zero. `elapsed(a, b)` gives the same elapsed time as a duration in seconds, keeping a fraction to the finer precision of the two arguments. Two civil date-times without offset, or one with and one without, are compared as civil values in the evaluation zone.
+
+== Calendar age
+
+[[cds-calendar-age]]
+`age_in_years(birth)` is `years_between(birth, today())`, and `age_in_months` and `age_in_days` follow the same pattern. A date-time of birth is first reduced to the calendar date it records in its own offset, or as written if it has none, since a date of birth is the civil date at the place of birth.
+
+This makes age, and every age threshold, follow from the one rule for adding years:
+
+* A person born on 15 June 1960 is 64 on 14 June 2025 and 65 on 15 June 2025.
+* A person born on 29 February 2008 turns 65 on 28 February 2073, because `plus(2008-02-29, P65Y)` is `2073-02-28`, and turns 64 on 29 February 2072.
+
+Jurisdictions differ on the anniversary of 29 February; some count 1 March. This draft fixes 28 February, the result the rule for adding years gives, so that `age_in_years(birth) >= 65` and `plus(birth, P65Y) <= today()` never disagree. A module that serves a jurisdiction with the other rule states that rule in its own definition over `today()` and the birth date's month and day.
+
+The three corpus idioms give other answers for the same person. For a birth on 15 June 1960 and an evaluation on 15 June 2025:
+
+[cols="3,2,2",options="header"]
+|===
+|Reading |Value |Aged 65 or more?
+
+|`age_in_years(birth)` (this draft)
+|65
+|yes
+
+|elapsed days divided by 365.25 (23 741 / 365.25)
+|64.9993
+|no, until 16 June 2025
+
+|difference of year numbers (2025 - 1960)
+|65
+|yes, and already from 1 January 2025
+|===
+
+== Intervals and relations
+
+[[cds-intervals]]
+An interval is a BASE `Interval<T>` over an ordered type, with a lower and an upper bound, each included or excluded or unbounded (EL, Basics, Interval Type). A point `p` given where an interval is expected is the closed interval `[p, p]`.
+
+*Normal form.* Before a relation is computed, each interval is put in closed form. For a discrete type (`Integer`, `Iso8601_date`) an excluded bound moves to the adjacent value: `[2025-01-01, 2025-02-01)` becomes `[2025-01-01, 2025-01-31]`. For a continuous type (`Real`, `Iso8601_date_time`) an excluded bound cannot be closed; a relation over such an interval is refused at load when the interval is a literal and gives unknown when it is computed. An unbounded side compares as less than, or greater than, every value.
+
+For closed intervals `a = [aL, aU]` and `b = [bL, bU]`, with `succ(x)` the next value of a discrete type and `x` itself for a continuous type, the relations are Allen's thirteen, named as CQL and FEEL name most of them:
+
+[cols="1,3",options="header"]
+|===
+|Relation |True when
+
+|`before(a, b)` |`succ(aU) < bL`
+|`after(a, b)` |`before(b, a)`
+|`meets(a, b)` |`succ(aU) = bL` for a discrete type, `aU = bL` for a continuous type
+|`met_by(a, b)` |`meets(b, a)`
+|`overlaps(a, b)` |`aL < bL` and `bL <= aU` and `aU < bU`, and not `meets(a, b)`
+|`overlapped_by(a, b)` |`overlaps(b, a)`
+|`starts(a, b)` |`aL = bL` and `aU < bU`
+|`started_by(a, b)` |`starts(b, a)`
+|`during(a, b)` |`bL < aL` and `aU < bU`
+|`contains(a, b)` |`during(b, a)`
+|`finishes(a, b)` |`aU = bU` and `bL < aL`
+|`finished_by(a, b)` |`finishes(b, a)`
+|`same_as(a, b)` |`aL = bL` and `aU = bU`
+|===
+
+*Points.* When one argument of `during` or `contains` is a point, the relation includes the bounds: `during(p, b)` is `bL <= p <= bU`, as BASE `Interval.has()` reads it. `before` and `after` between two points are `<` and `>`. Ground: a clinical author asking whether an event lies during a period means the closed period; Allen's strict `during` is kept for two intervals.
+
+*Offsets.* For temporal points, with `d` a duration:
+
+* `within(a, b, d)`: `minus(b, d) <= a` and `a <= plus(b, d)`;
+* `before_within(a, b, d)`: `minus(b, d) <= a` and `a < b`;
+* `after_within(a, b, d)`: `b < a` and `a <= plus(b, d)`.
+
+These give CQL's phrases "within 3 days of" and "3 days or less before" (CQL Author's Guide, Timing Relationships) as functions.
+
+A relation with a partial point or bound follows the partial-value rule above.
+
+== Windows and currency
+
+[[cds-currency]]
+A data requirement can carry a time window and a currency (<<_data_requirements_and_the_retrieve>>). Both are measured on the entry's *anchor time*, which <<_time_window_and_anchor>> defines.
+
+* *Window.* The window is the closed interval `[plus(now(), start_offset), plus(now(), end_offset)]`. An absent `start_offset` leaves the lower side unbounded, and an absent `end_offset` makes the upper bound `now()`. Offsets are durations, negative for the past: `-P90D` is ninety calendar days before the instant. An entry is inside when its anchor time lies in the window, outside when it does not, and uncertain when its anchor is partial and the window cuts its covered interval.
+* *Currency.* An entry is stale when its anchor time is before `minus(now(), currency)`. This is the one definition of currency for both this specification and Task Planning. The Decision Language describes currency as the age after which a sample is out of date (DL, DLM Syntax, Tracked Variables); this draft measures it with the same arithmetic as the window.
+
+*A date anchor.* An anchor of type `DV_DATE` is read as the interval of its whole day, from its start to its end in the evaluation zone, by the partial-value rule above: it is inside a window when its whole day lies in the window, outside when no part of its day does, and uncertain otherwise. For currency, it is stale when its whole day ends before `minus(now(), currency)`, and uncertain when that instant falls within its day.
+
+Outside and stale entries are left out and counted by reason in the evaluation result. An uncertain entry makes the requirement's value unknown, since the engine cannot tell whether it belongs.
+
+*Example.* "The latest HbA1c in the last 90 days", evaluated at `2026-03-31T10:00:00+02:00` in `Europe/Amsterdam`, has the window `[2025-12-31T10:00:00+01:00, 2026-03-31T10:00:00+02:00]`. A result recorded at `2025-12-31T09:59+01:00` is outside; one recorded at `2025-12-31T10:00+01:00` is inside.

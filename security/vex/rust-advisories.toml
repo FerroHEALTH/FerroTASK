@@ -59,8 +59,8 @@
 id = "https://github.com/FerroHEALTH/FerroTASK/blob/main/security/vex/rust-advisories.openvex.json"
 author = "Cadasto B.V."
 role = "vendor"
-timestamp = "2026-12-10T01:00:00Z"
-version = 2
+timestamp = "2026-12-10T09:00:00Z"
+version = 3
 
 # What the statements are about: the artefacts a release ships, the
 # `ferrotask` binary of the release tarballs (built from `ferrotask-server`)
@@ -79,6 +79,7 @@ id = "RUSTSEC-2026-0440"
 crate = "astral-tokio-tar"
 carriers = ["testcontainers"]
 workspace_roots = [
+  "ferrotask-cdr",
   "ferrotask-engine",
   "ferrotask-server",
   "ferrotask-store",
@@ -91,8 +92,9 @@ The advisory is informational: Astral ended maintenance of \
 `astral-tokio-tar` on 2026-11-03 and no version is patched. Its one \
 carrier is `testcontainers` 0.28.0, which `ferrotask-testkit`, the \
 test-support crate (`publish = false`), uses to start the containers the \
-integration tests run against. `ferrotask-engine`, `ferrotask-server` and \
-`ferrotask-store` reach it only through a dev-dependency on \
+integration tests run against. `ferrotask-cdr`, `ferrotask-engine`, \
+`ferrotask-server` and `ferrotask-store` reach it only through a \
+dev-dependency on \
 `ferrotask-testkit`, so the crate is in no product: `cargo tree -p ferrotask-server -e normal,build \
 --target all` finds no `astral-tokio-tar` node, and the image carries that \
 binary alone. No release of `testcontainers` leaves the crate (0.28.0 \
