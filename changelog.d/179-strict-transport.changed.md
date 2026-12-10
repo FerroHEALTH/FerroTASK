@@ -1,0 +1,1 @@
+- The store judges its database URLs through `ferrohealth-config`'s strict transport rule, which accepts only `sslmode=verify-full` for every host, loopback and Unix sockets included; a refusal names the configuration key and the mode.

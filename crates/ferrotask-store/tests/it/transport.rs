@@ -31,7 +31,7 @@ async fn a_server_under_another_authority_is_refused() {
         return;
     }
     let postgres = postgres().await.unwrap();
-    let stranger = StoreOptions::from_url(&SecretUrl::new(postgres.url()))
+    let stranger = StoreOptions::from_url("store.url", &SecretUrl::new(postgres.url()))
         .unwrap()
         .with_root_certificate(postgres.stranger_ca().as_bytes().to_vec());
     let refused = Store::connect(&stranger, 1).await;
@@ -48,9 +48,10 @@ async fn a_url_that_does_not_verify_never_reaches_the_server() {
     }
     let postgres = postgres().await.unwrap();
     for mode in ["disable", "allow", "prefer", "require", "verify-ca"] {
-        let refused = StoreOptions::from_url(&SecretUrl::new(postgres.url_with_mode(mode)));
+        let refused =
+            StoreOptions::from_url("store.url", &SecretUrl::new(postgres.url_with_mode(mode)));
         assert!(
-            matches!(refused, Err(TransportError::Unverified { .. })),
+            matches!(refused, Err(TransportError::Refused(_))),
             "sslmode={mode} is refused"
         );
     }
