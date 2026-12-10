@@ -158,9 +158,52 @@ fn a_retention_period_under_the_floor_is_refused() {
         vec!["default_days", "periods[0].days"],
         refused(
             Group::Retention,
-            r#"{"default_days":400,"floor_days":1095,"periods":[{"scope":"history","days":30}]}"#
+            r#"{"default_days":400,"floor_days":1095,"periods":[{"table_group":"history","days":400}]}"#
         ),
         "under the floor"
+    );
+}
+
+#[test]
+fn a_retention_period_under_the_backup_horizon_is_refused() {
+    assert_eq!(
+        vec!["default_days", "periods[0].days"],
+        refused(
+            Group::Retention,
+            r#"{"default_days":60,"floor_days":30,"floor_assessment":"DPIA-2026-14","backup_horizon_days":90,"periods":[{"data_category":"vital_signs","days":60}]}"#
+        ),
+        "under the backup horizon"
+    );
+}
+
+#[test]
+fn a_retention_period_names_one_scope_once() {
+    assert_eq!(
+        vec!["periods[0]", "periods[1].data_category", "periods[3]"],
+        refused(
+            Group::Retention,
+            r#"{"periods":[{"days":1200},{"data_category":"","days":1200},{"table_group":"decision_record","artefact_kind":"gdl2","days":1200},{"artefact_kind":"gdl2","table_group":"decision_record","days":2000}]}"#
+        ),
+        "an empty scope, an empty category and a repeated scope"
+    );
+    let parsed = parse(
+        Group::Retention,
+        r#"{"periods":[{"table_group":"decision_record","days":3650},{"artefact_kind":"tp","data_category":"medication","days":1460}]}"#,
+        &CONTEXT,
+    )
+    .unwrap();
+    let GroupValue::Retention(retention) = parsed else {
+        panic!("the retention group");
+    };
+    assert_eq!(2, retention.periods.len());
+    assert!(
+        parse(
+            Group::Retention,
+            r#"{"periods":[{"scope":"history","days":1200}]}"#,
+            &CONTEXT
+        )
+        .is_err(),
+        "an untyped scope is an unknown field"
     );
 }
 

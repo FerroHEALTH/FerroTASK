@@ -14,6 +14,8 @@
 //! anchored segments of the history. [`chain`] is the history's hash
 //! chain, [`history`] appends to it and verifies it, and [`transition`]
 //! applies a task transition and its history record in one transaction.
+//! [`retention`] purges the history rows past the periods of the
+//! `retention` runtime setting.
 //! [`journal`] writes a control-plane
 //! change's signed outbox entry in the change's own transaction, and
 //! [`settings`] keeps the runtime settings rows.
@@ -23,6 +25,7 @@
 pub mod chain;
 pub mod history;
 pub mod journal;
+pub mod retention;
 pub mod settings;
 pub mod store;
 pub mod transition;

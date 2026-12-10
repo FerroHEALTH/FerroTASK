@@ -57,7 +57,6 @@ fn record(event: &Event) -> Record {
         event_kind: event.kind().to_owned(),
         artefact_kind: ArtefactKind::Tp,
         data_category: "default".to_owned(),
-        retain_until_micros: 1_900_000_000_000_000,
         body: Body::Clear(event.encode().unwrap()),
     }
 }

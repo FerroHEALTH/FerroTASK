@@ -5,8 +5,9 @@
 //!
 //! It carries the family's `serve`, `config check` and `healthcheck`;
 //! `migrate`, which applies the store's migrations under the schema owner's
-//! credential and seeds the runtime settings; and `keys journal-key`, which
-//! makes a journal key.
+//! credential and seeds the runtime settings; `retention run`, which purges
+//! the history past its retention under the retention role's credential;
+//! and `keys journal-key`, which makes a journal key.
 
 use clap::{Parser, Subcommand};
 use ferrohealth_server::cli::{Common, ConfigArgs};
@@ -33,12 +34,27 @@ pub enum Command {
     /// credential (`store.owner_url_file`), then seeds and migrates the
     /// runtime settings under the journal key (`keys.journal_file`).
     Migrate,
+    /// The retention role's job.
+    Retention {
+        /// The job to run.
+        #[command(subcommand)]
+        command: RetentionCommand,
+    },
     /// Key material the bootstrap file names.
     Keys {
         /// The key to make.
         #[command(subcommand)]
         command: KeysCommand,
     },
+}
+
+/// The jobs of `ferrotask retention`.
+#[derive(Debug, Subcommand)]
+pub enum RetentionCommand {
+    /// Deletes the history rows past the periods of the `retention` runtime
+    /// setting that a signed anchor covers, oldest segment first, under the
+    /// retention role's credential (`store.retention_url_file`).
+    Run,
 }
 
 /// The keys `ferrotask keys` makes.

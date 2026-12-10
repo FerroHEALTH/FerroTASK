@@ -73,10 +73,11 @@ its tracker, the specification texts it implements, and a Cargo workspace
 with the family lint set, the execution store's PostgreSQL schema
 (tables, database roles, verified TLS 1.3, and the post-quantum
 OpenPGP signature and algorithm-id checks), its task transitions in one
-transaction and its hash-chained history, and the `ferrotask` binary's
-shape (`serve` with its health routes, `config check`, `healthcheck` and
-`migrate`), the engine's clock port and the terminology port that answers
-a GDL2 `is_a` through a FHIR terminology server, the GDL2 compiler that
+transaction, its hash-chained history and its retention by the runtime
+`retention` setting, and the `ferrotask` binary's
+shape (`serve` with its health routes, `config check`, `healthcheck`,
+`migrate` and `retention run`), the engine's clock port and the
+terminology port that answers a GDL2 `is_a` through a FHIR terminology server, the GDL2 compiler that
 turns a guideline into an immutable program keyed by its hash and the hash
 of every OPT its bindings resolve against, the GDL2 evaluator that runs one
 program for one subject at one instant and returns its decision record, and

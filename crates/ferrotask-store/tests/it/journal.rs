@@ -23,7 +23,7 @@ use sha2::{Digest as _, Sha256};
 use crate::support::{admitted, login_as, migrated, run};
 
 /// The application journal key every case signs with.
-struct Signer {
+pub(crate) struct Signer {
     key: Key,
     certificate: Certificate,
 }
@@ -46,7 +46,7 @@ impl JournalSigner for Signer {
     }
 }
 
-fn signer() -> Arc<Signer> {
+pub(crate) fn signer() -> Arc<Signer> {
     static SIGNER: OnceLock<Arc<Signer>> = OnceLock::new();
     Arc::clone(SIGNER.get_or_init(|| {
         let key =
