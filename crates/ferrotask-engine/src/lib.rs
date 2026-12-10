@@ -22,6 +22,7 @@ pub mod automation;
 pub mod clock;
 pub mod decision;
 pub mod gdl2;
+pub mod group;
 pub mod lifecycle;
 pub mod quantity;
 pub mod terminology;

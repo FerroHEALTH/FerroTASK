@@ -91,8 +91,14 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   only on its checks, decides each A2b action at run time from the grant,
   the switch, the CDR's declaration and the presence of every bound input,
   re-checks every entry at the commit point and every call at dispatch, and
-  holds the proposal a person confirms (its `boundary` test holds the core
-  to no runtime, database or HTTP crate),
+  holds the proposal a person confirms, and the task groups (`group`): a
+  group's kind read from its `TASK_GROUP` with the section 7.4 load
+  refusals, its lifecycle state by §7.3.1 and §7.3.2 (never `Initial`),
+  and the outcome of each Table B action as a decision with its XOR
+  cancellation and the branch scopes it leaves, a proposal, a hold, a
+  refusal or the first tasks a timeout abandons, for the executor to apply
+  through the store's scope rows (its `boundary` test holds the core to no
+  runtime, database or HTTP crate),
   `crates/ferrotask-store`, `app/ferrotask-server` and
   `tools/ferrotask-testkit`. Every other crate of section 15 joins through
   its own issue.
