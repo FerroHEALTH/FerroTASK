@@ -373,6 +373,32 @@ impl DeploymentTiming {
     }
 }
 
+/// What a `TASK_REPEAT.terminate_condition` event stands at before a
+/// further repetition (TP §6.2.5.8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TerminateEvent {
+    /// A `STATE_TRIGGER`, whose expression is evaluated before each further
+    /// repetition: true, false, or unknown (`None`).
+    StateTrigger(Option<bool>),
+    /// Any other plan event, such as a timer or a notification, and whether
+    /// it has occurred.
+    Occurrence(bool),
+}
+
+/// Whether a repeat goes on to a further repetition.
+///
+/// A repeat with no terminate condition goes on. A `STATE_TRIGGER` stops it
+/// only when its expression evaluates true, so an unknown evaluation lets
+/// it go on; any other event stops it once it has occurred.
+#[must_use]
+// NOTE: FerroTASK #60: TP §6.2.5.8 says what the test means only for an event with an expression.
+pub const fn repeat_goes_on(terminate: Option<TerminateEvent>) -> bool {
+    !matches!(
+        terminate,
+        Some(TerminateEvent::StateTrigger(Some(true)) | TerminateEvent::Occurrence(true))
+    )
+}
+
 /// A customary time that cannot be resolved.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -392,7 +418,8 @@ mod tests {
     use jiff::{Timestamp, ToSpan};
 
     use super::{
-        CodedTerm, DeploymentRefusal, DeploymentTiming, LocalTime, TimingError, TimingSettings,
+        CodedTerm, DeploymentRefusal, DeploymentTiming, LocalTime, TerminateEvent, TimingError,
+        TimingSettings, repeat_goes_on,
     };
 
     fn settings(json: &str) -> TimingSettings {
@@ -597,5 +624,30 @@ mod tests {
             DeploymentTiming::from_settings(Some(&written)),
             Err(DeploymentRefusal::Term(key)) if key == "morning"
         ));
+    }
+
+    #[test]
+    fn a_state_trigger_stops_a_repeat_only_when_its_expression_holds() {
+        assert!(repeat_goes_on(Some(TerminateEvent::StateTrigger(Some(
+            false
+        )))));
+        assert!(
+            repeat_goes_on(Some(TerminateEvent::StateTrigger(None))),
+            "unknown is not true"
+        );
+        assert!(!repeat_goes_on(Some(TerminateEvent::StateTrigger(Some(
+            true
+        )))));
+    }
+
+    #[test]
+    fn any_other_terminate_event_stops_a_repeat_once_it_has_occurred() {
+        assert!(repeat_goes_on(Some(TerminateEvent::Occurrence(false))));
+        assert!(!repeat_goes_on(Some(TerminateEvent::Occurrence(true))));
+    }
+
+    #[test]
+    fn a_repeat_with_no_terminate_condition_goes_on() {
+        assert!(repeat_goes_on(None));
     }
 }
