@@ -65,8 +65,11 @@ async fn instance(application: &Store, key: &SubjectKey, ehr: &str, state: &str,
         application,
         format!(
             "INSERT INTO task_state (instance_id, task_path, lifecycle_state) VALUES ('{instance}', '/t1', 'available'); \
-             INSERT INTO timer (timer_id, instance_id, kind, due_at, idempotency_key) \
-             VALUES (gen_random_uuid(), '{instance}', 'wait', now(), '{instance}-t1'); \
+             INSERT INTO scope (scope_id, instance_id, kind, path, execution) \
+             VALUES (gen_random_uuid(), '{instance}', 'work_plan', '/', 1); \
+             INSERT INTO timer (timer_id, instance_id, scope_id, kind, due_at, idempotency_key) \
+             SELECT gen_random_uuid(), '{instance}', scope_id, 'wait', now(), '{instance}-t1' \
+             FROM scope WHERE instance_id = '{instance}'; \
              INSERT INTO worklist_priority (instance_id, task_definition_id, priority, artefact_hash, decision_record) \
              VALUES ('{instance}', 't1', 5, decode(repeat('aa', 32), 'hex'), 'd1')"
         ),
@@ -254,7 +257,7 @@ async fn an_erasure_shreds_one_subject_and_every_chain_still_verifies() {
         },
         outcome
     );
-    for table in ["task_state", "timer", "worklist_priority"] {
+    for table in ["task_state", "scope", "timer", "worklist_priority"] {
         let left = count(
             &owner,
             &format!(
