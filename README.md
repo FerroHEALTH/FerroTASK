@@ -79,8 +79,9 @@ a GDL2 `is_a` through a FHIR terminology server, the GDL2 reader in
 `ferrotask-gdl2`, which reads and writes the published GDL2 JSON form onto
 `openehr-cds`'s model with its own expression grammar, the GDL2 compiler
 that turns a guideline into an immutable program keyed by its hash and the
-hash of every OPT its bindings resolve against, and no evaluator or release
-yet.
+hash of every OPT its bindings resolve against, the GDL2 evaluator that
+runs one program for one subject at one instant and returns its decision
+record, and no API that serves an evaluation or release yet.
 Everything below that
 describes the server is planned, and the tracker records each decision as
 it is made.

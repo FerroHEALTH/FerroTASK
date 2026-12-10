@@ -146,9 +146,9 @@ pub enum Fault {
         /// The code.
         code: String,
     },
-    /// `is_a` whose left operand is no coded element or whose right operand
-    /// is no local gt-code.
-    #[error("is_a tests a bound text element against a local gt-code")]
+    /// `is_a` whose left operand is no input text element or whose right
+    /// operand is no local gt-code.
+    #[error("is_a tests an input text element against a local gt-code")]
     IsAOperand,
     /// A `when` or pre-condition reads an output or local variable that no
     /// earlier assignment sets (FerroTASK #138).
@@ -176,6 +176,20 @@ pub enum Fault {
     UnknownTemplate {
         /// The code.
         template: String,
+    },
+    /// A path operand outside a data binding's predicates, or one that names
+    /// another binding (FerroTASK #321).
+    #[error("a path operand stands only in its own binding's predicates")]
+    PathOperand,
+    /// An output template's object is no JSON object (FerroTASK #335).
+    #[error("the template object is no JSON object")]
+    TemplateObject,
+    /// An `is_a` reaches a gt-code the term bindings bind under no
+    /// terminology, so it could only ever read unknown (section 5.4).
+    #[error("is_a reaches {code}, which no term binding binds")]
+    IsAWithoutBinding {
+        /// The gt-code.
+        code: String,
     },
     /// A data-binding predicate of a form the engine does not read.
     #[error("the predicate is no comparison, is_a, max or min over the binding")]

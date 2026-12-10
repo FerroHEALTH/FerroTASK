@@ -25,7 +25,7 @@ use ferrotask_store::store::Store;
 use serde_json::value::RawValue;
 
 use crate::settings::rights::{Class, Person, classify};
-use crate::settings::validate::{Context, Invalid, parse, typed};
+use crate::settings::validate::{Context, FieldError, Invalid, parse, typed};
 use crate::settings::{Group, GroupValue, Refused, SCHEMA_VERSION, judge};
 
 /// What a committed step did.
@@ -73,8 +73,30 @@ pub enum Refusal {
     #[error("the settings change could not be committed")]
     Store(#[from] SettingsError),
     /// A stored row does not read as its schema.
-    #[error("a stored {0} settings row does not read as its schema")]
-    Unreadable(Group),
+    #[error("a stored {group} settings row does not read as its schema")]
+    Unreadable {
+        /// The group.
+        group: Group,
+        /// The field that does not read.
+        #[source]
+        field: FieldError,
+    },
+    /// A stored row is in a schema version this build does not know.
+    #[error(
+        "a stored {group} settings row is at schema version {version}, which this build does not know"
+    )]
+    UnknownSchema {
+        /// The group.
+        group: Group,
+        /// The stored schema version.
+        version: i32,
+    },
+    /// A stored row names a group this build does not know.
+    #[error("a stored settings row names the group {name:?}, which this build does not know")]
+    UnknownGroup {
+        /// The stored group name.
+        name: String,
+    },
     /// The group has no settings yet; `ferrotask migrate` seeds them.
     #[error("the {0} settings are not seeded; run ferrotask migrate")]
     Unseeded(Group),
@@ -291,7 +313,9 @@ impl SettingsService {
         if open.state != State::Proposed {
             return Err(Refusal::NoProposal);
         }
-        let group = Group::named(&open.group).ok_or(Refusal::NoProposal)?;
+        let group = Group::named(&open.group).ok_or_else(|| Refusal::UnknownGroup {
+            name: open.group.clone(),
+        })?;
         let current = current_row(&mut tx, group).await?;
         let value = stored(group, &open)?;
         let class = classify(&stored(group, &current)?, &value);
@@ -375,7 +399,10 @@ async fn current_row(tx: &mut sqlx::PgConnection, group: Group) -> Result<Row, R
 
 fn stored(group: Group, row: &Row) -> Result<GroupValue, Refusal> {
     if row.schema_version != SCHEMA_VERSION {
-        return Err(Refusal::Unreadable(group));
+        return Err(Refusal::UnknownSchema {
+            group,
+            version: row.schema_version,
+        });
     }
-    typed(group, &row.value).map_err(|_unreadable| Refusal::Unreadable(group))
+    typed(group, &row.value).map_err(|field| Refusal::Unreadable { group, field })
 }

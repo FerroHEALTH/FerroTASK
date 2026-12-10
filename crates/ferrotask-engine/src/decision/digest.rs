@@ -14,6 +14,7 @@ use std::fmt;
 
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
+use subtle::ConstantTimeEq as _;
 use zeroize::Zeroizing;
 
 /// The shortest digest key accepted, the HMAC-SHA-256 block of security.
@@ -100,12 +101,24 @@ impl DigestKey {
 }
 
 /// An HMAC-SHA-256 digest with the id of the key that made it.
-#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+///
+/// Two digests compare equal when they name one key and their bytes match,
+/// compared in constant time.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Digest {
     key_id: String,
     #[serde(with = "hex_bytes")]
     mac: [u8; 32],
 }
+
+impl PartialEq for Digest {
+    fn eq(&self, other: &Self) -> bool {
+        let same_mac: bool = self.mac.ct_eq(&other.mac).into();
+        same_mac && self.key_id == other.key_id
+    }
+}
+
+impl Eq for Digest {}
 
 impl fmt::Debug for Digest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -129,7 +142,7 @@ impl Digest {
     /// Returns the digest as lower-case hexadecimal.
     #[must_use]
     pub fn hex(&self) -> String {
-        hex_bytes::encode(&self.mac)
+        hex::encode(self.mac)
     }
 }
 
@@ -205,47 +218,31 @@ impl KeyRing {
 }
 
 /// The digest bytes as lower-case hexadecimal in serialised form.
-pub(crate) mod hex_bytes {
+mod hex_bytes {
     use serde::{Deserialize, Deserializer, Serializer};
-
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
-
-    pub(crate) fn encode(bytes: &[u8; 32]) -> String {
-        bytes
-            .iter()
-            .flat_map(|byte| [byte >> 4, byte & 0x0f])
-            .map(|nibble| char::from(DIGITS.get(usize::from(nibble)).copied().unwrap_or(b'0')))
-            .collect()
-    }
 
     pub(super) fn serialize<S: Serializer>(
         bytes: &[u8; 32],
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&encode(bytes))
+        serializer.serialize_str(&hex::encode(bytes))
     }
 
     pub(super) fn deserialize<'de, D: Deserializer<'de>>(
         deserializer: D,
     ) -> Result<[u8; 32], D::Error> {
         let text = String::deserialize(deserializer)?;
-        let invalid = || serde::de::Error::custom("a digest is 64 lower-case hexadecimal digits");
-        if text.len() != 64 {
-            return Err(invalid());
+        if text.bytes().any(|c| c.is_ascii_uppercase()) {
+            return Err(serde::de::Error::custom(
+                "a digest is 64 lower-case hexadecimal digits, not upper case",
+            ));
         }
         let mut bytes = [0u8; 32];
-        let digit = |c: u8| {
-            DIGITS
-                .iter()
-                .position(|d| *d == c)
-                .and_then(|p| u8::try_from(p).ok())
-        };
-        for (byte, [high, low]) in bytes.iter_mut().zip(text.as_bytes().as_chunks::<2>().0) {
-            match (digit(*high), digit(*low)) {
-                (Some(h), Some(l)) => *byte = (h << 4) | l,
-                _ => return Err(invalid()),
-            }
-        }
+        hex::decode_to_slice(&text, &mut bytes).map_err(|error| {
+            serde::de::Error::custom(format_args!(
+                "a digest is 64 lower-case hexadecimal digits: {error}"
+            ))
+        })?;
         Ok(bytes)
     }
 }
@@ -333,5 +330,30 @@ mod tests {
         let json = serde_json::to_string(&digest).unwrap();
         assert!(json.contains(&digest.hex()), "{json}");
         assert_eq!(digest, serde_json::from_str(&json).unwrap(), "round trip");
+    }
+
+    #[test]
+    fn an_upper_case_or_short_digest_does_not_read() {
+        let digest = KeyRing::new(DigestKey::new("k1", K1).unwrap()).digest(b"x");
+        let json = serde_json::to_string(&digest).unwrap();
+        let upper = json.replace(&digest.hex(), &digest.hex().to_uppercase());
+        assert!(
+            serde_json::from_str::<super::Digest>(&upper).is_err(),
+            "upper case"
+        );
+        let short = json.replace(&digest.hex(), digest.hex().get(..62).unwrap());
+        assert!(
+            serde_json::from_str::<super::Digest>(&short).is_err(),
+            "short"
+        );
+    }
+
+    #[test]
+    fn digests_are_equal_only_under_one_key_and_one_value() {
+        let k1 = KeyRing::new(DigestKey::new("k1", K1).unwrap());
+        let k2 = KeyRing::new(DigestKey::new("k2", K1).unwrap());
+        assert_eq!(k1.digest(b"x"), k1.digest(b"x"), "one key, one value");
+        assert_ne!(k1.digest(b"x"), k1.digest(b"y"), "another value");
+        assert_ne!(k1.digest(b"x"), k2.digest(b"x"), "another key id");
     }
 }

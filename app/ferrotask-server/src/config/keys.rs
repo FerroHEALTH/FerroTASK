@@ -19,7 +19,7 @@ use ferrohealth_openpgp_pq::key::{Key, Signer};
 use ferrohealth_openpgp_pq::mode::Mode;
 use ferrohealth_secret::file::{read_secret_file, require_secret};
 use ferrohealth_secret::secret::Secret;
-use ferrotask_engine::decision::digest::{DigestKey, KeyError, KeyRing};
+use ferrotask_engine::decision::digest::{DigestKey, KeyRing};
 use ferrotask_store::journal::{JournalSigner, SigningRole};
 use pgp::types::Password;
 use serde::{Deserialize, Serialize};
@@ -73,12 +73,13 @@ impl KeysSection {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Value`] for a `current_digest` that names no key,
-    /// keys without one, a key id used twice, a digest key shorter than 32
-    /// bytes or a journal key that is no ML-DSA-65+Ed25519 key or does not
-    /// unlock; [`Error::InlineSecret`] for a digest key set inline under
-    /// production; and [`Error::Secret`] for a secret file that does not
-    /// read.
+    /// Returns [`Error::Value`] for a `current_digest` that names no key or
+    /// keys without one; [`Error::DigestKey`] for a digest key without an
+    /// id, shorter than 32 bytes or with an id used twice;
+    /// [`Error::JournalKey`] for a journal key that is no
+    /// ML-DSA-65+Ed25519 key or does not unlock; [`Error::InlineSecret`]
+    /// for a digest key set inline under production; and [`Error::Secret`]
+    /// for a secret file that does not read.
     pub fn resolve(&self, profile: Profile) -> Result<KeySettings, Error> {
         let mut keys = Vec::with_capacity(self.digest.len());
         for (index, entry) in self.digest.iter().enumerate() {
@@ -92,14 +93,11 @@ impl KeysSection {
             let secret: Secret =
                 require_secret(&key, entry.secret.clone(), entry.secret_file.as_deref())?;
             keys.push(
-                DigestKey::new(entry.id.clone(), secret.expose().as_bytes()).map_err(|error| {
-                    value(
-                        &format!("keys.digest.{index}"),
-                        match error {
-                            KeyError::EmptyId => "every key has an id",
-                            _ => "a digest key is at least 32 bytes",
-                        },
-                    )
+                DigestKey::new(entry.id.clone(), secret.expose().as_bytes()).map_err(|source| {
+                    Error::DigestKey {
+                        key: format!("keys.digest.{index}"),
+                        source,
+                    }
                 })?,
             );
         }
@@ -135,26 +133,22 @@ impl std::fmt::Debug for JournalKey {
 }
 
 impl JournalKey {
-    /// Reads and unlocks the key at `path`.
+    /// Reads and unlocks the key at `path`, through the secret file reader,
+    /// which zeroes the text it read.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Value`] naming `keys.journal_file` when the file
-    /// holds no single ML-DSA-65+Ed25519 key, or the key does not unlock
-    /// with the password, and [`Error::Secret`] for a file that does not
-    /// read.
+    /// Returns [`Error::Secret`] for a file that does not read,
+    /// [`Error::JournalKey`] naming `keys.journal_file` when the file holds
+    /// no single ML-DSA-65+Ed25519 key and naming
+    /// `keys.journal_password_file` when the key does not unlock, and
+    /// [`Error::Value`] for a key that is not a version 6 key.
     pub fn read(path: &Path, password_file: Option<&Path>) -> Result<Self, Error> {
-        let bytes = std::fs::read(path).map_err(|_unreadable| {
-            value(
-                "keys.journal_file",
-                "the file must hold one ML-DSA-65+Ed25519 OpenPGP secret key",
-            )
-        })?;
-        let key = Key::read(&bytes).map_err(|_refused| {
-            value(
-                "keys.journal_file",
-                "the file must hold one ML-DSA-65+Ed25519 OpenPGP secret key",
-            )
+        let armored = Secret::from(read_secret_file("keys.journal_file", path)?);
+        let key = Key::read(armored.expose().as_bytes()).map_err(|source| Error::JournalKey {
+            key: "keys.journal_file".to_owned(),
+            rule: "the file must hold one ML-DSA-65+Ed25519 OpenPGP secret key",
+            source: Box::new(source),
         })?;
         let password = match password_file {
             Some(file) => Password::from(
@@ -162,21 +156,7 @@ impl JournalKey {
             ),
             None => Password::empty(),
         };
-        let fingerprint: [u8; 32] = key
-            .fingerprint()
-            .as_bytes()
-            .try_into()
-            .map_err(|_short| value("keys.journal_file", "the key must be a version 6 key"))?;
-        let signer = key.unlock(&password).map_err(|_locked| {
-            value(
-                "keys.journal_password_file",
-                "the password must unlock the journal key",
-            )
-        })?;
-        Ok(Self {
-            signer,
-            fingerprint,
-        })
+        Self::unlock(&key, &password)
     }
 
     /// Creates a journal key from a key already read, for a test or a job.
@@ -185,16 +165,21 @@ impl JournalKey {
     ///
     /// As [`JournalKey::read`].
     pub fn from_key(key: &Key) -> Result<Self, Error> {
-        let fingerprint: [u8; 32] = key
-            .fingerprint()
-            .as_bytes()
-            .try_into()
-            .map_err(|_short| value("keys.journal_file", "the key must be a version 6 key"))?;
-        let signer = key.unlock(&Password::empty()).map_err(|_locked| {
-            value(
-                "keys.journal_password_file",
-                "the password must unlock the journal key",
-            )
+        Self::unlock(key, &Password::empty())
+    }
+
+    fn unlock(key: &Key, password: &Password) -> Result<Self, Error> {
+        let fingerprint: [u8; 32] =
+            key.fingerprint()
+                .as_bytes()
+                .try_into()
+                .map_err(|_not_32_bytes| {
+                    value("keys.journal_file", "the key must be a version 6 key")
+                })?;
+        let signer = key.unlock(password).map_err(|source| Error::JournalKey {
+            key: "keys.journal_password_file".to_owned(),
+            rule: "the password must unlock the journal key",
+            source: Box::new(source),
         })?;
         Ok(Self {
             signer,
@@ -234,8 +219,10 @@ fn ring(current: &str, keys: Vec<DigestKey>) -> Result<KeyRing, Error> {
     retired
         .into_iter()
         .try_fold(KeyRing::new(current), |ring, key| {
-            ring.with_retired(key)
-                .map_err(|_duplicate| value("keys.digest", "every key id is used once"))
+            ring.with_retired(key).map_err(|source| Error::DigestKey {
+                key: "keys.digest".to_owned(),
+                source,
+            })
         })
 }
 
