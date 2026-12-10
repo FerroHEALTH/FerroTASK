@@ -103,6 +103,19 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  # Hands the journal sink's volume to the image's runtime user, 65532: a
+  # fresh named volume mounted where the image has no directory is root's.
+  journal-sink:
+    image: postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    entrypoint: ["chown", "65532:65532", "/journal"]
+    network_mode: none
+    volumes:
+      - journal-sink:/journal
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    security_opt:
+      - no-new-privileges:true
+
   postgres:
     image: postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     restart: unless-stopped
@@ -166,6 +179,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      journal-sink:
+        condition: service_completed_successfully
     environment:
       FERROTASK__STORE__URL_FILE: /run/secrets/ferrotask-url
       FERROTASK__STORE__OWNER_URL_FILE: /run/secrets/ferrotask-owner-url
