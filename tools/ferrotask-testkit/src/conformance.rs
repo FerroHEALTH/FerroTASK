@@ -16,7 +16,7 @@
 //!
 //! A list holds one line per case in path order: the case path when it
 //! passes, `fail <path>: <reason>` when it fails, and a last line
-//! `total <n>`. No specification governs the format: our own design, after
+//! `total <n>`, under a `#` header line pair with its SPDX identifiers. No specification governs the format: our own design, after
 //! FerroBRIDGE's instrument.
 
 use std::collections::BTreeMap;
@@ -172,6 +172,7 @@ pub fn record(corpus: Corpus, cases: &[Case]) -> Result<Outcome, ConformanceErro
         let malformed = case.path.is_empty()
             || case.path.starts_with("fail ")
             || case.path.starts_with("total ")
+            || case.path.starts_with('#')
             || case.path.contains(['\n', '\r'])
             || case
                 .failure
@@ -204,7 +205,10 @@ pub fn record(corpus: Corpus, cases: &[Case]) -> Result<Outcome, ConformanceErro
     let listed: Vec<&str> = committed
         .lines()
         .filter(|line| {
-            !line.is_empty() && !line.starts_with("fail ") && !line.starts_with("total ")
+            !line.is_empty()
+                && !line.starts_with('#')
+                && !line.starts_with("fail ")
+                && !line.starts_with("total ")
         })
         .collect();
     let regressed = listed
@@ -230,8 +234,12 @@ pub fn record(corpus: Corpus, cases: &[Case]) -> Result<Outcome, ConformanceErro
     })
 }
 
+/// The header every list opens with, which no case line can start with.
+const HEADER: &str =
+    "# SPDX-FileCopyrightText: Cadasto B.V.\n# SPDX-License-Identifier: BUSL-1.1\n";
+
 fn render(verdicts: &BTreeMap<&str, &Case>) -> String {
-    let mut text = String::new();
+    let mut text = String::from(HEADER);
     for (path, case) in verdicts {
         match &case.failure {
             None => text.push_str(path),

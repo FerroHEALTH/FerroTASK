@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
 fail gdl-guideline-models/guidelines/4As_test.v1.test.yml: 4As_test.v1.gdl2.json names the template openEHR-EHR-EVALUATION.aaaa_test_assessment.v0, for which the corpus holds no OPT (#370)
 fail gdl-guideline-models/guidelines/4TS_HIT.v1.test.yml: 4TS_HIT.v1.gdl2.json names the template openEHR-EHR-EVALUATION.four_ts_hit_assessment.v1, for which the corpus holds no OPT (#370)
 fail gdl-guideline-models/guidelines/A1C_calculator.v1.test.yml: A1C_calculator.v1.gdl2.json names the template openEHR-EHR-EVALUATION.a1c_assessment.v0, for which the corpus holds no OPT (#370)
