@@ -13,13 +13,17 @@ use std::cmp::Ordering;
 use std::fmt;
 
 use openehr_rm::v1_1::data_types::basic::data_value::DataValue;
+use openehr_rm::v1_1::data_types::basic::dv_boolean::DvBoolean;
+use openehr_rm::v1_1::data_types::quantity::dv_count::DvCount;
 use openehr_rm::v1_1::data_types::text::code_phrase::CodePhrase;
-use openehr_rm::v1_1::data_types::text::dv_text::DvText;
+use openehr_rm::v1_1::data_types::text::dv_coded_text::DvCodedText;
+use openehr_rm::v1_1::data_types::text::dv_text::{DvText, DvTextData};
 use rust_decimal::{Decimal, RoundingStrategy};
 
+use crate::decision::Cause;
 use crate::gdl2::evaluate::Failure;
 use crate::gdl2::program::{Arithmetic, Constant, Function, Relation};
-use crate::gdl2::types::Attribute;
+use crate::gdl2::types::{Attribute, RmType, Ty, holder};
 use crate::quantity;
 use crate::terminology::evaluate::Truth;
 
@@ -28,8 +32,8 @@ use crate::terminology::evaluate::Truth;
 pub(crate) enum Value {
     /// Nothing was read; the binding that read nothing.
     Absent(String),
-    /// The value cannot be known; the binding that made it so.
-    Unknown(String),
+    /// The value cannot be known, and why.
+    Unknown(Cause),
     /// A Boolean.
     Boolean(bool),
     /// An Integer.
@@ -50,7 +54,7 @@ impl fmt::Debug for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Absent(binding) => write!(f, "Absent({binding})"),
-            Self::Unknown(binding) => write!(f, "Unknown({binding})"),
+            Self::Unknown(cause) => write!(f, "Unknown({cause:?})"),
             Self::Boolean(_) => f.write_str("Boolean"),
             Self::Integer(_) => f.write_str("Integer"),
             Self::Real(_) => f.write_str("Real"),
@@ -63,10 +67,19 @@ impl fmt::Debug for Value {
 }
 
 impl Value {
-    /// Returns the cause of an absent or unknown value.
-    pub(crate) fn missing(&self) -> Option<&str> {
+    /// Returns whether the value is absent or unknown.
+    pub(crate) fn is_missing(&self) -> bool {
+        matches!(self, Self::Absent(_) | Self::Unknown(_))
+    }
+
+    /// Returns what made an absent or unknown value so: the binding that read
+    /// nothing, or the cause an unknown value carries.
+    pub(crate) fn cause(&self) -> Option<Cause> {
         match self {
-            Self::Absent(b) | Self::Unknown(b) => Some(b),
+            Self::Absent(binding) => Some(Cause::Binding {
+                binding: binding.clone(),
+            }),
+            Self::Unknown(cause) => Some(cause.clone()),
             _ => None,
         }
     }
@@ -88,10 +101,61 @@ impl Value {
         }
     }
 
-    /// Returns the unknown value carrying this missing value's cause.
-    fn unknown(&self) -> Self {
-        Self::Unknown(self.missing().unwrap_or_default().to_owned())
+    /// Returns the unknown value carrying this value's cause, or the cause
+    /// `otherwise` names for a value that is neither absent nor unknown.
+    pub(crate) fn unknown_or(&self, otherwise: Cause) -> Self {
+        Self::Unknown(self.cause().unwrap_or(otherwise))
     }
+}
+
+/// Returns the RM value a known value is committed as in an element of
+/// `types`: a data value as it is, and a primitive through the one holding
+/// rule the compiler admits it by ([`holder`]); `None` for an absent or
+/// unknown value.
+pub(crate) fn commit(value: &Value, types: &[RmType]) -> Option<DataValue> {
+    let ty = match value {
+        Value::Data(data) => return Some((**data).clone()),
+        Value::Boolean(_) => Ty::Boolean,
+        Value::Integer(_) => Ty::Integer,
+        Value::String(_) => Ty::String,
+        Value::Code(_) => Ty::CodePhrase,
+        _ => return None,
+    };
+    Some(match (holder(types, &ty)?, value) {
+        (RmType::DvBoolean, Value::Boolean(b)) => DataValue::DvBoolean(DvBoolean { value: *b }),
+        (RmType::DvCount, Value::Integer(magnitude)) => DataValue::DvCount(DvCount {
+            normal_status: None,
+            normal_range: None,
+            other_reference_ranges: None,
+            magnitude_status: None,
+            accuracy: None,
+            accuracy_is_percent: None,
+            magnitude: *magnitude,
+        }),
+        (RmType::DvText, Value::String(text)) => DataValue::DvText(DvText::DvText(DvTextData {
+            value: text.clone(),
+            hyperlink: None,
+            formatting: None,
+            mappings: None,
+            language: None,
+            encoding: None,
+        })),
+        (RmType::DvCodedText, Value::Code(code)) => {
+            DataValue::DvText(DvText::DvCodedText(DvCodedText {
+                value: code
+                    .preferred_term
+                    .clone()
+                    .unwrap_or_else(|| code.code_string.clone()),
+                hyperlink: None,
+                formatting: None,
+                mappings: None,
+                language: None,
+                encoding: None,
+                defining_code: code.clone(),
+            }))
+        }
+        _ => return None,
+    })
 }
 
 /// Converts an Integer to the nearest Real.
@@ -212,7 +276,7 @@ pub(crate) fn relate(operator: Relation, left: &Value, right: &Value) -> Truth {
             _ => Truth::False,
         }
     };
-    if left.missing().is_some() || right.missing().is_some() {
+    if left.is_missing() || right.is_missing() {
         return Truth::Unknown;
     }
     if let (Value::Data(l), Value::Data(r)) = (left, right) {
@@ -287,11 +351,11 @@ pub(crate) fn arithmetic(
     left: &Value,
     right: &Value,
 ) -> Result<Value, Failure> {
-    if left.missing().is_some() {
-        return Ok(left.unknown());
+    if left.is_missing() {
+        return Ok(left.unknown_or(Cause::Incomparable));
     }
-    if right.missing().is_some() {
-        return Ok(right.unknown());
+    if right.is_missing() {
+        return Ok(right.unknown_or(Cause::Incomparable));
     }
     let (left, right) = (natural(left), natural(right));
     if let (Value::Integer(a), Value::Integer(b)) = (&left, &right) {
@@ -311,9 +375,9 @@ pub(crate) fn arithmetic(
         _ => None,
     };
     let (Some(a), Some(b)) = (real(&left), real(&right)) else {
-        return Ok(Value::Unknown(String::new()));
+        return Ok(Value::Unknown(Cause::Incomparable));
     };
-    Ok(Value::Real(match operator {
+    Ok(finite(match operator {
         Arithmetic::Add => a + b,
         Arithmetic::Subtract => a - b,
         Arithmetic::Multiply => a * b,
@@ -330,15 +394,15 @@ pub(crate) fn arithmetic(
 /// Returns [`Failure::Round`] for `round` of a NaN, an infinity or a value
 /// outside a 64-bit integer.
 pub(crate) fn function(function: Function, argument: &Value) -> Result<Value, Failure> {
-    if argument.missing().is_some() {
-        return Ok(argument.unknown());
+    if argument.is_missing() {
+        return Ok(argument.unknown_or(Cause::Incomparable));
     }
     let x = match natural(argument) {
         Value::Integer(i) => real_of(i),
         Value::Real(r) => r,
-        _ => return Ok(Value::Unknown(String::new())),
+        _ => return Ok(Value::Unknown(Cause::Incomparable)),
     };
-    Ok(Value::Real(match function {
+    Ok(finite(match function {
         Function::Abs => libm::fabs(x),
         Function::Ceil => libm::ceil(x),
         Function::Floor => libm::floor(x),
@@ -351,6 +415,16 @@ pub(crate) fn function(function: Function, argument: &Value) -> Result<Value, Fa
         Function::Cos => libm::cos(x),
         Function::Round => return round(x).map(Value::Integer),
     }))
+}
+
+/// Keeps a finite Real; a NaN or an infinity is never a value but unknown
+/// with its cause (section 6.6; our own design, as for `round`).
+fn finite(x: f64) -> Value {
+    if x.is_finite() {
+        Value::Real(x)
+    } else {
+        Value::Unknown(Cause::NonFinite)
+    }
 }
 
 /// `round`: the closest 64-bit integer, ties toward positive infinity
@@ -461,24 +535,32 @@ mod tests {
 
 #[cfg(test)]
 mod unknown_tests {
-    use super::{Value, arithmetic, function, is_null, relate};
+    use super::{Cause, Value, arithmetic, function, is_null, relate};
     use crate::gdl2::program::{Arithmetic, Function, Relation};
     use crate::terminology::evaluate::Truth;
 
     #[test]
     fn arithmetic_and_functions_on_absent_or_unknown_give_unknown() {
         let absent = Value::Absent("gt0001".to_owned());
-        let unknown = Value::Unknown("gt0003".to_owned());
+        let unknown = Value::Unknown(Cause::Binding {
+            binding: "gt0003".to_owned(),
+        });
         assert_eq!(
-            Ok(Value::Unknown("gt0001".to_owned())),
+            Ok(Value::Unknown(Cause::Binding {
+                binding: "gt0001".to_owned()
+            })),
             arithmetic(Arithmetic::Multiply, &absent, &Value::Integer(2))
         );
         assert_eq!(
-            Ok(Value::Unknown("gt0003".to_owned())),
+            Ok(Value::Unknown(Cause::Binding {
+                binding: "gt0003".to_owned()
+            })),
             arithmetic(Arithmetic::Add, &Value::Real(1.0), &unknown)
         );
         assert_eq!(
-            Ok(Value::Unknown("gt0003".to_owned())),
+            Ok(Value::Unknown(Cause::Binding {
+                binding: "gt0003".to_owned()
+            })),
             function(Function::Sqrt, &unknown)
         );
     }
@@ -495,7 +577,7 @@ mod unknown_tests {
             relate(
                 Relation::Less,
                 &Value::Integer(1),
-                &Value::Unknown(String::new())
+                &Value::Unknown(Cause::Incomparable)
             )
         );
     }
@@ -504,7 +586,10 @@ mod unknown_tests {
     fn null_is_true_for_absent_false_for_present_and_unknown_for_unknown() {
         assert_eq!(Truth::True, is_null(&Value::Absent(String::new())));
         assert_eq!(Truth::False, is_null(&Value::Integer(0)));
-        assert_eq!(Truth::Unknown, is_null(&Value::Unknown(String::new())));
+        assert_eq!(
+            Truth::Unknown,
+            is_null(&Value::Unknown(Cause::Incomparable))
+        );
     }
 
     #[test]
@@ -515,6 +600,36 @@ mod unknown_tests {
                 Arithmetic::Add,
                 &Value::Integer(i64::MAX),
                 &Value::Integer(1)
+            )
+        );
+    }
+}
+
+#[cfg(test)]
+mod finite_tests {
+    use super::{Cause, Value, arithmetic, function};
+    use crate::gdl2::program::{Arithmetic, Function};
+
+    #[test]
+    fn division_by_zero_and_non_finite_functions_are_unknown_never_values() {
+        assert_eq!(
+            Ok(Value::Unknown(Cause::NonFinite)),
+            arithmetic(Arithmetic::Divide, &Value::Integer(1), &Value::Integer(0))
+        );
+        assert_eq!(
+            Ok(Value::Unknown(Cause::NonFinite)),
+            function(Function::Log, &Value::Real(0.0))
+        );
+        assert_eq!(
+            Ok(Value::Unknown(Cause::NonFinite)),
+            function(Function::Sqrt, &Value::Real(-1.0))
+        );
+        assert_eq!(
+            Ok(Value::Unknown(Cause::NonFinite)),
+            arithmetic(
+                Arithmetic::Exponent,
+                &Value::Real(1.0e300),
+                &Value::Integer(2)
             )
         );
     }
