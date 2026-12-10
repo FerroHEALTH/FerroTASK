@@ -21,7 +21,7 @@ use sqlx::{AssertSqlSafe, PgPool};
 use crate::journal::publish::{PublishError, Published, SegmentPolicy, publish};
 use crate::journal::replay::{Below, Keyring, Refusal, verify};
 use crate::journal::{
-    Appended, EntryType, JournalError, JournalSigner, SigningRole, SinkView, append,
+    Appended, EntryType, Frame, JournalError, JournalSigner, SigningRole, SinkView, append,
 };
 use crate::sink::Sink;
 use crate::sink::record::Record;
@@ -182,14 +182,16 @@ pub async fn anchor(
     })
 }
 
-/// Returns the first journal sequence of the sink's newest segment.
+/// Returns the first journal sequence of the sink's newest segment: its
+/// segment anchor, or the first entry when no anchor was published yet.
 async fn newest_segment_first_seq(sink: &Sink) -> Result<Option<i64>, PublishError> {
+    let records = sink.records().await?;
     let mut first = None;
-    for record in sink.records().await?.records {
-        match record {
-            Record::Segment(_) => first = None,
-            Record::Journal(journal) if first.is_none() => first = Some(journal.seq),
-            Record::Journal(_) | Record::Head(_) => {}
+    for journal in records.journal() {
+        let frame: Frame<'_> = serde_json::from_slice(&journal.entry)
+            .map_err(|error| PublishError::Journal(JournalError::Frame(error)))?;
+        if first.is_none() || EntryType::of(frame.entry)? == EntryType::SegmentAnchor {
+            first = Some(journal.seq);
         }
     }
     Ok(first)
@@ -206,9 +208,6 @@ pub enum ChainError {
     /// and its chain does not start at the first entry.
     #[error("the oldest remaining segment opens at entry {0} with no covering anchor")]
     NoAnchor(i64),
-    /// A segment opens with no segment anchor.
-    #[error("the segment opening at entry {0} opens with no segment anchor")]
-    UnanchoredSegment(i64),
     /// The anchor of a segment names another first sequence for the
     /// segment it closes: a segment is missing.
     #[error("the anchor at entry {seq} closes a segment that started at {named:?}, not {found}")]
@@ -253,9 +252,9 @@ pub struct Verified {
 ///
 /// `records` are the sink's records in order. The chain starts at the
 /// anchor that opens the oldest remaining segment, or at entry 1, and every
-/// later entry chains, names its sequence and verifies; each later segment
-/// opens with an anchor that names the first entry of the segment before
-/// it.
+/// later entry chains, names its sequence and verifies; each segment anchor
+/// names the first entry of the segment before it, the previous anchor or
+/// the first entry.
 ///
 /// # Errors
 ///
@@ -263,17 +262,11 @@ pub struct Verified {
 pub fn verify_chain(records: &[Record], keys: &Keyring) -> Result<Verified, ChainError> {
     let mut previous: Option<(i64, [u8; 32])> = None;
     let mut segment_first: Option<i64> = None;
-    let mut opening = false;
     let mut first_seq = None;
     let mut checkpoint = None;
     for record in records {
-        let journal = match record {
-            Record::Segment(_) => {
-                opening = true;
-                continue;
-            }
-            Record::Head(_) => continue,
-            Record::Journal(journal) => journal,
+        let Record::Journal(journal) = record else {
+            continue;
         };
         let below = match previous {
             Some((_, hash)) => Below::Hash(hash),
@@ -296,10 +289,7 @@ pub fn verify_chain(records: &[Record], keys: &Keyring) -> Result<Verified, Chai
         if first_seq.is_none() && journal.seq != 1 && !is_anchor {
             return Err(ChainError::NoAnchor(journal.seq));
         }
-        if opening && previous.is_some() {
-            if !is_anchor {
-                return Err(ChainError::UnanchoredSegment(journal.seq));
-            }
+        if is_anchor {
             let named: AnchorEntry =
                 serde_json::from_str(verified.entry.get()).map_err(|_bad| ChainError::Refused {
                     seq: journal.seq,
@@ -314,14 +304,12 @@ pub fn verify_chain(records: &[Record], keys: &Keyring) -> Result<Verified, Chai
                     found,
                 });
             }
-        }
-        if opening {
             segment_first = Some(journal.seq);
-            opening = false;
         }
         if verified.kind == EntryType::StateCheckpoint {
             checkpoint = Some((journal.seq, verified.entry));
         }
+        segment_first.get_or_insert(journal.seq);
         first_seq.get_or_insert(journal.seq);
         previous = Some((journal.seq, journal.entry_hash));
     }
