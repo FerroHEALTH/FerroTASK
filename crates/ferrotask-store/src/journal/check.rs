@@ -7,12 +7,20 @@
 //! recorded, and `journal_head` with the sink's highest sequence. The
 //! caller reads the sink first and the check reads `journal_head` after it
 //! in a statement of its own, with no lock, so a change published between
-//! the two is already visible in the store and never looks lost.
+//! the two is already visible in the store and never looks lost. It also
+//! checks that the store holds every chain head of the newest published
+//! head checkpoint: the row at each leaf's sequence with the leaf's chain
+//! hash, or an anchor that covers it, so a store that lost the newest end
+//! of a chain after the checkpoint was published is a restore too. A
+//! checkpoint a restore epoch supersedes is no longer compared.
 //! No specification governs this: our own design.
 
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
+use uuid::Uuid;
 
+use crate::anchor::Leaf;
 use crate::journal::{ClusterIdentity, JournalError, SafeMode, SinkHead, read_head, safe_mode};
+use crate::sink::record::HeadRecord;
 
 /// What a restore looks like to the check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +48,122 @@ pub enum Restore {
         /// The sink's highest sequence.
         sink: i64,
     },
+    /// The store holds no checkpoint with the root of the newest published
+    /// head.
+    CheckpointMissing,
+    /// The store lacks a chain head of the newest published checkpoint, or
+    /// holds it with another chain hash.
+    HeadsMissing {
+        /// The checkpoint.
+        checkpoint_id: i64,
+        /// How many of its chain heads the store lacks.
+        missing: usize,
+    },
+}
+
+/// Whether the store holds the chain heads of a published checkpoint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Heads {
+    /// Every chain head is held, or covered by an anchor.
+    Held,
+    /// A restore epoch supersedes the checkpoint, so it is not compared.
+    Superseded,
+    /// No stored checkpoint has the published root.
+    CheckpointMissing,
+    /// Chain heads are missing or changed.
+    Missing {
+        /// The checkpoint.
+        checkpoint_id: i64,
+        /// How many.
+        missing: usize,
+    },
+}
+
+impl Heads {
+    /// Returns the restore this answer is, when it is one.
+    #[must_use]
+    pub fn restore(self) -> Option<Restore> {
+        match self {
+            Self::Held | Self::Superseded => None,
+            Self::CheckpointMissing => Some(Restore::CheckpointMissing),
+            Self::Missing {
+                checkpoint_id,
+                missing,
+            } => Some(Restore::HeadsMissing {
+                checkpoint_id,
+                missing,
+            }),
+        }
+    }
+}
+
+/// Compares the store with `published`, the newest head checkpoint the
+/// sink holds.
+///
+/// # Errors
+///
+/// Returns [`JournalError::Store`] when a read fails.
+pub async fn published_heads(
+    connection: &mut PgConnection,
+    published: &HeadRecord,
+) -> Result<Heads, JournalError> {
+    let stored: Option<(i64, sqlx::types::Json<Vec<Leaf>>, bool)> = sqlx::query_as(
+        "SELECT c.checkpoint_id, c.leaves, EXISTS ( \
+           SELECT FROM restore_epoch e WHERE c.checkpoint_id = ANY(e.superseded_checkpoints)) \
+         FROM head_checkpoint c WHERE c.merkle_root = $1 \
+         ORDER BY c.checkpoint_id DESC LIMIT 1",
+    )
+    .bind(published.merkle_root.as_slice())
+    .fetch_optional(&mut *connection)
+    .await?;
+    let Some((checkpoint_id, leaves, superseded)) = stored else {
+        return Ok(Heads::CheckpointMissing);
+    };
+    if superseded {
+        return Ok(Heads::Superseded);
+    }
+    let mut missing = 0_usize;
+    for leaf in leaves.0 {
+        // NOTE: no specification governs this: our own design; a leaf that does not read is a missing head, never a skipped one.
+        let held = match (
+            leaf.instance_id.parse::<Uuid>(),
+            hex::decode(&leaf.chain_hash),
+        ) {
+            (Ok(instance), Ok(hash)) => held(connection, instance, leaf.seq, &hash).await?,
+            _ => false,
+        };
+        if !held {
+            missing = missing.saturating_add(1);
+        }
+    }
+    Ok(if missing == 0 {
+        Heads::Held
+    } else {
+        Heads::Missing {
+            checkpoint_id,
+            missing,
+        }
+    })
+}
+
+/// Whether the store holds the row of `instance` at `seq` with `hash`, or
+/// an anchor whose range covers it, ending there with that head hash.
+async fn held(
+    connection: &mut PgConnection,
+    instance: Uuid,
+    seq: i64,
+    hash: &[u8],
+) -> Result<bool, JournalError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM history WHERE instance_id = $1 AND seq = $2 AND chain_hash = $3) \
+         OR EXISTS (SELECT FROM history_anchor WHERE instance_id = $1 \
+           AND $2 BETWEEN first_seq AND last_seq AND (last_seq <> $2 OR head_hash = $3))",
+    )
+    .bind(instance)
+    .bind(seq)
+    .bind(hash)
+    .fetch_one(&mut *connection)
+    .await?)
 }
 
 /// What the check found.
@@ -54,14 +178,17 @@ pub enum Finding {
     Restore(Restore),
 }
 
-/// Compares the store with `sink`, the sink's highest entry read just
-/// before.
+/// Compares the store with `sink`, the sink's highest entry, and `newest`,
+/// the newest head checkpoint the sink holds, both read just before.
 ///
 /// # Errors
 ///
 /// Returns [`JournalError::Store`] when a read fails.
-// TODO(#508): also check that the store holds every chain head of the newest published checkpoint.
-pub async fn check(pool: &PgPool, sink: Option<SinkHead>) -> Result<Finding, JournalError> {
+pub async fn check(
+    pool: &PgPool,
+    sink: Option<SinkHead>,
+    newest: Option<&HeadRecord>,
+) -> Result<Finding, JournalError> {
     let mut connection = pool.acquire().await?;
     if let Some(mode) = safe_mode(&mut connection).await? {
         return Ok(Finding::SafeMode(mode));
@@ -90,6 +217,11 @@ pub async fn check(pool: &PgPool, sink: Option<SinkHead>) -> Result<Finding, Jou
             store: head.seq,
             sink: sink.seq,
         }));
+    }
+    if let Some(newest) = newest
+        && let Some(restore) = published_heads(&mut connection, newest).await?.restore()
+    {
+        return Ok(Finding::Restore(restore));
     }
     Ok(Finding::Consistent)
 }

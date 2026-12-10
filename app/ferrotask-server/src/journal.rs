@@ -21,6 +21,7 @@ use ferrotask_store::journal::{
     JournalError, JournalSigner, SigningRole, SinkHead, SinkView, Watch, enter_safe_mode,
 };
 use ferrotask_store::sink::Sink;
+use ferrotask_store::sink::record::HeadRecord;
 use ferrotask_store::store::Store;
 use tokio::sync::Notify;
 
@@ -138,9 +139,26 @@ impl Lane {
         enter_safe_mode(self.store.pool(), self.signer.as_ref(), self.view().highest).await
     }
 
+    /// Reads the newest head checkpoint the sink holds.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LaneError::Sink`] when the sink cannot be read, which
+    /// marks it unavailable.
+    pub async fn newest_head(&self) -> Result<Option<HeadRecord>, LaneError> {
+        match self.sink.latest_head().await {
+            Ok(head) => Ok(head),
+            Err(error) => {
+                self.watch.unavailable();
+                Err(LaneError::Sink(PublishError::Sink(error)))
+            }
+        }
+    }
+
     /// Runs the check of section 8.5, as a start and a scheduler tick do:
-    /// reads the sink's highest entry, compares it and the cluster identity
-    /// with the store, and enters safe mode on a restore.
+    /// reads the sink's highest entry and its newest head checkpoint,
+    /// compares them and the cluster identity with the store, and enters
+    /// safe mode on a restore.
     ///
     /// # Errors
     ///
@@ -156,7 +174,8 @@ impl Lane {
             }
         };
         self.watch.saw(highest);
-        let finding = check(self.store.pool(), highest).await?;
+        let newest = self.newest_head().await?;
+        let finding = check(self.store.pool(), highest, newest.as_ref()).await?;
         let mut entered = None;
         if let Finding::Restore(restore) = finding {
             if self.signer.role() != SigningRole::Application {

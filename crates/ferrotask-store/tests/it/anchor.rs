@@ -13,6 +13,8 @@ use ferrohealth_openpgp_pq::key::{Key, Signer};
 use ferrohealth_openpgp_pq::mode::Mode;
 use ferrotask_store::anchor::{self, RecordSigner};
 use ferrotask_store::history::{self, ArtefactKind, Body, Record};
+use ferrotask_store::journal::check::{self as journal_check, Restore};
+use ferrotask_store::journal::{JournalError, SinkView, lift_safe_mode};
 use ferrotask_store::sink::Sink;
 use ferrotask_store::sink::file::FileSink;
 use ferrotask_store::sink::record::SegmentRecord;
@@ -409,5 +411,104 @@ async fn the_signer_anchors_the_expired_segment_and_the_purged_chain_verifies() 
             oldest_seq: 3
         }),
         "{findings:?}"
+    );
+}
+
+#[tokio::test]
+async fn the_journal_check_finds_a_chain_cut_behind_the_newest_published_checkpoint() {
+    if !admitted("the_journal_check_finds_a_chain_cut_behind_the_newest_published_checkpoint") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    let signer = login_as(&postgres, &owner, "ferrotask_signer").await;
+    append(&application, FIRST, 3).await;
+    append(&application, SECOND, 2).await;
+    let directory = tempfile::tempdir().unwrap();
+    let sink = sink(directory.path()).await;
+    let key = TestKey::new();
+    let checkpoint = anchor::checkpoint(signer.pool(), &key).await.unwrap();
+    anchor::publish(signer.pool(), &sink).await.unwrap();
+    let newest = sink.latest_head().await.unwrap().unwrap();
+    assert_eq!(
+        journal_check::Finding::Consistent,
+        journal_check::check(application.pool(), None, Some(&newest))
+            .await
+            .unwrap(),
+        "the store holds every chain head the newest checkpoint names"
+    );
+
+    // The newest row of the first chain goes, as a snapshot restored behind
+    // the published checkpoint loses it.
+    run(
+        &owner,
+        format!("DELETE FROM history WHERE instance_id = '{FIRST}' AND seq = 2"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        journal_check::Finding::Restore(Restore::HeadsMissing {
+            checkpoint_id: checkpoint,
+            missing: 1
+        }),
+        journal_check::check(application.pool(), None, Some(&newest))
+            .await
+            .unwrap(),
+        "the cut chain is a restore"
+    );
+    let view = SinkView {
+        highest: None,
+        writable: true,
+    };
+    let refused = lift_safe_mode(
+        application.pool(),
+        crate::support::signer().as_ref(),
+        view,
+        "operator",
+        Some(&newest),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(
+            refused,
+            JournalError::HeadsMissing(Restore::HeadsMissing { .. })
+        ),
+        "safe mode is not left while the head is missing: {refused:?}"
+    );
+
+    // A restore epoch that supersedes the checkpoint takes it out of the
+    // comparison.
+    let epoch_signature = crate::support::signed();
+    run(
+        &owner,
+        format!(
+            "INSERT INTO restore_epoch (record_kind, restore_point, restored_at, restored_root, \
+             superseded_checkpoints, previous_head, key_id, signature, signature_algorithm, \
+             hash_algorithm) VALUES ('epoch', now() - interval '1 hour', now(), \
+             decode(repeat('ab', 32), 'hex'), ARRAY[{checkpoint}]::bigint[], \
+             decode(repeat('cd', 32), 'hex'), {}, {}, 'openpgp-v6-id30', 'sha-256')",
+            epoch_signature.key_id(),
+            epoch_signature.signature()
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        journal_check::Finding::Consistent,
+        journal_check::check(application.pool(), None, Some(&newest))
+            .await
+            .unwrap(),
+        "a superseded checkpoint is no longer compared"
+    );
+
+    // A sink head whose checkpoint the store does not hold is a restore too.
+    let mut stranger = newest.clone();
+    stranger.merkle_root = [0x5a; 32];
+    assert_eq!(
+        journal_check::Finding::Restore(Restore::CheckpointMissing),
+        journal_check::check(application.pool(), None, Some(&stranger))
+            .await
+            .unwrap()
     );
 }
