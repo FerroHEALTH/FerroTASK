@@ -140,7 +140,7 @@ fn options(
     }
     read_secret(key, inline, file)?
         .map(|url: SecretUrl| {
-            StoreOptions::from_url(&url).map_err(|source| Error::Transport {
+            StoreOptions::from_url(key, &url).map_err(|source| Error::Transport {
                 key: key.to_owned(),
                 source,
             })

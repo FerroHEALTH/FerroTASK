@@ -31,7 +31,7 @@ pub(crate) fn admitted(case: &str) -> bool {
 
 /// The options of `url`, verified under the container's authority.
 pub(crate) fn options(postgres: &Postgres, url: &str) -> StoreOptions {
-    StoreOptions::from_url(&SecretUrl::new(url))
+    StoreOptions::from_url("store.url", &SecretUrl::new(url))
         .unwrap()
         .with_root_certificate(postgres.ca().as_bytes().to_vec())
 }

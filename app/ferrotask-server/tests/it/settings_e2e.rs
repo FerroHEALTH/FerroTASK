@@ -59,7 +59,7 @@ struct Stores {
 
 async fn stores() -> Stores {
     let postgres = postgres().await.unwrap();
-    let owner_options = StoreOptions::from_url(&SecretUrl::new(postgres.url()))
+    let owner_options = StoreOptions::from_url("store.owner_url", &SecretUrl::new(postgres.url()))
         .unwrap()
         .with_root_certificate(postgres.ca().as_bytes().to_vec());
     migrate(&owner_options).await.unwrap();
@@ -75,9 +75,10 @@ async fn stores() -> Stores {
         .split_once('@')
         .map(|(a, b)| (a.to_owned(), b.to_owned()))
         .unwrap();
-    let application_options = StoreOptions::from_url(&SecretUrl::new(format!(
-        "postgres://task_app:task_app@{rest}"
-    )))
+    let application_options = StoreOptions::from_url(
+        "store.url",
+        &SecretUrl::new(format!("postgres://task_app:task_app@{rest}")),
+    )
     .unwrap()
     .with_root_certificate(postgres.ca().as_bytes().to_vec());
     let application = Store::connect(&application_options, 4).await.unwrap();
@@ -1070,9 +1071,10 @@ async fn retention_run_reads_its_periods_from_the_setting_at_each_run() {
     .unwrap();
     let rest = stores.postgres.url().split_once('@').unwrap().1.to_owned();
     let retention_store = Store::connect(
-        &StoreOptions::from_url(&SecretUrl::new(format!(
-            "postgres://task_retention:task_retention@{rest}"
-        )))
+        &StoreOptions::from_url(
+            "store.retention_url",
+            &SecretUrl::new(format!("postgres://task_retention:task_retention@{rest}")),
+        )
         .unwrap()
         .with_root_certificate(stores.postgres.ca().as_bytes().to_vec()),
         1,

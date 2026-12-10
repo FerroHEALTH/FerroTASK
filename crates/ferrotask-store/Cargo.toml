@@ -18,6 +18,7 @@ publish = false
 
 [dependencies]
 base64.workspace = true
+ferrohealth-config.workspace = true
 ferrohealth-secret.workspace = true
 hex = { workspace = true, features = ["serde"] }
 http.workspace = true
