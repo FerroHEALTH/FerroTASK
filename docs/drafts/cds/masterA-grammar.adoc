@@ -31,6 +31,17 @@ number          = "0" / ( %x31-39 *DIGIT )
 
 Precedence of versions follows BASE Artefact Identification: for the same release version, `alpha` precedes `beta`, `beta` precedes `rc`, a lower build count precedes a higher one, and every modified version precedes the unmodified release.
 
+== Work plan identifiers
+
+A `plan_activation` names a Task Planning work plan definition by its complete identifier, which follows the Task Planning `definition-id` rule with the class `WORK_PLAN` (Task Planning 2.0.0-draft, "Definition identifiers"). The `namespace`, `release-version` and `version-modifier` productions are those above, which the Task Planning grammar shares.
+
+[source,abnf]
+----
+work-plan-id    = namespace "::" %s"openEHR-PROC-WORK_PLAN." plan-concept
+                  ".v" release-version [ "-" version-modifier ]
+plan-concept    = ALPHA 1*( ALPHA / DIGIT / "_" / "-" )
+----
+
 == Paths
 
 An entry path addresses a node within an entry, from the entry's root; a composition path addresses a node from the composition's root. Both use the archetype path syntax of ADL 2 and AQL (AQL Release-1.1.0, the openEHR path syntax it uses), restricted to absolute paths with node identifier predicates.

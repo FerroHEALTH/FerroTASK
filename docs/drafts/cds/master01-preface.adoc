@@ -46,8 +46,8 @@ The owner decided on 2026-12-10 that this draft builds on the openEHR developmen
 
 |BMM schemas
 |none released for BASE 1.3.0
-|`openEHR/specifications-ITS-BMM` at `1c67840603911a4e8a3e5ec74cd1593b76ce0e3d` (2026-10-12)
-|The schemas `openehr_base_1.3.0` (it defines `ARCHETYPE_ID`, `TEMPLATE_ID`, `Hrid` and `AUTHORED_RESOURCE`) and `openehr_rm_1.2.0`, which itself includes `openehr_base_1.3.0`, so the closure holds one BASE. The module schema includes both, and where they define the same name the BASE class applies (<<_serialisation>>). It includes no LANG schema: expressions are held as EL text, so no LANG class is a type of any attribute.
+|`computable/BMM/` of `openEHR/specifications-BASE` and `openEHR/specifications-RM` at the BASE and RM pins of this table; the P_BMM JSON shapes from `openEHR/specifications-ITS-BMM` at `1c67840603911a4e8a3e5ec74cd1593b76ce0e3d` (2026-10-12)
+|The schemas `openehr_base_1.3.0` (it defines `ARCHETYPE_ID`, `TEMPLATE_ID`, `Hrid` and `AUTHORED_RESOURCE`) and `openehr_rm_1.2.0`, which itself includes `openehr_base_1.3.0`, so the closure holds one BASE. Both come from the BASE and RM repositories at their pins, which carry changes the ITS-BMM commit does not yet republish (SPECBASE-42, SPECPR-184 and SPECPR-386 among them); FerroEHR's `openehr-codegen` vendors the same two files at the same commits, and the Task Planning draft takes the same two. The module schema includes both, and where they define the same name the BASE class applies (<<_serialisation>>). It includes no LANG schema: expressions are held as EL text, so no LANG class is a type of any attribute.
 
 |RM
 |Release-1.1.0 (Release-1.2.0 published as a schema)
