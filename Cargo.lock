@@ -1996,6 +1996,8 @@ dependencies = [
  "openehr-base",
  "openehr-cds",
  "openehr-its",
+ "openehr-lang",
+ "openehr-proc",
  "openehr-rm",
  "rust_decimal",
  "serde",
@@ -2005,6 +2007,18 @@ dependencies = [
  "thiserror",
  "tokio",
  "zeroize",
+]
+
+[[package]]
+name = "ferrotask-gdl2"
+version = "0.0.0"
+dependencies = [
+ "openehr-base",
+ "openehr-cds",
+ "openehr-rm",
+ "serde",
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]
@@ -2048,12 +2062,15 @@ name = "ferrotask-store"
 version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
+ "ferrohealth-config",
  "ferrohealth-openpgp-pq",
  "ferrohealth-secret",
  "ferrotask-testkit",
  "hex",
  "http",
  "jiff 1.1.1",
+ "openehr-base",
+ "openehr-proc",
  "pgp",
  "quick-xml",
  "reqsign-aws-v4",
@@ -2067,6 +2084,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -3680,6 +3698,19 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+]
+
+[[package]]
+name = "openehr-proc"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4de4a32e7f75407f19af6bacccc749ee31b240bb1887cd978ba3d2f8996e61e1"
+dependencies = [
+ "openehr-base",
+ "openehr-lang",
+ "openehr-rm",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -5426,6 +5457,7 @@ dependencies = [
  "tokio-stream",
  "tracing",
  "url",
+ "uuid",
  "webpki-roots",
 ]
 
@@ -5459,7 +5491,9 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "sqlx-core",
+ "sqlx-mysql",
  "sqlx-postgres",
+ "sqlx-sqlite",
  "syn 2.0.119",
  "thiserror",
  "tokio",
@@ -5490,6 +5524,7 @@ dependencies = [
  "sqlx-core",
  "thiserror",
  "tracing",
+ "uuid",
 ]
 
 [[package]]
@@ -5524,6 +5559,7 @@ dependencies = [
  "stringprep",
  "thiserror",
  "tracing",
+ "uuid",
  "whoami",
 ]
 
@@ -5549,6 +5585,7 @@ dependencies = [
  "thiserror",
  "tracing",
  "url",
+ "uuid",
 ]
 
 [[package]]

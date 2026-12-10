@@ -140,7 +140,7 @@ async fn a_signature_the_store_does_not_admit_is_refused() {
     let (_postgres, owner) = migrated().await;
     let signed = signed();
     let algorithm = algorithm_offset(&signed.packet);
-    // The Ed25519 signature of the store's first migrations.
+    // A bare 64-byte Ed25519 signature, outside any OpenPGP packet.
     let raw_ed25519 = "decode(repeat('ab', 64), 'hex')".to_owned();
     // The same packet naming Ed25519 (27) and Ed448 (28), RFC 9580 9.1.
     let named_ed25519 = altered(signed, algorithm, 27);
@@ -274,8 +274,8 @@ async fn a_chain_or_a_seal_under_an_unknown_algorithm_is_refused() {
     let (_postgres, owner) = migrated().await;
     let history = |hash: &str, key: &str, seal: &str| {
         format!(
-            "INSERT INTO history (instance_id, seq, event_kind, retain_until, body, chain_hash, hash_algorithm, key_id, seal_algorithm) \
-             VALUES (gen_random_uuid(), 0, 'transition', now(), '\\x00', decode(repeat('00', 32), 'hex'), '{hash}', {key}, {seal})"
+            "INSERT INTO history (instance_id, seq, event_kind, retain_until, artefact_kind, data_category, body, chain_hash, hash_algorithm, key_id, seal_algorithm) \
+             VALUES (gen_random_uuid(), 0, 'transition', now(), 'tp', 'default', '\\x00', decode(repeat('00', 32), 'hex'), '{hash}', {key}, {seal})"
         )
     };
     let key = KEY;

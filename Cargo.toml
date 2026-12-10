@@ -104,6 +104,15 @@ openehr-base = "0.10.0"
 openehr-rm = "0.10.0"
 openehr-cds = "0.10.0"
 openehr-its = { version = "0.10.0", default-features = false, features = ["opt14"] }
+# The Task Planning model of PROC Release-1.7.0 and the Expression Language
+# type definitions its PARAMETER_DEF names (docs/architecture.md sections
+# 4.1 and 5.1), at the pins of docs/VERSIONS.md. Verified against crates.io
+# on 2026-12-10.
+openehr-proc = "0.10.0"
+openehr-lang = "0.10.0"
+# The instance, task and key ids of the execution store. Verified against
+# crates.io on 2026-12-10.
+uuid = { version = "1.29.3", default-features = false, features = ["std"] }
 # UCUM conversion for quantities in different units (docs/architecture.md
 # section 6.6), with the decimal type its conversion takes. Verified against
 # crates.io on 2026-12-09.
@@ -129,13 +138,12 @@ toml = { version = "1.2.3", default-features = false, features = ["std", "parse"
 tokio = { version = "1.54.1", default-features = false }
 # The CDR adapter (crates/ferrotask-cdr, docs/architecture.md section 9.1):
 # the generated client's async-trait credential seam, the openEHR codes of a
-# commit's audit, the service identity's client credentials token, and the
-# request id each call carries; it takes the status type from `http` above.
+# commit's audit and the service identity's client credentials token; it
+# takes the status type from `http` and the request id from `uuid` above.
 # Verified against crates.io on 2026-12-10.
 async-trait = "0.1.92"
 ferrohealth-smart = { version = "0.41.4", default-features = false }
 openehr-term = "0.10.0"
-uuid = { version = "1.29.3", default-features = false, features = ["std"] }
 
 # The reliability bar (no specification governs it: our own design), the
 # FerroHEALTH family's lint set as FerroSMART carries it.

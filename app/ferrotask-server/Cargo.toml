@@ -61,12 +61,12 @@ serde.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "macros", "signal", "sync", "time"] }
 tracing.workspace = true
+# The process default provider every reqwest client of the binary is built over.
+rustls.workspace = true
 
 [dev-dependencies]
 jsonschema.workspace = true
-# The post-quantum suite's handshakes with the store's PostgreSQL, the
-# family's key exchange test peer and probe, and the listener's certificate.
-rustls.workspace = true
+# The family's key exchange test peer and probe, and the listener's certificate.
 ferrohealth-server = { workspace = true, features = ["test-peer"] }
 rcgen.workspace = true
 wiremock.workspace = true
