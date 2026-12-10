@@ -14,7 +14,7 @@ use openehr_cds::v2_0::guideline::guideline::Guideline;
 
 use crate::gdl2::compile::bindings::Bound;
 use crate::gdl2::compile::expr::{
-    CURRENT_DATE_TIME, Found, Place, Scope, attribute_of, lower, resolve_attribute,
+    CURRENT_DATE_TIME, Found, Place, Scope, lower, resolve_attribute,
 };
 use crate::gdl2::compile::fault::{Diagnostic, Fault};
 use crate::gdl2::program::{
@@ -120,7 +120,7 @@ impl State<'_> {
     ) -> Option<(Assign, String)> {
         let code = assignment.variable.code.clone();
         let value = self.lower(&assignment.expression, Place::Value, path, rule);
-        let name = attribute_of(&assignment.variable);
+        let name = assignment.variable.attribute.as_deref();
         let info = self.compiled.variables.get(&code).cloned();
         if let Some(VariableInfo {
             origin: Origin::Input { .. },
@@ -357,6 +357,20 @@ pub(crate) fn compile_rules(
 /// Splits every output template's object and checks each mention.
 fn split_templates(guideline: &Guideline, state: &mut State<'_>) {
     for (id, template) in guideline.definition.templates.iter().flatten() {
+        // NOTE: FerroTASK #335, patched GDL2 §5.2.2.6: the object is the text of a JSON
+        // object, checked at load.
+        #[expect(
+            clippy::zero_sized_map_values,
+            reason = "the map checks the object shape and reads no member value"
+        )]
+        let object: Result<BTreeMap<String, serde::de::IgnoredAny>, _> =
+            serde_json::from_str(&template.object);
+        if object.is_err() {
+            state.refuse(
+                format!("/definition/templates/{id}/object"),
+                Fault::TemplateObject,
+            );
+        }
         let segments = segments(&template.object);
         for segment in &segments {
             if let Segment::Mention { code, .. } = segment
@@ -414,6 +428,7 @@ fn declare_locals(guideline: &Guideline, state: &mut State<'_>) {
                 origin: Origin::Internal,
                 types: Vec::new(),
                 path: None,
+                unit: None,
             });
     }
 }

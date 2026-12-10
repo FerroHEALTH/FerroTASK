@@ -4,3 +4,4 @@
 mod build;
 mod compile;
 mod evaluate;
+mod model;

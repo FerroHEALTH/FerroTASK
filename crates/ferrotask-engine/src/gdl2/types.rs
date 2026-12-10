@@ -104,7 +104,8 @@ impl RmType {
             | (Self::DvCodedText | Self::DvOrdinal, A::Code | A::TerminologyId | A::Term) => {
                 Ty::String
             }
-            (Self::DvDateTime | Self::DvDate, A::Value) => Ty::DateTime,
+            (Self::DvDateTime, A::Value) => Ty::DateTime,
+            (Self::DvDate, A::Value) => Ty::Date,
             (_, A::NullFlavor) => Ty::Rm(vec![Self::DvCodedText]),
             _ => return None,
         })
@@ -212,6 +213,8 @@ pub enum Ty {
     String,
     /// A date and time.
     DateTime,
+    /// A date.
+    Date,
     /// A `CODE_PHRASE`.
     CodePhrase,
     /// A whole RM data value of one of these types; more than one when the
@@ -248,6 +251,7 @@ impl fmt::Display for Ty {
             Self::Real => f.write_str("Real"),
             Self::String => f.write_str("String"),
             Self::DateTime => f.write_str("DateTime"),
+            Self::Date => f.write_str("Date"),
             Self::CodePhrase => f.write_str("CODE_PHRASE"),
             Self::Null => f.write_str("null"),
             Self::Rm(types) => {

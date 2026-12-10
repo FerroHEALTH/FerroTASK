@@ -40,6 +40,8 @@ pub(crate) enum Value {
     String(String),
     /// A date and time, as its ISO 8601 text.
     DateTime(String),
+    /// A date, as its ISO 8601 text.
+    Date(String),
     /// A code phrase.
     Code(CodePhrase),
     /// A whole RM data value.
@@ -56,6 +58,7 @@ impl fmt::Debug for Value {
             Self::Real(_) => f.write_str("Real"),
             Self::String(_) => f.write_str("String"),
             Self::DateTime(_) => f.write_str("DateTime"),
+            Self::Date(_) => f.write_str("Date"),
             Self::Code(_) => f.write_str("Code"),
             Self::Data(_) => f.write_str("Data"),
         }
@@ -79,6 +82,7 @@ impl Value {
             Constant::Real(r) => Self::Real(*r),
             Constant::String(s) => Self::String(s.clone()),
             Constant::DateTime(d) => Self::DateTime(d.clone()),
+            Constant::Date(d) => Self::Date(d.clone()),
             Constant::CodePhrase(c) => Self::Code(c.clone()),
             Constant::CodedText(c) => {
                 Self::Data(Box::new(DataValue::DvText(DvText::DvCodedText(c.clone()))))
@@ -136,7 +140,7 @@ pub(crate) fn attribute(value: &DataValue, attribute: Attribute, binding: &str) 
         }
         (DataValue::DvText(DvText::DvText(t)), A::Value) => Value::String(t.value.clone()),
         (DataValue::DvDateTime(d), A::Value) => Value::DateTime(d.value.clone()),
-        (DataValue::DvDate(d), A::Value) => Value::DateTime(d.value.clone()),
+        (DataValue::DvDate(d), A::Value) => Value::Date(d.value.clone()),
         (DataValue::DvTime(t), A::Value) => Value::String(t.value.clone()),
         (DataValue::DvDateTime(d), A::Year | A::Month | A::Day) => {
             calendar(&d.value, attribute).map_or_else(absent, Value::Integer)
@@ -174,7 +178,7 @@ fn natural(value: &Value) -> Value {
             DataValue::DvText(DvText::DvCodedText(c)) => Value::String(c.value.clone()),
             DataValue::DvText(DvText::DvText(t)) => Value::String(t.value.clone()),
             DataValue::DvDateTime(d) => Value::DateTime(d.value.clone()),
-            DataValue::DvDate(d) => Value::DateTime(d.value.clone()),
+            DataValue::DvDate(d) => Value::Date(d.value.clone()),
             _ => value.clone(),
         },
         other => other.clone(),
@@ -187,6 +191,37 @@ fn order_instants(left: &str, right: &str) -> Option<Ordering> {
     let left: jiff::Timestamp = left.parse().ok()?;
     let right: jiff::Timestamp = right.parse().ok()?;
     Some(left.cmp(&right))
+}
+
+/// Orders two ISO 8601 texts by their calendar dates, a date and time taken
+/// at date precision as written; `None` when either is no complete date
+/// (FerroTASK #335, the RM's partial dates left unordered).
+fn order_dates(left: &str, right: &str) -> Option<Ordering> {
+    let date = |text: &str| -> Option<jiff::civil::Date> { text.get(..10)?.parse().ok() };
+    Some(date(left)?.cmp(&date(right)?))
+}
+
+/// Applies unary minus: to an Integer, a Real or a quantity's magnitude;
+/// unknown on an absent or unknown operand (FerroTASK #335).
+///
+/// # Errors
+///
+/// Returns [`Failure::Overflow`] for the negation of the least Integer.
+pub(crate) fn negate(value: &Value) -> Result<Value, Failure> {
+    Ok(match value {
+        Value::Absent(_) | Value::Unknown(_) => value.unknown(),
+        Value::Integer(i) => Value::Integer(i.checked_neg().ok_or(Failure::Overflow)?),
+        Value::Real(r) => Value::Real(-r),
+        Value::Data(data) => match data.as_ref() {
+            DataValue::DvQuantity(q) => {
+                let mut negated = q.clone();
+                negated.magnitude = -negated.magnitude;
+                Value::Data(Box::new(DataValue::DvQuantity(negated)))
+            }
+            _ => Value::Unknown(String::new()),
+        },
+        _ => Value::Unknown(String::new()),
+    })
 }
 
 /// Applies a relational operator; unknown when either side is absent or
@@ -263,6 +298,8 @@ fn compare_primitives(
         (Value::Boolean(a), Value::Boolean(b)) => equality(a == b),
         (Value::Code(a), Value::Code(b)) => equality(a == b),
         (Value::DateTime(a), Value::DateTime(b)) => ordering(order_instants(a, b)),
+        (Value::Date(a) | Value::DateTime(a), Value::Date(b))
+        | (Value::Date(a), Value::DateTime(b)) => ordering(order_dates(a, b)),
         _ => Truth::Unknown,
     }
 }

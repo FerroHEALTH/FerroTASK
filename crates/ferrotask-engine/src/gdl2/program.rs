@@ -82,6 +82,9 @@ pub struct VariableInfo {
     pub types: Vec<RmType>,
     /// The archetype path of its element, for a bound variable.
     pub path: Option<String>,
+    /// The one unit its element declares, which an empty quantity `sum`
+    /// takes (section 6.4).
+    pub unit: Option<String>,
 }
 
 /// A constant, held at the value the compiler converted it to once.
@@ -98,6 +101,8 @@ pub enum Constant {
     String(String),
     /// A date and time, as its ISO 8601 text.
     DateTime(String),
+    /// A date, as its ISO 8601 text (FerroTASK #335).
+    Date(String),
     /// A code phrase.
     CodePhrase(CodePhrase),
     /// A coded text, which compares by its defining code.
@@ -244,6 +249,11 @@ pub enum Expr {
         /// The operand.
         operand: Box<Expr>,
     },
+    /// Unary minus over an Integer, a Real or a quantity (FerroTASK #335).
+    Negate {
+        /// The operand.
+        operand: Box<Expr>,
+    },
     /// `is_a`, or `!is_a` when `negated`, against a gt-code's bindings.
     IsA {
         /// The tested variable's gt-code.
@@ -346,7 +356,7 @@ pub struct Template {
     /// The template's gt-code.
     pub id: String,
     /// The template's name.
-    pub name: String,
+    pub name: Option<String>,
     /// The object, as text and mentions.
     pub segments: Vec<Segment>,
 }

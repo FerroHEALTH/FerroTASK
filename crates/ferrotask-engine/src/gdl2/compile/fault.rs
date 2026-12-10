@@ -177,6 +177,13 @@ pub enum Fault {
         /// The code.
         template: String,
     },
+    /// A path operand outside a data binding's predicates, or one that names
+    /// another binding (FerroTASK #321).
+    #[error("a path operand stands only in its own binding's predicates")]
+    PathOperand,
+    /// An output template's object is no JSON object (FerroTASK #335).
+    #[error("the template object is no JSON object")]
+    TemplateObject,
     /// A data-binding predicate of a form the engine does not read.
     #[error("the predicate is no comparison, is_a, max or min over the binding")]
     Predicate,

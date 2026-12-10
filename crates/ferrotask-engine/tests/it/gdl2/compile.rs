@@ -425,7 +425,7 @@ async fn an_assertion_in_then_is_refused() {
 async fn an_undefined_gt_code_is_refused() {
     let mut gdl = base().rule("gt0100", 1, None, vec![]);
     if let Some(terms) = gdl.guideline.ontology.term_definitions.get_mut("en") {
-        terms.remove("gt0100");
+        terms.terms.remove("gt0100");
     }
     assert!(refused(&gdl).await.iter().any(|d| d.fault
         == Fault::UndefinedCode {
