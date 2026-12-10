@@ -19,6 +19,8 @@ mod decision;
 #[cfg(test)]
 mod gdl2;
 #[cfg(test)]
+mod lifecycle;
+#[cfg(test)]
 mod quantity;
 #[cfg(test)]
 mod terminology;

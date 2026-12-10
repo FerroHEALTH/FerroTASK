@@ -1925,6 +1925,7 @@ dependencies = [
  "openehr-base",
  "openehr-cds",
  "openehr-its",
+ "openehr-proc",
  "openehr-rm",
  "rust_decimal",
  "serde",
@@ -3598,6 +3599,19 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+]
+
+[[package]]
+name = "openehr-proc"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4de4a32e7f75407f19af6bacccc749ee31b240bb1887cd978ba3d2f8996e61e1"
+dependencies = [
+ "openehr-base",
+ "openehr-lang",
+ "openehr-rm",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

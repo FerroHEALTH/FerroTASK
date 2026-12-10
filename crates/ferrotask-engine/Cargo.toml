@@ -26,6 +26,7 @@ libm.workspace = true
 openehr-base.workspace = true
 openehr-cds.workspace = true
 openehr-its.workspace = true
+openehr-proc.workspace = true
 openehr-rm.workspace = true
 rust_decimal.workspace = true
 serde.workspace = true
@@ -42,6 +43,7 @@ ferrotask-testkit = { path = "../../tools/ferrotask-testkit" }
 jiff.workspace = true
 openehr-base.workspace = true
 openehr-cds.workspace = true
+openehr-proc.workspace = true
 openehr-rm.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt", "macros"] }

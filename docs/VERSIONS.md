@@ -147,7 +147,7 @@ crate of this table with another version. `ferrohealth-ui` and `ferrohealth-open
 | `openehr-am` | `0.8.1` | FerroEHR |
 | `openehr-term` | `0.8.1` | FerroEHR |
 | `openehr-lang` | `0.8.1` | FerroEHR |
-| `openehr-proc` | unpublished, FerroEHR #7361 | FerroEHR |
+| `openehr-proc` | `0.10.0` | FerroEHR |
 | `openehr-cds` | `0.10.0` | FerroEHR |
 | `ferrohealth-config` | `0.5.3` | FerroSYS |
 | `ferrohealth-secret` | `0.2.2` | FerroSYS |

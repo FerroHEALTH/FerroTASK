@@ -103,6 +103,10 @@ libm = "0.2.16"
 openehr-base = "0.10.0"
 openehr-rm = "0.10.0"
 openehr-cds = "0.10.0"
+# The Task Planning model generated from FerroHEALTH's PROC BMM
+# (docs/architecture.md section 4.1), at the pin of docs/VERSIONS.md.
+# Verified against crates.io on 2026-12-10.
+openehr-proc = "0.10.0"
 openehr-its = { version = "0.10.0", default-features = false, features = ["opt14"] }
 # UCUM conversion for quantities in different units (docs/architecture.md
 # section 6.6), with the decimal type its conversion takes. Verified against
