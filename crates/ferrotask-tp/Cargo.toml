@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# Task Planning definitions read onto openehr-proc's generated model, the
+# materialised runtime model, and the diff test against the patched class
+# tables (docs/architecture.md sections 4.1, 4.3 and 15). It holds its
+# crates.io name at 0.0.0 until its first publish.
+[package]
+name = "ferrotask-tp"
+version = "0.0.0"
+description = "The FerroTASK Task Planning reader: work plan definitions onto the openehr-proc model, and the materialised runtime model."
+readme = false
+keywords = ["openehr", "task-planning", "workflow"]
+categories = ["parser-implementations", "science"]
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[dependencies]
+openehr-proc.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_path_to_error.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+openehr-proc.workspace = true
+serde_json.workspace = true
+syn.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

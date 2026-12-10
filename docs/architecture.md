@@ -295,9 +295,9 @@ classes). They live in FerroEHR under `tools/openehr-codegen/authored/bmm/`
 `openehr-codegen` emits two published crates from them under FerroEHR's
 naming rule, `openehr-proc` (module `v1_7`) and `openehr-cds` (module
 `v2_0`). They come with the generated-file banner, the drift check in CI,
-byte-determinism and the family's codegen rules. Neither is on crates.io
-yet. FerroTASK depends on both from crates.io once FerroEHR cuts the release
-that publishes them, like the other `openehr-*` crates. It hand-writes only what the specifications do not
+byte-determinism and the family's codegen rules. FerroTASK depends on both
+from crates.io at the pins of `docs/VERSIONS.md`, like the other `openehr-*`
+crates. It hand-writes only what the specifications do not
 define: the materialised runtime model, the engine and the store. If
 openEHR publishes an official PROC or CDS BMM, it replaces FerroHEALTH's
 schema.
@@ -311,8 +311,10 @@ BMM, and every difference must be declared in the test as an exception
 citing its `errata` issue. A misspelling is no such difference: its patch corrects the
 table, and the BMM carries the corrected name only (section 14.1). An
 exception that no longer matches a real difference fails the test too. A specification update means
-updating the BMM, then regenerating. No specification governs the test: our
-own design.
+updating the BMM, then regenerating. The TP test reads the BMM from `docs/specs/proc-bmm/`, vendored at
+the FerroEHR commit the pinned `openehr-proc` release was published from,
+and the generated model from the sources of the locked `openehr-proc`
+package. No specification governs the test: our own design.
 
 **The materialised model is ours.** TP §9.1 says the materialised model
 "should not be considered either normative or complete", and §5 that it is

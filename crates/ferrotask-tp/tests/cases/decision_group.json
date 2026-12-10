@@ -1,0 +1,79 @@
+{
+  "_type": "WORK_PLAN",
+  "name": { "_type": "DV_TEXT", "value": "Fluid review" },
+  "archetype_node_id": "openEHR-EHR-WORK_PLAN.fluid_review.v0",
+  "original_language": {
+    "_type": "CODE_PHRASE",
+    "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "ISO_639-1" },
+    "code_string": "en"
+  },
+  "plans": [{ "_type": "HIER_OBJECT_ID", "value": "4f0e9c1e-2b1a-4c5e-9a43-0d7f1e2a6b01" }],
+  "calendar": { "_type": "PLAN_CALENDAR" },
+  "timeline": { "_type": "PLAN_TIMELINE" },
+  "top_level_plans": [
+    {
+      "_type": "TASK_PLAN",
+      "name": { "_type": "DV_TEXT", "value": "Review the fluid balance" },
+      "archetype_node_id": "openEHR-EHR-TASK_PLAN.fluid_review.v0",
+      "uid": { "_type": "HIER_OBJECT_ID", "value": "4f0e9c1e-2b1a-4c5e-9a43-0d7f1e2a6b01" },
+      "description": { "_type": "DV_TEXT", "value": "Choose the next step from the fluid balance score." },
+      "definition": {
+        "_type": "TASK_GROUP",
+        "name": { "_type": "DV_TEXT", "value": "Review" },
+        "archetype_node_id": "at0001",
+        "description": { "_type": "DV_TEXT", "value": "The review steps." },
+        "members": [
+          {
+            "_type": "PERFORMABLE_TASK",
+            "name": { "_type": "DV_TEXT", "value": "Record the balance" },
+            "archetype_node_id": "at0002",
+            "description": { "_type": "DV_TEXT", "value": "Record the fluid balance score." },
+            "action": {
+              "_type": "DEFINED_ACTION",
+              "name": { "_type": "DV_TEXT", "value": "Record" },
+              "archetype_node_id": "at0003"
+            }
+          },
+          {
+            "_type": "DECISION_GROUP",
+            "name": { "_type": "DV_TEXT", "value": "By score" },
+            "archetype_node_id": "at0004",
+            "description": { "_type": "DV_TEXT", "value": "One branch per score range." },
+            "value": {
+              "_type": "CONTEXT_EXPRESSION",
+              "name": "balance_score",
+              "type": { "_type": "TYPE_DEF_INTEGER", "type_name": "Integer", "type_anchor": 0 },
+              "expression": "$balance_score"
+            },
+            "members": [
+              {
+                "_type": "DECISION_BRANCH",
+                "name": { "_type": "DV_TEXT", "value": "Low" },
+                "archetype_node_id": "at0005",
+                "description": { "_type": "DV_TEXT", "value": "A score below 3." },
+                "value_constraint": {
+                  "_type": "BOOLEAN_CONTEXT_EXPRESSION",
+                  "name": "low",
+                  "type": { "_type": "TYPE_DEF_BOOLEAN", "type_name": "Boolean", "type_anchor": false },
+                  "expression": "$balance_score < 3"
+                }
+              },
+              {
+                "_type": "DECISION_BRANCH",
+                "name": { "_type": "DV_TEXT", "value": "Otherwise" },
+                "archetype_node_id": "at0006",
+                "description": { "_type": "DV_TEXT", "value": "Any other score." },
+                "value_constraint": {
+                  "_type": "BOOLEAN_CONTEXT_EXPRESSION",
+                  "name": "otherwise",
+                  "type": { "_type": "TYPE_DEF_BOOLEAN", "type_name": "Boolean", "type_anchor": false },
+                  "expression": "True"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

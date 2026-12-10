@@ -86,6 +86,12 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   the `is_a` answers with unknown for another terminology or an unmapped
   id and a typed failure for a failed call (its `boundary` test holds the
   core to no runtime, database or HTTP crate),
+  `crates/ferrotask-tp`, which reads a work plan definition from openEHR
+  canonical JSON onto `openehr-proc`'s generated model (`read`, every
+  unknown member refused with its JSON pointer), holds FerroTASK's own
+  materialised runtime model (`materialised`), and whose diff test compares
+  the patched TP class tables with the vendored BMM and the generated
+  model, its one exception table citing an `errata` issue per exception,
   `crates/ferrotask-store`, `app/ferrotask-server` and
   `tools/ferrotask-testkit`. Every other crate of section 15 joins through
   its own issue.
@@ -176,7 +182,8 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   every file: the PROC (Task Planning, RETIRED), CDS (GDL2), LANG (the EL
   text) and ITS-REST texts, and the example corpora gdl-guideline-models,
   the bjornna/gdl2 test resources and TP-examples (test and demonstration
-  only). A correction is a patch,
+  only), and FerroHEALTH's PROC BMM (`proc-bmm`), the schema `openehr-proc`
+  is generated from, which the TP diff test reads. A correction is a patch,
   `docs/specs/<corpus>/patches/<issue>-<slug>.patch`, never an edit
   (`docs/architecture.md` section 14.1). The issues labelled `errata` are
   the one record of every defect, contradiction and silence and of

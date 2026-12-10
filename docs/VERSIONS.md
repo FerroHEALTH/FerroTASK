@@ -104,6 +104,7 @@ correction is a patch under `docs/specs/<corpus>/patches/`, never an edit
 | openEHR gdl-guideline-models | `openEHR/gdl-guideline-models` at `f11cfd534d6fb4bd5def85b0c96d6ed17a5defe0`; Apache-2.0, not for clinical use | `4bf6a1e786c0f33cb004249234388c465ba105e556430d4129a084393525ff17` | `docs/specs/gdl-guideline-models/PROVENANCE.md` |
 | bjornna/gdl2 test resources | `bjornna/gdl2` at `139ce841b15cd9547737dc203ded3d2cf50cea2f`; Apache-2.0, not for clinical use | `d1063cb6e1ee45a19d5e90753d0ce0316511baebb47407bf0ce32096116f5ef4` | `docs/specs/gdl2-test-resources/PROVENANCE.md` |
 | openEHR TP-examples | `openEHR/TP-examples` at `74a458e8573ced3301a02a7a9e939697994ddd9b`; CC BY-SA 3.0, not for clinical use | `25fb890b865b1ea9f6cbff204fbac4d9ce4edb6b0f9202c90b9f3fcce11fcfa5` | `docs/specs/tp-examples/PROVENANCE.md` |
+| FerroEHR PROC BMM | `FerroHEALTH/FerroEHR` at `e700a8aa8617ce12f430452af000f40051d9da21`, the commit `openehr-proc` `0.9.0` was published from; FerroHEALTH-authored, unofficial | `f3a884520eae81981fd530c563695861a7dbdb3cd6f6d5c319c1e67d2ffe2225` | `docs/specs/proc-bmm/PROVENANCE.md` |
 
 ## Specifications without a vendored tree
 
@@ -143,7 +144,7 @@ crate of this table with another version. `ferrohealth-ui` and `ferrohealth-open
 | `openehr-am` | `0.8.1` | FerroEHR |
 | `openehr-term` | `0.8.1` | FerroEHR |
 | `openehr-lang` | `0.8.1` | FerroEHR |
-| `openehr-proc` | unpublished, FerroEHR #7361 | FerroEHR |
+| `openehr-proc` | `0.9.0` | FerroEHR |
 | `openehr-cds` | `0.9.0` | FerroEHR |
 | `ferrohealth-config` | `0.5.3` | FerroSYS |
 | `ferrohealth-secret` | `0.2.2` | FerroSYS |
