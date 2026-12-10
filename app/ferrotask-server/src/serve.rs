@@ -33,7 +33,7 @@ use crate::settings::snapshot::SettingsCache;
 use crate::usage_report::Reported;
 
 /// How often a replica rereads the settings besides on each notification.
-// TODO(#60): read the settings on each scheduler tick once the scheduler exists.
+// TODO(#477): read the settings on each scheduler tick once the scheduler exists.
 pub const REFRESH_TICK: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// A failure to serve.
