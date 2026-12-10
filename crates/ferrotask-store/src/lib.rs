@@ -11,13 +11,19 @@
 //! [`store::migrate`], that create the tables of the execution store, its
 //! four database roles (application, signer, retention and privacy) with
 //! their grants, and the row-level policies that hold the retention role to
-//! anchored segments of the history. [`journal`] writes a control-plane
+//! anchored segments of the history. [`chain`] is the history's hash
+//! chain, [`history`] appends to it and verifies it, and [`transition`]
+//! applies a task transition and its history record in one transaction.
+//! [`journal`] writes a control-plane
 //! change's signed outbox entry in the change's own transaction, and
 //! [`settings`] keeps the runtime settings rows.
 //!
 //! No specification governs the store: our own design.
 
+pub mod chain;
+pub mod history;
 pub mod journal;
 pub mod settings;
 pub mod store;
+pub mod transition;
 pub mod transport;
