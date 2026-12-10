@@ -58,7 +58,7 @@ statements; an instance that breaks one is invalid.
 Types written in capitals without a package (`LOCATABLE`, `PARTY_PROXY`,
 `DV_CODED_TEXT`, `HIER_OBJECT_ID`) are the openEHR RM and BASE classes of the
 base versions in <<_base_versions>>. Foundation types (`String`, `Integer`,
-`Integer64`, `Boolean`, `Iso8601_date_time`, `Iso8601_duration`,
+`Integer64`, `Boolean`, `Iso8601_date_time`, `Iso8601_time`, `Iso8601_duration`,
 `List<T>`, `Any`) are BASE Foundation Types. This draft types no attribute with
 the generic `Interval<T>`: a range is two attributes, so its serial form is
 plain.
@@ -230,6 +230,7 @@ step names the `ism_transition` of the `ACTION` it produces
 |`TASK_GROUP` join, `CHOICE_GROUP` |`selectionBehavior`, `groupingBehavior`, `requiredBehavior` |gateways
 |`RELATED_TIMING` |`relatedAction` with `offset[x]` |timer events
 |`EXIT_SPEC` |`action.condition` of kind `stop` |interrupting boundary event, exit `Sentry`
+|`ITEM_EVENT` |`relatedAction` on another action's outcome |boundary error event, `Sentry` with a plan item on-part
 |`DISCRETIONARY_ITEM` |`selectionBehavior` `any` |`PlanningTable`, discretionary items
 |`REPEAT_SPEC` |`cardinalityBehavior`, `Timing` |`MultiInstanceLoopCharacteristics`, `RepetitionRule`
 |`DATA_REQUIREMENT` |`DataRequirement`, `SubscriptionTopic` |conditional event
@@ -384,8 +385,8 @@ Human-readable Identifier (HRID) grammar of the BASE Artefact Identification
 definition-id    = namespace "::" "openEHR-PROC-" class "." concept-id
                    ".v" release-version [ "-" version-modifier ]
 class            = %s"WORK_PLAN" / %s"TASK_DEFINITION"
-namespace        = label 1*( "." label )
-label            = ALPHA *( ALPHA / DIGIT / "-" )
+namespace        = label *( "." label )
+label            = ALPHA [ *61( ALPHA / DIGIT / "-" ) ( ALPHA / DIGIT ) ]
 concept-id       = ALPHA 1*( ALPHA / DIGIT / "_" / "-" )
 release-version  = number "." number "." number
 version-modifier = ( %s"rc" / %s"alpha" / %s"beta" ) [ "." number ]
@@ -393,9 +394,12 @@ number           = "0" / ( %x31-39 *DIGIT )
 ----
 
 (RFC 5234 ABNF with RFC 7405 case-sensitive strings; `ALPHA` and `DIGIT` as
-in RFC 5234 Appendix B.) The productions follow the BASE HRID grammar and
-its regular expression, and the companion CDS draft's `MODULE_ID` grammar
-uses the same `namespace`, `release-version` and `version-modifier`. A
+in RFC 5234 Appendix B.) The productions follow the BASE HRID grammar, whose
+namespace is a reverse domain name (RFC 1035 labels of at most 63
+characters, each ending in a letter or digit), and the companion CDS draft's
+`MODULE_ID` grammar (CDS, "Grammar", "Module identifiers") has the same
+`namespace`, `label`, `release-version` and `version-modifier` productions,
+character for character. A
 number has no leading zero, so each version has one spelling. For
 example `org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_bundle.v1.2.0`.
 The namespace is mandatory and is never omitted or inferred, as the BASE
@@ -426,8 +430,21 @@ draft holds modules to the same rule.
 Versions follow the BASE Artefact Identification version numbering: a patch
 release changes no structure or meaning, a minor release adds optional
 structure, a major release changes meaning or removes structure. A changed
-definition is a new version with a new identifier; a definition is never
-changed in place once it leaves `development`.
+definition is a new version with a new identifier, and a loaded definition
+is never changed in place.
+
+A lifecycle move that changes the version modifier the identifier must
+carry (`development` to `release_candidate`, either of them to
+`published`, `release_candidate` back to `development`) makes a new
+version: the author loads the definition again under the identifier the
+new state requires, and the earlier version keeps its state. Only the moves
+that keep the identifier valid, `published` to `deprecated` and
+`development` or `release_candidate` to `rejected`, are made on a loaded
+definition, by `set_lifecycle_state`; that operation changes
+`description._lifecycle_state_` and nothing else, and is the one change a
+loaded definition admits. Ground: `Inv_identifier_matches_state` ties the
+identifier to the state, and the companion CDS draft makes the same rule
+for modules (CDS, "Lifecycle"). FerroHEALTH's own design.
 
 ==== Plan item identifiers
 
@@ -556,6 +573,7 @@ h|Attribute h|Type h|Card. h|Meaning
 4+|`Inv_no_link_cycle`: no task plan reaches itself through the `target_plan` of its sub-plan and hand-off tasks.
 4+|`Inv_top_level_exists`: `top_level_plans ()` is not empty.
 4+|`Inv_relations_resolve`: every `RELATED_TIMING._target_id_` names a plan item of the work plan.
+4+|`Inv_item_events_resolve`: every `ITEM_EVENT._item_id_` names a plan item of the same task plan as the item whose specification holds the event, and not that item itself.
 4+|`Inv_group_commits_per_patient`: `subject_kind = group` implies every task of `entry_tasks ()` has a patient focus: its own `focus` of type `PARTY_REF`, or an enclosing repeat with `instance_is_focus` (<<_group_subjects>>).
 4+|`Inv_group_reads_per_patient`: `subject_kind = group` implies every expression that reads a patient-derived variable sits within an item that has a patient focus.
 |===
@@ -1127,10 +1145,23 @@ refused.
 Each place this draft evaluates a condition says what `False`, `absent` and
 `unknown` lead to there, so no condition leaves an item waiting without a
 defined way out (<<_availability>>, <<_aggregate_state>>, <<_exit_spec_class>>,
-<<_repeat_spec_class>>, <<_state_trigger_class>>). A condition's result is
-*absent-driven* when it is not `True` and every context variable it reads
-that is not `present` is `absent`, none `unknown`: it then fails because
-data is not recorded, not because the data could not be determined.
+<<_repeat_spec_class>>, <<_state_trigger_class>>). Under the CDS rules an
+operator over an absent operand gives `unknown`, so a condition such as
+`lactate > 2` over an unrecorded lactate evaluates to `unknown`, and only a
+bare Boolean variable can evaluate to `absent`. This draft therefore
+classifies the outcome of a condition, beside its value, as one of four:
+
+* *true*: the value is `True`;
+* *false*: the value is `False`;
+* *absent-driven*: the value is `absent` or `unknown`, at least one context
+  variable or patient-derived library expression the condition reads is
+  `absent`, and none it reads is `unknown`. The condition fails because
+  data is not recorded;
+* *unknown*: any other value that is not `True` or `False`. The condition
+  fails because data could not be determined.
+
+The classification reads only the states of the variables, so two engines
+classify alike.
 
 Ground for EL with the CDS profile over BEL: BEL is STABLE, but the LANG
 development line states that BEL and its model "have been superseded" by the
@@ -1495,6 +1526,7 @@ these verbs, except `mark_in_error`.
 |`underway` |`abandon` |`abandoned` |A performer; or the engine when a `HOLD` with outcome `abandon` ends.
 |`underway` |`fail` |`failed` |A performer reporting a failure; a callback with outcome `failed` or `rejected`; the engine when a call fails or the evaluation of a decision task ends `failed` or `data_required`; or the engine when a `HOLD` with outcome `fail` ends.
 |`suspended` |`resume` |`underway` |A performer; or a callback with outcome `in_progress`.
+|`suspended` |`release` |`available` |As from `underway`, for a task of a person: paused work is handed back to the worklist without first resuming it.
 |`suspended` |`cancel` |`cancelled` |As from `underway`.
 |`suspended` |`abandon` |`abandoned` |As from `underway`.
 |`suspended` |`fail` |`failed` |As from `underway`.
@@ -1505,7 +1537,7 @@ Claiming and assigning a task are allocation, not lifecycle: they set or
 change `owner` on an `available` or `underway` task and record an
 `ALLOCATION_EVENT` (<<_service_model>>). Releasing an `available` task that
 has an owner clears the owner without a state change; releasing an
-`underway` task is the `release` transition above. Both hand the task back to
+`underway` or `suspended` task is the `release` transition above. Both hand the task back to
 the worklist. Ground for keeping claim out of the states: FHIR's `requested`,
 `received`, `accepted` and `rejected` describe a filler negotiating a
 request, which openEHR keeps on the `INSTRUCTION` and its instruction state
@@ -1534,6 +1566,7 @@ stateDiagram-v2
     underway --> completed : finish
     underway --> suspended : suspend
     suspended --> underway : resume
+    suspended --> available : release
     underway --> available : release
     underway --> cancelled : cancel
     underway --> abandoned : abandon
@@ -1612,11 +1645,10 @@ not recorded:
   when a variable it reads changes, and the item's `timeout`, when it has
   one, bounds the wait. To skip a task whose precondition is false, a
   definition uses a choice group;
-* *unknown* (the value could not be determined) keeps the task `planned` in
-  the same way;
-* *absent* (the data is not recorded) makes the engine raise a `PROPOSAL` of
-  kind `data_absent` on the task, which a performer settles: confirming it
-  applies `start_early` whatever `start.override` says, rejecting it applies
+* *unknown* keeps the task `planned` in the same way;
+* *absent-driven* makes the engine raise a `PROPOSAL` of kind `data_absent`
+  on the task, which a performer settles: confirming it applies
+  `start_early` whatever `start.override` says, rejecting it applies
   `cancel` (or `abandon` for a required task). The proposal is withdrawn if
   the data is recorded and the condition becomes true first.
 
@@ -1633,7 +1665,8 @@ parallel groups; this draft gives the rules in full).
 
 *Sequential group.* `planned` until its first member is enabled;
 `available` while its current member is `available` and none has started;
-`underway` from the first `commence` of any member until it ends. It ends
+`underway` from the first `commence` of any member until it ends, except
+that it is `suspended` while every open member is `suspended`. It ends
 when its last member ends: `completed` if every required member ended in
 `completed` or `cancelled`, otherwise the state of the first required member
 that ended in failure (`abandoned` or `failed`), at which moment the group
@@ -1641,7 +1674,10 @@ ends and its remaining members are cancelled. A member counts as succeeded
 when it ended in `completed`, or in `cancelled` by an engine structural move
 or because it is not required (`PLAN_ITEM._required_`).
 
-*Parallel group.* Its members are reachable together. With `join = all` it
+*Parallel group.* Its members are reachable together. Before it ends it is
+`planned` while no member is enabled, `available` while some member is
+`available` and none has started, `suspended` while every open member is
+`suspended`, and `underway` otherwise. With `join = all` it
 ends when every member has ended: `completed` if every required member
 succeeded, otherwise `abandoned` or `failed` as the first failing required
 member. With `join = any` it completes when one member completes; with
@@ -1651,17 +1687,22 @@ open members are then cancelled (an underway member after the hold of
 join can no longer be met, it ends in the state of the failure that made it
 unreachable.
 
-*Choice group.* `planned` until it is reached; then the engine chooses a
-branch by `choice_kind`:
+*Choice group.* `planned` until it is reached and while it waits for a
+condition, a value or an event; `available` while it waits for a performer's
+`choose_branch`; then it takes the state of the chosen branch's body. The
+engine chooses a branch by `choice_kind`:
 
 * `condition`: the first branch whose `condition` is true; the default branch
-  if none is true and every condition is false or absent; no branch if none
-  is true, there is no default and every condition is false or absent. An
-  absent condition counts as not true and so decides. If any condition
-  before the first true one is unknown, the choice waits and is
-  re-evaluated when a variable it reads changes;
-* `value`: the selector is evaluated, then as for `condition` with each
-  `value_constraint`;
+  if none is true and every condition is false or absent-driven; no branch
+  if none is true, there is no default and every condition is false or
+  absent-driven. An absent-driven condition counts as not true and so
+  decides. If any condition before the first true one is unknown, the
+  choice waits and is re-evaluated when a variable it reads changes;
+* `value`: the selector is evaluated. When it is present, the branches are
+  chosen as for `condition` with each `value_constraint`. When it is absent,
+  or unknown with an absent-driven classification, the default branch is
+  taken, or no branch when there is none. When it is unknown otherwise, the
+  choice waits as above;
 * `event`: the branch whose event occurs first;
 * `performer`: the branch a performer chooses through the `choose_branch`
   operation.
@@ -1680,10 +1721,23 @@ body is `suspended`, and the body's terminal state mapped as
 <<_plan_outcome_to_task_state>> gives, read the other way.
 
 *Work plan execution.* `planned` before activation; `active` while any task
-plan execution is open; `completed` when every top-level plan completed;
+plan execution is open; `suspended` between `suspend_execution` and
+`resume_execution`; `completed` when every top-level plan completed;
 `abandoned` or `failed` when a top-level plan ended so; `cancelled` when it
-was cancelled. An execution never completes while a hand-off it started is
-open.
+was cancelled; `entered_in_error` after `mark_execution_in_error`. An
+execution never completes while a hand-off it started is open.
+
+*Suspending an execution.* `suspend_execution` suspends each underway task
+of a person and records which ones it suspended; it leaves underway a
+dispatch task that waits for a callback and a decision task, so their
+outcomes are applied when they arrive. While the execution is `suspended`
+the engine enables nothing, creates no item execution, fires no timer and
+evaluates no trigger, choice, exit or `until_condition`; it still applies
+callbacks, performers' transitions on their own tasks, and context
+refreshes. `resume_execution` resumes exactly the tasks the suspension
+suspended that are still `suspended`, fires each timer that fell due
+during the suspension with the instant it was due, as after an engine
+restart, and then evaluates every armed trigger and waiting condition once.
 
 [#_plan_outcome_to_task_state]
 .Plan status and the task state of the sub-plan or hand-off that started it
@@ -1744,7 +1798,8 @@ leaves the decision to them. FerroHEALTH's own design.
 
 The engine ends a person's `underway` or `suspended` task in exactly these
 cases: an interrupting exit (`HOLD_CAUSE` `exit`), a parallel join with
-`any` or `count` that completed (`join`), a timeout with outcome `abandon` or
+`any` or `count`, or a parallel repeat with `join_count`, that completed
+(`join`), a timeout with outcome `abandon` or
 `fail` (`timeout`), and `replace_execution`, `cancel_execution` or
 `abandon_execution` (`execution_end`). In each case it does not end the task
 at once: it opens a `HOLD` on it, offers the task to its owner (or its
@@ -1830,9 +1885,14 @@ order of events across its plans is kept).
   segment is closed when the engine opens the next one; an engine closes a
   segment at the latest when it holds 10,000 events, and MAY close it
   earlier by time. A closed segment never changes, so an engine may archive
-  it, sign it or delete it under its retention rules as one unit. Ground:
-  bounded histories in workflow engines (Temporal warns at 10,240 events);
-  the figure is FerroHEALTH's own design.
+  or sign it as one unit at any time. An engine deletes history only under
+  its retention rules, only once the work plan execution has terminated,
+  and then only the whole history with the execution records, or a prefix
+  of whole segments starting at the first, so the retained segments are
+  always contiguous up to the last event. Ground: bounded histories in
+  workflow engines (Temporal warns at 10,240 events), and rule 5, which a
+  gap in a running execution's history would break; the figure is
+  FerroHEALTH's own design.
 . *Attribution.* Every event names its `source`. An event a person caused
   names the person in `actor`; an event a remote system caused through a
   callback names that system. An `actor` holds an identifier only and may be
@@ -1855,6 +1915,8 @@ order of events across its plans is kept).
   number from the history alone. Context values are the one exception, by
   rule 4: a `CONTEXT_EVENT` records that a value changed and where it was
   read from, never the value, so `CONTEXT_VALUE.value` is not rebuilt.
+  `WORK_PLAN_EXECUTION._history_head_` is no event's subject: it is always
+  the segment that holds the newest event.
 
 === Classes
 
@@ -1896,7 +1958,7 @@ h|Attribute h|Type h|Card. h|Meaning
 |`comment` |`String` |0..1 |A short explanation with no clinical value and no person's name.
 4+h|Invariants
 4+|`Inv_actor_for_people`: `source` in {`performer`, `notification`} implies `actor /= Void`.
-4+|`Inv_actor_for_callbacks`: `source = callback` implies `actor /= Void`.
+4+|`Inv_actor_for_callbacks`: `source` in {`callback`, `service`} implies `actor /= Void`.
 4+|`Inv_no_actor_for_engine`: `source` in {`system`, `timer`, `state_trigger`} implies `actor = Void`.
 |===
 
@@ -2183,6 +2245,7 @@ h|Attribute h|Type h|Card. h|Meaning
 |`instances` |`CONTEXT_EXPRESSION` |0..1 |For `parallel`: an expression of type `Integer` giving the number of instances, or of a `List` type giving one instance per element.
 |`instance_variable` |`String` |0..1 |For an `instances` list, the `LOCAL_VARIABLE` bound in each instance to its element. No fixed target class: a `PARTY` for a patient focus, otherwise any object.
 |`instance_is_focus` |`Boolean` |1..1 |True: each instance's element is a `PARTY_REF` to a patient that becomes the instance's `focus`, with its EHR in the instance's `ehr_id` (<<_group_subjects>>). Default False.
+|`join_count` |`Integer` |0..1 |For `parallel`: the repeat completes as soon as this many instances have completed, and its open instances are then ended as the open members of a parallel group with `join = count` are (BPMN 2.0.2 `completionCondition`). Absent: the repeat ends when every instance has ended.
 4+h|Invariants
 4+|`Inv_period_or_schedule`: not both `period` and `schedule`.
 4+|`Inv_instances_parallel`: `instances` present implies `parallel`.
@@ -2191,6 +2254,7 @@ h|Attribute h|Type h|Card. h|Meaning
 4+|`Inv_counts`: `min_count` and `max_count`, when present, are not negative, and `min_count <= max_count` when both are present.
 4+|`Inv_focus_from_list`: `instance_is_focus` implies `instances` is of type `List<PARTY_REF>`.
 4+|`Inv_periodic_schedule`: `schedule` present implies its value is a periodic (PIVL) expression.
+4+|`Inv_join_count`: `join_count` present implies `parallel`, `join_count >= 1`, and `join_count <= max_count` when `max_count` is present.
 |===
 
 *Iterations.* Each iteration or instance is an item execution with the next
@@ -2205,7 +2269,16 @@ as a `STRUCTURE_EVENT` of kind `slot_skipped`. A parallel
 repeat evaluates `instances` (or takes `max_count`) once,
 when the item is reached, and creates every instance then. The repeated item
 ends when its last iteration ends; it has succeeded if at least `min_count`
-iterations ran and every required iteration succeeded. The engine never creates an
+iterations ran and every required iteration succeeded. A parallel repeat
+with `join_count` completes instead when `join_count` instances have
+completed: the engine cancels the open instances that are not underway and
+opens a `HOLD` of cause `join` on each underway or suspended instance of a
+person, as for a parallel group (<<_interruption_of_underway_work>>); if so
+many instances failed that `join_count` can no longer be reached, the
+repeat ends in the state of the failure that made it unreachable. When
+`instances` yields fewer elements than `join_count`, the repeat ends
+`failed` with the coded reason `join_unreachable` at the moment it is
+reached. The engine never creates an
 iteration in advance of the rule above, which is what keeps a 90-day,
 four-times-daily task at one open iteration at a time.
 
@@ -2352,6 +2425,33 @@ h|Attribute h|Type h|Card. h|Meaning
 |`from` |`PERFORMER_SPEC` |0..1 |Who may post it; absent: any party with access to the execution.
 |===
 
+[#_item_event_class]
+==== ITEM_EVENT class
+
+[cols="2,3,1,5"]
+|===
+4+h|*ITEM_EVENT*, inherits `PLAN_EVENT`
+4+|Occurs when an execution of another plan item of the same task plan enters one of the given states (CMMN 1.1 sentry with a plan item on-part; BPMN 2.0.2 error and escalation boundary events; FHIR `RequestOrchestration.action.relatedAction`).
+h|Attribute h|Type h|Card. h|Meaning
+|`item_id` |`String` |1..1 |The `id` of the other plan item.
+|`states` |`List<TASK_STATE>` |1..1 |The states any one of which makes the event occur.
+4+h|Invariants
+4+|`Inv_states_entered`: `states` does not hold `planned`, the state an execution is created in.
+|===
+
+The event occurs when, while the item that waits for it is open, the most
+recent execution of `item_id` in the same task plan execution enters one of
+`states`, by a transition or, for a group, by its aggregate state. When both
+items repeat in step within one repeated group, the execution is the one of
+the same iteration, as for <<_related_timing_class>>. When that execution is
+already in one of `states` at the moment the event is armed, the event
+occurs at arming. Retrying the item creates a new most recent execution, so
+the event can occur again for a later attempt only in a scope that is armed
+again. Ground: a plan needs to start, choose or exit on another item's
+outcome, such as escalating when a dispatch fails, which `RELATED_TIMING`
+cannot express since it relates only to starts and ends. FerroHEALTH's own
+design for the arming rule.
+
 [#_data_requirements_and_change_detection]
 === Data requirements and change detection
 
@@ -2383,6 +2483,15 @@ group-subject execution) that match. On a matching change it reads the
 variable again through its populating call, records a `CONTEXT_EVENT`, and
 re-evaluates only the conditions that read it. A change of an archetype no
 watched requirement names causes no read and no evaluation.
+
+An engine keeps its watches in one index keyed by EHR and archetype id
+across all its executions, adds a watch when the item that needs it is
+reached and removes it when that item ends, as it arms and disarms timers.
+A change then costs a lookup in that index and work for the executions that
+watch that archetype in that EHR only, however many executions the engine
+holds, and the number of watches stays bounded by the open items. Ground:
+the same arming rule that bounds timers (<<_timing_and_events>>).
+FerroHEALTH's own design.
 
 Reads follow the AQL default of the base version: the latest version of each
 versioned composition (QUERY development, SPECQUERY-38). A variable with
@@ -2471,10 +2580,15 @@ with `get_result`:
   `parameter` and its value the value of its expression; an input whose
   expression is absent or unknown is left out, so the module sees it as
   absent;
-* `clinical_use`: True when the work plan definition is `published`, False
-  otherwise, so a `release_candidate` plan never makes a clinical-use call;
+* `clinical_use`: True when the work plan definition is `published` or
+  `deprecated`, False otherwise, so a `release_candidate` plan never makes a
+  clinical-use call and a running execution keeps making them after its
+  definition is deprecated;
 * `requested_by`: the engine's identity; `requested_time`: the time of the
-  call; `request_id`: the uid of the item execution that makes the call.
+  call; `request_id`: the `value` of the uid of the item execution that
+  makes the call, or, for a read of an `EXTERNAL_VARIABLE` or a library
+  expression, the `value` of the uid of the work plan execution followed by
+  `/` and the variable name or the expression's `expression_name`.
 
 Inputs the call leaves unbound are filled by the module's own data
 requirements.
@@ -2535,6 +2649,11 @@ completed; this chapter completes them.
 
 Every operation is performed for an authenticated caller, whose identity is
 the `actor` of the events it records, and every refusal names its reason.
+The events of an operation a person calls carry `source` `performer`; those
+of an operation a system calls under its own identity, such as an
+integration claiming tasks or a decision module engine applying a
+`worklist_priority` output of the CDS draft through `set_priority`, carry
+`source` `service`. A deployment decides which identities are systems.
 Every operation that changes an execution appends its events to the history
 in one atomic step with the change.
 
@@ -2561,8 +2680,8 @@ in one atomic step with the change.
 |never.
 
 |`set_lifecycle_state`
-|A `DEFINITION_ID` and a state; moves the definition along the BASE Artefact Identification lifecycle.
-|the move is not allowed by that lifecycle; the definition is `published` and references a dependency with a version modifier.
+|A `DEFINITION_ID` and a state; moves the loaded definition from `published` to `deprecated`, or from `development` or `release_candidate` to `rejected`, changing only `description._lifecycle_state_` (<<_identification>>, "Versioning").
+|any other move, including every move that changes the version modifier the identifier must carry, which is a new version loaded under its own identifier.
 |===
 
 === Execution operations
@@ -2584,7 +2703,7 @@ in one atomic step with the change.
 |unknown uid; no access.
 
 |`suspend_execution`, `resume_execution`
-|Suspends every open task of the execution that is underway (or resumes them) and holds (or releases) its timers.
+|Moves the execution to `suspended` (or back to `active`) by the rules of <<_aggregate_state>>, "Suspending an execution".
 |the execution is not `active` (or not `suspended`).
 
 |`cancel_execution`, `abandon_execution`
@@ -2643,7 +2762,7 @@ in one atomic step with the change.
 |no open dispatch has that correlation id; the outcome has no transition from the task's state.
 
 |`set_business_status`, `set_priority`
-|A task execution and a code; records the change.
+|A task execution and a code; records the change. A CDS `worklist_priority` output is applied through `set_priority` on each open task execution of the evaluated subject, with the output's code (CDS, "Automation ceiling and action classes").
 |the task is terminal.
 |===
 
@@ -2666,8 +2785,8 @@ nothing of its own.
 |the task has an owner; the caller does not match its `PERFORMER_SPEC`.
 
 |`release`
-|A task execution the caller owns, or any for a caller with the right to reassign: `available` clears the owner; `underway` applies the `release` transition.
-|the task is not `available` or `underway`; the caller is neither owner nor entitled.
+|A task execution the caller owns, or any for a caller with the right to reassign: `available` clears the owner; `underway` and `suspended` apply the `release` transition.
+|the task is not `available`, `underway` or `suspended`; the task is a dispatch or decision task the engine commenced; the caller is neither owner nor entitled.
 
 |`assign`
 |A task execution and a party; sets the owner. The caller needs the right to assign, or is the engine applying a deployment rule.
@@ -2830,10 +2949,13 @@ as follows. This layout is informative.
 [cols="3,5"]
 |===
 |Resource |Operations
+|`/definition/plan` |`list_definitions` (GET), `validate_definition` (POST `/$validate`)
 |`/definition/plan/{definition_id}` |`load_definition` (PUT), `get_definition` (GET), `set_lifecycle_state` (POST `/$lifecycle`)
 |`/execution` |`create_execution` (POST), `list_executions` (GET)
 |`/execution/{uid}` |`get_execution` (GET), `activate`, `suspend_execution`, `resume_execution`, `cancel_execution`, `abandon_execution`, `replace_execution`, `mark_execution_in_error` (POST `/$<operation>`)
 |`/execution/{uid}/history` |`read_history` (GET, `?from=&to=` or `?segment=`)
+|`/execution/{uid}/notification` |`notify` (POST)
+|`/group/{uid}` |`choose_branch`, `add_discretionary_item` (POST `/$<operation>`)
 |`/task/{uid}` |`transition`, `retry`, `claim`, `release`, `assign`, `reassign`, `set_business_status`, `set_priority` (POST `/$<operation>`)
 |`/proposal/{uid}` |`confirm_move`, `reject_move` (POST `/$confirm`, `/$reject`)
 |`/hold/{uid}` |`acknowledge_hold` (POST `/$acknowledge`)
@@ -2878,7 +3000,7 @@ fixed clock.
 |D5 |Every dependency and module resolves to a loaded artefact of the right class. |L refuses a hand-off whose `target_definition` is not loaded or names a `TASK_DEFINITION`.
 |D6 |The decision call checks of <<_decision_calls>> hold. |One negative case per check.
 |D7 |A definition naming a template conforms to it. |L refuses a definition that breaks a C_STRING pattern on `target_definition` in its template.
-|D8 |A loaded definition never changes; loading different content under a loaded id is refused. |L refuses the second load.
+|D8 |A loaded definition never changes, except its lifecycle state by `set_lifecycle_state`; loading different content under a loaded id is refused, and so is a lifecycle move that changes the required version modifier. |L refuses the second load; `set_lifecycle_state` from `release_candidate` to `published` is refused, from `published` to `deprecated` accepted.
 |===
 
 === Execution rules (E)
@@ -2900,7 +3022,7 @@ fixed clock.
 |E11 |A callback is matched by `correlation_id` only, and each dispatch has a new one. |Two executions of one definition dispatch the same task: their correlation ids differ, and a callback with an unknown id is refused.
 |E12 |Timers and triggers are armed only while their item is open and fire once; a timer due while the engine was down fires on restart. |Clock tests with the injected clock; a disarmed timer never fires.
 |E13 |Relative timing sets `earliest_start` and `due_time` from the related point and offsets. |A task `after_end` of another with `offset_min = PT30M` and `offset_max = PT60M`: its earliest start and due time are 30 and 60 minutes after the other's end.
-|E14 |Iterations follow <<_repeat_spec_class>>: sequential iterations one at a time, parallel instances created at once from `instances`. |A parallel repeat over a list of three: three instances, each with its element bound to `instance_variable`.
+|E14 |Iterations follow <<_repeat_spec_class>>: sequential iterations one at a time, parallel instances created at once from `instances`, and a parallel repeat with `join_count` completes when that many instances completed. |A parallel repeat over a list of three: three instances, each with its element bound to `instance_variable`; with `join_count = 2`, the third instance is cancelled when two have completed.
 |E15 |A change of an archetype no armed variable's data requirement names causes no read and no evaluation; a matching change causes a read of only the variables that name it. |Count the populating calls under a scripted stream of EHR changes.
 |E16 |A replaced execution is abandoned, names its replacement, and the replacement names it. |`replace_execution`, then read both records and histories.
 |E17 |A discretionary item is added only within its applicability, roles and count. |`add_discretionary_item` beyond `max_additions` is refused.
@@ -2909,10 +3031,11 @@ fixed clock.
 |E20 |A `NOTIFICATION_EVENT` occurs only on `notify` of its kind by a party its `from` admits, and only while its item is reached. |A notification before the item is reached is recorded and does not satisfy the later wait.
 |E21 |An `APPOINTMENT_EVENT` re-arms at the new instant when the scheduling system reports a moved appointment. |Move the appointment before the instant: the event fires at the new instant only.
 |E22 |A decision task maps the evaluation status as the table of <<_decision_calls>> gives. |One case per `EVALUATION_STATUS`, with the task state, the variable states and the history checked.
-|E23 |A condition is satisfied only by `True`; an absent-driven precondition raises a `data_absent` proposal; an absent guard of a choice counts as not true. |A precondition over a variable whose data is not recorded: the task stays `planned` with a pending `data_absent` proposal; confirming it makes the task `available`.
+|E23 |A condition is satisfied only by `True`; conditions are classified as true, false, absent-driven or unknown (<<_expressions>>); an absent-driven precondition raises a `data_absent` proposal; an absent-driven guard of a choice counts as not true and an unknown one makes the choice wait. |A precondition `lactate > 2` over a lactate that is not recorded: the task stays `planned` with a pending `data_absent` proposal, and confirming it makes the task `available`; a choice whose first guard reads that lactate takes its default branch; the same choice with the lactate `unknown` waits.
 |E24 |A performer's `cancel` of a required task is refused, and a member cancelled by an engine structural move counts as succeeded. |A sequential group whose required member a performer tries to cancel: refused; the same member cancelled by an exit with outcome `cancelled`: the group completes.
 |E25 |Relative timing sets `earliest_start` and `due_time` by the table of <<_related_timing_class>>, `before_*` relations from a planned instant or as a check. |One case per relationship, each across a daylight saving change in the execution's zone.
 |E26 |A sequential repeat starts iteration n+1 at the later of `plus(start n, period)` and the end of n, and with a schedule at the first schedule instant after the end of n, recording each skipped slot. |An iteration that overruns two slots: the next starts at the end of the overrun and two `slot_skipped` events exist.
+|E27 |An `ITEM_EVENT` occurs when the most recent execution of its item in the same task plan execution enters one of its states while the waiting item is open, and at arming when that execution is already in one. |A task waiting for `ITEM_EVENT` on a dispatch task with `states = [failed]`: it is enabled when the dispatch fails and stays `planned` while the dispatch completes; a second case where the dispatch failed before the waiting task was reached enables it at arming.
 |===
 
 === History rules (E, S)
@@ -2935,11 +3058,11 @@ fixed clock.
 |Rule |Requirement |Test
 
 |W1 |`query_worklist` returns exactly the open tasks matching the filter that the caller may see, in the order of <<_service_model>>. |A fixed set of tasks with ties on priority and due time: the order is the defined one, twice in a row.
-|W2 |`claim`, `release`, `assign` and `reassign` change only `owner` (and the state for `release` of an underway task) and record an `ALLOCATION_EVENT`. |Each operation, then read the record and history.
+|W2 |`claim`, `release`, `assign` and `reassign` change only `owner` (and the state for `release` of an underway or suspended task) and record an `ALLOCATION_EVENT`. |Each operation, then read the record and history.
 |W3 |Bulk operations refuse any list holding a task that is not a coordination task, and apply all or none. |A list with one committing task: nothing changes.
 |W4 |`query_population` counts match the records the caller may see. |Counts against a known set of executions.
-|S1 |`subscribe` delivers every matching event at least once, in sequence order per execution, with its sequence number. |Subscribe, run a script, compare the delivered sequence numbers with the history.
 |W5 |`confirm_move`, `reject_move` and `acknowledge_hold` are refused for a caller who may not decide the record, and for a record that is no longer `pending` or `open`. |Call each twice and with an unentitled caller.
+|S1 |`subscribe` delivers every matching event at least once, in sequence order per execution, with its sequence number. |Subscribe, run a script, compare the delivered sequence numbers with the history.
 |===
 
 === Serialisation
@@ -2988,7 +3111,7 @@ its values.
 |`TASK_STATE` |`planned`, `available`, `underway`, `suspended`, `completed`, `cancelled`, `abandoned`, `failed`, `entered_in_error` |<<_task_lifecycle>>.
 |`TASK_TRANSITION` |`enable`, `start_early`, `commence`, `complete`, `finish`, `suspend`, `resume`, `release`, `cancel`, `abandon`, `fail`, `mark_in_error` |<<_task_lifecycle>>.
 |`EXECUTION_STATUS` |`planned`, `active`, `suspended`, `completed`, `cancelled`, `abandoned`, `failed`, `entered_in_error` |Status of a work plan or task plan execution; the last five are terminal.
-|`EVENT_SOURCE` |`performer`, `callback`, `notification`, `timer`, `state_trigger`, `system` |The kind of input that caused an event.
+|`EVENT_SOURCE` |`performer`, `service`, `callback`, `notification`, `timer`, `state_trigger`, `system` |The kind of input that caused an event: a person's operation, an operation an authenticated system called, a dispatch target's callback, a notification, a timer, a state trigger, or the engine's own rule.
 |`ALLOCATION_KIND` |`claimed`, `assigned`, `reassigned`, `released` |An allocation change.
 |`DISPATCH_KIND` |`sent`, `callback`, `cancel_sent`, `timed_out`, `failed` |A dispatch event.
 |`CALLBACK_OUTCOME` |`accepted`, `in_progress`, `suspended`, `completed`, `failed`, `rejected` |What a callback reports; `accepted`, and `in_progress` on an `underway` task, change no state.

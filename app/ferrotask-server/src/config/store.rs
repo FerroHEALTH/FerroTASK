@@ -45,6 +45,14 @@ pub struct StoreSection {
     /// The file holding the retention role's connection URL.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub retention_url_file: Option<PathBuf>,
+    /// The signer role's connection URL, which only `anchor sign` and
+    /// `verify` use;
+    /// refused under production, where `signer_url_file` names it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signer_url: Option<SecretUrl>,
+    /// The file holding the signer role's connection URL.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signer_url_file: Option<PathBuf>,
     /// The most sessions the application role's pool holds.
     pub pool_size: u32,
 }
@@ -58,6 +66,8 @@ impl Default for StoreSection {
             owner_url_file: None,
             retention_url: None,
             retention_url_file: None,
+            signer_url: None,
+            signer_url_file: None,
             pool_size: 10,
         }
     }
@@ -73,6 +83,8 @@ pub struct StoreSettings {
     pub owner: Option<StoreOptions>,
     /// The retention role's connection, when it is configured.
     pub retention: Option<StoreOptions>,
+    /// The signer role's connection, when it is configured.
+    pub signer: Option<StoreOptions>,
     /// The most sessions the application role's pool holds.
     pub pool_size: u32,
 }
@@ -109,6 +121,12 @@ impl StoreSection {
             self.retention_url_file.as_deref(),
             profile,
         )?;
+        let signer = options(
+            "store.signer_url",
+            self.signer_url.clone(),
+            self.signer_url_file.as_deref(),
+            profile,
+        )?;
         if self.pool_size == 0 {
             return Err(Error::Value {
                 key: String::from("store.pool_size"),
@@ -119,6 +137,7 @@ impl StoreSection {
             application,
             owner,
             retention,
+            signer,
             pool_size: self.pool_size,
         })
     }
