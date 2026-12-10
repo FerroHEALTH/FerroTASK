@@ -20,7 +20,8 @@ use crate::settings::{Group, GroupValue};
 
 /// One failing field: its path in the group's value and the rule it
 /// breaks. Never the value.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{path} must be {rule}")]
 pub struct FieldError {
     /// The path, such as `cds_clients[0].iss`.
     pub path: String,

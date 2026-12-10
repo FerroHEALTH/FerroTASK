@@ -7,6 +7,7 @@
 
 use std::collections::BTreeMap;
 
+use ferrotask_engine::decision::digest::KeyError;
 use ferrotask_engine::terminology::mapping::SHIPPED_VERSION;
 use ferrotask_server::config::Config;
 use ferrotask_server::config::error::Error;
@@ -361,7 +362,7 @@ fn the_digest_keys_moved_to_keys() {
     .unwrap();
     let refused = short.keys.resolve(short.profile).unwrap_err();
     assert!(
-        matches!(&refused, Error::Value { key, .. } if key == "keys.digest.0"),
+        matches!(&refused, Error::DigestKey { key, source: KeyError::Short { .. } } if key == "keys.digest.0"),
         "{refused:?}"
     );
 }
@@ -379,7 +380,20 @@ fn a_classical_or_missing_journal_key_is_refused() {
     .unwrap();
     let refused = config.keys.resolve(config.profile).unwrap_err();
     assert!(
-        matches!(&refused, Error::Value { key, .. } if key == "keys.journal_file"),
+        matches!(&refused, Error::JournalKey { key, .. } if key == "keys.journal_file"),
         "{refused:?}"
+    );
+    let missing = Config::from_sources(
+        Some(&format!(
+            "[keys]\njournal_file = \"{}.absent\"\n",
+            not_a_key.path().display()
+        )),
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    let unread = missing.keys.resolve(missing.profile).unwrap_err();
+    assert!(
+        matches!(&unread, Error::Secret(_)),
+        "a file that does not read is a secret error: {unread:?}"
     );
 }
