@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The runtime settings against PostgreSQL 19: the seed, each step with its
+//! The runtime settings against PostgreSQL 19 (or 18): the seed, each step with its
 //! journal entry, the rights, the reload on every replica, the schema
 //! migration and the health document. Each case says it skipped and returns
 //! at once without `FERROTASK_E2E=1`.

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The FerroTASK execution store on PostgreSQL 19.
+//! The FerroTASK execution store on PostgreSQL 18 or newer.
 //!
 //! Every connection runs over TLS 1.3 with the server's certificate and host
 //! name verified: [`transport::StoreOptions`] accepts only a
@@ -16,14 +16,19 @@
 //! applies a task transition and its history record in one transaction.
 //! [`scope`] keeps the execution scopes and disarms what a left scope
 //! holds, and [`timer`] arms and fires durable timers exactly once.
-//! [`journal`] writes a control-plane change's signed outbox entry in the
+//! [`artefact`] admits a new use of an artefact by its approval state,
+//! retires it and finds the A2b grant that may act on it, and [`instance`]
+//! materialises a plan instance and moves a patient to a new artefact
+//! version. [`journal`] writes a control-plane change's signed outbox entry in the
 //! change's own transaction, [`settings`] keeps the runtime settings rows,
 //! and [`sink`] is the append-only published-head sink outside the database.
 //!
 //! No specification governs the store: our own design.
 
+pub mod artefact;
 pub mod chain;
 pub mod history;
+pub mod instance;
 pub mod journal;
 pub mod scope;
 pub mod settings;
