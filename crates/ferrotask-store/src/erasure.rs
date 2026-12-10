@@ -22,6 +22,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::history::{self, ArtefactKind, Body, HistoryError, Record};
+use crate::privacy::{self, Journal, Origin, PrivacyError};
 use crate::seal::LookupKeys;
 
 /// The plan states an erasure leaves as they are: a plan that has ended.
@@ -68,6 +69,9 @@ pub enum ErasureError {
     /// No lookup key is configured, so no EHR id can be found.
     #[error("no lookup key is configured")]
     NoLookupKey,
+    /// The privacy journal refused the request, which refuses the erasure.
+    #[error(transparent)]
+    Journal(#[from] PrivacyError),
 }
 
 /// The body of the erasure record and of an abandonment record.
@@ -159,14 +163,20 @@ async fn erase_key(connection: &mut PgConnection, key_id: Uuid) -> Result<Erasur
 /// Erases the subject of `ehr_id`, found by its HMAC under every lookup key
 /// of `lookup`; it holds no key-encryption key and decrypts nothing.
 ///
+/// The privacy-role request is journalled under `journal` in the erasure's
+/// own transaction, naming only the subject's random key id.
+///
 /// # Errors
 ///
-/// Returns [`ErasureError::NoLookupKey`] for an empty ring and another
-/// [`ErasureError`] when a statement fails; nothing is then committed.
+/// Returns [`ErasureError::NoLookupKey`] for an empty ring,
+/// [`ErasureError::Journal`] when the journal refuses the request, and
+/// another [`ErasureError`] when a statement fails; nothing is then
+/// committed.
 pub async fn erase_ehr(
     pool: &PgPool,
     ehr_id: &str,
     lookup: &LookupKeys,
+    journal: Journal<'_>,
 ) -> Result<Erasure, ErasureError> {
     if lookup.is_empty() {
         return Err(ErasureError::NoLookupKey);
@@ -180,6 +190,7 @@ pub async fn erase_ehr(
     let Some(key_id) = found else {
         return Ok(Erasure::NoSubjectKey);
     };
+    privacy::request(&mut tx, journal, key_id, Origin::PrivacyRequest).await?;
     let erasure = erase_key(&mut tx, key_id).await?;
     tx.commit().await?;
     Ok(erasure)

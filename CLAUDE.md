@@ -227,8 +227,10 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   AES-256-GCM keys, their wrapping under the key-encryption key and the
   lookup keys' HMAC index; `subject` makes an EHR's key once under the
   subject-key locks and rotates the lookup key; `erasure` is the privacy
-  role's erasure by crypto-shredding. Its suite runs against the testkit's PostgreSQL
-  behind `FERROTASK_E2E=1`.
+  role's erasure by crypto-shredding, and `privacy` commits each privacy
+  role erasure request, candidate decision and `erasure replay`
+  completion with its entry under the privacy journal key. Its suite
+  runs against the testkit's PostgreSQL behind `FERROTASK_E2E=1`.
 - `tools/ferrotask-testkit`: the test support, a path-only dev-dependency
   no shipped crate links (its `boundary` test holds that). `containers`
   starts PostgreSQL 19 (18 under `FERROTASK_E2E_POSTGRES=18`) and the
