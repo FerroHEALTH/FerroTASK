@@ -1,1 +1,0 @@
-- The store follows the fifth design review: the application role may read the anchor tables and delete timers and subscriptions, every control-plane row names its journal entry, a priority row records whether it pins its item, and `commit_point` holds engine commits only.
