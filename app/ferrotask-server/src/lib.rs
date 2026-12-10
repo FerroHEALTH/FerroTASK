@@ -23,6 +23,7 @@ pub mod config;
 pub mod indicator;
 pub mod journal;
 pub mod retention;
+pub mod scheduler;
 pub mod serve;
 pub mod settings;
 pub mod terminology;

@@ -36,7 +36,7 @@ use tempfile::TempDir;
 
 use crate::support::{Journal, file, free_address, get, job, serve_logged, terminate};
 
-fn admitted(case: &str) -> bool {
+pub(crate) fn admitted(case: &str) -> bool {
     let admitted = e2e_enabled();
     if !admitted {
         eprintln!("skipped {case}: set {E2E_GATE}={E2E_GATE_VALUE} to start the containers");
@@ -56,17 +56,17 @@ fn journal() -> Arc<JournalKey> {
     Arc::new(JournalKey::from_key(key()).unwrap())
 }
 
-struct Stores {
-    postgres: Postgres,
-    owner: Store,
-    application: Store,
-    sink: TempDir,
+pub(crate) struct Stores {
+    pub(crate) postgres: Postgres,
+    pub(crate) owner: Store,
+    pub(crate) application: Store,
+    pub(crate) sink: TempDir,
 }
 
 impl Stores {
     /// The journal lane of a process connected as `store`, publishing to
     /// the case's sink.
-    fn lane(&self, store: &Store) -> Arc<Lane> {
+    pub(crate) fn lane(&self, store: &Store) -> Arc<Lane> {
         self.lane_signing(store, journal())
     }
 
@@ -79,7 +79,7 @@ impl Stores {
     }
 }
 
-async fn stores() -> Stores {
+pub(crate) async fn stores() -> Stores {
     let postgres = postgres().await.unwrap();
     let owner_options = StoreOptions::from_url("store.owner_url", &SecretUrl::new(postgres.url()))
         .unwrap()
@@ -112,7 +112,7 @@ async fn stores() -> Stores {
     }
 }
 
-fn service(stores: &Stores, declared: bool) -> SettingsService {
+pub(crate) fn service(stores: &Stores, declared: bool) -> SettingsService {
     SettingsService::new(
         stores.application.clone(),
         stores.lane(&stores.application),
@@ -121,7 +121,7 @@ fn service(stores: &Stores, declared: bool) -> SettingsService {
     )
 }
 
-async fn version(store: &Store, group: Group) -> i64 {
+pub(crate) async fn version(store: &Store, group: Group) -> i64 {
     let mut tx = store.pool().begin().await.unwrap();
     current_in(&mut tx, group.name()).await.unwrap().unwrap().id
 }
@@ -142,7 +142,7 @@ async fn count_where(store: &Store, table: &str, condition: &str) -> i64 {
     .unwrap()
 }
 
-fn admin(subject: &str) -> Person {
+pub(crate) fn admin(subject: &str) -> Person {
     Person::new(subject, [Role::Administrator])
 }
 

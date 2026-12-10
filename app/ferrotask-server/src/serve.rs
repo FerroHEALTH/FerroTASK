@@ -29,12 +29,9 @@ use crate::METER;
 use crate::config::Settings;
 use crate::indicator::{CdrIndicator, SettingsIndicator, SnapshotIndicator, StoreIndicator, facts};
 use crate::journal::Lane;
+use crate::scheduler::{Scheduler, TICK};
 use crate::settings::snapshot::SettingsCache;
 use crate::usage_report::Reported;
-
-/// How often a replica rereads the settings besides on each notification.
-// TODO(#60): read the settings on each scheduler tick once the scheduler exists.
-pub const REFRESH_TICK: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// A failure to serve.
 #[derive(Debug, thiserror::Error)]
@@ -52,7 +49,10 @@ pub enum ServeError {
 /// and finishes the requests in flight within `server.shutdown_timeout`.
 ///
 /// Beside it the journal lane signs with `journal` and publishes to `sink`
-/// after each commit and on every publish interval (section 8.5).
+/// after each commit and on every publish interval (section 8.5), and the
+/// scheduler ticks: it rereads the settings, runs the journal check and
+/// fires due timers, and on shutdown finishes the firing in hand within
+/// `server.shutdown_timeout`.
 ///
 /// The store's pool opens no session until readiness asks, so the server
 /// starts while its database is down and reports it not ready.
@@ -79,9 +79,13 @@ pub async fn serve(
     let window = Arc::new(crate::usage_report::window());
     let store = Store::lazy(&store.application, store.pool_size);
     let cache = SettingsCache::new(store.clone());
-    let follower = tokio::spawn(Arc::clone(&cache).follow(REFRESH_TICK));
+    let follower = tokio::spawn(Arc::clone(&cache).follow(TICK));
     let lane = Lane::new(store.clone(), sink, journal);
     let publisher = tokio::spawn(Arc::clone(&lane).follow(Arc::clone(&cache)));
+    let (stop, stopping) = tokio::sync::watch::channel(false);
+    let scheduler = tokio::spawn(
+        Scheduler::recording(store.clone(), Arc::clone(&cache), Arc::clone(&lane)).run(stopping),
+    );
     let registry = Registry::default()
         .and(Arc::new(StoreIndicator::new(store.clone())))
         .and(Arc::new(SettingsIndicator::new(Arc::clone(&cache))))
@@ -123,14 +127,24 @@ pub async fn serve(
     let ci = ferrohealth_usage_report::section::ci_of(|name| std::env::var(name).ok());
     let report = crate::usage_report::start(&usage_report, reported, started, ci).await;
     let draining = lifecycle.clone();
+    let shutdown_timeout = server.shutdown_timeout.get();
     let signal = async move {
         shutdown_signal().await;
         draining.drain();
+        let _sent = stop.send(true);
     };
     let served = run(listener, app, &server, lifecycle, signal)
         .await
         .map(|_drained| ())
         .map_err(ServeError::Serve);
+    let scheduler_abort = scheduler.abort_handle();
+    if tokio::time::timeout(shutdown_timeout, scheduler)
+        .await
+        .is_err()
+    {
+        tracing::warn!("the scheduler did not finish its firing within the shutdown bound");
+        scheduler_abort.abort();
+    }
     follower.abort();
     publisher.abort();
     if let Some(report) = report {

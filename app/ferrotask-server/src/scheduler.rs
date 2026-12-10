@@ -1,0 +1,225 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The scheduler loop of `serve` (`docs/architecture.md` sections 8.3, 8.5,
+//! 25.1, 25.4 and 25.11).
+//!
+//! Each replica runs one loop. Every [`TICK`] it rereads the runtime
+//! settings, runs the journal check of section 8.5, and fires the timers
+//! due by the database clock, one claim per transaction under
+//! `FOR UPDATE SKIP LOCKED`, so replicas sharing the store fire each timer
+//! once. The claim holds every timer while the store is in safe mode and
+//! the timers of a halted artefact. A timer's effect is a [`TimerEffect`],
+//! written in the claim's transaction. On shutdown the loop finishes the
+//! firing in hand and claims nothing more. No specification governs this:
+//! our own design.
+
+use std::future::Future;
+use std::hash::{BuildHasher, RandomState};
+use std::pin::Pin;
+use std::sync::Arc;
+use std::time::Duration;
+
+use ferrotask_store::store::Store;
+use ferrotask_store::timer::{self, ClaimInstant, DueTimer, FireError};
+use serde_json::value::RawValue;
+use sqlx::PgConnection;
+use tokio::sync::watch;
+
+use crate::journal::{Checked, Lane, LaneError};
+use crate::settings::snapshot::SettingsCache;
+
+/// The scheduler tick: how often a replica rereads the settings, runs the
+/// journal check and looks for due timers.
+pub const TICK: Duration = Duration::from_secs(2);
+
+/// The most timers one tick fires, so a backlog never starves the settings
+/// read and the check of the next tick.
+pub const FIRINGS_PER_TICK: usize = 256;
+
+/// A timer effect that failed; the claim rolls back and the timer stays for
+/// the next tick.
+#[derive(Debug, thiserror::Error)]
+#[error("the timer's effect failed")]
+pub struct EffectError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// The future a [`TimerEffect`] returns.
+pub type EffectFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<Box<RawValue>, EffectError>> + Send + 'a>>;
+
+/// What a timer does when it fires, written in the claim's transaction;
+/// the firing record it returns is stored with the timer.
+pub trait TimerEffect: Send + Sync {
+    /// Writes the effect of `due` in `tx` and returns its firing record.
+    fn fire<'a>(&'a self, tx: &'a mut PgConnection, due: &'a DueTimer) -> EffectFuture<'a>;
+}
+
+/// The effect that records the firing (the claimant, the timer's kind and
+/// its original due instant) and writes nothing else.
+#[derive(Debug, Clone)]
+pub struct Recorded {
+    claimant: String,
+}
+
+impl Recorded {
+    /// The effect that records `claimant` as the timer's claimant.
+    #[must_use]
+    pub fn new(claimant: &str) -> Self {
+        Self {
+            claimant: claimant.to_owned(),
+        }
+    }
+}
+
+impl TimerEffect for Recorded {
+    fn fire<'a>(&'a self, _tx: &'a mut PgConnection, due: &'a DueTimer) -> EffectFuture<'a> {
+        Box::pin(async move {
+            let record = FiringRecord {
+                claimant: &self.claimant,
+                kind: &due.kind,
+                due_at: due.due_at,
+            };
+            serde_json::value::to_raw_value(&record).map_err(|error| EffectError(Box::new(error)))
+        })
+    }
+}
+
+/// The firing record [`Recorded`] stores.
+#[derive(serde::Serialize)]
+struct FiringRecord<'a> {
+    claimant: &'a str,
+    kind: &'a str,
+    due_at: jiff::Timestamp,
+}
+
+/// What one tick did.
+#[derive(Debug)]
+pub struct Tick {
+    /// The journal check's result.
+    pub check: Result<Checked, LaneError>,
+    /// The timers the tick fired, in firing order.
+    pub fired: Vec<DueTimer>,
+    /// Why the tick stopped firing before it ran out of due timers, if it
+    /// did.
+    pub stopped: Option<FireError<EffectError>>,
+}
+
+/// One replica's scheduler.
+pub struct Scheduler {
+    store: Store,
+    settings: Arc<SettingsCache>,
+    lane: Arc<Lane>,
+    claimant: String,
+    effect: Arc<dyn TimerEffect>,
+}
+
+impl std::fmt::Debug for Scheduler {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Scheduler")
+            .field("claimant", &self.claimant)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A claimant name unique to this process, which the timer row records.
+#[must_use]
+pub fn claimant() -> String {
+    format!(
+        "ferrotask-{}-{:016x}",
+        std::process::id(),
+        RandomState::new().hash_one(std::process::id())
+    )
+}
+
+impl Scheduler {
+    /// A scheduler over `store` that fires timers with `effect` as
+    /// `claimant`.
+    #[must_use]
+    pub fn new(
+        store: Store,
+        settings: Arc<SettingsCache>,
+        lane: Arc<Lane>,
+        claimant: String,
+        effect: Arc<dyn TimerEffect>,
+    ) -> Self {
+        Self {
+            store,
+            settings,
+            lane,
+            claimant,
+            effect,
+        }
+    }
+
+    /// A scheduler whose timers record their firing, as `serve` runs it.
+    #[must_use]
+    pub fn recording(store: Store, settings: Arc<SettingsCache>, lane: Arc<Lane>) -> Self {
+        let claimant = claimant();
+        let effect = Arc::new(Recorded::new(&claimant));
+        Self::new(store, settings, lane, claimant, effect)
+    }
+
+    /// The claimant name this scheduler's claims record.
+    #[must_use]
+    pub fn claimant(&self) -> &str {
+        &self.claimant
+    }
+
+    /// Runs one tick: rereads the settings, runs the journal check, and
+    /// fires timers due at `at` until none is due, [`FIRINGS_PER_TICK`]
+    /// have fired, a firing fails or `stop` is set.
+    pub async fn tick(&self, at: ClaimInstant, stop: &watch::Receiver<bool>) -> Tick {
+        self.settings.refresh().await;
+        let check = self.lane.check().await;
+        if let Err(error) = &check {
+            tracing::warn!(error = %error, "the scheduler tick's journal check failed");
+        }
+        let mut fired = Vec::new();
+        let mut stopped = None;
+        while fired.len() < FIRINGS_PER_TICK && !*stop.borrow() {
+            let effect = Arc::clone(&self.effect);
+            match timer::fire_due(
+                self.store.pool(),
+                &self.claimant,
+                at,
+                async move |tx, due| effect.fire(tx, due).await,
+            )
+            .await
+            {
+                Ok(Some(due)) => fired.push(due),
+                Ok(None) => break,
+                Err(error) => {
+                    tracing::warn!(error = %error, "a timer did not fire; it stays for the next tick");
+                    stopped = Some(error);
+                    break;
+                }
+            }
+        }
+        Tick {
+            check,
+            fired,
+            stopped,
+        }
+    }
+
+    /// Ticks every [`TICK`] by the database clock until `stop` is set, then
+    /// returns once the firing in hand has committed or rolled back.
+    pub async fn run(self, mut stop: watch::Receiver<bool>) {
+        let mut interval = tokio::time::interval(TICK);
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                _ = interval.tick() => {}
+                changed = stop.changed() => {
+                    if changed.is_err() || *stop.borrow() {
+                        return;
+                    }
+                }
+            }
+            if *stop.borrow() {
+                return;
+            }
+            let _tick = self.tick(ClaimInstant::Database, &stop).await;
+        }
+    }
+}
