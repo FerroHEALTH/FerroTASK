@@ -1,1 +1,0 @@
-- The store admits an A2b grant on each GDPR Art 22(2) ground with either Art 9(2) ground, (a) or (g), as section 10.2 records; it refused a contract ground with Art 9(2)(g).

@@ -1,0 +1,304 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+= Data requirements and the retrieve
+
+A *data requirement* states what a module reads from the subject's EHR: entries of one archetype, optionally within one template, the elements it reads from each entry by path, which entries qualify, over which period, how fresh, in which order, and how many. Each requirement compiles to one AQL query at load. The package is `org.openehr.cds.data`.
+
+GDL2 bound gt-codes to archetype paths with free-text predicates (GDL2 §5.2.2.4) and said nothing of which entries qualify, how several are ordered or reduced, how fresh a value must be, or what query a binding means. CQL's retrieve names a type with a terminology filter, refined by `where` and `sort` (CQL Author's Guide, Retrieve; Queries). FHIR Library and PlanDefinition declare `dataRequirement` with code and date filters (R4 §14.11, Data Requirements). The Decision Language separates a variable from its binding and adds currency (DL, DLM Syntax, Input Section). AQL already expresses the core: `CONTAINS`, `WHERE`, `ORDER BY` (AQL Release-1.1.0, §3.8, §3.9, §3.13). This chapter writes the requirement as a model a reviewer can read and an engine compiles one way.
+
+== Candidates, rows and the anchor
+
+A *candidate* is one entry of the requirement's archetype in a composition of the subject's EHR, within the named template if there is one, in the latest version of that composition.
+
+An entry gives one *row*, except an `OBSERVATION` whose bound paths pass through its history's events: it gives one row per event its paths name. All bound paths of such a requirement SHALL name the same events node; otherwise the module is refused. Ground: an observation with several events holds several measurements at several times, and each needs its own time for the window and the order.
+
+Every element path SHALL match at most one node within a row, judged by the occurrences of the archetype, or of the operational template when one is named, along the path below the row's root. A path that can match more than one node is refused at load. Ground: a row binds each element to one value; a repeated node needs its own requirement or a path that names the node.
+
+=== Time window and anchor
+
+The *anchor time* of a row is the time the window, the currency and the time order use. It is the value at `TIME_WINDOW.anchor_path` when one is given, which SHALL be a path within the entry to a `DV_DATE_TIME` or `DV_DATE`. Otherwise it is, by the RM class of the archetype:
+
+[cols="1,3",options="header"]
+|===
+|RM class |Default anchor
+
+|`OBSERVATION`, rows per event |the event's `time`
+|`OBSERVATION`, one row per entry |the history's `origin`
+|`ACTION` |the action's `time`
+|`EVALUATION`, `INSTRUCTION`, `ADMIN_ENTRY` |the composition's `context/start_time`
+|===
+
+A row whose anchor is absent, such as an entry in a composition with no event context, is left out with reason `anchor_absent` when the requirement has a window, a currency, or a `latest` or `earliest` reduction, and is kept otherwise.
+
+== The retrieve
+
+For one request, an engine finds the requirement's value in these steps, each decided by FerroHEALTH:
+
+. *Query.* Run the compiled AQL (<<_the_compiled_query>>) for the subject.
+. *Rows.* Expand each entry into rows and read each element and the anchor time.
+. *Window.* Leave out rows outside the window, reason `outside_window` (<<_windows_and_currency>>).
+. *Currency.* Leave out stale rows, reason `stale`.
+. *Selection.* For each remaining row: if an element the selection reads is absent, leave the row out, reason `selection_element_absent`. Otherwise evaluate every selection expression: the row stays when all are `True`, is left out with reason `not_selected` when one is `False`, and is uncertain otherwise.
+. *Uncertain rows.* If any row is uncertain, from the window or the selection, the requirement's value is unknown and the steps stop.
+. *Order.* Sort the rows by the order keys, then by anchor time descending, then by composition version identifier ascending (by code point), then by the entry's position in the composition in depth-first order, then by event position.
+. *Cardinality and reduction.* With reduction `latest`, keep the row with the greatest anchor time; `earliest`, the least; `first`, the first in order. Ties fall to the order of step 7. Then, with cardinality `one`: no row gives absent, one row gives that row, and more than one gives unknown with the outcome `ambiguous` recorded. With cardinality `many` the value is the list of rows in order, empty when none remains.
+
+Every row left out is counted by requirement and reason in the evaluation result, and each row kept is recorded as an input (<<_the_evaluation_result>>).
+
+The rule for an absent selection element means an entry that does not record the property a selection tests does not qualify: an entry with no analyte code is not an HbA1c result. The rule for an unknown selection means an entry the engine cannot classify, such as a code in a terminology the module does not reference, stops the requirement from giving an answer that might be wrong.
+
+== The compiled query
+
+At load, an engine compiles each requirement to one AQL query of this shape, with the class name from the archetype identifier:
+
+[source]
+----
+SELECT c/uid/value, c/context/start_time, e
+FROM EHR h[ehr_id/value = $ehr_id]
+  CONTAINS COMPOSITION c
+    CONTAINS <RM_CLASS> e[<archetype_id>]
+WHERE c/archetype_details/template_id/value = '<template_id>'
+----
+
+The `WHERE` clause is present only when a template is named. Selecting `COMPOSITION` reads the latest version of each composition, under AQL Release-1.1.0 and under the development line's statement that a version expression without a predicate selects the latest version (SPECQUERY-38).
+
+The engine reads elements, anchors and events from the returned entry object by path, so the meaning of a requirement does not depend on how a CDR evaluates AQL paths. An engine MAY add predicates to the `WHERE` clause, and MAY add an `ORDER BY` or a `LIMIT`, only where they can remove nothing that the retrieve steps would keep. The predicates that satisfy this, and that an engine MAY compile, are:
+
+* a conjunction of comparisons `=`, `!=`, `<`, `<=`, `>`, `>=` between an element attribute path of type `String`, `Boolean` or `Integer`, or the `code_string` or `terminology_id/value` of a `CODE_PHRASE`, and a literal or a parameter;
+* `matches` of such a path with a literal set, compiled to AQL `matches` (AQL Release-1.1.0, §3.8.1.2);
+
+A comparison of a quantity magnitude, a date or a date-time is never compiled, since AQL compares neither by UCUM nor by this draft's temporal rules; the window and the currency are always applied by the engine. The compiled query therefore reads every candidate entry of the archetype for one subject, which is bounded by one EHR. A terminology function is never compiled into `TERMINOLOGY()`, since the module's version pins would not reach the CDR's terminology service. The engine applies the whole selection itself in every case, so a compiled predicate only narrows what the CDR returns.
+
+An engine SHALL make the compiled query of each requirement, with its parameters, available to the deployer, and SHALL return for a module and an instant the list of its requirements with their compiled queries and window bounds: the analogue of FHIR's `$data-requirements` operation (R4 §14.11). A CDS Hooks client cannot prefetch with it, since CDS Hooks prefetch templates are FHIR queries (CDS Hooks 2.0.1, Prefetch Template); an engine reads the CDR itself.
+
+== Classes
+
+=== DATA_REQUIREMENT class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*DATA_REQUIREMENT*
+
+h|*Description*
+2+a|A typed retrieve over entries of one archetype, optionally within one template, for the subject of an evaluation.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*name*: `String`
+a|The feature name by which expressions read the requirement's value.
+
+h|*1..1*
+|*archetype_id*: `String`
+a|The archetype identifier of the entries, of an RM `ENTRY` class.
+
+h|*0..1*
+|*template_id*: `String`
+a|The template the compositions SHALL conform to.
+
+h|*1..1*
+|*elements*: `List<ELEMENT_BINDING>`
+a|The elements each row reads.
+
+h|*0..1*
+|*selection*: `List<String>`
+a|EL `Boolean` expressions over the row's elements; all SHALL be `True` for a row to stay.
+
+h|*0..1*
+|*window*: `TIME_WINDOW`
+a|The period the anchor time SHALL lie in.
+
+h|*0..1*
+|*currency*: `Iso8601_duration`
+a|The greatest age of a row's anchor time; older rows are stale.
+
+h|*0..1*
+|*order*: `List<ORDER_KEY>`
+a|Sort keys, applied before the fixed tie-breaks.
+
+h|*1..1*
+|*cardinality*: `CARDINALITY_KIND`
+a|Whether the value is one row or a list.
+
+h|*0..1*
+|*reduction*: `REDUCTION_KIND`
+a|How a row is chosen when several remain.
+
+h|*Functions*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*rm_class*: `String`
+a|The RM class name the archetype identifier names.
+
+h|*Invariants*
+2+a|
+* *Entry_class*: `rm_class()` is one of `OBSERVATION`, `EVALUATION`, `INSTRUCTION`, `ACTION`, `ADMIN_ENTRY`.
+* *First_needs_order*: `reduction = first` implies `order` is not empty.
+* *Elements_unique*: element names are unique within the requirement and none is `anchor_time`.
+* *Currency_positive*: `currency`, when present, is not negative.
+|===
+
+The value of a requirement of cardinality `one` is a record with one feature per element, of the element's `rm_type`, and the feature `anchor_time`, of type `Iso8601_date_time`, or `Iso8601_date` for a `DV_DATE` anchor. With cardinality `many` it is a `List` of such records. An expression reads `hba1c.result.magnitude` or `count(readings)`.
+
+=== ELEMENT_BINDING class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*ELEMENT_BINDING*
+
+h|*Description*
+2+a|One element a row reads.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*name*: `String`
+a|The feature name of the element in the row's record.
+
+h|*1..1*
+|*path*: `String`
+a|An archetype path from the entry root, matching the `entry-path` rule of <<_grammar>>, ending at a node whose value is a `DATA_VALUE`.
+
+h|*1..1*
+|*rm_type*: `String`
+a|The RM type of the value at the path. At load it SHALL equal, or be an ancestor of, the type the archetype or operational template constrains there.
+|===
+
+=== TIME_WINDOW class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*TIME_WINDOW*
+
+h|*Description*
+2+a|A closed period relative to the evaluation instant, measured on the anchor time.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*0..1*
+|*anchor_path*: `String`
+a|A path within the entry to a `DV_DATE_TIME` or `DV_DATE` that replaces the default anchor.
+
+h|*0..1*
+|*start_offset*: `Iso8601_duration`
+a|The lower bound as `plus(now(), start_offset)`; absent means unbounded.
+
+h|*0..1*
+|*end_offset*: `Iso8601_duration`
+a|The upper bound as `plus(now(), end_offset)`; absent means `now()`.
+
+h|*Invariants*
+2+a|
+* *Ordered*: when both are present, the window is never empty. The check: subtract `start_offset` from `end_offset` component by component, with a year as 12 months and a week as 7 days, and take the least length the difference can have, counting a positive month as 28 days and a negative one as 31, a positive day as 23 hours and a negative one as 25, and hours, minutes and seconds as they are; that least length is not negative. So `-P1M` to `-P20D` is admitted (at least 8 days) and `-P1M` to `-P30D` is refused (at least -2 days).
+|===
+
+=== ORDER_KEY class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*ORDER_KEY*
+
+h|*Description*
+2+a|One sort key over a row.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*element*: `String`
+a|The name of an element of the requirement, or `anchor_time`.
+
+h|*1..1*
+|*direction*: `ORDER_DIRECTION`
+a|Ascending or descending.
+
+h|*Invariants*
+2+a|
+* *Ordered_type*: the element's type is ordered. A row whose key is absent or unknown sorts after every row with a present key, in either direction.
+|===
+
+=== ORDER_DIRECTION enumeration
+
+[cols="^1,3,5"]
+|===
+h|*Enumeration*
+2+^h|*ORDER_DIRECTION*
+
+h|*Description*
+2+a|Sort direction.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*ascending*
+a|Least first.
+
+h|
+|*descending*
+a|Greatest first.
+|===
+
+=== CARDINALITY_KIND enumeration
+
+[cols="^1,3,5"]
+|===
+h|*Enumeration*
+2+^h|*CARDINALITY_KIND*
+
+h|*Description*
+2+a|How many rows a requirement's value holds.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*one*
+a|One row, absent for none, unknown and `ambiguous` for more than one.
+
+h|
+|*many*
+a|A list of rows.
+|===
+
+=== REDUCTION_KIND enumeration
+
+[cols="^1,3,5"]
+|===
+h|*Enumeration*
+2+^h|*REDUCTION_KIND*
+
+h|*Description*
+2+a|How one row is chosen from several.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*latest*
+a|The row with the greatest anchor time.
+
+h|
+|*earliest*
+a|The row with the least anchor time.
+
+h|
+|*first*
+a|The first row in order.
+|===

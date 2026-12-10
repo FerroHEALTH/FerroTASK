@@ -82,7 +82,7 @@ differs from the release in something this draft builds on, the row says so.
 |RM, `openEHR/specifications-RM`
 |`86bdc8c0bdf80e840a8a8e67a93c1c2b63680bb3` (2026-11-06)
 |1.1.0
-|`LOCATABLE`, `PARTY_PROXY`, `ENTRY`, `ITEM_STRUCTURE`, the data types, `DV_PERIODIC_TIME_SPECIFICATION`. The development line removes `PARTY._reverse_relationships_` (SPECRM-124) and the entity model; neither is used here. The computable form is ITS-BMM `openehr_rm_1.2.0`.
+|`LOCATABLE`, `PARTY_PROXY`, `ENTRY`, `ITEM_STRUCTURE`, the data types, `DV_PERIODIC_TIME_SPECIFICATION`. The development line removes `PARTY._reverse_relationships_` (SPECRM-124) and the entity model; neither is used here. The computable form is `openehr_rm_1.2.0` from `computable/BMM/` at this commit.
 
 |LANG, `openEHR/specifications-LANG`
 |`46406fe57c606aba7c0c7a9fd60a31bc7749c175` (2026-10-31)
@@ -107,7 +107,7 @@ differs from the release in something this draft builds on, the row says so.
 |ITS-BMM, `openEHR/specifications-ITS-BMM`
 |`1c67840603911a4e8a3e5ec74cd1593b76ce0e3d` (2026-10-12)
 |none
-|The schema ids the computable form includes: `openehr_base_1.3.0`, `openehr_rm_1.2.0`, `openehr_lang_1.1.0-bmm3`.
+|The P_BMM JSON shapes. The two schemas the computable form includes, `openehr_base_1.3.0` and `openehr_rm_1.2.0`, are taken from the `computable/BMM/` directories of the BASE and RM repositories at their pins above, which carry changes this ITS-BMM commit does not yet republish; FerroEHR's `openehr-codegen` vendors the same two files at the same commits.
 
 |PROC, `openEHR/specifications-PROC`
 |`6e4559bc462f97db3b84f2d009e307e86940964e` (development, PAUSED); Release-1.7.0 at `4b367a8f305169b4477beb2d037c6b63c75f19ab` (RETIRED)
@@ -425,10 +425,16 @@ way.
 [#_archetyping_definitions]
 ==== Archetypes and templates of definitions
 
-Definition classes inherit `LOCATABLE`, so an ADL2 archetype or template can
-constrain a definition, as PROC TP §4.5 intends: a template of `WORK_PLAN`
-fixes the task plans and tasks a family of work plans has, and a definition
-instance records the template in `_archetype_details_`.
+An ADL2 archetype or template can constrain a definition, as PROC TP §4.5
+intends: a template of `WORK_PLAN` fixes the task plans and tasks a family of
+work plans has, and a definition instance records the template in
+`_archetype_details_`. The two roots inherit `AUTHORED_RESOURCE` and carry
+`name`, `archetype_node_id` and `archetype_details` themselves, the way the
+AOM2 `ARCHETYPE` is an authored resource; task plans and plan items inherit
+`LOCATABLE`. Ground: a root that inherited both `AUTHORED_RESOURCE` and
+`LOCATABLE` would hold two `uid` features of different types (`UUID` and
+`HIER_OBJECT_ID`) that no rule reconciles, and a definition is no EHR content.
+FerroHEALTH's own design.
 
 ADL2 can constrain a reference held in a `DEFINITION_ID`, since the
 identifier is a String-valued `OBJECT_ID`: a template may require
@@ -480,10 +486,13 @@ h|Attribute h|Type h|Card. h|Meaning
 
 [cols="2,3,1,5"]
 |===
-4+h|*PROC_DEFINITION* (abstract), inherits `AUTHORED_RESOURCE`, `LOCATABLE`
-4+|Common ancestor of the two definition roots: authorship and lifecycle from `AUTHORED_RESOURCE`, archetyping from `LOCATABLE`.
+4+h|*PROC_DEFINITION* (abstract), inherits `AUTHORED_RESOURCE`
+4+|Common ancestor of the two definition roots: authorship, language and lifecycle from `AUTHORED_RESOURCE`, and the archetyping attributes the root of an archetyped structure carries.
 h|Attribute h|Type h|Card. h|Meaning
 |`definition_id` |`DEFINITION_ID` |1..1 |Identifier of this definition version.
+|`name` |`DV_TEXT` |1..1 |Name of the definition, for people.
+|`archetype_node_id` |`String` |1..1 |The root node id of the archetype the definition conforms to (`id1` under ADL2), as RM `LOCATABLE._archetype_node_id_` gives it for EHR content.
+|`archetype_details` |`ARCHETYPED` |0..1 |The archetype and template the definition conforms to.
 |`context` |`List<CONTEXT_VARIABLE>` |0..1 |The variables expressions of this definition read and write (<<_plan_data_context>>).
 4+h|Functions
 |`dependencies` () |`List<DEFINITION_ID>` |1..1 |Every definition this one references, through `TASK._definition_ref_` and `HAND_OFF_TASK._target_definition_`, without repeats; empty when there are none.
@@ -2585,11 +2594,16 @@ its values.
 schema (LANG development, `bmm_persistence`) with `rm_publisher` `openehr`,
 `schema_name` `proc`, `rm_release` `2.0.0-draft`, and three packages,
 `org.openehr.proc.definition`, `org.openehr.proc.execution` (with the service
-classes) and `org.openehr.proc.history`. It includes `openehr_base_1.3.0`,
-`openehr_rm_1.2.0` and `openehr_lang_1.1.0-bmm3` (ITS-BMM at the pin of
+classes) and `org.openehr.proc.history`. It includes `openehr_base_1.3.0`
+and `openehr_rm_1.2.0` (the BASE and RM development commits of
 <<_base_versions>>) and `openehr_cds_3.0.0-draft`, the companion CDS
-draft's schema. It carries the structure of the classes of this document,
-their functions and their invariants by name, with one-line documentation
-of its own; it carries no PROC text. FerroEHR's `openehr-codegen`, which
-reads P_BMM 2.4, can emit a crate from it once the schemas it includes are
-loaded beside it.
+draft's schema. It includes no LANG schema: its expressions are text
+(<<_expressions>>). It carries the structure of the classes of this
+document, their functions and their invariants by name, with one-line
+documentation of its own; it carries no PROC text.
+
+The schema uses only constructs FerroEHR's `openehr-codegen` emits today:
+single and container properties, `Interval` generic properties, `Any`,
+abstract classes, string enumerations, functions and invariants. It is meant
+to be emitted as a draft module of the `openehr-proc` crate behind its
+`draft` feature, after the companion CDS schema, whose classes it names.

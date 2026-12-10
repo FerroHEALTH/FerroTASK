@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
 # SPDX-License-Identifier: BUSL-1.1
 #
-# The FerroTASK quickstart: the published server image beside PostgreSQL 19.
+# The FerroTASK quickstart: the published server image beside PostgreSQL 19
+# (FerroTASK runs on PostgreSQL 18 or newer).
 # This one file is the whole quickstart: every release attaches it, and it
 # needs Docker Compose 2.23.1 or newer, which reads the inlined configs at the
 # end. Download it, make the secrets, and start it:
@@ -154,7 +155,7 @@ services:
 
   # Applies the store's migrations as the owner, then exits.
   migrate:
-    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-0.0.0}
+    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-0.0.1}
     command: ["migrate"]
     depends_on:
       postgres:
@@ -196,7 +197,7 @@ services:
       - no-new-privileges:true
 
   ferrotask:
-    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-0.0.0}
+    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-0.0.1}
     restart: unless-stopped
     depends_on:
       grant:

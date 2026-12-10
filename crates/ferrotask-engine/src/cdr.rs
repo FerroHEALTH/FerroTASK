@@ -1,0 +1,400 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The CDR port: every read and every commit FerroTASK makes against the
+//! openEHR CDR (`docs/architecture.md` section 9.1).
+//!
+//! Five operations: resolve a subject to its EHR id, run an AQL query, ad
+//! hoc or stored, read a composition at a version, fetch an operational
+//! template, and commit a contribution. The production adapter speaks
+//! ITS-REST 1.1.0 (`ferrotask-cdr`); the testkit's adapter answers from
+//! files. An adapter instance acts for one identity, which every call it
+//! makes carries (section 9.5).
+//!
+//! Every failure is the adapter's typed error, never an empty result. The
+//! one exception is section 9.1's: a `404` for the EHR on subject resolution
+//! or on a read of its data means the inputs are absent, which the port
+//! answers as `None`. No value read, no subject identifier and no template
+//! renders through `Debug`. Our own design over ITS-REST.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::future::Future;
+
+use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
+use openehr_rm::v1_2::composition::composition::Composition;
+use serde_json::value::RawValue;
+
+/// Implements a redacted `Debug` for a newtype over a subject identifier.
+macro_rules! redacted {
+    ($name:ident) => {
+        impl fmt::Debug for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(concat!(stringify!($name), "(..)"))
+            }
+        }
+    };
+}
+
+/// An EHR id (`EHR.ehr_id.value`), which resolves to the subject.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct EhrId(String);
+redacted!(EhrId);
+
+impl EhrId {
+    /// Takes `id`, an EHR id as the CDR names it.
+    #[must_use]
+    pub fn new(id: impl Into<String>) -> Self {
+        Self(id.into())
+    }
+
+    /// Returns the id.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// A composition version uid (`OBJECT_VERSION_ID`), which resolves to the
+/// subject through its EHR.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct VersionUid(String);
+redacted!(VersionUid);
+
+impl VersionUid {
+    /// Takes `uid`, a version uid as `object_id::creating_system_id::version`.
+    #[must_use]
+    pub fn new(uid: impl Into<String>) -> Self {
+        Self(uid.into())
+    }
+
+    /// Returns the uid.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// The uid of a contribution the CDR committed.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ContributionUid(String);
+redacted!(ContributionUid);
+
+impl ContributionUid {
+    /// Takes `uid`, a contribution uid as the CDR names it.
+    #[must_use]
+    pub fn new(uid: impl Into<String>) -> Self {
+        Self(uid.into())
+    }
+
+    /// Returns the uid.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// A subject as the CDR indexes EHRs by it: an id within a namespace
+/// (ITS-REST `GET /ehr?subject_id&subject_namespace`).
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Subject {
+    id: String,
+    namespace: String,
+}
+
+impl fmt::Debug for Subject {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Subject")
+            .field("namespace", &self.namespace)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Subject {
+    /// Takes the subject `id` in `namespace`.
+    #[must_use]
+    pub fn new(id: impl Into<String>, namespace: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            namespace: namespace.into(),
+        }
+    }
+
+    /// Returns the subject id.
+    #[must_use]
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// Returns the namespace.
+    #[must_use]
+    pub fn namespace(&self) -> &str {
+        &self.namespace
+    }
+}
+
+/// Which AQL query runs.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Query {
+    /// An ad hoc query, its AQL text (`POST /query/aql`).
+    AdHoc(String),
+    /// A stored query, by its qualified name (`POST /query/{qualified_query_name}`).
+    Stored(String),
+}
+
+impl fmt::Debug for Query {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::AdHoc(text) => write!(f, "AdHoc({} bytes)", text.len()),
+            Self::Stored(name) => write!(f, "Stored({name})"),
+        }
+    }
+}
+
+/// The value of one AQL `$parameter`.
+#[derive(Clone, PartialEq)]
+pub enum Parameter {
+    /// A string.
+    Text(String),
+    /// An integer.
+    Integer(i64),
+    /// A real number.
+    Real(f64),
+    /// A boolean.
+    Boolean(bool),
+}
+
+impl fmt::Debug for Parameter {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Text(_) => "Text",
+            Self::Integer(_) => "Integer",
+            Self::Real(_) => "Real",
+            Self::Boolean(_) => "Boolean",
+        })
+    }
+}
+
+/// One query execution.
+#[derive(Debug, Clone, PartialEq)]
+pub struct QueryRequest {
+    /// The query.
+    pub query: Query,
+    /// The EHR a single-EHR query runs within; none for a population query.
+    pub ehr: Option<EhrId>,
+    /// The `$parameter` values by name, without the `$`.
+    pub parameters: BTreeMap<String, Parameter>,
+    /// The first row to return, 0-based.
+    pub offset: Option<u32>,
+    /// The most rows to return.
+    pub fetch: Option<u32>,
+}
+
+impl QueryRequest {
+    /// Returns a request for `query` with no EHR, no parameters and no
+    /// paging.
+    #[must_use]
+    pub fn new(query: Query) -> Self {
+        Self {
+            query,
+            ehr: None,
+            parameters: BTreeMap::new(),
+            offset: None,
+            fetch: None,
+        }
+    }
+}
+
+/// One column of a result set: its name and, when the CDR gives it, the
+/// path it selects.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Column {
+    /// The column name.
+    pub name: String,
+    /// The selected path.
+    pub path: Option<String>,
+}
+
+/// A query's result set: its columns, and each row as one canonical JSON
+/// value per column. Its `Debug` rendering names no value.
+#[derive(Clone)]
+pub struct Rows {
+    /// The columns, in order.
+    pub columns: Vec<Column>,
+    /// The rows, each cell the canonical JSON the CDR returned.
+    pub rows: Vec<Vec<Box<RawValue>>>,
+}
+
+impl fmt::Debug for Rows {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Rows")
+            .field("columns", &self.columns)
+            .field("rows", &self.rows.len())
+            .finish()
+    }
+}
+
+impl PartialEq for Rows {
+    fn eq(&self, other: &Self) -> bool {
+        self.columns == other.columns
+            && self.rows.len() == other.rows.len()
+            && self.rows.iter().zip(&other.rows).all(|(a, b)| {
+                a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.get() == y.get())
+            })
+    }
+}
+
+/// An operational template by its id and the ADL release it is defined in.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum TemplateId {
+    /// An ADL 1.4 OPT (`GET /definition/template/adl1.4/{template_id}`).
+    Adl14(String),
+    /// An ADL2 OPT (`GET /definition/template/adl2/{template_id}`).
+    Adl2(String),
+}
+
+/// An operational template as the CDR serves it.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Template {
+    /// An ADL 1.4 OPT, its XML.
+    Adl14(String),
+    /// An ADL2 OPT, its ADL text.
+    Adl2(String),
+}
+
+impl fmt::Debug for Template {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Adl14(xml) => write!(f, "Adl14({} bytes)", xml.len()),
+            Self::Adl2(text) => write!(f, "Adl2({} bytes)", text.len()),
+        }
+    }
+}
+
+/// A composition read at a version. Its `Debug` rendering names no value.
+#[derive(Clone, PartialEq)]
+pub struct CompositionVersion(Box<Composition>);
+
+impl fmt::Debug for CompositionVersion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("CompositionVersion(..)")
+    }
+}
+
+impl CompositionVersion {
+    /// Takes `composition`.
+    #[must_use]
+    pub fn new(composition: Composition) -> Self {
+        Self(Box::new(composition))
+    }
+
+    /// Returns the composition.
+    #[must_use]
+    pub fn composition(&self) -> &Composition {
+        &self.0
+    }
+
+    /// Returns the composition, taken.
+    #[must_use]
+    pub fn into_composition(self) -> Composition {
+        *self.0
+    }
+}
+
+/// One version of a contribution: a new composition, a new version of one,
+/// or the deletion of one. Its `Debug` rendering names no value.
+#[derive(Clone, PartialEq)]
+pub enum CommitVersion {
+    /// The first version of a new composition (change type `creation`).
+    Create(Box<Composition>),
+    /// A new version of the composition at `preceding` (change type
+    /// `modification`).
+    Modify {
+        /// The version it follows.
+        preceding: VersionUid,
+        /// The new content.
+        composition: Box<Composition>,
+    },
+    /// The deletion of the composition at `preceding` (change type
+    /// `deleted`).
+    Delete {
+        /// The version it deletes.
+        preceding: VersionUid,
+    },
+}
+
+impl fmt::Debug for CommitVersion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Create(_) => "Create",
+            Self::Modify { .. } => "Modify",
+            Self::Delete { .. } => "Delete",
+        })
+    }
+}
+
+/// A contribution to commit: its versions and its audit. Its `Debug`
+/// rendering names no value and no party.
+#[derive(Clone, PartialEq)]
+pub struct Commit {
+    /// The versions, in order.
+    pub versions: Vec<CommitVersion>,
+    /// The committer the contribution's `AUDIT_DETAILS` names (section 9.5).
+    pub committer: PartyProxy,
+    /// The audit description: for an engine commit, the decision record and
+    /// the artefact hash (section 9.5).
+    pub description: Option<String>,
+}
+
+impl fmt::Debug for Commit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Commit")
+            .field("versions", &self.versions)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Every call FerroTASK makes against the CDR (section 9.1).
+///
+/// An implementation never answers a refused or failed call with an empty
+/// result: every failure is [`CdrPort::Error`], except the `404` for the
+/// EHR, which is `None`.
+pub trait CdrPort {
+    /// A call that did not reach an answer the operation states.
+    type Error: std::error::Error + Send + Sync + 'static;
+
+    /// Resolves `subject` to its EHR id; `None` when the CDR answers `404`,
+    /// no EHR or one the subject's restrictions hide (EHDS Art 8).
+    fn ehr_of(
+        &self,
+        subject: &Subject,
+    ) -> impl Future<Output = Result<Option<EhrId>, Self::Error>> + Send;
+
+    /// Runs `request` and returns its result set.
+    fn query(
+        &self,
+        request: &QueryRequest,
+    ) -> impl Future<Output = Result<Rows, Self::Error>> + Send;
+
+    /// Reads the composition at `version` in the EHR `ehr`; `None` when the
+    /// CDR answers `404` for the EHR or the version, or the version is a
+    /// deletion.
+    fn composition(
+        &self,
+        ehr: &EhrId,
+        version: &VersionUid,
+    ) -> impl Future<Output = Result<Option<CompositionVersion>, Self::Error>> + Send;
+
+    /// Fetches the operational template `id`.
+    fn template(
+        &self,
+        id: &TemplateId,
+    ) -> impl Future<Output = Result<Template, Self::Error>> + Send;
+
+    /// Commits `commit` to the EHR `ehr` and returns the contribution's uid.
+    fn commit(
+        &self,
+        ehr: &EhrId,
+        commit: &Commit,
+    ) -> impl Future<Output = Result<ContributionUid, Self::Error>> + Send;
+}

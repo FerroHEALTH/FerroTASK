@@ -3,7 +3,8 @@
 
 //! The engine's integration suite: the automation policy classifies and
 //! refuses as section 10 sets, the core links no runtime, database or
-//! HTTP crate, TP conditions compile and evaluate through `openehr-lang`,
+//! HTTP crate, TP conditions compile and evaluate through `openehr-lang`
+//! with the grammar's operator precedence,
 //! the decision record keeps keyed digests and ids, the
 //! corpus's quantity comparisons convert by UCUM, and the terminology port's
 //! rules for `is_a` hold, answered by the testkit's fixture adapter, and
@@ -23,6 +24,8 @@ mod condition;
 mod decision;
 #[cfg(test)]
 mod gdl2;
+#[cfg(test)]
+mod precedence;
 #[cfg(test)]
 mod quantity;
 #[cfg(test)]

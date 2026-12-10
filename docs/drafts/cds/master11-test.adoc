@@ -1,0 +1,269 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+= Test suites
+
+A module carries its own tests. Each case pins the instant and zone, supplies the inputs, parameters and compositions, answers every terminology question, and states the expected status, outputs, rule outcomes, table outcomes, actions and cards. A module reaches `published` only when every case passes on the engine that evaluates it. The package is `org.openehr.cds.test`.
+
+No HL7 or OMG text defines a test model for decision logic: CQL, the FHIR Clinical Reasoning module and CPG-on-FHIR name testing as a step without a resource for it, and DMN test cases live in a community compatibility kit outside the DMN text. The public GDL2 corpus has 694 test files in a tool's own YAML, with no clock of their own (43 carry a vendor `current_datetime`), no terminology answers, and expected outputs from one engine. This chapter is FerroHEALTH's own design, built on that evidence and on FerroTASK's clock sidecars.
+
+== How a case runs
+
+. The engine evaluates the module as for a request, with the case's instant, zone, parameters and supplied inputs.
+. In place of the CDR, the compositions of the case are the subject's EHR. The engine evaluates each data requirement over them exactly as over the rows of its compiled query: every candidate entry of the archetype, within the template when named, in the case's compositions. The case's compositions are the latest versions.
+. In place of the terminology server, the case's terminology answers are the server. A call that no answer matches makes the case fail, so a case states every question its module asks.
+. The engine compares the result with the case's expectations by the rules below. The case passes when every stated expectation holds. An expectation the case does not state is not compared.
+
+== Comparison rules
+
+* *Status*: equal.
+* *Output state*: equal.
+* *Output value*: for an output with a `precision`, the values after rounding to that precision are equal; for `Integer`, `Boolean`, `String`, a code or a date, equal; for `DV_QUANTITY`, equal magnitude after rounding and equal unit, compared as written; for any other RM type, equal canonical JSON.
+* *Rule outcomes, table outcomes*: equal outcome, equal row names.
+* *Actions, cards*: the same names, in the same order.
+* *Unattended acts*: the outputs the engine would act on without a person, judged by <<_automation_ceiling_and_action_classes>> against the case's ceiling and grant, are exactly `expected_unattended`. An engine computes this without acting.
+* *Expected refusal*: the case's request is refused with the stated request refusal code (`R-` codes of <<_conformance>>), and no evaluation runs. A module that is itself refused cannot run its own tests; refusals at load are tested by the conformance suite of <<_conformance>>.
+
+== Classes
+
+=== TEST_SUITE class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*TEST_SUITE*
+
+h|*Description*
+2+a|A named list of test cases.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*name*: `String`
+a|The suite's name, unique in the module.
+
+h|*1..1*
+|*cases*: `List<TEST_CASE>`
+a|The cases.
+|===
+
+=== TEST_CASE class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*TEST_CASE*
+
+h|*Description*
+2+a|One test of a module.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*name*: `String`
+a|The case's name, unique in its suite.
+
+h|*0..1*
+|*description*: `String`
+a|Term code of what the case shows.
+
+h|*1..1*
+|*instant*: `Iso8601_date_time`
+a|The evaluation instant, with offset.
+
+h|*1..1*
+|*time_zone*: `String`
+a|The IANA time zone name.
+
+h|*0..1*
+|*tzdb_version*: `String`
+a|The IANA time zone database version the case was written against. An engine with another version runs the case and reports the difference beside its outcome.
+
+h|*0..1*
+|*parameters*: `List<NAMED_VALUE>`
+a|Parameter values other than the defaults.
+
+h|*1..1*
+|*clinical_use*: `Boolean`
+a|The request's `clinical_use`.
+
+h|*0..1*
+|*deployment_ceiling*: `AUTOMATION_CEILING`
+a|The deployment ceiling for the case; absent means `proposal`.
+
+h|*0..1*
+|*grant*: `AUTOMATION_GRANT`
+a|A grant the deployment holds for the case.
+
+h|*0..1*
+|*expected_unattended*: `List<String>`
+a|The outputs the engine acts on without a person in the case; absent means none. Every other output and every action reaches a person.
+
+h|*0..1*
+|*inputs*: `List<NAMED_VALUE>`
+a|Supplied input values.
+
+h|*0..1*
+|*compositions*: `List<TEST_COMPOSITION>`
+a|The subject's EHR for the case.
+
+h|*0..1*
+|*terminology*: `List<TERMINOLOGY_FIXTURE>`
+a|The answers of the terminology server.
+
+h|*0..1*
+|*expected_status*: `EVALUATION_STATUS`
+a|The status the evaluation gives.
+
+h|*0..1*
+|*expected_outputs*: `List<OUTPUT_VALUE>`
+a|Output states and values.
+
+h|*0..1*
+|*expected_rule_outcomes*: `List<RULE_OUTCOME>`
+a|Rule outcomes; `reasons` are compared when stated.
+
+h|*0..1*
+|*expected_table_outcomes*: `List<TABLE_OUTCOME>`
+a|Table outcomes.
+
+h|*0..1*
+|*expected_actions*: `List<String>`
+a|Names of the emitted actions, in order.
+
+h|*0..1*
+|*expected_cards*: `List<String>`
+a|Names of the emitted cards, in order.
+
+h|*0..1*
+|*expected_refusal*: `String`
+a|A request refusal code (`R-`); when present, no other expectation is stated.
+
+h|*Invariants*
+2+a|
+* *One_kind*: exactly one of `expected_refusal` and `expected_status` is present.
+* *No_patient_data*: the case's compositions are synthetic. A module that carries data of a real person SHALL NOT be published.
+|===
+
+=== TEST_COMPOSITION class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*TEST_COMPOSITION*
+
+h|*Description*
+2+a|One composition version of a case's EHR.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*version_uid*: `OBJECT_VERSION_ID`
+a|The version identifier the composition has in the case.
+
+h|*1..1*
+|*content*: `COMPOSITION`
+a|The composition, of the module's RM release, serialised in openEHR canonical JSON (ITS-JSON) inside the module.
+|===
+
+=== TERMINOLOGY_FIXTURE class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*TERMINOLOGY_FIXTURE*
+
+h|*Description*
+2+a|One answer of the terminology server in a test case.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*function*: `TERMINOLOGY_FUNCTION`
+a|The terminology function asked.
+
+h|*1..1*
+|*code_a*: `String`
+a|The first code, as the canonical URI of its system, a `\|`, and the code.
+
+h|*0..1*
+|*code_b*: `String`
+a|The second code for `subsumes`, `subsumed_by` and `equivalent`.
+
+h|*0..1*
+|*value_set*: `String`
+a|The value set reference's name for `in_value_set`.
+
+h|*1..1*
+|*answer*: `FIXTURE_ANSWER`
+a|The answer.
+
+h|*Invariants*
+2+a|
+* *Arguments*: `in_value_set` has `value_set` and no `code_b`; the others have `code_b` and no `value_set`.
+|===
+
+=== TERMINOLOGY_FUNCTION enumeration
+
+[cols="^1,3,5"]
+|===
+h|*Enumeration*
+2+^h|*TERMINOLOGY_FUNCTION*
+
+h|*Description*
+2+a|The terminology functions of <<_the_terminology_functions>>.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*in_value_set*
+a|Membership.
+
+h|
+|*subsumes*
+a|Subsumption.
+
+h|
+|*subsumed_by*
+a|Subsumption, converse.
+
+h|
+|*equivalent*
+a|Equivalence.
+|===
+
+=== FIXTURE_ANSWER enumeration
+
+[cols="^1,3,5"]
+|===
+h|*Enumeration*
+2+^h|*FIXTURE_ANSWER*
+
+h|*Description*
+2+a|An answer a fixture gives.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*true*
+a|`True`.
+
+h|
+|*false*
+a|`False`.
+
+h|
+|*failure*
+a|The server fails.
+|===

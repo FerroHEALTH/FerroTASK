@@ -14,9 +14,6 @@
     "openehr_rm_1.2.0": {
       "id": "openehr_rm_1.2.0"
     },
-    "openehr_lang_1.1.0-bmm3": {
-      "id": "openehr_lang_1.1.0-bmm3"
-    },
     "openehr_cds_3.0.0-draft": {
       "id": "openehr_cds_3.0.0-draft"
     }
@@ -201,8 +198,7 @@
       "name": "PROC_DEFINITION",
       "documentation": "Common ancestor of the two definition roots.",
       "ancestors": [
-        "AUTHORED_RESOURCE",
-        "LOCATABLE"
+        "AUTHORED_RESOURCE"
       ],
       "is_abstract": true,
       "properties": {
@@ -212,6 +208,26 @@
           "documentation": "Identifier of this definition version.",
           "type": "DEFINITION_ID",
           "is_mandatory": true
+        },
+        "name": {
+          "_type": "P_BMM_SINGLE_PROPERTY",
+          "name": "name",
+          "documentation": "Name of the definition.",
+          "type": "DV_TEXT",
+          "is_mandatory": true
+        },
+        "archetype_node_id": {
+          "_type": "P_BMM_SINGLE_PROPERTY",
+          "name": "archetype_node_id",
+          "documentation": "Root node id of the archetype the definition conforms to.",
+          "type": "String",
+          "is_mandatory": true
+        },
+        "archetype_details": {
+          "_type": "P_BMM_SINGLE_PROPERTY",
+          "name": "archetype_details",
+          "documentation": "Archetype and template the definition conforms to.",
+          "type": "ARCHETYPED"
         },
         "context": {
           "_type": "P_BMM_CONTAINER_PROPERTY",

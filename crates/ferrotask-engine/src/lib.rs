@@ -13,16 +13,16 @@
 //! guideline once at load into an immutable program, evaluates it, and runs
 //! guideline sets. [`system_call`] holds the signature a Task Planning
 //! `SYSTEM_CALL` takes from the system it names, and refuses a call that
-//! disagrees with it.
-//! [`automation`] is the automation policy both the GDL2 and the Task
-//! Planning paths call.
+//! disagrees with it. [`automation`] is the automation policy both the GDL2
+//! and the Task Planning paths call, and [`cdr`] is the CDR port every read
+//! and commit goes through.
 //!
-//! This crate is planned to hold the Task Planning
-//! materialiser and executor, the transition table and the CDR port; each joins with the issue
-//! that builds it. It depends on no async runtime, database client or HTTP
-//! crate.
+//! This crate is planned to hold the Task Planning materialiser and
+//! executor and the transition table; each joins with the issue that builds
+//! it. It depends on no async runtime, database client or HTTP crate.
 
 pub mod automation;
+pub mod cdr;
 pub mod clock;
 pub mod condition;
 pub mod decision;
