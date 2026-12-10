@@ -66,6 +66,9 @@ wiremock = "0.6.5"
 # The containers the testkit starts behind the end-to-end gate.
 testcontainers = "0.28.0"
 thiserror = "2.0.21"
+# The ids of plan instances and subject keys (docs/architecture.md section
+# 8.1). Verified against crates.io on 2026-12-10.
+uuid = { version = "1.29.3", default-features = false, features = ["std"] }
 # The one time library: the engine's injected clock and the GDL2
 # `$currentDateTime` (docs/architecture.md section 6.6), with no time zone
 # read from the host. Verified against crates.io on 2026-12-09.
