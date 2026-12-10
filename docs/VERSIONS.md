@@ -107,6 +107,7 @@ correction is a patch under `docs/specs/<corpus>/patches/`, never an edit
 | openEHR gdl-guideline-models | `openEHR/gdl-guideline-models` at `f11cfd534d6fb4bd5def85b0c96d6ed17a5defe0`; Apache-2.0, not for clinical use | `4bf6a1e786c0f33cb004249234388c465ba105e556430d4129a084393525ff17` | `docs/specs/gdl-guideline-models/PROVENANCE.md` |
 | bjornna/gdl2 test resources | `bjornna/gdl2` at `139ce841b15cd9547737dc203ded3d2cf50cea2f`; Apache-2.0, not for clinical use | `d1063cb6e1ee45a19d5e90753d0ce0316511baebb47407bf0ce32096116f5ef4` | `docs/specs/gdl2-test-resources/PROVENANCE.md` |
 | openEHR TP-examples | `openEHR/TP-examples` at `74a458e8573ced3301a02a7a9e939697994ddd9b`; CC BY-SA 3.0, not for clinical use | `25fb890b865b1ea9f6cbff204fbac4d9ce4edb6b0f9202c90b9f3fcce11fcfa5` | `docs/specs/tp-examples/PROVENANCE.md` |
+| openEHR adl-archetypes | `openEHR/adl-archetypes` at `093c77ea003742b9540e3dd377d615e2b26f2996`; the 25 Task Planning artefacts, each CC BY 4.0, not for clinical use | `5fee9c71105599f4a4d1c26e15dafd6c44d92dcde9cddcdf575e0c6ba0574a65` | `docs/specs/adl-archetypes/PROVENANCE.md` |
 
 ## Specifications without a vendored tree
 
@@ -145,8 +146,8 @@ crate of this table with another version. `ferrohealth-ui` and `ferrohealth-open
 | `openehr-adl` | `0.8.1` | FerroEHR |
 | `openehr-am` | `0.8.1` | FerroEHR |
 | `openehr-term` | `0.8.1` | FerroEHR |
-| `openehr-lang` | `0.8.1` | FerroEHR |
-| `openehr-proc` | unpublished, FerroEHR #7361 | FerroEHR |
+| `openehr-lang` | `0.10.0` | FerroEHR |
+| `openehr-proc` | `0.10.0` | FerroEHR |
 | `openehr-cds` | `0.10.0` | FerroEHR |
 | `ferrohealth-config` | `0.5.3` | FerroSYS |
 | `ferrohealth-secret` | `0.2.2` | FerroSYS |
