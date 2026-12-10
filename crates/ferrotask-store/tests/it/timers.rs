@@ -217,19 +217,40 @@ async fn a_kill_mid_transaction_leaves_the_timer_for_the_next_loop() {
     if !admitted("a_kill_mid_transaction_leaves_the_timer_for_the_next_loop") {
         return;
     }
-    let (_postgres, owner) = migrated().await;
+    let (postgres, owner) = migrated().await;
+    let other_replica = login_as(&postgres, &owner, "ferrotask_application").await;
     let pool = owner.pool().clone();
     let id = instance(&owner).await;
     let (_, task_plan) = plan_scopes(&pool, id).await;
     let armed = arm_committed(&pool, id, task_plan, noon() - minutes(1), "wait").await;
 
-    let mut dying = pool.begin().await.unwrap();
+    // A replica's session dies holding the claim: the server rolls it back.
+    let mut dying = pool.acquire().await.unwrap().detach();
+    sqlx::raw_sql("BEGIN").execute(&mut dying).await.unwrap();
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut dying)
+        .await
+        .unwrap();
     let claimed = timer::claim_due(&mut dying, "replica-1", ClaimInstant::At(noon()))
         .await
         .unwrap()
         .unwrap();
     assert_eq!(armed, claimed.id);
+    let killed: bool = sqlx::query_scalar("SELECT pg_terminate_backend($1)")
+        .bind(pid)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(killed, "the dying session is terminated");
     drop(dying);
+    // Waits on the condition itself: the row lock is free once the dead session is rolled back.
+    let mut probe = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM timer WHERE timer_id = $1 FOR UPDATE")
+        .bind(armed.0)
+        .execute(&mut *probe)
+        .await
+        .unwrap();
+    probe.rollback().await.unwrap();
 
     let failed = timer::fire_due(
         &pool,
@@ -242,6 +263,15 @@ async fn a_kill_mid_transaction_leaves_the_timer_for_the_next_loop() {
         matches!(failed, Err(FireError::Effect(EffectFailed))),
         "{failed:?}"
     );
+    // The failed firing has released the timer by the time it returns, so
+    // another replica's session can lock it at once.
+    let mut probe = other_replica.pool().begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM timer WHERE timer_id = $1 FOR UPDATE NOWAIT")
+        .bind(armed.0)
+        .execute(&mut *probe)
+        .await
+        .expect("the timer is free for the next loop");
+    probe.rollback().await.unwrap();
 
     let fired = timer::fire_due(
         &pool,
