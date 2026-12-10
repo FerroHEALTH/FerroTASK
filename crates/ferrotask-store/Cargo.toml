@@ -29,20 +29,23 @@ reqsign-aws-v4.workspace = true
 reqsign-core.workspace = true
 reqsign-crypto-rustcrypto.workspace = true
 reqwest = { workspace = true, features = ["rustls"] }
+openehr-proc.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 sha2.workspace = true
-sqlx = { workspace = true, features = ["macros", "migrate", "tls-rustls-aws-lc-rs"] }
+sqlx = { workspace = true, features = ["macros", "migrate", "tls-rustls-aws-lc-rs", "uuid"] }
 thiserror.workspace = true
 tracing.workspace = true
+uuid.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util"] }
 
 [dev-dependencies]
+openehr-base.workspace = true
 pgp.workspace = true
 rand.workspace = true
 ferrotask-testkit = { path = "../../tools/ferrotask-testkit" }
 tempfile.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync"] }
 
 [lints]
 workspace = true

@@ -162,7 +162,12 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   signed table holds an RFC 9980 ML-DSA-65+Ed25519 OpenPGP v6 signature
   packet with its key's fingerprint, and every hash, HMAC index, sealed
   value and wrapped key names the one algorithm its check admits, and the
-  `setting` table of section 25.11. `journal` writes a control-plane
+  `setting` table of section 25.11. `chain` is the history's hash chain,
+  the one frame every writer and verifier hashes; `history` appends a row
+  under the instance's append lock and verifies a chain from its origin or
+  its newest anchor, the TP event records as canonical JSON through
+  `openehr-proc`; `transition` applies a task transition, its version
+  compare and its history record in one transaction. `journal` writes a control-plane
   change's signed outbox entry and moves `journal_head` in the change's own
   transaction under the sequence lock, holding each entry type to its
   role's key and refusing all but a halt while the sink cannot be written;

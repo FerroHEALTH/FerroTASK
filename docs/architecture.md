@@ -2883,7 +2883,16 @@ Every row in `history` is immutable and the store's application role holds no
 delete, and only whole segments behind a signed anchor. Each instance's rows
 form a SHA-256 hash chain, each row naming its hash algorithm (section 26),
 so an altered row, or a row removed from inside
-the chain, breaks the chain. Rows removed from the newest end leave a
+the chain, breaks the chain. A row's chain hash is the hash, under the
+algorithm it names, of one frame: the algorithm id, the instance id's 16
+bytes, the sequence number, the previous row's chain hash (32 zero bytes at
+sequence 0), the event kind, the recording instant in microseconds since the
+Unix epoch, the artefact kind, the data category, the key id and seal
+algorithm of a sealed body, and the body as stored, its ciphertext when
+sealed. Integers are big-endian, strings carry a 32-bit length, the two seal
+fields a presence byte and the body a 64-bit length, and
+`ferrotask_store::chain` is the one implementation every writer and
+verifier uses. Rows removed from the newest end leave a
 shorter chain that still verifies, so the chain heads are also published
 outside the store (8.5), and a chain whose head falls behind its last
 published head is detected. A point-in-time restore is the one legitimate

@@ -78,13 +78,23 @@ async fn an_approver_never_uploaded_or_wrote_the_artefact() {
     .await;
     refused_by(
         &application,
-        &grant(ARTEFACT, "approver", "a", "g"),
-        "contract_needs_consent",
+        &grant(ARTEFACT, "approver", "d", "a"),
+        "automation_grant_art22_ground_check",
     )
     .await;
-    run(&application, grant(ARTEFACT, "approver", "b", "g"))
-        .await
-        .unwrap();
+    refused_by(
+        &application,
+        &grant(ARTEFACT, "approver", "a", "b"),
+        "automation_grant_art9_ground_check",
+    )
+    .await;
+    for art22 in ["a", "b", "c"] {
+        for art9 in ["a", "g"] {
+            run(&application, grant(ARTEFACT, "approver", art22, art9))
+                .await
+                .unwrap();
+        }
+    }
 }
 
 #[tokio::test]
