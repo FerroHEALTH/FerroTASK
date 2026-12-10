@@ -67,7 +67,7 @@ pub enum Error {
     Transport {
         /// The key.
         key: String,
-        /// The store's transport refusal, naming the `sslmode`.
+        /// The store's transport refusal, naming the key and the `sslmode`.
         #[source]
         source: ferrotask_store::transport::TransportError,
     },

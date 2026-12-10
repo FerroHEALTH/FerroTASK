@@ -142,7 +142,8 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   issue of its defect.
 - `crates/ferrotask-store`: the execution store of `docs/architecture.md`
   section 8 on PostgreSQL 19, never published. `transport` accepts only a
-  `sslmode=verify-full` URL and refuses a session the server does not
+  `sslmode=verify-full` URL, judged by `ferrohealth-config`'s strict
+  transport rule, and refuses a session the server does not
   report as TLS 1.3; `store` opens a role's pool and applies the
   per-purpose schema files under `migrations/` as the schema owner, under
   PostgreSQL's advisory lock; until v0.1.0 each file is edited in place and
