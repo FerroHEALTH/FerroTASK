@@ -65,10 +65,10 @@ serde.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "macros", "signal", "sync", "time"] }
 tracing.workspace = true
-# The process default provider every reqwest client of the binary is built over.
-rustls.workspace = true
 
 [dev-dependencies]
+# The key exchange tests name the groups the family's test peer offers.
+rustls.workspace = true
 jsonschema.workspace = true
 rand.workspace = true
 # The family's key exchange test peer and probe, and the listener's certificate.
