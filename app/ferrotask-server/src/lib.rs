@@ -7,11 +7,13 @@
 //! [`cli`] parses the command line, [`config`] reads the file and the
 //! environment into one [`config::Settings`], `ferrohealth-telemetry`
 //! installs the console, the export and the panic hook, and [`mod@serve`] serves
-//! the health routes until the process is asked to stop. `migrate` applies
+//! the health routes until the process is asked to stop. [`cdr`] reads
+//! where the CDR is from the runtime settings. `migrate` applies
 //! the store's migrations under the schema owner's credential. `main.rs`
 //! only hands in the arguments and returns the exit code. No specification
 //! governs the run path: our own design, the family's shape.
 
+pub mod cdr;
 pub mod cli;
 pub mod config;
 pub mod indicator;

@@ -13,6 +13,8 @@
 //! the test-scoped relaxations of `clippy.toml` reach their helpers too.
 
 #[cfg(test)]
+mod cdr;
+#[cfg(test)]
 mod config;
 #[cfg(test)]
 mod e2e;
