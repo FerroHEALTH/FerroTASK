@@ -24,6 +24,17 @@ use jiff::ZonedDateTime;
 use crate::decision::digest::{Digest, KeyRing};
 use crate::terminology::evaluate::{Missing, Selected, Unknown};
 
+/// A selection that names an entry its read did not return, a caller
+/// defect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("the selection names entry {index}, outside the {entries} entries its read returned")]
+pub struct SelectionMismatch {
+    /// The entry index the selection names.
+    pub index: usize,
+    /// How many entries the read returned.
+    pub entries: usize,
+}
+
 /// Whether each input's canonical JSON is kept beside its digest; off
 /// unless the deployment turns it on (`[decision_record] value_snapshots`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -328,25 +339,41 @@ impl DecisionRecord {
 
     /// Records the notes of a data-binding predicate's selection over
     /// `entries`, the entries its read returned in order.
-    pub fn select(&mut self, binding: &str, entries: &[EntryRef], selected: &Selected) {
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SelectionMismatch`] when `selected` names an entry outside
+    /// `entries`, and records no note, so no excluded entry is lost
+    /// silently.
+    pub fn select(
+        &mut self,
+        binding: &str,
+        entries: &[EntryRef],
+        selected: &Selected,
+    ) -> Result<(), SelectionMismatch> {
+        let entry = |index: usize| {
+            entries.get(index).cloned().ok_or(SelectionMismatch {
+                index,
+                entries: entries.len(),
+            })
+        };
+        let mut notes = Vec::new();
         for (index, missing) in selected.excluded() {
-            if let Some(entry) = entries.get(*index) {
-                self.notes.push(TerminologyNote::Excluded {
-                    binding: binding.to_owned(),
-                    entry: entry.clone(),
-                    missing: *missing,
-                });
-            }
+            notes.push(TerminologyNote::Excluded {
+                binding: binding.to_owned(),
+                entry: entry(*index)?,
+                missing: *missing,
+            });
         }
         for (index, unknown) in selected.unknown() {
-            if let Some(entry) = entries.get(*index) {
-                self.notes.push(TerminologyNote::UnknownEntry {
-                    binding: binding.to_owned(),
-                    entry: entry.clone(),
-                    unknown: unknown.clone(),
-                });
-            }
+            notes.push(TerminologyNote::UnknownEntry {
+                binding: binding.to_owned(),
+                entry: entry(*index)?,
+                unknown: unknown.clone(),
+            });
         }
+        self.notes.append(&mut notes);
+        Ok(())
     }
 
     /// Returns how many entries of `binding` a predicate excluded as uncoded

@@ -1745,6 +1745,7 @@ version = "0.0.0"
 dependencies = [
  "ferrobridge-fhirpath",
  "ferrotask-testkit",
+ "hex",
  "hmac 0.13.0",
  "jiff 1.1.1",
  "libm",
@@ -1756,6 +1757,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.3",
+ "subtle",
  "thiserror",
  "tokio",
  "zeroize",
@@ -1804,6 +1806,7 @@ dependencies = [
  "ferrohealth-openpgp-pq",
  "ferrohealth-secret",
  "ferrotask-testkit",
+ "hex",
  "pgp",
  "serde",
  "serde_json",

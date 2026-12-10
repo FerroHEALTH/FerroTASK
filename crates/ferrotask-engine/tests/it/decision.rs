@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use ferrotask_engine::decision::digest::{DigestKey, KeyRing};
 use ferrotask_engine::decision::{
     Actor, ArtefactRef, Automation, AutomationClass, DecisionRecord, EntryRef, Outcome, Output,
-    OutputValue, Reason, RuleOutcome, Snapshots, TerminologyNote,
+    OutputValue, Reason, RuleOutcome, SelectionMismatch, Snapshots, TerminologyNote,
 };
 use ferrotask_engine::terminology::compile::{TermBindings, compile};
 use ferrotask_engine::terminology::evaluate::{Missing, Tested, Unknown, select};
@@ -182,7 +182,7 @@ async fn the_terminology_notes_carry_ids_and_no_value() {
         .await
         .unwrap();
     let mut record = record();
-    record.select("gt0021", &entries, &selected);
+    record.select("gt0021", &entries, &selected).unwrap();
     assert!(
         record.notes.contains(&TerminologyNote::UnknownEntry {
             binding: "gt0021".to_owned(),
@@ -217,4 +217,17 @@ async fn the_terminology_notes_carry_ids_and_no_value() {
     for value in ["2160-0", "44J3."] {
         assert!(!json.contains(value), "no value: {json}");
     }
+    let mut short = self::record();
+    let mismatch = short
+        .select("gt0021", &entries[..2], &selected)
+        .unwrap_err();
+    assert_eq!(
+        SelectionMismatch {
+            index: 2,
+            entries: 2
+        },
+        mismatch,
+        "an entry outside the read is a caller defect"
+    );
+    assert!(short.notes.is_empty(), "and records no note");
 }

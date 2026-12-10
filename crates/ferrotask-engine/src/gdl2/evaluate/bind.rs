@@ -66,8 +66,9 @@ fn tested<'e>(entry: &'e Entry, path: &str) -> Tested<'e> {
 ///
 /// # Errors
 ///
-/// Returns [`EvalError::Data`] for a failed read and [`EvalError::Terminology`]
-/// for a failed terminology call.
+/// Returns [`EvalError::Data`] for a failed read, [`EvalError::Terminology`]
+/// for a failed terminology call, and [`EvalError::Selection`] for a
+/// selection that does not match its read.
 pub(crate) async fn read<D, T>(
     reading: &Reading<'_>,
     data: &D,
@@ -97,6 +98,10 @@ where
         let mut entries = match read {
             Read::Entries(entries) => entries,
             Read::NotAvailable => Vec::new(),
+            Read::Unknown => {
+                inputs.bindings.insert(id.clone(), Bound::Unknown);
+                continue;
+            }
         };
         entries.sort_by(|a, b| a.composition_version_uid.cmp(&b.composition_version_uid));
         for entry in &entries {
@@ -136,7 +141,12 @@ where
                     path: path.clone(),
                 })
                 .collect();
-            record.select(id, &refs, &selected);
+            record
+                .select(id, &refs, &selected)
+                .map_err(|source| EvalError::Selection {
+                    binding: id.clone(),
+                    source,
+                })?;
             tally.count_selected(&program.id, id, &selected);
             unknown |= selected.is_unknown();
             let kept = selected.kept().to_vec();

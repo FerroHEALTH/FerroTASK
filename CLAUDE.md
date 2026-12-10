@@ -78,7 +78,8 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   once at load into an immutable program keyed by its hash and every OPT
   hash, resolving each binding path against its OPT through the definition
   port, and evaluates it for one subject at one instant through a data
-  port, returning its outputs, renderings and decision record, and the
+  port, returning its outputs, renderings and decision record, and runs a
+  guideline set in the order of its output-to-input edges, and the
   terminology port (`terminology`): the versioned mapping from openEHR
   terminology ids to FHIR systems with the shipped defaults, the load-time
   classification of every reached binding with the value set check, and

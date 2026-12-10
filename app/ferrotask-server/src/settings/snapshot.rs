@@ -12,15 +12,17 @@
 //! governs this: our own design.
 
 use std::collections::BTreeSet;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::Arc;
 use std::time::Duration;
 
 use ferrotask_store::settings::{CHANNEL, Row, current};
 use ferrotask_store::store::Store;
 use sqlx::postgres::PgListener;
+use tokio::sync::watch;
 
 use crate::indicator::SNAPSHOT_NOTICE;
 use crate::settings::schema::Groups;
+use crate::settings::validate::FieldError;
 use crate::settings::{Group, GroupValue, SCHEMA_VERSION};
 
 /// The settings one request reads.
@@ -86,8 +88,14 @@ pub enum Unavailable {
         version: i32,
     },
     /// A stored row does not read as its group's schema.
-    #[error("the stored {0} settings do not read as their schema")]
-    Unreadable(Group),
+    #[error("the stored {group} settings do not read as their schema")]
+    Unreadable {
+        /// The group.
+        group: Group,
+        /// The field that does not read.
+        #[source]
+        field: FieldError,
+    },
     /// The store did not answer.
     #[error("the settings could not be read from the store")]
     Store,
@@ -114,7 +122,7 @@ pub fn from_rows(rows: &[Row]) -> Result<Snapshot, Unavailable> {
             });
         }
         crate::settings::validate::typed(group, &row.value)
-            .map_err(|_unreadable| Unavailable::Unreadable(group))?
+            .map_err(|field| Unavailable::Unreadable { group, field })?
             .apply(&mut groups);
         version = version.max(row.id);
     }
@@ -125,7 +133,8 @@ pub fn from_rows(rows: &[Row]) -> Result<Snapshot, Unavailable> {
 #[derive(Debug)]
 pub struct SettingsCache {
     store: Store,
-    state: RwLock<Result<Arc<Snapshot>, Unavailable>>,
+    state: watch::Sender<Result<Arc<Snapshot>, Unavailable>>,
+    listening: watch::Sender<bool>,
 }
 
 impl SettingsCache {
@@ -134,7 +143,8 @@ impl SettingsCache {
     pub fn new(store: Store) -> Arc<Self> {
         Arc::new(Self {
             store,
-            state: RwLock::new(Err(Unavailable::NotRead)),
+            state: watch::Sender::new(Err(Unavailable::NotRead)),
+            listening: watch::Sender::new(false),
         })
     }
 
@@ -144,10 +154,28 @@ impl SettingsCache {
     ///
     /// Returns [`Unavailable`] while the settings cannot be served.
     pub fn current(&self) -> Result<Arc<Snapshot>, Unavailable> {
-        self.state
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.state.borrow().clone()
+    }
+
+    /// Waits until the snapshot is at settings version `version` or later.
+    pub async fn reached(&self, version: i64) {
+        let mut seen = self.state.subscribe();
+        // The sender lives as long as `self`, so the wait ends only at the version.
+        let _reached = seen
+            .wait_for(|state| {
+                state
+                    .as_ref()
+                    .is_ok_and(|snapshot| snapshot.version >= version)
+            })
+            .await;
+    }
+
+    /// Waits until [`SettingsCache::follow`] listens on the settings channel,
+    /// so a change committed from then on notifies this replica.
+    pub async fn listening(&self) {
+        let mut listening = self.listening.subscribe();
+        // The sender lives as long as `self`, so the wait ends only once it listens.
+        let _listening = listening.wait_for(|listening| *listening).await;
     }
 
     /// Reads the current rows and replaces the snapshot.
@@ -169,7 +197,7 @@ impl SettingsCache {
         {
             tracing::warn!("{SNAPSHOT_NOTICE}");
         }
-        *self.state.write().unwrap_or_else(PoisonError::into_inner) = next;
+        let _previous = self.state.send_replace(next);
     }
 
     /// Reads the settings at once, then again on every notification of the
@@ -181,6 +209,7 @@ impl SettingsCache {
         loop {
             if listener.is_none() {
                 listener = listen(&self.store).await;
+                self.listening.send_replace(listener.is_some());
             }
             match listener.as_mut() {
                 Some(active) => {

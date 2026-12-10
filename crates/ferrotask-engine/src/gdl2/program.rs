@@ -34,7 +34,7 @@ impl ContentHash {
     pub fn of(bytes: &[u8]) -> Self {
         use sha2::Digest as _;
         let digest: [u8; 32] = sha2::Sha256::digest(bytes).into();
-        Self(crate::decision::digest::hex_bytes::encode(&digest))
+        Self(hex::encode(digest))
     }
 
     /// Returns the hash as lower-case hexadecimal.
