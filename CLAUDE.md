@@ -87,9 +87,12 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   id and a typed failure for a failed call, and the automation policy
   (`automation`) that classifies an artefact at load by each output's
   declared action class, RM class and trigger, refuses what the never-list
-  forbids, records the approver's confirmed classes and enables an A2b grant
-  only on its checks (its `boundary` test holds the core to no runtime,
-  database or HTTP crate),
+  forbids, records the approver's confirmed classes, enables an A2b grant
+  only on its checks, decides each A2b action at run time from the grant,
+  the switch, the CDR's declaration and the presence of every bound input,
+  re-checks every entry at the commit point and every call at dispatch, and
+  holds the proposal a person confirms (its `boundary` test holds the core
+  to no runtime, database or HTTP crate),
   `crates/ferrotask-gdl2`, `crates/ferrotask-store`, `app/ferrotask-server`
   and `tools/ferrotask-testkit`. Every other crate of section 15 joins through
   its own issue.

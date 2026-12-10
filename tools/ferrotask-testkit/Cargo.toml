@@ -21,7 +21,13 @@ ferrotask-engine = { path = "../../crates/ferrotask-engine" }
 # so no host setting reaches a corpus case.
 jiff = { workspace = true, features = ["tzdb-bundle-always"] }
 rcgen.workspace = true
-reqwest.workspace = true
+# The object store's readiness probe and its bucket, made with object lock
+# enabled over a signed S3 request.
+http.workspace = true
+reqsign-aws-v4.workspace = true
+reqsign-core.workspace = true
+reqsign-crypto-rustcrypto.workspace = true
+reqwest = { workspace = true, features = ["rustls"] }
 serde.workspace = true
 testcontainers.workspace = true
 thiserror.workspace = true
