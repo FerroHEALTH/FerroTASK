@@ -26,6 +26,7 @@ libm.workspace = true
 openehr-base.workspace = true
 openehr-cds.workspace = true
 openehr-its.workspace = true
+openehr-lang.workspace = true
 openehr-proc.workspace = true
 openehr-rm.workspace = true
 rust_decimal.workspace = true

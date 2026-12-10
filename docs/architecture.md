@@ -2175,7 +2175,19 @@ the three sections, and FerroTASK implements the patched text:
   `SYSTEM_CALL.definition` has the placeholder type `@@` (upstream report
   5); #103 removes it and says "The formal signature of the call is the one
   the system identified by `_system_id_` publishes for `_call_name_`", so
-  the call's signature is the configured operation's.
+  the call's signature is the configured operation's. In `systems` an
+  operation lists its parameters by name, each typed by the class name of
+  an `EL_TYPE_DEF` descendant (`TYPE_DEF_STRING`, `TYPE_DEF_INTEGER` and
+  the rest of LANG's set, the one type-definition class of #226), and
+  every parameter is required unless the operation marks it optional. At
+  load each name in `parameter_map` and `bound_parameters` must be a
+  parameter of the operation, supplied once, a bound parameter's type must
+  be the operation's, and every required parameter must be supplied, since
+  "all required parameters are passed" (§5.3.1); a `QUERY_CALL` also takes
+  a parameter from a context value of its name (§5.3.2). A call that
+  disagrees is refused with the element's path. A configured system takes
+  no built-in name, and the built-ins check a call against the stored
+  query or guideline they run. FerroTASK's own design (#119).
 - **`EVENT_ACTION.system_call`** runs a `SYSTEM_CALL` the same way when its
   event fires: a timer, a callback, a notification or a state trigger
   (TP §6.9).
@@ -2723,10 +2735,15 @@ No specification governs the store: FerroTASK's own design throughout, on Postgr
 (the family rule; no shipped configuration ever disables verification),
 offering the hybrid key exchange X25519MLKEM768 first (section 26). The
 client is `sqlx` from the workspace's pinned set, with queries checked at
-build time. Schema changes are forward-only migrations. `ferrotask migrate`
-applies them under the schema owner's credential and an advisory lock, and
-`serve`, which never holds that credential, only checks through readiness
-that every migration of its build is applied. `ferrotask migrate` also
+build time. Until the first stable release, v0.1.0, the schema is a small
+set of per-purpose files (roles, artefacts, runtime, history, erasure,
+journal, settings, grants), each creating its objects in their final form
+and edited in place; a database made before v0.1.0 is recreated, never
+upgraded (owner decision, 2026-12-10). From v0.1.0 on, schema changes are
+forward-only migrations. `ferrotask migrate` applies the files under the
+schema owner's credential and an advisory lock, and `serve`, which never
+holds that credential, only checks through readiness that every file of
+its build is applied as its build carries it. `ferrotask migrate` also
 seeds and migrates the runtime settings, each a control-plane change it
 signs under the application journal key, which it is given as a `_file`
 secret, and it publishes its own rows before it exits (sections 8.5 and
@@ -5815,8 +5832,8 @@ Each becomes a tracker issue, settled by the work of its milestone.
   value forms (ordinals, coded text, quantities with precision). The clock
   sidecar format is settled (section 14).
 - **Q11. External systems.** The wire shape of an organisation endpoint and
-  of an operation's endpoint and signature for `SYSTEM_CALL` systems beyond
-  the two built in. Each operation's action class and the rule for
+  of an operation's endpoint for `SYSTEM_CALL` systems beyond the two
+  built in. Each operation's signature, its action class and the rule for
   calling it unattended are decided (section 7.6).
 - **Q12. TP-VML iconography.** The terms of the draw.io palettes, before the
   console uses them.
@@ -6609,8 +6626,10 @@ at, or from a settings document in the same schema for an offline check:
 a JSON object with `schema_version` and every group under `settings`, a
 missing group at its default.
 
-**Schema changes are migrations.** A release that changes a group's schema
-ships a migration of the stored rows from the previous schema version.
+**Schema changes are migrations from v0.1.0 on.** Until then a group's
+schema changes in place and a database is recreated, as the store's schema
+is (section 8). From v0.1.0, a release that changes a group's schema ships
+a migration of the stored rows from the previous schema version.
 `ferrotask migrate` runs the settings migrations after the store
 migrations, one transaction per group, each journalled as a control-plane
 change (the group, the schema version from and to) under the application

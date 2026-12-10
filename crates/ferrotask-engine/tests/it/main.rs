@@ -5,7 +5,9 @@
 //! refuses as section 10 sets, the core links no runtime, database or
 //! HTTP crate, the decision record keeps keyed digests and ids, the
 //! corpus's quantity comparisons convert by UCUM, and the terminology port's
-//! rules for `is_a` hold, answered by the testkit's fixture adapter.
+//! rules for `is_a` hold, answered by the testkit's fixture adapter, and
+//! a Task Planning system call agrees with the signature its system
+//! publishes.
 //!
 //! The modules carry `#[cfg(test)]`, which an integration test always has, so
 //! the test-scoped relaxations of `clippy.toml` reach their helpers too.
@@ -22,5 +24,7 @@ mod gdl2;
 mod lifecycle;
 #[cfg(test)]
 mod quantity;
+#[cfg(test)]
+mod system_call;
 #[cfg(test)]
 mod terminology;

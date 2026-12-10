@@ -18,7 +18,7 @@ use sqlx::postgres::{PgConnection, PgPool, PgPoolOptions};
 
 use crate::transport::{SessionRefusal, StoreOptions, judge_session};
 
-/// The forward-only migrations of the execution store, in order.
+/// The per-purpose migration files of the execution store, in order.
 pub static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
 /// The database roles the migrations create. A deployment grants each one
