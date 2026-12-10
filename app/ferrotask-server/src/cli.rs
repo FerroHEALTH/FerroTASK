@@ -5,7 +5,8 @@
 //!
 //! It carries the family's `serve`, `config check` and `healthcheck`;
 //! `migrate`, which applies the store's migrations under the schema owner's
-//! credential and seeds the runtime settings; and `keys journal-key`, which
+//! credential and seeds the runtime settings; `journal resolve-fork`, the
+//! signer's resolution of a journal fork; and `keys journal-key`, which
 //! makes a journal key.
 
 use clap::{Parser, Subcommand};
@@ -33,12 +34,27 @@ pub enum Command {
     /// credential (`store.owner_url_file`), then seeds and migrates the
     /// runtime settings under the journal key (`keys.journal_file`).
     Migrate,
+    /// The control-plane journal in the out-of-store sink.
+    Journal {
+        /// The journal job.
+        #[command(subcommand)]
+        command: JournalCommand,
+    },
     /// Key material the bootstrap file names.
     Keys {
         /// The key to make.
         #[command(subcommand)]
         command: KeysCommand,
     },
+}
+
+/// The jobs of `ferrotask journal`.
+#[derive(Debug, Subcommand)]
+pub enum JournalCommand {
+    /// Resolves a journal fork after a human review, as the signer role:
+    /// `store.url_file` names the signer's credential and `keys.journal_file`
+    /// the signer journal key. The sink is authoritative.
+    ResolveFork,
 }
 
 /// The keys `ferrotask keys` makes.

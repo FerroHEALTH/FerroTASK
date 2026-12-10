@@ -1,0 +1,366 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! Step 2 of the recovery of `docs/architecture.md` section 25.1: the
+//! application role replays from the sink the entries of the replay window
+//! the safe mode in effect records.
+//!
+//! Each entry is verified first: its frame hashes to its entry hash, it
+//! names its sequence and chains to the entry below, and its signature is
+//! an RFC 9980 ML-DSA-65+Ed25519 signature under the journal key of the
+//! one role that may write its type. A refused entry is recorded in
+//! `journal_refused` and applies nothing. An accepted entry is written
+//! under its original sequence with its outbox row already marked
+//! published, so the sink holds each change once, and its change is
+//! applied. No specification governs this: our own design.
+
+use ferrohealth_openpgp_pq::certificate::Certificate;
+use ferrohealth_openpgp_pq::signature::read_all;
+use serde_json::value::RawValue;
+use sha2::{Digest as _, Sha256};
+use sqlx::{PgConnection, PgPool};
+
+use crate::journal::{
+    ClusterIdentity, EntryType, Frame, HASH_ALGORITHM, JournalError, SIGNATURE_ALGORITHM,
+    SigningRole, advance, head, safe_mode,
+};
+use crate::settings;
+use crate::sink::record::JournalRecord;
+use crate::sink::{Sink, SinkError};
+
+/// The journal certificates of the three roles, each the public half of
+/// that role's ML-DSA-65+Ed25519 journal key.
+#[derive(Debug, Clone)]
+pub struct Keyring {
+    application: Certificate,
+    privacy: Certificate,
+    signer: Certificate,
+}
+
+impl Keyring {
+    /// Creates the keyring from each role's certificate.
+    #[must_use]
+    pub const fn new(application: Certificate, privacy: Certificate, signer: Certificate) -> Self {
+        Self {
+            application,
+            privacy,
+            signer,
+        }
+    }
+
+    /// Returns the certificate of `role`.
+    #[must_use]
+    pub const fn certificate(&self, role: SigningRole) -> &Certificate {
+        match role {
+            SigningRole::Application => &self.application,
+            SigningRole::Privacy => &self.privacy,
+            SigningRole::Signer => &self.signer,
+        }
+    }
+}
+
+/// Why a sink entry was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// The frame does not read, does not hash to its entry hash, names
+    /// another sequence or an unknown role or type.
+    Frame,
+    /// The entry does not name the hash of the entry below.
+    Chain,
+    /// The entry's type is not one its signing role may write.
+    EntryType,
+    /// The entry is signed under a key that is not its role's journal key.
+    WrongRoleKey,
+    /// The signature is not an ML-DSA-65+Ed25519 signature that verifies.
+    Signature,
+}
+
+impl Refusal {
+    /// Returns the refusal as `journal_refused` names it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Frame => "frame",
+            Self::Chain => "chain",
+            Self::EntryType => "entry_type",
+            Self::WrongRoleKey => "wrong_role_key",
+            Self::Signature => "signature",
+        }
+    }
+}
+
+/// A sink entry that verified: its role, type and entry object.
+#[derive(Debug)]
+pub struct Verified {
+    /// The role whose key signed it.
+    pub role: SigningRole,
+    /// Its type.
+    pub kind: EntryType,
+    /// Its cluster identity.
+    pub identity: ClusterIdentity,
+    /// The entry object.
+    pub entry: Box<RawValue>,
+}
+
+/// What a verifier knows of the entry one below a record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Below {
+    /// The record is the first entry, and names no previous hash.
+    First,
+    /// The entry below has this hash.
+    Hash([u8; 32]),
+    /// The entry below is not known, as below the oldest remaining segment.
+    Unknown,
+}
+
+/// Verifies `record` under `keys`, given what is known of the entry below.
+///
+/// # Errors
+///
+/// Returns the [`Refusal`] of an entry that does not verify.
+pub fn verify(record: &JournalRecord, below: Below, keys: &Keyring) -> Result<Verified, Refusal> {
+    if record.signature_algorithm != SIGNATURE_ALGORITHM || record.hash_algorithm != HASH_ALGORITHM
+    {
+        return Err(Refusal::Signature);
+    }
+    let digest: [u8; 32] = Sha256::digest(&record.entry).into();
+    if digest != record.entry_hash {
+        return Err(Refusal::Frame);
+    }
+    let frame: Frame<'_> = serde_json::from_slice(&record.entry).map_err(|_bad| Refusal::Frame)?;
+    let prev = frame
+        .prev_hash
+        .as_deref()
+        .map(|hash| {
+            hex::decode(hash)
+                .ok()
+                .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
+        })
+        .map(|hash| hash.ok_or(Refusal::Frame))
+        .transpose()?;
+    if frame.seq != record.seq || prev != record.prev_hash {
+        return Err(Refusal::Frame);
+    }
+    let chains = match below {
+        Below::First => record.prev_hash.is_none(),
+        Below::Hash(hash) => record.prev_hash == Some(hash),
+        Below::Unknown => true,
+    };
+    if !chains {
+        return Err(Refusal::Chain);
+    }
+    let role = SigningRole::named(&frame.signing_role).ok_or(Refusal::Frame)?;
+    let kind = EntryType::of(frame.entry).map_err(|_unknown| Refusal::Frame)?;
+    if kind.role() != role {
+        return Err(Refusal::EntryType);
+    }
+    let certificate = keys.certificate(role);
+    if certificate.fingerprint().as_bytes() != record.key_id.as_slice() {
+        return Err(Refusal::WrongRoleKey);
+    }
+    let packets = read_all(&record.signature).map_err(|_bad| Refusal::Signature)?;
+    let [packet] = packets.as_slice() else {
+        return Err(Refusal::Signature);
+    };
+    certificate
+        .verify(&packet.signature, record.entry.as_slice())
+        .map_err(|_invalid| Refusal::Signature)?;
+    Ok(Verified {
+        role,
+        kind,
+        identity: ClusterIdentity {
+            system_identifier: frame.cluster_system_identifier,
+            timeline: frame.cluster_timeline,
+        },
+        entry: frame.entry.to_owned(),
+    })
+}
+
+/// What one replayed entry did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Replayed {
+    /// Its change was applied.
+    Applied,
+    /// It was recorded with no change of its own: a safe mode entry or
+    /// lift of a lost episode, or a signer record already in the sink as a
+    /// published head.
+    Recorded,
+    /// A privacy entry, recorded for `erasure replay` to apply (step 3).
+    LeftToPrivacy,
+    /// It was refused.
+    Refused(Refusal),
+}
+
+/// The replay's report: each window sequence with what it did.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Report {
+    /// Each replayed sequence, in order.
+    pub entries: Vec<(i64, Replayed)>,
+}
+
+/// A replay that stopped; the entries replayed before it stay committed.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum ReplayError {
+    /// The store is not in safe mode.
+    #[error("the store is not in safe mode; there is no replay window")]
+    NotInSafeMode,
+    /// The sink lacks an entry of the replay window.
+    #[error("the sink holds no entry {0} of the replay window")]
+    Missing(i64),
+    /// This build applies no change of this type.
+    #[error("entry {seq} is a {kind:?} change this build cannot apply")]
+    Unapplied {
+        /// The sequence.
+        seq: i64,
+        /// The type.
+        kind: EntryType,
+    },
+    /// The sink refused a read.
+    #[error("the sink refused the replay")]
+    Sink(#[from] SinkError),
+    /// A store statement failed.
+    #[error(transparent)]
+    Journal(#[from] JournalError),
+    /// The entry's change does not read.
+    #[error("entry {seq} does not read as its change")]
+    Change {
+        /// The sequence.
+        seq: i64,
+        /// The decoding failure.
+        #[source]
+        source: settings::SettingsError,
+    },
+}
+
+/// Replays the window of the safe mode in effect from `sink` into `pool`,
+/// one transaction per entry.
+///
+/// # Errors
+///
+/// Returns [`ReplayError`] when the store is not in safe mode, the sink
+/// lacks a window entry, an accepted entry's change cannot be applied, or
+/// a statement fails.
+pub async fn replay(pool: &PgPool, sink: &Sink, keys: &Keyring) -> Result<Report, ReplayError> {
+    let mut connection = pool.acquire().await.map_err(JournalError::from)?;
+    let mode = safe_mode(&mut connection)
+        .await?
+        .ok_or(ReplayError::NotInSafeMode)?;
+    drop(connection);
+    let mut report = Report::default();
+    let first = mode
+        .window_store_seq
+        .checked_add(1)
+        .ok_or(JournalError::Exhausted)?;
+    for seq in first..=mode.window_sink_seq {
+        let mut tx = pool.begin().await.map_err(JournalError::from)?;
+        let held: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM journal_outbox WHERE seq = $1 AND superseded_by IS NULL) \
+             OR EXISTS (SELECT 1 FROM journal_refused WHERE seq = $1 AND safe_mode_id = $2)",
+        )
+        .bind(seq)
+        .bind(mode.id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(JournalError::from)?;
+        if held {
+            continue;
+        }
+        let record = sink
+            .journal_at(seq)
+            .await?
+            .ok_or(ReplayError::Missing(seq))?;
+        let below = match seq.checked_sub(1) {
+            Some(0) | None => Below::First,
+            Some(below) => sink
+                .journal_at(below)
+                .await?
+                .map_or(Below::Unknown, |held| Below::Hash(held.entry_hash)),
+        };
+        let current = head(&mut tx).await?;
+        let replayed = match verify(&record, below, keys) {
+            Err(refusal) => {
+                sqlx::query(
+                    "INSERT INTO journal_refused (safe_mode_id, seq, entry_hash, reason) \
+                     VALUES ($1, $2, $3, $4)",
+                )
+                .bind(mode.id)
+                .bind(seq)
+                .bind(record.entry_hash.as_slice())
+                .bind(refusal.name())
+                .execute(&mut *tx)
+                .await
+                .map_err(JournalError::from)?;
+                tracing::warn!(
+                    seq,
+                    reason = refusal.name(),
+                    "replay refused a journal entry"
+                );
+                Replayed::Refused(refusal)
+            }
+            Ok(verified) => {
+                insert(&mut tx, &record, &verified).await?;
+                apply(&mut tx, seq, &record, &verified).await?
+            }
+        };
+        if seq > current.seq {
+            advance(&mut tx, seq, &record.entry_hash, current.current).await?;
+        }
+        tx.commit().await.map_err(JournalError::from)?;
+        report.entries.push((seq, replayed));
+    }
+    Ok(report)
+}
+
+/// Writes the outbox row of a verified sink entry, already marked
+/// published.
+async fn insert(
+    tx: &mut PgConnection,
+    record: &JournalRecord,
+    verified: &Verified,
+) -> Result<(), JournalError> {
+    sqlx::query(
+        "INSERT INTO journal_outbox (seq, prev_hash, cluster_system_identifier, cluster_timeline, \
+         signing_role, entry, signature, entry_hash, key_id, signature_algorithm, hash_algorithm, \
+         published_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, clock_timestamp())",
+    )
+    .bind(record.seq)
+    .bind(record.prev_hash.as_ref().map(<[u8; 32]>::as_slice))
+    .bind(verified.identity.system_identifier)
+    .bind(verified.identity.timeline)
+    .bind(verified.role.name())
+    .bind(&record.entry)
+    .bind(&record.signature)
+    .bind(record.entry_hash.as_slice())
+    .bind(record.key_id.as_slice())
+    .bind(&record.signature_algorithm)
+    .bind(&record.hash_algorithm)
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
+}
+
+/// Applies the change of a verified entry under its original sequence.
+async fn apply(
+    tx: &mut PgConnection,
+    seq: i64,
+    record: &JournalRecord,
+    verified: &Verified,
+) -> Result<Replayed, ReplayError> {
+    if verified.role == SigningRole::Privacy {
+        return Ok(Replayed::LeftToPrivacy);
+    }
+    if verified.role == SigningRole::Signer {
+        return Ok(Replayed::Recorded);
+    }
+    match verified.kind {
+        EntryType::SafeModeEntered | EntryType::SafeModeLifted => Ok(Replayed::Recorded),
+        EntryType::Setting | EntryType::SettingsSeed | EntryType::SettingsMigration => {
+            settings::replay(tx, verified.kind, &verified.entry, seq, &record.entry_hash)
+                .await
+                .map_err(|source| ReplayError::Change { seq, source })?;
+            Ok(Replayed::Applied)
+        }
+        kind => Err(ReplayError::Unapplied { seq, kind }),
+    }
+}

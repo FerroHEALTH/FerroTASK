@@ -15,6 +15,8 @@ mod constraints;
 #[cfg(test)]
 mod journal;
 #[cfg(test)]
+mod journal_sink;
+#[cfg(test)]
 mod migrate;
 #[cfg(test)]
 mod roles;

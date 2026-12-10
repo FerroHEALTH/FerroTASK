@@ -8,13 +8,16 @@
 //! environment into one [`config::Settings`], `ferrohealth-telemetry`
 //! installs the console, the export and the panic hook, and [`mod@serve`] serves
 //! the health routes until the process is asked to stop. `migrate` applies
-//! the store's migrations under the schema owner's credential. `main.rs`
+//! the store's migrations under the schema owner's credential and publishes
+//! its settings rows to the sink, and [`journal`] is each process's journal
+//! lane. `main.rs`
 //! only hands in the arguments and returns the exit code. No specification
 //! governs the run path: our own design, the family's shape.
 
 pub mod cli;
 pub mod config;
 pub mod indicator;
+pub mod journal;
 pub mod serve;
 pub mod settings;
 pub mod terminology;
@@ -34,7 +37,7 @@ use ferrohealth_server::tls::{HealthcheckTls, TlsKeys};
 use ferrohealth_telemetry::section::TelemetrySection;
 use ferrohealth_telemetry::telemetry::Service;
 
-use crate::cli::{Cli, Command, KeysCommand};
+use crate::cli::{Cli, Command, JournalCommand, KeysCommand};
 use crate::config::error::Error;
 use crate::config::{Config, Settings};
 
@@ -71,7 +74,9 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
     });
     let (loaded, settings) = loaded.map_err(|error| match &cli.command {
         Command::Common(common) => common.refused(error),
-        Command::Migrate | Command::Keys { .. } => Failure::refused_configuration(error),
+        Command::Migrate | Command::Journal { .. } | Command::Keys { .. } => {
+            Failure::refused_configuration(error)
+        }
     })?;
     match cli.command {
         Command::Common(Common::Config {
@@ -80,6 +85,9 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
         Command::Common(Common::Healthcheck) => Ok(healthcheck(&settings.server).await),
         Command::Common(Common::Serve) => serve(settings).await,
         Command::Migrate => migrate(settings).await,
+        Command::Journal {
+            command: JournalCommand::ResolveFork,
+        } => resolve_fork(settings).await,
         Command::Keys { .. } => journal_key(),
     }
 }
@@ -165,9 +173,17 @@ pub async fn probe(section: &ServerSection) -> Outcome {
 
 /// Runs `serve`: the telemetry installed, then the health routes served
 /// until `SIGTERM` or `SIGINT` and the bounded drain.
-async fn serve(settings: Settings) -> Result<ExitCode, Failure> {
+async fn serve(mut settings: Settings) -> Result<ExitCode, Failure> {
+    let (key, sink) = journal_parts(settings.keys.journal.take(), settings.journal.sink.take())?;
     let installed = telemetry(&settings.telemetry).map_err(Failure::refused_configuration)?;
-    let code = match serve::serve(settings, Arc::clone(installed.telemetry())).await {
+    let code = match serve::serve(
+        settings,
+        Arc::new(key),
+        sink,
+        Arc::clone(installed.telemetry()),
+    )
+    .await
+    {
         Ok(()) => {
             tracing::info!("ferrotask stopped");
             ExitCode::SUCCESS
@@ -193,11 +209,7 @@ async fn migrate(settings: Settings) -> Result<ExitCode, Failure> {
             key: String::from("store.owner_url"),
         })
     })?;
-    let journal = settings.keys.journal.ok_or_else(|| {
-        Failure::refused_configuration(Error::Missing {
-            key: String::from("keys.journal_file"),
-        })
-    })?;
+    let (journal, sink) = journal_parts(settings.keys.journal, settings.journal.sink)?;
     ferrotask_store::store::migrate(&owner)
         .await
         .map_err(|error| Failure::from(error).with_context("the migrations failed"))?;
@@ -205,7 +217,8 @@ async fn migrate(settings: Settings) -> Result<ExitCode, Failure> {
     let store = ferrotask_store::store::Store::connect(&owner, 1)
         .await
         .map_err(|error| Failure::from(error).with_context("the store does not answer"))?;
-    let report = settings::migrate::run(&store, journal.as_ref()).await;
+    let lane = journal::Lane::new(store.clone(), sink, Arc::new(journal));
+    let report = settings::migrate::run(&store, &lane).await;
     store.close().await;
     let report = report
         .map_err(|error| Failure::from(error).with_context("the settings migrations failed"))?;
@@ -214,6 +227,79 @@ async fn migrate(settings: Settings) -> Result<ExitCode, Failure> {
     }
     for (group, from, to) in &report.migrated {
         println!("ferrotask: the {group} settings are migrated from schema version {from} to {to}");
+    }
+    if let Some(pass) = &report.published {
+        println!(
+            "ferrotask: {} journal entries are published to the sink",
+            pass.published.appended.len()
+        );
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Returns the journal key and the sink a job that commits a control-plane
+/// change needs.
+///
+/// # Errors
+///
+/// Returns the refused configuration naming the key that is missing.
+fn journal_parts(
+    key: Option<config::keys::JournalKey>,
+    sink: Option<ferrotask_store::sink::Sink>,
+) -> Result<(config::keys::JournalKey, ferrotask_store::sink::Sink), Failure> {
+    let key = key.ok_or_else(|| {
+        Failure::refused_configuration(Error::Missing {
+            key: String::from("keys.journal_file"),
+        })
+    })?;
+    let sink = sink.ok_or_else(|| {
+        Failure::refused_configuration(Error::Missing {
+            key: String::from("journal.sink"),
+        })
+    })?;
+    Ok((key, sink))
+}
+
+/// Runs `journal resolve-fork` as the signer role and reports every row
+/// the fork record superseded.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job reports what it superseded on standard output"
+)]
+async fn resolve_fork(settings: Settings) -> Result<ExitCode, Failure> {
+    use ferrotask_store::journal::SigningRole;
+    let (key, sink) = journal_parts(settings.keys.journal, settings.journal.sink)?;
+    let key = key.into_role(SigningRole::Signer);
+    let store = ferrotask_store::store::Store::connect(&settings.store.application, 1)
+        .await
+        .map_err(|error| Failure::from(error).with_context("the store does not answer"))?;
+    let policy = ferrotask_store::settings::current(store.pool())
+        .await
+        .map_err(|error| Failure::from(error).with_context("the settings do not read"))
+        .and_then(|rows| {
+            settings::snapshot::from_rows(&rows)
+                .map_err(|error| Failure::from(error).with_context("the settings do not read"))
+        })
+        .map(|snapshot| journal::policy(snapshot.groups()));
+    let resolved = match policy {
+        Ok(policy) => {
+            ferrotask_store::journal::fork::resolve_fork(store.pool(), &sink, &key, policy)
+                .await
+                .map_err(|error| Failure::from(error).with_context("the fork is not resolved"))
+        }
+        Err(failure) => Err(failure),
+    };
+    store.close().await;
+    let resolved = resolved?;
+    println!(
+        "ferrotask: the fork at entry {} is resolved by fork record {}",
+        resolved.fork_seq, resolved.fork_record
+    );
+    for row in &resolved.superseded {
+        println!(
+            "ferrotask: superseded entry {} ({} {}); make it again if it is still wanted",
+            row.seq, row.role, row.kind
+        );
     }
     Ok(ExitCode::SUCCESS)
 }

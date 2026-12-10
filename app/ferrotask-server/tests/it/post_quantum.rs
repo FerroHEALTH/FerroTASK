@@ -150,13 +150,17 @@ fn the_listener_agrees_on_x25519mlkem768_and_still_on_x25519() {
     let certificate = crate::support::file(&generated.cert.pem());
     let key = crate::support::file(&generated.signing_key.serialize_pem());
     let address = crate::support::free_address();
+    let journal = crate::support::Journal::new();
     let config = crate::support::file(&format!(
         "profile = \"development\"\n\
          [server]\nlisten = \"{address}\"\nshutdown_timeout = \"5s\"\n\
          [server.tls]\ncertificate_file = {:?}\nkey_file = {:?}\n\
-         [store]\nurl = \"postgres://app:pw@localhost:1/ferrotask?sslmode=verify-full\"\n",
+         [store]\nurl = \"postgres://app:pw@localhost:1/ferrotask?sslmode=verify-full\"\n\
+         [keys]\n{}{}",
         certificate.path().display().to_string(),
         key.path().display().to_string(),
+        journal.key_line(),
+        journal.sink_table(),
     ));
     let server = crate::support::serve(config.path(), address);
     let mut roots = RootCertStore::empty();

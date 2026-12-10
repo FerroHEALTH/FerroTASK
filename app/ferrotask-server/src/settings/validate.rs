@@ -114,11 +114,18 @@ pub fn validate(value: &GroupValue, context: &Context<'_>) -> Result<(), Invalid
         GroupValue::Retention(v) => retention(v, &mut fail),
         GroupValue::Journal(Journal {
             publish_interval_seconds,
+            segment_interval_months,
         }) => {
             if !(1..=3600).contains(publish_interval_seconds) {
                 fail(
                     "publish_interval_seconds".to_owned(),
                     "between 1 and 3600 seconds",
+                );
+            }
+            if !(1..=12).contains(segment_interval_months) {
+                fail(
+                    "segment_interval_months".to_owned(),
+                    "between 1 and 12 months",
                 );
             }
         }
@@ -290,6 +297,14 @@ fn retention(value: &Retention, fail: &mut impl FnMut(String, &'static str)) {
     }
     if value.backup_horizon_days == 0 {
         fail("backup_horizon_days".to_owned(), "at least 1 day");
+    }
+    // NOTE: docs/architecture.md section 8.5, "Changing the period": the sink keeps
+    // the default history period, so a shorter one would expire entries a restore replays.
+    if value.default_days < value.backup_horizon_days {
+        fail(
+            "default_days".to_owned(),
+            "at or above the backup horizon, which the sink's retention covers",
+        );
     }
 }
 

@@ -6,13 +6,13 @@
 //!
 //! `[[keys.digest]]` lists the HMAC keys of the decision record's input
 //! digests, each by id, and `current_digest` names the one that digests;
-//! every other key verifies only. `journal_file` is the application role's
-//! journal key, an RFC 9980 ML-DSA-65+Ed25519 `OpenPGP` secret key (section
-//! 26.4), with `journal_password_file` when the key is locked. No
-//! specification governs this: our own design.
+//! every other key verifies only. `journal_file` is the journal key of the
+//! process's role, an RFC 9980 ML-DSA-65+Ed25519 `OpenPGP` secret key
+//! (section 26.4), with `journal_password_file` when the key is locked: the
+//! application's for `serve` and `migrate`, the signer's for `journal
+//! resolve-fork`. No specification governs this: our own design.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use ferrohealth_openpgp_pq::encoding::{Encoding, encode};
 use ferrohealth_openpgp_pq::key::{Key, Signer};
@@ -36,7 +36,7 @@ pub struct KeysSection {
     /// The id of the digest key that makes new digests.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub current_digest: Option<String>,
-    /// The file holding the application role's journal key.
+    /// The file holding the journal key of the process's role.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub journal_file: Option<PathBuf>,
     /// The file holding the journal key's password, when it is locked.
@@ -64,8 +64,9 @@ pub struct DigestKeySection {
 pub struct KeySettings {
     /// The digest keys, when any are configured.
     pub digest: Option<KeyRing>,
-    /// The application role's journal key, when it is configured.
-    pub journal: Option<Arc<JournalKey>>,
+    /// The journal key of the process's role, signing as the application
+    /// until [`JournalKey::into_role`] names another role.
+    pub journal: Option<JournalKey>,
 }
 
 impl KeysSection {
@@ -114,16 +115,17 @@ impl KeysSection {
         let journal = self
             .journal_file
             .as_deref()
-            .map(|path| JournalKey::read(path, self.journal_password_file.as_deref()).map(Arc::new))
+            .map(|path| JournalKey::read(path, self.journal_password_file.as_deref()))
             .transpose()?;
         Ok(KeySettings { digest, journal })
     }
 }
 
-/// The application role's journal key, unlocked.
+/// A role's journal key, unlocked.
 pub struct JournalKey {
     signer: Signer,
     fingerprint: [u8; 32],
+    role: SigningRole,
 }
 
 impl std::fmt::Debug for JournalKey {
@@ -184,13 +186,21 @@ impl JournalKey {
         Ok(Self {
             signer,
             fingerprint,
+            role: SigningRole::Application,
         })
+    }
+
+    /// Returns the key signing for `role`, the role of the process that
+    /// holds it.
+    #[must_use]
+    pub fn into_role(self, role: SigningRole) -> Self {
+        Self { role, ..self }
     }
 }
 
 impl JournalSigner for JournalKey {
     fn role(&self) -> SigningRole {
-        SigningRole::Application
+        self.role
     }
 
     fn fingerprint(&self) -> [u8; 32] {
