@@ -100,16 +100,16 @@ serde_path_to_error = "0.1.20"
 # The RM types GDL2 values carry, at the pin of docs/VERSIONS.md. Verified
 # against crates.io on 2026-12-09.
 libm = "0.2.16"
-openehr-base = "0.9.0"
-openehr-rm = "0.9.0"
-openehr-cds = "0.9.0"
-openehr-its = { version = "0.9.0", default-features = false, features = ["opt14"] }
+openehr-base = "0.10.0"
+openehr-rm = "0.10.0"
+openehr-cds = "0.10.0"
+openehr-its = { version = "0.10.0", default-features = false, features = ["opt14"] }
 # The Task Planning model of PROC Release-1.7.0 and the Expression Language
 # type definitions its PARAMETER_DEF names (docs/architecture.md sections
 # 4.1 and 5.1), at the pins of docs/VERSIONS.md. Verified against crates.io
 # on 2026-12-10.
-openehr-proc = "0.9.0"
-openehr-lang = "0.9.0"
+openehr-proc = "0.10.0"
+openehr-lang = "0.10.0"
 # UCUM conversion for quantities in different units (docs/architecture.md
 # section 6.6), with the decimal type its conversion takes. Verified against
 # crates.io on 2026-12-09.
@@ -119,6 +119,17 @@ rust_decimal = { version = "1.43.0", default-features = false, features = ["std"
 # (docs/architecture.md section 26.3), over the aws-lc-rs provider every
 # client of the server takes. Verified against crates.io on 2026-12-09.
 rustls = { version = "0.23.48", default-features = false, features = ["std", "aws_lc_rs"] }
+# The published-head sink as an object store with object lock in compliance
+# mode (docs/architecture.md section 8.5): AWS Signature Version 4 through
+# OpenDAL's own signer, the request types it signs, the base64 checksum S3
+# asks of a locked upload and the XML of an object listing. Verified against
+# crates.io on 2026-12-10.
+base64 = "0.22.1"
+http = "1.6.0"
+quick-xml = { version = "0.42.0", features = ["serialize"] }
+reqsign-aws-v4 = "4.0.0"
+reqsign-core = "4.0.0"
+reqsign-crypto-rustcrypto = "1.0.0"
 # The testkit's clock sidecars. Verified against crates.io on 2026-12-09.
 toml = { version = "1.2.3", default-features = false, features = ["std", "parse", "serde"] }
 tokio = { version = "1.54.1", default-features = false }

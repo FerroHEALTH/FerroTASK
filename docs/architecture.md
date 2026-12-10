@@ -442,7 +442,7 @@ owning repository (the family's shared-crate rule).
   becomes an artefact (section 7.2), and one naming a template the library
   lacks is refused. FerroTASK writes no ADL parser, validator, flattener,
   class table or instance checker: `openehr-adl` 0.9.0 parses and flattens
-  all 25 TP artefacts of the `adl-archetypes` fetch and compiles its five
+  all 25 vendored TP artefacts of `adl-archetypes` and compiles their five
   templates to OPT2, and three FerroEHR issues carry the rest (section
   24.5). The conformance runner holds each of the 25 verdicts: the four
   validity artefacts against their `regression` marker, and the eight
@@ -4740,11 +4740,15 @@ server binary carries no example; only the testkit loads them.
 closed).** The industry standard applies:
 
 - Third-party archetypes and templates keep their upstream licence
-  verbatim. openEHR CKM and Foundation content is CC BY-SA 3.0.
+  verbatim. openEHR CKM content is CC BY-SA 3.0. An artefact's own
+  `description.licence` item is its upstream licence: the 25 Task Planning
+  artefacts of `openEHR/adl-archetypes` each state CC BY 4.0 there, though
+  the repository states none, so they are vendored under CC BY 4.0 with
+  each file's copyright and original author in the provenance (#374), and
+  the script takes only files that carry the statement.
 - Content with no stated licence is never committed. Its vendor script
   fetches it at build time into an ignored directory and writes its
-  provenance beside it there. `openEHR/adl-archetypes` states no licence,
-  so its TP material is handled this way.
+  provenance beside it there.
 - FerroTASK's own example archetypes, templates, task plans and guidelines
   are CC BY-SA 4.0.
 - The code stays BUSL-1.1.
@@ -4761,7 +4765,7 @@ is vendored with that licence kept verbatim.
 | `openEHR/specifications-LANG` | `46406fe57c606aba7c0c7a9fd60a31bc7749c175` | CC BY-ND 3.0 (documents), CC BY-SA 3.0 (repository) | the EL text |
 | `openEHR/openEHR-antlr4`, `reader_common/src/main/antlr/` | `3494da942f3ed35963279837447b3039dd098e20`, the commit `openehr-lang` 0.8.1 parses, moving to `767ce2137eef5fbf4e74251280244a831c2c874c` with `openehr-lang` 0.9.0 (section 3) | Apache-2.0 | not vendored by FerroTASK: the grammar lives in `openehr-lang`, which vendors it, and FerroTASK records only the pin, which moves with `openehr-lang` |
 | `openEHR/specifications-ITS-REST` | `24058992d5fa96e8dfbd855d9c133f328387fc09` | CC BY-ND 3.0 (documents' `info.license`), Apache-2.0 (repository `LICENSE`) | the CDR wire, as FerroBRIDGE vendors it |
-| `openEHR/adl-archetypes`, `Example/openEHR/task_planning/` and `ADL2-reference/validity/templates/openehr-TASK_PLANNING-*` | `093c77ea003742b9540e3dd377d615e2b26f2996` | none stated in the repository; each of the 25 artefacts states CC BY 4.0 in its own `description.licence` item, which the provenance records | never committed: fetched at build time into an ignored directory with its provenance (owner decision 14, #374); the conformance corpus of the ADL2 TP definition library (section 4.3, #375) |
+| `openEHR/adl-archetypes`, `Example/openEHR/task_planning/` and `ADL2-reference/validity/templates/openehr-TASK_PLANNING-*` | `093c77ea003742b9540e3dd377d615e2b26f2996` | CC BY 4.0, stated in each artefact's own `description.licence` item; none stated in the repository; kept verbatim with each file's attribution | vendored at `docs/specs/adl-archetypes/` (#374): the conformance corpus of the ADL2 TP definition library (section 4.3, #375) |
 | `openEHR/TP-examples` | `74a458e8573ced3301a02a7a9e939697994ddd9b` | CC BY-SA 3.0 (its `LICENSE` at the pin), kept verbatim | scenario input; its JSON does not conform to the TP model (upstream report 13), so #111 patches the four task plans to the patched model; FerroTASK writes its own TP cases from these scenarios, and the vendored files stay unedited |
 
 The corpus `PROVENANCE.md` counts 1151 guideline files in the git tree at
