@@ -18,7 +18,7 @@
 //! governs this: our own design.
 
 use aes_gcm::aead::rand_core::RngCore as _;
-use aes_gcm::aead::{Aead as _, KeyInit as _, OsRng, Payload};
+use aes_gcm::aead::{Aead as _, AeadCore as _, KeyInit as _, OsRng, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
 use hmac::{Hmac, KeyInit, Mac as _};
 use sha2::Sha256;
@@ -105,11 +105,10 @@ fn key_bytes(id: &str, bytes: &[u8]) -> Result<KeyBytes, SealError> {
 fn seal_with(key: &KeyBytes, aad: &[u8], plaintext: &[u8]) -> Result<Vec<u8>, SealError> {
     let cipher =
         Aes256Gcm::new_from_slice(key.as_slice()).map_err(|_bad_length| SealError::Seal)?;
-    let mut nonce = [0_u8; NONCE_BYTES];
-    OsRng.fill_bytes(&mut nonce);
+    let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
     let sealed = cipher
         .encrypt(
-            Nonce::from_slice(&nonce),
+            &nonce,
             Payload {
                 msg: plaintext,
                 aad,
