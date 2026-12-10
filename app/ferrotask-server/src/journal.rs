@@ -18,7 +18,7 @@ use std::time::Duration;
 use ferrotask_store::journal::check::{Finding, check};
 use ferrotask_store::journal::publish::{Outcome, PublishError, Published, SegmentPolicy, publish};
 use ferrotask_store::journal::{
-    JournalError, JournalSigner, SinkHead, SinkView, Watch, enter_safe_mode,
+    JournalError, JournalSigner, SigningRole, SinkHead, SinkView, Watch, enter_safe_mode,
 };
 use ferrotask_store::sink::Sink;
 use ferrotask_store::store::Store;
@@ -37,6 +37,10 @@ pub enum LaneError {
     /// The check or the safe mode entry failed.
     #[error(transparent)]
     Journal(#[from] JournalError),
+    /// A privacy or signer command found a restore or a fork; it runs only
+    /// once the server has entered safe mode (section 8.5, "The check").
+    #[error("the store lost a change the sink holds, or forks from it; safe mode is not yet set")]
+    NotInSafeMode,
 }
 
 /// What one pass did.
@@ -155,6 +159,9 @@ impl Lane {
         let finding = check(self.store.pool(), highest).await?;
         let mut entered = None;
         if let Finding::Restore(restore) = finding {
+            if self.signer.role() != SigningRole::Application {
+                return Err(LaneError::NotInSafeMode);
+            }
             tracing::error!(
                 ?restore,
                 "the store lost a change the sink holds; entering safe mode"
@@ -188,6 +195,9 @@ impl Lane {
         };
         self.watch.saw(published.highest);
         if let Outcome::Fork { seq } = published.outcome {
+            if self.signer.role() != SigningRole::Application {
+                return Err(LaneError::NotInSafeMode);
+            }
             tracing::error!(seq, "the journal forks from the sink; entering safe mode");
             entered = entered.or(self.enter_safe_mode().await?);
         }
