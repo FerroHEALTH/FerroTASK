@@ -73,13 +73,16 @@ matching constant in `tools/ferrotask-testkit/src/containers.rs`, and the
 testkit's `pins` test compares the two. PostgreSQL is the 19 line the
 family runs (`docs/architecture.md` section 3), and the reference CDR is
 FerroEHR's 6.0.0 line, the first that runs on PostgreSQL 19 and verifies its
-database's certificate.
+database's certificate. The object store is the Versity S3
+gateway, which keeps S3 object lock in compliance mode over a POSIX
+directory, for the published-head sink's suite.
 
 | Item | Pin | Repeated in |
 |---|---|---|
 | PostgreSQL test image | `postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e` | `tools/ferrotask-testkit/src/containers.rs` |
 | Reference CDR image | `ghcr.io/ferrohealth/ferroehr:6.0.0-rc7@sha256:f4933808c82d76dd6a5d2d7a1c52059735a3ba4f24511704ba734175f892186f` | `tools/ferrotask-testkit/src/containers.rs` |
 | Reference CDR database image | `ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc7@sha256:a95646fdb4f9f39e12617918793be71fb98dfe43ae1105402a99e6700c6458cd` | `tools/ferrotask-testkit/src/containers.rs` |
+| Object store test image | `versity/versitygw:v1.11.0@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5` | `tools/ferrotask-testkit/src/containers.rs` |
 
 ## Specification corpora
 

@@ -6,7 +6,9 @@
 //!
 //! [`containers`] starts PostgreSQL 19 and the reference CDR behind the
 //! `FERROTASK_E2E` gate, each image pinned by digest and every database
-//! reached over TLS with the server verified; [`tls`] makes the throwaway
+//! reached over TLS with the server verified; [`object_store`] starts an
+//! S3 object store with an object-lock bucket for the published-head sink;
+//! [`tls`] makes the throwaway
 //! certificate authority they serve under; [`pins`] reads the container
 //! image rows of `docs/VERSIONS.md`; [`clock`] reads the clock sidecar that
 //! fixes the instant and zone of a corpus case; [`terminology`] is the
@@ -21,6 +23,7 @@
 
 pub mod clock;
 pub mod containers;
+pub mod object_store;
 pub mod pins;
 pub mod terminology;
 pub mod tls;
