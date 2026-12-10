@@ -107,15 +107,16 @@ serde_path_to_error = "0.1.20"
 # The RM types the engine's values carry, at the pin of docs/VERSIONS.md. Verified
 # against crates.io on 2026-12-09.
 libm = "0.2.16"
-openehr-base = "0.10.0"
-openehr-rm = "0.10.0"
-openehr-its = { version = "0.10.0", default-features = false, features = ["opt14"] }
-# The Task Planning model of PROC Release-1.7.0 and the Expression Language
-# type definitions its PARAMETER_DEF names (docs/architecture.md sections
-# 4.1 and 5.1), at the pins of docs/VERSIONS.md. Verified against crates.io
-# on 2026-12-10.
-openehr-proc = "0.10.0"
-openehr-lang = "0.10.0"
+openehr-base = "0.11.0"
+openehr-rm = "0.11.0"
+openehr-its = { version = "0.11.0", default-features = false, features = ["opt14"] }
+# The Task Planning model, PROC Release-1.7.0 and the PROC 2.0.0 draft
+# behind `draft`, the CDS 3.0.0 draft model behind `draft`, and the
+# Expression Language (docs/architecture.md sections 4.1 and 5.1), at the
+# pins of docs/VERSIONS.md. Verified against crates.io on 2026-12-10.
+openehr-proc = { version = "0.11.0", features = ["draft"] }
+openehr-cds = { version = "0.11.0", features = ["draft"] }
+openehr-lang = "0.11.0"
 # The instance, task and key ids of the execution store. Verified against
 # crates.io on 2026-12-10.
 uuid = { version = "1.29.3", default-features = false, features = ["std"] }
@@ -149,7 +150,7 @@ tokio = { version = "1.54.1", default-features = false }
 # Verified against crates.io on 2026-12-10.
 async-trait = "0.1.92"
 ferrohealth-smart = { version = "0.41.4", default-features = false }
-openehr-term = "0.10.0"
+openehr-term = "0.11.0"
 
 # The reliability bar (no specification governs it: our own design), the
 # FerroHEALTH family's lint set as FerroSMART carries it.
