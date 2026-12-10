@@ -22,14 +22,15 @@
 //! version. [`retention`] purges the history rows past the periods of the
 //! `retention` runtime setting. [`journal`] writes a control-plane change's
 //! signed outbox entry in the change's own transaction, [`settings`] keeps
-//! the runtime settings rows, and [`sink`] is the append-only published-head
-//! sink outside the database.
+//! the runtime settings rows, [`halt`] the halt switches of a recall, and
+//! [`sink`] is the append-only published-head sink outside the database.
 //!
 //! No specification governs the store: our own design.
 
 pub mod artefact;
 pub mod chain;
 pub mod erasure;
+pub mod halt;
 pub mod history;
 pub mod instance;
 pub mod journal;

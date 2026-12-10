@@ -25,6 +25,7 @@ use ferrotask_engine::gdl2::evaluate::{
 use ferrotask_engine::gdl2::program::{
     Assign, Constant, Expr, Program, ReadPlan, Relation, Rule, Statement,
 };
+use ferrotask_engine::halt::Halts;
 use ferrotask_testkit::terminology::FixtureTerminology;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -263,6 +264,7 @@ async fn evaluated(program: &Program, read: Read) -> Evaluated {
                 process: "deployment-trigger".to_owned(),
                 approver: "approver-test-1".to_owned(),
             },
+            halts: &NO_HALTS,
         },
         &Data(read),
         &FixtureTerminology::new(),
@@ -403,3 +405,6 @@ async fn a_rule_branching_on_null_over_an_absent_input_fires_and_nothing_is_comm
         }
     );
 }
+
+/// No switch is on.
+static NO_HALTS: Halts = Halts::none();
