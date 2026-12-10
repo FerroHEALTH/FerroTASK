@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! `migrate` under the schema owner and `serve` as the application role,
-//! against PostgreSQL 19 over TLS 1.3. Each case says it skipped and
+//! against PostgreSQL 19 (or 18) over TLS 1.3. Each case says it skipped and
 //! returns at once without `FERROTASK_E2E=1`.
 
 use std::time::Duration;

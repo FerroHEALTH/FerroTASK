@@ -179,7 +179,7 @@ impl EntryType {
         match self {
             Self::ArtefactUpload => "artefact_upload",
             Self::Approval => "approval",
-            Self::Retirement => "retirement",
+            Self::Retirement => "artefact_retired",
             Self::GrantEnabled => "grant_enabled",
             Self::GrantWithdrawn => "grant_withdrawn",
             Self::Halt => "halt",
