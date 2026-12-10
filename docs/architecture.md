@@ -2079,7 +2079,19 @@ the three sections, and FerroTASK implements the patched text:
   `SYSTEM_CALL.definition` has the placeholder type `@@` (upstream report
   5); #103 removes it and says "The formal signature of the call is the one
   the system identified by `_system_id_` publishes for `_call_name_`", so
-  the call's signature is the configured operation's.
+  the call's signature is the configured operation's. In `systems` an
+  operation lists its parameters by name, each typed by the class name of
+  an `EL_TYPE_DEF` descendant (`TYPE_DEF_STRING`, `TYPE_DEF_INTEGER` and
+  the rest of LANG's set, the one type-definition class of #226), and
+  every parameter is required unless the operation marks it optional. At
+  load each name in `parameter_map` and `bound_parameters` must be a
+  parameter of the operation, supplied once, a bound parameter's type must
+  be the operation's, and every required parameter must be supplied, since
+  "all required parameters are passed" (§5.3.1); a `QUERY_CALL` also takes
+  a parameter from a context value of its name (§5.3.2). A call that
+  disagrees is refused with the element's path. A configured system takes
+  no built-in name, and the built-ins check a call against the stored
+  query or guideline they run. FerroTASK's own design (#119).
 - **`EVENT_ACTION.system_call`** runs a `SYSTEM_CALL` the same way when its
   event fires: a timer, a callback, a notification or a state trigger
   (TP §6.9).
@@ -5680,8 +5692,8 @@ Each becomes a tracker issue, settled by the work of its milestone.
   value forms (ordinals, coded text, quantities with precision). The clock
   sidecar format is settled (section 14).
 - **Q11. External systems.** The wire shape of an organisation endpoint and
-  of an operation's endpoint and signature for `SYSTEM_CALL` systems beyond
-  the two built in. Each operation's action class and the rule for
+  of an operation's endpoint for `SYSTEM_CALL` systems beyond the two
+  built in. Each operation's signature, its action class and the rule for
   calling it unattended are decided (section 7.6).
 - **Q12. TP-VML iconography.** The terms of the draw.io palettes, before the
   console uses them.
