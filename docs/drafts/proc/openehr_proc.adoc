@@ -2948,9 +2948,12 @@ Definitions and execution records are serialised as openEHR canonical JSON
 over the classes of this draft: a `_type` member with the class name on
 every object whose static type is abstract or differs from the attribute
 type, and member names equal to attribute names. Computed functions are not
-serialised. A `Hash<String, V>` (the `AUTHORED_RESOURCE` members
-`original_author`, `details` and `translations`) is a JSON object keyed by
-the hash keys, with no `_type` of its own. `RESOURCE_DESCRIPTION._parent_resource_`
+serialised. The members inherited from BASE follow ITS-JSON:
+`RESOURCE_DESCRIPTION._details_` and `AUTHORED_RESOURCE._translations_` are
+JSON arrays of their values, each value carrying its own `language` as the
+key (`details` holds at least one item), and a `Hash<String, String>` such as
+`original_author` is a JSON object keyed by the hash keys, with no `_type`
+of its own. `RESOURCE_DESCRIPTION._parent_resource_`
 is the back-reference to the enclosing definition and is not serialised; a
 reader sets it. A value of a BASE `Iso8601_*` type (a date, a time, a date-time or a
 duration) is an object with `_type` naming the type and `value` holding the

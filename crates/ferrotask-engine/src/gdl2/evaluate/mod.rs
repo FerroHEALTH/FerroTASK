@@ -16,6 +16,7 @@ mod bind;
 mod run;
 pub(crate) mod value;
 
+use crate::halt::{Halted, Halts};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::future::Future;
@@ -126,6 +127,8 @@ pub struct Evaluation<'a> {
     pub automation: Automation,
     /// Who the evaluation acts for.
     pub actor: Actor,
+    /// The halts in force when it starts (section 25.10).
+    pub halts: &'a Halts,
 }
 
 /// What one output came to. Its `Debug` rendering names no value.
@@ -201,6 +204,10 @@ pub struct Evaluated {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum EvalError<D: std::error::Error + 'static, T: std::error::Error + 'static> {
+    /// The artefact is halted, so the evaluation reads nothing (section
+    /// 25.10).
+    #[error(transparent)]
+    Halted(#[from] Halted),
     /// A binding's read failed.
     #[error("the read of the binding {binding} failed")]
     Data {
@@ -237,7 +244,8 @@ pub enum EvalError<D: std::error::Error + 'static, T: std::error::Error + 'stati
 ///
 /// # Errors
 ///
-/// Returns [`EvalError`] for a failed read, a failed terminology call, a
+/// Returns [`EvalError::Halted`] for a halted artefact before anything is
+/// read, and [`EvalError`] for a failed read, a failed terminology call, a
 /// selection that does not match its read, or an expression with no value
 /// the text allows.
 pub async fn evaluate<D, T>(
@@ -249,6 +257,7 @@ where
     D: DataPort + Sync,
     T: TerminologyPort + Sync,
 {
+    evaluation.halts.admit(&evaluation.artefact.content_hash)?;
     let program = evaluation.program;
     let mut record = DecisionRecord::new(
         evaluation.artefact.clone(),
