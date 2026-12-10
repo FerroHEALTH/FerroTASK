@@ -606,8 +606,12 @@ fn classical_signature(frame: &[u8]) -> Vec<u8> {
         HashAlgorithm::Sha256,
     )
     .unwrap();
-    config.hashed_subpackets =
-        vec![Subpacket::regular(SubpacketData::SignatureCreationTime(Timestamp::from_secs(1_765_324_800))).unwrap()];
+    config.hashed_subpackets = vec![
+        Subpacket::regular(SubpacketData::SignatureCreationTime(Timestamp::from_secs(
+            1_765_324_800,
+        )))
+        .unwrap(),
+    ];
     let signature = config
         .sign(&key.primary_key, &Password::empty(), frame)
         .unwrap();
