@@ -20,7 +20,7 @@ use crate::gdl2::compile::fault::{Diagnostic, Fault};
 use crate::gdl2::program::{
     Assign, Expr, Origin, Rule, Segment, Slots, Statement, Template, VariableInfo,
 };
-use crate::gdl2::types::{Attribute, Ty};
+use crate::gdl2::types::{Attribute, RmType, Ty};
 
 /// What the rule compilation produces.
 #[derive(Debug, Default)]
@@ -371,16 +371,30 @@ fn split_templates(guideline: &Guideline, state: &mut State<'_>) {
                 Fault::TemplateObject,
             );
         }
-        let segments = segments(&template.object);
+        let (segments, faults) = segments(&template.object);
+        let at = format!("/definition/templates/{id}/object");
+        for fault in faults {
+            state.refuse(at.clone(), fault);
+        }
         for segment in &segments {
-            if let Segment::Mention { code, .. } = segment
-                && !state.defined.contains(code)
-                && code != CURRENT_DATE_TIME
-            {
-                state.refuse(
-                    format!("/definition/templates/{id}/object"),
-                    Fault::UndefinedCode { code: code.clone() },
-                );
+            let Segment::Mention { code, attribute } = segment else {
+                continue;
+            };
+            if !state.defined.contains(code) && code != CURRENT_DATE_TIME {
+                state.refuse(at.clone(), Fault::UndefinedCode { code: code.clone() });
+                continue;
+            }
+            let types = match (code.as_str(), state.compiled.variables.get(code)) {
+                (CURRENT_DATE_TIME, _) => vec![RmType::DvDateTime],
+                (_, Some(info)) if info.origin != Origin::Internal => info.types.clone(),
+                _ => continue,
+            };
+            if let Some(attribute) = attribute {
+                let mut found = Found::default();
+                resolve_attribute(code, attribute.name(), &types, &mut found);
+                for fault in found.faults {
+                    state.refuse(at.clone(), fault);
+                }
             }
         }
         state.compiled.templates.insert(
@@ -469,8 +483,9 @@ fn check_defined(guideline: &Guideline, state: &mut State<'_>) {
 
 /// Splits a template's object into text and `{$gtNNNN}` or
 /// `{$gtNNNN.attribute}` mentions, once at load.
-pub(crate) fn segments(object: &str) -> Vec<Segment> {
+pub(crate) fn segments(object: &str) -> (Vec<Segment>, Vec<Fault>) {
     let mut segments = Vec::new();
+    let mut faults = Vec::new();
     let mut rest = object;
     while let Some(start) = rest.find("{$") {
         let (before, tail) = rest.split_at(start);
@@ -486,8 +501,15 @@ pub(crate) fn segments(object: &str) -> Vec<Segment> {
             Some((code, name)) => (code, Attribute::from_name(name)),
             None => (inner, None),
         };
-        let attribute_ok = !inner.contains('.') || attribute.is_some();
-        if gt_number(code).is_none() && code != CURRENT_DATE_TIME || !attribute_ok {
+        let mentions = gt_number(code).is_some() || code == CURRENT_DATE_TIME;
+        if let (true, Some((_, name)), None) = (mentions, inner.split_once('.'), attribute) {
+            faults.push(Fault::Attribute {
+                code: code.to_owned(),
+                attribute: name.to_owned(),
+                types: "template mention".to_owned(),
+            });
+        }
+        if !mentions {
             segments.push(Segment::Text {
                 text: format!("{before}{mention}"),
             });
@@ -509,7 +531,7 @@ pub(crate) fn segments(object: &str) -> Vec<Segment> {
             text: rest.to_owned(),
         });
     }
-    segments
+    (segments, faults)
 }
 
 #[cfg(test)]
@@ -548,7 +570,7 @@ mod tests {
                     text: "}".to_owned()
                 },
             ],
-            segments("{\"summary\":\"{$gt0009}\",\"score\":{$gt0030.magnitude}}")
+            segments("{\"summary\":\"{$gt0009}\",\"score\":{$gt0030.magnitude}}").0
         );
     }
 }

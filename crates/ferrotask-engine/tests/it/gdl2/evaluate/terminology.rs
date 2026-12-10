@@ -4,12 +4,11 @@
 //! The terminology cases of the evaluator (`docs/architecture.md` section
 //! 5.4): the CKID analyte binding and the warfarin `!is_a`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use ferrotask_engine::decision::{Outcome, TerminologyNote};
 use ferrotask_engine::gdl2::evaluate::{Collected, EvalError, Read};
 use ferrotask_engine::gdl2::program::Program;
-use ferrotask_engine::terminology::compile::{TermBindings, compile};
 use ferrotask_engine::terminology::evaluate::Missing;
 use ferrotask_engine::terminology::mapping::{SystemEntry, SystemMapping};
 use ferrotask_testkit::terminology::{Call, Failing, FixtureTerminology};
@@ -18,15 +17,21 @@ use openehr_cds::v2_0::expression::operator_kind::OperatorKind as Op;
 
 use super::{Data, NPU, coded, entry, free_text, input, outcome, q, run_with};
 use crate::gdl2::build::{
-    CODED, Gdl, QUANTITY, assert, bin, call, compiled, int, local, quantity, set, var,
+    CODED, Gdl, QUANTITY, assert, bin, call, compile_mapped, int, local, quantity, set, var,
 };
 
 /// The CKID shape: an analyte binding whose `is_a` predicate selects the
 /// creatinine entry, with NPU configured.
 async fn analyte(port: &FixtureTerminology) -> Program {
-    let mut program = compiled(
+    let mapping = SystemMapping::deployed(
+        Some("test-1"),
+        BTreeMap::from([("NPU".to_owned(), SystemEntry::new(NPU))]),
+    )
+    .unwrap();
+    compile_mapped(
         &Gdl::new()
             .define("gt0052")
+            .term_binding("NPU", "gt0052", &["NPU::NPU01796"])
             .binding(
                 "gt0001",
                 "INPUT",
@@ -53,30 +58,11 @@ async fn analyte(port: &FixtureTerminology) -> Program {
                 )]),
                 vec![],
             ),
-    )
-    .await
-    .unwrap();
-    let mapping = SystemMapping::deployed(
-        Some("test-1"),
-        BTreeMap::from([("NPU".to_owned(), SystemEntry::new(NPU))]),
-    )
-    .unwrap();
-    let bindings = TermBindings::new().with(
-        "NPU",
-        "gt0052",
-        vec!["NPU::NPU01796".to_owned()],
-        "/ontology/term_bindings/NPU/bindings/gt0052/codes",
-    );
-    program.terminology = compile(
-        &bindings,
-        &BTreeSet::from(["gt0052".to_owned()]),
         &mapping,
-        false,
         port,
     )
     .await
-    .unwrap();
-    program
+    .unwrap()
 }
 
 #[tokio::test]
@@ -186,25 +172,17 @@ async fn a_failed_subsumes_call_fails_the_evaluation() {
 #[tokio::test]
 async fn not_is_a_on_free_text_warfarin_is_unknown_with_no_call() {
     let port = FixtureTerminology::new();
-    let mut program = compiled(&input().define("gt0052").rule(
-        "gt0100",
-        1,
-        Some(vec![bin(Op::IsNotA, var("gt0011"), local("gt0052"))]),
-        vec![],
-    ))
-    .await
-    .unwrap();
-    let mapping = SystemMapping::shipped();
-    program.terminology = compile(
-        &TermBindings::new().with(
-            "SNOMED-CT",
-            "gt0052",
-            vec!["SNOMED-CT::372862008".to_owned()],
-            "/ontology/term_bindings/SNOMED-CT/bindings/gt0052/codes",
-        ),
-        &BTreeSet::from(["gt0052".to_owned()]),
-        &mapping,
-        false,
+    let program = compile_mapped(
+        &input()
+            .define("gt0052")
+            .term_binding("SNOMED-CT", "gt0052", &["SNOMED-CT::372862008"])
+            .rule(
+                "gt0100",
+                1,
+                Some(vec![bin(Op::IsNotA, var("gt0011"), local("gt0052"))]),
+                vec![],
+            ),
+        &SystemMapping::shipped(),
         &port,
     )
     .await
@@ -223,24 +201,13 @@ async fn not_is_a_on_free_text_warfarin_is_unknown_with_no_call() {
 #[tokio::test]
 async fn an_is_a_pre_condition_on_free_text_leaves_the_guideline_not_applying() {
     let port = FixtureTerminology::new();
-    let mut program = compiled(
+    let program = compile_mapped(
         &input()
             .define("gt0052")
+            .term_binding("SNOMED-CT", "gt0052", &["SNOMED-CT::372862008"])
             .pre(bin(Op::IsA, var("gt0011"), local("gt0052")))
             .rule("gt0100", 1, None, vec![set("gt0020", quantity(1.0, "g"))]),
-    )
-    .await
-    .unwrap();
-    program.terminology = compile(
-        &TermBindings::new().with(
-            "SNOMED-CT",
-            "gt0052",
-            vec!["SNOMED-CT::372862008".to_owned()],
-            "/ontology/term_bindings/SNOMED-CT/bindings/gt0052/codes",
-        ),
-        &BTreeSet::from(["gt0052".to_owned()]),
         &SystemMapping::shipped(),
-        false,
         &port,
     )
     .await

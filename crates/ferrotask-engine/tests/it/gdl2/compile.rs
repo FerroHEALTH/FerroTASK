@@ -502,16 +502,19 @@ async fn an_aggregate_of_a_non_input_is_refused() {
 
 #[tokio::test]
 async fn is_a_takes_a_bound_text_element_and_a_local_code() {
-    let gdl = base().define("gt0052").rule(
-        "gt0100",
-        1,
-        Some(vec![bin(
-            OperatorKind::IsNotA,
-            var("gt0011"),
-            local("gt0052"),
-        )]),
-        vec![],
-    );
+    let gdl = base()
+        .define("gt0052")
+        .term_binding("SNOMED-CT", "gt0052", &["SNOMED-CT::372862008"])
+        .rule(
+            "gt0100",
+            1,
+            Some(vec![bin(
+                OperatorKind::IsNotA,
+                var("gt0011"),
+                local("gt0052"),
+            )]),
+            vec![],
+        );
     let program = program(&gdl).await;
     assert!(matches!(
         program.rules[0].when.as_deref(),
@@ -533,20 +536,23 @@ async fn is_a_takes_a_bound_text_element_and_a_local_code() {
 
 #[tokio::test]
 async fn an_is_a_predicate_stays_out_of_the_read_and_selects_its_element() {
-    let gdl = base().define("gt0052").binding(
-        "gt0003",
-        "INPUT",
-        &[("gt0040", QUANTITY), ("gt0041", CODED)],
-        vec![
-            assert(bin(OperatorKind::IsA, var("gt0041"), local("gt0052"))),
-            assert(bin(
-                OperatorKind::GreaterThan,
-                var("gt0040"),
-                quantity(0.0, "mg/dL"),
-            )),
-            assert(call(FunctionKind::Max, vec![var("gt0040")])),
-        ],
-    );
+    let gdl = base()
+        .define("gt0052")
+        .term_binding("SNOMED-CT", "gt0052", &["SNOMED-CT::372862008"])
+        .binding(
+            "gt0003",
+            "INPUT",
+            &[("gt0040", QUANTITY), ("gt0041", CODED)],
+            vec![
+                assert(bin(OperatorKind::IsA, var("gt0041"), local("gt0052"))),
+                assert(bin(
+                    OperatorKind::GreaterThan,
+                    var("gt0040"),
+                    quantity(0.0, "mg/dL"),
+                )),
+                assert(call(FunctionKind::Max, vec![var("gt0040")])),
+            ],
+        );
     let program = program(&gdl).await;
     let plan = program.bindings["gt0003"].read.clone().unwrap();
     assert!(
@@ -626,4 +632,45 @@ async fn a_pre_condition_reads_inputs_only() {
                         variable: "gt0020".to_owned()
                     })
     );
+}
+
+#[tokio::test]
+async fn an_is_a_whose_gt_code_no_term_binding_binds_is_refused() {
+    let gdl = base().define("gt0052").rule(
+        "gt0100",
+        1,
+        Some(vec![bin(OperatorKind::IsA, var("gt0011"), local("gt0052"))]),
+        vec![],
+    );
+    assert!(
+        refused(&gdl)
+            .await
+            .iter()
+            .any(|d| d.path == "/ontology/term_bindings"
+                && d.fault
+                    == Fault::IsAWithoutBinding {
+                        code: "gt0052".to_owned()
+                    })
+    );
+}
+
+#[tokio::test]
+async fn a_template_mention_with_an_unknown_or_foreign_attribute_is_refused() {
+    let unknown = base().template("gt2022", "{\"unit\": \"{$gt0010.units}\"}");
+    assert!(
+        refused(&unknown)
+            .await
+            .iter()
+            .any(|d| d.path == "/definition/templates/gt2022/object"
+                && matches!(&d.fault, Fault::Attribute { attribute, .. } if attribute == "units"))
+    );
+    let foreign = base().template("gt2022", "{\"code\": \"{$gt0010.code}\"}");
+    assert!(
+        refused(&foreign)
+            .await
+            .iter()
+            .any(|d| matches!(&d.fault, Fault::Attribute { attribute, .. } if attribute == "code"))
+    );
+    let fine = base().template("gt2022", "{\"unit\": \"{$gt0010.unit}\"}");
+    assert!(compiled(&fine).await.is_ok());
 }

@@ -613,3 +613,32 @@ impl Gdl {
         self
     }
 }
+
+/// Compiles `gdl` against the invented OPT with `mapping`, classifying its
+/// term bindings through `port`.
+pub(crate) async fn compile_mapped(
+    gdl: &Gdl,
+    mapping: &SystemMapping,
+    port: &FixtureTerminology,
+) -> Result<
+    Program,
+    ferrotask_engine::gdl2::compile::CompileError<
+        NoTemplate,
+        ferrotask_testkit::terminology::FixtureError,
+    >,
+> {
+    let bytes = canonical(gdl);
+    compile(
+        Source {
+            canonical: &bytes,
+            guideline: &gdl.guideline,
+        },
+        Context {
+            definitions: &Definitions::default(),
+            terminology: port,
+            mapping,
+            translate: false,
+        },
+    )
+    .await
+}

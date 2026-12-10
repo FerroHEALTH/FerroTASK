@@ -158,6 +158,21 @@ where
     let bound = bindings::bind(definition, &templates, &mut diagnostics);
     let compiled = rules::compile_rules(guideline, &bound, &defined, &mut diagnostics);
     let term_bindings = term_bindings(guideline);
+    let bound_codes: BTreeSet<&str> = guideline
+        .ontology
+        .term_bindings
+        .iter()
+        .flatten()
+        .flat_map(|(_, binding)| binding.bindings.iter().flatten().map(|(gt, _)| gt.as_str()))
+        .collect();
+    for code in &compiled.reached {
+        if !bound_codes.contains(code.as_str()) {
+            diagnostics.push(Diagnostic {
+                path: "/ontology/term_bindings".to_owned(),
+                fault: Fault::IsAWithoutBinding { code: code.clone() },
+            });
+        }
+    }
     let terminology = match crate::terminology::compile::compile(
         &term_bindings,
         &compiled.reached,

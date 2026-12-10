@@ -184,6 +184,13 @@ pub enum Fault {
     /// An output template's object is no JSON object (FerroTASK #335).
     #[error("the template object is no JSON object")]
     TemplateObject,
+    /// An `is_a` reaches a gt-code the term bindings bind under no
+    /// terminology, so it could only ever read unknown (section 5.4).
+    #[error("is_a reaches {code}, which no term binding binds")]
+    IsAWithoutBinding {
+        /// The gt-code.
+        code: String,
+    },
     /// A data-binding predicate of a form the engine does not read.
     #[error("the predicate is no comparison, is_a, max or min over the binding")]
     Predicate,
