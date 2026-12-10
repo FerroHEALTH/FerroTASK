@@ -21,8 +21,9 @@ use ferrotask_engine::cdr::CdrPort;
 use ferrotask_store::deployment::{
     DeploymentError, DeploymentId, NewVersion, Unready, Written, lock, readiness, write,
 };
-use ferrotask_store::journal::JournalSigner;
 use ferrotask_store::store::Store;
+
+use crate::journal::Lane;
 use serde_json::value::RawValue;
 
 /// One thing a deployment does against the CDR before the artefact serves,
@@ -76,11 +77,11 @@ pub enum DeployError<E: std::error::Error + 'static> {
     Store(#[from] DeploymentError),
 }
 
-/// Deploys approved artefacts: the store, the journal key the application
-/// role signs with, and the steps every deployment runs.
+/// Deploys approved artefacts: the store, the journal lane the application
+/// role signs and publishes through, and the steps every deployment runs.
 pub struct Deployer<C: CdrPort> {
     store: Store,
-    signer: Arc<dyn JournalSigner>,
+    lane: Arc<Lane>,
     steps: Vec<Box<dyn Step<C>>>,
 }
 
@@ -100,15 +101,11 @@ impl<C: CdrPort> std::fmt::Debug for Deployer<C> {
 }
 
 impl<C: CdrPort + Sync> Deployer<C> {
-    /// Returns the deployer over `store`, signing with `signer`, running
+    /// Returns the deployer over `store`, journalling through `lane`, running
     /// `steps` in order.
     #[must_use]
-    pub fn new(store: Store, signer: Arc<dyn JournalSigner>, steps: Vec<Box<dyn Step<C>>>) -> Self {
-        Self {
-            store,
-            signer,
-            steps,
-        }
+    pub fn new(store: Store, lane: Arc<Lane>, steps: Vec<Box<dyn Step<C>>>) -> Self {
+        Self { store, lane, steps }
     }
 
     /// Makes `request`: checks readiness, runs every step against `cdr`,
@@ -159,10 +156,12 @@ impl<C: CdrPort + Sync> Deployer<C> {
                 settings: request.settings,
                 set_by: request.set_by,
             },
-            self.signer.as_ref(),
+            self.lane.signer(),
+            self.lane.view(),
         )
         .await?;
         tx.commit().await.map_err(DeploymentError::Store)?;
+        self.lane.committed();
         Ok(written)
     }
 }

@@ -17,7 +17,7 @@ use serde_json::value::RawValue;
 use sqlx::{PgConnection, Postgres, Transaction};
 
 use crate::artefact::{ArtefactError, Use, admit};
-use crate::journal::{JournalError, JournalSigner, append};
+use crate::journal::{JournalError, JournalSigner, SinkView, append};
 
 /// The id of a deployment, a UUID the store makes for its first version.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -204,7 +204,7 @@ pub async fn lock(tx: &mut Transaction<'_, Postgres>) -> Result<(), DeploymentEr
 }
 
 /// Writes `new` as the next version of its deployment, with its journal
-/// entry signed by `signer`, in `tx`.
+/// entry signed by `signer` under the sink as `view` last saw it, in `tx`.
 ///
 /// # Errors
 ///
@@ -216,6 +216,7 @@ pub async fn write(
     tx: &mut Transaction<'_, Postgres>,
     new: &NewVersion<'_>,
     signer: &dyn JournalSigner,
+    view: SinkView,
 ) -> Result<Written, DeploymentError> {
     let (deployment, version) = match new.deployment {
         None => {
@@ -247,12 +248,7 @@ pub async fn write(
         set_by: new.set_by,
     })
     .map_err(DeploymentError::Frame)?;
-    let journal_seq = append(tx, signer, &entry).await?;
-    let entry_hash: Vec<u8> =
-        sqlx::query_scalar("SELECT entry_hash FROM journal_outbox WHERE seq = $1")
-            .bind(journal_seq)
-            .fetch_one(&mut **tx)
-            .await?;
+    let appended = append(tx, signer, &entry, view).await?;
     sqlx::query(
         "INSERT INTO deployment (deployment_id, version, artefact_hash, settings, set_by, \
          journal_entry) VALUES ($1::uuid, $2, $3, $4::jsonb, $5, $6)",
@@ -262,13 +258,13 @@ pub async fn write(
     .bind(new.artefact_hash.as_slice())
     .bind(new.settings.get())
     .bind(new.set_by)
-    .bind(entry_hash)
+    .bind(appended.entry_hash.as_slice())
     .execute(&mut **tx)
     .await?;
     Ok(Written {
         deployment,
         version,
-        journal_seq,
+        journal_seq: appended.seq,
     })
 }
 

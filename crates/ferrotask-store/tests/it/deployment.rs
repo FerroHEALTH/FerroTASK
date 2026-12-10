@@ -7,6 +7,7 @@
 use ferrotask_store::deployment::{
     DeploymentError, DeploymentId, NewVersion, Unready, Written, current, lock, readiness, write,
 };
+use ferrotask_store::journal::SinkView;
 use ferrotask_store::store::Store;
 use serde_json::value::RawValue;
 
@@ -127,6 +128,10 @@ async fn version(
             set_by: "deployer",
         },
         signer().as_ref(),
+        SinkView {
+            highest: None,
+            writable: true,
+        },
     )
     .await?;
     if commit {

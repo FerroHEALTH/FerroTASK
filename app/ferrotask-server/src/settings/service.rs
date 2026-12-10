@@ -17,13 +17,13 @@
 
 use std::sync::Arc;
 
-use ferrotask_store::journal::JournalSigner;
 use ferrotask_store::settings::{
     NewRow, Row, SettingsError, State, current_in, insert, lock, proposal_in,
 };
 use ferrotask_store::store::Store;
 use serde_json::value::RawValue;
 
+use crate::journal::Lane;
 use crate::settings::rights::{Class, Person, classify};
 use crate::settings::validate::{Context, FieldError, Invalid, parse, typed};
 use crate::settings::{Group, GroupValue, Refused, SCHEMA_VERSION, judge};
@@ -107,13 +107,16 @@ pub enum Refusal {
     /// identity changed (`503`).
     #[error("the store is in safe mode; no settings change is taken")]
     SafeMode,
+    /// The sink cannot be written, so no settings change is taken (`503`).
+    #[error("the journal sink cannot be written; no settings change is taken")]
+    SinkUnavailable,
 }
 
 /// The settings service of one replica.
 #[derive(Clone)]
 pub struct SettingsService {
     store: Store,
-    signer: Arc<dyn JournalSigner>,
+    lane: Arc<Lane>,
     administrator_claim: String,
     cdr_binds_system_caller: bool,
 }
@@ -141,7 +144,7 @@ struct Entry<'a> {
 }
 
 impl SettingsService {
-    /// Creates the service over `store`, signing with `signer`.
+    /// Creates the service over `store`, journalling through `lane`.
     ///
     /// `administrator_claim` is the bootstrap claim no runtime role may
     /// share, and `cdr_binds_system_caller` the CDR's declaration of
@@ -149,21 +152,22 @@ impl SettingsService {
     #[must_use]
     pub fn new(
         store: Store,
-        signer: Arc<dyn JournalSigner>,
+        lane: Arc<Lane>,
         administrator_claim: impl Into<String>,
         cdr_binds_system_caller: bool,
     ) -> Self {
         Self {
             store,
-            signer,
+            lane,
             administrator_claim: administrator_claim.into(),
             cdr_binds_system_caller,
         }
     }
 
     async fn refused(&self, error: SettingsError) -> Refusal {
-        match judge(&self.store, self.signer.as_ref(), error).await {
+        match judge(&self.lane, error).await {
             Refused::SafeMode => Refusal::SafeMode,
+            Refused::SinkUnavailable => Refusal::SinkUnavailable,
             Refused::Other(error) => Refusal::Store(error),
         }
     }
@@ -244,10 +248,11 @@ impl SettingsService {
                 refuser: None,
             },
             &RawValue::from_string(serde_json::to_string(&entry)?)?,
-            self.signer.as_ref(),
+            self.lane.signer(),
+            self.lane.view(),
         )
         .await;
-        let (id, _seq) = match inserted {
+        let (id, _appended) = match inserted {
             Ok(written) => written,
             Err(error) => {
                 drop(tx);
@@ -255,6 +260,7 @@ impl SettingsService {
             }
         };
         tx.commit().await.map_err(SettingsError::from)?;
+        self.lane.committed();
         Ok(if at_once {
             Committed::Approved { version: id }
         } else {
@@ -372,10 +378,11 @@ impl SettingsService {
                 refuser,
             },
             &RawValue::from_string(serde_json::to_string(&entry)?)?,
-            self.signer.as_ref(),
+            self.lane.signer(),
+            self.lane.view(),
         )
         .await;
-        let (id, _seq) = match inserted {
+        let (id, _appended) = match inserted {
             Ok(written) => written,
             Err(error) => {
                 drop(tx);
@@ -383,6 +390,7 @@ impl SettingsService {
             }
         };
         tx.commit().await.map_err(SettingsError::from)?;
+        self.lane.committed();
         Ok(match state {
             State::Approved => Committed::Approved { version: id },
             State::Refused => Committed::Refused,

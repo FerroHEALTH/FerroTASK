@@ -23,7 +23,7 @@ use sqlx::AssertSqlSafe;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::settings_e2e::{Stores, admitted, journal, stores};
+use crate::settings_e2e::{Stores, admitted, stores};
 
 const ARTEFACT: [u8; 32] = [0xaa; 32];
 const TEMPLATE: [u8; 32] = [0xbb; 32];
@@ -112,7 +112,7 @@ async fn an_unapproved_artefact_is_refused_before_any_step() {
     let ran = Arc::new(Mutex::new(Vec::new()));
     let deployer: Deployer<FixtureCdr> = Deployer::new(
         stores.application.clone(),
-        journal(),
+        stores.lane(&stores.application),
         vec![Box::new(FetchTemplate {
             ran: Arc::clone(&ran),
             name: "fetch",
@@ -148,7 +148,11 @@ async fn every_step_runs_in_order_before_the_version_is_written() {
             name: "second",
         }),
     ];
-    let deployer = Deployer::new(stores.application.clone(), journal(), steps);
+    let deployer = Deployer::new(
+        stores.application.clone(),
+        stores.lane(&stores.application),
+        steps,
+    );
     let cdr = FixtureCdr::default().with_template(
         TemplateId::Adl14("t1".to_owned()),
         ferrotask_engine::cdr::Template::Adl14("<template/>".to_owned()),
@@ -189,7 +193,7 @@ async fn a_failing_step_leaves_no_deployment_and_names_its_status_and_request_id
     let ran = Arc::new(Mutex::new(Vec::new()));
     let deployer: Deployer<ItsRestCdr> = Deployer::new(
         stores.application.clone(),
-        journal(),
+        stores.lane(&stores.application),
         vec![Box::new(FetchTemplate {
             ran: Arc::clone(&ran),
             name: "fetch",
@@ -232,7 +236,7 @@ async fn a_failing_step_leaves_no_deployment_and_names_its_status_and_request_id
     let failing = FixtureCdr::default().failing();
     let fixture_deployer: Deployer<FixtureCdr> = Deployer::new(
         stores.application.clone(),
-        journal(),
+        stores.lane(&stores.application),
         vec![Box::new(FetchTemplate { ran, name: "fetch" })],
     );
     assert!(

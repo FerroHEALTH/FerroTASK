@@ -19,7 +19,7 @@
 use serde_json::value::RawValue;
 use sqlx::{PgConnection, Postgres, Transaction};
 
-use crate::journal::{JournalError, JournalSigner, append};
+use crate::journal::{EntryType, JournalError, JournalSigner, SinkView, append};
 
 /// The first key of the two-key advisory lock on one artefact; the second
 /// is a hash of the artefact's content hash.
@@ -182,9 +182,11 @@ struct RetiredEntry<'a> {
     risk_reference: &'a str,
 }
 
-/// Retires an approved artefact inside `tx`: appends its `retired` approval
-/// row, covering the classes and OPT hashes of the approval it ends, with
-/// its signed journal entry, and returns the entry's sequence.
+/// Retires an approved artefact inside `tx` and returns the entry's sequence.
+///
+/// It appends the `retired` approval row, covering the classes and OPT
+/// hashes of the approval it ends, with its signed journal entry checked
+/// against `view`.
 ///
 /// # Errors
 ///
@@ -195,6 +197,7 @@ struct RetiredEntry<'a> {
 pub async fn retire(
     tx: &mut Transaction<'_, Postgres>,
     signer: &dyn JournalSigner,
+    view: SinkView,
     retirement: &Retirement<'_>,
 ) -> Result<i64, ArtefactError> {
     lock(tx, retirement.artefact, true).await?;
@@ -204,7 +207,7 @@ pub async fn retire(
         ApprovalState::Retired => return Err(ArtefactError::Retired),
     }
     let entry = serde_json::to_string(&RetiredEntry {
-        kind: "artefact_retired",
+        kind: EntryType::Retirement.name(),
         artefact: hex::encode(retirement.artefact),
         retirer: retirement.retirer,
         role: retirement.role,
@@ -213,12 +216,11 @@ pub async fn retire(
     })
     .and_then(RawValue::from_string)
     .map_err(ArtefactError::Entry)?;
-    let seq = append(tx, signer, &entry).await?;
+    let appended = append(tx, signer, &entry, view).await?;
     sqlx::query(
         "INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, \
          risk_reference, action_classes, template_hashes, journal_entry) \
-         SELECT artefact_hash, 'retired', $2, $3, $4, $5, action_classes, template_hashes, \
-         (SELECT entry_hash FROM journal_outbox WHERE seq = $6) \
+         SELECT artefact_hash, 'retired', $2, $3, $4, $5, action_classes, template_hashes, $6 \
          FROM approval WHERE artefact_hash = $1 ORDER BY approval_id DESC LIMIT 1",
     )
     .bind(retirement.artefact.as_slice())
@@ -226,10 +228,10 @@ pub async fn retire(
     .bind(retirement.role)
     .bind(retirement.reason)
     .bind(retirement.risk_reference)
-    .bind(seq)
+    .bind(appended.entry_hash.as_slice())
     .execute(&mut **tx)
     .await?;
-    Ok(seq)
+    Ok(appended.seq)
 }
 
 /// An A2b grant as the store holds it.

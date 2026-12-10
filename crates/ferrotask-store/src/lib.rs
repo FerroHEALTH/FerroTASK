@@ -18,9 +18,11 @@
 //! retires it and finds the A2b grant that may act on it, and [`instance`]
 //! materialises a plan instance and moves a patient to a new artefact
 //! version. [`deployment`] reads whether an artefact may be deployed and
-//! writes each deployment version. [`journal`] writes a control-plane change's signed outbox entry in the
-//! change's own transaction, [`settings`] keeps the runtime settings rows,
-//! and [`sink`] is the append-only published-head sink outside the database.
+//! writes each deployment version. [`retention`] purges the history rows past the periods of the
+//! `retention` runtime setting. [`journal`] writes a control-plane change's
+//! signed outbox entry in the change's own transaction, [`settings`] keeps
+//! the runtime settings rows, and [`sink`] is the append-only published-head
+//! sink outside the database.
 //!
 //! No specification governs the store: our own design.
 
@@ -30,6 +32,7 @@ pub mod deployment;
 pub mod history;
 pub mod instance;
 pub mod journal;
+pub mod retention;
 pub mod settings;
 pub mod sink;
 pub mod store;
