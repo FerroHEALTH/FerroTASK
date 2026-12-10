@@ -302,10 +302,23 @@ where
     else {
         return Ok(None);
     };
-    let firing = effect(&mut tx, &timer).await.map_err(FireError::Effect)?;
-    mark_fired(&mut tx, &timer, &firing)
-        .await
-        .map_err(FireError::Timer)?;
+    let marked = match effect(&mut tx, &timer).await {
+        Ok(firing) => mark_fired(&mut tx, &timer, &firing)
+            .await
+            .map_err(FireError::Timer),
+        Err(error) => Err(FireError::Effect(error)),
+    };
+    if let Err(error) = marked {
+        // A dropped transaction rolls back only when its connection is next
+        // used, so the claim is rolled back here to free the timer at once.
+        if let Err(rollback) = tx.rollback().await {
+            tracing::warn!(
+                error = %rollback,
+                "a failed firing's rollback failed; the server ends the session and its locks"
+            );
+        }
+        return Err(error);
+    }
     tx.commit()
         .await
         .map_err(|error| FireError::Timer(TimerError::Store(error)))?;
