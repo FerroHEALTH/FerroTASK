@@ -2,17 +2,15 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! `migrate` under the schema owner and `serve` as the application role,
-//! against PostgreSQL 19 over TLS 1.3. Each case says it skipped and
+//! against PostgreSQL 19 (or 18) over TLS 1.3. Each case says it skipped and
 //! returns at once without `FERROTASK_E2E=1`.
 
 use std::time::Duration;
 
-use ferrohealth_openpgp_pq::encoding::{Encoding, encode};
-use ferrohealth_openpgp_pq::key::Key;
 use ferrotask_testkit::containers::{E2E_GATE, E2E_GATE_VALUE, e2e_enabled, postgres};
 use sqlx::AssertSqlSafe;
 
-use crate::support::{file, free_address, job, serve, terminate};
+use crate::support::{Journal, file, free_address, job, serve, terminate};
 
 #[tokio::test]
 async fn serve_is_ready_once_the_owner_has_migrated() {
@@ -32,18 +30,15 @@ async fn serve_is_ready_once_the_owner_has_migrated() {
         .map(|(a, b)| (a.to_owned(), b.to_owned()))
         .unwrap();
     let application = format!("postgres://task_app:task_app@{rest}&sslrootcert={root}");
-    let key =
-        Key::generate(&["FerroTASK application journal <journal@ferrotask.invalid>"]).unwrap();
-    let key_file = file(
-        &String::from_utf8(encode(&[key.signed().clone()], Encoding::Armored).unwrap()).unwrap(),
-    );
+    let journal = Journal::new();
     let address = free_address();
     let config = file(&format!(
         "profile = \"development\"\n\
          [server]\nlisten = \"{address}\"\nshutdown_timeout = \"5s\"\n\
          [store]\nurl = \"{application}\"\nowner_url = \"{owner}\"\n\
-         [keys]\njournal_file = \"{}\"\n",
-        key_file.path().display()
+         [keys]\n{}{}",
+        journal.key_line(),
+        journal.sink_table()
     ));
     let server = serve(config.path(), address);
     let output = job(config.path(), &["healthcheck"]);
@@ -51,6 +46,15 @@ async fn serve_is_ready_once_the_owner_has_migrated() {
 
     let output = job(config.path(), &["migrate"]);
     assert!(output.status.success(), "{output:?}");
+    let published = std::fs::read_dir(journal.sink())
+        .unwrap()
+        .map(|segment| std::fs::read_to_string(segment.unwrap().path()).unwrap())
+        .collect::<String>();
+    assert_eq!(
+        1,
+        published.matches("\"kind\":\"journal\"").count(),
+        "migrate published its seed entry before it exited, with no server running: {published}"
+    );
     let options = ferrotask_store::transport::StoreOptions::from_url(
         "store.owner_url",
         &ferrohealth_secret::secret_url::SecretUrl::new(owner),

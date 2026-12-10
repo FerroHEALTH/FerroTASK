@@ -22,10 +22,11 @@ FerroTASK is in its design phase. The repository holds the licence, the
 brand, the tracker, this working discipline, the CI tier that needs no
 Rust, the vendored specification texts and example corpora, and the Cargo
 workspace with the family lint set, a `ferrotask-engine` that holds its
-clock and terminology ports, the execution store's schema in
+clock, terminology and CDR ports, the CDR port's ITS-REST adapter in
+`ferrotask-cdr`, the execution store's schema in
 `ferrotask-store`, the `ferrotask` binary's shape in `ferrotask-server` with
 the terminology adapter, and the `ferrotask-testkit` with its container
-gate, clock sidecars and fixture terminology adapter. The engine compiles
+gate, clock sidecars and fixture terminology and CDR adapters. The engine compiles
 and evaluates a GDL2 guideline; no API serves an evaluation yet.
 
 - **`docs/architecture.md` is the design of record. Read it first.** It is
@@ -79,12 +80,12 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   hash, resolving each binding path against its OPT through the definition
   port, and evaluates it for one subject at one instant through a data
   port, returning its outputs, renderings and decision record, and runs a
-  guideline set in the order of its output-to-input edges, and the
+  guideline set in the order of its output-to-input edges, the
   terminology port (`terminology`): the versioned mapping from openEHR
   terminology ids to FHIR systems with the shipped defaults, the load-time
   classification of every reached binding with the value set check, and
   the `is_a` answers with unknown for another terminology or an unmapped
-  id and a typed failure for a failed call, and the automation policy
+  id and a typed failure for a failed call, the automation policy
   (`automation`) that classifies an artefact at load by each output's
   declared action class, RM class and trigger, refuses what the never-list
   forbids, records the approver's confirmed classes, enables an A2b grant
@@ -92,10 +93,25 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   the switch, the CDR's declaration and the presence of every bound input,
   re-checks every entry at the commit point and every call at dispatch, and
   holds the proposal a person confirms (its `boundary` test holds the core
-  to no runtime, database or HTTP crate),
+  to no runtime, database or HTTP crate), and the CDR port (`cdr`): resolve
+  a subject to its EHR id, run an AQL query ad hoc or stored, read a
+  composition at a version, fetch an OPT and commit a contribution, with
+  the `404` for the EHR answered as absent and no subject identifier or
+  value in a `Debug` rendering, `crates/ferrotask-cdr`,
   `crates/ferrotask-gdl2`, `crates/ferrotask-store`, `app/ferrotask-server`
   and `tools/ferrotask-testkit`. Every other crate of section 15 joins through
   its own issue.
+- `crates/ferrotask-cdr`: the CDR port's ITS-REST 1.1.0 adapter over the
+  generated `openehr-its` `rest-client`, never published. `adapter` reads
+  the base URL from a `Location` on every call (the server's
+  `cdr::location` over the `cdr` runtime setting), sends a fresh
+  `X-Request-Id`, renews a credential the CDR refuses with `401` once, and
+  speaks TLS 1.3 over the family provider (`client_tls`); `credentials` is
+  the service identity's client credentials token through
+  `ferrohealth-smart`; `error` is the typed failure with the operation, the
+  status, the refusal class and the request id, which keeps no error body,
+  URL or engine message. Its suite is `wiremock` contract tests per
+  operation.
 - `app/ferrotask-server`: the one binary, `ferrotask`, a thin `main.rs`
   over the library's run path on the FerroSYS crates: `ferrohealth-config`
   reads the tree (file, `FERROTASK__` environment, `--set`, `_file`
@@ -107,7 +123,10 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `healthcheck` subcommands. `migrate` applies the store's migrations under
   the schema owner's credential (`store.owner_url_file`); `serve` connects
   as the application role only and reports the store not ready until every
-  migration of its build is applied. The bootstrap file holds only what a
+  migration of its build is applied. `retention run` connects as the
+  retention role (`store.retention_url_file`), reads the `retention`
+  setting at each run and purges the anchored history past it
+  (`retention`). The bootstrap file holds only what a
   process needs before it reaches its store (section 25.11): `[keys]` (the
   digest keys and `current_digest`, the application journal key
   `journal_file`, which `ferrotask keys journal-key` makes) and `[auth]
@@ -120,8 +139,20 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `settings` and `value_snapshots` readiness indicators and the
   `/health/info` facts read it), the seed and schema migrations
   `migrate` runs, and the settings document of an offline check.
+  `journal` is each process's journal lane: its journal key, the sink of
+  `[journal.sink]`, and the publisher pass with the check and the safe mode
+  entry around it, which `serve` runs after each commit and on every
+  publish interval and `migrate` and `journal resolve-fork` run before they
+  exit; `serve` and `migrate` refuse to start without a journal key and a
+  sink.
   `terminology` is the terminology port's adapter over FerroBRIDGE's
-  `ferrobridge-term`. `usage_report` is the FerroPULSE installation report
+  `ferrobridge-term`. `artefact` is `ferrotask artefact check`: a GDL2
+  guideline read through `ferrotask-gdl2` and compiled with no CDR against
+  the OPT files `--template` names, under a `--settings` document or the
+  store's settings, printing the load report and exiting 1 on a refusal.
+  `cdr` reads the CDR's base URL from the `cdr` runtime setting, and the
+  `cdr` readiness indicator is degraded while none is set.
+  `usage_report` is the FerroPULSE installation report
   through `ferrohealth-usage-report` (`Product::Task`), behind the
   `[usage_report]` bootstrap switch: its closed `status` (the profile and
   the store's and the settings' readiness) and its request groups by route
@@ -141,7 +172,7 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   vendored guideline as published and pins each refusal with the `errata`
   issue of its defect.
 - `crates/ferrotask-store`: the execution store of `docs/architecture.md`
-  section 8 on PostgreSQL 19, never published. `transport` accepts only a
+  section 8 on PostgreSQL 18 or 19, never published. `transport` accepts only a
   `sslmode=verify-full` URL, judged by `ferrohealth-config`'s strict
   transport rule, and refuses a session the server does not
   report as TLS 1.3; `store` opens a role's pool and applies the
@@ -161,14 +192,29 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   under the instance's append lock and verifies a chain from its origin or
   its newest anchor, the TP event records as canonical JSON through
   `openehr-proc`; `transition` applies a task transition, its version
-  compare and its history record in one transaction. `journal` writes a control-plane
+  compare and its history record in one transaction; `retention` purges the
+  history rows `history_expired` finds past the `retention` setting.
+  `journal` writes a control-plane
   change's signed outbox entry and moves `journal_head` in the change's own
-  transaction under the sequence lock; `settings` reads and appends the
-  settings rows and notifies on commit. Its suite runs against the
-  testkit's PostgreSQL behind `FERROTASK_E2E=1`.
+  transaction under the sequence lock, holding each entry type to its
+  role's key and refusing all but a halt while the sink cannot be written;
+  `journal::publish` appends the rows to the sink in sequence order and
+  stops at a fork, `journal::check` tells a restore from a consistent
+  store, `journal::fork` is the signer's `resolve-fork`, `journal::replay`
+  applies a safe mode's replay window with its refusals, and
+  `journal::segment` writes the segment anchor and state checkpoint and
+  verifies the chain from the oldest remaining segment; `settings` reads
+  and appends the settings rows and notifies on commit; `artefact` admits a
+  new instance or evaluation only of an approved artefact, retires one with
+  its signed journal entry and finds the A2b grant that may act, none once
+  retired; `instance` materialises a plan instance, which keeps its
+  artefact for life, and moves a patient to a newer version by
+  terminate-and-restart. Its suite runs against the testkit's PostgreSQL
+  behind `FERROTASK_E2E=1`.
 - `tools/ferrotask-testkit`: the test support, a path-only dev-dependency
   no shipped crate links (its `boundary` test holds that). `containers`
-  starts PostgreSQL 19 and the reference CDR behind `FERROTASK_E2E=1`,
+  starts PostgreSQL 19 (18 under `FERROTASK_E2E_POSTGRES=18`) and the
+  reference CDR behind `FERROTASK_E2E=1`,
   every image pinned by digest in `docs/VERSIONS.md` (the `pins` test) and
   every database reached over TLS 1.3 with the server verified under a
   certificate authority made per run (`tls`) and offering X25519MLKEM768
@@ -177,7 +223,9 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   instant and IANA zone the case runs at, with a fixed default and never
   the wall clock. `terminology` is the fixture terminology adapter, the
   engine's terminology port over tables a test states, logging every call,
-  so an evaluation test needs no server. The fixture CDR adapter and the
+  so an evaluation test needs no server. `cdr` is the fixture CDR adapter,
+  the CDR port answered from a directory of synthetic files (`cdr.toml`,
+  compositions, templates and result sets) with every call logged. The
   corpus runners join it with their issues.
 - `tools/ferrotask-bench`: the store benchmarks, never shipped.
   `ferrotask-bench history` times the store's own `history::append` at 1,

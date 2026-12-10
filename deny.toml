@@ -83,6 +83,11 @@ exceptions = [
   { allow = ["BUSL-1.1"], crate = "ferrotask-store" },
   # FerroSYS's secret types, which the store's connection URLs use.
   { allow = ["BUSL-1.1"], crate = "ferrohealth-secret" },
+  # The CDR adapter, never published (docs/architecture.md section 15).
+  { allow = ["BUSL-1.1"], crate = "ferrotask-cdr" },
+  # FerroSMART's client credentials token for the CDR's service identity
+  # (docs/architecture.md section 9.5).
+  { allow = ["BUSL-1.1"], crate = "ferrohealth-smart" },
   # The server, never published (docs/architecture.md section 15).
   { allow = ["BUSL-1.1"], crate = "ferrotask-server" },
   # FerroSYS's configuration loader, server stack, telemetry and health
@@ -105,7 +110,8 @@ exceptions = [
   { allow = ["BUSL-1.1"], crate = "ferrotask-testkit" },
   # The store benchmarks, never shipped (#430).
   { allow = ["BUSL-1.1"], crate = "ferrotask-bench" },
-  # openehr-term arrives under openehr-rm. Its code is Apache-2.0; the
+  # openehr-term arrives under openehr-rm, and the CDR adapter takes its
+  # audit codes. Its code is Apache-2.0; the
   # CC-BY-SA-3.0 half covers only the openEHR terminology XML it carries
   # verbatim from openEHR/specifications-TERM, which no FerroTASK file
   # derives from.

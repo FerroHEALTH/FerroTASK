@@ -55,7 +55,7 @@ Dependabot proposes its bumps.
 
 | Item | Pin | Repeated in |
 |---|---|---|
-| Product version | `0.0.0` | root `Cargo.toml` `[workspace.package]` `version`, which `app/ferrotask-server` inherits, and the `ghcr.io/ferrohealth/ferrotask` tag default in `compose.yaml`; `scripts/release/plan.sh` holds the three to the tag |
+| Product version | `0.0.1` | root `Cargo.toml` `[workspace.package]` `version`, which `app/ferrotask-server` inherits, and the `ghcr.io/ferrohealth/ferrotask` tag default in `compose.yaml`; `scripts/release/plan.sh` holds the three to the tag |
 | Trivy | `0.77.0` | `.github/workflows/release.yml`, `.github/workflows/scan-and-tag.yml`, `.github/workflows/image-scan.yml`, `scripts/release/install-trivy.sh` |
 | syft | `1.57.2` | `.github/workflows/release-build.yml`, `.github/workflows/release-image.yml`, `.github/workflows/release-dry-run.yml` |
 | cargo-auditable | `0.7.8` | `.github/workflows/release-build.yml`, `.github/workflows/release-dry-run.yml` |
@@ -71,7 +71,9 @@ because a tag can be re-pointed and a digest cannot; the digest is what the
 container runtime resolves. The one place each pin is written in code is the
 matching constant in `tools/ferrotask-testkit/src/containers.rs`, and the
 testkit's `pins` test compares the two. PostgreSQL is the 19 line the
-family runs (`docs/architecture.md` section 3), and the reference CDR is
+family runs by default (`docs/architecture.md` section 3), and CI's `e2e`
+job runs the container suites once more on the 18 line, the oldest the
+store runs on, through `FERROTASK_E2E_POSTGRES=18`. The reference CDR is
 FerroEHR's 6.0.0 line, the first that runs on PostgreSQL 19 and verifies its
 database's certificate. The object store is the Versity S3
 gateway, which keeps S3 object lock in compliance mode over a POSIX
@@ -80,6 +82,7 @@ directory, for the published-head sink's suite.
 | Item | Pin | Repeated in |
 |---|---|---|
 | PostgreSQL test image | `postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e` | `tools/ferrotask-testkit/src/containers.rs` |
+| PostgreSQL 18 test image | `postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328` | `tools/ferrotask-testkit/src/containers.rs` |
 | Reference CDR image | `ghcr.io/ferrohealth/ferroehr:6.0.0-rc7@sha256:f4933808c82d76dd6a5d2d7a1c52059735a3ba4f24511704ba734175f892186f` | `tools/ferrotask-testkit/src/containers.rs` |
 | Reference CDR database image | `ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc7@sha256:a95646fdb4f9f39e12617918793be71fb98dfe43ae1105402a99e6700c6458cd` | `tools/ferrotask-testkit/src/containers.rs` |
 | Object store test image | `versity/versitygw:v1.11.0@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5` | `tools/ferrotask-testkit/src/containers.rs` |
@@ -125,7 +128,7 @@ value of a Pin cell against each file the row's "Repeated in" cell names.
 | HL7 CDS Hooks | `2.0.1` (STU 2 Release 2), <https://cds-hooks.hl7.org/2.0.1/> | the decision-time integration an EPD speaks | `docs/architecture.md` |
 | HL7 FHIR terminology | `R4`, the terminology module | the version every terminology query of section 5.4 speaks, through `ferrobridge-term` | `docs/architecture.md` |
 | SMART App Launch | `2.x`, through `ferrohealth-smart` | the family's resource-server crate | `docs/architecture.md` |
-| PostgreSQL | `19` | the family's database line | `docs/architecture.md` |
+| PostgreSQL | `18` and `19` | the family's database lines: 19 the default, 18 the oldest the store runs on | `docs/architecture.md` |
 
 ## Family crates
 
@@ -145,7 +148,7 @@ crate of this table with another version. `ferrohealth-ui` and `ferrohealth-open
 | `openehr-sdt` | `0.8.1` | FerroEHR |
 | `openehr-adl` | `0.8.1` | FerroEHR |
 | `openehr-am` | `0.8.1` | FerroEHR |
-| `openehr-term` | `0.8.1` | FerroEHR |
+| `openehr-term` | `0.10.0` | FerroEHR |
 | `openehr-lang` | `0.10.0` | FerroEHR |
 | `openehr-proc` | `0.10.0` | FerroEHR |
 | `openehr-cds` | `0.10.0` | FerroEHR |
@@ -157,7 +160,7 @@ crate of this table with another version. `ferrohealth-ui` and `ferrohealth-open
 | `ferrohealth-usage-report` | `0.9.0` | FerroSYS |
 | `ferrohealth-perf` | `0.29.0` | FerroSYS |
 | `ferrohealth-openpgp-pq` | `=0.1.0` | FerroSYS |
-| `ferrohealth-smart` | `0.41.3` | FerroSMART |
+| `ferrohealth-smart` | `0.41.4` | FerroSMART |
 | `ferrohealth-session` | `0.39.0` | FerroSMART |
 | `ferrohealth-ui` | `=0.6.11` | FerroUI |
 | `ehds-logging` | `0.45.0` | FerroAUDIT |

@@ -20,12 +20,15 @@ use ferrohealth_server::serve::{ServeError as StackError, run, shutdown_signal};
 use ferrohealth_server::stack::{self, StackPolicy};
 use ferrohealth_telemetry::request_log::RequestLog;
 use ferrohealth_telemetry::telemetry::Telemetry;
+use ferrotask_store::journal::JournalSigner;
+use ferrotask_store::sink::Sink;
 use ferrotask_store::store::Store;
 use tokio::net::TcpListener;
 
 use crate::METER;
 use crate::config::Settings;
-use crate::indicator::{SettingsIndicator, SnapshotIndicator, StoreIndicator, facts};
+use crate::indicator::{CdrIndicator, SettingsIndicator, SnapshotIndicator, StoreIndicator, facts};
+use crate::journal::Lane;
 use crate::settings::snapshot::SettingsCache;
 use crate::usage_report::Reported;
 
@@ -48,6 +51,9 @@ pub enum ServeError {
 /// Serves `settings` until `SIGTERM` or `SIGINT`, then withdraws readiness
 /// and finishes the requests in flight within `server.shutdown_timeout`.
 ///
+/// Beside it the journal lane signs with `journal` and publishes to `sink`
+/// after each commit and on every publish interval (section 8.5).
+///
 /// The store's pool opens no session until readiness asks, so the server
 /// starts while its database is down and reports it not ready.
 ///
@@ -55,7 +61,12 @@ pub enum ServeError {
 ///
 /// Returns [`ServeError::Bind`] when the listener cannot be bound and
 /// [`ServeError::Serve`] when its TLS cannot be set up or serving fails.
-pub async fn serve(settings: Settings, telemetry: Arc<Telemetry>) -> Result<(), ServeError> {
+pub async fn serve(
+    settings: Settings,
+    journal: Arc<dyn JournalSigner>,
+    sink: Sink,
+    telemetry: Arc<Telemetry>,
+) -> Result<(), ServeError> {
     let Settings {
         profile,
         server,
@@ -69,10 +80,13 @@ pub async fn serve(settings: Settings, telemetry: Arc<Telemetry>) -> Result<(), 
     let store = Store::lazy(&store.application, store.pool_size);
     let cache = SettingsCache::new(store.clone());
     let follower = tokio::spawn(Arc::clone(&cache).follow(REFRESH_TICK));
+    let lane = Lane::new(store.clone(), sink, journal);
+    let publisher = tokio::spawn(Arc::clone(&lane).follow(Arc::clone(&cache)));
     let registry = Registry::default()
         .and(Arc::new(StoreIndicator::new(store.clone())))
         .and(Arc::new(SettingsIndicator::new(Arc::clone(&cache))))
-        .and(Arc::new(SnapshotIndicator::new(Arc::clone(&cache))));
+        .and(Arc::new(SnapshotIndicator::new(Arc::clone(&cache))))
+        .and(Arc::new(CdrIndicator::new(Arc::clone(&cache))));
     let lifecycle = Lifecycle::default();
     let meter = telemetry.meter(METER);
     let policy = StackPolicy {
@@ -118,6 +132,7 @@ pub async fn serve(settings: Settings, telemetry: Arc<Telemetry>) -> Result<(), 
         .map(|_drained| ())
         .map_err(ServeError::Serve);
     follower.abort();
+    publisher.abort();
     if let Some(report) = report {
         report.abort();
     }

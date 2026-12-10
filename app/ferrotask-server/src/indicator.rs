@@ -1,14 +1,15 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The readiness indicators of the store, the settings and the value
-//! snapshots, and the facts of the info document.
+//! The readiness indicators of the store, the settings, the value
+//! snapshots and the CDR's location, and the facts of the info document.
 //!
 //! The store is down while no session reaches PostgreSQL or the schema
 //! owner has not applied every migration of this build. The settings are
 //! down while the replica cannot serve them. The snapshot indicator is
 //! degraded while snapshots are on, so the health document says the store
-//! holds priority-category data.
+//! holds priority-category data. The CDR indicator is degraded while the
+//! `cdr` setting names no base URL, so nothing evaluates against a CDR.
 //!
 //! No specification governs health probes: our own design.
 
@@ -136,6 +137,56 @@ impl HealthIndicator for SnapshotIndicator {
                 Outcome::up()
             }
         })
+    }
+}
+
+/// The name the CDR indicator answers under in the readiness document.
+pub const CDR: &str = "cdr";
+
+/// What the health document says while no CDR base URL is set.
+pub const CDR_UNSET: &str =
+    "no CDR base URL is set in the cdr runtime setting; nothing evaluates against a CDR";
+
+/// Degraded while the `cdr` runtime setting names no base URL.
+///
+/// A fresh deployment names none; the indicator is up once one is set
+/// (`docs/architecture.md` sections 9.1 and 25.11). Degraded keeps the
+/// replica ready, since every other route still serves.
+#[derive(Debug, Clone)]
+pub struct CdrIndicator {
+    cache: Arc<SettingsCache>,
+}
+
+impl CdrIndicator {
+    /// Returns the indicator over `cache`.
+    #[must_use]
+    pub fn new(cache: Arc<SettingsCache>) -> Self {
+        Self { cache }
+    }
+}
+
+/// What the health document says while the settings, and so the CDR's
+/// location, cannot be served.
+pub const CDR_UNKNOWN: &str = "the CDR location is unknown while the settings cannot be served";
+
+/// Returns the CDR indicator's outcome for the current settings `snapshot`,
+/// `None` while they cannot be served.
+#[must_use]
+pub fn cdr_outcome(snapshot: Option<&crate::settings::snapshot::Snapshot>) -> Outcome {
+    match snapshot.map(crate::cdr::base_url) {
+        Some(Some(_)) => Outcome::up(),
+        Some(None) => Outcome::degraded(CDR_UNSET),
+        None => Outcome::degraded(CDR_UNKNOWN),
+    }
+}
+
+impl HealthIndicator for CdrIndicator {
+    fn name(&self) -> &'static str {
+        CDR
+    }
+
+    fn check(&self) -> Check<'_> {
+        Box::pin(async move { cdr_outcome(self.cache.current().ok().as_deref()) })
     }
 }
 

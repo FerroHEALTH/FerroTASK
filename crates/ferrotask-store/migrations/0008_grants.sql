@@ -24,19 +24,26 @@ GRANT SELECT, UPDATE ON journal_head, lookup_key TO ferrotask_application;
 GRANT UPDATE (ehr_index, lookup_key_id, ehr_index_algorithm) ON subject_key
   TO ferrotask_application;
 GRANT UPDATE (published_at) ON journal_outbox TO ferrotask_application;
+GRANT SELECT, INSERT ON journal_refused TO ferrotask_application;
 -- `serve` never holds the schema owner's credential, so it cannot migrate;
 -- it reads which migrations the owner applied, and their checksums, and
 -- reports the store not ready while one is missing or differs from the one
 -- this build carries.
 GRANT SELECT (version, checksum, success) ON _sqlx_migrations TO ferrotask_application;
 
--- The signer role: `ferrotask anchor sign` and `ferrotask restore-anchor`,
--- and the publisher of its own journal entries.
+-- The signer role: `ferrotask anchor sign`, `ferrotask restore-anchor` and
+-- `ferrotask journal resolve-fork`, and the publisher of its own journal
+-- entries. It reads the control-plane tables the state checkpoint restates
+-- and writes none of them, and sets the superseded mark of a fork.
 GRANT SELECT ON history TO ferrotask_signer;
+-- The signer reads the retention periods its anchor policy tests.
+GRANT SELECT ON setting TO ferrotask_signer;
 GRANT SELECT, INSERT ON history_anchor, head_checkpoint, restore_epoch, safe_mode, journal_outbox
   TO ferrotask_signer;
 GRANT SELECT, UPDATE ON journal_head TO ferrotask_signer;
-GRANT UPDATE (published_at) ON journal_outbox TO ferrotask_signer;
+GRANT UPDATE (published_at, superseded_by) ON journal_outbox TO ferrotask_signer;
+GRANT SELECT ON approval, automation_grant, deployment, halt, setting, user_mapping
+  TO ferrotask_signer;
 
 -- The retention role: `ferrotask retention run`.
 GRANT SELECT ON history_anchor, setting TO ferrotask_retention;
@@ -60,9 +67,15 @@ GRANT UPDATE (decision, decided_by, decided_at, reason, confirm_reference, decis
   ON erasure_candidate TO ferrotask_privacy;
 GRANT SELECT, UPDATE ON journal_head TO ferrotask_privacy;
 GRANT UPDATE (published_at) ON journal_outbox TO ferrotask_privacy;
+-- The signer and privacy roles run the check of section 8.5 before they
+-- append, which reads the replay's refusals while safe mode is in effect.
+GRANT SELECT ON journal_refused TO ferrotask_signer, ferrotask_privacy;
 
 -- The start check reads the cluster identity: the system identifier of the
 -- control data, beside the timeline of the current WAL file. PostgreSQL 19
 -- lets every role execute pg_control_system(); the grant states the need.
+REVOKE ALL ON FUNCTION journal_entry_superseded(bytea) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION journal_entry_superseded(bytea)
+  TO ferrotask_application, ferrotask_signer, ferrotask_retention, ferrotask_privacy;
 GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system()
   TO ferrotask_application, ferrotask_signer, ferrotask_privacy;

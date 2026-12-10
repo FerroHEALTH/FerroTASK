@@ -1,1 +1,0 @@
-- The engine's clock port, the one source of time an evaluation reads, and the testkit's clock sidecars: each GDL2 corpus case runs at the instant and IANA zone its sidecar names, or at the fixed default `2020-01-01T00:00:00Z` in UTC, never at the wall clock.

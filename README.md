@@ -22,14 +22,18 @@ Docs joins when ferrotask.eu/docs is live (#92).
 -->
 <!-- badges:begin -->
 **Project**<br>
+[![Release](https://img.shields.io/github/v/release/FerroHEALTH/FerroTASK?sort=semver&logo=github&label=release)](https://github.com/FerroHEALTH/FerroTASK/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/FerroHEALTH/FerroTASK/ci.yml?branch=main&logo=githubactions&logoColor=white&label=CI)](https://github.com/FerroHEALTH/FerroTASK/actions/workflows/ci.yml)
 [![License: BUSL-1.1](https://img.shields.io/badge/License-BUSL--1.1-blue?logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgZD0iTTEyIDN2MThNNyAyMWgxME00IDdoMTZNNCA3TDEgMTRhMyAzIDAgMCAwIDYgMFpNMjAgN2wtMyA3YTMgMyAwIDAgMCA2IDBaIi8%2BPC9zdmc%2B)](LICENSE)
+[![GHCR](https://img.shields.io/badge/ghcr.io-ferrotask-2496ED?logo=docker&logoColor=white)](https://github.com/FerroHEALTH/FerroTASK/pkgs/container/ferrotask)
 
 **Quality and security**<br>
 [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/FerroHEALTH/FerroTASK?label=openssf%20scorecard&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgZD0iTTEyIDJsOCAzdjZjMCA1LTMuNSA5LjUtOCAxMS00LjUtMS41LTgtNi04LTExVjVaTTguNSAxMmwyLjUgMi41IDQuNS01Ii8%2BPC9zdmc%2B)](https://scorecard.dev/viewer/?uri=github.com/FerroHEALTH/FerroTASK)
 [![Quality gate](https://img.shields.io/sonar/quality_gate/FerroHEALTH_FerroTASK?server=https%3A%2F%2Fsonarcloud.io&logo=sonarqubecloud&label=quality%20gate)](https://sonarcloud.io/summary/overall?id=FerroHEALTH_FerroTASK)
 [![Coverage](https://img.shields.io/sonar/coverage/FerroHEALTH_FerroTASK?server=https%3A%2F%2Fsonarcloud.io&logo=sonarqubecloud&label=coverage)](https://sonarcloud.io/component_measures?id=FerroHEALTH_FerroTASK&metric=coverage)
 [![CodeQL](https://img.shields.io/github/actions/workflow/status/FerroHEALTH/FerroTASK/codeql.yml?branch=main&logo=github&label=CodeQL)](https://github.com/FerroHEALTH/FerroTASK/actions/workflows/codeql.yml)
+[![Signed releases](https://img.shields.io/badge/releases-signed-brightgreen?logo=github)](docs/release.md#the-legs)
+[![SLSA Build L3](https://slsa.dev/images/gh-badge-level3.svg)](docs/release.md#the-legs)
 
 **Standards**<br>
 [![openEHR TP](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fspec-tp.json)](docs/specs/proc/PROVENANCE.md)
@@ -78,18 +82,24 @@ with the family lint set, the execution store's PostgreSQL schema
 OpenPGP signature and algorithm-id checks), the append-only sink outside
 the database that holds the published heads and the journal (a directory
 on an append-only file system, or an S3 bucket with object lock in
-compliance mode), its task transitions in one transaction and its
-hash-chained history, and the `ferrotask` binary's
-shape (`serve` with its health routes, `config check`, `healthcheck` and
-`migrate`), the engine's clock port and the terminology port that answers
-a GDL2 `is_a` through a FHIR terminology server, the GDL2 reader in
-`ferrotask-gdl2`, which reads and writes the published GDL2 JSON form onto
-`openehr-cds`'s model with its own expression grammar, the GDL2 compiler that
+compliance mode), the signed control-plane journal published to that sink
+with its safe mode, fork resolution and replay, its task transitions in one
+transaction, its hash-chained history and its retention by the runtime
+`retention` setting, and the `ferrotask` binary's shape (`serve` with its
+health routes and journal publisher, `config check`, `healthcheck`,
+`migrate`, `retention run` and `journal resolve-fork`), the engine's clock
+port and the terminology port that answers a GDL2 `is_a` through a FHIR
+terminology server, the GDL2 reader in `ferrotask-gdl2`, which reads and
+writes the published GDL2 JSON form onto `openehr-cds`'s model with its own
+expression grammar, the GDL2 compiler that
 turns a guideline into an immutable program keyed by its hash and the hash
 of every OPT its bindings resolve against, the GDL2 evaluator that runs one
 program for one subject at one instant and returns its decision record, the
 automation policy's checks at load, approval, run time, commit and dispatch,
-and no API that serves an evaluation or release yet.
+the CDR port with its ITS-REST 1.1.0 adapter (subject to EHR id, AQL ad hoc
+and stored, a composition at a version, an OPT, a contribution commit, each
+failure typed with its status and request id) and a fixture adapter that
+answers it from files, and no API that serves an evaluation or release yet.
 Everything below that
 describes the server is planned, and the tracker records each decision as
 it is made.

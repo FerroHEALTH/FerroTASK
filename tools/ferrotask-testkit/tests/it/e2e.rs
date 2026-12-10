@@ -4,7 +4,9 @@
 //! The container smoke tests. Each says it skipped and returns at once
 //! without `FERROTASK_E2E=1`.
 
-use ferrotask_testkit::containers::{E2E_GATE, E2E_GATE_VALUE, cdr, e2e_enabled, postgres};
+use ferrotask_testkit::containers::{
+    E2E_GATE, E2E_GATE_VALUE, cdr, e2e_enabled, postgres, store_postgres,
+};
 use sqlx::Connection;
 use sqlx::postgres::{PgConnectOptions, PgConnection};
 use std::str::FromStr;
@@ -27,8 +29,8 @@ fn verified(url: &str, ca: &str) -> PgConnectOptions {
 }
 
 #[tokio::test]
-async fn postgres_19_serves_tls_1_3_to_a_verifying_client() {
-    if !admitted("postgres_19_serves_tls_1_3_to_a_verifying_client") {
+async fn postgres_serves_tls_1_3_to_a_verifying_client() {
+    if !admitted("postgres_serves_tls_1_3_to_a_verifying_client") {
         return;
     }
     let postgres = postgres().await.unwrap();
@@ -39,9 +41,10 @@ async fn postgres_19_serves_tls_1_3_to_a_verifying_client() {
         .fetch_one(&mut connection)
         .await
         .unwrap();
+    let major = store_postgres().unwrap().tag.split('.').next().unwrap();
     assert!(
-        version.starts_with("19"),
-        "the server is PostgreSQL 19, got {version}"
+        version.starts_with(major),
+        "the server is PostgreSQL {major}, got {version}"
     );
     let (ssl, protocol): (bool, Option<String>) =
         sqlx::query_as("SELECT ssl, version FROM pg_stat_ssl WHERE pid = pg_backend_pid()")

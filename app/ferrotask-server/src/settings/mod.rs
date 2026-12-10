@@ -26,9 +26,10 @@ pub mod validate;
 
 use std::fmt;
 
-use ferrotask_store::journal::{JournalError, JournalSigner, enter_safe_mode};
+use ferrotask_store::journal::JournalError;
 use ferrotask_store::settings::SettingsError;
-use ferrotask_store::store::Store;
+
+use crate::journal::Lane;
 
 use crate::settings::schema::{
     Automation, Cdr, CdsClient, DecisionRecord, Groups, Journal, Limits, Locale, Retention, Roles,
@@ -235,27 +236,25 @@ impl GroupValue {
 pub(crate) enum Refused {
     /// The store is in safe mode, or entered it on this write.
     SafeMode,
+    /// The sink cannot be written.
+    SinkUnavailable,
     /// Any other failure.
     Other(SettingsError),
 }
 
 /// Judges the failed write `error` once its transaction is rolled back: a
-/// changed cluster identity enters safe mode (`docs/architecture.md`
+/// restore the append found enters safe mode (`docs/architecture.md`
 /// section 8.5, "The check").
-pub(crate) async fn judge(
-    store: &Store,
-    signer: &dyn JournalSigner,
-    error: SettingsError,
-) -> Refused {
+pub(crate) async fn judge(lane: &Lane, error: SettingsError) -> Refused {
     match error {
-        SettingsError::Journal(JournalError::SafeMode) => Refused::SafeMode,
-        SettingsError::Journal(JournalError::ClusterChanged { .. }) => {
-            // TODO(#174): pass the sink's highest entry the publisher last read.
-            match enter_safe_mode(store.pool(), signer, None).await {
-                Ok(_) => Refused::SafeMode,
-                Err(entry) => Refused::Other(SettingsError::Journal(entry)),
-            }
+        SettingsError::Journal(JournalError::SafeMode | JournalError::ReplayPending) => {
+            Refused::SafeMode
         }
+        SettingsError::Journal(JournalError::SinkUnavailable) => Refused::SinkUnavailable,
+        SettingsError::Journal(error) if error.is_restore() => match lane.enter_safe_mode().await {
+            Ok(_) => Refused::SafeMode,
+            Err(entry) => Refused::Other(SettingsError::Journal(entry)),
+        },
         other => Refused::Other(other),
     }
 }
