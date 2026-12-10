@@ -21,6 +21,7 @@ use openehr_proc::v1_7::task_planning::history::task_event_record::TaskEventReco
 use serde::Serialize;
 use uuid::Uuid;
 
+use crate::jobs::{Checkpoint, Roles, SegmentDelete, anchor_key, checkpoint, segment_delete};
 use crate::{APPEND_GROWTH_LIMIT, Output};
 
 /// The history benchmark's settings.
@@ -43,6 +44,10 @@ pub(crate) struct Options {
     /// The records the concurrent appends write in all.
     #[arg(long, default_value_t = 60_000)]
     concurrent_records: usize,
+    /// The records of the expired chain whose one segment the retention
+    /// role deletes.
+    #[arg(long, default_value_t = 100_000)]
+    segment_records: usize,
 }
 
 /// A benchmark run that failed before it measured.
@@ -86,6 +91,32 @@ pub(crate) enum BenchError {
     /// A count or a latency is too large for its column.
     #[error("a count or a latency is out of range")]
     Range(#[from] std::num::TryFromIntError),
+    /// A run key was not generated.
+    #[error("a run key was not generated")]
+    Generate(#[from] ferrohealth_openpgp_pq::error::Error),
+    /// A run key did not unlock as the server reads it.
+    #[error("a run key did not unlock")]
+    Unlock(#[from] ferrotask_server::config::error::Error),
+    /// The signer job failed.
+    #[error("the signer job failed")]
+    Anchor(#[from] ferrotask_store::anchor::AnchorError),
+    /// A synthetic row was not hashed.
+    #[error("a synthetic row was not hashed")]
+    Chain(#[from] ferrotask_store::chain::ChainError),
+    /// The retention setting was not written.
+    #[error("the retention setting was not written")]
+    Setting(#[from] ferrotask_store::settings::SettingsError),
+    /// The signer anchored another number of segments than the one expired.
+    #[error("the signer anchored {0} segments, 1 expected")]
+    Anchored(usize),
+    /// The purge deleted another count than the segment holds.
+    #[error("the purge deleted {got} records, {want} expected")]
+    Purged {
+        /// The records deleted.
+        got: u64,
+        /// The records the segment holds.
+        want: usize,
+    },
 }
 
 /// Append latency at one history length.
@@ -123,6 +154,8 @@ struct Results {
     append_p99_growth_limit: f64,
     concurrent: Concurrent,
     verify: Verify,
+    checkpoint: Checkpoint,
+    segment_delete: SegmentDelete,
 }
 
 fn options(postgres: &Postgres, url: &str) -> Result<StoreOptions, TransportError> {
@@ -132,20 +165,22 @@ fn options(postgres: &Postgres, url: &str) -> Result<StoreOptions, TransportErro
     )
 }
 
-/// The application role's store, through a login made for the run.
-async fn application(
+/// The store of the group role `role`, through a login made for the run.
+pub(crate) async fn login(
     postgres: &Postgres,
     owner: &Store,
+    role: &str,
     connections: u32,
 ) -> Result<Store, BenchError> {
-    sqlx::query(
-        "CREATE ROLE ferrotask_application_bench LOGIN PASSWORD 'bench' IN ROLE ferrotask_application",
-    )
+    let login = format!("{role}_bench");
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "CREATE ROLE {login} LOGIN PASSWORD 'bench' IN ROLE {role}"
+    )))
     .execute(owner.pool())
     .await?;
     let url = postgres.url();
     let rest = url.split_once('@').map_or(url.as_str(), |(_, rest)| rest);
-    let url = format!("postgres://ferrotask_application_bench:bench@{rest}");
+    let url = format!("postgres://{login}:bench@{rest}");
     Ok(Store::connect(&options(postgres, &url)?, connections).await?)
 }
 
@@ -313,7 +348,7 @@ pub(crate) async fn run(options_in: &Options) -> Result<bool, BenchError> {
     migrate(&owner_options).await?;
     let owner = Store::connect(&owner_options, 4).await?;
     let connections = u32::try_from(options_in.workers + 2)?;
-    let store = application(&postgres, &owner, connections).await?;
+    let store = login(&postgres, &owner, "ferrotask_application", connections).await?;
     let record = record()?;
 
     let long = instances(&owner, 1).await?;
@@ -343,6 +378,21 @@ pub(crate) async fn run(options_in: &Options) -> Result<bool, BenchError> {
     )
     .await?;
 
+    let signer_key = anchor_key()?;
+    let signer = login(&postgres, &owner, "ferrotask_signer", 2).await?;
+    let retention = login(&postgres, &owner, "ferrotask_retention", 2).await?;
+    let checkpoint = checkpoint(&owner, &signer, &signer_key).await?;
+    let segment_delete = segment_delete(
+        &Roles {
+            owner: &owner,
+            signer: &signer,
+            retention: &retention,
+        },
+        &signer_key,
+        options_in.segment_records,
+    )
+    .await?;
+
     let first = append.first().map_or(0, |w| w.p99_micros);
     let last = append.last().map_or(0, |w| w.p99_micros);
     let growth = if first == 0 {
@@ -362,6 +412,8 @@ pub(crate) async fn run(options_in: &Options) -> Result<bool, BenchError> {
             records: appended,
             millis,
         },
+        checkpoint,
+        segment_delete,
     };
     write(&options_in.output.out, &results)?;
     let within = growth <= APPEND_GROWTH_LIMIT;

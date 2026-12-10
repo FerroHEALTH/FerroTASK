@@ -4,36 +4,44 @@
   "append": [
     {
       "length": 1,
-      "p50_micros": 2403,
-      "p99_micros": 3508
+      "p50_micros": 1953,
+      "p99_micros": 3069
     },
     {
       "length": 1000,
-      "p50_micros": 2641,
-      "p99_micros": 3452
+      "p50_micros": 1905,
+      "p99_micros": 7229
     },
     {
       "length": 10000,
-      "p50_micros": 2549,
-      "p99_micros": 3630
+      "p50_micros": 1928,
+      "p99_micros": 2243
     },
     {
       "length": 100000,
-      "p50_micros": 1965,
-      "p99_micros": 3269
+      "p50_micros": 1958,
+      "p99_micros": 3283
     }
   ],
-  "append_p99_growth": 0.932,
+  "append_p99_growth": 1.07,
   "append_p99_growth_limit": 1.1,
   "concurrent": {
     "executions": 50000,
     "workers": 32,
     "records": 60000,
-    "records_per_second": 3260,
-    "p99_micros": 16145
+    "records_per_second": 3225,
+    "p99_micros": 16133
   },
   "verify": {
     "records": 100499,
-    "millis": 148
+    "millis": 136
+  },
+  "checkpoint": {
+    "chains": 50001,
+    "millis": 313
+  },
+  "segment_delete": {
+    "records": 100000,
+    "millis": 2212
   }
 }

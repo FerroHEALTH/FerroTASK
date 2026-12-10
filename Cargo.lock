@@ -1964,7 +1964,9 @@ name = "ferrotask-bench"
 version = "0.0.0"
 dependencies = [
  "clap",
+ "ferrohealth-openpgp-pq",
  "ferrohealth-secret",
+ "ferrotask-server",
  "ferrotask-store",
  "ferrotask-testkit",
  "openehr-base",

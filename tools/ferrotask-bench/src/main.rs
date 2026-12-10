@@ -7,7 +7,9 @@
 //! `ferrotask-bench history --out <file>` measures the hash-chained
 //! history of `docs/architecture.md` section 8.4: append latency against
 //! the length of one execution's history, concurrent appends across many
-//! executions, and the verification of the long chain. It writes the
+//! executions, the verification of the long chain, the signer's head
+//! checkpoint over every active chain, and the retention role's delete of
+//! one whole expired segment of a 100,000-record chain. It writes the
 //! results as JSON and exits non-zero when append p99 at the longest length
 //! exceeds append p99 at the shortest by more than [`APPEND_GROWTH_LIMIT`].
 //! No specification governs the benchmark: FerroTASK's own design (#430).
@@ -18,6 +20,7 @@
 )]
 
 mod history;
+mod jobs;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
