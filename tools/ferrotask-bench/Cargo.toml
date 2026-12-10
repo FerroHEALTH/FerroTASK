@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# The benchmarks of the execution store, run in a scheduled lane against the
+# testkit's PostgreSQL with synthetic data only; never shipped.
+[package]
+name = "ferrotask-bench"
+version = "0.0.0"
+description = "Benchmarks of the FerroTASK execution store against the testkit's PostgreSQL, with synthetic data only; never shipped"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+clap.workspace = true
+ferrohealth-secret.workspace = true
+ferrotask-store = { path = "../../crates/ferrotask-store" }
+ferrotask-testkit = { path = "../ferrotask-testkit" }
+openehr-base.workspace = true
+openehr-proc.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx = { workspace = true, features = ["uuid"] }
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync"] }
+uuid.workspace = true
+
+[lints]
+workspace = true

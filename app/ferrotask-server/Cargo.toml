@@ -65,14 +65,14 @@ serde.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "macros", "signal", "sync", "time"] }
 tracing.workspace = true
-# The process default provider every reqwest client of the binary is built over.
-rustls.workspace = true
 # The lookup and key-encryption keys, read as 64 hexadecimal digits and
 # zeroed once read.
 hex.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+# The key exchange tests name the groups the family's test peer offers.
+rustls.workspace = true
 jsonschema.workspace = true
 # The family's key exchange test peer and probe, and the listener's certificate.
 ferrohealth-server = { workspace = true, features = ["test-peer"] }

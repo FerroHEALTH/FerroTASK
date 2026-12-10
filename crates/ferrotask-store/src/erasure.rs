@@ -8,7 +8,7 @@
 //! HMAC under every retained lookup key, finds the `subject_key` row by
 //! those indexes and the instances by the row's key id. In one transaction
 //! it abandons the running instances with a history record each, deletes
-//! the operational rows of every instance of the EHR, finished ones
+//! the operational rows (scopes included) of every instance of the EHR, finished ones
 //! included, through the row-level policies that reach only the subject
 //! being erased, destroys the key row, drains the subject's queued requests
 //! and writes the erasure record, which names only the destroyed key's
@@ -134,6 +134,7 @@ async fn erase_key(connection: &mut PgConnection, key_id: Uuid) -> Result<Erasur
         "subscription",
         "worklist_item",
         "worklist_priority",
+        "scope",
     ] {
         sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {table}")))
             .execute(&mut *connection)

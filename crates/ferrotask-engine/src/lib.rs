@@ -30,3 +30,4 @@ pub mod gdl2;
 pub mod quantity;
 pub mod system_call;
 pub mod terminology;
+pub mod timing;

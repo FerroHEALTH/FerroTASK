@@ -34,6 +34,8 @@ mod sink;
 #[cfg(test)]
 mod support;
 #[cfg(test)]
+mod timers;
+#[cfg(test)]
 mod transport;
 #[cfg(test)]
 mod versions;
