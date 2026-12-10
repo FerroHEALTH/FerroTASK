@@ -32,9 +32,11 @@ use openehr_cds::v2_0::guideline::data_binding::DataBinding;
 use openehr_cds::v2_0::guideline::gdl2_element::Gdl2Element;
 use openehr_cds::v2_0::guideline::guideline::Guideline;
 use openehr_cds::v2_0::guideline::guideline_definition::GuidelineDefinition;
+use openehr_cds::v2_0::guideline::guideline_language::GuidelineLanguage;
 use openehr_cds::v2_0::guideline::output_template::OutputTemplate;
 use openehr_cds::v2_0::guideline::rule::Rule;
 use openehr_cds::v2_0::terminology::term::Term;
+use openehr_cds::v2_0::terminology::term_definitions::TermDefinitions;
 use openehr_cds::v2_0::terminology::terminology::Terminology;
 use openehr_rm::v1_1::data_types::quantity::dv_quantity::DvQuantity;
 use openehr_rm::v1_1::data_types::text::code_phrase::CodePhrase;
@@ -50,6 +52,9 @@ pub(crate) const CODED: &str = "/data[at0001]/events[at0002]/data[at0003]/items[
 pub(crate) const BOOLEAN: &str = "/data[at0001]/events[at0002]/data[at0003]/items[at0006]";
 pub(crate) const COUNT: &str = "/data[at0001]/events[at0002]/data[at0003]/items[at0007]";
 pub(crate) const SCORE: &str = "/data[at0001]/events[at0002]/data[at0003]/items[at0008]";
+pub(crate) const DATE: &str = "/data[at0001]/events[at0002]/data[at0003]/items[at0009]";
+pub(crate) const DATE_TIME: &str = "/data[at0001]/events[at0002]/data[at0003]/items[at0010]";
+pub(crate) const TEXT: &str = "/data[at0001]/events[at0002]/data[at0003]/items[at0011]";
 
 const OCCURRENCES: &str = "<occurrences><lower_included>true</lower_included><upper_included>true</upper_included><lower_unbounded>false</lower_unbounded><upper_unbounded>false</upper_unbounded><lower>0</lower><upper>1</upper></occurrences>";
 const EXISTENCE: &str = "<existence><lower_included>true</lower_included><upper_included>true</upper_included><lower_unbounded>false</lower_unbounded><upper_unbounded>false</upper_unbounded><lower>0</lower><upper>1</upper></existence>";
@@ -80,6 +85,9 @@ pub(crate) fn opt() -> String {
         element("at0006", &["DV_BOOLEAN"]),
         element("at0007", &["DV_COUNT"]),
         element("at0008", &["DV_QUANTITY"]),
+        element("at0009", &["DV_DATE"]),
+        element("at0010", &["DV_DATE_TIME"]),
+        element("at0011", &["DV_TEXT"]),
     ]
     .concat();
     let tree = attribute(
@@ -141,6 +149,8 @@ pub(crate) fn var(code: &str) -> ExpressionItem {
     ExpressionItem::Variable(Variable {
         name: String::new(),
         code: code.to_owned(),
+        attribute: None,
+        path: None,
     })
 }
 
@@ -261,6 +271,8 @@ pub(crate) fn assign(code: &str, expression: ExpressionItem) -> Assignment {
         variable: Variable {
             name: String::new(),
             code: code.to_owned(),
+            attribute: None,
+            path: None,
         },
         expression,
     }
@@ -277,11 +289,10 @@ impl Gdl {
     pub(crate) fn new() -> Self {
         Self {
             guideline: Guideline {
-                original_language: phrase("ISO_639-1", "en"),
-                is_controlled: None,
-                translations: None,
+                language: GuidelineLanguage {
+                    original_language: phrase("ISO_639-1", "en"),
+                },
                 description: None,
-                revision_history: None,
                 id: "ferrotask_test.v1".to_owned(),
                 gdl_version: Some("2.0".to_owned()),
                 concept: "gt0000".to_owned(),
@@ -294,10 +305,13 @@ impl Gdl {
                     internal_variables: None,
                 },
                 ontology: Terminology {
-                    is_differential: false,
-                    original_language: "en".to_owned(),
-                    concept_code: "gt0000".to_owned(),
-                    term_definitions: BTreeMap::from([("en".to_owned(), BTreeMap::new())]),
+                    term_definitions: BTreeMap::from([(
+                        "en".to_owned(),
+                        TermDefinitions {
+                            id: "en".to_owned(),
+                            terms: BTreeMap::new(),
+                        },
+                    )]),
                     term_bindings: None,
                 },
                 uuid: None,
@@ -313,13 +327,13 @@ impl Gdl {
 
     /// Defines `code` in the terminology.
     pub(crate) fn define(mut self, code: &str) -> Self {
-        if let Some(terms) = self.guideline.ontology.term_definitions.get_mut("en") {
-            terms.insert(
+        if let Some(definitions) = self.guideline.ontology.term_definitions.get_mut("en") {
+            definitions.terms.insert(
                 code.to_owned(),
                 Term {
-                    code: code.to_owned(),
+                    id: code.to_owned(),
                     text: format!("text of {code}"),
-                    description: "*".to_owned(),
+                    description: None,
                     other_items: None,
                 },
             );
@@ -336,6 +350,7 @@ impl Gdl {
         predicates: Vec<Assertion>,
     ) -> Self {
         let binding = DataBinding {
+            id: Some(id.to_owned()),
             model_id: ARCHETYPE.to_owned(),
             template_id: Some(TEMPLATE.to_owned()),
             elements: Some(
@@ -347,6 +362,9 @@ impl Gdl {
                             Gdl2Element {
                                 id: (*code).to_owned(),
                                 path: (*path).to_owned(),
+                                data_type: None,
+                                allowed_values: None,
+                                units: None,
                             },
                         )
                     })
@@ -416,6 +434,7 @@ impl Gdl {
                     when: when.map(|w| w.into_iter().map(assert).collect()),
                     then: Some(then),
                     priority,
+                    description: None,
                 },
             );
         self.define(id)
@@ -431,7 +450,7 @@ impl Gdl {
                 id.to_owned(),
                 OutputTemplate {
                     id: id.to_owned(),
-                    name: format!("template {id}"),
+                    name: Some(format!("template {id}")),
                     model_id: "generic_model".to_owned(),
                     template_id: None,
                     object: object.to_owned(),
@@ -494,6 +513,132 @@ pub(crate) async fn compile_with(
             definitions,
             terminology: &terminology,
             mapping: &SystemMapping::shipped(),
+            translate: false,
+        },
+    )
+    .await
+}
+
+/// A variable mention with an attribute (FerroTASK #321).
+pub(crate) fn attr(code: &str, attribute: &str) -> ExpressionItem {
+    ExpressionItem::Variable(Variable {
+        name: String::new(),
+        code: code.to_owned(),
+        attribute: Some(attribute.to_owned()),
+        path: None,
+    })
+}
+
+/// A path operand of the binding `binding` (FerroTASK #321).
+pub(crate) fn path(binding: &str, path: &str) -> ExpressionItem {
+    ExpressionItem::Variable(Variable {
+        name: String::new(),
+        code: binding.to_owned(),
+        attribute: None,
+        path: Some(path.to_owned()),
+    })
+}
+
+/// The literal `null` (FerroTASK #321).
+pub(crate) fn null() -> ExpressionItem {
+    ExpressionItem::NullConstant(openehr_cds::v2_0::expression::null_constant::NullConstant {})
+}
+
+/// A date constant (FerroTASK #335).
+pub(crate) fn date(text: &str) -> ExpressionItem {
+    ExpressionItem::DateConstant(openehr_cds::v2_0::expression::date_constant::DateConstant {
+        name: text.to_owned(),
+        value: openehr_base::v1_2::foundation_types::time::iso8601_date::Iso8601Date {
+            value: text.to_owned(),
+        },
+    })
+}
+
+/// An assignment to one attribute of `code`.
+pub(crate) fn set_attr(code: &str, attribute: &str, expression: ExpressionItem) -> Statement {
+    Statement::Assignment(Assignment {
+        variable: Variable {
+            name: String::new(),
+            code: code.to_owned(),
+            attribute: Some(attribute.to_owned()),
+            path: None,
+        },
+        expression,
+    })
+}
+
+impl Gdl {
+    /// Binds `codes` to `gt_code` under `terminology_id` (FerroTASK #323).
+    pub(crate) fn term_binding(
+        mut self,
+        terminology_id: &str,
+        gt_code: &str,
+        codes: &[&str],
+    ) -> Self {
+        let binding = self
+            .guideline
+            .ontology
+            .term_bindings
+            .get_or_insert_with(BTreeMap::new)
+            .entry(terminology_id.to_owned())
+            .or_insert_with(
+                || openehr_cds::v2_0::terminology::term_binding::TermBinding {
+                    id: terminology_id.to_owned(),
+                    bindings: None,
+                },
+            );
+        binding.bindings.get_or_insert_with(BTreeMap::new).insert(
+            gt_code.to_owned(),
+            openehr_cds::v2_0::terminology::term_binding_codes::TermBindingCodes {
+                id: Some(gt_code.to_owned()),
+                codes: Some(codes.iter().map(|c| (*c).to_owned()).collect()),
+                term_text: None,
+                uri: None,
+            },
+        );
+        self
+    }
+
+    /// Declares `unit` on the element `code` of the binding `binding`.
+    pub(crate) fn unit(mut self, binding: &str, code: &str, unit: &str) -> Self {
+        if let Some(element) = self
+            .guideline
+            .definition
+            .data_bindings
+            .as_mut()
+            .and_then(|b| b.get_mut(binding))
+            .and_then(|b| b.elements.as_mut())
+            .and_then(|e| e.get_mut(code))
+        {
+            element.units = Some(vec![unit.to_owned()]);
+        }
+        self
+    }
+}
+
+/// Compiles `gdl` against the invented OPT with `mapping`, classifying its
+/// term bindings through `port`.
+pub(crate) async fn compile_mapped(
+    gdl: &Gdl,
+    mapping: &SystemMapping,
+    port: &FixtureTerminology,
+) -> Result<
+    Program,
+    ferrotask_engine::gdl2::compile::CompileError<
+        NoTemplate,
+        ferrotask_testkit::terminology::FixtureError,
+    >,
+> {
+    let bytes = canonical(gdl);
+    compile(
+        Source {
+            canonical: &bytes,
+            guideline: &gdl.guideline,
+        },
+        Context {
+            definitions: &Definitions::default(),
+            terminology: port,
+            mapping,
             translate: false,
         },
     )

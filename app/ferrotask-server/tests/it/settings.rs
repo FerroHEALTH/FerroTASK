@@ -7,12 +7,14 @@
 
 use std::collections::BTreeMap;
 
+use ferrotask_engine::decision::digest::KeyError;
+use ferrotask_engine::system_call::{SignatureFault, check};
 use ferrotask_engine::terminology::mapping::SHIPPED_VERSION;
 use ferrotask_server::config::Config;
 use ferrotask_server::config::error::Error;
 use ferrotask_server::settings::document::{DocumentError, read};
 use ferrotask_server::settings::schema::Groups;
-use ferrotask_server::settings::validate::{Context, Invalid, mapping, parse};
+use ferrotask_server::settings::validate::{Context, Invalid, catalogue, mapping, parse};
 use ferrotask_server::settings::{Group, GroupValue};
 
 use crate::support::file;
@@ -148,6 +150,67 @@ fn a_url_that_is_not_https_is_refused() {
             r#"{"server":{"url":"http://tx.example/fhir","fhir_version":"R4"}}"#
         ),
         "the terminology server"
+    );
+}
+
+#[test]
+fn a_system_takes_no_built_in_name_and_names_each_operation_and_parameter_once() {
+    assert_eq!(
+        vec![
+            "[0].name",
+            "[1].operations[1].name",
+            "[1].operations[1].parameters[1].name",
+        ],
+        refused(
+            Group::Systems,
+            r#"[{"name":"cdr.aql","endpoint":"https://cdr.example"},{"name":"lab","endpoint":"https://lab.example","operations":[{"name":"order"},{"name":"order","parameters":[{"name":"code","type":"TYPE_DEF_STRING"},{"name":"code","type":"TYPE_DEF_STRING"}]}]}]"#
+        )
+    );
+}
+
+#[test]
+fn a_signature_names_its_types_by_el_type_def_class() {
+    assert_eq!(
+        vec!["[0].operations[0].parameters[0].type"],
+        refused(
+            Group::Systems,
+            r#"[{"name":"lab","endpoint":"https://lab.example","operations":[{"name":"order","parameters":[{"name":"code","type":"EXPR_TYPE_DEF"}]}]}]"#
+        )
+    );
+}
+
+// NOTE: PROC TP §5.3.3.1, patched by FerroTASK #103: the call's signature is
+// the one the configured system publishes for its call_name.
+#[test]
+fn a_system_call_that_disagrees_with_the_configured_system_is_refused() {
+    let GroupValue::Systems(systems) = parse(
+        Group::Systems,
+        r#"[{"name":"lab","endpoint":"https://lab.example","operations":[{"name":"order","parameters":[{"name":"code","type":"TYPE_DEF_STRING"},{"name":"urgent","type":"TYPE_DEF_BOOLEAN","optional":true}]}]}]"#,
+        &CONTEXT,
+    )
+    .unwrap() else {
+        panic!("the value should be the systems group");
+    };
+    let catalogue = catalogue(&systems);
+    let call = |code_type: &str, anchor: &str| {
+        serde_json::from_str(&format!(
+            r#"{{"_type":"API_CALL","system_id":"lab","call_name":"order","bound_parameters":[{{"name":"code","type":{{"_type":"{code_type}","type_name":"T","type_anchor":{anchor}}},"value":"LAB-1"}}]}}"#
+        ))
+        .unwrap()
+    };
+    assert!(
+        check(&call("TYPE_DEF_STRING", r#""""#), &catalogue, |_| false).is_ok(),
+        "a call that agrees reaches the operation"
+    );
+    assert!(
+        check(&call("TYPE_DEF_URI", "0"), &catalogue, |_| false).is_err_and(|faults| {
+            faults
+                == vec![SignatureFault::TypeMismatch {
+                    at: "bound_parameters[0].type".to_owned(),
+                    expected: "TYPE_DEF_STRING",
+                    found: "TYPE_DEF_URI",
+                }]
+        })
     );
 }
 
@@ -361,7 +424,7 @@ fn the_digest_keys_moved_to_keys() {
     .unwrap();
     let refused = short.keys.resolve(short.profile).unwrap_err();
     assert!(
-        matches!(&refused, Error::Value { key, .. } if key == "keys.digest.0"),
+        matches!(&refused, Error::DigestKey { key, source: KeyError::Short { .. } } if key == "keys.digest.0"),
         "{refused:?}"
     );
 }
@@ -379,7 +442,20 @@ fn a_classical_or_missing_journal_key_is_refused() {
     .unwrap();
     let refused = config.keys.resolve(config.profile).unwrap_err();
     assert!(
-        matches!(&refused, Error::Value { key, .. } if key == "keys.journal_file"),
+        matches!(&refused, Error::JournalKey { key, .. } if key == "keys.journal_file"),
         "{refused:?}"
+    );
+    let missing = Config::from_sources(
+        Some(&format!(
+            "[keys]\njournal_file = \"{}.absent\"\n",
+            not_a_key.path().display()
+        )),
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    let unread = missing.keys.resolve(missing.profile).unwrap_err();
+    assert!(
+        matches!(&unread, Error::Secret(_)),
+        "a file that does not read is a secret error: {unread:?}"
     );
 }

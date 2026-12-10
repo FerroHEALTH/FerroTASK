@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ferrotask_engine::decision::digest::{DigestKey, KeyRing};
 use ferrotask_engine::decision::{
-    Actor, ArtefactRef, Automation, AutomationClass, DecisionRecord, EntryRef, Outcome, Output,
-    OutputValue, Reason, RuleOutcome, Snapshots, TerminologyNote,
+    Actor, ArtefactRef, Automation, AutomationClass, Cause, DecisionRecord, EntryRef, Outcome,
+    Output, OutputValue, Reason, RuleOutcome, SelectionMismatch, Snapshots, TerminologyNote,
 };
 use ferrotask_engine::terminology::compile::{TermBindings, compile};
 use ferrotask_engine::terminology::evaluate::{Missing, Tested, Unknown, select};
@@ -67,13 +67,18 @@ fn the_record_carries_every_field_of_section_8_4() {
         reason: Reason::Unknown {
             assertion: 0,
             inputs: vec!["gt0005".to_owned()],
+            cause: Cause::Binding {
+                binding: "gt0004".to_owned(),
+            },
         },
     });
     record.outputs.push(Output {
         element: "gt0014".to_owned(),
         path: "/data[at0001]/events[at0002]/data[at0003]/items[at0004]".to_owned(),
         value: OutputValue::Unknown {
-            because_of: "gt0021".to_owned(),
+            because_of: Cause::Binding {
+                binding: "gt0021".to_owned(),
+            },
         },
     });
     let json = serde_json::to_string(&record).unwrap();
@@ -85,6 +90,7 @@ fn the_record_carries_every_field_of_section_8_4() {
         "inputs",
         "composition_version_uid",
         "digest",
+        "algorithm",
         "key_id",
         "terminology_versions",
         "rules",
@@ -101,6 +107,10 @@ fn the_record_carries_every_field_of_section_8_4() {
             "{field} is recorded: {json}"
         );
     }
+    assert!(
+        json.contains(r#""algorithm":"hmac-sha-256""#),
+        "each digest names its algorithm: {json}"
+    );
     assert_eq!(
         env!("CARGO_PKG_VERSION"),
         record.engine_version,
@@ -182,7 +192,7 @@ async fn the_terminology_notes_carry_ids_and_no_value() {
         .await
         .unwrap();
     let mut record = record();
-    record.select("gt0021", &entries, &selected);
+    record.select("gt0021", &entries, &selected).unwrap();
     assert!(
         record.notes.contains(&TerminologyNote::UnknownEntry {
             binding: "gt0021".to_owned(),
@@ -217,4 +227,17 @@ async fn the_terminology_notes_carry_ids_and_no_value() {
     for value in ["2160-0", "44J3."] {
         assert!(!json.contains(value), "no value: {json}");
     }
+    let mut short = self::record();
+    let mismatch = short
+        .select("gt0021", &entries[..2], &selected)
+        .unwrap_err();
+    assert_eq!(
+        SelectionMismatch {
+            index: 2,
+            entries: 2
+        },
+        mismatch,
+        "an entry outside the read is a caller defect"
+    );
+    assert!(short.notes.is_empty(), "and records no note");
 }

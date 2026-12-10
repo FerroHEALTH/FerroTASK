@@ -1,9 +1,12 @@
 -- SPDX-FileCopyrightText: Cadasto B.V.
 -- SPDX-License-Identifier: BUSL-1.1
 --
--- Artefacts, their approvals and A2b grants, deployments, halts and the
--- CDS Hooks user mapping (docs/architecture.md sections 8.1, 10.2, 11.3
--- and 25.10). No specification governs this: our own design.
+-- Artefacts, the OPTs they compiled against and their compiled programs,
+-- their approvals and A2b grants, deployments, halts and the CDS Hooks user
+-- mapping (docs/architecture.md sections 6.8, 8.1, 10.2, 11.3 and 25.10).
+-- Each control-plane row names the hash of the journal entry that records
+-- its change (sections 8.1 and 8.5). No specification governs this: our
+-- own design.
 
 -- The closed action classes of section 10.1, one per output.
 CREATE FUNCTION action_classes_valid(classes jsonb) RETURNS boolean
@@ -14,20 +17,42 @@ RETURN jsonb_typeof(classes) = 'object'
     '$.* ? (@.type() != "string" || !(@ == "order" || @ == "order_cancel" || @ == "discharge_transfer" || @ == "dose_change" || @ == "score" || @ == "worklist_priority" || @ == "observation_note" || @ == "logistics" || @ == "task_cancel" || @ == "other_clinical"))'
   );
 
--- Insert only; the content hash is the key.
+-- Insert only; the content hash is the key. An upload larger than 1 MiB is
+-- refused.
 CREATE TABLE artefact (
   content_hash bytea PRIMARY KEY CHECK (octet_length(content_hash) = 32),
   kind text NOT NULL CHECK (kind IN ('gdl2', 'tp')),
   declared_id text NOT NULL CHECK (declared_id <> ''),
   version_label text NOT NULL,
   canonical bytea NOT NULL,
+  CONSTRAINT artefact_canonical_size CHECK (octet_length(canonical) <= 1048576),
   -- The identities the artefact names as its authors (section 10.2).
   authors text[] NOT NULL,
   uploader text NOT NULL CHECK (uploader <> ''),
-  uploaded_at timestamptz NOT NULL DEFAULT clock_timestamp()
+  uploaded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  journal_entry bytea NOT NULL CHECK (octet_length(journal_entry) = 32)
 );
 
--- Append only; the current state is the latest row.
+-- Each OPT an artefact compiled against; insert only, the hash is the key.
+CREATE TABLE template (
+  content_hash bytea PRIMARY KEY CHECK (octet_length(content_hash) = 32),
+  template_id text NOT NULL CHECK (template_id <> ''),
+  content bytea NOT NULL
+);
+
+-- The compiled program of section 6.8, keyed by the artefact hash and the
+-- hashes of the OPTs it compiled against; insert only.
+CREATE TABLE compiled_program (
+  artefact_hash bytea NOT NULL REFERENCES artefact (content_hash),
+  template_hashes bytea[] NOT NULL,
+  engine_version text NOT NULL CHECK (engine_version <> ''),
+  program bytea NOT NULL,
+  compiled_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (artefact_hash, template_hashes)
+);
+
+-- Append only; the current state is the latest row. An approval and an A2b
+-- grant cover the artefact and the OPTs it compiled against.
 CREATE TABLE approval (
   approval_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   artefact_hash bytea NOT NULL REFERENCES artefact (content_hash),
@@ -37,11 +62,15 @@ CREATE TABLE approval (
   approved_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   reason text NOT NULL,
   risk_reference text NOT NULL CHECK (risk_reference <> ''),
-  action_classes jsonb NOT NULL CHECK (action_classes_valid(action_classes))
+  action_classes jsonb NOT NULL CHECK (action_classes_valid(action_classes)),
+  journal_entry bytea NOT NULL CHECK (octet_length(journal_entry) = 32),
+  template_hashes bytea[] NOT NULL
 );
 CREATE INDEX approval_by_artefact ON approval (artefact_hash, approval_id);
 
--- Append only; a grant lapses with its hash (section 10.2).
+-- Append only; a grant lapses when the artefact hash or any OPT hash
+-- changes, never revives, and is looked up by the artefact hash and the set
+-- of OPT hashes it was approved against (section 10.2).
 CREATE TABLE automation_grant (
   grant_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   artefact_hash bytea NOT NULL REFERENCES artefact (content_hash),
@@ -58,9 +87,12 @@ CREATE TABLE automation_grant (
   art9_ground text NOT NULL CHECK (art9_ground IN ('a', 'g')),
   CONSTRAINT contract_needs_consent CHECK (art22_ground <> 'a' OR art9_ground = 'a'),
   measures_reference text NOT NULL CHECK (measures_reference <> ''),
-  dpia_reference text NOT NULL CHECK (dpia_reference <> '')
+  dpia_reference text NOT NULL CHECK (dpia_reference <> ''),
+  journal_entry bytea NOT NULL CHECK (octet_length(journal_entry) = 32),
+  template_hashes bytea[] NOT NULL
 );
-CREATE INDEX automation_grant_by_artefact ON automation_grant (artefact_hash, grant_id);
+CREATE INDEX automation_grant_by_artefact_and_templates
+  ON automation_grant (artefact_hash, template_hashes, grant_id);
 
 -- One person never uploads and approves alone, and an author never grants
 -- A2b on their own artefact; an artefact naming no author cannot be granted
@@ -105,6 +137,7 @@ CREATE TABLE deployment (
   settings jsonb NOT NULL CHECK (jsonb_typeof(settings) = 'object'),
   set_by text NOT NULL CHECK (set_by <> ''),
   set_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  journal_entry bytea NOT NULL CHECK (octet_length(journal_entry) = 32),
   PRIMARY KEY (deployment_id, version)
 );
 
@@ -117,7 +150,8 @@ CREATE TABLE halt (
   halted boolean NOT NULL,
   set_by text NOT NULL CHECK (set_by <> ''),
   set_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  reason text NOT NULL CHECK (reason <> '')
+  reason text NOT NULL CHECK (reason <> ''),
+  journal_entry bytea NOT NULL CHECK (octet_length(journal_entry) = 32)
 );
 
 -- Versioned rows; a change takes effect only when a second administrator,
@@ -131,6 +165,7 @@ CREATE TABLE user_mapping (
   state text NOT NULL CHECK (state IN ('proposed', 'approved', 'retired')),
   set_by text NOT NULL CHECK (set_by <> ''),
   set_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  journal_entry bytea NOT NULL CHECK (octet_length(journal_entry) = 32),
   PRIMARY KEY (mapping_id, version)
 );
 

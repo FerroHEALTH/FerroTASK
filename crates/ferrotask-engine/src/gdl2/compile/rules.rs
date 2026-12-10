@@ -9,18 +9,18 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use openehr_cds::v2_0::expression::assignment::Assignment;
-use openehr_cds::v2_0::expression::statement::Statement as CdsStatement;
+use openehr_cds::v2_0::expression::statement;
 use openehr_cds::v2_0::guideline::guideline::Guideline;
 
 use crate::gdl2::compile::bindings::Bound;
 use crate::gdl2::compile::expr::{
-    CURRENT_DATE_TIME, Found, Place, Scope, attribute_of, lower, resolve_attribute,
+    CURRENT_DATE_TIME, Found, Place, Scope, lower, resolve_attribute,
 };
 use crate::gdl2::compile::fault::{Diagnostic, Fault};
 use crate::gdl2::program::{
     Assign, Expr, Origin, Rule, Segment, Slots, Statement, Template, VariableInfo,
 };
-use crate::gdl2::types::{Attribute, Ty};
+use crate::gdl2::types::{Attribute, RmType, Ty};
 
 /// What the rule compilation produces.
 #[derive(Debug, Default)]
@@ -120,7 +120,7 @@ impl State<'_> {
     ) -> Option<(Assign, String)> {
         let code = assignment.variable.code.clone();
         let value = self.lower(&assignment.expression, Place::Value, path, rule);
-        let name = attribute_of(&assignment.variable);
+        let name = assignment.variable.attribute.as_deref();
         let info = self.compiled.variables.get(&code).cloned();
         if let Some(VariableInfo {
             origin: Origin::Input { .. },
@@ -216,19 +216,8 @@ impl State<'_> {
 /// held: the type itself, an Integer as a Real, or a whole data value from
 /// the primitive its `value` or `magnitude` holds.
 fn assignable(expected: &Ty, found: &Ty) -> bool {
-    use crate::gdl2::types::RmType;
-    if expected.accepts(found) {
-        return true;
-    }
-    match (expected, found) {
-        (Ty::Rm(types), Ty::Boolean) => types == &[RmType::DvBoolean],
-        (Ty::Rm(types), Ty::Integer) => types == &[RmType::DvCount],
-        (Ty::Rm(types), Ty::String) => types == &[RmType::DvText],
-        (Ty::Rm(types), Ty::CodePhrase) => types
-            .iter()
-            .all(|t| matches!(t, RmType::DvText | RmType::DvCodedText)),
-        _ => false,
-    }
+    expected.accepts(found)
+        || matches!(expected, Ty::Rm(types) if crate::gdl2::types::holder(types, found).is_some())
 }
 
 /// Returns the number of a gt-code, the tie-break of section 6.2.
@@ -310,13 +299,15 @@ pub(crate) fn compile_rules(
         for (index, statement) in rule.then.iter().flatten().enumerate() {
             let path = format!("{at}/then/{index}");
             match statement {
-                CdsStatement::Assignment(assignment) => {
+                statement::Statement::Assignment(assignment) => {
                     if let Some((assign, code)) = state.assign(assignment, &path, id, false) {
                         targets.push(code);
                         then.push(Statement::Assign(Box::new(assign)));
                     }
                 }
-                CdsStatement::UseTemplate(use_template) => {
+                // NOTE: FerroTASK #231, patched GDL2 §5.2.2.3: a then holds assignments and
+                // use_template statements, run in the order given.
+                statement::Statement::UseTemplate(use_template) => {
                     if !state.templates.contains(&use_template.template_id) {
                         state.refuse(
                             path.clone(),
@@ -337,7 +328,7 @@ pub(crate) fn compile_rules(
                         assignments,
                     });
                 }
-                CdsStatement::Assertion(_) => state.refuse(path, Fault::AssertionInThen),
+                statement::Statement::Assertion(_) => state.refuse(path, Fault::AssertionInThen),
             }
         }
         state.assigned.extend(targets);
@@ -355,16 +346,44 @@ pub(crate) fn compile_rules(
 /// Splits every output template's object and checks each mention.
 fn split_templates(guideline: &Guideline, state: &mut State<'_>) {
     for (id, template) in guideline.definition.templates.iter().flatten() {
-        let segments = segments(&template.object);
+        // NOTE: FerroTASK #335, patched GDL2 §5.2.2.6: the object is the text of a JSON
+        // object, checked at load.
+        #[expect(
+            clippy::zero_sized_map_values,
+            reason = "the map checks the object shape and reads no member value"
+        )]
+        let object: Result<BTreeMap<String, serde::de::IgnoredAny>, _> =
+            serde_json::from_str(&template.object);
+        if object.is_err() {
+            state.refuse(
+                format!("/definition/templates/{id}/object"),
+                Fault::TemplateObject,
+            );
+        }
+        let (segments, faults) = segments(&template.object);
+        let at = format!("/definition/templates/{id}/object");
+        for fault in faults {
+            state.refuse(at.clone(), fault);
+        }
         for segment in &segments {
-            if let Segment::Mention { code, .. } = segment
-                && !state.defined.contains(code)
-                && code != CURRENT_DATE_TIME
-            {
-                state.refuse(
-                    format!("/definition/templates/{id}/object"),
-                    Fault::UndefinedCode { code: code.clone() },
-                );
+            let Segment::Mention { code, attribute } = segment else {
+                continue;
+            };
+            if !state.defined.contains(code) && code != CURRENT_DATE_TIME {
+                state.refuse(at.clone(), Fault::UndefinedCode { code: code.clone() });
+                continue;
+            }
+            let types = match (code.as_str(), state.compiled.variables.get(code)) {
+                (CURRENT_DATE_TIME, _) => vec![RmType::DvDateTime],
+                (_, Some(info)) if info.origin != Origin::Internal => info.types.clone(),
+                _ => continue,
+            };
+            if let Some(attribute) = attribute {
+                let mut found = Found::default();
+                resolve_attribute(code, attribute.name(), &types, &mut found);
+                for fault in found.faults {
+                    state.refuse(at.clone(), fault);
+                }
             }
         }
         state.compiled.templates.insert(
@@ -398,7 +417,7 @@ fn declare_locals(guideline: &Guideline, state: &mut State<'_>) {
                 .flatten()
                 .flat_map(|(_, rule)| rule.then.iter().flatten())
                 .filter_map(|statement| match statement {
-                    CdsStatement::Assignment(assignment) => Some(assignment),
+                    statement::Statement::Assignment(assignment) => Some(assignment),
                     _ => None,
                 }),
         )
@@ -412,6 +431,7 @@ fn declare_locals(guideline: &Guideline, state: &mut State<'_>) {
                 origin: Origin::Internal,
                 types: Vec::new(),
                 path: None,
+                unit: None,
             });
     }
 }
@@ -452,8 +472,9 @@ fn check_defined(guideline: &Guideline, state: &mut State<'_>) {
 
 /// Splits a template's object into text and `{$gtNNNN}` or
 /// `{$gtNNNN.attribute}` mentions, once at load.
-pub(crate) fn segments(object: &str) -> Vec<Segment> {
+pub(crate) fn segments(object: &str) -> (Vec<Segment>, Vec<Fault>) {
     let mut segments = Vec::new();
+    let mut faults = Vec::new();
     let mut rest = object;
     while let Some(start) = rest.find("{$") {
         let (before, tail) = rest.split_at(start);
@@ -461,20 +482,22 @@ pub(crate) fn segments(object: &str) -> Vec<Segment> {
             break;
         };
         let (mention, after) = tail.split_at(end + 1);
-        let inner = mention
-            .strip_prefix("{$")
-            .and_then(|m| m.strip_suffix('}'))
-            .unwrap_or_default();
+        let Some(inner) = mention.strip_prefix("{$").and_then(|m| m.strip_suffix('}')) else {
+            break;
+        };
         let (code, attribute) = match inner.split_once('.') {
             Some((code, name)) => (code, Attribute::from_name(name)),
             None => (inner, None),
         };
-        let attribute_ok = !inner.contains('.') || attribute.is_some();
-        if gt_number(code).is_none() && code != CURRENT_DATE_TIME || !attribute_ok {
-            segments.push(Segment::Text {
-                text: format!("{before}{mention}"),
+        let mentions = gt_number(code).is_some() || code == CURRENT_DATE_TIME;
+        if let (true, Some((_, name)), None) = (mentions, inner.split_once('.'), attribute) {
+            faults.push(Fault::Attribute {
+                code: code.to_owned(),
+                attribute: name.to_owned(),
+                types: "template mention".to_owned(),
             });
-        } else {
+        }
+        if mentions {
             if !before.is_empty() {
                 segments.push(Segment::Text {
                     text: before.to_owned(),
@@ -484,6 +507,10 @@ pub(crate) fn segments(object: &str) -> Vec<Segment> {
                 code: code.to_owned(),
                 attribute,
             });
+        } else {
+            segments.push(Segment::Text {
+                text: format!("{before}{mention}"),
+            });
         }
         rest = after;
     }
@@ -492,7 +519,7 @@ pub(crate) fn segments(object: &str) -> Vec<Segment> {
             text: rest.to_owned(),
         });
     }
-    segments
+    (segments, faults)
 }
 
 #[cfg(test)]
@@ -531,7 +558,7 @@ mod tests {
                     text: "}".to_owned()
                 },
             ],
-            segments("{\"summary\":\"{$gt0009}\",\"score\":{$gt0030.magnitude}}")
+            segments("{\"summary\":\"{$gt0009}\",\"score\":{$gt0030.magnitude}}").0
         );
     }
 }

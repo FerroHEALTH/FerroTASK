@@ -5,15 +5,17 @@
 //!
 //! A plain digest of a low-entropy value, such as a boolean, could be
 //! reversed by trying every value, so every digest is an HMAC-SHA-256 under a
-//! deployment key, and records the id of the key that made it. A rotation
-//! adds a new current key; a retired key stays for verification only and
-//! never makes a digest (`docs/architecture.md` sections 8.4 and 25.9). Our
-//! own design.
+//! deployment key, and records its algorithm and the id of the key that made
+//! it. A rotation adds a new current key; a retired key stays for
+//! verification only and never makes a digest, and a digest naming an
+//! algorithm the build does not accept is refused (`docs/architecture.md`
+//! sections 8.4, 25.9 and 26.6). Our own design.
 
 use std::fmt;
 
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
+use subtle::ConstantTimeEq as _;
 use zeroize::Zeroizing;
 
 /// The shortest digest key accepted, the HMAC-SHA-256 block of security.
@@ -99,21 +101,74 @@ impl DigestKey {
     }
 }
 
-/// An HMAC-SHA-256 digest with the id of the key that made it.
-#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+/// The keyed hash a digest was made with, named in every digest so a later
+/// algorithm adds a key and a new id and rewrites no record (section 26.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum DigestAlgorithm {
+    /// HMAC (RFC 2104) over SHA-256 with a 256-bit key.
+    #[serde(rename = "hmac-sha-256")]
+    HmacSha256,
+}
+
+impl DigestAlgorithm {
+    /// Returns the algorithm id as the record and the store name it.
+    #[must_use]
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::HmacSha256 => "hmac-sha-256",
+        }
+    }
+}
+
+impl fmt::Display for DigestAlgorithm {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.id())
+    }
+}
+
+/// A keyed digest with its algorithm and the id of the key that made it.
+///
+/// Two digests compare equal when they name one algorithm and one key and
+/// their bytes match, compared in constant time. Its serialised form takes
+/// exactly its three fields, so a digest naming no algorithm or one the
+/// build does not accept does not read.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Digest {
+    algorithm: DigestAlgorithm,
     key_id: String,
     #[serde(with = "hex_bytes")]
     mac: [u8; 32],
 }
 
+impl PartialEq for Digest {
+    fn eq(&self, other: &Self) -> bool {
+        let same_mac: bool = self.mac.ct_eq(&other.mac).into();
+        same_mac && self.algorithm == other.algorithm && self.key_id == other.key_id
+    }
+}
+
+impl Eq for Digest {}
+
 impl fmt::Debug for Digest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Digest({}:{})", self.key_id, self.hex())
+        write!(
+            f,
+            "Digest({}:{}:{})",
+            self.algorithm,
+            self.key_id,
+            self.hex()
+        )
     }
 }
 
 impl Digest {
+    /// Returns the algorithm the digest was made with.
+    #[must_use]
+    pub fn algorithm(&self) -> DigestAlgorithm {
+        self.algorithm
+    }
+
     /// Returns the id of the key that made the digest.
     #[must_use]
     pub fn key_id(&self) -> &str {
@@ -129,7 +184,7 @@ impl Digest {
     /// Returns the digest as lower-case hexadecimal.
     #[must_use]
     pub fn hex(&self) -> String {
-        hex_bytes::encode(&self.mac)
+        hex::encode(self.mac)
     }
 }
 
@@ -177,13 +232,16 @@ impl KeyRing {
         let mut mac = self.current.mac();
         mac.update(canonical);
         Digest {
+            algorithm: DigestAlgorithm::HmacSha256,
             key_id: self.current.id.clone(),
             mac: mac.finalize().into_bytes().into(),
         }
     }
 
-    /// Checks `digest` against `canonical` under the key it names, current
-    /// or retired, in constant time.
+    /// Checks `digest` against `canonical` under the algorithm and the key it
+    /// names, current or retired, in constant time. A digest naming an
+    /// algorithm the build does not accept never reaches here: it does not
+    /// read.
     ///
     /// # Errors
     ///
@@ -192,9 +250,13 @@ impl KeyRing {
         let key = self.find(&digest.key_id).ok_or_else(|| KeyError::Unknown {
             id: digest.key_id.clone(),
         })?;
-        let mut mac = key.mac();
-        mac.update(canonical);
-        Ok(mac.verify_slice(&digest.mac).is_ok())
+        match digest.algorithm {
+            DigestAlgorithm::HmacSha256 => {
+                let mut mac = key.mac();
+                mac.update(canonical);
+                Ok(mac.verify_slice(&digest.mac).is_ok())
+            }
+        }
     }
 
     fn find(&self, id: &str) -> Option<&DigestKey> {
@@ -205,47 +267,31 @@ impl KeyRing {
 }
 
 /// The digest bytes as lower-case hexadecimal in serialised form.
-pub(crate) mod hex_bytes {
+mod hex_bytes {
     use serde::{Deserialize, Deserializer, Serializer};
-
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
-
-    pub(crate) fn encode(bytes: &[u8; 32]) -> String {
-        bytes
-            .iter()
-            .flat_map(|byte| [byte >> 4, byte & 0x0f])
-            .map(|nibble| char::from(DIGITS.get(usize::from(nibble)).copied().unwrap_or(b'0')))
-            .collect()
-    }
 
     pub(super) fn serialize<S: Serializer>(
         bytes: &[u8; 32],
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&encode(bytes))
+        serializer.serialize_str(&hex::encode(bytes))
     }
 
     pub(super) fn deserialize<'de, D: Deserializer<'de>>(
         deserializer: D,
     ) -> Result<[u8; 32], D::Error> {
         let text = String::deserialize(deserializer)?;
-        let invalid = || serde::de::Error::custom("a digest is 64 lower-case hexadecimal digits");
-        if text.len() != 64 {
-            return Err(invalid());
+        if text.bytes().any(|c| c.is_ascii_uppercase()) {
+            return Err(serde::de::Error::custom(
+                "a digest is 64 lower-case hexadecimal digits, not upper case",
+            ));
         }
         let mut bytes = [0u8; 32];
-        let digit = |c: u8| {
-            DIGITS
-                .iter()
-                .position(|d| *d == c)
-                .and_then(|p| u8::try_from(p).ok())
-        };
-        for (byte, [high, low]) in bytes.iter_mut().zip(text.as_bytes().as_chunks::<2>().0) {
-            match (digit(*high), digit(*low)) {
-                (Some(h), Some(l)) => *byte = (h << 4) | l,
-                _ => return Err(invalid()),
-            }
-        }
+        hex::decode_to_slice(&text, &mut bytes).map_err(|error| {
+            serde::de::Error::custom(format_args!(
+                "a digest is 64 lower-case hexadecimal digits: {error}"
+            ))
+        })?;
         Ok(bytes)
     }
 }
@@ -254,7 +300,7 @@ pub(crate) mod hex_bytes {
 mod tests {
     use sha2::{Digest as _, Sha256};
 
-    use super::{DigestKey, KeyError, KeyRing};
+    use super::{Digest, DigestAlgorithm, DigestKey, KeyError, KeyRing};
 
     const K1: &[u8] = b"k1-0123456789abcdef0123456789abcdef";
     const K2: &[u8] = b"k2-0123456789abcdef0123456789abcdef";
@@ -264,6 +310,11 @@ mod tests {
         let ring = KeyRing::new(DigestKey::new("k1", K1).unwrap());
         let digest = ring.digest(b"true");
         assert_eq!("k1", digest.key_id(), "the key id is recorded");
+        assert_eq!(
+            DigestAlgorithm::HmacSha256,
+            digest.algorithm(),
+            "the algorithm is recorded"
+        );
         let plain: [u8; 32] = Sha256::digest(b"true").into();
         assert_ne!(&plain, digest.mac(), "never a plain SHA-256 of the value");
         let other = KeyRing::new(DigestKey::new("k2", K2).unwrap()).digest(b"true");
@@ -328,10 +379,66 @@ mod tests {
     }
 
     #[test]
-    fn a_digest_serialises_as_hex_and_reads_back() {
+    fn a_digest_serialises_with_its_algorithm_and_key_and_reads_back() {
         let digest = KeyRing::new(DigestKey::new("k1", K1).unwrap()).digest(b"x");
         let json = serde_json::to_string(&digest).unwrap();
-        assert!(json.contains(&digest.hex()), "{json}");
+        assert_eq!(
+            format!(
+                r#"{{"algorithm":"hmac-sha-256","key_id":"k1","mac":"{}"}}"#,
+                digest.hex()
+            ),
+            json,
+            "the serialised form names the algorithm and the key"
+        );
         assert_eq!(digest, serde_json::from_str(&json).unwrap(), "round trip");
+        assert!(
+            format!("{digest:?}").starts_with("Digest(hmac-sha-256:k1:"),
+            "{digest:?}"
+        );
+    }
+
+    #[test]
+    fn a_digest_naming_an_unknown_algorithm_or_none_is_refused() {
+        let ring = KeyRing::new(DigestKey::new("k1", K1).unwrap());
+        let json = serde_json::to_string(&ring.digest(b"x")).unwrap();
+        for algorithm in ["hmac-sha-512", "sha-256", "HMAC-SHA-256", ""] {
+            let foreign = json.replace("hmac-sha-256", algorithm);
+            assert!(
+                serde_json::from_str::<Digest>(&foreign).is_err(),
+                "{algorithm:?} is refused"
+            );
+        }
+        let none = json.replace(r#""algorithm":"hmac-sha-256","#, "");
+        assert!(
+            serde_json::from_str::<Digest>(&none).is_err(),
+            "a digest naming no algorithm is refused"
+        );
+        let extra = json.replace('}', r#","salt":"00"}"#);
+        assert!(
+            serde_json::from_str::<Digest>(&extra).is_err(),
+            "one serialised form"
+        );
+    }
+
+    #[test]
+    fn an_upper_case_or_short_digest_does_not_read() {
+        let digest = KeyRing::new(DigestKey::new("k1", K1).unwrap()).digest(b"x");
+        let json = serde_json::to_string(&digest).unwrap();
+        let upper = json.replace(&digest.hex(), &digest.hex().to_uppercase());
+        assert!(
+            serde_json::from_str::<Digest>(&upper).is_err(),
+            "upper case"
+        );
+        let short = json.replace(&digest.hex(), digest.hex().get(..62).unwrap());
+        assert!(serde_json::from_str::<Digest>(&short).is_err(), "short");
+    }
+
+    #[test]
+    fn digests_are_equal_only_under_one_key_and_one_value() {
+        let k1 = KeyRing::new(DigestKey::new("k1", K1).unwrap());
+        let k2 = KeyRing::new(DigestKey::new("k2", K1).unwrap());
+        assert_eq!(k1.digest(b"x"), k1.digest(b"x"), "one key, one value");
+        assert_ne!(k1.digest(b"x"), k1.digest(b"y"), "another value");
+        assert_ne!(k1.digest(b"x"), k2.digest(b"x"), "another key id");
     }
 }

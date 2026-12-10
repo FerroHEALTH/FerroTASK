@@ -8,6 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ferrotask_engine::system_call::{BuiltIn, Operation, SystemCatalogue};
 use ferrotask_engine::terminology::mapping::{
     MappingError, PrefixFault, SystemEntry, SystemMapping,
 };
@@ -20,7 +21,8 @@ use crate::settings::{Group, GroupValue};
 
 /// One failing field: its path in the group's value and the rule it
 /// breaks. Never the value.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{path} must be {rule}")]
 pub struct FieldError {
     /// The path, such as `cds_clients[0].iss`.
     pub path: String,
@@ -189,6 +191,17 @@ pub fn mapping(value: &Terminology) -> Result<SystemMapping, MappingError> {
     SystemMapping::deployed(value.version.as_deref(), entries)
 }
 
+/// Returns the catalogue of the operations a validated `systems` value
+/// declares, which a `SYSTEM_CALL` is checked against at load.
+#[must_use]
+pub fn catalogue(value: &[System]) -> SystemCatalogue {
+    SystemCatalogue::new(
+        value
+            .iter()
+            .map(|system| (system.name.as_str(), system.operations.as_slice())),
+    )
+}
+
 fn terminology(value: &Terminology, fail: &mut impl FnMut(String, &'static str)) {
     if let Some(server) = &value.server {
         if !is_https(&server.url) {
@@ -344,11 +357,37 @@ fn systems(value: &[System], fail: &mut impl FnMut(String, &'static str)) {
     for (index, system) in value.iter().enumerate() {
         if system.name.is_empty() {
             fail(format!("[{index}].name"), "a name");
+        } else if BuiltIn::named(&system.name).is_some() {
+            fail(format!("[{index}].name"), "a name no built-in system has");
         } else if !seen.insert(system.name.as_str()) {
             fail(format!("[{index}].name"), "each system once");
         }
         if !is_https(&system.endpoint) {
             fail(format!("[{index}].endpoint"), "an https URL");
+        }
+        operations(&system.operations, &format!("[{index}]"), fail);
+    }
+}
+
+fn operations(value: &[Operation], at: &str, fail: &mut impl FnMut(String, &'static str)) {
+    let mut seen = BTreeSet::new();
+    for (index, operation) in value.iter().enumerate() {
+        let at = format!("{at}.operations[{index}]");
+        if operation.name.is_empty() {
+            fail(format!("{at}.name"), "a name");
+        } else if !seen.insert(operation.name.as_str()) {
+            fail(format!("{at}.name"), "each operation of a system once");
+        }
+        let mut parameters = BTreeSet::new();
+        for (index, parameter) in operation.parameters.iter().enumerate() {
+            if parameter.name.is_empty() {
+                fail(format!("{at}.parameters[{index}].name"), "a name");
+            } else if !parameters.insert(parameter.name.as_str()) {
+                fail(
+                    format!("{at}.parameters[{index}].name"),
+                    "each parameter of an operation once",
+                );
+            }
         }
     }
 }

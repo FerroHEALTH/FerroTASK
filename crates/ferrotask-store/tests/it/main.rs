@@ -13,11 +13,15 @@ mod algorithms;
 #[cfg(test)]
 mod constraints;
 #[cfg(test)]
+mod grants;
+#[cfg(test)]
 mod journal;
 #[cfg(test)]
 mod migrate;
 #[cfg(test)]
 mod roles;
+#[cfg(test)]
+mod sink;
 #[cfg(test)]
 mod support;
 #[cfg(test)]

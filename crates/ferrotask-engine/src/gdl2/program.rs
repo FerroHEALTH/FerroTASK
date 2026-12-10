@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use openehr_rm::v1_1::data_types::quantity::dv_ordinal::DvOrdinal;
 use openehr_rm::v1_1::data_types::quantity::dv_quantity::DvQuantity;
 use openehr_rm::v1_1::data_types::text::code_phrase::CodePhrase;
+use openehr_rm::v1_1::data_types::text::dv_coded_text::DvCodedText;
 
 use crate::gdl2::types::{Attribute, RmType, Ty};
 use crate::terminology::compile::CompiledBindings;
@@ -33,7 +34,7 @@ impl ContentHash {
     pub fn of(bytes: &[u8]) -> Self {
         use sha2::Digest as _;
         let digest: [u8; 32] = sha2::Sha256::digest(bytes).into();
-        Self(crate::decision::digest::hex_bytes::encode(&digest))
+        Self(hex::encode(digest))
     }
 
     /// Returns the hash as lower-case hexadecimal.
@@ -81,6 +82,9 @@ pub struct VariableInfo {
     pub types: Vec<RmType>,
     /// The archetype path of its element, for a bound variable.
     pub path: Option<String>,
+    /// The one unit its element declares, which an empty quantity `sum`
+    /// takes (section 6.4).
+    pub unit: Option<String>,
 }
 
 /// A constant, held at the value the compiler converted it to once.
@@ -97,8 +101,12 @@ pub enum Constant {
     String(String),
     /// A date and time, as its ISO 8601 text.
     DateTime(String),
-    /// A code phrase; also the value of a coded text constant.
+    /// A date, as its ISO 8601 text (FerroTASK #335).
+    Date(String),
+    /// A code phrase.
     CodePhrase(CodePhrase),
+    /// A coded text, which compares by its defining code.
+    CodedText(DvCodedText),
     /// An ordinal.
     Ordinal(DvOrdinal),
     /// A quantity.
@@ -241,6 +249,11 @@ pub enum Expr {
         /// The operand.
         operand: Box<Expr>,
     },
+    /// Unary minus over an Integer, a Real or a quantity (FerroTASK #335).
+    Negate {
+        /// The operand.
+        operand: Box<Expr>,
+    },
     /// `is_a`, or `!is_a` when `negated`, against a gt-code's bindings.
     IsA {
         /// The tested variable's gt-code.
@@ -343,7 +356,7 @@ pub struct Template {
     /// The template's gt-code.
     pub id: String,
     /// The template's name.
-    pub name: String,
+    pub name: Option<String>,
     /// The object, as text and mentions.
     pub segments: Vec<Segment>,
 }
