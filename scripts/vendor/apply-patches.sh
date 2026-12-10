@@ -63,6 +63,37 @@ trap 'rm -rf "$scratch"' EXIT
 GIT_CEILING_DIRECTORIES="$(dirname "$scratch")"
 export GIT_CEILING_DIRECTORIES
 
+# Prints the first hunk of the patch $2 that does not apply at its stated line
+# in the tree $1: the lines a hunk removes must stand at the line its header
+# names, and an insertion must name a line the file has. git apply would
+# search for an offset instead, and a reader that applies each hunk at its
+# line, as FerroEHR's class-table test does, would then read another text.
+misplaced_hunk() {
+  awk -v tree="$1" '
+    function load(path,   line, n) {
+      delete lines
+      n = 0
+      while ((getline line < path) > 0) lines[++n] = line
+      close(path)
+      count = n
+    }
+    function finish() {
+      if (!inhunk || file == "") return
+      if (removed == 0 && start > count) { print file ": the insertion after line " start " names no line of the file"; found = 1 }
+      for (i = 1; i <= removed; i++) {
+        if (lines[start + i - 1] != gone[i]) { print file ": the hunk at line " start " does not stand at its stated line"; found = 1; break }
+      }
+      inhunk = 0
+    }
+    found { exit }
+    /^--- / { finish(); file = substr($0, 5); if (file == "/dev/null") file = ""; else { sub(/^a\//, "", file); load(tree "/" file) }; next }
+    /^\+\+\+ / { next }
+    /^@@ / { finish(); split($2, old, ","); start = substr(old[1], 2) + 0; removed = 0; inhunk = 1; next }
+    inhunk && /^-/ { gone[++removed] = substr($0, 2); next }
+    END { finish() }
+  ' "$2" | head -n 1
+}
+
 fail=0
 for corpus in ${corpora[@]+"${corpora[@]}"}; do
   src="$specs/$corpus"
@@ -86,6 +117,12 @@ for corpus in ${corpora[@]+"${corpora[@]}"}; do
       else
         echo "apply-patches: $name no longer applies to the pinned text: drop or rebase this patch" >&2
       fi
+      broken=1
+      continue
+    fi
+    misplaced="$(misplaced_hunk "$copy" "$patch")"
+    if [[ -n "$misplaced" ]]; then
+      echo "apply-patches: $name: $misplaced: rebase this patch to offset 0" >&2
       broken=1
       continue
     fi
