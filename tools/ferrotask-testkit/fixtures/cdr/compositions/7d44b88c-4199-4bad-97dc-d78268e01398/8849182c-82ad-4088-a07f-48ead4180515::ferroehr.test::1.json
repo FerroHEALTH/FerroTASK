@@ -1,0 +1,44 @@
+{
+  "_type": "COMPOSITION",
+  "name": { "_type": "DV_TEXT", "value": "Synthetic report" },
+  "archetype_details": {
+    "_type": "ARCHETYPED",
+    "archetype_id": { "_type": "ARCHETYPE_ID", "value": "openEHR-EHR-COMPOSITION.report.v1" },
+    "template_id": { "_type": "TEMPLATE_ID", "value": "ferrotask.synthetic_report.v1" },
+    "rm_version": "1.1.0"
+  },
+  "archetype_node_id": "openEHR-EHR-COMPOSITION.report.v1",
+  "language": {
+    "_type": "CODE_PHRASE",
+    "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "ISO_639-1" },
+    "code_string": "en"
+  },
+  "territory": {
+    "_type": "CODE_PHRASE",
+    "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "ISO_3166-1" },
+    "code_string": "NL"
+  },
+  "category": {
+    "_type": "DV_CODED_TEXT",
+    "value": "event",
+    "defining_code": {
+      "_type": "CODE_PHRASE",
+      "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "openehr" },
+      "code_string": "433"
+    }
+  },
+  "composer": { "_type": "PARTY_IDENTIFIED", "name": "Synthetic Composer" },
+  "context": {
+    "_type": "EVENT_CONTEXT",
+    "start_time": { "_type": "DV_DATE_TIME", "value": "2026-12-10T10:00:00+01:00" },
+    "setting": {
+      "_type": "DV_CODED_TEXT",
+      "value": "other care",
+      "defining_code": {
+        "_type": "CODE_PHRASE",
+        "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "openehr" },
+        "code_string": "238"
+      }
+    }
+  }
+}

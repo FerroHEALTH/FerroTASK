@@ -1,0 +1,43 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+= Sources
+
+Every source this text cites, with the version it was read at. The openEHR development pins are in <<_base_versions>>. A source is cited for a concept or a requirement; no source's prose is reproduced.
+
+== openEHR
+
+* GDL2, Guideline Definition Language v2, CDS Release-2.0.1, `openEHR/specifications-CDS` at `99f5bb102e31d5ec76f041c9cac7930e21232d84`; development line at `0d5c97ccac8483168b83d946b1e27679803e5742` (2026-10-10), unchanged in content. <https://specifications.openehr.org/releases/CDS/Release-2.0.1/GDL2.html>
+* Decision Language, PROC Release-1.7.0 (RETIRED; development PAUSED), `openEHR/specifications-PROC` at `4b367a8f305169b4477beb2d037c6b63c75f19ab`. <https://specifications.openehr.org/releases/PROC/Release-1.7.0/decision_language.html>
+* Expression Language and BMM 3, LANG development, `openEHR/specifications-LANG` at `46406fe57c606aba7c0c7a9fd60a31bc7749c175`.
+* BASE foundation types and Artefact Identification, `openEHR/specifications-BASE` at `8c3b8514af0718c6e64360321cea2f4e95121443`; Release-1.2.0.
+* AQL, `openEHR/specifications-QUERY` Release-1.1.0 and development at `28575a39d6cda11b588892cc8d3376724e645b2e`. <https://specifications.openehr.org/releases/QUERY/Release-1.1.0/AQL.html>
+* ITS-REST Release-1.1.0, and development at `9d25ea783f790512e05f908ef743626b4f7e8d2c`. <https://specifications.openehr.org/releases/ITS-REST/Release-1.1.0/>
+* ITS-BMM schemas, `openEHR/specifications-ITS-BMM` at `1c67840603911a4e8a3e5ec74cd1593b76ce0e3d`.
+* openEHR Discourse: "GDL2 Guideline Language v2 released", 15 April 2019, topic 14407; "Task Planning / GDL3 progress", 21 July 2020, topic 881; "DL vs GDL2: purpose and difference", 21 April 2021 to 28 April 2023, topic 1485; "For fun: parsing nested decision chains for GDL3 / Task Planning", 21 February 2022, topic 2385; "Is task planning (PROC) retired or not?", 5 to 8 June 2026, topic 16969. <https://discourse.openehr.org/>
+
+== HL7 and other standards
+
+* FHIR R4 (4.0.1), Clinical Reasoning module, Library, PlanDefinition, ActivityDefinition, GuidanceResponse, terminology services. <https://hl7.org/fhir/R4/clinicalreasoning-module.html>
+* FHIR R6 2nd full ballot (6.0.0-ballot5), Clinical Reasoning module, which lists no substantive change since the 1st full ballot and states that the shareable, publishable, computable and executable artefact profiles now live in CRMI. <https://hl7.org/fhir/6.0.0-ballot5/clinicalreasoning-module.html>
+* Canonical Resource Management Infrastructure (CRMI) 2.0.0, STU2: artefact lifecycle, `$release`, version manifest. <https://hl7.org/fhir/uv/crmi/STU2/>
+* Clinical Practice Guidelines (CPG-on-FHIR) 2.0.0, STU2 (2024-11-26): recommendation definitions, quality of evidence, strength of recommendation. <https://hl7.org/fhir/uv/cpg/>
+* Clinical Quality Language, Normative Release 1 and 2.0.0: Author's Guide (Retrieve, Queries, Libraries, Terminology, Date and Time Arithmetic, Timing Relationships, Missing Information); reference implementations. <https://cql.hl7.org/>
+* CDS Hooks 2.0.1 (STU 2 Release 2): Card, Suggestion, Link, Prefetch Template, Feedback, `systemActions`. <https://cds-hooks.hl7.org/2.0.1/>
+* Arden Syntax 3.0, HL7 Standard for Trial Use (October 2023), with FHIR as its data model; Arden Syntax 2.10.
+* OMG Decision Model and Notation 1.5 (formal/24-01-01) and the 1.6 beta (September 2024): decision tables, hit policies, FEEL. <https://www.omg.org/spec/DMN/>
+* ISO 8601-1:2019 and ISO 8601-2:2019, dates and times; IANA time zone database.
+* The Unified Code for Units of Measure, version 2.2.
+* RFC 2119, RFC 8174 (requirement words); RFC 4648 (base64); RFC 5234, RFC 7405 (ABNF); RFC 6901 (JSON Pointer); RFC 7515, RFC 7797 (JWS); RFC 8259 (JSON); RFC 8785 (JSON Canonicalization Scheme); RFC 9562 (UUID); RFC 9580 (OpenPGP); RFC 9964 (ML-DSA for JOSE); RFC 9980 (post-quantum OpenPGP); FIPS 180-4; FIPS 202; BCP 47.
+* Regulation (EU) 2017/745 (MDR), Annex VIII Rule 11, and MDCG 2019-11 rev.1; Regulation (EU) 2016/679 (GDPR), Art 22.
+
+== What other implementers have done
+
+Implementations are prior art, read for what worked; none is a design authority here.
+
+* *Cambio (Sweden).* The primary author of GDL2 and of its editor; the openEHR GDL2 Editor and execution engine in `openEHR/gdl-tools` (last commit 2017-08-27, `15911c891dfae363c60f81e47cbbd10b257c038f`), compiling guidelines to Drools; the public guideline corpus `openEHR/gdl-guideline-models`; and a commercial platform with archetypes, GDL2 and CDS Hooks. In 2023 Cambio's author described GDL2 as in production use in several markets (Discourse topic 1485). The owner of FerroHEALTH's assessment is that no implementation carries GDL2 in a way this draft needs to stay compatible with, so this draft keeps none.
+* *Better (Slovenia).* Co-funded the Task Planning specification and built a task planning stack on it, with a visual task planning mode in its Archetype Designer; the Decision Language was meant to carry the rules of those plans (Discourse topics 1485 and 16969).
+* *DIPS (Norway).* Builds its Arena hospital system on its own openEHR server, and lists a rules component among its openEHR products; no public text says whether that component uses GDL2. DIPS took part in the Task Planning work (Discourse topic 1485).
+* *openEHR's own direction.* The Decision Language was to replace GDL2's expressions and rules with readable EL, condition chains, case tables, ranges and currency, while GDL2 kept the bindings and output templates (Discourse topic 1485, 2021). A merged "GDL3" with Task Planning was explored from 2020 (topics 881 and 2385). The PROC component is now PAUSED, and openEHR has decided not to use Task Planning; relicensing for a community fork is under consultation (topic 16969, 2026). No ITS-REST text, release or development, defines a decision support endpoint.
+* *OpenCDS.* A Java decision support service that receives a virtual medical record, converts it to internal facts and runs one knowledge module at a time on Drools, with decision tables in spreadsheets and pluggable terminology services. It shows the cost of a data model of its own: every caller converts to it.
+* *CQL engines and the CQF Ruler.* CQL is translated to ELM, its machine form, which an engine evaluates against a data model; the Java engine of the `cqframework` project and the CQF Ruler plugin of HAPI FHIR serve `$evaluate`, `$apply` and `$data-requirements`, and the CQL 2.0.0 page lists a Kotlin translator and engine. The lessons taken: type-check before evaluation, cache the compiled form by artefact version, and compute data requirements from the logic.
+* *Arden Syntax engines.* An Arden engine holds compiled medical logic modules and answers calls to them, synchronously or later (Medexter ArdenSuite). Arden 2.x needed site-specific "curly braces" to reach data, the problem Arden 3.0 addresses by adopting FHIR; GDL2's archetype paths solved the same problem for openEHR, and this draft keeps that.
