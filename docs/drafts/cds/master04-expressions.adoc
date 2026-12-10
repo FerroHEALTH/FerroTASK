@@ -1,0 +1,504 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+= Expressions and types
+
+Every expression in a module is openEHR Expression Language text, parsed by the EL grammar at the pin of the preface and typed by BMM (EL, Basics, Typing). This chapter states which EL constructs a module may use, the type environment an expression is checked in, how absent and unknown values propagate, the number and quantity rules, and the classes for definitions and functions. The package is `org.openehr.cds.logic`, with `DECISION_CONTEXT` in `org.openehr.cds.context`.
+
+== The EL profile
+
+A module uses EL as a pure expression language. Ground: an evaluation reads and never writes (<<_execution_model>>), so no construct that changes state has a meaning here. The profile, decided by FerroHEALTH on that ground:
+
+[cols="2,1,3",options="header"]
+|===
+|EL construct (EL document section) |In a module |Note
+
+|Literals of the foundation types, including intervals, lists, sets and terminology codes (Terminal Entities, Literals)
+|admitted
+|Terminology code literals `#name` name a local code reference (<<_terminology>>); the openEHR form `#terminology::code` is refused, so every external code is pinned in the terminology section.
+
+|Feature references, qualified referencing, constants, property references, function calls (Terminal Entities, Feature References)
+|admitted
+|Unqualified names resolve in the module class; `alias.name` resolves in an imported module.
+
+|Type references `\{T}` (Terminal Entities, Type References)
+|admitted for constants only
+|A static function call on a type reference is refused, since every function a module may call is a feature of the module class.
+
+|Container item access `[i]` and matching `x[agent]` (Terminal Entities)
+|admitted
+|`[i]` on an index outside the list gives absent.
+
+|Operators, precedence and parentheses (Complex Expressions)
+|admitted
+|With the exceptions of <<_temporal_semantics>> for `+` and `-` on temporal values.
+
+|Quantification `for_all` and `there_exists` (Complex Expressions, Higher-order Operators)
+|admitted
+|
+
+|Condition chains, case tables (Decision Tables)
+|admitted
+|Multi-dimensional and two-dimensional tables are marked experimental in EL and are refused; a module uses `DECISION_TABLE` instead.
+
+|Ternary choice
+|admitted
+|
+
+|Agents (Terminal Entities, Agents)
+|admitted only as the argument of a quantifier or a match
+|
+
+|`attached()` predicate (Terminal Entities, Predicates)
+|refused
+|`is_present()` of the decision context has the three-valued meaning of <<_absent_and_unknown_values>>.
+
+|Procedure calls, assignment, writable variables, `Result`
+|refused
+|A function body is one expression.
+|===
+
+An expression that uses a refused construct makes the module refused at load (<<_conformance>>).
+
+== The type environment
+
+An expression is checked in the scope of the module class (<<_execution_model>>). Names resolve in this order, and the first match wins:
+
+. a name bound by an enclosing quantifier or agent, or a parameter of the enclosing function;
+. a feature of the module class: an input, parameter, data requirement, definition, function, decision table or output;
+. an alias of an import, which can only be used as a qualifier;
+. a feature of `DECISION_CONTEXT`.
+
+A name that resolves at two levels is refused at load, except a quantifier or function parameter that shadows nothing. Ground: a module read by a clinical reviewer must have one reading per name. FerroHEALTH's own design.
+
+The types available are the primitive, container and interval types of BASE (EL, Basics, EL Foundation Types), the classes of the RM release the module names, and the result types defined here. The EL names `Date`, `Date_time`, `Time` and `Duration` denote the BASE types `Iso8601_date`, `Iso8601_date_time`, `Iso8601_time` and `Iso8601_duration`.
+
+Type rules, each decided by FerroHEALTH where EL and BASE do not fix it:
+
+* `Integer` is promoted to `Real`, and `Integer` to `Integer64`, where an operand of the wider type is expected (EL, Basics, Primitive Types).
+* `/` on two integers gives a `Real`.
+* `DV_COUNT` converts to `Integer64` and `DV_QUANTITY` does not convert to a number: an author reads `.magnitude` and so states that the unit is dropped.
+* `DV_CODED_TEXT` and `CODE_PHRASE` convert to `Terminology_code` where one is expected, through `defining_code`.
+* A data requirement of cardinality `one` has the type of the entry's bound elements as a tuple of named features; of cardinality `many`, a `List` of that tuple (<<_data_requirements_and_the_retrieve>>).
+* Every comparison operand pair SHALL have conformant types after these conversions; otherwise the module is refused.
+* `Temporal` in a signature of `DECISION_CONTEXT` admits `Iso8601_date`, `Iso8601_date_time`, `DV_DATE` and `DV_DATE_TIME`, and a result typed `Temporal` has the type of the function's first temporal argument. The schema writes these signatures with BASE `Temporal`; the type checker applies this rule, since P_BMM has no overloading. Likewise `List<T>`, `Interval<T>` and a result `T` in those signatures are generic over the argument's item type, though the schema widens them to `Any` and `Ordered`.
+
+== Absent and unknown values
+
+[[cds-absent-unknown]]
+Every value an expression produces is in one of three states:
+
+* *present*: a value of the expression's type;
+* *absent*: known to be missing, such as an element the CDR does not hold, an input the caller did not supply with `min` 0, a reduction over no entries, or `[i]` outside a list;
+* *unknown*: not determinable, such as a terminology question about a code in a terminology the module does not reference, a comparison of partial dates inside their uncertainty, a comparison of quantities whose units do not convert, or any operation on an absent or unknown operand.
+
+GDL2 defines no null semantics, CQL defines a single null with per-operator rules (CQL Author's Guide, Missing Information), and the Decision Language separates an unavailable value from a failure (DL, DLM Syntax, Unavailable Values). This draft separates absent from unknown because a clinician acts differently on "not recorded" than on "could not be decided". The rules:
+
+. *Feature and item access* on an absent value gives absent, and on an unknown value gives unknown: `hba1c.result` is absent when the requirement found no row, so `is_present(hba1c.result)` is `False`.
+. *Operators and functions* give unknown when any operand is absent or unknown, except where this list says otherwise: feature and item access, the logical operators, the presence functions, equality, conditional choices, quantifiers, aggregates, `null_flavour`, and the terminology functions, which give absent for an absent argument (<<_the_terminology_functions>>).
+. *Logical operators* follow Kleene's strong three-valued logic, absent counting as unknown: `False and x` is `False`, `True or x` is `True`, `not unknown` is unknown, `x implies y` is `(not x) or y`, and `xor` is unknown when either operand is unknown.
+. *Presence functions* never give unknown from absence: `is_present(x)` is `True` for present, `False` for absent and unknown for unknown; `is_absent(x)` is its negation; `is_known(x)` is `True` for present or absent and `False` for unknown.
+. *Equality* `=` and `!=` give unknown when either operand is absent or unknown. An author tests presence with `is_present`.
+. *Conditional choices* evaluate the condition; an unknown condition makes the whole choice unknown, and only the chosen branch is evaluated.
+. *Quantifiers* over a present list follow Kleene logic per item: `for_all` is `False` if any item gives `False`, otherwise unknown if any gives unknown, otherwise `True`; `there_exists` is `True` if any gives `True`, otherwise unknown if any gives unknown, otherwise `False`. Over an empty list `for_all` is `True` and `there_exists` is `False`, as first-order logic and EL read them. A module that needs at least one item states `count(x) > 0` beside the quantifier.
+. *Aggregates* over a present list: `count` gives the number of items, whatever their state. `sum` over an empty list gives `0` of an `Integer` or `Real` item type and absent for `DV_QUANTITY`, since an empty sum has no unit; `min`, `max` and `mean` over an empty list give absent. Any absent or unknown item makes `sum`, `min`, `max` and `mean` unknown.
+. *A condition* (an applicability condition, a rule condition, a table input entry) is satisfied only by `True`. `False`, absent and unknown all leave it unsatisfied, and the evaluation result records which of the three it was.
+. *No default.* No construct turns an absent or unknown value into a present one, except the presence functions and `count`. A module that needs a fallback writes it with `is_present` and so records the choice in its logic.
+. *Null flavour.* For an absent element that the CDR holds with `ELEMENT.null_flavour` set, `null_flavour(x)` gives that `DV_CODED_TEXT`; for any other absent value and for a present one it gives absent.
+
+== Numbers
+
+[[cds-numbers]]
+`Real` and `Double` are IEEE 754 binary64, `Integer` a 32-bit and `Integer64` a 64-bit two's-complement integer (EL, Terminal Entities, Literals; BASE foundation types). Decided by FerroHEALTH, so that two engines give the same answer:
+
+* Addition, subtraction, multiplication, division and square root of `Real` values are correctly rounded, round half to even, as IEEE 754 requires.
+* `exp`, `ln`, `log10`, `power`, `sin` and `cos` SHALL give a result within one unit in the last place of the exact value. Test suites compare such results after rounding to the output's `precision` (<<_test_suites>>).
+* An operation whose result would overflow its integer type, be infinite or not a number, or divide by zero, gives unknown, and the evaluation result carries a message naming the operation. Ground: such a result comes from the data, so it is not a fault of the engine and is never a value.
+* `round(x, places)` rounds half away from zero to `places` decimal places, `places` from 0 to 15, on the shortest decimal string that converts back to the same binary64 value. `floor`, `ceiling` and `truncate` take the same `places` argument. This one rounding rule is also the rule for output precision (<<_outputs_actions_and_cards>>).
+* Decimal literals convert once to the nearest binary64 value, ties to even.
+
+== Quantities
+
+[[cds-quantities]]
+`DV_QUANTITY` values compare and add only after conversion by UCUM (The Unified Code for Units of Measure, version 2.2). Two quantities are compared by converting the second into the first's unit. Units that are not commensurable, a unit that is not a valid UCUM expression, a `units_system` other than UCUM (an absent `units_system` reads as UCUM, as the RM states), and a conversion that overflows all give unknown. `convert(q, unit)` gives `q` in `unit` by the same rules, and `magnitude_in(q, unit)` gives the converted magnitude as a `Real`. Addition and subtraction of quantities give the first operand's unit. Multiplication and division of a quantity by a number scale the magnitude and keep the unit; multiplication and division of two quantities are refused at load, since the unit algebra of a product is rarely what a clinical author means, and `magnitude_in` states it explicitly.
+
+== Text
+
+`String` comparison is by Unicode code point, with no normalisation and no locale collation. `=` on `DV_TEXT` compares `value`; `=` on `DV_CODED_TEXT` compares `defining_code`, terminology identifier and code string, and never the text. `=` on `Terminology_code` compares system and code exactly and makes no terminology call; `equivalent()` asks the server (<<_terminology>>).
+
+== Definitions and functions
+
+A *definition* is a named expression with a declared type. Its expression is evaluated the first time it is read in an evaluation, and its value, present, absent or unknown, is kept for the rest of that evaluation. A *function* is a named expression with typed parameters, evaluated per call. The definition graph and the call graph SHALL be acyclic: no recursion. Ground: CQL `define` and `define function` (CQL Author's Guide, Expressions and Libraries), the Decision Language's named conditions (DL, Rules Section), and EL functions. The no-recursion rule makes every evaluation terminate; FerroHEALTH's own design.
+
+A definition or function marked `public` is part of the module's interface (<<_identity_and_versions>>) and can be read by an importer or a task plan.
+
+=== DEFINITION class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*DEFINITION*
+
+h|*Description*
+2+a|A named, typed expression of a module.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*name*: `String`
+a|The feature name.
+
+h|*1..1*
+|*type*: `String`
+a|The declared BMM type. The expression's inferred type SHALL conform to it.
+
+h|*1..1*
+|*expression*: `String`
+a|EL expression text.
+
+h|*1..1*
+|*visibility*: `VISIBILITY`
+a|Whether importers and task plans can read it.
+|===
+
+=== FUNCTION_DEFINITION class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*FUNCTION_DEFINITION*
+
+h|*Description*
+2+a|A named, typed function of a module, whose body is one expression.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*name*: `String`
+a|The feature name.
+
+h|*0..1*
+|*parameters*: `List<FUNCTION_PARAMETER>`
+a|The formal parameters, in call order.
+
+h|*1..1*
+|*result_type*: `String`
+a|The declared result type.
+
+h|*1..1*
+|*body*: `String`
+a|EL expression text over the parameters and the module's features.
+
+h|*1..1*
+|*visibility*: `VISIBILITY`
+a|Whether importers and task plans can call it.
+|===
+
+=== FUNCTION_PARAMETER class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*FUNCTION_PARAMETER*
+
+h|*Description*
+2+a|One formal parameter of a function.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*name*: `String`
+a|The parameter name, unique within the function.
+
+h|*1..1*
+|*type*: `String`
+a|Its BMM type.
+|===
+
+=== VISIBILITY enumeration
+
+[cols="^1,3,5"]
+|===
+h|*Enumeration*
+2+^h|*VISIBILITY*
+
+h|*Description*
+2+a|Visibility of a definition or function.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*public*
+a|Part of the interface.
+
+h|
+|*private*
+a|Visible inside the module only.
+|===
+
+== The decision context
+
+[[cds-decision-context]]
+`DECISION_CONTEXT` is the library class every module class inherits. Its features are the only functions a module calls beyond its own and those of the BASE and RM types it reads (EL, Terminal Entities, Built-in Functions: an EL environment supplies its utility functions through an imported model). Arguments marked `Temporal` take any of `Iso8601_date`, `Iso8601_date_time`, `DV_DATE` and `DV_DATE_TIME`; both arguments of a two-point function SHALL be of the same kind, date or date-time. The meaning of each temporal function is defined in <<_temporal_semantics>>.
+
+=== DECISION_CONTEXT class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*DECISION_CONTEXT*
+
+h|*Description*
+2+a|The functions every module can call, and the evaluation's instant and zone.
+
+h|*Functions*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*now*: `Iso8601_date_time`
+a|The evaluation instant, with the offset of the evaluation zone at that instant.
+
+h|
+|*today*: `Iso8601_date`
+a|The calendar date of `now()` in the evaluation zone.
+
+h|
+|*time_zone*: `String`
+a|The IANA time zone name of the evaluation.
+
+h|
+|*plus* (t: `Temporal`, d: `Iso8601_duration`): `Temporal`
+a|`t` moved forward by `d`, of the type of `t`.
+
+h|
+|*minus* (t: `Temporal`, d: `Iso8601_duration`): `Temporal`
+a|`t` moved back by `d`.
+
+h|
+|*years_between* (a, b: `Temporal`): `Integer`
+a|Whole calendar years from `a` to `b`.
+
+h|
+|*months_between* (a, b: `Temporal`): `Integer`
+a|Whole calendar months from `a` to `b`.
+
+h|
+|*weeks_between* (a, b: `Temporal`): `Integer`
+a|Whole weeks from `a` to `b`.
+
+h|
+|*days_between* (a, b: `Temporal`): `Integer`
+a|Whole calendar days from `a` to `b`.
+
+h|
+|*hours_between* (a, b: `Iso8601_date_time`): `Integer64`
+a|Whole hours of elapsed time from `a` to `b`.
+
+h|
+|*minutes_between* (a, b: `Iso8601_date_time`): `Integer64`
+a|Whole minutes of elapsed time.
+
+h|
+|*seconds_between* (a, b: `Iso8601_date_time`): `Integer64`
+a|Whole seconds of elapsed time.
+
+h|
+|*elapsed* (a, b: `Iso8601_date_time`): `Iso8601_duration`
+a|The elapsed time from `a` to `b` as an exact duration in seconds.
+
+h|
+|*age_in_years* (birth: `Temporal`): `Integer`
+a|`years_between(birth, today())`.
+
+h|
+|*age_in_months* (birth: `Temporal`): `Integer`
+a|`months_between(birth, today())`.
+
+h|
+|*age_in_days* (birth: `Temporal`): `Integer`
+a|`days_between(birth, today())`.
+
+h|
+|*date_of* (t: `Iso8601_date_time`): `Iso8601_date`
+a|The calendar date of `t` in the evaluation zone.
+
+h|
+|*before* (a, b: `Any`): `Boolean`
+a|Allen relation; points or intervals.
+
+h|
+|*after* (a, b: `Any`): `Boolean`
+a|Allen relation.
+
+h|
+|*meets* (a, b: `Interval<T>`): `Boolean`
+a|Allen relation.
+
+h|
+|*met_by* (a, b: `Interval<T>`): `Boolean`
+a|Allen relation.
+
+h|
+|*overlaps* (a, b: `Interval<T>`): `Boolean`
+a|Allen relation.
+
+h|
+|*overlapped_by* (a, b: `Interval<T>`): `Boolean`
+a|Allen relation.
+
+h|
+|*starts* (a, b: `Interval<T>`): `Boolean`
+a|Allen relation.
+
+h|
+|*started_by* (a, b: `Interval<T>`): `Boolean`
+a|Allen relation.
+
+h|
+|*during* (a, b: `Any`): `Boolean`
+a|Allen relation; `a` a point or an interval, `b` an interval.
+
+h|
+|*contains* (a: `Interval<T>`, b: `Any`): `Boolean`
+a|Allen relation, the converse of `during`.
+
+h|
+|*finishes* (a, b: `Interval<T>`): `Boolean`
+a|Allen relation.
+
+h|
+|*finished_by* (a, b: `Interval<T>`): `Boolean`
+a|Allen relation.
+
+h|
+|*same_as* (a, b: `Interval<T>`): `Boolean`
+a|Allen relation: equal bounds and equal inclusion.
+
+h|
+|*within* (a, b: `Temporal`, d: `Iso8601_duration`): `Boolean`
+a|`a` lies within `d` of `b`, on either side.
+
+h|
+|*before_within* (a, b: `Temporal`, d: `Iso8601_duration`): `Boolean`
+a|`a` is before `b` by at most `d`.
+
+h|
+|*after_within* (a, b: `Temporal`, d: `Iso8601_duration`): `Boolean`
+a|`a` is after `b` by at most `d`.
+
+h|
+|*is_present* (x: `Any`): `Boolean`
+a|Presence test of <<_absent_and_unknown_values>>.
+
+h|
+|*is_absent* (x: `Any`): `Boolean`
+a|Negation of `is_present`.
+
+h|
+|*is_known* (x: `Any`): `Boolean`
+a|`True` unless `x` is unknown; never unknown.
+
+h|
+|*null_flavour* (x: `Any`): `DV_CODED_TEXT`
+a|The `ELEMENT.null_flavour` of an absent element, or absent.
+
+h|
+|*count* (l: `List<Any>`): `Integer`
+a|Number of items.
+
+h|
+|*sum* (l: `List<T>`): `T`
+a|Sum, for a numeric item type or `DV_QUANTITY`.
+
+h|
+|*min* (l: `List<T>`): `T`
+a|Least item, for an ordered item type.
+
+h|
+|*max* (l: `List<T>`): `T`
+a|Greatest item.
+
+h|
+|*mean* (l: `List<T>`): `Real`
+a|Arithmetic mean of a numeric item type; `DV_QUANTITY` means are taken with `convert` first.
+
+h|
+|*round* (x: `Real`, places: `Integer`): `Real`
+a|Half away from zero, <<_numbers>>.
+
+h|
+|*floor* (x: `Real`, places: `Integer`): `Real`
+a|Toward negative infinity.
+
+h|
+|*ceiling* (x: `Real`, places: `Integer`): `Real`
+a|Toward positive infinity.
+
+h|
+|*truncate* (x: `Real`, places: `Integer`): `Real`
+a|Toward zero.
+
+h|
+|*abs* (x: `Real`): `Real`
+a|Absolute value.
+
+h|
+|*exp* (x: `Real`): `Real`
+a|e to the power `x`.
+
+h|
+|*ln* (x: `Real`): `Real`
+a|Natural logarithm; unknown for `x` ≤ 0.
+
+h|
+|*log10* (x: `Real`): `Real`
+a|Base-10 logarithm; unknown for `x` ≤ 0.
+
+h|
+|*power* (x, y: `Real`): `Real`
+a|`x` to the power `y`; unknown where the real result is undefined.
+
+h|
+|*sqrt* (x: `Real`): `Real`
+a|Square root; unknown for `x` < 0.
+
+h|
+|*sin* (x: `Real`): `Real`
+a|Sine of `x` radians.
+
+h|
+|*cos* (x: `Real`): `Real`
+a|Cosine of `x` radians.
+
+h|
+|*convert* (q: `DV_QUANTITY`, unit: `String`): `DV_QUANTITY`
+a|UCUM conversion, <<_quantities>>.
+
+h|
+|*magnitude_in* (q: `DV_QUANTITY`, unit: `String`): `Real`
+a|The converted magnitude.
+
+h|
+|*in_value_set* (c: `Terminology_code`, value_set: `String`): `Boolean`
+a|Membership in a value set the module references by name.
+
+h|
+|*subsumes* (a, b: `Terminology_code`): `Boolean`
+a|`a` subsumes `b`.
+
+h|
+|*subsumed_by* (a, b: `Terminology_code`): `Boolean`
+a|`a` is subsumed by `b`.
+
+h|
+|*equivalent* (a, b: `Terminology_code`): `Boolean`
+a|The server finds `a` and `b` equivalent.
+|===

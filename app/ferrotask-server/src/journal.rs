@@ -1,0 +1,205 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! One process's journal lane (`docs/architecture.md` sections 8.5 and
+//! 25.1): its journal key, the sink, its view of the sink, and the
+//! publisher with the check around it.
+//!
+//! A replica runs [`Lane::follow`]: a pass right after each control-plane
+//! commit on the replica and every `publish_interval` of the `journal`
+//! runtime setting. Each pass reads the sink's highest entry, runs the
+//! check, enters safe mode on a restore or a fork, and publishes. A CLI that
+//! commits a control-plane change runs one [`Lane::pass`] before it exits.
+//! No specification governs this: our own design.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use ferrotask_store::journal::check::{Finding, check};
+use ferrotask_store::journal::publish::{Outcome, PublishError, Published, SegmentPolicy, publish};
+use ferrotask_store::journal::{
+    JournalError, JournalSigner, SinkHead, SinkView, Watch, enter_safe_mode,
+};
+use ferrotask_store::sink::Sink;
+use ferrotask_store::store::Store;
+use tokio::sync::Notify;
+
+use crate::settings::schema::{Groups, Journal};
+use crate::settings::snapshot::SettingsCache;
+
+/// One journal pass that failed.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum LaneError {
+    /// The sink could not be read or written; the backlog waits.
+    #[error("the sink could not be read or written")]
+    Sink(#[source] PublishError),
+    /// The check or the safe mode entry failed.
+    #[error(transparent)]
+    Journal(#[from] JournalError),
+}
+
+/// What one pass did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pass {
+    /// What the check found before publishing.
+    pub finding: Finding,
+    /// The sequence of the safe mode entry the pass committed, if any.
+    pub entered: Option<i64>,
+    /// The publisher run.
+    pub published: Published,
+}
+
+/// One process's journal lane.
+pub struct Lane {
+    store: Store,
+    sink: Sink,
+    signer: Arc<dyn JournalSigner>,
+    watch: Watch,
+    wake: Notify,
+}
+
+impl std::fmt::Debug for Lane {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Lane")
+            .field("watch", &self.watch)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Returns the segment policy of `groups`: the `journal` segment interval
+/// and the default history period of `retention` (section 8.5).
+#[must_use]
+pub const fn policy(groups: &Groups) -> SegmentPolicy {
+    SegmentPolicy {
+        interval_months: groups.journal.segment_interval_months,
+        period_days: groups.retention.default_days,
+    }
+}
+
+impl Lane {
+    /// Creates the lane of a process that signs with `signer`.
+    #[must_use]
+    pub fn new(store: Store, sink: Sink, signer: Arc<dyn JournalSigner>) -> Arc<Self> {
+        Arc::new(Self {
+            store,
+            sink,
+            signer,
+            watch: Watch::default(),
+            wake: Notify::new(),
+        })
+    }
+
+    /// Returns what the process last read of the sink, which every append
+    /// is checked against.
+    #[must_use]
+    pub fn view(&self) -> SinkView {
+        self.watch.view()
+    }
+
+    /// Returns the journal key.
+    #[must_use]
+    pub fn signer(&self) -> &dyn JournalSigner {
+        self.signer.as_ref()
+    }
+
+    /// Returns the sink.
+    #[must_use]
+    pub const fn sink(&self) -> &Sink {
+        &self.sink
+    }
+
+    /// Wakes the publisher after a control-plane commit.
+    pub fn committed(&self) {
+        self.wake.notify_one();
+    }
+
+    /// Enters safe mode for a restore an append found, allocated above the
+    /// sink's highest entry the process last read, and returns the entry's
+    /// sequence, or `None` when the store is in safe mode already.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`JournalError`] when the entry is not stored.
+    pub async fn enter_safe_mode(&self) -> Result<Option<i64>, JournalError> {
+        enter_safe_mode(self.store.pool(), self.signer.as_ref(), self.view().highest).await
+    }
+
+    /// Runs one pass: reads the sink's highest entry, runs the check, enters
+    /// safe mode on a restore, publishes under `policy`, and enters safe
+    /// mode on a fork.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LaneError::Sink`] when the sink cannot be read or written,
+    /// which marks it unavailable, and [`LaneError::Journal`] when the store
+    /// refuses.
+    pub async fn pass(&self, policy: SegmentPolicy) -> Result<Pass, LaneError> {
+        let highest = match self.sink.highest_journal().await {
+            Ok(highest) => highest.map(|(seq, entry_hash)| SinkHead { seq, entry_hash }),
+            Err(error) => {
+                self.watch.unavailable();
+                return Err(LaneError::Sink(PublishError::Sink(error)));
+            }
+        };
+        self.watch.saw(highest);
+        let finding = check(self.store.pool(), highest).await?;
+        let mut entered = None;
+        if let Finding::Restore(restore) = finding {
+            tracing::error!(
+                ?restore,
+                "the store lost a change the sink holds; entering safe mode"
+            );
+            entered = self.enter_safe_mode().await?;
+        }
+        let published = match publish(self.store.pool(), &self.sink, policy).await {
+            Ok(published) => published,
+            Err(PublishError::Store(error)) => return Err(LaneError::Journal(error.into())),
+            Err(PublishError::Journal(error)) => return Err(LaneError::Journal(error)),
+            Err(error) => {
+                self.watch.unavailable();
+                return Err(LaneError::Sink(error));
+            }
+        };
+        self.watch.saw(published.highest);
+        if let Outcome::Fork { seq } = published.outcome {
+            tracing::error!(seq, "the journal forks from the sink; entering safe mode");
+            entered = entered.or(self.enter_safe_mode().await?);
+        }
+        Ok(Pass {
+            finding,
+            entered,
+            published,
+        })
+    }
+
+    /// Runs a pass after each commit and on every `publish_interval` of the
+    /// current settings, until the task is dropped.
+    pub async fn follow(self: Arc<Self>, settings: Arc<SettingsCache>) {
+        loop {
+            let (interval, policy) = settings.current().map_or(
+                (
+                    Duration::from_secs(u64::from(Journal::default().publish_interval_seconds)),
+                    None,
+                ),
+                |snapshot| {
+                    (
+                        Duration::from_secs(u64::from(
+                            snapshot.groups().journal.publish_interval_seconds,
+                        )),
+                        Some(policy(snapshot.groups())),
+                    )
+                },
+            );
+            if let Some(policy) = policy
+                && let Err(error) = self.pass(policy).await
+            {
+                tracing::warn!(error = %error, backlog = true, "the journal pass failed");
+            }
+            tokio::select! {
+                () = self.wake.notified() => {}
+                () = tokio::time::sleep(interval) => {}
+            }
+        }
+    }
+}

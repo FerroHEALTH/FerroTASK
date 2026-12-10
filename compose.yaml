@@ -67,6 +67,13 @@
 # well as in the image, because Podman runs an image with no healthcheck and
 # a `service_healthy` dependent would then never start.
 #
+# JOURNAL SINK. `migrate` and the server publish every control-plane change,
+# signed, to the out-of-store sink (docs/architecture.md section 8.5), here a
+# directory on the `journal-sink` volume. A store restored without the sink
+# loses nothing the sink holds, so keep the volume apart from the database's.
+# For a deployment, put the sink on a file system that enforces append-only
+# (chattr +a) or on an object store with object lock in compliance mode.
+#
 # HARDENING. Every service drops every capability it does not need, gains no
 # new privileges, and runs on a read-only root except PostgreSQL, whose inline
 # configs Compose refuses to mount into one.
@@ -94,6 +101,19 @@ services:
     # CA's volume is the server's 65532.
     cap_drop: [ALL]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    security_opt:
+      - no-new-privileges:true
+
+  # Hands the journal sink's volume to the image's runtime user, 65532: a
+  # fresh named volume mounted where the image has no directory is root's.
+  journal-sink:
+    image: postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    entrypoint: ["chown", "65532:65532", "/journal"]
+    network_mode: none
+    volumes:
+      - journal-sink:/journal
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
     security_opt:
       - no-new-privileges:true
 
@@ -155,22 +175,29 @@ services:
 
   # Applies the store's migrations as the owner, then exits.
   migrate:
-    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-0.0.0}
+    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-0.0.1}
     command: ["migrate"]
     depends_on:
       postgres:
         condition: service_healthy
+      journal-sink:
+        condition: service_completed_successfully
     environment:
       FERROTASK__STORE__URL_FILE: /run/secrets/ferrotask-url
       FERROTASK__STORE__OWNER_URL_FILE: /run/secrets/ferrotask-owner-url
       # The application journal key that signs the settings seed.
       FERROTASK__KEYS__JOURNAL_FILE: /run/secrets/ferrotask-journal-key
+      # The out-of-store sink the seed is published to before the job exits
+      # (JOURNAL SINK above).
+      FERROTASK__JOURNAL__SINK__KIND: file
+      FERROTASK__JOURNAL__SINK__DIRECTORY: /home/nonroot/journal
     secrets:
       - ferrotask-url
       - ferrotask-owner-url
       - ferrotask-journal-key
     volumes:
       - dev-ca:/etc/dev-ca:ro
+      - journal-sink:/home/nonroot/journal
     read_only: true
     cap_drop: [ALL]
     security_opt:
@@ -197,13 +224,18 @@ services:
       - no-new-privileges:true
 
   ferrotask:
-    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-0.0.0}
+    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-0.0.1}
     restart: unless-stopped
     depends_on:
       grant:
         condition: service_completed_successfully
     environment:
       FERROTASK__STORE__URL_FILE: /run/secrets/ferrotask-url
+      # The application journal key and the sink of every control-plane
+      # change (JOURNAL SINK above).
+      FERROTASK__KEYS__JOURNAL_FILE: /run/secrets/ferrotask-journal-key
+      FERROTASK__JOURNAL__SINK__KIND: file
+      FERROTASK__JOURNAL__SINK__DIRECTORY: /home/nonroot/journal
       # The image sets the same value; repeated so `docker compose config`
       # shows the address the server binds.
       FERROTASK__SERVER__LISTEN: 0.0.0.0:8080
@@ -218,8 +250,10 @@ services:
       FERROTASK__USAGE_REPORT__STATE_DIR: /home/nonroot/state
     secrets:
       - ferrotask-url
+      - ferrotask-journal-key
     volumes:
       - dev-ca:/etc/dev-ca:ro
+      - journal-sink:/home/nonroot/journal
       # The usage report's state under the image's home directory, owned by
       # its runtime user, so a fresh named volume there is writable.
       - ferrotask-state:/home/nonroot/state
@@ -330,6 +364,7 @@ configs:
 
 volumes:
   ferrotask-state:
+  journal-sink:
   postgres-tls:
   dev-ca:
   postgres-data:

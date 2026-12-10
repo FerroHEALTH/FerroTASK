@@ -1,0 +1,9 @@
+{
+  "columns": [
+    { "name": "uid", "path": "/uid/value" },
+    { "name": "systolic", "path": "/data[at0001]/events[at0006]/data[at0003]/items[at0004]/value/magnitude" }
+  ],
+  "rows": [
+    ["8849182c-82ad-4088-a07f-48ead4180515::ferroehr.test::1", 120]
+  ]
+}

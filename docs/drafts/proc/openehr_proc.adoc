@@ -18,7 +18,7 @@
 |Title |openEHR Task Planning 2.0.0, a FerroHEALTH draft
 |Revision |2.0.0-draft, 2026-12-10
 |Status |DRAFT. Authored by FerroHEALTH (Cadasto B.V.). This is no openEHR publication and carries no openEHR status.
-|Licence |Business Source License 1.1, the licence of every first-party file of the repository that holds it (`PROVENANCE.md` beside this file gives the terms and the reason).
+|Licence |Business Source License 1.1, the licence of every first-party file of the repository that holds it (`SOURCES.md` beside this file gives the terms and the reason).
 |Computable form |`openehr_proc_2.0.0-draft.bmm.json` beside this file, a P_BMM 2.4 schema with the id `openehr_proc_2.0.0-draft`.
 |Companion |the FerroHEALTH CDS draft, `docs/drafts/cds/openehr_cds.adoc` (openEHR Decision Modules, schema `openehr_cds_3.0.0-draft`), which defines `MODULE_ID`, `DATA_REQUIREMENT`, `MODULE_SIGNATURE` and `EVALUATION_RESULT`.
 |===
@@ -59,7 +59,9 @@ Types written in capitals without a package (`LOCATABLE`, `PARTY_PROXY`,
 `DV_CODED_TEXT`, `HIER_OBJECT_ID`) are the openEHR RM and BASE classes of the
 base versions in <<_base_versions>>. Foundation types (`String`, `Integer`,
 `Integer64`, `Boolean`, `Iso8601_date_time`, `Iso8601_duration`,
-`Interval<T>`, `List<T>`, `Any`) are BASE Foundation Types.
+`List<T>`, `Any`) are BASE Foundation Types. This draft types no attribute with
+the generic `Interval<T>`: a range is two attributes, so its serial form is
+plain.
 
 [preface]
 [#_base_versions]
@@ -82,7 +84,7 @@ differs from the release in something this draft builds on, the row says so.
 |RM, `openEHR/specifications-RM`
 |`86bdc8c0bdf80e840a8a8e67a93c1c2b63680bb3` (2026-11-06)
 |1.1.0
-|`LOCATABLE`, `PARTY_PROXY`, `ENTRY`, `ITEM_STRUCTURE`, the data types, `DV_PERIODIC_TIME_SPECIFICATION`. The development line removes `PARTY._reverse_relationships_` (SPECRM-124) and the entity model; neither is used here. The computable form is ITS-BMM `openehr_rm_1.2.0`.
+|`LOCATABLE`, `PARTY_PROXY`, `ENTRY`, `ITEM_STRUCTURE`, the data types, `DV_PERIODIC_TIME_SPECIFICATION`. The development line removes `PARTY._reverse_relationships_` (SPECRM-124) and the entity model; neither is used here. The computable form is `openehr_rm_1.2.0` from `computable/BMM/` at this commit.
 
 |LANG, `openEHR/specifications-LANG`
 |`46406fe57c606aba7c0c7a9fd60a31bc7749c175` (2026-10-31)
@@ -107,7 +109,7 @@ differs from the release in something this draft builds on, the row says so.
 |ITS-BMM, `openEHR/specifications-ITS-BMM`
 |`1c67840603911a4e8a3e5ec74cd1593b76ce0e3d` (2026-10-12)
 |none
-|The schema ids the computable form includes: `openehr_base_1.3.0`, `openehr_rm_1.2.0`, `openehr_lang_1.1.0-bmm3`.
+|The P_BMM JSON shapes. The two schemas the computable form includes, `openehr_base_1.3.0` and `openehr_rm_1.2.0`, are taken from the `computable/BMM/` directories of the BASE and RM repositories at their pins above, which carry changes this ITS-BMM commit does not yet republish; FerroEHR's `openehr-codegen` vendors the same two files at the same commits.
 
 |PROC, `openEHR/specifications-PROC`
 |`6e4559bc462f97db3b84f2d009e307e86940964e` (development, PAUSED); Release-1.7.0 at `4b367a8f305169b4477beb2d037c6b63c75f19ab` (RETIRED)
@@ -122,7 +124,7 @@ differs from the release in something this draft builds on, the row says so.
 
 The non-openEHR sources (HL7 FHIR R5 and the R6 build, CPG-on-FHIR, OMG BPMN
 2.0.2, CMMN 1.1 and DMN 1.5, the workflow engine documentation and the GDPR)
-are listed with their editions in `PROVENANCE.md`.
+are listed with their editions in `SOURCES.md`.
 
 == Overview
 
@@ -377,14 +379,25 @@ A definition is identified by a `DEFINITION_ID`, whose value follows the
 Human-readable Identifier (HRID) grammar of the BASE Artefact Identification
 (BASE development, `artefact_identification`, "Formal Model"):
 
+[source,abnf]
 ----
-definition_id   = namespace '::' 'openEHR-PROC-' class '.' concept_id '.v' release_version [ '-' version_modifier ] ;
-class           = 'WORK_PLAN' | 'TASK_DEFINITION' ;
-release_version = major '.' minor '.' patch ;
-version_modifier = ( 'rc' | 'alpha' | 'beta' ) [ '.' build_count ] ;
+definition-id    = namespace "::" "openEHR-PROC-" class "." concept-id
+                   ".v" release-version [ "-" version-modifier ]
+class            = %s"WORK_PLAN" / %s"TASK_DEFINITION"
+namespace        = label 1*( "." label )
+label            = ALPHA *( ALPHA / DIGIT / "-" )
+concept-id       = ALPHA 1*( ALPHA / DIGIT / "_" / "-" )
+release-version  = number "." number "." number
+version-modifier = ( %s"rc" / %s"alpha" / %s"beta" ) [ "." number ]
+number           = "0" / ( %x31-39 *DIGIT )
 ----
 
-for example `org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_bundle.v1.2.0`.
+(RFC 5234 ABNF with RFC 7405 case-sensitive strings; `ALPHA` and `DIGIT` as
+in RFC 5234 Appendix B.) The productions follow the BASE HRID grammar and
+its regular expression, and the companion CDS draft's `MODULE_ID` grammar
+uses the same `namespace`, `release-version` and `version-modifier`. A
+number has no leading zero, so each version has one spelling. For
+example `org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_bundle.v1.2.0`.
 The namespace is mandatory and is never omitted or inferred, as the BASE
 text requires of every modern identifier. The `rm_publisher-rm_package-rm_class`
 part names the definition class, so a work plan and a task definition can
@@ -402,7 +415,11 @@ A definition whose `description._lifecycle_state_` is `published` SHALL NOT
 reference a definition or a module whose identifier carries a version
 modifier. The lifecycle states are those of the BASE Artefact Identification
 lifecycle model: `development`, `release_candidate`, `published`,
-`deprecated`, `rejected`.
+`deprecated`, `rejected`. A definition's own identifier agrees with its
+state (`PROC_DEFINITION.Inv_identifier_matches_state`): `published` and
+`deprecated` carry no version modifier, `release_candidate` carries `rc`,
+and `development` carries `alpha` or `beta`; `rejected` carries any. The CDS
+draft holds modules to the same rule.
 
 ==== Versioning
 
@@ -425,13 +442,28 @@ way.
 [#_archetyping_definitions]
 ==== Archetypes and templates of definitions
 
-Definition classes inherit `LOCATABLE`, so an ADL2 archetype or template can
-constrain a definition, as PROC TP §4.5 intends: a template of `WORK_PLAN`
-fixes the task plans and tasks a family of work plans has, and a definition
-instance records the template in `_archetype_details_`.
+An ADL2 archetype or template can constrain a definition, as PROC TP §4.5
+intends: a template of `WORK_PLAN` fixes the task plans and tasks a family of
+work plans has, and a definition instance records the template in
+`_archetype_details_`. The two roots inherit `AUTHORED_RESOURCE` and carry
+`name`, `archetype_node_id` and `archetype_details` themselves, the way the
+AOM2 `ARCHETYPE` is an authored resource; task plans and plan items inherit
+`LOCATABLE`. Ground: a root that inherited both `AUTHORED_RESOURCE` and
+`LOCATABLE` would hold two `uid` features of different types (`UUID` and
+`HIER_OBJECT_ID`) that no rule reconciles, and a definition is no EHR content.
+FerroHEALTH's own design.
+
+`AUTHORED_RESOURCE` and the classes of its closure (`RESOURCE_DESCRIPTION`,
+`RESOURCE_DESCRIPTION_ITEM`, `TRANSLATION_DETAILS`, `CODE_PHRASE`) are taken
+from `openehr_base_1.3.0`, their newer home. `openehr_rm_1.2.0` still carries
+older copies of the same names with other members; this draft does not use
+them, and a tool that merges the closure SHALL resolve these names to BASE.
+The flattened `PROC_DEFINITION` then has one `uid` (the BASE `UUID` of the
+artefact family) and one `description` (`RESOURCE_DESCRIPTION`, which holds
+the lifecycle state and the purpose and use texts).
 
 ADL2 can constrain a reference held in a `DEFINITION_ID`, since the
-identifier is a String-valued `OBJECT_ID`: a template may require
+identifier is a String held in `value`: a template may require
 
 ----
 target_definition matches {
@@ -448,7 +480,7 @@ constrain the target of a `UID_BASED_ID`). A pattern is weaker than a slot:
 it constrains the text of the identifier and gives tools no list of allowed
 definitions. The upstream change that would give references slot semantics
 is an AOM2 constraint type, `C_ARTEFACT_REFERENCE`, admitted on any attribute
-of an `OBJECT_ID` type, carrying the `includes` and `excludes` assertions of
+holding an artefact identifier, carrying the `includes` and `excludes` assertions of
 `ARCHETYPE_SLOT` over the referenced artefact's identifier. This draft does
 not depend on it.
 
@@ -457,10 +489,10 @@ not depend on it.
 
 [cols="2,3,1,5"]
 |===
-4+h|*DEFINITION_ID*, inherits `OBJECT_ID`
-4+|Identifier of a definition artefact, in the HRID form of <<_identification>>.
+4+h|*DEFINITION_ID*
+4+|Identifier of a definition artefact, in the HRID form of <<_identification>>. It has the shape of BASE `ARCHETYPE_ID` and, like the CDS draft's `MODULE_ID`, does not inherit `OBJECT_ID`: a new descendant of `OBJECT_ID` would widen every RM attribute typed `OBJECT_ID` to admit a definition identifier, which no RM attribute means.
 h|Attribute h|Type h|Card. h|Meaning
-|`value` (inherited) |`String` |1..1 |The complete identifier.
+|`value` |`String` |1..1 |The complete identifier.
 4+h|Functions
 |`namespace` () |`String` |1..1 |The namespace part.
 |`definition_class` () |`String` |1..1 |`WORK_PLAN` or `TASK_DEFINITION`.
@@ -470,7 +502,7 @@ h|Attribute h|Type h|Card. h|Meaning
 |`major_version` () |`Integer` |1..1 |The major version number.
 |`is_release` () |`Boolean` |1..1 |True when there is no version modifier.
 4+h|Invariants
-4+|`Inv_value_valid`: `value` matches the `definition_id` grammar of <<_identification>>.
+4+|`Inv_value_valid`: `value` matches the `definition-id` grammar of <<_identification>>.
 |===
 
 === Definition roots
@@ -480,10 +512,13 @@ h|Attribute h|Type h|Card. h|Meaning
 
 [cols="2,3,1,5"]
 |===
-4+h|*PROC_DEFINITION* (abstract), inherits `AUTHORED_RESOURCE`, `LOCATABLE`
-4+|Common ancestor of the two definition roots: authorship and lifecycle from `AUTHORED_RESOURCE`, archetyping from `LOCATABLE`.
+4+h|*PROC_DEFINITION* (abstract), inherits `AUTHORED_RESOURCE`
+4+|Common ancestor of the two definition roots: authorship, language and lifecycle from `AUTHORED_RESOURCE`, and the archetyping attributes the root of an archetyped structure carries.
 h|Attribute h|Type h|Card. h|Meaning
 |`definition_id` |`DEFINITION_ID` |1..1 |Identifier of this definition version.
+|`name` |`DV_TEXT` |1..1 |Name of the definition, for people.
+|`archetype_node_id` |`String` |1..1 |The root node id of the archetype the definition conforms to (`id1` under ADL2), as RM `LOCATABLE._archetype_node_id_` gives it for EHR content.
+|`archetype_details` |`ARCHETYPED` |0..1 |The archetype and template the definition conforms to.
 |`context` |`List<CONTEXT_VARIABLE>` |0..1 |The variables expressions of this definition read and write (<<_plan_data_context>>).
 4+h|Functions
 |`dependencies` () |`List<DEFINITION_ID>` |1..1 |Every definition this one references, through `TASK._definition_ref_` and `HAND_OFF_TASK._target_definition_`, without repeats; empty when there are none.
@@ -492,6 +527,7 @@ h|Attribute h|Type h|Card. h|Meaning
 4+|`Inv_variable_names_unique`: no two members of `context` share a `name`.
 4+|`Inv_released_dependencies`: `description.lifecycle_state = published` implies every member of `dependencies ()` and `modules ()` has no version modifier.
 4+|`Inv_no_self_dependency`: `dependencies ()` does not hold `definition_id`.
+4+|`Inv_identifier_matches_state`: `description.lifecycle_state` in {`published`, `deprecated`} implies `definition_id.is_release ()`; `release_candidate` implies the modifier starts with `rc`; `development` implies it starts with `alpha` or `beta`.
 |===
 
 [#_work_plan_class]
@@ -520,7 +556,8 @@ h|Attribute h|Type h|Card. h|Meaning
 4+|`Inv_no_link_cycle`: no task plan reaches itself through the `target_plan` of its sub-plan and hand-off tasks.
 4+|`Inv_top_level_exists`: `top_level_plans ()` is not empty.
 4+|`Inv_relations_resolve`: every `RELATED_TIMING._target_id_` names a plan item of the work plan.
-4+|`Inv_group_commits_per_patient`: `subject_kind = group` implies every task of `entry_tasks ()` has a `focus` (<<_group_subjects>>).
+4+|`Inv_group_commits_per_patient`: `subject_kind = group` implies every task of `entry_tasks ()` has a patient focus: its own `focus` of type `PARTY_REF`, or an enclosing repeat with `instance_is_focus` (<<_group_subjects>>).
+4+|`Inv_group_reads_per_patient`: `subject_kind = group` implies every expression that reads a patient-derived variable sits within an item that has a patient focus.
 |===
 
 [#_task_definition_class]
@@ -532,9 +569,11 @@ h|Attribute h|Type h|Card. h|Meaning
 4+|A reusable definition of one task, which tasks of any work plan reference by `DEFINITION_ID` and refine (FHIR `ActivityDefinition`; CMMN `PlanItemDefinition`; BPMN `GlobalTask`). Its `context` variables of kind `PARAMETER_VARIABLE` are its parameters, which the referencing task binds in its `input_map`.
 h|Attribute h|Type h|Card. h|Meaning
 |`task_kind` |`String` |1..1 |Name of the concrete `TASK` class the definition is for, such as `PERFORMABLE_TASK`.
-|`description` |`DV_TEXT` |0..1 |Instructions to the performer.
+|`instructions` |`DV_TEXT` |0..1 |Instructions to the performer; the inherited `description` holds the definition's authoring metadata.
 |`performer` |`PERFORMER_SPEC` |0..1 |The kind of performer.
 |`action` |`TASK_ACTION` |0..1 |What a performable task records.
+|`blocking` |`Boolean` |0..1 |For a dispatch task kind, its `blocking`.
+|`request_kind` |`DV_CODED_TEXT` |0..1 |For `EXTERNAL_REQUEST_TASK`, its `request_kind`.
 |`capture` |`DATA_SET_SPEC` |0..1 |The data set the performer captures.
 |`display` |`DATA_SET_SPEC` |0..1 |The data set shown to the performer.
 |`preconditions` |`List<BOOLEAN_CONTEXT_EXPRESSION>` |0..1 |Conditions that must hold before the task can become available.
@@ -543,15 +582,22 @@ h|Attribute h|Type h|Card. h|Meaning
 |`call` |`CALL` |0..1 |The call a system request or decision task makes.
 4+h|Invariants
 4+|`Inv_task_kind_valid`: `task_kind` names a concrete descendant of `TASK` other than `SUB_PLAN_TASK` and `HAND_OFF_TASK`.
-4+|`Inv_call_kind`: `call` is present exactly when `task_kind` is `SYSTEM_REQUEST_TASK` or `DECISION_TASK`, and is a `DECISION_CALL` for a `DECISION_TASK`.
+4+|`Inv_call_kind`: `call` is present only when `task_kind` is `SYSTEM_REQUEST_TASK` or `DECISION_TASK`; it is a `DECISION_CALL` for a `DECISION_TASK`, and a `SYSTEM_CALL` that is not a `DECISION_CALL` for a `SYSTEM_REQUEST_TASK`.
+4+|`Inv_blocking_kind`: `blocking` present implies `task_kind` is `EXTERNAL_REQUEST_TASK` or `SYSTEM_REQUEST_TASK`.
+4+|`Inv_request_kind_kind`: `request_kind` present implies `task_kind = EXTERNAL_REQUEST_TASK`.
 |===
 
 *Refinement rule.* A task that references a task definition takes each
 attribute the definition sets unless the task sets that attribute itself, in
 which case the task's value replaces the definition's. `preconditions` is the
 exception: the task's preconditions are added to the definition's, so a task
-can narrow when it applies and never widen it. A task's class SHALL equal the
-definition's `task_kind`. FerroHEALTH's own design, after the
+can narrow when it applies and never widen it; they join the task's
+`start.preconditions`. The definition's `instructions` fill the task's
+`description`. A task's class SHALL equal the definition's `task_kind`.
+Attributes a task kind needs (`call`, `blocking`, `request_kind`) are
+optional on the task and SHALL be present on the task or on its definition
+(`Inv_call_resolved`, `Inv_blocking_resolved`, `Inv_request_kind_resolved`),
+so a definition can supply them. FerroHEALTH's own design, after the
 `instantiatesCanonical` relation of FHIR, where the instance may refine its
 definition.
 
@@ -584,7 +630,7 @@ h|Attribute h|Type h|Card. h|Meaning
 4+|Any node of the plan tree: a task group, a choice group or a task (PROC TP §6.2).
 h|Attribute h|Type h|Card. h|Meaning
 |`id` |`String` |1..1 |Identifier, unique within the work plan.
-|`required` |`Boolean` |1..1 |True when the enclosing group cannot complete successfully unless this item completes; False for an item that may be cancelled or skipped without consequence (FHIR `requiredBehavior`). Default True.
+|`required` |`Boolean` |1..1 |True when the enclosing group succeeds only if this item ends in `completed`, or in `cancelled` by an engine structural move (a branch not chosen, an exit with outcome `cancelled`, a join that completed without it); a performer may not `cancel` a required task and uses `abandon` instead. False for an item that may end in any state without failing the group (FHIR `requiredBehavior`). Default True.
 |`start` |`START_SPEC` |0..1 |What must hold or happen before the item becomes available, beyond its place in the plan.
 |`exit` |`EXIT_SPEC` |0..1 |Events or a condition that end the item while it is open.
 |`repeat` |`REPEAT_SPEC` |0..1 |Repetition or multi-instance.
@@ -701,6 +747,7 @@ h|Attribute h|Type h|Card. h|Meaning
 |`is_coordination` () |`Boolean` |1..1 |`not commits_to_ehr ()`: the task moves work along and records nothing in an EHR.
 4+h|Invariants
 4+|`Inv_input_map_needs_target`: `input_map` present implies `definition_ref` present, or the task is a `HAND_OFF_TASK` with a `target_definition`, whose parameters it then binds.
+4+|`Inv_no_completed_exit`: `exit` present implies `exit.outcome /= completed`; an exit completes only groups and plans.
 |===
 
 [#_performable_task_class]
@@ -759,10 +806,11 @@ that plan ends in, mapped by <<_plan_outcome_to_task_state>>.
 4+h|*DISPATCH_TASK* (abstract), inherits `TASK`
 4+|A task whose work another party or system performs on dispatch (PROC TP §6.4, §7.2).
 h|Attribute h|Type h|Card. h|Meaning
-|`blocking` |`Boolean` |1..1 |True: the task stays underway until the dispatched work reports its outcome; False: the task completes on dispatch, recording only that the work was sent.
+|`blocking` |`Boolean` |0..1 |True: the task stays underway until the dispatched work reports its outcome; False: the task completes on dispatch, recording only that the work was sent.
 |`callback_timeout` |`TIMEOUT_SPEC` |0..1 |For a blocking task, the bound on the wait for the outcome.
 4+h|Invariants
-4+|`Inv_timeout_blocking`: `callback_timeout` present implies `blocking`.
+4+|`Inv_blocking_resolved`: `blocking` is present on the task or on its task definition.
+4+|`Inv_timeout_blocking`: `callback_timeout` present implies the resolved `blocking` is True.
 |===
 
 [#_hand_off_task_class]
@@ -778,7 +826,7 @@ h|Attribute h|Type h|Card. h|Meaning
 |`to` |`PERFORMER_SPEC` |0..1 |The receiving performer; absent: the target plan's.
 4+h|Invariants
 4+|`Inv_one_target`: exactly one of `target_plan` and `target_definition` is present.
-4+|`Inv_definition_target_class`: `target_definition.definition_class () = WORK_PLAN`.
+4+|`Inv_definition_target_class`: `target_definition` present implies `target_definition.definition_class () = WORK_PLAN`.
 |===
 
 [#_external_request_task_class]
@@ -789,9 +837,11 @@ h|Attribute h|Type h|Card. h|Meaning
 4+h|*EXTERNAL_REQUEST_TASK*, inherits `DISPATCH_TASK`
 4+|A request to another organisation or department outside the engine's control (PROC TP §6.5.2.2).
 h|Attribute h|Type h|Card. h|Meaning
-|`request_kind` |`DV_CODED_TEXT` |1..1 |The kind of request, such as a radiology request.
+|`request_kind` |`DV_CODED_TEXT` |0..1 |The kind of request, such as a radiology request.
 |`recipient` |`PERFORMER_SPEC` |0..1 |The receiving organisation or service.
 |`order` |`CONTEXT_EXPRESSION` |0..1 |Expression of type `LOCATABLE_REF` naming the `INSTRUCTION` the request carries out.
+4+h|Invariants
+4+|`Inv_request_kind_resolved`: `request_kind` is present on the task or on its task definition.
 |===
 
 [#_system_request_task_class]
@@ -802,7 +852,10 @@ h|Attribute h|Type h|Card. h|Meaning
 4+h|*SYSTEM_REQUEST_TASK*, inherits `DISPATCH_TASK`
 4+|A request to an application or service, made by the engine (PROC TP §6.5.2.3).
 h|Attribute h|Type h|Card. h|Meaning
-|`call` |`SYSTEM_CALL` |1..1 |The call.
+|`call` |`SYSTEM_CALL` |0..1 |The call; not a `DECISION_CALL`.
+4+h|Invariants
+4+|`Inv_call_resolved`: `call` is present on the task or on its task definition.
+4+|`Inv_not_decision`: the resolved `call` is not a `DECISION_CALL`.
 |===
 
 [#_decision_task_class]
@@ -813,8 +866,9 @@ h|Attribute h|Type h|Card. h|Meaning
 4+h|*DECISION_TASK*, inherits `TASK`
 4+|The engine evaluates a decision module and binds its outputs to context variables (<<_decision_calls>>).
 h|Attribute h|Type h|Card. h|Meaning
-|`call` |`DECISION_CALL` |1..1 |The call.
+|`call` |`DECISION_CALL` |0..1 |The call.
 4+h|Invariants
+4+|`Inv_call_resolved`: `call` is present on the task or on its task definition.
 4+|`Inv_no_ehr_commit`: `commits_to_ehr () = False`.
 |===
 
@@ -831,7 +885,7 @@ h|Attribute h|Type h|Card. h|Meaning
 |`roles` |`List<DV_CODED_TEXT>` |0..1 |Roles any of which qualifies a party.
 |`function` |`DV_CODED_TEXT` |0..1 |The function in the work, as RM `PARTICIPATION._function_`.
 |`location` |`DV_CODED_TEXT` |0..1 |The care setting or unit.
-|`organisation` |`PARTY_REF` |0..1 |The organisation.
+|`organisation` |`PARTY_REF` |0..1 |The organisation; target class `ORGANISATION`.
 |`party` |`CONTEXT_EXPRESSION` |0..1 |Expression of type `PARTY_REF` naming one party, decided at run time.
 4+h|Invariants
 4+|`Inv_not_empty`: at least one attribute is present.
@@ -920,7 +974,9 @@ h|Attribute h|Type h|Card. h|Meaning
 |`output` |`String` |1..1 |The output of the call that gives the value.
 |`data_requirements` |`List<DATA_REQUIREMENT>` |0..1 |The subject data the value depends on (`DATA_REQUIREMENT` is defined by the companion CDS draft).
 |`refresh` |`REFRESH_POLICY` |1..1 |When the value is read again.
+|`max_read_age` |`Iso8601_duration` |0..1 |For `refresh = on_use`, how old a read may be before it is read again; absent: every use reads again. This is the age of the read (`CONTEXT_VALUE._as_of_`); the age of the data is the `currency` of a data requirement, as the CDS draft defines it.
 4+h|Invariants
+4+|`Inv_read_age_on_use`: `max_read_age` present implies `refresh = on_use`.
 4+|`Inv_change_needs_requirements`: `refresh = on_change` implies `data_requirements` is present.
 4+|`Inv_trigger_needs_requirements`: an external variable that a `STATE_TRIGGER` condition reads has `refresh = on_change`.
 4+|`Inv_patient_derived`: `data_requirements` present implies `patient_derived`.
@@ -949,7 +1005,7 @@ h|Attribute h|Type h|Card. h|Meaning
 [cols="2,3,1,5"]
 |===
 4+h|*PARAMETER_MAPPING*
-4+|Binds one named parameter of a call, a task definition or a target work plan. The companion CDS draft uses the same class.
+4+|Binds one named parameter of a call, a task definition or a target work plan. For a `DECISION_CALL`, each input mapping becomes one `NAMED_VALUE` in the `inputs` of the CDS `EVALUATION_REQUEST` (<<_decision_calls>>).
 h|Attribute h|Type h|Card. h|Meaning
 |`parameter` |`String` |1..1 |Name of the parameter.
 |`expression` |`CONTEXT_EXPRESSION` |0..1 |For an input: the value.
@@ -970,8 +1026,9 @@ h|Attribute h|Type h|Card. h|Meaning
 |`query_version` |`String` |1..1 |The complete `major.minor.patch` version.
 |===
 
-The engine binds the AQL parameter `ehr_id` to the subject's EHR (for a
-group subject, the focus patient's) and the other parameters from
+The engine binds the AQL parameter `ehr_id` to the EHR the value is read
+against (the execution's `ehr_id`, or in a group-subject execution the
+`ehr_id` of the focused item execution) and the other parameters from
 `input_map`. The outputs are the columns of the result by alias.
 
 [#_system_call_class]
@@ -991,11 +1048,13 @@ h|Attribute h|Type h|Card. h|Meaning
 
 [cols="2,3,1,5"]
 |===
-4+h|*DECISION_CALL*, inherits `CALL`
-4+|Evaluates one released version of a decision module of the companion Decision Modules draft for the subject (<<_decision_calls>>).
+4+h|*DECISION_CALL*, inherits `SYSTEM_CALL`
+4+|Evaluates one version of a decision module of the companion Decision Modules draft for the subject (<<_decision_calls>>). It is a system call whose service is the deployment's decision module service and whose operation is that service's evaluation; both drafts place it under `SYSTEM_CALL`.
 h|Attribute h|Type h|Card. h|Meaning
 |`module` |`MODULE_ID` |1..1 |The module, by its complete identifier.
 |`result_variable` |`String` |0..1 |A `LOCAL_VARIABLE` of type `HIER_OBJECT_ID` that receives the `uid` of the module's `EVALUATION_RESULT`.
+4+h|Invariants
+4+|`Inv_evaluate_operation`: `operation = "evaluate"`.
 |===
 
 [#_expressions]
@@ -1031,37 +1090,57 @@ h|Attribute h|Type h|Card. h|Meaning
 ==== The expression profile
 
 Inline expressions are written in the openEHR Expression Language (LANG
-development, EL), whose normative object model is the BMM v3 `expression`
-package (EL §2). The draft admits the subset an engine needs to evaluate a
-condition without side effects:
+development, EL), and they mean what the companion CDS draft says an
+expression means. This draft defines no expression semantics of its own;
+it adopts these chapters of the CDS draft (`docs/drafts/cds/openehr_cds.adoc`)
+by reference, so the two drafts can never differ:
 
-* literals of the BASE foundation types and of the RM data types EL admits;
-* references to context variables by name, and feature access on them;
-* the EL operators, with the precedence of the EL grammar;
-* the quantifiers `for_all` and `there_exists` over containers;
-* the `defined` predicate and EL case tables (EL §5.4.1 and §5.4.2);
-* the built-in functions of EL for date, time and duration arithmetic.
+* the EL profile (CDS, "Expressions and types", "The EL profile"): which EL
+  constructs an expression may use;
+* the decision context (CDS anchor `cds-decision-context`, `DECISION_CONTEXT`): the
+  only functions an expression calls beyond those of the BASE and RM types
+  it reads, among them `now()`, `today()`, `plus()`, `minus()`, the
+  `*_between` functions, `is_present()`, `is_absent()` and `is_known()`. EL
+  itself has no built-in functions (EL, Terminal Entities, Built-in
+  Functions) and leaves them to an imported model, which for both drafts is
+  `DECISION_CONTEXT`;
+* absent and unknown values (CDS anchor `cds-absent-unknown`): every value
+  is `present`, `absent` or `unknown` (`VALUE_STATE`), operators propagate
+  them by the rules given there, and a condition is satisfied only by
+  `True`;
+* temporal semantics (CDS anchor `cds-temporal`, with `cds-time-model`,
+  `cds-durations` and `cds-plus-minus`): the time model with its
+  evaluation zone, partial dates, durations, `plus` and `minus` with their
+  calendar rules (a day is a calendar day in the zone, a month end moves to
+  the last day of a shorter month), differences and intervals.
 
-Procedures, assignments and any agent call are refused. Every expression is
-type-checked against the context when the definition is loaded, and a
-definition with an expression that does not type-check is refused.
+For a plan, "the evaluation instant" of the CDS draft is the instant the
+engine evaluates the expression, and "the evaluation zone" is
+`WORK_PLAN_EXECUTION._time_zone_`. As in the CDS draft, the operators `+` and
+`-` between a temporal point and a duration, and `-` between two points,
+are refused at load; an expression calls `plus`, `minus` or a `*_between`
+function. Procedures, assignments and any agent call are refused. Every
+expression is type-checked against the context when the definition is
+loaded, and a definition with an expression that does not type-check is
+refused.
 
-Values may be unknown: an external variable not yet read, a call that
-returned no value. The profile uses the three-valued logic of EL: a condition
-that evaluates to unknown is neither true nor false, and each place that
-evaluates a condition says what unknown means there (<<_execution_model>>).
+Each place this draft evaluates a condition says what `False`, `absent` and
+`unknown` lead to there, so no condition leaves an item waiting without a
+defined way out (<<_availability>>, <<_aggregate_state>>, <<_exit_spec_class>>,
+<<_repeat_spec_class>>, <<_state_trigger_class>>). A condition's result is
+*absent-driven* when it is not `True` and every context variable it reads
+that is not `present` is `absent`, none `unknown`: it then fails because
+data is not recorded, not because the data could not be determined.
 
-Ground for EL over BEL: BEL is STABLE but the LANG development line states
-that BEL "has been superseded" by the BMM expression model and EL, and EL
-is what PROC TP §5.2 and the companion CDS draft name. The risk that EL is
-DEVELOPMENT and BMM v3 PAUSED is held by the pin of <<_base_versions>> and
-by the profile's small size: every construct in it is in the grammar at
-that pin.
+Ground for EL with the CDS profile over BEL: BEL is STABLE, but the LANG
+development line states that BEL and its model "have been superseded" by the
+BMM expression model and EL (BEL §1.3), and EL is what PROC TP §5.2 and the
+CDS draft name. The risk that EL is DEVELOPMENT and BMM v3 PAUSED is held by
+the pin of <<_base_versions>> and by the profile's small size.
 
 The computable form types `CONTEXT_EXPRESSION._expression_` as `String`: a
 definition is serialised with its expressions as text, and the tree a parser
-builds from them (`EL_EXPRESSION` of the ITS-BMM `openehr_lang_1.1.0-bmm3`
-schema) belongs to the engine.
+builds from them belongs to the engine.
 
 [#_execution_model]
 == Execution model
@@ -1152,9 +1231,11 @@ h|Attribute h|Type h|Card. h|Meaning
 |`modules` |`List<MODULE_ID>` |0..1 |The decision module versions it resolved at creation.
 |`subject_kind` |`SUBJECT_KIND` |1..1 |Copied from the definition, for queries.
 |`subject` |`PARTY_PROXY` |1..1 |The subject: a patient, or for `group` a group whose `external_ref` names an RM demographic `GROUP` or a group the deployment defines.
-|`encounter` |`OBJECT_REF` |0..1 |The encounter during which the work takes place (FHIR Task `encounter`).
-|`based_on` |`List<LOCATABLE_REF>` |0..1 |The `INSTRUCTION` or `ACTIVITY` entries that authorise the work.
-|`part_of` |`OBJECT_REF` |0..1 |The `TASK_EXECUTION` of the hand-off that started this execution.
+|`ehr_id` |`HIER_OBJECT_ID` |0..1 |For `subject_kind = individual`, the subject's EHR, against which every read and commit of the execution runs.
+|`time_zone` |`String` |1..1 |The IANA time zone of the execution, in which time-of-day values, schedules and calendar durations are computed (<<_timing_and_events>>); set at creation from the request or the deployment default.
+|`encounter` |`OBJECT_REF` |0..1 |The encounter during which the work takes place (FHIR Task `encounter`); no target class, since the encounter is held outside openEHR.
+|`based_on` |`List<LOCATABLE_REF>` |0..1 |The `INSTRUCTION` or `ACTIVITY` entries that authorise the work; target class `INSTRUCTION`.
+|`part_of` |`OBJECT_REF` |0..1 |The hand-off that started this execution; target class `TASK_EXECUTION`.
 |`replaces` |`HIER_OBJECT_ID` |0..1 |The execution this one replaces.
 |`replaced_by` |`HIER_OBJECT_ID` |0..1 |The execution that replaced this one.
 |`status` |`EXECUTION_STATUS` |1..1 |The aggregate status.
@@ -1168,6 +1249,7 @@ h|Attribute h|Type h|Card. h|Meaning
 4+|`Inv_activation_after_creation`: `activation_time` present implies `activation_time >= created_time`.
 4+|`Inv_terminated`: `termination_time` present if and only if `status` is a terminal status.
 4+|`Inv_replacement_link`: `replaced_by` present implies `status = abandoned`.
+4+|`Inv_ehr_for_individual`: `subject_kind = individual` if and only if `ehr_id` present.
 |===
 
 [#_task_plan_execution_class]
@@ -1205,6 +1287,8 @@ h|Attribute h|Type h|Card. h|Meaning
 |`parent` |`HIER_OBJECT_ID` |0..1 |The `GROUP_EXECUTION` that holds it; absent for the body of a task plan.
 |`retry_of` |`HIER_OBJECT_ID` |0..1 |The item execution this one retries.
 |`discretionary` |`Boolean` |1..1 |True when a performer added the item.
+|`focus` |`OBJECT_REF` |0..1 |What the item acts on: for a task, evaluated from `TASK._focus_` when the execution is created; for an instance of a repeat with `instance_is_focus`, its element. No fixed target class: a `PARTY` for a patient focus, otherwise any object.
+|`ehr_id` |`HIER_OBJECT_ID` |0..1 |When `focus` names a patient, that patient's EHR, resolved when the execution is created. Patient-derived reads and commits in its scope run against it.
 |`state` |`TASK_STATE` |1..1 |The lifecycle state; for a group, its aggregate state.
 |`available_time` |`Iso8601_date_time` |0..1 |When it became available.
 |`earliest_start` |`Iso8601_date_time` |0..1 |Earliest start its relative timing allows.
@@ -1237,15 +1321,16 @@ h|Attribute h|Type h|Card. h|Meaning
 h|Attribute h|Type h|Card. h|Meaning
 |`owner` |`PARTY_PROXY` |0..1 |The party that claimed or was assigned the task.
 |`business_status` |`DV_CODED_TEXT` |0..1 |A domain status within the lifecycle state, such as "specimen in transit" (FHIR Task `businessStatus`).
-|`focus` |`OBJECT_REF` |0..1 |What the task acts on, evaluated from `TASK._focus_` when the execution is created.
 |`priority` |`DV_CODED_TEXT` |0..1 |Priority, from the task or its definition, or set by an operation.
 |`correlation_id` |`String` |0..1 |For a dispatch task, the identifier of its open dispatch.
-|`entries` |`List<LOCATABLE_REF>` |0..1 |The EHR entries the task committed.
+|`entries` |`List<LOCATABLE_REF>` |0..1 |The EHR entries the task's performer committed; target class `ENTRY`.
+|`reported_entries` |`List<LOCATABLE_REF>` |0..1 |The EHR entries the target of a dispatch task reported in its callbacks; target class `ENTRY`.
 |`decision_result` |`HIER_OBJECT_ID` |0..1 |For a decision task, the `uid` of the `EVALUATION_RESULT`.
 |`started_execution` |`HIER_OBJECT_ID` |0..1 |For a sub-plan or hand-off task, the plan or work plan execution it started.
 4+h|Invariants
 4+|`Inv_entries_need_commit`: `entries` present implies the task's `commits_to_ehr ()`.
-4+|`Inv_entries_per_patient`: every member of `entries` belongs to the EHR of one patient: the subject when `subject_kind = individual`, the patient `focus` names when `group`.
+4+|`Inv_entries_per_patient`: every member of `entries` and `reported_entries` belongs to one EHR: the execution's `ehr_id` when `subject_kind = individual`, otherwise the `ehr_id` of the task execution or of its nearest enclosing item execution that has one.
+4+|`Inv_reported_for_dispatch`: `reported_entries` present implies the task is a `DISPATCH_TASK`.
 |===
 
 [#_context_value_class]
@@ -1258,10 +1343,13 @@ h|Attribute h|Type h|Card. h|Meaning
 h|Attribute h|Type h|Card. h|Meaning
 |`work_plan_execution` |`HIER_OBJECT_ID` |1..1 |The execution.
 |`variable` |`String` |1..1 |The variable's `name`.
-|`scope` |`HIER_OBJECT_ID` |0..1 |For a value bound per iteration (`REPEAT_SPEC._instance_variable_`), the item execution it belongs to.
-|`value` |`Any` |0..1 |The value; absent means unknown.
+|`scope` |`HIER_OBJECT_ID` |0..1 |The item execution the value belongs to: for a value bound per instance (`REPEAT_SPEC._instance_variable_`), the instance; in a group-subject execution, for a patient-derived value, the item execution whose `ehr_id` it was read against. Absent: the value belongs to the whole execution.
+|`state` |`VALUE_STATE` |1..1 |`present`, `absent` (the data is not recorded) or `unknown` (the value could not be determined), the value states of the CDS draft.
+|`value` |`Any` |0..1 |The value, when `state = present`.
 |`as_of` |`Iso8601_date_time` |1..1 |When the value was read or set.
-|`source` |`LOCATABLE_REF` |0..1 |The EHR entry the value was read from, when there is one.
+|`source` |`LOCATABLE_REF` |0..1 |The EHR entry the value was read from, when there is one; target class `ENTRY`.
+4+h|Invariants
+4+|`Inv_value_state`: `value` present if and only if `state = present`.
 |===
 
 [#_callback_notification_class]
@@ -1276,7 +1364,7 @@ h|Attribute h|Type h|Card. h|Meaning
 |`outcome` |`CALLBACK_OUTCOME` |1..1 |What the target reports.
 |`time` |`Iso8601_date_time` |1..1 |When the target produced it.
 |`business_status` |`DV_CODED_TEXT` |0..1 |A domain status.
-|`entries` |`List<LOCATABLE_REF>` |0..1 |EHR entries the target committed.
+|`entries` |`List<LOCATABLE_REF>` |0..1 |EHR entries the target committed; target class `ENTRY`.
 |`reason` |`DV_CODED_TEXT` |0..1 |Reason for a `failed`, `rejected` or `suspended` outcome.
 |===
 
@@ -1284,6 +1372,75 @@ The engine matches a callback to its task execution by `correlation_id`
 alone. Each dispatch, a retry's included, gets a new correlation id that no
 other dispatch of any execution shares. A callback whose correlation id
 names no open dispatch is refused and recorded nowhere in an execution.
+
+A callback outcome moves the task as the transition table gives: `completed`
+by `finish`, `suspended` by `suspend`, `failed` and `rejected` by `fail`,
+`in_progress` by `resume` from `suspended`. `accepted`, and `in_progress` on a
+task that is already `underway`, change no state and are recorded as a
+`DISPATCH_EVENT`. Entries a callback carries are added to the task
+execution's `reported_entries`, subject to `Inv_entries_per_patient`; a
+callback whose entries break it is refused.
+
+[#_proposal_class]
+==== PROPOSAL class
+
+[cols="2,3,1,5"]
+|===
+4+h|*PROPOSAL*
+4+|An engine move derived from patient data that waits for a person's confirmation (<<_engine_moves_and_the_never_list>>).
+h|Attribute h|Type h|Card. h|Meaning
+|`uid` |`HIER_OBJECT_ID` |1..1 |Identifier.
+|`work_plan_execution` |`HIER_OBJECT_ID` |1..1 |The execution.
+|`target` |`HIER_OBJECT_ID` |1..1 |The item execution or task plan execution the move applies to.
+|`kind` |`PROPOSAL_KIND` |1..1 |The kind of move.
+|`transition` |`TASK_TRANSITION` |0..1 |For a move of a task, the verb it would apply.
+|`branch_id` |`String` |0..1 |For `choice`, the branch it would choose.
+|`basis` |`List<String>` |0..1 |The names of the patient-derived variables the move rests on.
+|`state` |`PROPOSAL_STATE` |1..1 |`pending`, `confirmed`, `rejected` or `withdrawn`.
+|`created_time` |`Iso8601_date_time` |1..1 |When the engine made it.
+|`decided_time` |`Iso8601_date_time` |0..1 |When it left `pending`.
+|`decided_by` |`PARTY_PROXY` |0..1 |Who confirmed or rejected it.
+4+h|Invariants
+4+|`Inv_choice_branch`: `kind = choice` if and only if `branch_id` present.
+4+|`Inv_decided`: `state /= pending` if and only if `decided_time` present; `decided_by` present if and only if `state` is `confirmed` or `rejected`.
+|===
+
+Who may decide a proposal: a party that matches the `PERFORMER_SPEC` of the
+target task (for a group, a choice or a plan, the performer of its task
+plan), or that holds the deployment's role for confirming automated moves.
+The engine withdraws a pending proposal when its basis no longer gives the
+move (the condition no longer holds) or when its target ends, and records
+the withdrawal. While a proposal for a target is pending, the engine makes
+no second proposal for the same move. A rejected proposal is not made again
+until a variable of its basis changes.
+
+[#_hold_class]
+==== HOLD class
+
+[cols="2,3,1,5"]
+|===
+4+h|*HOLD*
+4+|The hold on a person's underway or suspended task that an interrupting scope end has asked to cancel (<<_interruption_of_underway_work>>).
+h|Attribute h|Type h|Card. h|Meaning
+|`uid` |`HIER_OBJECT_ID` |1..1 |Identifier.
+|`work_plan_execution` |`HIER_OBJECT_ID` |1..1 |The execution.
+|`task_execution` |`HIER_OBJECT_ID` |1..1 |The held task execution.
+|`cause` |`HOLD_CAUSE` |1..1 |What ended the scope.
+|`outcome` |`TASK_TRANSITION` |1..1 |The verb applied when the hold ends: `cancel`, `abandon` or `fail`.
+|`hold_until` |`Iso8601_date_time` |0..1 |When the hold ends by itself; absent: only acknowledgement or the task's own end ends it.
+|`state` |`HOLD_STATE` |1..1 |`open`, `acknowledged`, `expired` or `released`.
+|`created_time` |`Iso8601_date_time` |1..1 |When it was opened.
+|`ended_time` |`Iso8601_date_time` |0..1 |When it left `open`.
+4+h|Invariants
+4+|`Inv_outcome_verb`: `outcome` in {`cancel`, `abandon`, `fail`}.
+4+|`Inv_ended`: `state /= open` if and only if `ended_time` present.
+|===
+
+A hold ends in one of three ways. The task's owner, or a party with the right
+to reassign, calls `acknowledge_hold`: the engine applies `outcome` and the
+hold is `acknowledged`. `hold_until` passes: the engine applies `outcome` and
+the hold is `expired`. The performer ends the task first, by any transition:
+the hold is `released` and `outcome` is not applied.
 
 [#_task_lifecycle]
 === Task lifecycle
@@ -1323,24 +1480,25 @@ these verbs, except `mark_in_error`.
 
 |`planned` |`enable` |`available` |The engine, when the item's start conditions hold (<<_availability>>).
 |`planned` |`start_early` |`available` |A performer, when the item's `start.override` allows it; recorded with a reason.
-|`planned` |`cancel` |`cancelled` |A performer; or the engine for a branch not chosen, an exit, a join that completed without it, or the end of its enclosing scope.
-|`planned` |`abandon` |`abandoned` |A performer; or the engine on a timeout with outcome `abandon`.
-|`available` |`commence` |`underway` |A performer; or the engine when it dispatches a blocking dispatch task or starts a decision task or sub-plan.
+|`planned` |`cancel` |`cancelled` |A performer, for a task that is not required; or the engine for an exit with outcome `cancelled`, a join that completed without it, or the end of its enclosing scope.
+|`planned` |`abandon` |`abandoned` |A performer; or the engine for an exit with outcome `abandoned` or a timeout with outcome `abandon`.
+|`planned` |`fail` |`failed` |The engine on a timeout with outcome `fail`.
+|`available` |`commence` |`underway` |A performer; or the engine when it dispatches a blocking dispatch task or starts a decision task or a sub-plan task, each of which it enables and commences at once.
 |`available` |`complete` |`completed` |A performer who does the work in one step; or the engine for a non-blocking dispatch, which records only that the work was sent.
 |`available` |`cancel` |`cancelled` |As from `planned`.
-|`available` |`abandon` |`abandoned` |A performer; or the engine on a timeout with outcome `abandon`.
+|`available` |`abandon` |`abandoned` |As from `planned`.
 |`available` |`fail` |`failed` |The engine, when a dispatch or call cannot be made; or the engine on a timeout with outcome `fail`.
-|`underway` |`finish` |`completed` |A performer; a callback with outcome `completed`; or the engine when a decision task's evaluation ended or a sub-plan or hand-off it started completed.
+|`underway` |`finish` |`completed` |A performer; a callback with outcome `completed`; or the engine when a decision task's evaluation ended `completed` or `not_applicable`, or a sub-plan or hand-off it started completed.
 |`underway` |`suspend` |`suspended` |A performer; or a callback with outcome `suspended`.
 |`underway` |`release` |`available` |The owner, or a performer with the right to reassign; the owner is cleared and the task returns to the worklist (FHIR R5 §12.1.2.2).
-|`underway` |`cancel` |`cancelled` |A performer; or the engine for an interrupting exit, after the hold of <<_interruption_of_underway_work>>.
-|`underway` |`abandon` |`abandoned` |A performer; or the engine on a timeout with outcome `abandon`.
-|`underway` |`fail` |`failed` |A performer reporting a failure; a callback with outcome `failed` or `rejected`; the engine when a call fails or the evaluation of a decision task fails; or the engine on a timeout with outcome `fail`.
+|`underway` |`cancel` |`cancelled` |A performer, for a task that is not required; or the engine when a `HOLD` with outcome `cancel` ends by acknowledgement or expiry (<<_interruption_of_underway_work>>), or at once for a dispatch task that waits for a callback.
+|`underway` |`abandon` |`abandoned` |A performer; or the engine when a `HOLD` with outcome `abandon` ends.
+|`underway` |`fail` |`failed` |A performer reporting a failure; a callback with outcome `failed` or `rejected`; the engine when a call fails or the evaluation of a decision task ends `failed` or `data_required`; or the engine when a `HOLD` with outcome `fail` ends.
 |`suspended` |`resume` |`underway` |A performer; or a callback with outcome `in_progress`.
 |`suspended` |`cancel` |`cancelled` |As from `underway`.
 |`suspended` |`abandon` |`abandoned` |As from `underway`.
 |`suspended` |`fail` |`failed` |As from `underway`.
-|any state but `entered_in_error` |`mark_in_error` |`entered_in_error` |A performer with the right to correct records; never the engine.
+|any state but `entered_in_error` |`mark_in_error` |`entered_in_error` |A performer with the right to correct records, directly or through `mark_execution_in_error`, whose cascade is that performer's act and is recorded with that performer as actor; never the engine by itself.
 |===
 
 Claiming and assigning a task are allocation, not lifecycle: they set or
@@ -1367,6 +1525,7 @@ stateDiagram-v2
     planned --> available : enable, start_early
     planned --> cancelled : cancel
     planned --> abandoned : abandon
+    planned --> failed : fail
     available --> underway : commence
     available --> completed : complete
     available --> cancelled : cancel
@@ -1406,8 +1565,8 @@ execution number and `retry_of` naming the old one, in state `planned`, in
 the same group execution. Retry is allowed for a task execution in
 `cancelled`, `abandoned` or `failed` whose enclosing group execution is still
 open. Work of a terminated plan is done again through a new task plan
-execution, started by a hand-off, a sub-plan or a new work plan execution. The enclosing group re-reads its aggregate state
-with the new execution counted in place of the old. Ground: the history then
+execution, started by a hand-off, a sub-plan or a new work plan execution.
+The enclosing group re-reads its aggregate state with the new execution counted in place of the old. Ground: the history then
 holds every attempt with its own outcome, and no terminal record changes
 (Temporal and Camunda 8 likewise record a retried activity or job as a new
 attempt). FerroHEALTH's own design.
@@ -1424,8 +1583,10 @@ required and the group is open, the engine creates a new execution of the
 item in `planned`, as for a retry. Entries the task committed are not
 changed by the engine; correcting them is an EHR operation (a new version of
 the composition with the RM change type for a correction). Marking a work
-plan execution in error moves it and every open record in it to
-`entered_in_error` and cancels its timers.
+plan execution in error with `mark_execution_in_error` moves it and every
+open record in it to `entered_in_error` and cancels its timers; that cascade
+is the calling performer's act, and each of its events names that performer
+as actor.
 
 [#_availability]
 === Availability
@@ -1443,12 +1604,25 @@ A task execution in `planned` is enabled when all of these hold (PROC TP
 . the time is at or after the `earliest_start` its `start.related` timing
   gives.
 
-A precondition that evaluates to unknown keeps the task `planned`; the engine
-re-evaluates it when a variable it reads changes. A precondition that
-evaluates to false keeps it `planned` as well; to skip a task whose
-precondition is false, a definition uses a choice group. If an enable would
-be confirmed under <<_engine_moves_and_the_never_list>>, the engine offers it
-to a performer, who confirms it or cancels the task.
+Only True satisfies a condition, the rule of the CDS draft. The outcome of
+the other results is defined, so no task waits without end on data that is
+not recorded:
+
+* *false* keeps the task `planned`; the engine re-evaluates the condition
+  when a variable it reads changes, and the item's `timeout`, when it has
+  one, bounds the wait. To skip a task whose precondition is false, a
+  definition uses a choice group;
+* *unknown* (the value could not be determined) keeps the task `planned` in
+  the same way;
+* *absent* (the data is not recorded) makes the engine raise a `PROPOSAL` of
+  kind `data_absent` on the task, which a performer settles: confirming it
+  applies `start_early` whatever `start.override` says, rejecting it applies
+  `cancel` (or `abandon` for a required task). The proposal is withdrawn if
+  the data is recorded and the condition becomes true first.
+
+If an enable needs confirmation under <<_engine_moves_and_the_never_list>>,
+the engine raises a `PROPOSAL` of kind `enable`, which a performer
+confirms (the task becomes `available`) or rejects (it stays `planned`).
 
 [#_aggregate_state]
 === Aggregate state
@@ -1463,7 +1637,9 @@ parallel groups; this draft gives the rules in full).
 when its last member ends: `completed` if every required member ended in
 `completed` or `cancelled`, otherwise the state of the first required member
 that ended in failure (`abandoned` or `failed`), at which moment the group
-ends and its remaining members are cancelled.
+ends and its remaining members are cancelled. A member counts as succeeded
+when it ended in `completed`, or in `cancelled` by an engine structural move
+or because it is not required (`PLAN_ITEM._required_`).
 
 *Parallel group.* Its members are reachable together. With `join = all` it
 ends when every member has ended: `completed` if every required member
@@ -1479,18 +1655,20 @@ unreachable.
 branch by `choice_kind`:
 
 * `condition`: the first branch whose `condition` is true; the default branch
-  if none is true and every condition is known; no branch if none is true,
-  there is no default and every condition is known. If any condition before
-  the first true one is unknown, the choice waits and is re-evaluated when a
-  variable it reads changes;
+  if none is true and every condition is false or absent; no branch if none
+  is true, there is no default and every condition is false or absent. An
+  absent condition counts as not true and so decides. If any condition
+  before the first true one is unknown, the choice waits and is
+  re-evaluated when a variable it reads changes;
 * `value`: the selector is evaluated, then as for `condition` with each
   `value_constraint`;
 * `event`: the branch whose event occurs first;
 * `performer`: the branch a performer chooses through the `choose_branch`
   operation.
 
-When a branch is chosen the other branches' executions are cancelled and
-`chosen_branch` is set. A choice with no branch chosen ends `cancelled`.
+When a branch is chosen `chosen_branch` is set and only that branch's body
+is reached; the other branches' bodies are never reached, so no execution
+exists for them (an event branch's armed event is disarmed). A choice with no branch chosen ends `cancelled`.
 `override` decides whether a performer may choose another branch before the
 chosen branch's body has started: `prohibited`, `with_reason` (allowed,
 recorded with a coded reason) or `allowed`. The group ends in the state its
@@ -1524,9 +1702,11 @@ open.
 
 The engine moves records only through the transitions of the table above
 whose "caused by" names the engine, the aggregate rules, and the creation
-and arming rules of this chapter and of <<_timing_and_events>>. Each such
-move is recorded with `source` `system`, `timer`, `state_trigger` or
-`callback`, never as a performer's.
+and arming rules of this chapter and of <<_timing_and_events>>. A move the
+engine makes by itself is recorded with `source` `system`, `timer`,
+`state_trigger` or `callback`. A move that a person confirmed through a
+`PROPOSAL` is that person's act: it is recorded with `source` `performer`,
+the person as `actor`, and the proposal's `uid` in the event's `proposal`.
 
 *Confirmation.* A move the engine derives from patient data is a proposal
 unless the definition lets it take effect at once: an enable whose
@@ -1535,9 +1715,9 @@ selector read one, an exit or a state trigger whose condition reads one, and
 any move that follows from a decision task's output. `START_SPEC`,
 `EXIT_SPEC` and `CHOICE_GROUP` carry a `confirmation` of `required` or
 `none`; for a move derived from patient data the default is `required`. A
-proposed move waits for a performer to confirm or reject it through the
-`confirm_move` operation, which records the performer as the actor. A
-definition sets `none` only for a move a clinical safety review accepted;
+proposed move is a `PROPOSAL` record in `pending` until a person confirms it
+(`confirm_move`) or rejects it (`reject_move`), or the engine withdraws it
+(<<_proposal_class>>). A definition sets `none` only for a move a clinical safety review accepted;
 an engine MAY refuse to load a definition with `confirmation = none` on a
 patient-derived move where its deployment does not allow it. Ground: GDPR
 Art 22 on decisions based solely on automated processing, and the
@@ -1553,23 +1733,31 @@ leaves the decision to them. FerroHEALTH's own design.
 . claim or assign a task to a person, other than by an assignment rule of
   the deployment applied through the `assign` operation and recorded with
   `source` `system`;
-. move an `underway` or `suspended` task of a person other than by an
-  interrupting exit or a timeout the definition declares, each after the
-  hold of <<_interruption_of_underway_work>> where it applies;
+. move an `underway` or `suspended` task of a person other than in the
+  cases <<_interruption_of_underway_work>> lists, each through a `HOLD`, or by
+  `suspend_execution`, which a person calls;
 . evaluate a condition it has not type-checked at load;
 . write a clinical value into the history.
 
 [#_interruption_of_underway_work]
 === Interruption of underway work
 
-When an interrupting exit, a completed `any` or `count` join, a chosen branch
-or a replacement ends a scope that holds an underway or suspended task
-execution of a person, the engine does not cancel it at once: it offers the
-task to its owner (or its performers' worklist) with the reason, and the
-task is cancelled when the owner acknowledges or when the hold period of the
-exit (`EXIT_SPEC._hold_`) elapses, whichever comes first; with no hold
-period it is cancelled when the owner acknowledges. A dispatch task that
-waits for a callback is cancelled at once, and the engine sends its target a
+The engine ends a person's `underway` or `suspended` task in exactly these
+cases: an interrupting exit (`HOLD_CAUSE` `exit`), a parallel join with
+`any` or `count` that completed (`join`), a timeout with outcome `abandon` or
+`fail` (`timeout`), and `replace_execution`, `cancel_execution` or
+`abandon_execution` (`execution_end`). In each case it does not end the task
+at once: it opens a `HOLD` on it, offers the task to its owner (or its
+performers' worklist) with the reason, and applies the hold's `outcome`
+(`cancel` for an exit with outcome `cancelled`, a join, a replacement or a
+cancellation; `abandon` for an exit with outcome `abandoned`, an
+abandonment or a timeout with outcome `abandon`; `fail` for a timeout with
+outcome `fail`) when the owner calls `acknowledge_hold` or when `hold_until`
+passes (<<_hold_class>>). `hold_until` is the exit's `hold` added to the time
+the hold opened, and is absent for the other causes and for an exit with no
+`hold`. A choice never interrupts work, because a branch body is reached
+only once its branch is chosen. A dispatch task that waits for a callback
+is not held: it is ended at once and the engine sends its target a
 cancellation through the dispatch channel. Ground: a person may be in the
 middle of work that cannot be withdrawn, such as an infusion being
 connected (openEHR Discourse "Apply and interrupt a therapy. Sync between
@@ -1582,24 +1770,41 @@ design.
 
 A work plan with `subject_kind = group` describes coordination work for a
 group: a ward round, a phlebotomy round, a batch of specimens, patient
-transport. Its execution's `subject` names the group. Two rules hold, and
-both are invariants checked at load and at commit:
+transport. Its execution's `subject` names the group and it has no `ehr_id`
+of its own. Per-patient data lives on the item executions that serve one
+patient:
 
-. Every task that commits to an EHR names one patient in its `focus`
-  (`WORK_PLAN.Inv_group_commits_per_patient`), and every entry it commits
-  belongs to that patient's EHR (`TASK_EXECUTION.Inv_entries_per_patient`).
-  An engine refuses a commit for any other EHR.
-. A coordination task (`is_coordination ()`) commits nothing to an EHR; it
-  may name a patient in `focus` for display.
+. *Patient focus.* An item execution has a patient focus when its `focus`
+  names a patient: a task whose `TASK._focus_` yields a `PARTY_REF` to a
+  person, or an instance of a repeat with `instance_is_focus`, whose element
+  is such a `PARTY_REF`. The engine resolves the patient's EHR when it
+  creates the execution and stores it in `ehr_id`; a focus whose EHR cannot
+  be resolved fails the creation of that execution (the task is created in
+  `planned` and moved to `failed` with a coded reason). The items within a
+  focused item execution share its patient focus.
+. *Commits per patient.* Every task that commits to an EHR has a patient
+  focus (`WORK_PLAN.Inv_group_commits_per_patient`), and every entry it
+  commits, or that a dispatch target reports for it, belongs to that
+  patient's EHR (`TASK_EXECUTION.Inv_entries_per_patient`). An engine refuses
+  a commit or a callback for any other EHR.
+. *Reads per patient.* Every expression that reads a patient-derived
+  variable sits within an item with a patient focus
+  (`WORK_PLAN.Inv_group_reads_per_patient`, checked at load). The engine
+  reads such a variable against that `ehr_id` and keeps the value as a
+  `CONTEXT_VALUE` whose `scope` is the focused item execution, so two
+  instances never share a patient's value. `QUERY_CALL` binds `ehr_id` from
+  it.
+. *Coordination tasks.* A coordination task (`is_coordination ()`) commits
+  nothing; it may carry a patient focus for display and worklist filtering,
+  and only coordination tasks admit the bulk operations of
+  <<_service_model>>.
 
-A typical round is a multi-instance task group whose `instances` expression
-yields the patients on the round, each instance's tasks naming that patient
-in `focus`. `QUERY_CALL` and `DATA_REQUIREMENT` reads in a group execution
-run against the focus patient's EHR of the instance they serve; a read with
-no focus patient is refused. Ground: FHIR `ServiceRequest.subject` admits a
-Group with a `focus` per item, and Appointment participants carry the
-individual patients; the per-patient rule keeps every EHR entry attributable
-to one patient (GDPR Art 5(1)(d)). FerroHEALTH's own design.
+A typical round is a parallel repeat over the patients on the round, with
+`instances` yielding their `PARTY_REF`s and `instance_is_focus` set, whose
+body holds each patient's tasks. Ground: FHIR `ServiceRequest.subject`
+admits a Group with a `focus` per item, and Appointment participants carry
+the individual patients; the per-patient rule keeps every EHR entry and
+every read attributable to one patient (GDPR Art 5(1)(d)). FerroHEALTH's own design.
 
 [#_history_model]
 == History model
@@ -1643,8 +1848,13 @@ order of events across its plans is kept).
   transition, allocation, dispatch, callback, decision, context change,
   structural change (a branch chosen, an item added, an iteration created,
   an exit, a timer fired, a trigger fired) and each status change of a plan
-  or work plan execution. A reader can rebuild every record's state at every
-  sequence number from the history alone.
+  or work plan execution. The event that creates a record carries every
+  non-clinical field of the record (the three `*_CREATED_EVENT` classes),
+  and every later change of such a field is an event of its own. A reader
+  can rebuild every execution record, proposal and hold at every sequence
+  number from the history alone. Context values are the one exception, by
+  rule 4: a `CONTEXT_EVENT` records that a value changed and where it was
+  read from, never the value, so `CONTEXT_VALUE.value` is not rebuilt.
 
 === Classes
 
@@ -1685,7 +1895,7 @@ h|Attribute h|Type h|Card. h|Meaning
 |`reason` |`DV_CODED_TEXT` |0..1 |Coded reason, such as the reason for a cancellation, an override or a failure.
 |`comment` |`String` |0..1 |A short explanation with no clinical value and no person's name.
 4+h|Invariants
-4+|`Inv_actor_for_people`: `source = performer` implies `actor /= Void`.
+4+|`Inv_actor_for_people`: `source` in {`performer`, `notification`} implies `actor /= Void`.
 4+|`Inv_actor_for_callbacks`: `source = callback` implies `actor /= Void`.
 4+|`Inv_no_actor_for_engine`: `source` in {`system`, `timer`, `state_trigger`} implies `actor = Void`.
 |===
@@ -1718,8 +1928,8 @@ h|Attribute h|Type h|Card. h|Meaning
 |`transition` |`TASK_TRANSITION` |0..1 |The verb; absent at creation and for an aggregate change of a group.
 |`from_state` |`TASK_STATE` |0..1 |The state before; absent at creation.
 |`to_state` |`TASK_STATE` |1..1 |The state after.
-|`entries` |`List<LOCATABLE_REF>` |0..1 |EHR entries committed with the move.
-|`proposal` |`Boolean` |1..1 |True when the event records a proposed engine move that a performer then confirmed; the confirming performer is the `actor`.
+|`entries` |`List<LOCATABLE_REF>` |0..1 |EHR entries committed with the move; target class `ENTRY`.
+|`proposal` |`HIER_OBJECT_ID` |0..1 |The `PROPOSAL` whose confirmation this move is; the confirming person is the `actor`.
 |===
 
 [#_allocation_event_class]
@@ -1773,7 +1983,7 @@ h|Attribute h|Type h|Card. h|Meaning
 h|Attribute h|Type h|Card. h|Meaning
 |`variable` |`String` |1..1 |The variable's name.
 |`kind` |`CONTEXT_EVENT_KIND` |1..1 |What happened.
-|`source_entry` |`LOCATABLE_REF` |0..1 |The EHR entry the value was read from.
+|`source_entry` |`LOCATABLE_REF` |0..1 |The EHR entry the value was read from; target class `ENTRY`.
 |===
 
 [#_structure_event_class]
@@ -1787,6 +1997,66 @@ h|Attribute h|Type h|Card. h|Meaning
 |`kind` |`STRUCTURE_EVENT_KIND` |1..1 |What happened.
 |`item_execution` |`HIER_OBJECT_ID` |0..1 |The item execution concerned.
 |`item_id` |`String` |0..1 |The plan item, branch or discretionary item id concerned.
+|`record` |`HIER_OBJECT_ID` |0..1 |The `PROPOSAL`, `HOLD` or started execution concerned.
+|`code` |`DV_CODED_TEXT` |0..1 |For `priority_set` and `business_status_set`, the new code.
+|`instant` |`Iso8601_date_time` |0..1 |For `earliest_start_set`, `due_time_set` and `slot_skipped`, the instant.
+4+h|Invariants
+4+|`Inv_record_kinds`: `record` present if and only if `kind` is a proposal, hold or `execution_started` kind.
+|===
+
+[#_work_plan_execution_created_event_class]
+==== WORK_PLAN_EXECUTION_CREATED_EVENT class
+
+[cols="2,3,1,5"]
+|===
+4+h|*WORK_PLAN_EXECUTION_CREATED_EVENT*, inherits `EXECUTION_STATUS_EVENT`
+4+|The first event of a work plan execution, carrying its non-clinical fields.
+h|Attribute h|Type h|Card. h|Meaning
+|`definition` |`DEFINITION_ID` |1..1 |As on the record.
+|`manifest` |`List<DEFINITION_ID>` |0..1 |As on the record.
+|`modules` |`List<MODULE_ID>` |0..1 |As on the record.
+|`subject_kind` |`SUBJECT_KIND` |1..1 |As on the record.
+|`subject` |`PARTY_PROXY` |1..1 |As on the record; an identifier only.
+|`ehr_id` |`HIER_OBJECT_ID` |0..1 |As on the record.
+|`time_zone` |`String` |1..1 |As on the record.
+|`encounter` |`OBJECT_REF` |0..1 |As on the record; no target class.
+|`based_on` |`List<LOCATABLE_REF>` |0..1 |As on the record; target class `INSTRUCTION`.
+|`part_of` |`OBJECT_REF` |0..1 |As on the record; target class `TASK_EXECUTION`.
+|`replaces` |`HIER_OBJECT_ID` |0..1 |As on the record.
+|===
+
+[#_task_plan_execution_created_event_class]
+==== TASK_PLAN_EXECUTION_CREATED_EVENT class
+
+[cols="2,3,1,5"]
+|===
+4+h|*TASK_PLAN_EXECUTION_CREATED_EVENT*, inherits `EXECUTION_STATUS_EVENT`
+4+|The first event of a task plan execution.
+h|Attribute h|Type h|Card. h|Meaning
+|`plan_id` |`String` |1..1 |As on the record.
+|`execution_number` |`Integer` |1..1 |As on the record.
+|`started_by` |`HIER_OBJECT_ID` |0..1 |As on the record.
+|===
+
+[#_item_execution_created_event_class]
+==== ITEM_EXECUTION_CREATED_EVENT class
+
+[cols="2,3,1,5"]
+|===
+4+h|*ITEM_EXECUTION_CREATED_EVENT*, inherits `TASK_TRANSITION_EVENT`
+4+|The first event of a group or task execution, carrying its non-clinical fields; its `to_state` is the state it is created in.
+h|Attribute h|Type h|Card. h|Meaning
+|`plan_execution` |`HIER_OBJECT_ID` |1..1 |As on the record.
+|`is_group` |`Boolean` |1..1 |True for a `GROUP_EXECUTION`.
+|`iteration` |`Integer` |0..1 |As on the record.
+|`parent` |`HIER_OBJECT_ID` |0..1 |As on the record.
+|`retry_of` |`HIER_OBJECT_ID` |0..1 |As on the record.
+|`discretionary` |`Boolean` |1..1 |As on the record.
+|`focus` |`OBJECT_REF` |0..1 |As on the record; no fixed target class.
+|`ehr_id` |`HIER_OBJECT_ID` |0..1 |As on the record.
+|`priority` |`DV_CODED_TEXT` |0..1 |As on the record.
+|`earliest_start` |`Iso8601_date_time` |0..1 |As on the record.
+|`due_time` |`Iso8601_date_time` |0..1 |As on the record.
 |===
 
 [#_timing_and_events]
@@ -1796,9 +2066,14 @@ h|Attribute h|Type h|Card. h|Meaning
 
 Time and events decide when a reached item becomes available, when it must
 end, when a repeat produces its next iteration and when a scope is left. The
-classes of this chapter belong to the definition package. Every time an
-engine computes is an absolute instant in UTC with the zone of the
-deployment kept for display; durations follow BASE `Iso8601_duration`.
+classes of this chapter belong to the definition package. Every instant an
+engine computes is computed by the CDS draft's temporal semantics
+(<<_expressions>>) in the execution's zone, `WORK_PLAN_EXECUTION._time_zone_`:
+an instant moved by a duration is `plus(instant, duration)`, so `P1D` is the
+same clock time on the next calendar day in that zone (23 or 25 hours
+across a daylight saving change), `PT24H` is 24 hours, and a month added to
+the 31st lands on the last day of a shorter month. Instants are compared on
+the UTC time line.
 
 *The timeline.* Each work plan execution has a timeline whose origin is its
 `timeline_origin`: the value of `WORK_PLAN._timeline_origin_` evaluated at
@@ -1841,22 +2116,28 @@ h|Attribute h|Type h|Card. h|Meaning
 4+|Events or a condition that end an open item's scope (CMMN 1.1 exit criterion; BPMN 2.0.2 boundary event; FHIR `action.condition` of kind `stop`).
 h|Attribute h|Type h|Card. h|Meaning
 |`events` |`List<PLAN_EVENT>` |0..1 |Events any one of which triggers the exit.
-|`condition` |`BOOLEAN_CONTEXT_EXPRESSION` |0..1 |A condition whose becoming true triggers the exit; unknown does not.
+|`condition` |`BOOLEAN_CONTEXT_EXPRESSION` |0..1 |A condition whose becoming `True` triggers the exit; `False`, `absent` and `unknown` do not.
 |`interrupting` |`Boolean` |1..1 |True: underway work in the scope is ended too, after the hold of <<_interruption_of_underway_work>>; False: only work not yet started is ended, and the exit completes when the underway work ends.
 |`outcome` |`EXIT_OUTCOME` |1..1 |The terminal state the exited item takes.
-|`hold` |`Iso8601_duration` |0..1 |How long an underway person's task is held for acknowledgement before it is cancelled.
+|`hold` |`Iso8601_duration` |0..1 |How long an underway person's task is held for acknowledgement before the hold's outcome applies (`HOLD._hold_until_`).
 |`confirmation` |`CONFIRMATION_POLICY` |1..1 |Whether an exit derived from patient data takes effect at once or is proposed.
 4+h|Invariants
 4+|`Inv_not_empty`: at least one of `events` and `condition` is present.
 4+|`Inv_hold_interrupting`: `hold` present implies `interrupting`.
 |===
 
-On exit the engine cancels every open task execution in the item's scope
-that is `planned` or `available`, ends underway and suspended ones as
-`interrupting` says, sets the item's state to `outcome`, and records a
+On exit the engine applies, to every open task execution in the item's
+scope that is `planned` or `available`, `cancel` for outcome `cancelled` or
+`completed` and `abandon` for outcome `abandoned`. With `interrupting`, it
+opens a `HOLD` on each underway or suspended task of a person, with the same
+verb as its outcome (<<_interruption_of_underway_work>>); without it, it
+leaves them to finish. The exited item, which is a group or a task plan when
+the outcome is `completed` (`TASK.Inv_no_completed_exit`), takes the state
+`outcome` once no task in its scope is open, and the engine records a
 `STRUCTURE_EVENT` of kind `exited`. With outcome `completed`, the enclosing
-group counts the item as succeeded; with `cancelled` as not needed; with
-`abandoned` as failed. An exit armed on a task plan ends the whole plan. An
+group counts the item as succeeded, which is an aggregate result and never a
+task's `completed`; with `cancelled` as not needed; with `abandoned` as
+failed. An exit armed on a task plan ends the whole plan. An
 exit is an engine move under the confirmation rule and the never-list
 (<<_engine_moves_and_the_never_list>>).
 
@@ -1868,7 +2149,7 @@ exit is an engine move under the confirmation rule and the never-list
 4+h|*TIMEOUT_SPEC*
 4+|A bound on how long an item may stay open (PROC TP §6.9.4.1).
 h|Attribute h|Type h|Card. h|Meaning
-|`after` |`Iso8601_duration` |0..1 |Duration from the moment the item became available (for a callback timeout, from dispatch).
+|`after` |`Iso8601_duration` |0..1 |Duration from the moment the item was reached, which is the creation of its execution (for a task plan, its `start_time`; for a callback timeout, the dispatch).
 |`at` |`TIMER_EVENT` |0..1 |An instant on the timeline or relative to another item.
 |`outcome` |`TIMEOUT_OUTCOME` |1..1 |What happens when the bound passes.
 |`notify` |`PERFORMER_SPEC` |0..1 |Who is notified when it passes; absent: the owner, or the performer kind of the item.
@@ -1876,11 +2157,13 @@ h|Attribute h|Type h|Card. h|Meaning
 4+|`Inv_one_bound`: exactly one of `after` and `at` is present.
 |===
 
-`outcome` is one of `abandon` (open tasks of the item move to `abandoned`,
-underway ones of a person after the hold of an interrupting exit with no
-hold period), `fail` (likewise to `failed`), and `notify` (the item stays
-open, its due time has passed, and the engine notifies). The item's
-`due_time` is the instant the bound gives.
+`outcome` is one of `abandon` (open tasks of the item that are `planned` or
+`available` move to `abandoned` by `abandon`; underway and suspended tasks of
+a person get a `HOLD` with outcome `abandon` and no `hold_until`; a task
+waiting for a callback is abandoned at once), `fail` (the same with `fail`
+and `failed`), and `notify` (the item stays open, its due time has passed,
+and the engine notifies). The item's `due_time` is the instant the bound
+gives, `plus(reached, after)` for `after`.
 
 [#_repeat_spec_class]
 ==== REPEAT_SPEC class
@@ -1890,29 +2173,39 @@ open, its due time has passed, and the engine notifies). The item's
 4+h|*REPEAT_SPEC*
 4+|Repetition of an item in iterations, or multi-instance execution (PROC TP §6.2.5; BPMN 2.0.2 `MultiInstanceLoopCharacteristics`; CMMN 1.1 `RepetitionRule`).
 h|Attribute h|Type h|Card. h|Meaning
-|`count` |`Interval<Integer>` |0..1 |Bounds on the number of iterations; absent: unbounded, ended by `until`, `until_condition` or the enclosing scope.
+|`min_count` |`Integer` |0..1 |The fewest iterations for the repeat to succeed; absent: 0.
+|`max_count` |`Integer` |0..1 |The most iterations; absent: unbounded, ended by `until`, `until_condition` or the enclosing scope.
 |`period` |`Iso8601_duration` |0..1 |Time between the starts of successive iterations.
-|`schedule` |`DV_PERIODIC_TIME_SPECIFICATION` |0..1 |A calendar schedule, such as daily at 08:00 and 20:00, for the iterations' start times.
+|`schedule` |`DV_PERIODIC_TIME_SPECIFICATION` |0..1 |A calendar schedule, such as daily at 08:00 and 20:00, for the iterations' start times, read in the execution's zone. Only the periodic (HL7 PIVL) form is admitted; the event-related (EIVL) form, which names events such as meals that an engine cannot compute, is refused at load.
 |`until` |`PLAN_EVENT` |0..1 |An event after which no further iteration starts.
-|`until_condition` |`BOOLEAN_CONTEXT_EXPRESSION` |0..1 |Tested before each further iteration; true ends the repeat, unknown defers the iteration until it is known.
+|`until_condition` |`BOOLEAN_CONTEXT_EXPRESSION` |0..1 |Tested before each further iteration: `True` ends the repeat; `False` and an absent-driven result let the next iteration start; `unknown` defers the iteration until it is known or the item's timeout fires.
 |`parallel` |`Boolean` |1..1 |True: the iterations run at once, as instances; False: each starts after the previous one ends. Default False.
 |`instances` |`CONTEXT_EXPRESSION` |0..1 |For `parallel`: an expression of type `Integer` giving the number of instances, or of a `List` type giving one instance per element.
-|`instance_variable` |`String` |0..1 |For an `instances` list, the `LOCAL_VARIABLE` bound in each instance to its element.
+|`instance_variable` |`String` |0..1 |For an `instances` list, the `LOCAL_VARIABLE` bound in each instance to its element. No fixed target class: a `PARTY` for a patient focus, otherwise any object.
+|`instance_is_focus` |`Boolean` |1..1 |True: each instance's element is a `PARTY_REF` to a patient that becomes the instance's `focus`, with its EHR in the instance's `ehr_id` (<<_group_subjects>>). Default False.
 4+h|Invariants
 4+|`Inv_period_or_schedule`: not both `period` and `schedule`.
 4+|`Inv_instances_parallel`: `instances` present implies `parallel`.
 4+|`Inv_instance_variable`: `instance_variable` present implies `instances` present and of a `List` type.
-4+|`Inv_parallel_bounded`: `parallel` implies `instances` present or `count` has an upper bound.
+4+|`Inv_parallel_bounded`: `parallel` implies `instances` present or `max_count` present.
+4+|`Inv_counts`: `min_count` and `max_count`, when present, are not negative, and `min_count <= max_count` when both are present.
+4+|`Inv_focus_from_list`: `instance_is_focus` implies `instances` is of type `List<PARTY_REF>`.
+4+|`Inv_periodic_schedule`: `schedule` present implies its value is a periodic (PIVL) expression.
 |===
 
 *Iterations.* Each iteration or instance is an item execution with the next
 `execution_number` and its own `iteration`. A sequential repeat creates
-iteration n+1 when iteration n ends and no bound ends the repeat; its start is
-then gated by `period` or `schedule` as a `start` event would be. A parallel
-repeat evaluates `instances` (or takes the upper bound of `count`) once,
+iteration n+1 when iteration n ends and no bound ends the repeat. Its start
+is gated as a `start` event would gate it: with `period`, at the later of
+`plus(start of iteration n, period)` and the end of iteration n, so an
+iteration that overruns delays the next one and no slot is made up; with
+`schedule`, at the first schedule instant at or after the end of iteration
+n, each schedule instant passed while iteration n was open being recorded
+as a `STRUCTURE_EVENT` of kind `slot_skipped`. A parallel
+repeat evaluates `instances` (or takes `max_count`) once,
 when the item is reached, and creates every instance then. The repeated item
-ends when its last iteration ends; it has succeeded if the count bounds are
-met and every required iteration succeeded. The engine never creates an
+ends when its last iteration ends; it has succeeded if at least `min_count`
+iterations ran and every required iteration succeeded. The engine never creates an
 iteration in advance of the rule above, which is what keeps a 90-day,
 four-times-daily task at one open iteration at a time.
 
@@ -1924,27 +2217,49 @@ four-times-daily task at one open iteration at a time.
 [cols="2,3,1,5"]
 |===
 4+h|*RELATED_TIMING*
-4+|The timing of an item relative to another item of the same work plan (FHIR `RequestOrchestration.action.relatedAction` with `relationship`, `endRelationship` and `offset[x]`).
+4+|The timing of an item relative to another item of the same task plan (FHIR `RequestOrchestration.action.relatedAction` with `relationship`, `endRelationship` and `offset[x]`).
 h|Attribute h|Type h|Card. h|Meaning
 |`target_id` |`String` |1..1 |The `id` of the other item.
 |`relationship` |`TEMPORAL_RELATIONSHIP` |1..1 |How this item's start relates to the other item.
-|`offset` |`Interval<Iso8601_duration>` |0..1 |The window after (or before) the related point: its lower bound gives `earliest_start`, its upper bound `due_time`.
+|`offset_min` |`Iso8601_duration` |0..1 |The near bound `l` of the window from the related point, zero or positive; absent: `PT0S`.
+|`offset_max` |`Iso8601_duration` |0..1 |The far bound `u`, zero or positive; absent: `PT0S` for the `concurrent_with_*` relations and unbounded for the others.
 4+h|Invariants
 4+|`Inv_not_self`: `target_id` is not the id of the item that holds it.
-4+|`Inv_offset_ordered`: `offset` bounds, when both present, satisfy lower <= upper.
+4+|`Inv_same_plan`: `target_id` names an item of the same task plan as the item that holds it.
+4+|`Inv_offset_not_negative`: neither `offset_min` nor `offset_max` is negative.
+4+|`Inv_offset_ordered`: `offset_min <= offset_max` when both are present, compared as `plus(t, offset_min) <= plus(t, offset_max)` for every instant `t`.
 |===
 
 For example, "give the second antibiotic dose 30 to 60 minutes after the end
-of the blood culture task" is `relationship = after_end`, `offset =
-|PT30M..PT60M|`. The related point is the referenced item's most recent
-execution in the same task plan execution (the same iteration, when both
-items repeat in step within one group). A relation whose point is not yet
-known (the other item has not started or ended) keeps the item `planned`.
-The `before_*` relationships constrain this item to start before the
-related point and so give only a `due_time`, computed from the related
-item's planned time when it is a timeline or schedule time, and are
-otherwise only checked when the related point occurs, a violation being
-recorded as a `STRUCTURE_EVENT` of kind `timing_violated`.
+of the blood culture task" is `relationship = after_end`, `offset_min = PT30M`,
+`offset_max = PT60M`. The related point P is the start or the end of the target
+item's most recent execution in the same task plan execution (the same
+iteration, when both items repeat in step within one repeated group). With
+`l = offset_min` and `u = offset_max`:
+
+[cols="2,3,3"]
+|===
+|Relationship |`earliest_start` |`due_time`
+
+|`after_start`, P the target's start |`plus(P, l)` |`plus(P, u)`, none when `u` is unbounded
+|`after_end`, P the target's end |`plus(P, l)` |`plus(P, u)`, none when `u` is unbounded
+|`concurrent_with_start`, P the target's start |`plus(P, l)` |`plus(P, u)`
+|`concurrent_with_end`, P the target's end |`plus(P, l)` |`plus(P, u)`
+|`before_start`, P the target's start |`minus(P, u)`, none when `u` is unbounded |`minus(P, l)`
+|`before_end`, P the target's end |`minus(P, u)`, none when `u` is unbounded |`minus(P, l)`
+|===
+
+The `after_*` and `concurrent_with_*` relations need P to have occurred: the
+item stays `planned` until it does. The `before_*` relations need P to be
+known in advance: when the target's start or end is a planned instant (a
+`TIMELINE_EVENT`, a `CLOCK_EVENT`, an `APPOINTMENT_EVENT` or its own
+`earliest_start`), the engine sets the bounds from that planned instant;
+otherwise the relation gives no bounds, and when P occurs the engine checks
+that the item started inside the window and records a `STRUCTURE_EVENT` of
+kind `timing_violated` if it did not. The FHIR codes `before`, `after` and
+`concurrent`, which do not say which point of the target they relate to, are
+not admitted; FHIR R4 leaves them unqualified. FerroHEALTH's own design for
+the bound rules.
 
 === Events
 
@@ -1975,7 +2290,7 @@ recorded as a `STRUCTURE_EVENT` of kind `timing_violated`.
 4+|Occurs at an offset from the timeline origin, such as day 3 at 08:00 after surgery.
 h|Attribute h|Type h|Card. h|Meaning
 |`offset` |`Iso8601_duration` |1..1 |The offset from the origin; may be negative for preparation work.
-|`time_of_day` |`Iso8601_time` |0..1 |When present, the event occurs at this local time on the day the offset reaches.
+|`time_of_day` |`Iso8601_time` |0..1 |When present, the event occurs at this civil time, in the execution's zone, on the calendar day `plus(origin, offset)` falls on; a civil time the zone skips on that day (a daylight saving gap) moves forward by the gap, and one it repeats takes its first occurrence, as the CDS temporal rules give.
 |===
 
 [#_clock_event_class]
@@ -1984,7 +2299,7 @@ h|Attribute h|Type h|Card. h|Meaning
 [cols="2,3,1,5"]
 |===
 4+h|*CLOCK_EVENT*, inherits `TIMER_EVENT`
-4+|Occurs at the next instant a calendar schedule gives after the item was reached, such as the next 08:00 medication round.
+4+|Occurs at the next instant a calendar schedule gives after the item was reached, such as the next 08:00 medication round, read in the execution's zone. Only the periodic (PIVL) form is admitted.
 h|Attribute h|Type h|Card. h|Meaning
 |`schedule` |`DV_PERIODIC_TIME_SPECIFICATION` |1..1 |The schedule.
 |===
@@ -2022,7 +2337,7 @@ h|Attribute h|Type h|Card. h|Meaning
 4+|Occurs when a condition over the context becomes true (PROC TP §6.9.2).
 h|Attribute h|Type h|Card. h|Meaning
 |`condition` |`BOOLEAN_CONTEXT_EXPRESSION` |1..1 |The condition.
-|`edge` |`TRIGGER_EDGE` |1..1 |`becomes_true`: occurs on a change from false or unknown to true after arming; `is_true`: occurs also when the condition is true at arming.
+|`edge` |`TRIGGER_EDGE` |1..1 |`becomes_true`: occurs on a change from not `True` (`False`, absent or unknown) to `True` after arming; `is_true`: occurs also when the condition is `True` at arming. `False`, absent and unknown never make it occur.
 |===
 
 [#_notification_event_class]
@@ -2040,26 +2355,46 @@ h|Attribute h|Type h|Card. h|Meaning
 [#_data_requirements_and_change_detection]
 === Data requirements and change detection
 
-An engine detects the record changes that concern an execution through the
-data requirements of its external variables. A `DATA_REQUIREMENT` (defined
-by the companion CDS draft) names one archetype id, an optional template id,
-the element paths read and an optional currency. For each variable with
-`refresh = on_change` reachable from an armed trigger, an open exit, a
-waiting choice or a waiting precondition, the engine subscribes to changes
-of the subject's EHR (or the focus patient's) matching the archetype id
-and, when given, the template id. On a matching change it reads the variable
-again through its populating call, records a `CONTEXT_EVENT`, and
+An engine detects the record changes that concern an execution through data
+requirements. A `DATA_REQUIREMENT` is the CDS draft's class (CDS, "Data
+requirements and the retrieve"); this draft defines no second one. The
+requirements an engine watches are:
+
+* the `data_requirements` of an `EXTERNAL_VARIABLE` whose populating call is
+  a `QUERY_CALL` or a non-decision `SYSTEM_CALL`. There they say only which
+  changes concern the variable, since the call does the reading. The engine
+  matches a change on `archetype_id` and, when given, `template_id`, and
+  reads `elements` and `currency`. `name` is an identifier unique among the
+  variable's requirements and `cardinality` is `many`; `selection`, `window`,
+  `order` and `reduction` belong to the CDS retrieve, which such a call does
+  not run, and a definition that sets them is refused at load. With
+  `currency`, the engine also re-reads the variable when the newest matching
+  entry it read becomes stale (CDS, `cds-currency`);
+* for an `EXTERNAL_VARIABLE` populated by a `DECISION_CALL` and for a
+  patient-derived library expression, the module's
+  `all_data_requirements ()` (<<_decision_calls>>), with their full CDS
+  meaning.
+
+For each watched requirement reachable from an armed trigger, an open exit,
+a waiting choice, a waiting precondition or a pending `until_condition`, the
+engine subscribes to changes of the EHR the value is read against (the
+execution's `ehr_id`, or the `ehr_id` of the focused item execution in a
+group-subject execution) that match. On a matching change it reads the
+variable again through its populating call, records a `CONTEXT_EVENT`, and
 re-evaluates only the conditions that read it. A change of an archetype no
-armed variable names causes no read and no evaluation.
+watched requirement names causes no read and no evaluation.
 
 Reads follow the AQL default of the base version: the latest version of each
 versioned composition (QUERY development, SPECQUERY-38). A variable with
 `refresh = on_use` is read each time a condition that needs it is evaluated,
-unless its value is younger than the requirement's `currency`; `on_activation`
-reads once at activation. ITS-REST 1.1.0 defines no change subscription, so
-how the engine learns of a change (polling the EHR by the requirement's
-archetype ids, or a CDR notification channel) is the deployment's; the
-semantics above hold either way.
+unless its last read is younger than its `max_read_age`; `on_activation`
+reads once at activation, or when the item execution that scopes it is
+created. `max_read_age` is the age of the read; `currency` is the age of the
+data, measured on the entry's anchor time as the CDS draft defines it
+(`cds-currency`). ITS-REST
+1.1.0 defines no change subscription, so the engine learns of a change by
+polling the EHR for the watched archetype ids or through a notification
+channel of the CDR; the semantics above are the same for both.
 
 [#_decision_calls]
 == Decision calls
@@ -2084,13 +2419,16 @@ constructs use them:
 
 [cols="2,5"]
 |===
-|CDS class |Use here
+|CDS class or chapter |Use here
 
-|`MODULE_ID` (package `org.openehr.cds.module`) |The module identifier: `namespace` 1..1, `concept_id` 1..1, `release_version` 1..1 (`major.minor.patch`), `version_modifier` 0..1, string form `namespace '::' concept_id '.v' release_version ['-' version_modifier]`, such as `org.example::sepsis_screen.v1.2.0`. A reference always names the complete identifier.
+|`MODULE_ID` (package `org.openehr.cds.module`) |The module identifier, written `namespace '::' concept_id '.v' release_version ['-' version_modifier]`, such as `org.example::sepsis_screen.v1.2.0`. Its parts are what the CDS draft defines them as; this draft reads them only through the CDS definition. A reference always names the complete identifier.
 |`MODULE_SIGNATURE` with `SIGNATURE_ITEM` |The module's published inputs and outputs: `name`, `type` (a BMM type name), `min`, `max`, and an optional `data_requirement` that fills an input the caller leaves unbound.
-|`DATA_REQUIREMENT` (package `org.openehr.cds.data`) |The data an input or an external variable reads: `archetype_id`, `template_id`, `elements`, `currency`, and the selection, window, ordering, cardinality and reduction members.
-|`EVALUATION_RESULT` (package `org.openehr.cds.result`) |The record of one evaluation, whose `uid` a call may bind and whose `uid` the history records.
+|`DATA_REQUIREMENT` (package `org.openehr.cds.data`) |The data an input or an external variable reads (<<_data_requirements_and_change_detection>>), with `currency` as the CDS draft defines it (`cds-currency`).
+|`EVALUATION_RESULT` (package `org.openehr.cds.result`) with `EVALUATION_STATUS` and `OUTPUT_VALUE` |The record of one evaluation: its `uid`, its status (`completed`, `not_applicable`, `data_required`, `failed`) and the state and value of each output.
 |`DEFINITION` (package `org.openehr.cds.logic`) |A named definition of a library; a `CONTEXT_EXPRESSION` may name one whose `visibility` is `public`.
+|`EVALUATION_REQUEST` and `NAMED_VALUE` (package `org.openehr.cds.result`), `DECISION_SERVICE` (CDS anchor `cds-evaluation-service`) |The request a `DECISION_CALL` becomes, and the `evaluate` and `get_result` operations that serve it.
+|`DECISION_MODULE.all_data_requirements ()` |The data requirements of a module and its import closure, each once.
+|`DECISION_CONTEXT` (`cds-decision-context`), absent and unknown values (`cds-absent-unknown`), temporal semantics (`cds-temporal`) |The expression foundations of <<_expressions>>.
 |===
 
 === Load-time checks
@@ -2110,31 +2448,78 @@ definition names to a loaded module and refuses the definition when:
   `HIER_OBJECT_ID`;
 . a `library_ref` names a library without a public definition named
   `expression_name`, or that definition's type does not conform to the
-  expression's `type`.
+  expression's `type`;
+. a `library_ref` names a library whose signature has an input with
+  `min >= 1` that no `data_requirement` fills: a library expression takes no
+  input binding, so it may use only inputs the library fills itself.
 
-The CDS draft states the same checks on its side, so a module and its caller
-agree by construction.
+The CDS draft states the matching checks on its side, so a module and its
+caller agree by construction.
 
 === Evaluation
 
-A `DECISION_TASK` becomes `underway` when it is enabled (it needs no
-performer), evaluates its call for the subject (for a group subject, the
-focus patient) at the current time, binds each output to its variable,
-records a `DECISION_EVENT` with the result's `uid` and one `CONTEXT_EVENT`
-per bound variable, and moves to `completed`. An evaluation that fails moves
-it to `failed` with the reason. An output the module reports as unknown sets
-its variable to unknown. Conditions that read a variable a decision set are
-patient-derived, so moves that follow from them are proposals unless the
-definition sets `confirmation = none` (<<_engine_moves_and_the_never_list>>).
+*The request.* A `DECISION_CALL` becomes one CDS `EVALUATION_REQUEST`, which
+the engine passes to `DECISION_SERVICE.evaluate` and whose result it reads
+with `get_result`:
 
-An `EXTERNAL_VARIABLE` whose populating call is a `DECISION_CALL` is
-evaluated by its refresh policy; with `refresh = on_change` the engine
-watches the data requirements of the module's signature, not repeated on the
-variable.
+* `module`: the call's `module`;
+* `subject`: the EHR it reads, which is the execution's `ehr_id` or, in a
+  group-subject execution, the `ehr_id` of the item execution the call serves;
+* `instant` and `time_zone`: the time of the call and
+  `WORK_PLAN_EXECUTION._time_zone_`;
+* `inputs`: one `NAMED_VALUE` per `input_map` member, its name the
+  `parameter` and its value the value of its expression; an input whose
+  expression is absent or unknown is left out, so the module sees it as
+  absent;
+* `clinical_use`: True when the work plan definition is `published`, False
+  otherwise, so a `release_candidate` plan never makes a clinical-use call;
+* `requested_by`: the engine's identity; `requested_time`: the time of the
+  call; `request_id`: the uid of the item execution that makes the call.
 
-A decision call never commits to an EHR and never moves a task itself: what
-a module recommends reaches the plan only through the variables it binds and
-the conditions that read them.
+Inputs the call leaves unbound are filled by the module's own data
+requirements.
+
+*A decision task.* The engine enables and commences a `DECISION_TASK` at
+once when it is reached (it needs no performer), sends the request, and
+maps the result's status:
+
+[cols="1,3"]
+|===
+|`EVALUATION_STATUS` |Task move and context
+
+|`completed` |`finish`; each output in `output_map` sets its variable with the output's state and value.
+|`not_applicable` |`finish`; each mapped variable is set to `absent`.
+|`data_required` |`fail` with the coded reason `data_required`; mapped variables are not changed.
+|`failed` |`fail` with the coded reason the result gives; mapped variables are not changed.
+|===
+
+The engine records a `DECISION_EVENT` with the result's `uid` and one
+`CONTEXT_EVENT` per variable set. `result_variable`, when present, receives
+the `uid` in every case where the service returned a result. An output in
+state `absent` or `unknown` sets its variable to that state, never to a
+present value (CDS, "Absent and unknown values", rule "No default").
+
+*An external variable.* An `EXTERNAL_VARIABLE` whose populating call is a
+`DECISION_CALL` is evaluated by its refresh policy, its value being the
+output named in `output`; a status other than `completed` sets the variable
+to `absent` for `not_applicable` and to `unknown` otherwise. With
+`refresh = on_change` the engine watches the module's
+`all_data_requirements ()`, which covers every module it imports; they are
+not repeated on the variable.
+
+*A library expression.* A `CONTEXT_EXPRESSION` with `library_ref` is
+evaluated as the named definition of a request with no input bindings, at
+the instant it is needed. It is patient-derived when the library's
+`all_data_requirements ()` is not empty, and an engine re-evaluates it when a
+change matches those requirements, as for an external variable with
+`refresh = on_change`.
+
+Conditions that read a variable a decision set, or a patient-derived library
+expression, are patient-derived, so moves that follow from them are
+proposals unless the definition sets `confirmation = none`
+(<<_engine_moves_and_the_never_list>>). A decision call never commits to an
+EHR and never moves a task itself: what a module recommends reaches the
+plan only through the variables it binds and the conditions that read them.
 
 [#_service_model]
 == Service model
@@ -2187,8 +2572,8 @@ in one atomic step with the change.
 |Operation |Inputs and effect |Refused when
 
 |`create_execution`
-|A work plan `DEFINITION_ID`, one or more subjects, parameter values, and optionally `based_on`, `encounter`. Creates one `WORK_PLAN_EXECUTION` in `planned` per subject (FHIR `$apply` with `subject 1..*`), atomically for all or none.
-|the definition is not loaded or not in `published` or `release_candidate` (a deployment MAY allow `development` for testing); a mandatory parameter is missing or ill-typed; a subject's kind does not match `subject_kind`.
+|A work plan `DEFINITION_ID`, one or more subjects, parameter values, and optionally `based_on`, `encounter` and a time zone (absent: the deployment's default zone). Creates one `WORK_PLAN_EXECUTION` in `planned` per subject (FHIR `$apply` with `subject 1..*`), atomically for all or none.
+|the definition is not loaded or not in `published` or `release_candidate`; a mandatory parameter is missing or ill-typed; a subject's kind does not match `subject_kind`; an individual subject's EHR cannot be resolved; the time zone given is not an IANA zone name.
 
 |`activate`
 |An execution in `planned`; activates it (<<_execution_model>>).
@@ -2230,8 +2615,16 @@ in one atomic step with the change.
 |the state is not `cancelled`, `abandoned` or `failed`; the enclosing group execution is terminal.
 
 |`confirm_move`
-|A proposed engine move and `accept` or `reject`. Accept applies it with the caller as actor and `proposal = True`; reject leaves the record as it is and records the rejection.
-|no such proposal; it was already decided.
+|A `PROPOSAL` uid. Applies the proposed move as the caller's act (<<_engine_moves_and_the_never_list>>), sets the proposal `confirmed` with the caller in `decided_by`, and records a `STRUCTURE_EVENT` of kind `proposal_confirmed` and the move's own event naming the proposal.
+|no such proposal; it is not `pending`; the caller may not decide it (<<_proposal_class>>); the move is no longer allowed in the target's state.
+
+|`reject_move`
+|A `PROPOSAL` uid and an optional coded reason. Sets the proposal `rejected` and records a `STRUCTURE_EVENT` of kind `proposal_rejected`; for a `data_absent` proposal it applies `cancel`, or `abandon` for a required task, as <<_availability>> gives.
+|as `confirm_move`.
+
+|`acknowledge_hold`
+|A `HOLD` uid. Applies the hold's `outcome` to its task, sets the hold `acknowledged`, and records a `STRUCTURE_EVENT` of kind `hold_acknowledged`.
+|no such hold; it is not `open`; the caller is neither the task's owner nor entitled to reassign it.
 
 |`choose_branch`
 |A choice group execution and a branch id.
@@ -2290,7 +2683,8 @@ nothing of its own.
 |===
 
 *Order.* `query_worklist` returns entries ordered by `priority` (`stat`,
-`asap`, `urgent`, `routine`, then none), then by `due_time` (earliest first,
+`asap`, `urgent`, `routine`, then any other code and none, which rank
+equal), then by `due_time` (earliest first,
 none last), then by `available_time`, then by the task execution's `uid`, so
 two queries over the same state return the same order. FerroHEALTH's own
 design, answering the TP-examples question "How do we ORDER tasks?".
@@ -2342,9 +2736,9 @@ h|Attribute h|Type h|Card. h|Meaning
 |`states` |`List<TASK_STATE>` |0..1 |States; absent: `available`, `underway`, `suspended`.
 |`roles` |`List<DV_CODED_TEXT>` |0..1 |Tasks whose `PERFORMER_SPEC` admits any of these roles.
 |`location` |`DV_CODED_TEXT` |0..1 |Tasks for this location.
-|`owner` |`PARTY_REF` |0..1 |Tasks owned by this party.
+|`owner` |`PARTY_REF` |0..1 |Tasks owned by this party; target class `PARTY`.
 |`unowned` |`Boolean` |0..1 |True: only tasks without an owner.
-|`subjects` |`List<PARTY_REF>` |0..1 |Tasks of executions for these subjects, or with these patients as focus.
+|`subjects` |`List<PARTY_REF>` |0..1 |Tasks of executions for these subjects, or with these patients as focus; target class `PARTY`.
 |`definitions` |`List<DEFINITION_ID>` |0..1 |Tasks of executions of these definitions.
 |`priorities` |`List<DV_CODED_TEXT>` |0..1 |Tasks with these priorities.
 |`due_before` |`Iso8601_date_time` |0..1 |Tasks due before this instant.
@@ -2365,14 +2759,15 @@ h|Attribute h|Type h|Card. h|Meaning
 |`item_id` |`String` |1..1 |The plan item.
 |`name` |`DV_TEXT` |1..1 |The task's name, from `LOCATABLE._name_`.
 |`subject` |`PARTY_PROXY` |1..1 |The execution's subject.
-|`focus` |`OBJECT_REF` |0..1 |The task's focus.
+|`focus` |`OBJECT_REF` |0..1 |The task's focus; no fixed target class.
 |`state` |`TASK_STATE` |1..1 |Its state.
 |`owner` |`PARTY_PROXY` |0..1 |Its owner.
 |`priority` |`DV_CODED_TEXT` |0..1 |Its priority.
 |`due_time` |`Iso8601_date_time` |0..1 |Its due time.
 |`available_time` |`Iso8601_date_time` |0..1 |When it became available.
 |`is_coordination` |`Boolean` |1..1 |Whether bulk operations admit it.
-|`pending_proposal` |`Boolean` |1..1 |True when an engine move on it awaits confirmation.
+|`pending_proposal` |`HIER_OBJECT_ID` |0..1 |The `PROPOSAL` in `pending` whose target is this task, if any.
+|`open_hold` |`HIER_OBJECT_ID` |0..1 |The `HOLD` in `open` on this task, if any.
 |===
 
 [#_population_filter_class]
@@ -2419,7 +2814,7 @@ h|Attribute h|Type h|Card. h|Meaning
 h|Attribute h|Type h|Card. h|Meaning
 |`executions` |`List<HIER_OBJECT_ID>` |0..1 |Events of these executions.
 |`definitions` |`List<DEFINITION_ID>` |0..1 |Events of executions of these definitions.
-|`subjects` |`List<PARTY_REF>` |0..1 |Events of executions for these subjects.
+|`subjects` |`List<PARTY_REF>` |0..1 |Events of executions for these subjects; target class `PARTY`.
 |`item_ids` |`List<String>` |0..1 |Events of these plan items.
 |`event_types` |`List<String>` |0..1 |Names of `EXECUTION_EVENT` subclasses.
 |`from_sequence` |`Integer64` |0..1 |For one execution, deliver from this sequence number.
@@ -2440,6 +2835,8 @@ as follows. This layout is informative.
 |`/execution/{uid}` |`get_execution` (GET), `activate`, `suspend_execution`, `resume_execution`, `cancel_execution`, `abandon_execution`, `replace_execution`, `mark_execution_in_error` (POST `/$<operation>`)
 |`/execution/{uid}/history` |`read_history` (GET, `?from=&to=` or `?segment=`)
 |`/task/{uid}` |`transition`, `retry`, `claim`, `release`, `assign`, `reassign`, `set_business_status`, `set_priority` (POST `/$<operation>`)
+|`/proposal/{uid}` |`confirm_move`, `reject_move` (POST `/$confirm`, `/$reject`)
+|`/hold/{uid}` |`acknowledge_hold` (POST `/$acknowledge`)
 |`/worklist` |`query_worklist` (GET), `bulk_transition`, `bulk_assign` (POST)
 |`/population` |`query_population` (GET)
 |`/callback` |`callback` (POST)
@@ -2497,16 +2894,25 @@ fixed clock.
 |E5 |A terminal task execution never changes state; `retry` creates a new execution with the next execution number and `retry_of`. |Retry of a `failed` task: the old record is unchanged and a new one is `planned`.
 |E6 |`entered_in_error` executions count as absent for the aggregate state, stay in the history, and a required item is re-created while its group is open. |Mark a completed required task in error in an open sequential group: a new execution of it exists in `planned`; both appear in `read_history`.
 |E7 |The engine makes only the moves <<_engine_moves_and_the_never_list>> allows, and none of the never-list. |For each never-list item, a definition and input that would lead a naive engine to the move: the move does not happen.
-|E8 |A move derived from patient data with `confirmation = required` is applied only after `confirm_move` accepts it. |A state trigger over an external variable with data requirements: the exit is pending until confirmed, and its event names the confirming actor with `proposal = True`.
-|E9 |Underway work of a person is interrupted only after the hold of <<_interruption_of_underway_work>>. |An interrupting exit with a hold of PT5M: the underway task stays `underway` until acknowledged or the clock passes 5 minutes.
-|E10 |In a group-subject execution every committed entry belongs to the focus patient's EHR, and a task that commits names a focus. |A commit naming another EHR is refused; a group definition with a committing task without `focus` is refused at load.
+|E8 |A move derived from patient data with `confirmation = required` creates a `PROPOSAL` and is applied only by `confirm_move`; `reject_move` leaves the record unchanged, and a proposal whose basis no longer holds is withdrawn. |A state trigger over an external variable with data requirements: a `pending` proposal exists, no exit happens until `confirm_move`, and the exit's event has `source = performer`, the confirming actor and the proposal's uid; a second case rejects it, a third changes the variable so it is withdrawn.
+|E9 |A person's underway or suspended task is ended only in the cases of <<_interruption_of_underway_work>>, each through a `HOLD` that ends by `acknowledge_hold`, by `hold_until` or by the task's own end. |An interrupting exit with a hold of PT5M: the task stays `underway` until `acknowledge_hold` or until the clock passes 5 minutes, and a third case where the performer finishes first leaves the hold `released`.
+|E10 |In a group-subject execution every committed or reported entry belongs to the `ehr_id` of the task's patient focus, every patient-derived read runs against it and is scoped to that item execution, and a committing task or a patient-derived read without a patient focus is refused at load. |A commit naming another EHR is refused; two instances read the same variable and hold two `CONTEXT_VALUE` records with different `scope`; a definition with a committing task without focus is refused.
 |E11 |A callback is matched by `correlation_id` only, and each dispatch has a new one. |Two executions of one definition dispatch the same task: their correlation ids differ, and a callback with an unknown id is refused.
 |E12 |Timers and triggers are armed only while their item is open and fire once; a timer due while the engine was down fires on restart. |Clock tests with the injected clock; a disarmed timer never fires.
-|E13 |Relative timing sets `earliest_start` and `due_time` from the related point and offset. |A task `after_end` of another with `|PT30M..PT60M|`: its earliest start and due time are 30 and 60 minutes after the other's end.
+|E13 |Relative timing sets `earliest_start` and `due_time` from the related point and offsets. |A task `after_end` of another with `offset_min = PT30M` and `offset_max = PT60M`: its earliest start and due time are 30 and 60 minutes after the other's end.
 |E14 |Iterations follow <<_repeat_spec_class>>: sequential iterations one at a time, parallel instances created at once from `instances`. |A parallel repeat over a list of three: three instances, each with its element bound to `instance_variable`.
 |E15 |A change of an archetype no armed variable's data requirement names causes no read and no evaluation; a matching change causes a read of only the variables that name it. |Count the populating calls under a scripted stream of EHR changes.
 |E16 |A replaced execution is abandoned, names its replacement, and the replacement names it. |`replace_execution`, then read both records and histories.
 |E17 |A discretionary item is added only within its applicability, roles and count. |`add_discretionary_item` beyond `max_additions` is refused.
+|E18 |Timeouts start when the item is reached (a task plan at its start, a callback timeout at dispatch), set `due_time` to `plus(reached, after)`, and apply their outcome to `planned` and `available` tasks at once and to a person's underway tasks through a `HOLD`. |A `planned` task with a timeout of outcome `fail` ends `failed`; outcome `notify` leaves it open past its due time and notifies.
+|E19 |`start_early` is accepted only when `start.override` allows it (with a reason for `with_reason`), and a choice override only before the chosen branch's body started. |One case per `OVERRIDE_POLICY` value.
+|E20 |A `NOTIFICATION_EVENT` occurs only on `notify` of its kind by a party its `from` admits, and only while its item is reached. |A notification before the item is reached is recorded and does not satisfy the later wait.
+|E21 |An `APPOINTMENT_EVENT` re-arms at the new instant when the scheduling system reports a moved appointment. |Move the appointment before the instant: the event fires at the new instant only.
+|E22 |A decision task maps the evaluation status as the table of <<_decision_calls>> gives. |One case per `EVALUATION_STATUS`, with the task state, the variable states and the history checked.
+|E23 |A condition is satisfied only by `True`; an absent-driven precondition raises a `data_absent` proposal; an absent guard of a choice counts as not true. |A precondition over a variable whose data is not recorded: the task stays `planned` with a pending `data_absent` proposal; confirming it makes the task `available`.
+|E24 |A performer's `cancel` of a required task is refused, and a member cancelled by an engine structural move counts as succeeded. |A sequential group whose required member a performer tries to cancel: refused; the same member cancelled by an exit with outcome `cancelled`: the group completes.
+|E25 |Relative timing sets `earliest_start` and `due_time` by the table of <<_related_timing_class>>, `before_*` relations from a planned instant or as a check. |One case per relationship, each across a daylight saving change in the execution's zone.
+|E26 |A sequential repeat starts iteration n+1 at the later of `plus(start n, period)` and the end of n, and with a schedule at the first schedule instant after the end of n, recording each skipped slot. |An iteration that overruns two slots: the next starts at the end of the overrun and two `slot_skipped` events exist.
 |===
 
 === History rules (E, S)
@@ -2515,7 +2921,7 @@ fixed clock.
 |===
 |Rule |Requirement |Test
 
-|H1 |Every change of an execution record appends at least one event, atomically with the change. |After each operation of a scripted run, the record states rebuilt from the history equal the stored records.
+|H1 |Every change of an execution record, proposal or hold appends at least one event, atomically with the change, and creation events carry every non-clinical field. |After each operation of a scripted run, every record, proposal and hold rebuilt from the history equals the stored one in every field except `CONTEXT_VALUE.value`, which no event holds.
 |H2 |Sequence numbers start at 1 and increase by one with no gap within an execution. |Read the whole history; check the sequence.
 |H3 |Segments are contiguous, link to their predecessor, hold at most 10,000 events, and never change once closed. |A run of 25,000 events: three segments, linked, the first two closed and unchanged after closing.
 |H4 |Every event names its source, and an actor exactly when the invariants of `EXECUTION_EVENT` require. |Every event of a scripted run satisfies the invariants.
@@ -2533,6 +2939,7 @@ fixed clock.
 |W3 |Bulk operations refuse any list holding a task that is not a coordination task, and apply all or none. |A list with one committing task: nothing changes.
 |W4 |`query_population` counts match the records the caller may see. |Counts against a known set of executions.
 |S1 |`subscribe` delivers every matching event at least once, in sequence order per execution, with its sequence number. |Subscribe, run a script, compare the delivered sequence numbers with the history.
+|W5 |`confirm_move`, `reject_move` and `acknowledge_hold` are refused for a caller who may not decide the record, and for a record that is no longer `pending` or `open`. |Call each twice and with an unentitled caller.
 |===
 
 === Serialisation
@@ -2541,7 +2948,15 @@ Definitions and execution records are serialised as openEHR canonical JSON
 over the classes of this draft: a `_type` member with the class name on
 every object whose static type is abstract or differs from the attribute
 type, and member names equal to attribute names. Computed functions are not
-serialised. A reader refuses a member the class model does not define. The
+serialised. A `Hash<String, V>` (the `AUTHORED_RESOURCE` members
+`original_author`, `details` and `translations`) is a JSON object keyed by
+the hash keys, with no `_type` of its own. `RESOURCE_DESCRIPTION._parent_resource_`
+is the back-reference to the enclosing definition and is not serialised; a
+reader sets it. A value of a BASE `Iso8601_*` type (a date, a time, a date-time or a
+duration) is an object with `_type` naming the type and `value` holding the
+ISO 8601 string, so every typed value has one shape; FerroHEALTH's own
+design. Every object MAY carry
+`_type`, and a writer SHOULD write it on every object. A reader refuses a member the class model does not define. The
 P_BMM schema beside this document is the class model a reader and writer
 check against.
 
@@ -2563,7 +2978,7 @@ its values.
 |`CONFIRMATION_POLICY` |`required`, `none` |Whether an engine move derived from patient data needs a performer's confirmation.
 |`EXIT_OUTCOME` |`completed`, `cancelled`, `abandoned` |The state an exited item takes.
 |`TIMEOUT_OUTCOME` |`abandon`, `fail`, `notify` |What a timeout does.
-|`TEMPORAL_RELATIONSHIP` |`before_start`, `before`, `before_end`, `concurrent_with_start`, `concurrent`, `concurrent_with_end`, `after_start`, `after`, `after_end` |The FHIR `action-relationship-type` codes; `before` means before the start and `after` after the end, as in FHIR.
+|`TEMPORAL_RELATIONSHIP` |`before_start`, `before_end`, `concurrent_with_start`, `concurrent_with_end`, `after_start`, `after_end` |The six FHIR `action-relationship-type` codes that name a point of the target (<<_related_timing_class>>).
 |`ITEM_POINT` |`start`, `end` |A point of an item or appointment.
 |`TRIGGER_EDGE` |`becomes_true`, `is_true` |When a state trigger occurs.
 |`REFRESH_POLICY` |`on_activation`, `on_use`, `on_change` |When an external variable is read again.
@@ -2573,9 +2988,13 @@ its values.
 |`EVENT_SOURCE` |`performer`, `callback`, `notification`, `timer`, `state_trigger`, `system` |The kind of input that caused an event.
 |`ALLOCATION_KIND` |`claimed`, `assigned`, `reassigned`, `released` |An allocation change.
 |`DISPATCH_KIND` |`sent`, `callback`, `cancel_sent`, `timed_out`, `failed` |A dispatch event.
-|`CALLBACK_OUTCOME` |`accepted`, `in_progress`, `suspended`, `completed`, `failed`, `rejected` |What a callback reports; `accepted` changes no state.
+|`CALLBACK_OUTCOME` |`accepted`, `in_progress`, `suspended`, `completed`, `failed`, `rejected` |What a callback reports; `accepted`, and `in_progress` on an `underway` task, change no state.
+|`PROPOSAL_KIND` |`enable`, `choice`, `exit`, `trigger`, `decision_move`, `data_absent` |The kind of a proposed engine move: an enable, a branch choice, an exit, a move a state trigger causes, a move that follows from a decision output, and the settlement of an absent-driven precondition.
+|`PROPOSAL_STATE` |`pending`, `confirmed`, `rejected`, `withdrawn` |The state of a `PROPOSAL`.
+|`HOLD_CAUSE` |`exit`, `join`, `timeout`, `execution_end` |What ended the scope a `HOLD` holds a task in.
+|`HOLD_STATE` |`open`, `acknowledged`, `expired`, `released` |The state of a `HOLD`.
 |`CONTEXT_EVENT_KIND` |`populated`, `refreshed`, `set`, `became_unknown` |A context value change.
-|`STRUCTURE_EVENT_KIND` |`branch_chosen`, `branch_overridden`, `discretionary_added`, `iteration_created`, `exited`, `timer_fired`, `trigger_fired`, `notification_received`, `proposal_made`, `proposal_rejected`, `timing_violated` |A change of shape, or a timer, trigger or notification.
+|`STRUCTURE_EVENT_KIND` |`branch_chosen`, `branch_overridden`, `discretionary_added`, `iteration_created`, `exited`, `timer_fired`, `trigger_fired`, `notification_received`, `proposal_made`, `proposal_confirmed`, `proposal_rejected`, `proposal_withdrawn`, `hold_opened`, `hold_acknowledged`, `hold_expired`, `hold_released`, `priority_set`, `business_status_set`, `earliest_start_set`, `due_time_set`, `execution_started`, `slot_skipped`, `timing_violated` |A change of shape or of a non-clinical field, a timer, trigger or notification, or a step of a proposal or hold.
 |===
 
 [appendix]
@@ -2585,11 +3004,28 @@ its values.
 schema (LANG development, `bmm_persistence`) with `rm_publisher` `openehr`,
 `schema_name` `proc`, `rm_release` `2.0.0-draft`, and three packages,
 `org.openehr.proc.definition`, `org.openehr.proc.execution` (with the service
-classes) and `org.openehr.proc.history`. It includes `openehr_base_1.3.0`,
-`openehr_rm_1.2.0` and `openehr_lang_1.1.0-bmm3` (ITS-BMM at the pin of
-<<_base_versions>>) and `openehr_cds_3.0.0-draft`, the companion CDS
-draft's schema. It carries the structure of the classes of this document,
-their functions and their invariants by name, with one-line documentation
-of its own; it carries no PROC text. FerroEHR's `openehr-codegen`, which
-reads P_BMM 2.4, can emit a crate from it once the schemas it includes are
-loaded beside it.
+classes) and `org.openehr.proc.history`. It is derived from the class tables
+and the enumeration table of this document, so the two carry the same
+classes, attributes, types, cardinalities, functions and invariant names; its
+documentation strings are the first sentence of each row. It carries no
+PROC text.
+
+It includes `openehr_base_1.3.0` and `openehr_rm_1.2.0` (the BASE and RM
+development commits of <<_base_versions>>) and `openehr_cds_3.0.0-draft`, the
+companion CDS draft's schema. It includes no LANG schema: its expressions are
+text (<<_expressions>>). Where BASE and RM both define a name
+(`AUTHORED_RESOURCE` and its closure), the BASE class applies
+(<<_archetyping_definitions>>).
+
+The schema uses single and container properties, abstract classes, string
+enumerations, functions and invariants, and no generic property. No PROC
+attribute is typed by an RM or BASE class that a PROC class specializes
+(`LOCATABLE`, `AUTHORED_RESOURCE`), and every reference attribute names its
+target class or says it has none. FerroEHR's `openehr-codegen` emits it as
+the `draft::proc_2_0` module of `openehr-proc`, behind the crate's `draft`
+feature, beside the CDS draft in `openehr-cds`.
+
+`examples/sepsis_screening.work_plan.json` is a worked example of a
+`WORK_PLAN` definition in canonical JSON: a decision task, a choice on its
+output, and two tasks related by `after_end` timing. It is an example for
+development and tests only, not for clinical use.

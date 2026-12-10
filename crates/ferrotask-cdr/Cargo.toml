@@ -1,0 +1,50 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# The CDR port's ITS-REST adapter of docs/architecture.md section 9.1, over
+# the generated ITS-REST 1.1.0 client of openehr-its. Never published
+# (section 15).
+[package]
+name = "ferrotask-cdr"
+version = "0.0.0"
+description = "The FerroTASK CDR adapter: the engine's CDR port over the openEHR ITS-REST 1.1.0 client"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+# The generated client's CredentialsProvider is an async-trait trait.
+async-trait.workspace = true
+ferrotask-engine = { path = "../ferrotask-engine" }
+# The family's TLS provider, X25519MLKEM768 first (docs/architecture.md
+# section 26.3).
+ferrohealth-server.workspace = true
+# The service identity's client credentials token, fetched, cached and
+# renewed (docs/architecture.md section 9.5).
+ferrohealth-smart = { workspace = true, features = ["fetch"] }
+http.workspace = true
+openehr-base.workspace = true
+openehr-its = { workspace = true, features = ["rest", "rest-client"] }
+openehr-rm.workspace = true
+# The audit change type and version lifecycle state codes of a commit.
+openehr-term.workspace = true
+reqwest = { workspace = true, features = ["rustls"] }
+rustls.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+thiserror.workspace = true
+url.workspace = true
+# The X-Request-Id each call carries.
+uuid = { workspace = true, features = ["v4"] }
+
+[dev-dependencies]
+ferrohealth-server = { workspace = true, features = ["test-peer"] }
+ferrotask-testkit = { path = "../../tools/ferrotask-testkit" }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+wiremock.workspace = true
+
+[lints]
+workspace = true

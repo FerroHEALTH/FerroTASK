@@ -19,9 +19,11 @@
 //! [`artefact`] admits a new use of an artefact by its approval state,
 //! retires it and finds the A2b grant that may act on it, and [`instance`]
 //! materialises a plan instance and moves a patient to a new artefact
-//! version. [`journal`] writes a control-plane change's signed outbox entry in the
-//! change's own transaction, [`settings`] keeps the runtime settings rows,
-//! and [`sink`] is the append-only published-head sink outside the database.
+//! version. [`retention`] purges the history rows past the periods of the
+//! `retention` runtime setting. [`journal`] writes a control-plane change's
+//! signed outbox entry in the change's own transaction, [`settings`] keeps
+//! the runtime settings rows, and [`sink`] is the append-only published-head
+//! sink outside the database.
 //!
 //! No specification governs the store: our own design.
 
@@ -30,6 +32,7 @@ pub mod chain;
 pub mod history;
 pub mod instance;
 pub mod journal;
+pub mod retention;
 pub mod scope;
 pub mod settings;
 pub mod sink;

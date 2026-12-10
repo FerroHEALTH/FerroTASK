@@ -14,6 +14,7 @@ use ferrotask_store::history::{self, Event};
 use ferrotask_store::instance::{
     ABANDONED, InstanceError, MATERIALISED, NewInstance, Restart, materialise, restart,
 };
+use ferrotask_store::journal::SinkView;
 use ferrotask_store::store::Store;
 use serde_json::value::RawValue;
 use uuid::Uuid;
@@ -87,6 +88,10 @@ async fn retire_now(store: &Store, artefact: &[u8; 32]) -> Result<i64, ArtefactE
     let seq = retire(
         &mut tx,
         signer().as_ref(),
+        SinkView {
+            highest: None,
+            writable: true,
+        },
         &Retirement {
             artefact,
             retirer: "approver",
@@ -139,7 +144,6 @@ async fn restart_once(
             materialised: &materialised,
             at: "2026-12-10T10:00:00Z",
             data_category: "default",
-            retain_until_micros: 1_900_000_000_000_000,
         },
     )
     .await?;
@@ -348,7 +352,6 @@ async fn a_restart_onto_a_retired_version_is_refused() {
             materialised: &materialised,
             at: "2026-12-10T10:00:00Z",
             data_category: "default",
-            retain_until_micros: 1_900_000_000_000_000,
         },
     )
     .await;

@@ -31,7 +31,8 @@ openehr-proc.workspace = true
 openehr-rm.workspace = true
 rust_decimal.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+# A result set cell is kept as the canonical JSON the CDR returned.
+serde_json = { workspace = true, features = ["raw_value"] }
 sha2.workspace = true
 subtle.workspace = true
 zeroize.workspace = true

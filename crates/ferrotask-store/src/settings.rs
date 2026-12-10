@@ -13,7 +13,7 @@
 use serde_json::value::RawValue;
 use sqlx::{AssertSqlSafe, PgConnection, PgPool, Postgres, Transaction};
 
-use crate::journal::{JournalError, JournalSigner, append};
+use crate::journal::{Appended, EntryType, JournalError, JournalSigner, SinkView, append};
 
 /// The channel a committed settings change notifies.
 pub const CHANNEL: &str = "ferrotask_settings";
@@ -132,10 +132,20 @@ pub enum SettingsError {
     /// A row carries a state this build does not know.
     #[error("a settings row carries an unknown state")]
     UnknownState,
+    /// A replayed journal entry does not read as a settings change.
+    #[error("a replayed journal entry does not read as a settings change")]
+    Entry(#[source] serde_json::Error),
+    /// The replayed entry is no settings change.
+    #[error("the replayed journal entry is no settings change")]
+    NotSettings,
 }
 
 const COLUMNS: &str = "id, setting_group, schema_version, value::text, state, replaces, proposal, \
                        proposer, approver, refuser, journal_seq";
+
+/// The condition that holds a row to one whose journal entry no fork
+/// record superseded (section 8.5).
+const LIVE: &str = "NOT journal_entry_superseded(setting.journal_entry)";
 
 type RawRow = (
     i64,
@@ -189,7 +199,7 @@ fn row(raw: RawRow) -> Result<Row, SettingsError> {
 pub async fn current(pool: &PgPool) -> Result<Vec<Row>, SettingsError> {
     let raw: Vec<RawRow> = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT DISTINCT ON (setting_group) {COLUMNS} FROM setting \
-         WHERE state = 'approved' ORDER BY setting_group, id DESC"
+         WHERE state = 'approved' AND {LIVE} ORDER BY setting_group, id DESC"
     )))
     .fetch_all(pool)
     .await?;
@@ -205,7 +215,7 @@ pub async fn current(pool: &PgPool) -> Result<Vec<Row>, SettingsError> {
 pub async fn current_in(tx: &mut PgConnection, group: &str) -> Result<Option<Row>, SettingsError> {
     let raw: Option<RawRow> = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM setting WHERE setting_group = $1 AND state = 'approved' \
-         ORDER BY id DESC LIMIT 1"
+         AND {LIVE} ORDER BY id DESC LIMIT 1"
     )))
     .bind(group)
     .fetch_optional(&mut *tx)
@@ -223,7 +233,7 @@ pub async fn proposal_in(
     id: i64,
 ) -> Result<Option<(Row, bool)>, SettingsError> {
     let raw: Option<RawRow> = sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM setting WHERE id = $1"
+        "SELECT {COLUMNS} FROM setting WHERE id = $1 AND {LIVE}"
     )))
     .bind(id)
     .fetch_optional(&mut *tx)
@@ -231,11 +241,12 @@ pub async fn proposal_in(
     let Some(found) = raw.map(row).transpose()? else {
         return Ok(None);
     };
-    let decided: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM setting WHERE proposal = $1)")
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await?;
+    let decided: bool = sqlx::query_scalar(AssertSqlSafe(format!(
+        "SELECT EXISTS (SELECT 1 FROM setting WHERE proposal = $1 AND {LIVE})"
+    )))
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
     Ok(Some((found, decided)))
 }
 
@@ -256,8 +267,9 @@ pub async fn lock(tx: &mut Transaction<'_, Postgres>) -> Result<(), SettingsErro
 /// The advisory lock every settings write takes.
 const WRITE_LOCK: i64 = 0x4654_5345_5454_4e01;
 
-/// Writes `new` with the journal entry `entry` in `tx` and notifies
-/// [`CHANNEL`] on commit; returns the row id and its journal sequence.
+/// Writes `new` with the journal entry `entry` in `tx`, checked against
+/// `view`, and notifies [`CHANNEL`] on commit; returns the row id and its
+/// journal entry.
 ///
 /// # Errors
 ///
@@ -268,28 +280,29 @@ pub async fn insert(
     new: NewRow<'_>,
     entry: &RawValue,
     signer: &dyn JournalSigner,
-) -> Result<(i64, i64), SettingsError> {
-    let seq = append(tx, signer, entry).await?;
-    let id = insert_under(tx, new, seq).await?;
-    Ok((id, seq))
+    view: SinkView,
+) -> Result<(i64, Appended), SettingsError> {
+    let appended = append(tx, signer, entry, view).await?;
+    let id = insert_under(tx, new, appended).await?;
+    Ok((id, appended))
 }
 
-/// Writes `new` under the journal entry `seq` already appended in `tx`, for
-/// a change that writes several rows under one entry, and notifies
+/// Writes `new` under the journal entry `appended` already written in `tx`,
+/// for a change that writes several rows under one entry, and notifies
 /// [`CHANNEL`] on commit; returns the row id.
 ///
 /// # Errors
 ///
 /// Returns [`SettingsError`] when the insert fails.
 pub async fn insert_under(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut PgConnection,
     new: NewRow<'_>,
-    seq: i64,
+    appended: Appended,
 ) -> Result<i64, SettingsError> {
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO setting (setting_group, schema_version, value, state, replaces, proposal, \
-         proposer, approver, refuser, journal_seq) \
-         VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8, $9, $10) RETURNING id",
+         proposer, approver, refuser, journal_seq, journal_entry) \
+         VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id",
     )
     .bind(new.group)
     .bind(new.schema_version)
@@ -300,13 +313,139 @@ pub async fn insert_under(
     .bind(new.proposer)
     .bind(new.approver)
     .bind(new.refuser)
-    .bind(seq)
-    .fetch_one(&mut **tx)
+    .bind(appended.seq)
+    .bind(appended.entry_hash.as_slice())
+    .fetch_one(&mut *tx)
     .await?;
     sqlx::query("SELECT pg_notify($1, $2)")
         .bind(CHANNEL)
         .bind(id.to_string())
-        .execute(&mut **tx)
+        .execute(&mut *tx)
         .await?;
     Ok(id)
+}
+
+/// A settings step as its journal entry carries it.
+#[derive(serde::Deserialize)]
+struct StepEntry<'a> {
+    step: String,
+    group: String,
+    schema_version: i32,
+    replaces: Option<i64>,
+    proposal: Option<i64>,
+    proposer: String,
+    approver: Option<String>,
+    refuser: Option<String>,
+    #[serde(borrow)]
+    value: &'a RawValue,
+}
+
+/// A settings migration as its journal entry carries it.
+#[derive(serde::Deserialize)]
+struct MigrationEntry<'a> {
+    group: String,
+    to: i32,
+    #[serde(borrow)]
+    value: &'a RawValue,
+}
+
+/// The settings seed as its journal entry carries it.
+#[derive(serde::Deserialize)]
+struct SeedEntry<'a> {
+    schema_version: i32,
+    #[serde(borrow)]
+    groups: Vec<(String, &'a RawValue)>,
+}
+
+/// The proposer and approver of a seed and a migration.
+pub const MIGRATE: &str = "ferrotask migrate";
+
+/// Applies the settings change of a replayed journal entry, of type `kind`,
+/// under its original sequence `seq` and hash (`docs/architecture.md`
+/// section 25.1, step 2).
+///
+/// # Errors
+///
+/// Returns [`SettingsError::Entry`] for an entry that does not read as its
+/// change, [`SettingsError::UnknownState`] for an unknown step, and
+/// [`SettingsError::Store`] when an insert fails.
+pub async fn replay(
+    tx: &mut PgConnection,
+    kind: EntryType,
+    entry: &RawValue,
+    seq: i64,
+    entry_hash: &[u8; 32],
+) -> Result<(), SettingsError> {
+    let appended = Appended {
+        seq,
+        entry_hash: *entry_hash,
+    };
+    match kind {
+        EntryType::Setting => {
+            let step: StepEntry<'_> =
+                serde_json::from_str(entry.get()).map_err(SettingsError::Entry)?;
+            let state = State::named(&step.step).ok_or(SettingsError::UnknownState)?;
+            insert_under(
+                tx,
+                NewRow {
+                    group: &step.group,
+                    schema_version: step.schema_version,
+                    value: step.value,
+                    state,
+                    replaces: step.replaces,
+                    proposal: step.proposal,
+                    proposer: &step.proposer,
+                    approver: step.approver.as_deref(),
+                    refuser: step.refuser.as_deref(),
+                },
+                appended,
+            )
+            .await?;
+        }
+        EntryType::SettingsMigration => {
+            let migration: MigrationEntry<'_> =
+                serde_json::from_str(entry.get()).map_err(SettingsError::Entry)?;
+            let replaces = current_in(tx, &migration.group).await?.map(|row| row.id);
+            insert_under(
+                tx,
+                NewRow {
+                    group: &migration.group,
+                    schema_version: migration.to,
+                    value: migration.value,
+                    state: State::Approved,
+                    replaces,
+                    proposal: None,
+                    proposer: MIGRATE,
+                    approver: Some(MIGRATE),
+                    refuser: None,
+                },
+                appended,
+            )
+            .await?;
+        }
+        EntryType::SettingsSeed => {
+            let seed: SeedEntry<'_> =
+                serde_json::from_str(entry.get()).map_err(SettingsError::Entry)?;
+            for (group, value) in &seed.groups {
+                insert_under(
+                    tx,
+                    NewRow {
+                        group,
+                        schema_version: seed.schema_version,
+                        value,
+                        state: State::Approved,
+                        replaces: None,
+                        proposal: None,
+                        proposer: MIGRATE,
+                        approver: Some(MIGRATE),
+                        refuser: None,
+                    },
+                    appended,
+                )
+                .await?;
+            }
+        }
+        _ => return Err(SettingsError::NotSettings),
+    }
+    Ok(())
 }

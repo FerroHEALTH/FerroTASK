@@ -133,9 +133,6 @@ pub struct Restart<'a> {
     pub at: &'a str,
     /// The data category the two history records' retention follows.
     pub data_category: &'a str,
-    /// The instant their retention ends, in microseconds since the Unix
-    /// epoch.
-    pub retain_until_micros: i64,
 }
 
 /// The running instance a restart reads.
@@ -255,7 +252,6 @@ async fn link(
         event_kind: event.kind().to_owned(),
         artefact_kind: ArtefactKind::Tp,
         data_category: restart.data_category.to_owned(),
-        retain_until_micros: restart.retain_until_micros,
         body: Body::Clear(event.encode().map_err(InstanceError::Encode)?),
     };
     history::append(tx, instance, &record).await?;

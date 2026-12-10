@@ -220,3 +220,7 @@ Every learning is a tracked file here with an index line below
 - [Store schema in place](store-schema-in-place.md): Until v0.1.0 the store
   schema is per-purpose SQL files edited in place, with no ALTER-TABLE
   migrations; a pre-0.1.0 database is recreated (owner, 2026-12-10)
+- [New specs, no migration](new-specs-no-migration.md): the new FerroHEALTH PROC
+  and CDS specifications keep no migration path and no compatibility with
+  PROC 1.7.0 or GDL2 2.0.1; FerroTASK is the first real implementation
+  (owner 2026-12-10)

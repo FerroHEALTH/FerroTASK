@@ -14,19 +14,27 @@ use ferrohealth_openpgp_pq::key::Key;
 use ferrohealth_secret::secret_url::SecretUrl;
 use ferrotask_server::config::keys::JournalKey;
 use ferrotask_server::indicator::{SETTINGS, SNAPSHOTS, SettingsIndicator};
-use ferrotask_server::settings::migrate::{MIGRATE, Migration, apply, plan, run, run_to};
+use ferrotask_server::journal::Lane;
+use ferrotask_server::retention;
+use ferrotask_server::settings::migrate::{Migration, apply, plan, run, run_to};
 use ferrotask_server::settings::rights::{Class, Person, Role};
 use ferrotask_server::settings::service::{Committed, Refusal, SettingsService};
 use ferrotask_server::settings::snapshot::{SettingsCache, Unavailable};
 use ferrotask_server::settings::{Group, SCHEMA_VERSION};
+use ferrotask_store::chain::{self, Link};
+use ferrotask_store::history;
 use ferrotask_store::journal::{JournalSigner, SigningRole};
+use ferrotask_store::settings::MIGRATE;
 use ferrotask_store::settings::current_in;
+use ferrotask_store::sink::Sink;
+use ferrotask_store::sink::file::FileSink;
 use ferrotask_store::store::{Store, migrate};
 use ferrotask_store::transport::StoreOptions;
 use ferrotask_testkit::containers::{E2E_GATE, E2E_GATE_VALUE, Postgres, e2e_enabled, postgres};
 use sqlx::AssertSqlSafe;
+use tempfile::TempDir;
 
-use crate::support::{file, free_address, get, job, serve_logged, terminate};
+use crate::support::{Journal, file, free_address, get, job, serve_logged, terminate};
 
 fn admitted(case: &str) -> bool {
     let admitted = e2e_enabled();
@@ -52,6 +60,23 @@ struct Stores {
     postgres: Postgres,
     owner: Store,
     application: Store,
+    sink: TempDir,
+}
+
+impl Stores {
+    /// The journal lane of a process connected as `store`, publishing to
+    /// the case's sink.
+    fn lane(&self, store: &Store) -> Arc<Lane> {
+        self.lane_signing(store, journal())
+    }
+
+    fn lane_signing(&self, store: &Store, signer: Arc<dyn JournalSigner>) -> Arc<Lane> {
+        Lane::new(
+            store.clone(),
+            Sink::File(FileSink::new(self.sink.path())),
+            signer,
+        )
+    }
 }
 
 async fn stores() -> Stores {
@@ -83,13 +108,14 @@ async fn stores() -> Stores {
         postgres,
         owner,
         application,
+        sink: tempfile::tempdir().unwrap(),
     }
 }
 
 fn service(stores: &Stores, declared: bool) -> SettingsService {
     SettingsService::new(
         stores.application.clone(),
-        journal(),
+        stores.lane(&stores.application),
         "ferrotask-admin",
         declared,
     )
@@ -107,6 +133,15 @@ async fn count(store: &Store, table: &str) -> i64 {
         .unwrap()
 }
 
+async fn count_where(store: &Store, table: &str, condition: &str) -> i64 {
+    sqlx::query_scalar(AssertSqlSafe(format!(
+        "SELECT count(*) FROM {table} WHERE {condition}"
+    )))
+    .fetch_one(store.pool())
+    .await
+    .unwrap()
+}
+
 fn admin(subject: &str) -> Person {
     Person::new(subject, [Role::Administrator])
 }
@@ -117,7 +152,9 @@ async fn migrate_seeds_every_group_once_under_one_journal_entry() {
         return;
     }
     let stores = stores().await;
-    let report = run(&stores.owner, journal().as_ref()).await.unwrap();
+    let report = run(&stores.owner, &stores.lane(&stores.owner))
+        .await
+        .unwrap();
     assert_eq!(Group::ALL.to_vec(), report.seeded, "every group seeded");
     assert_eq!(
         11,
@@ -129,7 +166,22 @@ async fn migrate_seeds_every_group_once_under_one_journal_entry() {
         count(&stores.owner, "journal_outbox").await,
         "one journalled change"
     );
-    let again = run(&stores.owner, journal().as_ref()).await.unwrap();
+    let published = report
+        .published
+        .expect("migrate publishes before it returns");
+    assert_eq!(
+        vec![1],
+        published.published.appended,
+        "the seed entry is in the sink"
+    );
+    assert_eq!(
+        0,
+        count_where(&stores.owner, "journal_outbox", "published_at IS NULL").await,
+        "no unpublished row"
+    );
+    let again = run(&stores.owner, &stores.lane(&stores.owner))
+        .await
+        .unwrap();
     assert!(
         again.seeded.is_empty() && again.migrated.is_empty(),
         "a rerun does nothing"
@@ -143,7 +195,7 @@ async fn migrate_seeds_every_group_once_under_one_journal_entry() {
         "every group at its default"
     );
     let (role, proposer): (String, String) = sqlx::query_as(
-        "SELECT o.signing_role, s.proposer FROM setting s JOIN journal_outbox o ON o.seq = s.journal_seq LIMIT 1",
+        "SELECT o.signing_role, s.proposer FROM setting s JOIN journal_outbox o ON o.entry_hash = s.journal_entry LIMIT 1",
     )
     .fetch_one(stores.owner.pool())
     .await
@@ -161,7 +213,9 @@ async fn an_operational_change_is_effective_at_once_and_a_stale_version_refused(
         return;
     }
     let stores = stores().await;
-    run(&stores.owner, journal().as_ref()).await.unwrap();
+    run(&stores.owner, &stores.lane(&stores.owner))
+        .await
+        .unwrap();
     let service = service(&stores, false);
     let seeded = version(&stores.application, Group::Limits).await;
     let committed = service
@@ -220,7 +274,9 @@ async fn a_security_change_waits_for_a_second_administrator() {
         return;
     }
     let stores = stores().await;
-    run(&stores.owner, journal().as_ref()).await.unwrap();
+    run(&stores.owner, &stores.lane(&stores.owner))
+        .await
+        .unwrap();
     let service = service(&stores, false);
     let seeded = version(&stores.application, Group::Cdr).await;
     let value = r#"{"base_url":"https://cdr.example/openehr/v1"}"#;
@@ -290,7 +346,9 @@ async fn a_proposal_is_withdrawn_by_its_proposer_or_refused() {
         return;
     }
     let stores = stores().await;
-    run(&stores.owner, journal().as_ref()).await.unwrap();
+    run(&stores.owner, &stores.lane(&stores.owner))
+        .await
+        .unwrap();
     let service = service(&stores, false);
     let new = version(&stores.application, Group::Cdr).await;
     let Committed::Proposed { proposal: second } = service
@@ -340,7 +398,9 @@ async fn a_refusal_names_its_refuser_in_the_row_and_the_signed_entry() {
         return;
     }
     let stores = stores().await;
-    run(&stores.owner, journal().as_ref()).await.unwrap();
+    run(&stores.owner, &stores.lane(&stores.owner))
+        .await
+        .unwrap();
     let service = service(&stores, false);
     let seeded = version(&stores.application, Group::Cdr).await;
     let Committed::Proposed { proposal } = service
@@ -382,7 +442,9 @@ async fn concurrent_proposals_on_one_version_take_one_and_refuse_the_rest() {
         return;
     }
     let stores = stores().await;
-    run(&stores.owner, journal().as_ref()).await.unwrap();
+    run(&stores.owner, &stores.lane(&stores.owner))
+        .await
+        .unwrap();
     let service = service(&stores, false);
     let seeded = version(&stores.application, Group::Limits).await;
     let racers: Vec<_> = (1..=6)
@@ -431,7 +493,9 @@ async fn a_changed_cluster_identity_refuses_the_change_and_enters_safe_mode() {
         return;
     }
     let stores = stores().await;
-    run(&stores.owner, journal().as_ref()).await.unwrap();
+    run(&stores.owner, &stores.lane(&stores.owner))
+        .await
+        .unwrap();
     sqlx::query(
         "UPDATE journal_head SET cluster_system_identifier = cluster_system_identifier + 1",
     )
@@ -478,7 +542,9 @@ async fn privacy_and_unattended_clinical_take_their_own_approvers() {
         return;
     }
     let stores = stores().await;
-    run(&stores.owner, journal().as_ref()).await.unwrap();
+    run(&stores.owner, &stores.lane(&stores.owner))
+        .await
+        .unwrap();
     let service = service(&stores, true);
     let privacy = Person::new("o1", [Role::PrivacyOfficer]);
     let clinician = Person::new("c1", [Role::ClinicalApprover]);
@@ -571,10 +637,12 @@ async fn a_failed_outbox_write_refuses_the_change() {
         return;
     }
     let stores = stores().await;
-    run(&stores.owner, journal().as_ref()).await.unwrap();
+    run(&stores.owner, &stores.lane(&stores.owner))
+        .await
+        .unwrap();
     let failing = SettingsService::new(
         stores.application.clone(),
-        Arc::new(Failing),
+        stores.lane_signing(&stores.application, Arc::new(Failing)),
         "ferrotask-admin",
         false,
     );
@@ -612,7 +680,9 @@ async fn two_replicas_follow_one_change_and_an_acting_transaction_reads_the_row(
         return;
     }
     let stores = stores().await;
-    run(&stores.owner, journal().as_ref()).await.unwrap();
+    run(&stores.owner, &stores.lane(&stores.owner))
+        .await
+        .unwrap();
     let service = service(&stores, true);
     let replicas = [
         SettingsCache::new(stores.application.clone()),
@@ -736,7 +806,9 @@ async fn an_unknown_schema_version_is_refused_and_named_in_the_health_document()
         return;
     }
     let stores = stores().await;
-    run(&stores.owner, journal().as_ref()).await.unwrap();
+    run(&stores.owner, &stores.lane(&stores.owner))
+        .await
+        .unwrap();
     let partial = [Migration {
         group: Group::Limits,
         from: SCHEMA_VERSION,
@@ -745,7 +817,7 @@ async fn an_unknown_schema_version_is_refused_and_named_in_the_health_document()
     }];
     let refused = run_to(
         &stores.owner,
-        journal().as_ref(),
+        &stores.lane(&stores.owner),
         &partial,
         SCHEMA_VERSION + 1,
     )
@@ -777,7 +849,7 @@ async fn an_unknown_schema_version_is_refused_and_named_in_the_health_document()
         .collect();
     let report = run_to(
         &stores.owner,
-        journal().as_ref(),
+        &stores.lane(&stores.owner),
         &fixture,
         SCHEMA_VERSION + 1,
     )
@@ -830,7 +902,9 @@ async fn a_row_approved_after_the_plan_is_migrated_and_never_overwritten() {
         return;
     }
     let stores = stores().await;
-    run(&stores.owner, journal().as_ref()).await.unwrap();
+    run(&stores.owner, &stores.lane(&stores.owner))
+        .await
+        .unwrap();
     let fixture: Vec<Migration> = Group::ALL
         .into_iter()
         .map(|group| Migration {
@@ -865,7 +939,7 @@ async fn a_row_approved_after_the_plan_is_migrated_and_never_overwritten() {
     else {
         panic!("at once");
     };
-    let migrated = apply(&stores.owner, journal().as_ref(), &planned)
+    let migrated = apply(&stores.owner, &stores.lane(&stores.owner), &planned)
         .await
         .unwrap();
     assert_eq!(
@@ -887,7 +961,7 @@ async fn a_row_approved_after_the_plan_is_migrated_and_never_overwritten() {
         value.contains(r#""per_cds_client_v2": 3"#),
         "migrated from that row's value: {value}"
     );
-    let rerun = apply(&stores.owner, journal().as_ref(), &planned)
+    let rerun = apply(&stores.owner, &stores.lane(&stores.owner), &planned)
         .await
         .unwrap();
     assert!(
@@ -917,16 +991,15 @@ async fn the_served_binary_reports_the_settings_and_the_snapshot_opt_in() {
         .map(|(a, b)| (a.to_owned(), b.to_owned()))
         .unwrap();
     let application = format!("postgres://task_app:task_app@{rest}&sslrootcert={root}");
-    let key_file = file(
-        &String::from_utf8(encode(&[key().signed().clone()], Encoding::Armored).unwrap()).unwrap(),
-    );
+    let journal = Journal::of(key());
     let address = free_address();
     let config = file(&format!(
         "profile = \"development\"\n\
          [server]\nlisten = \"{address}\"\nshutdown_timeout = \"5s\"\n\
          [store]\nurl = \"{application}\"\nowner_url = \"{owner}\"\n\
-         [keys]\njournal_file = \"{}\"\n",
-        key_file.path().display()
+         [keys]\n{}{}",
+        journal.key_line(),
+        journal.sink_table()
     ));
     let output = job(config.path(), &["migrate"]);
     assert!(output.status.success(), "{output:?}");
@@ -971,4 +1044,147 @@ async fn the_served_binary_reports_the_settings_and_the_snapshot_opt_in() {
     assert!(readiness.contains(SETTINGS), "{readiness}");
     let status = terminate(server, Duration::from_secs(10));
     assert!(status.success(), "{status:?}");
+}
+
+/// The SQL literal of `bytes`.
+fn bytea(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    let mut literal = String::from("decode('");
+    for byte in bytes {
+        write!(literal, "{byte:02x}").unwrap();
+    }
+    literal.push_str("', 'hex')");
+    literal
+}
+
+/// Writes four rows of one chain, the first three recorded 400 days ago,
+/// and an anchor over the first two, as the owner; returns the instance id.
+async fn aged_chain(owner: &Store) -> String {
+    const ID: [u8; 16] = [0xd2; 16];
+    let instance = "d2d2d2d2-d2d2-d2d2-d2d2-d2d2d2d2d2d2";
+    let now: i64 = sqlx::query_scalar(
+        "SELECT (extract(epoch FROM date_trunc('microseconds', clock_timestamp())) * 1000000)::bigint",
+    )
+    .fetch_one(owner.pool())
+    .await
+    .unwrap();
+    let mut prev: Option<[u8; 32]> = None;
+    for (seq, age) in [400_i64, 400, 400, 1].into_iter().enumerate() {
+        let seq = i64::try_from(seq).unwrap();
+        let recorded = now - age * 86_400_000_000;
+        let hash = chain::hash(&Link {
+            hash_algorithm: "sha-256",
+            instance_id: ID,
+            seq,
+            prev_hash: prev,
+            event_kind: "task_event",
+            recorded_at_micros: recorded,
+            artefact_kind: "tp",
+            data_category: "default",
+            key_id: None,
+            seal_algorithm: None,
+            body: b"{}",
+        })
+        .unwrap();
+        let prev_literal = prev.map_or_else(|| "NULL".to_owned(), |prev| bytea(&prev));
+        sqlx::raw_sql(AssertSqlSafe(format!(
+            "INSERT INTO history (instance_id, seq, event_kind, recorded_at, artefact_kind, \
+             data_category, body, prev_hash, chain_hash, hash_algorithm) \
+             VALUES ('{instance}', {seq}, 'task_event', \
+             'epoch'::timestamptz + {recorded} * interval '1 microsecond', 'tp', 'default', \
+             '\\x7b7d', {prev_literal}, {}, 'sha-256')",
+            bytea(&hash)
+        )))
+        .execute(owner.pool())
+        .await
+        .unwrap();
+        if seq == 1 {
+            let signature = key()
+                .unlock(&pgp::types::Password::empty())
+                .unwrap()
+                .sign(
+                    &b"an anchor"[..],
+                    ferrohealth_openpgp_pq::mode::Mode::Binary,
+                )
+                .unwrap();
+            let packet = encode(&[signature], Encoding::Binary).unwrap();
+            sqlx::raw_sql(AssertSqlSafe(format!(
+                "INSERT INTO history_anchor (instance_id, first_seq, last_seq, head_hash, key_id, \
+                 signature, signature_algorithm, hash_algorithm) \
+                 VALUES ('{instance}', 0, 1, {}, {}, {}, 'openpgp-v6-id30', 'sha-256')",
+                bytea(&hash),
+                bytea(key().fingerprint().as_bytes()),
+                bytea(&packet)
+            )))
+            .execute(owner.pool())
+            .await
+            .unwrap();
+        }
+        prev = Some(hash);
+    }
+    instance.to_owned()
+}
+
+#[tokio::test]
+async fn retention_run_reads_its_periods_from_the_setting_at_each_run() {
+    if !admitted("retention_run_reads_its_periods_from_the_setting_at_each_run") {
+        return;
+    }
+    let stores = stores().await;
+    run(&stores.owner, &stores.lane(&stores.owner))
+        .await
+        .unwrap();
+    sqlx::raw_sql(AssertSqlSafe(
+        "CREATE ROLE task_retention LOGIN PASSWORD 'task_retention' IN ROLE ferrotask_retention"
+            .to_owned(),
+    ))
+    .execute(stores.owner.pool())
+    .await
+    .unwrap();
+    let rest = stores.postgres.url().split_once('@').unwrap().1.to_owned();
+    let retention_store = Store::connect(
+        &StoreOptions::from_url(
+            "store.retention_url",
+            &SecretUrl::new(format!("postgres://task_retention:task_retention@{rest}")),
+        )
+        .unwrap()
+        .with_root_certificate(stores.postgres.ca().as_bytes().to_vec()),
+        1,
+    )
+    .await
+    .unwrap();
+    let instance = aged_chain(&stores.owner).await;
+
+    // The seeded three years keep every row.
+    let first = retention::run(&retention_store).await.unwrap();
+    assert_eq!((0, 1095), (first.deleted, first.default_days));
+
+    // A one-year period, approved by the privacy officer, applies to the
+    // next run of the same process.
+    let service = service(&stores, false);
+    let seeded = version(&stores.application, Group::Retention).await;
+    let Committed::Proposed { proposal } = service
+        .propose(
+            &admin("a1"),
+            Group::Retention,
+            seeded,
+            r#"{"default_days":365,"floor_days":365,"floor_assessment":"DPIA-2026-14"}"#,
+        )
+        .await
+        .unwrap()
+    else {
+        panic!("a proposal");
+    };
+    service
+        .approve(&Person::new("o1", [Role::PrivacyOfficer]), proposal)
+        .await
+        .unwrap();
+    let second = retention::run(&retention_store).await.unwrap();
+    assert_eq!((2, 365), (second.deleted, second.default_days));
+    let instance = instance.parse().unwrap();
+    let head = history::verify(stores.owner.pool(), instance)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(3, head.seq, "the chain verifies from its anchor");
 }
