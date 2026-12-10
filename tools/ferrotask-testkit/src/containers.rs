@@ -116,7 +116,7 @@ impl PinnedImage {
 
     /// Returns the image with the digest in the tag position, which is how
     /// `testcontainers` spells a reference (`name:tag`).
-    fn image(&self) -> GenericImage {
+    pub(crate) fn image(&self) -> GenericImage {
         GenericImage::new(
             self.repository.to_owned(),
             format!("{}@{}", self.tag, self.digest),
@@ -151,8 +151,18 @@ pub const CDR_POSTGRES: PinnedImage = PinnedImage {
     digest: "sha256:a95646fdb4f9f39e12617918793be71fb98dfe43ae1105402a99e6700c6458cd",
 };
 
+/// The Versity S3 gateway, an S3 API with object lock over a POSIX
+/// directory: the object store the published-head sink's suite writes to
+/// (`docs/architecture.md` section 8.5).
+pub const OBJECT_STORE: PinnedImage = PinnedImage {
+    item: "Object store test image",
+    repository: "versity/versitygw",
+    tag: "v1.11.0",
+    digest: "sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5",
+};
+
 /// Every image the harness starts.
-pub const IMAGES: [PinnedImage; 3] = [POSTGRES, CDR, CDR_POSTGRES];
+pub const IMAGES: [PinnedImage; 4] = [POSTGRES, CDR, CDR_POSTGRES, OBJECT_STORE];
 
 /// A container could not be started, or did not become usable.
 #[derive(Debug, thiserror::Error)]
@@ -498,7 +508,7 @@ async fn await_readiness(url: &str) -> Result<(), HarnessError> {
 }
 
 /// Wraps a `testcontainers` failure with the image it concerns.
-fn container_error(
+pub(crate) fn container_error(
     image: PinnedImage,
     source: testcontainers::TestcontainersError,
 ) -> HarnessError {

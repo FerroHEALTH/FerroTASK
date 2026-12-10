@@ -148,6 +148,9 @@ jobs:
           bash .claude/hooks/block_dangerous.sh --self-test
           bash .claude/hooks/worker_discipline.sh --self-test
           bash .claude/hooks/protect_generated.sh --self-test
+      - name: self-tests / The Task Planning republication watcher
+        if: ${{ !cancelled() }}
+        run: bash scripts/watch/tp-republication.sh --self-test
 
       # ---- comment-style -----------------------------------------------
       - name: comment-style
