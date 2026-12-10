@@ -8,12 +8,14 @@
 //! environment into one [`config::Settings`], `ferrohealth-telemetry`
 //! installs the console, the export and the panic hook, and [`mod@serve`] serves
 //! the health routes until the process is asked to stop. `migrate` applies
-//! the store's migrations under the schema owner's credential, and
-//! [`artefact`] checks an artefact file with no CDR. `main.rs`
-//! only hands in the arguments and returns the exit code. No specification
-//! governs the run path: our own design, the family's shape.
+//! the store's migrations under the schema owner's credential, [`artefact`]
+//! checks an artefact file with no CDR, and [`cdr`] reads where the CDR is
+//! from the runtime settings. `main.rs` only hands in the arguments and
+//! returns the exit code. No specification governs the run path: our own
+//! design, the family's shape.
 
 pub mod artefact;
+pub mod cdr;
 pub mod cli;
 pub mod config;
 pub mod indicator;

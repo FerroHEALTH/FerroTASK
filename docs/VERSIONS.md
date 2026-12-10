@@ -148,7 +148,7 @@ crate of this table with another version. `ferrohealth-ui` and `ferrohealth-open
 | `openehr-sdt` | `0.8.1` | FerroEHR |
 | `openehr-adl` | `0.8.1` | FerroEHR |
 | `openehr-am` | `0.8.1` | FerroEHR |
-| `openehr-term` | `0.8.1` | FerroEHR |
+| `openehr-term` | `0.10.0` | FerroEHR |
 | `openehr-lang` | `0.10.0` | FerroEHR |
 | `openehr-proc` | `0.10.0` | FerroEHR |
 | `openehr-cds` | `0.10.0` | FerroEHR |
@@ -160,7 +160,7 @@ crate of this table with another version. `ferrohealth-ui` and `ferrohealth-open
 | `ferrohealth-usage-report` | `0.9.0` | FerroSYS |
 | `ferrohealth-perf` | `0.29.0` | FerroSYS |
 | `ferrohealth-openpgp-pq` | `=0.1.0` | FerroSYS |
-| `ferrohealth-smart` | `0.41.3` | FerroSMART |
+| `ferrohealth-smart` | `0.41.4` | FerroSMART |
 | `ferrohealth-session` | `0.39.0` | FerroSMART |
 | `ferrohealth-ui` | `=0.6.11` | FerroUI |
 | `ehds-logging` | `0.45.0` | FerroAUDIT |
