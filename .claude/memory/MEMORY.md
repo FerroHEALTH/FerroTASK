@@ -217,3 +217,6 @@ Every learning is a tracked file here with an index line below
   v0.1.0 keep cutting v0.0.x releases for work that must ship before it;
   v0.1.0 holds the stable release with full docs
 - [Badge icons](badge-icons.md): every README badge shows an icon and a label from the family vocabulary (githubactions, github, the scale and shield-check pictograms, rust, docsdotrs, docker, mdbook, sonarqubecloud, europeanunion, openid, the badge-logos pictograms for specifications), held by `badge_logo_readme` in CI; owner 2026-12-09
+- [Store schema in place](store-schema-in-place.md): Until v0.1.0 the store
+  schema is per-purpose SQL files edited in place, with no ALTER-TABLE
+  migrations; a pre-0.1.0 database is recreated (owner, 2026-12-10)

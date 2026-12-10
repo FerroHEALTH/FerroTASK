@@ -4,26 +4,140 @@
 -- The history, its signed anchors, the signed aggregate heads and the
 -- restore epochs (docs/architecture.md sections 8.4 and 8.5), with the
 -- row-level policies that hold the retention role to whole, anchored,
--- oldest-first segments and the signer to segments that meet them. No
--- specification governs this: our own design.
+-- oldest-first segments and the signer to segments that meet them.
+--
+-- Each anchor, checkpoint and restore epoch is an OpenPGP v6 signature
+-- packet (RFC 9580 section 5.2.3) by the composite ML-DSA-65+Ed25519 of
+-- RFC 9980 (public-key algorithm ID 30), with the v6 fingerprint of its key
+-- (RFC 9580 section 5.5.4.3). Every signature, chain hash and sealed value
+-- names its algorithm, and a check admits only the ids this build knows
+-- (sections 8 and 26). No specification governs the columns: our own
+-- design.
+
+-- Whether `packet` is exactly one OpenPGP-format signature packet of
+-- version 6 by public-key algorithm `algorithm` whose hashed area names
+-- `issuer` in an Issuer Fingerprint subpacket (RFC 9580 sections 4.2,
+-- 5.2.3 and 5.2.3.35). It reads the packet's framing only; the verifier
+-- checks the signature itself.
+CREATE FUNCTION openpgp_signature_names(packet bytea, algorithm integer, issuer bytea)
+RETURNS boolean
+LANGUAGE plpgsql IMMUTABLE STRICT PARALLEL SAFE AS $names$
+DECLARE
+  total bigint := octet_length(packet);
+  length_octet integer;
+  body bigint;
+  body_length bigint;
+  area_end bigint;
+  position bigint;
+  sub_length bigint;
+  sub_type integer;
+BEGIN
+  -- 0xC2: the OpenPGP packet format with tag 2, a signature (section 4.2).
+  IF total < 2 OR get_byte(packet, 0) <> 194 THEN
+    RETURN false;
+  END IF;
+  length_octet := get_byte(packet, 1);
+  IF length_octet < 192 THEN
+    body := 2;
+    body_length := length_octet;
+  ELSIF length_octet < 224 THEN
+    IF total < 3 THEN
+      RETURN false;
+    END IF;
+    body := 3;
+    body_length := ((length_octet - 192) << 8) + get_byte(packet, 2) + 192;
+  ELSIF length_octet = 255 THEN
+    IF total < 6 THEN
+      RETURN false;
+    END IF;
+    body := 6;
+    body_length := (get_byte(packet, 2)::bigint << 24) + (get_byte(packet, 3) << 16)
+      + (get_byte(packet, 4) << 8) + get_byte(packet, 5);
+  ELSE
+    -- A partial body length is never a signature packet's (section 4.2.1.4).
+    RETURN false;
+  END IF;
+  IF body + body_length <> total OR body_length < 8 THEN
+    RETURN false;
+  END IF;
+  -- Version, signature type, public-key algorithm, hash algorithm, and the
+  -- four-octet length of the hashed subpacket area (section 5.2.3).
+  IF get_byte(packet, body::integer) <> 6
+     OR get_byte(packet, (body + 2)::integer) <> algorithm THEN
+    RETURN false;
+  END IF;
+  position := body + 8;
+  area_end := position + (get_byte(packet, (body + 4)::integer)::bigint << 24)
+    + (get_byte(packet, (body + 5)::integer) << 16)
+    + (get_byte(packet, (body + 6)::integer) << 8)
+    + get_byte(packet, (body + 7)::integer);
+  IF area_end > total THEN
+    RETURN false;
+  END IF;
+  -- Each subpacket: its length (section 5.2.3.7), then its type, the high
+  -- bit the critical flag.
+  WHILE position < area_end LOOP
+    length_octet := get_byte(packet, position::integer);
+    IF length_octet < 192 THEN
+      sub_length := length_octet;
+      position := position + 1;
+    ELSIF length_octet < 255 THEN
+      IF position + 1 >= area_end THEN
+        RETURN false;
+      END IF;
+      sub_length := ((length_octet - 192) << 8) + get_byte(packet, (position + 1)::integer) + 192;
+      position := position + 2;
+    ELSE
+      IF position + 4 >= area_end THEN
+        RETURN false;
+      END IF;
+      sub_length := (get_byte(packet, (position + 1)::integer)::bigint << 24)
+        + (get_byte(packet, (position + 2)::integer) << 16)
+        + (get_byte(packet, (position + 3)::integer) << 8)
+        + get_byte(packet, (position + 4)::integer);
+      position := position + 5;
+    END IF;
+    IF sub_length < 1 OR position + sub_length > area_end THEN
+      RETURN false;
+    END IF;
+    sub_type := get_byte(packet, position::integer) & 127;
+    -- Issuer Fingerprint: the type, the key version 6 and 32 octets.
+    IF sub_type = 33 AND sub_length = 34
+       AND get_byte(packet, (position + 1)::integer) = 6
+       AND substring(packet FROM (position + 3)::integer FOR 32) = issuer THEN
+      RETURN true;
+    END IF;
+    position := position + sub_length;
+  END LOOP;
+  RETURN false;
+END
+$names$;
 
 -- One row per event of one instance's chain: ids, references and HMAC
--- digests only, every subject identifier sealed (body is the stored
--- record, over which chain_hash is computed). retain_until is set at insert
--- from the retention configured for the event's artefact kind and data
--- category (section 8.1).
+-- digests only, every subject identifier sealed. chain_hash is the hash of
+-- the row's frame (ferrotask_store::chain, section 8.4), over the body as
+-- stored. The row names the artefact kind and data category its retention
+-- follows (section 8.1), and history_expired below decides its expiry.
 CREATE TABLE history (
   instance_id uuid NOT NULL,
   seq bigint NOT NULL CHECK (seq >= 0),
   event_kind text NOT NULL CHECK (event_kind <> ''),
   recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  retain_until timestamptz NOT NULL,
+  artefact_kind text NOT NULL,
+  CONSTRAINT history_artefact_kind CHECK (artefact_kind IN ('gdl2', 'tp')),
+  data_category text NOT NULL,
+  CONSTRAINT history_data_category CHECK (data_category <> ''),
   key_id uuid,
   body bytea NOT NULL,
   prev_hash bytea CHECK (octet_length(prev_hash) = 32),
   chain_hash bytea NOT NULL CHECK (octet_length(chain_hash) = 32),
   CONSTRAINT history_chain_starts_once CHECK ((seq = 0) = (prev_hash IS NULL)),
-  PRIMARY KEY (instance_id, seq)
+  PRIMARY KEY (instance_id, seq),
+  hash_algorithm text NOT NULL,
+  CONSTRAINT history_hash_algorithm CHECK (hash_algorithm IN ('sha-256')),
+  seal_algorithm text,
+  CONSTRAINT history_seal_algorithm CHECK (seal_algorithm IN ('aes-256-gcm')),
+  CONSTRAINT history_seal_names_its_key CHECK ((key_id IS NULL) = (seal_algorithm IS NULL))
 );
 
 -- A history row is never changed, whoever asks (section 8.4).
@@ -38,7 +152,7 @@ $refuse$;
 CREATE TRIGGER history_immutable BEFORE UPDATE ON history
   FOR EACH ROW EXECUTE FUNCTION refuse_history_update();
 
--- One signed checkpoint per deleted segment: an Ed25519 signature over the
+-- One signed checkpoint per deleted segment: a signature over the
 -- instance, the range, the chain head at the cut and the time.
 CREATE TABLE history_anchor (
   anchor_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -48,8 +162,14 @@ CREATE TABLE history_anchor (
   CONSTRAINT history_anchor_range CHECK (first_seq <= last_seq),
   head_hash bytea NOT NULL CHECK (octet_length(head_hash) = 32),
   anchored_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  key_id text NOT NULL CHECK (key_id <> ''),
-  signature bytea NOT NULL CHECK (octet_length(signature) = 64)
+  key_id bytea NOT NULL,
+  CONSTRAINT history_anchor_key_fingerprint CHECK (octet_length(key_id) = 32),
+  signature bytea NOT NULL,
+  CONSTRAINT history_anchor_signature_packet CHECK (openpgp_signature_names(signature, 30, key_id)),
+  signature_algorithm text NOT NULL,
+  CONSTRAINT history_anchor_signature_algorithm CHECK (signature_algorithm IN ('openpgp-v6-id30')),
+  hash_algorithm text NOT NULL,
+  CONSTRAINT history_anchor_hash_algorithm CHECK (hash_algorithm IN ('sha-256'))
 );
 CREATE INDEX history_anchor_by_instance ON history_anchor (instance_id, first_seq);
 
@@ -63,8 +183,14 @@ CREATE TABLE head_checkpoint (
   CONSTRAINT head_checkpoint_counts_its_leaves CHECK (jsonb_array_length(leaves) = leaf_count),
   merkle_root bytea NOT NULL CHECK (octet_length(merkle_root) = 32),
   previous_root bytea CHECK (octet_length(previous_root) = 32),
-  key_id text NOT NULL CHECK (key_id <> ''),
-  signature bytea NOT NULL CHECK (octet_length(signature) = 64)
+  key_id bytea NOT NULL,
+  CONSTRAINT head_checkpoint_key_fingerprint CHECK (octet_length(key_id) = 32),
+  signature bytea NOT NULL,
+  CONSTRAINT head_checkpoint_signature_packet CHECK (openpgp_signature_names(signature, 30, key_id)),
+  signature_algorithm text NOT NULL,
+  CONSTRAINT head_checkpoint_signature_algorithm CHECK (signature_algorithm IN ('openpgp-v6-id30')),
+  hash_algorithm text NOT NULL,
+  CONSTRAINT head_checkpoint_hash_algorithm CHECK (hash_algorithm IN ('sha-256'))
 );
 
 -- Each signed restore epoch, and the record that follows it once the replay
@@ -88,10 +214,47 @@ CREATE TABLE restore_epoch (
     END
   ),
   previous_head bytea NOT NULL CHECK (octet_length(previous_head) = 32),
-  key_id text NOT NULL CHECK (key_id <> ''),
-  signature bytea NOT NULL CHECK (octet_length(signature) = 64),
-  signed_at timestamptz NOT NULL DEFAULT clock_timestamp()
+  key_id bytea NOT NULL,
+  CONSTRAINT restore_epoch_key_fingerprint CHECK (octet_length(key_id) = 32),
+  signature bytea NOT NULL,
+  CONSTRAINT restore_epoch_signature_packet CHECK (openpgp_signature_names(signature, 30, key_id)),
+  signed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  signature_algorithm text NOT NULL,
+  CONSTRAINT restore_epoch_signature_algorithm CHECK (signature_algorithm IN ('openpgp-v6-id30')),
+  hash_algorithm text NOT NULL,
+  CONSTRAINT restore_epoch_hash_algorithm CHECK (hash_algorithm IN ('sha-256'))
 );
+
+-- Whether `entry` is past its retention under the latest approved
+-- `retention` setting (sections 8.1 and 25.11): its recording instant plus
+-- the longest period of every entry whose set table group, artefact kind
+-- and data category all match the row, or the default period when none
+-- matches. With no approved row, or a row of a schema version this function
+-- does not read, nothing expires. It reads the setting each time it runs, so
+-- a changed period applies to the next purge; plpgsql, since the setting
+-- table is created after this file.
+CREATE FUNCTION history_expired(entry history) RETURNS boolean
+LANGUAGE plpgsql STABLE AS $expired$
+DECLARE
+  latest record;
+  period_days integer;
+BEGIN
+  SELECT schema_version, value INTO latest FROM setting
+  WHERE setting_group = 'retention' AND state = 'approved'
+  ORDER BY id DESC LIMIT 1;
+  IF NOT FOUND OR latest.schema_version <> 1 THEN
+    RETURN false;
+  END IF;
+  SELECT max((period ->> 'days')::integer) INTO period_days
+  FROM jsonb_array_elements(latest.value -> 'periods') AS period
+  WHERE (period ->> 'table_group' IS NULL OR period ->> 'table_group' =
+          CASE WHEN entry.event_kind = 'decision_record' THEN 'decision_record' ELSE 'history' END)
+    AND (period ->> 'artefact_kind' IS NULL OR period ->> 'artefact_kind' = entry.artefact_kind)
+    AND (period ->> 'data_category' IS NULL OR period ->> 'data_category' = entry.data_category);
+  period_days := coalesce(period_days, (latest.value ->> 'default_days')::integer);
+  RETURN entry.recorded_at + make_interval(days => period_days) < clock_timestamp();
+END
+$expired$;
 
 ALTER TABLE history ENABLE ROW LEVEL SECURITY;
 
@@ -103,13 +266,14 @@ CREATE POLICY history_append ON history FOR INSERT
   TO ferrotask_application, ferrotask_privacy
   WITH CHECK (true);
 
--- The retention role deletes a row only when its retention has passed and
+-- The retention role deletes a row only when history_expired says its
+-- retention has passed and
 -- a signed anchor covers it whose range starts at the instance's oldest
 -- remaining row, so deletion runs oldest first and never opens a gap.
 CREATE POLICY history_purge ON history FOR DELETE
   TO ferrotask_retention
   USING (
-    retain_until < clock_timestamp()
+    history_expired(history)
     AND EXISTS (
       SELECT FROM history_anchor anchor
       WHERE anchor.instance_id = history.instance_id
@@ -125,6 +289,10 @@ ALTER TABLE history_anchor ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY history_anchor_read ON history_anchor FOR SELECT
   TO ferrotask_signer, ferrotask_retention
+  USING (true);
+
+CREATE POLICY history_anchor_application_read ON history_anchor FOR SELECT
+  TO ferrotask_application
   USING (true);
 
 -- The signer anchors only a segment the purge may delete: it starts at the
@@ -146,6 +314,6 @@ CREATE POLICY history_anchor_sign ON history_anchor FOR INSERT
       SELECT FROM history kept
       WHERE kept.instance_id = history_anchor.instance_id
         AND kept.seq BETWEEN history_anchor.first_seq AND history_anchor.last_seq
-        AND kept.retain_until >= clock_timestamp()
+        AND NOT history_expired(kept)
     )
   );

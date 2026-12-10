@@ -1,0 +1,70 @@
+-- SPDX-FileCopyrightText: Cadasto B.V.
+-- SPDX-License-Identifier: BUSL-1.1
+--
+-- The grants of the four roles (docs/architecture.md section 8.5), every
+-- one in this file. No specification governs this: our own design.
+
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;
+
+-- The application role: `ferrotask serve` and `ferrotask migrate`. No
+-- UPDATE or DELETE on the history, the anchor tables or worklist_priority,
+-- UPDATE on subject_key only for a lookup-key rotation, which re-writes an
+-- index, its lookup key and its algorithm together (section 25.9), and no
+-- access to erasure_candidate.
+GRANT SELECT, INSERT
+  ON artefact, template, compiled_program, approval, automation_grant, deployment, halt,
+    user_mapping, subject_key, history, worklist_priority, safe_mode, journal_outbox, setting
+  TO ferrotask_application;
+GRANT SELECT, INSERT, UPDATE ON plan_instance, task_state, commit_point, feed_position
+  TO ferrotask_application;
+GRANT SELECT, INSERT, UPDATE, DELETE ON timer, subscription, worklist_item
+  TO ferrotask_application;
+GRANT INSERT ON erasure_request TO ferrotask_application;
+GRANT SELECT, UPDATE ON journal_head, lookup_key TO ferrotask_application;
+GRANT UPDATE (ehr_index, lookup_key_id, ehr_index_algorithm) ON subject_key
+  TO ferrotask_application;
+GRANT UPDATE (published_at) ON journal_outbox TO ferrotask_application;
+-- `serve` never holds the schema owner's credential, so it cannot migrate;
+-- it reads which migrations the owner applied, and their checksums, and
+-- reports the store not ready while one is missing or differs from the one
+-- this build carries.
+GRANT SELECT (version, checksum, success) ON _sqlx_migrations TO ferrotask_application;
+
+-- The signer role: `ferrotask anchor sign` and `ferrotask restore-anchor`,
+-- and the publisher of its own journal entries.
+GRANT SELECT ON history TO ferrotask_signer;
+-- The signer reads the retention periods its anchor policy tests.
+GRANT SELECT ON setting TO ferrotask_signer;
+GRANT SELECT, INSERT ON history_anchor, head_checkpoint, restore_epoch, safe_mode, journal_outbox
+  TO ferrotask_signer;
+GRANT SELECT, UPDATE ON journal_head TO ferrotask_signer;
+GRANT UPDATE (published_at) ON journal_outbox TO ferrotask_signer;
+
+-- The retention role: `ferrotask retention run`.
+GRANT SELECT ON history_anchor, setting TO ferrotask_retention;
+GRANT SELECT, DELETE ON history TO ferrotask_retention;
+
+-- The application role reads the signed records the signer writes, to
+-- verify the chains and the published heads.
+GRANT SELECT ON history_anchor, head_checkpoint, restore_epoch TO ferrotask_application;
+
+-- The privacy role: `ferrotask erasure run`, `erasure reconcile`,
+-- `erasure confirm` and `erasure dismiss`, exactly as section 8.5 lists,
+-- and the publisher of its own journal entries.
+GRANT SELECT ON plan_instance, safe_mode, setting TO ferrotask_privacy;
+GRANT SELECT, DELETE ON subject_key TO ferrotask_privacy;
+GRANT SELECT, INSERT ON history, erasure_candidate, journal_outbox TO ferrotask_privacy;
+GRANT UPDATE (plan_state) ON plan_instance TO ferrotask_privacy;
+GRANT DELETE ON task_state, timer, commit_point, subscription, worklist_item, worklist_priority
+  TO ferrotask_privacy;
+GRANT SELECT, INSERT, DELETE ON erasure_request TO ferrotask_privacy;
+GRANT UPDATE (decision, decided_by, decided_at, reason, confirm_reference, decision_journal_entry)
+  ON erasure_candidate TO ferrotask_privacy;
+GRANT SELECT, UPDATE ON journal_head TO ferrotask_privacy;
+GRANT UPDATE (published_at) ON journal_outbox TO ferrotask_privacy;
+
+-- The start check reads the cluster identity: the system identifier of the
+-- control data, beside the timeline of the current WAL file. PostgreSQL 19
+-- lets every role execute pg_control_system(); the grant states the need.
+GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system()
+  TO ferrotask_application, ferrotask_signer, ferrotask_privacy;

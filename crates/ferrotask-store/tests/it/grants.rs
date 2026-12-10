@@ -1,0 +1,207 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! Each group role holds exactly the privileges of the section 8.5 table,
+//! read from the catalog, and an A2b grant is looked up by its artefact hash
+//! and its OPT hashes.
+
+use ferrotask_store::store::ROLES;
+
+use crate::support::{admitted, login_as, migrated, run};
+
+/// Every privilege a group role holds, one `role object privilege` line
+/// each: tables, columns (`table.column`), functions (`name()`) and the
+/// schema.
+const HELD: &str = "\
+SELECT g.role || ' ' || g.object || ' ' || g.privilege FROM ( \
+  SELECT r.rolname AS role, c.relname::text AS object, a.privilege_type AS privilege \
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
+  CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee \
+  WHERE n.nspname = 'public' \
+  UNION ALL \
+  SELECT r.rolname, c.relname || '.' || t.attname, a.privilege_type \
+  FROM pg_attribute t JOIN pg_class c ON c.oid = t.attrelid \
+  JOIN pg_namespace n ON n.oid = c.relnamespace \
+  CROSS JOIN LATERAL aclexplode(t.attacl) a JOIN pg_roles r ON r.oid = a.grantee \
+  WHERE n.nspname = 'public' AND NOT t.attisdropped \
+  UNION ALL \
+  SELECT r.rolname, p.proname || '()', a.privilege_type \
+  FROM pg_proc p CROSS JOIN LATERAL aclexplode(p.proacl) a JOIN pg_roles r ON r.oid = a.grantee \
+  UNION ALL \
+  SELECT r.rolname, 'schema ' || n.nspname, a.privilege_type \
+  FROM pg_namespace n CROSS JOIN LATERAL aclexplode(n.nspacl) a JOIN pg_roles r ON r.oid = a.grantee \
+) g WHERE g.role = ANY($1) ORDER BY 1";
+
+/// The application role's privileges (section 8.5), beside the columns of
+/// the migration table its readiness check reads.
+// TODO(#141): add SELECT, INSERT and DELETE on erase_event_pending with its table.
+const APPLICATION: &[(&str, &[&str])] = &[
+    ("_sqlx_migrations.checksum", &["SELECT"]),
+    ("_sqlx_migrations.success", &["SELECT"]),
+    ("_sqlx_migrations.version", &["SELECT"]),
+    ("approval", &["INSERT", "SELECT"]),
+    ("artefact", &["INSERT", "SELECT"]),
+    ("automation_grant", &["INSERT", "SELECT"]),
+    ("commit_point", &["INSERT", "SELECT", "UPDATE"]),
+    ("compiled_program", &["INSERT", "SELECT"]),
+    ("deployment", &["INSERT", "SELECT"]),
+    ("erasure_request", &["INSERT"]),
+    ("feed_position", &["INSERT", "SELECT", "UPDATE"]),
+    ("halt", &["INSERT", "SELECT"]),
+    ("head_checkpoint", &["SELECT"]),
+    ("history", &["INSERT", "SELECT"]),
+    ("history_anchor", &["SELECT"]),
+    ("journal_head", &["SELECT", "UPDATE"]),
+    ("journal_outbox", &["INSERT", "SELECT"]),
+    ("journal_outbox.published_at", &["UPDATE"]),
+    ("lookup_key", &["SELECT", "UPDATE"]),
+    ("pg_control_system()", &["EXECUTE"]),
+    ("plan_instance", &["INSERT", "SELECT", "UPDATE"]),
+    ("restore_epoch", &["SELECT"]),
+    ("safe_mode", &["INSERT", "SELECT"]),
+    ("schema public", &["USAGE"]),
+    ("setting", &["INSERT", "SELECT"]),
+    ("subject_key", &["INSERT", "SELECT"]),
+    ("subject_key.ehr_index", &["UPDATE"]),
+    ("subject_key.ehr_index_algorithm", &["UPDATE"]),
+    ("subject_key.lookup_key_id", &["UPDATE"]),
+    ("subscription", &["DELETE", "INSERT", "SELECT", "UPDATE"]),
+    ("task_state", &["INSERT", "SELECT", "UPDATE"]),
+    ("template", &["INSERT", "SELECT"]),
+    ("timer", &["DELETE", "INSERT", "SELECT", "UPDATE"]),
+    ("user_mapping", &["INSERT", "SELECT"]),
+    ("worklist_item", &["DELETE", "INSERT", "SELECT", "UPDATE"]),
+    ("worklist_priority", &["INSERT", "SELECT"]),
+];
+
+/// The signer role's privileges (section 8.5).
+// TODO(#174): add the state checkpoint's reads and the superseded mark with the fork record.
+const SIGNER: &[(&str, &[&str])] = &[
+    ("head_checkpoint", &["INSERT", "SELECT"]),
+    ("history", &["SELECT"]),
+    ("history_anchor", &["INSERT", "SELECT"]),
+    ("journal_head", &["SELECT", "UPDATE"]),
+    ("journal_outbox", &["INSERT", "SELECT"]),
+    ("journal_outbox.published_at", &["UPDATE"]),
+    ("pg_control_system()", &["EXECUTE"]),
+    ("restore_epoch", &["INSERT", "SELECT"]),
+    ("safe_mode", &["INSERT", "SELECT"]),
+    ("schema public", &["USAGE"]),
+    ("setting", &["SELECT"]),
+];
+
+/// The retention role's privileges (section 8.5).
+const RETENTION: &[(&str, &[&str])] = &[
+    ("history", &["DELETE", "SELECT"]),
+    ("history_anchor", &["SELECT"]),
+    ("schema public", &["USAGE"]),
+    ("setting", &["SELECT"]),
+];
+
+/// The privacy role's privileges (section 8.5).
+const PRIVACY: &[(&str, &[&str])] = &[
+    ("commit_point", &["DELETE"]),
+    ("erasure_candidate", &["INSERT", "SELECT"]),
+    ("erasure_candidate.confirm_reference", &["UPDATE"]),
+    ("erasure_candidate.decided_at", &["UPDATE"]),
+    ("erasure_candidate.decided_by", &["UPDATE"]),
+    ("erasure_candidate.decision", &["UPDATE"]),
+    ("erasure_candidate.decision_journal_entry", &["UPDATE"]),
+    ("erasure_candidate.reason", &["UPDATE"]),
+    ("erasure_request", &["DELETE", "INSERT", "SELECT"]),
+    ("history", &["INSERT", "SELECT"]),
+    ("journal_head", &["SELECT", "UPDATE"]),
+    ("journal_outbox", &["INSERT", "SELECT"]),
+    ("journal_outbox.published_at", &["UPDATE"]),
+    ("pg_control_system()", &["EXECUTE"]),
+    ("plan_instance", &["SELECT"]),
+    ("plan_instance.plan_state", &["UPDATE"]),
+    ("safe_mode", &["SELECT"]),
+    ("schema public", &["USAGE"]),
+    ("setting", &["SELECT"]),
+    ("subject_key", &["DELETE", "SELECT"]),
+    ("subscription", &["DELETE"]),
+    ("task_state", &["DELETE"]),
+    ("timer", &["DELETE"]),
+    ("worklist_item", &["DELETE"]),
+    ("worklist_priority", &["DELETE"]),
+];
+
+/// The expected lines of [`HELD`], sorted as the query sorts them.
+fn expected() -> Vec<String> {
+    let mut lines = Vec::new();
+    for (role, grants) in [
+        ("ferrotask_application", APPLICATION),
+        ("ferrotask_signer", SIGNER),
+        ("ferrotask_retention", RETENTION),
+        ("ferrotask_privacy", PRIVACY),
+    ] {
+        for (object, privileges) in grants {
+            for privilege in *privileges {
+                lines.push(format!("{role} {object} {privilege}"));
+            }
+        }
+    }
+    lines.sort();
+    lines
+}
+
+#[tokio::test]
+async fn each_role_holds_exactly_the_privileges_of_section_8_5() {
+    if !admitted("each_role_holds_exactly_the_privileges_of_section_8_5") {
+        return;
+    }
+    let (_postgres, owner) = migrated().await;
+    let mut held: Vec<String> = sqlx::query_scalar(HELD)
+        .bind(ROLES.as_slice())
+        .fetch_all(owner.pool())
+        .await
+        .unwrap();
+    held.sort();
+    assert_eq!(expected(), held, "the roles hold the section 8.5 grants");
+}
+
+#[tokio::test]
+async fn the_application_stores_opts_and_programs_and_reads_the_lookup_key() {
+    if !admitted("the_application_stores_opts_and_programs_and_reads_the_lookup_key") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    run(
+        &application,
+        "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
+         VALUES (decode(repeat('aa', 32), 'hex'), 'gdl2', 'demo', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', \
+         decode(repeat('ee', 32), 'hex')); \
+         INSERT INTO template (content_hash, template_id, content) \
+         VALUES (decode(repeat('cc', 32), 'hex'), 'demo.opt', '\\x3c3e'); \
+         INSERT INTO compiled_program (artefact_hash, template_hashes, engine_version, program) \
+         VALUES (decode(repeat('aa', 32), 'hex'), ARRAY[decode(repeat('cc', 32), 'hex')], '0.0.1', '\\x00'); \
+         SELECT content FROM template; SELECT program FROM compiled_program; SELECT lookup_key_id FROM lookup_key",
+    )
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_grant_is_looked_up_by_its_artefact_and_opt_hashes() {
+    if !admitted("a_grant_is_looked_up_by_its_artefact_and_opt_hashes") {
+        return;
+    }
+    let (_postgres, owner) = migrated().await;
+    let columns: Vec<String> = sqlx::query_scalar(
+        "SELECT a.attname::text FROM pg_index i \
+         JOIN pg_class c ON c.oid = i.indexrelid \
+         CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position) \
+         JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum \
+         WHERE c.relname = 'automation_grant_by_artefact_and_templates' ORDER BY k.position",
+    )
+    .fetch_all(owner.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        vec!["artefact_hash", "template_hashes", "grant_id"],
+        columns,
+        "the grant index leads with the artefact hash and the OPT hashes"
+    );
+}

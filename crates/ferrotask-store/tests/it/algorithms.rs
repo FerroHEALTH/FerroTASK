@@ -140,7 +140,7 @@ async fn a_signature_the_store_does_not_admit_is_refused() {
     let (_postgres, owner) = migrated().await;
     let signed = signed();
     let algorithm = algorithm_offset(&signed.packet);
-    // The Ed25519 signature of the store's first migrations.
+    // A bare 64-byte Ed25519 signature, outside any OpenPGP packet.
     let raw_ed25519 = "decode(repeat('ab', 64), 'hex')".to_owned();
     // The same packet naming Ed25519 (27) and Ed448 (28), RFC 9580 9.1.
     let named_ed25519 = altered(signed, algorithm, 27);
