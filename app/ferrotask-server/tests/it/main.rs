@@ -29,6 +29,8 @@ mod post_quantum;
 #[cfg(test)]
 mod run;
 #[cfg(test)]
+mod scheduler_e2e;
+#[cfg(test)]
 mod settings;
 #[cfg(test)]
 mod settings_e2e;
