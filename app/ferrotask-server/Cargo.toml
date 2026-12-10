@@ -42,6 +42,10 @@ ferrohealth-telemetry = { workspace = true, features = ["axum", "otlp"] }
 # The FerroPULSE installation report, and the request log feeding its window.
 ferrohealth-usage-report = { workspace = true, features = ["telemetry"] }
 ferrotask-engine = { path = "../../crates/ferrotask-engine" }
+# The GDL2 reader `artefact check` reads a guideline with, and the OPT 1.4
+# model it reads each template file into.
+ferrotask-gdl2 = { path = "../../crates/ferrotask-gdl2" }
+openehr-its.workspace = true
 # The application role's journal key, an RFC 9980 ML-DSA-65+Ed25519 key.
 ferrohealth-openpgp-pq.workspace = true
 pgp.workspace = true
@@ -61,12 +65,12 @@ serde.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "macros", "signal", "sync", "time"] }
 tracing.workspace = true
+# The process default provider every reqwest client of the binary is built over.
+rustls.workspace = true
 
 [dev-dependencies]
 jsonschema.workspace = true
-# The post-quantum suite's handshakes with the store's PostgreSQL, the
-# family's key exchange test peer and probe, and the listener's certificate.
-rustls.workspace = true
+# The family's key exchange test peer and probe, and the listener's certificate.
 ferrohealth-server = { workspace = true, features = ["test-peer"] }
 rcgen.workspace = true
 wiremock.workspace = true
