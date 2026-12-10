@@ -1,0 +1,149 @@
+Issue: #335
+Attribution: the text is (c) openEHR Foundation, licensed under CC BY-ND 3.0
+(https://creativecommons.org/licenses/by-nd/3.0/). This patch is a FerroTASK
+correction applied only to an unpublished build copy; it is not an openEHR
+publication.
+
+--- a/docs/GDL2/master05-model.adoc
++++ b/docs/GDL2/master05-model.adoc
+@@ -71,1 +71,2 @@
+-include::{uml_export_dir}/classes/null_constant.adoc[leveloffset=+1]
++include::{uml_export_dir}/classes/null_constant.adoc[leveloffset=+1]
++include::{uml_export_dir}/classes/date_constant.adoc[leveloffset=+1]
+--- a/docs/GDL2.html
++++ b/docs/GDL2.html
+@@ -122,1 +122,2 @@
+-<li><a href="#_null_constant_class">5.3.2.23. NULL_CONSTANT Class</a></li>
++<li><a href="#_null_constant_class">5.3.2.23. NULL_CONSTANT Class</a></li>
++<li><a href="#_date_constant_class">5.3.2.24. DATE_CONSTANT Class</a></li>
+@@ -1463 +1464 @@
+-<p>Detailed output report structure as an object that may be defined by a published model.</p>
++<p>Detailed output report structure as an object that may be defined by a published model: the JSON object text of the template, exactly as the guideline source writes it, which must parse as a JSON object.</p>
+@@ -1874,3 +1875,10 @@
+-<p>Rule-fired operator ('fired'). Its operand is a <code>VARIABLE</code> whose <code><em>code</em></code> is the gt-code of a rule of the same guideline. It is <code>True</code> if and only if that rule fired earlier in the same execution of the guideline, and <code>False</code> otherwise, so a reference to the rule itself or to a rule that executes later is <code>False</code>.</p>
+-</div></div></td>
+-</tr>
++<p>Rule-fired operator ('fired'). Its operand is a <code>VARIABLE</code> whose <code><em>code</em></code> is the gt-code of a rule of the same guideline. It is <code>True</code> if and only if that rule fired earlier in the same execution of the guideline, and <code>False</code> otherwise, so a reference to the rule itself or to a rule that executes later is <code>False</code>.</p>
++</div></div></td>
++</tr>
++<tr>
++<th class="tableblock halign-center valign-top"></th>
++<td class="tableblock halign-left valign-top"><p class="tableblock">UNARY_MINUS</p></td>
++<td class="tableblock halign-left valign-top"><div class="content"><div class="paragraph">
++<p>Unary minus ('-') operation: the negation of its one numeric or quantity operand, written as a prefix that binds as tightly as '!'.</p>
++</div></div></td>
++</tr>
+@@ -2690 +2698 @@
+-<p>Constant of type Real, written as a decimal literal: one or more digits, a point, one or more digits, and an optional exponent of <code>E</code> or <code>e</code>, an optional sign and one or more digits, as in <code>10.0</code> or <code>1.0E-6</code>. Its <code><em>name</em></code> is the literal as written.</p>
++<p>Constant of type Real, written as a decimal literal: one or more digits, a point, one or more digits, and an optional exponent of <code>E</code> or <code>e</code>, an optional sign and one or more digits, as in <code>10.0</code> or <code>1.0E-6</code>, or the reserved word <code>e</code>. Its <code><em>name</em></code> is the literal as written.</p>
+@@ -2707 +2715 @@
+-<p>Value of constant: the decimal number the literal writes, rounded once to the nearest Real, ties to even.</p>
++<p>Value of constant: the decimal number the literal writes, rounded once to the nearest Real, ties to even; for <code>e</code>, Euler&#8217;s number rounded the same way.</p>
+@@ -2774,10 +2782,50 @@
+-<p>Terminal expression element for the literal <code>null</code>, valid only as an operand of <code>==</code> (<code>EQUALITY</code>) and <code>!=</code> (<code>INEQUALITY</code>). <code>x == null</code> is <code>True</code> when <code>x</code> is known to be absent, <code>False</code> when <code>x</code> is present, and unknown only when <code>x</code> is unknown; <code>x != null</code> is its negation.</p>
+-</div></div></td>
+-</tr>
+-<tr>
+-<th class="tableblock halign-center valign-top"><p class="tableblock"><strong>Inherit</strong></p></th>
+-<td class="tableblock halign-left valign-top" colspan="2"><p class="tableblock"><code><a href="#_expression_item_class">EXPRESSION_ITEM</a></code></p></td>
+-</tr>
+-</tbody>
+-</table>
+-</div>
++<p>Terminal expression element for the literal <code>null</code>, valid only as an operand of <code>==</code> (<code>EQUALITY</code>) and <code>!=</code> (<code>INEQUALITY</code>). <code>x == null</code> is <code>True</code> when <code>x</code> is known to be absent, <code>False</code> when <code>x</code> is present, and unknown only when <code>x</code> is unknown; <code>x != null</code> is its negation.</p>
++</div></div></td>
++</tr>
++<tr>
++<th class="tableblock halign-center valign-top"><p class="tableblock"><strong>Inherit</strong></p></th>
++<td class="tableblock halign-left valign-top" colspan="2"><p class="tableblock"><code><a href="#_expression_item_class">EXPRESSION_ITEM</a></code></p></td>
++</tr>
++</tbody>
++</table>
++</div>
++<div class="sect4">
++<h5 id="_date_constant_class"><a class="anchor" href="#_date_constant_class"></a>5.3.2.24. DATE_CONSTANT Class</h5>
++<table class="tableblock frame-all grid-all stretch">
++<colgroup>
++<col style="width: 11.1111%;">
++<col style="width: 33.3333%;">
++<col style="width: 55.5556%;">
++</colgroup>
++<tbody>
++<tr>
++<th class="tableblock halign-center valign-top"><p class="tableblock"><strong>Class</strong></p></th>
++<th class="tableblock halign-center valign-top" colspan="2"><p class="tableblock"><strong>DATE_CONSTANT</strong></p></th>
++</tr>
++<tr>
++<th class="tableblock halign-center valign-top"><p class="tableblock"><strong>Description</strong></p></th>
++<td class="tableblock halign-left valign-top" colspan="2"><div class="content"><div class="paragraph">
++<p>Constant of type Date, written as an ISO 8601 extended date between parentheses, as in <code>(2013-04-20)</code>. It compares with a <code>DV_DATE</code>; a comparison with a <code>DV_DATE_TIME</code> is invalid, since a date and a date-time are ordered only within their own type.</p>
++</div></div></td>
++</tr>
++<tr>
++<th class="tableblock halign-center valign-top"><p class="tableblock"><strong>Inherit</strong></p></th>
++<td class="tableblock halign-left valign-top" colspan="2"><p class="tableblock"><code><a href="#_constant_class">CONSTANT</a></code></p></td>
++</tr>
++<tr>
++<th class="tableblock halign-center valign-top"><p class="tableblock"><strong>Attributes</strong></p></th>
++<th class="tableblock halign-center valign-top"><p class="tableblock"><strong>Signature</strong></p></th>
++<th class="tableblock halign-center valign-top"><p class="tableblock"><strong>Meaning</strong></p></th>
++</tr>
++<tr>
++<th class="tableblock halign-center valign-top"><p class="tableblock"><strong>1..1<br>
++(redefined)</strong></p></th>
++<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>value</strong>: <code><a href="/releases/BASE/latest/foundation_types.html#_iso8601_date_class" target="_blank" rel="noopener">Iso8601_date</a></code></p></td>
++<td class="tableblock halign-left valign-top"><div class="content"><div class="paragraph">
++<p>Value of constant.</p>
++</div></div></td>
++</tr>
++</tbody>
++</table>
++</div>
++
+--- /dev/null
++++ b/docs/UML/classes/date_constant.adoc
+@@ -0,0 +1,22 @@
++=== DATE_CONSTANT Class
++
++[cols="^1,3,5"]
++|===
++h|*Class*
++2+^h|*DATE_CONSTANT*
++
++h|*Description*
++2+a|Constant of type Date, written as an ISO 8601 extended date between parentheses, as in `(2013-04-20)`. It compares with a `DV_DATE`; a comparison with a `DV_DATE_TIME` is invalid, since a date and a date-time are ordered only within their own type.
++
++h|*Inherit*
++2+|`<<_constant_class,CONSTANT>>`
++
++h|*Attributes*
++^h|*Signature*
++^h|*Meaning*
++
++h|*1..1 +
++(redefined)*
++|*value*: `link:/releases/BASE/{base_release}/foundation_types.html#_iso8601_date_class[Iso8601_date^]`
++a|Value of constant.
++|===
+--- a/docs/UML/classes/operator_kind.adoc
++++ b/docs/UML/classes/operator_kind.adoc
+@@ -85,1 +85,5 @@
+-a|Rule-fired operator ('fired'). Its operand is a `VARIABLE` whose `_code_` is the gt-code of a rule of the same guideline. It is `True` if and only if that rule fired earlier in the same execution of the guideline, and `False` otherwise, so a reference to the rule itself or to a rule that executes later is `False`.
++a|Rule-fired operator ('fired'). Its operand is a `VARIABLE` whose `_code_` is the gt-code of a rule of the same guideline. It is `True` if and only if that rule fired earlier in the same execution of the guideline, and `False` otherwise, so a reference to the rule itself or to a rule that executes later is `False`.
++
++h|
++|UNARY_MINUS
++a|Unary minus ('-') operation: the negation of its one numeric or quantity operand, written as a prefix that binds as tightly as '!'.
+--- a/docs/UML/classes/output_template.adoc
++++ b/docs/UML/classes/output_template.adoc
+@@ -33 +33 @@
+-a|Detailed output report structure as an object that may be defined by a published model.
++a|Detailed output report structure as an object that may be defined by a published model: the JSON object text of the template, exactly as the guideline source writes it, which must parse as a JSON object.
+--- a/docs/UML/classes/real_constant.adoc
++++ b/docs/UML/classes/real_constant.adoc
+@@ -9 +9 @@
+-2+a|Constant of type Real, written as a decimal literal: one or more digits, a point, one or more digits, and an optional exponent of `E` or `e`, an optional sign and one or more digits, as in `10.0` or `1.0E-6`. Its `_name_` is the literal as written.
++2+a|Constant of type Real, written as a decimal literal: one or more digits, a point, one or more digits, and an optional exponent of `E` or `e`, an optional sign and one or more digits, as in `10.0` or `1.0E-6`, or the reserved word `e`. Its `_name_` is the literal as written.
+@@ -21 +21 @@
+-a|Value of constant: the decimal number the literal writes, rounded once to the nearest Real, ties to even.
++a|Value of constant: the decimal number the literal writes, rounded once to the nearest Real, ties to even; for `e`, Euler's number rounded the same way.

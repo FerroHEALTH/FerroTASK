@@ -499,9 +499,17 @@ GDL2 text. It takes:
   and `FOR_ALL` written `∀(...)` only, the one form §5.3.2.5 gives it
   ('∀'). The GDL1 JavaCC spelling `for_all(...)` is refused at load as an
   unknown operator, and no corpus guideline writes either form (6.6);
-- the function set of `FUNCTION_KIND` (§5.3.2.7);
+- `UNARY_MINUS` (#335), a prefix `-` that binds as `!` does, the negation
+  of a numeric or quantity operand, so `(-1)` and `(-1),1` read as
+  parenthesised negations; a negative ordinal (`-2|local::at0006|50 to
+  59|`) is the ordinal constant's signed value;
+- the function set of `FUNCTION_KIND` (§5.3.2.7), with `max` and `min`
+  taking one argument: a second is refused (#336);
 - the constant classes of §5.3.2 as patched: String, Integer, Real (#123,
-  below), Boolean, DateTime, CodePhrase, CodedText, Ordinal and Quantity,
+  below, and the reserved word `e` for Euler's number, #335), Boolean,
+  DateTime, Date (`DATE_CONSTANT`, `(YYYY-MM-DD)`, #335, which compares
+  with a `DV_DATE` and is refused against a `DV_DATE_TIME` at compile),
+  CodePhrase, CodedText, Ordinal and Quantity,
   and the literal `null`, a `NULL_CONSTANT` (#321) that is an operand of
   `==` and `!=` only: `x == null` is true when `x` is known absent, false
   when it is present, and unknown only when `x` is unknown (6.3), and
@@ -1119,7 +1127,9 @@ A guideline is parsed, validated and compiled once, when it is uploaded:
   through the CDR's definition API;
 - every type checked;
 - every `use_template` target checked against `templates`, and every
-  gt-code against the `ontology`.
+  gt-code against the `ontology`;
+- every output template's `object` checked to parse as a JSON object, and
+  kept as the JSON text the source writes (#335).
 
 The compiled program is immutable and keyed by the artefact's content hash
 and the SHA-256 content hash of every OPT it compiled against. The store
@@ -1204,22 +1214,22 @@ names the state and the verb.
 
 | From | Verb | To | Who may cause it |
 |---|---|---|---|
-| planned | `enable` | available | the engine, when §6.2.3.2's availability holds |
+| planned | `enable` | available | the engine, when §6.2.3.2's availability holds, the initial tasks at activation (§7.1.2) and the first task of every branch of a parallel group (§6.3.2) included |
 | planned | `override` | available | a performer; records a `TASK_EVENT_RECORD` of the override (§6.2.3.2) |
-| planned | `not_needed` | cancelled | a performer, or a `TASK_WAIT.next_state` fired by a human action (§6.9.4.3) |
-| planned | `cant_do` | abandoned | a performer, a `TASK_WAIT.next_state` fired by time or performer input (§6.9.4.3), or the global timeout (section 7.5) |
+| planned | `not_needed` | cancelled | a performer, a `TASK_WAIT.next_state` fired by a human action (§6.9.4.3), or the engine when a performer commences another branch of an `xor_one_path` group (§6.3.2) or through a resume a human action fires (§7.2.4, section 7.8) |
+| planned | `cant_do` | abandoned | a performer, a `TASK_WAIT.next_state` fired by time or performer input (§6.9.4.3), a `TASK_WAIT` timeout or a `REMINDER` fired by time (§6.9.4.1, §6.9.4.2), or the global timeout (section 7.5) |
 | available | `commenced` | underway | a performer, or the engine on an automatic dispatch with `wait = True` (§6.9.5, section 7.6) |
 | available | `done` | completed | a performer, or the engine on an automatic dispatch with `wait = False` (§6.9.5, section 7.6) |
-| available | `not_needed` | cancelled | a performer |
-| available | `cant_complete` | abandoned | a performer, or the global timeout (section 7.5) |
-| underway | `suspend` | suspended | a performer, or a callback (§6.9.5.1) |
+| available | `not_needed` | cancelled | a performer, or the engine when a performer commences another branch of an `xor_one_path` group (§6.3.2) |
+| available | `cant_complete` | abandoned | a performer, a `REMINDER` fired by time (§6.9.4.2), or the global timeout (section 7.5) |
+| underway | `suspend` | suspended | a performer, a callback, or a timeout whose handler names suspended (§6.9.5.1) |
 | suspended | `resume` | underway | a performer, or a callback (§6.9.5.1) |
 | suspended | `cant_complete` | abandoned | a performer, a callback, or a timeout (§6.9.5.1) |
 | underway | `finished` | completed | a performer, or a callback (§6.9.5.1) |
 | underway | `not_needed` | cancelled | a performer |
 | underway | `cant_complete` | abandoned | a performer, a callback, or a timeout (§6.9.5.1) |
-| cancelled | `retry` | available | the engine, only through a resume (§7.2.4) |
-| completed | `redo` | available | the engine, only through a resume (§7.2.4) |
+| cancelled | `retry` | available | the engine, only through a current-path resume, on any trigger (§7.2.4, section 7.8) |
+| completed | `redo` | available | the engine, only through a current-path resume, on any trigger (§7.2.4, section 7.8) |
 
 The verbs are Figure 13's names and are the API's transition verbs (section
 11.1). A task starts in planned. The published §6.2.3.2 says each task
@@ -1232,27 +1242,81 @@ failure and terminates the plan with a failure status (§4.6.3).
 
 **The engine's own moves.** The patched §4.6.3 (#113) says setting task
 states "is entirely reliant on the system receiving input from performers,
-with three exceptions, which the system causes itself: a Dispatchable Task
-whose `_wait_` is `False` is advanced to `completed` on dispatch, which
-records only that the work was dispatched; a Dispatchable Task whose
-`_wait_` is `True` and whose dispatch is performed automatically enters the
-`underway` state on dispatch, until a callback (or timeout) occurs; and a
-Task that a timeout unblocks, the Work Plan global timeout included, is
-transitioned to the `abandoned` state". These are the moves the patched
-§6.9.5 states: "the Task dispatch operation is performed either
-automatically, or in the case of an External Request, manually", "if
-`DISPATCHABLE_TASK._wait_` is `True`: the Task enters the `underway` state
-until a callback (or timeout) occurs", and "the Work Plan global timeout
-will be triggered to unblock the Task and transition it to the `abandoned`
-state". The engine therefore causes `done` and `commenced` only on an
-automatic dispatch, `done` with `wait = False` and `commenced` with
-`wait = True`, and causes the timeout edges to abandoned (section 7.5). An
-automatic dispatch is one of:
+the callback notifications of the target of a Dispatchable Task included,
+with the following exceptions, which the system causes itself: a Task
+enters the `available` state from `planned` through the `_enable_`
+transition when the conditions of Task availability are met, the initial
+Tasks of a Task Plan on activation and the first Task in every branch of a
+parallel Task Group included (sections 6.2.3.2, 6.3.2 and 7.1.2); a Task
+whose Task Wait is exited enters instead the state that
+`TASK_WAIT._next_state_` names, if that attribute is set (section
+6.9.4.3); a Dispatchable Task whose `_wait_` is `False` is advanced to
+`completed` on dispatch, which records only that the work was dispatched
+(sections 6.4.1 and 6.9.5); a Dispatchable Task whose `_wait_` is `True`
+and whose dispatch is performed automatically enters the `underway` state
+on dispatch, until a callback (or timeout) occurs (section 6.9.5); a Plan
+Item that a timeout unblocks is transitioned to the state that the
+`_success_action_` of the timeout names in
+`EVENT_ACTION._receiver_thread_next_state_`, and otherwise to the
+`abandoned` state, which is the state the Work Plan global timeout always
+gives (sections 6.9.4.1 and 6.9.5.1); a Plan Item for which a Reminder or
+another Timer Wait fires is transitioned to the state that its
+`_success_action_` names in `EVENT_ACTION._receiver_thread_next_state_`,
+if that attribute is set (sections 6.9.3.1, 6.9.3.2 and 6.9.4.2); once a
+performer commences a branch of a parallel Task Group with XOR logic, the
+first Task in each remaining branch is transitioned to `cancelled`
+(section 6.3.2); and a resume, including one that the `_resume_action_` of
+an Event Action fired by a timer causes, cancels each intermediate Task
+with no `_wait_spec_` on its way to a resume location ahead or on an
+alternate path, and puts the Task or Group at a resume location earlier on
+the current path back into the `available` state through `_retry_` from
+`cancelled` or `_redo_` from `completed` (section 7.2.4)". Each exception
+restates a sentence the patched text already has elsewhere, so the list
+is the whole set of moves the text gives the execution engine or the
+system itself.
+
+FerroTASK takes exactly those moves as the engine's, each a row of the
+table above, and no other:
+
+- **`enable`** when §6.2.3.2's availability holds. On a precondition or a
+  `STATE_TRIGGER` that reads patient data it is a proposal to a performer
+  (section 10.1).
+- **`TASK_WAIT.next_state`**, cancelled only when a human action fires it
+  and abandoned otherwise (§6.9.4.3; the never-list below).
+- **`done` on a `wait = False` dispatch**, recording only the dispatch: on
+  an automatic dispatch by itself, and on a performer's dispatch inside
+  that performer's request (below).
+- **`commenced` on an automatic `wait = True` dispatch.**
+- **The timeout transition.** A timeout abandons by default, through
+  `cant_do` from planned and `cant_complete` from available, underway and
+  suspended. A timeout handler may name another state Figure 13 reaches
+  from the task's state, which in practice is suspended through `suspend`
+  from underway, and never completed. The global timeout always abandons
+  (section 7.5).
+- **A `REMINDER` or other `TIMER_WAIT` handler's next state**, which the
+  load check below limits to abandoned when time fires it.
+- **The XOR cancellation**: `not_needed` on the first task of each other
+  branch of an `xor_one_path` group once a performer commences one branch
+  by `commenced` or `done` on its first task (§6.3.2). The performer's
+  transition fires it, so it is a human action in the sense of the
+  never-list below. A choice group makes available only the branch it
+  selects (§7.1.3) and so has no other branch to cancel. Reading "once a
+  branch is commenced" as those two verbs is FerroTASK's own design.
+- **The moves of a resume** (section 7.8): `not_needed` on each
+  intermediate task with no `wait_spec`, only on a resume a human action
+  fires, and `retry` or `redo` at a current-path resume location, on any
+  trigger, a timer included (§7.2.4).
+
+A callback is input from the dispatch's target in the sense of the patched
+§4.6.3, so the edges it causes (below) are no move of the engine's. An
+automatic dispatch, on which the engine takes `commenced` or `done` by
+itself, is one of:
 
 - a `SYSTEM_REQUEST` the engine calls unattended to an operation of class
   `logistics` on a workflow trigger (section 7.6);
 - a `SYSTEM_REQUEST` to a built-in system, `cdr.aql` or `gdl2.evaluate`,
-  an internal read of class `logistics` (section 7.6);
+  an internal read with no external effect, on any trigger (sections 7.6
+  and 10.1);
 - a `HAND_OFF`, which posts a work item for the linked task plan and does
   no clinical work itself (section 7.6).
 
@@ -1400,6 +1464,12 @@ as §6.9.5.2 says.
   algorithm of §7.3.2 applies only to `or_first_completed`, as its table
   row says. The work plan's state is the AND over its top-level task plans
   (§7.3.3). Choice groups behave as `xor_one_path` (§7.3.2).
+- **The XOR cancellation.** In a parallel group with `xor_one_path`, once a
+  performer commences one branch, the engine cancels the first task of
+  every other branch, as §6.3.2 says ("the first Task in all remaining
+  branches is transitioned to `cancelled`"). It is one of the engine's own
+  moves the patched §4.6.3 names (section 7.3), and the performer's
+  transition fires it.
 - **`TASK_GROUP.execution_rules`** (§6.3) is a list of `EXECUTION_RULE`,
   a class the published text leaves as "TODO: define detail" (§6.3.7.4)
   while §7.3.2 lets the rules affect a group's state (upstream report 17).
@@ -1550,9 +1620,11 @@ built-in systems are internal read operations with no external effect:
 `cdr.aql` reads the CDR and `gdl2.evaluate` evaluates a guideline into
 the plan's context variables. Both are of class `logistics` (A1), and the
 engine calls them automatically on whatever trigger reaches them, patient
-data included, since a read changes nothing outside FerroTASK. A commit
-that follows from their result is checked by the automation policy where
-it is committed or written, like any other (section 10.3). FerroTASK's own
+data included, since a read changes nothing outside FerroTASK and commits
+nothing (section 10.1). The context variables they bind are
+patient-derived (section 10.1), so a move, a call or a commit that follows
+from their result is checked by the automation policy where it is made,
+committed or written, like any other (section 10.3). FerroTASK's own
 design under owner decision 9.
 
 **When the engine calls an operation unattended.** A `SYSTEM_REQUEST` the
@@ -1701,7 +1773,8 @@ TP-examples issue list found). An A2b grant may order the worklist by
 
 Forward, alternate-path and current-path resume follow §7.2.4: intermediate
 tasks without a `wait_spec` are cancelled, and `retry` and `redo` are used
-only here. An unsatisfiable intermediate is "manually overridden"
+only here. Each is one of the engine's own moves the patched §4.6.3 names
+(section 7.3), including on a resume a timer's event action causes. An unsatisfiable intermediate is "manually overridden"
 (§7.2.4), so only a performer overrides it, through the `override` edge of
 section 7.3, and the override is recorded. A resume fired by non-human
 input that meets one stops at that task, and a worklist item asks the
@@ -2714,7 +2787,7 @@ enforces it is FerroTASK's own design.
 | Class | What | Default |
 |---|---|---|
 | **A0 bookkeeping** | materialising and activating plans on a person's request, transitions caused by performer input, timers, history, the worklist index | on |
-| **A1 logistics** | notifications, reminders, worklist items, scheduling proposals, allocation, branching that only changes which advisory tasks are offered, `ADMIN_ENTRY` commits of an approved artefact whose output is classified `logistics`, and unattended `SYSTEM_REQUEST` and `EVENT_ACTION.system_call` dispatches of an operation classified `logistics` (section 7.6); triggered by time or a workflow event only | on |
+| **A1 logistics** | notifications, reminders, worklist items, scheduling proposals, allocation, branching that only changes which advisory tasks are offered, `ADMIN_ENTRY` commits of an approved artefact whose output is classified `logistics`, and unattended `SYSTEM_REQUEST` and `EVENT_ACTION.system_call` dispatches of an operation classified `logistics` (section 7.6); triggered by time or a workflow event only, except the built-in internal reads `cdr.aql` and `gdl2.evaluate`, which run on any trigger (below) | on |
 | **A2a proposals** | GDL2 outputs as cards and suggestions, proposed orders as drafts awaiting a clinician, proposed task cancellations and branch selections awaiting a performer, tasks made available and plans proposed for activation from patient data, notifications and reminders triggered by patient data, proposals in the store | on |
 | **A2b unattended derived scores and reprioritisation** | exactly the two actions owner decision 9 names: an unattended commit of a computed score (an output classified `score`, committed as `OBSERVATION` or `EVALUATION`), and reprioritising the worklist from patient values (an output classified `worklist_priority`, written to FerroTASK's own worklist and never to the CDR) | off; on only with a grant, the controller's recorded basis and the deployment switch (10.2) |
 | **Never** | the list in 10.4, which includes cancelling tasks and branching that removes tasks unattended | refused in the engine |
@@ -2743,7 +2816,8 @@ clinical meaning:
   the second check, run beside the action class and never instead of it.
 - **Its trigger.** Every expression's free variables are classified at load as
   patient-derived (populated from the CDR: a GDL2 `INPUT` binding, an
-  `EXTERNAL_VARIABLE` with a `QUERY_CALL`) or workflow (a timer, a transition,
+  `EXTERNAL_VARIABLE` with a `QUERY_CALL`, a context variable a built-in
+  call binds) or workflow (a timer, a transition,
   plan state). An action that would be A1 but whose trigger reads patient
   data is A2a: it reaches a person as a proposal (a worklist item, a
   notification or a card) and changes nothing until that person acts. The
@@ -2759,6 +2833,19 @@ clinical meaning:
   laboratory information system context of Annex I f.1, and FerroTASK reads
   it as the closest guidance on reprioritising from patient values. A2b
   therefore stays exactly the two actions of the table.
+
+**The built-in internal reads.** The built-in systems `cdr.aql` and
+`gdl2.evaluate` (section 7.6) are internal reads. A call to either reads
+the CDR or evaluates a guideline inside FerroTASK. It has no external
+effect and never commits, and its result only binds the plan's context
+variables. The engine calls them automatically on any trigger, patient
+data included, and never makes a proposal for one: within A1 they are the
+only exception to the trigger rule above. Every context variable a built-in
+call binds is patient-derived, so what follows from the result goes
+through the normal check where it happens. A task enabled on such a
+variable, or a configured operation it fires, is a proposal (A2a), and an
+entry committed from it is checked by its action class and RM class at
+the commit point (10.3). FerroTASK's own design under owner decision 9.
 
 **Reprioritisation is FerroTASK's own worklist ordering.** TP has no task
 priority: PROC Release-1.7.0 defines no priority attribute on any TP class.
@@ -2829,7 +2916,8 @@ every check passes:
   `logistics` or nothing);
 - the RM class matches it (`OBSERVATION` or `EVALUATION` for `score`; no RM
   class for `worklist_priority`, which commits nothing);
-- the trigger fits the class.
+- the trigger fits the class; a call to a built-in internal read fits
+  every trigger (above).
 
 A built-in deny-list of action classes is refused for every unattended
 commit whatever the RM class, and for every unattended external call:
@@ -2982,7 +3070,10 @@ controller. FerroTASK's own design under GDPR Art 22(3).
   refuses the dispatch and holds the task (section 7.6). An unattended
   call of a class other than `logistics`, or on a trigger that reads
   patient data, becomes a proposal to a performer, and a deny-listed class
-  is never called unattended. A deny-listed `system_call` that a
+  is never called unattended. A call to the built-in `cdr.aql` or
+  `gdl2.evaluate` is an internal read and runs on any trigger with no
+  proposal (10.1); an entry committed from its result is checked at
+  commit. A deny-listed `system_call` that a
   performer's own action fires runs only after that performer confirms it
   (section 7.6).
 
@@ -4010,7 +4101,10 @@ takes are listed in section 24.
   called with no proposal; with `wait = True` it moves its task to
   underway, and the engine's callback takes it to completed with the
   result bound on success and to abandoned with the typed reason recorded
-  on failure; with `wait = False` it moves its task to completed. For
+  on failure; with `wait = False` it moves its task to completed. A
+  context variable a built-in call binds is patient-derived: a task whose
+  precondition reads it is enabled only as a proposal, and a `logistics`
+  operation it fires becomes a proposal. For
   correlation, two instances of one artefact dispatching
   the same `EXTERNAL_REQUEST` get distinct correlation ids and each
   callback reaches its own task; a callback with the right `request_id`
@@ -4029,6 +4123,36 @@ takes are listed in section 24.
   resume fired by non-human input stops at an unsatisfiable intermediate
   until a performer overrides it. The global timeout fires at activation
   plus its duration and abandons every open task of the instance.
+- **The engine's own moves** (section 7.3) each have a test, one per move
+  the patched §4.6.3 names:
+  - `enable` at activation for the initial tasks, on control flow after a
+    completed and after a cancelled predecessor, for the first task of
+    every branch of a parallel group, and on a `TASK_WAIT` event; `enable`
+    on a precondition or a `STATE_TRIGGER` that reads patient data posts a
+    proposal and leaves the task planned;
+  - a `TASK_WAIT.next_state` of abandoned fired by a timer, and of
+    cancelled fired by a `MANUAL_NOTIFICATION`;
+  - `done` on an automatic `wait = False` dispatch and on a performer's
+    `wait = False` dispatch, each recording the dispatch only and
+    committing nothing;
+  - `commenced` on an automatic `wait = True` dispatch;
+  - a timeout with no handler abandoning a planned task (a `TASK_WAIT`
+    timeout) and an underway and a suspended task (a callback timeout); a
+    callback timeout whose handler names suspended suspending an underway
+    task; the global timeout abandoning whatever handlers say;
+  - a `REMINDER` fired by time whose handler names abandoned, on a planned
+    and on an available task;
+  - in an `xor_one_path` group, a performer's `commenced` and a performer's
+    `done` on one branch's first task each cancelling the first task of
+    every other branch, and a choice group's selection cancelling nothing;
+  - a forward and an alternate-path resume fired by a
+    `MANUAL_NOTIFICATION` cancelling each intermediate task with no
+    `wait_spec`; a current-path resume fired by a timer taking `retry` on a
+    cancelled task and `redo` on a completed one, the redone dispatch
+    carrying a new correlation id;
+  - no other move: every transition the engine makes records its cause,
+    and a test over every engine path asserts the cause is one of the
+    moves above or a callback.
 - **Sink retention:** a sink segment past the period expires whole, oldest
   first, and the journal chain and the head chain still verify from the
   anchor that opens the oldest remaining segment; a segment missing out of
@@ -4323,8 +4447,7 @@ flowchart LR
 | Terminology | `$subsumes` on the terminology server | the family terminology rule (5.4) | an embedded code system |
 | Plan storage | FerroTASK's store | RM 1.1.0 has no `WORK_PLAN`; TP §8.3 (7.1) | TP compositions in the CDR |
 | Transition table | Figure 13 as a closed table, its names as API verbs | Figure 13 and the table #105 patches into §6.2.3 (7.3) | an own vocabulary |
-| Timeout and callbacks | a timeout abandons by default and never completes; callback edges per the §6.9.5.1 table; a callback with no Figure 13 edge from the current state recorded and posted to the performer, never chained; next states Figure 13 cannot reach refused at load, `TASK_WAIT` timeouts and `REMINDER`s included; a callback or `SYSTEM_NOTIFICATION` never cancels, a status mapped to cancelled posted to the performer; callbacks matched on a per-dispatch correlation id and the instance-level task id, never on `request_id` alone; the engine takes `commenced` and `done` only on an automatic dispatch; global timeout required at deployment, running from activation and abandoning every open task when it fires |
- TP §6.9.4.3, §6.9.5.1; §6.9.5 as #60 patches it; never-list (7.3, 7.5) | a default timeout; completion by timeout |
+| Timeout and callbacks | a timeout abandons by default and never completes; callback edges per the §6.9.5.1 table; a callback with no Figure 13 edge from the current state recorded and posted to the performer, never chained; next states Figure 13 cannot reach refused at load, `TASK_WAIT` timeouts and `REMINDER`s included; a callback or `SYSTEM_NOTIFICATION` never cancels, a status mapped to cancelled posted to the performer; callbacks matched on a per-dispatch correlation id and the instance-level task id, never on `request_id` alone; the engine takes `commenced` and `done` by itself only on an automatic dispatch; global timeout required at deployment, running from activation and abandoning every open task when it fires | TP §6.9.4.3, §6.9.5.1; §6.9.5 as #60 patches it; never-list (7.3, 7.5) | a default timeout; completion by timeout |
 | Dispatch | hand-off to worklist; an external request always manual, posted inside the performer's dispatch to the endpoint configured for its organisation, with no class; system request and `system_call` automatic, to configured systems with `cdr.aql` and `gdl2.evaluate` built in as internal reads of class `logistics` called on any trigger, their `wait = True` callback produced by the engine, every operation declared in `systems` with one closed action class and confirmed at approval; an unattended call only for `logistics` on a workflow trigger, every other one a proposal a performer carries out under their own identity, the task left available until then; a `system_call` fired by a human action attended; a deny-listed class never called unattended; `query_text` registered as a stored query at deployment; an undeclared operation refused at load, and one removed after load holding the task | TP §7.2.1 to §7.2.3 as #61 patches them, `SYSTEM_CALL` as #103 patches it; the configured systems and their classes are FerroTASK's own design under owner decision 9 (7.6, 10.4) | an external call outside the automation policy; classifying only what is committed |
 | Recall | per-artefact and global halt switches that stop evaluation and new instances at once, logged, with no redeploy; a halt holds the stored commit points, which are the engine's (A1 `logistics`, A2b, system tasks), each reconciled by key first and released or discarded only by an operator's recorded decision after the halt is lifted; a performer's commit is made only in the performer's own request and never stored | FerroTASK's own design (9.4, 25.10) | retirement as the only stop; committing pending points after a halt; holding human documentation; retrying a performer's commit under another identity |
 | Store | PostgreSQL 19, verified TLS, `sqlx` | family line and TLS rule (8) | an embedded store |
@@ -4338,10 +4461,10 @@ flowchart LR
 | Restore | every control-plane change committed with its signed journal entry in a `journal_outbox` row, its gap-free sequence allocated by one advisory lock, and published to the sink in sequence order by the server's publisher, so the sink holds only committed changes and lags the store by at most the publish interval; a new timeline, a new cluster or a store behind the sink is a restore, found at start, on every tick and in every acting request; safe mode at once on a restore, as a stored row every replica honours (global halt, A2b suspended, no timers), an automatic failover included; one journal key per role, each entry type accepted only under its role's key; the signed restore epoch, then every sink entry above the store's head replayed by sequence, then erasures from the journal and the feed, then engine commit points reconciled and missing ones held; safe mode lifted by the clinical approver or administrator role after the restore report | FerroTASK's own design (8.5, 25.1) | serving straight after a restore; erasures read back from the audit record repository; appending each entry to the sink before its commit, which leaves orphan entries to void |
 | Commit idempotence | intent with a deterministic key in `workflow_id`, reconciled by AQL | ITS-REST has no idempotency key (9.4) | blind retry |
 | Identity | token exchange (RFC 8693) of the API caller's token from the CDR's authorisation server; for CDS Hooks the verified client's (`iss`, `context.userId`) mapped through an audited table to a CDR subject, a mapping change approved by a second administrator, a single-use FerroTASK user assertion of at most 5 minutes (`typ` `user-assertion+jwt`, `aud` the token endpoint URL, `cds_client` its one extra claim, no `acr`) as the `subject_token` (type `jwt`) with no `actor_token`, an issued token with `act` naming FerroTASK, scopes within the user's grant and FerroTASK's ceiling and `acr` only from the clinician's live FerroSMART grant, so no live grant means no cards and a login below the CDR's minimum means a logged `403`; the exchanged token cached per (client `iss`, subject, scope set); the service identity for background work and every engine commit, by `private_key_jwt` with mTLS where configured, outside the person-assurance minimum (listed in the reference CDR's `[[authz.strong_clients]]`), its `AGENT` the committer of every engine commit | RFC 8693 §2.1, §3, §4.1; RFC 7523 §3; RFC 8725 §3.11; RFC 9068 §2.2.1; EHDS Annex II 3.1; RFC 7519 §4.1.3; CDS Hooks 2.0.1 §Trusting CDS Clients; EHDS Art 8 and Annex II §3.2; never-list: FerroTASK's own design (9.5, 11.3) | a shared service account; `fhirAuthorization` as a user token; the client's JWT as `actor_token` |
-| Automation | owner decision 9; A2b exactly the action classes `score` and `worklist_priority` (FerroTASK's own worklist ordering on declared (plan, task definition) targets, stored in its own table, never written to the CDR); every bound input present for any A2b output; a stored priority applied at read time only while its grant, artefact, switch and the CDR's declaration allow; a reset or contest pins the item until a clinician clears it; classified by an action class declared at upload and confirmed by the approver, RM class and trigger, failing closed; every external operation classified the same way in `systems` (7.6); the Art 22(3) hooks of override, point of view and contest; A2b enabled only with the controller's recorded basis and the reference to its Art 35 assessment; checked at load, run time and commit | GDPR Art 22(2), 22(4), 35(3); MDR Rules 11 and 22; TP "always advisory" (10) | configuration flags without engine checks; classification by RM class alone |
+| Automation | owner decision 9; A2b exactly the action classes `score` and `worklist_priority` (FerroTASK's own worklist ordering on declared (plan, task definition) targets, stored in its own table, never written to the CDR); every bound input present for any A2b output; a stored priority applied at read time only while its grant, artefact, switch and the CDR's declaration allow; a reset or contest pins the item until a clinician clears it; classified by an action class declared at upload and confirmed by the approver, RM class and trigger, failing closed; every external operation classified the same way in `systems` (7.6); the built-in internal reads `cdr.aql` and `gdl2.evaluate` run on any trigger with no proposal, their bound variables patient-derived, and a commit from their result checked where it is committed (10.1); the Art 22(3) hooks of override, point of view and contest; A2b enabled only with the controller's recorded basis and the reference to its Art 35 assessment; checked at load, run time and commit | GDPR Art 22(2), 22(4), 35(3); MDR Rules 11 and 22; TP "always advisory" (10) | configuration flags without engine checks; classification by RM class alone |
 | Settings | a small TOML bootstrap file (listen address and TLS, store URLs, the journal sink, key and credential sources, the authorisation server and administrator claim, telemetry, the usage report) with `deny_unknown_fields`; every operational setting a typed, versioned runtime setting in the store, validated on write, journalled through the outbox, effective without a restart, approved by a second person by class, migrated by `ferrotask migrate`; safe defaults at first start | owner decision 16; FerroTASK's own design (25.11) | operational settings in the TOML file, renamed with each release; secrets in the store |
 | `ADMIN_ENTRY` artefact reference | `LOCATABLE.feeder_audit` | RM 1.1.0 has `guideline_id` on `CARE_ENTRY` only: FerroTASK's own design (9.4) | `links`; `other_participations` |
-| The engine's own moves | `wait = False` accepted on any dispatchable task, completing in TP history only and committing nothing clinical; underway on an automatic dispatch with `wait = True`; abandoned on a timeout, the global timeout included; the closed list of automatic dispatches (an unattended `logistics` operation, a built-in system call, a `HAND_OFF`) | TP §6.5, §4.6.3 and §6.9.5 as #113 patches them (7.3) | refusing spec-valid artefacts; an engine move §4.6.3 does not name |
+| The engine's own moves | exactly the moves the patched §4.6.3 names: `enable` when availability holds (§6.2.3.2, §6.3.2, §7.1.2); a `TASK_WAIT.next_state` (§6.9.4.3); the `wait = False` completion, accepted on any dispatchable task, completing in TP history only and committing nothing clinical (§6.4.1, §6.9.5); underway on an automatic dispatch with `wait = True` (§6.9.5); the timeout transition, abandoned by default and the global timeout always, or the state the timeout's handler names, such as suspended, never completed (§6.9.4.1, §6.9.5.1); a `REMINDER` or other `TIMER_WAIT` handler's next state (§6.9.3.1, §6.9.4.2); the XOR cancellation of the other branches once a performer commences one (§6.3.2); a resume's cancellations and its `retry` and `redo`, a timer-caused resume included (§7.2.4); the closed list of automatic dispatches (an unattended `logistics` operation, a built-in system call, a `HAND_OFF`) | TP §4.6.3, §6.4.1, §6.5 and §6.9.5 as #113 patches them (7.3) | refusing spec-valid artefacts; an engine move §4.6.3 does not name |
 | Errata and patches | the FerroTASK issues labelled `errata`, in FerroTASK's words, as the one record and the implementation profile, with no errata or profile file; `-U0` patches with attribution under `docs/specs/<corpus>/patches/<issue>-<slug>.patch`, applied only to an ignored build copy | CC BY-ND 3.0 allows no shared adaptation: FerroTASK's own design, revisited after the licence decision (14.1) | editing the vendored copy; publishing a patched text |
 | API | own REST API plus CDS Hooks 2.0.1 with Feedback | no openEHR API exists (11) | FHIR `PlanDefinition/$apply` in FerroTASK |
 | CDS Hooks answers | `200` with an empty card list only for a completed evaluation with nothing fired; `503` with or without `Retry-After`, `401`, `403` or `500` for every failure, logged, a CDR `401` or `403` answered `403`; no `412`, since FerroTASK reads no FHIR; no `systemActions`; p99 400 ms at the service with the exchanged token cached in memory | CDS Hooks 2.0.1 (empty cards, 4xx and 5xx, "on the order of 500 ms"); `reliability.md` (11.2) | empty cards on failure; `systemActions` for A1 |
@@ -4457,10 +4580,18 @@ FerroTASK's decided, cited and tested behaviour (owner decision 10).
     "transitions to the completed state"). That records work as done with
     no confirmation that it happened, against §4.6.3's statement that task
     states are "entirely reliant on the system receiving input from
-    performers". Patched by `113-dispatch-without-wait.patch`, which makes
-    §4.6.3 name the system's own moves that §6.9.5 states: the
-    `wait = False` completion, underway on an automatic dispatch with
-    `wait = True`, and abandoned on a timeout.
+    performers", while the rest of the text gives the engine other moves
+    too. Patched by `113-dispatch-without-wait.patch`, which makes §4.6.3
+    name every move the text gives the execution engine or the system
+    itself, each with its section: `enable` (§6.2.3.2, §6.3.2, §7.1.2),
+    the `TASK_WAIT.next_state` move (§6.9.4.3), the `wait = False`
+    completion (§6.4.1, §6.9.5), underway on an automatic dispatch with
+    `wait = True` (§6.9.5), the timeout transition to the state the
+    timeout's handler names or else abandoned, the global timeout always
+    abandoning (§6.9.4.1, §6.9.5.1), a `REMINDER` or other `TIMER_WAIT`
+    handler's next state (§6.9.3.1, §6.9.4.2), the XOR cancellation
+    (§6.3.2), and a resume's cancellations and its `retry` and `redo`
+    (§7.2.4).
 16. **EL:** the operator tables (LANG EL §5.2, normative by §5.2.2) put
     `or` above `xor`, the relational operators on one level and `not` below
     them. The grammar the appendix includes puts `or` and `xor` on one level

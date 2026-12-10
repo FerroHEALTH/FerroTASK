@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use openehr_rm::v1_1::data_types::quantity::dv_ordinal::DvOrdinal;
 use openehr_rm::v1_1::data_types::quantity::dv_quantity::DvQuantity;
 use openehr_rm::v1_1::data_types::text::code_phrase::CodePhrase;
+use openehr_rm::v1_1::data_types::text::dv_coded_text::DvCodedText;
 
 use crate::gdl2::types::{Attribute, RmType, Ty};
 use crate::terminology::compile::CompiledBindings;
@@ -97,8 +98,10 @@ pub enum Constant {
     String(String),
     /// A date and time, as its ISO 8601 text.
     DateTime(String),
-    /// A code phrase; also the value of a coded text constant.
+    /// A code phrase.
     CodePhrase(CodePhrase),
+    /// A coded text, which compares by its defining code.
+    CodedText(DvCodedText),
     /// An ordinal.
     Ordinal(DvOrdinal),
     /// A quantity.

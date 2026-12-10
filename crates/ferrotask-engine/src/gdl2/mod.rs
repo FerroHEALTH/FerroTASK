@@ -9,5 +9,6 @@
 //! paths resolve to.
 
 pub mod compile;
+pub mod evaluate;
 pub mod program;
 pub mod types;

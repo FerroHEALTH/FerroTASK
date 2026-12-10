@@ -191,6 +191,8 @@ fn read_plan(
     plan
 }
 
+// NOTE: FerroTASK #45, patched GDL2 §5.2.2.4: a predicate takes an archetype path
+// operand and max/min of a path; an is_a on one is tested after the read.
 /// Returns the archetype path a predicate operand names: an element of the
 /// binding.
 // TODO(#321): read `VARIABLE.path` as an operand once openehr-cds carries it.

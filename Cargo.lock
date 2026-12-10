@@ -1748,6 +1748,7 @@ dependencies = [
  "hex",
  "hmac 0.13.0",
  "jiff 1.1.1",
+ "libm",
  "openehr-base",
  "openehr-cds",
  "openehr-its",
