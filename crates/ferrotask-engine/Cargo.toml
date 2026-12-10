@@ -6,9 +6,9 @@
 [package]
 name = "ferrotask-engine"
 version = "0.0.0"
-description = "The FerroTASK engine core: GDL2 evaluation and openEHR Task Planning execution with no I/O."
+description = "The FerroTASK engine core: openEHR Task Planning and decision support execution with no I/O."
 readme = false
-keywords = ["openehr", "gdl2", "task-planning", "cds"]
+keywords = ["openehr", "task-planning", "cds"]
 categories = ["science"]
 edition.workspace = true
 rust-version.workspace = true
@@ -24,7 +24,6 @@ hmac.workspace = true
 jiff = { workspace = true, features = ["serde"] }
 libm.workspace = true
 openehr-base.workspace = true
-openehr-cds.workspace = true
 openehr-its.workspace = true
 openehr-lang.workspace = true
 openehr-proc.workspace = true
@@ -44,7 +43,6 @@ thiserror.workspace = true
 ferrotask-testkit = { path = "../../tools/ferrotask-testkit" }
 jiff.workspace = true
 openehr-base.workspace = true
-openehr-cds.workspace = true
 openehr-rm.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt", "macros"] }

@@ -1,12 +1,9 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The clock sidecars: the instant and time zone a corpus case runs at.
+//! The fixed clock a test runs at, read from a clock sidecar.
 //!
-//! A corpus case is one test file of a vendored corpus, named by its file
-//! name without the `.test.yml` suffix. Its sidecar lives in this crate's
-//! conformance tree, never beside the vendored file, at
-//! `conformance/<corpus>/clock/<case>.toml`:
+//! A sidecar is TOML with exactly two keys:
 //!
 //! ```toml
 //! instant = "2019-11-28T00:00:00+01:00"
@@ -15,14 +12,12 @@
 //!
 //! `instant` is an RFC 3339 date-time and `zone` an IANA time zone name,
 //! read from the time zone database bundled with `jiff`, so no host setting
-//! reaches a case. A numeric offset in `instant` must be the zone's offset
-//! at that instant; `Z` states the instant alone. A case with no sidecar
+//! reaches a test. A numeric offset in `instant` must be the zone's offset
+//! at that instant; `Z` states the instant alone. A test with no sidecar
 //! runs at [`DEFAULT_INSTANT`] in [`DEFAULT_ZONE`], never at the wall clock.
 //!
 //! No specification governs the sidecar format: our own design
 //! (`docs/architecture.md` section 14).
-
-use std::path::{Path, PathBuf};
 
 use ferrotask_engine::clock::{Clock, FixedClock};
 use jiff::{
@@ -31,56 +26,16 @@ use jiff::{
     tz::TimeZone,
 };
 
-/// The instant a case with no sidecar runs at.
+/// The instant a test with no sidecar runs at.
 pub const DEFAULT_INSTANT: &str = "2020-01-01T00:00:00Z";
 
-/// The time zone a case with no sidecar runs in.
+/// The time zone a test with no sidecar runs in.
 pub const DEFAULT_ZONE: &str = "UTC";
 
-/// The conformance tree that holds the sidecars, relative to this crate's
-/// manifest.
-const CONFORMANCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/conformance");
-
-/// A vendored corpus whose cases carry sidecars.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum Corpus {
-    /// `openEHR/gdl-guideline-models`, its `guidelines/*.test.yml` files.
-    GdlGuidelineModels,
-    /// The `bjornna/gdl2` test resources.
-    Gdl2TestResources,
-}
-
-impl Corpus {
-    /// Returns the corpus folder name, the one `docs/specs/` uses.
-    #[must_use]
-    pub fn folder(self) -> &'static str {
-        match self {
-            Self::GdlGuidelineModels => "gdl-guideline-models",
-            Self::Gdl2TestResources => "gdl2-test-resources",
-        }
-    }
-
-    /// Returns the folder that holds this corpus's sidecars.
-    #[must_use]
-    pub fn sidecar_folder(self) -> PathBuf {
-        Path::new(CONFORMANCE).join(self.folder()).join("clock")
-    }
-}
-
-/// A sidecar could not be read or does not name one instant.
+/// A sidecar does not name one instant.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum ClockError {
-    /// The sidecar exists but could not be read.
-    #[error("cannot read the clock sidecar at {}", path.display())]
-    Read {
-        /// The sidecar's path.
-        path: PathBuf,
-        /// The underlying I/O error.
-        #[source]
-        source: std::io::Error,
-    },
     /// The sidecar is not TOML with exactly the keys `instant` and `zone`.
     #[error("the clock sidecar is not TOML with exactly the keys instant and zone")]
     Shape(#[source] toml::de::Error),
@@ -120,29 +75,13 @@ struct Sidecar {
     zone: String,
 }
 
-/// The fixed clock a corpus case runs at.
+/// The fixed clock a test runs at.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CaseClock {
     now: ZonedDateTime,
 }
 
 impl CaseClock {
-    /// Returns the clock of `case` in `corpus`: its sidecar's instant and
-    /// zone, or the default when it has no sidecar.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ClockError`] when a sidecar exists and cannot be read or
-    /// does not name one instant.
-    pub fn for_case(corpus: Corpus, case: &str) -> Result<Self, ClockError> {
-        let path = corpus.sidecar_folder().join(format!("{case}.toml"));
-        match std::fs::read_to_string(&path) {
-            Ok(text) => Self::from_sidecar(&text),
-            Err(source) if source.kind() == std::io::ErrorKind::NotFound => Ok(Self::fallback()),
-            Err(source) => Err(ClockError::Read { path, source }),
-        }
-    }
-
     /// Reads a clock from the text of a sidecar file.
     ///
     /// # Errors
@@ -156,7 +95,7 @@ impl CaseClock {
         resolve(&sidecar.instant, &sidecar.zone).map(|now| Self { now })
     }
 
-    /// Returns the clock of a case with no sidecar: [`DEFAULT_INSTANT`] in
+    /// Returns the clock of a test with no sidecar: [`DEFAULT_INSTANT`] in
     /// [`DEFAULT_ZONE`].
     ///
     /// # Panics
@@ -257,7 +196,7 @@ mod tests {
         assert_eq!(
             format!("2020-01-01T00:00:00+00:00[{DEFAULT_ZONE}]"),
             clock.instant().to_string(),
-            "a case with no sidecar runs at {DEFAULT_INSTANT}"
+            "a test with no sidecar runs at {DEFAULT_INSTANT}"
         );
     }
 

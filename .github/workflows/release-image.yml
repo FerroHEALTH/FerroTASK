@@ -143,7 +143,7 @@ jobs:
           # docker/Dockerfile carries, so the two never disagree.
           labels: |
             org.opencontainers.image.title=FerroTASK
-            org.opencontainers.image.description=The FerroTASK server for openEHR Task Planning and GDL2
+            org.opencontainers.image.description=The FerroTASK task planning and decision support server for openEHR
             org.opencontainers.image.url=https://ferrotask.eu
             org.opencontainers.image.source=https://github.com/FerroHEALTH/FerroTASK
             org.opencontainers.image.vendor=Cadasto B.V.
@@ -153,7 +153,7 @@ jobs:
           # package description from the index annotation. Hence the repeat.
           annotations: |
             org.opencontainers.image.title=FerroTASK
-            org.opencontainers.image.description=The FerroTASK server for openEHR Task Planning and GDL2
+            org.opencontainers.image.description=The FerroTASK task planning and decision support server for openEHR
             org.opencontainers.image.url=https://ferrotask.eu
             org.opencontainers.image.source=https://github.com/FerroHEALTH/FerroTASK
             org.opencontainers.image.vendor=Cadasto B.V.

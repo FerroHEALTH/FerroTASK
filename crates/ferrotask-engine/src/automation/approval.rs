@@ -16,11 +16,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+use crate::artefact::ProgramKey;
 use crate::automation::class::{A2bAction, ActionClass};
 use crate::automation::load::{
     ArtefactDecl, Dispatch, LoadRefused, LoadReport, Operation, PlanTasks, Systems, classify,
 };
-use crate::gdl2::program::ProgramKey;
 
 /// An operation by its system and call name.
 pub type OperationName = (String, String);

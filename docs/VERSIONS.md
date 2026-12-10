@@ -103,14 +103,8 @@ correction is a patch under `docs/specs/<corpus>/patches/`, never an edit
 
 | Item | Pin | Tree sha256 | Provenance |
 |---|---|---|---|
-| openEHR PROC | `openEHR/specifications-PROC` tag `Release-1.7.0` at `4b367a8f305169b4477beb2d037c6b63c75f19ab`; RETIRED, development PAUSED | `20382b9e2636e55495e308c169079234cbca6e63d2502059d7af8dceb68306d3` | `docs/specs/proc/PROVENANCE.md` |
-| openEHR CDS | `openEHR/specifications-CDS` tag `Release-2.0.1` at `99f5bb102e31d5ec76f041c9cac7930e21232d84`; GDL2 STABLE | `920d8d1c690822277b3ed12f618385e565b4374ca0a1a038ebb4cc7a0f20ffaa` | `docs/specs/cds/PROVENANCE.md` |
 | openEHR LANG (EL) | `openEHR/specifications-LANG` at `46406fe57c606aba7c0c7a9fd60a31bc7749c175`; EL DEVELOPMENT | `d401a988d5d61c08983d3e4e3126b6832ddfd62110a803156adf9fe546a26057` | `docs/specs/lang/PROVENANCE.md` |
 | openEHR ITS-REST | `openEHR/specifications-ITS-REST` tag `Release-1.1.0` at `24058992d5fa96e8dfbd855d9c133f328387fc09`; EHR, Query, Definition, System STABLE | `47c0ec92d9a6537876bd999f42448336e86b8b5e2f3e1d63a01f2016a1563a69` | `docs/specs/its-rest/PROVENANCE.md` |
-| openEHR gdl-guideline-models | `openEHR/gdl-guideline-models` at `f11cfd534d6fb4bd5def85b0c96d6ed17a5defe0`; Apache-2.0, not for clinical use | `4bf6a1e786c0f33cb004249234388c465ba105e556430d4129a084393525ff17` | `docs/specs/gdl-guideline-models/PROVENANCE.md` |
-| bjornna/gdl2 test resources | `bjornna/gdl2` at `139ce841b15cd9547737dc203ded3d2cf50cea2f`; Apache-2.0, not for clinical use | `d1063cb6e1ee45a19d5e90753d0ce0316511baebb47407bf0ce32096116f5ef4` | `docs/specs/gdl2-test-resources/PROVENANCE.md` |
-| openEHR TP-examples | `openEHR/TP-examples` at `74a458e8573ced3301a02a7a9e939697994ddd9b`; CC BY-SA 3.0, not for clinical use | `25fb890b865b1ea9f6cbff204fbac4d9ce4edb6b0f9202c90b9f3fcce11fcfa5` | `docs/specs/tp-examples/PROVENANCE.md` |
-| openEHR adl-archetypes | `openEHR/adl-archetypes` at `093c77ea003742b9540e3dd377d615e2b26f2996`; the 25 Task Planning artefacts, each CC BY 4.0, not for clinical use | `5fee9c71105599f4a4d1c26e15dafd6c44d92dcde9cddcdf575e0c6ba0574a65` | `docs/specs/adl-archetypes/PROVENANCE.md` |
 
 ## Specifications without a vendored tree
 
@@ -122,8 +116,8 @@ value of a Pin cell against each file the row's "Repeated in" cell names.
 | Item | Pin | Ground | Repeated in |
 |---|---|---|---|
 | EL grammar | `openEHR/openEHR-antlr4` `reader_common/src/main/antlr/{ElParser,ElLexer}.g4` at `767ce2137eef5fbf4e74251280244a831c2c874c`, the commit `openehr-lang` `0.10.0` parses | the grammar EL Appendix A includes; `openehr-lang` vendors and parses it, and FerroTASK keeps no second copy (`scripts/checks/versions.sh` refuses any tracked `*.g4`) | `docs/architecture.md` |
-| openEHR BASE | `Release-1.2.0`, `openEHR/specifications-BASE` at `fba868df1fad9fe15ae0483f3e3ac1c3fa94d735`; STABLE | the foundation types TP and GDL2 use, read through `openehr-base` | `docs/architecture.md` |
-| openEHR RM | `1.1.0`, the `v1_1` module of `openehr-rm` | the RM TP's examples and GDL2's bindings name | `docs/architecture.md` |
+| openEHR BASE | `Release-1.2.0`, `openEHR/specifications-BASE` at `fba868df1fad9fe15ae0483f3e3ac1c3fa94d735`; STABLE | the foundation types the engine uses, read through `openehr-base` | `docs/architecture.md` |
+| openEHR RM | `1.1.0`, the `v1_1` module of `openehr-rm` | the RM the engine's values and bindings name | `docs/architecture.md` |
 | openEHR AQL | `Release-1.1.0`, `openEHR/specifications-QUERY` at `b03c48000d17eeae1e4f8868bfba3dfb59df8b3f`; STABLE | the query language of input bindings and stored queries, read through `openehr-query` | `docs/architecture.md` |
 | HL7 CDS Hooks | `2.0.1` (STU 2 Release 2), <https://cds-hooks.hl7.org/2.0.1/> | the decision-time integration an EPD speaks | `docs/architecture.md` |
 | HL7 FHIR terminology | `R4`, the terminology module | the version every terminology query of section 5.4 speaks, through `ferrobridge-term` | `docs/architecture.md` |
@@ -151,7 +145,6 @@ crate of this table with another version. `ferrohealth-ui` and `ferrohealth-open
 | `openehr-term` | `0.10.0` | FerroEHR |
 | `openehr-lang` | `0.10.0` | FerroEHR |
 | `openehr-proc` | `0.10.0` | FerroEHR |
-| `openehr-cds` | `0.10.0` | FerroEHR |
 | `ferrohealth-config` | `0.5.3` | FerroSYS |
 | `ferrohealth-secret` | `0.2.2` | FerroSYS |
 | `ferrohealth-telemetry` | `0.6.4` | FerroSYS |

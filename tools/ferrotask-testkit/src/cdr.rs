@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The fixture CDR adapter: the engine's CDR port answered from files, so
-//! the GDL2 and TP corpora run with no server (`docs/architecture.md`
+//! the engine's suites run with no server (`docs/architecture.md`
 //! section 9.1).
 //!
 //! A fixture directory holds `cdr.toml`, which names each subject's EHR and

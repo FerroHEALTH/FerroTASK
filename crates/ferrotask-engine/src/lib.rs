@@ -5,16 +5,15 @@
 //!
 //! The core does no I/O and reads no clock of its own: every source of time
 //! and data is a port the caller injects. [`clock`] is the clock port and
-//! [`terminology`] the terminology port with the rules that turn a GDL2
-//! `is_a` into a terminology call. [`condition`] compiles and evaluates
+//! [`terminology`] the terminology port with the rules that turn a
+//! subsumption test into a terminology call. [`condition`] compiles and evaluates
 //! Task Planning conditions through `openehr-lang`'s EL. [`decision`] is the decision record an
 //! evaluation returns, with its keyed input digests, and [`quantity`]
-//! compares two quantities, across units by UCUM. [`gdl2`] compiles a GDL2
-//! guideline once at load into an immutable program, evaluates it, and runs
-//! guideline sets. [`system_call`] holds the signature a Task Planning
+//! compares two quantities, across units by UCUM. [`artefact`] is the key
+//! an approval and a grant cover. [`system_call`] holds the signature a Task Planning
 //! `SYSTEM_CALL` takes from the system it names, and refuses a call that
-//! disagrees with it. [`automation`] is the automation policy both the GDL2
-//! and the Task Planning paths call, [`cdr`] is the CDR port every read
+//! disagrees with it. [`automation`] is the automation policy every
+//! artefact path calls, [`cdr`] is the CDR port every read
 //! and commit goes through, and [`halt`] the halt switches every evaluation
 //! is refused under.
 //!
@@ -22,12 +21,12 @@
 //! executor and the transition table; each joins with the issue that builds
 //! it. It depends on no async runtime, database client or HTTP crate.
 
+pub mod artefact;
 pub mod automation;
 pub mod cdr;
 pub mod clock;
 pub mod condition;
 pub mod decision;
-pub mod gdl2;
 pub mod halt;
 pub mod quantity;
 pub mod system_call;

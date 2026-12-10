@@ -52,7 +52,7 @@ CMD ["serve"]
 # and created labels at build time and mirrors every label as an index
 # annotation, which is what GHCR reads for the package page.
 LABEL org.opencontainers.image.title="FerroTASK" \
-      org.opencontainers.image.description="The FerroTASK server for openEHR Task Planning and GDL2" \
+      org.opencontainers.image.description="The FerroTASK task planning and decision support server for openEHR" \
       org.opencontainers.image.url="https://ferrotask.eu" \
       org.opencontainers.image.source="https://github.com/FerroHEALTH/FerroTASK" \
       org.opencontainers.image.vendor="Cadasto B.V." \

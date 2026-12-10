@@ -6,7 +6,7 @@
 //! HTTP crate, TP conditions compile and evaluate through `openehr-lang`
 //! with the grammar's operator precedence,
 //! the decision record keeps keyed digests and ids, the
-//! corpus's quantity comparisons convert by UCUM, and the terminology port's
+//! quantity comparisons convert by UCUM, and the terminology port's
 //! rules for `is_a` hold, answered by the testkit's fixture adapter, and
 //! a Task Planning system call agrees with the signature its system
 //! publishes.
@@ -22,8 +22,6 @@ mod boundary;
 mod condition;
 #[cfg(test)]
 mod decision;
-#[cfg(test)]
-mod gdl2;
 #[cfg(test)]
 mod precedence;
 #[cfg(test)]
