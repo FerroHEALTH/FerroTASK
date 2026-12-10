@@ -3282,9 +3282,9 @@ checksum = "c08d65885ee38876c4f86fa503fb49d7b507c2b62552df7c70b2fce627e06381"
 
 [[package]]
 name = "openehr-am"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "59c6ee76a16532314e4aceb43f241fb984b6b3c9ee880831c0222fbb758ae2af"
+checksum = "6748899715c7926b5384ec1766c98e20950afc20625afea2c2eac64c0f687be0"
 dependencies = [
  "indexmap 2.14.2",
  "openehr-base",
@@ -3295,9 +3295,9 @@ dependencies = [
 
 [[package]]
 name = "openehr-base"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a39697bc9197e416fb24d94e1a2ebb6e2a828163a0413c8849a548bf670df871"
+checksum = "bc34a820954bc02cd5f26c0abf2a59afbceac5f0f25139967d519b97d2ef1afe"
 dependencies = [
  "serde",
  "serde_json",
@@ -3307,9 +3307,9 @@ dependencies = [
 
 [[package]]
 name = "openehr-cds"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c79fca9ba2410322fdd83dbfa809e6f854e74a802cbca43745269e65649393ee"
+checksum = "42637e596af2a22d5e49ecae7fbaaa90b16bce4fe13a19cc9997ad67b9416a55"
 dependencies = [
  "openehr-base",
  "openehr-rm",
@@ -3318,9 +3318,9 @@ dependencies = [
 
 [[package]]
 name = "openehr-its"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3ab1c686fe497727c4d14acbd99affda996a47d12c4d7904debbeab8ce417b8e"
+checksum = "57eff6a29ca7ed8171f6308a0094f1ef0c04b7fd7769608bb0b5a50fc5a97e88"
 dependencies = [
  "indexmap 2.14.2",
  "openehr-am",
@@ -3339,9 +3339,9 @@ dependencies = [
 
 [[package]]
 name = "openehr-lang"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c47c29ba5b8f5286bfc42f6be722fdc305e90cc6b4b4a3907767e010d850fe13"
+checksum = "6aec7bf86e2519ed1256d252f4600cc2a22d0ad1f4928506f22f1778ece49aa1"
 dependencies = [
  "chumsky",
  "indexmap 2.14.2",
@@ -3356,9 +3356,9 @@ dependencies = [
 
 [[package]]
 name = "openehr-rm"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7acba4a7d2d9cbd6aa32f6a5767188d8e92c41e1bff5b5eb214b369a7e0424e5"
+checksum = "daffc8ebd1ce58a67e4a81a845ccbeb3479a34374022bd986cd62dabc01e5b59"
 dependencies = [
  "openehr-base",
  "openehr-term",
@@ -3373,9 +3373,9 @@ dependencies = [
 
 [[package]]
 name = "openehr-term"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7b3500e6a88a248e59ae264b98f995bc2df07ed3566235225c9efae521620969"
+checksum = "3e44fad38ba5e6a2419e80d3d60fcb7ff9f78543d034624fa4d0980156779d7e"
 dependencies = [
  "openehr-base",
  "roxmltree",
