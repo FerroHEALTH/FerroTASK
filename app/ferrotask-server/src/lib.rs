@@ -9,9 +9,10 @@
 //! installs the console, the export and the panic hook, and [`mod@serve`] serves
 //! the health routes until the process is asked to stop. `migrate` applies
 //! the store's migrations under the schema owner's credential and publishes
-//! its settings rows to the sink, [`journal`] is each process's journal
-//! lane, [`artefact`] checks an artefact file with no CDR, and [`cdr`] reads
-//! where the CDR is from the runtime settings. `main.rs` only hands in the
+//! its settings rows to the sink, `retention run` purges the history under
+//! the retention role's, [`journal`] is each process's journal lane,
+//! [`artefact`] checks an artefact file with no CDR, and [`cdr`] reads where
+//! the CDR is from the runtime settings. `main.rs` only hands in the
 //! arguments and returns the exit code. No specification governs the run
 //! path: our own design, the family's shape.
 
@@ -21,6 +22,7 @@ pub mod cli;
 pub mod config;
 pub mod indicator;
 pub mod journal;
+pub mod retention;
 pub mod serve;
 pub mod settings;
 pub mod terminology;
@@ -41,7 +43,9 @@ use ferrohealth_telemetry::section::TelemetrySection;
 use ferrohealth_telemetry::telemetry::Service;
 
 use crate::artefact::{CheckTerminology, Report, Templates};
-use crate::cli::{ArtefactCommand, CheckArgs, Cli, Command, JournalCommand, KeysCommand};
+use crate::cli::{
+    ArtefactCommand, CheckArgs, Cli, Command, JournalCommand, KeysCommand, RetentionCommand,
+};
 use crate::config::error::Error;
 use crate::config::{Config, Settings};
 
@@ -103,6 +107,7 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
         Command::Common(common) => common.refused(error),
         Command::Migrate
         | Command::Journal { .. }
+        | Command::Retention { .. }
         | Command::Keys { .. }
         | Command::Artefact { .. } => Failure::refused_configuration(error),
     })?;
@@ -111,11 +116,14 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
             command: ConfigCommand::Check,
         }) => config_check(&loaded, &settings),
         Command::Common(Common::Healthcheck) => Ok(healthcheck(&settings.server).await),
-        Command::Common(Common::Serve) => serve(settings).await,
+        Command::Common(Common::Serve) => Box::pin(serve(settings)).await,
         Command::Migrate => migrate(settings).await,
         Command::Journal {
             command: JournalCommand::ResolveFork,
         } => resolve_fork(settings).await,
+        Command::Retention {
+            command: RetentionCommand::Run,
+        } => retention_run(settings).await,
         Command::Keys { .. } => journal_key(),
         Command::Artefact {
             command: ArtefactCommand::Check(args),
@@ -416,5 +424,32 @@ async fn resolve_fork(settings: Settings) -> Result<ExitCode, Failure> {
             row.seq, row.role, row.kind
         );
     }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Runs `retention run`: the history rows past the periods of the
+/// `retention` runtime setting purged under the retention role's
+/// credential, as the store's row-level policy admits them.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job reports its one answer on standard output"
+)]
+async fn retention_run(settings: Settings) -> Result<ExitCode, Failure> {
+    let options = settings.store.retention.ok_or_else(|| {
+        Failure::refused_configuration(Error::Missing {
+            key: String::from("store.retention_url"),
+        })
+    })?;
+    let store = ferrotask_store::store::Store::connect(&options, 1)
+        .await
+        .map_err(|error| Failure::from(error).with_context("the store does not answer"))?;
+    let report = retention::run(&store).await;
+    store.close().await;
+    let report =
+        report.map_err(|error| Failure::from(error).with_context("the retention run failed"))?;
+    println!(
+        "ferrotask: {} history rows past retention are deleted",
+        report.deleted
+    );
     Ok(ExitCode::SUCCESS)
 }

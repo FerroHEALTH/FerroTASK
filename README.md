@@ -81,13 +81,14 @@ the database that holds the published heads and the journal (a directory
 on an append-only file system, or an S3 bucket with object lock in
 compliance mode), the signed control-plane journal published to that sink
 with its safe mode, fork resolution and replay, its task transitions in one
-transaction and its hash-chained history, and the `ferrotask` binary's
-shape (`serve` with its health routes and journal publisher, `config
-check`, `healthcheck`, `migrate` and `journal resolve-fork`), the engine's
-clock port and the terminology port that answers
-a GDL2 `is_a` through a FHIR terminology server, the GDL2 reader in
-`ferrotask-gdl2`, which reads and writes the published GDL2 JSON form onto
-`openehr-cds`'s model with its own expression grammar, the GDL2 compiler that
+transaction, its hash-chained history and its retention by the runtime
+`retention` setting, and the `ferrotask` binary's shape (`serve` with its
+health routes and journal publisher, `config check`, `healthcheck`,
+`migrate`, `retention run` and `journal resolve-fork`), the engine's clock
+port and the terminology port that answers a GDL2 `is_a` through a FHIR
+terminology server, the GDL2 reader in `ferrotask-gdl2`, which reads and
+writes the published GDL2 JSON form onto `openehr-cds`'s model with its own
+expression grammar, the GDL2 compiler that
 turns a guideline into an immutable program keyed by its hash and the hash
 of every OPT its bindings resolve against, the GDL2 evaluator that runs one
 program for one subject at one instant and returns its decision record, the

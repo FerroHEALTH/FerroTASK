@@ -144,7 +144,6 @@ async fn restart_once(
             materialised: &materialised,
             at: "2026-12-10T10:00:00Z",
             data_category: "default",
-            retain_until_micros: 1_900_000_000_000_000,
         },
     )
     .await?;
@@ -353,7 +352,6 @@ async fn a_restart_onto_a_retired_version_is_refused() {
             materialised: &materialised,
             at: "2026-12-10T10:00:00Z",
             data_category: "default",
-            retain_until_micros: 1_900_000_000_000_000,
         },
     )
     .await;

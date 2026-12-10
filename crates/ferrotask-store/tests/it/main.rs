@@ -24,6 +24,8 @@ mod journal_sink;
 #[cfg(test)]
 mod migrate;
 #[cfg(test)]
+mod retention;
+#[cfg(test)]
 mod roles;
 #[cfg(test)]
 mod sink;

@@ -7,7 +7,9 @@
 
 use ferrotask_store::store::Store;
 
-use crate::support::{admitted, constraint, login_as, migrated, run, signed, sqlstate};
+use crate::support::{
+    admitted, approve_retention, constraint, login_as, migrated, run, signed, sqlstate,
+};
 
 /// The SQLSTATE PostgreSQL answers a missing privilege or a row-level
 /// policy's refused insert with.
@@ -15,19 +17,19 @@ const INSUFFICIENT_PRIVILEGE: &str = "42501";
 
 const INSTANCE: &str = "00000000-0000-4000-8000-000000000001";
 
-/// Appends `count` rows to the chain of [`INSTANCE`], each past its
-/// retention when `expired`, as `store`.
+/// Appends `count` rows to the chain of [`INSTANCE`], each recorded four
+/// years ago when `expired`, past the three-year default, as `store`.
 async fn append(store: &Store, from: i64, count: i64, expired: bool) {
     for seq in from..from + count {
-        let retain = if expired { "-1 day" } else { "1 year" };
+        let age = if expired { "4 years" } else { "0 days" };
         let prev = if seq == 0 {
             "NULL".to_owned()
         } else {
             format!("decode(repeat('{:02x}', 32), 'hex')", seq - 1)
         };
         let statement = format!(
-            "INSERT INTO history (instance_id, seq, event_kind, retain_until, artefact_kind, data_category, body, prev_hash, chain_hash, hash_algorithm) \
-             VALUES ('{INSTANCE}', {seq}, 'transition', clock_timestamp() + interval '{retain}', \
+            "INSERT INTO history (instance_id, seq, event_kind, recorded_at, artefact_kind, data_category, body, prev_hash, chain_hash, hash_algorithm) \
+             VALUES ('{INSTANCE}', {seq}, 'transition', clock_timestamp() - interval '{age}', \
              'tp', 'default', '\\x00', {prev}, decode(repeat('{seq:02x}', 32), 'hex'), 'sha-256')"
         );
         run(store, statement).await.unwrap();
@@ -110,6 +112,7 @@ async fn the_retention_role_deletes_only_an_anchored_expired_oldest_segment() {
     let application = login_as(&postgres, &owner, "ferrotask_application").await;
     let signer = login_as(&postgres, &owner, "ferrotask_signer").await;
     let retention = login_as(&postgres, &owner, "ferrotask_retention").await;
+    approve_retention(&owner, r#"{"default_days":1095}"#).await;
     append(&application, 0, 4, true).await;
     append(&application, 4, 2, false).await;
 
@@ -152,9 +155,9 @@ async fn the_retention_role_deletes_only_an_anchored_expired_oldest_segment() {
 
     // The signer and the retention role write nothing else.
     refused(&signer, "DELETE FROM history").await;
-    refused(&signer, "INSERT INTO history (instance_id, seq, event_kind, retain_until, body, chain_hash, hash_algorithm) VALUES ('00000000-0000-4000-8000-000000000002', 0, 'x', now(), '\\x00', decode(repeat('00', 32), 'hex'), 'sha-256')").await;
+    refused(&signer, "INSERT INTO history (instance_id, seq, event_kind, artefact_kind, data_category, body, chain_hash, hash_algorithm) VALUES ('00000000-0000-4000-8000-000000000002', 0, 'x', 'tp', 'default', '\\x00', decode(repeat('00', 32), 'hex'), 'sha-256')").await;
     refused(&signer, "SELECT * FROM subject_key").await;
-    refused(&retention, "INSERT INTO history (instance_id, seq, event_kind, retain_until, body, chain_hash, hash_algorithm) VALUES ('00000000-0000-4000-8000-000000000002', 0, 'x', now(), '\\x00', decode(repeat('00', 32), 'hex'), 'sha-256')").await;
+    refused(&retention, "INSERT INTO history (instance_id, seq, event_kind, artefact_kind, data_category, body, chain_hash, hash_algorithm) VALUES ('00000000-0000-4000-8000-000000000002', 0, 'x', 'tp', 'default', '\\x00', decode(repeat('00', 32), 'hex'), 'sha-256')").await;
     refused(&retention, "DELETE FROM history_anchor").await;
 }
 
@@ -458,10 +461,8 @@ fn setting(seq: i64, state: &str) -> String {
 }
 
 #[tokio::test]
-async fn the_settings_rows_are_appended_by_the_application_and_read_by_retention_and_privacy() {
-    if !admitted(
-        "the_settings_rows_are_appended_by_the_application_and_read_by_retention_and_privacy",
-    ) {
+async fn the_settings_rows_are_appended_by_the_application_and_read_by_the_other_roles() {
+    if !admitted("the_settings_rows_are_appended_by_the_application_and_read_by_the_other_roles") {
         return;
     }
     let (postgres, owner) = migrated().await;
@@ -474,6 +475,8 @@ async fn the_settings_rows_are_appended_by_the_application_and_read_by_retention
     run(&application, "SELECT * FROM setting").await.unwrap();
     run(&retention, "SELECT * FROM setting").await.unwrap();
     run(&privacy, "SELECT * FROM setting").await.unwrap();
+    // The signer reads the periods its anchor policy tests (section 8.5).
+    run(&signer, "SELECT * FROM setting").await.unwrap();
     refused(
         &application,
         "UPDATE setting SET value = '{\"x\":1}'::jsonb",

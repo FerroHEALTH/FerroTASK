@@ -23,8 +23,12 @@ use crate::chain::{self, ChainError, HASH_LEN, HashAlgorithm, Link, Start, Store
 /// the second is a hash of the instance id.
 pub const APPEND_LOCK: i32 = 0x4654_4849;
 
-/// The kind of artefact an event belongs to (section 8.1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The kind of artefact an event belongs to (section 8.1), as the history
+/// and the `retention` setting name it.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Deserialize, serde::Serialize,
+)]
+#[serde(rename_all = "lowercase")]
 pub enum ArtefactKind {
     /// A GDL2 guideline.
     Gdl2,
@@ -56,6 +60,9 @@ pub enum Event {
 pub const TASK_EVENT: &str = "task_event";
 /// The event kind of a plan event's row.
 pub const TASK_PLAN_EVENT: &str = "task_plan_event";
+/// The event kind of a decision record's row (section 8.4), the one kind of
+/// the `decision_record` table group.
+pub const DECISION_RECORD: &str = "decision_record";
 
 impl Event {
     /// Returns the row's event kind.
@@ -138,8 +145,6 @@ pub struct Record {
     pub artefact_kind: ArtefactKind,
     /// The data category its retention follows.
     pub data_category: String,
-    /// The instant its retention ends, in microseconds since the Unix epoch.
-    pub retain_until_micros: i64,
     /// The body.
     pub body: Body,
 }
@@ -237,17 +242,15 @@ pub async fn append(
     };
     let chain_hash = chain::hash(&link)?;
     sqlx::query(
-        "INSERT INTO history (instance_id, seq, event_kind, recorded_at, retain_until, \
-         artefact_kind, data_category, key_id, seal_algorithm, body, prev_hash, chain_hash, \
-         hash_algorithm) \
+        "INSERT INTO history (instance_id, seq, event_kind, recorded_at, artefact_kind, \
+         data_category, key_id, seal_algorithm, body, prev_hash, chain_hash, hash_algorithm) \
          VALUES ($1, $2, $3, 'epoch'::timestamptz + $4 * interval '1 microsecond', \
-         'epoch'::timestamptz + $5 * interval '1 microsecond', $6, $7, $8, $9, $10, $11, $12, $13)",
+         $5, $6, $7, $8, $9, $10, $11, $12)",
     )
     .bind(instance_id)
     .bind(seq)
     .bind(&record.event_kind)
     .bind(recorded_at_micros)
-    .bind(record.retain_until_micros)
     .bind(record.artefact_kind.name())
     .bind(&record.data_category)
     .bind(key_id)

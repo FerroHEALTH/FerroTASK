@@ -123,7 +123,10 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `healthcheck` subcommands. `migrate` applies the store's migrations under
   the schema owner's credential (`store.owner_url_file`); `serve` connects
   as the application role only and reports the store not ready until every
-  migration of its build is applied. The bootstrap file holds only what a
+  migration of its build is applied. `retention run` connects as the
+  retention role (`store.retention_url_file`), reads the `retention`
+  setting at each run and purges the anchored history past it
+  (`retention`). The bootstrap file holds only what a
   process needs before it reaches its store (section 25.11): `[keys]` (the
   digest keys and `current_digest`, the application journal key
   `journal_file`, which `ferrotask keys journal-key` makes) and `[auth]
@@ -189,7 +192,9 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   under the instance's append lock and verifies a chain from its origin or
   its newest anchor, the TP event records as canonical JSON through
   `openehr-proc`; `transition` applies a task transition, its version
-  compare and its history record in one transaction. `journal` writes a control-plane
+  compare and its history record in one transaction; `retention` purges the
+  history rows `history_expired` finds past the `retention` setting.
+  `journal` writes a control-plane
   change's signed outbox entry and moves `journal_head` in the change's own
   transaction under the sequence lock, holding each entry type to its
   role's key and refusing all but a halt while the sink cannot be written;

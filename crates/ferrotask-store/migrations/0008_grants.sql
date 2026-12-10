@@ -36,6 +36,8 @@ GRANT SELECT (version, checksum, success) ON _sqlx_migrations TO ferrotask_appli
 -- entries. It reads the control-plane tables the state checkpoint restates
 -- and writes none of them, and sets the superseded mark of a fork.
 GRANT SELECT ON history TO ferrotask_signer;
+-- The signer reads the retention periods its anchor policy tests.
+GRANT SELECT ON setting TO ferrotask_signer;
 GRANT SELECT, INSERT ON history_anchor, head_checkpoint, restore_epoch, safe_mode, journal_outbox
   TO ferrotask_signer;
 GRANT SELECT, UPDATE ON journal_head TO ferrotask_signer;
