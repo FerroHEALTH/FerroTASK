@@ -7,12 +7,14 @@
 //! [`cli`] parses the command line, [`config`] reads the file and the
 //! environment into one [`config::Settings`], `ferrohealth-telemetry`
 //! installs the console, the export and the panic hook, and [`mod@serve`] serves
-//! the health routes until the process is asked to stop. [`cdr`] reads
-//! where the CDR is from the runtime settings. `migrate` applies
-//! the store's migrations under the schema owner's credential. `main.rs`
-//! only hands in the arguments and returns the exit code. No specification
-//! governs the run path: our own design, the family's shape.
+//! the health routes until the process is asked to stop. `migrate` applies
+//! the store's migrations under the schema owner's credential, [`artefact`]
+//! checks an artefact file with no CDR, and [`cdr`] reads where the CDR is
+//! from the runtime settings. `main.rs` only hands in the arguments and
+//! returns the exit code. No specification governs the run path: our own
+//! design, the family's shape.
 
+pub mod artefact;
 pub mod cdr;
 pub mod cli;
 pub mod config;
@@ -36,7 +38,8 @@ use ferrohealth_server::tls::{HealthcheckTls, TlsKeys};
 use ferrohealth_telemetry::section::TelemetrySection;
 use ferrohealth_telemetry::telemetry::Service;
 
-use crate::cli::{Cli, Command, KeysCommand};
+use crate::artefact::{CheckTerminology, Report, Templates};
+use crate::cli::{ArtefactCommand, CheckArgs, Cli, Command, KeysCommand};
 use crate::config::error::Error;
 use crate::config::{Config, Settings};
 
@@ -81,6 +84,13 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
     {
         return journal_key();
     }
+    if let Command::Artefact {
+        command: ArtefactCommand::Check(args),
+    } = cli.command
+    {
+        let loaded = Config::load(&cli.config).map_err(Failure::refused_configuration)?;
+        return artefact_check(&loaded, args).await;
+    }
     let loaded = Config::load(&cli.config).and_then(|loaded| {
         loaded
             .settings()
@@ -89,7 +99,9 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
     });
     let (loaded, settings) = loaded.map_err(|error| match &cli.command {
         Command::Common(common) => common.refused(error),
-        Command::Migrate | Command::Keys { .. } => Failure::refused_configuration(error),
+        Command::Migrate | Command::Keys { .. } | Command::Artefact { .. } => {
+            Failure::refused_configuration(error)
+        }
     })?;
     match cli.command {
         Command::Common(Common::Config {
@@ -99,7 +111,94 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
         Command::Common(Common::Serve) => serve(settings).await,
         Command::Migrate => migrate(settings).await,
         Command::Keys { .. } => journal_key(),
+        Command::Artefact {
+            command: ArtefactCommand::Check(args),
+        } => artefact_check(&loaded, args).await,
     }
+}
+
+/// Reads the file `path` names, as the context of a failure that names it.
+fn read(path: &std::path::Path) -> Result<String, Failure> {
+    std::fs::read_to_string(path).map_err(|error| {
+        Failure::from(error).with_context(format!("{} does not read", path.display()))
+    })
+}
+
+/// Runs `artefact check`: the artefact read, validated and compiled against
+/// the OPT files it is given, under the settings document it is given or
+/// the settings of the store the configuration names, and its load report
+/// printed; exit 1 when the artefact or the settings document is refused.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job's load report goes to standard output"
+)]
+async fn artefact_check(loaded: &Loaded<Config>, args: CheckArgs) -> Result<ExitCode, Failure> {
+    let name = args.artefact.display().to_string();
+    let text = read(&args.artefact)?;
+    let mut files = Vec::with_capacity(args.templates.len());
+    for path in &args.templates {
+        files.push((path.display().to_string(), read(path)?));
+    }
+    let templates = Templates::new(files).map_err(|error| {
+        Failure::from(error).with_context("the OPT files do not serve the check")
+    })?;
+    let groups = match &args.settings {
+        Some(path) => {
+            let claim = loaded.settings().auth.administrator_claim.as_deref();
+            let context = settings::validate::Context {
+                administrator_claim: claim.map_or("", |claim| claim),
+                cdr_binds_system_caller: false,
+            };
+            match settings::document::read(&read(path)?, &context) {
+                Ok(snapshot) => snapshot.groups().clone(),
+                Err(error) => {
+                    println!("ferrotask: {}: refused: {error}", path.display());
+                    if let settings::document::DocumentError::Invalid(groups) = &error {
+                        for invalid in groups {
+                            for field in &invalid.errors {
+                                println!(
+                                    "{}.{}: must be {}",
+                                    invalid.group, field.path, field.rule
+                                );
+                            }
+                        }
+                    }
+                    return Ok(ExitCode::FAILURE);
+                }
+            }
+        }
+        None => stored_settings(loaded).await?,
+    };
+    let port = CheckTerminology::of(&groups.terminology).map_err(Failure::from)?;
+    let report: Report =
+        artefact::check(args.kind, &text, &templates, &groups.terminology, &port).await;
+    print!("ferrotask: {name}: {report}");
+    Ok(if report.loads() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+
+/// The current settings of the store the configuration names, read as the
+/// application role.
+async fn stored_settings(loaded: &Loaded<Config>) -> Result<settings::schema::Groups, Failure> {
+    let resolved = loaded
+        .settings()
+        .resolve()
+        .map_err(Failure::refused_configuration)?;
+    let store = ferrotask_store::store::Store::connect(&resolved.store.application, 1)
+        .await
+        .map_err(|error| Failure::from(error).with_context("the store does not answer"))?;
+    let rows = ferrotask_store::settings::current(store.pool()).await;
+    store.close().await;
+    let rows = rows.map_err(|error| {
+        Failure::from(error).with_context("the settings could not be read from the store")
+    })?;
+    let snapshot = settings::snapshot::from_rows(&rows).map_err(|error| {
+        Failure::from(error).with_context("the store's settings cannot be served")
+    })?;
+    Ok(snapshot.groups().clone())
 }
 
 /// Writes a new journal key to standard output.

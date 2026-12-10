@@ -7,11 +7,13 @@
 //! terminology server, the post-quantum key exchange, the FerroPULSE
 //! installation report against its vendored schema, and, behind
 //! `FERROTASK_E2E=1`, `migrate`, `serve` and the settings against
-//! PostgreSQL 19.
+//! PostgreSQL 19, or 18 under `FERROTASK_E2E_POSTGRES=18`.
 //!
 //! The modules carry `#[cfg(test)]`, which an integration test always has, so
 //! the test-scoped relaxations of `clippy.toml` reach their helpers too.
 
+#[cfg(test)]
+mod artefact;
 #[cfg(test)]
 mod cdr;
 #[cfg(test)]
