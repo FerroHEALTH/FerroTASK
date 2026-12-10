@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The server's integration suite: the configuration's refusals, the
+//! anchor key and certificates, the
 //! `ferrotask` binary served, probed and stopped, the runtime settings'
 //! schema and rights, the terminology adapter against a stubbed
 //! terminology server, the post-quantum key exchange, the FerroPULSE
@@ -13,11 +14,15 @@
 //! the test-scoped relaxations of `clippy.toml` reach their helpers too.
 
 #[cfg(test)]
+mod anchor_keys;
+#[cfg(test)]
 mod artefact;
 #[cfg(test)]
 mod cdr;
 #[cfg(test)]
 mod config;
+#[cfg(test)]
+mod deploy_e2e;
 #[cfg(test)]
 mod e2e;
 #[cfg(test)]
@@ -27,9 +32,13 @@ mod post_quantum;
 #[cfg(test)]
 mod run;
 #[cfg(test)]
+mod scheduler_e2e;
+#[cfg(test)]
 mod settings;
 #[cfg(test)]
 mod settings_e2e;
+#[cfg(test)]
+mod subject_keys;
 #[cfg(test)]
 mod support;
 #[cfg(test)]

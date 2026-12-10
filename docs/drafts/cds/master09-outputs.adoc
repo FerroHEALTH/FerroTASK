@@ -22,7 +22,7 @@ An output whose value is absent or unknown is never committed, applied or sent.
 An action is a proposal. Its kind says what it proposes:
 
 * `draft_entry`: a draft composition of the action's template, with values set by path, for a clinician to complete and commit. Every `DYNAMIC_VALUE.target` SHALL resolve in the operational template to a node whose RM type conforms to the expression's type. Nodes the action does not set are left for the clinician. A dynamic value whose expression is absent or unknown leaves its node unset and is recorded.
-* `plan_activation`: a proposal to activate a Task Planning work plan definition for the subject, named by its complete definition identifier, which the dependency manifest pins with its digest. The dynamic values bind only the plan's parameter variables (Task Planning `PARAMETER_VARIABLE`), by name, since those are the values a plan takes when it is created. A plan definition whose subject is a group is refused at load, since an evaluation is for one EHR.
+* `plan_activation`: a proposal to activate a Task Planning work plan definition for the subject, named by its complete definition identifier in the Task Planning `definition-id` form with the class `WORK_PLAN` (the `work-plan-id` rule of <<_grammar>>), which the dependency manifest pins with its digest. The dynamic values bind only the plan's parameter variables (Task Planning `PARAMETER_VARIABLE`), by name, since those are the values a plan takes when it is created. A plan definition whose subject is a group is refused at load, since an evaluation is for one EHR.
 
 Every action reaches a person, whatever its class and whatever the ceiling: a `draft_entry` is committed only by a clinician under their own identity, and a `plan_activation` only by a person's act. No grant can name an action.
 
@@ -116,7 +116,7 @@ h|*Invariants*
 2+a|
 * *Target_class*: `target` present implies `rm_class` present, and `rm_class` equals the RM class of the entry that holds the target path.
 * *Score_class*: `action_class = score` implies `rm_class` is `OBSERVATION` or `EVALUATION`.
-* *Priority_class*: `action_class = worklist_priority` implies no `rm_class`, no `target`, and `type` `Integer` or `DV_COUNT`.
+* *Priority_class*: `action_class = worklist_priority` implies no `rm_class`, no `target`, and `type` `DV_CODED_TEXT`, whose values are codes of the Task Planning `task priority` group.
 |===
 
 === OUTPUT_TARGET class
@@ -178,7 +178,7 @@ a|For a `draft_entry`, the template of the draft composition.
 
 h|*0..1*
 |*plan_id*: `String`
-a|For a `plan_activation`, the complete identifier of the work plan definition, in the `module-id` form of <<_grammar>> that Task Planning definition identifiers share, pinned in the dependency manifest.
+a|For a `plan_activation`, the complete identifier of the work plan definition, matching the `work-plan-id` rule of <<_grammar>>, pinned in the dependency manifest.
 
 h|*0..1*
 |*values*: `List<DYNAMIC_VALUE>`
@@ -188,6 +188,7 @@ h|*Invariants*
 2+a|
 * *Draft_shape*: `kind = draft_entry` implies `template_id` and `rm_class` present and `plan_id` absent.
 * *Plan_shape*: `kind = plan_activation` implies `plan_id` present and `template_id` absent.
+* *Plan_id_grammar*: `plan_id`, when present, matches the `work-plan-id` rule of <<_grammar>>.
 |===
 
 === ACTION_KIND enumeration

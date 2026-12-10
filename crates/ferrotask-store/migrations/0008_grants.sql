@@ -20,6 +20,7 @@ GRANT SELECT, INSERT, UPDATE ON plan_instance, task_state, scope, commit_point, 
 GRANT SELECT, INSERT, UPDATE, DELETE ON timer, subscription, worklist_item
   TO ferrotask_application;
 GRANT INSERT ON erasure_request TO ferrotask_application;
+GRANT SELECT, INSERT, DELETE ON erase_event_pending TO ferrotask_application;
 GRANT SELECT, UPDATE ON journal_head, lookup_key TO ferrotask_application;
 GRANT UPDATE (ehr_index, lookup_key_id, ehr_index_algorithm) ON subject_key
   TO ferrotask_application;
@@ -44,6 +45,7 @@ GRANT SELECT, UPDATE ON journal_head TO ferrotask_signer;
 GRANT UPDATE (published_at, superseded_by) ON journal_outbox TO ferrotask_signer;
 GRANT SELECT ON approval, automation_grant, deployment, halt, setting, user_mapping
   TO ferrotask_signer;
+GRANT UPDATE (published_at) ON head_checkpoint TO ferrotask_signer;
 
 -- The retention role: `ferrotask retention run`.
 GRANT SELECT ON history_anchor, setting TO ferrotask_retention;

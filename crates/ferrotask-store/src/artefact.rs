@@ -56,6 +56,8 @@ pub enum Use {
     NewInstance,
     /// An evaluation a hook or the API asks for.
     Evaluation,
+    /// A deployment that binds it to what it serves.
+    Deployment,
 }
 
 /// An artefact read, admission, retirement or grant lookup that failed.
@@ -147,7 +149,7 @@ pub async fn admit(
 ) -> Result<(), ArtefactError> {
     lock(tx, artefact, false).await?;
     match (state(tx, artefact).await?, usage) {
-        (ApprovalState::Approved, Use::NewInstance | Use::Evaluation) => Ok(()),
+        (ApprovalState::Approved, Use::NewInstance | Use::Evaluation | Use::Deployment) => Ok(()),
         (ApprovalState::Draft, _) => Err(ArtefactError::NotApproved),
         (ApprovalState::Retired, _) => Err(ArtefactError::Retired),
     }

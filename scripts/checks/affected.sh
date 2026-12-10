@@ -85,6 +85,7 @@ classify() {
     scripts/checks/bash-compat.sh | scripts/checks/comment-style.sh) echo inert ;;
     scripts/checks/changelog-guard.sh | scripts/checks/changelog-released.sh) echo inert ;;
     scripts/checks/changelog-security.sh | scripts/checks/changelog-structure.sh) echo inert ;;
+    scripts/checks/release-window.sh) echo inert ;;
     scripts/checks/conflict-markers.sh | scripts/checks/readme-badges.sh) echo inert ;;
     scripts/checks/todo-issues.sh | scripts/checks/versions.sh) echo inert ;;
     scripts/checks/corpus-isolation.sh | scripts/checks/writing-style.sh) echo inert ;;
@@ -94,6 +95,7 @@ classify() {
     scripts/checks/test-timing.sh | scripts/checks/one-form.sh) echo inert ;;
     scripts/checks/generated-files.sh | scripts/checks/generated.list) echo inert ;;
     scripts/checks/design-record.sh | scripts/checks/ci-gates.sh) echo inert ;;
+    scripts/checks/draft-bmm.sh) echo inert ;;
     scripts/checks/usage-report-off.sh | scripts/vendor/ferropulse-schemas.sh) echo inert ;;
     # The badge gate and the badges and pass lists it holds; a corpus test
     # that reads a pass list names it here when it lands.

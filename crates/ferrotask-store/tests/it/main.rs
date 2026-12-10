@@ -12,7 +12,13 @@
 #[cfg(test)]
 mod algorithms;
 #[cfg(test)]
+mod anchor;
+#[cfg(test)]
 mod constraints;
+#[cfg(test)]
+mod deployment;
+#[cfg(test)]
+mod erasure;
 #[cfg(test)]
 mod grants;
 #[cfg(test)]

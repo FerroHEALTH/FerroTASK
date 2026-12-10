@@ -10,7 +10,7 @@ resolver = "3"
 members = ["crates/*", "app/*", "tools/*"]
 
 [workspace.package]
-version = "0.0.1"
+version = "0.0.2"
 edition = "2024"
 rust-version = "1.98"
 license = "BUSL-1.1"
@@ -73,6 +73,10 @@ jiff = { version = "1.1.1", default-features = false, features = ["std"] }
 # 8.4) and the zeroing of their key material. Verified against crates.io on
 # 2026-12-09.
 hmac = "0.13.0"
+# The per-EHR keys sealing every subject identifier, and their wrapping
+# under the key-encryption key (docs/architecture.md section 8.5, 26.5).
+# Verified against crates.io on 2026-12-10.
+aes-gcm = "0.10.3"
 sha2 = "0.11.3"
 zeroize = "1.9.2"
 # The digests compare in constant time, and the digests and journal hashes
@@ -85,8 +89,8 @@ subtle = "2.6.1"
 # Verified against crates.io on 2026-12-09.
 ferrohealth-openpgp-pq = { version = "=0.1.0", default-features = false }
 pgp = { version = "0.21.1", default-features = false }
-# The store suite's classical v6 Ed25519 signature, which the journal replay
-# refuses, made with the random source rPGP's key generation takes.
+# The suites' classical v6 Ed25519 keys and signatures, which the journal
+# replay and every anchor key, certificate and signature refuse, made with the random source rPGP's key generation takes.
 # Verified against crates.io on 2026-12-10.
 rand = "0.8.6"
 # The FerroPULSE installation report (docs/architecture.md section 24.2),

@@ -124,9 +124,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          for guard in comment-style versions corpus-isolation errata bash-compat todo-issues changelog-guard changelog-released changelog-security changelog-structure writing-style conflict-markers test-timing generated-files one-form design-record ci-gates usage-report-off; do
+          for guard in comment-style versions corpus-isolation errata bash-compat todo-issues changelog-guard changelog-released changelog-security changelog-structure release-window writing-style conflict-markers test-timing generated-files one-form design-record ci-gates usage-report-off; do
             bash "scripts/checks/$guard.sh" --self-test
           done
+      - name: self-tests / The apt install reads the Ubuntu sources under any name, writes one where a runner has none, and refuses without a keyring or a release
+        if: ${{ !cancelled() }}
+        run: bash scripts/lib/apt-install.sh --self-test
       - name: self-tests / The changelog assembler checks fragments and cuts them into a release
         if: ${{ !cancelled() }}
         run: bash scripts/release/changelog.sh --self-test
@@ -151,6 +154,18 @@ jobs:
       - name: self-tests / The Task Planning republication watcher
         if: ${{ !cancelled() }}
         run: bash scripts/watch/tp-republication.sh --self-test
+
+      # ---- draft-bmm ---------------------------------------------------
+      # The two specification drafts' schemas against what
+      # tools/ferrotask-draft-bmm generates from their class tables (#489).
+      - uses: ./.github/actions/setup-rust
+        if: ${{ !cancelled() }}
+      - name: self-tests / The draft schema guard
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/draft-bmm.sh --self-test
+      - name: draft-bmm
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/draft-bmm.sh
 
       # ---- comment-style -----------------------------------------------
       - name: comment-style
@@ -224,6 +239,12 @@ jobs:
       - name: changelog / The next cut, previewed
         if: ${{ !cancelled() }}
         run: bash scripts/release/changelog.sh --check-preview
+      # The release window: while the newest changelog section is assembled
+      # and untagged, no fragment may sit under changelog.d/, so the commit to
+      # be tagged stays taggable (docs/release.md, #470).
+      - name: changelog / The release window
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/release-window.sh
 
       # ---- writing-style -----------------------------------------------
       # The mechanical half of .claude/rules/writing-style.md over the prose

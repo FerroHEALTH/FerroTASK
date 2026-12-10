@@ -17,7 +17,7 @@ use serde_json::value::RawValue;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::support::{admitted, login_as, migrated, run};
+use crate::support::{self, admitted, login_as, migrated, run};
 
 /// The instant the tests drive.
 fn noon() -> Timestamp {
@@ -217,19 +217,40 @@ async fn a_kill_mid_transaction_leaves_the_timer_for_the_next_loop() {
     if !admitted("a_kill_mid_transaction_leaves_the_timer_for_the_next_loop") {
         return;
     }
-    let (_postgres, owner) = migrated().await;
+    let (postgres, owner) = migrated().await;
+    let other_replica = login_as(&postgres, &owner, "ferrotask_application").await;
     let pool = owner.pool().clone();
     let id = instance(&owner).await;
     let (_, task_plan) = plan_scopes(&pool, id).await;
     let armed = arm_committed(&pool, id, task_plan, noon() - minutes(1), "wait").await;
 
-    let mut dying = pool.begin().await.unwrap();
+    // A replica's session dies holding the claim: the server rolls it back.
+    let mut dying = pool.acquire().await.unwrap().detach();
+    sqlx::raw_sql("BEGIN").execute(&mut dying).await.unwrap();
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut dying)
+        .await
+        .unwrap();
     let claimed = timer::claim_due(&mut dying, "replica-1", ClaimInstant::At(noon()))
         .await
         .unwrap()
         .unwrap();
     assert_eq!(armed, claimed.id);
+    let killed: bool = sqlx::query_scalar("SELECT pg_terminate_backend($1)")
+        .bind(pid)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(killed, "the dying session is terminated");
     drop(dying);
+    // Waits on the condition itself: the row lock is free once the dead session is rolled back.
+    let mut probe = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM timer WHERE timer_id = $1 FOR UPDATE")
+        .bind(armed.0)
+        .execute(&mut *probe)
+        .await
+        .unwrap();
+    probe.rollback().await.unwrap();
 
     let failed = timer::fire_due(
         &pool,
@@ -242,6 +263,15 @@ async fn a_kill_mid_transaction_leaves_the_timer_for_the_next_loop() {
         matches!(failed, Err(FireError::Effect(EffectFailed))),
         "{failed:?}"
     );
+    // The failed firing has released the timer by the time it returns, so
+    // another replica's session can lock it at once.
+    let mut probe = other_replica.pool().begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM timer WHERE timer_id = $1 FOR UPDATE NOWAIT")
+        .bind(armed.0)
+        .execute(&mut *probe)
+        .await
+        .expect("the timer is free for the next loop");
+    probe.rollback().await.unwrap();
 
     let fired = timer::fire_due(
         &pool,
@@ -472,11 +502,11 @@ async fn nothing_opens_or_arms_in_a_left_scope() {
     let mut tx = pool.begin().await.unwrap();
     let opened = open(&mut tx, id, ScopeKind::Group, "/plan/g", Some(task_plan)).await;
     assert!(matches!(opened, Err(ScopeError::Left)), "{opened:?}");
-    drop(tx);
+    tx.rollback().await.unwrap();
     let mut tx = pool.begin().await.unwrap();
     let armed = arm(&mut tx, id, task_plan, noon(), "late").await;
     assert!(matches!(armed, Err(TimerError::ScopeLeft)), "{armed:?}");
-    drop(tx);
+    tx.rollback().await.unwrap();
     let mut tx = pool.begin().await.unwrap();
     let again = scope::leave(&mut tx, task_plan, row_version(&pool, task_plan).await, 2).await;
     assert!(
@@ -532,12 +562,33 @@ async fn a_claimed_timer_that_is_not_fired_is_refused_at_commit() {
     assert_eq!(Some("timer_claim_fires"), constraint, "{refused}");
 }
 
+/// Waits until the backend `pid` waits on a lock, by the server's own
+/// account of it.
+async fn blocked_on_a_lock(pool: &PgPool, pid: i32) {
+    for _ in 0..100_000 {
+        let waiting: bool = sqlx::query_scalar(
+            "SELECT coalesce(wait_event_type = 'Lock', false) FROM pg_stat_activity WHERE pid = $1",
+        )
+        .bind(pid)
+        .fetch_optional(pool)
+        .await
+        .unwrap()
+        .unwrap_or(false);
+        if waiting {
+            return;
+        }
+        tokio::task::yield_now().await;
+    }
+    panic!("backend {pid} never waited on a lock");
+}
+
 #[tokio::test]
 async fn a_claim_and_a_leave_of_its_scope_serialise_on_the_timer() {
     if !admitted("a_claim_and_a_leave_of_its_scope_serialise_on_the_timer") {
         return;
     }
-    let (_postgres, owner) = migrated().await;
+    let (postgres, owner) = migrated().await;
+    let observer = Store::connect(&support::owner(&postgres), 1).await.unwrap();
     let pool = owner.pool().clone();
     let id = instance(&owner).await;
     let (_, task_plan) = plan_scopes(&pool, id).await;
@@ -550,15 +601,22 @@ async fn a_claim_and_a_leave_of_its_scope_serialise_on_the_timer() {
         .unwrap()
         .unwrap();
     let version = row_version(&pool, task_plan).await;
+    let (pid_sender, pid) = tokio::sync::oneshot::channel();
     let leaving = {
         let pool = pool.clone();
         tokio::spawn(async move {
             let mut tx = pool.begin().await.unwrap();
+            let backend: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+            pid_sender.send(backend).unwrap();
             let left = scope::leave(&mut tx, task_plan, version, 3).await.unwrap();
             tx.commit().await.unwrap();
             left
         })
     };
+    blocked_on_a_lock(observer.pool(), pid.await.unwrap()).await;
     timer::mark_fired(&mut claim, &due, &firing(&due))
         .await
         .unwrap();
@@ -588,6 +646,119 @@ async fn a_claim_and_a_leave_of_its_scope_serialise_on_the_timer() {
         .await
         .unwrap();
     assert_eq!(None, none);
+}
+
+async fn fire_all(pool: &PgPool) -> Vec<String> {
+    let mut fired = Vec::new();
+    while let Some(due) = timer::fire_due(
+        &pool.clone(),
+        "replica",
+        ClaimInstant::At(noon()),
+        async |_, due| Ok::<_, EffectFailed>(firing(due)),
+    )
+    .await
+    .unwrap()
+    {
+        fired.push(due.idempotency_key);
+    }
+    fired
+}
+
+// NOTE: docs/architecture.md section 25.1: "In safe mode ... no timer fires".
+#[tokio::test]
+async fn no_timer_fires_in_safe_mode() {
+    if !admitted("no_timer_fires_in_safe_mode") {
+        return;
+    }
+    let (_postgres, owner) = migrated().await;
+    let pool = owner.pool().clone();
+    let id = instance(&owner).await;
+    let (_, task_plan) = plan_scopes(&pool, id).await;
+    arm_committed(&pool, id, task_plan, noon(), "held").await;
+    run(
+        &owner,
+        "INSERT INTO safe_mode (state, journal_seq, journal_entry, window_store_seq, window_sink_seq) \
+         VALUES ('entered', 1, decode(repeat('a1', 32), 'hex'), 0, 0)",
+    )
+    .await
+    .unwrap();
+    assert!(fire_all(&pool).await.is_empty(), "held in safe mode");
+    run(
+        &owner,
+        "INSERT INTO safe_mode (state, journal_seq, journal_entry, lifted_by, lifted_at) \
+         VALUES ('lifted', 2, decode(repeat('a2', 32), 'hex'), 'approver', clock_timestamp())",
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        vec!["held".to_owned()],
+        fire_all(&pool).await,
+        "fires once lifted"
+    );
+}
+
+// NOTE: docs/architecture.md section 25.10: "the timers of its running instances are held".
+#[tokio::test]
+async fn no_timer_fires_under_a_halt() {
+    if !admitted("no_timer_fires_under_a_halt") {
+        return;
+    }
+    let (_postgres, owner) = migrated().await;
+    let pool = owner.pool().clone();
+    let halted = instance(&owner).await;
+    let other = instance(&owner).await;
+    let (_, halted_plan) = plan_scopes(&pool, halted).await;
+    let (_, other_plan) = plan_scopes(&pool, other).await;
+    arm_committed(&pool, halted, halted_plan, noon(), "halted").await;
+    arm_committed(&pool, other, other_plan, noon() - minutes(1), "other").await;
+    let halt = |scope: &str, hash: &str, halted: bool, entry: &str| {
+        format!(
+            "INSERT INTO halt (scope, artefact_hash, halted, set_by, reason, journal_entry) \
+             VALUES ('{scope}', {hash}, {halted}, 'approver', 'recall', decode(repeat('{entry}', 32), 'hex'))"
+        )
+    };
+    run(&owner, halt("global", "NULL", true, "b1"))
+        .await
+        .unwrap();
+    assert!(
+        fire_all(&pool).await.is_empty(),
+        "the global halt holds every timer"
+    );
+    run(&owner, halt("global", "NULL", false, "b2"))
+        .await
+        .unwrap();
+    run(
+        &owner,
+        halt(
+            "artefact",
+            &format!("sha256('{halted}'::bytea)"),
+            true,
+            "b3",
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        vec!["other".to_owned()],
+        fire_all(&pool).await,
+        "a halt holds only its artefact's timers"
+    );
+    run(
+        &owner,
+        halt(
+            "artefact",
+            &format!("sha256('{halted}'::bytea)"),
+            false,
+            "b4",
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        vec!["halted".to_owned()],
+        fire_all(&pool).await,
+        "fires once released"
+    );
 }
 
 /// A deterministic sequence of pseudo-random choices (a 64-bit LCG), so a

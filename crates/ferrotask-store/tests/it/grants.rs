@@ -34,7 +34,6 @@ SELECT g.role || ' ' || g.object || ' ' || g.privilege FROM ( \
 
 /// The application role's privileges (section 8.5), beside the columns of
 /// the migration table its readiness check reads.
-// TODO(#141): add SELECT, INSERT and DELETE on erase_event_pending with its table.
 const APPLICATION: &[(&str, &[&str])] = &[
     ("_sqlx_migrations.checksum", &["SELECT"]),
     ("_sqlx_migrations.success", &["SELECT"]),
@@ -45,6 +44,7 @@ const APPLICATION: &[(&str, &[&str])] = &[
     ("commit_point", &["INSERT", "SELECT", "UPDATE"]),
     ("compiled_program", &["INSERT", "SELECT"]),
     ("deployment", &["INSERT", "SELECT"]),
+    ("erase_event_pending", &["DELETE", "INSERT", "SELECT"]),
     ("erasure_request", &["INSERT"]),
     ("feed_position", &["INSERT", "SELECT", "UPDATE"]),
     ("halt", &["INSERT", "SELECT"]),
@@ -84,6 +84,7 @@ const SIGNER: &[(&str, &[&str])] = &[
     ("deployment", &["SELECT"]),
     ("halt", &["SELECT"]),
     ("head_checkpoint", &["INSERT", "SELECT"]),
+    ("head_checkpoint.published_at", &["UPDATE"]),
     ("history", &["SELECT"]),
     ("history_anchor", &["INSERT", "SELECT"]),
     ("journal_entry_superseded()", &["EXECUTE"]),

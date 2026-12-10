@@ -33,6 +33,34 @@ On the branch `release/vX.Y.Z`:
    (§ Security entries).
 4. **The preflight passes** (§ Preflight).
 
+## The release window
+
+The release window opens when the release pull request assembles the
+fragments into `## [X.Y.Z]` and closes when `vX.Y.Z` is pushed. Inside it
+`changelog.d/` holds no fragment, so the commit you tag has none left
+unassembled, which the preflight refuses. `scripts/checks/release-window.sh`
+enforces this in CI's `guards` job, on every pull request, merge-group run
+and push to `main`. The guard fails when the newest version section of
+`CHANGELOG.md` has no pushed tag and `changelog.d/` holds any fragment:
+
+- **A fragment-bearing pull request waits for the tag.** While the cut is on
+  `main` and untagged, its merge group fails the guard. Re-run it after the
+  tag is pushed. A pull request without a fragment merges as usual.
+- **The release pull request assembles last.** When a fragment lands on
+  `main` after the release branch assembled, the release pull request's
+  merge group fails the guard. Merge `main` into the release branch, restore
+  main's changelog with `git restore --source=origin/main --staged --worktree
+  -- CHANGELOG.md changelog.d` and commit it, run
+  `scripts/release/changelog.sh --assemble X.Y.Z YYYY-MM-DD` again, and queue
+  it again. The assembler removes each fragment with `git rm`, which refuses a
+  fragment staged and not committed.
+- **Tag right after the release commit merges** (§ The tag), so the window
+  stays short.
+
+`bash scripts/checks/release-window.sh --self-test` covers a fragment landing
+between the cut and the tag, a tag that exists only on origin, and an origin
+that cannot be asked. No specification governs the window: our own design.
+
 ## Security entries
 
 Two rules of Regulation (EU) 2024/2847 hold every Security section, and

@@ -48,7 +48,7 @@ ferrohealth-openpgp-pq.workspace = true
 pgp.workspace = true
 # The settings validation: the pinned tz database, BCP 47 tags, https URLs
 # and the path of a field that does not read.
-jiff = { workspace = true, features = ["tzdb-bundle-always"] }
+jiff = { workspace = true, features = ["serde", "tzdb-bundle-always"] }
 oxilangtag.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 serde_path_to_error.workspace = true
@@ -62,11 +62,21 @@ serde.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "macros", "signal", "sync", "time"] }
 tracing.workspace = true
+# The lookup and key-encryption keys, read as 64 hexadecimal digits and
+# zeroed once read.
+hex.workspace = true
+zeroize.workspace = true
 
 [dev-dependencies]
+# The deployment suite runs its steps against the ITS-REST adapter over a
+# stubbed CDR and the fixture CDR, and names the hashes it deploys.
+ferrotask-cdr = { path = "../../crates/ferrotask-cdr" }
+hex.workspace = true
+http.workspace = true
 # The key exchange tests name the groups the family's test peer offers.
 rustls.workspace = true
 jsonschema.workspace = true
+rand.workspace = true
 # The family's key exchange test peer and probe, and the listener's certificate.
 ferrohealth-server = { workspace = true, features = ["test-peer"] }
 rcgen.workspace = true
@@ -76,6 +86,7 @@ rustix.workspace = true
 sqlx.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+uuid.workspace = true
 
 [lints]
 workspace = true

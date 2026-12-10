@@ -46,6 +46,8 @@ Docs joins when ferrotask.eu/docs is live (#92).
 
 **Performance**<br>
 [![History append p99](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fbench-history.json)](conformance/bench/history.json)
+[![Head checkpoint](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fbench-checkpoint.json)](conformance/bench/history.json)
+[![Segment delete](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fbench-segment-delete.json)](conformance/bench/history.json)
 
 **Security and compliance**<br>
 [![EHDS](https://img.shields.io/badge/EHDS-design%20record-blue?logo=europeanunion&labelColor=003399&logoColor=FFCC00)](docs/architecture.md#133-ehds)
@@ -77,15 +79,19 @@ FerroTASK is being designed. This repository holds its licence, its brand,
 its tracker, the specification texts it implements, and a Cargo workspace
 with the family lint set, the execution store's PostgreSQL schema
 (tables, database roles, verified TLS 1.3, and the post-quantum
-OpenPGP signature and algorithm-id checks), the append-only sink outside
+OpenPGP signature and algorithm-id checks, and the per-EHR keys that
+pseudonymise every subject identifier with erasure by crypto-shredding),
+the append-only sink outside
 the database that holds the published heads and the journal (a directory
 on an append-only file system, or an S3 bucket with object lock in
 compliance mode), the signed control-plane journal published to that sink
 with its safe mode, fork resolution and replay, its task transitions in one
 transaction, its hash-chained history and its retention by the runtime
-`retention` setting, and the `ferrotask` binary's shape (`serve` with its
+`retention` setting, the signer's anchors and published head checkpoints
+with the step that verifies them, and the `ferrotask` binary's shape (`serve` with its
 health routes and journal publisher, `config check`, `healthcheck`,
-`migrate`, `retention run` and `journal resolve-fork`), the engine's clock
+`migrate`, `retention run`, `journal resolve-fork`, `anchor sign`,
+`verify`, `erasure run` and `keys rotate-lookup`), the engine's clock
 port and the terminology port that answers a subsumption test through a
 FHIR terminology server, the decision record, the
 automation policy's checks at load, approval, run time, commit and dispatch,

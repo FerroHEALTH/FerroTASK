@@ -7,9 +7,13 @@
 //! `migrate`, which applies the store's migrations under the schema owner's
 //! credential and seeds the runtime settings; `retention run`, which purges
 //! the history past its retention under the retention role's credential;
-//! `journal resolve-fork`, the signer's resolution of a journal fork; `keys
-//! journal-key`, which makes a journal key; and `artefact check`, which
-//! reads, validates and compiles an artefact file with no CDR.
+//! `journal resolve-fork`, the signer's resolution of a journal fork;
+//! `erasure run`, the privacy role's erasure; `keys rotate-lookup`;
+//! `anchor sign`, the signer role's scheduled job; `verify`, which checks
+//! the history chains, their anchors and the published heads;
+//! `keys journal-key` and `keys anchor-key`, which make a key; and
+//! `artefact check`, which reads, validates and compiles an artefact file
+//! with no CDR.
 
 use std::path::PathBuf;
 
@@ -38,11 +42,29 @@ pub enum Command {
     /// credential (`store.owner_url_file`), then seeds and migrates the
     /// runtime settings under the journal key (`keys.journal_file`).
     Migrate,
+    /// The signer role's jobs.
+    Anchor {
+        /// The job to run.
+        #[command(subcommand)]
+        command: AnchorCommand,
+    },
+    /// Checks the history chains against their signed anchors, the head
+    /// checkpoints against their leaves and the heads the sink holds
+    /// against the store, under the anchor certificates
+    /// (`keys.anchor_file`, `keys.anchor_certificate_files`); exits 1 when
+    /// anything does not verify.
+    Verify,
     /// The control-plane journal in the out-of-store sink.
     Journal {
         /// The journal job.
         #[command(subcommand)]
         command: JournalCommand,
+    },
+    /// The privacy role's erasures by crypto-shredding.
+    Erasure {
+        /// The job to run.
+        #[command(subcommand)]
+        command: ErasureCommand,
     },
     /// The retention role's job.
     Retention {
@@ -112,4 +134,42 @@ pub enum KeysCommand {
     /// to standard output, for `keys.journal_file`; it reads no
     /// configuration.
     JournalKey,
+    /// Writes a new RFC 9980 ML-DSA-65+Ed25519 anchor key, ASCII-armored,
+    /// to standard output, for `keys.anchor_file`; it reads no
+    /// configuration.
+    AnchorKey,
+    /// Re-indexes every subject key under the lookup key `--to`, which
+    /// `keys.lookup` lists, and names it current; run as the application
+    /// role (`store.url`) with the key-encryption key (`keys.kek`).
+    RotateLookup {
+        /// The id of the new current lookup key.
+        #[arg(long)]
+        to: String,
+    },
+}
+
+/// The signer role's jobs.
+#[derive(Debug, Subcommand)]
+pub enum AnchorCommand {
+    /// Anchors every history segment past its retention, writes a head
+    /// checkpoint over every active chain head, and publishes every
+    /// unpublished checkpoint to the sink (`journal.sink`), signed with the
+    /// anchor key (`keys.anchor_file`). The deployment runs it hourly.
+    Sign,
+}
+
+/// The privacy role's erasure jobs.
+#[derive(Debug, Subcommand)]
+pub enum ErasureCommand {
+    /// Erases one subject, or drains the erasure queue, as the privacy role
+    /// (`store.privacy_url`) under the lookup keys (`keys.lookup`); it holds no
+    /// key-encryption key and decrypts nothing.
+    Run {
+        /// The EHR id to erase, for a controller's GDPR Art 17 request.
+        #[arg(long, conflicts_with = "pending", required_unless_present = "pending")]
+        ehr: Option<String>,
+        /// Drains the queued erasure requests.
+        #[arg(long)]
+        pending: bool,
+    },
 }
