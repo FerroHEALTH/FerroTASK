@@ -12,14 +12,16 @@
 //! four database roles (application, signer, retention and privacy) with
 //! their grants, and the row-level policies that hold the retention role to
 //! anchored segments of the history. [`journal`] writes a control-plane
-//! change's signed outbox entry in the change's own transaction, and
-//! [`settings`] keeps the runtime settings rows.
+//! change's signed outbox entry in the change's own transaction,
+//! [`settings`] keeps the runtime settings rows, and [`sink`] is the
+//! append-only published-head sink outside the database.
 //!
 //! No specification governs the store: our own design.
 
 pub mod journal;
 pub mod scope;
 pub mod settings;
+pub mod sink;
 pub mod store;
 pub mod timer;
 pub mod transport;
