@@ -485,7 +485,7 @@ fn a_classical_or_missing_journal_key_is_refused() {
     .unwrap();
     let refused = config.keys.resolve(config.profile).unwrap_err();
     assert!(
-        matches!(&refused, Error::SigningKey { key, .. } if key == "keys.journal_file"),
+        matches!(&refused, Error::JournalKey { key, .. } if key == "keys.journal_file"),
         "{refused:?}"
     );
     let missing = Config::from_sources(

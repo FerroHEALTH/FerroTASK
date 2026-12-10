@@ -26,7 +26,8 @@ CREATE TABLE setting (
   approver text CHECK (approver <> ''),
   CONSTRAINT setting_approved_by_someone CHECK ((state = 'approved') = (approver IS NOT NULL)),
   recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  journal_seq bigint NOT NULL REFERENCES journal_outbox (seq),
+  journal_seq bigint NOT NULL,
+  journal_entry bytea NOT NULL REFERENCES journal_outbox (entry_hash),
   refuser text CHECK (refuser <> ''),
   CONSTRAINT setting_refused_by_someone CHECK ((state = 'refused') = (refuser IS NOT NULL))
 );

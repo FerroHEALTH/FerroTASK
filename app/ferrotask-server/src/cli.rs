@@ -7,6 +7,7 @@
 //! `migrate`, which applies the store's migrations under the schema owner's
 //! credential and seeds the runtime settings; `retention run`, which purges
 //! the history past its retention under the retention role's credential;
+//! `journal resolve-fork`, the signer's resolution of a journal fork;
 //! `anchor sign`, the signer role's scheduled job; `verify`, which checks
 //! the history chains, their anchors and the published heads;
 //! `keys journal-key` and `keys anchor-key`, which make a key; and
@@ -52,6 +53,12 @@ pub enum Command {
     /// (`keys.anchor_file`, `keys.anchor_certificate_files`); exits 1 when
     /// anything does not verify.
     Verify,
+    /// The control-plane journal in the out-of-store sink.
+    Journal {
+        /// The journal job.
+        #[command(subcommand)]
+        command: JournalCommand,
+    },
     /// The retention role's job.
     Retention {
         /// The job to run.
@@ -96,6 +103,15 @@ pub struct CheckArgs {
     pub templates: Vec<PathBuf>,
     /// The artefact file.
     pub artefact: PathBuf,
+}
+
+/// The jobs of `ferrotask journal`.
+#[derive(Debug, Subcommand)]
+pub enum JournalCommand {
+    /// Resolves a journal fork after a human review, as the signer role:
+    /// `store.url_file` names the signer's credential and `keys.journal_file`
+    /// the signer journal key. The sink is authoritative.
+    ResolveFork,
 }
 
 /// The jobs of `ferrotask retention`.

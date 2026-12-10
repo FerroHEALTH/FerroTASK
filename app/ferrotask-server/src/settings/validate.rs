@@ -143,11 +143,18 @@ pub fn validate(value: &GroupValue, context: &Context<'_>) -> Result<(), Invalid
         GroupValue::Retention(v) => retention(v, &mut fail),
         GroupValue::Journal(Journal {
             publish_interval_seconds,
+            segment_interval_months,
         }) => {
             if !(1..=3600).contains(publish_interval_seconds) {
                 fail(
                     "publish_interval_seconds".to_owned(),
                     "between 1 and 3600 seconds",
+                );
+            }
+            if !(1..=12).contains(segment_interval_months) {
+                fail(
+                    "segment_interval_months".to_owned(),
+                    "between 1 and 12 months",
                 );
             }
         }

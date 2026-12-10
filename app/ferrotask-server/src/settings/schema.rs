@@ -126,18 +126,22 @@ pub struct RetentionPeriod {
     pub days: u32,
 }
 
-/// `journal`: how often the publisher runs (section 8.5).
+/// `journal`: how often the publisher runs and a new sink segment opens
+/// (section 8.5).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Journal {
     /// Seconds between publisher runs, besides the one after each commit.
     pub publish_interval_seconds: u32,
+    /// Calendar months between sink segments.
+    pub segment_interval_months: u32,
 }
 
 impl Default for Journal {
     fn default() -> Self {
         Self {
             publish_interval_seconds: 2,
+            segment_interval_months: 1,
         }
     }
 }

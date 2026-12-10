@@ -51,9 +51,11 @@ const APPLICATION: &[(&str, &[&str])] = &[
     ("head_checkpoint", &["SELECT"]),
     ("history", &["INSERT", "SELECT"]),
     ("history_anchor", &["SELECT"]),
+    ("journal_entry_superseded()", &["EXECUTE"]),
     ("journal_head", &["SELECT", "UPDATE"]),
     ("journal_outbox", &["INSERT", "SELECT"]),
     ("journal_outbox.published_at", &["UPDATE"]),
+    ("journal_refused", &["INSERT", "SELECT"]),
     ("lookup_key", &["SELECT", "UPDATE"]),
     ("pg_control_system()", &["EXECUTE"]),
     ("plan_instance", &["INSERT", "SELECT", "UPDATE"]),
@@ -75,26 +77,34 @@ const APPLICATION: &[(&str, &[&str])] = &[
 ];
 
 /// The signer role's privileges (section 8.5).
-// TODO(#174): add the state checkpoint's reads and the superseded mark with the fork record.
 const SIGNER: &[(&str, &[&str])] = &[
+    ("approval", &["SELECT"]),
+    ("automation_grant", &["SELECT"]),
+    ("deployment", &["SELECT"]),
+    ("halt", &["SELECT"]),
     ("head_checkpoint", &["INSERT", "SELECT"]),
     ("head_checkpoint.published_at", &["UPDATE"]),
     ("history", &["SELECT"]),
     ("history_anchor", &["INSERT", "SELECT"]),
+    ("journal_entry_superseded()", &["EXECUTE"]),
     ("journal_head", &["SELECT", "UPDATE"]),
     ("journal_outbox", &["INSERT", "SELECT"]),
     ("journal_outbox.published_at", &["UPDATE"]),
+    ("journal_outbox.superseded_by", &["UPDATE"]),
+    ("journal_refused", &["SELECT"]),
     ("pg_control_system()", &["EXECUTE"]),
     ("restore_epoch", &["INSERT", "SELECT"]),
     ("safe_mode", &["INSERT", "SELECT"]),
     ("schema public", &["USAGE"]),
     ("setting", &["SELECT"]),
+    ("user_mapping", &["SELECT"]),
 ];
 
 /// The retention role's privileges (section 8.5).
 const RETENTION: &[(&str, &[&str])] = &[
     ("history", &["DELETE", "SELECT"]),
     ("history_anchor", &["SELECT"]),
+    ("journal_entry_superseded()", &["EXECUTE"]),
     ("schema public", &["USAGE"]),
     ("setting", &["SELECT"]),
 ];
@@ -111,9 +121,11 @@ const PRIVACY: &[(&str, &[&str])] = &[
     ("erasure_candidate.reason", &["UPDATE"]),
     ("erasure_request", &["DELETE", "INSERT", "SELECT"]),
     ("history", &["INSERT", "SELECT"]),
+    ("journal_entry_superseded()", &["EXECUTE"]),
     ("journal_head", &["SELECT", "UPDATE"]),
     ("journal_outbox", &["INSERT", "SELECT"]),
     ("journal_outbox.published_at", &["UPDATE"]),
+    ("journal_refused", &["SELECT"]),
     ("pg_control_system()", &["EXECUTE"]),
     ("plan_instance", &["SELECT"]),
     ("plan_instance.plan_state", &["UPDATE"]),

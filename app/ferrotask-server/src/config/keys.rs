@@ -6,14 +6,16 @@
 //!
 //! `[[keys.digest]]` lists the HMAC keys of the decision record's input
 //! digests, each by id, and `current_digest` names the one that digests;
-//! every other key verifies only. `journal_file` is the application role's
-//! journal key, an RFC 9980 ML-DSA-65+Ed25519 `OpenPGP` secret key (section
-//! 26.4), with `journal_password_file` when the key is locked.
-//! `anchor_file` is the signer role's anchor key of the same algorithm,
-//! with `anchor_password_file`, and `anchor_certificate_files` the retired
-//! anchor keys' certificates, which verify and never sign. A classical key
-//! or certificate in any of them is refused, so it stops `config check` and
-//! the start. No specification governs this: our own design.
+//! every other key verifies only. `journal_file` is the journal key of the
+//! process's role, an RFC 9980 ML-DSA-65+Ed25519 `OpenPGP` secret key
+//! (section 26.4), with `journal_password_file` when the key is locked: the
+//! application's for `serve` and `migrate`, the signer's for `journal
+//! resolve-fork`. `anchor_file` is the signer role's anchor key of the
+//! same algorithm, with `anchor_password_file`, and
+//! `anchor_certificate_files` the retired anchor keys' certificates, which
+//! verify and never sign. A classical key or certificate in any of them is
+//! refused, so it stops `config check` and the start. No specification
+//! governs this: our own design.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -43,7 +45,7 @@ pub struct KeysSection {
     /// The id of the digest key that makes new digests.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub current_digest: Option<String>,
-    /// The file holding the application role's journal key.
+    /// The file holding the journal key of the process's role.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub journal_file: Option<PathBuf>,
     /// The file holding the journal key's password, when it is locked.
@@ -82,8 +84,9 @@ pub struct DigestKeySection {
 pub struct KeySettings {
     /// The digest keys, when any are configured.
     pub digest: Option<KeyRing>,
-    /// The application role's journal key, when it is configured.
-    pub journal: Option<Arc<JournalKey>>,
+    /// The journal key of the process's role, signing as the application
+    /// until [`JournalKey::into_role`] names another role.
+    pub journal: Option<JournalKey>,
     /// The anchor key, when it is configured.
     pub anchor: Option<Arc<AnchorKey>>,
     /// The certificates the anchor records verify under: the anchor key's
@@ -99,8 +102,8 @@ impl KeysSection {
     /// Returns [`Error::Value`] for a `current_digest` that names no key or
     /// keys without one; [`Error::DigestKey`] for a digest key without an
     /// id, shorter than 32 bytes or with an id used twice;
-    /// [`Error::SigningKey`] for a journal or anchor key, or an anchor
-    /// certificate, that is no ML-DSA-65+Ed25519 key or does not unlock; [`Error::InlineSecret`]
+    /// [`Error::JournalKey`] for a journal key that is no
+    /// ML-DSA-65+Ed25519 key or does not unlock; [`Error::InlineSecret`]
     /// for a digest key set inline under production; and [`Error::Secret`]
     /// for a secret file that does not read.
     pub fn resolve(&self, profile: Profile) -> Result<KeySettings, Error> {
@@ -137,22 +140,16 @@ impl KeysSection {
         let journal = self
             .journal_file
             .as_deref()
-            .map(|path| {
-                UnlockedKey::read(path, self.journal_password_file.as_deref(), JOURNAL)
-                    .map(|key| Arc::new(JournalKey(key)))
-            })
+            .map(|path| JournalKey::read(path, self.journal_password_file.as_deref()))
             .transpose()?;
         let anchor = self
             .anchor_file
             .as_deref()
-            .map(|path| {
-                UnlockedKey::read(path, self.anchor_password_file.as_deref(), ANCHOR)
-                    .map(|key| Arc::new(AnchorKey(key)))
-            })
+            .map(|path| AnchorKey::read(path, self.anchor_password_file.as_deref()).map(Arc::new))
             .transpose()?;
         let mut certificates = Vec::with_capacity(self.anchor_certificate_files.len() + 1);
         if let Some(anchor) = &anchor {
-            certificates.push(anchor.0.signer.certificate().clone());
+            certificates.push(anchor.certificate().clone());
         }
         for (index, path) in self.anchor_certificate_files.iter().enumerate() {
             let key = format!("keys.anchor_certificate_files.{index}");
@@ -160,13 +157,11 @@ impl KeysSection {
                 key: key.clone(),
                 rule: "it must name a readable certificate file",
             })?;
-            certificates.push(
-                Certificate::read(&text).map_err(|source| Error::SigningKey {
-                    key,
-                    rule: "the file must hold one ML-DSA-65+Ed25519 OpenPGP certificate",
-                    source: Box::new(source),
-                })?,
-            );
+            certificates.push(Certificate::read(&text).map_err(|source| Error::AnchorKey {
+                key,
+                rule: "the file must hold one ML-DSA-65+Ed25519 OpenPGP certificate",
+                source: Box::new(source),
+            })?);
         }
         Ok(KeySettings {
             digest,
@@ -177,75 +172,12 @@ impl KeysSection {
     }
 }
 
-/// The configuration keys of one signing key's file and password file.
-#[derive(Clone, Copy)]
-struct KeyNames {
-    file: &'static str,
-    password_file: &'static str,
-}
-
-/// The journal key's names.
-const JOURNAL: KeyNames = KeyNames {
-    file: "keys.journal_file",
-    password_file: "keys.journal_password_file",
-};
-
-/// The anchor key's names.
-const ANCHOR: KeyNames = KeyNames {
-    file: "keys.anchor_file",
-    password_file: "keys.anchor_password_file",
-};
-
-/// An RFC 9980 ML-DSA-65+Ed25519 `OpenPGP` secret key, unlocked.
-struct UnlockedKey {
+/// A role's journal key, unlocked.
+pub struct JournalKey {
     signer: Signer,
     fingerprint: [u8; 32],
+    role: SigningRole,
 }
-
-impl UnlockedKey {
-    /// Reads and unlocks the key at `path`, through the secret file reader,
-    /// which zeroes the text it read.
-    fn read(path: &Path, password_file: Option<&Path>, names: KeyNames) -> Result<Self, Error> {
-        let armored = Secret::from(read_secret_file(names.file, path)?);
-        let key = Key::read(armored.expose().as_bytes()).map_err(|source| Error::SigningKey {
-            key: names.file.to_owned(),
-            rule: "the file must hold one ML-DSA-65+Ed25519 OpenPGP secret key",
-            source: Box::new(source),
-        })?;
-        let password = match password_file {
-            Some(file) => {
-                Password::from(Secret::from(read_secret_file(names.password_file, file)?).expose())
-            }
-            None => Password::empty(),
-        };
-        Self::unlock(&key, &password, names)
-    }
-
-    fn unlock(key: &Key, password: &Password, names: KeyNames) -> Result<Self, Error> {
-        let fingerprint: [u8; 32] = key
-            .fingerprint()
-            .as_bytes()
-            .try_into()
-            .map_err(|_not_32_bytes| value(names.file, "the key must be a version 6 key"))?;
-        let signer = key.unlock(password).map_err(|source| Error::SigningKey {
-            key: names.password_file.to_owned(),
-            rule: "the password must unlock the key",
-            source: Box::new(source),
-        })?;
-        Ok(Self {
-            signer,
-            fingerprint,
-        })
-    }
-
-    fn sign(&self, data: &[u8]) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
-        let signature = self.signer.sign(data, Mode::Binary)?;
-        Ok(encode(&[signature], Encoding::Binary)?)
-    }
-}
-
-/// The application role's journal key, unlocked.
-pub struct JournalKey(UnlockedKey);
 
 impl std::fmt::Debug for JournalKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -260,12 +192,24 @@ impl JournalKey {
     /// # Errors
     ///
     /// Returns [`Error::Secret`] for a file that does not read,
-    /// [`Error::SigningKey`] naming `keys.journal_file` when the file holds
+    /// [`Error::JournalKey`] naming `keys.journal_file` when the file holds
     /// no single ML-DSA-65+Ed25519 key and naming
     /// `keys.journal_password_file` when the key does not unlock, and
     /// [`Error::Value`] for a key that is not a version 6 key.
     pub fn read(path: &Path, password_file: Option<&Path>) -> Result<Self, Error> {
-        UnlockedKey::read(path, password_file, JOURNAL).map(Self)
+        let armored = Secret::from(read_secret_file("keys.journal_file", path)?);
+        let key = Key::read(armored.expose().as_bytes()).map_err(|source| Error::JournalKey {
+            key: "keys.journal_file".to_owned(),
+            rule: "the file must hold one ML-DSA-65+Ed25519 OpenPGP secret key",
+            source: Box::new(source),
+        })?;
+        let password = match password_file {
+            Some(file) => Password::from(
+                Secret::from(read_secret_file("keys.journal_password_file", file)?).expose(),
+            ),
+            None => Password::empty(),
+        };
+        Self::unlock(&key, &password)
     }
 
     /// Creates a journal key from a key already read, for a test or a job.
@@ -274,26 +218,57 @@ impl JournalKey {
     ///
     /// As [`JournalKey::read`].
     pub fn from_key(key: &Key) -> Result<Self, Error> {
-        UnlockedKey::unlock(key, &Password::empty(), JOURNAL).map(Self)
+        Self::unlock(key, &Password::empty())
+    }
+
+    fn unlock(key: &Key, password: &Password) -> Result<Self, Error> {
+        let fingerprint: [u8; 32] =
+            key.fingerprint()
+                .as_bytes()
+                .try_into()
+                .map_err(|_not_32_bytes| {
+                    value("keys.journal_file", "the key must be a version 6 key")
+                })?;
+        let signer = key.unlock(password).map_err(|source| Error::JournalKey {
+            key: "keys.journal_password_file".to_owned(),
+            rule: "the password must unlock the journal key",
+            source: Box::new(source),
+        })?;
+        Ok(Self {
+            signer,
+            fingerprint,
+            role: SigningRole::Application,
+        })
+    }
+
+    /// Returns the key signing for `role`, the role of the process that
+    /// holds it.
+    #[must_use]
+    pub fn into_role(self, role: SigningRole) -> Self {
+        Self { role, ..self }
     }
 }
 
 impl JournalSigner for JournalKey {
     fn role(&self) -> SigningRole {
-        SigningRole::Application
+        self.role
     }
 
     fn fingerprint(&self) -> [u8; 32] {
-        self.0.fingerprint
+        self.fingerprint
     }
 
     fn sign(&self, entry: &[u8]) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
-        self.0.sign(entry)
+        let signature = self.signer.sign(entry, Mode::Binary)?;
+        Ok(encode(&[signature], Encoding::Binary)?)
     }
 }
 
 /// The anchor key, unlocked: the signer role's ML-DSA-65+Ed25519 key.
-pub struct AnchorKey(UnlockedKey);
+pub struct AnchorKey {
+    signer: Signer,
+    fingerprint: [u8; 32],
+}
 
 impl std::fmt::Debug for AnchorKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -302,14 +277,30 @@ impl std::fmt::Debug for AnchorKey {
 }
 
 impl AnchorKey {
-    /// Reads and unlocks the anchor key at `path`.
+    /// Reads and unlocks the anchor key at `path`, through the secret file
+    /// reader, which zeroes the text it read.
     ///
     /// # Errors
     ///
-    /// As [`JournalKey::read`], naming `keys.anchor_file` and
-    /// `keys.anchor_password_file`.
+    /// Returns [`Error::Secret`] for a file that does not read,
+    /// [`Error::AnchorKey`] naming `keys.anchor_file` when the file holds no
+    /// single ML-DSA-65+Ed25519 key and naming `keys.anchor_password_file`
+    /// when the key does not unlock, and [`Error::Value`] for a key that is
+    /// not a version 6 key.
     pub fn read(path: &Path, password_file: Option<&Path>) -> Result<Self, Error> {
-        UnlockedKey::read(path, password_file, ANCHOR).map(Self)
+        let armored = Secret::from(read_secret_file("keys.anchor_file", path)?);
+        let key = Key::read(armored.expose().as_bytes()).map_err(|source| Error::AnchorKey {
+            key: "keys.anchor_file".to_owned(),
+            rule: "the file must hold one ML-DSA-65+Ed25519 OpenPGP secret key",
+            source: Box::new(source),
+        })?;
+        let password = match password_file {
+            Some(file) => Password::from(
+                Secret::from(read_secret_file("keys.anchor_password_file", file)?).expose(),
+            ),
+            None => Password::empty(),
+        };
+        Self::unlock(&key, &password)
     }
 
     /// Creates an anchor key from a key already read, for a test or a job.
@@ -318,23 +309,43 @@ impl AnchorKey {
     ///
     /// As [`AnchorKey::read`].
     pub fn from_key(key: &Key) -> Result<Self, Error> {
-        UnlockedKey::unlock(key, &Password::empty(), ANCHOR).map(Self)
+        Self::unlock(key, &Password::empty())
+    }
+
+    fn unlock(key: &Key, password: &Password) -> Result<Self, Error> {
+        let fingerprint: [u8; 32] =
+            key.fingerprint()
+                .as_bytes()
+                .try_into()
+                .map_err(|_not_32_bytes| {
+                    value("keys.anchor_file", "the key must be a version 6 key")
+                })?;
+        let signer = key.unlock(password).map_err(|source| Error::AnchorKey {
+            key: "keys.anchor_password_file".to_owned(),
+            rule: "the password must unlock the anchor key",
+            source: Box::new(source),
+        })?;
+        Ok(Self {
+            signer,
+            fingerprint,
+        })
     }
 
     /// Returns the key's certificate.
     #[must_use]
     pub fn certificate(&self) -> &Certificate {
-        self.0.signer.certificate()
+        self.signer.certificate()
     }
 }
 
 impl RecordSigner for AnchorKey {
     fn fingerprint(&self) -> [u8; 32] {
-        self.0.fingerprint
+        self.fingerprint
     }
 
     fn sign(&self, frame: &[u8]) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
-        self.0.sign(frame)
+        let signature = self.signer.sign(frame, Mode::Binary)?;
+        Ok(encode(&[signature], Encoding::Binary)?)
     }
 }
 

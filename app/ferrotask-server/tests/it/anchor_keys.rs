@@ -53,7 +53,7 @@ fn a_classical_anchor_key_is_refused() {
     );
     let refused = resolve(&format!("anchor_file = \"{}\"\n", key.path().display())).unwrap_err();
     assert!(
-        matches!(&refused, Error::SigningKey { key, .. } if key == "keys.anchor_file"),
+        matches!(&refused, Error::AnchorKey { key, .. } if key == "keys.anchor_file"),
         "{refused:?}"
     );
 }
@@ -71,7 +71,7 @@ fn a_classical_anchor_certificate_is_refused() {
     ))
     .unwrap_err();
     assert!(
-        matches!(&refused, Error::SigningKey { key, .. } if key == "keys.anchor_certificate_files.0"),
+        matches!(&refused, Error::AnchorKey { key, .. } if key == "keys.anchor_certificate_files.0"),
         "{refused:?}"
     );
 }
