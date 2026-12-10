@@ -85,6 +85,7 @@ classify() {
     scripts/checks/bash-compat.sh | scripts/checks/comment-style.sh) echo inert ;;
     scripts/checks/changelog-guard.sh | scripts/checks/changelog-released.sh) echo inert ;;
     scripts/checks/changelog-security.sh | scripts/checks/changelog-structure.sh) echo inert ;;
+    scripts/checks/release-window.sh) echo inert ;;
     scripts/checks/conflict-markers.sh | scripts/checks/readme-badges.sh) echo inert ;;
     scripts/checks/todo-issues.sh | scripts/checks/versions.sh) echo inert ;;
     scripts/checks/corpus-isolation.sh | scripts/checks/writing-style.sh) echo inert ;;
