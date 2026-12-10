@@ -10,18 +10,29 @@
 //! process's role, an RFC 9980 ML-DSA-65+Ed25519 `OpenPGP` secret key
 //! (section 26.4), with `journal_password_file` when the key is locked: the
 //! application's for `serve` and `migrate`, the signer's for `journal
-//! resolve-fork`. No specification governs this: our own design.
+//! resolve-fork`. `anchor_file` is the signer role's anchor key of the
+//! same algorithm, with `anchor_password_file`, and
+//! `anchor_certificate_files` the retired anchor keys' certificates, which
+//! verify and never sign. A classical key or certificate in any of them is
+//! refused, so it stops `config check` and the start. `[[keys.lookup]]`
+//! lists the retained lookup keys and `[keys.kek]` names the
+//! key-encryption key, each 256 bits written as 64 hexadecimal digits. No specification
+//! governs this: our own design.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use ferrohealth_openpgp_pq::certificate::Certificate;
 use ferrohealth_openpgp_pq::encoding::{Encoding, encode};
 use ferrohealth_openpgp_pq::key::{Key, Signer};
 use ferrohealth_openpgp_pq::mode::Mode;
 use ferrohealth_secret::file::{read_secret_file, require_secret};
 use ferrohealth_secret::secret::Secret;
 use ferrotask_engine::decision::digest::{DigestKey, KeyRing};
+use ferrotask_store::anchor::RecordSigner;
 use ferrotask_store::journal::{JournalSigner, SigningRole};
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
+use ferrotask_store::verify::RecordVerifier;
 use pgp::types::Password;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
@@ -44,6 +55,17 @@ pub struct KeysSection {
     /// The file holding the journal key's password, when it is locked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub journal_password_file: Option<PathBuf>,
+    /// The file holding the anchor key, which signs the signer role's
+    /// anchors and head checkpoints.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anchor_file: Option<PathBuf>,
+    /// The file holding the anchor key's password, when it is locked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anchor_password_file: Option<PathBuf>,
+    /// The certificates of the anchor keys a verifier accepts besides the
+    /// current one: the retired keys, which verify and never sign.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub anchor_certificate_files: Vec<PathBuf>,
     /// Every retained lookup key, each 256 bits written as 64 hexadecimal
     /// digits; the store's `lookup_key` row names the current one.
     pub lookup: Vec<SecretKeySection>,
@@ -57,7 +79,7 @@ pub struct KeysSection {
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct SecretKeySection {
-    /// The key id every digest, index or wrapped key it makes records.
+    /// The key id every digest it makes records.
     pub id: String,
     /// The key material; refused under production, where `secret_file`
     /// names it.
@@ -76,6 +98,11 @@ pub struct KeySettings {
     /// The journal key of the process's role, signing as the application
     /// until [`JournalKey::into_role`] names another role.
     pub journal: Option<JournalKey>,
+    /// The anchor key, when it is configured.
+    pub anchor: Option<Arc<AnchorKey>>,
+    /// The certificates the anchor records verify under: the anchor key's
+    /// own and every retired one.
+    pub anchor_certificates: AnchorCertificates,
     /// Every retained lookup key.
     pub lookup: LookupKeys,
     /// The key-encryption key, when it is configured.
@@ -130,6 +157,27 @@ impl KeysSection {
             .as_deref()
             .map(|path| JournalKey::read(path, self.journal_password_file.as_deref()))
             .transpose()?;
+        let anchor = self
+            .anchor_file
+            .as_deref()
+            .map(|path| AnchorKey::read(path, self.anchor_password_file.as_deref()).map(Arc::new))
+            .transpose()?;
+        let mut certificates = Vec::with_capacity(self.anchor_certificate_files.len() + 1);
+        if let Some(anchor) = &anchor {
+            certificates.push(anchor.certificate().clone());
+        }
+        for (index, path) in self.anchor_certificate_files.iter().enumerate() {
+            let key = format!("keys.anchor_certificate_files.{index}");
+            let text = std::fs::read(path).map_err(|_unreadable| Error::Value {
+                key: key.clone(),
+                rule: "it must name a readable certificate file",
+            })?;
+            certificates.push(Certificate::read(&text).map_err(|source| Error::AnchorKey {
+                key,
+                rule: "the file must hold one ML-DSA-65+Ed25519 OpenPGP certificate",
+                source: Box::new(source),
+            })?);
+        }
         let lookup = self
             .lookup
             .iter()
@@ -164,6 +212,8 @@ impl KeysSection {
         Ok(KeySettings {
             digest,
             journal,
+            anchor,
+            anchor_certificates: AnchorCertificates(certificates),
             lookup,
             kek,
         })
@@ -259,6 +309,126 @@ impl JournalSigner for JournalKey {
     fn sign(&self, entry: &[u8]) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
         let signature = self.signer.sign(entry, Mode::Binary)?;
         Ok(encode(&[signature], Encoding::Binary)?)
+    }
+}
+
+/// The anchor key, unlocked: the signer role's ML-DSA-65+Ed25519 key.
+pub struct AnchorKey {
+    signer: Signer,
+    fingerprint: [u8; 32],
+}
+
+impl std::fmt::Debug for AnchorKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AnchorKey").finish_non_exhaustive()
+    }
+}
+
+impl AnchorKey {
+    /// Reads and unlocks the anchor key at `path`, through the secret file
+    /// reader, which zeroes the text it read.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Secret`] for a file that does not read,
+    /// [`Error::AnchorKey`] naming `keys.anchor_file` when the file holds no
+    /// single ML-DSA-65+Ed25519 key and naming `keys.anchor_password_file`
+    /// when the key does not unlock, and [`Error::Value`] for a key that is
+    /// not a version 6 key.
+    pub fn read(path: &Path, password_file: Option<&Path>) -> Result<Self, Error> {
+        let armored = Secret::from(read_secret_file("keys.anchor_file", path)?);
+        let key = Key::read(armored.expose().as_bytes()).map_err(|source| Error::AnchorKey {
+            key: "keys.anchor_file".to_owned(),
+            rule: "the file must hold one ML-DSA-65+Ed25519 OpenPGP secret key",
+            source: Box::new(source),
+        })?;
+        let password = match password_file {
+            Some(file) => Password::from(
+                Secret::from(read_secret_file("keys.anchor_password_file", file)?).expose(),
+            ),
+            None => Password::empty(),
+        };
+        Self::unlock(&key, &password)
+    }
+
+    /// Creates an anchor key from a key already read, for a test or a job.
+    ///
+    /// # Errors
+    ///
+    /// As [`AnchorKey::read`].
+    pub fn from_key(key: &Key) -> Result<Self, Error> {
+        Self::unlock(key, &Password::empty())
+    }
+
+    fn unlock(key: &Key, password: &Password) -> Result<Self, Error> {
+        let fingerprint: [u8; 32] =
+            key.fingerprint()
+                .as_bytes()
+                .try_into()
+                .map_err(|_not_32_bytes| {
+                    value("keys.anchor_file", "the key must be a version 6 key")
+                })?;
+        let signer = key.unlock(password).map_err(|source| Error::AnchorKey {
+            key: "keys.anchor_password_file".to_owned(),
+            rule: "the password must unlock the anchor key",
+            source: Box::new(source),
+        })?;
+        Ok(Self {
+            signer,
+            fingerprint,
+        })
+    }
+
+    /// Returns the key's certificate.
+    #[must_use]
+    pub fn certificate(&self) -> &Certificate {
+        self.signer.certificate()
+    }
+}
+
+impl RecordSigner for AnchorKey {
+    fn fingerprint(&self) -> [u8; 32] {
+        self.fingerprint
+    }
+
+    fn sign(&self, frame: &[u8]) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
+        let signature = self.signer.sign(frame, Mode::Binary)?;
+        Ok(encode(&[signature], Encoding::Binary)?)
+    }
+}
+
+/// The certificates the anchor records verify under. Each accepts only an
+/// RFC 9980 algorithm ID 30 signature (`docs/architecture.md` section 26.4).
+#[derive(Debug, Clone, Default)]
+pub struct AnchorCertificates(Vec<Certificate>);
+
+impl AnchorCertificates {
+    /// Returns the set of `certificates`.
+    #[must_use]
+    pub fn new(certificates: Vec<Certificate>) -> Self {
+        Self(certificates)
+    }
+
+    /// Returns whether the set holds no certificate.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl RecordVerifier for AnchorCertificates {
+    fn verifies(&self, key_id: &[u8], frame: &[u8], signature: &[u8]) -> bool {
+        let Some(certificate) = self
+            .0
+            .iter()
+            .find(|certificate| certificate.fingerprint().as_bytes() == key_id)
+        else {
+            return false;
+        };
+        // NOTE: docs/architecture.md section 26.4; a packet that does not read, or of another algorithm, does not verify.
+        ferrohealth_openpgp_pq::signature::read_all(signature).is_ok_and(|signatures| {
+            matches!(signatures.as_slice(), [one] if certificate.verify(&one.signature, frame).is_ok())
+        })
     }
 }
 

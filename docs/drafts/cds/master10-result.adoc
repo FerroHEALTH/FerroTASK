@@ -376,6 +376,9 @@ a|A partial anchor time straddles the window.
 h|
 |*uncertain_selection*
 a|A selection expression was unknown for a row.
+h|
+|*uncertain_currency*
+a|A date anchor's day contains the currency limit, so the row may or may not be stale.
 |===
 
 === VALUE_STATE enumeration
@@ -868,7 +871,7 @@ a|For a commit, the composition version created.
 
 h|*0..1*
 |*worklist_items*: `List<String>`
-a|For an apply, the keys of the worklist items it set.
+a|For an apply, the `uid` values of the Task Planning task executions whose priority it set.
 
 h|*1..1*
 |*time*: `Iso8601_date_time`

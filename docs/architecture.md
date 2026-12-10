@@ -3019,7 +3019,15 @@ active chain's head (instance, sequence number, chain hash), sorted by
 instance id, and the Merkle root over that list (SHA-256, RFC 6962 §2.1
 tree hashing). The signer signs the root, the time, the leaf count and the
 previous checkpoint's root, and publishes that signed aggregate head, one
-per interval and not one per instance. The leaves stay in the store.
+per interval and not one per instance. The leaves stay in the store. A
+leaf's bytes are the 16 bytes of the instance id, the sequence number as
+eight big-endian bytes and the 32 bytes of the chain hash. The signed
+fields of an anchor and of a checkpoint are one JSON object each, with
+every hash in lower-case hexadecimal and every time in microseconds since
+the Unix epoch. The signer commits a checkpoint, appends it to the sink
+under the sink lock, and only then sets its published mark, once; a run
+that cannot reach the sink leaves the checkpoint unpublished, and the next
+run publishes it first. FerroTASK's own design.
 
 The destination is a configured append-only sink outside the store: a file
 on a file system that enforces append-only (for example `chattr +a` on

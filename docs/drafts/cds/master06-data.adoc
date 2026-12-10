@@ -37,9 +37,9 @@ For one request, an engine finds the requirement's value in these steps, each de
 . *Query.* Run the compiled AQL (<<_the_compiled_query>>) for the subject.
 . *Rows.* Expand each entry into rows and read each element and the anchor time.
 . *Window.* Leave out rows outside the window, reason `outside_window` (<<_windows_and_currency>>).
-. *Currency.* Leave out stale rows, reason `stale`.
+. *Currency.* Leave out stale rows, reason `stale`; a row whose staleness is uncertain (<<_windows_and_currency>>) is uncertain.
 . *Selection.* For each remaining row: if an element the selection reads is absent, leave the row out, reason `selection_element_absent`. Otherwise evaluate every selection expression: the row stays when all are `True`, is left out with reason `not_selected` when one is `False`, and is uncertain otherwise.
-. *Uncertain rows.* If any row is uncertain, from the window or the selection, the requirement's value is unknown and the steps stop.
+. *Uncertain rows.* If any row is uncertain, from the window, the currency or the selection, the requirement's value is unknown, with the reason `uncertain_window`, `uncertain_currency` or `uncertain_selection` of the first uncertain row in the order window, currency, selection, and the steps stop.
 . *Order.* Sort the rows by the order keys, then by anchor time descending, then by composition version identifier ascending (by code point), then by the entry's position in the composition in depth-first order, then by event position.
 . *Cardinality and reduction.* With reduction `latest`, keep the row with the greatest anchor time; `earliest`, the least; `first`, the first in order. Ties fall to the order of step 7. Then, with cardinality `one`: no row gives absent, one row gives that row, and more than one gives unknown with the outcome `ambiguous` recorded. With cardinality `many` the value is the list of rows in order, empty when none remains.
 

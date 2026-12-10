@@ -84,6 +84,7 @@ const SIGNER: &[(&str, &[&str])] = &[
     ("deployment", &["SELECT"]),
     ("halt", &["SELECT"]),
     ("head_checkpoint", &["INSERT", "SELECT"]),
+    ("head_checkpoint.published_at", &["UPDATE"]),
     ("history", &["SELECT"]),
     ("history_anchor", &["INSERT", "SELECT"]),
     ("journal_entry_superseded()", &["EXECUTE"]),

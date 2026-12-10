@@ -51,7 +51,7 @@ ferrohealth-openpgp-pq.workspace = true
 pgp.workspace = true
 # The settings validation: the pinned tz database, BCP 47 tags, https URLs
 # and the path of a field that does not read.
-jiff = { workspace = true, features = ["tzdb-bundle-always"] }
+jiff = { workspace = true, features = ["serde", "tzdb-bundle-always"] }
 oxilangtag.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 serde_path_to_error.workspace = true
@@ -79,6 +79,7 @@ http.workspace = true
 # The key exchange tests name the groups the family's test peer offers.
 rustls.workspace = true
 jsonschema.workspace = true
+rand.workspace = true
 # The family's key exchange test peer and probe, and the listener's certificate.
 ferrohealth-server = { workspace = true, features = ["test-peer"] }
 rcgen.workspace = true
@@ -88,6 +89,7 @@ rustix.workspace = true
 sqlx.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+uuid.workspace = true
 
 [lints]
 workspace = true

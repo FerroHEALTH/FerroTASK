@@ -50,6 +50,15 @@ pub struct Pass {
     pub published: Published,
 }
 
+/// What one check found and did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Checked {
+    /// What the check found.
+    pub finding: Finding,
+    /// The sequence of the safe mode entry the check committed, if any.
+    pub entered: Option<i64>,
+}
+
 /// One process's journal lane.
 pub struct Lane {
     store: Store,
@@ -125,16 +134,16 @@ impl Lane {
         enter_safe_mode(self.store.pool(), self.signer.as_ref(), self.view().highest).await
     }
 
-    /// Runs one pass: reads the sink's highest entry, runs the check, enters
-    /// safe mode on a restore, publishes under `policy`, and enters safe
-    /// mode on a fork.
+    /// Runs the check of section 8.5, as a start and a scheduler tick do:
+    /// reads the sink's highest entry, compares it and the cluster identity
+    /// with the store, and enters safe mode on a restore.
     ///
     /// # Errors
     ///
-    /// Returns [`LaneError::Sink`] when the sink cannot be read or written,
-    /// which marks it unavailable, and [`LaneError::Journal`] when the store
+    /// Returns [`LaneError::Sink`] when the sink cannot be read, which
+    /// marks it unavailable, and [`LaneError::Journal`] when the store
     /// refuses.
-    pub async fn pass(&self, policy: SegmentPolicy) -> Result<Pass, LaneError> {
+    pub async fn check(&self) -> Result<Checked, LaneError> {
         let highest = match self.sink.highest_journal().await {
             Ok(highest) => highest.map(|(seq, entry_hash)| SinkHead { seq, entry_hash }),
             Err(error) => {
@@ -152,6 +161,22 @@ impl Lane {
             );
             entered = self.enter_safe_mode().await?;
         }
+        Ok(Checked { finding, entered })
+    }
+
+    /// Runs one pass: the [`Lane::check`], then publishes under `policy`,
+    /// and enters safe mode on a fork.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LaneError::Sink`] when the sink cannot be read or written,
+    /// which marks it unavailable, and [`LaneError::Journal`] when the store
+    /// refuses.
+    pub async fn pass(&self, policy: SegmentPolicy) -> Result<Pass, LaneError> {
+        let Checked {
+            finding,
+            mut entered,
+        } = self.check().await?;
         let published = match publish(self.store.pool(), &self.sink, policy).await {
             Ok(published) => published,
             Err(PublishError::Store(error)) => return Err(LaneError::Journal(error.into())),

@@ -80,6 +80,19 @@ pub enum Error {
         #[source]
         source: ferrotask_store::sink::SinkError,
     },
+    /// An anchor key or anchor certificate that does not read or does not
+    /// unlock.
+    #[error("{key} is refused: {rule}")]
+    AnchorKey {
+        /// The key.
+        key: String,
+        /// The rule the value breaks.
+        rule: &'static str,
+        /// Why the key does not read or unlock; it carries no key material
+        /// and no password.
+        #[source]
+        source: Box<ferrohealth_openpgp_pq::error::Error>,
+    },
     /// A lookup key or key-encryption key that is refused: not 256 bits, no
     /// id, or an id used twice.
     #[error("{key} is refused")]

@@ -5,8 +5,8 @@
 //!
 //! Each replica holds the current settings as one snapshot with its
 //! settings version, reloaded when a committed change notifies the
-//! settings channel and on every tick, so a replica that missed a
-//! notification is behind by at most one tick. A row in a schema version
+//! settings channel and on every scheduler tick, so a replica that missed
+//! a notification is behind by at most one tick. A row in a schema version
 //! this build does not know is refused, and the replica says so in its
 //! health document (`docs/architecture.md` section 25.11). No specification
 //! governs this: our own design.
@@ -201,38 +201,40 @@ impl SettingsCache {
     }
 
     /// Reads the settings at once, then again on every notification of the
-    /// settings channel and on every `tick`, until the task is dropped. The
-    /// read that first finds value snapshots on logs that they are.
-    pub async fn follow(self: Arc<Self>, tick: Duration) {
-        let mut interval = tokio::time::interval(tick);
+    /// settings channel, until the task is dropped. A listener that cannot
+    /// connect, or drops, is tried again every `retry`, and the settings are
+    /// read again once it listens, since a change may have committed while
+    /// none listened. The read on every scheduler tick is the scheduler's
+    /// (section 25.11). The read that first finds value snapshots on logs
+    /// that they are.
+    pub async fn follow(self: Arc<Self>, retry: Duration) {
         let mut listener = None;
+        self.refresh().await;
         loop {
             if listener.is_none() {
                 listener = listen(&self.store).await;
                 self.listening.send_replace(listener.is_some());
+                if listener.is_some() {
+                    self.refresh().await;
+                }
             }
             match listener.as_mut() {
                 Some(active) => {
-                    tokio::select! {
-                        notified = active.recv() => {
-                            if notified.is_err() {
-                                listener = None;
-                            }
-                        }
-                        _ = interval.tick() => {}
+                    if active.recv().await.is_err() {
+                        listener = None;
+                        self.listening.send_replace(false);
+                    } else {
+                        self.refresh().await;
                     }
                 }
-                None => {
-                    interval.tick().await;
-                }
+                None => tokio::time::sleep(retry).await,
             }
-            self.refresh().await;
         }
     }
 }
 
 // NOTE: FerroTASK #277, docs/architecture.md section 25.11: a listener that does not
-// connect leaves the tick, which bounds the lag, so its error is not kept.
+// connect leaves the scheduler tick, which bounds the lag, so its error is not kept.
 async fn listen(store: &Store) -> Option<PgListener> {
     let mut listener = PgListener::connect_with(store.pool()).await.ok()?;
     listener.listen(CHANNEL).await.ok()?;

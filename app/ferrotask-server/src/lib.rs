@@ -27,6 +27,7 @@ pub mod halt;
 pub mod indicator;
 pub mod journal;
 pub mod retention;
+pub mod scheduler;
 pub mod serve;
 pub mod settings;
 pub mod terminology;
@@ -48,8 +49,8 @@ use ferrohealth_telemetry::telemetry::Service;
 
 use crate::artefact::{CheckTerminology, Report, Templates};
 use crate::cli::{
-    ArtefactCommand, CheckArgs, Cli, Command, ErasureCommand, JournalCommand, KeysCommand,
-    RetentionCommand,
+    AnchorCommand, ArtefactCommand, CheckArgs, Cli, Command, ErasureCommand, JournalCommand,
+    KeysCommand, RetentionCommand,
 };
 use crate::config::error::Error;
 use crate::config::{Config, Settings};
@@ -73,11 +74,12 @@ pub const HEALTHCHECK_TIMEOUT: Duration = Duration::from_secs(3);
 /// Returns the [`Failure`] of a configuration that does not resolve (exit
 /// 78, or exit 1 for `healthcheck`) and of a job that fails.
 pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
-    if let Command::Keys {
-        command: KeysCommand::JournalKey,
-    } = cli.command
-    {
-        return journal_key();
+    if let Command::Keys { command } = &cli.command {
+        match command {
+            KeysCommand::JournalKey => return make_key("FerroTASK application journal key"),
+            KeysCommand::AnchorKey => return make_key("FerroTASK anchor key"),
+            KeysCommand::RotateLookup { .. } => {}
+        }
     }
     if let Command::Artefact {
         command: ArtefactCommand::Check(args),
@@ -95,6 +97,8 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
     let (loaded, settings) = loaded.map_err(|error| match &cli.command {
         Command::Common(common) => common.refused(error),
         Command::Migrate
+        | Command::Anchor { .. }
+        | Command::Verify
         | Command::Erasure { .. }
         | Command::Journal { .. }
         | Command::Retention { .. }
@@ -108,15 +112,17 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
         Command::Common(Common::Healthcheck) => Ok(healthcheck(&settings.server).await),
         Command::Common(Common::Serve) => Box::pin(serve(settings)).await,
         Command::Migrate => migrate(settings).await,
+        Command::Anchor {
+            command: AnchorCommand::Sign,
+        } => anchor_sign(settings).await,
+        Command::Verify => verify(settings).await,
         Command::Erasure {
             command: ErasureCommand::Run { ehr, pending },
         } => erasure_run(settings, ehr.as_deref(), pending).await,
         Command::Keys {
             command: KeysCommand::RotateLookup { to },
         } => rotate_lookup(settings, &to).await,
-        Command::Keys {
-            command: KeysCommand::JournalKey,
-        } => journal_key(),
+        Command::Keys { .. } => Ok(ExitCode::SUCCESS),
         Command::Journal {
             command: JournalCommand::ResolveFork,
         } => resolve_fork(settings).await,
@@ -213,18 +219,18 @@ async fn stored_settings(loaded: &Loaded<Config>) -> Result<settings::schema::Gr
     Ok(snapshot.groups().clone())
 }
 
-/// Writes a new journal key to standard output.
+/// Writes a new ML-DSA-65+Ed25519 key with the user id `name` to standard
+/// output.
 #[expect(
     clippy::print_stdout,
     reason = "the job writes the key it makes on standard output"
 )]
-fn journal_key() -> Result<ExitCode, Failure> {
+fn make_key(name: &str) -> Result<ExitCode, Failure> {
     use ferrohealth_openpgp_pq::encoding::{Encoding, encode};
-    let key = ferrohealth_openpgp_pq::key::Key::generate(&["FerroTASK application journal key"])
-        .map_err(|error| Failure::from(error).with_context("the journal key could not be made"))?;
-    let armored = encode(&[key.signed().clone()], Encoding::Armored).map_err(|error| {
-        Failure::from(error).with_context("the journal key could not be written")
-    })?;
+    let key = ferrohealth_openpgp_pq::key::Key::generate(&[name])
+        .map_err(|error| Failure::from(error).with_context("the key could not be made"))?;
+    let armored = encode(&[key.signed().clone()], Encoding::Armored)
+        .map_err(|error| Failure::from(error).with_context("the key could not be written"))?;
     print!("{}", String::from_utf8_lossy(&armored));
     Ok(ExitCode::SUCCESS)
 }
@@ -425,6 +431,104 @@ async fn resolve_fork(settings: Settings) -> Result<ExitCode, Failure> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// Returns the setting `key` names, or the refusal that it is missing.
+fn required<T>(value: Option<T>, key: &str) -> Result<T, Failure> {
+    value.ok_or_else(|| {
+        Failure::refused_configuration(Error::Missing {
+            key: key.to_owned(),
+        })
+    })
+}
+
+/// Runs `anchor sign` as the signer role (`store.signer_url`): anchors, one
+/// head checkpoint and the publication of every unpublished checkpoint.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job's report goes to standard output"
+)]
+async fn anchor_sign(settings: Settings) -> Result<ExitCode, Failure> {
+    let key = required(settings.keys.anchor, "keys.anchor_file")?;
+    let sink = required(settings.journal.sink, "journal.sink")?;
+    let options = required(settings.store.signer, "store.signer_url")?;
+    let store = ferrotask_store::store::Store::connect(&options, 1)
+        .await
+        .map_err(|error| Failure::from(error).with_context("the store does not answer"))?;
+    let run = ferrotask_store::anchor::run(store.pool(), key.as_ref(), &sink).await;
+    store.close().await;
+    let run = run.map_err(|error| Failure::from(error).with_context("the signer run failed"))?;
+    println!(
+        "ferrotask: {} anchors written, head checkpoint {} written, {} checkpoints published",
+        run.anchors.len(),
+        run.checkpoint
+            .map_or_else(|| "not".to_owned(), |id| id.to_string()),
+        run.published.len()
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Runs `verify` and prints each finding; exits 1 when anything does not
+/// verify.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job's report goes to standard output"
+)]
+async fn verify(settings: Settings) -> Result<ExitCode, Failure> {
+    let sink = required(settings.journal.sink, "journal.sink")?;
+    if settings.keys.anchor_certificates.is_empty() {
+        return Err(Failure::refused_configuration(Error::Missing {
+            key: "keys.anchor_certificate_files".to_owned(),
+        }));
+    }
+    let options = required(settings.store.signer, "store.signer_url")?;
+    let store = ferrotask_store::store::Store::connect(&options, 1)
+        .await
+        .map_err(|error| Failure::from(error).with_context("the store does not answer"))?;
+    let report =
+        ferrotask_store::verify::verify(store.pool(), &sink, &settings.keys.anchor_certificates)
+            .await;
+    store.close().await;
+    let report =
+        report.map_err(|error| Failure::from(error).with_context("the verify step failed"))?;
+    for finding in &report.findings {
+        println!("ferrotask: does not verify: {finding:?}");
+    }
+    println!(
+        "ferrotask: {} anchors, {} chains, {} checkpoints and {} published heads checked",
+        report.anchors, report.chains, report.checkpoints, report.published
+    );
+    Ok(if report.verified() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+/// Runs `retention run`: the history rows past the periods of the
+/// `retention` runtime setting purged under the retention role's
+/// credential, as the store's row-level policy admits them.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job reports its one answer on standard output"
+)]
+async fn retention_run(settings: Settings) -> Result<ExitCode, Failure> {
+    let options = settings.store.retention.ok_or_else(|| {
+        Failure::refused_configuration(Error::Missing {
+            key: String::from("store.retention_url"),
+        })
+    })?;
+    let store = ferrotask_store::store::Store::connect(&options, 1)
+        .await
+        .map_err(|error| Failure::from(error).with_context("the store does not answer"))?;
+    let report = retention::run(&store).await;
+    store.close().await;
+    let report =
+        report.map_err(|error| Failure::from(error).with_context("the retention run failed"))?;
+    println!(
+        "ferrotask: {} history rows past retention are deleted",
+        report.deleted
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
 /// Connects with one session over `options`, the connection `key` names.
 async fn connect(
     options: Option<&ferrotask_store::transport::StoreOptions>,
@@ -514,32 +618,5 @@ async fn rotate_lookup(settings: Settings, to: &str) -> Result<ExitCode, Failure
     let rewritten = rewritten
         .map_err(|error| Failure::from(error).with_context("the lookup-key rotation failed"))?;
     println!("ferrotask: {rewritten} subject keys re-indexed under lookup key {to}");
-    Ok(ExitCode::SUCCESS)
-}
-
-/// Runs `retention run`: the history rows past the periods of the
-/// `retention` runtime setting purged under the retention role's
-/// credential, as the store's row-level policy admits them.
-#[expect(
-    clippy::print_stdout,
-    reason = "the job reports its one answer on standard output"
-)]
-async fn retention_run(settings: Settings) -> Result<ExitCode, Failure> {
-    let options = settings.store.retention.ok_or_else(|| {
-        Failure::refused_configuration(Error::Missing {
-            key: String::from("store.retention_url"),
-        })
-    })?;
-    let store = ferrotask_store::store::Store::connect(&options, 1)
-        .await
-        .map_err(|error| Failure::from(error).with_context("the store does not answer"))?;
-    let report = retention::run(&store).await;
-    store.close().await;
-    let report =
-        report.map_err(|error| Failure::from(error).with_context("the retention run failed"))?;
-    println!(
-        "ferrotask: {} history rows past retention are deleted",
-        report.deleted
-    );
     Ok(ExitCode::SUCCESS)
 }

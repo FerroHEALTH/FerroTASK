@@ -218,11 +218,16 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   instance, which keeps its artefact for life, and moves a patient to a
   newer version by terminate-and-restart. `deployment` reads whether an
   artefact may be deployed and writes each `deployment` version with its
-  signed journal entry. `seal` holds the per-EHR AES-256-GCM keys, their
-  wrapping under the key-encryption key and the lookup keys' HMAC index;
-  `subject` makes an EHR's key once under the subject-key locks and
-  rotates the lookup key; `erasure` is the privacy role's erasure by
-  crypto-shredding. Its suite runs against the testkit's PostgreSQL
+  signed journal entry. `sink` is the published-head sink outside the
+  database, a directory on an append-only file system or an S3 bucket
+  with object lock in compliance mode; `anchor` is the signer role's
+  segment anchors and head checkpoints over the `merkle` tree hash of
+  RFC 6962, published under the sink lock; `verify` checks the chains,
+  the anchors and the published heads; `seal` holds the per-EHR
+  AES-256-GCM keys, their wrapping under the key-encryption key and the
+  lookup keys' HMAC index; `subject` makes an EHR's key once under the
+  subject-key locks and rotates the lookup key; `erasure` is the privacy
+  role's erasure by crypto-shredding. Its suite runs against the testkit's PostgreSQL
   behind `FERROTASK_E2E=1`.
 - `tools/ferrotask-testkit`: the test support, a path-only dev-dependency
   no shipped crate links (its `boundary` test holds that). `containers`
