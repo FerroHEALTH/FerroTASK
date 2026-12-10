@@ -209,7 +209,7 @@ fn declared_types_read_their_base_spellings() {
 }
 
 #[test]
-fn a_date_moved_by_an_elapsed_component_is_refused_as_temporal() {
+fn a_date_moved_by_hours_is_refused_as_temporal() {
     assert!(matches!(
         check("plus(birth, PT2H)", &scope(), &ElType::Any)
             .expect_err("refused")
