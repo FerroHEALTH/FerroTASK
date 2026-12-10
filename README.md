@@ -75,7 +75,8 @@ with the family lint set, the execution store's PostgreSQL schema
 OpenPGP signature and algorithm-id checks), the append-only sink outside
 the database that holds the published heads and the journal (a directory
 on an append-only file system, or an S3 bucket with object lock in
-compliance mode) and the `ferrotask` binary's
+compliance mode), its task transitions in one transaction and its
+hash-chained history, and the `ferrotask` binary's
 shape (`serve` with its health routes, `config check`, `healthcheck` and
 `migrate`), the engine's clock port and the terminology port that answers
 a GDL2 `is_a` through a FHIR terminology server, the GDL2 reader in
