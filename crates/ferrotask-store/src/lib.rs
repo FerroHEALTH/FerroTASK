@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The FerroTASK execution store on PostgreSQL 19.
+//! The FerroTASK execution store on PostgreSQL 18 or newer.
 //!
 //! Every connection runs over TLS 1.3 with the server's certificate and host
 //! name verified: [`transport::StoreOptions`] accepts only a
