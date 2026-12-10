@@ -4084,6 +4084,34 @@ the two equal. A case with no sidecar runs at `2020-01-01T00:00:00Z` in
 `UTC`, never at the wall clock, and the runner passes the case's clock to
 the engine's injected clock (6.6). FerroTASK's own design.
 
+**The corpus runner.** The testkit's `gdl2_corpus` runner reads the
+patched copies of the two GDL2 corpora (14.1) and gives one verdict per
+case into `conformance/gdl2-corpus/pass-list.txt`: one case per
+`*.test.yml` file of gdl-guideline-models, which passes when the file
+reads, the guideline its `guidelines` member names by `id` reads and
+compiles, and every test case evaluates at the case's clock to its
+expected outputs; and one case per GDL2 guideline of the bjornna/gdl2 test
+resources, which passes when it reads and compiles, since those files
+carry no inputs or expected outputs. A guideline compiles against the
+corpus's `templates/` OPTs through the fixture definitions, under the
+runner's mapping and the fixture terminology adapter. Each test case's
+inputs become one entry per `INPUT` binding, holding the elements the case
+names; an expected output is compared on the value its type is decided by
+(magnitude and units, ordinal value and code, code, count, or value) and
+never on its text. Every failing case names the issue that records why,
+and the runner's test refuses a failure that names none. FerroTASK's own
+design.
+
+**The literal forms of a case file (Q10).** A case file is YAML 1.2 read
+strictly: a repeated key is refused. An input or output key is `gtNNNN` or
+`gtNNNN|label`, and only the gt-code is read. A value's written form is
+`value|terminology::code|text|` for an ordinal, `terminology::code|text|`
+for a coded text, `magnitude,units` for a quantity, `true` or `false` for
+a boolean, a number for a count, and any other text for a text, a date, a
+date-time or a duration. The RM type the element's OPT constraint admits
+decides which data value a form becomes; a form that is none of them fails
+the case. FerroTASK's own design, read from the corpus files.
+
 ### 14.1 Errata and patches
 
 The vendored corpora stay verbatim under `docs/specs/<corpus>/`, fetched and
@@ -4793,9 +4821,9 @@ Each becomes a tracker issue, settled by the work of its milestone.
   per EHR, and its cache lifetime.
 - **Q9. Allocation.** How roles in tokens map to `TASK_PARTICIPATION.role`
   across the IdPs customers use.
-- **Q10. The corpus literal syntax.** Exact parsing of the `*.test.yml`
-  value forms (ordinals, coded text, quantities with precision). The clock
-  sidecar format is settled (section 14).
+- **Q10. The corpus literal syntax.** Settled: the `*.test.yml` value
+  forms and how each becomes a data value are fixed in section 14, with
+  the clock sidecar format.
 - **Q11. External systems.** The wire shape of an organisation endpoint and
   of an operation's endpoint and signature for `SYSTEM_CALL` systems beyond
   the two built in. Each operation's action class and the rule for

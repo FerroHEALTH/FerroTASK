@@ -95,9 +95,11 @@ classify() {
     scripts/checks/generated-files.sh | scripts/checks/generated.list) echo inert ;;
     scripts/checks/design-record.sh | scripts/checks/ci-gates.sh) echo inert ;;
     scripts/checks/usage-report-off.sh | scripts/vendor/ferropulse-schemas.sh) echo inert ;;
-    # The badge gate and the badges and pass lists it holds; a corpus test
-    # that reads a pass list names it here when it lands.
-    scripts/checks/conformance.sh | conformance/*) echo inert ;;
+    # The GDL2 corpus runner's pass list, which its testkit test compares,
+    # and the badge gate, whose --corpora mode runs that test.
+    conformance/gdl2-corpus/* | scripts/checks/conformance.sh) echo "packages ferrotask-testkit" ;;
+    # The badges and the post-quantum inventory, which no cargo result reads.
+    conformance/*) echo inert ;;
     # The release lane's inputs, which no cargo result reads: the image, the
     # quickstart and the scanner's configuration (release-dry-run.yml
     # rehearses them), and the VEX documents (the `vex` job reads them on
@@ -402,6 +404,9 @@ source = ${q}registry+https://github.com/rust-lang/crates.io-index${q}"
   check "the lint configuration reaches everything" "clippy.toml" ALL
   check "the deny configuration reaches everything" "deny.toml" ALL
   check "a vendored corpus reaches everything" "docs/specs/openehr-proc/x.adoc" ALL
+  check "the GDL2 pass list reaches the testkit and the suites that take it" \
+    "conformance/gdl2-corpus/pass-list.txt" "+ferrotask-testkit +ferrotask-engine"
+  check "a badge stays inert" "conformance/badges/gdl2-corpus.json" ""
   check "a vendor script reaches everything" "scripts/vendor/proc.sh" ALL
   check "an unknown root file reaches everything" "something-new.toml" ALL
   check "an orphan crate directory reaches everything" "crates/not-a-member/src/lib.rs" ALL

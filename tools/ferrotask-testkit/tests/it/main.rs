@@ -15,4 +15,6 @@ mod clock;
 #[cfg(test)]
 mod e2e;
 #[cfg(test)]
+mod gdl2_corpus;
+#[cfg(test)]
 mod pins;

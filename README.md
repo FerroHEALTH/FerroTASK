@@ -42,6 +42,10 @@ Docs joins when ferrotask.eu/docs is live (#92).
 **Specification errata**<br>
 [![Open errata](https://img.shields.io/github/issues/FerroHEALTH/FerroTASK/errata?logo=github&label=errata)](https://github.com/FerroHEALTH/FerroTASK/issues?q=is%3Aissue%20is%3Aopen%20label%3Aerrata)
 
+<sub>Self-tested and self-assessed; none is a certification.</sub><br>
+**Conformance**<br>
+[![GDL2 corpus](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fgdl2-corpus.json)](conformance/gdl2-corpus/pass-list.txt)
+
 **Security and compliance**<br>
 [![EHDS](https://img.shields.io/badge/EHDS-design%20record-blue?logo=europeanunion&labelColor=003399&logoColor=FFCC00)](docs/architecture.md#133-ehds)
 [![CRA](https://img.shields.io/badge/CRA-design%20record-blue?logo=europeanunion&labelColor=003399&logoColor=FFCC00)](docs/architecture.md#136-cra-and-the-dutch-standards)

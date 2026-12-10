@@ -17,6 +17,14 @@ publish = false
 
 [dependencies]
 ferrotask-engine = { path = "../../crates/ferrotask-engine" }
+# The GDL2 corpus runner: the reader, the guideline model, the RM values a
+# case literal becomes, the OPTs of the corpus and its case files.
+ferrotask-gdl2 = { path = "../../crates/ferrotask-gdl2" }
+openehr-cds.workspace = true
+openehr-its.workspace = true
+openehr-rm.workspace = true
+serde-saphyr.workspace = true
+serde_json.workspace = true
 # The clock sidecars read their zones from the bundled time zone database,
 # so no host setting reaches a corpus case.
 jiff = { workspace = true, features = ["tzdb-bundle-always"] }

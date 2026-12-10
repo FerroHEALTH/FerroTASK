@@ -426,6 +426,9 @@ jobs:
           fallback: none
       - run: cargo nextest run --workspace --locked --no-tests=warn
       - run: cargo nextest run --workspace --all-features --locked --no-tests=warn
+      # The corpus runners against their committed pass lists: a new pass
+      # or a moved reason asks for scripts/checks/conformance.sh --update.
+      - run: bash scripts/checks/conformance.sh --corpora
       - run: cargo test --doc --workspace --all-features --locked
 
   # The container suites (#185): FERROTASK_E2E admits the cases that start

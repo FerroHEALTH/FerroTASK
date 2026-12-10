@@ -42,6 +42,9 @@ axum = { version = "0.8.9", default-features = false, features = ["tokio", "http
 clap = { version = "4.6.10", features = ["derive"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+# The GDL2 corpus case files (*.test.yml) the testkit's corpus runner reads.
+# Verified against crates.io on 2026-12-10.
+serde-saphyr = { version = "2.2.0", default-features = false, features = ["deserialize"] }
 tracing = "0.1.44"
 # The family crates the server is built on (docs/architecture.md section
 # 24.2), at the pins of docs/VERSIONS.md. Verified against crates.io on

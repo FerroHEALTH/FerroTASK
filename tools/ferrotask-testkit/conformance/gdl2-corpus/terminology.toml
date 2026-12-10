@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+# The GDL2 corpus runner's test-only terminology mapping
+# (docs/architecture.md section 14): the ids the corpora bind that the
+# shipped defaults do not name, with the URI the fixture terminology serves.
+# Never a shipped default.
+version = "gdl2-corpus-1"
+
+[systems]
+# The IUPAC/IFCC NPU terminology, ten guidelines of gdl-guideline-models.
+NPU = "urn:oid:1.2.208.176.2.1"

@@ -163,8 +163,16 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   instant and IANA zone the case runs at, with a fixed default and never
   the wall clock. `terminology` is the fixture terminology adapter, the
   engine's terminology port over tables a test states, logging every call,
-  so an evaluation test needs no server. The fixture CDR adapter and the
-  corpus runners join it with their issues.
+  so an evaluation test needs no server. `gdl2_corpus` is the GDL2 corpus
+  runner over the patched corpora: each `*.test.yml` read, compiled against
+  the corpus's OPTs and evaluated at its clock against its expected outputs,
+  each bjornna/gdl2 guideline read and compiled, under the test-only
+  terminology mapping in `conformance/gdl2-corpus/terminology.toml`;
+  `conformance` writes and compares the pass list
+  `conformance/gdl2-corpus/pass-list.txt`, which
+  `scripts/checks/conformance.sh --corpora` holds in CI and whose count is
+  the README badge. The fixture CDR adapter and the TP case runner join it
+  with their issues.
 - `README.md` and the community set: `CONTRIBUTING.md`, `SECURITY.md`,
   `SUPPORT.md`, `CODE_OF_CONDUCT.md`, `GOVERNANCE.md`, `MAINTAINERS.md`,
   with `LICENSE` and `NOTICE`.

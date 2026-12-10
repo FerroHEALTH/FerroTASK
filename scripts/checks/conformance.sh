@@ -17,6 +17,12 @@
 #               measured corpus, once its runner commits one: a passing case
 #               is its path, a failing one `fail <path>: <reason>`, and the
 #               last line `total <n>`. A corpus with no pass list has no badge.
+#               The runner's test writes the measured list under
+#               target/conformance/ and fails on a listed pass that
+#               regressed; --corpora runs each runner's test and fails on any
+#               other difference from the committed list, a new pass
+#               included, and --update runs them with
+#               FERROTASK_CONFORMANCE_UPDATE=1 so they rewrite the lists.
 #   lanes       a workflow status badge for each lane once its workflow
 #               exists (the perf gate).
 #   post-quantum
@@ -37,10 +43,13 @@
 #   scripts/checks/conformance.sh --update      rewrite the badges and the
 #                                               README block
 #   scripts/checks/conformance.sh --check       fail on any drift (CI)
+#   scripts/checks/conformance.sh --corpora     run each corpus runner's test
+#                                               and fail on a list it changes
 #   scripts/checks/conformance.sh --self-test   prove the gate on a fixture
 #
 # Every badge carries a logo and a label from scripts/checks/badge-logos/, and
-# a label never claims a certification. Needs jq. Exit 0 when clean, 1 on
+# a label never claims a certification. Needs jq; --corpora, and --update
+# when cargo is on PATH, need cargo and cargo-nextest. Exit 0 when clean, 1 on
 # drift under --check or a malformed input, 2 on a usage error.
 set -euo pipefail
 
@@ -50,7 +59,7 @@ self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 # shellcheck disable=SC1091 # shellcheck is not run with -x; the library is checked on its own
 . "$(dirname "$self")/badge-logos/logo.sh"
 
-readonly GRAMMAR="[--update | --check | --self-test]"
+readonly GRAMMAR="[--update | --check | --corpora | --self-test]"
 readonly REPO=FerroHEALTH/FerroTASK
 readonly BADGES=conformance/badges
 readonly PQ_INVENTORY=conformance/post-quantum.tsv
@@ -67,11 +76,11 @@ readonly STANDARDS=(
   "spec-fhir-terminology|FHIR terminology|HL7 FHIR terminology|exchange|docs/VERSIONS.md#specifications-without-a-vendored-tree"
 )
 
-# One measured corpus per line: directory under conformance/, label, logo.
-# The GDL2 corpus is #52 and the TP cases are #66.
+# One measured corpus per line: directory under conformance/, label, logo,
+# and the package and test of its runner. The TP cases are #66.
 readonly CORPORA=(
-  "gdl2-corpus|GDL2 corpus|award"
-  "tp-cases|TP cases|award"
+  "gdl2-corpus|GDL2 corpus|award|ferrotask-testkit|gdl2_corpus::conformance_the_gdl2_corpora_hold_their_pass_list"
+  "tp-cases|TP cases|award||"
 )
 
 # One lane per line: workflow file, label. The perf gate is #97.
@@ -203,7 +212,7 @@ write_badges() {
     endpoint "$label" "$version" blue "$logo" > "$out/$file.json" || return 1
   done
   for entry in "${CORPORA[@]}"; do
-    IFS='|' read -r corpus label logo <<< "$entry"
+    IFS='|' read -r corpus label logo _ _ <<< "$entry"
     list="conformance/$corpus/pass-list.txt"
     [[ -f "$list" ]] || continue
     passed="$(passes_of "$list")"
@@ -262,7 +271,7 @@ render_block() {
   echo '**Specification errata**<br>'
   echo "[![Open errata](https://img.shields.io/github/issues/$REPO/errata?logo=github&label=errata)](https://github.com/$REPO/issues?q=is%3Aissue%20is%3Aopen%20label%3Aerrata)"
   for entry in "${CORPORA[@]}"; do
-    IFS='|' read -r corpus label logo <<< "$entry"
+    IFS='|' read -r corpus label logo _ _ <<< "$entry"
     [[ -f "$out/$corpus.json" ]] || continue
     if [[ "$measured" -eq 0 ]]; then
       echo
@@ -485,11 +494,42 @@ self_test() {
   echo "conformance: self-test OK"
 }
 
+# Runs each corpus runner's test, rewriting the committed lists when $1 is
+# update, and otherwise fails when a measured list differs from its
+# committed one.
+corpora() {
+  local entry corpus package test status=0 measured committed
+  for entry in "${CORPORA[@]}"; do
+    IFS='|' read -r corpus _ _ package test <<< "$entry"
+    [[ -n "$package" ]] || continue
+    if [[ "$1" == update ]]; then
+      FERROTASK_CONFORMANCE_UPDATE=1 cargo nextest run --locked -p "$package" -E "test(=$test)" --no-tests=fail || return 1
+      continue
+    fi
+    cargo nextest run --locked -p "$package" -E "test(=$test)" --no-tests=fail || return 1
+    measured="target/conformance/$corpus/pass-list.txt"
+    committed="conformance/$corpus/pass-list.txt"
+    if ! cmp -s "$measured" "$committed"; then
+      echo "conformance: the $corpus run differs from $committed; run $0 --update:" >&2
+      diff "$committed" "$measured" >&2 || true
+      status=1
+    fi
+  done
+  [[ "$status" -eq 0 ]] && [[ "$1" != update ]] && echo "conformance: every corpus run matches its pass list"
+  return "$status"
+}
+
 mode=warn
 case "${1:-}" in
   "") ;;
   --update) mode=update ;;
   --check) mode=check ;;
+  --corpora)
+    [[ "$#" -eq 1 ]] || guard_usage "$GRAMMAR"
+    cd "$(dirname "$self")/../.."
+    corpora check
+    exit
+    ;;
   --self-test)
     [[ "$#" -eq 1 ]] || guard_usage "$GRAMMAR"
     self_test
@@ -499,4 +539,7 @@ case "${1:-}" in
 esac
 [[ "$#" -le 1 ]] || guard_usage "$GRAMMAR"
 cd "$(dirname "$self")/../.."
+if [[ "$mode" == update ]] && command -v cargo > /dev/null; then
+  corpora update
+fi
 run "$mode"
