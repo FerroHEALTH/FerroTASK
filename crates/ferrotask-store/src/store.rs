@@ -30,6 +30,13 @@ pub const ROLES: [&str; 4] = [
     "ferrotask_privacy",
 ];
 
+/// The oldest PostgreSQL the store runs on, 18, as a `server_version_num`.
+///
+/// The family runs 19 by default and the store keeps 18 for
+/// operators who have not moved yet. No specification governs the minimum:
+/// our own design.
+pub const MINIMUM_SERVER_VERSION: i32 = 180_000;
+
 /// A failure to reach the store or to migrate it.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -40,6 +47,16 @@ pub enum StoreError {
     /// A migration failed or the advisory lock could not be taken.
     #[error("the store's migrations failed")]
     Migrate(#[source] MigrateError),
+    /// The server runs a PostgreSQL older than [`MINIMUM_SERVER_VERSION`].
+    #[error(
+        "the store runs PostgreSQL server_version_num {found}, and FerroTASK needs PostgreSQL 18 or newer ({required})"
+    )]
+    UnsupportedServer {
+        /// The `server_version_num` the server reported.
+        found: i32,
+        /// [`MINIMUM_SERVER_VERSION`].
+        required: i32,
+    },
 }
 
 /// The connection pool of one database role, every session verified as TLS
@@ -51,13 +68,16 @@ pub struct Store {
 
 impl Store {
     /// Opens a pool of at most `connections` sessions, each checked to run
-    /// over TLS 1.3 before it is handed out.
+    /// over TLS 1.3 before it is handed out, and refuses a server older
+    /// than [`MINIMUM_SERVER_VERSION`].
     ///
     /// # Errors
     ///
     /// [`StoreError::Connect`] when the first session cannot be opened, when
     /// the server's certificate or host name does not verify, or when the
-    /// server reports the session as plaintext or as another TLS version.
+    /// server reports the session as plaintext or as another TLS version,
+    /// and [`StoreError::UnsupportedServer`] when it runs an older
+    /// PostgreSQL.
     pub async fn connect(options: &StoreOptions, connections: u32) -> Result<Self, StoreError> {
         let pool = PgPoolOptions::new()
             .max_connections(connections)
@@ -65,6 +85,9 @@ impl Store {
             .connect_with(options.connect().clone())
             .await
             .map_err(StoreError::Connect)?;
+        let mut connection = pool.acquire().await.map_err(StoreError::Connect)?;
+        check_server(&mut connection).await?;
+        drop(connection);
         Ok(Self { pool })
     }
 
@@ -174,12 +197,13 @@ impl Schema {
 }
 
 /// Applies every pending migration over one owner session, under the
-/// advisory lock.
+/// advisory lock, after refusing a server older than
+/// [`MINIMUM_SERVER_VERSION`].
 ///
 /// # Errors
 ///
-/// [`StoreError::Connect`] as for [`Store::connect`], and
-/// [`StoreError::Migrate`] when a migration fails, when an applied migration
+/// [`StoreError::Connect`] and [`StoreError::UnsupportedServer`] as for
+/// [`Store::connect`], and [`StoreError::Migrate`] when a migration fails, when an applied migration
 /// differs from the one this build carries, or when the lock cannot be
 /// taken.
 pub async fn migrate(owner: &StoreOptions) -> Result<(), StoreError> {
@@ -189,6 +213,7 @@ pub async fn migrate(owner: &StoreOptions) -> Result<(), StoreError> {
     verify_session(&mut connection)
         .await
         .map_err(StoreError::Connect)?;
+    check_server(&mut connection).await?;
     MIGRATOR
         .run(&mut connection)
         .await
@@ -206,6 +231,28 @@ async fn verify_session(connection: &mut PgConnection) -> Result<(), sqlx::Error
     judge_session(ssl, version.as_deref()).map_err(refused)
 }
 
+/// Asks the server for its release and refuses it when older than
+/// [`MINIMUM_SERVER_VERSION`].
+async fn check_server(connection: &mut PgConnection) -> Result<(), StoreError> {
+    let found: i32 =
+        sqlx::query_scalar("SELECT pg_catalog.current_setting('server_version_num')::int")
+            .fetch_one(connection.as_mut())
+            .await
+            .map_err(StoreError::Connect)?;
+    supported(found)
+}
+
+/// Refuses a `server_version_num` older than [`MINIMUM_SERVER_VERSION`].
+fn supported(found: i32) -> Result<(), StoreError> {
+    if found < MINIMUM_SERVER_VERSION {
+        return Err(StoreError::UnsupportedServer {
+            found,
+            required: MINIMUM_SERVER_VERSION,
+        });
+    }
+    Ok(())
+}
+
 /// Carries a refused session as the driver's TLS error.
 fn refused(refusal: SessionRefusal) -> sqlx::Error {
     sqlx::Error::Tls(Box::new(refusal))
@@ -213,7 +260,30 @@ fn refused(refusal: SessionRefusal) -> sqlx::Error {
 
 #[cfg(test)]
 mod tests {
-    use super::{MIGRATOR, Schema};
+    use super::{MIGRATOR, Schema, StoreError, supported};
+
+    #[test]
+    fn a_server_older_than_postgresql_18_is_refused_with_both_versions() {
+        let refused = supported(170_009).unwrap_err();
+        assert!(matches!(
+            refused,
+            StoreError::UnsupportedServer {
+                found: 170_009,
+                required: 180_000
+            }
+        ));
+        assert_eq!(
+            "the store runs PostgreSQL server_version_num 170009, and FerroTASK needs PostgreSQL 18 or newer (180000)",
+            refused.to_string()
+        );
+    }
+
+    #[test]
+    fn postgresql_18_19_and_newer_are_accepted() {
+        for found in [180_000, 180_007, 190_000, 200_000] {
+            assert!(supported(found).is_ok(), "{found}");
+        }
+    }
 
     fn applied() -> Vec<(i64, Vec<u8>)> {
         MIGRATOR
