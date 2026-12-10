@@ -11,6 +11,7 @@
 //! the store's migrations under the schema owner's credential and publishes
 //! its settings rows to the sink, `retention run` purges the history under
 //! the retention role's, [`journal`] is each process's journal lane,
+//! [`halt`] holds the halt switches of a recall and the lift of safe mode,
 //! [`artefact`] checks an artefact file with no CDR, [`cdr`] reads where
 //! the CDR is from the runtime settings, and [`deploy`] deploys an approved
 //! artefact. `main.rs` only hands in the
@@ -22,6 +23,7 @@ pub mod cdr;
 pub mod cli;
 pub mod config;
 pub mod deploy;
+pub mod halt;
 pub mod indicator;
 pub mod journal;
 pub mod retention;

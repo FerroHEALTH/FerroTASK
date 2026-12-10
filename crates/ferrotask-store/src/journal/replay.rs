@@ -21,12 +21,12 @@ use sha2::{Digest as _, Sha256};
 use sqlx::{PgConnection, PgPool};
 
 use crate::journal::{
-    ClusterIdentity, EntryType, Frame, HASH_ALGORITHM, JournalError, SIGNATURE_ALGORITHM,
+    Appended, ClusterIdentity, EntryType, Frame, HASH_ALGORITHM, JournalError, SIGNATURE_ALGORITHM,
     SigningRole, advance, head, safe_mode,
 };
-use crate::settings;
 use crate::sink::record::JournalRecord;
 use crate::sink::{Sink, SinkError};
+use crate::{halt, settings};
 
 /// The journal certificates of the three roles, each the public half of
 /// that role's ML-DSA-65+Ed25519 journal key.
@@ -222,6 +222,15 @@ pub enum ReplayError {
     /// A store statement failed.
     #[error(transparent)]
     Journal(#[from] JournalError),
+    /// The entry's halt change does not apply.
+    #[error("entry {seq} does not apply as its halt change")]
+    Halt {
+        /// The sequence.
+        seq: i64,
+        /// The failure.
+        #[source]
+        source: halt::HaltError,
+    },
     /// The entry's change does not read.
     #[error("entry {seq} does not read as its change")]
     Change {
@@ -359,6 +368,16 @@ async fn apply(
             settings::replay(tx, verified.kind, &verified.entry, seq, &record.entry_hash)
                 .await
                 .map_err(|source| ReplayError::Change { seq, source })?;
+            Ok(Replayed::Applied)
+        }
+        EntryType::Halt | EntryType::HaltRelease => {
+            let appended = Appended {
+                seq,
+                entry_hash: record.entry_hash,
+            };
+            halt::replay(tx, verified.kind, &verified.entry, &appended)
+                .await
+                .map_err(|source| ReplayError::Halt { seq, source })?;
             Ok(Replayed::Applied)
         }
         kind => Err(ReplayError::Unapplied { seq, kind }),

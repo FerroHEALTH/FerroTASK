@@ -18,6 +18,7 @@ use ferrotask_engine::gdl2::evaluate::{
     DataPort, ElementValue, Entry, Evaluated, Evaluation, OutputData, Read, evaluate,
 };
 use ferrotask_engine::gdl2::program::{Predicate, Program, ReadPlan};
+use ferrotask_engine::halt::Halts;
 use ferrotask_engine::terminology::mapping::{SystemEntry, SystemMapping};
 use ferrotask_testkit::terminology::{FixtureError, FixtureTerminology};
 use jiff::Timestamp;
@@ -139,6 +140,7 @@ async fn run_with(program: &Program, read: Read, port: &FixtureTerminology) -> E
                 process: "test".to_owned(),
                 approver: "approver".to_owned(),
             },
+            halts: &NO_HALTS,
         },
         &Data(read),
         port,
@@ -692,3 +694,6 @@ async fn zoneless_date_times_compare_with_each_other_and_not_with_an_instant() {
         "DV_DATE against DV_DATE"
     );
 }
+
+/// No switch is on.
+static NO_HALTS: Halts = Halts::none();

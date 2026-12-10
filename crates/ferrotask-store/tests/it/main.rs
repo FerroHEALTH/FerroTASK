@@ -18,6 +18,8 @@ mod deployment;
 #[cfg(test)]
 mod grants;
 #[cfg(test)]
+mod halt;
+#[cfg(test)]
 mod history;
 #[cfg(test)]
 mod journal;

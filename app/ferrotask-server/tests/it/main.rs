@@ -23,6 +23,8 @@ mod deploy_e2e;
 #[cfg(test)]
 mod e2e;
 #[cfg(test)]
+mod halt_e2e;
+#[cfg(test)]
 mod post_quantum;
 #[cfg(test)]
 mod run;

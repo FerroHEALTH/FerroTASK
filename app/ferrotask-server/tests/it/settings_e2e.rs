@@ -142,7 +142,7 @@ async fn count_where(store: &Store, table: &str, condition: &str) -> i64 {
     .unwrap()
 }
 
-fn admin(subject: &str) -> Person {
+pub(crate) fn admin(subject: &str) -> Person {
     Person::new(subject, [Role::Administrator])
 }
 

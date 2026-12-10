@@ -17,6 +17,7 @@ use serde_json::value::RawValue;
 use sqlx::{PgConnection, Postgres, Transaction};
 
 use crate::artefact::{ArtefactError, Use, admit};
+use crate::halt::{HaltError, in_force};
 use crate::journal::{JournalError, JournalSigner, SinkView, append};
 
 /// The id of a deployment, a UUID the store makes for its first version.
@@ -53,7 +54,7 @@ pub enum Unready {
     NotApproved,
     /// The latest approval for these OPT hashes retired it (section 25.10).
     Retired,
-    /// The global halt is set (section 25.10).
+    /// The global halt is set, or safe mode holds it (section 25.10).
     HaltedGlobally,
     /// The artefact's own halt is set (section 25.10).
     Halted,
@@ -84,6 +85,9 @@ pub enum DeploymentError {
     /// The journal entry could not be framed.
     #[error("the deployment's journal entry could not be framed")]
     Frame(#[source] serde_json::Error),
+    /// The halts in force could not be read.
+    #[error("the halts in force could not be read")]
+    Halt(#[source] HaltError),
     /// The artefact's approval could not be read.
     #[error("the artefact's approval could not be read")]
     Artefact(#[source] ArtefactError),
@@ -102,7 +106,8 @@ pub enum DeploymentError {
 ///
 /// # Errors
 ///
-/// Returns [`DeploymentError::Artefact`] when the approval does not read and
+/// Returns [`DeploymentError::Artefact`] when the approval does not read,
+/// [`DeploymentError::Halt`] when the halts do not read, and
 /// [`DeploymentError::Store`] when a read fails.
 pub async fn readiness(
     conn: &mut PgConnection,
@@ -129,22 +134,11 @@ pub async fn readiness(
     if !covered {
         return Ok(Err(Unready::NotApproved));
     }
-    let global: Option<bool> = sqlx::query_scalar(
-        "SELECT halted FROM halt WHERE scope = 'global' ORDER BY halt_id DESC LIMIT 1",
-    )
-    .fetch_optional(&mut *conn)
-    .await?;
-    if global == Some(true) {
+    let halts = in_force(&mut *conn).await.map_err(DeploymentError::Halt)?;
+    if halts.all() {
         return Ok(Err(Unready::HaltedGlobally));
     }
-    let own: Option<bool> = sqlx::query_scalar(
-        "SELECT halted FROM halt WHERE scope = 'artefact' AND artefact_hash = $1 \
-         ORDER BY halt_id DESC LIMIT 1",
-    )
-    .bind(artefact_hash.as_slice())
-    .fetch_optional(&mut *conn)
-    .await?;
-    if own == Some(true) {
+    if halts.halts(artefact_hash) {
         return Ok(Err(Unready::Halted));
     }
     Ok(Ok(()))
