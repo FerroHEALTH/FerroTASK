@@ -19,7 +19,8 @@
 //! [`artefact`] admits a new use of an artefact by its approval state,
 //! retires it and finds the A2b grant that may act on it, and [`instance`]
 //! materialises a plan instance and moves a patient to a new artefact
-//! version. [`retention`] purges the history rows past the periods of the
+//! version. [`deployment`] reads whether an artefact may be deployed and
+//! writes each deployment version. [`retention`] purges the history rows past the periods of the
 //! `retention` runtime setting. [`journal`] writes a control-plane change's
 //! signed outbox entry in the change's own transaction, [`settings`] keeps
 //! the runtime settings rows, [`halt`] the halt switches of a recall,
@@ -33,6 +34,7 @@
 pub mod anchor;
 pub mod artefact;
 pub mod chain;
+pub mod deployment;
 pub mod halt;
 pub mod history;
 pub mod instance;

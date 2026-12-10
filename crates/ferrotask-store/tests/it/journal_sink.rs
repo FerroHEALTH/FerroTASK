@@ -1012,3 +1012,95 @@ async fn the_signer_reads_the_restated_tables_and_writes_none() {
     .await;
     assert!(error.is_ok(), "the signer sets both marks");
 }
+
+#[tokio::test]
+async fn a_replay_applies_a_settings_seed_and_a_settings_migration() {
+    if !admitted("a_replay_applies_a_settings_seed_and_a_settings_migration") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (_directory, sink) = sink();
+    commit(&store, application(), &setting(1), UNREAD)
+        .await
+        .unwrap();
+    let first = highest_after_publish(&store, &sink).await.unwrap();
+    let seed = RawValue::from_string(
+        r#"{"type":"settings_seed","schema_version":1,"groups":[["journal",{"publish_interval_seconds":2}],["locale",{}]]}"#
+            .to_owned(),
+    )
+    .unwrap();
+    let migration = RawValue::from_string(
+        r#"{"type":"settings_migration","group":"journal","from":1,"to":2,"value":{"publish_interval_seconds":3}}"#
+            .to_owned(),
+    )
+    .unwrap();
+    let seeded = record(
+        application(),
+        "application",
+        2,
+        Some(first.entry_hash),
+        &seed,
+    );
+    let migrated_entry = record(
+        application(),
+        "application",
+        3,
+        Some(seeded.entry_hash),
+        &migration,
+    );
+    sink.append(&Record::Journal(seeded)).await.unwrap();
+    sink.append(&Record::Journal(migrated_entry)).await.unwrap();
+    enter_safe_mode(store.pool(), application(), highest(&sink).await)
+        .await
+        .unwrap();
+
+    let report = replay(store.pool(), &sink, &keyring()).await.unwrap();
+    assert_eq!(
+        vec![(2, Replayed::Applied), (3, Replayed::Applied)],
+        report.entries
+    );
+    let rows: Vec<(String, i32, String, Option<i64>, i64)> = sqlx::query_as(
+        "SELECT setting_group, schema_version, value::text, replaces, journal_seq FROM setting \
+         WHERE journal_seq > 1 ORDER BY id",
+    )
+    .fetch_all(owner.pool())
+    .await
+    .unwrap();
+    let seeded_journal: i64 = sqlx::query_scalar(
+        "SELECT id FROM setting WHERE setting_group = 'journal' AND journal_seq = 2",
+    )
+    .fetch_one(owner.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        vec![
+            (
+                "journal".to_owned(),
+                1,
+                r#"{"publish_interval_seconds": 2}"#.to_owned(),
+                None,
+                2
+            ),
+            ("locale".to_owned(), 1, "{}".to_owned(), None, 2),
+            (
+                "journal".to_owned(),
+                2,
+                r#"{"publish_interval_seconds": 3}"#.to_owned(),
+                Some(seeded_journal),
+                3
+            ),
+        ],
+        rows,
+        "the seed's groups and the migration that replaces the seeded row"
+    );
+    let migrators: Vec<String> =
+        sqlx::query_scalar("SELECT DISTINCT proposer FROM setting WHERE journal_seq > 1")
+            .fetch_all(owner.pool())
+            .await
+            .unwrap();
+    assert_eq!(
+        vec![ferrotask_store::settings::MIGRATE.to_owned()],
+        migrators
+    );
+}

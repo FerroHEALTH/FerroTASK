@@ -155,6 +155,9 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   store's settings, printing the load report and exiting 1 on a refusal.
   `cdr` reads the CDR's base URL from the `cdr` runtime setting, and the
   `cdr` readiness indicator is degraded while none is set.
+  `deploy` deploys an approved artefact: it runs every deployment step
+  against the CDR through the CDR port, then writes the deployment version
+  with its journal entry, so a failed step leaves no current deployment.
   `usage_report` is the FerroPULSE installation report
   through `ferrohealth-usage-report` (`Product::Task`), behind the
   `[usage_report]` bootstrap switch: its closed `status` (the profile and
@@ -213,13 +216,15 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   artefact, retires one with its signed journal entry and finds the A2b
   grant that may act, none once retired; `instance` materialises a plan
   instance, which keeps its artefact for life, and moves a patient to a
-  newer version by terminate-and-restart. `sink` is the published-head
-  sink outside the database, a directory on an append-only file system or
-  an S3 bucket with object lock in compliance mode; `anchor` is the signer
-  role's segment anchors and head checkpoints over the `merkle` tree hash
-  of RFC 6962, published under the sink lock; `verify` checks the chains,
-  the anchors and the published heads. Its suite runs against the
-  testkit's PostgreSQL behind `FERROTASK_E2E=1`.
+  newer version by terminate-and-restart. `deployment` reads whether an
+  artefact may be deployed and writes each `deployment` version with its
+  signed journal entry. `sink` is the published-head sink outside the
+  database, a directory on an append-only file system or an S3 bucket
+  with object lock in compliance mode; `anchor` is the signer role's
+  segment anchors and head checkpoints over the `merkle` tree hash of
+  RFC 6962, published under the sink lock; `verify` checks the chains,
+  the anchors and the published heads. Its suite runs against the testkit's PostgreSQL
+  behind `FERROTASK_E2E=1`.
 - `tools/ferrotask-testkit`: the test support, a path-only dev-dependency
   no shipped crate links (its `boundary` test holds that). `containers`
   starts PostgreSQL 19 (18 under `FERROTASK_E2E_POSTGRES=18`) and the

@@ -52,7 +52,7 @@ fn key() -> &'static Key {
     })
 }
 
-fn journal() -> Arc<JournalKey> {
+pub(crate) fn journal() -> Arc<JournalKey> {
     Arc::new(JournalKey::from_key(key()).unwrap())
 }
 
@@ -60,7 +60,7 @@ pub(crate) struct Stores {
     pub(crate) postgres: Postgres,
     pub(crate) owner: Store,
     pub(crate) application: Store,
-    sink: TempDir,
+    pub(crate) sink: TempDir,
 }
 
 impl Stores {

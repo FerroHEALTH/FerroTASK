@@ -67,6 +67,11 @@ tokio = { workspace = true, features = ["rt-multi-thread", "net", "macros", "sig
 tracing.workspace = true
 
 [dev-dependencies]
+# The deployment suite runs its steps against the ITS-REST adapter over a
+# stubbed CDR and the fixture CDR, and names the hashes it deploys.
+ferrotask-cdr = { path = "../../crates/ferrotask-cdr" }
+hex.workspace = true
+http.workspace = true
 # The key exchange tests name the groups the family's test peer offers.
 rustls.workspace = true
 jsonschema.workspace = true
