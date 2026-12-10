@@ -10,14 +10,15 @@
 //! evaluation returns, with its keyed input digests, and [`quantity`]
 //! compares two quantities, across units by UCUM. [`gdl2`] compiles a GDL2
 //! guideline once at load into an immutable program, evaluates it, and runs
-//! guideline sets. [`plan`] materialises and activates a Task Planning work
-//! plan and moves its runtime window.
+//! guideline sets. [`automation`] is the automation policy both the GDL2
+//! and the Task Planning paths call. [`plan`] materialises and activates a
+//! Task Planning work plan and moves its runtime window.
 //!
 //! This crate is planned to hold the Task Planning executor, the transition
-//! table, the automation policy and the CDR port; each joins with the issue
-//! that builds it. It depends on no async runtime, database client or HTTP
-//! crate.
+//! table and the CDR port; each joins with the issue that builds it. It
+//! depends on no async runtime, database client or HTTP crate.
 
+pub mod automation;
 pub mod clock;
 pub mod decision;
 pub mod gdl2;
