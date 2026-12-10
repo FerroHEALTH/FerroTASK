@@ -1,0 +1,1 @@
+- The untyped `scope` of a `retention` period and the history's `retain_until` column are removed. A row's expiry is computed from the `retention` setting each time the purge runs.
