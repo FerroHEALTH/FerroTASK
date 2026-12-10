@@ -5,56 +5,15 @@
 //! stores, gap-free sequences under concurrent appends, and the cluster
 //! check that enters safe mode.
 
-use std::sync::{Arc, OnceLock};
-
-use ferrohealth_openpgp_pq::certificate::Certificate;
-use ferrohealth_openpgp_pq::encoding::{Encoding, encode};
-use ferrohealth_openpgp_pq::key::Key;
-use ferrohealth_openpgp_pq::mode::Mode;
 use ferrohealth_openpgp_pq::signature::read_all;
 use ferrotask_store::journal::{
-    ClusterIdentity, JournalError, JournalSigner, SigningRole, append, enter_safe_mode,
+    ClusterIdentity, JournalError, JournalSigner as _, append, enter_safe_mode,
 };
 use ferrotask_store::store::Store;
-use pgp::types::Password;
 use serde_json::value::RawValue;
 use sha2::{Digest as _, Sha256};
 
-use crate::support::{admitted, login_as, migrated, run};
-
-/// The application journal key every case signs with.
-pub(crate) struct Signer {
-    key: Key,
-    certificate: Certificate,
-}
-
-impl JournalSigner for Signer {
-    fn role(&self) -> SigningRole {
-        SigningRole::Application
-    }
-
-    fn fingerprint(&self) -> [u8; 32] {
-        self.key.fingerprint().as_bytes().try_into().unwrap()
-    }
-
-    fn sign(&self, entry: &[u8]) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
-        let signature = self
-            .key
-            .unlock(&Password::empty())?
-            .sign(entry, Mode::Binary)?;
-        Ok(encode(&[signature], Encoding::Binary)?)
-    }
-}
-
-pub(crate) fn signer() -> Arc<Signer> {
-    static SIGNER: OnceLock<Arc<Signer>> = OnceLock::new();
-    Arc::clone(SIGNER.get_or_init(|| {
-        let key =
-            Key::generate(&["FerroTASK application journal <journal@ferrotask.invalid>"]).unwrap();
-        let certificate = key.certificate().clone();
-        Arc::new(Signer { key, certificate })
-    }))
-}
+use crate::support::{admitted, login_as, migrated, run, signer};
 
 fn entry(n: usize) -> Box<RawValue> {
     RawValue::from_string(format!(r#"{{"type":"test","n":{n}}}"#)).unwrap()

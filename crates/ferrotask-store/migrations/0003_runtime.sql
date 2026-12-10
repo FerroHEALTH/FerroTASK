@@ -62,6 +62,22 @@ CREATE TABLE plan_instance (
 );
 CREATE INDEX plan_instance_by_key ON plan_instance (key_id);
 
+-- An instance keeps the artefact it was materialised from for its whole
+-- life (section 7.2): a new version applies to new instances only.
+CREATE FUNCTION refuse_artefact_change() RETURNS trigger
+LANGUAGE plpgsql AS $refuse$
+BEGIN
+  IF NEW.artefact_hash IS DISTINCT FROM OLD.artefact_hash THEN
+    RAISE EXCEPTION 'an instance keeps its artefact'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'plan_instance_keeps_artefact';
+  END IF;
+  RETURN NEW;
+END
+$refuse$;
+
+CREATE TRIGGER plan_instance_keeps_artefact BEFORE UPDATE ON plan_instance
+  FOR EACH ROW EXECUTE FUNCTION refuse_artefact_change();
+
 -- Changed only through the transition table (section 7.3).
 CREATE TABLE task_state (
   instance_id uuid NOT NULL REFERENCES plan_instance (instance_id),

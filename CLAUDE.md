@@ -148,7 +148,7 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   vendored guideline as published and pins each refusal with the `errata`
   issue of its defect.
 - `crates/ferrotask-store`: the execution store of `docs/architecture.md`
-  section 8 on PostgreSQL 19, never published. `transport` accepts only a
+  section 8 on PostgreSQL 18 or 19, never published. `transport` accepts only a
   `sslmode=verify-full` URL, judged by `ferrohealth-config`'s strict
   transport rule, and refuses a session the server does not
   report as TLS 1.3; `store` opens a role's pool and applies the
@@ -173,11 +173,16 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `journal` writes a control-plane
   change's signed outbox entry and moves `journal_head` in the change's own
   transaction under the sequence lock; `settings` reads and appends the
-  settings rows and notifies on commit. Its suite runs against the
-  testkit's PostgreSQL behind `FERROTASK_E2E=1`.
+  settings rows and notifies on commit; `artefact` admits a new instance
+  or evaluation only of an approved artefact, retires one with its signed
+  journal entry and finds the A2b grant that may act, none once retired;
+  `instance` materialises a plan instance, which keeps its artefact for
+  life, and moves a patient to a newer version by terminate-and-restart.
+  Its suite runs against the testkit's PostgreSQL behind `FERROTASK_E2E=1`.
 - `tools/ferrotask-testkit`: the test support, a path-only dev-dependency
   no shipped crate links (its `boundary` test holds that). `containers`
-  starts PostgreSQL 19 and the reference CDR behind `FERROTASK_E2E=1`,
+  starts PostgreSQL 19 (18 under `FERROTASK_E2E_POSTGRES=18`) and the
+  reference CDR behind `FERROTASK_E2E=1`,
   every image pinned by digest in `docs/VERSIONS.md` (the `pins` test) and
   every database reached over TLS 1.3 with the server verified under a
   certificate authority made per run (`tls`) and offering X25519MLKEM768
