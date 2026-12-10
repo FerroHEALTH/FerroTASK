@@ -346,6 +346,11 @@ classes). They live in FerroEHR under `tools/openehr-codegen/authored/bmm/`
 - **Two renames:** TP's `EVENT` is `TP_EVENT` and GDL2's `ELEMENT` is
   `GDL2_ELEMENT`, since RM 1.1.0 already defines both names and a BMM
   schema merged with its includes holds one class per name.
+- **The GDL2 classes only:** the CDS schema holds the classes of GDL2 §5.
+  The component's class index also listed an eight-class `cds_hooks`
+  package (CARD, SUGGESTION, CDS_REQUEST and others) on a page the release
+  does not publish, with empty descriptions and `@@` types; #435 removes it
+  from the index, and FerroTASK speaks CDS Hooks from its own text (11.2).
 
 `openehr-codegen` emits two published crates from them under FerroEHR's
 naming rule, `openehr-proc` (module `v1_7`) and `openehr-cds` (module
