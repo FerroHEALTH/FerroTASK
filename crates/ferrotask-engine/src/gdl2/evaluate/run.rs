@@ -199,6 +199,10 @@ impl<'a> Env<'a> {
                 Value::Boolean(b) => Value::Boolean(!b),
                 other => other,
             },
+            Expr::Negate { operand } => {
+                let operand = self.eval(operand)?;
+                value::negate(&operand).map_err(Stop::Fail)?
+            }
             Expr::IsA {
                 variable,
                 bound,
@@ -254,7 +258,12 @@ impl<'a> Env<'a> {
             Some(Attribute::Year) => Value::Integer(i64::from(self.instant.year())),
             Some(Attribute::Month) => Value::Integer(i64::from(self.instant.month())),
             Some(Attribute::Day) => Value::Integer(i64::from(self.instant.day())),
-            _ => Value::DateTime(self.instant.timestamp().to_string()),
+            _ => Value::DateTime(
+                self.instant
+                    .timestamp()
+                    .display_with_offset(self.instant.offset())
+                    .to_string(),
+            ),
         }
     }
 
@@ -454,7 +463,9 @@ impl<'a> Env<'a> {
                 i64::try_from(values.len())
                     .map_err(|_out_of_range| Stop::Fail(Failure::Overflow))?,
             ),
-            Aggregate::Sum => sum(&values, ty.as_ref(), binding).map_err(Stop::Fail)?,
+            Aggregate::Sum => {
+                sum(&values, ty.as_ref(), info.unit.as_deref(), binding).map_err(Stop::Fail)?
+            }
             Aggregate::Max | Aggregate::Min => {
                 extreme_value(&values, aggregate == Aggregate::Max, binding)
             }
@@ -474,11 +485,23 @@ impl<'a> Env<'a> {
         };
         let slots = self.locals.as_mut().unwrap_or(&mut self.slots);
         let slot = slots.entry(assign.variable.clone()).or_default();
-        match assign.attribute {
-            Some(attribute) => {
+        // NOTE: docs/architecture.md section 6.2: the last assignment keeps its value,
+        // so a whole value replaces every attribute and an attribute updates the whole.
+        let Some(attribute) = assign.attribute else {
+            slot.whole = Some(value);
+            slot.attributes.clear();
+            return Ok(());
+        };
+        match slot.whole.as_mut() {
+            Some(Value::Data(data)) if !value.is_missing() => {
+                if !value::set_attribute(data, attribute, &value) {
+                    slot.attributes.insert(attribute, value);
+                }
+            }
+            Some(whole @ Value::Data(_)) => *whole = value,
+            _ => {
                 slot.attributes.insert(attribute, value);
             }
-            None => slot.whole = Some(value),
         }
         Ok(())
     }
@@ -613,18 +636,28 @@ pub(crate) fn assemble(slot: &Slot, types: &[RmType], code: &str) -> Value {
 }
 
 /// The sum of the present values; 0 over none, of the type the element
-/// holds, and unknown for an empty quantity sum, whose binding declares no
-/// unit (section 6.4).
-fn sum(values: &[Value], ty: Option<&Ty>, binding: &str) -> Result<Value, Failure> {
+/// holds; an empty quantity sum is 0 in the unit its element declares, and
+/// unknown when it declares none (section 6.4).
+fn sum(
+    values: &[Value],
+    ty: Option<&Ty>,
+    unit: Option<&str>,
+    binding: &str,
+) -> Result<Value, Failure> {
     let mut total = match ty {
         Some(Ty::Integer) => Value::Integer(0),
         Some(Ty::Rm(types)) if types == &[RmType::DvCount] => Value::Integer(0),
         Some(Ty::Real) => Value::Real(0.0),
         _ => {
             let Some(first) = values.first() else {
-                return Ok(Value::Unknown(Cause::Binding {
-                    binding: binding.to_owned(),
-                }));
+                return Ok(unit.map_or_else(
+                    || {
+                        Value::Unknown(Cause::Binding {
+                            binding: binding.to_owned(),
+                        })
+                    },
+                    |unit| Value::Data(Box::new(DataValue::DvQuantity(zero_quantity(unit)))),
+                ));
             };
             let mut total = first.clone();
             for value in values.iter().skip(1) {
@@ -690,7 +723,7 @@ fn display(value: &Value) -> Option<String> {
         Value::Boolean(b) => b.to_string(),
         Value::Integer(i) => i.to_string(),
         Value::Real(r) => r.to_string(),
-        Value::String(s) | Value::DateTime(s) => s.clone(),
+        Value::String(s) | Value::DateTime(s) | Value::Date(s) => s.clone(),
         Value::Code(c) => format!("{}::{}", c.terminology_id.value, c.code_string),
         Value::Data(data) => match data.as_ref() {
             DataValue::DvQuantity(q) => format!("{},{}", q.magnitude, q.units),
@@ -704,6 +737,23 @@ fn display(value: &Value) -> Option<String> {
             _ => return None,
         },
     })
+}
+
+/// The empty quantity sum, 0 in the binding's declared unit (section 6.4).
+fn zero_quantity(unit: &str) -> openehr_rm::v1_1::data_types::quantity::dv_quantity::DvQuantity {
+    openehr_rm::v1_1::data_types::quantity::dv_quantity::DvQuantity {
+        normal_status: None,
+        normal_range: None,
+        other_reference_ranges: None,
+        magnitude_status: None,
+        accuracy: None,
+        accuracy_is_percent: None,
+        magnitude: 0.0,
+        precision: None,
+        units: unit.to_owned(),
+        units_system: None,
+        units_display_name: None,
+    }
 }
 
 /// Names what left a rendering unknown: the root binding, or the mention.
