@@ -29,6 +29,8 @@ pub mod condition;
 pub mod decision;
 pub mod halt;
 pub mod quantity;
+pub mod retrieve;
 pub mod system_call;
+pub mod temporal;
 pub mod terminology;
 pub mod timing;

@@ -9,7 +9,8 @@
 //! quantity comparisons convert by UCUM, and the terminology port's
 //! rules for `is_a` hold, answered by the testkit's fixture adapter, and
 //! a Task Planning system call agrees with the signature its system
-//! publishes.
+//! publishes, and a data requirement compiles to its one AQL query and
+//! its retrieve steps run on the returned rows.
 //!
 //! The modules carry `#[cfg(test)]`, which an integration test always has, so
 //! the test-scoped relaxations of `clippy.toml` reach their helpers too.
@@ -26,6 +27,8 @@ mod decision;
 mod precedence;
 #[cfg(test)]
 mod quantity;
+#[cfg(test)]
+mod retrieve;
 #[cfg(test)]
 mod system_call;
 #[cfg(test)]
