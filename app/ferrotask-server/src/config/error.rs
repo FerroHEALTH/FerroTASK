@@ -93,4 +93,14 @@ pub enum Error {
         #[source]
         source: Box<ferrohealth_openpgp_pq::error::Error>,
     },
+    /// A lookup key or key-encryption key that is refused: not 256 bits, no
+    /// id, or an id used twice.
+    #[error("{key} is refused")]
+    SymmetricKey {
+        /// The key.
+        key: String,
+        /// Why; it names the key id, never the material.
+        #[source]
+        source: ferrotask_store::seal::SealError,
+    },
 }

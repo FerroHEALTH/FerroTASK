@@ -3355,7 +3355,12 @@ GDPR Art 4(5) requires. `ferrohealth-secret` has no KMS support today.
 Holding the key in a KMS and wrapping there is FerroSYS #622, and FerroTASK
 takes it when it ships (section 24.5). Reading the database, or a backup of
 it, gives ciphertext and wrapped keys only. The hash chain is computed over
-the stored ciphertext. The explanation endpoint (section 11.4) decrypts
+the stored ciphertext. A sealed value is the 12-byte nonce, the ciphertext
+and the 16-byte tag, and its additional data is the key id and the
+`table.column` the value belongs in, so a value moved to another row or
+column does not open; a wrapped key is bound to its key id the same way.
+The key-encryption key and the lookup keys are written as 64 hexadecimal
+digits. The explanation endpoint (section 11.4) decrypts
 with the EHR's key under the caller's access.
 
 **Erasure (GDPR Art 17).** The privacy role runs every erasure. Each run is
@@ -3455,7 +3460,13 @@ FerroTASK's store is:
 - keyed digests of values with no subject;
 - random key and instance ids that resolve to nothing in the store.
 
-The erasure record names only the destroyed key's random id.
+The erasure record names only the destroyed key's random id. It opens a
+history chain of its own whose instance id is that key id, so a key made
+only by a CDS Hooks or API evaluation, with no instance, has its erasure
+recorded too, and the id resolves to nothing. The privacy role reads none
+of the operational tables, so its deletes carry no condition of their own
+and the row-level policies alone hold them to the erased subject.
+FerroTASK's own design.
 
 **What FerroTASK's erasure does not reach.** Each entry FerroTASK committed
 carries the instance id in its `ENTRY.workflow_id` (section 9.4). That entry

@@ -1964,7 +1964,9 @@ name = "ferrotask-bench"
 version = "0.0.0"
 dependencies = [
  "clap",
+ "ferrohealth-openpgp-pq",
  "ferrohealth-secret",
+ "ferrotask-server",
  "ferrotask-store",
  "ferrotask-testkit",
  "openehr-base",
@@ -1999,6 +2001,13 @@ dependencies = [
  "url",
  "uuid",
  "wiremock",
+]
+
+[[package]]
+name = "ferrotask-draft-bmm"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
 ]
 
 [[package]]
@@ -2041,7 +2050,7 @@ dependencies = [
 
 [[package]]
 name = "ferrotask-server"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "axum",
  "clap",
@@ -2080,18 +2089,21 @@ dependencies = [
  "url",
  "uuid",
  "wiremock",
+ "zeroize",
 ]
 
 [[package]]
 name = "ferrotask-store"
 version = "0.0.0"
 dependencies = [
+ "aes-gcm 0.10.3",
  "base64 0.22.1",
  "ferrohealth-config",
  "ferrohealth-openpgp-pq",
  "ferrohealth-secret",
  "ferrotask-testkit",
  "hex",
+ "hmac 0.13.0",
  "http",
  "jiff 1.1.1",
  "openehr-base",
@@ -2112,6 +2124,7 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]

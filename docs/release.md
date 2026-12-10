@@ -50,8 +50,10 @@ and push to `main`. The guard fails when the newest version section of
   `main` after the release branch assembled, the release pull request's
   merge group fails the guard. Merge `main` into the release branch, restore
   main's changelog with `git restore --source=origin/main --staged --worktree
-  -- CHANGELOG.md changelog.d`, run `scripts/release/changelog.sh --assemble
-  X.Y.Z YYYY-MM-DD` again, and queue it again.
+  -- CHANGELOG.md changelog.d` and commit it, run
+  `scripts/release/changelog.sh --assemble X.Y.Z YYYY-MM-DD` again, and queue
+  it again. The assembler removes each fragment with `git rm`, which refuses a
+  fragment staged and not committed.
 - **Tag right after the release commit merges** (§ The tag), so the window
   stays short.
 

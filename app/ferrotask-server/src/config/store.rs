@@ -53,6 +53,13 @@ pub struct StoreSection {
     /// The file holding the signer role's connection URL.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub signer_url_file: Option<PathBuf>,
+    /// The privacy role's connection URL, which only `erasure run` uses;
+    /// refused under production, where `privacy_url_file` names it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub privacy_url: Option<SecretUrl>,
+    /// The file holding the privacy role's connection URL.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub privacy_url_file: Option<PathBuf>,
     /// The most sessions the application role's pool holds.
     pub pool_size: u32,
 }
@@ -68,6 +75,8 @@ impl Default for StoreSection {
             retention_url_file: None,
             signer_url: None,
             signer_url_file: None,
+            privacy_url: None,
+            privacy_url_file: None,
             pool_size: 10,
         }
     }
@@ -83,6 +92,8 @@ pub struct StoreSettings {
     pub owner: Option<StoreOptions>,
     /// The retention role's connection, when it is configured.
     pub retention: Option<StoreOptions>,
+    /// The privacy role's connection, when it is configured.
+    pub privacy: Option<StoreOptions>,
     /// The signer role's connection, when it is configured.
     pub signer: Option<StoreOptions>,
     /// The most sessions the application role's pool holds.
@@ -127,6 +138,12 @@ impl StoreSection {
             self.signer_url_file.as_deref(),
             profile,
         )?;
+        let privacy = options(
+            "store.privacy_url",
+            self.privacy_url.clone(),
+            self.privacy_url_file.as_deref(),
+            profile,
+        )?;
         if self.pool_size == 0 {
             return Err(Error::Value {
                 key: String::from("store.pool_size"),
@@ -138,6 +155,7 @@ impl StoreSection {
             owner,
             retention,
             signer,
+            privacy,
             pool_size: self.pool_size,
         })
     }

@@ -3,7 +3,9 @@
 
 # The execution history benchmark (#430): history::append latency at 1,
 # 1,000, 10,000 and 100,000 records, concurrent appends across 50,000
-# executions, and history::verify() of the long chain, against the
+# executions, history::verify() of the long chain, the signer's head
+# checkpoint over every active chain and the retention role's delete of
+# one whole expired segment of a 100,000-record chain (#453), against the
 # testkit's PostgreSQL with synthetic data only. The run fails when append
 # p99 at 100,000 records exceeds append p99 at 1 record by more than 10
 # percent. The results it uploads are what a maintainer commits as
