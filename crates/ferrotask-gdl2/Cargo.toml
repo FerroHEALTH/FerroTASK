@@ -29,6 +29,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 openehr-cds.workspace = true
+proptest.workspace = true
 
 [lints]
 workspace = true

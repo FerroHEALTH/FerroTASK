@@ -5,4 +5,6 @@
 //! JSON reader through their public API.
 
 mod corpus;
+mod expression;
 mod read;
+mod roundtrip;

@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# The fuzz targets of the GDL2 reader and expression grammar (#53). The crate
+# sits outside the workspace: cargo-fuzz builds with sanitizer flags that need
+# a nightly toolchain, and the product stays on the pinned stable one.
+[package]
+name = "ferrotask-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "BUSL-1.1"
+
+[package.metadata]
+cargo-fuzz = true
+
+# Its own workspace root, so cargo never adopts it into the repository's
+# workspace, nor into the main checkout around a worktree under .claude/.
+[workspace]
+
+[dependencies]
+ferrotask-gdl2 = { path = "../crates/ferrotask-gdl2" }
+libfuzzer-sys = "0.4.13"
+
+[[bin]]
+name = "gdl2_reader"
+path = "fuzz_targets/gdl2_reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "gdl2_expression"
+path = "fuzz_targets/gdl2_expression.rs"
+test = false
+doc = false
+bench = false
+
+[profile.release]
+debug = 1

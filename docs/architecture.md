@@ -567,10 +567,18 @@ EBNF, labelled "no specification governs this: FerroTASK's own design", and is
 recorded with report 9 and its `errata` issues, #107 and #109. The two JavaCC files are read
 as prior art only.
 
-Operator precedence and associativity follow the order the GDL1 JavaCC
-grammar encodes where GDL2 keeps the operator. Every GDL2 artefact in the
-corpus was written against an engine that derived from it. A difference
-between that order and an artefact's evident intent is recorded per case.
+The GDL1 JavaCC grammar encodes no precedence: its `expression_node` reads
+one operator between two leaves, so it needs every compound operand in
+parentheses, while the corpus chains operators freely (`a || b || c`,
+`x ^ (0-2) * log(y)`). The precedence is therefore FerroTASK's own design,
+the conventional order the corpus is written in, lowest first: `||`, `&&`,
+the comparisons with `is_a` and `!is_a`, `+` and `-`, `*` and `/`, `^`, and
+the prefix `!`, `-` (`UNARY_MINUS`) and `∀`. A comparison does not chain
+(`a < b < c` is refused), `^` groups to the right and every other binary
+operator to the left. The EBNF in `ferrotask-gdl2`'s `expression` module
+is the grammar of record, and its corpus test pins every expression of the
+corpus as read or as refused with the `errata` issue of its defect (#340,
+#341, #336).
 
 ### 5.3 The Decision Language is not implemented
 
