@@ -26,10 +26,10 @@ use openehr_rm::v1_1::data_types::text::dv_coded_text::DvCodedText;
 
 use crate::decision::digest::KeyRing;
 use crate::decision::{
-    Actor, ArtefactRef, Automation, Cause, DecisionRecord, Outcome, Output, OutputValue, Reason,
-    RuleOutcome, Snapshots, TerminologyNote,
+    Actor, ArtefactRef, Automation, Cause, DecisionRecord, InputState, Outcome, Output,
+    OutputValue, Reason, RuleOutcome, Snapshots, TerminologyNote,
 };
-use crate::gdl2::evaluate::bind::{Inputs, Reading};
+use crate::gdl2::evaluate::bind::{Bound, Inputs, Reading};
 use crate::gdl2::evaluate::run::{Env, Stop, assemble};
 use crate::gdl2::program::{Expr, Origin, Program, ReadPlan, Segment, Statement};
 use crate::gdl2::types::{Attribute, RmType};
@@ -189,6 +189,8 @@ pub struct Evaluated {
     pub outputs: Vec<Collected>,
     /// The renderings, in the order made.
     pub renderings: Vec<Rendering>,
+    /// Whether each `INPUT` binding was read present, by gt-code.
+    pub inputs: BTreeMap<String, InputState>,
     /// The decision record.
     pub record: DecisionRecord,
     /// The counts of section 25.7 the evaluation adds to.
@@ -268,6 +270,7 @@ where
     let mut env = Env::new(program, &inputs, evaluation.instant);
     let mut evaluated = Evaluated {
         applies: true,
+        inputs: presence(program, &inputs),
         outputs: Vec::new(),
         renderings: Vec::new(),
         record,
@@ -339,6 +342,33 @@ where
         failure,
     })?;
     Ok(evaluated)
+}
+
+/// Returns whether each `INPUT` binding was read present: an entry kept and
+/// a value at every element path it names, in some kept entry.
+fn presence(program: &Program, inputs: &Inputs) -> BTreeMap<String, InputState> {
+    program
+        .bindings
+        .values()
+        .filter(|binding| binding.input)
+        .map(|binding| {
+            let state = match inputs.bindings.get(&binding.id) {
+                Some(Bound::Unknown) => InputState::Unknown,
+                Some(Bound::Entries(entries))
+                    if !entries.is_empty()
+                        && binding.elements.values().all(|path| {
+                            entries.iter().any(|entry| {
+                                entry.elements.get(path).is_some_and(|e| e.value.is_some())
+                            })
+                        }) =>
+                {
+                    InputState::Present
+                }
+                _ => InputState::Absent,
+            };
+            (binding.id.clone(), state)
+        })
+        .collect()
 }
 
 /// Evaluates the assertions of one rule or pre-condition, combined with

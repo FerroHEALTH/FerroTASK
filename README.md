@@ -79,8 +79,8 @@ a GDL2 `is_a` through a FHIR terminology server, the GDL2 compiler that
 turns a guideline into an immutable program keyed by its hash and the hash
 of every OPT its bindings resolve against, the GDL2 evaluator that runs one
 program for one subject at one instant and returns its decision record, the
-automation policy's load classification and grant checks, and no API that
-serves an evaluation or release yet.
+automation policy's checks at load, approval, run time, commit and dispatch,
+and no API that serves an evaluation or release yet.
 Everything below that
 describes the server is planned, and the tracker records each decision as
 it is made.
