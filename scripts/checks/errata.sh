@@ -16,7 +16,8 @@
 #   apply     each corpus's patches apply to a copy of its pinned verbatim
 #             tree (scripts/vendor/apply-patches.sh); a patch that is already
 #             present or no longer applies fails with "drop or rebase this
-#             patch".
+#             patch". Every hunk applies at the line its header
+#             names, with no offset (rebase this patch to offset 0).
 #   reports   every upstream-report issue carries the errata label.
 #
 # The issues come from `gh issue list`, or from a JSON file of the same shape
@@ -177,6 +178,15 @@ Errata: ERR-TP-001
   case_dir
   edit docs/specs/spec/text.adoc 's/attribute test/attribute other/'
   expect 1 "a patch that no longer applies" "drop or rebase this patch"
+  case_dir
+  edit docs/specs/spec/text.adoc '1i\
+zero
+'
+  expect 1 "a hunk that applies only at an offset" "rebase this patch to offset 0"
+  case_dir
+  printf 'Issue: #10\nAttribution: not an openEHR publication.\n\n--- a/text.adoc\n+++ b/text.adoc\n@@ -9,0 +10 @@\n+the line after\n' \
+    > "$d/docs/specs/spec/patches/10-value.patch"
+  expect 1 "an insertion after a line the file does not have" "rebase this patch to offset 0"
   case_dir
   printf '[{"number":9,"state":"OPEN","labels":[{"name":"errata"}]},{"number":10,"state":"OPEN","labels":[{"name":"upstream-report"},{"name":"errata"}]},{"number":13,"state":"OPEN","labels":[{"name":"upstream-report"}]}]\n' > "$d/issues.json"
   expect 1 "an upstream report without the errata label" "issue #13"

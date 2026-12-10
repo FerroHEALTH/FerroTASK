@@ -4116,7 +4116,8 @@ keeps a patch in its own repository, at
 `docs/specs/<corpus>/patches/<issue>-<slug>.patch`, named by the `errata`
 issue that records the defect, one defect per patch; no other name is
 accepted. Each is a unified diff with zero context (`-U0`), so it carries
-only the lines it changes. Each starts with a header naming that issue
+only the lines it changes, and every hunk applies at the line its header
+names in the text the earlier patches leave, with no offset. Each starts with a header naming that issue
 (`Issue: #<issue>`), and an attribution line: the text is © openEHR
 Foundation under CC BY-ND 3.0, and the patch is a FerroTASK correction, not
 an openEHR publication. A patch to the `openEHR/TP-examples` corpus attributes
