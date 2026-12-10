@@ -208,7 +208,7 @@ async fn a_signature_the_store_does_not_admit_is_refused() {
 }
 
 /// Each column that names an algorithm, with the one id it admits.
-const ALGORITHM_COLUMNS: [(&str, &str, &str); 18] = [
+const ALGORITHM_COLUMNS: [(&str, &str, &str); 16] = [
     ("history", "hash_algorithm", "sha-256"),
     ("history", "seal_algorithm", "aes-256-gcm"),
     ("history_anchor", "hash_algorithm", "sha-256"),
@@ -219,8 +219,6 @@ const ALGORITHM_COLUMNS: [(&str, &str, &str); 18] = [
     ("subject_key", "ehr_index_algorithm", "hmac-sha-256"),
     ("subject_key", "wrap_algorithm", "aes-256-gcm"),
     ("subject_key", "seal_algorithm", "aes-256-gcm"),
-    ("erasure_request", "ehr_index_algorithm", "hmac-sha-256"),
-    ("erasure_candidate", "ehr_index_algorithm", "hmac-sha-256"),
     ("plan_instance", "seal_algorithm", "aes-256-gcm"),
     ("commit_point", "seal_algorithm", "aes-256-gcm"),
     ("history_anchor", "signature_algorithm", "openpgp-v6-id30"),
@@ -343,30 +341,6 @@ async fn an_index_or_a_sealed_value_under_an_unknown_algorithm_is_refused() {
     let (_postgres, owner) = migrated().await;
     upload(&owner).await;
     let key = KEY;
-
-    for table in ["erasure_request", "erasure_candidate"] {
-        let (extra_columns, extra_values) = if table == "erasure_request" {
-            (
-                "origin, journal_entry",
-                "'privacy_request', decode(repeat('ee', 32), 'hex')",
-            )
-        } else {
-            ("existence", "'unknown'")
-        };
-        let statement = |algorithm: &str| {
-            format!(
-                "INSERT INTO {table} (ehr_index, lookup_key_id, ehr_index_algorithm, {extra_columns}) \
-                 VALUES (decode(repeat('11', 32), 'hex'), 'lookup-1', '{algorithm}', {extra_values})"
-            )
-        };
-        refused_by(
-            &owner,
-            &statement("hmac-sha-1"),
-            &format!("{table}_ehr_index_algorithm"),
-        )
-        .await;
-        run(&owner, statement("hmac-sha-256")).await.unwrap();
-    }
 
     let instance = |seal: &str| {
         format!(

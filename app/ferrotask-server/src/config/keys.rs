@@ -14,7 +14,9 @@
 //! same algorithm, with `anchor_password_file`, and
 //! `anchor_certificate_files` the retired anchor keys' certificates, which
 //! verify and never sign. A classical key or certificate in any of them is
-//! refused, so it stops `config check` and the start. No specification
+//! refused, so it stops `config check` and the start. `[[keys.lookup]]`
+//! lists the retained lookup keys and `[keys.kek]` names the
+//! key-encryption key, each 256 bits written as 64 hexadecimal digits. No specification
 //! governs this: our own design.
 
 use std::path::{Path, PathBuf};
@@ -29,9 +31,11 @@ use ferrohealth_secret::secret::Secret;
 use ferrotask_engine::decision::digest::{DigestKey, KeyRing};
 use ferrotask_store::anchor::RecordSigner;
 use ferrotask_store::journal::{JournalSigner, SigningRole};
+use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_store::verify::RecordVerifier;
 use pgp::types::Password;
 use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
 
 use crate::config::Profile;
 use crate::config::error::Error;
@@ -41,7 +45,7 @@ use crate::config::error::Error;
 #[serde(default, deny_unknown_fields)]
 pub struct KeysSection {
     /// Every digest key, current and retired.
-    pub digest: Vec<DigestKeySection>,
+    pub digest: Vec<SecretKeySection>,
     /// The id of the digest key that makes new digests.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub current_digest: Option<String>,
@@ -62,12 +66,19 @@ pub struct KeysSection {
     /// current one: the retired keys, which verify and never sign.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub anchor_certificate_files: Vec<PathBuf>,
+    /// Every retained lookup key, each 256 bits written as 64 hexadecimal
+    /// digits; the store's `lookup_key` row names the current one.
+    pub lookup: Vec<SecretKeySection>,
+    /// The key-encryption key, 256 bits written as 64 hexadecimal digits.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kek: Option<SecretKeySection>,
 }
 
-/// One `[[keys.digest]]` entry.
+/// One keyed secret: a `[[keys.digest]]` or `[[keys.lookup]]` entry, or
+/// the `[keys.kek]` table.
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct DigestKeySection {
+pub struct SecretKeySection {
     /// The key id every digest it makes records.
     pub id: String,
     /// The key material; refused under production, where `secret_file`
@@ -92,6 +103,10 @@ pub struct KeySettings {
     /// The certificates the anchor records verify under: the anchor key's
     /// own and every retired one.
     pub anchor_certificates: AnchorCertificates,
+    /// Every retained lookup key.
+    pub lookup: LookupKeys,
+    /// The key-encryption key, when it is configured.
+    pub kek: Option<Kek>,
 }
 
 impl KeysSection {
@@ -163,11 +178,44 @@ impl KeysSection {
                 source: Box::new(source),
             })?);
         }
+        let lookup = self
+            .lookup
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| {
+                symmetric(entry, &format!("keys.lookup.{index}"), profile).and_then(
+                    |(id, bytes)| {
+                        LookupKey::new(id, bytes.as_slice()).map_err(|source| Error::SymmetricKey {
+                            key: format!("keys.lookup.{index}"),
+                            source,
+                        })
+                    },
+                )
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let lookup = LookupKeys::new(lookup).map_err(|source| Error::SymmetricKey {
+            key: "keys.lookup".to_owned(),
+            source,
+        })?;
+        let kek = self
+            .kek
+            .as_ref()
+            .map(|entry| {
+                symmetric(entry, "keys.kek", profile).and_then(|(id, bytes)| {
+                    Kek::new(id, bytes.as_slice()).map_err(|source| Error::SymmetricKey {
+                        key: "keys.kek".to_owned(),
+                        source,
+                    })
+                })
+            })
+            .transpose()?;
         Ok(KeySettings {
             digest,
             journal,
             anchor,
             anchor_certificates: AnchorCertificates(certificates),
+            lookup,
+            kek,
         })
     }
 }
@@ -382,6 +430,29 @@ impl RecordVerifier for AnchorCertificates {
             matches!(signatures.as_slice(), [one] if certificate.verify(&one.signature, frame).is_ok())
         })
     }
+}
+
+/// Reads the 256-bit key `entry` names under `key`, written as 64
+/// hexadecimal digits, with its id.
+fn symmetric(
+    entry: &SecretKeySection,
+    key: &str,
+    profile: Profile,
+) -> Result<(String, Zeroizing<Vec<u8>>), Error> {
+    let secret_key = format!("{key}.secret");
+    if entry.secret.is_some() && entry.secret_file.is_none() && profile == Profile::Production {
+        return Err(Error::InlineSecret { key: secret_key });
+    }
+    let secret: Secret = require_secret(
+        &secret_key,
+        entry.secret.clone(),
+        entry.secret_file.as_deref(),
+    )?;
+    let bytes = hex::decode(secret.expose().trim()).map_err(|_not_hex| Error::Value {
+        key: secret_key,
+        rule: "a key is 256 bits written as 64 hexadecimal digits",
+    })?;
+    Ok((entry.id.clone(), Zeroizing::new(bytes)))
 }
 
 /// Builds the ring whose current key is `current` from `keys`.

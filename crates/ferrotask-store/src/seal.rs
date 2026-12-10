@@ -1,0 +1,502 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The keys that pseudonymise the subject (`docs/architecture.md` sections
+//! 8.5, 25.9, 26.5 and 26.6).
+//!
+//! Every identifier that resolves to the subject is sealed with AES-256-GCM
+//! under its EHR's own 256-bit key, and the stored form is the 12-byte
+//! nonce, the ciphertext and the 16-byte tag. The additional data binds a
+//! sealed value to its key id and to the column it belongs in, so a value
+//! moved to another row or column does not open. A per-EHR key is stored
+//! wrapped the same way under the key-encryption key, which is never in the
+//! database. The `subject_key` row is found by an HMAC-SHA-256 of the EHR
+//! id under a lookup key. Every key is 256 bits, a shorter one is refused,
+//! and key material is zeroed when it is dropped. AES-256 is Category 5 and
+//! HMAC-SHA-256 with a 256-bit key Category 1 or above (NIST IR 8547
+//! section 4.1.3), so these stay post-quantum safe. No specification
+//! governs this: our own design.
+
+use aes_gcm::aead::rand_core::RngCore as _;
+use aes_gcm::aead::{Aead as _, AeadCore as _, KeyInit as _, OsRng, Payload};
+use aes_gcm::{Aes256Gcm, Nonce};
+use hmac::{Hmac, KeyInit, Mac as _};
+use sha2::Sha256;
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+/// The length of every key: 256 bits.
+pub const KEY_BYTES: usize = 32;
+
+/// The algorithm id of a sealed value and of a wrapped key.
+pub const SEAL_ALGORITHM: &str = "aes-256-gcm";
+
+/// The algorithm id of an EHR index.
+pub const INDEX_ALGORITHM: &str = "hmac-sha-256";
+
+/// The nonce length of AES-GCM.
+const NONCE_BYTES: usize = 12;
+
+/// The tag length of AES-GCM.
+const TAG_BYTES: usize = 16;
+
+/// A key or sealed value that is refused.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum SealError {
+    /// A key is not 256 bits.
+    #[error("key {id} is {found} bytes; every key is {KEY_BYTES}")]
+    KeyLength {
+        /// The key's id.
+        id: String,
+        /// Its length.
+        found: usize,
+    },
+    /// A key id is empty.
+    #[error("a key id is empty")]
+    EmptyId,
+    /// Two keys share an id.
+    #[error("key id {id} is used twice")]
+    DuplicateId {
+        /// The id.
+        id: String,
+    },
+    /// A sealed value or wrapped key names an algorithm this build does not
+    /// accept.
+    #[error("the algorithm {found} is not accepted")]
+    Algorithm {
+        /// The algorithm the row names.
+        found: String,
+    },
+    /// No configured key has the id a row names.
+    #[error("no configured key has the id {id}")]
+    UnknownKey {
+        /// The id.
+        id: String,
+    },
+    /// A sealed value or wrapped key does not open: altered, under another
+    /// key, or moved from another row or column.
+    #[error("a sealed value does not open")]
+    Open,
+    /// AES-GCM refused to seal.
+    #[error("a value could not be sealed")]
+    Seal,
+}
+
+/// A secret of [`KEY_BYTES`], zeroed on drop.
+type KeyBytes = Zeroizing<[u8; KEY_BYTES]>;
+
+/// Reads `bytes` as a 256-bit key with the id `id`.
+fn key_bytes(id: &str, bytes: &[u8]) -> Result<KeyBytes, SealError> {
+    if id.is_empty() {
+        return Err(SealError::EmptyId);
+    }
+    let array: [u8; KEY_BYTES] =
+        bytes
+            .try_into()
+            .map_err(|_wrong_length| SealError::KeyLength {
+                id: id.to_owned(),
+                found: bytes.len(),
+            })?;
+    Ok(Zeroizing::new(array))
+}
+
+/// Seals `plaintext` under `key` with the additional data `aad`.
+fn seal_with(key: &KeyBytes, aad: &[u8], plaintext: &[u8]) -> Result<Vec<u8>, SealError> {
+    let cipher =
+        Aes256Gcm::new_from_slice(key.as_slice()).map_err(|_bad_length| SealError::Seal)?;
+    let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
+    let sealed = cipher
+        .encrypt(
+            &nonce,
+            Payload {
+                msg: plaintext,
+                aad,
+            },
+        )
+        .map_err(|_refused| SealError::Seal)?;
+    let mut stored = Vec::with_capacity(NONCE_BYTES + sealed.len());
+    stored.extend_from_slice(&nonce);
+    stored.extend(sealed);
+    Ok(stored)
+}
+
+/// Opens `stored` under `key` with the additional data `aad`.
+fn open_with(key: &KeyBytes, aad: &[u8], stored: &[u8]) -> Result<Zeroizing<Vec<u8>>, SealError> {
+    if stored.len() < NONCE_BYTES + TAG_BYTES {
+        return Err(SealError::Open);
+    }
+    let (nonce, sealed) = stored.split_at(NONCE_BYTES);
+    let cipher =
+        Aes256Gcm::new_from_slice(key.as_slice()).map_err(|_bad_length| SealError::Open)?;
+    cipher
+        .decrypt(Nonce::from_slice(nonce), Payload { msg: sealed, aad })
+        .map(Zeroizing::new)
+        .map_err(|_does_not_open| SealError::Open)
+}
+
+/// Checks that a row names [`SEAL_ALGORITHM`].
+fn seal_algorithm(found: &str) -> Result<(), SealError> {
+    if found == SEAL_ALGORITHM {
+        Ok(())
+    } else {
+        Err(SealError::Algorithm {
+            found: found.to_owned(),
+        })
+    }
+}
+
+/// The additional data of a value sealed under `key_id` for `column`.
+fn aad(key_id: Uuid, column: &str) -> Vec<u8> {
+    let mut aad = Vec::with_capacity(16 + column.len());
+    aad.extend_from_slice(key_id.as_bytes());
+    aad.extend_from_slice(column.as_bytes());
+    aad
+}
+
+/// One EHR's key, which seals every identifier that resolves to it.
+pub struct SubjectKey {
+    key_id: Uuid,
+    key: KeyBytes,
+}
+
+impl std::fmt::Debug for SubjectKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SubjectKey")
+            .field("key_id", &self.key_id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl SubjectKey {
+    /// Returns a fresh random key with a fresh random key id.
+    #[must_use]
+    pub fn generate() -> Self {
+        let mut key = Zeroizing::new([0_u8; KEY_BYTES]);
+        OsRng.fill_bytes(key.as_mut_slice());
+        let mut id = [0_u8; 16];
+        OsRng.fill_bytes(&mut id);
+        Self {
+            key_id: uuid::Builder::from_random_bytes(id).into_uuid(),
+            key,
+        }
+    }
+
+    /// Returns the key's random id, which every row it seals names.
+    #[must_use]
+    pub fn key_id(&self) -> Uuid {
+        self.key_id
+    }
+
+    /// Seals `plaintext` for `column` (a `table.column` name).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SealError::Seal`] when AES-GCM refuses.
+    pub fn seal(&self, column: &str, plaintext: &[u8]) -> Result<Vec<u8>, SealError> {
+        seal_with(&self.key, &aad(self.key_id, column), plaintext)
+    }
+
+    /// Opens a value sealed for `column` whose row names `algorithm`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SealError::Algorithm`] for another algorithm and
+    /// [`SealError::Open`] for a value that does not open.
+    pub fn open(
+        &self,
+        column: &str,
+        algorithm: &str,
+        stored: &[u8],
+    ) -> Result<Zeroizing<Vec<u8>>, SealError> {
+        seal_algorithm(algorithm)?;
+        open_with(&self.key, &aad(self.key_id, column), stored)
+    }
+}
+
+/// The additional data of a wrapped key: its key id and the column.
+const WRAPPED_COLUMN: &str = "subject_key.wrapped_key";
+
+/// A key-encryption key, held outside the store and its backups.
+pub struct Kek {
+    id: String,
+    key: KeyBytes,
+}
+
+impl std::fmt::Debug for Kek {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Kek")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Kek {
+    /// Returns the key-encryption key `bytes` with the id `id`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SealError::KeyLength`] for a key that is not 256 bits and
+    /// [`SealError::EmptyId`] for an empty id.
+    pub fn new(id: impl Into<String>, bytes: &[u8]) -> Result<Self, SealError> {
+        let id = id.into();
+        let key = key_bytes(&id, bytes)?;
+        Ok(Self { id, key })
+    }
+
+    /// Returns the key's id, which every wrapped key names.
+    #[must_use]
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// Wraps `subject` under this key.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SealError::Seal`] when AES-GCM refuses.
+    pub fn wrap(&self, subject: &SubjectKey) -> Result<Vec<u8>, SealError> {
+        seal_with(
+            &self.key,
+            &aad(subject.key_id, WRAPPED_COLUMN),
+            subject.key.as_slice(),
+        )
+    }
+
+    /// Unwraps the key of `key_id` from `wrapped`, whose row names
+    /// `algorithm`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SealError::Algorithm`] for another algorithm and
+    /// [`SealError::Open`] for a wrapped key that does not open.
+    pub fn unwrap_key(
+        &self,
+        key_id: Uuid,
+        algorithm: &str,
+        wrapped: &[u8],
+    ) -> Result<SubjectKey, SealError> {
+        seal_algorithm(algorithm)?;
+        let opened = open_with(&self.key, &aad(key_id, WRAPPED_COLUMN), wrapped)?;
+        Ok(SubjectKey {
+            key_id,
+            key: key_bytes(&key_id.to_string(), &opened)?,
+        })
+    }
+}
+
+/// A lookup key: the HMAC key an EHR id is indexed under.
+pub struct LookupKey {
+    id: String,
+    key: KeyBytes,
+}
+
+impl std::fmt::Debug for LookupKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LookupKey")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl LookupKey {
+    /// Returns the lookup key `bytes` with the id `id`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Kek::new`].
+    pub fn new(id: impl Into<String>, bytes: &[u8]) -> Result<Self, SealError> {
+        let id = id.into();
+        let key = key_bytes(&id, bytes)?;
+        Ok(Self { id, key })
+    }
+
+    /// Returns the key's id.
+    #[must_use]
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// Returns the HMAC-SHA-256 index of `ehr_id` under this key.
+    ///
+    /// # Panics
+    ///
+    /// Never: HMAC takes a key of any length.
+    #[must_use]
+    #[expect(
+        clippy::expect_used,
+        reason = "HMAC takes a key of any length (RFC 2104 section 2), so new_from_slice never fails"
+    )]
+    pub fn index(&self, ehr_id: &str) -> [u8; 32] {
+        let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(self.key.as_slice())
+            .expect("an HMAC key of any length should be accepted");
+        mac.update(ehr_id.as_bytes());
+        mac.finalize().into_bytes().into()
+    }
+}
+
+/// Every retained lookup key; the store's `lookup_key` row names the
+/// current one.
+#[derive(Debug, Default)]
+pub struct LookupKeys {
+    keys: Vec<LookupKey>,
+}
+
+impl LookupKeys {
+    /// Returns the ring of `keys`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SealError::DuplicateId`] for two keys with one id.
+    pub fn new(keys: Vec<LookupKey>) -> Result<Self, SealError> {
+        for (index, key) in keys.iter().enumerate() {
+            if keys.iter().skip(index + 1).any(|other| other.id == key.id) {
+                return Err(SealError::DuplicateId { id: key.id.clone() });
+            }
+        }
+        Ok(Self { keys })
+    }
+
+    /// Returns the key with the id `id`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SealError::UnknownKey`] when no key has it.
+    pub fn get(&self, id: &str) -> Result<&LookupKey, SealError> {
+        self.keys
+            .iter()
+            .find(|key| key.id == id)
+            .ok_or_else(|| SealError::UnknownKey { id: id.to_owned() })
+    }
+
+    /// Returns the index of `ehr_id` under every retained key.
+    #[must_use]
+    pub fn indexes(&self, ehr_id: &str) -> Vec<Vec<u8>> {
+        self.keys
+            .iter()
+            .map(|key| key.index(ehr_id).to_vec())
+            .collect()
+    }
+
+    /// Returns the id of the one key the ring holds, or `None` when it holds
+    /// none or several.
+    #[must_use]
+    pub fn only(&self) -> Option<&str> {
+        match self.keys.as_slice() {
+            [one] => Some(&one.id),
+            _ => None,
+        }
+    }
+
+    /// Returns whether the ring holds no key.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.keys.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Kek, LookupKey, LookupKeys, SealError, SubjectKey};
+
+    #[test]
+    fn a_sealed_value_opens_under_its_key_and_column_only() {
+        let key = SubjectKey::generate();
+        let sealed = key.seal("plan_instance.ehr_id_sealed", b"ehr-1").unwrap();
+        assert!(sealed.len() > 28, "the nonce, the ciphertext and the tag");
+        assert_eq!(
+            b"ehr-1".as_slice(),
+            key.open("plan_instance.ehr_id_sealed", "aes-256-gcm", &sealed)
+                .unwrap()
+                .as_slice()
+        );
+        assert!(matches!(
+            key.open(
+                "commit_point.composition_uid_sealed",
+                "aes-256-gcm",
+                &sealed
+            ),
+            Err(SealError::Open)
+        ));
+        assert!(matches!(
+            SubjectKey::generate().open("plan_instance.ehr_id_sealed", "aes-256-gcm", &sealed),
+            Err(SealError::Open)
+        ));
+        assert!(matches!(
+            key.open("plan_instance.ehr_id_sealed", "aes-128-gcm", &sealed),
+            Err(SealError::Algorithm { .. })
+        ));
+    }
+
+    #[test]
+    fn a_wrapped_key_unwraps_under_its_key_id_only() {
+        let kek = Kek::new("kek-1", &[7; 32]).unwrap();
+        let subject = SubjectKey::generate();
+        let wrapped = kek.wrap(&subject).unwrap();
+        let sealed = subject.seal("subject_key.ehr_id_sealed", b"ehr-2").unwrap();
+        let unwrapped = kek
+            .unwrap_key(subject.key_id(), "aes-256-gcm", &wrapped)
+            .unwrap();
+        assert_eq!(
+            b"ehr-2".as_slice(),
+            unwrapped
+                .open("subject_key.ehr_id_sealed", "aes-256-gcm", &sealed)
+                .unwrap()
+                .as_slice()
+        );
+        let other = SubjectKey::generate();
+        assert!(matches!(
+            kek.unwrap_key(other.key_id(), "aes-256-gcm", &wrapped),
+            Err(SealError::Open)
+        ));
+        assert!(matches!(
+            Kek::new("kek-2", &[8; 32]).unwrap().unwrap_key(
+                subject.key_id(),
+                "aes-256-gcm",
+                &wrapped
+            ),
+            Err(SealError::Open)
+        ));
+    }
+
+    #[test]
+    fn a_key_shorter_than_256_bits_is_refused() {
+        assert!(matches!(
+            Kek::new("kek", &[1; 31]),
+            Err(SealError::KeyLength { found: 31, .. })
+        ));
+        assert!(matches!(
+            LookupKey::new("lookup", &[1; 16]),
+            Err(SealError::KeyLength { found: 16, .. })
+        ));
+        assert!(matches!(Kek::new("", &[1; 32]), Err(SealError::EmptyId)));
+    }
+
+    #[test]
+    fn an_ehr_is_indexed_under_every_retained_lookup_key() {
+        let ring = LookupKeys::new(vec![
+            LookupKey::new("old", &[1; 32]).unwrap(),
+            LookupKey::new("new", &[2; 32]).unwrap(),
+        ])
+        .unwrap();
+        let indexes = ring.indexes("ehr-3");
+        assert_eq!(2, indexes.len(), "one index per key");
+        assert_ne!(indexes[0], indexes[1], "the keys index differently");
+        assert_eq!(
+            indexes[1],
+            ring.get("new").unwrap().index("ehr-3").to_vec(),
+            "an index is stable"
+        );
+        assert!(matches!(
+            ring.get("gone"),
+            Err(SealError::UnknownKey { .. })
+        ));
+        assert!(matches!(
+            LookupKeys::new(vec![
+                LookupKey::new("a", &[1; 32]).unwrap(),
+                LookupKey::new("a", &[2; 32]).unwrap()
+            ]),
+            Err(SealError::DuplicateId { .. })
+        ));
+    }
+}
