@@ -81,11 +81,10 @@ CREATE TABLE automation_grant (
   granted_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   reason text NOT NULL CHECK (reason <> ''),
   risk_reference text NOT NULL CHECK (risk_reference <> ''),
-  -- GDPR Art 22(2) and Art 9(2); Art 22(4) admits a contract ground only
-  -- with explicit consent under Art 9(2)(a).
+  -- GDPR Art 22(2) and Art 9(2): Art 22(4) admits each ground with either
+  -- Art 9(2) ground, (a) or (g).
   art22_ground text NOT NULL CHECK (art22_ground IN ('a', 'b', 'c')),
   art9_ground text NOT NULL CHECK (art9_ground IN ('a', 'g')),
-  CONSTRAINT contract_needs_consent CHECK (art22_ground <> 'a' OR art9_ground = 'a'),
   measures_reference text NOT NULL CHECK (measures_reference <> ''),
   dpia_reference text NOT NULL CHECK (dpia_reference <> ''),
   journal_entry bytea NOT NULL CHECK (octet_length(journal_entry) = 32),

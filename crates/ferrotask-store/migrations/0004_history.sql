@@ -114,16 +114,19 @@ END
 $names$;
 
 -- One row per event of one instance's chain: ids, references and HMAC
--- digests only, every subject identifier sealed (body is the stored
--- record, over which chain_hash is computed). retain_until is set at insert
--- from the retention configured for the event's artefact kind and data
--- category (section 8.1).
+-- digests only, every subject identifier sealed. chain_hash is the hash of
+-- the row's frame (ferrotask_store::chain, section 8.4), over the body as
+-- stored. The row names the artefact kind and data category its retention
+-- follows (section 8.1), and history_expired below decides its expiry.
 CREATE TABLE history (
   instance_id uuid NOT NULL,
   seq bigint NOT NULL CHECK (seq >= 0),
   event_kind text NOT NULL CHECK (event_kind <> ''),
   recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  retain_until timestamptz NOT NULL,
+  artefact_kind text NOT NULL,
+  CONSTRAINT history_artefact_kind CHECK (artefact_kind IN ('gdl2', 'tp')),
+  data_category text NOT NULL,
+  CONSTRAINT history_data_category CHECK (data_category <> ''),
   key_id uuid,
   body bytea NOT NULL,
   prev_hash bytea CHECK (octet_length(prev_hash) = 32),
@@ -222,6 +225,37 @@ CREATE TABLE restore_epoch (
   CONSTRAINT restore_epoch_hash_algorithm CHECK (hash_algorithm IN ('sha-256'))
 );
 
+-- Whether `entry` is past its retention under the latest approved
+-- `retention` setting (sections 8.1 and 25.11): its recording instant plus
+-- the longest period of every entry whose set table group, artefact kind
+-- and data category all match the row, or the default period when none
+-- matches. With no approved row, or a row of a schema version this function
+-- does not read, nothing expires. It reads the setting each time it runs, so
+-- a changed period applies to the next purge; plpgsql, since the setting
+-- table is created after this file.
+CREATE FUNCTION history_expired(entry history) RETURNS boolean
+LANGUAGE plpgsql STABLE AS $expired$
+DECLARE
+  latest record;
+  period_days integer;
+BEGIN
+  SELECT schema_version, value INTO latest FROM setting
+  WHERE setting_group = 'retention' AND state = 'approved'
+  ORDER BY id DESC LIMIT 1;
+  IF NOT FOUND OR latest.schema_version <> 1 THEN
+    RETURN false;
+  END IF;
+  SELECT max((period ->> 'days')::integer) INTO period_days
+  FROM jsonb_array_elements(latest.value -> 'periods') AS period
+  WHERE (period ->> 'table_group' IS NULL OR period ->> 'table_group' =
+          CASE WHEN entry.event_kind = 'decision_record' THEN 'decision_record' ELSE 'history' END)
+    AND (period ->> 'artefact_kind' IS NULL OR period ->> 'artefact_kind' = entry.artefact_kind)
+    AND (period ->> 'data_category' IS NULL OR period ->> 'data_category' = entry.data_category);
+  period_days := coalesce(period_days, (latest.value ->> 'default_days')::integer);
+  RETURN entry.recorded_at + make_interval(days => period_days) < clock_timestamp();
+END
+$expired$;
+
 ALTER TABLE history ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY history_read ON history FOR SELECT
@@ -232,13 +266,14 @@ CREATE POLICY history_append ON history FOR INSERT
   TO ferrotask_application, ferrotask_privacy
   WITH CHECK (true);
 
--- The retention role deletes a row only when its retention has passed and
+-- The retention role deletes a row only when history_expired says its
+-- retention has passed and
 -- a signed anchor covers it whose range starts at the instance's oldest
 -- remaining row, so deletion runs oldest first and never opens a gap.
 CREATE POLICY history_purge ON history FOR DELETE
   TO ferrotask_retention
   USING (
-    retain_until < clock_timestamp()
+    history_expired(history)
     AND EXISTS (
       SELECT FROM history_anchor anchor
       WHERE anchor.instance_id = history.instance_id
@@ -279,6 +314,6 @@ CREATE POLICY history_anchor_sign ON history_anchor FOR INSERT
       SELECT FROM history kept
       WHERE kept.instance_id = history_anchor.instance_id
         AND kept.seq BETWEEN history_anchor.first_seq AND history_anchor.last_seq
-        AND kept.retain_until >= clock_timestamp()
+        AND NOT history_expired(kept)
     )
   );

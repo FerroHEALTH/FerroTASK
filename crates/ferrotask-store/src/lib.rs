@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The FerroTASK execution store on PostgreSQL 19.
+//! The FerroTASK execution store on PostgreSQL 18 or newer.
 //!
 //! Every connection runs over TLS 1.3 with the server's certificate and host
 //! name verified: [`transport::StoreOptions`] accepts only a
@@ -11,17 +11,29 @@
 //! advisory lock by [`store::migrate`], that create the tables of the execution store, its
 //! four database roles (application, signer, retention and privacy) with
 //! their grants, and the row-level policies that hold the retention role to
-//! anchored segments of the history. [`journal`] writes a control-plane
-//! change's signed outbox entry in the change's own transaction,
-//! [`settings`] keeps the runtime settings rows, [`halt`] the halt switches
-//! of a recall, and [`sink`] is the append-only published-head sink outside
-//! the database.
+//! anchored segments of the history. [`chain`] is the history's hash
+//! chain, [`history`] appends to it and verifies it, and [`transition`]
+//! applies a task transition and its history record in one transaction.
+//! [`artefact`] admits a new use of an artefact by its approval state,
+//! retires it and finds the A2b grant that may act on it, and [`instance`]
+//! materialises a plan instance and moves a patient to a new artefact
+//! version. [`retention`] purges the history rows past the periods of the
+//! `retention` runtime setting. [`journal`] writes a control-plane change's
+//! signed outbox entry in the change's own transaction, [`settings`] keeps
+//! the runtime settings rows, [`halt`] the halt switches of a recall, and
+//! [`sink`] is the append-only published-head sink outside the database.
 //!
 //! No specification governs the store: our own design.
 
+pub mod artefact;
+pub mod chain;
 pub mod halt;
+pub mod history;
+pub mod instance;
 pub mod journal;
+pub mod retention;
 pub mod settings;
 pub mod sink;
 pub mod store;
+pub mod transition;
 pub mod transport;

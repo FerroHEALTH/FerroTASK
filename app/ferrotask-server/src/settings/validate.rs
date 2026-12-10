@@ -65,32 +65,60 @@ pub fn parse(group: Group, json: &str, context: &Context<'_>) -> Result<GroupVal
     Ok(value)
 }
 
+/// Reads `json` as a `T`, naming the path of the first field that does not
+/// read.
+fn read<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, FieldError> {
+    let mut deserializer = serde_json::Deserializer::from_str(json);
+    serde_path_to_error::deserialize(&mut deserializer).map_err(|error| FieldError {
+        path: error.path().to_string(),
+        rule: "the field has the wrong type, is unknown or is missing",
+    })
+}
+
 /// Reads `json` as the typed value of `group`, with no range check.
 ///
 /// # Errors
 ///
 /// Returns the [`FieldError`] of the first field that does not read.
 pub fn typed(group: Group, json: &str) -> Result<GroupValue, FieldError> {
-    fn typed<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, FieldError> {
-        let mut deserializer = serde_json::Deserializer::from_str(json);
-        serde_path_to_error::deserialize(&mut deserializer).map_err(|error| FieldError {
-            path: error.path().to_string(),
-            rule: "the field has the wrong type, is unknown or is missing",
-        })
-    }
     Ok(match group {
-        Group::Terminology => GroupValue::Terminology(typed(json)?),
-        Group::DecisionRecord => GroupValue::DecisionRecord(typed(json)?),
-        Group::Automation => GroupValue::Automation(typed(json)?),
-        Group::Retention => GroupValue::Retention(typed(json)?),
-        Group::Journal => GroupValue::Journal(typed(json)?),
-        Group::CdsClients => GroupValue::CdsClients(typed(json)?),
-        Group::Cdr => GroupValue::Cdr(typed(json)?),
-        Group::Systems => GroupValue::Systems(typed(json)?),
-        Group::Limits => GroupValue::Limits(typed(json)?),
-        Group::Locale => GroupValue::Locale(typed(json)?),
-        Group::Roles => GroupValue::Roles(typed(json)?),
+        Group::Terminology => GroupValue::Terminology(read(json)?),
+        Group::DecisionRecord => GroupValue::DecisionRecord(read(json)?),
+        Group::Automation => GroupValue::Automation(read(json)?),
+        Group::Retention => GroupValue::Retention(read(json)?),
+        Group::Journal => GroupValue::Journal(read(json)?),
+        Group::CdsClients => GroupValue::CdsClients(read(json)?),
+        Group::Cdr => GroupValue::Cdr(read(json)?),
+        Group::Systems => GroupValue::Systems(read(json)?),
+        Group::Limits => GroupValue::Limits(read(json)?),
+        Group::Locale => GroupValue::Locale(read(json)?),
+        Group::Roles => GroupValue::Roles(read(json)?),
     })
+}
+
+/// Reads `json` as the `retention` group and validates it; the group's
+/// checks read nothing beside the value, so the retention role needs no
+/// [`Context`].
+///
+/// # Errors
+///
+/// Returns [`Invalid`] with the path of a type error, or with every field
+/// the checks refuse.
+pub fn retention_value(json: &str) -> Result<Retention, Invalid> {
+    let invalid = |errors| Invalid {
+        group: Group::Retention,
+        errors,
+    };
+    let value: Retention = read(json).map_err(|error| invalid(vec![error]))?;
+    let mut errors = Vec::new();
+    retention(&value, &mut |path, rule| {
+        errors.push(FieldError { path, rule });
+    });
+    if errors.is_empty() {
+        Ok(value)
+    } else {
+        Err(invalid(errors))
+    }
 }
 
 /// Checks the ranges and cross-references of a typed value.
@@ -293,30 +321,41 @@ fn retention(value: &Retention, fail: &mut impl FnMut(String, &'static str)) {
             "a floor under three years records the controller's Art 5(1)(e) assessment",
         );
     }
-    if value.default_days < value.floor_days {
-        fail("default_days".to_owned(), "at or above the floor");
-    }
-    for (index, period) in value.periods.iter().enumerate() {
-        if period.scope.is_empty() {
-            fail(
-                format!("periods[{index}].scope"),
-                "a table group, artefact kind or data category",
-            );
-        }
-        if period.days < value.floor_days {
-            fail(format!("periods[{index}].days"), "at or above the floor");
-        }
-    }
     if value.backup_horizon_days == 0 {
         fail("backup_horizon_days".to_owned(), "at least 1 day");
     }
-    // NOTE: docs/architecture.md section 8.5, "Changing the period": the sink keeps
-    // the default history period, so a shorter one would expire entries a restore replays.
-    if value.default_days < value.backup_horizon_days {
-        fail(
-            "default_days".to_owned(),
-            "at or above the backup horizon, which the sink's retention covers",
-        );
+    let period = |path: String, days: u32, fail: &mut dyn FnMut(String, &'static str)| {
+        if days < value.floor_days {
+            fail(path.clone(), "at or above the floor");
+        }
+        // NOTE: docs/architecture.md section 8.5; a period under the backup horizon would delete history a restore still brings back.
+        if days < value.backup_horizon_days {
+            fail(path, "at or above the backup horizon");
+        }
+    };
+    period("default_days".to_owned(), value.default_days, fail);
+    let mut seen = BTreeSet::new();
+    for (index, entry) in value.periods.iter().enumerate() {
+        if entry.table_group.is_none()
+            && entry.artefact_kind.is_none()
+            && entry.data_category.is_none()
+        {
+            fail(
+                format!("periods[{index}]"),
+                "a table group, artefact kind or data category",
+            );
+        }
+        if entry.data_category.as_deref().is_some_and(str::is_empty) {
+            fail(format!("periods[{index}].data_category"), "a data category");
+        }
+        if !seen.insert((
+            entry.table_group,
+            entry.artefact_kind,
+            entry.data_category.as_deref(),
+        )) {
+            fail(format!("periods[{index}]"), "a scope no other period names");
+        }
+        period(format!("periods[{index}].days"), entry.days, fail);
     }
 }
 

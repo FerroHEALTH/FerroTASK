@@ -41,6 +41,9 @@ pub enum TerminologyError {
         /// The operation, as `Resource/$code`.
         operation: &'static str,
     },
+    /// No terminology server is configured, so no call is made.
+    #[error("no terminology server is configured")]
+    NoServer,
     /// The server answered `result` `false` with an issue saying it could not
     /// check the code: an unknown code system or value set, a value set it
     /// cannot expand, or another error it names.
@@ -60,7 +63,7 @@ impl TerminologyError {
     pub fn status(&self) -> Option<StatusCode> {
         match self {
             Self::Call(source) => source.upstream_status(),
-            Self::Unread { .. } | Self::Unchecked { .. } => None,
+            Self::Unread { .. } | Self::Unchecked { .. } | Self::NoServer => None,
         }
     }
 
@@ -75,7 +78,7 @@ impl TerminologyError {
                 | Error::Unauthorized { upstream, .. }
                 | Error::Renewal { upstream, .. },
             ) => Some(upstream),
-            Self::Call(_) | Self::Unread { .. } | Self::Unchecked { .. } => None,
+            Self::Call(_) | Self::Unread { .. } | Self::Unchecked { .. } | Self::NoServer => None,
         }
     }
 
@@ -85,7 +88,7 @@ impl TerminologyError {
     pub fn unchecked_outcome(&self) -> Option<&Outcome> {
         match self {
             Self::Unchecked { outcome, .. } => outcome.as_deref(),
-            Self::Call(_) | Self::Unread { .. } => None,
+            Self::Call(_) | Self::Unread { .. } | Self::NoServer => None,
         }
     }
 }

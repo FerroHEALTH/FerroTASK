@@ -9,17 +9,22 @@
 //! installs the console, the export and the panic hook, and [`mod@serve`] serves
 //! the health routes until the process is asked to stop. `migrate` applies
 //! the store's migrations under the schema owner's credential and publishes
-//! its settings rows to the sink, [`journal`] is each process's journal
-//! lane, and [`halt`] holds the halt switches of a recall and the lift of
-//! safe mode. `main.rs`
-//! only hands in the arguments and returns the exit code. No specification
-//! governs the run path: our own design, the family's shape.
+//! its settings rows to the sink, `retention run` purges the history under
+//! the retention role's, [`journal`] is each process's journal lane,
+//! [`halt`] holds the halt switches of a recall and the lift of safe mode,
+//! [`artefact`] checks an artefact file with no CDR, and [`cdr`] reads where
+//! the CDR is from the runtime settings. `main.rs` only hands in the
+//! arguments and returns the exit code. No specification governs the run
+//! path: our own design, the family's shape.
 
+pub mod artefact;
+pub mod cdr;
 pub mod cli;
 pub mod config;
 pub mod halt;
 pub mod indicator;
 pub mod journal;
+pub mod retention;
 pub mod serve;
 pub mod settings;
 pub mod terminology;
@@ -39,7 +44,10 @@ use ferrohealth_server::tls::{HealthcheckTls, TlsKeys};
 use ferrohealth_telemetry::section::TelemetrySection;
 use ferrohealth_telemetry::telemetry::Service;
 
-use crate::cli::{Cli, Command, JournalCommand, KeysCommand};
+use crate::artefact::{CheckTerminology, Report, Templates};
+use crate::cli::{
+    ArtefactCommand, CheckArgs, Cli, Command, JournalCommand, KeysCommand, RetentionCommand,
+};
 use crate::config::error::Error;
 use crate::config::{Config, Settings};
 
@@ -54,6 +62,21 @@ pub const RUN: Run = Run::new("ferrotask");
 /// five seconds a container `HEALTHCHECK` commonly allows.
 pub const HEALTHCHECK_TIMEOUT: Duration = Duration::from_secs(3);
 
+/// Installs `ferrohealth-server`'s `tls::provider()` as the rustls process
+/// default, unless one is installed, so a client built over the defaults
+/// offers X25519MLKEM768 first, then X25519, P-256 and P-384.
+pub fn install_tls_provider() {
+    // TODO(#452): drop once ferrohealth-server 0.16.5 installs it in `run::Run`.
+    // NOTE: RFC 10024; rustls 0.23.48 orders its default groups P-384 before
+    // X25519, and reqwest builds its rustls configuration over the process default.
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        // An `Err` means another caller installed one first, which serves.
+        drop(rustls::crypto::CryptoProvider::install_default(
+            Arc::unwrap_or_clone(ferrohealth_server::tls::provider()),
+        ));
+    }
+}
+
 /// Runs the job `cli` names on the runtime of [`RUN`] and returns its exit
 /// code.
 ///
@@ -62,11 +85,19 @@ pub const HEALTHCHECK_TIMEOUT: Duration = Duration::from_secs(3);
 /// Returns the [`Failure`] of a configuration that does not resolve (exit
 /// 78, or exit 1 for `healthcheck`) and of a job that fails.
 pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
+    install_tls_provider();
     if let Command::Keys {
         command: KeysCommand::JournalKey,
     } = cli.command
     {
         return journal_key();
+    }
+    if let Command::Artefact {
+        command: ArtefactCommand::Check(args),
+    } = cli.command
+    {
+        let loaded = Config::load(&cli.config).map_err(Failure::refused_configuration)?;
+        return artefact_check(&loaded, args).await;
     }
     let loaded = Config::load(&cli.config).and_then(|loaded| {
         loaded
@@ -76,22 +107,114 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
     });
     let (loaded, settings) = loaded.map_err(|error| match &cli.command {
         Command::Common(common) => common.refused(error),
-        Command::Migrate | Command::Journal { .. } | Command::Keys { .. } => {
-            Failure::refused_configuration(error)
-        }
+        Command::Migrate
+        | Command::Journal { .. }
+        | Command::Retention { .. }
+        | Command::Keys { .. }
+        | Command::Artefact { .. } => Failure::refused_configuration(error),
     })?;
     match cli.command {
         Command::Common(Common::Config {
             command: ConfigCommand::Check,
         }) => config_check(&loaded, &settings),
         Command::Common(Common::Healthcheck) => Ok(healthcheck(&settings.server).await),
-        Command::Common(Common::Serve) => serve(settings).await,
+        Command::Common(Common::Serve) => Box::pin(serve(settings)).await,
         Command::Migrate => migrate(settings).await,
         Command::Journal {
             command: JournalCommand::ResolveFork,
         } => resolve_fork(settings).await,
+        Command::Retention {
+            command: RetentionCommand::Run,
+        } => retention_run(settings).await,
         Command::Keys { .. } => journal_key(),
+        Command::Artefact {
+            command: ArtefactCommand::Check(args),
+        } => artefact_check(&loaded, args).await,
     }
+}
+
+/// Reads the file `path` names, as the context of a failure that names it.
+fn read(path: &std::path::Path) -> Result<String, Failure> {
+    std::fs::read_to_string(path).map_err(|error| {
+        Failure::from(error).with_context(format!("{} does not read", path.display()))
+    })
+}
+
+/// Runs `artefact check`: the artefact read, validated and compiled against
+/// the OPT files it is given, under the settings document it is given or
+/// the settings of the store the configuration names, and its load report
+/// printed; exit 1 when the artefact or the settings document is refused.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job's load report goes to standard output"
+)]
+async fn artefact_check(loaded: &Loaded<Config>, args: CheckArgs) -> Result<ExitCode, Failure> {
+    let name = args.artefact.display().to_string();
+    let text = read(&args.artefact)?;
+    let mut files = Vec::with_capacity(args.templates.len());
+    for path in &args.templates {
+        files.push((path.display().to_string(), read(path)?));
+    }
+    let templates = Templates::new(files).map_err(|error| {
+        Failure::from(error).with_context("the OPT files do not serve the check")
+    })?;
+    let groups = match &args.settings {
+        Some(path) => {
+            let claim = loaded.settings().auth.administrator_claim.as_deref();
+            let context = settings::validate::Context {
+                administrator_claim: claim.map_or("", |claim| claim),
+                cdr_binds_system_caller: false,
+            };
+            match settings::document::read(&read(path)?, &context) {
+                Ok(snapshot) => snapshot.groups().clone(),
+                Err(error) => {
+                    println!("ferrotask: {}: refused: {error}", path.display());
+                    if let settings::document::DocumentError::Invalid(groups) = &error {
+                        for invalid in groups {
+                            for field in &invalid.errors {
+                                println!(
+                                    "{}.{}: must be {}",
+                                    invalid.group, field.path, field.rule
+                                );
+                            }
+                        }
+                    }
+                    return Ok(ExitCode::FAILURE);
+                }
+            }
+        }
+        None => stored_settings(loaded).await?,
+    };
+    let port = CheckTerminology::of(&groups.terminology).map_err(Failure::from)?;
+    let report: Report =
+        artefact::check(args.kind, &text, &templates, &groups.terminology, &port).await;
+    print!("ferrotask: {name}: {report}");
+    Ok(if report.loads() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+
+/// The current settings of the store the configuration names, read as the
+/// application role.
+async fn stored_settings(loaded: &Loaded<Config>) -> Result<settings::schema::Groups, Failure> {
+    let resolved = loaded
+        .settings()
+        .resolve()
+        .map_err(Failure::refused_configuration)?;
+    let store = ferrotask_store::store::Store::connect(&resolved.store.application, 1)
+        .await
+        .map_err(|error| Failure::from(error).with_context("the store does not answer"))?;
+    let rows = ferrotask_store::settings::current(store.pool()).await;
+    store.close().await;
+    let rows = rows.map_err(|error| {
+        Failure::from(error).with_context("the settings could not be read from the store")
+    })?;
+    let snapshot = settings::snapshot::from_rows(&rows).map_err(|error| {
+        Failure::from(error).with_context("the store's settings cannot be served")
+    })?;
+    Ok(snapshot.groups().clone())
 }
 
 /// Writes a new journal key to standard output.
@@ -303,5 +426,32 @@ async fn resolve_fork(settings: Settings) -> Result<ExitCode, Failure> {
             row.seq, row.role, row.kind
         );
     }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Runs `retention run`: the history rows past the periods of the
+/// `retention` runtime setting purged under the retention role's
+/// credential, as the store's row-level policy admits them.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job reports its one answer on standard output"
+)]
+async fn retention_run(settings: Settings) -> Result<ExitCode, Failure> {
+    let options = settings.store.retention.ok_or_else(|| {
+        Failure::refused_configuration(Error::Missing {
+            key: String::from("store.retention_url"),
+        })
+    })?;
+    let store = ferrotask_store::store::Store::connect(&options, 1)
+        .await
+        .map_err(|error| Failure::from(error).with_context("the store does not answer"))?;
+    let report = retention::run(&store).await;
+    store.close().await;
+    let report =
+        report.map_err(|error| Failure::from(error).with_context("the retention run failed"))?;
+    println!(
+        "ferrotask: {} history rows past retention are deleted",
+        report.deleted
+    );
     Ok(ExitCode::SUCCESS)
 }

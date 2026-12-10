@@ -36,6 +36,8 @@ GRANT SELECT (version, checksum, success) ON _sqlx_migrations TO ferrotask_appli
 -- entries. It reads the control-plane tables the state checkpoint restates
 -- and writes none of them, and sets the superseded mark of a fork.
 GRANT SELECT ON history TO ferrotask_signer;
+-- The signer reads the retention periods its anchor policy tests.
+GRANT SELECT ON setting TO ferrotask_signer;
 GRANT SELECT, INSERT ON history_anchor, head_checkpoint, restore_epoch, safe_mode, journal_outbox
   TO ferrotask_signer;
 GRANT SELECT, UPDATE ON journal_head TO ferrotask_signer;
@@ -72,5 +74,8 @@ GRANT SELECT ON journal_refused TO ferrotask_signer, ferrotask_privacy;
 -- The start check reads the cluster identity: the system identifier of the
 -- control data, beside the timeline of the current WAL file. PostgreSQL 19
 -- lets every role execute pg_control_system(); the grant states the need.
+REVOKE ALL ON FUNCTION journal_entry_superseded(bytea) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION journal_entry_superseded(bytea)
+  TO ferrotask_application, ferrotask_signer, ferrotask_retention, ferrotask_privacy;
 GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system()
   TO ferrotask_application, ferrotask_signer, ferrotask_privacy;

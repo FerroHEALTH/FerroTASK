@@ -10,7 +10,7 @@ resolver = "3"
 members = ["crates/*", "app/*", "tools/*"]
 
 [workspace.package]
-version = "0.0.0"
+version = "0.0.1"
 edition = "2024"
 rust-version = "1.98"
 license = "BUSL-1.1"
@@ -27,7 +27,7 @@ authors = ["Ruben Talstra"]
 rcgen = { version = "0.14.12", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
 # The testkit's readiness probe of a started container.
 reqwest = { version = "0.13.5", default-features = false }
-# PostgreSQL 19, the execution store's database (docs/architecture.md
+# PostgreSQL 18 or 19, the execution store's database (docs/architecture.md
 # section 8); the testkit's smoke test connects over verified TLS with it.
 sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "runtime-tokio"] }
 # The secret types of FerroHEALTH/FerroSYS: the store's connection URLs, one
@@ -114,6 +114,9 @@ openehr-its = { version = "0.10.0", default-features = false, features = ["opt14
 # on 2026-12-10.
 openehr-proc = "0.10.0"
 openehr-lang = "0.10.0"
+# The instance, task and key ids of the execution store. Verified against
+# crates.io on 2026-12-10.
+uuid = { version = "1.29.3", default-features = false, features = ["std"] }
 # UCUM conversion for quantities in different units (docs/architecture.md
 # section 6.6), with the decimal type its conversion takes. Verified against
 # crates.io on 2026-12-09.
@@ -137,6 +140,14 @@ reqsign-crypto-rustcrypto = "1.0.0"
 # The testkit's clock sidecars. Verified against crates.io on 2026-12-09.
 toml = { version = "1.2.3", default-features = false, features = ["std", "parse", "serde"] }
 tokio = { version = "1.54.1", default-features = false }
+# The CDR adapter (crates/ferrotask-cdr, docs/architecture.md section 9.1):
+# the generated client's async-trait credential seam, the openEHR codes of a
+# commit's audit and the service identity's client credentials token; it
+# takes the status type from `http` and the request id from `uuid` above.
+# Verified against crates.io on 2026-12-10.
+async-trait = "0.1.92"
+ferrohealth-smart = { version = "0.41.4", default-features = false }
+openehr-term = "0.10.0"
 
 # The reliability bar (no specification governs it: our own design), the
 # FerroHEALTH family's lint set as FerroSMART carries it.

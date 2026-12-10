@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-use ferrotask_testkit::containers::IMAGES;
+use ferrotask_testkit::containers::{IMAGES, POSTGRES, POSTGRES_18};
 use ferrotask_testkit::pins::matrix_pin;
 
 #[test]
@@ -28,14 +28,15 @@ fn the_harness_starts_no_image_outside_the_pinned_set() {
 }
 
 #[test]
-fn the_store_image_is_postgresql_19() {
-    let postgres = IMAGES
-        .iter()
-        .find(|image| image.repository == "postgres")
-        .unwrap();
+fn the_store_images_are_postgresql_19_and_18() {
     assert!(
-        postgres.tag.starts_with("19."),
-        "the store is PostgreSQL 19, got {}",
-        postgres.tag
+        POSTGRES.tag.starts_with("19."),
+        "the default store is PostgreSQL 19, got {}",
+        POSTGRES.tag
+    );
+    assert!(
+        POSTGRES_18.tag.starts_with("18."),
+        "the oldest store is PostgreSQL 18, got {}",
+        POSTGRES_18.tag
     );
 }

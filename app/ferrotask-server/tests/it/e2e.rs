@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! `migrate` under the schema owner and `serve` as the application role,
-//! against PostgreSQL 19 over TLS 1.3. Each case says it skipped and
+//! against PostgreSQL 19 (or 18) over TLS 1.3. Each case says it skipped and
 //! returns at once without `FERROTASK_E2E=1`.
 
 use std::time::Duration;
@@ -56,6 +56,7 @@ async fn serve_is_ready_once_the_owner_has_migrated() {
         "migrate published its seed entry before it exited, with no server running: {published}"
     );
     let options = ferrotask_store::transport::StoreOptions::from_url(
+        "store.owner_url",
         &ferrohealth_secret::secret_url::SecretUrl::new(owner),
     )
     .unwrap();

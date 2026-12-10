@@ -179,8 +179,7 @@ async fn insert(
 pub async fn in_force(tx: &mut PgConnection) -> Result<Halts, HaltError> {
     let rows: Vec<(Option<Vec<u8>>, bool)> = sqlx::query_as(
         "SELECT DISTINCT ON (scope, artefact_hash) artefact_hash, halted FROM halt h \
-         WHERE NOT EXISTS (SELECT 1 FROM journal_outbox o \
-           WHERE o.entry_hash = h.journal_entry AND o.superseded_by IS NOT NULL) \
+         WHERE NOT journal_entry_superseded(h.journal_entry) \
          ORDER BY scope, artefact_hash, halt_id DESC",
     )
     .fetch_all(&mut *tx)

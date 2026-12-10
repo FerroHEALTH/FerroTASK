@@ -27,7 +27,7 @@ use tokio::net::TcpListener;
 
 use crate::METER;
 use crate::config::Settings;
-use crate::indicator::{SettingsIndicator, SnapshotIndicator, StoreIndicator, facts};
+use crate::indicator::{CdrIndicator, SettingsIndicator, SnapshotIndicator, StoreIndicator, facts};
 use crate::journal::Lane;
 use crate::settings::snapshot::SettingsCache;
 use crate::usage_report::Reported;
@@ -85,7 +85,8 @@ pub async fn serve(
     let registry = Registry::default()
         .and(Arc::new(StoreIndicator::new(store.clone())))
         .and(Arc::new(SettingsIndicator::new(Arc::clone(&cache))))
-        .and(Arc::new(SnapshotIndicator::new(Arc::clone(&cache))));
+        .and(Arc::new(SnapshotIndicator::new(Arc::clone(&cache))))
+        .and(Arc::new(CdrIndicator::new(Arc::clone(&cache))));
     let lifecycle = Lifecycle::default();
     let meter = telemetry.meter(METER);
     let policy = StackPolicy {

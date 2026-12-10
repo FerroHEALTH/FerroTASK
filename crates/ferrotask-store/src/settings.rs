@@ -145,8 +145,7 @@ const COLUMNS: &str = "id, setting_group, schema_version, value::text, state, re
 
 /// The condition that holds a row to one whose journal entry no fork
 /// record superseded (section 8.5).
-const LIVE: &str = "NOT EXISTS (SELECT 1 FROM journal_outbox o \
-                    WHERE o.entry_hash = setting.journal_entry AND o.superseded_by IS NOT NULL)";
+const LIVE: &str = "NOT journal_entry_superseded(setting.journal_entry)";
 
 type RawRow = (
     i64,

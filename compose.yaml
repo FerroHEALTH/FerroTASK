@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
 # SPDX-License-Identifier: BUSL-1.1
 #
-# The FerroTASK quickstart: the published server image beside PostgreSQL 19.
+# The FerroTASK quickstart: the published server image beside PostgreSQL 19
+# (FerroTASK runs on PostgreSQL 18 or newer).
 # This one file is the whole quickstart: every release attaches it, and it
 # needs Docker Compose 2.23.1 or newer, which reads the inlined configs at the
 # end. Download it, make the secrets, and start it:
@@ -103,6 +104,19 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  # Hands the journal sink's volume to the image's runtime user, 65532: a
+  # fresh named volume mounted where the image has no directory is root's.
+  journal-sink:
+    image: postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    entrypoint: ["chown", "65532:65532", "/journal"]
+    network_mode: none
+    volumes:
+      - journal-sink:/journal
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    security_opt:
+      - no-new-privileges:true
+
   postgres:
     image: postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     restart: unless-stopped
@@ -161,11 +175,13 @@ services:
 
   # Applies the store's migrations as the owner, then exits.
   migrate:
-    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-0.0.0}
+    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-0.0.1}
     command: ["migrate"]
     depends_on:
       postgres:
         condition: service_healthy
+      journal-sink:
+        condition: service_completed_successfully
     environment:
       FERROTASK__STORE__URL_FILE: /run/secrets/ferrotask-url
       FERROTASK__STORE__OWNER_URL_FILE: /run/secrets/ferrotask-owner-url
@@ -208,7 +224,7 @@ services:
       - no-new-privileges:true
 
   ferrotask:
-    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-0.0.0}
+    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-0.0.1}
     restart: unless-stopped
     depends_on:
       grant:

@@ -179,7 +179,7 @@ impl EntryType {
         match self {
             Self::ArtefactUpload => "artefact_upload",
             Self::Approval => "approval",
-            Self::Retirement => "retirement",
+            Self::Retirement => "artefact_retired",
             Self::GrantEnabled => "grant_enabled",
             Self::GrantWithdrawn => "grant_withdrawn",
             Self::Halt => "halt",
@@ -544,8 +544,7 @@ pub struct SafeMode {
 pub async fn safe_mode(tx: &mut PgConnection) -> Result<Option<SafeMode>, JournalError> {
     let row: Option<(i64, String, Option<i64>, Option<i64>)> = sqlx::query_as(
         "SELECT s.safe_mode_id, s.state, s.window_store_seq, s.window_sink_seq FROM safe_mode s \
-         WHERE NOT EXISTS (SELECT 1 FROM journal_outbox o \
-           WHERE o.entry_hash = s.journal_entry AND o.superseded_by IS NOT NULL) \
+         WHERE NOT journal_entry_superseded(s.journal_entry) \
          ORDER BY s.safe_mode_id DESC LIMIT 1",
     )
     .fetch_optional(&mut *tx)

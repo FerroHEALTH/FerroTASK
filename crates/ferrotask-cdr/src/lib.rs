@@ -1,0 +1,17 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The CDR adapter: the engine's [`CdrPort`](ferrotask_engine::cdr::CdrPort)
+//! over the generated ITS-REST 1.1.0 client of `openehr-its`
+//! (`docs/architecture.md` section 9.1).
+//!
+//! [`adapter`] is the port's production implementation, [`credentials`] the
+//! service identity's client credentials token (section 9.5), and [`error`]
+//! the typed failure every call returns, which carries the upstream status,
+//! the refusal class and the request id and never the CDR's error body.
+//!
+//! openEHR is a registered trademark of the openEHR Foundation.
+
+pub mod adapter;
+pub mod credentials;
+pub mod error;
