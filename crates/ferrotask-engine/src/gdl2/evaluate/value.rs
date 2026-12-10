@@ -185,12 +185,41 @@ fn natural(value: &Value) -> Value {
     }
 }
 
-/// Orders two date and time texts as instants, or `None` when either names
-/// no instant.
+/// Orders two date and time texts as the RM allows: as instants when both
+/// carry an offset, as local date-times when neither does, and not at all
+/// when one does and the other does not.
 fn order_instants(left: &str, right: &str) -> Option<Ordering> {
-    let left: jiff::Timestamp = left.parse().ok()?;
-    let right: jiff::Timestamp = right.parse().ok()?;
-    Some(left.cmp(&right))
+    if let (Ok(l), Ok(r)) = (
+        left.parse::<jiff::Timestamp>(),
+        right.parse::<jiff::Timestamp>(),
+    ) {
+        return Some(l.cmp(&r));
+    }
+    let civil = |text: &str| -> Option<jiff::civil::DateTime> {
+        let zoneless =
+            !text.ends_with('Z') && text.get(10..).is_some_and(|t| !t.contains(['+', '-']));
+        if zoneless { text.parse().ok() } else { None }
+    };
+    Some(civil(left)?.cmp(&civil(right)?))
+}
+
+/// Sets `attribute` of a data value from `value`, as an assignment to an
+/// attribute of a whole value does; `false` when the value carries no such
+/// attribute.
+pub(crate) fn set_attribute(data: &mut DataValue, attribute: Attribute, value: &Value) -> bool {
+    match (data, attribute, value) {
+        (DataValue::DvQuantity(q), Attribute::Magnitude, Value::Real(m)) => q.magnitude = *m,
+        (DataValue::DvQuantity(q), Attribute::Magnitude, Value::Integer(m)) => {
+            q.magnitude = real_of(*m);
+        }
+        (DataValue::DvQuantity(q), Attribute::Unit, Value::String(u)) => u.clone_into(&mut q.units),
+        (DataValue::DvQuantity(q), Attribute::Precision, Value::Integer(p)) => {
+            q.precision = i32::try_from(*p).ok();
+        }
+        (DataValue::DvCount(c), Attribute::Magnitude, Value::Integer(m)) => c.magnitude = *m,
+        _ => return false,
+    }
+    true
 }
 
 /// Orders two ISO 8601 texts by their calendar dates, a date and time taken

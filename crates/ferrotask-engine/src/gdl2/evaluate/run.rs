@@ -376,11 +376,23 @@ impl<'a> Env<'a> {
         };
         let slots = self.locals.as_mut().unwrap_or(&mut self.slots);
         let slot = slots.entry(assign.variable.clone()).or_default();
-        match assign.attribute {
-            Some(attribute) => {
+        // NOTE: docs/architecture.md section 6.2: the last assignment keeps its value,
+        // so a whole value replaces every attribute and an attribute updates the whole.
+        let Some(attribute) = assign.attribute else {
+            slot.whole = Some(value);
+            slot.attributes.clear();
+            return Ok(());
+        };
+        match slot.whole.as_mut() {
+            Some(Value::Data(data)) if value.missing().is_none() => {
+                if !value::set_attribute(data, attribute, &value) {
+                    slot.attributes.insert(attribute, value);
+                }
+            }
+            Some(whole @ Value::Data(_)) => *whole = value,
+            _ => {
                 slot.attributes.insert(attribute, value);
             }
-            None => slot.whole = Some(value),
         }
         Ok(())
     }

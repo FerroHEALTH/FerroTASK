@@ -33,7 +33,7 @@ use openehr_rm::v1_1::data_types::text::dv_text::DvText;
 use crate::gdl2::build::{
     BOOLEAN, CODED, DATE, DATE_TIME, Definitions, Gdl, NoTemplate, QUANTITY, SCORE, assert, attr,
     bin, call, canonical, compiled, date, dv_quantity, int, local, null, path, phrase, quantity,
-    real, set_attr, string, un, var,
+    real, set, set_attr, string, un, var,
 };
 
 const NPU: &str = "urn:oid:1.2.208.176.2.1";
@@ -551,5 +551,108 @@ async fn a_path_outside_its_own_binding_s_predicates_is_refused() {
             .await
             .iter()
             .any(|f| matches!(f, Fault::UnresolvedPath { .. }))
+    );
+}
+
+#[tokio::test]
+async fn the_last_assignment_stands_whole_or_by_attribute() {
+    let program = compiled(
+        &Gdl::new()
+            .output("gt0002", &[("gt0020", QUANTITY), ("gt0021", SCORE)])
+            .rule(
+                "gt0100",
+                1,
+                None,
+                vec![
+                    set("gt0020", quantity(1.0, "g")),
+                    set_attr("gt0020", "magnitude", int(2)),
+                    set_attr("gt0021", "magnitude", int(3)),
+                    set_attr("gt0021", "unit", string("mg")),
+                    set("gt0021", quantity(5.0, "g")),
+                ],
+            ),
+    )
+    .await
+    .unwrap();
+    let evaluated = run(&program, vec![]).await;
+    let magnitude = |element: &str| match evaluated
+        .outputs
+        .iter()
+        .find(|o| o.element == element)
+        .map(|o| o.data.clone())
+    {
+        Some(OutputData::Known(value)) => match *value {
+            DataValue::DvQuantity(q) => (q.magnitude, q.units),
+            _ => panic!("a quantity"),
+        },
+        other => panic!("a known output, got {other:?}"),
+    };
+    assert_eq!(
+        (2.0, "g".to_owned()),
+        magnitude("gt0020"),
+        "an attribute updates the whole"
+    );
+    assert_eq!(
+        (5.0, "g".to_owned()),
+        magnitude("gt0021"),
+        "a whole replaces the attributes"
+    );
+}
+
+#[tokio::test]
+async fn zoneless_date_times_compare_with_each_other_and_not_with_an_instant() {
+    let program = compiled(
+        &Gdl::new()
+            .input("gt0001", &[("gt0015", DATE_TIME), ("gt0014", DATE)])
+            .rule(
+                "gt0100",
+                3,
+                Some(vec![bin(
+                    Op::GreaterThanOrEqual,
+                    var("gt0015"),
+                    var("gt0015"),
+                )]),
+                vec![],
+            )
+            .rule(
+                "gt0101",
+                2,
+                Some(vec![bin(
+                    Op::LessThan,
+                    var("gt0015"),
+                    var("currentDateTime"),
+                )]),
+                vec![],
+            )
+            .rule(
+                "gt0102",
+                1,
+                Some(vec![bin(Op::LessThanOrEqual, var("gt0014"), var("gt0014"))]),
+                vec![],
+            ),
+    )
+    .await
+    .unwrap();
+    let evaluated = run(
+        &program,
+        vec![entry(
+            "v1",
+            vec![
+                (DATE_TIME, dv_date_time("2021-05-01T08:30:00")),
+                (DATE, dv_date("2021-05-01")),
+            ],
+        )],
+    )
+    .await;
+    assert_eq!(Outcome::Fired, outcome(&evaluated, "gt0100"));
+    assert_eq!(
+        Outcome::Unknown,
+        outcome(&evaluated, "gt0101"),
+        "a local time against an instant"
+    );
+    assert_eq!(
+        Outcome::Fired,
+        outcome(&evaluated, "gt0102"),
+        "DV_DATE against DV_DATE"
     );
 }
