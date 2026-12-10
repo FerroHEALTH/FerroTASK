@@ -154,10 +154,10 @@ crate of this table with another version. `ferrohealth-ui` and `ferrohealth-open
 | `openehr-cds` | `0.10.0` | FerroEHR |
 | `ferrohealth-config` | `0.5.3` | FerroSYS |
 | `ferrohealth-secret` | `0.2.2` | FerroSYS |
-| `ferrohealth-telemetry` | `0.6.3` | FerroSYS |
+| `ferrohealth-telemetry` | `0.6.4` | FerroSYS |
 | `ferrohealth-health` | `0.1.1` | FerroSYS |
-| `ferrohealth-server` | `0.16.4` | FerroSYS |
-| `ferrohealth-usage-report` | `0.9.0` | FerroSYS |
+| `ferrohealth-server` | `0.16.5` | FerroSYS |
+| `ferrohealth-usage-report` | `0.9.1` | FerroSYS |
 | `ferrohealth-perf` | `0.29.0` | FerroSYS |
 | `ferrohealth-openpgp-pq` | `=0.1.0` | FerroSYS |
 | `ferrohealth-smart` | `0.41.4` | FerroSMART |
