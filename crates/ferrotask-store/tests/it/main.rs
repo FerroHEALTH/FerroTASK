@@ -22,6 +22,8 @@ mod history;
 #[cfg(test)]
 mod journal;
 #[cfg(test)]
+mod journal_sink;
+#[cfg(test)]
 mod migrate;
 #[cfg(test)]
 mod retention;

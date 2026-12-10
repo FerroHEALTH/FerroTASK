@@ -198,7 +198,7 @@ pub(crate) fn signer() -> Arc<Signer> {
 pub(crate) async fn approve_retention(owner: &Store, value: &str) {
     let value = serde_json::value::RawValue::from_string(value.to_owned()).unwrap();
     let entry = serde_json::value::RawValue::from_string(
-        r#"{"type":"setting_approved","group":"retention"}"#.to_owned(),
+        r#"{"type":"setting","step":"approved","group":"retention"}"#.to_owned(),
     )
     .unwrap();
     let mut tx = owner.pool().begin().await.unwrap();
@@ -217,6 +217,10 @@ pub(crate) async fn approve_retention(owner: &Store, value: &str) {
         },
         &entry,
         signer().as_ref(),
+        ferrotask_store::journal::SinkView {
+            highest: None,
+            writable: true,
+        },
     )
     .await
     .unwrap();

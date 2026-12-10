@@ -90,6 +90,10 @@ subtle = "2.6.1"
 # Verified against crates.io on 2026-12-09.
 ferrohealth-openpgp-pq = { version = "=0.1.0", default-features = false }
 pgp = { version = "0.21.1", default-features = false }
+# The store suite's classical v6 Ed25519 signature, which the journal replay
+# refuses, made with the random source rPGP's key generation takes.
+# Verified against crates.io on 2026-12-10.
+rand = "0.8.6"
 # The FerroPULSE installation report (docs/architecture.md section 24.2),
 # at the pin of docs/VERSIONS.md. Verified against crates.io on 2026-12-09.
 ferrohealth-usage-report = { version = "0.9.0", default-features = false }

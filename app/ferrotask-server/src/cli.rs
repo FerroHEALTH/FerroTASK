@@ -7,6 +7,7 @@
 //! `migrate`, which applies the store's migrations under the schema owner's
 //! credential and seeds the runtime settings; `retention run`, which purges
 //! the history past its retention under the retention role's credential;
+//! `journal resolve-fork`, the signer's resolution of a journal fork;
 //! `erasure run`, the privacy role's erasure; `keys journal-key`, which
 //! makes a journal key, and `keys rotate-lookup`; and `artefact check`,
 //! which reads, validates and compiles an artefact file with no CDR.
@@ -43,6 +44,12 @@ pub enum Command {
         /// The job to run.
         #[command(subcommand)]
         command: ErasureCommand,
+    },
+    /// The control-plane journal in the out-of-store sink.
+    Journal {
+        /// The journal job.
+        #[command(subcommand)]
+        command: JournalCommand,
     },
     /// The retention role's job.
     Retention {
@@ -88,6 +95,15 @@ pub struct CheckArgs {
     pub templates: Vec<PathBuf>,
     /// The artefact file.
     pub artefact: PathBuf,
+}
+
+/// The jobs of `ferrotask journal`.
+#[derive(Debug, Subcommand)]
+pub enum JournalCommand {
+    /// Resolves a journal fork after a human review, as the signer role:
+    /// `store.url_file` names the signer's credential and `keys.journal_file`
+    /// the signer journal key. The sink is authoritative.
+    ResolveFork,
 }
 
 /// The jobs of `ferrotask retention`.
