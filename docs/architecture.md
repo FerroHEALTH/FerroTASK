@@ -185,8 +185,11 @@ republication carries the new licence, and a republished version is no
 longer part of the openEHR community's work or focus. For Task Planning the
 Committee recommended CC0 and opened a member consultation on 2026-10-26
 (<https://discourse.openehr.org/t/community-consultation-task-planning-specification-licensing-change/17430>);
-it closed on 2026-11-25, and the CIC Board considers it at its December 2026
-meeting. No outcome was published by 2026-12-09. Issue #5 tracks it.
+it closed on 2026-11-25, and the closing post of 2026-11-30 says the CIC
+Board considers it at its December 2026 meeting. No outcome was published by
+2026-12-10: the topic holds no later post, and `openEHR/specifications-PROC`
+holds no tag after `Release-1.7.0` and no change of its `LICENSE` or of the
+documents' licence line. Issue #5 tracks the outcome.
 
 What this means for FerroTASK:
 
@@ -211,6 +214,58 @@ What this means for FerroTASK:
    profile is FerroTASK's text about the specifications and no modified
    copy of theirs (CC BY-ND 3.0 allows no derivatives), and the upstream
    reports of section 21 stay as filed.
+
+**Detecting a republication (decision, #43).** A republication can appear in
+three places, and a scheduled watcher reads all three (#371): a new tag on
+`openEHR/specifications-PROC`, of any name, since a republication need not be
+a `Release-X.Y.Z`; a changed licence statement in that repository's `LICENSE`
+or in the five rendered documents at the head of its default branch, read for
+the statements `scripts/vendor/proc.sh` checks at the pin; and a new post in
+the consultation topic, where the outcome and any announced republication or
+fork are posted. Each signal files one issue carrying the steps below. A
+quiet poll files nothing, and a poll that cannot read a source fails the run.
+FerroEHR's release watcher reads only `Release-X.Y.Z` tags of the same
+repository and files on FerroEHR's tracker, so it does not cover this. No
+specification governs the watcher: FerroTASK's own design.
+
+**Moving to a republished text (decision, #43).** OC8 comes first: the owner
+picks the line FerroTASK follows, and the pin stays at Release-1.7.0 until
+then. The move then takes these steps, in one pull request per repository:
+
+1. **The pin.** The PROC row of `docs/VERSIONS.md` names the republished
+   text by repository and commit, with its tag where it has one, and a new
+   tree digest. The corpus keeps its directory, `docs/specs/proc/`, so its
+   patches and every reader keep their paths. `scripts/vendor/proc.sh`
+   checks the republished licence and status statements in place of CC
+   BY-ND and RETIRED, and the regenerated `PROVENANCE.md` states them.
+   `scripts/checks/versions.sh` asks every corpus fetched from
+   `openEHR/specifications-*` for the CC BY-ND governing statement, so for
+   this corpus it takes the republished licence instead; a text published
+   outside `openEHR/` is not asked for the openEHR statements at all.
+2. **The patches.** `scripts/vendor/apply-patches.sh proc` runs over the
+   new text, and each patch takes one of three outcomes. One that applies at
+   its line stays. One that reverse-applies means the republished text
+   corrects the defect: the patch is deleted, its `errata` issue records the
+   pin that corrects it, and its upstream report closes. One that no longer
+   applies at its line is rebased: regenerated with zero context at the new
+   lines, under the same name and `Issue:` header, with the same correction.
+   A rebase never changes what a patch corrects; where the republished text
+   changes the defective passage another way, the point is decided again on
+   its `errata` issue.
+3. **FerroEHR.** FerroEHR vendors the same PROC text and applies the same
+   patch files for its class-table test (section 4.1), so its pin and its
+   copies of the patches move in a FerroEHR issue filed beside FerroTASK's.
+   FerroTASK's model diff test runs over its new patched tree against the
+   published `openehr-proc`. If the class tables changed, the BMM and
+   `openehr-proc` move first and FerroTASK takes the release.
+4. **The record.** The status FerroTASK quotes changes from RETIRED to the
+   republished text's own status, in sections 2, 2.1 and 3, the README and
+   the corpus row of section 14.
+5. **The licence consequences.** Under CC BY or CC0 the bar on sharing an
+   adaptation falls away, so the owner revisits the patch format of owner
+   decision 12 and the residual risk paragraph of section 14.1 goes or
+   changes with it. Under CC BY-SA the patched text may be shared only under
+   CC BY-SA.
 
 ### 2.2 The two specification licences
 
@@ -5620,7 +5675,7 @@ flowchart LR
 | Decision | Choice | Ground | Rejected |
 |---|---|---|---|
 | TP text | PROC Release-1.7.0 at `4b367a8`, quoted RETIRED, development PAUSED | last released text; content equals 1.6.0 and development (2.1) | the development snapshot `6e4559b`; not implementing TP |
-| TP licence change | watched; no fork now; the `errata` issues answer the text's gaps; the pin moves to a republished version; OC8 after the outcome | the public record: the openEHR member consultation of 2026-10-26 recommending CC0 for Task Planning, the PAUSED state in the openEHR change process, the CC BY-ND 3.0 licence on the published text, and no outcome published on 2026-12-09 (2.1) | taking a fork now; a modified copy of the text |
+| TP licence change | watched by a scheduled watcher over the PROC tags, its licence statements and the consultation topic; no fork now; the `errata` issues answer the text's gaps; after OC8 the pin moves to a republished version, its patches kept, rebased or dropped, in step with FerroEHR | the public record: the openEHR member consultation of 2026-10-26 recommending CC0 for Task Planning, the PAUSED state in the openEHR change process, the CC BY-ND 3.0 licence on the published text, and no outcome published on 2026-12-10 (2.1) | taking a fork now; a modified copy of the text |
 | TP and GDL2 models | generated by FerroEHR's `openehr-codegen` from FerroHEALTH-authored, unofficial P_BMM schemas into `openehr-proc` and `openehr-cds`; a diff test against the patched class tables with exceptions citing their `errata` issues | owner decision 2026-12-09; no official BMM in ITS-BMM at `1c678406`; the family generates every openEHR model (4.1) | hand-written models; the archie PROC BMM; an XMI reader |
 | RM | the published `openehr-*` crates, RM 1.1.0 | family rule; RM 1.1.0 is released (4.2) | a local RM model |
 | TP serialisation | canonical JSON applied to the TP classes | no specification defines one: FerroTASK's own design (4.3) | an invented format |
