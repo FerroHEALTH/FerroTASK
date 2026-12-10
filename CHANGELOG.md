@@ -12,6 +12,23 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.3] - 2026-12-10
+
+### Added
+
+- Erasure reconciliation against the CDR's existence check: `ferrotask erasure reconcile`, as the privacy role, unwraps every subject key under the key-encryption key (each unwrap recorded in the key's history), asks the reference CDR's `GET extensions/v1/admin/ehr-existence` 100 EHR ids a call under its own client credentials (`[credentials.privacy_cdr]`, a `private_key_jwt` grant asking only for `__ferroehr.ehr_existence`), raises an erasure candidate for a `deleted` or `unknown` answer and never for `exists` or a `404`, raises a dismissed candidate again only after a change of status, and lists every undecided candidate with its status, the CDR's deletion time and audit reference, when the check ran, whether a feed erase event was received and its linked instances, naming no EHR id. A CDR without the check raises nothing, and a failed check raises nothing and exits 1. `ferrotask erasure confirm <candidate> --cdr-reference <ref> --by <id>` queues the erasure and `ferrotask erasure dismiss <candidate> --reason <text> --by <id>` erases nothing; each is journalled under the privacy journal key and recorded in the key's history (#395).
+- The privacy role's erasure steps reach the signed control-plane journal: each privacy-role erasure request, each confirmation and dismissal of a candidate and the completion of `erasure replay` commits its entry under the privacy journal key in its own transaction, naming only the subject's random key id and no EHR id or HMAC of one. `erasure run` reads the sink first and refuses while it cannot be read, journals the request with the erasure, and publishes before it exits. In safe mode the privacy role's erasure steps are taken once the journal replay is complete (#396).
+- Decision records in the history: each record is one history row in a chain of its own under the record's id, so an evaluation with no plan instance is chained too, and its body is the record's canonical JSON sealed under the subject's EHR key, so its EHR id, composition version uids and value snapshots open only while that key exists and an erasure shreds them. The store treats the body as opaque, so a new record shape needs no schema change (#50).
+- The journal check at every start and scheduler tick reads the newest head checkpoint the sink holds and finds a restore when the store lacks one of its chain heads, holds one with another chain hash, or holds no checkpoint with its root; safe mode is not lifted while such a head is missing, and a checkpoint a restore epoch supersedes is no longer compared (#508).
+
+### Removed
+
+- The GDL2 2.0.1 reader, compiler and evaluator, the `ferrotask-gdl2` crate
+  and the `--kind` option of `ferrotask artefact check`. FerroHEALTH's Task
+  Planning 2.0.0 and CDS 3.0.0 drafts replace PROC Release-1.7.0 and GDL2
+  2.0.1, and until their readers land `artefact check` reads the OPT files
+  and the settings it is given and refuses every artefact (#471).
+
 ## [0.0.2] - 2026-12-10
 
 ### Added

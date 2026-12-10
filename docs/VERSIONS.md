@@ -55,7 +55,7 @@ Dependabot proposes its bumps.
 
 | Item | Pin | Repeated in |
 |---|---|---|
-| Product version | `0.0.2` | root `Cargo.toml` `[workspace.package]` `version`, which `app/ferrotask-server` inherits, and the `ghcr.io/ferrohealth/ferrotask` tag default in `compose.yaml`; `scripts/release/plan.sh` holds the three to the tag |
+| Product version | `0.0.3` | root `Cargo.toml` `[workspace.package]` `version`, which `app/ferrotask-server` inherits, and the `ghcr.io/ferrohealth/ferrotask` tag default in `compose.yaml`; `scripts/release/plan.sh` holds the three to the tag |
 | Trivy | `0.77.0` | `.github/workflows/release.yml`, `.github/workflows/scan-and-tag.yml`, `.github/workflows/image-scan.yml`, `scripts/release/install-trivy.sh` |
 | syft | `1.57.2` | `.github/workflows/release-build.yml`, `.github/workflows/release-image.yml`, `.github/workflows/release-dry-run.yml` |
 | cargo-auditable | `0.7.8` | `.github/workflows/release-build.yml`, `.github/workflows/release-dry-run.yml` |
