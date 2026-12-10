@@ -23,7 +23,7 @@ use ferrotask_testkit::terminology::{FixtureError, FixtureTerminology};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use openehr_cds::v2_0::expression::function_kind::FunctionKind;
-use openehr_cds::v2_0::expression::operator_kind::OperatorKind as Op;
+use openehr_cds::v2_0::expression::operator_kind::OperatorKind;
 use openehr_rm::v1_1::data_types::basic::data_value::DataValue;
 use openehr_rm::v1_1::data_types::quantity::date_time::dv_date::DvDate;
 use openehr_rm::v1_1::data_types::quantity::date_time::dv_date_time::DvDateTime;
@@ -191,11 +191,15 @@ async fn attributes_compute_a_bmi_rounded_to_its_precision() {
                         "gt0020",
                         "magnitude",
                         bin(
-                            Op::Division,
+                            OperatorKind::Division,
                             attr("gt0010", "magnitude"),
                             bin(
-                                Op::Exponent,
-                                bin(Op::Division, attr("gt0011", "magnitude"), real("100.0")),
+                                OperatorKind::Exponent,
+                                bin(
+                                    OperatorKind::Division,
+                                    attr("gt0011", "magnitude"),
+                                    real("100.0"),
+                                ),
                                 int(2),
                             ),
                         ),
@@ -231,7 +235,11 @@ async fn an_attribute_the_bound_type_does_not_admit_is_refused() {
     let base = || Gdl::new().input("gt0001", &[("gt0010", QUANTITY), ("gt0012", BOOLEAN)]);
     let units = one_rule(
         base(),
-        bin(Op::Equality, attr("gt0010", "units"), string("kg")),
+        bin(
+            OperatorKind::Equality,
+            attr("gt0010", "units"),
+            string("kg"),
+        ),
     );
     assert!(
         faults(&units)
@@ -241,7 +249,11 @@ async fn an_attribute_the_bound_type_does_not_admit_is_refused() {
     );
     let magnitude = one_rule(
         base(),
-        bin(Op::GreaterThan, attr("gt0012", "magnitude"), int(0)),
+        bin(
+            OperatorKind::GreaterThan,
+            attr("gt0012", "magnitude"),
+            int(0),
+        ),
     );
     assert!(
         faults(&magnitude)
@@ -256,11 +268,11 @@ async fn null_tests_presence_and_takes_only_equality() {
     let program = compiled(
         &Gdl::new()
             .input("gt0001", &[("gt0010", QUANTITY)])
-            .pre(bin(Op::Equality, var("gt0010"), null()))
+            .pre(bin(OperatorKind::Equality, var("gt0010"), null()))
             .rule(
                 "gt0100",
                 1,
-                Some(vec![bin(Op::Inequality, var("gt0010"), null())]),
+                Some(vec![bin(OperatorKind::Inequality, var("gt0010"), null())]),
                 vec![],
             ),
     )
@@ -275,8 +287,8 @@ async fn null_tests_presence_and_takes_only_equality() {
     let arithmetic = one_rule(
         Gdl::new().input("gt0001", &[("gt0010", QUANTITY)]),
         bin(
-            Op::GreaterThan,
-            bin(Op::Addition, attr("gt0010", "magnitude"), null()),
+            OperatorKind::GreaterThan,
+            bin(OperatorKind::Addition, attr("gt0010", "magnitude"), null()),
             int(1),
         ),
     );
@@ -297,7 +309,7 @@ async fn a_date_compares_with_a_date_and_a_date_time_at_date_precision() {
                 "gt0100",
                 2,
                 Some(vec![bin(
-                    Op::GreaterThan,
+                    OperatorKind::GreaterThan,
                     var("gt0014"),
                     date("2020-01-01"),
                 )]),
@@ -307,7 +319,7 @@ async fn a_date_compares_with_a_date_and_a_date_time_at_date_precision() {
                 "gt0101",
                 1,
                 Some(vec![bin(
-                    Op::GreaterThanOrEqual,
+                    OperatorKind::GreaterThanOrEqual,
                     var("gt0015"),
                     date("2021-05-01"),
                 )]),
@@ -335,7 +347,11 @@ async fn a_date_compares_with_a_date_and_a_date_time_at_date_precision() {
     );
     let string = one_rule(
         Gdl::new().input("gt0001", &[("gt0014", DATE)]),
-        bin(Op::Equality, date("2020-01-01"), string("2020-01-01")),
+        bin(
+            OperatorKind::Equality,
+            date("2020-01-01"),
+            string("2020-01-01"),
+        ),
     );
     assert!(
         faults(&string)
@@ -347,7 +363,7 @@ async fn a_date_compares_with_a_date_and_a_date_time_at_date_precision() {
 
 #[tokio::test]
 async fn unary_minus_negates_integers_reals_and_quantities_and_keeps_unknown() {
-    let minus = |e| un(Op::UnaryMinus, e);
+    let minus = |e| un(OperatorKind::UnaryMinus, e);
     let program = compiled(
         &Gdl::new()
             .input("gt0001", &[("gt0010", QUANTITY)])
@@ -355,7 +371,7 @@ async fn unary_minus_negates_integers_reals_and_quantities_and_keeps_unknown() {
                 "gt0100",
                 3,
                 Some(vec![bin(
-                    Op::LessThan,
+                    OperatorKind::LessThan,
                     minus(var("gt0010")),
                     quantity(-1.0, "g"),
                 )]),
@@ -365,16 +381,20 @@ async fn unary_minus_negates_integers_reals_and_quantities_and_keeps_unknown() {
                 "gt0101",
                 2,
                 Some(vec![bin(
-                    Op::Equality,
+                    OperatorKind::Equality,
                     minus(int(2)),
-                    bin(Op::Subtraction, int(0), int(2)),
+                    bin(OperatorKind::Subtraction, int(0), int(2)),
                 )]),
                 vec![],
             )
             .rule(
                 "gt0102",
                 1,
-                Some(vec![bin(Op::LessThan, minus(real("0.5")), int(0))]),
+                Some(vec![bin(
+                    OperatorKind::LessThan,
+                    minus(real("0.5")),
+                    int(0),
+                )]),
                 vec![],
             ),
     )
@@ -390,7 +410,7 @@ async fn unary_minus_negates_integers_reals_and_quantities_and_keeps_unknown() {
     );
     let boolean = one_rule(
         Gdl::new().input("gt0001", &[("gt0012", BOOLEAN)]),
-        bin(Op::Equality, minus(var("gt0012")), var("gt0012")),
+        bin(OperatorKind::Equality, minus(var("gt0012")), var("gt0012")),
     );
     assert!(
         faults(&boolean)
@@ -410,7 +430,7 @@ async fn an_empty_quantity_sum_is_zero_in_the_declared_unit() {
                 "gt0100",
                 1,
                 Some(vec![bin(
-                    Op::Equality,
+                    OperatorKind::Equality,
                     call(FunctionKind::Sum, vec![var("gt0010")]),
                     quantity(0.0, "g"),
                 )]),
@@ -441,7 +461,11 @@ fn analyte() -> Gdl {
             "gt0001",
             "INPUT",
             &[("gt0010", QUANTITY)],
-            vec![assert(bin(Op::IsA, path("gt0001", CODED), local("gt0052")))],
+            vec![assert(bin(
+                OperatorKind::IsA,
+                path("gt0001", CODED),
+                local("gt0052"),
+            ))],
         )
         .term_binding("NPU", "gt0052", &["NPU::NPU01796"])
         .term_binding("NPU", "gt0053", &["NPU::NPU23745"])
@@ -449,7 +473,7 @@ fn analyte() -> Gdl {
             "gt0100",
             1,
             Some(vec![bin(
-                Op::GreaterThan,
+                OperatorKind::GreaterThan,
                 var("gt0010"),
                 quantity(0.5, "mg/dL"),
             )]),
@@ -526,14 +550,22 @@ async fn a_path_predicate_reads_its_element_and_tests_it_after_the_read() {
 async fn a_path_outside_its_own_binding_s_predicates_is_refused() {
     let in_rule = one_rule(
         Gdl::new().input("gt0001", &[("gt0010", QUANTITY)]),
-        bin(Op::Equality, path("gt0001", QUANTITY), quantity(1.0, "g")),
+        bin(
+            OperatorKind::Equality,
+            path("gt0001", QUANTITY),
+            quantity(1.0, "g"),
+        ),
     );
     assert!(faults(&in_rule).await.contains(&Fault::PathOperand));
     let other = Gdl::new().define("gt0052").binding(
         "gt0001",
         "INPUT",
         &[("gt0010", QUANTITY)],
-        vec![assert(bin(Op::IsA, path("gt0009", CODED), local("gt0052")))],
+        vec![assert(bin(
+            OperatorKind::IsA,
+            path("gt0009", CODED),
+            local("gt0052"),
+        ))],
     );
     assert!(faults(&other).await.contains(&Fault::PathOperand));
     let unresolved = Gdl::new().define("gt0052").binding(
@@ -541,7 +573,7 @@ async fn a_path_outside_its_own_binding_s_predicates_is_refused() {
         "INPUT",
         &[("gt0010", QUANTITY)],
         vec![assert(bin(
-            Op::IsA,
+            OperatorKind::IsA,
             path("gt0001", "/data[at0001]/items[at9999]"),
             local("gt0052"),
         ))],
@@ -608,7 +640,7 @@ async fn zoneless_date_times_compare_with_each_other_and_not_with_an_instant() {
                 "gt0100",
                 3,
                 Some(vec![bin(
-                    Op::GreaterThanOrEqual,
+                    OperatorKind::GreaterThanOrEqual,
                     var("gt0015"),
                     var("gt0015"),
                 )]),
@@ -618,7 +650,7 @@ async fn zoneless_date_times_compare_with_each_other_and_not_with_an_instant() {
                 "gt0101",
                 2,
                 Some(vec![bin(
-                    Op::LessThan,
+                    OperatorKind::LessThan,
                     var("gt0015"),
                     var("currentDateTime"),
                 )]),
@@ -627,7 +659,11 @@ async fn zoneless_date_times_compare_with_each_other_and_not_with_an_instant() {
             .rule(
                 "gt0102",
                 1,
-                Some(vec![bin(Op::LessThanOrEqual, var("gt0014"), var("gt0014"))]),
+                Some(vec![bin(
+                    OperatorKind::LessThanOrEqual,
+                    var("gt0014"),
+                    var("gt0014"),
+                )]),
                 vec![],
             ),
     )

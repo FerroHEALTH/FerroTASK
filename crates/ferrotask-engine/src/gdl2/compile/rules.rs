@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use openehr_cds::v2_0::expression::assignment::Assignment;
-use openehr_cds::v2_0::expression::statement::Statement as CdsStatement;
+use openehr_cds::v2_0::expression::statement;
 use openehr_cds::v2_0::guideline::guideline::Guideline;
 
 use crate::gdl2::compile::bindings::Bound;
@@ -216,19 +216,8 @@ impl State<'_> {
 /// held: the type itself, an Integer as a Real, or a whole data value from
 /// the primitive its `value` or `magnitude` holds.
 fn assignable(expected: &Ty, found: &Ty) -> bool {
-    use crate::gdl2::types::RmType;
-    if expected.accepts(found) {
-        return true;
-    }
-    match (expected, found) {
-        (Ty::Rm(types), Ty::Boolean) => types == &[RmType::DvBoolean],
-        (Ty::Rm(types), Ty::Integer) => types == &[RmType::DvCount],
-        (Ty::Rm(types), Ty::String) => types == &[RmType::DvText],
-        (Ty::Rm(types), Ty::CodePhrase) => types
-            .iter()
-            .all(|t| matches!(t, RmType::DvText | RmType::DvCodedText)),
-        _ => false,
-    }
+    expected.accepts(found)
+        || matches!(expected, Ty::Rm(types) if crate::gdl2::types::holder(types, found).is_some())
 }
 
 /// Returns the number of a gt-code, the tie-break of section 6.2.
@@ -310,7 +299,7 @@ pub(crate) fn compile_rules(
         for (index, statement) in rule.then.iter().flatten().enumerate() {
             let path = format!("{at}/then/{index}");
             match statement {
-                CdsStatement::Assignment(assignment) => {
+                statement::Statement::Assignment(assignment) => {
                     if let Some((assign, code)) = state.assign(assignment, &path, id, false) {
                         targets.push(code);
                         then.push(Statement::Assign(Box::new(assign)));
@@ -318,7 +307,7 @@ pub(crate) fn compile_rules(
                 }
                 // NOTE: FerroTASK #231, patched GDL2 §5.2.2.3: a then holds assignments and
                 // use_template statements, run in the order given.
-                CdsStatement::UseTemplate(use_template) => {
+                statement::Statement::UseTemplate(use_template) => {
                     if !state.templates.contains(&use_template.template_id) {
                         state.refuse(
                             path.clone(),
@@ -339,7 +328,7 @@ pub(crate) fn compile_rules(
                         assignments,
                     });
                 }
-                CdsStatement::Assertion(_) => state.refuse(path, Fault::AssertionInThen),
+                statement::Statement::Assertion(_) => state.refuse(path, Fault::AssertionInThen),
             }
         }
         state.assigned.extend(targets);
@@ -428,7 +417,7 @@ fn declare_locals(guideline: &Guideline, state: &mut State<'_>) {
                 .flatten()
                 .flat_map(|(_, rule)| rule.then.iter().flatten())
                 .filter_map(|statement| match statement {
-                    CdsStatement::Assignment(assignment) => Some(assignment),
+                    statement::Statement::Assignment(assignment) => Some(assignment),
                     _ => None,
                 }),
         )
@@ -493,10 +482,9 @@ pub(crate) fn segments(object: &str) -> (Vec<Segment>, Vec<Fault>) {
             break;
         };
         let (mention, after) = tail.split_at(end + 1);
-        let inner = mention
-            .strip_prefix("{$")
-            .and_then(|m| m.strip_suffix('}'))
-            .unwrap_or_default();
+        let Some(inner) = mention.strip_prefix("{$").and_then(|m| m.strip_suffix('}')) else {
+            break;
+        };
         let (code, attribute) = match inner.split_once('.') {
             Some((code, name)) => (code, Attribute::from_name(name)),
             None => (inner, None),

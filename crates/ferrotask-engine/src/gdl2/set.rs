@@ -16,12 +16,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 
 use crate::decision::ArtefactRef;
+use crate::gdl2::evaluate::value::{self, Value};
 use crate::gdl2::evaluate::{
     DataPort, ElementValue, Entry, EvalError, Evaluated, Evaluation, OutputData, Read,
     canonical_json, evaluate,
 };
-use crate::gdl2::program::{Program, ReadPlan};
+use crate::gdl2::program::{Predicate, Program, ReadPlan};
 use crate::terminology::TerminologyPort;
+use crate::terminology::evaluate::Truth;
 
 /// One member of a set: its program and the artefact the record names.
 #[derive(Debug, Clone)]
@@ -120,12 +122,9 @@ impl<'a> GuidelineSet<'a> {
                 .find(|(id, from)| !done.contains(*id) && from.iter().all(|f| done.contains(f)))
                 .map(|(id, _)| *id);
             let Some(next) = next else {
-                let members = incoming
-                    .keys()
-                    .filter(|id| !done.contains(*id))
-                    .map(|id| (*id).to_owned())
-                    .collect();
-                return Err(SetError::Cycle { members });
+                return Err(SetError::Cycle {
+                    members: on_cycle(&incoming, &done),
+                });
             };
             done.insert(next);
             order.push(next.to_owned());
@@ -159,11 +158,13 @@ impl<'a> GuidelineSet<'a> {
         D: DataPort + Sync,
         T: TerminologyPort + Sync,
     {
-        let mut produced: BTreeMap<String, BTreeMap<String, Produced>> = BTreeMap::new();
+        let mut produced: BTreeMap<(String, String), Produced> = BTreeMap::new();
+        let mut fed: BTreeSet<(String, String)> = BTreeSet::new();
         let mut results = Vec::new();
         for member in &self.members {
             let overlay = Overlay {
                 data,
+                fed: &fed,
                 produced: &produced,
             };
             let evaluation = Evaluation {
@@ -183,38 +184,101 @@ impl<'a> GuidelineSet<'a> {
                         continue;
                     };
                     let value = match &collected.data {
-                        OutputData::Known(value) => Produced::Known(Box::new(ElementValue {
-                            canonical: canonical_json(value),
-                            value: Some((**value).clone()),
-                            null_flavor: None,
-                        })),
+                        OutputData::Known(value) => Produced::Known {
+                            producer: member.program.id.clone(),
+                            element: Box::new(ElementValue {
+                                canonical: canonical_json(value),
+                                value: Some((**value).clone()),
+                                null_flavor: None,
+                            }),
+                        },
                         OutputData::Unknown { .. } => Produced::Unknown,
                     };
-                    produced
-                        .entry(binding.archetype_id.clone())
-                        .or_default()
-                        .insert(collected.path.clone(), value);
+                    produced.insert(
+                        (binding.archetype_id.clone(), collected.path.clone()),
+                        value,
+                    );
                 }
             }
+            fed.extend(writes(member.program));
             results.push(evaluated);
         }
         Ok(results)
     }
 }
 
-/// An output an earlier member produced, by archetype and path.
+/// An output an earlier member produced.
 #[derive(Debug, Clone)]
 enum Produced {
-    Known(Box<ElementValue>),
+    /// A value, with the guideline that produced it.
+    Known {
+        producer: String,
+        element: Box<ElementValue>,
+    },
+    /// An unknown output, passed on as unknown.
     Unknown,
 }
 
-/// The data port a member reads through: a binding whose archetype and
-/// paths an earlier member produced reads those outputs in memory, and any
-/// other binding reads the CDR.
+/// The data port a member reads through. A binding whose archetype and
+/// paths an earlier member writes reads memory only, never the CDR, applying
+/// its read filter; any other binding reads the CDR (section 6.5).
 struct Overlay<'a, D> {
     data: &'a D,
-    produced: &'a BTreeMap<String, BTreeMap<String, Produced>>,
+    fed: &'a BTreeSet<(String, String)>,
+    produced: &'a BTreeMap<(String, String), Produced>,
+}
+
+impl<D> Overlay<'_, D> {
+    /// Reads a fed binding from memory.
+    fn in_memory(&self, plan: &ReadPlan) -> Read {
+        let mut elements = BTreeMap::new();
+        let mut producer = None;
+        for path in &plan.select {
+            match self
+                .produced
+                .get(&(plan.archetype_id.clone(), path.clone()))
+            {
+                Some(Produced::Unknown) => return Read::Unknown,
+                Some(Produced::Known {
+                    producer: by,
+                    element,
+                }) => {
+                    producer.get_or_insert_with(|| by.clone());
+                    elements.insert(path.clone(), (**element).clone());
+                }
+                None => {}
+            }
+        }
+        let Some(producer) = producer else {
+            return Read::Entries(Vec::new());
+        };
+        for predicate in &plan.filter {
+            let Predicate::Compare {
+                path,
+                operator,
+                constant,
+            } = predicate
+            else {
+                continue;
+            };
+            let read = elements
+                .get(path)
+                .and_then(|e| e.value.clone())
+                .map_or_else(
+                    || Value::Absent(String::new()),
+                    |v| Value::Data(Box::new(v)),
+                );
+            match value::relate(*operator, &read, &Value::of(constant)) {
+                Truth::True => {}
+                Truth::False => return Read::Entries(Vec::new()),
+                Truth::Unknown => return Read::Unknown,
+            }
+        }
+        Read::Entries(vec![Entry {
+            composition_version_uid: format!("guideline-set:{producer}"),
+            elements,
+        }])
+    }
 }
 
 impl<D: DataPort + Sync> DataPort for Overlay<'_, D> {
@@ -225,31 +289,11 @@ impl<D: DataPort + Sync> DataPort for Overlay<'_, D> {
         ehr_id: &str,
         plan: &ReadPlan,
     ) -> impl Future<Output = Result<Read, Self::Error>> + Send {
-        let fed = self
-            .produced
-            .get(&plan.archetype_id)
-            .filter(|paths| plan.select.iter().any(|path| paths.contains_key(path)));
-        let in_memory = fed.map(|paths| {
-            if plan
-                .select
-                .iter()
-                .any(|path| matches!(paths.get(path), Some(Produced::Unknown)))
-            {
-                return Read::Unknown;
-            }
-            let elements = plan
-                .select
-                .iter()
-                .filter_map(|path| match paths.get(path) {
-                    Some(Produced::Known(value)) => Some((path.clone(), (**value).clone())),
-                    _ => None,
-                })
-                .collect();
-            Read::Entries(vec![Entry {
-                composition_version_uid: String::new(),
-                elements,
-            }])
+        let fed = plan.select.iter().any(|path| {
+            self.fed
+                .contains(&(plan.archetype_id.clone(), path.clone()))
         });
+        let in_memory = fed.then(|| self.in_memory(plan));
         let data = self.data;
         let ehr_id = ehr_id.to_owned();
         let plan = plan.clone();
@@ -260,4 +304,45 @@ impl<D: DataPort + Sync> DataPort for Overlay<'_, D> {
             }
         }
     }
+}
+
+/// Returns the members not yet ordered that lie on a cycle: those that reach
+/// themselves through the edges among the members not yet ordered.
+fn on_cycle(incoming: &BTreeMap<&str, BTreeSet<&str>>, done: &BTreeSet<&str>) -> Vec<String> {
+    let remaining: BTreeSet<&str> = incoming
+        .keys()
+        .copied()
+        .filter(|id| !done.contains(id))
+        .collect();
+    let reaches_itself = |start: &str| {
+        let mut seen = BTreeSet::new();
+        let mut stack: Vec<&str> = incoming
+            .get(start)
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|id| remaining.contains(id))
+            .collect();
+        while let Some(id) = stack.pop() {
+            if id == start {
+                return true;
+            }
+            if seen.insert(id) {
+                stack.extend(
+                    incoming
+                        .get(id)
+                        .into_iter()
+                        .flatten()
+                        .copied()
+                        .filter(|from| remaining.contains(from)),
+                );
+            }
+        }
+        false
+    };
+    remaining
+        .iter()
+        .filter(|id| reaches_itself(id))
+        .map(|id| (*id).to_owned())
+        .collect()
 }

@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ferrotask_engine::decision::digest::{DigestKey, KeyRing};
 use ferrotask_engine::decision::{
-    Actor, ArtefactRef, Automation, AutomationClass, DecisionRecord, EntryRef, Outcome, Output,
-    OutputValue, Reason, RuleOutcome, SelectionMismatch, Snapshots, TerminologyNote,
+    Actor, ArtefactRef, Automation, AutomationClass, Cause, DecisionRecord, EntryRef, Outcome,
+    Output, OutputValue, Reason, RuleOutcome, SelectionMismatch, Snapshots, TerminologyNote,
 };
 use ferrotask_engine::terminology::compile::{TermBindings, compile};
 use ferrotask_engine::terminology::evaluate::{Missing, Tested, Unknown, select};
@@ -67,13 +67,18 @@ fn the_record_carries_every_field_of_section_8_4() {
         reason: Reason::Unknown {
             assertion: 0,
             inputs: vec!["gt0005".to_owned()],
+            cause: Cause::Binding {
+                binding: "gt0004".to_owned(),
+            },
         },
     });
     record.outputs.push(Output {
         element: "gt0014".to_owned(),
         path: "/data[at0001]/events[at0002]/data[at0003]/items[at0004]".to_owned(),
         value: OutputValue::Unknown {
-            because_of: "gt0021".to_owned(),
+            because_of: Cause::Binding {
+                binding: "gt0021".to_owned(),
+            },
         },
     });
     let json = serde_json::to_string(&record).unwrap();

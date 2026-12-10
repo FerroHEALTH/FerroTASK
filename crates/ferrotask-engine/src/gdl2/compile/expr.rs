@@ -221,10 +221,10 @@ fn read(
                 Some(a) => slots.and_then(|s| s.attributes.get(&a)).cloned(),
                 None => slots.and_then(|s| s.whole.clone()),
             };
-            if name.is_some() && attribute.is_none() {
+            if let (Some(name), None) = (name, attribute) {
                 found.faults.push(Fault::Attribute {
                     code,
-                    attribute: name.unwrap_or_default().to_owned(),
+                    attribute: name.to_owned(),
                     types: "local variable".to_owned(),
                 });
                 return None;
@@ -319,13 +319,12 @@ fn unary_operator(
             let inner = boolean("∀", operand, place, scope, found)?;
             let mut bindings = BTreeSet::new();
             mentioned_inputs(&inner, scope, &mut bindings);
-            if bindings.len() != 1 {
-                found.faults.push(Fault::ForAll {
-                    bindings: bindings.into_iter().collect(),
-                });
+            let bindings: Vec<String> = bindings.into_iter().collect();
+            let [binding] = bindings.as_slice() else {
+                found.faults.push(Fault::ForAll { bindings });
                 return None;
-            }
-            let binding = bindings.into_iter().next().unwrap_or_default();
+            };
+            let binding = binding.clone();
             Some((
                 Expr::ForAll {
                     binding,

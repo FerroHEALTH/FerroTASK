@@ -13,7 +13,7 @@ use ferrotask_engine::terminology::evaluate::Missing;
 use ferrotask_engine::terminology::mapping::{SystemEntry, SystemMapping};
 use ferrotask_testkit::terminology::{Call, Failing, FixtureTerminology};
 use openehr_cds::v2_0::expression::function_kind::FunctionKind;
-use openehr_cds::v2_0::expression::operator_kind::OperatorKind as Op;
+use openehr_cds::v2_0::expression::operator_kind::OperatorKind;
 
 use super::{Data, NPU, coded, entry, free_text, input, outcome, q, run_with};
 use crate::gdl2::build::{
@@ -36,13 +36,17 @@ async fn analyte(port: &FixtureTerminology) -> Program {
                 "gt0001",
                 "INPUT",
                 &[("gt0010", QUANTITY), ("gt0011", CODED)],
-                vec![assert(bin(Op::IsA, var("gt0011"), local("gt0052")))],
+                vec![assert(bin(
+                    OperatorKind::IsA,
+                    var("gt0011"),
+                    local("gt0052"),
+                ))],
             )
             .rule(
                 "gt0100",
                 2,
                 Some(vec![bin(
-                    Op::GreaterThan,
+                    OperatorKind::GreaterThan,
                     var("gt0010"),
                     quantity(0.5, "mg/dL"),
                 )]),
@@ -52,7 +56,7 @@ async fn analyte(port: &FixtureTerminology) -> Program {
                 "gt0101",
                 1,
                 Some(vec![bin(
-                    Op::Equality,
+                    OperatorKind::Equality,
                     call(FunctionKind::Count, vec![var("gt0010")]),
                     int(0),
                 )]),
@@ -179,7 +183,11 @@ async fn not_is_a_on_free_text_warfarin_is_unknown_with_no_call() {
             .rule(
                 "gt0100",
                 1,
-                Some(vec![bin(Op::IsNotA, var("gt0011"), local("gt0052"))]),
+                Some(vec![bin(
+                    OperatorKind::IsNotA,
+                    var("gt0011"),
+                    local("gt0052"),
+                )]),
                 vec![],
             ),
         &SystemMapping::shipped(),
@@ -205,7 +213,7 @@ async fn an_is_a_pre_condition_on_free_text_leaves_the_guideline_not_applying() 
         &input()
             .define("gt0052")
             .term_binding("SNOMED-CT", "gt0052", &["SNOMED-CT::372862008"])
-            .pre(bin(Op::IsA, var("gt0011"), local("gt0052")))
+            .pre(bin(OperatorKind::IsA, var("gt0011"), local("gt0052")))
             .rule("gt0100", 1, None, vec![set("gt0020", quantity(1.0, "g"))]),
         &SystemMapping::shipped(),
         &port,

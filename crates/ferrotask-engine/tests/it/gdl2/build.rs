@@ -54,6 +54,7 @@ pub(crate) const COUNT: &str = "/data[at0001]/events[at0002]/data[at0003]/items[
 pub(crate) const SCORE: &str = "/data[at0001]/events[at0002]/data[at0003]/items[at0008]";
 pub(crate) const DATE: &str = "/data[at0001]/events[at0002]/data[at0003]/items[at0009]";
 pub(crate) const DATE_TIME: &str = "/data[at0001]/events[at0002]/data[at0003]/items[at0010]";
+pub(crate) const TEXT: &str = "/data[at0001]/events[at0002]/data[at0003]/items[at0011]";
 
 const OCCURRENCES: &str = "<occurrences><lower_included>true</lower_included><upper_included>true</upper_included><lower_unbounded>false</lower_unbounded><upper_unbounded>false</upper_unbounded><lower>0</lower><upper>1</upper></occurrences>";
 const EXISTENCE: &str = "<existence><lower_included>true</lower_included><upper_included>true</upper_included><lower_unbounded>false</lower_unbounded><upper_unbounded>false</upper_unbounded><lower>0</lower><upper>1</upper></existence>";
@@ -86,6 +87,7 @@ pub(crate) fn opt() -> String {
         element("at0008", &["DV_QUANTITY"]),
         element("at0009", &["DV_DATE"]),
         element("at0010", &["DV_DATE_TIME"]),
+        element("at0011", &["DV_TEXT"]),
     ]
     .concat();
     let tree = attribute(

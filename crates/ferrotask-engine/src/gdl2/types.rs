@@ -199,6 +199,30 @@ impl Attribute {
     }
 }
 
+/// Returns the RM type a primitive of `found` is held as in an element of
+/// `types`.
+///
+/// A Boolean is held as a `DV_BOOLEAN`, an Integer as a `DV_COUNT`, a String
+/// as a `DV_TEXT` and a code phrase as a `DV_CODED_TEXT`. The compiler admits
+/// a whole assignment and the evaluator commits it through this one rule.
+#[must_use]
+pub fn holder(types: &[RmType], found: &Ty) -> Option<RmType> {
+    match found {
+        Ty::Boolean if types == [RmType::DvBoolean] => Some(RmType::DvBoolean),
+        Ty::Integer if types == [RmType::DvCount] => Some(RmType::DvCount),
+        Ty::String if types == [RmType::DvText] => Some(RmType::DvText),
+        Ty::CodePhrase
+            if !types.is_empty()
+                && types
+                    .iter()
+                    .all(|t| matches!(t, RmType::DvText | RmType::DvCodedText)) =>
+        {
+            Some(RmType::DvCodedText)
+        }
+        _ => None,
+    }
+}
+
 /// The type of an expression.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case", tag = "kind", content = "of")]
