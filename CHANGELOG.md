@@ -12,6 +12,37 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.2] - 2026-12-10
+
+### Added
+
+- Per-artefact and global halt switches for a recall: a clinical approver or an administrator sets and releases each through the halt service, each step committed with its signed journal entry and taking effect at once on every replica with no redeploy. Every GDL2 evaluation of a halted artefact, and every evaluation under the global halt, is refused before it reads anything. Safe mode holds the global halt, a halt is taken during a sink outage and in safe mode while a release is not, a journal replay re-applies every halt and release, and safe mode is lifted through the halt service once its replay is complete (#157).
+- Every control-plane change reaches the out-of-store sink: each entry type is accepted only under its role's journal key, the publisher appends the committed outbox rows in sequence order, marks a row the sink already holds and stops at a fork, and the check at start and on every pass enters safe mode on a new cluster, a new timeline or a store behind the sink. While the sink cannot be written only a halt or a safe mode entry is taken. `ferrotask journal resolve-fork` resolves a fork under the signer journal key with the sink authoritative, superseding the store's forked rows in a published fork record. The replay of a safe mode's window verifies every entry's ML-DSA-65+Ed25519 signature under its role's key and records each refusal, and safe mode lifts only once the window is replayed. A segment anchor opens a sink segment and a state checkpoint restates every control-plane row in force, so the chain verifies from the oldest remaining segment. `serve` and `migrate` need `keys.journal_file` and `[journal.sink]`, and `migrate` publishes its own rows before it exits; the `journal` runtime setting gains `segment_interval_months` (#174).
+- Deploying an approved artefact: the store reads whether an artefact may be deployed (uploaded, approved for exactly the OPT hashes it names, not retired, and halted neither globally nor itself) and writes each `deployment` version with its signed control-plane journal entry in one transaction. The server's deployer runs every deployment step against the CDR through the CDR port before it writes, so a failed step leaves no current deployment and reports the step with the CDR status and request id and never the CDR's error body, and it reads the readiness again under the deployment lock before the write (#402).
+- The execution store keeps the execution scopes of section 7.5. Leaving a
+  scope leaves every scope inside it and disarms its timers and
+  subscriptions in the same transaction, and nothing is armed in a left
+  scope. Durable timers take effect exactly once across replicas and
+  restarts: they are claimed by the database clock with
+  `FOR UPDATE SKIP LOCKED` and fired in the claim's transaction. Clock
+  times keep the zone they were armed in, customary times resolve through
+  the deployment's table, and a deployment without a global work plan
+  timeout is refused (#60).
+- `ferrotask retention run` purges the history under the retention role's own credential (`store.retention_url_file`). Each run reads the periods from the `retention` runtime setting, so a period changed at run time applies to the next run without a restart. The purge removes only the oldest segments a signed anchor covers, and the chain still verifies from that anchor (#65).
+- A history row's retention period is the longest of every `retention` entry whose table group (`history`, `decision_record`), artefact kind and data category match the row, or the default of three years. The settings validation refuses an entry that names no scope, names one twice, or falls below the floor or the backup horizon (#65).
+
+### Changed
+
+- FerroTASK takes `ferrohealth-server` 0.16.5, whose `run::Run` installs the
+  family TLS provider as the rustls process default, with
+  `ferrohealth-telemetry` 0.6.4 and `ferrohealth-usage-report` 0.9.1. The
+  binary's own install of that provider is gone, and its clients still fall
+  back to X25519 with a peer that lacks X25519MLKEM768 (#452).
+
+### Removed
+
+- The untyped `scope` of a `retention` period and the history's `retain_until` column are removed. A row's expiry is computed from the `retention` setting each time the purge runs (#65).
+
 ## [0.0.1] - 2026-12-10
 
 ### Added
