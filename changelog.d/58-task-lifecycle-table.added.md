@@ -1,0 +1,1 @@
+- The engine holds the PROC 2.0.0 task lifecycle as one closed transition table: every move is checked against the draft's rows and the causes each row names, the engine's own moves keep the never-list, callbacks, retry and entered in error follow the draft, and every other move is a typed refusal.

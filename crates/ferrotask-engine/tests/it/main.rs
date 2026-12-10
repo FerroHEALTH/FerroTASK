@@ -23,6 +23,8 @@ mod condition;
 #[cfg(test)]
 mod decision;
 #[cfg(test)]
+mod lifecycle;
+#[cfg(test)]
 mod precedence;
 #[cfg(test)]
 mod quantity;
