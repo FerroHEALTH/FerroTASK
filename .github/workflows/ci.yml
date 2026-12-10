@@ -245,6 +245,22 @@ jobs:
       - name: changelog / The release window
         if: ${{ !cancelled() }}
         run: bash scripts/checks/release-window.sh
+      # A change that moves the workspace version is a release cut: the tree
+      # it merges into, the merge group's or main's, holds no fragment the
+      # cut did not assemble (#513, FerroEHR's release-fragments).
+      - name: changelog / A release cut carries every fragment
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          version() { git show "$1:Cargo.toml" | sed -nE 's/^version = "(.*)"$/\1/p' | sed -n 1p; }
+          old="$(version HEAD^1)"
+          new="$(version HEAD)"
+          if [ "$old" = "$new" ]; then
+            echo "the workspace version stays $new: no release cut to check."
+            exit 0
+          fi
+          echo "the workspace version moves from $old to $new"
+          bash scripts/release/plan.sh fragments "v$new"
 
       # ---- writing-style -----------------------------------------------
       # The mechanical half of .claude/rules/writing-style.md over the prose

@@ -20,6 +20,11 @@
 #   plan.sh notes <tag> <file>
 #       Writes the release notes for <tag>: its changelog section and the
 #       support period with the month it ends.
+#   plan.sh fragments <tag>
+#       Runs the fragment check alone at the working tree: CI's
+#       release-fragments step runs it on a change that moves the workspace
+#       version, so a release cut merged over a later fragment fails before
+#       anyone tags (#513).
 #   plan.sh support-end <YYYY-MM-DD>
 #       Prints the month the support period of a release of that date ends.
 #   plan.sh --self-test
@@ -33,7 +38,7 @@ set -euo pipefail
 readonly TAG_RE='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
 
 usage() {
-  echo "usage: plan.sh checks <tag> [--notes <file>] | prev-tag <tag> | notes <tag> <file> | support-end <YYYY-MM-DD> | --self-test" >&2
+  echo "usage: plan.sh checks <tag> [--notes <file>] | fragments <tag> | prev-tag <tag> | notes <tag> <file> | support-end <YYYY-MM-DD> | --self-test" >&2
   exit 2
 }
 
@@ -385,6 +390,13 @@ main() {
     [[ "$notes_file" == /* ]] || notes_file="$PWD/$notes_file"
     cd "$(dirname "$0")/../.."
     checks "$tag" "$notes_file"
+    ;;
+  fragments)
+    local tag="${2:-}"
+    [[ "$#" -eq 2 ]] || usage
+    valid_tag "$tag"
+    cd "$(dirname "$0")/../.."
+    VERSION="${tag#v}" check_changelog_fragments
     ;;
   prev-tag)
     local tag="${2:-}"
