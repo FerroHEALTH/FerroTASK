@@ -72,7 +72,12 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   port (`clock`), the one source of time an evaluation reads, the
   decision record as a value (`decision`) with its HMAC-SHA-256 input
   digests under a key ring, each digest naming its algorithm and key id,
-  and retired keys kept to verify, the quantity comparison across units by UCUM through
+  and retired keys kept to verify, the EL expression check of the CDS 3.0.0 and PROC 2.0.0 drafts
+  (`expression`): `openehr-lang`'s parse and type check in a caller's
+  scope with `DECISION_CONTEXT` and the RM 1.2 features behind it, and the
+  profile, name, shadow, temporal, quantity and interval refusals of CDS
+  master04 and master05, each with its byte offset, the one check both
+  loaders call, the quantity comparison across units by UCUM through
   `ferrobridge-fhirpath`'s `ucum` module (`quantity`), the key an approval
   and a grant cover (`artefact`), the terminology port (`terminology`): the versioned mapping from openEHR
   terminology ids to FHIR systems with the shipped defaults, the load-time
