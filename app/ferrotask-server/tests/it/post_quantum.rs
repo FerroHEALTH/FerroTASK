@@ -7,7 +7,8 @@
 //! group, agrees on it with that provider and on X25519 with a
 //! classical-only client.
 //!
-//! The listener, the terminology client and the OTLP export agree on
+//! The listener, the terminology client, the OTLP export and the
+//! object-lock sink agree on
 //! X25519MLKEM768 with a side that offers it and on X25519 with a
 //! classical-only one (RFC 8446 section 4.2.7), against the family's test
 //! peer and probe, `ferrohealth_server::test_peer`. The peer's certificate
@@ -201,6 +202,29 @@ async fn the_terminology_client_prefers_x25519mlkem768_and_falls_back_to_x25519(
             .await;
         assert!(
             answer.is_err(),
+            "the peer's certificate is trusted by no root"
+        );
+        assert_eq!(Some(expected), peer.first().unwrap());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_object_lock_sink_prefers_x25519mlkem768_and_falls_back_to_x25519() {
+    use ferrohealth_secret::secret::Secret;
+    use ferrotask_store::sink::object_lock::{ObjectLockConfig, ObjectLockSink};
+    for (peer, expected) in peers() {
+        let sink = ObjectLockSink::new(ObjectLockConfig {
+            endpoint: peer.url().parse().unwrap(),
+            bucket: "ferrotask-sink".to_owned(),
+            prefix: "heads".to_owned(),
+            region: "eu-west-1".to_owned(),
+            access_key_id: "id".to_owned(),
+            secret_access_key: Secret::new("secret"),
+            root_certificate: None,
+        })
+        .unwrap();
+        assert!(
+            sink.segments().await.is_err(),
             "the peer's certificate is trusted by no root"
         );
         assert_eq!(Some(expected), peer.first().unwrap());
