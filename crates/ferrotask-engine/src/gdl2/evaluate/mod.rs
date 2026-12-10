@@ -209,6 +209,15 @@ pub enum EvalError<D: std::error::Error + 'static, T: std::error::Error + 'stati
     /// A terminology call failed (section 5.4).
     #[error(transparent)]
     Terminology(IsAError<T>),
+    /// A predicate's selection named an entry its read did not return.
+    #[error("the predicate selection of the binding {binding} does not match its read")]
+    Selection {
+        /// The binding's gt-code.
+        binding: String,
+        /// The mismatch.
+        #[source]
+        source: crate::decision::SelectionMismatch,
+    },
     /// An expression has no value the text allows.
     #[error("{rule}: {failure}")]
     Failure {
@@ -223,8 +232,9 @@ pub enum EvalError<D: std::error::Error + 'static, T: std::error::Error + 'stati
 ///
 /// # Errors
 ///
-/// Returns [`EvalError`] for a failed read, a failed terminology call or an
-/// expression with no value the text allows.
+/// Returns [`EvalError`] for a failed read, a failed terminology call, a
+/// selection that does not match its read, or an expression with no value
+/// the text allows.
 pub async fn evaluate<D, T>(
     evaluation: Evaluation<'_>,
     data: &D,
