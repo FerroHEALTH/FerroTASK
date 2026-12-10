@@ -26,6 +26,7 @@ pub mod deploy;
 pub mod halt;
 pub mod indicator;
 pub mod journal;
+pub mod reconcile;
 pub mod retention;
 pub mod scheduler;
 pub mod serve;
@@ -118,7 +119,44 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
         Command::Verify => verify(settings).await,
         Command::Erasure {
             command: ErasureCommand::Run { ehr, pending },
-        } => erasure_run(settings, ehr.as_deref(), pending).await,
+        } => Box::pin(erasure_run(settings, ehr.as_deref(), pending)).await,
+        Command::Erasure {
+            command: ErasureCommand::Reconcile,
+        } => Box::pin(reconcile::erasure_reconcile(settings)).await,
+        Command::Erasure {
+            command:
+                ErasureCommand::Confirm {
+                    candidate,
+                    cdr_reference,
+                    by,
+                },
+        } => {
+            Box::pin(reconcile::erasure_decide(
+                settings,
+                candidate,
+                &by,
+                ferrotask_store::privacy::Decision::Confirmed {
+                    cdr_reference: &cdr_reference,
+                },
+            ))
+            .await
+        }
+        Command::Erasure {
+            command:
+                ErasureCommand::Dismiss {
+                    candidate,
+                    reason,
+                    by,
+                },
+        } => {
+            Box::pin(reconcile::erasure_decide(
+                settings,
+                candidate,
+                &by,
+                ferrotask_store::privacy::Decision::Dismissed { reason: &reason },
+            ))
+            .await
+        }
         Command::Keys {
             command: KeysCommand::RotateLookup { to },
         } => rotate_lookup(settings, &to).await,

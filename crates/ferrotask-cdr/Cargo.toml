@@ -34,6 +34,8 @@ openehr-rm.workspace = true
 openehr-term.workspace = true
 reqwest = { workspace = true, features = ["rustls"] }
 rustls.workspace = true
+# The existence check's answer (docs/architecture.md section 8.5).
+serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 thiserror.workspace = true
 url.workspace = true
@@ -43,6 +45,9 @@ uuid = { workspace = true, features = ["v4"] }
 [dev-dependencies]
 ferrohealth-server = { workspace = true, features = ["test-peer"] }
 ferrotask-testkit = { path = "../../tools/ferrotask-testkit" }
+# The privacy role's client assertion key in the existence check's identity
+# test.
+rcgen.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 wiremock.workspace = true
 

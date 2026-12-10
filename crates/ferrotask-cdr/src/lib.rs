@@ -6,7 +6,9 @@
 //! (`docs/architecture.md` section 9.1).
 //!
 //! [`adapter`] is the port's production implementation, [`credentials`] the
-//! service identity's client credentials token (section 9.5), and [`error`]
+//! service identity's client credentials token (section 9.5), [`existence`]
+//! the reference CDR's EHR existence check the privacy role reconciles
+//! erasures with (section 8.5), and [`error`]
 //! the typed failure every call returns, which carries the upstream status,
 //! the refusal class and the request id and never the CDR's error body.
 //!
@@ -15,3 +17,4 @@
 pub mod adapter;
 pub mod credentials;
 pub mod error;
+pub mod existence;

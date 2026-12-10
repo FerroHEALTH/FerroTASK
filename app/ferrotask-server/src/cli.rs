@@ -8,7 +8,9 @@
 //! credential and seeds the runtime settings; `retention run`, which purges
 //! the history past its retention under the retention role's credential;
 //! `journal resolve-fork`, the signer's resolution of a journal fork;
-//! `erasure run`, the privacy role's erasure; `keys rotate-lookup`;
+//! `erasure run`, the privacy role's erasure, and `erasure reconcile`,
+//! `erasure confirm` and `erasure dismiss`, its reconciliation against the
+//! CDR's existence check; `keys rotate-lookup`;
 //! `anchor sign`, the signer role's scheduled job; `verify`, which checks
 //! the history chains, their anchors and the published heads;
 //! `keys journal-key` and `keys anchor-key`, which make a key; and
@@ -171,5 +173,35 @@ pub enum ErasureCommand {
         /// Drains the queued erasure requests.
         #[arg(long)]
         pending: bool,
+    },
+    /// Reconciles every subject key against the CDR's existence check, as the
+    /// privacy role (`store.privacy_url`) with the key-encryption key
+    /// (`keys.kek`) under its own CDR client (`credentials.privacy_cdr`), and
+    /// lists the undecided candidates.
+    Reconcile,
+    /// Confirms an erasure candidate, citing the CDR's reference, and queues
+    /// its erasure, under the privacy journal key (`keys.journal_file`).
+    Confirm {
+        /// The candidate's id.
+        candidate: i64,
+        /// The CDR's reference the confirmation cites, such as the audit
+        /// reference of the deletion.
+        #[arg(long)]
+        cdr_reference: String,
+        /// Who decides: the privacy officer's identifier.
+        #[arg(long)]
+        by: String,
+    },
+    /// Dismisses an erasure candidate with its reason, under the privacy
+    /// journal key (`keys.journal_file`); nothing is erased.
+    Dismiss {
+        /// The candidate's id.
+        candidate: i64,
+        /// Why the candidate is dismissed.
+        #[arg(long)]
+        reason: String,
+        /// Who decides: the privacy officer's identifier.
+        #[arg(long)]
+        by: String,
     },
 }

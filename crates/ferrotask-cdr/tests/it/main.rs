@@ -12,6 +12,8 @@ mod credentials;
 #[cfg(test)]
 mod errors;
 #[cfg(test)]
+mod existence;
+#[cfg(test)]
 mod location;
 #[cfg(test)]
 mod post_quantum;

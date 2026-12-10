@@ -55,6 +55,12 @@ serde_path_to_error.workspace = true
 sqlx.workspace = true
 url.workspace = true
 ferrotask-store = { path = "../../crates/ferrotask-store" }
+# `erasure reconcile`: the CDR's existence check under the privacy role's own
+# client credentials token, a private_key_jwt grant (docs/architecture.md
+# section 8.5), over the CDR's verified TLS.
+ferrotask-cdr = { path = "../../crates/ferrotask-cdr" }
+ferrohealth-smart = { workspace = true, features = ["fetch"] }
+rustls.workspace = true
 # The terminology port's adapter: CodeSystem/$subsumes, ValueSet/$validate-code,
 # ValueSet/$expand and ConceptMap/$translate.
 ferrobridge-term.workspace = true
@@ -68,13 +74,8 @@ hex.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
-# The deployment suite runs its steps against the ITS-REST adapter over a
-# stubbed CDR and the fixture CDR, and names the hashes it deploys.
-ferrotask-cdr = { path = "../../crates/ferrotask-cdr" }
 hex.workspace = true
 http.workspace = true
-# The key exchange tests name the groups the family's test peer offers.
-rustls.workspace = true
 jsonschema.workspace = true
 rand.workspace = true
 # The family's key exchange test peer and probe, and the listener's certificate.

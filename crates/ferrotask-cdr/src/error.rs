@@ -55,6 +55,9 @@ pub enum Operation {
     FetchTemplate,
     /// `POST /ehr/{ehr_id}/contribution`.
     Commit,
+    /// The reference CDR's existence check,
+    /// `GET {rest_root}/extensions/v1/admin/ehr-existence`.
+    EhrExistence,
 }
 
 impl fmt::Display for Operation {
@@ -66,6 +69,7 @@ impl fmt::Display for Operation {
             Self::ReadComposition => "the composition read",
             Self::FetchTemplate => "the template fetch",
             Self::Commit => "the contribution commit",
+            Self::EhrExistence => "the EHR existence check",
         })
     }
 }

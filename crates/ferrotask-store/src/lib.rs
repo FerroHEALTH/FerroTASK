@@ -43,6 +43,7 @@ pub mod instance;
 pub mod journal;
 pub mod merkle;
 pub mod privacy;
+pub mod reconcile;
 pub mod retention;
 pub mod scope;
 pub mod seal;
