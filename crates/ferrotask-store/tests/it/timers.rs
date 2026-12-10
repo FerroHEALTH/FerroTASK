@@ -648,6 +648,119 @@ async fn a_claim_and_a_leave_of_its_scope_serialise_on_the_timer() {
     assert_eq!(None, none);
 }
 
+async fn fire_all(pool: &PgPool) -> Vec<String> {
+    let mut fired = Vec::new();
+    while let Some(due) = timer::fire_due(
+        &pool.clone(),
+        "replica",
+        ClaimInstant::At(noon()),
+        async |_, due| Ok::<_, EffectFailed>(firing(due)),
+    )
+    .await
+    .unwrap()
+    {
+        fired.push(due.idempotency_key);
+    }
+    fired
+}
+
+// NOTE: docs/architecture.md section 25.1: "In safe mode ... no timer fires".
+#[tokio::test]
+async fn no_timer_fires_in_safe_mode() {
+    if !admitted("no_timer_fires_in_safe_mode") {
+        return;
+    }
+    let (_postgres, owner) = migrated().await;
+    let pool = owner.pool().clone();
+    let id = instance(&owner).await;
+    let (_, task_plan) = plan_scopes(&pool, id).await;
+    arm_committed(&pool, id, task_plan, noon(), "held").await;
+    run(
+        &owner,
+        "INSERT INTO safe_mode (state, journal_seq, journal_entry, window_store_seq, window_sink_seq) \
+         VALUES ('entered', 1, decode(repeat('a1', 32), 'hex'), 0, 0)",
+    )
+    .await
+    .unwrap();
+    assert!(fire_all(&pool).await.is_empty(), "held in safe mode");
+    run(
+        &owner,
+        "INSERT INTO safe_mode (state, journal_seq, journal_entry, lifted_by, lifted_at) \
+         VALUES ('lifted', 2, decode(repeat('a2', 32), 'hex'), 'approver', clock_timestamp())",
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        vec!["held".to_owned()],
+        fire_all(&pool).await,
+        "fires once lifted"
+    );
+}
+
+// NOTE: docs/architecture.md section 25.10: "the timers of its running instances are held".
+#[tokio::test]
+async fn no_timer_fires_under_a_halt() {
+    if !admitted("no_timer_fires_under_a_halt") {
+        return;
+    }
+    let (_postgres, owner) = migrated().await;
+    let pool = owner.pool().clone();
+    let halted = instance(&owner).await;
+    let other = instance(&owner).await;
+    let (_, halted_plan) = plan_scopes(&pool, halted).await;
+    let (_, other_plan) = plan_scopes(&pool, other).await;
+    arm_committed(&pool, halted, halted_plan, noon(), "halted").await;
+    arm_committed(&pool, other, other_plan, noon() - minutes(1), "other").await;
+    let halt = |scope: &str, hash: &str, halted: bool, entry: &str| {
+        format!(
+            "INSERT INTO halt (scope, artefact_hash, halted, set_by, reason, journal_entry) \
+             VALUES ('{scope}', {hash}, {halted}, 'approver', 'recall', decode(repeat('{entry}', 32), 'hex'))"
+        )
+    };
+    run(&owner, halt("global", "NULL", true, "b1"))
+        .await
+        .unwrap();
+    assert!(
+        fire_all(&pool).await.is_empty(),
+        "the global halt holds every timer"
+    );
+    run(&owner, halt("global", "NULL", false, "b2"))
+        .await
+        .unwrap();
+    run(
+        &owner,
+        halt(
+            "artefact",
+            &format!("sha256('{halted}'::bytea)"),
+            true,
+            "b3",
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        vec!["other".to_owned()],
+        fire_all(&pool).await,
+        "a halt holds only its artefact's timers"
+    );
+    run(
+        &owner,
+        halt(
+            "artefact",
+            &format!("sha256('{halted}'::bytea)"),
+            false,
+            "b4",
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        vec!["halted".to_owned()],
+        fire_all(&pool).await,
+        "fires once released"
+    );
+}
+
 /// A deterministic sequence of pseudo-random choices (a 64-bit LCG), so a
 /// failing sequence replays from its seed.
 struct Choices(u64);

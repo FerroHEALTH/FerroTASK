@@ -65,7 +65,7 @@ Every output, action and card of a module carries an *action class* from the clo
 *What may run without a person.* Exactly two acts, and nothing else:
 
 . committing a present value of an output of class `score` as the `OBSERVATION` or `EVALUATION` entry its target names;
-. applying a present value of an output of class `worklist_priority` to the subject's worklist items, which writes nothing to the EHR.
+. applying a present value of an output of class `worklist_priority` to the subject's worklist items, which writes nothing to the EHR: the value is a Task Planning priority code, set through Task Planning's `set_priority` on each open task execution of the subject.
 
 Every action, of either kind, and every card always reaches a person, who confirms or rejects it: a `draft_entry` is committed only by a clinician under their own identity, and a `plan_activation` only by a person's act.
 
@@ -83,7 +83,7 @@ If any check fails, the output reaches a person as a proposal instead. Every una
 *Load-time rules*, each a refusal (<<_conformance>>):
 
 * An output or action of class `order`, `order_cancel`, `discharge_transfer`, `dose_change` or `task_cancel`, or with `rm_class` `INSTRUCTION` or `ACTION`, is *never unattended*; a module that marks one unattended is refused, and no grant can name it.
-* An output of class `score` SHALL have `rm_class` `OBSERVATION` or `EVALUATION` and a target. An output of class `worklist_priority` SHALL have no `rm_class`, no target, and type `DV_COUNT` or `Integer`.
+* An output of class `score` SHALL have `rm_class` `OBSERVATION` or `EVALUATION` and a target. An output of class `worklist_priority` SHALL have no `rm_class`, no target, and type `DV_CODED_TEXT`, and its values SHALL be codes of the openEHR terminology group `task priority` that the Task Planning draft proposes (`routine`, `urgent`, `asap`, `stat`), so a worklist orders them by one rule. Ground: the Task Planning worklist orders tasks by that coded priority, and an integer would need a mapping no text gives.
 * A ceiling of `unattended_derived` requires at least one output of class `score` or `worklist_priority`.
 
 == Inputs, parameters and the signature
@@ -816,7 +816,7 @@ h|*Attributes*
 
 h|*1..1*
 |*kind*: `ARTEFACT_KIND`
-a|Archetype or operational template.
+a|Archetype, operational template or work plan definition.
 
 h|*1..1*
 |*id*: `String`

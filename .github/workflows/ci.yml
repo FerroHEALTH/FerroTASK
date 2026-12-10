@@ -124,7 +124,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          for guard in comment-style versions corpus-isolation errata bash-compat todo-issues changelog-guard changelog-released changelog-security changelog-structure writing-style conflict-markers test-timing generated-files one-form design-record ci-gates usage-report-off; do
+          for guard in comment-style versions corpus-isolation errata bash-compat todo-issues changelog-guard changelog-released changelog-security changelog-structure release-window writing-style conflict-markers test-timing generated-files one-form design-record ci-gates usage-report-off; do
             bash "scripts/checks/$guard.sh" --self-test
           done
       - name: self-tests / The changelog assembler checks fragments and cuts them into a release
@@ -224,6 +224,12 @@ jobs:
       - name: changelog / The next cut, previewed
         if: ${{ !cancelled() }}
         run: bash scripts/release/changelog.sh --check-preview
+      # The release window: while the newest changelog section is assembled
+      # and untagged, no fragment may sit under changelog.d/, so the commit to
+      # be tagged stays taggable (docs/release.md, #470).
+      - name: changelog / The release window
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/release-window.sh
 
       # ---- writing-style -----------------------------------------------
       # The mechanical half of .claude/rules/writing-style.md over the prose

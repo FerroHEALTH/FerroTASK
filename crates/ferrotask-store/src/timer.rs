@@ -24,6 +24,7 @@ use serde_json::value::RawValue;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use crate::halt::{self, HaltError};
 use crate::scope::{ScopeId, SubscriptionId, TimerId, is_left_scope_refusal};
 
 /// The local rule a clock-time timer came from (section 25.3).
@@ -118,6 +119,9 @@ pub enum TimerError {
     /// The timer is not claimed by this transaction, or has fired.
     #[error("the timer is not claimed or has fired")]
     NotClaimed,
+    /// The halts in force could not be read.
+    #[error("the halts in force could not be read")]
+    Halts(#[source] HaltError),
     /// A stored instant or local time is out of range.
     #[error("a stored instant is out of range")]
     Instant(#[source] jiff::Error),
@@ -193,32 +197,45 @@ pub async fn arm(tx: &mut PgConnection, timer: &NewTimer<'_>) -> Result<TimerId,
 /// Claims the earliest due timer that no other transaction holds, for
 /// `claimant`, in `tx`, or returns `None` when no timer is due.
 ///
-/// The caller writes the timer's effect and calls [`mark_fired`] before
+/// A timer is held, and not claimed, while the store is in safe mode
+/// (section 25.1) and while the global halt or a halt of its instance's
+/// artefact is set (section 25.10), as `halt::in_force` reads them in the
+/// claim's transaction. The caller writes the timer's effect and calls [`mark_fired`] before
 /// committing `tx`; the schema refuses a commit that leaves a claimed timer
 /// unfired. Ties in the due instant fall to the timer id.
 ///
 /// # Errors
 ///
-/// Returns [`TimerError::Store`] when a statement fails and
+/// Returns [`TimerError::Store`] when a statement fails,
+/// [`TimerError::Halts`] when the halts cannot be read, and
 /// [`TimerError::Instant`] for a stored instant out of range.
 pub async fn claim_due(
     tx: &mut PgConnection,
     claimant: &str,
     at: ClaimInstant,
 ) -> Result<Option<DueTimer>, TimerError> {
+    let halts = halt::in_force(&mut *tx).await.map_err(TimerError::Halts)?;
+    if halts.all() {
+        return Ok(None);
+    }
+    let halted: Vec<Vec<u8>> = halts.artefacts.iter().map(|hash| hash.to_vec()).collect();
     let row: Option<StoredTimer> = sqlx::query_as(
         "UPDATE timer SET claimed_by = $1, claimed_at = clock_timestamp() \
          WHERE timer_id = ( \
-           SELECT timer_id FROM timer \
-           WHERE fired_at IS NULL AND claimed_at IS NULL AND disarmed_at IS NULL \
-             AND due_at <= coalesce(timestamptz 'epoch' + $2 * interval '1 microsecond', clock_timestamp()) \
-           ORDER BY due_at, timer_id LIMIT 1 FOR UPDATE SKIP LOCKED) \
+           SELECT t.timer_id FROM timer t \
+           WHERE t.fired_at IS NULL AND t.claimed_at IS NULL AND t.disarmed_at IS NULL \
+             AND t.due_at <= coalesce(timestamptz 'epoch' + $2 * interval '1 microsecond', clock_timestamp()) \
+             AND NOT EXISTS ( \
+               SELECT 1 FROM plan_instance p \
+               WHERE p.instance_id = t.instance_id AND p.artefact_hash = ANY($3)) \
+           ORDER BY t.due_at, t.timer_id LIMIT 1 FOR UPDATE OF t SKIP LOCKED) \
          RETURNING timer_id, instance_id, scope_id, kind, \
            (extract(epoch FROM due_at) * 1000000)::bigint, zone, \
            to_char(local_time, 'YYYY-MM-DD\"T\"HH24:MI:SS.US'), recurrence, idempotency_key",
     )
     .bind(claimant)
     .bind(at.micros())
+    .bind(&halted)
     .fetch_optional(&mut *tx)
     .await
     .map_err(TimerError::Store)?;
