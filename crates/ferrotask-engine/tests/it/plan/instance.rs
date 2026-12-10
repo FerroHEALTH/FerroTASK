@@ -6,105 +6,17 @@
 
 use std::collections::BTreeSet;
 
-use ferrotask_engine::gdl2::program::ContentHash;
 use ferrotask_engine::plan::instance::{
     DeploymentTerms, PlanError, PlanInstance, TimerKind, TimerOwner,
 };
-use ferrotask_engine::plan::timeline::CustomaryTimes;
-use ferrotask_engine::plan::window::WindowLength;
 use ferrotask_tp::materialised::ItemPath;
-use jiff::{SignedDuration, Timestamp};
-use openehr_proc::v1_7::task_planning::definition::work_plan::WorkPlan;
-use serde_json::from_str;
+use jiff::SignedDuration;
 
-use super::{amsterdam, duration};
-
-fn text(value: &str) -> String {
-    format!(r#"{{"_type": "DV_TEXT", "value": "{value}"}}"#)
-}
-
-/// A performable task with the extra members `fields`.
-fn task(node: &str, fields: &str) -> String {
-    let separator = if fields.is_empty() { "" } else { ", " };
-    format!(
-        r#"{{"_type": "PERFORMABLE_TASK", "name": {}, "archetype_node_id": "{node}", "description": {},
-        "action": {{"_type": "DEFINED_ACTION", "name": {}, "archetype_node_id": "at0900"}}{separator}{fields}}}"#,
-        text("task"),
-        text("a task"),
-        text("act"),
-    )
-}
-
-/// A `wait_spec` member waiting on one `TIMELINE_MOMENT`.
-fn moment_wait(offset: &str, origin: Option<i32>) -> String {
-    let origin = origin.map_or(String::new(), |origin| {
-        format!(r#", "timeline_origin": {origin}"#)
-    });
-    format!(
-        r#""wait_spec": {{"_type": "TASK_WAIT", "events": [{{"_type": "TIMELINE_MOMENT", "name": {},
-        "archetype_node_id": "at0800", "timeline_offset": {}{origin}}}]}}"#,
-        text("moment"),
-        duration(offset),
-    )
-}
-
-/// A task group of `members` with the extra members `fields`.
-fn group(node: &str, members: &[String], fields: &str) -> String {
-    let separator = if fields.is_empty() { "" } else { ", " };
-    format!(
-        r#"{{"_type": "TASK_GROUP", "name": {}, "archetype_node_id": "{node}", "description": {},
-        "members": [{}]{separator}{fields}}}"#,
-        text("group"),
-        text("a group"),
-        members.join(", "),
-    )
-}
-
-/// A `repeat_spec` member: one or more iterations, `period` apart.
-fn unbounded_every(period: &str) -> String {
-    format!(
-        r#""repeat_spec": {{"_type": "TASK_REPEAT", "repeats": {{"_type": "Proper_interval", "lower": 1,
-        "lower_included": true, "upper_included": false, "lower_unbounded": false,
-        "upper_unbounded": true}}, "period": {}}}"#,
-        duration(period),
-    )
-}
-
-fn work_plan(definition: &str) -> WorkPlan {
-    from_str(&format!(
-        r#"{{"_type": "WORK_PLAN", "name": {}, "archetype_node_id": "openEHR-EHR-WORK_PLAN.test.v0",
-        "original_language": {{"_type": "CODE_PHRASE",
-            "terminology_id": {{"_type": "TERMINOLOGY_ID", "value": "ISO_639-1"}}, "code_string": "en"}},
-        "plans": [], "calendar": {{"_type": "PLAN_CALENDAR"}}, "timeline": {{"_type": "PLAN_TIMELINE"}},
-        "top_level_plans": [{{"_type": "TASK_PLAN", "name": {}, "archetype_node_id": "openEHR-EHR-TASK_PLAN.test.v0",
-            "description": {}, "definition": {definition}}}]}}"#,
-        text("plan"),
-        text("task plan"),
-        text("a task plan"),
-    ))
-    .unwrap()
-}
-
-fn terms() -> DeploymentTerms {
-    DeploymentTerms {
-        window: WindowLength::default(),
-        zone: amsterdam(),
-        customary: CustomaryTimes::default(),
-        global_timeout: SignedDuration::from_hours(24 * 30),
-    }
-}
-
-fn instant(at: &str) -> Timestamp {
-    at.parse().unwrap()
-}
-
-fn hash() -> ContentHash {
-    ContentHash::of(b"the canonical bytes of the work plan")
-}
-
-fn after(at: Timestamp, hours: i64) -> Timestamp {
-    at.checked_add(SignedDuration::from_hours(hours)).unwrap()
-}
+use super::amsterdam;
+use super::fixture::{
+    after, claimed, group, hash, instant, moment_wait, task, terms, text, unbounded_every,
+    work_plan,
+};
 
 #[test]
 fn an_instance_keeps_its_artefact_hash_for_its_life() {
@@ -113,7 +25,7 @@ fn an_instance_keeps_its_artefact_hash_for_its_life() {
     let mut instance =
         PlanInstance::materialise(hash(), work_plan(&definition), &terms(), start).unwrap();
     assert_eq!(&hash(), instance.artefact(), "after materialisation");
-    instance.activate(&terms(), start).unwrap();
+    instance.activate(&terms(), start, &claimed(start)).unwrap();
     assert_eq!(&hash(), instance.artefact(), "after activation");
     for day in 1..=10 {
         instance.advance(&terms(), after(start, 12 * day)).unwrap();
@@ -159,7 +71,7 @@ fn activation_places_every_moment_and_writes_only_the_timers_inside_the_window()
     let start = instant("2026-06-01T08:00:00Z");
     let mut instance =
         PlanInstance::materialise(hash(), work_plan(&definition), &terms(), start).unwrap();
-    let timers = instance.activate(&terms(), start).unwrap();
+    let timers = instance.activate(&terms(), start, &claimed(start)).unwrap();
     let mut due: Vec<_> = timers.iter().map(|t| (t.kind, t.due)).collect();
     due.sort();
     assert_eq!(
@@ -204,10 +116,10 @@ fn activation_twice_and_an_advance_before_activation_are_refused() {
         matches!(instance.advance(&terms(), start), Err(PlanError::NotActive)),
         "no window moves before activation"
     );
-    instance.activate(&terms(), start).unwrap();
+    instance.activate(&terms(), start, &claimed(start)).unwrap();
     assert!(
         matches!(
-            instance.activate(&terms(), start),
+            instance.activate(&terms(), start, &claimed(start)),
             Err(PlanError::AlreadyActive)
         ),
         "an active instance is not activated again"
@@ -233,7 +145,7 @@ fn a_moment_counted_from_its_iteration_is_placed_once_per_iteration() {
     let mut instance =
         PlanInstance::materialise(hash(), work_plan(&definition), &terms(), start).unwrap();
     let mut due: Vec<_> = instance
-        .activate(&terms(), start)
+        .activate(&terms(), start, &claimed(start))
         .unwrap()
         .into_iter()
         .filter(|t| t.kind == TimerKind::TimelineMoment)
@@ -276,7 +188,7 @@ fn window_advance_keeps_an_unbounded_repeating_plan_bounded() {
     let mut instance =
         PlanInstance::materialise(hash(), work_plan(&definition), &terms, start).unwrap();
     let mut keys = BTreeSet::new();
-    for timer in instance.activate(&terms, start).unwrap() {
+    for timer in instance.activate(&terms, start, &claimed(start)).unwrap() {
         assert!(keys.insert(timer.key), "each timer once");
     }
     let steps = 2 * 365 * 20;
@@ -351,7 +263,7 @@ fn a_calendar_event_is_read_in_the_deployment_zone() {
     let mut instance =
         PlanInstance::materialise(hash(), work_plan(&definition), &terms(), start).unwrap();
     let calendar: Vec<_> = instance
-        .activate(&terms(), start)
+        .activate(&terms(), start, &claimed(start))
         .unwrap()
         .into_iter()
         .filter(|t| t.kind == TimerKind::CalendarEvent)

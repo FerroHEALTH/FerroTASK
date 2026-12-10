@@ -24,7 +24,9 @@ use openehr_proc::v1_7::task_planning::definition::tp_event::TpEvent;
 use openehr_proc::v1_7::task_planning::definition::work_plan::WorkPlan;
 
 use crate::gdl2::program::ContentHash;
+use crate::plan::claim::{Claims, InactivityTime};
 use crate::plan::node::Node;
+use crate::plan::opening::opening;
 use crate::plan::repeat::{RepeatError, RepeatSchedule};
 use crate::plan::timeline::{CustomaryTimes, Origins, TimelineError, calendar_instant, resolve};
 use crate::plan::window::{RuntimeWindow, WindowError, WindowLength};
@@ -42,6 +44,9 @@ pub struct DeploymentTerms {
     /// The work plan global timeout, mandatory with no default (patched TP
     /// §6.9.5, FerroTASK #60).
     pub global_timeout: SignedDuration,
+    /// How long a principal performer's claim stays live with no renewal
+    /// (section 7.7).
+    pub inactivity: InactivityTime,
 }
 
 /// Where a timer belongs: the work plan, or the plan item whose scope arms
@@ -118,6 +123,13 @@ pub enum PlanError {
     /// The instance is not yet activated.
     #[error("the instance is not activated")]
     NotActive,
+    /// A task plan with a task in the first runtime window has no live claim
+    /// by its principal performer (TP §8.2.1).
+    #[error("task plans {task_plans:?} await their principal performer's claim (TP §8.2.1)")]
+    AwaitingClaims {
+        /// The indexes of the task plans awaiting a claim.
+        task_plans: Vec<u32>,
+    },
     /// The window would move backwards.
     #[error("a runtime window never moves back")]
     WindowBack,
@@ -208,18 +220,23 @@ impl PlanInstance {
     /// at `at`, repeat sections unroll to its end, and every timer the
     /// window reaches is returned with the global timeout.
     ///
+    /// Every task plan with a task in the first window needs a live claim by
+    /// its principal performer in `claims` first (TP §8.2.1).
+    ///
     /// The global timeout is returned whatever the window, since it bounds
     /// every wait of the instance from activation on (section 7.5).
     ///
     /// # Errors
     ///
-    /// Returns [`PlanError::AlreadyActive`] for an active instance, and a
-    /// [`PlanError`] when a section does not unroll or a moment does not
-    /// resolve.
+    /// Returns [`PlanError::AlreadyActive`] for an active instance,
+    /// [`PlanError::AwaitingClaims`] naming each task plan whose claim is
+    /// missing, and a [`PlanError`] when a section does not unroll or a
+    /// moment does not resolve.
     pub fn activate(
         &mut self,
         terms: &DeploymentTerms,
         at: Timestamp,
+        claims: &Claims,
     ) -> Result<Vec<Timer>, PlanError> {
         if self.activation.is_some() {
             return Err(PlanError::AlreadyActive);
@@ -231,6 +248,10 @@ impl PlanInstance {
             .checked_add(terms.global_timeout)
             .map_err(PlanError::OutOfRange)?;
         let window = RuntimeWindow::opening_at(at, terms.window)?;
+        let task_plans = self.unclaimed(terms, at, &window, claims, at)?;
+        if !task_plans.is_empty() {
+            return Err(PlanError::AwaitingClaims { task_plans });
+        }
         let mut timers = self.walk(terms, at, &window, Some(Fresh::Everything))?;
         timers.push(Timer {
             key: "global-timeout".to_owned(),
@@ -276,6 +297,75 @@ impl PlanInstance {
             window,
         });
         Ok(timers)
+    }
+
+    /// Returns the task plans whose tasks the window holds back at `now`:
+    /// those with a task in the current window and no live claim by their
+    /// principal performer, which the worklist shows as awaiting a claim.
+    ///
+    /// A claim that lapses, or that its performer releases, is a
+    /// de-allocation (TP §8.2.2), and its task plan is held back again
+    /// (`docs/architecture.md` section 7.7, FerroTASK's own design).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PlanError::NotActive`] before activation, and a
+    /// [`PlanError`] when a moment of a task plan's first wait does not
+    /// resolve.
+    pub fn held_back(
+        &self,
+        terms: &DeploymentTerms,
+        claims: &Claims,
+        now: Timestamp,
+    ) -> Result<Vec<u32>, PlanError> {
+        let Some(activation) = &self.activation else {
+            return Err(PlanError::NotActive);
+        };
+        self.unclaimed(
+            terms,
+            activation.activated_at,
+            &activation.window,
+            claims,
+            now,
+        )
+    }
+
+    /// Returns the task plans with a task in `window` and no live claim at
+    /// `now`, for an instance activated at `activated_at`.
+    fn unclaimed(
+        &self,
+        terms: &DeploymentTerms,
+        activated_at: Timestamp,
+        window: &RuntimeWindow,
+        claims: &Claims,
+        now: Timestamp,
+    ) -> Result<Vec<u32>, PlanError> {
+        let origins = Origins {
+            work_plan: activated_at,
+            task_plan: activated_at,
+            inner_repeat: None,
+            outer_repeat: None,
+        };
+        let mut unclaimed = Vec::new();
+        for (task_plan, index) in self
+            .plan
+            .definition()
+            .top_level_plans
+            .iter()
+            .flatten()
+            .zip(0u32..)
+        {
+            let opens = opening(
+                Node::Group(&task_plan.definition),
+                activated_at,
+                &origins,
+                terms,
+            )?;
+            if window.reaches(opens) && !claims.is_live(index, now, terms.inactivity) {
+                unclaimed.push(index);
+            }
+        }
+        Ok(unclaimed)
     }
 
     fn walk(

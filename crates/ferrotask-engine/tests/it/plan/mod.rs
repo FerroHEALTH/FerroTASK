@@ -4,6 +4,8 @@
 //! Materialisation and activation (TP §8.1): plan time to clock time and the
 //! unrolling of repeat sections.
 
+mod claim;
+mod fixture;
 mod instance;
 mod repeat;
 mod timeline;
