@@ -8,17 +8,19 @@
 //! environment into one [`config::Settings`], `ferrohealth-telemetry`
 //! installs the console, the export and the panic hook, and [`mod@serve`] serves
 //! the health routes until the process is asked to stop. `migrate` applies
-//! the store's migrations under the schema owner's credential, [`artefact`]
-//! checks an artefact file with no CDR, and [`cdr`] reads where the CDR is
-//! from the runtime settings. `main.rs` only hands in the arguments and
-//! returns the exit code. No specification governs the run path: our own
-//! design, the family's shape.
+//! the store's migrations under the schema owner's credential, `retention
+//! run` purges the history under the retention role's, [`artefact`] checks
+//! an artefact file with no CDR, and [`cdr`] reads where the CDR is from the
+//! runtime settings. `main.rs` only hands in the arguments and returns the
+//! exit code. No specification governs the run path: our own design, the
+//! family's shape.
 
 pub mod artefact;
 pub mod cdr;
 pub mod cli;
 pub mod config;
 pub mod indicator;
+pub mod retention;
 pub mod serve;
 pub mod settings;
 pub mod terminology;
@@ -39,7 +41,9 @@ use ferrohealth_telemetry::section::TelemetrySection;
 use ferrohealth_telemetry::telemetry::Service;
 
 use crate::artefact::{CheckTerminology, Report, Templates};
-use crate::cli::{AnchorCommand, ArtefactCommand, CheckArgs, Cli, Command, KeysCommand};
+use crate::cli::{
+    AnchorCommand, ArtefactCommand, CheckArgs, Cli, Command, KeysCommand, RetentionCommand,
+};
 use crate::config::error::Error;
 use crate::config::{Config, Settings};
 
@@ -102,6 +106,7 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
         Command::Migrate
         | Command::Anchor { .. }
         | Command::Verify
+        | Command::Retention { .. }
         | Command::Keys { .. }
         | Command::Artefact { .. } => Failure::refused_configuration(error),
     })?;
@@ -117,6 +122,9 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
         } => anchor_sign(settings).await,
         Command::Verify => verify(settings).await,
         Command::Keys { .. } => Ok(ExitCode::SUCCESS),
+        Command::Retention {
+            command: RetentionCommand::Run,
+        } => retention_run(settings).await,
         Command::Artefact {
             command: ArtefactCommand::Check(args),
         } => artefact_check(&loaded, args).await,
@@ -350,7 +358,7 @@ fn required<T>(value: Option<T>, key: &str) -> Result<T, Failure> {
     })
 }
 
-/// Runs `anchor sign` as the role `store.url` connects as: anchors, one
+/// Runs `anchor sign` as the signer role (`store.signer_url`): anchors, one
 /// head checkpoint and the publication of every unpublished checkpoint.
 #[expect(
     clippy::print_stdout,
@@ -359,7 +367,8 @@ fn required<T>(value: Option<T>, key: &str) -> Result<T, Failure> {
 async fn anchor_sign(settings: Settings) -> Result<ExitCode, Failure> {
     let key = required(settings.keys.anchor, "keys.anchor_file")?;
     let sink = required(settings.journal.sink, "journal.sink")?;
-    let store = ferrotask_store::store::Store::connect(&settings.store.application, 1)
+    let options = required(settings.store.signer, "store.signer_url")?;
+    let store = ferrotask_store::store::Store::connect(&options, 1)
         .await
         .map_err(|error| Failure::from(error).with_context("the store does not answer"))?;
     let run = ferrotask_store::anchor::run(store.pool(), key.as_ref(), &sink).await;
@@ -388,7 +397,8 @@ async fn verify(settings: Settings) -> Result<ExitCode, Failure> {
             key: "keys.anchor_certificate_files".to_owned(),
         }));
     }
-    let store = ferrotask_store::store::Store::connect(&settings.store.application, 1)
+    let options = required(settings.store.signer, "store.signer_url")?;
+    let store = ferrotask_store::store::Store::connect(&options, 1)
         .await
         .map_err(|error| Failure::from(error).with_context("the store does not answer"))?;
     let report =
@@ -409,4 +419,30 @@ async fn verify(settings: Settings) -> Result<ExitCode, Failure> {
     } else {
         ExitCode::FAILURE
     })
+}
+/// Runs `retention run`: the history rows past the periods of the
+/// `retention` runtime setting purged under the retention role's
+/// credential, as the store's row-level policy admits them.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job reports its one answer on standard output"
+)]
+async fn retention_run(settings: Settings) -> Result<ExitCode, Failure> {
+    let options = settings.store.retention.ok_or_else(|| {
+        Failure::refused_configuration(Error::Missing {
+            key: String::from("store.retention_url"),
+        })
+    })?;
+    let store = ferrotask_store::store::Store::connect(&options, 1)
+        .await
+        .map_err(|error| Failure::from(error).with_context("the store does not answer"))?;
+    let report = retention::run(&store).await;
+    store.close().await;
+    let report =
+        report.map_err(|error| Failure::from(error).with_context("the retention run failed"))?;
+    println!(
+        "ferrotask: {} history rows past retention are deleted",
+        report.deleted
+    );
+    Ok(ExitCode::SUCCESS)
 }

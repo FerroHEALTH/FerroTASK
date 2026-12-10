@@ -17,12 +17,13 @@
 //! [`artefact`] admits a new use of an artefact by its approval state,
 //! retires it and finds the A2b grant that may act on it, and [`instance`]
 //! materialises a plan instance and moves a patient to a new artefact
-//! version. [`journal`] writes a control-plane change's signed outbox entry in the
-//! change's own transaction, [`settings`] keeps the runtime settings rows,
-//! [`sink`] is the append-only published-head sink outside the database,
-//! [`anchor`] is the signer role's anchors and head checkpoints over the
-//! [`merkle`] tree hash, and [`verify`] checks the chains, the anchors and
-//! the published heads against each other.
+//! version. [`retention`] purges the history rows past the periods of the
+//! `retention` runtime setting. [`journal`] writes a control-plane change's
+//! signed outbox entry in the change's own transaction, [`settings`] keeps
+//! the runtime settings rows, [`sink`] is the append-only published-head
+//! sink outside the database, [`anchor`] is the signer role's anchors and
+//! head checkpoints over the [`merkle`] tree hash, and [`verify`] checks the
+//! chains, the anchors and the published heads against each other.
 //!
 //! No specification governs the store: our own design.
 
@@ -33,6 +34,7 @@ pub mod history;
 pub mod instance;
 pub mod journal;
 pub mod merkle;
+pub mod retention;
 pub mod settings;
 pub mod sink;
 pub mod store;

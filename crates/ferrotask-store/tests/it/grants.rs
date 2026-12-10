@@ -88,6 +88,7 @@ const SIGNER: &[(&str, &[&str])] = &[
     ("restore_epoch", &["INSERT", "SELECT"]),
     ("safe_mode", &["INSERT", "SELECT"]),
     ("schema public", &["USAGE"]),
+    ("setting", &["SELECT"]),
 ];
 
 /// The retention role's privileges (section 8.5).

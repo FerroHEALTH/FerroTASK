@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The `[store]` section: the application role's connection, the schema
-//! owner's connection `migrate` alone uses, and the pool size.
+//! owner's connection `migrate` alone uses, the retention role's connection
+//! `retention run` alone uses, and the pool size.
 //!
 //! `serve` connects as the application role and never as the schema owner
 //! (`docs/architecture.md` section 8.5); only `migrate` reads the owner's
@@ -37,6 +38,21 @@ pub struct StoreSection {
     /// The file holding the schema owner's connection URL.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub owner_url_file: Option<PathBuf>,
+    /// The retention role's connection URL, which only `retention run`
+    /// uses; refused under production, where `retention_url_file` names it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retention_url: Option<SecretUrl>,
+    /// The file holding the retention role's connection URL.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retention_url_file: Option<PathBuf>,
+    /// The signer role's connection URL, which only `anchor sign` and
+    /// `verify` use;
+    /// refused under production, where `signer_url_file` names it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signer_url: Option<SecretUrl>,
+    /// The file holding the signer role's connection URL.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signer_url_file: Option<PathBuf>,
     /// The most sessions the application role's pool holds.
     pub pool_size: u32,
 }
@@ -48,6 +64,10 @@ impl Default for StoreSection {
             url_file: None,
             owner_url: None,
             owner_url_file: None,
+            retention_url: None,
+            retention_url_file: None,
+            signer_url: None,
+            signer_url_file: None,
             pool_size: 10,
         }
     }
@@ -61,12 +81,16 @@ pub struct StoreSettings {
     pub application: StoreOptions,
     /// The schema owner's connection, when it is configured.
     pub owner: Option<StoreOptions>,
+    /// The retention role's connection, when it is configured.
+    pub retention: Option<StoreOptions>,
+    /// The signer role's connection, when it is configured.
+    pub signer: Option<StoreOptions>,
     /// The most sessions the application role's pool holds.
     pub pool_size: u32,
 }
 
 impl StoreSection {
-    /// Resolves the section under `profile`, reading both secret files.
+    /// Resolves the section under `profile`, reading every secret file.
     ///
     /// # Errors
     ///
@@ -91,6 +115,18 @@ impl StoreSection {
             self.owner_url_file.as_deref(),
             profile,
         )?;
+        let retention = options(
+            "store.retention_url",
+            self.retention_url.clone(),
+            self.retention_url_file.as_deref(),
+            profile,
+        )?;
+        let signer = options(
+            "store.signer_url",
+            self.signer_url.clone(),
+            self.signer_url_file.as_deref(),
+            profile,
+        )?;
         if self.pool_size == 0 {
             return Err(Error::Value {
                 key: String::from("store.pool_size"),
@@ -100,6 +136,8 @@ impl StoreSection {
         Ok(StoreSettings {
             application,
             owner,
+            retention,
+            signer,
             pool_size: self.pool_size,
         })
     }

@@ -89,7 +89,6 @@ async fn append(store: &Store, instance: Uuid, count: usize) {
                 event_kind: "transition".to_owned(),
                 artefact_kind: ArtefactKind::Tp,
                 data_category: "default".to_owned(),
-                retain_until_micros: 4_000_000_000_000_000,
                 body: Body::Clear(format!("{{\"n\":{index}}}").into_bytes()),
             },
         )
@@ -288,5 +287,127 @@ async fn a_checkpoint_is_changed_by_no_one_and_marked_published_once() {
         .await
         .is_err(),
         "the application role sets no mark"
+    );
+}
+
+const DAY_MICROS: i64 = 86_400_000_000;
+
+/// Writes one valid chain of `instance` as the owner, a row per age in
+/// days, each recorded that long ago.
+async fn aged_chain(owner: &Store, instance: Uuid, ages: &[i64]) {
+    let now: i64 = sqlx::query_scalar(
+        "SELECT (extract(epoch FROM date_trunc('microseconds', clock_timestamp())) * 1000000)::bigint",
+    )
+    .fetch_one(owner.pool())
+    .await
+    .unwrap();
+    let mut prev: Option<[u8; 32]> = None;
+    for (seq, age) in ages.iter().enumerate() {
+        let seq = i64::try_from(seq).unwrap();
+        let recorded = now - age * DAY_MICROS;
+        let hash = ferrotask_store::chain::hash(&ferrotask_store::chain::Link {
+            hash_algorithm: "sha-256",
+            instance_id: *instance.as_bytes(),
+            seq,
+            prev_hash: prev,
+            event_kind: "transition",
+            recorded_at_micros: recorded,
+            artefact_kind: "tp",
+            data_category: "default",
+            key_id: None,
+            seal_algorithm: None,
+            body: b"{}",
+        })
+        .unwrap();
+        let prev_sql = prev.map_or_else(|| "NULL".to_owned(), |prev| crate::support::bytea(&prev));
+        run(
+            owner,
+            format!(
+                "INSERT INTO history (instance_id, seq, event_kind, recorded_at, artefact_kind, \
+                 data_category, body, prev_hash, chain_hash, hash_algorithm) \
+                 VALUES ('{instance}', {seq}, 'transition', \
+                 'epoch'::timestamptz + {recorded} * interval '1 microsecond', 'tp', 'default', \
+                 '\\x7b7d', {prev_sql}, {}, 'sha-256')",
+                crate::support::bytea(&hash)
+            ),
+        )
+        .await
+        .unwrap();
+        prev = Some(hash);
+    }
+}
+
+#[tokio::test]
+async fn the_signer_anchors_the_expired_segment_and_the_purged_chain_verifies() {
+    if !admitted("the_signer_anchors_the_expired_segment_and_the_purged_chain_verifies") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let signer = login_as(&postgres, &owner, "ferrotask_signer").await;
+    let retention = login_as(&postgres, &owner, "ferrotask_retention").await;
+    crate::support::approve_retention(
+        &owner,
+        r#"{"default_days":365,"floor_days":365,"floor_assessment":"DPIA-2026-14"}"#,
+    )
+    .await;
+    aged_chain(&owner, FIRST, &[400, 400, 400, 10]).await;
+    aged_chain(&owner, SECOND, &[10, 400]).await;
+    let directory = tempfile::tempdir().unwrap();
+    let sink = sink(directory.path()).await;
+    let key = TestKey::new();
+    let verifier = Certificates(vec![key.certificate()]);
+
+    let run = anchor::run(signer.pool(), &key, &sink).await.unwrap();
+    assert_eq!(
+        1,
+        run.anchors.len(),
+        "one segment: the first chain's three oldest rows"
+    );
+    assert_eq!(1, run.published.len(), "its checkpoint is published");
+    let range: (i64, i64) =
+        sqlx::query_as("SELECT first_seq, last_seq FROM history_anchor WHERE instance_id = $1")
+            .bind(FIRST)
+            .fetch_one(owner.pool())
+            .await
+            .unwrap();
+    assert_eq!(
+        (0, 2),
+        range,
+        "the oldest run past retention, not the newer row"
+    );
+    assert!(
+        anchor::anchors(signer.pool(), &key)
+            .await
+            .unwrap()
+            .is_empty(),
+        "a covered segment is anchored once"
+    );
+
+    assert_eq!(
+        3,
+        ferrotask_store::retention::purge(retention.pool())
+            .await
+            .unwrap(),
+        "the retention role deletes exactly the anchored segment"
+    );
+    let report = verify::verify(signer.pool(), &sink, &verifier)
+        .await
+        .unwrap();
+    assert!(report.verified(), "{:?}", report.findings);
+    assert_eq!(1, report.anchors);
+
+    // Under another key's certificate the anchor does not verify, and the
+    // remaining chain has no anchor to start from.
+    let stranger = Certificates(vec![TestKey::new().certificate()]);
+    let findings = verify::verify(signer.pool(), &sink, &stranger)
+        .await
+        .unwrap()
+        .findings;
+    assert!(
+        findings.contains(&Finding::UnanchoredGap {
+            instance_id: FIRST,
+            oldest_seq: 3
+        }),
+        "{findings:?}"
     );
 }

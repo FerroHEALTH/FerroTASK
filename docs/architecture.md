@@ -2823,7 +2823,14 @@ information. The access records of section 11.5 keep `ehds-logging`'s own
 retention, which applies the Art 9(2) floor. A deployment that files
 decision records with the medical record sets the period its own law asks
 for, for example the Dutch WGBO period (Burgerlijk Wetboek Art 7:454(3)).
-Deletion past the period is the retention role's job (8.5). The
+A history row's period is the longest of every `retention` entry whose
+set table group (`history` or `decision_record`), artefact kind and data
+category all match the row, or the default period when none matches. The
+store's `history_expired` reads the approved setting each time the purge
+or the signer's anchor check runs, so a changed period applies to the next
+run with no restart, and value snapshots, which live in the decision
+records, follow the same periods. Deletion past the period is the retention
+role's job (8.5). The
 out-of-store sink keeps its entries and published heads for the default
 history period too, in segments that expire whole (8.5).
 
@@ -6576,7 +6583,7 @@ names every change.
 | `profile` | bootstrap | decides how the process reads its own secrets (`production` refuses an inline secret) before anything else runs |
 | `[server]`, `[server.tls]` | bootstrap | the listen address, TLS, request limits and drain of `ferrohealth-server`, bound before the store is reached |
 | `[telemetry]` | bootstrap | the console filter and the OTLP export, needed to report a start that fails |
-| `[store]` | bootstrap | the application and owner store URLs with their `_file` secrets, and the pool size: how the process reaches the settings at all |
+| `[store]` | bootstrap | the application, owner and retention store URLs with their `_file` secrets, and the pool size: how the process reaches the settings at all |
 | `[journal] sink` | bootstrap | the location of the published-head sink (8.5); a restore checks the store against it, so it cannot live in the store it checks |
 | `[keys]` | bootstrap | every key source: the digest keys and the current digest key (8.4, 25.9), the lookup keys, the key-encryption key, the process role's journal key, the anchor signing key and the user-assertion key (8.5, 11.3), each of the algorithm section 26 requires; keys never enter the store |
 | `[credentials]` | bootstrap | the service identity's client key and mTLS certificate for the CDR (9.5), the privacy role's own CDR client credentials (8.5), and the client credentials of the terminology server and of each external system, as `_file` secrets |

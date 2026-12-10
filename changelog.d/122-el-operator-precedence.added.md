@@ -1,1 +1,0 @@
-- TP conditions read EL operators with the precedence of the grammar `openehr-lang` parses (openEHR-antlr4 `767ce213`), which the patched EL §5.2.2 states: `or` and `xor` on one left-associative level, equality below comparison, and one `not` over a terminal above every binary operator, so `a xor b or c` is `(a xor b) or c` and `not a = b` is `(not a) = b`.

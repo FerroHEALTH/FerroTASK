@@ -5,11 +5,13 @@
 //!
 //! It carries the family's `serve`, `config check` and `healthcheck`;
 //! `migrate`, which applies the store's migrations under the schema owner's
-//! credential and seeds the runtime settings; `anchor sign`, the signer
-//! role's scheduled job; `verify`, which checks the history chains, their
-//! anchors and the published heads; `keys journal-key` and
-//! `keys anchor-key`, which make a key; and `artefact check`, which reads,
-//! validates and compiles an artefact file with no CDR.
+//! credential and seeds the runtime settings; `retention run`, which purges
+//! the history past its retention under the retention role's credential;
+//! `anchor sign`, the signer role's scheduled job; `verify`, which checks
+//! the history chains, their anchors and the published heads;
+//! `keys journal-key` and `keys anchor-key`, which make a key; and
+//! `artefact check`, which reads, validates and compiles an artefact file
+//! with no CDR.
 
 use std::path::PathBuf;
 
@@ -50,6 +52,12 @@ pub enum Command {
     /// (`keys.anchor_file`, `keys.anchor_certificate_files`); exits 1 when
     /// anything does not verify.
     Verify,
+    /// The retention role's job.
+    Retention {
+        /// The job to run.
+        #[command(subcommand)]
+        command: RetentionCommand,
+    },
     /// Key material the bootstrap file names.
     Keys {
         /// The key to make.
@@ -88,6 +96,15 @@ pub struct CheckArgs {
     pub templates: Vec<PathBuf>,
     /// The artefact file.
     pub artefact: PathBuf,
+}
+
+/// The jobs of `ferrotask retention`.
+#[derive(Debug, Subcommand)]
+pub enum RetentionCommand {
+    /// Deletes the history rows past the periods of the `retention` runtime
+    /// setting that a signed anchor covers, oldest segment first, under the
+    /// retention role's credential (`store.retention_url_file`).
+    Run,
 }
 
 /// The keys `ferrotask keys` makes.

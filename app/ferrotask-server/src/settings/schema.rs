@@ -10,6 +10,8 @@
 //! design.
 
 use ferrotask_engine::system_call::Operation;
+use ferrotask_store::history::ArtefactKind;
+use ferrotask_store::retention::TableGroup;
 use serde::{Deserialize, Serialize};
 
 /// `terminology`: the terminology server and the versioned id-to-URI
@@ -70,12 +72,16 @@ pub struct Automation {
 
 /// `retention`: the periods, the floor and the backup horizon (sections
 /// 8.1, 8.5 and 25.1).
+///
+/// A history row's period is the longest of every `periods` entry whose set
+/// fields all match it, or `default_days` when none matches; the store's
+/// `history_expired` reads this value at each purge.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Retention {
-    /// The period of every record no `periods` entry names, in days.
+    /// The period of every record no `periods` entry matches, in days.
     pub default_days: u32,
-    /// The periods per table group, artefact kind or data category.
+    /// The periods per table group, artefact kind and data category.
     pub periods: Vec<RetentionPeriod>,
     /// The floor no period goes under, in days.
     pub floor_days: u32,
@@ -83,7 +89,7 @@ pub struct Retention {
     /// the default.
     pub floor_assessment: Option<String>,
     /// How long the operator keeps backups, in days, which decides when a
-    /// retired key may be destroyed.
+    /// retired key may be destroyed; no period goes under it.
     pub backup_horizon_days: u32,
 }
 
@@ -102,12 +108,20 @@ impl Default for Retention {
     }
 }
 
-/// One retention period.
+/// One retention period: the rows it covers, by every field it sets, and
+/// its length. At least one field is set.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RetentionPeriod {
-    /// The table group, artefact kind or data category it covers.
-    pub scope: String,
+    /// The table group it covers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table_group: Option<TableGroup>,
+    /// The artefact kind it covers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artefact_kind: Option<ArtefactKind>,
+    /// The data category it covers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_category: Option<String>,
     /// The period, in days.
     pub days: u32,
 }
