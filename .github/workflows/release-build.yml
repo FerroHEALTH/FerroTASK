@@ -71,9 +71,7 @@ jobs:
       # runner of its own architecture: no cross toolchain, no emulation.
       - name: Install the musl toolchain
         if: ${{ contains(inputs.target, 'musl') }}
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends musl-tools
+        run: bash scripts/lib/apt-install.sh musl-tools
 
       # cargo-auditable embeds the dependency list in the binary's `.dep-v0`
       # section, so the shipped file describes itself to syft, trivy and
