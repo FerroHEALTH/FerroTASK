@@ -50,6 +50,7 @@ zeroize.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+openehr-its.workspace = true
 openehr-rm.workspace = true
 openehr-base.workspace = true
 pgp.workspace = true

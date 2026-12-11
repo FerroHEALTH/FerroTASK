@@ -24,7 +24,7 @@ GRANT SELECT, INSERT, UPDATE (last_seq, ends_execution) ON history_segment
   TO ferrotask_application, ferrotask_privacy;
 GRANT SELECT, INSERT, UPDATE, DELETE ON timer, subscription, worklist_item
   TO ferrotask_application;
-GRANT SELECT, INSERT, UPDATE (disarmed_at) ON watch TO ferrotask_application;
+GRANT SELECT, INSERT, UPDATE (disarmed_at, stale_at) ON watch TO ferrotask_application;
 GRANT SELECT, INSERT, DELETE ON watch_reread TO ferrotask_application;
 GRANT INSERT ON erasure_request TO ferrotask_application;
 GRANT SELECT, INSERT, DELETE ON erase_event_pending TO ferrotask_application;
