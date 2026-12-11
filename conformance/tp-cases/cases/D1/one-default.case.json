@@ -1,0 +1,67 @@
+{
+  "rule": "D1",
+  "title": "Two default branches",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/plans/0/body/members/1/branches/0",
+            "value": {
+              "_type": "CHOICE_BRANCH",
+              "id": "fallback",
+              "is_default": true,
+              "body": {
+                "_type": "PERFORMABLE_TASK",
+                "id": "review",
+                "archetype_node_id": "id60",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "review"
+                },
+                "required": true
+              }
+            }
+          },
+          {
+            "op": "add",
+            "path": "/plans/0/body/members/1/branches/-",
+            "value": {
+              "_type": "CHOICE_BRANCH",
+              "id": "otherwise",
+              "is_default": true,
+              "body": {
+                "_type": "PERFORMABLE_TASK",
+                "id": "observe",
+                "archetype_node_id": "id61",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "observe"
+                },
+                "required": true
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/plans/0/body/members/1/branches",
+            "invariant": "Inv_one_default"
+          }
+        ]
+      }
+    }
+  ]
+}

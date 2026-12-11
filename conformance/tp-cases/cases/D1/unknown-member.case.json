@@ -1,0 +1,28 @@
+{
+  "rule": "D1",
+  "title": "A member the class model does not define is refused with its pointer",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/plans/0/body/members/0/deadline",
+            "value": "PT1H"
+          }
+        ]
+      },
+      "expect": {
+        "unread": "/plans/0/body/members/0/deadline"
+      }
+    }
+  ]
+}

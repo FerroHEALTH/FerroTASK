@@ -118,7 +118,12 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   through the ports of `source` (the loaded definitions, the loaded CDS
   modules and the engine's expression check, `ProcExpressions`); `library`
   is the loaded set, each version immutable and keyed by its SHA-256
-  content hash, with the lifecycle moves of D8. The decision call checks
+  content hash, with the lifecycle moves of D8. Its `conformance` test runs
+  FerroTASK's PROC 2.0.0 cases under `conformance/tp-cases/cases/` (one or
+  more per rule of the draft's Conformance chapter, our own JSON format over
+  the worked example) and holds them to `conformance/tp-cases/pass-list.txt`,
+  where a rule whose engine part has not landed is a `pending` line naming
+  its issue; `FERROTASK_PASS_LIST=write` rewrites the list. The decision call checks
   of D6 join with #507 and the template check of D7 with #375.
 - `crates/ferrotask-cdr`: the CDR port's ITS-REST 1.1.0 adapter over the
   generated `openehr-its` `rest-client`, never published. `adapter` reads

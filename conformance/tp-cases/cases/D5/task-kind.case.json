@@ -1,0 +1,60 @@
+{
+  "rule": "D5",
+  "title": "A task of another class than its definition",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "load",
+      "definition": {
+        "document": {
+          "_type": "TASK_DEFINITION",
+          "definition_id": {
+            "_type": "DEFINITION_ID",
+            "value": "org.example.hospital::openEHR-PROC-TASK_DEFINITION.take_bloods.v1.0.0"
+          },
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "Take bloods"
+          },
+          "archetype_node_id": "id1",
+          "original_language": {
+            "_type": "Terminology_code",
+            "terminology_id": "ISO_639-1",
+            "code_string": "en"
+          },
+          "task_kind": "SYSTEM_REQUEST_TASK"
+        }
+      },
+      "expect": "accepted"
+    },
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/plans/0/body/members/1/branches/0/body/members/0/definition_ref",
+            "value": {
+              "_type": "DEFINITION_ID",
+              "value": "org.example.hospital::openEHR-PROC-TASK_DEFINITION.take_bloods.v1.0.0"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D5",
+            "path": "/plans/0/body/members/1/branches/0/body/members/0/definition_ref"
+          }
+        ]
+      }
+    }
+  ]
+}

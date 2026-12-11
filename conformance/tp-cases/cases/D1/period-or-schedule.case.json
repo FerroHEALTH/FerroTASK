@@ -1,0 +1,51 @@
+{
+  "rule": "D1",
+  "title": "A repeat with a period and a schedule",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/plans/0/body/members/1/branches/0/body/members/0/repeat",
+            "value": {
+              "_type": "REPEAT_SPEC",
+              "parallel": false,
+              "instance_is_focus": false,
+              "period": {
+                "_type": "Iso8601_duration",
+                "value": "PT1H"
+              },
+              "schedule": {
+                "_type": "DV_PERIODIC_TIME_SPECIFICATION",
+                "value": {
+                  "_type": "DV_PARSABLE",
+                  "value": "[200000101;200000101]/(1h)",
+                  "formalism": "HL7:PIVL"
+                }
+              },
+              "max_count": 3
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/plans/0/body/members/1/branches/0/body/members/0/repeat",
+            "invariant": "Inv_period_or_schedule"
+          }
+        ]
+      }
+    }
+  ]
+}

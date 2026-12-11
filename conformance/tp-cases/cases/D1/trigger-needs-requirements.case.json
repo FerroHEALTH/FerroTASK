@@ -1,0 +1,61 @@
+{
+  "rule": "D1",
+  "title": "A state trigger over an external variable not read on change",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/context/-",
+            "value": {
+              "_type": "EXTERNAL_VARIABLE",
+              "name": "lactate",
+              "type": "Boolean",
+              "patient_derived": true,
+              "populating_call": {
+                "_type": "QUERY_CALL",
+                "query_name": "org.example::latest_lactate",
+                "query_version": "1.0.0"
+              },
+              "output": "lactate",
+              "refresh": "on_activation"
+            }
+          },
+          {
+            "op": "add",
+            "path": "/plans/0/body/members/1/branches/0/body/members/1/start/events",
+            "value": [
+              {
+                "_type": "STATE_TRIGGER",
+                "condition": {
+                  "_type": "BOOLEAN_CONTEXT_EXPRESSION",
+                  "expression": "lactate",
+                  "type": "Boolean"
+                },
+                "edge": "becomes_true"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/context/2",
+            "invariant": "Inv_trigger_needs_requirements"
+          }
+        ]
+      }
+    }
+  ]
+}

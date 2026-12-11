@@ -1,0 +1,33 @@
+{
+  "rule": "D1",
+  "title": "An enumeration value outside its set is refused",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "replace",
+            "path": "/subject_kind",
+            "value": "everyone"
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/subject_kind"
+          }
+        ]
+      }
+    }
+  ]
+}

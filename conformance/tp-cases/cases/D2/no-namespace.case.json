@@ -1,0 +1,33 @@
+{
+  "rule": "D2",
+  "title": "An identifier without a namespace",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "replace",
+            "path": "/definition_id/value",
+            "value": "openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0"
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D2",
+            "path": "/definition_id/value"
+          }
+        ]
+      }
+    }
+  ]
+}
