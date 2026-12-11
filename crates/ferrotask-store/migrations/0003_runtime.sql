@@ -222,14 +222,15 @@ CREATE INDEX context_value_by_named_uid ON context_value (names_uid) WHERE names
 -- execution in no terminal status names it. An engine keeps a result at
 -- least as long as a task plan that holds its uid runs (CDS 3.0.0 draft,
 -- "The evaluation service"). It runs as its owner, the schema owner, with
--- its search path pinned, so the signer and the retention role test it
+-- its search path pinned, the temporary schema last and every table named
+-- with its schema, so the signer and the retention role test it
 -- without reading context values; it answers that boolean and nothing
 -- else.
 CREATE FUNCTION result_held(uid uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
 RETURN EXISTS (
-  SELECT 1 FROM context_value v
-  JOIN work_plan_execution e ON e.execution_id = v.execution_id
+  SELECT 1 FROM public.context_value v
+  JOIN public.work_plan_execution e ON e.execution_id = v.execution_id
   WHERE v.names_uid = result_held.uid
     AND e.status IN ('planned', 'active', 'suspended')
 );

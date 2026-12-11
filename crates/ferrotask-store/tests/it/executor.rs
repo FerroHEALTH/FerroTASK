@@ -17,14 +17,17 @@ use ferrotask_engine::group::discretionary::{AdditionRefusal, Performs, Requeste
 use ferrotask_engine::lifecycle::Commits;
 use ferrotask_engine::phase::{ActivateError, Create, CreateError, HandOffs, Supplied};
 use ferrotask_store::decision::{self, DecisionError, NewRecord};
+use ferrotask_store::erasure::{self, Erasure};
 use ferrotask_store::execution::{self, Change, Write};
 use ferrotask_store::executor::{self, Addition, ExecutorError, Replacing, Updating};
 use ferrotask_store::halt::{self, Scope};
 use ferrotask_store::history::{self, ArtefactKind};
+use ferrotask_store::privacy::Journal;
 use ferrotask_store::retention::purge;
 use ferrotask_store::scope::{self, NewScope, ScopeKind};
-use ferrotask_store::seal::SubjectKey;
+use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
 use ferrotask_store::store::Store;
+use ferrotask_store::subject;
 use ferrotask_store::timer::{self, NewTimer};
 use ferrotask_store::transition::Recording;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -1202,4 +1205,83 @@ async fn a_result_a_running_execution_holds_is_kept_past_its_period_until_the_ex
         decision::read(store.pool(), &key, RESULT).await,
         Err(DecisionError::Unknown)
     ));
+}
+
+#[tokio::test]
+async fn an_erasure_shreds_a_held_result_and_ends_the_execution_that_holds_it() {
+    if !admitted("an_erasure_shreds_a_held_result_and_ends_the_execution_that_holds_it") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let privacy = login_as(&postgres, &owner, "ferrotask_privacy").await;
+    records::definition(&store).await;
+    let lookup = LookupKeys::new(vec![LookupKey::new("lookup-1", &[0x6c; 32]).unwrap()]).unwrap();
+    let key = subject::key_for(
+        store.pool(),
+        EHR,
+        &lookup,
+        &Kek::new("kek-1", &[0x4b; 32]).unwrap(),
+    )
+    .await
+    .unwrap();
+    let plan = sequential();
+    create(&store, &plan, &key).await.unwrap();
+    activate(&store, &plan, &key).await.unwrap();
+    let mut tx = store.pool().begin().await.unwrap();
+    decision::write(
+        &mut tx,
+        &key,
+        &NewRecord {
+            uid: RESULT,
+            artefact_kind: ArtefactKind::Gdl2,
+            data_category: "default",
+            body: b"{}",
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    hold_result(&store, &key).await;
+    approve_retention(&owner, r#"{"default_days":0}"#).await;
+    assert!(
+        !result_expired(&owner).await,
+        "the running execution holds it"
+    );
+
+    let erased = erasure::erase_ehr(
+        privacy.pool(),
+        EHR,
+        &lookup,
+        Journal {
+            signer: crate::journal_sink::privacy(),
+            view: UNREAD,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        matches!(erased, Erasure::Erased { .. }),
+        "a hold delays no erasure"
+    );
+    let (keys, values, status): (i64, i64, String) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM subject_key k \
+                 JOIN history h ON h.key_id = k.key_id WHERE h.instance_id = $1), \
+                (SELECT count(*) FROM context_value WHERE execution_id = $2), \
+                (SELECT status FROM work_plan_execution WHERE execution_id = $2)",
+    )
+    .bind(RESULT)
+    .bind(EXECUTION)
+    .fetch_one(owner.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        (0, 0, "abandoned".to_owned()),
+        (keys, values, status),
+        "the record's key is destroyed, the holding value deleted and its execution abandoned"
+    );
+    assert!(
+        result_expired(&owner).await,
+        "nothing holds the shredded record, so its normal period applies"
+    );
 }
