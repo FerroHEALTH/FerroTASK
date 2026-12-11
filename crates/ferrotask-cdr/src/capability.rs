@@ -25,7 +25,7 @@ use crate::existence::rest_root;
 pub const RESTRICTION_BINDS_SYSTEM: &str = "ferroehr-restriction-binds-system";
 
 /// The discovery document's path below the REST root.
-const PATH: &str = ".well-known/smart-configuration";
+const PATH: &str = "/.well-known/smart-configuration";
 
 /// The members of the discovery document the read takes (SMART App Launch
 /// 2.2.0, Conformance, `capabilities`).
