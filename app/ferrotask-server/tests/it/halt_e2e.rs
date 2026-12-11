@@ -17,7 +17,7 @@ use crate::settings_e2e::{admin, admitted, stores};
 
 /// A signer key that signs both the anchor records and the signer's
 /// journal entries.
-struct SignerKey(ferrohealth_openpgp_pq::key::Key);
+pub(crate) struct SignerKey(pub(crate) ferrohealth_openpgp_pq::key::Key);
 
 impl SignerKey {
     fn sign_frame(
