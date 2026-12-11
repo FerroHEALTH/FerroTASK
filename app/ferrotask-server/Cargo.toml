@@ -83,8 +83,6 @@ uuid = { workspace = true, features = ["v4"] }
 # zeroed once read.
 hex.workspace = true
 zeroize.workspace = true
-# A commit point's id and execution.
-uuid.workspace = true
 
 [dev-dependencies]
 hex.workspace = true

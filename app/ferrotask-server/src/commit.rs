@@ -21,7 +21,7 @@ use ferrotask_cdr::commit::compose::{CommitTemplate, ComposeError, FlatDocument,
 use ferrotask_cdr::commit::key::{CommitKey, KeyError};
 use ferrotask_cdr::commit::point::{self, Attempt, AttemptError, Outcome};
 use ferrotask_cdr::error::CdrError;
-use ferrotask_engine::cdr::{CdrPort, EhrId};
+use ferrotask_engine::cdr::{CdrPort, EhrId, EngineAudit};
 use ferrotask_store::commit::{self as store, CommitPointError, Failure, NewPoint};
 use ferrotask_store::seal::{Kek, SubjectKey};
 use ferrotask_store::store::Store;
@@ -80,8 +80,8 @@ pub struct Intent<'a> {
     pub template: &'a CommitTemplate,
     /// The content, as a FLAT document of the template.
     pub flat: &'a FlatDocument,
-    /// The audit description: the decision record and the artefact hash.
-    pub description: Option<&'a str>,
+    /// What the commit's audit description names (section 9.5).
+    pub audit: &'a EngineAudit,
 }
 
 impl std::fmt::Debug for Intent<'_> {
@@ -120,7 +120,7 @@ pub async fn intend(
             key: &intent.key.value(),
             ehr_id: intent.ehr.as_str(),
             composition: &json,
-            description: intent.description,
+            description: Some(&intent.audit.description()),
         },
     )
     .await?;

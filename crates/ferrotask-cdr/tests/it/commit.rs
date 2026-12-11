@@ -320,6 +320,10 @@ impl CdrPort for HoldingCdr {
         ready(Ok(None))
     }
 
+    fn reads_ehr(&self, _ehr: &EhrId) -> impl Future<Output = Result<bool, CdrError>> + Send {
+        ready(Ok(true))
+    }
+
     fn register_query(
         &self,
         _query: &StoredQuery,

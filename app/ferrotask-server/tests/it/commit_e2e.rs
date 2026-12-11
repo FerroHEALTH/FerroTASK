@@ -15,7 +15,7 @@ use ferrotask_cdr::adapter::{Config, ItsRestCdr, client_tls};
 use ferrotask_cdr::commit::compose::{CommitTemplate, FlatDocument, Origin};
 use ferrotask_cdr::commit::key::CommitKey;
 use ferrotask_cdr::commit::point::{self, Outcome};
-use ferrotask_engine::cdr::{CdrPort, Commit, EhrId, Template, TemplateId};
+use ferrotask_engine::cdr::{CdrPort, Commit, EhrId, EngineAudit, Template, TemplateId};
 use ferrotask_server::commit::{Committer, Intent, intend};
 use ferrotask_store::commit::{self as store, State};
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
@@ -149,7 +149,7 @@ impl Case {
                 ehr: &self.ehr,
                 template: &self.template,
                 flat: &self.flat,
-                description: Some("decision record dr-1"),
+                audit: &EngineAudit::new("dr-1", hex::encode(ARTEFACT)),
             },
             "2026-12-11T09:30:00Z".parse().unwrap(),
         )

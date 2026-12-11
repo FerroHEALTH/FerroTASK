@@ -408,17 +408,17 @@ impl fmt::Debug for Commit {
 }
 
 impl Commit {
-    /// Returns an engine commit of `versions`: made under the service
+    /// Returns an engine commit of `compositions`: made under the service
     /// identity, whose `AGENT` the CDR names as the committer, with the
     /// description `audit` writes (section 9.5).
     #[must_use]
     pub fn engine(
-        versions: Vec<CommitVersion>,
+        compositions: Vec<Composition>,
         committer: PartyProxy,
         audit: &EngineAudit,
     ) -> Self {
         Self {
-            versions,
+            compositions,
             committer,
             description: Some(audit.description()),
         }
