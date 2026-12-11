@@ -10,6 +10,19 @@
     </terminology_id>
     <code_string>en</code_string>
   </language>
+  <description>
+    <original_author id="name">FerroTASK</original_author>
+    <lifecycle_state>unmanaged</lifecycle_state>
+    <details>
+      <language>
+        <terminology_id>
+          <value>ISO_639-1</value>
+        </terminology_id>
+        <code_string>en</code_string>
+      </language>
+      <purpose>A synthetic note for FerroTASK's end-to-end tests.</purpose>
+    </details>
+  </description>
   <uid>
     <value>5c1e7a4d-3b2f-4e8a-9d61-7f0e2a9c4b18</value>
   </uid>

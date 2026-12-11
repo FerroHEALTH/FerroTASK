@@ -194,7 +194,9 @@ CREATE TRIGGER item_execution_keeps_place BEFORE UPDATE ON item_execution
 -- execution, for the whole execution or for one item execution ("Execution
 -- records"). It is runtime state and leaves no copy in the history (the
 -- draft's rule 4). A value of an individual's execution is sealed under the
--- subject's key, as a clinical value may be.
+-- subject's key, as a clinical value may be. A value that is a
+-- HIER_OBJECT_ID naming a UUID keeps that UUID in names_uid, in the clear,
+-- so the retention purge sees which results a running execution holds.
 CREATE TABLE context_value (
   execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
   variable text NOT NULL CHECK (variable <> ''),
@@ -204,34 +206,57 @@ CREATE TABLE context_value (
   record jsonb CHECK (jsonb_typeof(record) = 'object'),
   record_sealed bytea CHECK (octet_length(record_sealed) > 28),
   seal_algorithm text,
+  names_uid uuid,
   row_version bigint NOT NULL DEFAULT 0 CHECK (row_version >= 0),
   UNIQUE NULLS NOT DISTINCT (execution_id, variable, scope),
   CONSTRAINT context_value_seal_algorithm CHECK (seal_algorithm IN ('aes-256-gcm')),
   CONSTRAINT context_value_one_record CHECK ((record IS NULL) <> (record_sealed IS NULL)),
   CONSTRAINT context_value_sealed_under_key CHECK (
     (record_sealed IS NULL) = (key_id IS NULL) AND (record_sealed IS NULL) = (seal_algorithm IS NULL)
-  )
+  ),
+  CONSTRAINT context_value_names_only_when_present CHECK (names_uid IS NULL OR value_state = 'present')
+);
+CREATE INDEX context_value_by_named_uid ON context_value (names_uid) WHERE names_uid IS NOT NULL;
+
+-- Whether a running execution holds `uid`: a context value of a work plan
+-- execution in no terminal status names it. An engine keeps a result at
+-- least as long as a task plan that holds its uid runs (CDS 3.0.0 draft,
+-- "The evaluation service"). It runs as its owner, the schema owner, with
+-- its search path pinned, the temporary schema last and every table named
+-- with its schema, so the signer and the retention role test it
+-- without reading context values; it answers that boolean and nothing
+-- else.
+CREATE FUNCTION result_held(uid uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+RETURN EXISTS (
+  SELECT 1 FROM public.context_value v
+  JOIN public.work_plan_execution e ON e.execution_id = v.execution_id
+  WHERE v.names_uid = result_held.uid
+    AND e.status IN ('planned', 'active', 'suspended')
 );
 
--- Section 7.5: the scopes of a work plan execution. A scope is opened live
--- inside a live enclosing scope of the same execution and left once, with the
--- history sequence of the transaction that left it; a re-run opens new
--- scopes. Only the work plan's scope has no enclosing scope.
+-- Section 7.5: the scopes of a work plan execution, one per work plan, task
+-- plan or item execution record, named by the record's uid, and one per
+-- branch of a choice group's record. A scope is opened live inside a live
+-- enclosing scope of the same execution and left once, with the history
+-- sequence of the transaction that left it; a retry's new record opens a new
+-- scope. Only the work plan's scope has no enclosing scope.
 CREATE TABLE scope (
   scope_id uuid PRIMARY KEY,
   execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
   kind text NOT NULL CHECK (
     kind IN ('task_execution', 'branch', 'group', 'task_plan', 'work_plan')
   ),
-  path text NOT NULL CHECK (path <> ''),
-  execution integer NOT NULL CHECK (execution > 0),
+  record_uid uuid NOT NULL,
+  branch text CHECK (branch <> ''),
   enclosing_scope uuid,
   decided_branch text CHECK (decided_branch <> ''),
   left_at_seq bigint CHECK (left_at_seq >= 0),
   row_version bigint NOT NULL DEFAULT 0 CHECK (row_version >= 0),
   opened_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   UNIQUE (scope_id, execution_id),
-  UNIQUE (execution_id, kind, path, execution),
+  UNIQUE NULLS NOT DISTINCT (execution_id, record_uid, branch),
+  CONSTRAINT scope_branch_only_of_a_branch CHECK ((kind = 'branch') = (branch IS NOT NULL)),
   CONSTRAINT scope_encloses_within_its_execution FOREIGN KEY (enclosing_scope, execution_id)
     REFERENCES scope (scope_id, execution_id),
   CONSTRAINT scope_only_the_work_plan_is_outermost CHECK (
@@ -255,7 +280,7 @@ CREATE TABLE timer (
   zone text CHECK (zone <> ''),
   local_time timestamp,
   recurrence text CHECK (recurrence <> ''),
-  idempotency_key text NOT NULL UNIQUE CHECK (idempotency_key <> ''),
+  idempotency_key text NOT NULL CHECK (idempotency_key <> ''),
   claimed_by text CHECK (claimed_by <> ''),
   claimed_at timestamptz,
   fired_at timestamptz,
@@ -273,6 +298,9 @@ CREATE TABLE timer (
 CREATE INDEX timer_due ON timer (due_at, timer_id)
   WHERE fired_at IS NULL AND claimed_at IS NULL AND disarmed_at IS NULL;
 CREATE INDEX timer_by_execution ON timer (execution_id);
+-- One live timer per idempotency key: a timer disarmed by a recovery's
+-- rearm frees its key for the timer armed in its place.
+CREATE UNIQUE INDEX timer_one_per_key ON timer (idempotency_key) WHERE disarmed_at IS NULL;
 CREATE INDEX timer_armed_by_scope ON timer (scope_id)
   WHERE fired_at IS NULL AND claimed_at IS NULL AND disarmed_at IS NULL;
 
@@ -376,14 +404,14 @@ CREATE TRIGGER timer_in_live_scope BEFORE INSERT ON timer
 CREATE TRIGGER subscription_in_live_scope BEFORE INSERT ON subscription
   FOR EACH ROW EXECUTE FUNCTION refuse_arm_outside_live_scope('scope_id');
 
--- A scope is left once and never reopened, and its kind, place and
--- execution never change.
+-- A scope is left once and never reopened, and its kind, its record and
+-- its place never change.
 CREATE FUNCTION refuse_scope_reopen() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
   IF OLD.left_at_seq IS NOT NULL AND NEW.left_at_seq IS DISTINCT FROM OLD.left_at_seq
-    OR (NEW.execution_id, NEW.kind, NEW.path, NEW.execution, NEW.enclosing_scope)
-      IS DISTINCT FROM (OLD.execution_id, OLD.kind, OLD.path, OLD.execution, OLD.enclosing_scope)
+    OR (NEW.execution_id, NEW.kind, NEW.record_uid, NEW.branch, NEW.enclosing_scope)
+      IS DISTINCT FROM (OLD.execution_id, OLD.kind, OLD.record_uid, OLD.branch, OLD.enclosing_scope)
   THEN
     RAISE EXCEPTION 'scope % is left once and keeps its place', OLD.scope_id
       USING ERRCODE = 'check_violation', CONSTRAINT = 'scope_left_once';
@@ -457,7 +485,11 @@ CREATE TABLE feed_position (
 CREATE TABLE poll_position (
   only_row boolean PRIMARY KEY DEFAULT true CHECK (only_row),
   since timestamptz NOT NULL,
-  moved_at timestamptz NOT NULL DEFAULT clock_timestamp()
+  moved_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  -- The restore epoch whose restore point the position was rewound to
+  -- after a restore on a CDR without a positioned feed (section 25.1), so
+  -- each restore rewinds it once.
+  rewound_epoch bigint
 );
 
 -- The worklist index of section 7.7, keyed by work plan execution and task

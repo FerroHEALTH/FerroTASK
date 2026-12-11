@@ -241,8 +241,8 @@ async fn arm_all(
 ) -> Result<i64, CoreBenchError> {
     instances(owner, options.executions).await?;
     sqlx::query(
-        "INSERT INTO scope (scope_id, execution_id, kind, path, execution) \
-         SELECT gen_random_uuid(), execution_id, 'work_plan', '/', 1 FROM work_plan_execution",
+        "INSERT INTO scope (scope_id, execution_id, kind, record_uid) \
+         SELECT gen_random_uuid(), execution_id, 'work_plan', execution_id FROM work_plan_execution",
     )
     .execute(owner.pool())
     .await?;
@@ -404,7 +404,6 @@ async fn leave(store: &Store, arms: usize, samples: usize) -> Result<Leave, Core
     let mut times = Vec::with_capacity(samples);
     for instance in ids {
         let mut tx = store.pool().begin().await?;
-        let path = format!("/leave/{arms}");
         let enclosing = scope::scopes(&mut tx, instance)
             .await?
             .into_iter()
@@ -415,8 +414,8 @@ async fn leave(store: &Store, arms: usize, samples: usize) -> Result<Leave, Core
             &NewScope {
                 execution_id: instance,
                 kind: ScopeKind::TaskPlan,
-                path: &path,
-                execution: 1,
+                record: Uuid::new_v4(),
+                branch: None,
                 enclosing,
             },
         )

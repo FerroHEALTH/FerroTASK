@@ -88,6 +88,54 @@ impl<'c> ContextValues<'c> {
         let object = rm::object(value)?;
         self.set(name, object)
     }
+
+    /// Sets the variable `name` to `value`, the JSON a `CONTEXT_VALUE`
+    /// holds, read as the variable's declared type: a model object from its
+    /// canonical JSON naming its `_type`, a primitive from its JSON form.
+    ///
+    /// # Errors
+    ///
+    /// [`ValueError::Json`] for JSON that does not read as the declared
+    /// type, and the errors of [`Self::set`].
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a CONTEXT_VALUE holds its value as JSON, read here by the declared type"
+    )]
+    pub fn set_json(&mut self, name: &str, value: &serde_json::Value) -> Result<(), ValueError> {
+        let key = VariableName::new(name).map_err(ValueError::Name)?;
+        let ty = match self.context.declared(&key) {
+            Some(Declared::Variable { ty, .. }) => ty,
+            Some(Declared::Constant { .. } | Declared::Expression(_)) => {
+                return Err(ValueError::NotAVariable {
+                    name: name.to_owned(),
+                });
+            }
+            None => {
+                return Err(ValueError::Unknown {
+                    name: name.to_owned(),
+                });
+            }
+        };
+        let read = json_value(ty, value).ok_or_else(|| ValueError::Json {
+            name: name.to_owned(),
+            declared: ty.clone(),
+        })?;
+        self.set(name, read)
+    }
+
+    /// Returns the canonical JSON a model object `value` holds, or `None`
+    /// for any other value.
+    #[must_use]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a model object holds its canonical JSON, the seam to the generated models"
+    )]
+    pub fn object_json(value: &ElValue) -> Option<&serde_json::Value> {
+        match value {
+            ElValue::Object(object) => object.downcast::<serde_json::Value>(),
+            _ => None,
+        }
+    }
 }
 
 impl ValueEnv for ContextValues<'_> {
@@ -100,6 +148,7 @@ impl ValueEnv for ContextValues<'_> {
     ) -> Result<Option<ElValue>, ElEvalError> {
         match (scope, args) {
             (ValueScope::Value(ElValue::Object(object)), None) => rm::read(object, name, at),
+            (ValueScope::Context, None) => self.bound_variable(name, at),
             _ => Err(unresolved(name, at)),
         }
     }
@@ -115,6 +164,34 @@ impl ValueEnv for ContextValues<'_> {
             Some(Declared::Expression(condition)) => evaluate(condition.tree(), self),
         }
     }
+}
+
+/// Reads `value` as an EL value of type `ty`: a model object from its
+/// canonical JSON, a primitive from its JSON form, and a list or set item
+/// by item; `None` when it does not read as `ty`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a CONTEXT_VALUE holds its value as JSON, read here by the declared type"
+)]
+fn json_value(ty: &ElType, value: &serde_json::Value) -> Option<ElValue> {
+    let items = |item: &ElType| {
+        value
+            .as_array()?
+            .iter()
+            .map(|member| json_value(item, member))
+            .collect::<Option<Vec<_>>>()
+    };
+    Some(match ty {
+        ElType::Model(_) => rm::object_json(value)?,
+        ElType::Boolean => ElValue::Boolean(value.as_bool()?),
+        ElType::Integer => ElValue::Integer(i32::try_from(value.as_i64()?).ok()?),
+        ElType::Integer64 => ElValue::Integer64(value.as_i64()?),
+        ElType::Double => ElValue::Double(value.as_f64()?),
+        ElType::String => ElValue::String(value.as_str()?.to_owned()),
+        ElType::List(item) => ElValue::List(items(item)?),
+        ElType::Set(item) => ElValue::Set(items(item)?),
+        _ => return None,
+    })
 }
 
 /// A name the environment does not hold.
@@ -196,4 +273,12 @@ pub enum ValueError {
     /// An RM data value whose JSON names no `_type`.
     #[error("the data value's JSON names no `_type`")]
     DataValueType,
+    /// A JSON value that does not read as the variable's declared type.
+    #[error("the value of `{name}` does not read as {declared}")]
+    Json {
+        /// The name as written.
+        name: String,
+        /// The variable's type.
+        declared: ElType,
+    },
 }

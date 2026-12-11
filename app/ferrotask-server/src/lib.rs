@@ -153,6 +153,7 @@ async fn erasure(settings: Settings, command: ErasureCommand) -> Result<ExitCode
             Box::pin(erasure_run(settings, ehr.as_deref(), pending)).await
         }
         ErasureCommand::Reconcile => Box::pin(reconcile::erasure_reconcile(settings)).await,
+        ErasureCommand::Replay => Box::pin(erasure_replay(settings)).await,
         ErasureCommand::Confirm {
             candidate,
             cdr_reference,
@@ -182,6 +183,65 @@ async fn erasure(settings: Settings, command: ErasureCommand) -> Result<ExitCode
             .await
         }
     }
+}
+
+/// Runs `erasure replay` as the privacy role and reports what it did; each
+/// erasure entry whose subject key the restored store lacks is named.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job's report goes to standard output"
+)]
+async fn erasure_replay(settings: Settings) -> Result<ExitCode, Failure> {
+    use ferrotask_store::journal::SigningRole;
+    use ferrotask_store::privacy::Journal;
+    let Settings {
+        store: stores,
+        keys,
+        journal: journal_settings,
+        ..
+    } = settings;
+    let (key, sink) = journal_parts(keys.journal, journal_settings.sink)?;
+    let store = connect(stores.privacy.as_ref(), "store.privacy_url").await?;
+    let lane = journal::Lane::new(
+        store.clone(),
+        sink,
+        Arc::new(key.into_role(SigningRole::Privacy)),
+    );
+    let ran = async {
+        let policy = store_policy(&store).await?;
+        lane.pass(policy).await.map_err(|error| {
+            Failure::from(error).with_context("the journal sink or the store refuses the replay")
+        })?;
+        let journal = Journal {
+            signer: lane.signer(),
+            view: lane.view(),
+        };
+        let replayed = ferrotask_store::erasure_replay::erasure_replay(store.pool(), journal)
+            .await
+            .map_err(|error| Failure::from(error).with_context("the erasure replay failed"))?;
+        lane.pass(policy).await.map_err(|error| {
+            Failure::from(error).with_context(
+                "the erasure replay is complete but its journal entry is not yet published; the next publisher run appends it",
+            )
+        })?;
+        Ok::<_, Failure>(replayed)
+    }
+    .await;
+    store.close().await;
+    let replayed = ran?;
+    println!(
+        "ferrotask: erasure replay complete at entry {}: {} erasures queued again, {} dismissals applied, {} subjects erased",
+        replayed.completion,
+        replayed.requeued,
+        replayed.dismissed,
+        replayed.erased.len()
+    );
+    for (seq, key_id) in &replayed.missing {
+        println!(
+            "ferrotask: erasure entry {seq} names subject key {key_id}, which the restored store does not hold; make the request again by EHR id"
+        );
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 /// Runs `restore-report` as the application role and prints the restore

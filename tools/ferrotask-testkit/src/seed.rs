@@ -44,8 +44,9 @@ pub const NOTE_ARCHETYPE: &str = "openEHR-EHR-EVALUATION.ferrotask_note.v1";
 /// The path of the note's text from the entry root.
 pub const NOTE_TEXT_PATH: &str = "/data[at0001]/items[at0002]/value";
 
-/// The namespace every seeded subject is identified in.
-pub const SUBJECT_NAMESPACE: &str = "ferrotask.test";
+/// The namespace every seeded subject is identified in, which EHRbase's
+/// narrower namespace pattern admits as well as the RM's (#652).
+pub const SUBJECT_NAMESPACE: &str = "ferrotask-test";
 
 /// The RM release every seeded composition states.
 pub const RM_VERSION: &str = "1.1.0";
@@ -242,15 +243,23 @@ impl Seeder {
         let started = Instant::now();
         self.upload_template().await?;
         let concurrency = plan.concurrency.max(1);
-        let subjects = (0..plan.ehrs).map(subject).collect();
-        let ehr_ids = bounded(subjects, concurrency, {
-            let seeder = self.clone();
-            move |_, subject| {
-                let seeder = seeder.clone();
-                async move { seeder.create_ehr(&subject).await }
-            }
-        })
-        .await?;
+        let mut subjects: Vec<Subject> = (0..plan.ehrs).map(subject).collect();
+        // NOTE: FerroTASK #653: a fresh EHRbase answers concurrent first writes 409, so the first EHR is created alone.
+        let rest = subjects.split_off(subjects.len().min(1));
+        let mut ehr_ids = Vec::with_capacity(plan.ehrs);
+        for first in &subjects {
+            ehr_ids.push(self.create_ehr(first).await?);
+        }
+        ehr_ids.extend(
+            bounded(rest, concurrency, {
+                let seeder = self.clone();
+                move |_, subject| {
+                    let seeder = seeder.clone();
+                    async move { seeder.create_ehr(&subject).await }
+                }
+            })
+            .await?,
+        );
         let per_ehr = plan.compositions_per_ehr;
         let targets = ehr_ids
             .iter()

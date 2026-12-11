@@ -12,8 +12,12 @@
 //! Every PostgreSQL the harness starts accepts TCP connections over TLS 1.3
 //! alone, under a certificate authority made for the run ([`TlsMaterial`]),
 //! and every client of it verifies the server (`sslmode=verify-full`): the
-//! test suite reaches the store's database that way, and the reference CDR
-//! reaches its own.
+//! test suite reaches the store's database that way, and each CDR reaches
+//! its own.
+//!
+//! The CDR the suites run against is the reference CDR, or EHRbase under
+//! [`CDR_SELECTION`] set to `ehrbase` ([`selected_cdr`]), so the same
+//! ITS-REST cases run against both.
 //!
 //! No specification governs the harness: our own design, after FerroPIX's
 //! and FerroBRIDGE's.
@@ -36,7 +40,7 @@ pub const E2E_GATE_VALUE: &str = "1";
 /// The PostgreSQL port inside its container.
 const POSTGRES_PORT: u16 = 5432;
 
-/// The HTTP port the reference CDR listens on inside its container.
+/// The HTTP port each CDR listens on inside its container.
 const CDR_PORT: u16 = 8080;
 
 /// The superuser, its password and its database in the store's PostgreSQL.
@@ -69,6 +73,23 @@ const CDR_GRANTS_ALLOWED: &str = "read_change_feed";
 /// The issuer a reader's grant names; the harness runs the CDR with
 /// authentication off, so no token of it is ever checked.
 const CDR_READER_ISSUER: &str = "urn:ferrotask:e2e";
+
+/// The path of the openEHR REST API on EHRbase: its servlet context path
+/// `/ehrbase` and its `openehr-api.context-path` `/rest/openehr`, then the
+/// API version.
+const EHRBASE_API_PATH: &str = "/ehrbase/rest/openehr/v1";
+
+/// The database, the schema owner and the application role EHRbase's
+/// preconfigured PostgreSQL creates (its `createdb-docker.sql`), each with
+/// its name as its password.
+const EHRBASE_DATABASE: &str = "ehrbase";
+
+/// The application role of [`EHRBASE_DATABASE`].
+const EHRBASE_DATABASE_ROLE: &str = "ehrbase_restricted";
+
+/// Where the certificate authority of EHRbase's database is copied in the
+/// EHRbase container, the `sslrootcert` of its JDBC URL.
+const EHRBASE_DATABASE_CA: &str = "/etc/ehrbase-db-ca/ca.crt";
 
 /// How many times a reader's feed is read while the CDR has not yet taken
 /// up its grant.
@@ -201,6 +222,29 @@ pub const CDR_POSTGRES: PinnedImage = PinnedImage {
     digest: "sha256:a90e3160dca8427da407f45144626314d087809a2ca6663de782beda1451101b",
 };
 
+/// EHRbase, the second CDR the ITS-REST suites run against, at its newest
+/// release.
+///
+/// From the GHCR mirror of `docker/mirror/ehrbase`, which Dependabot moves
+/// to each new EHRbase release.
+pub const EHRBASE: PinnedImage = PinnedImage {
+    item: "EHRbase image",
+    repository: "ghcr.io/ferrohealth/ferrotask-mirror/ehrbase/ehrbase",
+    tag: "2.40.0",
+    digest: "sha256:d2c1452b3456a3f3c8bb99db5b6b2c203388246a9b6667376033b9ed365ca732",
+};
+
+/// The preconfigured PostgreSQL EHRbase's README names as its database,
+/// carrying the roles, schemas and extension of its `createdb-docker.sql`.
+///
+/// From the GHCR mirror of `docker/mirror/ehrbase-postgres`.
+pub const EHRBASE_POSTGRES: PinnedImage = PinnedImage {
+    item: "EHRbase database image",
+    repository: "ghcr.io/ferrohealth/ferrotask-mirror/ehrbase/ehrbase-v2-postgres",
+    tag: "16.2",
+    digest: "sha256:abe14e8f9ba33cabc9946c6c17c5aa95b64b35387f266cd20a894149203196d7",
+};
+
 /// The Versity S3 gateway, an S3 API with object lock over a POSIX
 /// directory: the object store the published-head sink's suite writes to
 /// (`docs/architecture.md` section 8.5).
@@ -214,7 +258,68 @@ pub const OBJECT_STORE: PinnedImage = PinnedImage {
 };
 
 /// Every image the harness starts.
-pub const IMAGES: [PinnedImage; 5] = [POSTGRES, POSTGRES_18, CDR, CDR_POSTGRES, OBJECT_STORE];
+pub const IMAGES: [PinnedImage; 7] = [
+    POSTGRES,
+    POSTGRES_18,
+    CDR,
+    CDR_POSTGRES,
+    EHRBASE,
+    EHRBASE_POSTGRES,
+    OBJECT_STORE,
+];
+
+/// The environment variable that chooses the CDR the suites run against:
+/// unset or `ferroehr` starts the reference CDR, `ehrbase` starts
+/// [`EHRBASE`].
+pub const CDR_SELECTION: &str = "FERROTASK_E2E_CDR";
+
+/// A CDR the harness can start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CdrKind {
+    /// FerroEHR, the reference CDR, with its own extensions: the change
+    /// feed, the EHR existence check and the declaration that it binds a
+    /// system caller by every restriction.
+    Reference,
+    /// EHRbase, which speaks ITS-REST and serves none of those extensions.
+    Ehrbase,
+}
+
+impl CdrKind {
+    /// Returns the value of [`CDR_SELECTION`] that chooses this CDR.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Reference => "ferroehr",
+            Self::Ehrbase => "ehrbase",
+        }
+    }
+}
+
+/// Returns the CDR [`CDR_SELECTION`] chooses.
+///
+/// # Errors
+///
+/// Returns [`HarnessError::CdrSelection`] when the variable holds anything
+/// but `ferroehr` or `ehrbase`.
+pub fn selected_cdr() -> Result<CdrKind, HarnessError> {
+    match std::env::var(CDR_SELECTION) {
+        Err(std::env::VarError::NotPresent) => Ok(CdrKind::Reference),
+        Ok(value) => cdr_kind(&value),
+        Err(std::env::VarError::NotUnicode(_)) => Err(HarnessError::CdrSelection {
+            value: String::from("a value that is not UTF-8"),
+        }),
+    }
+}
+
+/// Returns the CDR `value` names.
+fn cdr_kind(value: &str) -> Result<CdrKind, HarnessError> {
+    [CdrKind::Reference, CdrKind::Ehrbase]
+        .into_iter()
+        .find(|kind| kind.name() == value)
+        .ok_or_else(|| HarnessError::CdrSelection {
+            value: value.to_owned(),
+        })
+}
 
 /// Returns the store's PostgreSQL image that [`POSTGRES_RELEASE`] chooses.
 ///
@@ -285,6 +390,20 @@ pub enum HarnessError {
         #[source]
         source: reqwest::Error,
     },
+    /// [`CDR_SELECTION`] names a CDR the harness does not start.
+    #[error("{CDR_SELECTION} must be ferroehr or ehrbase, got {value}")]
+    CdrSelection {
+        /// What the variable held.
+        value: String,
+    },
+    /// The started CDR does not offer what the case asked of it.
+    #[error("the {cdr} CDR does not offer {what}")]
+    NotOffered {
+        /// The CDR that was started.
+        cdr: &'static str,
+        /// What was asked of it.
+        what: &'static str,
+    },
     /// [`POSTGRES_RELEASE`] names a release the harness does not pin.
     #[error("{POSTGRES_RELEASE} must be 18 or 19, got {value}")]
     PostgresRelease {
@@ -320,6 +439,13 @@ pub enum HarnessError {
         url: String,
         /// How long the probe waited.
         budget: Duration,
+    },
+    /// The reference CDR did not become ready; its log says why, with no
+    /// patient data, since the harness seeds synthetic data alone.
+    #[error("the reference CDR did not become ready: {log}")]
+    CdrNotReady {
+        /// The tail of what the server wrote.
+        log: String,
     },
 }
 
@@ -417,12 +543,13 @@ pub async fn postgres() -> Result<Postgres, HarnessError> {
     })
 }
 
-/// A started reference CDR with its own PostgreSQL, torn down when it is
-/// dropped.
+/// A started CDR with its own PostgreSQL, torn down when it is dropped.
 ///
 /// The two containers are fields, so dropping this value stops both.
 #[derive(Debug)]
 pub struct Cdr {
+    /// Which CDR it is.
+    kind: CdrKind,
     /// The server itself.
     server: ContainerAsync<GenericImage>,
     /// The database it was started against.
@@ -431,17 +558,101 @@ pub struct Cdr {
     base_url: String,
     /// The root of the CDR's own extensions.
     extensions_url: String,
+    /// The container name of the database, the network both run on and the
+    /// authority the database's certificate chains to, kept for a restart.
+    database_name: String,
+    network: String,
+    material: TlsMaterial,
+    /// What it was started with, which a restart keeps.
+    options: CdrOptions,
 }
 
+/// Where the configuration file of an authenticated restart is copied in the
+/// CDR container.
+const CDR_AUTH_CONFIG: &str = "/etc/ferroehr-e2e/ferroehr.toml";
+
 impl Cdr {
+    /// Returns which CDR was started.
+    #[must_use]
+    pub fn kind(&self) -> CdrKind {
+        self.kind
+    }
+
+    /// Replaces the server with one that runs with authentication on,
+    /// against the same database, and returns once it is ready.
+    ///
+    /// It trusts `issuer` alone, with the rest of its `ferroehr.toml`
+    /// (`FERROEHR_CONFIG`) in `extra`, such as `[authz.rbac]
+    /// ehr_access_default = "restricted"`, which FerroEHR refuses while
+    /// authentication is off. What the first server stored, the seed, the
+    /// restrictions and the grants, stays; the base URL moves to the new
+    /// server.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HarnessError::NotOffered`] on EHRbase,
+    /// [`HarnessError::Container`] when the old server cannot be stopped or
+    /// the new one started, and [`HarnessError::CdrNotReady`],
+    /// with the tail of its log, when it does not become ready.
+    pub async fn restart_authenticated(
+        &mut self,
+        issuer: &crate::issuer::TestIssuer,
+        extra: &str,
+    ) -> Result<(), HarnessError> {
+        self.reference("an authenticated restart")?;
+        self.server
+            .stop()
+            .await
+            .map_err(|source| container_error(CDR, source))?;
+        let mut request = cdr_request(
+            &self.database_name,
+            &self.network,
+            &self.material,
+            self.options,
+        )
+        .with_env_var("FERROEHR__AUTH__ENABLED", "true")
+        .with_env_var("FERROEHR_CONFIG", CDR_AUTH_CONFIG)
+        .with_copy_to(
+            CDR_AUTH_CONFIG,
+            crate::issuer::TestIssuer::config(extra).into_bytes(),
+        );
+        for (path, bytes) in issuer.files() {
+            request = request.with_copy_to(path, bytes);
+        }
+        let server = start(CDR, request, Vec::new()).await?;
+        let origin = origin(&server).await?;
+        if await_readiness(&format!("{origin}/health/readiness"))
+            .await
+            .is_err()
+        {
+            let mut log = server.stdout_to_vec().await.unwrap_or_default();
+            log.extend(server.stderr_to_vec().await.unwrap_or_default());
+            let text = String::from_utf8_lossy(&log);
+            let tail: String = text
+                .chars()
+                .rev()
+                .take(4000)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
+            return Err(HarnessError::CdrNotReady { log: tail });
+        }
+        self.server = server;
+        self.base_url = format!("{origin}{CDR_API_PATH}");
+        self.extensions_url = format!("{origin}{CDR_EXTENSIONS_PATH}");
+        Ok(())
+    }
+
     /// Returns the openEHR REST API root of the started CDR.
     #[must_use]
     pub fn base_url(&self) -> &str {
         &self.base_url
     }
 
-    /// Returns the root of the CDR's own extensions, the path its change
-    /// feed (`/admin/outbox/{reader}`) lives under.
+    /// Returns the root of the reference CDR's own extensions, the path its
+    /// change feed (`/admin/outbox/{reader}`) lives under; on EHRbase, the
+    /// same path below its REST root, where nothing is served.
     #[must_use]
     pub fn extensions_url(&self) -> &str {
         &self.extensions_url
@@ -459,9 +670,11 @@ impl Cdr {
     ///
     /// # Errors
     ///
-    /// Returns [`HarnessError::Probe`] when the request cannot be sent and
+    /// Returns [`HarnessError::NotOffered`] on EHRbase,
+    /// [`HarnessError::Probe`] when the request cannot be sent and
     /// [`HarnessError::DeleteRefused`] for any answer but `204`.
     pub async fn delete_ehr(&self, ehr_id: &str) -> Result<(), HarnessError> {
+        self.reference("the deletion that writes an erase tombstone")?;
         let url = format!("{}/admin/ehr/{ehr_id}", self.base_url);
         let probe = |source| HarnessError::Probe {
             url: url.clone(),
@@ -492,19 +705,40 @@ impl Cdr {
     ///
     /// # Errors
     ///
-    /// Returns [`HarnessError::Container`] when the command cannot be run,
+    /// Returns [`HarnessError::NotOffered`] on EHRbase,
+    /// [`HarnessError::Container`] when the command cannot be run,
     /// [`HarnessError::GrantRefused`] when it fails, [`HarnessError::Probe`]
     /// when a feed read cannot be sent, and [`HarnessError::FeedRefused`]
     /// when the CDR does not serve the feed within twenty reads.
     pub async fn grant_change_feed(&self, reader: &str) -> Result<(), HarnessError> {
+        self.grant_change_feed_to(CDR_READER_ISSUER, reader, reader)
+            .await
+    }
+
+    /// Grants `reader` the CDR's change feed for the OAuth 2.0 client
+    /// `client_id` of `issuer`, which binds that client to an `AGENT` of the
+    /// CDR's party store, and returns once the CDR serves the feed, so
+    /// every later commit writes its outbox row for `reader`. It is run
+    /// while authentication is off, before a restart with it on.
+    ///
+    /// # Errors
+    ///
+    /// As [`Cdr::grant_change_feed`].
+    pub async fn grant_change_feed_to(
+        &self,
+        issuer: &str,
+        client_id: &str,
+        reader: &str,
+    ) -> Result<(), HarnessError> {
+        self.reference("the change feed")?;
         let element = format!("reader={reader}");
         self.grant(
             reader,
             &[
                 "--issuer",
-                CDR_READER_ISSUER,
+                issuer,
                 "--client-id",
-                reader,
+                client_id,
                 "--operation",
                 "read_change_feed",
                 "--element",
@@ -566,6 +800,18 @@ impl Cdr {
     pub fn database(&self) -> &ContainerAsync<GenericImage> {
         &self.database
     }
+
+    /// Refuses `what` unless this is the reference CDR, which alone offers
+    /// its extensions.
+    fn reference(&self, what: &'static str) -> Result<(), HarnessError> {
+        match self.kind {
+            CdrKind::Reference => Ok(()),
+            CdrKind::Ehrbase => Err(HarnessError::NotOffered {
+                cdr: CdrKind::Ehrbase.name(),
+                what,
+            }),
+        }
+    }
 }
 
 /// What a case changes in the reference CDR's configuration.
@@ -576,14 +822,46 @@ pub struct CdrOptions {
     pub admin: bool,
 }
 
-/// Starts the reference CDR with its default configuration, as
-/// [`cdr_with`] does.
+/// Starts the selected CDR with its default configuration, as [`cdr_with`]
+/// does.
 ///
 /// # Errors
 ///
 /// As [`cdr_with`].
 pub async fn cdr() -> Result<Cdr, HarnessError> {
     cdr_with(CdrOptions::default()).await
+}
+
+/// Starts the CDR [`selected_cdr`] chooses against its own PostgreSQL and
+/// returns it once it answers: the reference CDR configured by `options`
+/// ([`reference_cdr`]), or EHRbase ([`ehrbase`]).
+///
+/// # Errors
+///
+/// Returns [`HarnessError::CdrSelection`] when [`CDR_SELECTION`] names no
+/// CDR the harness starts, [`HarnessError::NotOffered`] for an option
+/// EHRbase does not offer, and otherwise as [`reference_cdr`] or
+/// [`ehrbase`].
+pub async fn cdr_with(options: CdrOptions) -> Result<Cdr, HarnessError> {
+    match selected_cdr()? {
+        CdrKind::Reference => reference_cdr(options).await,
+        CdrKind::Ehrbase if options.admin => Err(HarnessError::NotOffered {
+            cdr: CdrKind::Ehrbase.name(),
+            what: "the admin group that writes an erase tombstone",
+        }),
+        CdrKind::Ehrbase => ehrbase().await,
+    }
+}
+
+/// The network and the database container name of one started CDR, unique
+/// to this harness.
+fn cdr_names(kind: CdrKind) -> (String, String) {
+    let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let process = std::process::id();
+    (
+        format!("ferrotask-e2e-{process}-{sequence}"),
+        format!("ferrotask-e2e-{}-db-{process}-{sequence}", kind.name()),
+    )
 }
 
 /// Starts the reference CDR against its own PostgreSQL, configured by
@@ -602,11 +880,8 @@ pub async fn cdr() -> Result<Cdr, HarnessError> {
 /// container, [`HarnessError::Probe`] when the readiness probe cannot be
 /// built, and [`HarnessError::NotReady`] when the CDR does not answer it in
 /// time.
-pub async fn cdr_with(options: CdrOptions) -> Result<Cdr, HarnessError> {
-    let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let process = std::process::id();
-    let network = format!("ferrotask-e2e-{process}-{sequence}");
-    let database_name = format!("ferrotask-e2e-cdr-db-{process}-{sequence}");
+pub async fn reference_cdr(options: CdrOptions) -> Result<Cdr, HarnessError> {
+    let (network, database_name) = cdr_names(CdrKind::Reference);
     let material = TlsMaterial::generate(&[database_name.as_str()]).map_err(HarnessError::Tls)?;
     let database_request = tls_postgres_request(
         CDR_POSTGRES,
@@ -627,6 +902,23 @@ pub async fn cdr_with(options: CdrOptions) -> Result<Cdr, HarnessError> {
         Vec::new(),
     )
     .await?;
+    let origin = origin(&server).await?;
+    await_readiness(&format!("{origin}/health/readiness")).await?;
+    Ok(Cdr {
+        kind: CdrKind::Reference,
+        server,
+        database,
+        base_url: format!("{origin}{CDR_API_PATH}"),
+        extensions_url: format!("{origin}{CDR_EXTENSIONS_PATH}"),
+        database_name,
+        network,
+        material,
+        options,
+    })
+}
+
+/// Returns the origin the started CDR `server` answers at on the host.
+async fn origin(server: &ContainerAsync<GenericImage>) -> Result<String, HarnessError> {
     let host = server
         .get_host()
         .await
@@ -635,14 +927,98 @@ pub async fn cdr_with(options: CdrOptions) -> Result<Cdr, HarnessError> {
         .get_host_port_ipv4(CDR_PORT.tcp())
         .await
         .map_err(|source| container_error(CDR, source))?;
+    Ok(format!("http://{host}:{port}"))
+}
+
+/// Starts EHRbase against its preconfigured PostgreSQL and returns it once
+/// its template list answers.
+///
+/// EHRbase reaches its database by container name on a network this
+/// function creates, over TLS with the server verified (its JDBC URL's
+/// `sslmode=verify-full`). It runs under its image's `docker` profile with
+/// authentication off (`SECURITY_AUTHTYPE=NONE`), as its documentation's
+/// quick start does, so the returned base URL needs no credentials.
+///
+/// # Errors
+///
+/// As [`reference_cdr`].
+pub async fn ehrbase() -> Result<Cdr, HarnessError> {
+    let (network, database_name) = cdr_names(CdrKind::Ehrbase);
+    let material = TlsMaterial::generate(&[database_name.as_str()]).map_err(HarnessError::Tls)?;
+    let database_request = tls_postgres_request(
+        EHRBASE_POSTGRES,
+        &material,
+        EHRBASE_DATABASE,
+        EHRBASE_DATABASE,
+    )
+    .with_env_var("POSTGRES_PASSWORD", "postgres")
+    .with_network(network.clone())
+    .with_container_name(database_name.clone());
+    let database = start(
+        EHRBASE_POSTGRES,
+        database_request,
+        vec![WaitFor::healthcheck()],
+    )
+    .await?;
+    let server = start(
+        EHRBASE,
+        ehrbase_request(&database_name, &network, &material),
+        Vec::new(),
+    )
+    .await?;
+    let host = server
+        .get_host()
+        .await
+        .map_err(|source| container_error(EHRBASE, source))?;
+    let port = server
+        .get_host_port_ipv4(CDR_PORT.tcp())
+        .await
+        .map_err(|source| container_error(EHRBASE, source))?;
     let origin = format!("http://{host}:{port}");
-    await_readiness(&format!("{origin}/health/readiness")).await?;
+    let base_url = format!("{origin}{EHRBASE_API_PATH}");
+    await_readiness(&format!("{base_url}/definition/template/adl1.4")).await?;
+    let extensions = base_url.trim_end_matches("/openehr/v1");
     Ok(Cdr {
+        kind: CdrKind::Ehrbase,
         server,
         database,
-        base_url: format!("{origin}{CDR_API_PATH}"),
-        extensions_url: format!("{origin}{CDR_EXTENSIONS_PATH}"),
+        extensions_url: format!("{extensions}/extensions/v1"),
+        base_url,
+        database_name,
+        network,
+        material,
+        options: CdrOptions::default(),
     })
+}
+
+/// Returns the request that starts EHRbase against the database container
+/// `database_name` on `network`, trusting the authority of `material`.
+///
+/// The variables are those of EHRbase's `docker-compose.yml` and its
+/// `docker` profile: the JDBC URL, the schema owner Flyway migrates as and
+/// the application role, each password its role's name.
+fn ehrbase_request(
+    database_name: &str,
+    network: &str,
+    material: &TlsMaterial,
+) -> ContainerRequest<GenericImage> {
+    EHRBASE
+        .image()
+        .with_exposed_port(CDR_PORT.tcp())
+        .with_network(network.to_owned())
+        .with_copy_to(EHRBASE_DATABASE_CA, material.ca().as_bytes().to_vec())
+        .with_env_var(
+            "DB_URL",
+            format!(
+                "jdbc:postgresql://{database_name}:{POSTGRES_PORT}/{EHRBASE_DATABASE}?sslmode=verify-full&sslrootcert={EHRBASE_DATABASE_CA}"
+            ),
+        )
+        .with_env_var("DB_USER_ADMIN", EHRBASE_DATABASE)
+        .with_env_var("DB_PASS_ADMIN", EHRBASE_DATABASE)
+        .with_env_var("DB_USER", EHRBASE_DATABASE_ROLE)
+        .with_env_var("DB_PASS", EHRBASE_DATABASE_ROLE)
+        .with_env_var("SECURITY_AUTHTYPE", "NONE")
+        .with_env_var("SERVER_NODENAME", "local.ehrbase.org")
 }
 
 /// Returns the URL the reference CDR reaches its database at, by container
@@ -687,10 +1063,8 @@ fn cdr_request(
 /// container does not, so the line installs the copies before it hands over
 /// to the image's entrypoint. Its `pg_hba.conf` trusts the container's own
 /// loopback, for the health check, and admits every other client over TLS
-/// with a password or not at all (section 20.1). Its key exchange offers the
-/// hybrid X25519MLKEM768 first (RFC 10024; `ssl_groups`, section 19.9),
-/// which the image's OpenSSL 3.5 provides, and X25519 and P-256 for a client
-/// without it (docs/architecture.md section 26.3).
+/// with a password or not at all (section 20.1). [`HYBRID_GROUPS`] follows
+/// it where the server offers a choice of key exchange.
 const TLS_ENTRYPOINT: &str = "set -e; \
     install -d -o postgres -g postgres -m 700 /run/ferrotask-tls; \
     install -o postgres -g postgres -m 600 /tls/server.key /run/ferrotask-tls/server.key; \
@@ -700,10 +1074,26 @@ const TLS_ENTRYPOINT: &str = "set -e; \
     chown postgres:postgres /run/ferrotask-tls/pg_hba.conf; \
     exec docker-entrypoint.sh postgres -c ssl=on \
       -c ssl_min_protocol_version=TLSv1.3 \
-      -c ssl_groups=X25519MLKEM768:X25519:prime256v1 \
       -c ssl_cert_file=/run/ferrotask-tls/server.crt \
       -c ssl_key_file=/run/ferrotask-tls/server.key \
       -c hba_file=/run/ferrotask-tls/pg_hba.conf";
+
+/// The key exchange a PostgreSQL 18 or later offers: the hybrid
+/// X25519MLKEM768 first (RFC 10024; `ssl_groups`, PostgreSQL 19
+/// documentation section 19.9), which the image's OpenSSL 3.5 provides, and
+/// X25519 and P-256 for a client without it (docs/architecture.md section
+/// 26.3). EHRbase's PostgreSQL 16 has no `ssl_groups`, so it keeps its
+/// OpenSSL defaults.
+const HYBRID_GROUPS: &str = " -c ssl_groups=X25519MLKEM768:X25519:prime256v1";
+
+/// Returns the shell line `image` starts with as a TLS-only PostgreSQL.
+fn tls_entrypoint(image: PinnedImage) -> String {
+    if image == EHRBASE_POSTGRES {
+        TLS_ENTRYPOINT.to_owned()
+    } else {
+        format!("{TLS_ENTRYPOINT}{HYBRID_GROUPS}")
+    }
+}
 
 /// Returns the request that starts `image` as a TLS-only PostgreSQL with
 /// the server certificate of `material`, healthy once `role` can reach
@@ -724,7 +1114,7 @@ fn tls_postgres_request(
             "/tls/server.crt",
             material.server_certificate().as_bytes().to_vec(),
         )
-        .with_cmd(["-c", TLS_ENTRYPOINT])
+        .with_cmd(["-c".to_owned(), tls_entrypoint(image)])
 }
 
 /// Starts `request` and returns the container once it meets `ready`.
@@ -851,8 +1241,9 @@ pub(crate) fn container_error(
 #[cfg(test)]
 mod tests {
     use super::{
-        CDR, CdrOptions, HarnessError, IMAGES, POSTGRES, POSTGRES_18, POSTGRES_DB, POSTGRES_ROLE,
-        PinnedImage, cdr_request, postgres_release, take_start_lock, tls_postgres_request,
+        CDR, CDR_POSTGRES, CdrKind, CdrOptions, EHRBASE, EHRBASE_POSTGRES, HarnessError, IMAGES,
+        POSTGRES, POSTGRES_18, POSTGRES_DB, POSTGRES_ROLE, PinnedImage, cdr_kind, cdr_request,
+        ehrbase_request, postgres_release, take_start_lock, tls_entrypoint, tls_postgres_request,
     };
     use crate::tls::TlsMaterial;
     use std::time::Duration;
@@ -983,5 +1374,51 @@ mod tests {
         );
         let admin = cdr_request("db", "net", &material, CdrOptions { admin: true });
         assert_eq!(Some("true".to_owned()), env(&admin, "FERROEHR__API__ADMIN"));
+    }
+
+    #[test]
+    fn the_cdr_selection_is_ferroehr_or_ehrbase_and_nothing_else() {
+        assert_eq!(CdrKind::Reference, cdr_kind("ferroehr").unwrap());
+        assert_eq!(CdrKind::Ehrbase, cdr_kind("ehrbase").unwrap());
+        for refused in ["", "EHRbase", "reference", " ehrbase"] {
+            assert!(
+                matches!(cdr_kind(refused), Err(HarnessError::CdrSelection { .. })),
+                "{refused:?} is refused"
+            );
+        }
+    }
+
+    #[test]
+    fn ehrbase_verifies_its_database_and_runs_without_authentication() {
+        let material = TlsMaterial::generate(&["db"]).unwrap();
+        let request = ehrbase_request("db", "net", &material);
+        assert_eq!(
+            format!("{}@{}", EHRBASE.tag, EHRBASE.digest),
+            request.image().tag(),
+            "the request must resolve the image by digest"
+        );
+        let url = env(&request, "DB_URL").unwrap();
+        assert!(
+            url.starts_with("jdbc:postgresql://db:5432/ehrbase?sslmode=verify-full&sslrootcert="),
+            "EHRbase verifies its database, got {url}"
+        );
+        assert_eq!(Some("NONE".to_owned()), env(&request, "SECURITY_AUTHTYPE"));
+    }
+
+    #[test]
+    fn only_a_postgresql_without_ssl_groups_keeps_its_default_key_exchange() {
+        for image in [POSTGRES, POSTGRES_18, CDR_POSTGRES] {
+            assert!(
+                tls_entrypoint(image).contains("ssl_groups=X25519MLKEM768:"),
+                "{} offers the hybrid key exchange first",
+                image.reference()
+            );
+        }
+        let ehrbase = tls_entrypoint(EHRBASE_POSTGRES);
+        assert!(
+            !ehrbase.contains("ssl_groups"),
+            "PostgreSQL 16 has no ssl_groups"
+        );
+        assert!(ehrbase.contains("ssl_min_protocol_version=TLSv1.3"));
     }
 }

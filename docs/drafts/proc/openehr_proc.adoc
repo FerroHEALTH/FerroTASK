@@ -1548,7 +1548,7 @@ these verbs, except `mark_in_error`.
 |`planned` |`start_early` |`available` |A performer, when the item's `start.override` allows it; recorded with a reason.
 |`planned` |`cancel` |`cancelled` |A performer, for a task that is not required; or the engine for an exit with outcome `cancelled` or `completed`, a join that completed without it, the end of its enclosing scope, or the end of its execution (<<_ending_an_execution>>).
 |`planned` |`abandon` |`abandoned` |A performer; or the engine for an exit with outcome `abandoned` or a timeout with outcome `abandon`.
-|`planned` |`fail` |`failed` |The engine on a timeout with outcome `fail`.
+|`planned` |`fail` |`failed` |The engine on a timeout with outcome `fail`, or when the EHR of a patient focus cannot be resolved (<<_group_subjects>>).
 |`available` |`commence` |`underway` |A performer; or the engine when it dispatches a blocking dispatch task or starts a decision task or a sub-plan task, each of which it enables and commences at once.
 |`available` |`complete` |`completed` |A performer who does the work in one step; or the engine for a non-blocking dispatch, which records only that the work was sent.
 |`available` |`cancel` |`cancelled` |As from `planned`.
@@ -1870,7 +1870,7 @@ patient:
   is such a `PARTY_REF`. The engine resolves the patient's EHR when it
   creates the execution and stores it in `ehr_id`; a focus whose EHR cannot
   be resolved fails the creation of that execution (the task is created in
-  `planned` and moved to `failed` with a coded reason). The items within a
+  `planned` and moved to `failed` with the coded reason `focus_unresolved`). The items within a
   focused item execution share its patient focus.
 . *Commits per patient.* Every task that commits to an EHR has a patient
   focus (`WORK_PLAN.Inv_group_commits_per_patient`), and every entry it

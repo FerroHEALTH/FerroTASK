@@ -9,10 +9,12 @@
 
 use ferrotask_store::anchor::{self, AnchorError, HeadId};
 use ferrotask_store::decision::lost_in_restore;
+use ferrotask_store::feed::{ChangeSink, FeedError};
 use ferrotask_store::journal::check::{self as journal_check, Restore};
 use ferrotask_store::journal::{
     EnteredBy, JournalError, SinkView, enter_safe_mode, lift_safe_mode, safe_mode,
 };
+use ferrotask_store::poll;
 use ferrotask_store::restore::{
     RestoreError, RestoreFrame, instances_root, lost_instances, restore_anchor,
 };
@@ -20,6 +22,9 @@ use ferrotask_store::sink::Sink;
 use ferrotask_store::sink::record::{HeadKind, HeadRecord, Record};
 use ferrotask_store::store::Store;
 use ferrotask_store::verify::{self, Finding};
+use std::future::Future;
+
+use ferrotask_engine::change::ChangeEvent;
 use uuid::Uuid;
 
 use crate::anchor::{Certificates, TestKey, append, sink};
@@ -542,4 +547,74 @@ async fn the_recovery_records_only_the_lost_executions_and_reports_the_restore()
         .unwrap()
         .unwrap();
     assert!(report.lost_record_signed, "the signed record lists them");
+}
+
+/// A change sink that takes every event and does nothing with it.
+struct Taken;
+
+impl ChangeSink for Taken {
+    fn apply(
+        &self,
+        _tx: &mut sqlx::PgConnection,
+        _event: &ChangeEvent,
+    ) -> impl Future<Output = Result<(), FeedError>> + Send {
+        std::future::ready(Ok(()))
+    }
+}
+
+#[tokio::test]
+async fn the_poll_reads_the_lost_window_again_from_the_restore_point_once_per_epoch() {
+    if !admitted("the_poll_reads_the_lost_window_again_from_the_restore_point_once_per_epoch") {
+        return;
+    }
+    let roles = roles().await;
+    let directory = tempfile::tempdir().unwrap();
+    let sink = sink(directory.path()).await;
+    let key = TestKey::new();
+    let pool = roles.application.pool();
+    assert_eq!(
+        None,
+        poll::rewind_for_restore(pool).await.unwrap(),
+        "no restore, no rewind"
+    );
+    restored_behind(&roles, &sink, &key).await;
+    let restored = restore_anchor(roles.signer.pool(), &sink, &key, signer(), POLICY)
+        .await
+        .unwrap();
+    // The first poll after the restore records the database clock, which
+    // lies after the lost window.
+    let ahead = poll::since(pool).await.unwrap();
+    assert!(
+        restored.restore_point < ahead,
+        "the position lies after the restore point"
+    );
+
+    assert_eq!(
+        Some(restored.restore_point),
+        poll::rewind_for_restore(pool).await.unwrap()
+    );
+    assert_eq!(
+        restored.restore_point,
+        poll::since(pool).await.unwrap(),
+        "the next poll reads from the restore point"
+    );
+    assert!(
+        poll::catching_up(pool).await.unwrap(),
+        "the lost window is still to be read"
+    );
+    assert_eq!(
+        None,
+        poll::rewind_for_restore(pool).await.unwrap(),
+        "an epoch rewinds the position once"
+    );
+
+    let caught_up = restored.window_end + jiff::SignedDuration::from_secs(1);
+    poll::apply(pool, &[], Some(caught_up), &Taken)
+        .await
+        .unwrap();
+    assert!(
+        !poll::catching_up(pool).await.unwrap(),
+        "past the time of the restore the poll has read the lost window"
+    );
+    assert_eq!(None, poll::rewind_for_restore(pool).await.unwrap());
 }

@@ -79,8 +79,8 @@ async fn postgres_refuses_a_plaintext_client_and_an_unknown_authority() {
 }
 
 #[tokio::test]
-async fn the_reference_cdr_answers_over_its_verified_database() {
-    if !admitted("the_reference_cdr_answers_over_its_verified_database") {
+async fn the_selected_cdr_answers_over_its_verified_database() {
+    if !admitted("the_selected_cdr_answers_over_its_verified_database") {
         return;
     }
     let cdr = cdr().await.unwrap();

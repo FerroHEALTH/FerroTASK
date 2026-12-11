@@ -31,6 +31,7 @@ GRANT UPDATE (ehr_index, lookup_key_id, ehr_index_algorithm) ON subject_key
   TO ferrotask_application;
 GRANT UPDATE (published_at) ON journal_outbox TO ferrotask_application;
 GRANT SELECT, INSERT ON journal_refused, lost_instance TO ferrotask_application;
+GRANT SELECT ON erasure_replay_missing TO ferrotask_application;
 -- `serve` never holds the schema owner's credential, so it cannot migrate;
 -- it reads which migrations the owner applied, and their checksums, and
 -- reports the store not ready while one is missing or differs from the one
@@ -69,11 +70,15 @@ GRANT SELECT ON work_plan_execution, safe_mode, setting TO ferrotask_privacy;
 GRANT SELECT, DELETE ON subject_key TO ferrotask_privacy;
 GRANT SELECT, INSERT ON history, erasure_candidate, journal_outbox TO ferrotask_privacy;
 GRANT UPDATE (status, row_version) ON work_plan_execution TO ferrotask_privacy;
+-- An erasure clears the references to the erased subject's results.
+GRANT UPDATE (names_uid) ON context_value TO ferrotask_privacy;
 GRANT DELETE
   ON task_plan_execution, item_execution, context_value, scope, timer, commit_point, subscription,
     worklist_item, worklist_priority, proposal, hold
   TO ferrotask_privacy;
 GRANT SELECT, INSERT, DELETE ON erasure_request TO ferrotask_privacy;
+-- `erasure replay` records each replayed erasure entry whose key is gone.
+GRANT SELECT, INSERT ON erasure_replay_missing TO ferrotask_privacy;
 GRANT UPDATE (decision, decided_by, decided_at, reason, confirm_reference, decision_journal_entry)
   ON erasure_candidate TO ferrotask_privacy;
 GRANT SELECT, UPDATE ON journal_head TO ferrotask_privacy;
@@ -87,6 +92,9 @@ GRANT SELECT ON journal_refused TO ferrotask_signer, ferrotask_privacy;
 -- lets every role execute pg_control_system(); the grant states the need.
 REVOKE ALL ON FUNCTION journal_entry_superseded(bytea) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION journal_entry_superseded(bytea)
+  TO ferrotask_application, ferrotask_signer, ferrotask_retention, ferrotask_privacy;
+REVOKE ALL ON FUNCTION result_held(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION result_held(uuid)
   TO ferrotask_application, ferrotask_signer, ferrotask_retention, ferrotask_privacy;
 GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system()
   TO ferrotask_application, ferrotask_signer, ferrotask_privacy;

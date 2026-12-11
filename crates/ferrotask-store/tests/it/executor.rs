@@ -16,22 +16,30 @@ use ferrotask_engine::execution::{Act, Caller, Concept, Ending, Loaded, Source, 
 use ferrotask_engine::group::discretionary::{AdditionRefusal, Performs, Requester};
 use ferrotask_engine::lifecycle::Commits;
 use ferrotask_engine::phase::{ActivateError, Create, CreateError, HandOffs, Supplied};
+use ferrotask_store::decision::{self, DecisionError, NewRecord};
+use ferrotask_store::erasure::{self, Erasure};
 use ferrotask_store::execution::{self, Change, Write};
 use ferrotask_store::executor::{self, Addition, ExecutorError, Replacing, Updating};
 use ferrotask_store::halt::{self, Scope};
-use ferrotask_store::history;
-use ferrotask_store::scope::{self, NewScope, ScopeKind};
-use ferrotask_store::seal::SubjectKey;
+use ferrotask_store::history::{self, ArtefactKind};
+use ferrotask_store::privacy::Journal;
+use ferrotask_store::retention::purge;
+use ferrotask_store::scope;
+use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
 use ferrotask_store::store::Store;
+use ferrotask_store::subject;
 use ferrotask_store::timer::{self, NewTimer};
 use ferrotask_store::transition::Recording;
+use ferrotask_testkit::cdr::FixtureCdr;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
+use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
 use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
 use openehr_proc::draft::proc_2_0::definition::discretionary_item::DiscretionaryItem;
 use openehr_proc::draft::proc_2_0::definition::group_ordering::GroupOrdering;
 use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
+use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
@@ -45,7 +53,7 @@ use uuid::Uuid;
 
 use crate::journal_sink::{UNREAD, application};
 use crate::records::{self, DEFINITION, EHR};
-use crate::support::{admitted, login_as, migrated};
+use crate::support::{admitted, approve_retention, login_as, migrated, run, signed};
 
 const EXECUTION: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0f01);
 
@@ -175,7 +183,18 @@ async fn create(
     plan: &WorkPlan,
     key: &SubjectKey,
 ) -> Result<history::Head, ExecutorError> {
-    let (caller, at, subject, parameters) = (nurse(), at(), subject(), [volume()]);
+    create_with(store, plan, key, &[volume()]).await
+}
+
+/// Creates [`EXECUTION`] of `plan` for the subject of `key` with
+/// `parameters`.
+async fn create_with(
+    store: &Store,
+    plan: &WorkPlan,
+    key: &SubjectKey,
+    parameters: &[Supplied],
+) -> Result<history::Head, ExecutorError> {
+    let (caller, at, subject) = (nurse(), at(), subject());
     let hash = hex::encode(DEFINITION);
     executor::create(
         store.pool(),
@@ -192,7 +211,7 @@ async fn create(
             encounter: None,
             based_on: None,
             part_of: None,
-            parameters: &parameters,
+            parameters,
             uid: EXECUTION.into(),
             history_head: Uuid::nil().into(),
             act: Act {
@@ -210,6 +229,7 @@ async fn activate(store: &Store, plan: &WorkPlan, key: &SubjectKey) -> Result<()
     let (caller, at) = (nurse(), at());
     executor::activate(
         store.pool(),
+        &FixtureCdr::default(),
         EXECUTION,
         plan,
         None,
@@ -412,6 +432,72 @@ async fn a_repeat_is_reached_one_iteration_at_a_time() {
         ],
         items(&store, &key).await,
         "a 90-day four-times-daily repeat holds its first iteration only (rule E2)"
+    );
+}
+
+#[tokio::test]
+async fn a_parallel_repeat_is_stored_with_every_instance_and_its_bound_element() {
+    if !admitted("a_parallel_repeat_is_stored_with_every_instance_and_its_bound_element") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    records::definition(&store).await;
+    let key = SubjectKey::generate().unwrap();
+    let mut obs = task("obs");
+    obs["repeat"] = json!({
+        "_type": "REPEAT_SPEC",
+        "parallel": true,
+        "instances": {"_type": "CONTEXT_EXPRESSION", "expression": "sites", "type": "List<String>"},
+        "instance_variable": "site",
+        "instance_is_focus": false
+    });
+    let mut definition =
+        serde_json::to_value(work_plan(&group("body", "parallel", &[obs]))).unwrap();
+    let context = definition["context"].as_array_mut().unwrap();
+    context.push(
+        json!({"_type": "PARAMETER_VARIABLE", "name": "sites", "type": "List<String>",
+        "patient_derived": false, "is_mandatory": true}),
+    );
+    context.push(
+        json!({"_type": "LOCAL_VARIABLE", "name": "site", "type": "String",
+        "patient_derived": false}),
+    );
+    let plan: WorkPlan = serde_json::from_value(definition).unwrap();
+    let sites = Supplied {
+        name: "sites".to_owned(),
+        r#type: "List<String>".to_owned(),
+        value: json!(["left arm", "right arm", "left leg"]),
+    };
+    create_with(&store, &plan, &key, &[volume(), sites])
+        .await
+        .unwrap();
+    activate(&store, &plan, &key).await.unwrap();
+    assert_eq!(
+        vec![
+            ("body".to_owned(), None, false),
+            ("obs".to_owned(), Some(1), false),
+            ("obs".to_owned(), Some(2), false),
+            ("obs".to_owned(), Some(3), false)
+        ],
+        items(&store, &key).await,
+        "a parallel repeat creates every instance when reached (rule E14)"
+    );
+    let mut conn = store.pool().acquire().await.unwrap();
+    let mut bound: Vec<Value> = execution::values(&mut conn, EXECUTION, Some(&key))
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|value| value.variable == "site")
+        .map(|value| {
+            assert!(value.scope.is_some(), "an instance's value is scoped to it");
+            *value.value.unwrap()
+        })
+        .collect();
+    bound.sort_by_key(ToString::to_string);
+    assert_eq!(
+        vec![json!("left arm"), json!("left leg"), json!("right arm")],
+        bound
     );
 }
 
@@ -733,21 +819,15 @@ async fn task_uuid(store: &Store, key: &SubjectKey, item: &str, number: i32) -> 
         .unwrap()
 }
 
-/// Opens the work plan scope of [`EXECUTION`] with a timer armed in it.
+/// Arms a timer in the work plan scope of [`EXECUTION`], which its
+/// creation opened.
 async fn armed_scope(store: &Store) {
     let mut tx = store.pool().begin().await.unwrap();
-    let work_plan = scope::open(
-        &mut tx,
-        &NewScope {
-            execution_id: EXECUTION,
-            kind: ScopeKind::WorkPlan,
-            path: "/",
-            execution: 1,
-            enclosing: None,
-        },
-    )
-    .await
-    .unwrap();
+    let work_plan = scope::live_of(&mut tx, EXECUTION, EXECUTION)
+        .await
+        .unwrap()
+        .expect("the work plan scope is open")
+        .id;
     timer::arm(
         &mut tx,
         &NewTimer {
@@ -789,7 +869,9 @@ async fn cancel_execution_ends_its_tasks_and_leaves_every_open_scope() {
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
     armed_scope(&store).await;
-    assert_eq!((1, 1), armed(&owner).await);
+    // NOTE: docs/architecture.md section 7.5: a scope per record: the work plan, its plan,
+    // the plan's body group and the first task the sequential group reaches.
+    assert_eq!((4, 1), armed(&owner).await);
     let (caller, at) = (nurse(), at());
     executor::end(
         store.pool(),
@@ -901,7 +983,7 @@ async fn replace_execution_abandons_the_old_execution_for_one_on_the_newer_versi
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     records::definition(&store).await;
-    crate::support::run(
+    run(
         &store,
         "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
          VALUES (decode(repeat('ab', 32), 'hex'), 'tp', 'plan', '1.1.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')); \
@@ -1055,3 +1137,256 @@ async fn update_execution_changes_a_planned_execution_and_is_refused_once_active
         read_plan(&store, &key).await.record.timeline_origin
     );
 }
+
+/// The `uid` of the evaluation result [`EXECUTION`]'s `screen_result`
+/// holds, the id of its decision record.
+const RESULT: Uuid = Uuid::from_u128(0x0000_0000_0000_7000_8000_0000_0000_0f0d);
+
+/// Sets `screen_result` of [`EXECUTION`] to the `HIER_OBJECT_ID` of
+/// [`RESULT`], as a decision call's `result_variable` receives it.
+async fn hold_result(store: &Store, key: &SubjectKey) {
+    let value = ContextValue {
+        work_plan_execution: EXECUTION.into(),
+        variable: "screen_result".to_owned(),
+        scope: None,
+        state: ValueState::Present,
+        value: Some(Box::new(
+            json!({"_type": "HIER_OBJECT_ID", "value": RESULT.to_string()}),
+        )),
+        as_of: at(),
+        source: None,
+    };
+    let mut tx = store.pool().begin().await.unwrap();
+    execution::write(
+        &mut tx,
+        EXECUTION,
+        &Change {
+            values: vec![&value],
+            ..Change::default()
+        },
+        records::pending([crate::events::context(0, "screen_result")]),
+        recording(key),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// Whether the decision record [`RESULT`] is past its retention.
+async fn result_expired(owner: &Store) -> bool {
+    sqlx::query_scalar("SELECT history_expired(h) FROM history h WHERE instance_id = $1")
+        .bind(RESULT)
+        .fetch_one(owner.pool())
+        .await
+        .unwrap()
+}
+
+/// Signs an anchor over the decision record [`RESULT`], as `signer`.
+async fn anchor_result(signer: &Store) -> Result<(), sqlx::Error> {
+    run(
+        signer,
+        format!(
+            "INSERT INTO history_anchor (instance_id, first_seq, last_seq, head_hash, key_id, \
+             signature, signature_algorithm, hash_algorithm) \
+             SELECT instance_id, 1, 1, chain_hash, {}, {}, 'openpgp-v6-id30', 'sha-256' \
+             FROM history WHERE instance_id = '{RESULT}'",
+            signed().key_id(),
+            signed().signature()
+        ),
+    )
+    .await
+    .map(|_| ())
+}
+
+#[tokio::test]
+async fn a_result_a_running_execution_holds_is_kept_past_its_period_until_the_execution_ends() {
+    if !admitted(
+        "a_result_a_running_execution_holds_is_kept_past_its_period_until_the_execution_ends",
+    ) {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let signer = login_as(&postgres, &owner, "ferrotask_signer").await;
+    let retention = login_as(&postgres, &owner, "ferrotask_retention").await;
+    records::definition(&store).await;
+    let key = SubjectKey::generate().unwrap();
+    let plan = sequential();
+    create(&store, &plan, &key).await.unwrap();
+    activate(&store, &plan, &key).await.unwrap();
+    let mut tx = store.pool().begin().await.unwrap();
+    decision::write(
+        &mut tx,
+        &key,
+        &NewRecord {
+            uid: RESULT,
+            artefact_kind: ArtefactKind::Cds,
+            data_category: "default",
+            body: b"{}",
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    hold_result(&store, &key).await;
+    let named: Vec<(String, Option<Uuid>)> =
+        sqlx::query_as("SELECT variable, names_uid FROM context_value ORDER BY variable")
+            .fetch_all(owner.pool())
+            .await
+            .unwrap();
+    assert_eq!(
+        vec![
+            ("screen_result".to_owned(), Some(RESULT)),
+            ("target_volume".to_owned(), None)
+        ],
+        named,
+        "only the HIER_OBJECT_ID value names a uid"
+    );
+    approve_retention(&owner, r#"{"default_days":0}"#).await;
+
+    assert!(
+        !result_expired(&owner).await,
+        "a running execution holds the result (CDS 3.0.0 draft, The evaluation service)"
+    );
+    assert!(
+        anchor_result(&signer).await.is_err(),
+        "a held record is not anchored"
+    );
+    purge(retention.pool()).await.unwrap();
+    assert!(decision::read(store.pool(), &key, RESULT).await.is_ok());
+
+    let (caller, at) = (nurse(), at());
+    executor::end(
+        store.pool(),
+        EXECUTION,
+        &Ending::Cancel,
+        &people,
+        Act {
+            caller: &caller,
+            at: &at,
+            reason: None,
+        },
+        recording(&key),
+    )
+    .await
+    .unwrap();
+    assert!(
+        result_expired(&owner).await,
+        "an ended execution holds nothing"
+    );
+    anchor_result(&signer).await.unwrap();
+    purge(retention.pool()).await.unwrap();
+    assert!(matches!(
+        decision::read(store.pool(), &key, RESULT).await,
+        Err(DecisionError::Unknown)
+    ));
+}
+
+#[tokio::test]
+async fn an_erasure_shreds_a_held_result_and_ends_the_execution_that_holds_it() {
+    if !admitted("an_erasure_shreds_a_held_result_and_ends_the_execution_that_holds_it") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let privacy = login_as(&postgres, &owner, "ferrotask_privacy").await;
+    records::definition(&store).await;
+    let lookup = LookupKeys::new(vec![LookupKey::new("lookup-1", &[0x6c; 32]).unwrap()]).unwrap();
+    let key = subject::key_for(
+        store.pool(),
+        EHR,
+        &lookup,
+        &Kek::new("kek-1", &[0x4b; 32]).unwrap(),
+    )
+    .await
+    .unwrap();
+    let plan = sequential();
+    create(&store, &plan, &key).await.unwrap();
+    activate(&store, &plan, &key).await.unwrap();
+    let mut tx = store.pool().begin().await.unwrap();
+    decision::write(
+        &mut tx,
+        &key,
+        &NewRecord {
+            uid: RESULT,
+            artefact_kind: ArtefactKind::Cds,
+            data_category: "default",
+            body: b"{}",
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    hold_result(&store, &key).await;
+    // A group-subject execution, sealed under no subject's key, holds the
+    // same result.
+    run(
+        &owner,
+        format!(
+            "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, \
+             record) VALUES ('{GROUP}', {}, 'group', 'active', '{{}}'); \
+             INSERT INTO context_value (execution_id, variable, value_state, record, names_uid) \
+             VALUES ('{GROUP}', 'screen_result', 'present', '{{}}', '{RESULT}')",
+            crate::support::bytea(&DEFINITION)
+        ),
+    )
+    .await
+    .unwrap();
+    approve_retention(&owner, r#"{"default_days":0}"#).await;
+    assert!(
+        !result_expired(&owner).await,
+        "the running execution holds it"
+    );
+
+    let erased = erasure::erase_ehr(
+        privacy.pool(),
+        EHR,
+        &lookup,
+        Journal {
+            signer: crate::journal_sink::privacy(),
+            view: UNREAD,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        matches!(erased, Erasure::Erased { .. }),
+        "a hold delays no erasure"
+    );
+    let (keys, values, status): (i64, i64, String) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM subject_key k \
+                 JOIN history h ON h.key_id = k.key_id WHERE h.instance_id = $1), \
+                (SELECT count(*) FROM context_value WHERE execution_id = $2), \
+                (SELECT status FROM work_plan_execution WHERE execution_id = $2)",
+    )
+    .bind(RESULT)
+    .bind(EXECUTION)
+    .fetch_one(owner.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        (0, 0, "abandoned".to_owned()),
+        (keys, values, status),
+        "the record's key is destroyed, the holding value deleted and its execution abandoned"
+    );
+    let group: (String, Option<Uuid>) = sqlx::query_as(
+        "SELECT e.status, v.names_uid FROM work_plan_execution e \
+         JOIN context_value v ON v.execution_id = e.execution_id WHERE e.execution_id = $1",
+    )
+    .bind(GROUP)
+    .fetch_one(owner.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        ("active".to_owned(), None),
+        group,
+        "the group execution runs on and no longer names the erased subject's result"
+    );
+    assert!(
+        result_expired(&owner).await,
+        "nothing holds the shredded record, so its normal period applies"
+    );
+}
+
+/// A group-subject execution beside [`EXECUTION`].
+const GROUP: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0f0e);

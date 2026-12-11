@@ -35,6 +35,8 @@ mod exit;
 #[cfg(test)]
 mod expression;
 #[cfg(test)]
+mod focus;
+#[cfg(test)]
 mod group;
 #[cfg(test)]
 mod history;
@@ -50,6 +52,8 @@ mod phase;
 mod precedence;
 #[cfg(test)]
 mod quantity;
+#[cfg(test)]
+mod repeat;
 #[cfg(test)]
 mod retrieve;
 #[cfg(test)]

@@ -47,6 +47,7 @@ pub mod decision;
 pub mod deployment;
 pub mod done;
 pub mod erasure;
+pub mod erasure_replay;
 pub mod execution;
 pub mod executor;
 pub mod feed;

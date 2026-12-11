@@ -84,8 +84,8 @@ async fn instance(application: &Store, key: &SubjectKey, ehr: &str, state: &str,
              VALUES ('{instance}', '{instance}', 'p1', 1, 'active', '{{}}'); \
              INSERT INTO item_execution (item_execution_id, execution_id, plan_execution_id, is_group, item_id, execution_number, state, record) \
              VALUES ('{instance}', '{instance}', '{instance}', false, 't1', 1, 'available', '{{}}'); \
-             INSERT INTO scope (scope_id, execution_id, kind, path, execution) \
-             VALUES (gen_random_uuid(), '{instance}', 'work_plan', '/', 1); \
+             INSERT INTO scope (scope_id, execution_id, kind, record_uid) \
+             VALUES (gen_random_uuid(), '{instance}', 'work_plan', '{instance}'); \
              INSERT INTO timer (timer_id, execution_id, scope_id, kind, due_at, idempotency_key) \
              SELECT gen_random_uuid(), '{instance}', scope_id, 'wait', now(), '{instance}-t1' \
              FROM scope WHERE execution_id = '{instance}'; \

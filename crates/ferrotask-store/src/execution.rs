@@ -18,6 +18,13 @@
 //! row version it was read with, so a concurrent change is refused with
 //! [`ExecutionError::Conflict`].
 //!
+//! Each record has its scope (`docs/architecture.md` section 7.5): a write
+//! that creates a record opens its scope inside the scope of the record
+//! that encloses it, and a write that moves a record into an ended status
+//! or state leaves its scope, which disarms every timer and subscription
+//! armed in it and in every scope inside it, in the write's transaction
+//! (PROC 2.0.0 draft, "Timing and events", Arming).
+//!
 //! A record that names a patient is kept whole as its canonical JSON
 //! sealed under the patient's key (section 8.5): an individual's work plan
 //! execution, and an item execution with a `focus`, an `ehr_id` or entries.
@@ -45,6 +52,7 @@ use uuid::Uuid;
 
 use crate::artefact::{ArtefactError, Use, admit};
 use crate::history::{self, EventTarget, Head, HistoryError};
+use crate::scope::{self, NewScope, ScopeError, ScopeKind};
 use crate::seal::{SEAL_ALGORITHM, SealError, SubjectKey};
 use crate::transition::Recording;
 
@@ -167,6 +175,9 @@ pub enum ExecutionError {
     /// A history append failed.
     #[error("the write's history record was not written")]
     History(#[from] HistoryError),
+    /// A record's scope could not be opened or left.
+    #[error("a record's scope could not be opened or left")]
+    Scope(#[from] ScopeError),
     /// A statement failed.
     #[error("an execution statement failed")]
     Store(#[from] sqlx::Error),
@@ -350,7 +361,19 @@ pub async fn create(
     .await?;
     let mut expected = Expected::default();
     expected.created.push(id);
-    append(tx, id, recording, events, &mut expected).await
+    let head = append(tx, id, recording, events, &mut expected).await?;
+    scope::open(
+        tx,
+        &NewScope {
+            execution_id: id,
+            kind: ScopeKind::WorkPlan,
+            record: id,
+            branch: None,
+            enclosing: None,
+        },
+    )
+    .await?;
+    Ok(head)
 }
 
 /// Stores `change` with its `events` inside `tx`: the records of one
@@ -376,6 +399,7 @@ pub async fn write(
     recording: Recording<'_>,
 ) -> Result<Head, ExecutionError> {
     let mut expected = Expected::default();
+    let mut scoping = Scoping::default();
     if let Some((record, row_version)) = change.work_plan {
         update_work_plan(
             tx,
@@ -388,15 +412,97 @@ pub async fn write(
         .await?;
     }
     for plan in &change.plans {
-        write_plan(tx, execution_id, *plan, &mut expected).await?;
+        write_plan(tx, execution_id, *plan, &mut expected, &mut scoping).await?;
     }
     for item in &change.items {
-        write_item(tx, execution_id, *item, recording, &mut expected).await?;
+        write_item(
+            tx,
+            execution_id,
+            *item,
+            recording,
+            &mut expected,
+            &mut scoping,
+        )
+        .await?;
     }
     for value in &change.values {
         write_value(tx, execution_id, value, recording, &mut expected).await?;
     }
-    append(tx, execution_id, recording, events, &mut expected).await
+    scoping.ends.extend(
+        expected
+            .moved
+            .iter()
+            .filter(|moved| ended(&moved.2))
+            .map(|moved| moved.0),
+    );
+    let head = append(tx, execution_id, recording, events, &mut expected).await?;
+    scoping.apply(tx, execution_id, head.seq).await?;
+    Ok(head)
+}
+
+/// Whether a record in the status or state `name` has ended, so its scope
+/// is left.
+fn ended(name: &str) -> bool {
+    crate::erasure::ENDED.contains(&name)
+}
+
+/// A scope a write opens: the record's, inside its enclosing record's.
+struct Opening {
+    record: Uuid,
+    kind: ScopeKind,
+    enclosing: Uuid,
+}
+
+/// The scopes one write opens and the records whose scopes it leaves.
+#[derive(Default)]
+struct Scoping {
+    opens: Vec<Opening>,
+    ends: Vec<Uuid>,
+}
+
+impl Scoping {
+    /// Opens every new record's scope, each once its enclosing record's
+    /// scope is open, then leaves the live scope of every record that
+    /// ended, under the history sequence `seq`.
+    async fn apply(
+        mut self,
+        tx: &mut PgConnection,
+        execution_id: Uuid,
+        seq: i64,
+    ) -> Result<(), ExecutionError> {
+        while !self.opens.is_empty() {
+            let mut waiting = Vec::new();
+            let before = self.opens.len();
+            for opening in std::mem::take(&mut self.opens) {
+                match scope::live_of(tx, execution_id, opening.enclosing).await? {
+                    Some(enclosing) => {
+                        scope::open(
+                            tx,
+                            &NewScope {
+                                execution_id,
+                                kind: opening.kind,
+                                record: opening.record,
+                                branch: None,
+                                enclosing: Some(enclosing.id),
+                            },
+                        )
+                        .await?;
+                    }
+                    None => waiting.push(opening),
+                }
+            }
+            if waiting.len() == before {
+                return Err(ExecutionError::Scope(ScopeError::Left));
+            }
+            self.opens = waiting;
+        }
+        for record in self.ends {
+            if let Some(live) = scope::live_of(tx, execution_id, record).await? {
+                scope::leave(tx, live.id, live.row_version, seq).await?;
+            }
+        }
+        Ok(())
+    }
 }
 
 async fn update_work_plan(
@@ -450,6 +556,7 @@ async fn write_plan(
     execution_id: Uuid,
     plan: Write<'_, TaskPlanExecution>,
     expected: &mut Expected,
+    scoping: &mut Scoping,
 ) -> Result<(), ExecutionError> {
     let (record, row_version) = match plan {
         Write::New(record) => (record, None),
@@ -479,6 +586,14 @@ async fn write_plan(
         .execute(&mut *tx)
         .await?;
         expected.created.push(id);
+        scoping.opens.push(Opening {
+            record: id,
+            kind: ScopeKind::TaskPlan,
+            enclosing: execution_id,
+        });
+        if ended(record.status.as_str()) {
+            scoping.ends.push(id);
+        }
         return Ok(());
     };
     let status: Option<String> = sqlx::query_scalar(
@@ -517,6 +632,7 @@ async fn write_item(
     item: Write<'_, ItemExecution>,
     recording: Recording<'_>,
     expected: &mut Expected,
+    scoping: &mut Scoping,
 ) -> Result<(), ExecutionError> {
     let (record, row_version) = match item {
         Write::New(record) => (record, None),
@@ -563,6 +679,18 @@ async fn write_item(
             return Err(ExecutionError::Foreign);
         }
         expected.created.push(id);
+        scoping.opens.push(Opening {
+            record: id,
+            kind: if head.is_group {
+                ScopeKind::Group
+            } else {
+                ScopeKind::TaskExecution
+            },
+            enclosing: head.parent.map(uuid).transpose()?.unwrap_or(plan_execution),
+        });
+        if ended(head.state.as_str()) {
+            scoping.ends.push(id);
+        }
         return Ok(());
     };
     let state: Option<String> = sqlx::query_scalar(
@@ -602,6 +730,23 @@ async fn write_item(
 /// The sealed column of a context value's record.
 const VALUE_COLUMN: &str = "context_value.record_sealed";
 
+/// The UUID a present context value names when the value is a
+/// `HIER_OBJECT_ID` whose value is a UUID, such as the `uid` of an
+/// `EVALUATION_RESULT` a `result_variable` receives.
+///
+/// The store keeps it in the clear beside the value, so the retention purge
+/// keeps a result while a running execution holds its `uid` (CDS 3.0.0
+/// draft, "The evaluation service").
+fn named_uid(value: &ContextValue) -> Option<Uuid> {
+    let json = value.value.as_deref()?;
+    if json.get("_type")?.as_str()? != "HIER_OBJECT_ID" {
+        return None;
+    }
+    // NOTE: CDS 3.0.0 draft, "The evaluation service": a result uid is a UUID, so any other value names no result.
+    let id = <HierObjectId as serde::Deserialize>::deserialize(json).ok()?;
+    Uuid::try_parse(id.value()).ok()
+}
+
 async fn write_value(
     tx: &mut PgConnection,
     execution_id: Uuid,
@@ -629,10 +774,11 @@ async fn write_value(
     )?;
     sqlx::query(
         "INSERT INTO context_value (execution_id, variable, scope, value_state, key_id, record, \
-         record_sealed, seal_algorithm) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8) \
+         record_sealed, seal_algorithm, names_uid) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9) \
          ON CONFLICT (execution_id, variable, scope) DO UPDATE SET value_state = EXCLUDED.value_state, \
          key_id = EXCLUDED.key_id, record = EXCLUDED.record, record_sealed = EXCLUDED.record_sealed, \
-         seal_algorithm = EXCLUDED.seal_algorithm, row_version = context_value.row_version + 1",
+         seal_algorithm = EXCLUDED.seal_algorithm, names_uid = EXCLUDED.names_uid, \
+         row_version = context_value.row_version + 1",
     )
     .bind(execution_id)
     .bind(&value.variable)
@@ -642,6 +788,7 @@ async fn write_value(
     .bind(encoded.clear)
     .bind(encoded.sealed)
     .bind(encoded.seal_algorithm)
+    .bind(named_uid(value))
     .execute(&mut *tx)
     .await?;
     expected.values.push(value.variable.clone());

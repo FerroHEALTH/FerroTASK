@@ -10,7 +10,8 @@
 //! keeps each execution the CDR names that the restored store does not
 //! hold, for `restore-anchor --lost-instances` to sign. [`report`] states
 //! the epoch, the replay window and its refusals, the window of changes the
-//! restore lost, the erasure replay, the held commit points, the lost
+//! restore lost, the erasure replay and the erasure entries whose key is
+//! gone, the held commit points, the lost
 //! executions and the entries a fork record superseded. It names no EHR id
 //! and no clinical value. No specification governs this: our own design.
 
@@ -159,6 +160,10 @@ pub struct Report {
     pub last_published_seq: i64,
     /// Whether the privacy role's `erasure replay` is complete.
     pub erasure_replay_complete: bool,
+    /// The window's erasure entries whose subject key the restored store
+    /// does not hold, by sequence and key id: the privacy role makes each
+    /// request again by EHR id.
+    pub erasure_missing: Vec<(i64, Uuid)>,
     /// The feed's `erase` events still waiting to be journalled.
     pub erase_events_pending: i64,
     /// The engine commit points held, by id.
@@ -218,6 +223,12 @@ pub async fn report(pool: &PgPool) -> Result<Option<Report>, RecoveryError> {
     .bind(mode.journal_seq)
     .fetch_one(&mut *connection)
     .await?;
+    let erasure_missing: Vec<(i64, Uuid)> = sqlx::query_as(
+        "SELECT seq, key_id FROM erasure_replay_missing WHERE safe_mode_id = $1 ORDER BY seq",
+    )
+    .bind(mode.id)
+    .fetch_all(&mut *connection)
+    .await?;
     let erase_events_pending: i64 = sqlx::query_scalar("SELECT count(*) FROM erase_event_pending")
         .fetch_one(&mut *connection)
         .await?;
@@ -254,6 +265,7 @@ pub async fn report(pool: &PgPool) -> Result<Option<Report>, RecoveryError> {
         refused,
         last_published_seq: mode.window_sink_seq,
         erasure_replay_complete,
+        erasure_missing,
         erase_events_pending,
         held_commit_points,
         lost_executions,
