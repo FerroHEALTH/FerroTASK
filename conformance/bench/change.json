@@ -1,0 +1,77 @@
+{
+  "benchmark": "change",
+  "ehrs": 100,
+  "rate_per_second": 100,
+  "steps": [
+    {
+      "compositions": 1000,
+      "feed": {
+        "changes": 500,
+        "lag_p50_millis": 9,
+        "lag_p99_millis": 57,
+        "lag_max_millis": 80
+      },
+      "poll": {
+        "empty_samples": 50,
+        "empty_p50_millis": 16,
+        "empty_p99_millis": 24,
+        "page_rows": 501,
+        "page_millis": 61
+      }
+    },
+    {
+      "compositions": 10000,
+      "feed": {
+        "changes": 500,
+        "lag_p50_millis": 10,
+        "lag_p99_millis": 57,
+        "lag_max_millis": 64
+      },
+      "poll": {
+        "empty_samples": 50,
+        "empty_p50_millis": 60,
+        "empty_p99_millis": 117,
+        "page_rows": 502,
+        "page_millis": 123
+      }
+    },
+    {
+      "compositions": 50000,
+      "feed": {
+        "changes": 500,
+        "lag_p50_millis": 9,
+        "lag_p99_millis": 62,
+        "lag_max_millis": 68
+      },
+      "poll": {
+        "empty_samples": 50,
+        "empty_p50_millis": 6,
+        "empty_p99_millis": 8,
+        "page_rows": 502,
+        "page_millis": 33
+      }
+    }
+  ],
+  "pending": [
+    {
+      "measure": "cdr_reads_per_change",
+      "issue": 503
+    },
+    {
+      "measure": "trigger_evaluations_per_change",
+      "issue": 503
+    },
+    {
+      "measure": "zero_reads_for_an_unwatched_archetype",
+      "issue": 503
+    },
+    {
+      "measure": "commit_to_proposal_latency",
+      "issue": 503
+    },
+    {
+      "measure": "executions_waiting_on_triggers",
+      "issue": 57
+    }
+  ]
+}

@@ -24,7 +24,7 @@ use openehr_cds::draft::cds_3_0::test::terminology_function::TerminologyFunction
 use openehr_cds::draft::cds_3_0::test::test_case::TestCase;
 use uuid::Uuid;
 
-use crate::canonical::{DigestAlgorithm, jcs};
+use crate::canonical::{DigestAlgorithm, module_bytes};
 use crate::check::items;
 use crate::evaluate::request::admit;
 use crate::evaluate::retrieve::Ehr;
@@ -134,7 +134,7 @@ fn granted_digests(module: &LoadedModule, case: &TestCase) -> Option<[ContentDig
             }
         }
     }
-    let bytes = jcs(&form).ok()?;
+    let bytes = module_bytes(&form).ok()?;
     Some(
         [DigestAlgorithm::Sha256, DigestAlgorithm::Sha3_512].map(|algorithm| ContentDigest {
             algorithm: algorithm.name().to_owned(),

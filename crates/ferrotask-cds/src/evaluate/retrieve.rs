@@ -9,7 +9,10 @@
 //! `ferrotask_engine::retrieve::rows`.
 
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use ferrotask_engine::cdr::{CdrPort, EhrId, VersionUid};
 
 use ferrotask_engine::retrieve::compile::CompiledRequirement;
 use ferrotask_engine::retrieve::rows::{self, Anchor, Selection, Value};
@@ -32,6 +35,7 @@ use crate::canonical::{DigestAlgorithm, jcs_data};
 use crate::evaluate::expr::{Fault, Locals, Reasons, Run, truth};
 use crate::evaluate::time::Point;
 use crate::evaluate::value::{Record, State, rm_object};
+use crate::set::LoadedModule;
 
 /// The RM entry classes a requirement reads (master06, `Entry_class`).
 const ENTRY_CLASSES: [&str; 5] = [
@@ -122,6 +126,116 @@ impl Ehr {
             });
         }
         Ok(())
+    }
+}
+
+/// Why the subject's EHR could not be read for an evaluation.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum ReadError<E: std::error::Error + 'static> {
+    /// The CDR did not answer a compiled query or a composition read.
+    #[error("the CDR did not answer the {what} of the data requirement `{requirement}`")]
+    Cdr {
+        /// The requirement whose read failed.
+        requirement: String,
+        /// The read: the query or a composition.
+        what: &'static str,
+        /// The CDR's failure.
+        #[source]
+        source: E,
+    },
+    /// A row names no composition version uid in its first column.
+    #[error("a row of the data requirement `{requirement}` names no composition version")]
+    Row {
+        /// The requirement.
+        requirement: String,
+    },
+    /// A composition does not serialise to its canonical JSON.
+    #[error(transparent)]
+    Composition(#[from] UnreadComposition),
+}
+
+impl<E: std::error::Error + 'static> ReadError<E> {
+    /// Returns whether the CDR failed, which master10 records as
+    /// `cdr_failure`; every other read error is the engine's own fault.
+    #[must_use]
+    pub fn is_cdr(&self) -> bool {
+        matches!(self, Self::Cdr { .. })
+    }
+}
+
+impl Ehr {
+    /// Reads the subject's EHR `ehr` for `module` through `cdr`: each
+    /// compiled query of the module's import closure run as the stored query
+    /// its deployment registered, and the latest version of every
+    /// composition the rows name read once (master06, "The compiled
+    /// query").
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReadError::Cdr`] when the CDR fails a query or a read,
+    /// [`ReadError::Row`] for a row with no version uid, and
+    /// [`ReadError::Composition`] for a composition that does not
+    /// serialise.
+    pub async fn read<C: CdrPort + Sync>(
+        module: &LoadedModule,
+        ehr: &EhrId,
+        cdr: &C,
+    ) -> Result<Self, ReadError<C::Error>> {
+        let mut versions: BTreeMap<String, &str> = BTreeMap::new();
+        let mut seen = BTreeSet::new();
+        let mut stack = vec![module];
+        let mut reads = Vec::new();
+        while let Some(module) = stack.pop() {
+            if !seen.insert(module.module().id.value.as_str()) {
+                continue;
+            }
+            let hash = module.content_hash();
+            reads.extend(
+                module
+                    .requirements()
+                    .iter()
+                    .map(|requirement| (requirement, requirement.request(&hash, ehr))),
+            );
+            stack.extend(module.imports().values().map(Arc::as_ref));
+        }
+        for (requirement, request) in &reads {
+            let rows = cdr.query(request).await.map_err(|source| ReadError::Cdr {
+                requirement: requirement.name().to_owned(),
+                what: "query",
+                source,
+            })?;
+            for row in &rows.rows {
+                // NOTE: master06, The compiled query: the first column is `c/uid/value`.
+                let uid = row
+                    .first()
+                    .and_then(|cell| serde_json::from_str::<String>(cell.get()).ok())
+                    .ok_or_else(|| ReadError::Row {
+                        requirement: requirement.name().to_owned(),
+                    })?;
+                versions.entry(uid).or_insert(requirement.name());
+            }
+        }
+        let mut read = Self::new();
+        for (uid, requirement) in versions {
+            let version_uid =
+                ObjectVersionId::new(uid.clone()).map_err(|_unread| ReadError::Row {
+                    requirement: requirement.to_owned(),
+                })?;
+            let found = cdr
+                .composition(ehr, &VersionUid::new(uid))
+                .await
+                .map_err(|source| ReadError::Cdr {
+                    requirement: requirement.to_owned(),
+                    what: "composition read",
+                    source,
+                })?;
+            // NOTE: a version deleted between the query and the read is absent, as the CDR's 404 says.
+            if let Some(found) = found {
+                read.add(&version_uid, found.composition())?;
+            }
+        }
+        Ok(read)
     }
 }
 

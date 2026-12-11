@@ -76,8 +76,6 @@ pub struct Create<'a> {
     pub content_hash: &'a str,
     /// Whether the definition is loaded and usable.
     pub loaded: Loaded,
-    /// The halts in force.
-    pub halts: &'a Halts,
     /// The definition versions it resolved: its `dependencies ()`.
     pub manifest: Option<Vec<DefinitionId>>,
     /// The decision module versions it resolved.
@@ -168,7 +166,8 @@ pub struct Created {
     pub defaults: Vec<String>,
 }
 
-/// Creates a work plan execution in `planned` for one subject.
+/// Creates a work plan execution in `planned` for one subject, unless
+/// `halts` halt its definition.
 ///
 /// Nothing of the definition is copied: the execution names its
 /// definition, manifest and modules by identifier (rule E1).
@@ -178,8 +177,8 @@ pub struct Created {
 /// Returns a [`CreateError`] for a halted, unloaded or unusable definition,
 /// a subject of the wrong kind or EHR, and a parameter that is unknown,
 /// supplied twice, ill-typed or missing.
-pub fn create(create: &Create<'_>) -> Result<Created, CreateError> {
-    create.halts.admit(create.content_hash)?;
+pub fn create(create: &Create<'_>, halts: &Halts) -> Result<Created, CreateError> {
+    halts.admit(create.content_hash)?;
     match create.loaded {
         Loaded::Usable => {}
         Loaded::NotUsable => return Err(CreateError::NotUsable),
@@ -504,8 +503,6 @@ pub struct Activate<'a> {
     pub definition: &'a WorkPlan,
     /// The content hash of the definition version that a halt names.
     pub content_hash: &'a str,
-    /// The halts in force.
-    pub halts: &'a Halts,
     /// The value of `WORK_PLAN._timeline_origin_` the caller evaluated;
     /// `None` when the definition has none.
     pub origin: Option<Iso8601DateTime>,
@@ -539,7 +536,8 @@ pub struct Activated {
     pub events: Vec<ExecutionEvent>,
 }
 
-/// Activates a `planned` execution ("Phases", Activation).
+/// Activates a `planned` execution unless `halts` halt its definition
+/// ("Phases", Activation).
 ///
 /// It sets `activation_time` and `timeline_origin` (one set before
 /// activation is kept, else the evaluated origin, else the activation
@@ -554,9 +552,10 @@ pub struct Activated {
 /// that is not `planned`.
 pub fn activate(
     activate: &Activate<'_>,
+    halts: &Halts,
     uid: &mut dyn FnMut() -> HierObjectId,
 ) -> Result<Activated, ActivateError> {
-    activate.halts.admit(activate.content_hash)?;
+    halts.admit(activate.content_hash)?;
     let old = activate.execution;
     if old.status != ExecutionStatus::Planned {
         return Err(ActivateError::NotPlanned(old.status.clone()));

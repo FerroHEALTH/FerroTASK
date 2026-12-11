@@ -35,6 +35,8 @@ reqsign-crypto-rustcrypto.workspace = true
 reqwest = { workspace = true, features = ["rustls"] }
 hmac.workspace = true
 openehr-base.workspace = true
+# The VALUE_STATE of a context value the executor stores.
+openehr-cds.workspace = true
 openehr-proc.workspace = true
 openehr-rm.workspace = true
 serde.workspace = true

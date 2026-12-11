@@ -1,0 +1,40 @@
+{
+  "suite": "invalid",
+  "rule": "L-PARAM",
+  "title": "A parameter default that fails its constraint",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "add",
+        "path": "/parameters",
+        "value": [
+          {
+            "_type": "PARAMETER_DEFINITION",
+            "name": "threshold",
+            "type": "Integer",
+            "default_value": "2",
+            "constraint": "value > 5"
+          }
+        ]
+      },
+      {
+        "op": "add",
+        "path": "/terminology/term_definitions/0/terms/-",
+        "value": {
+          "_type": "TERM",
+          "code": "threshold",
+          "text": "threshold"
+        }
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-PARAM",
+        "pointer": "/parameters/0/default_value"
+      }
+    ]
+  }
+}

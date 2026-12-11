@@ -1,0 +1,23 @@
+{
+  "suite": "invalid",
+  "rule": "L-CARD",
+  "title": "An override reason naming no code reference",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/cards/0/override_reasons/0",
+        "value": "too_busy"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-CARD",
+        "pointer": "/cards/0/override_reasons/0"
+      }
+    ]
+  }
+}

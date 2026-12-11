@@ -154,6 +154,15 @@ fn aad(key_id: Uuid, column: &str) -> Vec<u8> {
     aad
 }
 
+/// Returns a random version 4 UUID from the operating system's generator,
+/// the form of every id the store mints.
+#[must_use]
+pub fn random_id() -> Uuid {
+    let mut id = [0_u8; 16];
+    OsRng.fill_bytes(&mut id);
+    uuid::Builder::from_random_bytes(id).into_uuid()
+}
+
 /// One EHR's key, which seals every identifier that resolves to it.
 pub struct SubjectKey {
     key_id: Uuid,
@@ -174,10 +183,8 @@ impl SubjectKey {
     pub fn generate() -> Self {
         let mut key = Zeroizing::new([0_u8; KEY_BYTES]);
         OsRng.fill_bytes(key.as_mut_slice());
-        let mut id = [0_u8; 16];
-        OsRng.fill_bytes(&mut id);
         Self {
-            key_id: uuid::Builder::from_random_bytes(id).into_uuid(),
+            key_id: random_id(),
             key,
         }
     }

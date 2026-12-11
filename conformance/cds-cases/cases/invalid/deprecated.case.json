@@ -1,0 +1,36 @@
+{
+  "suite": "invalid",
+  "rule": "L-DEPRECATED",
+  "title": "A new deployment of a deprecated module",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/lifecycle_state",
+        "value": "deprecated"
+      },
+      {
+        "op": "replace",
+        "path": "/description/lifecycle_state",
+        "value": "deprecated"
+      },
+      {
+        "op": "replace",
+        "path": "/id/value",
+        "value": "org.example::cha2ds2_vasc.v1.0.0"
+      }
+    ]
+  },
+  "deployment": {
+    "new": true
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-DEPRECATED",
+        "pointer": "/lifecycle_state"
+      }
+    ]
+  }
+}
