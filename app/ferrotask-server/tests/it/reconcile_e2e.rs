@@ -75,7 +75,8 @@ async fn fixture() -> Fixture {
     let privacy = format!("postgres://task_privacy:task_privacy@{rest}&sslrootcert={root}");
     let journal = Journal::new();
     let generated = rcgen::generate_simple_self_signed(vec!["cdr.example".to_owned()]).unwrap();
-    let assertion_key = file(&generated.signing_key.serialize_pem());
+    let ml_dsa = rcgen::KeyPair::generate_for(&rcgen::PKCS_ML_DSA_65).unwrap();
+    let assertion_key = file(&ml_dsa.serialize_pem());
     let cdr_roots = file(&generated.cert.pem());
     let config = file(&format!(
         "profile = \"development\"\n\

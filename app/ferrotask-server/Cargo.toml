@@ -78,15 +78,18 @@ tracing.workspace = true
 # zeroed once read.
 hex.workspace = true
 zeroize.workspace = true
+# The status a background refusal names, and the jitter of the change lane's
+# backoff (docs/architecture.md section 25.8).
+http.workspace = true
+rand.workspace = true
 
 [dev-dependencies]
 hex.workspace = true
-http.workspace = true
 jsonschema.workspace = true
-rand.workspace = true
 # The family's key exchange test peer and probe, and the listener's certificate.
 ferrohealth-server = { workspace = true, features = ["test-peer"] }
-rcgen.workspace = true
+# ML-DSA-65 client assertion keys and certificates in the credential tests.
+rcgen = { workspace = true, features = ["aws_lc_rs_unstable"] }
 wiremock.workspace = true
 ferrotask-testkit = { path = "../../tools/ferrotask-testkit" }
 rustix.workspace = true

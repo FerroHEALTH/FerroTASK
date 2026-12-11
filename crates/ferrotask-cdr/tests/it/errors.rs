@@ -400,3 +400,38 @@ async fn a_refused_credential_is_renewed_once() {
         "two for the renewal, two for the stale token, never a loop"
     );
 }
+
+#[tokio::test]
+async fn a_401_below_the_assurance_minimum_is_cdr_assurance_refused() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/openehr/v1/ehr"))
+        .respond_with(ResponseTemplate::new(401).insert_header(
+            "www-authenticate",
+            r#"Bearer realm="ferroehr", error="insufficient_user_authentication", acr_values="loa-high""#,
+        ))
+        .mount(&server)
+        .await;
+    let refused = adapter(&server.uri())
+        .ehr_of(&Subject::new("synthetic-subject-1", "ferrotask.test"))
+        .await
+        .unwrap_err();
+    assert!(refused.assurance_refused(), "{refused:?}");
+    assert_eq!(Some(StatusCode::UNAUTHORIZED), refused.status());
+    assert!(refused.request_id().is_some(), "the request id is kept");
+    assert!(refused.to_string().contains("cdr_assurance_refused"));
+    let plain = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/openehr/v1/ehr"))
+        .respond_with(
+            ResponseTemplate::new(401)
+                .insert_header("www-authenticate", r#"Bearer error="invalid_token""#),
+        )
+        .mount(&plain)
+        .await;
+    let refused = adapter(&plain.uri())
+        .ehr_of(&Subject::new("synthetic-subject-1", "ferrotask.test"))
+        .await
+        .unwrap_err();
+    assert_eq!(Some(Refusal::Unauthorized), refused.class());
+}

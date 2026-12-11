@@ -187,6 +187,18 @@ FerroTASK's backup horizon plus a week; the default `42d` covers the
 default 35 days. `ferrotask config check` repeats these requirements when
 `[credentials.service_cdr]` is set.
 
+The service identity authenticates by `private_key_jwt` with an ML-DSA-65
+key (`assertion_key_file`; a classical key stops `config check` and the
+start, and no client secret is taken), and over mutual TLS with a
+certificate-bound token (RFC 8705) when `client_certificate_file` and
+`client_key_file` are set. On a CDR with an assurance minimum, list it in the
+CDR's `[[authz.strong_clients]]` with its issuer, client id,
+`authentication = "private_key_jwt"` and, under mutual TLS,
+`certificate_bound = true`. Without that entry every background read answers
+`401`: the change lane applies nothing, backs off, reads on from its own
+position, and the health document's `cdr_assurance` indicator names
+`cdr_assurance_refused` with the status and the request id.
+
 A call made for a person reaches the CDR under a token exchanged for that
 person (RFC 8693) at the CDR's authorization server. Set
 `[credentials.onward]`, `ferrohealth-smart`'s onward table naming that
