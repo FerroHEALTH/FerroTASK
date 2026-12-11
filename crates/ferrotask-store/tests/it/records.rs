@@ -199,6 +199,7 @@ pub(crate) async fn seed(store: &Store, execution: Uuid, key: Option<&SubjectKey
             work_plan: Some((&active, 0)),
             plans: vec![Write::New(&task_plan)],
             items: vec![Write::New(&item)],
+            values: Vec::new(),
         },
         pending([
             events::status(0, execution, "planned", "active", None),

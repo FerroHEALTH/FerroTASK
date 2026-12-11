@@ -684,6 +684,16 @@ the records it creates or changes, with their history events in order.
   `cancel_execution`, `abandon_execution` and `replace_execution` end it
   too (section 7.3, "Ending an execution").
 
+`ferrotask_store::executor` runs each phase as one transaction over the
+stored records: it reads the halts in force (section 25.10), so a halted
+definition is neither created nor activated, hands the records to the pure
+function, and stores what it returns with its events. Creation stores
+each supplied parameter as a `CONTEXT_VALUE`, sealed under the subject's
+key for an individual. A discretionary item a performer adds is recorded
+by its `STRUCTURE_EVENT` `discretionary_added` naming that performer, and
+its execution is created when the group reaches it: at once in a
+parallel group, after the members before it in a sequential one.
+
 A running execution keeps its definition version to its end. Moving the
 subject to a newer version is `replace_execution`: the old execution ends
 `abandoned` with `replaced_by`, and the new one starts from its beginning
@@ -1176,6 +1186,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `deployment` | which approved artefacts serve which hooks, guideline sets, triggers, timeouts and runtime windows | versioned rows |
 | `work_plan_execution` | each `WORK_PLAN_EXECUTION` (section 7.2): its uid, the definition version's artefact hash, subject kind, status, `replaces` and `replaced_by`, and the record as canonical JSON, sealed under the subject key with the seal's algorithm for an individual (8.5, 26), in the clear for a group; never any content of the definition (rule E1) | optimistic concurrency by row version; keeps its definition, subject and key for life |
 | `task_plan_execution` | each `TASK_PLAN_EXECUTION`: its uid, execution, plan id, execution number, `started_by`, status, the record as canonical JSON | created when its plan starts; optimistic concurrency by row version |
+| `context_value` | each `CONTEXT_VALUE`: execution, variable, the item execution it belongs to, value state, and the record as canonical JSON, sealed under the subject key for an individual's execution | one row per variable and scope, replaced in place; never in the history (the draft's rule 4) |
 | `item_execution` | each `GROUP_EXECUTION` and `TASK_EXECUTION`: its uid, execution, task plan execution, item id, execution number, parent and `retry_of` in the same plan execution, state, and the record as canonical JSON, sealed under the subject key when it names a patient (a focus, an EHR, entries) | created only when execution reaches its item (rule E2); changed only through the transition table, the aggregate state and the allocation operations; a terminal one never changes state but by `mark_in_error` (rule E5) |
 | `scope` | each execution scope of section 7.5: scope id, execution, kind (task execution, branch, group, task plan, work plan), path, execution number, the enclosing scope, the decided branch of a group with XOR logic, live or left with the history sequence of the transaction that left it, row version | a scope is opened live and left once, never reopened; a re-run opens new scopes |
 | `proposal` | each `PROPOSAL` of section 7.3: its uid, execution, target, the move it stands for (kind, verb, branch), state, the record as canonical JSON, row version | inserted `pending`, at most one per move of a target; decided or withdrawn once under its row version, never reopened |
