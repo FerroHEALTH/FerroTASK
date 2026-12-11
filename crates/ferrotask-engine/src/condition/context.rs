@@ -174,6 +174,8 @@ impl TypeEnv for PlanContext {
     fn feature(&self, scope: Scope<'_>, name: &str, args: Option<&[ElType]>) -> Option<ElType> {
         match (scope, args) {
             (Scope::Value(ElType::Model(model)), None) => rm::feature_type(model, name),
+            // NOTE: PROC 2.0.0 draft, "Plan data context": an expression reads a variable by its name.
+            (Scope::Context, None) => self.type_of(&VariableName::new(name).ok()?).cloned(),
             _ => None,
         }
     }

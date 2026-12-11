@@ -50,6 +50,8 @@ mod reconcile;
 #[cfg(test)]
 mod reconcile_e2e;
 #[cfg(test)]
+mod recovery_e2e;
+#[cfg(test)]
 mod reference_cdr_auth_e2e;
 #[cfg(test)]
 mod reference_cdr_e2e;

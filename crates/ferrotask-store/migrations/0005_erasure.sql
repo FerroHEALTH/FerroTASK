@@ -76,3 +76,19 @@ CREATE TABLE erase_event_pending (
   received_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (feed_domain, feed_seq)
 );
+
+-- The decision records of the subject being erased: those sealed under the
+-- key the erasure destroys. The erasure clears every context value's
+-- reference to one, a group-subject execution's included, so no reference
+-- to an erased subject's record survives and none holds it from the purge.
+CREATE FUNCTION erasing_results() RETURNS SETOF uuid
+LANGUAGE sql STABLE
+BEGIN ATOMIC
+  SELECT instance_id FROM history
+  WHERE event_kind = 'decision_record'
+    AND key_id = nullif(current_setting('ferrotask.erasing_key', true), '')::uuid;
+END;
+
+CREATE POLICY context_value_erased_result ON context_value FOR UPDATE TO ferrotask_privacy
+  USING (names_uid IN (SELECT erasing_results()))
+  WITH CHECK (names_uid IS NULL);

@@ -116,6 +116,7 @@ fn engine_moves() -> Vec<EngineMove> {
         EngineMove::DecisionEnded(EvaluationStatus::DataRequired),
         EngineMove::DecisionEnded(EvaluationStatus::Failed),
         EngineMove::CallbackWaitEnded,
+        EngineMove::FocusUnresolved,
     ];
     moves.extend(statuses().into_iter().map(EngineMove::StartedPlanEnded));
     moves.extend(statuses().into_iter().map(EngineMove::ExecutionEnded));
@@ -226,6 +227,7 @@ mod rows {
     row!(planned_cancel: Planned, Cancel => Cancelled;
         performer(),
         e(EngineMove::Exit(ExitOutcome::Cancelled)),
+        e(EngineMove::Exit(ExitOutcome::Completed)),
         e(EngineMove::JoinCompleted),
         e(EngineMove::ScopeEnded),
         e(EngineMove::ExecutionEnded(ExecutionStatus::Cancelled)),
@@ -234,7 +236,9 @@ mod rows {
         performer(),
         e(EngineMove::Exit(ExitOutcome::Abandoned)),
         e(EngineMove::Timeout(TimeoutOutcome::Abandon)));
-    row!(planned_fail: Planned, Fail => Failed; e(EngineMove::Timeout(TimeoutOutcome::Fail)));
+    row!(planned_fail: Planned, Fail => Failed;
+        e(EngineMove::Timeout(TimeoutOutcome::Fail)),
+        e(EngineMove::FocusUnresolved));
     row!(available_commence: Available, Commence => Underway;
         performer(),
         e(EngineMove::BlockingDispatch),
@@ -246,6 +250,7 @@ mod rows {
     row!(available_cancel: Available, Cancel => Cancelled;
         performer(),
         e(EngineMove::Exit(ExitOutcome::Cancelled)),
+        e(EngineMove::Exit(ExitOutcome::Completed)),
         e(EngineMove::JoinCompleted),
         e(EngineMove::ScopeEnded),
         e(EngineMove::ExecutionEnded(ExecutionStatus::Cancelled)),

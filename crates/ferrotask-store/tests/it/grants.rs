@@ -68,6 +68,7 @@ const APPLICATION: &[(&str, &[&str])] = &[
     ("poll_position", &["INSERT", "SELECT", "UPDATE"]),
     ("proposal", &["INSERT", "SELECT", "UPDATE"]),
     ("restore_epoch", &["SELECT"]),
+    ("result_held()", &["EXECUTE"]),
     ("safe_mode", &["INSERT", "SELECT"]),
     ("schema public", &["USAGE"]),
     ("scope", &["INSERT", "SELECT", "UPDATE"]),
@@ -107,6 +108,7 @@ const SIGNER: &[(&str, &[&str])] = &[
     ("pg_control_system()", &["EXECUTE"]),
     ("restore_epoch", &["INSERT", "SELECT"]),
     ("restore_epoch.published_at", &["UPDATE"]),
+    ("result_held()", &["EXECUTE"]),
     ("safe_mode", &["INSERT", "SELECT"]),
     ("schema public", &["USAGE"]),
     ("setting", &["SELECT"]),
@@ -119,6 +121,7 @@ const RETENTION: &[(&str, &[&str])] = &[
     ("history_anchor", &["SELECT"]),
     ("history_segment", &["DELETE", "SELECT"]),
     ("journal_entry_superseded()", &["EXECUTE"]),
+    ("result_held()", &["EXECUTE"]),
     ("schema public", &["USAGE"]),
     ("setting", &["SELECT"]),
 ];
@@ -127,6 +130,7 @@ const RETENTION: &[(&str, &[&str])] = &[
 const PRIVACY: &[(&str, &[&str])] = &[
     ("commit_point", &["DELETE"]),
     ("context_value", &["DELETE"]),
+    ("context_value.names_uid", &["UPDATE"]),
     ("erasure_candidate", &["INSERT", "SELECT"]),
     ("erasure_candidate.confirm_reference", &["UPDATE"]),
     ("erasure_candidate.decided_at", &["UPDATE"]),
@@ -148,6 +152,7 @@ const PRIVACY: &[(&str, &[&str])] = &[
     ("journal_refused", &["SELECT"]),
     ("pg_control_system()", &["EXECUTE"]),
     ("proposal", &["DELETE"]),
+    ("result_held()", &["EXECUTE"]),
     ("safe_mode", &["SELECT"]),
     ("schema public", &["USAGE"]),
     ("scope", &["DELETE"]),
@@ -207,7 +212,7 @@ async fn the_application_stores_opts_and_programs_and_reads_the_lookup_key() {
     run(
         &application,
         "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-         VALUES (decode(repeat('aa', 32), 'hex'), 'gdl2', 'demo', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', \
+         VALUES (decode(repeat('aa', 32), 'hex'), 'cds', 'demo', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', \
          decode(repeat('ee', 32), 'hex')); \
          INSERT INTO template (content_hash, template_id, content) \
          VALUES (decode(repeat('cc', 32), 'hex'), 'demo.opt', '\\x3c3e'); \

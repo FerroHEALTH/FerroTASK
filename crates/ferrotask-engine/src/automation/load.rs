@@ -20,10 +20,6 @@ use crate::automation::trigger::{Attendance, Firing, Trigger};
 /// query on the CDR (section 7.6).
 pub const CDR_AQL: &str = "cdr.aql";
 
-/// The name of the built-in system that evaluates a deployed GDL2 guideline
-/// into the plan's context variables (section 7.6).
-pub const GDL2_EVALUATE: &str = "gdl2.evaluate";
-
 /// An operation the `systems` runtime setting declares (section 7.6).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Operation {
@@ -88,7 +84,7 @@ pub enum Sink {
 /// One output an artefact can commit or write.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutputDecl {
-    /// The output's id: a GDL2 `OUTPUT` binding's gt-code, a TP element's
+    /// The output's id: a decision module output's name, a TP element's
     /// node path.
     pub id: String,
     /// The path the refusals name.
@@ -564,7 +560,7 @@ fn classify_dispatch(
             firing,
         } => (system_id, call_name, *firing),
     };
-    if system_id == CDR_AQL || system_id == GDL2_EVALUATE {
+    if system_id == CDR_AQL {
         let handling = match firing {
             Firing::Human => Handling::Attended,
             Firing::NonHuman => Handling::Logistics,
