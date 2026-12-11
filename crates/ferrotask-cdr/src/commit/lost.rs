@@ -8,7 +8,10 @@
 //! `ENTRY.workflow_id` ([`crate::commit::key`]). After a restore the CDR is
 //! asked by AQL for every key committed at or after the restore point, and
 //! the work plan execution each key names is read from it. An execution the
-//! restored store does not hold did work in the lost window. The query is
+//! restored store does not hold did work in the lost window. The same rows
+//! name the composition version each key was committed in, so a task of an
+//! execution the store does hold is found done in the lost window too
+//! ([`commits`]). The query is
 //! stored in `eu.ferrotask` under the hex SHA-256 of its text, as the key
 //! query is. Our own design over AQL 1.1.
 
@@ -24,6 +27,7 @@ use uuid::Uuid;
 
 use ferrotask_engine::cdr::{
     CdrPort, Parameter, QUERY_NAMESPACE, QUERY_VERSION, Query, QueryRequest, Rows, StoredQuery,
+    VersionUid,
 };
 
 use crate::commit::key::{CommitKey, NAMESPACE, SCHEME};
@@ -82,6 +86,62 @@ where
     read(&rows)
 }
 
+/// One commit of the lost window: the key its entries carry and the
+/// composition version it was committed in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Committed {
+    /// The commit key.
+    pub key: CommitKey,
+    /// The composition version.
+    pub version: VersionUid,
+    /// The RM class of the entry that carries the key, read from its
+    /// archetype id (`OBSERVATION` for `openEHR-EHR-OBSERVATION.lab.v1`).
+    pub entry_class: String,
+}
+
+/// Asks the CDR for every commit key committed at or after `since`, each
+/// with the composition version it was committed in, in key order.
+///
+/// # Errors
+///
+/// Returns [`LostError::Cdr`] for a failed call and [`LostError::Unread`]
+/// for a row that is no commit key and version uid.
+pub async fn commits<P>(port: &P, since: jiff::Timestamp) -> Result<Vec<Committed>, LostError>
+where
+    P: CdrPort<Error = CdrError>,
+{
+    let rows = port.query(&request(since)).await?;
+    let mut commits = std::collections::BTreeMap::new();
+    for row in &rows.rows {
+        let (Some(key), Some(version), Some(archetype)) = (row.first(), row.get(1), row.get(2))
+        else {
+            return Err(LostError::Unread);
+        };
+        let archetype: String =
+            serde_json::from_str(archetype.get()).map_err(|_unread| LostError::Unread)?;
+        let entry_class = archetype
+            .split('-')
+            .nth(2)
+            .and_then(|class| class.split('.').next())
+            .filter(|class| !class.is_empty())
+            .ok_or(LostError::Unread)?
+            .to_owned();
+        let key: String = serde_json::from_str(key.get()).map_err(|_unread| LostError::Unread)?;
+        let version: String =
+            serde_json::from_str(version.get()).map_err(|_unread| LostError::Unread)?;
+        let key = CommitKey::parse(&key).map_err(|_unread| LostError::Unread)?;
+        commits.insert(
+            (key.clone(), version.clone()),
+            Committed {
+                key,
+                version: VersionUid::new(version),
+                entry_class,
+            },
+        );
+    }
+    Ok(commits.into_values().collect())
+}
+
 /// Returns the executions the keys of `rows` name, sorted, each once.
 ///
 /// # Errors
@@ -99,7 +159,8 @@ pub fn read(rows: &Rows) -> Result<Vec<Uuid>, LostError> {
     Ok(executions.into_iter().collect())
 }
 
-/// Builds `SELECT DISTINCT n/workflow_id/id/value FROM EHR h CONTAINS
+/// Builds `SELECT DISTINCT n/workflow_id/id/value, c/uid/value,
+/// n/archetype_node_id FROM EHR h CONTAINS
 /// VERSION v CONTAINS COMPOSITION c CONTAINS ENTRY n WHERE
 /// n/workflow_id/namespace = 'ferrotask' AND n/workflow_id/id/scheme =
 /// 'ferrotask-commit-key' AND v/commit_audit/time_committed/value >=
@@ -152,10 +213,20 @@ fn select() -> SelectQuery {
         select: SelectClause {
             distinct: true,
             top: None,
-            columns: vec![SelectExpr {
-                column: ColumnExpr::Path(path("n", &["workflow_id", "id", "value"])),
-                alias: None,
-            }],
+            columns: vec![
+                SelectExpr {
+                    column: ColumnExpr::Path(path("n", &["workflow_id", "id", "value"])),
+                    alias: None,
+                },
+                SelectExpr {
+                    column: ColumnExpr::Path(path("c", &["uid", "value"])),
+                    alias: None,
+                },
+                SelectExpr {
+                    column: ColumnExpr::Path(path("n", &["archetype_node_id"])),
+                    alias: None,
+                },
+            ],
         },
         from: ehr,
         where_: Some(WhereExpr::And(
