@@ -4,31 +4,37 @@
 //! The approval of an artefact's classes and the enabling of an A2b grant
 //! (`docs/architecture.md` sections 10.2 and 10.3).
 //!
-//! The non-author clinical approver confirms or corrects the declared class
-//! of every output and confirms the declared class of every operation the
-//! artefact calls; the artefact is classified again under the confirmed
-//! classes. A grant is enabled only by a clinical approver who is neither a
-//! named author nor the uploader, on an artefact that names an author, with
-//! the controller's recorded basis, and only for A2b actions the approved
-//! artefact can produce. FerroTASK checks that the basis is recorded; whether
-//! it holds is the controller's finding.
+//! The non-author clinical approver confirms the action class every output
+//! of a decision module carries (CDS 3.0.0 draft master03, "Automation
+//! ceiling and action classes") and the declared class of every operation
+//! the artefact calls; a class the approver would change is a new module
+//! version, so a confirmation that differs is refused. A grant is enabled
+//! only by a clinical approver who is neither a named author nor the
+//! uploader, on an artefact that names an author, with the controller's
+//! recorded basis, and only for A2b actions the approved artefact can
+//! produce. FerroTASK checks that the basis is recorded; whether it holds is
+//! the controller's finding.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+use openehr_cds::draft::cds_3_0::module::art9_ground::Art9Ground;
+use openehr_cds::draft::cds_3_0::module::art22_ground::Art22Ground;
+use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
+
 use crate::artefact::ProgramKey;
-use crate::automation::class::{A2bAction, ActionClass};
+use crate::automation::class::A2bAction;
 use crate::automation::load::{
-    ArtefactDecl, Dispatch, LoadRefused, LoadReport, Operation, PlanTasks, Systems, classify,
+    ArtefactDecl, Dispatch, LoadRefused, LoadReport, Operation, Systems, classify,
 };
 
-/// An operation by its system and call name.
+/// An operation by its service and operation name.
 pub type OperationName = (String, String);
 
 /// What the approver confirmed.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Confirmation {
-    /// The class of every output, by output id, as confirmed or corrected.
+    /// The class of every output, by output name, as confirmed.
     pub outputs: BTreeMap<String, ActionClass>,
     /// The class of every configured operation the artefact calls, as
     /// confirmed.
@@ -39,12 +45,11 @@ pub struct Confirmation {
 /// the class and signature confirmed, and the report under those classes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Approved {
-    /// The confirmed class of every output, by output id.
+    /// The confirmed class of every output, by output name.
     pub classes: BTreeMap<String, ActionClass>,
     /// Every configured operation the artefact calls, as confirmed.
     pub operations: BTreeMap<OperationName, Operation>,
-    /// The load report under the confirmed classes, which shows the A2b
-    /// actions a grant would cover.
+    /// The load report, which shows the A2b actions a grant would cover.
     pub report: LoadReport,
 }
 
@@ -58,25 +63,35 @@ pub enum ClassProblem {
     /// A confirmed class for an output the artefact lacks.
     #[error("the artefact has no output {0}")]
     UnknownOutput(String),
+    /// A confirmed class that differs from the one the module carries.
+    #[error("the output {output} carries the class {carried}, not {confirmed}")]
+    OutputClassDiffers {
+        /// The output's name.
+        output: String,
+        /// The class the module carries.
+        carried: String,
+        /// The class the approver confirmed.
+        confirmed: String,
+    },
     /// A called operation whose class the approver did not confirm.
-    #[error("the class of the operation {call_name} on {system_id} is not confirmed")]
+    #[error("the class of the operation {operation} on {service} is not confirmed")]
     OperationUnconfirmed {
-        /// The system.
-        system_id: String,
-        /// The call.
-        call_name: String,
+        /// The service.
+        service: String,
+        /// The operation.
+        operation: String,
     },
     /// A confirmed class that differs from the one `systems` declares.
-    #[error("the operation {call_name} on {system_id} is declared {declared}, not {confirmed}")]
+    #[error("the operation {operation} on {service} is declared {declared}, not {confirmed}")]
     OperationClassDiffers {
-        /// The system.
-        system_id: String,
-        /// The call.
-        call_name: String,
+        /// The service.
+        service: String,
+        /// The operation.
+        operation: String,
         /// The class `systems` declares.
-        declared: ActionClass,
+        declared: String,
         /// The class the approver confirmed.
-        confirmed: ActionClass,
+        confirmed: String,
     },
 }
 
@@ -87,7 +102,7 @@ pub enum ApprovalRefused {
     /// The confirmation does not cover the artefact.
     #[error("the confirmation does not cover the artefact: {} problem(s)", .0.len())]
     Classes(Vec<ClassProblem>),
-    /// The artefact, under the confirmed classes, fails the load check.
+    /// The artefact fails the load check.
     #[error(transparent)]
     Load(#[from] LoadRefused),
 }
@@ -98,21 +113,29 @@ pub enum ApprovalRefused {
 ///
 /// Returns [`ApprovalRefused::Classes`] when an output or a called operation
 /// has no confirmed class, a class is confirmed for an output the artefact
-/// lacks, or an operation's confirmed class differs from the one `systems`
-/// declares; and [`ApprovalRefused::Load`] when the artefact under the
-/// confirmed classes fails the load check of section 10.3.
+/// lacks, or a confirmed class differs from the one the module carries or
+/// `systems` declares; and [`ApprovalRefused::Load`] when the artefact
+/// fails the load check of section 10.3.
 pub fn approve(
     artefact: &ArtefactDecl,
     confirmation: &Confirmation,
     systems: &impl Systems,
-    plans: &impl PlanTasks,
 ) -> Result<Approved, ApprovalRefused> {
     let mut problems = Vec::new();
-    let mut confirmed = artefact.clone();
-    for output in &mut confirmed.outputs {
+    let mut classes = BTreeMap::new();
+    for output in &artefact.outputs {
         match confirmation.outputs.get(&output.id) {
-            Some(class) => output.declared = Some(class.as_str().to_owned()),
             None => problems.push(ClassProblem::Unconfirmed(output.id.clone())),
+            Some(class) if *class != output.class => {
+                problems.push(ClassProblem::OutputClassDiffers {
+                    output: output.id.clone(),
+                    carried: output.class.as_str().to_owned(),
+                    confirmed: class.as_str().to_owned(),
+                });
+            }
+            Some(class) => {
+                classes.insert(output.id.clone(), class.clone());
+            }
         }
     }
     for id in confirmation.outputs.keys() {
@@ -122,84 +145,52 @@ pub fn approve(
     }
     let mut operations = BTreeMap::new();
     for dispatch in &artefact.dispatches {
-        let (Dispatch::SystemRequest {
-            system_id,
-            call_name,
-        }
-        | Dispatch::SystemCall {
-            system_id,
-            call_name,
-            ..
-        }) = &dispatch.dispatch
+        let Dispatch::SystemRequest {
+            service, operation, ..
+        } = &dispatch.dispatch
         else {
             continue;
         };
-        let Some(operation) = systems.operation(system_id, call_name) else {
+        let Some(declared) = systems.operation(service, operation) else {
             continue;
         };
-        let name = (system_id.clone(), call_name.clone());
+        let name = (service.clone(), operation.clone());
         match confirmation.operations.get(&name) {
             None => problems.push(ClassProblem::OperationUnconfirmed {
-                system_id: system_id.clone(),
-                call_name: call_name.clone(),
+                service: service.clone(),
+                operation: operation.clone(),
             }),
-            Some(class) if *class != operation.class => {
+            Some(class) if *class != declared.class => {
                 problems.push(ClassProblem::OperationClassDiffers {
-                    system_id: system_id.clone(),
-                    call_name: call_name.clone(),
-                    declared: operation.class,
-                    confirmed: *class,
+                    service: service.clone(),
+                    operation: operation.clone(),
+                    declared: declared.class.as_str().to_owned(),
+                    confirmed: class.as_str().to_owned(),
                 });
             }
             Some(_) => {
-                operations.insert(name, operation);
+                operations.insert(name, declared);
             }
         }
     }
     if !problems.is_empty() {
         return Err(ApprovalRefused::Classes(problems));
     }
-    let report = classify(&confirmed, systems, plans)?;
+    let report = classify(artefact, systems)?;
     Ok(Approved {
-        classes: confirmation.outputs.clone(),
+        classes,
         operations,
         report,
     })
-}
-
-/// The GDPR Art 22(2) ground of an A2b grant.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum Art22Ground {
-    /// (a): a contract between the data subject and the controller.
-    A,
-    /// (b): Union or Member State law that lays down suitable measures.
-    B,
-    /// (c): the data subject's explicit consent.
-    C,
-}
-
-/// The GDPR Art 9(2) ground Art 22(4) requires with any Art 22(2) ground.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum Art9Ground {
-    /// (a): explicit consent.
-    A,
-    /// (g): substantial public interest.
-    G,
 }
 
 /// The controller's basis as the grant request carries it, each field
 /// possibly missing.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BasisRequest {
-    /// The Art 22(2) ground.
+    /// The Art 22(2) ground, as the CDS draft's `ART22_GROUND` spells it.
     pub art22: Option<Art22Ground>,
-    /// The Art 9(2) ground.
+    /// The Art 9(2) ground, as the CDS draft's `ART9_GROUND` spells it.
     pub art9: Option<Art9Ground>,
     /// The reference to the suitable measures.
     pub measures_reference: Option<String>,
@@ -311,6 +302,12 @@ pub enum GrantProblem {
     /// The basis lacks its Art 9(2) ground.
     #[error("the basis records no GDPR Art 9(2) ground")]
     NoArt9Ground,
+    /// The Art 22(2) ground is outside the draft's `ART22_GROUND`.
+    #[error("the GDPR Art 22(2) ground {0:?} is not an ART22_GROUND value")]
+    UnknownArt22Ground(String),
+    /// The Art 9(2) ground is outside the draft's `ART9_GROUND`.
+    #[error("the GDPR Art 9(2) ground {0:?} is not an ART9_GROUND value")]
+    UnknownArt9Ground(String),
     /// The basis lacks the reference to the suitable measures.
     #[error("the basis records no reference to the suitable measures")]
     NoMeasuresReference,
@@ -363,7 +360,8 @@ impl Grant {
     /// clinical approver, is a named author or the uploader; an artefact
     /// that names no author or one the author table does not map; no action,
     /// or one the approved artefact cannot produce; no reason or risk
-    /// reference; and each missing field of the controller's basis.
+    /// reference; each missing field of the controller's basis; and a ground
+    /// outside the draft's `ART22_GROUND` or `ART9_GROUND`.
     pub fn enable(request: GrantRequest, approved: &Approved) -> Result<Self, GrantRefused> {
         let mut problems = Vec::new();
         if !request.clinical_approver {
@@ -400,11 +398,19 @@ impl Grant {
             problems.push(GrantProblem::NoRiskReference);
         }
         let basis = &request.basis;
-        if basis.art22.is_none() {
-            problems.push(GrantProblem::NoArt22Ground);
+        match &basis.art22 {
+            None => problems.push(GrantProblem::NoArt22Ground),
+            Some(Art22Ground::Other(token)) => {
+                problems.push(GrantProblem::UnknownArt22Ground(token.clone()));
+            }
+            Some(_) => {}
         }
-        if basis.art9.is_none() {
-            problems.push(GrantProblem::NoArt9Ground);
+        match &basis.art9 {
+            None => problems.push(GrantProblem::NoArt9Ground),
+            Some(Art9Ground::Other(token)) => {
+                problems.push(GrantProblem::UnknownArt9Ground(token.clone()));
+            }
+            Some(_) => {}
         }
         let measures = recorded(basis.measures_reference.as_deref());
         if measures.is_none() {
@@ -414,12 +420,12 @@ impl Grant {
         if assessment.is_none() {
             problems.push(GrantProblem::NoAssessmentReference);
         }
-        match (basis.art22, basis.art9, measures, assessment) {
+        match (&basis.art22, &basis.art9, measures, assessment) {
             (Some(art22), Some(art9), Some(measures), Some(assessment)) if problems.is_empty() => {
                 Ok(Self {
                     basis: Basis {
-                        art22,
-                        art9,
+                        art22: art22.clone(),
+                        art9: art9.clone(),
                         measures_reference: measures.to_owned(),
                         assessment_reference: assessment.to_owned(),
                     },

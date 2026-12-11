@@ -935,10 +935,10 @@ async fn armed_scope(store: &Store) {
         &NewTimer {
             execution_id: EXECUTION,
             scope: work_plan,
-            kind: "global_timeout",
+            kind: "timeout",
             due_at: "2027-01-05T12:00:00Z".parse().unwrap(),
             rule: None,
-            idempotency_key: "global",
+            idempotency_key: "timeout",
         },
     )
     .await
@@ -1492,3 +1492,254 @@ async fn an_erasure_shreds_a_held_result_and_ends_the_execution_that_holds_it() 
 
 /// A group-subject execution beside [`EXECUTION`].
 const GROUP: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0f0e);
+
+/// A performable task `id` that commits through an `ENTRY_ACTION`.
+fn committing(id: &str) -> Value {
+    let mut item = task(id);
+    item["action"] = json!({
+        "_type": "ENTRY_ACTION",
+        "template_id": {"_type": "TEMPLATE_ID", "value": "fluids.administration.v1"}
+    });
+    item
+}
+
+/// An entry the CDR holds in [`EHR`].
+fn entry() -> openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef {
+    serde_json::from_value(json!({
+        "_type": "LOCATABLE_REF",
+        "namespace": "local",
+        "type": "ACTION",
+        "id": {"_type": "OBJECT_VERSION_ID", "value": "8849182c-82ad-4088-a07f-48ead4180515::cdr.example::1"},
+        "path": "/content[openEHR-EHR-ACTION.medication.v1]"
+    }))
+    .unwrap()
+}
+
+/// The task execution of item `item`, number 1, as stored.
+async fn stored_task(store: &Store, key: &SubjectKey, item: &str) -> TaskExecution {
+    let mut conn = store.pool().acquire().await.unwrap();
+    let stored = execution::item(&mut conn, task_uuid(store, key, item, 1).await, Some(key))
+        .await
+        .unwrap();
+    let ItemExecution::TaskExecution(task) = stored.record else {
+        panic!("a task execution");
+    };
+    *task
+}
+
+/// The last event of [`EXECUTION`]'s history, a task's move, opened with
+/// `key` when it is sealed.
+async fn last_transition(
+    store: &Store,
+    key: &SubjectKey,
+) -> openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEventData {
+    use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
+    let rows = history::rows(store.pool(), EXECUTION).await.unwrap();
+    let last = rows.last().unwrap();
+    let body = match &last.seal_algorithm {
+        Some(algorithm) => key
+            .open(history::BODY_COLUMN, algorithm, &last.body)
+            .unwrap()
+            .to_vec(),
+        None => last.body.clone(),
+    };
+    let Some(ExecutionEvent::TaskTransitionEvent(event)) =
+        history::decode(&last.event_kind, &body).unwrap()
+    else {
+        panic!("a TASK_TRANSITION_EVENT");
+    };
+    let TaskTransitionEvent::TaskTransitionEvent(event) = *event else {
+        panic!("a move");
+    };
+    event
+}
+
+/// Runs a nurse's `transition` of task `item` by `verb` at the row version
+/// `expected`, with `entries`.
+async fn perform(
+    store: &Store,
+    key: &SubjectKey,
+    plan: &WorkPlan,
+    item: &str,
+    verb: &str,
+    expected: i64,
+    entries: Vec<openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef>,
+) -> Result<ferrotask_store::transition::Applied, ExecutorError> {
+    let (caller, at) = (nurse(), at());
+    let verb = serde_json::from_value(json!(verb)).unwrap();
+    executor::transition(
+        store.pool(),
+        executor::Transitioning {
+            task: task_uuid(store, key, item, 1).await,
+            expected,
+            verb: &verb,
+            definition: plan,
+            task_definitions: &[],
+            entries,
+            rights: ferrotask_engine::perform::Rights::default(),
+            comment: None,
+            act: Act {
+                caller: &caller,
+                at: &at,
+                reason: None,
+            },
+        },
+        recording(key),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_performer_s_transition_stores_the_move_with_its_entries_under_the_row_version() {
+    if !admitted("a_performer_s_transition_stores_the_move_with_its_entries_under_the_row_version")
+    {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    records::definition(&store).await;
+    let key = SubjectKey::generate().unwrap();
+    let plan = work_plan(&group("body", "parallel", &[committing("a"), task("b")]));
+    create(&store, &plan, &key).await.unwrap();
+    activate(&store, &plan, &key).await.unwrap();
+    move_task(&store, &key, "a", "enable", "available").await;
+
+    let read = executor::read_task(
+        store.pool(),
+        task_uuid(&store, &key, "a", 1).await,
+        Some(&key),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        Some(ehr()),
+        read.home,
+        "an individual's task commits to its EHR"
+    );
+    assert_eq!(EXECUTION, read.execution_id);
+
+    let commenced = perform(
+        &store,
+        &key,
+        &plan,
+        "a",
+        "commence",
+        read.row_version,
+        Vec::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(read.row_version + 1, commenced.row_version);
+    assert!(
+        matches!(
+            perform(
+                &store,
+                &key,
+                &plan,
+                "a",
+                "commence",
+                read.row_version,
+                Vec::new()
+            )
+            .await,
+            Err(ExecutorError::Conflict { .. })
+        ),
+        "a move at a stale row version is refused, so it is applied once"
+    );
+
+    perform(
+        &store,
+        &key,
+        &plan,
+        "a",
+        "finish",
+        commenced.row_version,
+        vec![entry()],
+    )
+    .await
+    .unwrap();
+    let done = stored_task(&store, &key, "a").await;
+    assert_eq!("completed", done.state.as_str());
+    assert_eq!(Some(vec![entry()]), done.entries);
+    assert!(done.start_time.is_some() && done.end_time.is_some());
+    let event = last_transition(&store, &key).await;
+    assert_eq!(
+        Some(vec![entry()]),
+        event.entries,
+        "finish records the entries"
+    );
+    assert_eq!(Some(nurse().actor), event.actor.map(|actor| *actor));
+    history::verify(store.pool(), EXECUTION).await.unwrap();
+
+    assert!(
+        matches!(
+            perform(&store, &key, &plan, "b", "cancel", 0, vec![entry()]).await,
+            Err(ExecutorError::Transition(
+                ferrotask_engine::perform::TransitionRefusal::EntriesNeedCommit
+            ))
+        ),
+        "a task that commits nothing records no entries"
+    );
+}
+
+#[tokio::test]
+async fn a_performer_ending_a_held_task_releases_its_hold() {
+    if !admitted("a_performer_ending_a_held_task_releases_its_hold") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    records::definition(&store).await;
+    let key = SubjectKey::generate().unwrap();
+    let plan = sequential();
+    create(&store, &plan, &key).await.unwrap();
+    activate(&store, &plan, &key).await.unwrap();
+    move_task(&store, &key, "a", "enable", "available").await;
+    move_task(&store, &key, "a", "commence", "underway").await;
+    let (caller, at) = (nurse(), at());
+    executor::end(
+        store.pool(),
+        EXECUTION,
+        &Ending::Abandon,
+        &people,
+        Act {
+            caller: &caller,
+            at: &at,
+            reason: None,
+        },
+        recording(&key),
+    )
+    .await
+    .unwrap();
+    let read = executor::read_task(
+        store.pool(),
+        task_uuid(&store, &key, "a", 1).await,
+        Some(&key),
+    )
+    .await
+    .unwrap();
+    perform(
+        &store,
+        &key,
+        &plan,
+        "a",
+        "finish",
+        read.row_version,
+        Vec::new(),
+    )
+    .await
+    .unwrap();
+    let holds: Vec<String> =
+        sqlx::query_scalar("SELECT hold_state FROM hold WHERE execution_id = $1")
+            .bind(EXECUTION)
+            .fetch_all(owner.pool())
+            .await
+            .unwrap();
+    assert_eq!(vec!["released".to_owned()], holds);
+    assert_eq!(
+        Some("STRUCTURE_EVENT"),
+        kinds(&store).await.last().map(String::as_str),
+        "the hold's release follows the move"
+    );
+    history::verify(store.pool(), EXECUTION).await.unwrap();
+}

@@ -28,10 +28,12 @@ pub(crate) fn file(text: &str) -> NamedTempFile {
     file
 }
 
-/// A journal key file and a sink directory for a process that commits
-/// control-plane changes, with the bootstrap lines that name them.
+/// A journal key file, the three roles' journal certificates and a sink
+/// directory for a process that commits control-plane changes, with the
+/// bootstrap lines that name them.
 pub(crate) struct Journal {
     key: NamedTempFile,
+    certificates: NamedTempFile,
     sink: tempfile::TempDir,
 }
 
@@ -39,27 +41,30 @@ impl Journal {
     /// Makes a new journal key and an empty sink directory.
     pub(crate) fn new() -> Self {
         let key = ferrohealth_openpgp_pq::key::Key::generate(&[
-            "FerroTASK application journal <journal@ferrotask.invalid>",
+            "FerroTASK application journal key <journal@ferrotask.invalid>",
         ])
         .unwrap();
         Self::of(&key)
     }
 
-    /// Writes `key` to a file beside an empty sink directory.
+    /// Writes `key` to a file, its certificate with a privacy and a signer
+    /// role's to another, beside an empty sink directory.
     pub(crate) fn of(key: &ferrohealth_openpgp_pq::key::Key) -> Self {
         use ferrohealth_openpgp_pq::encoding::{Encoding, encode};
         let armored = encode(&[key.signed().clone()], Encoding::Armored).unwrap();
         Self {
             key: file(&String::from_utf8(armored).unwrap()),
+            certificates: file(&certificates(key)),
             sink: tempfile::tempdir().unwrap(),
         }
     }
 
-    /// The `journal_file` line of `[keys]`.
+    /// The `journal_file` and `journal_certificates_file` lines of `[keys]`.
     pub(crate) fn key_line(&self) -> String {
         format!(
-            "journal_file = {:?}\n",
-            self.key.path().display().to_string()
+            "journal_file = {:?}\njournal_certificates_file = {:?}\n",
+            self.key.path().display().to_string(),
+            self.certificates.path().display().to_string()
         )
     }
 
@@ -75,6 +80,27 @@ impl Journal {
     pub(crate) fn sink(&self) -> &Path {
         self.sink.path()
     }
+}
+
+/// The journal certificates of `application`, the application role's key,
+/// and of a new privacy and signer key, ASCII-armored in one bundle.
+pub(crate) fn certificates(application: &ferrohealth_openpgp_pq::key::Key) -> String {
+    use ferrohealth_openpgp_pq::certificate::encode_all;
+    use ferrohealth_openpgp_pq::encoding::Encoding;
+    use ferrotask_server::config::keys::journal_user_id;
+    use ferrotask_store::journal::SigningRole;
+    let others: Vec<_> = [SigningRole::Privacy, SigningRole::Signer]
+        .into_iter()
+        .map(|role| {
+            ferrohealth_openpgp_pq::key::Key::generate(&[journal_user_id(role).as_str()])
+                .unwrap()
+                .certificate()
+                .clone()
+        })
+        .collect();
+    let mut all = vec![application.certificate().clone()];
+    all.extend(others);
+    String::from_utf8(encode_all(&all, Encoding::Armored).unwrap()).unwrap()
 }
 
 /// Runs `ferrotask` with `args` under the configuration file `config`.

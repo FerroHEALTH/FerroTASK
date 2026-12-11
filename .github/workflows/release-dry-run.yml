@@ -173,8 +173,14 @@ jobs:
             "$(cat secrets/ferrotask-owner-password)" "$root" > secrets/ferrotask-owner-url
           printf 'postgresql://ferrotask:%s@postgres:5432/ferrotask?%s' \
             "$(cat secrets/ferrotask-password)" "$root" > secrets/ferrotask-url
-          docker run --rm "ghcr.io/ferrohealth/ferrotask:${version}" keys journal-key \
-            > secrets/ferrotask-journal-key
+          for role in application privacy signer; do
+            docker run --rm "ghcr.io/ferrohealth/ferrotask:${version}" keys journal-key \
+              --role "$role" > "secrets/ferrotask-$role-journal-key"
+          done
+          cat secrets/ferrotask-application-journal-key secrets/ferrotask-privacy-journal-key \
+            secrets/ferrotask-signer-journal-key \
+            | docker run --rm -i "ghcr.io/ferrohealth/ferrotask:${version}" keys journal-certificates \
+            > secrets/ferrotask-journal-certificates
           docker compose config --quiet
           if ! docker compose up --wait --wait-timeout 180; then
             docker compose ps --all

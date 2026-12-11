@@ -7,13 +7,15 @@
 //! The commit re-reads each entry's RM class from the composition and its
 //! action class from the approval, so a template that differs from what the
 //! load saw cannot carry an `INSTRUCTION`, an unclassified output or a
-//! deny-listed class through an unattended commit. It also refuses a commit
+//! never-unattended class through an unattended commit. It also refuses a commit
 //! under another person's identity and any change to a human-authored entry.
 
 use std::collections::BTreeMap;
 use std::fmt;
 
-use crate::automation::class::{A2bAction, ActionClass, Never, RmClass};
+use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
+
+use crate::automation::class::{A2bAction, Never, RmClass, never_unattended};
 use crate::automation::run::Authorised;
 use crate::automation::trigger::Trigger;
 
@@ -114,13 +116,13 @@ pub enum CommitRefusal {
     /// An entry whose output has no approved class.
     #[error("the entry for output {0} has no approved action class")]
     Unclassified(String),
-    /// An entry of a deny-listed class.
-    #[error("the entry for output {output} is of the deny-listed class {class}")]
+    /// An entry of a never-unattended class (CDS master03).
+    #[error("the entry for output {output} is of the never-unattended class {class}")]
     Denied {
         /// The output.
         output: String,
         /// Its class.
-        class: ActionClass,
+        class: String,
     },
     /// An `INSTRUCTION` or `ACTION` entry.
     #[error("the entry for output {output} is an {rm:?}")]
@@ -137,7 +139,7 @@ pub enum CommitRefusal {
         /// The output.
         output: String,
         /// Its class.
-        class: ActionClass,
+        class: String,
     },
     /// A commit under an identity other than the acting party's.
     #[error("the commit goes under an identity other than the acting party's")]
@@ -176,7 +178,7 @@ pub struct CommitRefused {
 ///
 /// Returns [`CommitRefused`] with every reason: an identity other than the
 /// acting party's, a change to a human-authored entry, and for an unattended
-/// commit each entry that is unclassified, deny-listed, an `INSTRUCTION` or
+/// commit each entry that is unclassified, never unattended, an `INSTRUCTION` or
 /// `ACTION`, or of a class and RM class its automation class does not admit.
 pub fn check(commit: &Commit<'_>) -> Result<(), CommitRefused> {
     let mut refusals = Vec::new();
@@ -219,14 +221,14 @@ fn unattended(
     refusals: &mut Vec<CommitRefusal>,
 ) {
     let output = || entry.output.clone();
-    let Some(class) = approved.get(&entry.output).copied() else {
+    let Some(class) = approved.get(&entry.output) else {
         refusals.push(CommitRefusal::Unclassified(output()));
         return;
     };
-    if class.is_denied() {
+    if never_unattended(class) {
         refusals.push(CommitRefusal::Denied {
             output: output(),
-            class,
+            class: class.as_str().to_owned(),
         });
     }
     if let Some(rm) = entry.rm_class.filter(|rm| rm.is_order_or_care()) {
@@ -244,14 +246,14 @@ fn unattended(
         }
         Mode::Logistics { .. } | Mode::Score(_) | Mode::Person { .. } => None,
     };
-    let permitted = wanted == Some(class)
+    let permitted = wanted.as_ref() == Some(class)
         && entry
             .rm_class
             .is_some_and(|rm| rm.carries_unattended(class));
-    if !permitted && !class.is_denied() {
+    if !permitted && !never_unattended(class) {
         refusals.push(CommitRefusal::NotPermitted {
             output: output(),
-            class,
+            class: class.as_str().to_owned(),
         });
     }
 }

@@ -1,0 +1,1 @@
+- The upload manifest of declared action classes, the global work plan timeout, the customary time table, the built-in context variables and the camel-case spelling of a variable name, none of which the PROC 2.0.0 or CDS 3.0.0 drafts define.

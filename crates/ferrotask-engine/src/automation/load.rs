@@ -4,16 +4,21 @@
 //! The load-time classification of an artefact (`docs/architecture.md`
 //! section 10.3).
 //!
-//! Every output is checked against its declared action class, its sink and
-//! its path; every dispatch against the systems the deployment configures;
-//! every engine move on patient data is classified as a proposal; and every
-//! event handler the never-list forbids is refused. The load proves only
-//! what the declared class and the RM class show; the commit check catches
-//! the rest. Every refusal is collected, each with its element's path.
+//! Every output is checked against the action class its decision module
+//! carries and the load-time rules of the CDS 3.0.0 draft (master03,
+//! "Automation ceiling and action classes"; master09, `Priority_class`),
+//! and every dispatch of a PROC 2.0.0 dispatch task against the systems the
+//! deployment configures. The load proves only what the action class and
+//! the RM class show; the commit check catches the rest. Every refusal is
+//! collected, each with its element's path. The engine's own moves on
+//! patient data are classified by the draft's confirmation rule in
+//! [`crate::moves::confirmation`].
 
 use std::collections::BTreeSet;
 
-use crate::automation::class::{A2bAction, ActionClass, Never, RmClass};
+use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
+
+use crate::automation::class::{A2bAction, Never, RmClass, a2b, never_unattended};
 use crate::automation::trigger::{Attendance, Firing, Trigger};
 
 /// The name of the built-in system that runs a `QUERY_CALL` as a stored AQL
@@ -30,101 +35,77 @@ pub struct Operation {
     pub signature: String,
 }
 
-/// The organisation a TP `EXTERNAL_REQUEST` names, by its
-/// `PARTY_PROXY.external_ref`.
+/// The organisation an `EXTERNAL_REQUEST_TASK` posts to: the `PARTY_REF`
+/// of its `recipient.organisation` (PROC 2.0.0 draft, `PERFORMER_SPEC`).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct ExternalRef {
-    /// The `external_ref`'s namespace.
+pub struct Organisation {
+    /// The `PARTY_REF`'s namespace.
     pub namespace: String,
-    /// The `external_ref`'s id.
+    /// The `PARTY_REF`'s id.
     pub id: String,
 }
 
 /// The systems and organisation endpoints the deployment's `systems`
 /// setting configures, as one snapshot.
 pub trait Systems {
-    /// Returns the operation `call_name` of the configured system
-    /// `system_id`, or `None` when the setting declares none.
-    fn operation(&self, system_id: &str, call_name: &str) -> Option<Operation>;
+    /// Returns the operation `operation` of the configured service
+    /// `service`, or `None` when the setting declares none.
+    fn operation(&self, service: &str, operation: &str) -> Option<Operation>;
 
     /// Returns whether the setting configures an endpoint for the
     /// organisation.
-    fn endpoint(&self, organisation: &ExternalRef) -> bool;
-}
-
-/// The task definitions of the TP plan artefacts a `worklist_priority`
-/// target can name.
-pub trait PlanTasks {
-    /// Returns whether the plan artefact `plan` defines the task `task`.
-    fn defines(&self, plan: &str, task: &str) -> bool;
-}
-
-/// One worklist item a `worklist_priority` output targets.
-#[derive(
-    Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
-)]
-#[serde(deny_unknown_fields)]
-pub struct WorklistTarget {
-    /// The TP plan artefact id.
-    pub plan: String,
-    /// The task definition id.
-    pub task: String,
+    fn endpoint(&self, organisation: &Organisation) -> bool;
 }
 
 /// Where an output goes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Sink {
-    /// The CDR, as an entry of this RM class; `None` when the artefact names
-    /// no entry class.
+    /// The CDR, as an entry of this RM class at the output's target; `None`
+    /// when the output names no RM class.
     Cdr(Option<RmClass>),
-    /// FerroTASK's worklist ordering, on these targets.
-    Worklist(Vec<WorklistTarget>),
+    /// The subject's open task executions, through `set_priority`.
+    Worklist,
 }
 
-/// One output an artefact can commit or write.
+/// One output of a decision module.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutputDecl {
-    /// The output's id: a decision module output's name, a TP element's
-    /// node path.
+    /// The output's name.
     pub id: String,
     /// The path the refusals name.
     pub path: String,
-    /// The action class the upload manifest declares, as written.
-    pub declared: Option<String>,
-    /// Where the output goes.
+    /// The action class the module carries for it.
+    pub class: ActionClass,
+    /// Where it goes: the CDR when it has an RM class or a target, the
+    /// worklist otherwise.
     pub sink: Sink,
-    /// Whether the output's value is one `DV_COUNT`.
-    pub count: bool,
+    /// Whether its type is a `DV_CODED_TEXT` whose values are codes of the
+    /// `task priority` group.
+    pub priority_code: bool,
     /// Whether a person or the engine commits or applies it.
     pub attendance: Attendance,
     /// What fires it.
     pub trigger: Trigger,
 }
 
-/// A dispatch a TP artefact can make (section 7.6).
+/// A dispatch a PROC 2.0.0 dispatch task makes (section 7.6).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Dispatch {
-    /// A `HAND_OFF`.
+    /// A `HAND_OFF_TASK`.
     HandOff,
-    /// An `EXTERNAL_REQUEST` to the organisation it names, if any.
+    /// An `EXTERNAL_REQUEST_TASK` to the organisation its recipient names,
+    /// if any.
     ExternalRequest {
-        /// The organisation's `external_ref`.
-        organisation: Option<ExternalRef>,
+        /// The recipient's organisation.
+        organisation: Option<Organisation>,
     },
-    /// A `SYSTEM_REQUEST`.
+    /// A `SYSTEM_REQUEST_TASK`'s `SYSTEM_CALL`.
     SystemRequest {
-        /// `SYSTEM_CALL.system_id`.
-        system_id: String,
-        /// `SYSTEM_CALL.call_name`.
-        call_name: String,
-    },
-    /// An `EVENT_ACTION.system_call`.
-    SystemCall {
-        /// `SYSTEM_CALL.system_id`.
-        system_id: String,
-        /// `SYSTEM_CALL.call_name`.
-        call_name: String,
-        /// Whether a performer's own action or non-human input fires it.
+        /// `SYSTEM_CALL.service`.
+        service: String,
+        /// `SYSTEM_CALL.operation`.
+        operation: String,
+        /// Whether a performer's commencement or the engine dispatches it.
         firing: Firing,
     },
 }
@@ -136,88 +117,17 @@ pub struct DispatchDecl {
     pub path: String,
     /// The dispatch.
     pub dispatch: Dispatch,
-    /// What fires it, by the free variables of the event or condition.
+    /// What fires it, by the free variables of the start or condition.
     pub trigger: Trigger,
-}
-
-/// A move the engine can make on a plan.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Move {
-    /// Activating a plan.
-    Activate {
-        /// Whether a person's request or the engine activates it.
-        firing: Firing,
-        /// What the activation reads.
-        trigger: Trigger,
-    },
-    /// Making a task available: `enable` on a precondition or a
-    /// `STATE_TRIGGER`.
-    Enable {
-        /// What the precondition or trigger reads.
-        trigger: Trigger,
-    },
-    /// The decision of a group with XOR logic, which cancels the branches it
-    /// leaves unchosen (section 7.4).
-    Decide {
-        /// Whether a performer or the engine decides.
-        firing: Firing,
-        /// What the deciding event or condition reads.
-        trigger: Trigger,
-    },
-    /// A resume (section 7.8).
-    Resume {
-        /// What fires it.
-        firing: Firing,
-        /// Whether its trigger, a condition it can traverse or a wait it can
-        /// pass on any path to its location reads patient data.
-        steered_by: Trigger,
-    },
-}
-
-/// One engine move with its element's path.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MoveDecl {
-    /// The element's path.
-    pub path: String,
-    /// The move.
-    pub action: Move,
-}
-
-/// The state an event handler names, as far as the never-list reads it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HandlerEffect {
-    /// `completed`.
-    Completes,
-    /// `cancelled`.
-    Cancels,
-    /// Any other state.
-    Other,
-}
-
-/// One event handler: a callback, a notification, a timer, a timeout.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HandlerDecl {
-    /// The element's path.
-    pub path: String,
-    /// Whether a performer's own action or non-human input fires it.
-    pub firing: Firing,
-    /// Whether it handles a timeout.
-    pub timeout: bool,
-    /// The state it names.
-    pub effect: HandlerEffect,
 }
 
 /// What the policy reads of one artefact.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ArtefactDecl {
-    /// Every output it can commit or write.
+    /// Every output it can commit or apply.
     pub outputs: Vec<OutputDecl>,
     /// Every dispatch it can make.
     pub dispatches: Vec<DispatchDecl>,
-    /// Every move the engine can make on it.
-    pub moves: Vec<MoveDecl>,
-    /// Every event handler it holds.
-    pub handlers: Vec<HandlerDecl>,
 }
 
 /// How an action reaches the world, with its automation class.
@@ -225,26 +135,22 @@ pub struct ArtefactDecl {
 pub enum Handling {
     /// A person acts on it under their own identity.
     Attended,
-    /// A performer's own action fires it, and the performer confirms it
-    /// before it runs: a deny-listed `system_call` (section 7.6).
-    ConfirmFirst,
-    /// A performer carries it out on the worklist: an `EXTERNAL_REQUEST`.
+    /// A performer carries it out on the worklist: an
+    /// `EXTERNAL_REQUEST_TASK`.
     Manual,
-    /// A0: the engine makes it as bookkeeping.
-    Bookkeeping,
     /// A1: the engine makes it unattended as logistics.
     Logistics,
     /// A2a: a proposal that changes nothing until a person acts.
     Proposal,
-    /// A2b: unattended only under a grant naming the action, the controller's
-    /// basis and the deployment switch, a proposal otherwise.
+    /// A2b: unattended only when every check of CDS master03 holds, a
+    /// proposal otherwise.
     Grantable(A2bAction),
 }
 
 /// What the load reports of one output.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutputReport {
-    /// The output's id.
+    /// The output's name.
     pub id: String,
     /// The output's path.
     pub path: String,
@@ -254,23 +160,18 @@ pub struct OutputReport {
     pub handling: Handling,
 }
 
+/// A configured operation a dispatch calls: its service, its name and its
+/// declaration.
+pub type Called = (String, String, Operation);
+
 /// What the load reports of one dispatch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DispatchReport {
     /// The element's path.
     pub path: String,
-    /// The configured operation it calls, with its declared class; `None`
-    /// for a built-in system, a hand-off or an external request.
-    pub operation: Option<(String, String, Operation)>,
-    /// How it is handled.
-    pub handling: Handling,
-}
-
-/// What the load reports of one engine move.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MoveReport {
-    /// The element's path.
-    pub path: String,
+    /// The configured operation it calls; `None` for a built-in system, a
+    /// hand-off or an external request.
+    pub operation: Option<Called>,
     /// How it is handled.
     pub handling: Handling,
 }
@@ -282,8 +183,6 @@ pub struct LoadReport {
     pub outputs: Vec<OutputReport>,
     /// Every dispatch.
     pub dispatches: Vec<DispatchReport>,
-    /// Every engine move.
-    pub moves: Vec<MoveReport>,
 }
 
 impl LoadReport {
@@ -305,59 +204,42 @@ impl LoadReport {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum Refusal {
-    /// The manifest declares no action class for the output.
-    #[error("the output declares no action class")]
-    NoDeclaredClass,
-    /// The manifest declares an output the artefact does not have.
-    #[error("the artefact has no output the manifest declares here")]
-    NoSuchOutput,
-    /// The manifest declares a class outside the closed list.
+    /// An action class outside the closed list of master09.
     #[error("{0:?} is not an action class")]
     UnknownClass(String),
-    /// A deny-listed class on an unattended path (section 10.4 item 1).
+    /// A never-unattended class on an unattended path (section 10.4 item
+    /// 1).
     #[error("the action class {0} is never committed unattended")]
-    DeniedUnattended(ActionClass),
+    DeniedUnattended(String),
     /// An `INSTRUCTION` or `ACTION` on an unattended path (section 10.4
     /// item 1).
     #[error("an {0:?} is never committed unattended")]
     OrderOrCareUnattended(RmClass),
-    /// A `worklist_priority` output that declares no target and so would be
-    /// bound to the CDR.
-    #[error("a worklist_priority output declares no worklist target")]
-    WorklistWithoutTarget,
-    /// Worklist targets on an output of another class.
-    #[error("only a worklist_priority output targets the worklist, not one of class {0}")]
-    TargetsOnOtherClass(ActionClass),
-    /// A target naming a task definition its plan artefact lacks.
-    #[error("the plan artefact {plan} defines no task {task}")]
-    UnknownTarget {
-        /// The plan artefact id.
-        plan: String,
-        /// The task definition id.
-        task: String,
-    },
-    /// A `worklist_priority` output whose value is not one `DV_COUNT`.
-    #[error("a worklist_priority output is not one DV_COUNT")]
-    WorklistNotCount,
-    /// A system request or call to an operation `systems` does not declare
-    /// (section 10.4 item 8).
-    #[error("the systems setting declares no operation {call_name} on {system_id}")]
+    /// A `worklist_priority` output with an RM class or a target (master09,
+    /// `Priority_class`).
+    #[error("a worklist_priority output has an RM class or a target")]
+    WorklistToCdr,
+    /// An output of another class with no RM class and no target, which
+    /// would go to the worklist.
+    #[error("only a worklist_priority output goes to the worklist, not one of class {0}")]
+    WorklistOfOtherClass(String),
+    /// A `worklist_priority` output whose type is not a `DV_CODED_TEXT` of
+    /// the `task priority` group (master09, `Priority_class`).
+    #[error("a worklist_priority output is not a task priority code")]
+    WorklistNotPriorityCode,
+    /// A system call to an operation `systems` does not declare (section
+    /// 10.4 item 8).
+    #[error("the systems setting declares no operation {operation} on {service}")]
     UndeclaredOperation {
-        /// `SYSTEM_CALL.system_id`.
-        system_id: String,
-        /// `SYSTEM_CALL.call_name`.
-        call_name: String,
+        /// `SYSTEM_CALL.service`.
+        service: String,
+        /// `SYSTEM_CALL.operation`.
+        operation: String,
     },
     /// An external request naming no organisation, or one `systems`
     /// configures no endpoint for.
     #[error("the external request names no configured organisation endpoint")]
     UnconfiguredEndpoint,
-    /// A timeout handler naming `completed` (section 10.4 item 3).
-    #[error("a timeout never completes a task")]
-    TimeoutCompletes,
-    /// A handler of non-human input naming `cancelled` (section 10.4 item 7).
-    #[error("non-human input never cancels a task")]
-    NonHumanCancel,
 }
 
 impl Refusal {
@@ -369,8 +251,6 @@ impl Refusal {
                 Some(Never::UnattendedOrder)
             }
             Self::UndeclaredOperation { .. } => Some(Never::UnattendedCall),
-            Self::TimeoutCompletes => Some(Never::CompletionByTimeout),
-            Self::NonHumanCancel => Some(Never::UnattendedCancel),
             _ => None,
         }
     }
@@ -398,15 +278,14 @@ pub struct LoadRefused {
 /// # Errors
 ///
 /// Returns [`LoadRefused`] with every element the policy refuses: an output
-/// with no declared class, a class outside the list, a deny-listed class or
-/// an `INSTRUCTION` or `ACTION` on an unattended path, a `worklist_priority`
-/// output with no target, an unknown target or a value other than one
-/// `DV_COUNT`; a dispatch to an undeclared operation or an unconfigured
-/// endpoint; and a handler the never-list forbids.
+/// whose class is outside the list, a never-unattended class or an
+/// `INSTRUCTION` or `ACTION` on an unattended path, a `worklist_priority`
+/// output with an RM class or a target or of another type than a task
+/// priority code, an output of another class bound to the worklist; and a
+/// dispatch to an undeclared operation or an unconfigured endpoint.
 pub fn classify(
     artefact: &ArtefactDecl,
     systems: &impl Systems,
-    plans: &impl PlanTasks,
 ) -> Result<LoadReport, LoadRefused> {
     let mut report = LoadReport::default();
     let mut refusals = Vec::new();
@@ -417,7 +296,7 @@ pub fn classify(
         });
     };
     for output in &artefact.outputs {
-        match classify_output(output, plans) {
+        match classify_output(output) {
             Ok(entry) => report.outputs.push(entry),
             Err(found) => found.into_iter().for_each(|r| refuse(&output.path, r)),
         }
@@ -428,20 +307,6 @@ pub fn classify(
             Err(refusal) => refuse(&dispatch.path, refusal),
         }
     }
-    for decl in &artefact.moves {
-        report.moves.push(MoveReport {
-            path: decl.path.clone(),
-            handling: move_handling(decl.action),
-        });
-    }
-    for handler in &artefact.handlers {
-        if handler.timeout && handler.effect == HandlerEffect::Completes {
-            refuse(&handler.path, Refusal::TimeoutCompletes);
-        }
-        if handler.firing == Firing::NonHuman && handler.effect == HandlerEffect::Cancels {
-            refuse(&handler.path, Refusal::NonHumanCancel);
-        }
-    }
     if refusals.is_empty() {
         Ok(report)
     } else {
@@ -450,61 +315,46 @@ pub fn classify(
 }
 
 /// Classifies one output, or returns every refusal it meets.
-fn classify_output(
-    output: &OutputDecl,
-    plans: &impl PlanTasks,
-) -> Result<OutputReport, Vec<Refusal>> {
-    let class = match output.declared.as_deref().map(str::parse::<ActionClass>) {
-        None => return Err(vec![Refusal::NoDeclaredClass]),
-        Some(Err(unknown)) => return Err(vec![Refusal::UnknownClass(unknown.0)]),
-        Some(Ok(class)) => class,
-    };
+fn classify_output(output: &OutputDecl) -> Result<OutputReport, Vec<Refusal>> {
+    let class = &output.class;
+    if let ActionClass::Other(unknown) = class {
+        return Err(vec![Refusal::UnknownClass(unknown.clone())]);
+    }
     let mut refusals = Vec::new();
     let rm = match (&output.sink, class) {
         (Sink::Cdr(_), ActionClass::WorklistPriority) => {
-            refusals.push(Refusal::WorklistWithoutTarget);
+            refusals.push(Refusal::WorklistToCdr);
             None
         }
         (Sink::Cdr(rm), _) => *rm,
-        (Sink::Worklist(targets), ActionClass::WorklistPriority) => {
-            for target in targets {
-                if !plans.defines(&target.plan, &target.task) {
-                    refusals.push(Refusal::UnknownTarget {
-                        plan: target.plan.clone(),
-                        task: target.task.clone(),
-                    });
-                }
-            }
-            if targets.is_empty() {
-                refusals.push(Refusal::WorklistWithoutTarget);
-            }
-            if !output.count {
-                refusals.push(Refusal::WorklistNotCount);
+        (Sink::Worklist, ActionClass::WorklistPriority) => {
+            if !output.priority_code {
+                refusals.push(Refusal::WorklistNotPriorityCode);
             }
             None
         }
-        (Sink::Worklist(_), _) => {
-            refusals.push(Refusal::TargetsOnOtherClass(class));
+        (Sink::Worklist, _) => {
+            refusals.push(Refusal::WorklistOfOtherClass(class.as_str().to_owned()));
             None
         }
     };
     let handling = match output.attendance {
         Attendance::Attended => Handling::Attended,
         Attendance::Unattended => {
-            if class.is_denied() {
-                refusals.push(Refusal::DeniedUnattended(class));
+            if never_unattended(class) {
+                refusals.push(Refusal::DeniedUnattended(class.as_str().to_owned()));
             }
             if let Some(rm) = rm.filter(|rm| rm.is_order_or_care()) {
                 refusals.push(Refusal::OrderOrCareUnattended(rm));
             }
-            unattended(class, rm, output.trigger)
+            unattended(class, rm)
         }
     };
     if refusals.is_empty() {
         Ok(OutputReport {
             id: output.id.clone(),
             path: output.path.clone(),
-            class,
+            class: class.clone(),
             handling,
         })
     } else {
@@ -513,18 +363,15 @@ fn classify_output(
 }
 
 /// Returns how an unattended output of `class`, committed as `rm`, is
-/// handled; every pair the never-list's checks do not admit fails closed to
-/// a proposal.
-fn unattended(class: ActionClass, rm: Option<RmClass>, trigger: Trigger) -> Handling {
-    match (class, rm) {
-        (ActionClass::WorklistPriority, None) => Handling::Grantable(A2bAction::WorklistPriority),
-        (ActionClass::Score, Some(rm)) if rm.carries_unattended(class) => {
-            Handling::Grantable(A2bAction::Score)
+/// handled: exactly the two acts of CDS master03 are grantable, and every
+/// other output reaches a person.
+fn unattended(class: &ActionClass, rm: Option<RmClass>) -> Handling {
+    match (a2b(class), rm) {
+        (Some(A2bAction::WorklistPriority), None) => {
+            Handling::Grantable(A2bAction::WorklistPriority)
         }
-        (ActionClass::Logistics, Some(rm))
-            if rm.carries_unattended(class) && trigger == Trigger::Workflow =>
-        {
-            Handling::Logistics
+        (Some(A2bAction::Score), Some(rm)) if rm.carries_unattended(class) => {
+            Handling::Grantable(A2bAction::Score)
         }
         _ => Handling::Proposal,
     }
@@ -540,7 +387,7 @@ fn classify_dispatch(
         operation,
         handling,
     };
-    let (system_id, call_name, firing) = match &decl.dispatch {
+    let (service, operation, firing) = match &decl.dispatch {
         Dispatch::HandOff => return Ok(report(None, Handling::Logistics)),
         Dispatch::ExternalRequest { organisation } => {
             return match organisation {
@@ -551,96 +398,42 @@ fn classify_dispatch(
             };
         }
         Dispatch::SystemRequest {
-            system_id,
-            call_name,
-        } => (system_id, call_name, Firing::NonHuman),
-        Dispatch::SystemCall {
-            system_id,
-            call_name,
+            service,
+            operation,
             firing,
-        } => (system_id, call_name, *firing),
+        } => (service, operation, *firing),
     };
-    if system_id == CDR_AQL {
+    if service == CDR_AQL {
         let handling = match firing {
             Firing::Human => Handling::Attended,
             Firing::NonHuman => Handling::Logistics,
         };
         return Ok(report(None, handling));
     }
-    let operation =
+    let declared =
         systems
-            .operation(system_id, call_name)
+            .operation(service, operation)
             .ok_or_else(|| Refusal::UndeclaredOperation {
-                system_id: system_id.clone(),
-                call_name: call_name.clone(),
+                service: service.clone(),
+                operation: operation.clone(),
             })?;
-    let handling = dispatch_handling(operation.class, firing, decl.trigger);
+    let handling = dispatch_handling(&declared.class, firing, decl.trigger);
     Ok(report(
-        Some((system_id.clone(), call_name.clone(), operation)),
+        Some((service.clone(), operation.clone(), declared)),
         handling,
     ))
 }
 
-/// Returns how a call to a configured operation of `class` is handled.
+/// Returns how a call to a configured operation of `class` is handled: a
+/// performer's own dispatch is theirs, and the engine calls by itself only a
+/// `logistics` operation on a workflow trigger.
 #[must_use]
-pub(crate) fn dispatch_handling(class: ActionClass, firing: Firing, trigger: Trigger) -> Handling {
+pub(crate) fn dispatch_handling(class: &ActionClass, firing: Firing, trigger: Trigger) -> Handling {
     match firing {
-        Firing::Human if class.is_denied() => Handling::ConfirmFirst,
         Firing::Human => Handling::Attended,
-        Firing::NonHuman if class == ActionClass::Logistics && trigger == Trigger::Workflow => {
+        Firing::NonHuman if *class == ActionClass::Logistics && trigger == Trigger::Workflow => {
             Handling::Logistics
         }
         Firing::NonHuman => Handling::Proposal,
-    }
-}
-
-/// Classifies one engine move, at load and again when it is made: every move
-/// patient data can steer is a proposal unless a person makes it, and a
-/// resume patient data can steer is one whatever fires it.
-#[must_use]
-pub fn move_handling(action: Move) -> Handling {
-    match action {
-        Move::Activate {
-            firing: Firing::Human,
-            ..
-        }
-        | Move::Enable {
-            trigger: Trigger::Workflow,
-        } => Handling::Bookkeeping,
-        Move::Activate {
-            firing: Firing::NonHuman,
-            trigger: Trigger::Workflow,
-        }
-        | Move::Decide {
-            firing: Firing::NonHuman,
-            trigger: Trigger::Workflow,
-        }
-        | Move::Resume {
-            firing: Firing::NonHuman,
-            steered_by: Trigger::Workflow,
-        } => Handling::Logistics,
-        Move::Decide {
-            firing: Firing::Human,
-            ..
-        }
-        | Move::Resume {
-            firing: Firing::Human,
-            steered_by: Trigger::Workflow,
-        } => Handling::Attended,
-        Move::Activate {
-            trigger: Trigger::PatientData,
-            ..
-        }
-        | Move::Enable {
-            trigger: Trigger::PatientData,
-        }
-        | Move::Decide {
-            trigger: Trigger::PatientData,
-            ..
-        }
-        | Move::Resume {
-            steered_by: Trigger::PatientData,
-            ..
-        } => Handling::Proposal,
     }
 }

@@ -7,16 +7,19 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ferrotask_engine::automation::approval::{
-    ApprovalRefused, Approved, Art9Ground, Art22Ground, Author, BasisRequest, ClassProblem,
-    Confirmation, Grant, GrantProblem, GrantRequest, approve,
+    ApprovalRefused, Approved, Author, BasisRequest, ClassProblem, Confirmation, Grant,
+    GrantProblem, GrantRequest, approve,
 };
-use ferrotask_engine::automation::class::{A2bAction, ActionClass, RmClass};
+use ferrotask_engine::automation::class::{A2bAction, RmClass};
 use ferrotask_engine::automation::load::{
     ArtefactDecl, Dispatch, DispatchDecl, Handling, OutputDecl, Refusal,
 };
-use ferrotask_engine::automation::trigger::Trigger;
+use ferrotask_engine::automation::trigger::{Firing, Trigger};
+use openehr_cds::draft::cds_3_0::module::art9_ground::Art9Ground;
+use openehr_cds::draft::cds_3_0::module::art22_ground::Art22Ground;
+use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
 
-use crate::automation::{FixedPlans, FixedSystems, SYSTEM, grant_request, key, unattended};
+use crate::automation::{FixedSystems, SYSTEM, grant_request, key, unattended};
 
 fn score_artefact() -> ArtefactDecl {
     ArtefactDecl {
@@ -27,7 +30,7 @@ fn score_artefact() -> ArtefactDecl {
 
 fn confirm(class: ActionClass) -> Confirmation {
     Confirmation {
-        outputs: BTreeMap::from([("gt0002".to_owned(), class)]),
+        outputs: BTreeMap::from([("risk_score".to_owned(), class)]),
         operations: BTreeMap::new(),
     }
 }
@@ -37,7 +40,6 @@ fn approved() -> Approved {
         &score_artefact(),
         &confirm(ActionClass::Score),
         &FixedSystems::default(),
-        &FixedPlans::one(),
     )
     .expect("the approval holds")
 }
@@ -45,40 +47,62 @@ fn approved() -> Approved {
 #[test]
 fn the_approval_records_the_confirmed_classes_and_the_a2b_actions() {
     let approved = approved();
-    assert_eq!(approved.classes["gt0002"], ActionClass::Score);
+    assert_eq!(approved.classes["risk_score"], ActionClass::Score);
     assert_eq!(
         approved.report.a2b().into_iter().collect::<Vec<_>>(),
         [A2bAction::Score]
     );
 }
 
+// NOTE: CDS 3.0.0 draft master03: the module carries each class, so a changed class is a new module version.
 #[test]
-fn a_corrected_class_is_checked_again_at_approval() {
+fn a_confirmation_that_differs_from_the_class_the_module_carries_is_refused() {
+    let refused = approve(
+        &score_artefact(),
+        &confirm(ActionClass::ObservationNote),
+        &FixedSystems::default(),
+    );
+    assert_eq!(
+        refused,
+        Err(ApprovalRefused::Classes(vec![
+            ClassProblem::OutputClassDiffers {
+                output: "risk_score".to_owned(),
+                carried: "score".to_owned(),
+                confirmed: "observation_note".to_owned(),
+            }
+        ]))
+    );
+}
+
+#[test]
+fn a_confirmed_class_the_load_refuses_refuses_the_approval() {
     let artefact = ArtefactDecl {
-        outputs: vec![unattended(ActionClass::Logistics, RmClass::AdminEntry)],
+        outputs: vec![unattended(
+            ActionClass::DischargeTransfer,
+            RmClass::AdminEntry,
+        )],
         ..ArtefactDecl::default()
     };
     let refused = approve(
         &artefact,
         &confirm(ActionClass::DischargeTransfer),
         &FixedSystems::default(),
-        &FixedPlans::one(),
     );
     let Err(ApprovalRefused::Load(refused)) = refused else {
         panic!("expected a load refusal, got {refused:?}");
     };
     assert_eq!(
         refused.refusals[0].refusal,
-        Refusal::DeniedUnattended(ActionClass::DischargeTransfer)
+        Refusal::DeniedUnattended("discharge_transfer".to_owned())
     );
 }
 
 #[test]
-fn a_correction_to_another_allowed_class_changes_the_handling() {
+fn an_observation_note_reaches_a_person() {
     let artefact = ArtefactDecl {
         outputs: vec![OutputDecl {
             trigger: Trigger::PatientData,
-            ..unattended(ActionClass::Score, RmClass::Observation)
+            ..unattended(ActionClass::ObservationNote, RmClass::Observation)
         }],
         ..ArtefactDecl::default()
     };
@@ -86,7 +110,6 @@ fn a_correction_to_another_allowed_class_changes_the_handling() {
         &artefact,
         &confirm(ActionClass::ObservationNote),
         &FixedSystems::default(),
-        &FixedPlans::one(),
     )
     .unwrap();
     assert_eq!(approved.report.outputs[0].handling, Handling::Proposal);
@@ -96,31 +119,27 @@ fn a_correction_to_another_allowed_class_changes_the_handling() {
 #[test]
 fn every_output_needs_a_confirmed_class_and_no_other_is_named() {
     let confirmation = Confirmation {
-        outputs: BTreeMap::from([("gt0009".to_owned(), ActionClass::Score)]),
+        outputs: BTreeMap::from([("other_score".to_owned(), ActionClass::Score)]),
         operations: BTreeMap::new(),
     };
-    let refused = approve(
-        &score_artefact(),
-        &confirmation,
-        &FixedSystems::default(),
-        &FixedPlans::one(),
-    );
+    let refused = approve(&score_artefact(), &confirmation, &FixedSystems::default());
     assert_eq!(
         refused,
         Err(ApprovalRefused::Classes(vec![
-            ClassProblem::Unconfirmed("gt0002".to_owned()),
-            ClassProblem::UnknownOutput("gt0009".to_owned()),
+            ClassProblem::Unconfirmed("risk_score".to_owned()),
+            ClassProblem::UnknownOutput("other_score".to_owned()),
         ]))
     );
 }
 
-fn calling(call: &str) -> ArtefactDecl {
+fn calling(operation: &str) -> ArtefactDecl {
     ArtefactDecl {
         dispatches: vec![DispatchDecl {
-            path: "/definition/task[1]".to_owned(),
+            path: "/definition/tasks/1".to_owned(),
             dispatch: Dispatch::SystemRequest {
-                system_id: SYSTEM.to_owned(),
-                call_name: call.to_owned(),
+                service: SYSTEM.to_owned(),
+                operation: operation.to_owned(),
+                firing: Firing::NonHuman,
             },
             trigger: Trigger::Workflow,
         }],
@@ -142,7 +161,6 @@ fn the_approval_records_every_called_operation_with_its_class() {
         &calling("notify"),
         &operation(ActionClass::Logistics),
         &systems,
-        &FixedPlans::one(),
     )
     .unwrap();
     let recorded = &approved.operations[&(SYSTEM.to_owned(), "notify".to_owned())];
@@ -154,32 +172,22 @@ fn the_approval_records_every_called_operation_with_its_class() {
 fn an_operation_whose_class_is_not_confirmed_is_refused() {
     let systems = FixedSystems::default().with("notify", ActionClass::Logistics);
     assert_eq!(
-        approve(
-            &calling("notify"),
-            &Confirmation::default(),
-            &systems,
-            &FixedPlans::one()
-        ),
+        approve(&calling("notify"), &Confirmation::default(), &systems),
         Err(ApprovalRefused::Classes(vec![
             ClassProblem::OperationUnconfirmed {
-                system_id: SYSTEM.to_owned(),
-                call_name: "notify".to_owned(),
+                service: SYSTEM.to_owned(),
+                operation: "notify".to_owned(),
             }
         ]))
     );
     assert_eq!(
-        approve(
-            &calling("notify"),
-            &operation(ActionClass::Score),
-            &systems,
-            &FixedPlans::one()
-        ),
+        approve(&calling("notify"), &operation(ActionClass::Score), &systems),
         Err(ApprovalRefused::Classes(vec![
             ClassProblem::OperationClassDiffers {
-                system_id: SYSTEM.to_owned(),
-                call_name: "notify".to_owned(),
-                declared: ActionClass::Logistics,
-                confirmed: ActionClass::Score,
+                service: SYSTEM.to_owned(),
+                operation: "notify".to_owned(),
+                declared: "logistics".to_owned(),
+                confirmed: "score".to_owned(),
             }
         ]))
     );
@@ -201,7 +209,8 @@ fn a_grant_with_every_check_passed_is_enabled() {
     let grant = Grant::enable(request(), &approved()).expect("the grant is enabled");
     assert!(grant.covers(&key("artefact-1", "opt-1"), A2bAction::Score));
     assert!(!grant.covers(&key("artefact-1", "opt-1"), A2bAction::WorklistPriority));
-    assert_eq!(grant.basis().art22, Art22Ground::B);
+    assert_eq!(grant.basis().art22, Art22Ground::Law);
+    assert_eq!(serde_json::to_value(grant.basis()).unwrap()["art22"], "law");
     assert_eq!(grant.basis().assessment_reference, "DPIA-TEST-1");
 }
 
@@ -247,17 +256,38 @@ fn each_missing_basis_field_refuses_the_grant() {
 
 #[test]
 fn every_art22_ground_stands_with_either_art9_ground() {
-    for art22 in [Art22Ground::A, Art22Ground::B, Art22Ground::C] {
-        for art9 in [Art9Ground::A, Art9Ground::G] {
+    for art22 in [
+        Art22Ground::Contract,
+        Art22Ground::Law,
+        Art22Ground::ExplicitConsent,
+    ] {
+        for art9 in [
+            Art9Ground::ExplicitConsent,
+            Art9Ground::SubstantialPublicInterest,
+        ] {
             let mut request = request();
-            request.basis.art22 = Some(art22);
-            request.basis.art9 = Some(art9);
+            request.basis.art22 = Some(art22.clone());
+            request.basis.art9 = Some(art9.clone());
             assert!(
                 Grant::enable(request, &approved()).is_ok(),
                 "{art22:?} with {art9:?}"
             );
         }
     }
+}
+
+#[test]
+fn a_ground_outside_the_draft_enumeration_refuses_the_grant() {
+    let mut request = request();
+    request.basis.art22 = Some(Art22Ground::from_wire("b"));
+    request.basis.art9 = Some(Art9Ground::from_wire("g"));
+    assert_eq!(
+        problems(request),
+        [
+            GrantProblem::UnknownArt22Ground("b".to_owned()),
+            GrantProblem::UnknownArt9Ground("g".to_owned()),
+        ]
+    );
 }
 
 #[test]

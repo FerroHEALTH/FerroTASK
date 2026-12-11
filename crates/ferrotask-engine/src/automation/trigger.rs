@@ -10,7 +10,8 @@
 pub enum Source {
     /// An element of a CDS 3.0.0 `DATA_REQUIREMENT` a decision module reads.
     RequirementElement,
-    /// A TP `EXTERNAL_VARIABLE` populated by a `QUERY_CALL`.
+    /// An `EXTERNAL_VARIABLE` populated from the CDR by its data
+    /// requirements or a `QUERY_CALL`.
     ExternalQuery,
     /// A plan context variable a built-in call (`cdr.aql`) or a decision
     /// call binds.
@@ -69,11 +70,11 @@ impl Trigger {
 /// Who fires an action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Firing {
-    /// A performer's own action: a transition, a `MANUAL_NOTIFICATION`, a
-    /// confirmation.
+    /// A performer's own action: a transition, a `NOTIFICATION_EVENT` from a
+    /// person, a confirmation.
     Human,
-    /// Anything else: a timer, a callback, a `SYSTEM_NOTIFICATION`, a state
-    /// trigger, the engine reaching a task.
+    /// Anything else: a timer, a callback, a notification from a system, a
+    /// state trigger, the engine reaching a task.
     NonHuman,
 }
 

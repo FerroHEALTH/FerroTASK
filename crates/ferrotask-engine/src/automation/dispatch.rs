@@ -8,18 +8,17 @@
 //! missing operation or endpoint, or a class or signature that differs from
 //! what the approval confirmed, holds the task. An unattended call of any
 //! class other than `logistics`, or on a trigger that reads patient data,
-//! becomes a proposal, so a deny-listed class is never called unattended
+//! becomes a proposal, so a never-unattended class is never called unattended
 //! (section 10.4 item 8). A built-in internal read runs on any trigger.
 
-use crate::automation::class::ActionClass;
 use crate::automation::load::{CDR_AQL, Handling, Operation, dispatch_handling};
 use crate::automation::trigger::{Firing, Trigger};
 
-/// One `SYSTEM_REQUEST` or `EVENT_ACTION.system_call` about to be made.
+/// One `SYSTEM_CALL` of a `SYSTEM_REQUEST_TASK` about to be made.
 #[derive(Debug, Clone, Copy)]
 pub struct Call<'a> {
-    /// `SYSTEM_CALL.system_id`.
-    pub system_id: &'a str,
+    /// `SYSTEM_CALL.service`.
+    pub service: &'a str,
     /// The operation the approval confirmed for the call, if any.
     pub approved: Option<&'a Operation>,
     /// The operation the current `systems` snapshot declares, if any.
@@ -31,7 +30,7 @@ pub struct Call<'a> {
 }
 
 /// Why a dispatch is refused and its task held.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum Held {
     /// The current `systems` snapshot declares no such operation.
@@ -44,9 +43,9 @@ pub enum Held {
     #[error("the operation's class is {current}, not the approved {approved}")]
     ClassChanged {
         /// The approved class.
-        approved: ActionClass,
+        approved: String,
         /// The current class.
-        current: ActionClass,
+        current: String,
     },
     /// The operation's signature differs from the approved one.
     #[error("the operation's signature differs from the approved one")]
@@ -54,14 +53,12 @@ pub enum Held {
 }
 
 /// What the engine does with a dispatch.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DispatchVerdict {
     /// The engine makes the call unattended, under its service identity.
     Unattended,
     /// The call runs inside the performer's request, under their identity.
     AsPerformer,
-    /// The performer confirms the call before it runs.
-    ConfirmFirst,
     /// The dispatch becomes a proposal a performer carries out under their
     /// own identity.
     Propose,
@@ -72,7 +69,7 @@ pub enum DispatchVerdict {
 /// Decides one system call at dispatch.
 #[must_use]
 pub fn system_call(call: &Call<'_>) -> DispatchVerdict {
-    if call.system_id == CDR_AQL {
+    if call.service == CDR_AQL {
         return match call.firing {
             Firing::Human => DispatchVerdict::AsPerformer,
             Firing::NonHuman => DispatchVerdict::Unattended,
@@ -86,24 +83,21 @@ pub fn system_call(call: &Call<'_>) -> DispatchVerdict {
     };
     if current.class != approved.class {
         return DispatchVerdict::Hold(Held::ClassChanged {
-            approved: approved.class,
-            current: current.class,
+            approved: approved.class.as_str().to_owned(),
+            current: current.class.as_str().to_owned(),
         });
     }
     if current.signature != approved.signature {
         return DispatchVerdict::Hold(Held::SignatureChanged);
     }
-    match dispatch_handling(current.class, call.firing, call.trigger) {
+    match dispatch_handling(&current.class, call.firing, call.trigger) {
         Handling::Logistics => DispatchVerdict::Unattended,
-        Handling::ConfirmFirst => DispatchVerdict::ConfirmFirst,
         Handling::Attended => DispatchVerdict::AsPerformer,
-        Handling::Proposal | Handling::Manual | Handling::Bookkeeping | Handling::Grantable(_) => {
-            DispatchVerdict::Propose
-        }
+        Handling::Proposal | Handling::Manual | Handling::Grantable(_) => DispatchVerdict::Propose,
     }
 }
 
-/// Decides a performer's dispatch of an `EXTERNAL_REQUEST`: made in their
+/// Decides a performer's dispatch of an `EXTERNAL_REQUEST_TASK`: made in their
 /// request when the current `systems` snapshot still configures the
 /// organisation's endpoint, held otherwise.
 #[must_use]

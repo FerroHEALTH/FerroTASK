@@ -13,7 +13,7 @@
 use std::future::{Future, ready};
 use std::sync::Mutex;
 
-use ferrotask_cdr::commit::compose::{CommitTemplate, ComposeError, Origin};
+use ferrotask_cdr::commit::compose::{CommitTemplate, ComposeError, Origin, VersionError, entries};
 use ferrotask_cdr::commit::key::{CommitKey, KeyError};
 use ferrotask_cdr::commit::point::{self, Attempt, AttemptError, Outcome};
 use ferrotask_cdr::error::{CdrError, Operation, Refusal, RequestId};
@@ -25,6 +25,7 @@ use http::StatusCode;
 use jiff::Timestamp;
 use openehr_base::v1_3::base_types::identification::object_id::ObjectId;
 use openehr_base::v1_3::base_types::identification::object_ref::ObjectRef;
+use openehr_base::v1_3::base_types::identification::uid_based_id::UidBasedId;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::composition::composition::Composition;
 use openehr_rm::v1_2::composition::content::content_item::ContentItem;
@@ -202,6 +203,31 @@ fn a_task_commit_carries_the_key_alone() {
     };
     assert!(entry.workflow_id.is_some());
     assert!(entry.feeder_audit.is_none());
+}
+
+#[test]
+fn each_committed_entry_is_named_by_its_version_and_path() {
+    let composition = composition();
+    let version = VersionUid::new("8849182c-82ad-4088-a07f-48ead4180515::cdr.example::1");
+    let named = entries(&composition, &version).unwrap();
+    assert_eq!(1, named.len());
+    let ContentItem::AdminEntry(entry) = &composition.content.as_ref().unwrap()[0] else {
+        panic!("the template's entry is an ADMIN_ENTRY");
+    };
+    assert_eq!("local", named[0].namespace);
+    assert_eq!("ADMIN_ENTRY", named[0].r#type);
+    assert_eq!(
+        Some(format!("/content[{}]", entry.archetype_node_id)),
+        named[0].path
+    );
+    let UidBasedId::ObjectVersionId(id) = &named[0].id else {
+        panic!("an entry is named by its composition's version");
+    };
+    assert_eq!(version.as_str(), id.value());
+    assert_eq!(
+        Err(VersionError),
+        entries(&composition, &VersionUid::new("no version"))
+    );
 }
 
 #[test]

@@ -17,8 +17,13 @@
 #     "$(cat secrets/ferrotask-owner-password)" "$root" > secrets/ferrotask-owner-url
 #   printf 'postgresql://ferrotask:%s@postgres:5432/ferrotask?%s' \
 #     "$(cat secrets/ferrotask-password)" "$root" > secrets/ferrotask-url
-#   docker run --rm ghcr.io/ferrohealth/ferrotask:0.0.0 keys journal-key \
-#     > secrets/ferrotask-journal-key
+#   for role in application privacy signer; do
+#     docker run --rm ghcr.io/ferrohealth/ferrotask:0.0.0 keys journal-key \
+#       --role "$role" > "secrets/ferrotask-$role-journal-key"
+#   done
+#   cat secrets/ferrotask-{application,privacy,signer}-journal-key \
+#     | docker run --rm -i ghcr.io/ferrohealth/ferrotask:0.0.0 keys journal-certificates \
+#     > secrets/ferrotask-journal-certificates
 #   docker compose up --wait
 #   curl http://localhost:8080/health/readiness
 #
@@ -28,9 +33,12 @@
 # release plan (scripts/release/plan.sh) refuses a tag this file does not
 # pull. Pin the digest the release names for anything you keep.
 #
-# SECRETS. The six files under ./secrets are yours to create before the first
+# SECRETS. The files under ./secrets are yours to create before the first
 # `docker compose up`, as above; compose refuses to start a service whose
-# secret source is missing. Each is mounted under /run/secrets/ and read from
+# secret source is missing. The privacy and signer journal keys belong to
+# those roles' jobs, which run outside this file: move them to where those
+# roles keep their keys. Their certificates, with the application key's,
+# are what the server verifies a restore's replay against. Each is mounted under /run/secrets/ and read from
 # there, never from the environment. Docker mounts a file secret with the
 # owner and mode it has on your disk, so each file is readable by every user
 # (umask 022) for the containers' own users, and the directory's mode 0700
@@ -186,7 +194,7 @@ services:
       FERROTASK__STORE__URL_FILE: /run/secrets/ferrotask-url
       FERROTASK__STORE__OWNER_URL_FILE: /run/secrets/ferrotask-owner-url
       # The application journal key that signs the settings seed.
-      FERROTASK__KEYS__JOURNAL_FILE: /run/secrets/ferrotask-journal-key
+      FERROTASK__KEYS__JOURNAL_FILE: /run/secrets/ferrotask-application-journal-key
       # The out-of-store sink the seed is published to before the job exits
       # (JOURNAL SINK above).
       FERROTASK__JOURNAL__SINK__KIND: file
@@ -194,7 +202,7 @@ services:
     secrets:
       - ferrotask-url
       - ferrotask-owner-url
-      - ferrotask-journal-key
+      - ferrotask-application-journal-key
     volumes:
       - dev-ca:/etc/dev-ca:ro
       - journal-sink:/home/nonroot/journal
@@ -233,7 +241,10 @@ services:
       FERROTASK__STORE__URL_FILE: /run/secrets/ferrotask-url
       # The application journal key and the sink of every control-plane
       # change (JOURNAL SINK above).
-      FERROTASK__KEYS__JOURNAL_FILE: /run/secrets/ferrotask-journal-key
+      FERROTASK__KEYS__JOURNAL_FILE: /run/secrets/ferrotask-application-journal-key
+      # The three roles' journal certificates a restore's replay verifies
+      # each entry against.
+      FERROTASK__KEYS__JOURNAL_CERTIFICATES_FILE: /run/secrets/ferrotask-journal-certificates
       FERROTASK__JOURNAL__SINK__KIND: file
       FERROTASK__JOURNAL__SINK__DIRECTORY: /home/nonroot/journal
       # The image sets the same value; repeated so `docker compose config`
@@ -250,7 +261,8 @@ services:
       FERROTASK__USAGE_REPORT__STATE_DIR: /home/nonroot/state
     secrets:
       - ferrotask-url
-      - ferrotask-journal-key
+      - ferrotask-application-journal-key
+      - ferrotask-journal-certificates
     volumes:
       - dev-ca:/etc/dev-ca:ro
       - journal-sink:/home/nonroot/journal
@@ -286,8 +298,10 @@ secrets:
     file: ./secrets/ferrotask-owner-url
   ferrotask-url:
     file: ./secrets/ferrotask-url
-  ferrotask-journal-key:
-    file: ./secrets/ferrotask-journal-key
+  ferrotask-application-journal-key:
+    file: ./secrets/ferrotask-application-journal-key
+  ferrotask-journal-certificates:
+    file: ./secrets/ferrotask-journal-certificates
 
 configs:
   dev-tls-sh:
