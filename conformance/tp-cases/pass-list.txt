@@ -96,9 +96,11 @@ cases/D8/deprecate.case.json
 cases/D8/modifier-move.case.json
 cases/D8/other-content.case.json
 cases/D8/same-content.case.json
+cases/E1/names-no-copy.case.json
+cases/E2/repeat-reaches-one-iteration.case.json
+cases/E2/sequential-reaches-one.case.json
 cases/L/worked-example-loads.case.json
 pending D6: the decision call checks of "Decision calls" (#507)
-pending E1: work plan executions (#57)
 pending E10: group-subject executions (#57)
 pending E11: callbacks (#61)
 pending E12: timers and triggers (#500)
@@ -109,7 +111,6 @@ pending E16: replace_execution (#62)
 pending E17: discretionary items (#59)
 pending E18: timeouts (#501)
 pending E19: start_early and choice overrides (#59)
-pending E2: work plan executions (#57)
 pending E20: notification events (#500)
 pending E21: appointment events (#500)
 pending E22: decision tasks (#507)
@@ -137,4 +138,4 @@ pending W2: allocation on task executions (#140)
 pending W3: bulk operations (#80)
 pending W4: population counts (#80)
 pending W5: confirm, reject and acknowledge (#502)
-total 137
+total 138

@@ -30,6 +30,7 @@
 use ferrotask_engine::history::Pending;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
+use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::hold::Hold;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
@@ -95,6 +96,9 @@ pub struct Change<'a> {
     pub plans: Vec<Write<'a, TaskPlanExecution>>,
     /// The item executions created or changed.
     pub items: Vec<Write<'a, ItemExecution>>,
+    /// The context values set, each replacing the variable's value in its
+    /// scope.
+    pub values: Vec<&'a ContextValue>,
 }
 
 /// An execution record write or read that failed; the caller's
@@ -389,6 +393,9 @@ pub async fn write(
     for item in &change.items {
         write_item(tx, execution_id, *item, recording, &mut expected).await?;
     }
+    for value in &change.values {
+        write_value(tx, execution_id, value, recording, &mut expected).await?;
+    }
     append(tx, execution_id, recording, events, &mut expected).await
 }
 
@@ -592,12 +599,116 @@ async fn write_item(
     Ok(())
 }
 
+/// The sealed column of a context value's record.
+const VALUE_COLUMN: &str = "context_value.record_sealed";
+
+async fn write_value(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    value: &ContextValue,
+    recording: Recording<'_>,
+    expected: &mut Expected,
+) -> Result<(), ExecutionError> {
+    if uuid(&value.work_plan_execution)? != execution_id {
+        return Err(ExecutionError::Foreign);
+    }
+    let subject_kind: Option<String> =
+        sqlx::query_scalar("SELECT subject_kind FROM work_plan_execution WHERE execution_id = $1")
+            .bind(execution_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let individual = subject_kind.ok_or(ExecutionError::Unknown)? == "individual";
+    let scope = value.scope.as_ref().map(uuid).transpose()?;
+    let id = scope.unwrap_or(execution_id);
+    let encoded = encode(
+        value,
+        individual,
+        &format!("{VALUE_COLUMN}/{}", value.variable),
+        id,
+        recording.subject,
+    )?;
+    sqlx::query(
+        "INSERT INTO context_value (execution_id, variable, scope, value_state, key_id, record, \
+         record_sealed, seal_algorithm) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8) \
+         ON CONFLICT (execution_id, variable, scope) DO UPDATE SET value_state = EXCLUDED.value_state, \
+         key_id = EXCLUDED.key_id, record = EXCLUDED.record, record_sealed = EXCLUDED.record_sealed, \
+         seal_algorithm = EXCLUDED.seal_algorithm, row_version = context_value.row_version + 1",
+    )
+    .bind(execution_id)
+    .bind(&value.variable)
+    .bind(scope)
+    .bind(value.state.as_str())
+    .bind(encoded.key_id)
+    .bind(encoded.clear)
+    .bind(encoded.sealed)
+    .bind(encoded.seal_algorithm)
+    .execute(&mut *tx)
+    .await?;
+    expected.values.push(value.variable.clone());
+    Ok(())
+}
+
+/// The columns of a context value row.
+type ValueRow = (
+    String,
+    Option<Uuid>,
+    String,
+    Option<String>,
+    Option<Vec<u8>>,
+    Option<Uuid>,
+    Option<String>,
+);
+
+/// Reads the context values of `execution_id`, opening sealed ones with
+/// `key`, in variable and scope order.
+///
+/// # Errors
+///
+/// Returns [`ExecutionError::Unsealed`] for a sealed value and no or another
+/// key, [`ExecutionError::Inconsistent`] when a value disagrees with its
+/// columns, and another [`ExecutionError`] when a read fails.
+pub async fn values(
+    conn: &mut PgConnection,
+    execution_id: Uuid,
+    key: Option<&SubjectKey>,
+) -> Result<Vec<ContextValue>, ExecutionError> {
+    let rows: Vec<ValueRow> = sqlx::query_as(
+        "SELECT variable, scope, value_state, record::text, record_sealed, key_id, seal_algorithm \
+             FROM context_value WHERE execution_id = $1 ORDER BY variable, scope NULLS FIRST",
+    )
+    .bind(execution_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    rows.into_iter()
+        .map(
+            |(variable, scope, state, clear, sealed, key_id, seal_algorithm)| {
+                let value: ContextValue = decode(
+                    Raw {
+                        clear,
+                        sealed,
+                        key_id,
+                        seal_algorithm,
+                    },
+                    &format!("{VALUE_COLUMN}/{variable}"),
+                    scope.unwrap_or(execution_id),
+                    key,
+                )?;
+                if value.variable != variable || value.state.as_str() != state {
+                    return Err(ExecutionError::Inconsistent);
+                }
+                Ok(value)
+            },
+        )
+        .collect()
+}
+
 /// What the events of a write must record: each record it created, and
 /// each status or state it moved, from and to.
 #[derive(Default)]
 struct Expected {
     created: Vec<Uuid>,
     moved: Vec<(Uuid, String, String)>,
+    values: Vec<String>,
 }
 
 /// What one event records of the execution records.
@@ -606,7 +717,9 @@ enum Records {
     Created(Uuid),
     /// A move of a record from one status or state to another.
     Moved(Uuid, String, String),
-    /// Neither.
+    /// A change of a context variable's value.
+    Value(String),
+    /// None of these.
     Other,
 }
 
@@ -641,6 +754,7 @@ fn records(event: &ExecutionEvent) -> Result<Records, ExecutionError> {
                 Records::Created(uuid(&created.item_execution)?)
             }
         },
+        ExecutionEvent::ContextEvent(event) => Records::Value(event.variable.clone()),
         _ => Records::Other,
     })
 }
@@ -679,12 +793,13 @@ async fn append(
                     .ok_or(ExecutionError::Mismatch)?;
                 expected.moved.swap_remove(found);
             }
+            Records::Value(variable) => expected.values.retain(|value| *value != variable),
             Records::Other => {}
         }
         head = Some(appended);
     }
     let head = head.ok_or(ExecutionError::Unrecorded)?;
-    if !expected.created.is_empty() || !expected.moved.is_empty() {
+    if !expected.created.is_empty() || !expected.moved.is_empty() || !expected.values.is_empty() {
         return Err(ExecutionError::Mismatch);
     }
     Ok(head)
