@@ -94,8 +94,9 @@ pub struct KeySettings {
     pub anchor_certificates: AnchorCertificates,
     /// Every retained lookup key.
     pub lookup: LookupKeys,
-    /// The key-encryption key, when it is configured.
-    pub kek: Option<Kek>,
+    /// The key-encryption key, when it is configured, shared by the lanes
+    /// that open subject keys.
+    pub kek: Option<Arc<Kek>>,
 }
 
 impl KeysSection {
@@ -160,10 +161,12 @@ impl KeysSection {
             .as_ref()
             .map(|entry| {
                 symmetric(entry, "keys.kek", profile).and_then(|(id, bytes)| {
-                    Kek::new(id, bytes.as_slice()).map_err(|source| Error::SymmetricKey {
-                        key: "keys.kek".to_owned(),
-                        source,
-                    })
+                    Kek::new(id, bytes.as_slice())
+                        .map(Arc::new)
+                        .map_err(|source| Error::SymmetricKey {
+                            key: "keys.kek".to_owned(),
+                            source,
+                        })
                 })
             })
             .transpose()?;
