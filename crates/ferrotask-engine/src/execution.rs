@@ -23,7 +23,6 @@ use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::hold::Hold;
 use openehr_proc::draft::proc_2_0::execution::hold_cause::HoldCause;
-use openehr_proc::draft::proc_2_0::execution::hold_state::HoldState;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
@@ -49,6 +48,7 @@ use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use crate::lifecycle::{
     self, Cause, Commits, Enclosing, EngineMove, Item, Refusal, RetryRefusal, Task, WorkedBy,
 };
+use crate::moves::hold::{self, ExecutionEnd, Subject};
 
 /// How the caller of an operation is recorded ("Service model").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -283,9 +283,16 @@ impl Ending {
     /// ("Interruption of underway work").
     #[must_use]
     pub fn hold_outcome(&self) -> TaskTransition {
-        match self {
-            Self::Abandon => TaskTransition::Abandon,
-            Self::Cancel | Self::Replace(_) => TaskTransition::Cancel,
+        ExecutionEnd::from(self).outcome()
+    }
+}
+
+impl From<&Ending> for ExecutionEnd {
+    fn from(ending: &Ending) -> Self {
+        match ending {
+            Ending::Cancel => Self::Cancel,
+            Ending::Abandon => Self::Abandon,
+            Ending::Replace(_) => Self::Replace,
         }
     }
 }
@@ -551,17 +558,17 @@ fn hold(open: &OpenTask<'_>, ending: &Ending, act: &Act<'_>, ended: &mut Ended, 
             code: None,
             instant: None,
         })));
-    ended.holds.push(Hold {
-        uid,
-        work_plan_execution: ended.execution.uid.clone(),
-        task_execution: task.uid.clone(),
-        cause: HoldCause::ExecutionEnd,
-        outcome: ending.hold_outcome(),
-        hold_until: None,
-        state: HoldState::Open,
-        created_time: act.at.clone(),
-        ended_time: None,
-    });
+    ended.holds.push(hold::record(
+        Subject {
+            uid,
+            work_plan_execution: ended.execution.uid.clone(),
+            task_execution: task.uid.clone(),
+        },
+        HoldCause::ExecutionEnd,
+        ending.hold_outcome(),
+        None,
+        act.at.clone(),
+    ));
 }
 
 /// An `EXECUTION_STATUS_EVENT` of one status change.

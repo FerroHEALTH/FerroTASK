@@ -36,6 +36,8 @@ mod journal_sink;
 #[cfg(test)]
 mod migrate;
 #[cfg(test)]
+mod moves;
+#[cfg(test)]
 mod privacy;
 #[cfg(test)]
 mod reconcile;
