@@ -1325,6 +1325,16 @@ check the verb against the table of section 7.3, check the automation
 policy, write the record as it becomes with the row version compared, and
 append its history events. A concurrent transition on the same task loses
 the version check and is refused with a conflict, so it is applied once.
+`ferrotask_store::executor::transition` is the draft's `transition` for a
+performer's verb: `ferrotask_engine::perform` checks the verb against the
+table and the checks its "caused by" column leaves to the caller
+(`start.override` with a reason for `start_early`, `required` for a
+performer's `cancel`, the owner or the right to reassign for `release`,
+the right to correct records for `mark_in_error`) and
+`Inv_entries_need_commit`, and a move that ends a held task releases its
+`HOLD` in the same transaction. `ferrotask_server::task::transition`
+commits a performer's entries first (section 9.4) and places every entry
+in the task's patient's EHR (`Inv_entries_per_patient`).
 
 Every operation of `ferrotask_engine::phase` and
 `ferrotask_engine::execution` is stored the same way, through
@@ -2331,7 +2341,10 @@ commits are stored as commit points (below). The mechanism is
 - **Idempotence:** ITS-REST 1.1.0 defines no idempotency key. Every commit
   puts a deterministic key (work plan execution, task path, commit point
   name, iteration), rendered `<execution>::<path>::<point>::<iteration>`,
-  in the `workflow_id` it commits. For an engine commit, FerroTASK writes the commit
+  in the `workflow_id` it commits. For a task's commit the path is the
+  task's item id and the iteration its execution number, so the key names
+  the task execution (`ferrotask_server::task::key`): point `entries` for
+  a performer's entries, `output` for a system task's output. For an engine commit, FerroTASK writes the commit
   point's intent with that key and then, before every write, the first
   included, asks the CDR by AQL whether a composition with that key exists.
   The question is one stored query, registered like a data requirement's

@@ -5,9 +5,11 @@
 //! transaction over the stored records.
 //!
 //! [`create`], [`update`], [`activate`] and [`terminate`] run the draft's "Phases"
-//! through [`ferrotask_engine::phase`], and [`add_discretionary`] runs
+//! through [`ferrotask_engine::phase`], [`add_discretionary`] runs
 //! `add_discretionary_item` through [`ferrotask_engine::group::discretionary`]
-//! (`docs/architecture.md` section 7.2). Each reads what the engine needs,
+//! (`docs/architecture.md` section 7.2), and [`transition`] runs the task
+//! operation `transition` through [`ferrotask_engine::perform`] (section
+//! 8.2). Each reads what the engine needs,
 //! the halts in force among it, hands it to the pure engine function, and
 //! stores the records it returns with their events through
 //! [`crate::execution`], so a change and its history commit together. No
@@ -25,6 +27,10 @@ use ferrotask_engine::group::discretionary::{self, AdditionRefusal, Requester};
 use ferrotask_engine::halt::Halts as EngineHalts;
 use ferrotask_engine::history::{EventRefusal, Pending};
 use ferrotask_engine::lifecycle::{self, Commits, Enclosing};
+use ferrotask_engine::moves::Stamp;
+use ferrotask_engine::moves::hold as engine_hold;
+use ferrotask_engine::patient;
+use ferrotask_engine::perform::{self, Rights, TransitionRefusal};
 use ferrotask_engine::phase::{
     self, Activate, ActivateError, Create, CreateError, HandOffs, Place, Reached, Supplied, Update,
     UpdateError,
@@ -39,13 +45,17 @@ use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
 use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
 use openehr_proc::draft::proc_2_0::definition::discretionary_item::DiscretionaryItem;
 use openehr_proc::draft::proc_2_0::definition::group_ordering::GroupOrdering;
+use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
+use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
+use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
+use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_proc::draft::proc_2_0::history::execution_status_event::ExecutionStatusEvent;
 use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
@@ -55,10 +65,11 @@ use uuid::Uuid;
 use crate::execution::{self, Change, ExecutionError, Replacement, Write};
 use crate::halt::{self, HaltError};
 use crate::history::Head;
+use crate::moves::{self as store_moves, MoveError};
 use crate::scope::{self, ScopeError};
 use crate::seal::{IdSource, SealError, SubjectKey, random_id};
 use crate::timer::{self, NewTimer, TimerError};
-use crate::transition::Recording;
+use crate::transition::{Applied, Recording};
 
 /// An executor step that was not taken; its transaction commits nothing.
 #[derive(Debug, thiserror::Error)]
@@ -130,6 +141,22 @@ pub enum ExecutorError {
     /// The act's instant is no RFC 3339 instant.
     #[error("the act's instant is no instant")]
     Instant(#[source] jiff::Error),
+    /// `transition` refused the move.
+    #[error("the task execution was not moved")]
+    Transition(#[from] TransitionRefusal),
+    /// The item execution's row version is not the one the caller expects:
+    /// a concurrent change committed first.
+    #[error("the item execution changed under the operation")]
+    Conflict {
+        /// The row version the caller expected.
+        expected: i64,
+    },
+    /// The task's item is not in the definition the caller gave.
+    #[error("the task's item is not in its definition")]
+    NotInDefinition,
+    /// The open hold on the task could not be released.
+    #[error("the hold on the task was not released")]
+    Hold(#[source] Box<MoveError>),
 }
 
 impl From<RetryError> for ExecutorError {
@@ -842,9 +869,7 @@ pub type Classify<'a> = &'a (dyn Fn(&TaskExecution) -> (Work, Commits) + Sync);
 
 /// The records an end changes, read for [`end`] and [`replace`].
 struct EndRead {
-    work_plan: execution::Stored<
-        openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution,
-    >,
+    work_plan: execution::Stored<WorkPlanExecution>,
     plans: Vec<execution::Stored<TaskPlanExecution>>,
     tasks: Tasks,
 }
@@ -1090,4 +1115,271 @@ pub async fn replace(
     leave_scopes(&mut tx, replacing.execution, head.seq).await?;
     tx.commit().await?;
     Ok(new_id)
+}
+
+/// A task execution as a `transition` reads it: its work plan execution,
+/// its row version and the EHR its entries belong to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TaskRead {
+    /// The work plan execution's id.
+    pub execution_id: Uuid,
+    /// The work plan execution.
+    pub work_plan: WorkPlanExecution,
+    /// The task execution.
+    pub task: TaskExecution,
+    /// Its row version.
+    pub row_version: i64,
+    /// The EHR every entry it commits belongs to
+    /// ([`ferrotask_engine::patient::home`]); `None` for a task of a group
+    /// subject with no patient focus.
+    pub home: Option<HierObjectId>,
+}
+
+/// Reads the task execution `task` with what a `transition` needs to place
+/// and commit its entries.
+///
+/// # Errors
+///
+/// Returns [`ExecutorError::NotATask`] for an item execution that is no
+/// task, and [`ExecutorError::Execution`] when it does not exist or a read
+/// fails.
+pub async fn read_task(
+    pool: &PgPool,
+    task: Uuid,
+    key: Option<&SubjectKey>,
+) -> Result<TaskRead, ExecutorError> {
+    let mut tx = pool.begin().await?;
+    let stored = execution::item(&mut tx, task, key).await?;
+    let ItemExecution::TaskExecution(record) = stored.record else {
+        return Err(ExecutorError::NotATask);
+    };
+    let work_plan = execution::work_plan(&mut tx, stored.execution_id, key).await?;
+    let groups = groups_of(&mut tx, stored.execution_id, key).await?;
+    tx.commit().await?;
+    let home = patient::home(&work_plan.record, &record, &groups).cloned();
+    Ok(TaskRead {
+        execution_id: stored.execution_id,
+        work_plan: work_plan.record,
+        task: *record,
+        row_version: stored.row_version,
+        home,
+    })
+}
+
+/// The group executions of `execution_id`.
+async fn groups_of(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    key: Option<&SubjectKey>,
+) -> Result<Vec<GroupExecution>, ExecutorError> {
+    Ok(execution::items(tx, execution_id, key)
+        .await?
+        .into_iter()
+        .filter_map(|stored| match stored.record {
+            ItemExecution::GroupExecution(group) => Some(*group),
+            ItemExecution::TaskExecution(_) => None,
+        })
+        .collect())
+}
+
+/// A `transition` of one task execution by its caller (PROC 2.0.0 draft,
+/// "Task operations").
+#[derive(Debug, Clone)]
+pub struct Transitioning<'a> {
+    /// The task execution.
+    pub task: Uuid,
+    /// The row version the caller read it at (`If-Match`).
+    pub expected: i64,
+    /// The verb.
+    pub verb: &'a TaskTransition,
+    /// The definition the execution runs.
+    pub definition: &'a WorkPlan,
+    /// The task definitions its tasks refine by `definition_ref`.
+    pub task_definitions: &'a [TaskDefinition],
+    /// The entries committed with the move, each placed in the task's
+    /// patient's EHR by [`ferrotask_engine::patient::place`].
+    pub entries: Vec<LocatableRef>,
+    /// The caller's rights on the task.
+    pub rights: Rights,
+    /// The caller's comment.
+    pub comment: Option<String>,
+    /// Who moves it, when and with what coded reason.
+    pub act: Act<'a>,
+}
+
+/// Applies a caller's `transition` to a task execution in one transaction.
+///
+/// The task as it becomes and its `TASK_TRANSITION_EVENT` are stored under
+/// the row version the caller read (`docs/architecture.md` section 8.2).
+/// A move that ends a task with an open `HOLD` releases the hold in the
+/// same transaction, and its outcome is not applied (PROC 2.0.0 draft,
+/// `HOLD`: "The performer ends the task first, by any transition"). A halt
+/// holds no performer's move (section 25.10).
+///
+/// # Errors
+///
+/// Returns [`ExecutorError::Conflict`] when the row version is not
+/// `expected` or a concurrent change commits first,
+/// [`ExecutorError::NotATask`] for an item execution that is no task,
+/// [`ExecutorError::NotInDefinition`] for a task whose item the definition
+/// does not hold, [`ExecutorError::Transition`] for a move the draft
+/// refuses, and another [`ExecutorError`] when a read or write fails;
+/// nothing is then stored.
+pub async fn transition(
+    pool: &PgPool,
+    transitioning: Transitioning<'_>,
+    recording: Recording<'_>,
+) -> Result<Applied, ExecutorError> {
+    let mut tx = pool.begin().await?;
+    let applied = transition_in(&mut tx, transitioning, recording).await?;
+    tx.commit().await?;
+    Ok(applied)
+}
+
+/// Runs [`transition`] inside the caller's transaction `tx`, which the
+/// caller commits; it begins and commits nothing.
+///
+/// # Errors
+///
+/// As [`transition`]; the caller rolls `tx` back on an error.
+pub async fn transition_in(
+    tx: &mut PgConnection,
+    transitioning: Transitioning<'_>,
+    recording: Recording<'_>,
+) -> Result<Applied, ExecutorError> {
+    let expected = transitioning.expected;
+    let stored = execution::item(tx, transitioning.task, recording.subject).await?;
+    if stored.row_version != expected {
+        return Err(ExecutorError::Conflict { expected });
+    }
+    let ItemExecution::TaskExecution(task) = &stored.record else {
+        return Err(ExecutorError::NotATask);
+    };
+    let work = perform::work_of(
+        transitioning.definition,
+        transitioning.task_definitions,
+        &task.item_id,
+    )
+    .ok_or(ExecutorError::NotInDefinition)?;
+    let now = instant(transitioning.act.at)?;
+    let moved = perform::transition(&perform::Transition {
+        task,
+        work: &work,
+        verb: transitioning.verb,
+        entries: transitioning.entries,
+        rights: transitioning.rights,
+        act: transitioning.act,
+        comment: transitioning.comment,
+        now: &now,
+    })?;
+    let moved_task = moved.task.clone();
+    let record = ItemExecution::from(moved.task);
+    let head = match execution::write(
+        tx,
+        stored.execution_id,
+        &Change {
+            items: vec![Write::Changed {
+                record: &record,
+                row_version: expected,
+            }],
+            ..Change::default()
+        },
+        vec![moved.event],
+        recording,
+    )
+    .await
+    {
+        Ok(head) => head,
+        Err(ExecutionError::Conflict) => return Err(ExecutorError::Conflict { expected }),
+        Err(error) => return Err(error.into()),
+    };
+    let head = after_move(
+        tx,
+        &Moved {
+            execution_id: stored.execution_id,
+            task: &moved_task,
+            now: &now,
+        },
+        recording,
+    )
+    .await?
+    .unwrap_or(head);
+    Ok(Applied {
+        row_version: expected.saturating_add(1),
+        head,
+    })
+}
+
+/// A task execution as one move left it, written in the caller's
+/// transaction.
+#[derive(Debug, Clone, Copy)]
+pub struct Moved<'a> {
+    /// The work plan execution.
+    pub execution_id: Uuid,
+    /// The task as the move left it.
+    pub task: &'a TaskExecution,
+    /// The move's instant.
+    pub now: &'a jiff::ZonedDateTime,
+}
+
+/// The step every task move runs after its write, a performer's and the
+/// engine's alike, in the move's transaction, and returns the history head
+/// its events made, if any.
+///
+/// A move that ends the task releases its open `HOLD` (PROC 2.0.0 draft,
+/// `HOLD`).
+///
+/// # Errors
+///
+/// Returns an [`ExecutorError`] when a read or write fails.
+pub async fn after_move(
+    tx: &mut PgConnection,
+    moved: &Moved<'_>,
+    recording: Recording<'_>,
+) -> Result<Option<Head>, ExecutorError> {
+    let ended = lifecycle::outcome(&moved.task.state)
+        .map_err(ExecutorError::State)?
+        .is_terminal();
+    if !ended {
+        return Ok(None);
+    }
+    release_hold(tx, moved.execution_id, moved.task, moved.now, recording).await
+}
+
+/// Releases the open hold on `task`, if any, with its `hold_released`
+/// event, and returns the history head that event made.
+async fn release_hold(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    task: &TaskExecution,
+    now: &jiff::ZonedDateTime,
+    recording: Recording<'_>,
+) -> Result<Option<Head>, ExecutorError> {
+    let hold_id: Option<String> = sqlx::query_scalar(
+        "SELECT hold_id FROM hold WHERE execution_id = $1 AND task_execution = $2 \
+         AND hold_state = 'open' FOR UPDATE",
+    )
+    .bind(execution_id)
+    .bind(task.uid.value())
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(hold_id) = hold_id else {
+        return Ok(None);
+    };
+    let hold = store_moves::hold(tx, &hold_id)
+        .await
+        .map_err(|error| ExecutorError::Hold(Box::new(error)))?
+        .ok_or(ExecutionError::Inconsistent)?;
+    let released = engine_hold::release(&hold.record, Stamp { sequence: 0, now })
+        .map_err(|_refused| ExecutionError::Inconsistent)?;
+    let head = store_moves::end_hold(
+        tx,
+        &released.hold,
+        hold.row_version,
+        recording,
+        vec![Pending::new(released.event)?],
+    )
+    .await
+    .map_err(|error| ExecutorError::Hold(Box::new(error)))?;
+    Ok(Some(head))
 }

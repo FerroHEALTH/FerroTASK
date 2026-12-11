@@ -74,6 +74,8 @@ mod subject_keys;
 #[cfg(test)]
 mod support;
 #[cfg(test)]
+mod task_e2e;
+#[cfg(test)]
 mod terminology;
 #[cfg(test)]
 mod usage_report;

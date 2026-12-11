@@ -56,6 +56,7 @@ pub mod history;
 pub mod lifecycle;
 pub mod moves;
 pub mod patient;
+pub mod perform;
 pub mod phase;
 pub mod populate;
 pub mod quantity;
