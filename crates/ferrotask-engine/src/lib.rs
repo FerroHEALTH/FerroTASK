@@ -24,7 +24,8 @@
 //! task execution and end or replace a work plan execution, [`moves`] the
 //! proposals and holds of the engine moves that wait for a person, and
 //! [`history`] the events of the draft's history model, built from the
-//! moves that cause them.
+//! moves that cause them, and [`phase`] the creation, activation and
+//! termination of an execution.
 //!
 //! This crate is planned to hold the Task Planning materialiser and
 //! executor; each joins with the issue that builds
@@ -46,6 +47,7 @@ pub mod halt;
 pub mod history;
 pub mod lifecycle;
 pub mod moves;
+pub mod phase;
 pub mod quantity;
 pub mod retrieve;
 pub mod system_call;

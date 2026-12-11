@@ -118,7 +118,10 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   or release, and the history model (`history`): every lifecycle move
   recorded as its `TASK_TRANSITION_EVENT` through the table, with the
   source its cause can have, and every other `EXECUTION_EVENT` admitted
-  once its class invariants hold; `crates/ferrotask-tp`, `crates/ferrotask-cds`,
+  once its class invariants hold, and the phases (`phase`): the creation,
+  activation and termination of a work plan execution, with item
+  executions created only when reached; `crates/ferrotask-tp`,
+  `crates/ferrotask-cds`,
   `crates/ferrotask-cdr`,
   `crates/ferrotask-store`, `app/ferrotask-server`
   and `tools/ferrotask-testkit`. Every other crate of section 15 joins through

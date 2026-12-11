@@ -43,6 +43,8 @@ mod lifecycle;
 #[cfg(test)]
 mod moves;
 #[cfg(test)]
+mod phase;
+#[cfg(test)]
 mod precedence;
 #[cfg(test)]
 mod quantity;
