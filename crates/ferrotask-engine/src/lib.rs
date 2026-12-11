@@ -63,4 +63,3 @@ pub mod repeat;
 pub mod retrieve;
 pub mod system_call;
 pub mod temporal;
-pub mod timing;

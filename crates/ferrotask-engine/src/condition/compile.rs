@@ -20,13 +20,13 @@ use crate::condition::walk;
 /// What an expression must type as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Expect {
-    /// Any type: a `CONTEXT_EXPRESSION` such as `DECISION_GROUP.value`.
+    /// Any type: a `CONTEXT_EXPRESSION` such as `CHOICE_GROUP.selector`.
     Any,
     /// `Boolean`: a `BOOLEAN_CONTEXT_EXPRESSION`.
     Boolean,
 }
 
-/// A TP expression compiled against a [`PlanContext`]: never run before it
+/// A Task Planning expression compiled against a [`PlanContext`]: never run before it
 /// type-checks.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Condition {
@@ -37,8 +37,8 @@ pub struct Condition {
 }
 
 impl Condition {
-    /// Compiles `source`, an expression of any type (`CONTEXT_EXPRESSION`,
-    /// TP §5.2), such as a `DECISION_GROUP.value`.
+    /// Compiles `source`, an expression of any type (PROC 2.0.0 draft,
+    /// `CONTEXT_EXPRESSION`), such as a `CHOICE_GROUP.selector`.
     ///
     /// # Errors
     ///
@@ -50,8 +50,9 @@ impl Condition {
         Self::from_tree(source.to_owned(), tree, Expect::Any, context)
     }
 
-    /// Compiles `source`, a Boolean expression (`BOOLEAN_CONTEXT_EXPRESSION`,
-    /// TP §5.2): a precondition, a branch test, a state trigger.
+    /// Compiles `source`, a Boolean expression (PROC 2.0.0 draft,
+    /// `BOOLEAN_CONTEXT_EXPRESSION`): a precondition, a branch condition, a
+    /// state trigger.
     ///
     /// The EL grammar has no Boolean-only production (`docs/architecture.md`
     /// section 5.1), so the expression is read as any expression and must

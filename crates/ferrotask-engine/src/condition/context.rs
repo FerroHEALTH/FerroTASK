@@ -3,12 +3,11 @@
 
 //! The plan's context values and the EL type environment over them.
 //!
-//! A work plan declares its variables, constants and expressions in its
-//! `PLAN_DATA_CONTEXT` (TP §5.2), and every expression refers to them as
-//! `$name` (TP §5.4). FerroTASK types each value with a BASE foundation type
-//! or an RM `DATA_VALUE` type, as an [`ElType`] the populating call declares
-//! (`docs/architecture.md` section 5.1): our own design, since TP §5.2 types
-//! them with an `EL_TYPE_DEF` no specification defines further.
+//! A definition declares the named, typed variables of its context (PROC
+//! 2.0.0 draft, "Plan data context", `CONTEXT_VARIABLE`), and every
+//! expression reads them by name. FerroTASK holds each value's BASE or RM
+//! type as the [`ElType`] the variable's `type` names
+//! (`docs/architecture.md` section 5.1).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -35,11 +34,8 @@ pub enum Origin {
     Patient,
 }
 
-/// The name of a context value, compared in its snake-case form.
-///
-/// TP §5.4 makes `$var_name` and `$varName` the same variable, so the name
-/// keeps the snake-case spelling of what was written: every upper-case
-/// letter becomes `_` and its lower case.
+/// The name of a context value, matching `[a-z][a-z0-9_]*` (PROC 2.0.0
+/// draft, `CONTEXT_VARIABLE.name`).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VariableName(String);
 
@@ -48,34 +44,21 @@ impl VariableName {
     ///
     /// # Errors
     ///
-    /// [`ContextError::InvalidName`] when `written` is not an identifier: a
-    /// letter followed by letters, digits and underscores.
+    /// [`ContextError::InvalidName`] when `written` does not match
+    /// `[a-z][a-z0-9_]*`.
     pub fn new(written: &str) -> Result<Self, ContextError> {
         let mut chars = written.chars();
-        let valid = chars.next().is_some_and(|c| c.is_ascii_alphabetic())
-            && chars.all(|c| c.is_ascii_alphanumeric() || c == '_');
+        let valid = chars.next().is_some_and(|c| c.is_ascii_lowercase())
+            && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
         if !valid {
             return Err(ContextError::InvalidName {
                 name: written.to_owned(),
             });
         }
-        let mut snake = String::with_capacity(written.len() + 4);
-        // NOTE: TP §5.4: "The 'camel-case' and 'snake-case' variants of a
-        // variable name are treated as equivalents".
-        for (index, c) in written.chars().enumerate() {
-            if c.is_ascii_uppercase() {
-                if index > 0 {
-                    snake.push('_');
-                }
-                snake.push(c.to_ascii_lowercase());
-            } else {
-                snake.push(c);
-            }
-        }
-        Ok(Self(snake))
+        Ok(Self(written.to_owned()))
     }
 
-    /// Returns the snake-case spelling.
+    /// Returns the name.
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
@@ -87,16 +70,6 @@ impl fmt::Display for VariableName {
         f.write_str(&self.0)
     }
 }
-
-/// The variables every work plan defines (TP §5.4, the "Work plan-defined
-/// variables"), each a `String` of plan state.
-pub const BUILT_IN_VARIABLES: [&str; 5] = [
-    "work_plan_id",
-    "task_plan_id",
-    "task_group_id",
-    "task_id",
-    "subject_id",
-];
 
 /// A context value as the context holds it.
 #[derive(Debug, Clone)]
@@ -134,20 +107,11 @@ pub struct PlanContext {
 }
 
 impl PlanContext {
-    /// Returns a builder holding the built-in variables only.
+    /// Returns an empty builder.
     #[must_use]
     pub fn builder() -> PlanContextBuilder {
-        let built_in = BUILT_IN_VARIABLES.iter().map(|name| {
-            (
-                VariableName((*name).to_owned()),
-                Pending::Variable {
-                    ty: ElType::String,
-                    origin: Origin::Workflow,
-                },
-            )
-        });
         PlanContextBuilder {
-            pending: built_in.collect(),
+            pending: BTreeMap::new(),
         }
     }
 
@@ -167,6 +131,26 @@ impl PlanContext {
 
     pub(super) fn declared(&self, name: &VariableName) -> Option<&Declared> {
         self.declared.get(name)
+    }
+
+    /// Returns whether `condition` reads `variable`, as a free variable of
+    /// its own or of a context expression it reads.
+    #[must_use]
+    pub fn reads(&self, condition: &Condition, variable: &VariableName) -> bool {
+        let mut seen = BTreeSet::new();
+        let mut pending: Vec<&VariableName> = condition.free_variables().keys().collect();
+        while let Some(name) = pending.pop() {
+            if name == variable {
+                return true;
+            }
+            if !seen.insert(name) {
+                continue;
+            }
+            if let Some(Declared::Expression(expression)) = self.declared.get(name) {
+                pending.extend(expression.free_variables().keys());
+            }
+        }
+        false
     }
 }
 
@@ -383,8 +367,8 @@ pub enum ContextError {
         /// The name as written.
         name: String,
     },
-    /// A name declared twice, in either spelling of TP §5.4, or a built-in
-    /// variable's name.
+    /// A name declared twice (PROC 2.0.0 draft, `CONTEXT_VARIABLE.name`:
+    /// unique within the definition).
     #[error("the context value `{name}` is declared twice")]
     Duplicate {
         /// The name as written.
@@ -403,13 +387,13 @@ pub enum ContextError {
     /// Expressions that refer to each other in a cycle.
     #[error("the expression `{name}` refers to itself through the context")]
     Cycle {
-        /// The snake-case name of an expression on the cycle.
+        /// The name of an expression on the cycle.
         name: String,
     },
     /// An expression that does not compile.
     #[error("the expression `{name}` does not compile")]
     Expression {
-        /// The snake-case name of the expression.
+        /// The name of the expression.
         name: String,
         /// Why it does not compile.
         #[source]
@@ -423,29 +407,21 @@ mod tests {
     use openehr_lang::v1_1::el::types::ElType;
 
     #[test]
-    fn camel_and_snake_case_name_one_variable() {
+    fn a_name_is_lower_case_letters_digits_and_underscores() {
         assert_eq!(
-            VariableName::new("heartRate").ok(),
-            VariableName::new("heart_rate").ok()
-        );
-        assert_eq!(
-            Some("bp_systolic"),
-            VariableName::new("bpSystolic")
+            Some("bp_systolic_2"),
+            VariableName::new("bp_systolic_2")
                 .ok()
                 .as_ref()
                 .map(VariableName::as_str)
         );
+        for refused in ["", "1st", "heart-rate", "heartRate", "_rate", "Rate"] {
+            assert!(VariableName::new(refused).is_err(), "{refused}");
+        }
     }
 
     #[test]
-    fn a_name_that_is_no_identifier_is_refused() {
-        assert!(VariableName::new("").is_err());
-        assert!(VariableName::new("1st").is_err());
-        assert!(VariableName::new("heart-rate").is_err());
-    }
-
-    #[test]
-    fn the_second_spelling_of_a_declared_name_is_a_duplicate() {
+    fn a_name_declared_twice_is_a_duplicate() {
         let mut builder = PlanContext::builder();
         assert!(
             builder
@@ -454,14 +430,8 @@ mod tests {
         );
         assert!(
             builder
-                .variable("heartRate", ElType::Real, Origin::Patient)
+                .variable("heart_rate", ElType::Real, Origin::Patient)
                 .is_err()
-        );
-        assert!(
-            builder
-                .variable("taskId", ElType::String, Origin::Workflow)
-                .is_err(),
-            "a built-in variable's name is taken"
         );
     }
 

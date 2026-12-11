@@ -130,6 +130,9 @@ cases/E18/planned-task-fails.case.json
 cases/E18/underway-task-is-held.case.json
 cases/E2/repeat-reaches-one-iteration.case.json
 cases/E2/sequential-reaches-one.case.json
+cases/E20/before-the-item-is-reached.case.json
+cases/E20/only-a-party-its-from-admits.case.json
+cases/E21/moved-appointment-rearms.case.json
 cases/E22/completed-unknown-output.case.json
 cases/E22/completed.case.json
 cases/E22/data-required.case.json
@@ -145,6 +148,9 @@ cases/E25/concurrent-with-start.case.json
 cases/E26/period-on-time.case.json
 cases/E26/period-overrun.case.json
 cases/E26/schedule-overrun.case.json
+cases/E27/enabled-when-the-item-fails.case.json
+cases/E27/occurs-at-arming.case.json
+cases/E27/stays-planned-when-the-item-completes.case.json
 cases/E28/update-before-activation.case.json
 cases/E3/closed-table.case.json
 cases/E5/retry-failed.case.json
@@ -156,11 +162,8 @@ pending E11: callbacks (#61)
 pending E15: change detection (#503)
 pending E17: discretionary items (#59)
 pending E19: start_early and choice overrides (#59)
-pending E20: notification events (#500)
-pending E21: appointment events (#500)
 pending E23: condition classification and data_absent proposals (#502)
 pending E24: required members cancelled (#59)
-pending E27: item events (#500)
 pending E4: group and plan aggregate state (#59)
 pending E6: entered in error in an open group (#59)
 pending E7: engine moves and the never-list (#502)
@@ -176,4 +179,4 @@ pending W2: allocation on task executions (#140)
 pending W3: bulk operations (#80)
 pending W4: population counts (#80)
 pending W5: confirm, reject and acknowledge (#502)
-total 176
+total 179

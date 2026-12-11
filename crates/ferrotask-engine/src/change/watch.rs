@@ -14,9 +14,14 @@
 //! [`Refresh::reads`] says whether an occasion reads a variable again, and
 //! [`staleness`] whether the newest entry a read returned has passed the
 //! requirement's `currency`, measured on the entry's anchor time as the CDS
-//! 3.0.0 draft defines it (master06, "The retrieve", step 4).
+//! 3.0.0 draft defines it (master06, "The retrieve", step 4). [`newest`]
+//! reads that anchor from the rows of a requirement's compiled query, and
+//! [`stale_at`] gives the instant the entry becomes stale, when the engine
+//! reads the variable again.
 
-use jiff::ZonedDateTime;
+use jiff::civil::{Date, DateTime};
+use jiff::tz::TimeZone;
+use jiff::{Timestamp, ZonedDateTime};
 use openehr_proc::draft::proc_2_0::definition::call::Call;
 use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
 use openehr_proc::draft::proc_2_0::definition::external_variable::ExternalVariable;
@@ -24,6 +29,7 @@ use openehr_proc::draft::proc_2_0::definition::refresh_policy::RefreshPolicy;
 use openehr_proc::draft::proc_2_0::definition::system_call::SystemCall;
 use openehr_rm::Generation;
 
+use crate::cdr::Rows;
 use crate::retrieve::compile::{CompiledRequirement, Reader, RequirementError};
 use crate::retrieve::rows::Anchor;
 use crate::retrieve::templates::Templates;
@@ -283,4 +289,140 @@ pub fn staleness(
         Some((earliest, _)) if earliest < limit => Staleness::Uncertain,
         Some(_) => Staleness::Current,
     }))
+}
+
+/// A `DV_DATE_TIME` or `DV_DATE` as canonical JSON, by its value.
+#[derive(Debug, serde::Deserialize)]
+struct Temporal {
+    value: String,
+}
+
+/// The members of an entry that give its default anchor time.
+#[derive(Debug, serde::Deserialize)]
+struct EntryTimes {
+    time: Option<Temporal>,
+    data: Option<History>,
+}
+
+/// The `HISTORY` of an `OBSERVATION`.
+#[derive(Debug, serde::Deserialize)]
+struct History {
+    origin: Option<Temporal>,
+    events: Option<Vec<Event>>,
+}
+
+/// One `EVENT` of a `HISTORY`.
+#[derive(Debug, serde::Deserialize)]
+struct Event {
+    archetype_node_id: Option<String>,
+    time: Option<Temporal>,
+}
+
+/// Reads an ISO 8601 date-time or date into the instants it covers, a
+/// value with no offset in `zone`.
+fn anchor_of(value: &str, zone: &TimeZone) -> Option<Anchor> {
+    if let Ok(at) = value.parse::<Timestamp>() {
+        return Some(Anchor::instant(at));
+    }
+    if let Ok(at) = value.parse::<DateTime>() {
+        let zoned = zone.to_ambiguous_zoned_datetime(at).compatible().ok()?;
+        return Some(Anchor::instant(zoned.timestamp()));
+    }
+    // NOTE: CDS 3.0.0 draft master06 "Time window and anchor"; a value that reads as no date has no anchor time, so its row is left out.
+    let day = value.parse::<Date>().ok()?;
+    Anchor::date(day, zone).ok()
+}
+
+/// The anchors of one row of `requirement`'s compiled query, whose columns
+/// are the composition's uid, its `context/start_time` and the entry.
+fn row_anchors(
+    requirement: &CompiledRequirement,
+    row: &[Box<serde_json::value::RawValue>],
+    zone: &TimeZone,
+) -> Vec<Anchor> {
+    let parse = |cell: Option<&Box<serde_json::value::RawValue>>| {
+        cell.and_then(|cell| {
+            serde_json::from_str::<Option<Temporal>>(cell.get())
+                .ok()
+                .flatten()
+        })
+    };
+    let anchor = |temporal: Option<&Temporal>| temporal.and_then(|t| anchor_of(&t.value, zone));
+    match requirement.rm_class() {
+        "OBSERVATION" | "ACTION" => {
+            let Some(entry) = row
+                .get(2)
+                .and_then(|cell| serde_json::from_str::<EntryTimes>(cell.get()).ok())
+            else {
+                return Vec::new();
+            };
+            if requirement.rm_class() == "ACTION" {
+                return anchor(entry.time.as_ref()).into_iter().collect();
+            }
+            let Some(history) = entry.data else {
+                return Vec::new();
+            };
+            match requirement.events() {
+                None => anchor(history.origin.as_ref()).into_iter().collect(),
+                Some(events) => {
+                    let node = events
+                        .rsplit_once('[')
+                        .and_then(|(_, node)| node.strip_suffix(']'));
+                    history
+                        .events
+                        .iter()
+                        .flatten()
+                        .filter(|event| {
+                            node.is_none() || event.archetype_node_id.as_deref() == node
+                        })
+                        .filter_map(|event| anchor(event.time.as_ref()))
+                        .collect()
+                }
+            }
+        }
+        _ => anchor(parse(row.get(1)).as_ref()).into_iter().collect(),
+    }
+}
+
+/// Returns the anchor of the newest entry among `rows`, the result of
+/// `requirement`'s compiled query, read in `zone`; `None` when no row has
+/// an anchor time.
+///
+/// The anchor is the CDS 3.0.0 draft's default (master06, "Time window and
+/// anchor"): an `OBSERVATION`'s history `origin`, or each event's `time`
+/// when it gives one row per event; an `ACTION`'s `time`; otherwise the
+/// composition's `context/start_time`. An entry whose anchor does not read
+/// has none and is left out.
+#[must_use]
+pub fn newest(requirement: &CompiledRequirement, rows: &Rows, zone: &TimeZone) -> Option<Anchor> {
+    rows.rows
+        .iter()
+        .flat_map(|row| row_anchors(requirement, row, zone))
+        .filter_map(|anchor| anchor.interval().map(|interval| (interval, anchor)))
+        .max_by_key(|((_, latest), _)| *latest)
+        .map(|(_, anchor)| anchor)
+}
+
+/// Returns the instant after which `newest` has passed `requirement`'s
+/// `currency`, measured in `zone`; `None` when the requirement sets no
+/// currency or the entry has no anchor time.
+///
+/// The variable is read again once that instant is past ([`staleness`]
+/// then answers [`Staleness::Stale`]).
+///
+/// # Errors
+///
+/// Returns [`OutOfRange`] when the anchor plus the currency leaves the
+/// range of a date-time.
+pub fn stale_at(
+    requirement: &CompiledRequirement,
+    newest: &Anchor,
+    zone: &TimeZone,
+) -> Result<Option<Timestamp>, OutOfRange> {
+    let (Some(currency), Some((_, latest))) = (requirement.currency(), newest.interval()) else {
+        return Ok(None);
+    };
+    Ok(Some(
+        temporal::plus(&latest.to_zoned_datetime(zone.clone()), currency)?.timestamp(),
+    ))
 }

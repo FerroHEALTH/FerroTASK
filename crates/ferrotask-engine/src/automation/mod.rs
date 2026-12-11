@@ -5,14 +5,14 @@
 //! section 10), the one module every artefact path calls.
 //!
 //! An action is classified by three facts the engine checks without knowing
-//! any clinical meaning: the [`class::ActionClass`] the uploader declares
-//! and the approver confirms, the [`class::RmClass`] it commits, and its
+//! any clinical meaning: the action class a decision module carries for each
+//! output (CDS 3.0.0 draft master03 and master09, `ACTION_CLASS`) and the
+//! approver confirms, the [`class::RmClass`] it commits, and its
 //! [`trigger::Trigger`]. [`load`] classifies an artefact at load into
-//! bookkeeping (A0), logistics (A1), proposals (A2a) and the A2b actions a
-//! grant can cover, and refuses what the never-list of section 10.4 forbids.
-//! [`approval`] records the approver's confirmed classes and enables an A2b
-//! grant only on its checks. The upload [`manifest`] carries each output's declared
-//! class. [`run`] decides an A2b action at run time from the grant, the
+//! logistics (A1), proposals (A2a) and the A2b actions a grant can cover,
+//! and refuses what the never-list of section 10.4 forbids. [`approval`]
+//! records the approver's confirmed classes and enables an A2b grant only on
+//! its checks. [`run`] decides an A2b action at run time from the grant, the
 //! switch, the CDR's declaration and the presence of every bound input, and
 //! decides a cancellation; [`commit`] re-checks every entry at the commit
 //! point; [`dispatch`] checks every call against the current `systems`
@@ -27,7 +27,6 @@ pub mod class;
 pub mod commit;
 pub mod dispatch;
 pub mod load;
-pub mod manifest;
 pub mod proposal;
 pub mod run;
 pub mod trigger;

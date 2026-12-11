@@ -2155,6 +2155,7 @@ dependencies = [
  "jiff 1.1.1",
  "openehr-base",
  "openehr-cds",
+ "openehr-its",
  "openehr-proc",
  "openehr-rm",
  "pgp",

@@ -31,6 +31,8 @@ mod decision_call;
 #[cfg(test)]
 mod dispatch;
 #[cfg(test)]
+mod events;
+#[cfg(test)]
 mod execution;
 #[cfg(test)]
 mod exit;
@@ -58,6 +60,8 @@ mod precedence;
 mod quantity;
 #[cfg(test)]
 mod repeat;
+#[cfg(test)]
+mod reread;
 #[cfg(test)]
 mod retrieve;
 #[cfg(test)]

@@ -20,23 +20,46 @@ use ferrotask_engine::artefact::{ContentHash, ProgramKey};
 use ferrotask_engine::automation::approval::{
     Author, BasisRequest, Confirmation, Grant, GrantRequest, approve,
 };
-use ferrotask_engine::automation::class::{A2bAction, ActionClass, RmClass};
+use ferrotask_engine::automation::class::{A2bAction, RmClass};
 use ferrotask_engine::automation::load::{
-    ArtefactDecl, ExternalRef, LoadRefused, Operation, OutputDecl, PlanTasks, Sink, Systems,
-    WorklistTarget,
+    ArtefactDecl, LoadRefused, Operation, Organisation, OutputDecl, Sink, Systems,
 };
 use ferrotask_engine::automation::trigger::{Attendance, Trigger};
 use openehr_cds::draft::cds_3_0::module::art9_ground::Art9Ground;
 use openehr_cds::draft::cds_3_0::module::art22_ground::Art22Ground;
+use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
 
-/// The invented system every configured operation lives on.
+/// Every action class of CDS 3.0.0 draft master09, `ACTION_CLASS`.
+pub(crate) const ALL: [ActionClass; 10] = [
+    ActionClass::Order,
+    ActionClass::OrderCancel,
+    ActionClass::DischargeTransfer,
+    ActionClass::DoseChange,
+    ActionClass::TaskCancel,
+    ActionClass::Score,
+    ActionClass::WorklistPriority,
+    ActionClass::ObservationNote,
+    ActionClass::Logistics,
+    ActionClass::OtherClinical,
+];
+
+/// The classes master03 makes never unattended.
+pub(crate) const NEVER_UNATTENDED: [ActionClass; 5] = [
+    ActionClass::Order,
+    ActionClass::OrderCancel,
+    ActionClass::DischargeTransfer,
+    ActionClass::DoseChange,
+    ActionClass::TaskCancel,
+];
+
+/// The invented service every configured operation lives on.
 pub(crate) const SYSTEM: &str = "lab.test";
 
 /// A `systems` snapshot over fixed operations and endpoints.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct FixedSystems {
     pub(crate) operations: BTreeMap<(String, String), Operation>,
-    pub(crate) endpoints: BTreeSet<ExternalRef>,
+    pub(crate) endpoints: BTreeSet<Organisation>,
 }
 
 impl FixedSystems {
@@ -54,45 +77,25 @@ impl FixedSystems {
 }
 
 impl Systems for FixedSystems {
-    fn operation(&self, system_id: &str, call_name: &str) -> Option<Operation> {
+    fn operation(&self, service: &str, operation: &str) -> Option<Operation> {
         self.operations
-            .get(&(system_id.to_owned(), call_name.to_owned()))
+            .get(&(service.to_owned(), operation.to_owned()))
             .cloned()
     }
 
-    fn endpoint(&self, organisation: &ExternalRef) -> bool {
+    fn endpoint(&self, organisation: &Organisation) -> bool {
         self.endpoints.contains(organisation)
-    }
-}
-
-/// The task definitions of fixed plan artefacts.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct FixedPlans(pub(crate) BTreeSet<(String, String)>);
-
-impl FixedPlans {
-    /// One plan, `plan.test`, with one task, `task.review`.
-    pub(crate) fn one() -> Self {
-        Self(BTreeSet::from([(
-            "plan.test".to_owned(),
-            "task.review".to_owned(),
-        )]))
-    }
-}
-
-impl PlanTasks for FixedPlans {
-    fn defines(&self, plan: &str, task: &str) -> bool {
-        self.0.contains(&(plan.to_owned(), task.to_owned()))
     }
 }
 
 /// An unattended output of `class` committed as `rm`, on a workflow trigger.
 pub(crate) fn unattended(class: ActionClass, rm: RmClass) -> OutputDecl {
     OutputDecl {
-        id: "gt0002".to_owned(),
-        path: "definition/data_bindings/gt0002".to_owned(),
-        declared: Some(class.as_str().to_owned()),
+        id: "risk_score".to_owned(),
+        path: "/outputs/0".to_owned(),
+        class,
         sink: Sink::Cdr(Some(rm)),
-        count: false,
+        priority_code: false,
         attendance: Attendance::Unattended,
         trigger: Trigger::Workflow,
     }
@@ -146,13 +149,10 @@ pub(crate) fn grant_request(key: ProgramKey, actions: &[A2bAction]) -> GrantRequ
 /// unattended score output and an unattended worklist priority output.
 pub(crate) fn grant_on(key: ProgramKey, actions: &[A2bAction]) -> Grant {
     let worklist = OutputDecl {
-        id: "gt0003".to_owned(),
-        path: "definition/data_bindings/gt0003".to_owned(),
-        sink: Sink::Worklist(vec![WorklistTarget {
-            plan: "plan.test".to_owned(),
-            task: "task.review".to_owned(),
-        }]),
-        count: true,
+        id: "review_priority".to_owned(),
+        path: "/outputs/1".to_owned(),
+        sink: Sink::Worklist,
+        priority_code: true,
         ..unattended(ActionClass::WorklistPriority, RmClass::Observation)
     };
     let artefact = ArtefactDecl {
@@ -164,17 +164,12 @@ pub(crate) fn grant_on(key: ProgramKey, actions: &[A2bAction]) -> Grant {
     };
     let confirmation = Confirmation {
         outputs: BTreeMap::from([
-            ("gt0002".to_owned(), ActionClass::Score),
-            ("gt0003".to_owned(), ActionClass::WorklistPriority),
+            ("risk_score".to_owned(), ActionClass::Score),
+            ("review_priority".to_owned(), ActionClass::WorklistPriority),
         ]),
         operations: BTreeMap::new(),
     };
-    let approved = approve(
-        &artefact,
-        &confirmation,
-        &FixedSystems::default(),
-        &FixedPlans::one(),
-    )
-    .expect("the approval holds");
+    let approved =
+        approve(&artefact, &confirmation, &FixedSystems::default()).expect("the approval holds");
     Grant::enable(grant_request(key, actions), &approved).expect("the grant is enabled")
 }

@@ -14,11 +14,14 @@
 //! nothing on the CDR, and an acknowledgement, which moves the CDR's cursor
 //! for FerroTASK's reader. Delivery is at least once on both readers, so
 //! whatever consumes an event takes it again without effect. [`poll`] is
-//! the AQL poller's one stored query and its reading. No
+//! the AQL poller's one stored query and its reading, [`watch`] the watched
+//! data requirements, and [`reread`] the conditions a variable read again
+//! re-evaluates. No
 //! specification governs this: our own design over the reference CDR's
 //! outbox feed (FerroEHR book, `beyond-core/outbox-feed.md`).
 
 pub mod poll;
+pub mod reread;
 pub mod watch;
 
 use std::fmt;

@@ -380,7 +380,9 @@ CREATE INDEX subscription_armed_by_scope ON subscription (scope_id) WHERE disarm
 -- variable: the subject_key id of the EHR it is read against, the
 -- archetype id and optional template id a change is matched on, and the
 -- variable read again. A watch is armed in a live scope and disarmed with
--- it, so the live watches stay bounded by the open items.
+-- it, so the live watches stay bounded by the open items. stale_at is the
+-- instant the newest matching entry the last read found passes the
+-- requirement's currency, when the variable is read again.
 CREATE TABLE watch (
   watch_id uuid PRIMARY KEY,
   execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
@@ -389,6 +391,7 @@ CREATE TABLE watch (
   archetype_id text NOT NULL CHECK (archetype_id <> ''),
   template_id text CHECK (template_id <> ''),
   variable text NOT NULL CHECK (variable <> ''),
+  stale_at timestamptz,
   armed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   disarmed_at timestamptz,
   CONSTRAINT watch_armed_in_its_execution FOREIGN KEY (scope_id, execution_id)
@@ -397,6 +400,7 @@ CREATE TABLE watch (
 CREATE INDEX watch_live_by_subject ON watch (key_id, archetype_id) WHERE disarmed_at IS NULL;
 CREATE INDEX watch_armed_by_scope ON watch (scope_id) WHERE disarmed_at IS NULL;
 CREATE INDEX watch_by_execution ON watch (execution_id);
+CREATE INDEX watch_stale ON watch (execution_id, stale_at) WHERE disarmed_at IS NULL AND stale_at IS NOT NULL;
 
 -- A change a live watch matched: the variable is read again for that
 -- contribution, recorded once however often the feed delivers it.
@@ -532,30 +536,28 @@ CREATE TABLE poll_position (
   rewound_epoch bigint
 );
 
--- The worklist index of section 7.7, keyed by work plan execution and task
--- definition id and rebuilt from runtime state, each priority re-attached
--- from worklist_priority.
+-- The worklist index of section 7.7: one row per open task execution or
+-- pending proposal, rebuilt from runtime state, each A2b priority
+-- re-attached from worklist_priority.
 CREATE TABLE worklist_item (
   execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
-  task_definition_id text NOT NULL CHECK (task_definition_id <> ''),
-  task_path text,
-  decision_record text,
-  CONSTRAINT worklist_item_names_its_work CHECK (task_path IS NOT NULL OR decision_record IS NOT NULL),
+  item_uid uuid PRIMARY KEY,
+  item_kind text NOT NULL CHECK (item_kind IN ('task', 'proposal')),
   performer_role text NOT NULL CHECK (performer_role <> ''),
-  item_state text NOT NULL CHECK (item_state <> ''),
-  PRIMARY KEY (execution_id, task_definition_id)
+  item_state text NOT NULL CHECK (item_state <> '')
 );
 
--- Append only; the current value is the latest row per item key (section
--- 10.1). A computed value, written by the application role under an A2b
--- grant, carries its priority; any other row is a control-plane change and
--- names its journal entry. A reset or a contest pins the item until a
+-- Append only; the current value is the latest row per task execution
+-- (section 10.1). A computed value, written by the application role under
+-- an A2b grant, carries the `task priority` code it sets (CDS 3.0.0 draft
+-- master09, Priority_class); any other row is a control-plane change and
+-- names its journal entry. A reset or a contest pins the task until a
 -- clinician clears it (section 10.2).
 CREATE TABLE worklist_priority (
   priority_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
-  task_definition_id text NOT NULL CHECK (task_definition_id <> ''),
-  priority integer,
+  task_execution_id uuid NOT NULL,
+  priority text,
   artefact_hash bytea NOT NULL REFERENCES artefact (content_hash),
   decision_record text NOT NULL CHECK (decision_record <> ''),
   computed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -564,9 +566,10 @@ CREATE TABLE worklist_priority (
     CHECK (kind IN ('value', 'reset', 'contest', 'review', 'pin_clear')),
   journal_entry bytea CHECK (octet_length(journal_entry) = 32),
   CONSTRAINT worklist_priority_journalled CHECK ((kind = 'value') = (journal_entry IS NULL)),
-  CONSTRAINT worklist_priority_value CHECK (kind <> 'value' OR priority IS NOT NULL)
+  CONSTRAINT worklist_priority_value CHECK (kind <> 'value' OR priority IS NOT NULL),
+  CONSTRAINT worklist_priority_code CHECK (priority IN ('routine', 'urgent', 'asap', 'stat'))
 );
-CREATE INDEX worklist_priority_by_item ON worklist_priority (execution_id, task_definition_id, priority_id);
+CREATE INDEX worklist_priority_by_task ON worklist_priority (task_execution_id, priority_id);
 
 -- The PROPOSAL and HOLD records of the PROC 2.0.0 draft ("Engine moves,
 -- confirmation and the never-list", "Interruption of underway work"), each

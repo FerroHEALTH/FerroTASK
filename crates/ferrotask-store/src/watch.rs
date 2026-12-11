@@ -13,9 +13,13 @@
 //! across every execution, by the EHR's index under every retained lookup
 //! key and the archetype ids of the changed composition's template, and
 //! [`note`] records that a watched variable is to be read again, once per
-//! watch and contribution, since the feed delivers at least once. No
-//! specification governs the storage: our own design.
+//! watch and contribution, since the feed delivers at least once. [`due`]
+//! lists the variables of an execution to read again, by a pending re-read
+//! or by a watch whose newest entry has passed its currency ([`mark`]), and
+//! [`settle`] removes the re-reads a read answered. No specification
+//! governs the storage: our own design.
 
+use jiff::Timestamp;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -211,4 +215,124 @@ pub async fn live(connection: &mut PgConnection) -> Result<i64, WatchError> {
         .fetch_one(&mut *connection)
         .await
         .map_err(WatchError::Store)
+}
+
+/// One live watch of a variable that is due, with what it matches on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DueWatch {
+    /// The watch.
+    pub id: WatchId,
+    /// The requirement's archetype id.
+    pub archetype_id: String,
+    /// The requirement's template id, when it names one.
+    pub template_id: Option<String>,
+}
+
+/// A watched variable of one execution to read again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Due {
+    /// The variable.
+    pub variable: String,
+    /// The scope its watches are armed in.
+    pub scope: ScopeId,
+    /// Every live watch of the variable in that scope.
+    pub watches: Vec<DueWatch>,
+    /// The pending re-reads, in the order they were recorded.
+    pub rereads: Vec<Reread>,
+    /// Whether a watch's newest entry has passed its currency.
+    pub stale: bool,
+}
+
+/// Returns the watched variables of `execution_id` to read again at
+/// `now`: each with a pending re-read or a live watch whose `stale_at` is
+/// before `now`, by variable and scope.
+///
+/// # Errors
+///
+/// Returns [`WatchError::Store`] when the read fails.
+pub async fn due(
+    connection: &mut PgConnection,
+    execution_id: Uuid,
+    now: Timestamp,
+) -> Result<Vec<Due>, WatchError> {
+    type Row = (String, Uuid, Uuid, String, Option<String>, bool);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT w.variable, w.scope_id, w.watch_id, w.archetype_id, w.template_id,                 coalesce(w.stale_at < timestamptz 'epoch' + $2 * interval '1 microsecond', false)          FROM watch w          WHERE w.execution_id = $1 AND w.disarmed_at IS NULL AND (w.variable, w.scope_id) IN (            SELECT d.variable, d.scope_id FROM watch d WHERE d.execution_id = $1              AND d.disarmed_at IS NULL              AND (d.stale_at < timestamptz 'epoch' + $2 * interval '1 microsecond' OR EXISTS (SELECT FROM watch_reread r WHERE r.watch_id = d.watch_id)))          ORDER BY w.variable, w.scope_id, w.watch_id",
+    )
+    .bind(execution_id)
+    .bind(now.as_microsecond())
+    .fetch_all(&mut *connection)
+    .await
+    .map_err(WatchError::Store)?;
+    let pending = rereads(connection, execution_id).await?;
+    let mut due: Vec<Due> = Vec::new();
+    for (variable, scope, watch, archetype_id, template_id, stale) in rows {
+        let one = DueWatch {
+            id: WatchId(watch),
+            archetype_id,
+            template_id,
+        };
+        match due.last_mut() {
+            Some(last) if last.variable == variable && last.scope.0 == scope => {
+                last.stale |= stale;
+                last.watches.push(one);
+            }
+            _ => due.push(Due {
+                variable,
+                scope: ScopeId(scope),
+                watches: vec![one],
+                rereads: Vec::new(),
+                stale,
+            }),
+        }
+    }
+    for entry in &mut due {
+        entry.rereads = pending
+            .iter()
+            .filter(|reread| entry.watches.iter().any(|watch| watch.id == reread.watch))
+            .cloned()
+            .collect();
+    }
+    Ok(due)
+}
+
+/// Removes in `tx` the pending re-reads `answered`, which a read of their
+/// variable answered; a re-read recorded after that read stays.
+///
+/// # Errors
+///
+/// Returns [`WatchError::Store`] when the write fails.
+pub async fn settle(tx: &mut PgConnection, answered: &[Reread]) -> Result<(), WatchError> {
+    for reread in answered {
+        sqlx::query("DELETE FROM watch_reread WHERE watch_id = $1 AND contribution = $2")
+            .bind(reread.watch.0)
+            .bind(&reread.contribution)
+            .execute(&mut *tx)
+            .await
+            .map_err(WatchError::Store)?;
+    }
+    Ok(())
+}
+
+/// Sets in `tx` the instant `watch`'s newest entry passes its currency;
+/// `None` when no entry will.
+///
+/// # Errors
+///
+/// Returns [`WatchError::Store`] when the write fails.
+pub async fn mark(
+    tx: &mut PgConnection,
+    watch: WatchId,
+    stale_at: Option<Timestamp>,
+) -> Result<(), WatchError> {
+    sqlx::query(
+        "UPDATE watch SET stale_at = timestamptz 'epoch' + $2 * interval '1 microsecond' \
+         WHERE watch_id = $1",
+    )
+    .bind(watch.0)
+    .bind(stale_at.map(Timestamp::as_microsecond))
+    .execute(&mut *tx)
+    .await
+    .map_err(WatchError::Store)?;
+    Ok(())
 }

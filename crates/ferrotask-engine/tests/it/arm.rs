@@ -411,3 +411,129 @@ fn a_waiting_task_is_retimed_from_its_targets_end_with_its_events_and_wake_timer
         retimed.wake
     );
 }
+
+/// A work plan of plan `p1` with a four-hour timeout, whose parallel body
+/// holds `dose`, due 30 minutes after it is reached, and `review`, which
+/// times out two hours after it is reached.
+fn timed_plan() -> openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan {
+    let task = |id: &str| {
+        json!({
+            "_type": "PERFORMABLE_TASK",
+            "id": id,
+            "archetype_node_id": "id9",
+            "name": {"_type": "DV_TEXT", "value": id},
+            "required": true
+        })
+    };
+    let mut dose = task("dose");
+    dose["start"] = start(&json!([{"_type": "DURATION_EVENT", "duration": duration("PT30M")}]));
+    let mut review = task("review");
+    review["timeout"] = timeout_spec("fail", "PT2H");
+    serde_json::from_value(json!({
+        "_type": "WORK_PLAN",
+        "definition_id": {
+            "_type": "DEFINITION_ID",
+            "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0"
+        },
+        "name": {"_type": "DV_TEXT", "value": "Fluids"},
+        "archetype_node_id": "id1",
+        "original_language": {
+            "_type": "Terminology_code",
+            "terminology_id": "ISO_639-1",
+            "code_string": "en"
+        },
+        "subject_kind": "individual",
+        "plans": [{
+            "_type": "TASK_PLAN",
+            "id": "p1",
+            "archetype_node_id": "id2",
+            "name": {"_type": "DV_TEXT", "value": "plan"},
+            "timeout": timeout_spec("fail", "PT4H"),
+            "body": {
+                "_type": "TASK_GROUP",
+                "id": "body",
+                "archetype_node_id": "id8",
+                "name": {"_type": "DV_TEXT", "value": "body"},
+                "required": true,
+                "ordering": "parallel",
+                "join": "all",
+                "members": [dose, review]
+            }
+        }]
+    }))
+    .unwrap()
+}
+
+#[test]
+fn a_restore_derives_each_live_records_timers_from_the_instant_it_was_reached() {
+    use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
+    use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
+
+    let plan: TaskPlanExecution = serde_json::from_value(json!({
+        "_type": "TASK_PLAN_EXECUTION",
+        "uid": {"_type": "HIER_OBJECT_ID", "value": uid(800).value()},
+        "work_plan_execution": {"_type": "HIER_OBJECT_ID", "value": uid(900).value()},
+        "plan_id": "p1",
+        "execution_number": 1,
+        "status": "active",
+        "start_time": {"_type": "Iso8601_date_time", "value": "2027-01-04T12:00:00Z"}
+    }))
+    .unwrap();
+    let mut dose = task(1, &TaskState::Planned);
+    dose.item_id = "dose".to_owned();
+    dose.earliest_start = Some(Box::new(
+        openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime {
+            value: "2027-01-04T13:00:00Z".to_owned(),
+        },
+    ));
+    let mut review = task(2, &TaskState::Available);
+    review.item_id = "review".to_owned();
+    let unknown = task(3, &TaskState::Available);
+    let (dose, review, unknown) = (
+        ItemExecution::TaskExecution(Box::new(dose)),
+        ItemExecution::TaskExecution(Box::new(review)),
+        ItemExecution::TaskExecution(Box::new(unknown)),
+    );
+    let items = [
+        arm::LiveItem {
+            record: &dose,
+            reached: at("2027-01-04T12:00:00Z"),
+        },
+        arm::LiveItem {
+            record: &review,
+            reached: at("2027-01-04T12:10:00Z"),
+        },
+        arm::LiveItem {
+            record: &unknown,
+            reached: at("2027-01-04T12:10:00Z"),
+        },
+    ];
+
+    let armed = arm::rederive(
+        &timed_plan(),
+        &[plan],
+        &items,
+        &timeline("2027-01-04T12:00:00Z"),
+        &NoAppointments,
+    )
+    .unwrap();
+    let flat: Vec<(HierObjectId, Slot, Timestamp)> = armed
+        .into_iter()
+        .flat_map(|record| {
+            record
+                .timers
+                .into_iter()
+                .map(move |timer| (record.record.clone(), timer.slot, timer.due))
+        })
+        .collect();
+    assert_eq!(
+        vec![
+            (uid(800), Slot::Timeout, at("2027-01-04T16:00:00Z")),
+            (uid(1), Slot::Start(0), at("2027-01-04T12:30:00Z")),
+            (uid(1), Slot::EarliestStart, at("2027-01-04T13:00:00Z")),
+            (uid(2), Slot::Timeout, at("2027-01-04T14:10:00Z")),
+        ],
+        flat,
+        "the plan at its start, each item from its reach, a planned task's window, and an item the definition does not hold arms nothing"
+    );
+}

@@ -74,7 +74,7 @@ async fn armed(stores: &Stores, count: i64) -> Uuid {
             &NewTimer {
                 execution_id: id,
                 scope: work_plan,
-                kind: "global_timeout",
+                kind: "timeout",
                 due_at: noon() - SignedDuration::from_mins(n + 1),
                 rule: None,
                 idempotency_key: &format!("{id}-{n}"),

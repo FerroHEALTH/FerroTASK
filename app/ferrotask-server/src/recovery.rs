@@ -10,7 +10,10 @@
 //! not hold as lost, for `restore-anchor --lost-instances` to sign. It then
 //! records as completed, once per safe mode, each open task of a held
 //! execution that a key names, so no performer is offered work done in the
-//! lost window. Its token asks for the lost-execution query and for read on
+//! lost window. Once those are recorded, it recomputes the timers of every
+//! execution not ended from its state, once per safe mode (step 5), so no
+//! timer of a scope left in the lost window is armed again; they fire only
+//! after the lift. Its token asks for the lost-execution query and for read on
 //! each template a commit point of the store names and each template a
 //! deployment watches, since a query returns only the compositions a read
 //! scope covers. The engine commit points themselves
@@ -28,7 +31,7 @@ use ferrotask_cdr::commit::lost::{self, LostError};
 use ferrotask_cdr::credentials::ServiceToken;
 use ferrotask_store::done::Done;
 use ferrotask_store::feed::FeedError;
-use ferrotask_store::recovery::{self, RecoveryError, Report};
+use ferrotask_store::recovery::{self, Rearmed, RecoveryError, Report};
 use ferrotask_store::seal::Kek;
 use ferrotask_store::store::Store;
 use tokio::sync::watch;
@@ -149,6 +152,49 @@ where
     Ok(Some(recorded))
 }
 
+/// Recomputes the timers of every execution not ended from its state,
+/// once per safe mode, and returns what it did.
+///
+/// `None` outside safe mode, before the epoch, or once `rearmed` names
+/// this safe mode or the store records that it ran.
+///
+/// # Errors
+///
+/// Returns [`RecoveryLaneError::Store`] when the store refuses; `rearmed`
+/// is left as it was, so the next call tries again.
+pub async fn rearm_timers(
+    store: &Store,
+    kek: &Kek,
+    rearmed: &mut Option<i64>,
+) -> Result<Option<Rearmed>, RecoveryLaneError> {
+    let Some((mode, _)) = recovery::since(store.pool()).await? else {
+        return Ok(None);
+    };
+    if *rearmed == Some(mode.id) {
+        return Ok(None);
+    }
+    let done = recovery::rearm(store.pool(), kek).await?;
+    *rearmed = Some(mode.id);
+    Ok(done)
+}
+
+/// The safe mode each step of the lane last ran for.
+#[derive(Debug, Default)]
+struct Marks {
+    read: Option<i64>,
+    done: Option<i64>,
+    rearmed: Option<i64>,
+}
+
+impl Marks {
+    /// Whether every step ran for the safe mode `id`.
+    fn all(&self, id: i64) -> bool {
+        [self.read, self.done, self.rearmed]
+            .iter()
+            .all(|mark| *mark == Some(id))
+    }
+}
+
 /// The recovery lane under the service identity.
 pub struct RecoveryLane {
     store: Store,
@@ -191,23 +237,26 @@ impl RecoveryLane {
     }
 
     /// Reads the lost executions, then the tasks done in the lost window,
-    /// each once per safe mode.
-    async fn step(
-        &self,
-        read: &mut Option<i64>,
-        done: &mut Option<i64>,
-    ) -> Result<(), RecoveryLaneError> {
+    /// then recomputes the timers, each once per safe mode.
+    async fn step(&self, marks: &mut Marks) -> Result<(), RecoveryLaneError> {
         let cdr = self.client().await?;
-        if let Some(lost) = find_lost(&self.store, &cdr, read).await? {
+        if let Some(lost) = find_lost(&self.store, &cdr, &mut marks.read).await? {
             tracing::warn!(
                 lost = lost.len(),
                 "the restore lost executions; restore-anchor --lost-instances signs them"
             );
         }
-        if let Some(recorded) = find_done(&self.store, &cdr, &self.kek, done).await? {
+        if let Some(recorded) = find_done(&self.store, &cdr, &self.kek, &mut marks.done).await? {
             tracing::info!(
                 done = recorded.len(),
                 "tasks the CDR shows done in the lost window are recorded as completed"
+            );
+        }
+        if let Some(rearmed) = rearm_timers(&self.store, &self.kek, &mut marks.rearmed).await? {
+            tracing::info!(
+                executions = rearmed.executions,
+                timers = rearmed.timers,
+                "the timers are recomputed from state; they fire after the lift"
             );
         }
         Ok(())
@@ -215,8 +264,7 @@ impl RecoveryLane {
 
     /// Runs a step every [`crate::scheduler::TICK`] until `stop` is set.
     pub async fn run(self, mut stop: watch::Receiver<bool>) {
-        let mut read = None;
-        let mut done = None;
+        let mut marks = Marks::default();
         loop {
             tokio::select! {
                 () = tokio::time::sleep(crate::scheduler::TICK) => {}
@@ -229,12 +277,12 @@ impl RecoveryLane {
             if *stop.borrow() {
                 return;
             }
-            let due = recovery::since(self.store.pool()).await.map(|since| {
-                since.is_some_and(|(mode, _)| read != Some(mode.id) || done != Some(mode.id))
-            });
+            let due = recovery::since(self.store.pool())
+                .await
+                .map(|since| since.is_some_and(|(mode, _)| !marks.all(mode.id)));
             let outcome = match due {
                 Ok(false) => continue,
-                Ok(true) => self.step(&mut read, &mut done).await,
+                Ok(true) => self.step(&mut marks).await,
                 Err(error) => Err(error.into()),
             };
             if let Err(error) = outcome {
@@ -328,6 +376,13 @@ pub fn lines(report: &Report) -> Vec<String> {
     for point in &report.held_commit_points {
         lines.push(format!("ferrotask:   held commit point {point}"));
     }
+    lines.push(match report.rearmed {
+        Some(rearmed) => format!(
+            "ferrotask: timers recomputed from state: {} timers armed over {} executions not ended; they fire after the lift",
+            rearmed.timers, rearmed.executions
+        ),
+        None => "ferrotask: timers not yet recomputed from state".to_owned(),
+    });
     lines.push(format!(
         "ferrotask: {} artefact uploads refused for a changed OPT",
         report.changed_opt_artefacts.len()
@@ -365,7 +420,7 @@ mod tests {
 
     use ferrotask_cdr::commit::lost;
     use ferrotask_store::journal::{EnteredBy, SafeMode};
-    use ferrotask_store::recovery::Report;
+    use ferrotask_store::recovery::{Rearmed, Report};
 
     use super::{lines, scopes};
 
@@ -389,6 +444,7 @@ mod tests {
             erasure_missing: Vec::new(),
             erase_events_pending: 0,
             held_commit_points: Vec::new(),
+            rearmed: None,
             changed_opt_artefacts: vec![[0xab; 32]],
             lost_executions: Vec::new(),
             superseded: Vec::new(),
@@ -399,6 +455,47 @@ mod tests {
             "{printed}"
         );
         assert!(printed.contains(&format!("artefact {} refused", "ab".repeat(32))));
+    }
+
+    #[test]
+    fn the_report_states_whether_the_timers_were_recomputed() {
+        let mut report = Report {
+            safe_mode: SafeMode {
+                id: 1,
+                journal_seq: 9,
+                window_store_seq: 5,
+                window_sink_seq: 8,
+                entered_by: EnteredBy::RestoreEpoch,
+            },
+            entered_at: jiff::Timestamp::UNIX_EPOCH,
+            epoch: None,
+            lost_record_signed: false,
+            replayed: true,
+            refused: Vec::new(),
+            last_published_seq: 8,
+            erasure_replay_complete: false,
+            erasure_missing: Vec::new(),
+            erase_events_pending: 0,
+            held_commit_points: Vec::new(),
+            rearmed: None,
+            changed_opt_artefacts: Vec::new(),
+            lost_executions: Vec::new(),
+            superseded: Vec::new(),
+        };
+        assert!(
+            lines(&report).contains(&"ferrotask: timers not yet recomputed from state".to_owned())
+        );
+        report.rearmed = Some(Rearmed {
+            executions: 3,
+            timers: 7,
+        });
+        let printed = lines(&report).join("\n");
+        assert!(
+            printed.contains(
+                "timers recomputed from state: 7 timers armed over 3 executions not ended"
+            ),
+            "{printed}"
+        );
     }
 
     #[test]

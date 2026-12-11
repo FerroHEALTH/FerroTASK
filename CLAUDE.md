@@ -137,8 +137,11 @@ operator console and v0.1.0 the first stable release.
   reached item arms (`arm`): each timer
   event of its `start` and `exit` and its timeout due in the execution's
   zone, the timeout's outcome on the open tasks of its item, the gate of
-  a waiting task, and `RELATED_TIMING`'s `earliest_start` and `due_time`
-  with the check of a `before_*` relation, and the patient (`patient`): the
+  a waiting task, `RELATED_TIMING`'s `earliest_start` and `due_time`
+  with the check of a `before_*` relation, and the events that are no
+  timers (`arm::events`): an `ITEM_EVENT` on a move or at arming, a
+  notification its event's `from` admits, and a moved appointment's
+  timers, and the patient (`patient`): the
   one EHR a task's entries belong to, its own or its nearest focused
   item's in a group-subject execution, with a commit or a callback's
   entries for another EHR refused; `crates/ferrotask-tp`,
@@ -284,7 +287,9 @@ operator console and v0.1.0 the first stable release.
   `cdr` readiness indicator is degraded while none is set.
   `recovery` is the recovery lane that, in a safe mode whose restore epoch
   is written, reads the executions the restore lost from the CDR's commit
-  keys, and the lines `ferrotask restore-report` prints.
+  keys, records the tasks done in the lost window, recomputes the timers
+  from state once per safe mode, and the lines `ferrotask restore-report`
+  prints.
   `deploy` deploys an approved artefact: it runs every deployment step
   against the CDR through the CDR port, then writes the deployment version
   with its journal entry, so a failed step leaves no current deployment.
@@ -356,8 +361,11 @@ operator console and v0.1.0 the first stable release.
   `restore-anchor`, the signed restore epoch that supersedes the heads a
   restore lost and enters safe mode, and its lost-instance record, and
   `decision::lost_in_restore` answers a decision id of the lost window;
-  `recovery` records the executions a restore lost and builds the restore
-  report; `erasure_replay` is the privacy role's `erasure replay`, which
+  `recovery` records the executions a restore lost, recomputes the timers
+  once per safe mode, and builds the restore report; `rearm` derives one
+  execution's timers again from its live scopes and records through
+  `ferrotask_engine::arm::rederive` and arms them in place of the restored
+  rows; `erasure_replay` is the privacy role's `erasure replay`, which
   re-applies a replay window's erasures, drains the queue and journals its
   completion; `verify` checks the chains,
   the anchors and the published heads; `seal` holds the per-EHR
