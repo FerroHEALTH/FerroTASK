@@ -86,6 +86,7 @@ const APPLICATION: &[(&str, &[&str])] = &[
     ("user_mapping", &["INSERT", "SELECT"]),
     ("watch", &["INSERT", "SELECT"]),
     ("watch.disarmed_at", &["UPDATE"]),
+    ("watch.stale_at", &["UPDATE"]),
     ("watch_reread", &["DELETE", "INSERT", "SELECT"]),
     ("work_plan_execution", &["INSERT", "SELECT", "UPDATE"]),
     ("worklist_item", &["DELETE", "INSERT", "SELECT", "UPDATE"]),

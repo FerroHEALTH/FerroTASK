@@ -492,6 +492,8 @@ fn execute(run: &mut Run, step: &Value, action: &str) -> Result<Value, String> {
         "expire_hold" => hold_step(run, step, false),
         "commit" => commit_step(run, step),
         "tick" => timing::tick(run, step),
+        "notify" => timing::notify(run, step),
+        "appointment" => timing::appointment(run, step),
         other => Err(format!("no action {other}")),
     }
 }
@@ -535,6 +537,8 @@ fn transition_step(run: &mut Run, step: &Value) -> Result<Value, String> {
             task.state = to;
             let uid = task.uid.clone();
             ended(run, &uid)?;
+            timing::item_moved(run, &uid, &now)?;
+            timing::iterate(run, &uid, &now)?;
             timing::moved(run, &now)?;
             Ok(records_outcome(run, &step["expect"]))
         }
@@ -946,7 +950,9 @@ fn retry_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<Value, String
         act,
     }) {
         Ok(retried) => {
+            let uid = retried.execution.uid.clone();
             run.tasks.push(retried.execution);
+            timing::armed_at(run, &uid, &now(step)?)?;
             Ok(records_outcome(run, &step["expect"]))
         }
         Err(error) => Ok(serde_json::json!({ "error": error.to_string() })),
@@ -1366,8 +1372,10 @@ fn run(case: &Value) -> Result<(), String> {
             )),
             action @ ("create" | "activate" | "transition" | "retry" | "replace" | "update"
             | "transition_table" | "commit" | "exit" | "join" | "acknowledge_hold"
-            | "expire_hold" | "tick") => execute(&mut execution, step, action)
-                .map_err(|error| format!("step {index}: {error}"))?,
+            | "expire_hold" | "tick" | "notify" | "appointment") => {
+                execute(&mut execution, step, action)
+                    .map_err(|error| format!("step {index}: {error}"))?
+            }
             other => return Err(format!("step {index}: no action {other}")),
         };
         if got != step["expect"] {

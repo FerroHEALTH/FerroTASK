@@ -168,6 +168,26 @@ impl PlanContext {
     pub(super) fn declared(&self, name: &VariableName) -> Option<&Declared> {
         self.declared.get(name)
     }
+
+    /// Returns whether `condition` reads `variable`, as a free variable of
+    /// its own or of a context expression it reads.
+    #[must_use]
+    pub fn reads(&self, condition: &Condition, variable: &VariableName) -> bool {
+        let mut seen = BTreeSet::new();
+        let mut pending: Vec<&VariableName> = condition.free_variables().keys().collect();
+        while let Some(name) = pending.pop() {
+            if name == variable {
+                return true;
+            }
+            if !seen.insert(name) {
+                continue;
+            }
+            if let Some(Declared::Expression(expression)) = self.declared.get(name) {
+                pending.extend(expression.free_variables().keys());
+            }
+        }
+        false
+    }
 }
 
 impl TypeEnv for PlanContext {

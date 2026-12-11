@@ -42,6 +42,8 @@ mod erasure_e2e;
 #[cfg(test)]
 mod evaluation;
 #[cfg(test)]
+mod evaluation_e2e;
+#[cfg(test)]
 mod halt_e2e;
 #[cfg(test)]
 mod outage_e2e;

@@ -31,6 +31,8 @@ mod decision_call;
 #[cfg(test)]
 mod dispatch;
 #[cfg(test)]
+mod events;
+#[cfg(test)]
 mod execution;
 #[cfg(test)]
 mod exit;
@@ -51,12 +53,18 @@ mod patient;
 #[cfg(test)]
 mod phase;
 #[cfg(test)]
+mod populate;
+#[cfg(test)]
 mod precedence;
 #[cfg(test)]
 mod quantity;
 #[cfg(test)]
 mod repeat;
 #[cfg(test)]
+mod reread;
+#[cfg(test)]
 mod retrieve;
+#[cfg(test)]
+mod sequential;
 #[cfg(test)]
 mod system_call;

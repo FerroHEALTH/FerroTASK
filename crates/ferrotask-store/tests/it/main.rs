@@ -50,6 +50,8 @@ mod migrate;
 #[cfg(test)]
 mod moves;
 #[cfg(test)]
+mod populate;
+#[cfg(test)]
 mod privacy;
 #[cfg(test)]
 mod proc_history;
@@ -59,6 +61,8 @@ mod reconcile;
 mod records;
 #[cfg(test)]
 mod replay_control;
+#[cfg(test)]
+mod reread;
 #[cfg(test)]
 mod restore;
 #[cfg(test)]

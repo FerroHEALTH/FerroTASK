@@ -12,8 +12,11 @@
 //! minimum the service identity, listed as a strong client, reads, an
 //! unlisted client is refused `cdr_assurance_refused`, a restriction scoped
 //! to a named professional or to a role binds the service identity, and the
-//! declaration A2b needs is read (sections 10.3 and 11.3). Each case says it
-//! skipped and returns at once without `FERROTASK_E2E=1`.
+//! declaration A2b needs is read (sections 10.3 and 11.3). Over mutual TLS a
+//! certificate-bound token reads and an unbound one is refused, and an
+//! engine commit names the service identity's `AGENT` as its committer
+//! (section 9.5). Each case says it skipped and returns at once without
+//! `FERROTASK_E2E=1`.
 
 #![expect(
     clippy::disallowed_types,
@@ -24,12 +27,17 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ferrohealth_smart::client::{ClientCredentials, Endpoint};
-use ferrotask_cdr::adapter::{Config, client_tls};
+use ferrotask_cdr::adapter::{Config, client_tls, client_tls_presenting};
+use ferrotask_cdr::commit::compose::Origin;
+use ferrotask_cdr::commit::key::CommitKey;
+use ferrotask_cdr::commit::point::Outcome;
 use ferrotask_cdr::credentials::{ServiceCdr, ServiceToken};
 use ferrotask_cdr::feed::{ItsRestFeed, Reader};
-use ferrotask_engine::cdr::{CdrPort, EhrId, VersionUid};
+use ferrotask_engine::backoff::Backoff;
+use ferrotask_engine::cdr::{CdrPort, EhrId, EngineAudit, VersionUid};
 use ferrotask_engine::change::FeedDomain;
 use ferrotask_server::change::ChangeLane;
+use ferrotask_server::commit::{Committer, Ended, Intent, intend};
 use ferrotask_server::declaration::{CdrDeclaration, Declaration};
 use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_server::watch::Watches;
@@ -38,11 +46,15 @@ use ferrotask_store::subject;
 use ferrotask_testkit::containers::{Cdr, CdrOptions, cdr_with};
 use ferrotask_testkit::issuer::{ISSUER, TestIssuer};
 use ferrotask_testkit::seed::{Plan, Seeder};
+use ferrotask_testkit::tls::TlsMaterial;
 use openehr_its::rest::client::RetryPolicy;
+use rustls::pki_types::pem::PemObject as _;
+use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use serde_json::{Value, json};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+use crate::commit_e2e::{self, ARTEFACT, EXECUTION, execution, template_shaped};
 use crate::settings_e2e::{admitted, offered, stores};
 
 /// FerroTASK's service identity, and the change feed reader it is granted.
@@ -57,6 +69,21 @@ const OUTBOX: &str = "__ferroehr.outbox";
 /// the host, hands out `issued`; the stub lives as long as the adapter is
 /// used.
 async fn adapter(cdr: &Cdr, issued: String) -> (ServiceCdr, MockServer) {
+    adapter_over(
+        cdr,
+        issued,
+        client_tls(rustls::RootCertStore::empty()).unwrap(),
+    )
+    .await
+}
+
+/// The service identity's adapter at `cdr` over the client TLS `tls`, as
+/// [`adapter`] makes it.
+async fn adapter_over(
+    cdr: &Cdr,
+    issued: String,
+    tls: rustls::ClientConfig,
+) -> (ServiceCdr, MockServer) {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/token"))
@@ -71,7 +98,7 @@ async fn adapter(cdr: &Cdr, issued: String) -> (ServiceCdr, MockServer) {
         "stub".to_owned().into(),
     ))
     .unwrap();
-    let config = Config::new(client_tls(rustls::RootCertStore::empty()).unwrap())
+    let config = Config::new(tls)
         .with_timeout(Duration::from_secs(30))
         .with_retry(RetryPolicy {
             max_attempts: 1,
@@ -375,4 +402,202 @@ async fn the_strong_client_reads_under_the_minimum_restricted_data_stays_absent_
     let (unlisted, _endpoint) = adapter(&cdr, issuer.token(UNLISTED, READ, &[]).unwrap()).await;
     let refused = unlisted.cdr().ehr_of(&seeded.subject).await.unwrap_err();
     assert!(refused.assurance_refused(), "{refused:?}");
+}
+
+/// The client TLS of the service identity at a CDR listening on `listener`:
+/// trusting its authority and presenting its client certificate.
+fn mutual_tls(listener: &TlsMaterial) -> rustls::ClientConfig {
+    let mut roots = rustls::RootCertStore::empty();
+    roots
+        .add(CertificateDer::from_pem_slice(listener.ca().as_bytes()).unwrap())
+        .unwrap();
+    client_tls_presenting(
+        roots,
+        vec![CertificateDer::from_pem_slice(listener.client_certificate().as_bytes()).unwrap()],
+        PrivateKeyDer::from_pem_slice(listener.client_key().as_bytes()).unwrap(),
+    )
+    .unwrap()
+}
+
+/// The assurance minimum and the strong-client entry of the service
+/// identity bound to its TLS client certificate (FerroEHR book,
+/// `installation/config-authz.md`, `[[authz.strong_clients]]`).
+fn bound_strong_client_config() -> String {
+    format!("{}certificate_bound = true\n", strong_client_config())
+}
+
+#[tokio::test]
+async fn over_mutual_tls_a_certificate_bound_token_reads_under_the_minimum_and_an_unbound_one_is_refused()
+ {
+    const CASE: &str = "over_mutual_tls_a_certificate_bound_token_reads_under_the_minimum_and_an_unbound_one_is_refused";
+    if !admitted(CASE) {
+        return;
+    }
+    let mut cdr = cdr_with(CdrOptions::default()).await.unwrap();
+    let seeded = Seeder::new(cdr.base_url())
+        .unwrap()
+        .seed(&Plan {
+            ehrs: 1,
+            compositions_per_ehr: 1,
+            concurrency: 1,
+        })
+        .await
+        .unwrap();
+    let seeded = &seeded.ehrs[0];
+    let issuer = TestIssuer::new().unwrap();
+    let Some(listener) = offered(
+        CASE,
+        cdr.restart_authenticated_mutual_tls(&issuer, &bound_strong_client_config())
+            .await,
+    ) else {
+        return;
+    };
+
+    let bound = issuer
+        .bound_token(SERVICE, READ, &[], listener.client_thumbprint())
+        .unwrap();
+    let (service, _endpoint) = adapter_over(&cdr, bound, mutual_tls(&listener)).await;
+    assert_eq!(
+        Some(seeded.ehr_id.clone()),
+        service.cdr().ehr_of(&seeded.subject).await.unwrap(),
+        "the certificate-bound token reads under the minimum over mutual TLS (RFC 8705 §3)"
+    );
+
+    let unbound = issuer.token(SERVICE, READ, &[]).unwrap();
+    let (unbound, _endpoint) = adapter_over(&cdr, unbound, mutual_tls(&listener)).await;
+    let refused = unbound.cdr().ehr_of(&seeded.subject).await.unwrap_err();
+    assert!(
+        refused.assurance_refused(),
+        "a certificate_bound client's unbound token meets no strong client: {refused:?}"
+    );
+}
+
+/// The identifier issuer of the facility the service identity commits for,
+/// and its identifier.
+const FACILITY_ISSUER: &str = "urn:ferrotask:e2e:facility";
+const FACILITY: &str = "ward-7";
+
+/// The decision record an engine commit names.
+const DECISION: &str = "0196f1f4-8c3a-7d2e-9b1a-3c5d7e9f0d01";
+
+/// The scopes the service identity commits under: the composition it
+/// writes, and the stored query that finds it by its key, registered and
+/// run (FerroEHR book, "SMART scopes").
+const COMMIT: &str = "system/composition-*.cru system/aql-*.cus";
+
+/// Names a professional by an identifier as a context participation's
+/// performer and the facility of the grant as the context's
+/// `health_care_facility`, as a relayed person's act must (FerroEHR book,
+/// "Operational policy", "What a system client may do").
+fn relayed(mut value: Value) -> Value {
+    let identifier = |issuer: &str, id: &str| json!([{ "_type": "DV_IDENTIFIER", "issuer": issuer, "assigner": issuer, "id": id, "type": "local" }]);
+    value["context"]["participations"] = json!([{ "_type": "PARTICIPATION",
+        "function": { "_type": "DV_TEXT", "value": "performer" },
+        "performer": { "_type": "PARTY_IDENTIFIED", "name": "Synthetic Nurse",
+            "identifiers": identifier("urn:ferrotask:e2e:professional", "nurse-1") } }]);
+    value["context"]["health_care_facility"] = json!({ "_type": "PARTY_IDENTIFIED",
+        "name": "Ward 7", "identifiers": identifier(FACILITY_ISSUER, FACILITY) });
+    value
+}
+
+#[tokio::test]
+async fn an_engine_commit_under_the_service_identity_names_its_agent_and_the_decision_record() {
+    const CASE: &str =
+        "an_engine_commit_under_the_service_identity_names_its_agent_and_the_decision_record";
+    if !admitted(CASE) {
+        return;
+    }
+    let mut cdr = cdr_with(CdrOptions::default()).await.unwrap();
+    let seeded = Seeder::new(cdr.base_url())
+        .unwrap()
+        .seed(&Plan {
+            ehrs: 1,
+            compositions_per_ehr: 0,
+            concurrency: 1,
+        })
+        .await
+        .unwrap();
+    let ehr = seeded.ehrs[0].ehr_id.clone();
+    let Some(agent) = offered(
+        CASE,
+        cdr.grant_commit_composition(ISSUER, SERVICE, FACILITY_ISSUER, FACILITY)
+            .await,
+    ) else {
+        return;
+    };
+    cdr.grant_system_queries(ISSUER, SERVICE).await.unwrap();
+    let (template, flat) = template_shaped(&commit_e2e::adapter(&cdr), relayed).await;
+    let issuer = TestIssuer::new().unwrap();
+    cdr.restart_authenticated(&issuer, "").await.unwrap();
+
+    let stores = stores().await;
+    execution(&stores).await;
+    let subject = subject::key_for(stores.application.pool(), ehr.as_str(), &lookup(), &kek())
+        .await
+        .unwrap();
+    let key = CommitKey::new(EXECUTION, "/definition/tasks/1", "follow-up", 0).unwrap();
+    intend(
+        &stores.application,
+        &subject,
+        &Intent {
+            execution: EXECUTION,
+            artefact_hash: &ARTEFACT,
+            key: &key,
+            origin: &Origin::Module {
+                id: "follow_up".to_owned(),
+                hash: ARTEFACT,
+            },
+            ehr: &ehr,
+            template: &template,
+            flat: &flat,
+            audit: &EngineAudit::new(DECISION, hex::encode(ARTEFACT)),
+        },
+        "2026-12-11T09:30:00Z".parse().unwrap(),
+    )
+    .await
+    .unwrap();
+    let (service, _endpoint) = adapter(&cdr, issuer.token(SERVICE, COMMIT, &[]).unwrap()).await;
+    let committer = Committer::new(
+        stores.application.clone(),
+        service.cdr().clone(),
+        SERVICE,
+        Arc::new(kek()),
+        Backoff::default(),
+    );
+    let pass = committer.pass().await.unwrap();
+    let Some(Ok(Ended::Commit(Outcome::Committed { version, .. }))) =
+        pass.first().map(|ended| &ended.result)
+    else {
+        panic!("the engine commit is written: {pass:?}");
+    };
+
+    let object = version.as_str().split("::").next().unwrap();
+    let read: Value = reqwest::Client::new()
+        .get(format!(
+            "{}/ehr/{}/versioned_composition/{object}/version/{}",
+            cdr.base_url(),
+            ehr.as_str(),
+            version.as_str()
+        ))
+        .bearer_auth(issuer.token(SERVICE, READ, &[]).unwrap())
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let audit = &read["commit_audit"];
+    assert_eq!(
+        Some(agent.as_str()),
+        audit["committer"]["external_ref"]["id"]["value"].as_str(),
+        "the committer refers to the service identity's AGENT: {audit}"
+    );
+    assert!(
+        audit["description"]["value"]
+            .as_str()
+            .is_some_and(|text| text.contains(DECISION)),
+        "the description names the decision record: {audit}"
+    );
 }

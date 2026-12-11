@@ -77,8 +77,8 @@ workflow engine that does not know the record, or in code written for one
 hospital.
 
 FerroTASK runs that half, in pure Rust. It executes task plans written to
-FerroHEALTH's Task Planning 2.0.0 draft and evaluates guidelines written to
-its CDS 3.0.0 draft (`docs/drafts/`), which replace openEHR's
+FerroHEALTH's Task Planning 2.0.0 draft and evaluates decision modules
+written to its CDS 3.0.0 draft (`docs/drafts/`), which replace openEHR's
 [Process (PROC)](https://specifications.openehr.org/releases/PROC/development)
 Task Planning and the GDL2 language of its
 [Clinical Decision Support (CDS)](https://specifications.openehr.org/releases/CDS/development)
@@ -129,8 +129,8 @@ it is made.
 | Lane | Specifications | What it will do | Status |
 |---|---|---|---|
 | Task plans | FerroHEALTH Task Planning 2.0.0 draft | Runs a plan for clinical work: which tasks are due, who performs them, and what happens when one is done, skipped or overdue | planned |
-| Rules in plans | openEHR PROC: Decision Language | Evaluates the conditions and decisions inside a task plan against the patient's data | planned |
-| Guidelines | FerroHEALTH CDS 3.0.0 draft | Evaluates a guideline against the patient's data and returns its recommendations | planned |
+| Rules in plans | FerroHEALTH Task Planning 2.0.0 draft, openEHR Expression Language | Evaluates the conditions inside a task plan against the patient's data, and calls decision modules for its decisions | planned |
+| Decision modules | FerroHEALTH CDS 3.0.0 draft | Evaluates a decision module against the patient's data and returns its outputs, actions and cards | planned |
 | The record | openEHR ITS-REST | Reads the patient's data from the CDR and commits each result back to it, as any ITS-REST client does | planned |
 | The viewer | none (FerroHEALTH's own design) | A server-drawn web viewer of plans, tasks and guideline results, built with FerroUI | planned |
 
@@ -152,8 +152,11 @@ the normative text has not changed since Release-1.6.0. FerroTASK's
 [architecture](docs/architecture.md) records which text it implements and
 why, and the issues labelled
 [`errata`](https://github.com/FerroHEALTH/FerroTASK/issues?q=label%3Aerrata)
-are the implementation profile: every point where the Task Planning, GDL2 or
-EL text is silent, wrong or ambiguous, with what FerroTASK does there.
+are the implementation profile: every point where the EL text or another
+openEHR text FerroTASK reads is silent, wrong or ambiguous, with what
+FerroTASK does there. For Task Planning and decision support,
+FerroTASK implements FerroHEALTH's PROC 2.0.0 and CDS 3.0.0
+drafts (`docs/drafts/`), which replace PROC Release-1.7.0 and GDL2.
 
 TP is published under CC BY-ND 3.0, like every openEHR specification, so
 implementing it is permitted and publishing a modified copy of its text is
@@ -219,6 +222,21 @@ background work within Art 8. The identity asks for the least it needs:
 `__ferroehr.outbox` for the change feed, or
 `system/aql-eu.ferrotask::changes_since.s` and one
 `system/composition-<template>.r` per watched template for the AQL poll.
+
+Every engine commit runs under the service identity too, and on the
+reference CDR it needs two grants beside the change feed's, each admitted
+by `[authz.grants] allowed`:
+
+- `commit_composition`, with the origin `relay` and a `facility` for each
+  facility its plans commit for, since the CDR admits a system client's
+  commit only under such a grant;
+- `query_system_wide`, since the CDR counts a system client's `system/aql-*`
+  scopes only under it, and FerroTASK registers and runs stored queries
+  alone: the AQL poll, each data requirement's query and the commit key's
+  lookup.
+
+The CDR names the identity's `AGENT` as the committer of each engine
+commit.
 
 A2b, unattended clinical writes, runs only against a CDR that declares
 `ferroehr-restriction-binds-system` in its SMART discovery document,

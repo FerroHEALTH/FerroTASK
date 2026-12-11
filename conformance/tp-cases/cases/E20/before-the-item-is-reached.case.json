@@ -1,0 +1,196 @@
+{
+  "rule": "E20",
+  "title": "A notification posted before its item is reached is recorded and does not satisfy the later wait",
+  "modules": [],
+  "steps": [
+    {
+      "action": "create",
+      "definition": {
+        "document": {
+          "_type": "WORK_PLAN",
+          "definition_id": {
+            "_type": "DEFINITION_ID",
+            "value": "org.example.ward::openEHR-PROC-WORK_PLAN.timing.v1.0.0"
+          },
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "Timing"
+          },
+          "archetype_node_id": "id1",
+          "original_language": {
+            "_type": "Terminology_code",
+            "terminology_id": "ISO_639-1",
+            "code_string": "en"
+          },
+          "subject_kind": "individual",
+          "plans": [
+            {
+              "_type": "TASK_PLAN",
+              "id": "p1",
+              "archetype_node_id": "id2",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "plan"
+              },
+              "body": {
+                "_type": "TASK_GROUP",
+                "id": "body",
+                "archetype_node_id": "id8",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "body"
+                },
+                "required": true,
+                "ordering": "parallel",
+                "join": "all",
+                "members": [
+                  {
+                    "_type": "PERFORMABLE_TASK",
+                    "id": "admit",
+                    "archetype_node_id": "id9",
+                    "name": {
+                      "_type": "DV_TEXT",
+                      "value": "admit"
+                    },
+                    "required": false,
+                    "start": {
+                      "_type": "START_SPEC",
+                      "events": [
+                        {
+                          "_type": "NOTIFICATION_EVENT",
+                          "kind": {
+                            "_type": "DV_CODED_TEXT",
+                            "value": "patient arrived",
+                            "defining_code": {
+                              "_type": "CODE_PHRASE",
+                              "terminology_id": {
+                                "_type": "TERMINOLOGY_ID",
+                                "value": "local"
+                              },
+                              "code_string": "at1"
+                            }
+                          }
+                        }
+                      ],
+                      "override": "prohibited",
+                      "confirmation": "none"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "execution": {
+          "/status": "planned"
+        }
+      }
+    },
+    {
+      "action": "activate",
+      "at": "2027-01-04T12:00:00Z",
+      "expect": {
+        "tasks": [
+          [
+            "admit",
+            1,
+            "planned",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "action": "transition",
+      "item": "admit",
+      "verb": "cancel",
+      "at": "2027-01-04T12:00:00Z",
+      "expect": {
+        "tasks": [
+          [
+            "admit",
+            1,
+            "cancelled",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "action": "notify",
+      "at": "2027-01-04T12:05:00Z",
+      "kind": {
+        "value": "patient arrived",
+        "terminology": "local",
+        "code": "at1"
+      },
+      "roles": [],
+      "expect": {
+        "tasks": [
+          [
+            "admit",
+            1,
+            "cancelled",
+            false
+          ]
+        ],
+        "structure": [
+          [
+            "notification_received",
+            null,
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "action": "retry",
+      "item": "admit",
+      "at": "2027-01-04T12:10:00Z",
+      "expect": {
+        "tasks": [
+          [
+            "admit",
+            1,
+            "cancelled",
+            false
+          ],
+          [
+            "admit",
+            2,
+            "planned",
+            true
+          ]
+        ]
+      }
+    },
+    {
+      "action": "notify",
+      "at": "2027-01-04T12:15:00Z",
+      "kind": {
+        "value": "patient arrived",
+        "terminology": "local",
+        "code": "at1"
+      },
+      "roles": [],
+      "expect": {
+        "tasks": [
+          [
+            "admit",
+            1,
+            "cancelled",
+            false
+          ],
+          [
+            "admit",
+            2,
+            "available",
+            true
+          ]
+        ]
+      }
+    }
+  ]
+}

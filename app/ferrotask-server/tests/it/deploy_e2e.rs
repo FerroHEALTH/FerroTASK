@@ -13,7 +13,9 @@ use std::sync::{Arc, Mutex};
 use ferrotask_cdr::adapter::{Config, ItsRestCdr, client_tls};
 use ferrotask_cdr::error::{CdrError, Operation};
 use ferrotask_engine::cdr::{CdrPort, Query, StoredQuery, TemplateId};
-use ferrotask_server::deploy::{DeployError, Deployer, Request, Step};
+use ferrotask_engine::change::watch::{WatchSpec, specs};
+use ferrotask_engine::retrieve::templates::Templates;
+use ferrotask_server::deploy::{DeployError, Deployer, Request, Step, Unregistered, check_watched};
 use ferrotask_store::deployment::Unready;
 use ferrotask_store::store::Store;
 use ferrotask_testkit::cdr::{Call, FixtureCdr};
@@ -105,6 +107,7 @@ fn request<'a>(settings: &'a RawValue, stored_queries: &'a [StoredQuery]) -> Req
         artefact_hash: ARTEFACT,
         template_hashes: vec![TEMPLATE],
         stored_queries,
+        watches: &[],
         settings,
         set_by: "deployer",
     }
@@ -412,4 +415,78 @@ async fn a_refused_registration_leaves_no_deployment_and_names_the_query() {
     );
     assert!(ran.lock().unwrap().is_empty(), "no step ran");
     assert_eq!(0, deployments(&stores.owner).await, "nothing is written");
+}
+
+/// The watched variable `notes` of a Task Planning artefact, whose one
+/// requirement has a currency, so its re-read runs the requirement's
+/// stored query.
+fn watches() -> Vec<WatchSpec> {
+    use ferrotask_testkit::seed::{NOTE_ARCHETYPE, NOTE_TEXT_PATH, TEMPLATE as OPT, TEMPLATE_ID};
+    let context = serde_json::from_str::<Vec<_>>(&format!(
+        r#"[{{"_type": "EXTERNAL_VARIABLE", "name": "notes", "type": "List<DV_TEXT>",
+            "patient_derived": true, "output": "note", "refresh": "on_change",
+            "populating_call": {{"_type": "QUERY_CALL", "query_name": "org.example::notes",
+              "query_version": "1.0.0"}},
+            "data_requirements": [{{"_type": "DATA_REQUIREMENT", "name": "notes",
+              "archetype_id": "{NOTE_ARCHETYPE}", "template_id": "{TEMPLATE_ID}",
+              "elements": [{{"_type": "ELEMENT_BINDING", "name": "text",
+                "path": "{NOTE_TEXT_PATH}", "rm_type": "DV_TEXT"}}],
+              "cardinality": "many",
+              "currency": {{"_type": "Iso8601_duration", "value": "P1D"}}}}]}}]"#
+    ))
+    .unwrap();
+    let templates = Templates::new([openehr_its::opt14::from_xml(OPT).unwrap()]).unwrap();
+    specs(
+        &context,
+        openehr_rm::Generation::V1_2,
+        &templates,
+        "/context",
+    )
+    .unwrap()
+}
+
+// NOTE: PROC 2.0.0 draft, "Data requirements and change detection": a re-read with a currency
+// runs its requirement's stored query, so a deployment that does not register it is refused.
+#[test]
+fn a_watched_requirement_whose_stored_query_is_not_registered_is_refused_by_name() {
+    let watches = watches();
+    let needed = watches[0].requirements()[0].stored_query(&ARTEFACT);
+    assert_eq!(
+        Err(Unregistered {
+            path: "/context/0/data_requirements/0".to_owned(),
+            query: needed.query().clone(),
+        }),
+        check_watched(&watches, &ARTEFACT, &stored_queries())
+    );
+    let other_text = StoredQuery::new(needed.query().clone(), "SELECT e FROM EHR h");
+    assert!(
+        check_watched(&watches, &ARTEFACT, &[other_text]).is_err(),
+        "the query under its name with another text is no registration"
+    );
+    assert_eq!(Ok(()), check_watched(&watches, &ARTEFACT, &[needed]));
+}
+
+#[tokio::test]
+async fn a_deployment_missing_a_watched_query_calls_nothing_and_writes_nothing() {
+    if !admitted("a_deployment_missing_a_watched_query_calls_nothing_and_writes_nothing") {
+        return;
+    }
+    let stores = stores().await;
+    approved(&stores, "approved").await;
+    let deployer: Deployer<FixtureCdr> = Deployer::new(
+        stores.application.clone(),
+        stores.lane(&stores.application),
+        Vec::new(),
+    );
+    let cdr = FixtureCdr::default();
+    let (queries, watches, settings) = (stored_queries(), watches(), settings());
+    let mut refused = request(&settings, &queries);
+    refused.watches = &watches;
+    let error = deployer.deploy(&cdr, &refused).await.unwrap_err();
+    assert!(
+        matches!(&error, DeployError::Unregistered(missing) if missing.path == "/context/0/data_requirements/0"),
+        "{error:?}"
+    );
+    assert!(cdr.calls().is_empty(), "no CDR call");
+    assert_eq!(0, deployments(&stores.owner).await, "no deployment written");
 }

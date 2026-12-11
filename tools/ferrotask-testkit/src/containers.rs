@@ -67,8 +67,9 @@ const CDR_API_PATH: &str = "/ferroehr/rest/openehr/v1";
 const CDR_EXTENSIONS_PATH: &str = "/ferroehr/rest/extensions/v1";
 
 /// The operations the reference CDR's party store may grant: the change
-/// feed of a reader (`[authz.grants] allowed`).
-const CDR_GRANTS_ALLOWED: &str = "read_change_feed";
+/// feed of a reader, a system client's commits and its stored queries
+/// (`[authz.grants] allowed`, a comma-separated list in the environment).
+const CDR_GRANTS_ALLOWED: &str = "read_change_feed,commit_composition,query_system_wide";
 
 /// The issuer a reader's grant names; the harness runs the CDR with
 /// authentication off, so no token of it is ever checked.
@@ -381,6 +382,9 @@ pub enum HarnessError {
         /// How long the start waited.
         budget: Duration,
     },
+    /// The client TLS of a mutual-TLS probe could not be read.
+    #[error("the client TLS of the mutual-TLS probe could not be read")]
+    ClientTls(#[source] reqwest::Error),
     /// The readiness probe could not be built.
     #[error("the readiness probe of {url} could not be built")]
     Probe {
@@ -417,6 +421,17 @@ pub enum HarnessError {
         what: String,
         /// What `ferroehr party-binding grant` printed on stderr.
         stderr: String,
+    },
+    /// The reference CDR refused, or answered unreadably, a read or a write
+    /// of a grant's `ROLE` through its Demographic API.
+    #[error("the reference CDR answered {status} to the {what} of the grant's ROLE: {body}")]
+    RoleRefused {
+        /// The read or the write.
+        what: &'static str,
+        /// The status it answered.
+        status: reqwest::StatusCode,
+        /// What it answered, or why the answer could not be read.
+        body: String,
     },
     /// The reference CDR did not serve a granted reader's change feed.
     #[error("the reference CDR answered {status} to the change feed {url}")]
@@ -571,6 +586,12 @@ pub struct Cdr {
 /// CDR container.
 const CDR_AUTH_CONFIG: &str = "/etc/ferroehr-e2e/ferroehr.toml";
 
+/// Where the listener's certificate, key and client authority of a mutual
+/// TLS restart are copied in the CDR container.
+const CDR_TLS_CERTIFICATE: &str = "/etc/ferroehr-e2e/tls/server.pem";
+const CDR_TLS_KEY: &str = "/etc/ferroehr-e2e/tls/server.key";
+const CDR_TLS_CLIENT_CA: &str = "/etc/ferroehr-e2e/tls/client-ca.pem";
+
 impl Cdr {
     /// Returns which CDR was started.
     #[must_use]
@@ -599,11 +620,53 @@ impl Cdr {
         issuer: &crate::issuer::TestIssuer,
         extra: &str,
     ) -> Result<(), HarnessError> {
+        self.restart(issuer, extra, None).await
+    }
+
+    /// Replaces the server as [`Cdr::restart_authenticated`] does, with its
+    /// listener serving TLS 1.3 and requiring a client certificate
+    /// (FerroEHR's `[server.tls] client_auth = "required"`), and returns the
+    /// material a client trusts it by and presents: the authority that
+    /// signed both certificates, and the client certificate and key. The
+    /// base URL moves to `https`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HarnessError::Tls`] when the material cannot be made, and
+    /// otherwise as [`Cdr::restart_authenticated`].
+    pub async fn restart_authenticated_mutual_tls(
+        &mut self,
+        issuer: &crate::issuer::TestIssuer,
+        extra: &str,
+    ) -> Result<TlsMaterial, HarnessError> {
+        let listener =
+            TlsMaterial::generate(&["localhost", "127.0.0.1"]).map_err(HarnessError::Tls)?;
+        self.restart(issuer, extra, Some(&listener)).await?;
+        Ok(listener)
+    }
+
+    /// Replaces the server with one that runs with authentication on, its
+    /// listener serving mutual TLS under `listener` when given.
+    async fn restart(
+        &mut self,
+        issuer: &crate::issuer::TestIssuer,
+        extra: &str,
+        listener: Option<&TlsMaterial>,
+    ) -> Result<(), HarnessError> {
         self.reference("an authenticated restart")?;
         self.server
             .stop()
             .await
             .map_err(|source| container_error(CDR, source))?;
+        let extra = if listener.is_some() {
+            format!(
+                "{extra}\n[server.tls]\ncertificate_file = \"{CDR_TLS_CERTIFICATE}\"\n\
+                 key_file = \"{CDR_TLS_KEY}\"\nclient_auth = \"required\"\n\
+                 client_ca_file = \"{CDR_TLS_CLIENT_CA}\"\n"
+            )
+        } else {
+            extra.to_owned()
+        };
         let mut request = cdr_request(
             &self.database_name,
             &self.network,
@@ -614,14 +677,25 @@ impl Cdr {
         .with_env_var("FERROEHR_CONFIG", CDR_AUTH_CONFIG)
         .with_copy_to(
             CDR_AUTH_CONFIG,
-            crate::issuer::TestIssuer::config(extra).into_bytes(),
+            crate::issuer::TestIssuer::config(&extra).into_bytes(),
         );
         for (path, bytes) in issuer.files() {
             request = request.with_copy_to(path, bytes);
         }
+        let mut probe = reqwest::Client::builder();
+        if let Some(listener) = listener {
+            request = request
+                .with_copy_to(
+                    CDR_TLS_CERTIFICATE,
+                    listener.server_certificate().as_bytes().to_vec(),
+                )
+                .with_copy_to(CDR_TLS_KEY, listener.server_key().as_bytes().to_vec())
+                .with_copy_to(CDR_TLS_CLIENT_CA, listener.ca().as_bytes().to_vec());
+            probe = mutual_tls_client(listener)?;
+        }
         let server = start(CDR, request, Vec::new()).await?;
-        let origin = origin(&server).await?;
-        if await_readiness(&format!("{origin}/health/readiness"))
+        let origin = origin(&server, listener.is_some()).await?;
+        if await_readiness_over(&format!("{origin}/health/readiness"), probe)
             .await
             .is_err()
         {
@@ -773,10 +847,148 @@ impl Cdr {
         }
     }
 
+    /// Grants the OAuth 2.0 client `client_id` of `issuer` the CDR's
+    /// `commit_composition` with the origin `relay` and the one facility
+    /// `facility_issuer` and `facility_id` name, and returns the id of the
+    /// `AGENT` the grant binds the client to, which the CDR names as the
+    /// committer of the client's commits. It is run while authentication is
+    /// off, before a restart with it on.
+    ///
+    /// `ferroehr party-binding grant` writes a text element alone, so the
+    /// facility, an identifier element, is added to the `ROLE` through the
+    /// Demographic API (FerroEHR book, "Operational policy", "What a system
+    /// client may do").
+    ///
+    /// # Errors
+    ///
+    /// As [`Cdr::grant_change_feed`], [`HarnessError::RoleRefused`] when the
+    /// `ROLE` cannot be read or written, and [`HarnessError::NotOffered`] on
+    /// a CDR other than the reference CDR.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the grant's report and the ROLE are JSON on the wire"
+    )]
+    pub async fn grant_commit_composition(
+        &self,
+        issuer: &str,
+        client_id: &str,
+        facility_issuer: &str,
+        facility_id: &str,
+    ) -> Result<String, HarnessError> {
+        self.reference("a system client's commit grant")?;
+        let report = self
+            .grant(
+                client_id,
+                &[
+                    "--issuer",
+                    issuer,
+                    "--client-id",
+                    client_id,
+                    "--operation",
+                    "commit_composition",
+                    "--element",
+                    "origin=relay",
+                ],
+            )
+            .await?;
+        let report: serde_json::Value =
+            serde_json::from_slice(&report).map_err(|error| HarnessError::GrantRefused {
+                what: client_id.to_owned(),
+                stderr: format!("an unreadable report: {error}"),
+            })?;
+        let named = |key| report.get(key).and_then(serde_json::Value::as_str);
+        let (Some(agent), Some(role)) = (named("agent"), named("role")) else {
+            return Err(HarnessError::GrantRefused {
+                what: client_id.to_owned(),
+                stderr: format!("a report naming no AGENT and ROLE: {report}"),
+            });
+        };
+        let refused = |what, status, body| HarnessError::RoleRefused { what, status, body };
+        let url = format!("{}/demographic/role/{role}", self.base_url);
+        let probe = |source| HarnessError::Probe {
+            url: url.clone(),
+            source,
+        };
+        let http = reqwest::Client::new();
+        let read = http.get(&url).send().await.map_err(probe)?;
+        let status = read.status();
+        let version = read
+            .headers()
+            .get(reqwest::header::ETAG)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+        let body = read.text().await.map_err(probe)?;
+        let (Some(version), true) = (version, status.is_success()) else {
+            return Err(refused("read", status, body));
+        };
+        let mut role: serde_json::Value = serde_json::from_str(&body)
+            .map_err(|error| refused("read", status, error.to_string()))?;
+        let Some(items) = role
+            .pointer_mut("/capabilities/0/credentials/items")
+            .and_then(serde_json::Value::as_array_mut)
+        else {
+            return Err(refused("read", status, body));
+        };
+        // NOTE: FerroEHR's openEHR-DEMOGRAPHIC-ROLE.grant.v1.0.0: id10 is the slot of a scope element whose value is an identifier.
+        items.push(serde_json::json!({
+            "_type": "ELEMENT", "archetype_node_id": "id10",
+            "name": { "_type": "DV_CODED_TEXT", "value": "facility",
+                "defining_code": { "_type": "CODE_PHRASE",
+                    "terminology_id": { "_type": "TERMINOLOGY_ID", "value": "openehr_access" },
+                    "code_string": "facility" } },
+            "value": { "_type": "DV_IDENTIFIER", "issuer": facility_issuer, "id": facility_id },
+        }));
+        let written = http
+            .put(&url)
+            .header(reqwest::header::IF_MATCH, version)
+            .json(&role)
+            .send()
+            .await
+            .map_err(probe)?;
+        let status = written.status();
+        if !status.is_success() {
+            let body = written.text().await.map_err(probe)?;
+            return Err(refused("write", status, body));
+        }
+        Ok(agent.to_owned())
+    }
+
+    /// Grants the OAuth 2.0 client `client_id` of `issuer` the CDR's
+    /// `query_system_wide`, without which its `system/aql-*` scopes count for
+    /// nothing (FerroEHR book, "SMART scopes"), so it registers and runs its
+    /// stored queries. It is run while authentication is off, before a
+    /// restart with it on.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HarnessError::Container`] when the command cannot be run,
+    /// [`HarnessError::GrantRefused`] when it fails, and
+    /// [`HarnessError::NotOffered`] on a CDR other than the reference CDR.
+    pub async fn grant_system_queries(
+        &self,
+        issuer: &str,
+        client_id: &str,
+    ) -> Result<(), HarnessError> {
+        self.reference("a system client's query grant")?;
+        self.grant(
+            client_id,
+            &[
+                "--issuer",
+                issuer,
+                "--client-id",
+                client_id,
+                "--operation",
+                "query_system_wide",
+            ],
+        )
+        .await
+        .map(drop)
+    }
+
     /// Commits a grant in the CDR's party store on the operator's authority,
     /// running `ferroehr party-binding grant` with `arguments` in its
-    /// container.
-    async fn grant(&self, what: &str, arguments: &[&str]) -> Result<(), HarnessError> {
+    /// container, and returns what it printed: its JSON report.
+    async fn grant(&self, what: &str, arguments: &[&str]) -> Result<Vec<u8>, HarnessError> {
         let failed = |source| container_error(CDR, source);
         let mut command = vec!["/usr/local/bin/ferroehr", "party-binding", "grant"];
         command.extend_from_slice(arguments);
@@ -792,7 +1004,7 @@ impl Cdr {
                 stderr: String::from_utf8_lossy(&stderr).into_owned(),
             });
         }
-        Ok(())
+        exec.stdout_to_vec().await.map_err(failed)
     }
 
     /// Returns the database container the CDR was started against.
@@ -902,7 +1114,7 @@ pub async fn reference_cdr(options: CdrOptions) -> Result<Cdr, HarnessError> {
         Vec::new(),
     )
     .await?;
-    let origin = origin(&server).await?;
+    let origin = origin(&server, false).await?;
     await_readiness(&format!("{origin}/health/readiness")).await?;
     Ok(Cdr {
         kind: CdrKind::Reference,
@@ -918,7 +1130,7 @@ pub async fn reference_cdr(options: CdrOptions) -> Result<Cdr, HarnessError> {
 }
 
 /// Returns the origin the started CDR `server` answers at on the host.
-async fn origin(server: &ContainerAsync<GenericImage>) -> Result<String, HarnessError> {
+async fn origin(server: &ContainerAsync<GenericImage>, tls: bool) -> Result<String, HarnessError> {
     let host = server
         .get_host()
         .await
@@ -927,7 +1139,8 @@ async fn origin(server: &ContainerAsync<GenericImage>) -> Result<String, Harness
         .get_host_port_ipv4(CDR_PORT.tcp())
         .await
         .map_err(|source| container_error(CDR, source))?;
-    Ok(format!("http://{host}:{port}"))
+    let scheme = if tls { "https" } else { "http" };
+    Ok(format!("{scheme}://{host}:{port}"))
 }
 
 /// Starts EHRbase against its preconfigured PostgreSQL and returns it once
@@ -1199,9 +1412,32 @@ fn postgres_health_check(role: &str, database: &str) -> Healthcheck {
         .with_retries(HEALTH_RETRIES)
 }
 
+/// Returns a client builder that trusts the authority of `listener` alone
+/// and presents its client certificate.
+fn mutual_tls_client(listener: &TlsMaterial) -> Result<reqwest::ClientBuilder, HarnessError> {
+    let authority = reqwest::Certificate::from_pem(listener.ca().as_bytes())
+        .map_err(HarnessError::ClientTls)?;
+    let identity = reqwest::Identity::from_pem(
+        format!("{}{}", listener.client_certificate(), listener.client_key()).as_bytes(),
+    )
+    .map_err(HarnessError::ClientTls)?;
+    Ok(reqwest::Client::builder()
+        .tls_certs_only([authority])
+        .identity(identity))
+}
+
 /// Polls `url` until it answers `200`, or the budget runs out.
 async fn await_readiness(url: &str) -> Result<(), HarnessError> {
-    let client = reqwest::Client::builder()
+    await_readiness_over(url, reqwest::Client::builder()).await
+}
+
+/// Polls `url` with a client built from `builder` until it answers `200`,
+/// or the budget runs out.
+async fn await_readiness_over(
+    url: &str,
+    builder: reqwest::ClientBuilder,
+) -> Result<(), HarnessError> {
+    let client = builder
         .timeout(READINESS_INTERVAL.saturating_mul(8))
         .build()
         .map_err(|source| HarnessError::Probe {
@@ -1363,9 +1599,10 @@ mod tests {
             "a test CDR must not send a usage report"
         );
         assert_eq!(
-            Some("read_change_feed".to_owned()),
+            Some("read_change_feed,commit_composition,query_system_wide".to_owned()),
             env(&request, "FERROEHR__AUTHZ__GRANTS__ALLOWED"),
-            "the party store may grant a reader the change feed"
+            "the party store may grant a reader the change feed, and a system client its \
+             commits and its stored queries"
         );
         assert_eq!(
             Some("false".to_owned()),

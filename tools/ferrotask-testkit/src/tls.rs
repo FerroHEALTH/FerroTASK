@@ -1,20 +1,25 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! Throwaway TLS material for the container harness: a certificate
-//! authority per run, a server certificate it signs for the names a client
-//! verifies, and a second authority that signs nothing.
+//! Throwaway TLS material for the container harness.
+//!
+//! A certificate authority per run signs a server certificate for the names
+//! a client verifies and a client certificate for mutual TLS; a second
+//! authority signs nothing.
 //!
 //! The keys are generated in memory when a harness starts, so no key is ever
-//! committed, and the authority's key is dropped once the server certificate
-//! is signed.
+//! committed, and the authority's key is dropped once the server and client
+//! certificates are signed.
 //!
 //! No specification governs the harness: our own design, after FerroPIX's.
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rcgen::{
     BasicConstraints, CertificateParams, CertifiedIssuer, DnType, ExtendedKeyUsagePurpose, IsCa,
     KeyPair, KeyUsagePurpose,
 };
+use sha2::{Digest as _, Sha256};
 
 /// The certificates and the key one TLS-only PostgreSQL is started with.
 #[derive(Clone)]
@@ -27,6 +32,12 @@ pub struct TlsMaterial {
     server_certificate: String,
     /// The PEM PKCS#8 server key.
     server_key: String,
+    /// The PEM client certificate.
+    client_certificate: String,
+    /// The PEM PKCS#8 client key.
+    client_key: String,
+    /// The `x5t#S256` thumbprint of the client certificate.
+    client_thumbprint: String,
 }
 
 impl std::fmt::Debug for TlsMaterial {
@@ -37,8 +48,8 @@ impl std::fmt::Debug for TlsMaterial {
 
 impl TlsMaterial {
     /// Generates an authority, a server certificate it signs for `names`
-    /// (DNS names, or IP addresses in their text form), and an unrelated
-    /// authority.
+    /// (DNS names, or IP addresses in their text form), a client certificate
+    /// it signs, and an unrelated authority.
     ///
     /// # Errors
     ///
@@ -61,11 +72,23 @@ impl TlsMaterial {
             .push(DnType::CommonName, "FerroTASK test server");
         let key = KeyPair::generate()?;
         let certificate = params.signed_by(&key, &authority)?;
+        let mut client = CertificateParams::new(Vec::<String>::new())?;
+        client.is_ca = IsCa::ExplicitNoCa;
+        client.key_usages = vec![KeyUsagePurpose::DigitalSignature];
+        client.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
+        client
+            .distinguished_name
+            .push(DnType::CommonName, "FerroTASK test client");
+        let client_key = KeyPair::generate()?;
+        let client_certificate = client.signed_by(&client_key, &authority)?;
         Ok(Self {
             ca: authority.pem(),
             stranger,
             server_certificate: certificate.pem(),
             server_key: key.serialize_pem(),
+            client_thumbprint: URL_SAFE_NO_PAD.encode(Sha256::digest(client_certificate.der())),
+            client_certificate: client_certificate.pem(),
+            client_key: client_key.serialize_pem(),
         })
     }
 
@@ -93,6 +116,27 @@ impl TlsMaterial {
     #[must_use]
     pub fn server_key(&self) -> &str {
         &self.server_key
+    }
+
+    /// Returns the PEM client certificate, which the authority signed for
+    /// client authentication.
+    #[must_use]
+    pub fn client_certificate(&self) -> &str {
+        &self.client_certificate
+    }
+
+    /// Returns the PEM client key.
+    #[must_use]
+    pub fn client_key(&self) -> &str {
+        &self.client_key
+    }
+
+    /// Returns the client certificate's `x5t#S256` thumbprint, the
+    /// base64url SHA-256 of its DER encoding a certificate-bound token's
+    /// `cnf` names (RFC 8705 §3.1).
+    #[must_use]
+    pub fn client_thumbprint(&self) -> &str {
+        &self.client_thumbprint
     }
 }
 

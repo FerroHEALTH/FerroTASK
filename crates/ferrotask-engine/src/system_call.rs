@@ -12,14 +12,18 @@
 //! outputs, in the `systems` runtime setting (`docs/architecture.md`
 //! sections 7.6 and 25.11); a [`SystemCatalogue`] holds those declarations
 //! and [`check`] refuses a call that disagrees with them, before the
-//! artefact is accepted.
+//! artefact is accepted. [`SystemCaller`] is the port a checked call is
+//! made through at run time.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::future::Future;
 
 use openehr_proc::draft::proc_2_0::definition::context_expression::ContextExpression;
 use openehr_proc::draft::proc_2_0::definition::parameter_mapping::ParameterMapping;
 use openehr_proc::draft::proc_2_0::definition::system_call::SystemCallData;
 use openehr_rm::v1_2::data_types::uri::dv_uri::DvUri;
+use serde_json::value::RawValue;
 
 use crate::expression::type_conforms;
 
@@ -194,10 +198,7 @@ pub fn check<'a, 'v>(
     catalogue: &'a SystemCatalogue,
     variable_type: impl Fn(&str) -> Option<&'v str>,
 ) -> Result<Target<'a>, Vec<SignatureFault>> {
-    let service = match &call.service {
-        DvUri::DvUri(uri) => uri.value.as_str(),
-        DvUri::DvEhrUri(uri) => uri.value.as_str(),
-    };
+    let service = service(call);
     if let Some(built_in) = BuiltIn::named(service) {
         return Ok(Target::BuiltIn(built_in));
     }
@@ -335,4 +336,70 @@ fn outputs<'v>(
         }
     }
     faults
+}
+
+/// Returns the name of the system a call's `service` names.
+#[must_use]
+pub fn service(call: &SystemCallData) -> &str {
+    match &call.service {
+        DvUri::DvUri(uri) => uri.value.as_str(),
+        DvUri::DvEhrUri(uri) => uri.value.as_str(),
+    }
+}
+
+/// One `SYSTEM_CALL` as the engine makes it. Its `Debug` rendering names
+/// no value.
+#[derive(Clone)]
+pub struct SystemRequest {
+    /// The configured system, by the name `service` gives.
+    pub system: String,
+    /// The operation.
+    pub operation: String,
+    /// One canonical JSON value per input the call supplies, by the
+    /// signature's input name.
+    pub inputs: BTreeMap<String, Box<RawValue>>,
+}
+
+impl fmt::Debug for SystemRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SystemRequest")
+            .field("system", &self.system)
+            .field("operation", &self.operation)
+            .field("inputs", &self.inputs.keys().collect::<Vec<_>>())
+            .finish()
+    }
+}
+
+/// What an operation answered: one canonical JSON value per output it
+/// returned, by the signature's output name. An output it left out has no
+/// value. Its `Debug` rendering names no value.
+#[derive(Clone, Default)]
+pub struct SystemAnswer {
+    /// The outputs returned.
+    pub outputs: BTreeMap<String, Box<RawValue>>,
+}
+
+impl fmt::Debug for SystemAnswer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SystemAnswer")
+            .field("outputs", &self.outputs.keys().collect::<Vec<_>>())
+            .finish()
+    }
+}
+
+/// The port a non-decision `SYSTEM_CALL` is made through: the operations
+/// of the deployment's configured systems.
+///
+/// An implementation never answers a call it could not make with an
+/// answer: every refusal and failure is [`SystemCaller::Error`], which
+/// carries the upstream status when the system gave one.
+pub trait SystemCaller {
+    /// A call that did not reach an answer of the operation.
+    type Error: std::error::Error + Send + Sync + 'static;
+
+    /// Makes `request` once.
+    fn call(
+        &self,
+        request: &SystemRequest,
+    ) -> impl Future<Output = Result<SystemAnswer, Self::Error>> + Send;
 }

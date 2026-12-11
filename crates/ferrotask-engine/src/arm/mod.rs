@@ -23,6 +23,7 @@
 //! execution's zone and compared on the UTC time line. The module is
 //! pure; the store keeps the timers.
 
+pub mod events;
 pub mod related;
 pub mod retime;
 pub mod schedule;
@@ -244,7 +245,7 @@ impl Timer {
 
 /// The point an appointment holds, which the scheduling system that holds
 /// the appointment gives (`APPOINTMENT_EVENT`).
-pub trait Appointments {
+pub trait Appointments: fmt::Debug {
     /// The instant of `event`'s `point` of its appointment, or `None` while
     /// the scheduling system gives none.
     fn point(&self, event: &AppointmentEvent) -> Option<Timestamp>;
@@ -515,13 +516,19 @@ pub fn stamp(
     timeline: &Timeline,
     appointments: &dyn Appointments,
 ) -> Result<Vec<RecordTimers>, ArmError> {
-    let mut armed = Vec::new();
-    for plan in plans {
-        armed.extend(plan_timers(plan, definition, timeline, appointments)?);
-    }
-    let plan_id = |plan_execution: &HierObjectId| plan_id(plans, plan_execution);
-    let mut due_times = Vec::new();
-    for (uid, plan_execution, item_id, due_slot) in reached
+    let mut armed = plan_timers(plans, definition, timeline, appointments)?;
+    let plan_id = |plan_execution: &HierObjectId| {
+        plans
+            .iter()
+            .find(|plan| &plan.uid == plan_execution)
+            .map(|plan| plan.plan_id.clone())
+    };
+    let mut stamped: Vec<(
+        HierObjectId,
+        Option<Iso8601DateTime>,
+        Option<Iso8601DateTime>,
+    )> = Vec::new();
+    for (uid, plan_execution, item_id, iteration, due_slot, earliest_slot) in reached
         .groups
         .iter_mut()
         .map(|group| {
@@ -529,7 +536,9 @@ pub fn stamp(
                 group.uid.clone(),
                 group.plan_execution.clone(),
                 group.item_id.clone(),
+                group.iteration,
                 &mut group.due_time,
+                &mut group.earliest_start,
             )
         })
         .chain(reached.tasks.iter_mut().map(|task| {
@@ -537,7 +546,9 @@ pub fn stamp(
                 task.uid.clone(),
                 task.plan_execution.clone(),
                 task.item_id.clone(),
+                task.iteration,
                 &mut task.due_time,
+                &mut task.earliest_start,
             )
         }))
     {
@@ -547,10 +558,24 @@ pub fn stamp(
         else {
             continue;
         };
-        let timers = arm(&specs, at, timeline, appointments)?;
-        if let Some(due) = timers.due_time {
-            *due_slot = Some(Box::new(timeline.text(due)));
-            due_times.push((uid.clone(), timeline.text(due)));
+        let mut timers = arm(&specs, at, timeline, appointments)?;
+        let due = timers.due_time.map(|due| timeline.text(due));
+        let gated = first_gate(definition, &item_id, iteration, at, timeline)?;
+        let earliest = gated.map(|gate| timeline.text(gate));
+        if let Some(gate) = gated {
+            timers.timers.push(Timer {
+                slot: Slot::EarliestStart,
+                due: gate,
+            });
+        }
+        if let Some(due) = &due {
+            *due_slot = Some(Box::new(due.clone()));
+        }
+        if let Some(earliest) = &earliest {
+            *earliest_slot = Some(Box::new(earliest.clone()));
+        }
+        if due.is_some() || earliest.is_some() {
+            stamped.push((uid.clone(), earliest, due));
         }
         if !timers.timers.is_empty() {
             armed.push(RecordTimers {
@@ -562,45 +587,73 @@ pub fn stamp(
     for event in events.iter_mut().chain(reached.events.iter_mut()) {
         if let ExecutionEvent::TaskTransitionEvent(transition) = event
             && let TaskTransitionEvent::ItemExecutionCreatedEvent(created) = transition.as_mut()
-            && let Some((_, due)) = due_times
+            && let Some((_, earliest, due)) = stamped
                 .iter()
-                .find(|(uid, _)| *uid == created.item_execution)
+                .find(|(uid, _, _)| *uid == created.item_execution)
         {
-            created.due_time = Some(Box::new(due.clone()));
+            created.earliest_start = earliest.clone().map(Box::new);
+            created.due_time = due.clone().map(Box::new);
         }
     }
     Ok(armed)
 }
 
-/// The timers of the task plan execution `plan`, armed at its
-/// `start_time`; `None` before it started, for a plan `definition` does
-/// not hold, or for one that arms none.
+/// The timers of each task plan in `plans` that started.
 fn plan_timers(
-    plan: &TaskPlanExecution,
+    plans: &[TaskPlanExecution],
     definition: &WorkPlan,
     timeline: &Timeline,
     appointments: &dyn Appointments,
-) -> Result<Option<RecordTimers>, ArmError> {
-    let (Some(start), Some(spec)) = (
-        plan.start_time.as_deref(),
-        definition.plans.iter().find(|spec| spec.id == plan.plan_id),
-    ) else {
+) -> Result<Vec<RecordTimers>, ArmError> {
+    let mut armed = Vec::new();
+    for plan in plans {
+        let (Some(start), Some(spec)) = (
+            plan.start_time.as_deref(),
+            definition.plans.iter().find(|spec| spec.id == plan.plan_id),
+        ) else {
+            continue;
+        };
+        let timers = arm(
+            &Specs::of_plan(spec),
+            instant(start)?,
+            timeline,
+            appointments,
+        )?;
+        if !timers.timers.is_empty() {
+            armed.push(RecordTimers {
+                record: plan.uid.clone(),
+                timers: timers.timers,
+            });
+        }
+    }
+    Ok(armed)
+}
+
+/// The gate of the first iteration of the scheduled sequential repeat
+/// `item_id` reached at `at`, if it is one.
+fn first_gate(
+    definition: &WorkPlan,
+    item_id: &str,
+    iteration: Option<i32>,
+    at: Timestamp,
+    timeline: &Timeline,
+) -> Result<Option<Timestamp>, ArmError> {
+    let (Some(1), Some(item)) = (iteration, crate::phase::plan_item(definition, item_id)) else {
         return Ok(None);
     };
-    let timers = arm(
-        &Specs::of_plan(spec),
-        instant(start)?,
-        timeline,
-        appointments,
-    )?;
-    Ok((!timers.timers.is_empty()).then(|| RecordTimers {
-        record: plan.uid.clone(),
-        timers: timers.timers,
-    }))
+    let Some(repeat) = crate::phase::repeat_of(item) else {
+        return Ok(None);
+    };
+    // NOTE: PROC 2.0.0 draft, REPEAT_SPEC: a schedule gives the iterations' start times, so the
+    // first iteration starts at the first schedule instant too.
+    crate::repeat::sequential::first(repeat, at, timeline).map_err(|error| match error {
+        crate::repeat::sequential::SequentialError::Schedule(fault) => ArmError::Schedule(fault),
+        _ => ArmError::Range,
+    })
 }
 
 /// The plan id of the task plan execution `plan_execution` among `plans`.
-fn plan_id(plans: &[TaskPlanExecution], plan_execution: &HierObjectId) -> Option<String> {
+fn plan_of(plans: &[TaskPlanExecution], plan_execution: &HierObjectId) -> Option<String> {
     plans
         .iter()
         .find(|plan| &plan.uid == plan_execution)
@@ -624,10 +677,9 @@ pub struct LiveItem<'a> {
 /// `plans` are the live task plan executions and `items` the live item
 /// executions. Each arms what [`stamp`] armed when it was reached: a plan
 /// at its `start_time`, an item at the instant it was reached. A `planned`
-/// task whose relative timing set its `earliest_start` holds the
-/// [`Slot::EarliestStart`] timer that reads its gate again then. A timer
-/// due in the past is armed as well, so it fires once the scheduler claims
-/// again.
+/// task whose `earliest_start` is set holds the [`Slot::EarliestStart`]
+/// timer that reads its gate again then. A timer due in the past is armed
+/// as well, so it fires once the scheduler claims again.
 ///
 /// # Errors
 ///
@@ -640,10 +692,7 @@ pub fn rederive(
     timeline: &Timeline,
     appointments: &dyn Appointments,
 ) -> Result<Vec<RecordTimers>, ArmError> {
-    let mut armed = Vec::new();
-    for plan in plans {
-        armed.extend(plan_timers(plan, definition, timeline, appointments)?);
-    }
+    let mut armed = plan_timers(plans, definition, timeline, appointments)?;
     for item in items {
         let (uid, plan_execution, item_id) = match item.record {
             ItemRecord::GroupExecution(group) => {
@@ -651,7 +700,7 @@ pub fn rederive(
             }
             ItemRecord::TaskExecution(task) => (&task.uid, &task.plan_execution, &task.item_id),
         };
-        let Some(specs) = plan_id(plans, plan_execution)
+        let Some(specs) = plan_of(plans, plan_execution)
             .as_deref()
             .and_then(|plan_id| Specs::find(definition, plan_id, item_id))
         else {
@@ -731,7 +780,7 @@ pub fn instant_set(
 ///
 /// Every event of its `start.events` has occurred, every precondition is
 /// true and the time is at or after the `earliest_start` of its relative
-/// timing.
+/// timing, or of the gate of its repeat's iteration.
 #[derive(Debug, Clone, Copy)]
 pub struct Gate<'a> {
     /// The task's `start`.
@@ -750,11 +799,6 @@ impl Gate<'_> {
     /// Whether the gate is open at `now`.
     #[must_use]
     pub fn open(&self, now: Timestamp) -> bool {
-        let Some(start) = self.start else {
-            return true;
-        };
-        let events = start.events.as_ref().map_or(0, Vec::len);
-        let occurred = (0..events).all(|index| self.occurred.contains(&index));
         let timed = match self.window {
             Window::Waits => false,
             Window::Bounds { earliest_start, .. } => {
@@ -762,6 +806,11 @@ impl Gate<'_> {
             }
             Window::Checked => true,
         };
+        let Some(start) = self.start else {
+            return timed;
+        };
+        let events = start.events.as_ref().map_or(0, Vec::len);
+        let occurred = (0..events).all(|index| self.occurred.contains(&index));
         occurred && self.preconditions && timed
     }
 }
