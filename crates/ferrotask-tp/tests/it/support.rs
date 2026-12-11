@@ -1,0 +1,106 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The worked example, edits of it, and the ports a load reaches.
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "a test edits the worked example's canonical JSON member by member"
+)]
+
+use std::collections::BTreeMap;
+
+use ferrotask_engine::expression::proc::ProcExpressions;
+use ferrotask_tp::library::{Library, LoadError};
+use ferrotask_tp::refusal::{Refusal, Rule};
+use ferrotask_tp::source::ModuleSource;
+use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
+use openehr_cds::draft::cds_3_0::module::module_kind::ModuleKind;
+use serde_json::Value;
+
+/// The PROC 2.0.0 draft's worked example.
+pub(crate) const EXAMPLE: &[u8] =
+    include_bytes!("../../../../docs/drafts/proc/examples/sepsis_screening.work_plan.json");
+
+/// The CDS 3.0.0 draft's worked module, read once and loaded under the ids
+/// a case names.
+const MODULE: &[u8] =
+    include_bytes!("../../../../docs/drafts/cds/examples/cha2ds2_vasc.module.json");
+
+/// The id the worked example's decision call names.
+pub(crate) const SCREEN: &str = "org.example::sepsis_screen.v1.2.0";
+
+/// A decision module set keyed by the ids a case loads.
+#[derive(Debug, Default)]
+pub(crate) struct Modules(BTreeMap<String, DecisionModule>);
+
+impl Modules {
+    /// The set the worked example needs: its screening module.
+    pub(crate) fn example() -> Self {
+        let mut modules = Self::default();
+        modules.add(SCREEN, ModuleKind::Decision);
+        modules
+    }
+
+    /// Loads the worked module under `id` with `kind`.
+    pub(crate) fn add(&mut self, id: &str, kind: ModuleKind) {
+        let mut module: DecisionModule =
+            serde_json::from_slice(MODULE).expect("the CDS example reads");
+        module.kind = kind;
+        self.0.insert(id.to_owned(), module);
+    }
+}
+
+impl ModuleSource for Modules {
+    fn module(&self, id: &str) -> Option<&DecisionModule> {
+        self.0.get(id)
+    }
+}
+
+/// The worked example as JSON, to edit.
+pub(crate) fn example() -> Value {
+    serde_json::from_slice(EXAMPLE).expect("the example is JSON")
+}
+
+/// The member at the JSON pointer `pointer`.
+pub(crate) fn at<'v>(value: &'v mut Value, pointer: &str) -> &'v mut Value {
+    value
+        .pointer_mut(pointer)
+        .unwrap_or_else(|| panic!("the example has {pointer}"))
+}
+
+/// Validates `document` in `library` with `modules`.
+pub(crate) fn validate_in(
+    library: &Library,
+    modules: &Modules,
+    document: &Value,
+) -> Result<(), LoadError> {
+    let bytes = serde_json::to_vec(document).expect("writes");
+    library
+        .validate(&bytes, modules, &ProcExpressions)
+        .map(|_| ())
+}
+
+/// Validates `document` with the example's modules and no other definition.
+pub(crate) fn validate(document: &Value) -> Result<(), LoadError> {
+    validate_in(&Library::new(), &Modules::example(), document)
+}
+
+/// The refusals of `document`, which must be refused.
+pub(crate) fn refusals(document: &Value) -> Vec<Refusal> {
+    match validate(document) {
+        Err(LoadError::Refused(refusals)) => refusals,
+        other => panic!("expected refusals, got {other:?}"),
+    }
+}
+
+/// Asserts that `document` is refused with exactly one refusal of `rule`,
+/// at `path`, naming `invariant` when one is given.
+pub(crate) fn assert_refused(document: &Value, rule: Rule, path: &str, invariant: Option<&str>) {
+    let found = refusals(document);
+    assert_eq!(found.len(), 1, "one refusal: {found:#?}");
+    let refusal = &found[0];
+    assert_eq!(refusal.rule(), rule, "the rule: {refusal}");
+    assert_eq!(refusal.path, path, "the path: {refusal}");
+    assert_eq!(refusal.invariant(), invariant, "the invariant: {refusal}");
+}

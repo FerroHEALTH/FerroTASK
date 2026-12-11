@@ -18,6 +18,8 @@ homepage.workspace = true
 authors.workspace = true
 
 [dependencies]
+# The PROC 2.0.0 loader whose expression port the engine answers.
+ferrotask-tp = { path = "../ferrotask-tp", version = "0.0.0" }
 ferrobridge-fhirpath.workspace = true
 hex.workspace = true
 hmac.workspace = true

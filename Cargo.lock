@@ -2018,6 +2018,7 @@ version = "0.0.0"
 dependencies = [
  "ferrobridge-fhirpath",
  "ferrotask-testkit",
+ "ferrotask-tp",
  "hex",
  "hmac 0.13.0",
  "jiff 1.1.1",
@@ -2141,6 +2142,23 @@ dependencies = [
  "thiserror",
  "tokio",
  "toml",
+]
+
+[[package]]
+name = "ferrotask-tp"
+version = "0.0.0"
+dependencies = [
+ "ferrotask-engine",
+ "hex",
+ "openehr-base",
+ "openehr-cds",
+ "openehr-lang",
+ "openehr-proc",
+ "openehr-rm",
+ "serde_json",
+ "serde_path_to_error",
+ "sha2 0.11.3",
+ "thiserror",
 ]
 
 [[package]]
