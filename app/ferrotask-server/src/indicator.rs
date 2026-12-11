@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use ferrotask_store::store::{Schema, Store};
 
-use crate::change::NarrowedScope;
+use crate::change::{AssuranceRefusal, NarrowedScope, Refused};
 use crate::settings::SCHEMA_VERSION;
 use crate::settings::snapshot::SettingsCache;
 
@@ -240,6 +240,54 @@ impl HealthIndicator for PollScopeIndicator {
 
     fn check(&self) -> Check<'_> {
         Box::pin(async move { poll_scope_outcome(&self.narrowed.templates()) })
+    }
+}
+
+/// The name the background assurance indicator answers under in the
+/// readiness document.
+pub const ASSURANCE: &str = "cdr_assurance";
+
+/// Returns the background assurance indicator's outcome over the last
+/// `cdr_assurance_refused` answer: degraded naming its status and request
+/// id, up for none.
+#[must_use]
+pub fn assurance_outcome(refused: Option<&Refused>) -> Outcome {
+    match refused {
+        None => Outcome::up(),
+        Some(refused) => Outcome::degraded(format!(
+            "cdr_assurance_refused: the CDR answered {} (request {}) to the service identity's \
+             background read, below its assurance minimum; list the service identity in the \
+             CDR's strong clients",
+            refused.status, refused.request_id
+        )),
+    }
+}
+
+/// Degraded while the CDR's assurance minimum refuses the service
+/// identity's background reads (`docs/architecture.md` section 11.3).
+///
+/// Degraded keeps the replica ready, since a person's calls still serve
+/// under their own token. No specification governs this: our own design.
+#[derive(Debug, Clone)]
+pub struct AssuranceIndicator {
+    refusal: AssuranceRefusal,
+}
+
+impl AssuranceIndicator {
+    /// Returns the indicator over `refusal`.
+    #[must_use]
+    pub fn new(refusal: AssuranceRefusal) -> Self {
+        Self { refusal }
+    }
+}
+
+impl HealthIndicator for AssuranceIndicator {
+    fn name(&self) -> &'static str {
+        ASSURANCE
+    }
+
+    fn check(&self) -> Check<'_> {
+        Box::pin(async move { assurance_outcome(self.refusal.last().as_ref()) })
     }
 }
 

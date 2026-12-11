@@ -22,7 +22,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use ferrohealth_server::run::Failure;
-use ferrotask_cdr::adapter::{Config as CdrConfig, ItsRestCdr, client_tls};
+use ferrotask_cdr::adapter::{Config as CdrConfig, ItsRestCdr};
 use ferrotask_cdr::credentials::ServiceToken;
 use ferrotask_cdr::existence::{Existence, ExistenceAnswer, MAX_IDS};
 use ferrotask_engine::cdr::EhrId;
@@ -97,8 +97,7 @@ fn print_view(view: &CandidateView) {
 
 /// Returns the CDR client at `base` acting for the privacy role's `identity`.
 fn client(identity: PrivacyCdr, base: url::Url) -> Result<ItsRestCdr, Failure> {
-    let tls = client_tls(identity.roots)
-        .map_err(|error| Failure::from(error).with_context("the CDR's TLS does not build"))?;
+    let tls = *identity.tls;
     let token = ServiceToken::new(identity.grant).map_err(|error| {
         Failure::from(error).with_context("the privacy role's CDR client does not build")
     })?;

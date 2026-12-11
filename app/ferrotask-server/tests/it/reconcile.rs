@@ -29,13 +29,12 @@ fn table(endpoint: &str, key: &str, roots: &str) -> String {
     )
 }
 
-/// A generated private key and a certificate, each as a PEM file.
+/// A generated ML-DSA-65 client assertion key and a CDR root certificate,
+/// each as a PEM file.
 fn material() -> (tempfile::NamedTempFile, tempfile::NamedTempFile) {
     let generated = rcgen::generate_simple_self_signed(vec!["cdr.example".to_owned()]).unwrap();
-    (
-        file(&generated.signing_key.serialize_pem()),
-        file(&generated.cert.pem()),
-    )
+    let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ML_DSA_65).unwrap();
+    (file(&key.serialize_pem()), file(&generated.cert.pem()))
 }
 
 #[test]
@@ -62,7 +61,7 @@ fn the_privacy_identity_asks_for_the_existence_scope_only_with_a_client_assertio
     ));
     assert!(identity.grant.client_secret.is_none());
     assert!(identity.grant.assertion_keys.is_some());
-    assert!(!identity.roots.is_empty());
+    assert!(!identity.mutual_tls, "no client certificate is configured");
 }
 
 #[test]
@@ -215,5 +214,95 @@ fn the_token_exchange_authenticates_as_the_service_identity_and_takes_no_scope()
     assert!(
         matches!(&scoped, Error::Value { key, .. } if key == "credentials.onward.scope"),
         "{scoped:?}"
+    );
+}
+
+/// The `[credentials.service_cdr]` table over `key` and `roots` with
+/// `extra` lines.
+fn service_table(key: &str, roots: &str, extra: &str) -> String {
+    format!(
+        "profile = \"development\"\n{STORE}[credentials.service_cdr]\n\
+         token_endpoint = \"https://auth.example/token\"\nclient_id = \"ferrotask\"\n\
+         assertion_key_file = \"{key}\"\ncdr_trust_roots_file = \"{roots}\"\n{extra}"
+    )
+}
+
+#[test]
+fn a_classical_client_assertion_key_stops_config_check_for_both_identities() {
+    let (_, roots) = material();
+    let roots = roots.path().display().to_string();
+    let classical = file(&rcgen::KeyPair::generate().unwrap().serialize_pem());
+    let classical = classical.path().display().to_string();
+    let service = resolved(&service_table(&classical, &roots, "")).unwrap_err();
+    assert!(
+        matches!(&service, Error::Value { key, rule } if key == "credentials.service_cdr.assertion_key_file" && rule.contains("ML-DSA-65")),
+        "{service:?}"
+    );
+    let privacy = resolved(&table(
+        "token_endpoint = \"https://auth.example/token\"",
+        &classical,
+        &roots,
+    ))
+    .unwrap_err();
+    assert!(
+        matches!(&privacy, Error::Value { key, .. } if key == "credentials.privacy_cdr.assertion_key_file"),
+        "{privacy:?}"
+    );
+}
+
+#[test]
+fn the_service_identity_takes_no_client_secret() {
+    let (key, roots) = material();
+    let text = service_table(
+        &key.path().display().to_string(),
+        &roots.path().display().to_string(),
+        "client_secret = \"shared\"\n",
+    );
+    let refused = Config::from_sources(Some(&text), &BTreeMap::new())
+        .expect_err("a client secret is no key of the table");
+    assert!(refused.to_string().contains("client_secret"), "{refused}");
+}
+
+#[test]
+fn a_client_certificate_binds_the_service_identity_to_mutual_tls() {
+    use ferrohealth_smart::client::binding::TokenBinding;
+
+    let (key, roots) = material();
+    let (key, roots) = (
+        key.path().display().to_string(),
+        roots.path().display().to_string(),
+    );
+    let client_key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ML_DSA_65).unwrap();
+    let certificate = rcgen::CertificateParams::new(vec!["ferrotask.example".to_owned()])
+        .unwrap()
+        .self_signed(&client_key)
+        .unwrap();
+    let certificate_file = file(&certificate.pem());
+    let key_file = file(&client_key.serialize_pem());
+    let extra = format!(
+        "client_certificate_file = \"{}\"\nclient_key_file = \"{}\"\n",
+        certificate_file.path().display(),
+        key_file.path().display()
+    );
+    let settings = resolved(&service_table(&key, &roots, &extra)).unwrap();
+    let identity = settings.credentials.service_cdr.expect("configured");
+    assert!(identity.mutual_tls);
+    assert!(matches!(
+        identity.grant.token_binding,
+        Some(TokenBinding::Certificate)
+    ));
+    assert!(identity.grant.tls.presents_identity());
+    assert!(matches!(
+        identity.grant.client_auth,
+        ClientAuth::PrivateKeyJwt
+    ));
+    let half = format!(
+        "client_certificate_file = \"{}\"\n",
+        certificate_file.path().display()
+    );
+    let refused = resolved(&service_table(&key, &roots, &half)).unwrap_err();
+    assert!(
+        matches!(&refused, Error::Value { key, .. } if key == "credentials.service_cdr.client_certificate_file"),
+        "{refused:?}"
     );
 }
