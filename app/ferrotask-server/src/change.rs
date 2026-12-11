@@ -36,7 +36,7 @@ use ferrohealth_smart::client::ClientCredentials;
 use ferrohealth_smart::scope::{ScopeError, ScopeSet};
 use ferrotask_cdr::adapter::{Config as CdrConfig, ItsRestCdr};
 use ferrotask_cdr::credentials::{ServiceCdr, ServiceToken};
-use ferrotask_cdr::error::{CdrError, Refusal};
+use ferrotask_cdr::error::CdrError;
 use ferrotask_cdr::feed::{ItsRestFeed, Reader};
 use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::change::{ChangeEvent, ChangeFeed, FeedDomain, FeedRead, poll};
@@ -163,6 +163,40 @@ impl AssuranceRefusal {
     }
 }
 
+/// One feed gap: the domain and the oldest `seq` the CDR still held.
+pub type FeedGap = (String, Option<u64>);
+
+/// The feed gaps the CDR's pruning opened, which the health document reads.
+///
+/// Each stays reported until the process restarts, since it shows a
+/// change-feed retention shorter than the deployment needs
+/// (`docs/architecture.md` section 9.3); cheap to clone, clones share one
+/// record.
+#[derive(Debug, Clone, Default)]
+pub struct FeedGaps {
+    gaps: Arc<std::sync::Mutex<BTreeSet<FeedGap>>>,
+}
+
+impl FeedGaps {
+    /// Returns every gap reported, by domain and the oldest `seq` held.
+    #[must_use]
+    pub fn gaps(&self) -> BTreeSet<FeedGap> {
+        self.gaps
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Records that the CDR pruned `domain` after FerroTASK's position,
+    /// holding `oldest_seq` as its oldest event.
+    pub fn report(&self, domain: FeedDomain, oldest_seq: Option<u64>) {
+        self.gaps
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert((domain.as_str().to_owned(), oldest_seq));
+    }
+}
+
 /// The longest a lane waits between rounds after failures.
 pub const MAX_BACKOFF: Duration = Duration::from_secs(3600);
 
@@ -196,6 +230,8 @@ pub struct LaneHealth {
     pub narrowed: NarrowedScope,
     /// The last `cdr_assurance_refused` answer.
     pub refusal: AssuranceRefusal,
+    /// The feed gaps a `410` reported.
+    pub gaps: FeedGaps,
 }
 
 /// The sink until the watch index of section 9.3 implements
@@ -254,6 +290,7 @@ pub struct ChangeLane<S> {
     sink: S,
     narrowed: NarrowedScope,
     refusal: AssuranceRefusal,
+    gaps: FeedGaps,
 }
 
 /// What one tick did, which sets the wait before the next.
@@ -351,6 +388,7 @@ impl<S: ChangeSink> ChangeLane<S> {
             sink,
             narrowed,
             refusal: AssuranceRefusal::default(),
+            gaps: FeedGaps::default(),
         })
     }
 
@@ -359,6 +397,13 @@ impl<S: ChangeSink> ChangeLane<S> {
     #[must_use]
     pub fn reporting(mut self, refusal: AssuranceRefusal) -> Self {
         self.refusal = refusal;
+        self
+    }
+
+    /// Returns this lane recording the feed gaps a `410` reports in `gaps`.
+    #[must_use]
+    pub fn reporting_gaps(mut self, gaps: FeedGaps) -> Self {
+        self.gaps = gaps;
         self
     }
 
@@ -390,6 +435,7 @@ impl<S: ChangeSink> ChangeLane<S> {
             sink,
             narrowed: NarrowedScope::default(),
             refusal: AssuranceRefusal::default(),
+            gaps: FeedGaps::default(),
         }
     }
 
@@ -526,9 +572,10 @@ impl<S: ChangeSink> ChangeLane<S> {
         F: ChangeFeed<Error = CdrError> + Sync,
     {
         let mut round = Round::default();
+        let safe = feed::in_safe_mode(self.store.pool()).await?;
         for _page in 0..PAGES_PER_ROUND {
             let position = feed::position(self.store.pool(), domain).await?;
-            let events = match source.read(domain, position.processed, PAGE).await? {
+            let events = match source.read(domain, position.read_after(safe), PAGE).await? {
                 FeedRead::Page(events) => events,
                 FeedRead::Unavailable => {
                     round.stopped = Some(Stopped::Unavailable);
@@ -542,7 +589,7 @@ impl<S: ChangeSink> ChangeLane<S> {
             let Some(last) = events.last().and_then(|event| event.seq) else {
                 return Ok(round);
             };
-            feed::apply(
+            let mut position = feed::apply(
                 self.store.pool(),
                 domain,
                 &events,
@@ -551,19 +598,43 @@ impl<S: ChangeSink> ChangeLane<S> {
             )
             .await?;
             round.applied += events.len();
-            match source.acknowledge(domain, last).await {
-                Ok(()) => {
-                    feed::acknowledged(self.store.pool(), domain, last).await?;
-                    round.acknowledged = Some(last);
-                }
-                // NOTE: docs/architecture.md section 9.3: below the CDR's
-                // cursor after a restore, the acknowledgement waits for the
-                // position to pass it.
-                Err(error) if error.class() == Some(Refusal::Conflict) => {}
-                Err(error) => return Err(error.into()),
+            if safe {
+                continue;
+            }
+            if position.floor_pending {
+                position = self.read_floor(source, domain).await?;
+            }
+            // NOTE: docs/architecture.md section 9.3: nothing below the floor above the CDR's cursor is acknowledged, so no acknowledgement answers 409.
+            if position.acknowledges(last) {
+                source.acknowledge(domain, last).await?;
+                feed::acknowledged(self.store.pool(), domain, last).await?;
+                round.acknowledged = Some(last);
             }
         }
         Ok(round)
+    }
+
+    /// Reads the floor of `domain` after a safe mode: the first `seq` a
+    /// read after the CDR's cursor serves, which moves no cursor; while
+    /// that read serves nothing the floor stays to be read.
+    ///
+    /// # Errors
+    ///
+    /// Returns the read's [`CdrError`] or the store's [`FeedError`].
+    async fn read_floor<F>(
+        &self,
+        source: &F,
+        domain: FeedDomain,
+    ) -> Result<feed::Position, RoundError>
+    where
+        F: ChangeFeed<Error = CdrError> + Sync,
+    {
+        if let FeedRead::Page(events) = source.read(domain, None, 1).await?
+            && let Some(first) = events.first().and_then(|event| event.seq)
+        {
+            feed::record_floor(self.store.pool(), domain, first).await?;
+        }
+        Ok(feed::position(self.store.pool(), domain).await?)
     }
 
     /// Runs one round: the change feed over both domains when a reader is
@@ -606,6 +677,7 @@ impl<S: ChangeSink> ChangeLane<S> {
                             oldest_seq = ?oldest_seq,
                             "the CDR pruned change events after FerroTASK's position; reconciling by AQL"
                         );
+                        self.gaps.report(domain, oldest_seq);
                         if let Err(error) = self.reconcile(domain, oldest_seq).await {
                             tracing::warn!(error = %error, "the feed gap was not reconciled");
                         }
@@ -737,7 +809,12 @@ pub fn start(
         Unwatched,
         health.narrowed,
     ) {
-        Ok(changes) => Some(tokio::spawn(changes.reporting(health.refusal).run(stop))),
+        Ok(changes) => Some(tokio::spawn(
+            changes
+                .reporting(health.refusal)
+                .reporting_gaps(health.gaps)
+                .run(stop),
+        )),
         Err(error) => {
             tracing::error!(error = %error, "the change lane does not start");
             None

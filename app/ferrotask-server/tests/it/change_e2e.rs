@@ -5,8 +5,10 @@
 //! change feed (`docs/architecture.md` section 9.3): a round reads after
 //! FerroTASK's own position, applies the page with the position, then
 //! acknowledges it; a `404` and a `410` stop the round and are reported; an
-//! acknowledgement the CDR refuses as below its cursor leaves the position
-//! moved. Each case says it skipped and returns at once without
+//! acknowledgement the CDR refuses fails the round and leaves the position
+//! moved; after a restore the reader scans in safe mode, then reads the lost
+//! window again and acknowledges nothing below the floor above the CDR's
+//! cursor. Each case says it skipped and returns at once without
 //! `FERROTASK_E2E=1`.
 
 use std::time::Duration;
@@ -138,7 +140,8 @@ async fn a_round_applies_after_the_position_then_acknowledges() {
             .unwrap(),
         Position {
             processed: Some(2),
-            acknowledged: Some(2)
+            acknowledged: Some(2),
+            ..Position::default()
         }
     );
 }
@@ -185,8 +188,8 @@ async fn a_404_and_a_410_stop_the_round() {
 }
 
 #[tokio::test]
-async fn an_acknowledgement_below_the_cursor_leaves_the_position_moved() {
-    if !admitted("an_acknowledgement_below_the_cursor_leaves_the_position_moved") {
+async fn a_refused_acknowledgement_fails_the_round_and_leaves_the_position_moved() {
+    if !admitted("a_refused_acknowledgement_fails_the_round_and_leaves_the_position_moved") {
         return;
     }
     let stores = stores().await;
@@ -209,17 +212,114 @@ async fn an_acknowledgement_below_the_cursor_leaves_the_position_moved() {
         .mount(&server)
         .await;
     let (lane, source) = lane(&stores, &server).await;
-    let round = lane.round(&source, FeedDomain::Clinical).await.unwrap();
-    assert_eq!(round.applied, 1);
-    assert_eq!(round.acknowledged, None);
+    let refused = lane.round(&source, FeedDomain::Clinical).await;
+    assert!(
+        refused.is_err(),
+        "a 409 is a failure: the floor keeps every acknowledgement above the cursor"
+    );
     assert_eq!(
         feed::position(stores.application.pool(), FeedDomain::Clinical)
             .await
             .unwrap(),
         Position {
             processed: Some(7),
-            acknowledged: None
+            acknowledged: None,
+            ..Position::default()
         }
+    );
+}
+
+#[tokio::test]
+async fn after_a_restore_the_reader_scans_then_acknowledges_only_above_the_floor() {
+    if !admitted("after_a_restore_the_reader_scans_then_acknowledges_only_above_the_floor") {
+        return;
+    }
+    let stores = stores().await;
+    let server = MockServer::start().await;
+    let (lane, source) = lane(&stores, &server).await;
+    let pool = stores.application.pool();
+    // The restored position is 5; the CDR's cursor stood at 7 before the
+    // restore, so a read after the cursor serves 8 first.
+    Mock::given(method("GET"))
+        .and(path(READ))
+        .and(query_param("domain", "clinical"))
+        .and(query_param("after", "5"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(page(&[6, 7]), "application/json"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(READ))
+        .and(query_param("after", "7"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(page(&[8]), "application/json"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(READ))
+        .and(query_param("after", "8"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(page(&[]), "application/json"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(READ))
+        .and(query_param("domain", "clinical"))
+        .and(query_param_is_missing("after"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(page(&[8]), "application/json"))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!("{READ}/ack")))
+        .and(wiremock::matchers::body_partial_json(
+            serde_json::json!({ "last_seq": 8 }),
+        ))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!("{READ}/ack")))
+        .respond_with(ResponseTemplate::new(409))
+        .expect(0)
+        .mount(&server)
+        .await;
+    sqlx::query("INSERT INTO feed_position (feed_domain, processed_seq, acknowledged_seq) VALUES ('clinical', 5, 5)")
+        .execute(stores.owner.pool())
+        .await
+        .unwrap();
+    ferrotask_store::journal::enter_safe_mode(
+        pool,
+        stores.lane(&stores.application).signer(),
+        None,
+    )
+    .await
+    .unwrap();
+
+    let scanned = lane.round(&source, FeedDomain::Clinical).await.unwrap();
+    assert_eq!(scanned.acknowledged, None, "safe mode acknowledges nothing");
+    let position = feed::position(pool, FeedDomain::Clinical).await.unwrap();
+    assert_eq!((Some(5), Some(8)), (position.processed, position.scanned));
+
+    sqlx::query(
+        "INSERT INTO safe_mode (state, journal_seq, journal_entry, lifted_by, lifted_at) \
+         VALUES ('lifted', 99, decode(repeat('a2', 32), 'hex'), 'admin', clock_timestamp())",
+    )
+    .execute(stores.owner.pool())
+    .await
+    .unwrap();
+    let replayed = lane.round(&source, FeedDomain::Clinical).await.unwrap();
+    assert_eq!(
+        replayed.applied, 3,
+        "the lost window is read again from the restored position"
+    );
+    assert_eq!(replayed.acknowledged, Some(8), "only at or above the floor");
+    let position = feed::position(pool, FeedDomain::Clinical).await.unwrap();
+    assert_eq!(
+        (Some(8), Some(8), None, false),
+        (
+            position.processed,
+            position.acknowledged,
+            position.ack_floor,
+            position.floor_pending
+        )
     );
 }
 

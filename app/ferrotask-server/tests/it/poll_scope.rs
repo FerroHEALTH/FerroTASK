@@ -3,7 +3,8 @@
 
 //! The AQL poller compares the scope its token was granted with the scope
 //! it asked for (RFC 6749 §5.1), and reports each watched template the
-//! grant narrowed away in the log and the health document.
+//! grant narrowed away in the log and the health document; a feed gap the
+//! CDR's pruning opened is reported there too.
 
 use std::collections::BTreeSet;
 
@@ -11,8 +12,9 @@ use ferrohealth_health::registry::Outcome;
 use ferrohealth_smart::client::{ClientCredentials, Endpoint};
 use ferrohealth_smart::scope::ScopeSet;
 use ferrotask_cdr::credentials::ServiceToken;
-use ferrotask_server::change::NarrowedScope;
-use ferrotask_server::indicator::poll_scope_outcome;
+use ferrotask_engine::change::FeedDomain;
+use ferrotask_server::change::{FeedGaps, NarrowedScope};
+use ferrotask_server::indicator::{feed_gap_outcome, poll_scope_outcome};
 use openehr_its::rest::client::CredentialsProvider;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -165,4 +167,20 @@ async fn a_renewal_that_changes_the_grant_changes_the_report() {
         "the renewed grant covers both"
     );
     assert_eq!(Outcome::up(), poll_scope_outcome(&narrowed.templates()));
+}
+
+#[test]
+fn a_feed_gap_is_reported_degraded_naming_its_domain() {
+    let gaps = FeedGaps::default();
+    assert_eq!(Outcome::up(), feed_gap_outcome(&gaps.gaps()));
+    gaps.clone().report(FeedDomain::Clinical, Some(120));
+    let outcome = feed_gap_outcome(&gaps.gaps());
+    assert_ne!(
+        Outcome::up(),
+        outcome,
+        "a clone reports into the one record"
+    );
+    let text = format!("{outcome:?}");
+    assert!(text.contains("clinical (oldest held 120)"), "{text}");
+    assert!(text.contains("retention"), "{text}");
 }
