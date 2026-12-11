@@ -31,6 +31,7 @@ GRANT UPDATE (ehr_index, lookup_key_id, ehr_index_algorithm) ON subject_key
   TO ferrotask_application;
 GRANT UPDATE (published_at) ON journal_outbox TO ferrotask_application;
 GRANT SELECT, INSERT ON journal_refused, lost_instance TO ferrotask_application;
+GRANT SELECT ON erasure_replay_missing TO ferrotask_application;
 -- `serve` never holds the schema owner's credential, so it cannot migrate;
 -- it reads which migrations the owner applied, and their checksums, and
 -- reports the store not ready while one is missing or differs from the one
@@ -74,6 +75,8 @@ GRANT DELETE
     worklist_item, worklist_priority, proposal, hold
   TO ferrotask_privacy;
 GRANT SELECT, INSERT, DELETE ON erasure_request TO ferrotask_privacy;
+-- `erasure replay` records each replayed erasure entry whose key is gone.
+GRANT SELECT, INSERT ON erasure_replay_missing TO ferrotask_privacy;
 GRANT UPDATE (decision, decided_by, decided_at, reason, confirm_reference, decision_journal_entry)
   ON erasure_candidate TO ferrotask_privacy;
 GRANT SELECT, UPDATE ON journal_head TO ferrotask_privacy;

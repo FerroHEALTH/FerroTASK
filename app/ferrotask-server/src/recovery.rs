@@ -248,6 +248,11 @@ pub fn lines(report: &Report) -> Vec<String> {
         },
         report.erase_events_pending
     ));
+    for (seq, key_id) in &report.erasure_missing {
+        lines.push(format!(
+            "ferrotask:   erasure entry {seq} names subject key {key_id}, which the restored store does not hold; make the request again by EHR id"
+        ));
+    }
     lines.push(format!(
         "ferrotask: {} engine commit points held",
         report.held_commit_points.len()

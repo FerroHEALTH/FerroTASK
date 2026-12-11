@@ -131,6 +131,18 @@ CREATE TABLE lost_instance (
   PRIMARY KEY (safe_mode_id, execution_id)
 );
 
+-- Each erasure entry of a safe mode's replay window whose subject key the
+-- restored store does not hold, which `erasure replay` could not apply
+-- (section 25.1, step 3). The restore report lists them, so the privacy
+-- role can make the request again by EHR id. Insert only.
+CREATE TABLE erasure_replay_missing (
+  safe_mode_id bigint NOT NULL REFERENCES safe_mode (safe_mode_id),
+  seq bigint NOT NULL CHECK (seq > 0),
+  key_id uuid NOT NULL,
+  found_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (safe_mode_id, seq)
+);
+
 -- Each sink entry of a replay window the replay refused (section 25.1): a
 -- signature under another role's key or of another algorithm, a broken
 -- chain, an entry type its role may not write, or a frame that does not

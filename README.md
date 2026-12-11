@@ -105,7 +105,7 @@ lost-instance record after a restore, and the `ferrotask` binary's shape (`serve
 health routes and journal publisher, `config check`, `healthcheck`,
 `migrate`, `retention run`, `journal resolve-fork`, `anchor sign`,
 `restore-anchor`, `restore-report`,
-`verify`, `erasure run`, `erasure reconcile`, `erasure confirm`,
+`verify`, `erasure run`, `erasure replay`, `erasure reconcile`, `erasure confirm`,
 `erasure dismiss` and `keys rotate-lookup`), the engine's clock
 port and the terminology port that answers a subsumption test through a
 FHIR terminology server, the decision record, the EL expression check
