@@ -201,7 +201,11 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `change_feed_reader`, applies each page with the position, then
   acknowledges it, journals the erasures a sink outage left pending, and
   hands each commit to `Unwatched` until the watch index (#503) implements
-  the store's `ChangeSink`; `config check` states what the CDR needs.
+  the store's `ChangeSink`; without a reader, or when the feed has no
+  grant for it or lost events, it polls with the engine's one registered
+  change query (`change::poll`) from the store's `poll` position, under a
+  token for that query and exactly the watched templates; `config check`
+  states what the CDR needs.
   `terminology` is the terminology port's adapter over FerroBRIDGE's
   `ferrobridge-term`. `artefact` is `ferrotask artefact check`: the OPT
   files `--template` names read with no CDR, under a `--settings` document

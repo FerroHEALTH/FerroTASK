@@ -13,9 +13,12 @@
 //! is the port of the feed extension: a read after a position, which moves
 //! nothing on the CDR, and an acknowledgement, which moves the CDR's cursor
 //! for FerroTASK's reader. Delivery is at least once on both readers, so
-//! whatever consumes an event takes it again without effect. No
+//! whatever consumes an event takes it again without effect. [`poll`] is
+//! the AQL poller's one stored query and its reading. No
 //! specification governs this: our own design over the reference CDR's
 //! outbox feed (FerroEHR book, `beyond-core/outbox-feed.md`).
+
+pub mod poll;
 
 use std::fmt;
 use std::future::Future;
