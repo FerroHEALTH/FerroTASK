@@ -95,7 +95,10 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `TASK_STATE` and `TASK_TRANSITION`, each row admitting only the causes
   its "caused by" column names, the never-list over the engine's own
   moves, callbacks, retry and entered in error, with a typed refusal for
-  every other move; `crates/ferrotask-cdr`,
+  every other move, and the engine moves that wait for a person (`moves`):
+  the confirmation rule at load, the `PROPOSAL` made, confirmed, rejected
+  and withdrawn, and the `HOLD` opened on a person's started task and ended
+  by acknowledgement, expiry or release; `crates/ferrotask-cdr`,
   `crates/ferrotask-store`, `app/ferrotask-server`
   and `tools/ferrotask-testkit`. Every other crate of section 15 joins through
   its own issue.
@@ -185,7 +188,9 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   under the instance's append lock and verifies a chain from its origin or
   its newest anchor, the TP event records as canonical JSON through
   `openehr-proc`; `transition` applies a task transition, its version
-  compare and its history record in one transaction; `retention` purges the
+  compare and its history record in one transaction; `moves` stores each
+  proposal and hold step with its history records in the caller's
+  transaction; `retention` purges the
   history rows `history_expired` finds past the `retention` setting.
   `journal` writes a control-plane
   change's signed outbox entry and moves `journal_head` in the change's own

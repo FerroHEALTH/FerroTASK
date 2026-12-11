@@ -888,6 +888,27 @@ rules that a single move can break:
   held: the engine ends it at once and sends its target a cancellation
   through the dispatch channel (`sends_cancellation`).
 
+**Proposals and holds.** `ferrotask_engine::moves` holds both records
+over the generated `PROPOSAL` and `HOLD` of the draft. A proposal is made
+`pending`, with no second one for the same move of a target while it is
+pending, and no rejected move again until a variable of its basis changes.
+`confirm_move` and `reject_move` are refused for a caller who is neither a
+performer of the target nor holds the deployment's confirming role, and for
+a proposal no longer `pending`. A confirmation applies the move as the
+person's act (`Cause::Confirmed`) and is refused when the table no longer
+admits it in the target's state; a `data_absent` proposal settles by
+`start_early` when confirmed and by `cancel`, or `abandon` for a required
+task, when rejected. The engine withdraws a proposal whose basis no longer
+gives the move or whose target ended. A hold opens only on a person's
+`underway` or `suspended` task, with the outcome verb its cause gives, and
+ends by `acknowledge_hold` from the owner or a party with the right to
+reassign, by `hold_until`, or by release when the performer ends the task
+first. Each step returns the `STRUCTURE_EVENT` of its kind, and
+`ferrotask_store::moves` writes the record and its history records in the
+caller's transaction. At load, `confirmation = none` on a move derived from
+patient data is refused unless the deployment allows it, and a deployment
+refuses it by default.
+
 A callback and a confirmed proposal are not engine moves, so the list does
 not hold them. The other rules of the list (no commit on a performer's
 behalf, no claim or assignment but by a deployment's rule, no condition
@@ -2042,6 +2063,8 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `plan_instance` | instance id (a FerroTASK UUID), artefact hash, the subject key id, the EHR id encrypted under that key with the seal's algorithm (8.5, 26), plan state, materialised plan | optimistic concurrency by row version |
 | `task_state` | instance, task path, the instance-level task id (a FerroTASK UUID), lifecycle state, the correlation id of its open dispatch (section 7.6), claim, row version | changed only through the transition table |
 | `scope` | each execution scope of section 7.5: scope id, instance, kind (task execution, branch, group, task plan, work plan), path, execution number, the enclosing scope, the decided branch of a group with XOR logic, live or left with the history sequence of the transaction that left it, row version | a scope is opened live and left once, never reopened; a re-run opens new scopes |
+| `proposal` | each `PROPOSAL` of section 7.3: its uid, instance, target, the move it stands for (kind, verb, branch), state, the record as canonical JSON, row version | inserted `pending`, at most one per move of a target; decided or withdrawn once under its row version, never reopened |
+| `hold` | each `HOLD` of section 7.3: its uid, instance, task execution, state, `hold_until`, the record as canonical JSON, row version | inserted `open`, at most one per task execution; ended once under its row version, never reopened |
 | `timer` | timer id, instance, the scope it is armed in, kind, due instant, the local rule of a clock time (section 25.3), idempotency key, claim, firing record, disarmed mark | section 8.3 |
 | `history` | every event: transitions, evaluations, commits, overrides, feedback; ids and HMAC digests only, with every subject identifier pseudonymised (8.5) | insert only for the application role; whole segments deleted only by the retention role (8.5) |
 | `history_anchor` | one signed checkpoint per deleted segment: instance, the range of deleted sequence numbers, the chain head hash at the cut with its hash algorithm, the signing key's fingerprint, the signature with its algorithm id (section 26) | insert only, by the signer role (8.5) |
