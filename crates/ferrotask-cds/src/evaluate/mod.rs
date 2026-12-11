@@ -79,8 +79,16 @@ struct Outcome {
     outputs: Vec<OutputValue>,
     tables: Vec<TableOutcome>,
     rules: Vec<RuleOutcome>,
-    actions: Vec<(String, Vec<String>)>,
-    cards: Vec<(String, Vec<String>)>,
+    actions: Vec<Emitted>,
+    cards: Vec<Emitted>,
+}
+
+/// An emitted action or card: its name, the rules that emitted it, and for
+/// an action the dynamic value targets left unset.
+struct Emitted {
+    name: String,
+    rules: Vec<String>,
+    unset: Vec<String>,
 }
 
 /// The records a run collects over the modules it reads.
@@ -344,13 +352,44 @@ fn run(
             .iter()
             .any(|card| card.name == name)
         {
-            outcome.cards.push((name, rules));
+            outcome.cards.push(Emitted {
+                name,
+                rules,
+                unset: Vec::new(),
+            });
         } else {
-            outcome.actions.push((name, rules));
+            let unset = unset_targets(&run, &name)?;
+            outcome.actions.push(Emitted { name, rules, unset });
         }
     }
     outcome.status = Some(EvaluationStatus::Completed);
     Ok(outcome)
+}
+
+/// The dynamic value targets of the action `name` whose expression is
+/// absent or unknown, which the action leaves unset (master09, "Actions").
+fn unset_targets(run: &Run<'_>, name: &str) -> Result<Vec<String>, Fault> {
+    let Some((i, action)) = items(&run.module.module().actions)
+        .iter()
+        .enumerate()
+        .find(|(_, action)| action.name == name)
+    else {
+        return Err(Fault::engine(format!(
+            "a rule emits `{name}`, no action or card"
+        )));
+    };
+    let mut unset = Vec::new();
+    for (j, value) in items(&action.values).iter().enumerate() {
+        let state = run.at(
+            &format!("/actions/{i}/values/{j}/expression"),
+            &Vec::new(),
+            &mut Reasons::new(),
+        )?;
+        if !matches!(state, State::Present(_)) {
+            unset.push(value.target.clone());
+        }
+    }
+    Ok(unset)
 }
 
 /// The written form of an output value, failing the evaluation for a value
@@ -415,15 +454,15 @@ fn build(
         }
     };
     warnings.extend(messages);
-    let emitted = |items: Vec<(String, Vec<String>)>| -> Vec<EmittedItem> {
+    let emitted = |items: Vec<Emitted>| -> Vec<EmittedItem> {
         items
             .into_iter()
-            .filter_map(|(name, rules)| {
+            .filter_map(|item| {
                 Some(EmittedItem {
-                    uuid: Uuid::new_v5(&engine.uid, name.as_bytes()).to_string(),
-                    rules: openehr_base::containers::NonEmptyVec::try_from(rules).ok()?,
-                    unset_targets: None,
-                    name,
+                    uuid: Uuid::new_v5(&engine.uid, item.name.as_bytes()).to_string(),
+                    rules: openehr_base::containers::NonEmptyVec::try_from(item.rules).ok()?,
+                    unset_targets: some(item.unset),
+                    name: item.name,
                 })
             })
             .collect()

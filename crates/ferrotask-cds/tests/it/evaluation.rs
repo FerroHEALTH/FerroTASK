@@ -148,3 +148,35 @@ async fn the_first_case_records_its_rows_answers_and_card() {
 async fn the_same_inputs_give_the_same_result() {
     assert_eq!(first_case().await, first_case().await);
 }
+
+// NOTE: CDS 3.0.0 draft master11, Comparison rules, Expected refusal: a case states the
+// request refusal code, and no evaluation runs.
+#[tokio::test]
+async fn an_expected_refusal_is_honoured() {
+    let module = loaded(&crate::fixture::variant(|module| {
+        let case = &mut module["test_suites"][0]["cases"][0];
+        case["clinical_use"] = true.into();
+        case["expected_refusal"] = "R-NOT-CLINICAL".into();
+        for key in [
+            "expected_status",
+            "expected_outputs",
+            "expected_table_outcomes",
+            "expected_rule_outcomes",
+            "expected_cards",
+        ] {
+            case.as_object_mut().expect("a case").remove(key);
+        }
+        module["test_suites"][0]["cases"][1]["clinical_use"] = true.into();
+    }));
+    let reports = suite::run(&module, &engine()).await;
+    let failures: Vec<(&str, &[String])> = reports
+        .iter()
+        .map(|r| (r.case.as_str(), r.failures.as_slice()))
+        .collect();
+    assert!(reports[0].passed(), "{failures:?}");
+    assert_eq!(
+        reports[1].failures,
+        ["refused with R-NOT-CLINICAL"],
+        "a clinical request for a release candidate is refused"
+    );
+}
