@@ -21,7 +21,7 @@ RETURN jsonb_typeof(classes) = 'object'
 -- refused.
 CREATE TABLE artefact (
   content_hash bytea PRIMARY KEY CHECK (octet_length(content_hash) = 32),
-  kind text NOT NULL CHECK (kind IN ('gdl2', 'tp')),
+  kind text NOT NULL CHECK (kind IN ('cds', 'tp')),
   declared_id text NOT NULL CHECK (declared_id <> ''),
   version_label text NOT NULL,
   canonical bytea NOT NULL,

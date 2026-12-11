@@ -1,0 +1,242 @@
+{
+  "rule": "E9",
+  "title": "An interrupting exit with a hold of PT5M holds a person's underway task until the clock passes five minutes",
+  "modules": [],
+  "steps": [
+    {
+      "action": "create",
+      "definition": {
+        "document": {
+          "_type": "WORK_PLAN",
+          "definition_id": {
+            "_type": "DEFINITION_ID",
+            "value": "org.example.ward::openEHR-PROC-WORK_PLAN.infusion.v1.0.0"
+          },
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "Infusion"
+          },
+          "archetype_node_id": "id1",
+          "original_language": {
+            "_type": "Terminology_code",
+            "terminology_id": "ISO_639-1",
+            "code_string": "en"
+          },
+          "subject_kind": "individual",
+          "plans": [
+            {
+              "_type": "TASK_PLAN",
+              "id": "p1",
+              "archetype_node_id": "id2",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "plan"
+              },
+              "body": {
+                "_type": "TASK_GROUP",
+                "id": "body",
+                "archetype_node_id": "id8",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "body"
+                },
+                "required": true,
+                "ordering": "parallel",
+                "join": "all",
+                "exit": {
+                  "_type": "EXIT_SPEC",
+                  "events": [
+                    {
+                      "_type": "NOTIFICATION_EVENT",
+                      "kind": {
+                        "_type": "DV_CODED_TEXT",
+                        "value": "stop therapy",
+                        "defining_code": {
+                          "_type": "CODE_PHRASE",
+                          "terminology_id": {
+                            "_type": "TERMINOLOGY_ID",
+                            "value": "local"
+                          },
+                          "code_string": "at1"
+                        }
+                      }
+                    }
+                  ],
+                  "interrupting": true,
+                  "outcome": "cancelled",
+                  "hold": {
+                    "_type": "Iso8601_duration",
+                    "value": "PT5M"
+                  },
+                  "confirmation": "none"
+                },
+                "members": [
+                  {
+                    "_type": "PERFORMABLE_TASK",
+                    "id": "connect",
+                    "archetype_node_id": "id9",
+                    "name": {
+                      "_type": "DV_TEXT",
+                      "value": "Connect the infusion"
+                    },
+                    "required": true
+                  },
+                  {
+                    "_type": "PERFORMABLE_TASK",
+                    "id": "flush",
+                    "archetype_node_id": "id9",
+                    "name": {
+                      "_type": "DV_TEXT",
+                      "value": "Flush the line"
+                    },
+                    "required": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "execution": {
+          "/status": "planned"
+        }
+      }
+    },
+    {
+      "action": "activate",
+      "expect": {
+        "tasks": [
+          [
+            "connect",
+            1,
+            "planned",
+            false
+          ],
+          [
+            "flush",
+            1,
+            "planned",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "action": "transition",
+      "item": "connect",
+      "verb": "enable",
+      "cause": "availability",
+      "expect": {
+        "tasks": [
+          [
+            "connect",
+            1,
+            "available",
+            false
+          ],
+          [
+            "flush",
+            1,
+            "planned",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "action": "transition",
+      "item": "connect",
+      "verb": "commence",
+      "expect": {
+        "tasks": [
+          [
+            "connect",
+            1,
+            "underway",
+            false
+          ],
+          [
+            "flush",
+            1,
+            "planned",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "action": "exit",
+      "item": "body",
+      "expect": {
+        "tasks": [
+          [
+            "connect",
+            1,
+            "underway",
+            false
+          ],
+          [
+            "flush",
+            1,
+            "cancelled",
+            false
+          ]
+        ],
+        "holds": [
+          [
+            "connect",
+            "open"
+          ]
+        ],
+        "groups": [
+          [
+            "body",
+            "planned"
+          ]
+        ]
+      }
+    },
+    {
+      "action": "expire_hold",
+      "item": "connect",
+      "at": "2027-01-04T12:04:59Z",
+      "expect": {
+        "error": "the hold has not reached its hold_until"
+      }
+    },
+    {
+      "action": "expire_hold",
+      "item": "connect",
+      "at": "2027-01-04T12:05:00Z",
+      "expect": {
+        "tasks": [
+          [
+            "connect",
+            1,
+            "cancelled",
+            false
+          ],
+          [
+            "flush",
+            1,
+            "cancelled",
+            false
+          ]
+        ],
+        "holds": [
+          [
+            "connect",
+            "expired"
+          ]
+        ],
+        "groups": [
+          [
+            "body",
+            "cancelled"
+          ]
+        ]
+      }
+    }
+  ]
+}

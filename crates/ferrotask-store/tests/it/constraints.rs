@@ -21,7 +21,7 @@ async fn upload(store: &Store) {
     ] {
         let statement = format!(
             "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-             VALUES ({hash}, 'gdl2', 'demo', '1.0.0', '\\x7b7d', {authors}, 'uploader', decode(repeat('ee', 32), 'hex'))"
+             VALUES ({hash}, 'cds', 'demo', '1.0.0', '\\x7b7d', {authors}, 'uploader', decode(repeat('ee', 32), 'hex'))"
         );
         run(store, statement).await.unwrap();
     }
@@ -270,7 +270,7 @@ async fn the_sixth_review_tables_hold_their_rules() {
     let error = run(
         &application,
         "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-         VALUES (decode(repeat('ab', 32), 'hex'), 'gdl2', 'big', '1', decode(repeat('00', 1048577), 'hex'), \
+         VALUES (decode(repeat('ab', 32), 'hex'), 'cds', 'big', '1', decode(repeat('00', 1048577), 'hex'), \
          ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))",
     )
     .await

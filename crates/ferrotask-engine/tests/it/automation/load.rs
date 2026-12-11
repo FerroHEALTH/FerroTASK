@@ -6,9 +6,8 @@
 
 use ferrotask_engine::automation::class::{A2bAction, ActionClass, Never, RmClass};
 use ferrotask_engine::automation::load::{
-    ArtefactDecl, CDR_AQL, Dispatch, DispatchDecl, ExternalRef, GDL2_EVALUATE, HandlerDecl,
-    HandlerEffect, Handling, LoadReport, Move, MoveDecl, OutputDecl, Refusal, Sink, WorklistTarget,
-    classify,
+    ArtefactDecl, CDR_AQL, Dispatch, DispatchDecl, ExternalRef, HandlerDecl, HandlerEffect,
+    Handling, LoadReport, Move, MoveDecl, OutputDecl, Refusal, Sink, WorklistTarget, classify,
 };
 use ferrotask_engine::automation::trigger::{Attendance, Firing, Trigger};
 
@@ -385,20 +384,17 @@ fn an_external_request_with_no_configured_endpoint_is_refused() {
 
 #[test]
 fn a_built_in_internal_read_runs_on_any_trigger_with_no_proposal() {
-    for system in [CDR_AQL, GDL2_EVALUATE] {
-        let artefact = dispatch(
-            Dispatch::SystemRequest {
-                system_id: system.to_owned(),
-                call_name: "run".to_owned(),
-            },
-            Trigger::PatientData,
-        );
-        assert_eq!(
-            dispatched(&FixedSystems::default(), &artefact),
-            Handling::Logistics,
-            "{system}"
-        );
-    }
+    let artefact = dispatch(
+        Dispatch::SystemRequest {
+            system_id: CDR_AQL.to_owned(),
+            call_name: "run".to_owned(),
+        },
+        Trigger::PatientData,
+    );
+    assert_eq!(
+        dispatched(&FixedSystems::default(), &artefact),
+        Handling::Logistics
+    );
 }
 
 #[test]

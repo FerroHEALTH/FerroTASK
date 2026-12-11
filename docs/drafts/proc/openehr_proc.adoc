@@ -1546,7 +1546,7 @@ these verbs, except `mark_in_error`.
 
 |`planned` |`enable` |`available` |The engine, when the item's start conditions hold (<<_availability>>).
 |`planned` |`start_early` |`available` |A performer, when the item's `start.override` allows it; recorded with a reason.
-|`planned` |`cancel` |`cancelled` |A performer, for a task that is not required; or the engine for an exit with outcome `cancelled`, a join that completed without it, the end of its enclosing scope, or the end of its execution (<<_ending_an_execution>>).
+|`planned` |`cancel` |`cancelled` |A performer, for a task that is not required; or the engine for an exit with outcome `cancelled` or `completed`, a join that completed without it, the end of its enclosing scope, or the end of its execution (<<_ending_an_execution>>).
 |`planned` |`abandon` |`abandoned` |A performer; or the engine for an exit with outcome `abandoned` or a timeout with outcome `abandon`.
 |`planned` |`fail` |`failed` |The engine on a timeout with outcome `fail`.
 |`available` |`commence` |`underway` |A performer; or the engine when it dispatches a blocking dispatch task or starts a decision task or a sub-plan task, each of which it enables and commences at once.

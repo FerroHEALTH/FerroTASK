@@ -8,7 +8,7 @@ use ferrotask_engine::automation::class::ActionClass;
 use ferrotask_engine::automation::dispatch::{
     Call, DispatchVerdict, Held, external_request, system_call,
 };
-use ferrotask_engine::automation::load::{CDR_AQL, GDL2_EVALUATE, Operation};
+use ferrotask_engine::automation::load::{CDR_AQL, Operation};
 use ferrotask_engine::automation::trigger::{Firing, Trigger};
 
 use crate::automation::SYSTEM;
@@ -42,16 +42,14 @@ fn same(class: ActionClass, firing: Firing, trigger: Trigger) -> DispatchVerdict
 
 #[test]
 fn a_built_in_internal_read_runs_on_a_patient_data_trigger() {
-    for system in [CDR_AQL, GDL2_EVALUATE] {
-        let verdict = system_call(&Call {
-            system_id: system,
-            approved: None,
-            current: None,
-            firing: Firing::NonHuman,
-            trigger: Trigger::PatientData,
-        });
-        assert_eq!(verdict, DispatchVerdict::Unattended, "{system}");
-    }
+    let verdict = system_call(&Call {
+        system_id: CDR_AQL,
+        approved: None,
+        current: None,
+        firing: Firing::NonHuman,
+        trigger: Trigger::PatientData,
+    });
+    assert_eq!(verdict, DispatchVerdict::Unattended);
 }
 
 #[test]
