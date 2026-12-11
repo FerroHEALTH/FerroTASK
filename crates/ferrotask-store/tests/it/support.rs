@@ -6,6 +6,7 @@
 //! `OpenPGP` signature to store.
 
 use std::fmt::Write as _;
+use std::future::Future;
 use std::sync::{Arc, OnceLock};
 
 use ferrohealth_openpgp_pq::certificate::Certificate;
@@ -235,4 +236,19 @@ pub(crate) async fn approve_retention(owner: &Store, value: &str) {
     .await
     .unwrap();
     tx.commit().await.unwrap();
+}
+
+/// The templates a fake CDR serves, by template id.
+#[derive(Debug, Default)]
+pub(crate) struct Served(pub(crate) std::collections::BTreeMap<String, Vec<u8>>);
+
+impl ferrotask_store::upload::ServedTemplates for Served {
+    fn served(
+        &self,
+        template_id: &str,
+        _format: ferrotask_store::upload::TemplateFormat,
+    ) -> impl Future<Output = Result<Option<Vec<u8>>, Box<dyn std::error::Error + Send + Sync>>> + Send
+    {
+        std::future::ready(Ok(self.0.get(template_id).cloned()))
+    }
 }

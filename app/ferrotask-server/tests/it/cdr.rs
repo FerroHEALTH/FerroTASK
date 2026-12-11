@@ -91,3 +91,61 @@ fn an_assurance_refusal_degrades_the_health_document_with_its_status_and_request
     assert!(text.contains("cdr_assurance_refused"), "{text}");
     assert!(text.contains("401") && text.contains("req-7"), "{text}");
 }
+
+#[tokio::test]
+async fn the_replay_reads_a_served_template_a_missing_one_and_a_failure_apart() {
+    use std::time::Duration;
+
+    use ferrotask_cdr::adapter::{Config, ItsRestCdr, client_tls};
+    use ferrotask_server::cdr::Served;
+    use ferrotask_store::upload::{ServedTemplates, TemplateFormat};
+    use openehr_its::rest::client::{Credentials, RetryPolicy};
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    for (id, status) in [("served.v1", 200), ("gone.v1", 404), ("down.v1", 503)] {
+        Mock::given(method("GET"))
+            .and(path(format!("/openehr/v1/definition/template/adl1.4/{id}")))
+            .respond_with(
+                ResponseTemplate::new(status)
+                    .insert_header("content-type", "application/xml")
+                    .set_body_string("<template/>"),
+            )
+            .mount(&server)
+            .await;
+    }
+    let config = Config::new(client_tls(rustls::RootCertStore::empty()).unwrap())
+        .with_timeout(Duration::from_secs(5))
+        .with_retry(RetryPolicy {
+            max_attempts: 1,
+            initial_backoff: Duration::from_millis(1),
+            max_backoff: Duration::from_millis(1),
+        });
+    let url = url::Url::parse(&format!("{}/openehr/v1", server.uri())).unwrap();
+    let cdr =
+        ItsRestCdr::new(&config, move || Some(url.clone()), Credentials::bearer("t")).unwrap();
+    let templates = Served(&cdr);
+    assert_eq!(
+        Some(b"<template/>".to_vec()),
+        templates
+            .served("served.v1", TemplateFormat::Adl14)
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        None,
+        templates
+            .served("gone.v1", TemplateFormat::Adl14)
+            .await
+            .unwrap(),
+        "a template the CDR serves no more"
+    );
+    assert!(
+        templates
+            .served("down.v1", TemplateFormat::Adl14)
+            .await
+            .is_err(),
+        "a failure is no answer"
+    );
+}

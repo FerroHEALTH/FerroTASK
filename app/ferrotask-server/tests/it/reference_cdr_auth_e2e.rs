@@ -20,6 +20,7 @@
     reason = "the CDR's demographic and admin bodies are JSON on the wire"
 )]
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use ferrohealth_smart::client::{ClientCredentials, Endpoint};
@@ -28,9 +29,10 @@ use ferrotask_cdr::credentials::{ServiceCdr, ServiceToken};
 use ferrotask_cdr::feed::{ItsRestFeed, Reader};
 use ferrotask_engine::cdr::{CdrPort, EhrId, VersionUid};
 use ferrotask_engine::change::FeedDomain;
-use ferrotask_server::change::{ChangeLane, Unwatched};
+use ferrotask_server::change::ChangeLane;
 use ferrotask_server::declaration::{CdrDeclaration, Declaration};
 use ferrotask_server::settings::snapshot::SettingsCache;
+use ferrotask_server::watch::Watches;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_store::subject;
 use ferrotask_testkit::containers::{Cdr, CdrKind, CdrOptions, cdr_with};
@@ -139,8 +141,8 @@ async fn under_a_restricted_default_the_service_identity_reads_the_feed_and_a_to
         SettingsCache::new(stores.application.clone()),
         stores.lane(&stores.application),
         service.cdr().clone(),
-        lookup(),
-        Unwatched,
+        Arc::new(lookup()),
+        Watches::new(Arc::new(lookup())),
     );
     let source = ItsRestFeed::new(service.into_cdr(), Reader::new(SERVICE).unwrap());
     let round = lane.round(&source, FeedDomain::Clinical).await.unwrap();

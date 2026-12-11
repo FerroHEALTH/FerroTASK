@@ -2,148 +2,189 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 use ferrotask_engine::system_call::{
-    BuiltIn, Operation, Parameter, SignatureFault, SystemCatalogue, Target, TypeDefClass, check,
+    BuiltIn, Operation, Parameter, SignatureFault, SystemCatalogue, Target, check,
 };
-use openehr_proc::v1_7::task_planning::definition::parameter_def::ParameterDef;
-use openehr_proc::v1_7::task_planning::definition::system_call::SystemCall;
+use openehr_proc::draft::proc_2_0::definition::system_call::SystemCallData;
 
-/// A risk calculator's one operation, in the shape of PROC TP §5.3.1's
-/// `cds_calc_risk` example.
+/// A risk calculator's one operation: three required inputs, an optional
+/// one and one output.
 fn catalogue() -> SystemCatalogue {
     let operations = vec![Operation {
-        name: "cds_calc_risk".to_owned(),
+        name: "calc_risk".to_owned(),
         parameters: vec![
-            parameter("riskType", TypeDefClass::String, false),
-            parameter("dateOfBirth", TypeDefClass::Date, false),
-            parameter("isSmoker", TypeDefClass::Boolean, false),
-            parameter("note", TypeDefClass::String, true),
+            parameter("riskType", "String", false),
+            parameter("dateOfBirth", "Iso8601_date", false),
+            parameter("isSmoker", "Boolean", false),
+            parameter("note", "String", true),
         ],
+        outputs: vec![parameter("risk", "Integer", false)],
     }];
-    SystemCatalogue::new([("risk.example.org", operations.as_slice())])
+    SystemCatalogue::new([("urn:example:risk", operations.as_slice())])
 }
 
-fn parameter(name: &str, r#type: TypeDefClass, optional: bool) -> Parameter {
+fn parameter(name: &str, r#type: &str, optional: bool) -> Parameter {
     Parameter {
         name: name.to_owned(),
-        r#type,
+        r#type: r#type.to_owned(),
         optional,
     }
 }
 
-/// One `EL_TYPE_DEF` in openEHR canonical JSON, its `type_anchor` a value of
-/// the type it defines.
-fn type_def(class: &str, type_name: &str) -> String {
-    let anchor = match class {
-        "TYPE_DEF_BOOLEAN" => "false",
-        "TYPE_DEF_STRING" => r#""""#,
-        "TYPE_DEF_REAL" => "0.0",
-        _ => "0",
-    };
-    format!(r#"{{"_type":"{class}","type_name":"{type_name}","type_anchor":{anchor}}}"#)
+/// One input mapping, its expression of the BMM type `ty`.
+fn input(parameter: &str, ty: &str) -> String {
+    format!(
+        r#"{{"_type":"PARAMETER_MAPPING","parameter":"{parameter}","expression":{{"_type":"CONTEXT_EXPRESSION","expression":"x","type":"{ty}"}}}}"#
+    )
 }
 
-/// Reads one `SYSTEM_CALL` from its canonical JSON.
-fn read(json: &str) -> SystemCall {
-    serde_json::from_str(json).expect("the SYSTEM_CALL should read")
+/// One output mapping into the context variable `variable`.
+fn output(parameter: &str, variable: &str) -> String {
+    format!(r#"{{"_type":"PARAMETER_MAPPING","parameter":"{parameter}","variable":"{variable}"}}"#)
 }
 
-/// An `API_CALL` to the risk calculator with `bound_parameters` and
-/// `parameter_map`.
-fn api_call(bound: &str, map: &str) -> SystemCall {
-    read(&format!(
-        r#"{{"_type":"API_CALL","system_id":"risk.example.org","call_name":"cds_calc_risk","bound_parameters":{bound},"parameter_map":{map}}}"#
-    ))
+/// A `SYSTEM_CALL` of `operation` on `service` with the given maps.
+fn call(service: &str, operation: &str, inputs: &[String], outputs: &[String]) -> SystemCallData {
+    let json = format!(
+        r#"{{"_type":"SYSTEM_CALL","service":{{"_type":"DV_URI","value":"{service}"}},"operation":"{operation}","input_map":[{}],"output_map":[{}]}}"#,
+        inputs.join(","),
+        outputs.join(",")
+    );
+    serde_json::from_str(&json).expect("the SYSTEM_CALL should read")
 }
 
-fn risk_type(class: &str, type_name: &str) -> String {
-    let type_def = type_def(class, type_name);
-    format!(r#"[{{"name":"riskType","type":{type_def},"value":"hypertension risk"}}]"#)
+/// A call to the risk calculator with the given maps.
+fn risk(inputs: &[String], outputs: &[String]) -> SystemCallData {
+    call("urn:example:risk", "calc_risk", inputs, outputs)
 }
 
-const MAPPED: &str = r#"[{"name":"dateOfBirth","context_name":"subject_dob"},{"name":"isSmoker","context_name":"tobacco_use_status"}]"#;
-
-const DATE_OF_BIRTH: &str = r#"[{"name":"dateOfBirth","context_name":"subject_dob"}]"#;
-
-fn no_context(_: &str) -> bool {
-    false
+/// The three required inputs, each of its declared type.
+fn required() -> Vec<String> {
+    vec![
+        input("riskType", "String"),
+        input("dateOfBirth", "Iso8601_date"),
+        input("isSmoker", "Boolean"),
+    ]
 }
 
-// NOTE: PROC TP §5.3.1 and the patched §5.3.3.1 (FerroTASK #103): the call's
-// parameters are its map and bound parameters, checked against the system's.
+/// The context variables a test definition declares, with their types.
+fn variables(name: &str) -> Option<&'static str> {
+    match name {
+        "risk_score" => Some("Integer"),
+        "risk_real" => Some("Real"),
+        "risk_text" => Some("String"),
+        _ => None,
+    }
+}
+
+// NOTE: PROC 2.0.0 draft, "SYSTEM_CALL class": a call names its service and
+// operation, which the deployment's `systems` setting resolves (section 7.6).
 #[test]
 fn a_call_that_agrees_with_its_operation_reaches_it() {
     let catalogue = catalogue();
-    let call = api_call(&risk_type("TYPE_DEF_STRING", "String"), MAPPED);
-    let target = check(&call, &catalogue, no_context).expect("the call should agree");
+    let call = risk(&required(), &[output("risk", "risk_score")]);
+    let target = check(&call, &catalogue, variables).expect("the call should agree");
     let Target::Configured(operation) = target else {
         panic!("the call should reach the configured operation");
     };
-    assert_eq!(operation.name, "cds_calc_risk");
+    assert_eq!(operation.name, "calc_risk");
 }
 
 #[test]
-fn a_bound_parameter_of_another_type_is_refused() {
-    let catalogue = catalogue();
-    let call = api_call(&risk_type("TYPE_DEF_INTEGER", "Integer"), MAPPED);
-    let faults = check(&call, &catalogue, no_context).expect_err("the call should be refused");
+fn an_output_fills_a_variable_of_a_type_it_conforms_to() {
+    let call = risk(&required(), &[output("risk", "risk_real")]);
+    assert!(check(&call, &catalogue(), variables).is_ok());
+}
+
+#[test]
+fn an_input_expression_of_another_type_is_refused() {
+    let mut inputs = required();
+    inputs[0] = input("riskType", "Integer");
+    let faults = check(&risk(&inputs, &[]), &catalogue(), variables)
+        .expect_err("the call should be refused");
     assert_eq!(
         faults,
         vec![SignatureFault::TypeMismatch {
-            at: "bound_parameters[0].type".to_owned(),
-            expected: "TYPE_DEF_STRING",
-            found: "TYPE_DEF_INTEGER",
+            at: "input_map[0].expression".to_owned(),
+            expected: "String".to_owned(),
+            found: "Integer".to_owned(),
         }]
     );
 }
 
 #[test]
-fn a_parameter_the_operation_lacks_is_refused() {
-    let catalogue = catalogue();
-    let map = r#"[{"name":"dateOfBirth","context_name":"subject_dob"},{"name":"isSmoker","context_name":"tobacco_use_status"},{"name":"sex","context_name":"subject_sex"}]"#;
-    let call = api_call(&risk_type("TYPE_DEF_STRING", "String"), map);
-    let faults = check(&call, &catalogue, no_context).expect_err("the call should be refused");
+fn an_output_into_a_variable_it_does_not_conform_to_is_refused() {
+    let call = risk(&required(), &[output("risk", "risk_text")]);
+    let faults = check(&call, &catalogue(), variables).expect_err("the call should be refused");
     assert_eq!(
         faults,
-        vec![SignatureFault::UnknownParameter {
-            at: "parameter_map[2].name".to_owned()
+        vec![SignatureFault::TypeMismatch {
+            at: "output_map[0].variable".to_owned(),
+            expected: "String".to_owned(),
+            found: "Integer".to_owned(),
         }]
     );
 }
 
 #[test]
-fn a_parameter_both_bound_and_mapped_is_refused() {
-    let catalogue = catalogue();
-    let map = r#"[{"name":"riskType","context_name":"risk"},{"name":"dateOfBirth","context_name":"subject_dob"},{"name":"isSmoker","context_name":"tobacco_use_status"}]"#;
-    let call = api_call(&risk_type("TYPE_DEF_STRING", "String"), map);
-    let faults = check(&call, &catalogue, no_context).expect_err("the call should be refused");
+fn an_output_into_an_undeclared_variable_is_refused() {
+    let call = risk(&required(), &[output("risk", "elsewhere")]);
+    let faults = check(&call, &catalogue(), variables).expect_err("the call should be refused");
     assert_eq!(
         faults,
-        vec![SignatureFault::SuppliedTwice {
-            at: "bound_parameters[0]".to_owned()
+        vec![SignatureFault::UnknownVariable {
+            at: "output_map[0].variable".to_owned()
         }]
     );
 }
 
 #[test]
-fn a_required_parameter_nothing_supplies_is_refused() {
-    let catalogue = catalogue();
-    let call = api_call(&risk_type("TYPE_DEF_STRING", "String"), DATE_OF_BIRTH);
-    let faults = check(&call, &catalogue, no_context).expect_err("the call should be refused");
+fn a_parameter_the_operation_lacks_is_refused_on_either_side() {
+    let mut inputs = required();
+    inputs.push(input("sex", "String"));
+    let call = risk(&inputs, &[output("score", "risk_score")]);
+    let faults = check(&call, &catalogue(), variables).expect_err("the call should be refused");
     assert_eq!(
         faults,
-        vec![SignatureFault::Unsupplied {
-            parameter: "isSmoker".to_owned()
-        }]
+        vec![
+            SignatureFault::UnknownParameter {
+                at: "input_map[3].parameter".to_owned(),
+                side: "input",
+            },
+            SignatureFault::UnknownParameter {
+                at: "output_map[0].parameter".to_owned(),
+                side: "output",
+            },
+        ]
     );
 }
 
-// NOTE: PROC TP §5.3.1: "all required parameters are passed", so a call to
-// an API_CALL takes no parameter from a context value of the same name.
 #[test]
-fn an_api_call_takes_no_parameter_from_a_context_value_of_its_name() {
-    let catalogue = catalogue();
-    let call = api_call(&risk_type("TYPE_DEF_STRING", "String"), DATE_OF_BIRTH);
-    let faults = check(&call, &catalogue, |name| name == "isSmoker")
+fn a_parameter_mapped_twice_is_refused() {
+    let mut inputs = required();
+    inputs.push(input("riskType", "String"));
+    let outputs = [output("risk", "risk_score"), output("risk", "risk_real")];
+    let faults = check(&risk(&inputs, &outputs), &catalogue(), variables)
+        .expect_err("the call should be refused");
+    assert_eq!(
+        faults,
+        vec![
+            SignatureFault::SuppliedTwice {
+                at: "input_map[3]".to_owned()
+            },
+            SignatureFault::SuppliedTwice {
+                at: "output_map[1]".to_owned()
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_required_input_nothing_supplies_is_refused() {
+    let inputs = [
+        input("riskType", "String"),
+        input("dateOfBirth", "Iso8601_date"),
+    ];
+    let faults = check(&risk(&inputs, &[]), &catalogue(), variables)
         .expect_err("the call should be refused");
     assert_eq!(
         faults,
@@ -153,42 +194,17 @@ fn an_api_call_takes_no_parameter_from_a_context_value_of_its_name() {
     );
 }
 
-// NOTE: PROC TP §5.3.2: a query parameter with the name of a context
-// variable is supplied "by implicit substitution".
-#[test]
-fn a_query_call_takes_a_parameter_from_a_context_value_of_its_name() {
-    let operations = vec![Operation {
-        name: "stored_query".to_owned(),
-        parameters: vec![parameter("ehr_id", TypeDefClass::String, false)],
-    }];
-    let catalogue = SystemCatalogue::new([("registry.example.org", operations.as_slice())]);
-    let call = read(
-        r#"{"_type":"QUERY_CALL","system_id":"registry.example.org","call_name":"stored_query","query_id":"org.example::registry.v1"}"#,
-    );
-    assert!(check(&call, &catalogue, |name| name == "ehr_id").is_ok());
-    let faults = check(&call, &catalogue, no_context).expect_err("nothing supplies ehr_id");
-    assert_eq!(
-        faults,
-        vec![SignatureFault::Unsupplied {
-            parameter: "ehr_id".to_owned()
-        }]
-    );
-}
-
 #[test]
 fn a_call_to_an_unconfigured_system_is_refused() {
-    let call = read(
-        r#"{"_type":"API_CALL","system_id":"elsewhere.example.org","call_name":"cds_calc_risk"}"#,
-    );
-    let faults = check(&call, &catalogue(), no_context).expect_err("the call should be refused");
+    let call = call("urn:example:elsewhere", "calc_risk", &required(), &[]);
+    let faults = check(&call, &catalogue(), variables).expect_err("the call should be refused");
     assert_eq!(faults, vec![SignatureFault::UnknownSystem]);
 }
 
 #[test]
 fn a_call_to_an_operation_the_system_does_not_publish_is_refused() {
-    let call =
-        read(r#"{"_type":"API_CALL","system_id":"risk.example.org","call_name":"cds_calc_score"}"#);
-    let faults = check(&call, &catalogue(), no_context).expect_err("the call should be refused");
+    let call = call("urn:example:risk", "calc_score", &required(), &[]);
+    let faults = check(&call, &catalogue(), variables).expect_err("the call should be refused");
     assert_eq!(faults, vec![SignatureFault::UnknownOperation]);
 }
 
@@ -196,61 +212,8 @@ fn a_call_to_an_operation_the_system_does_not_publish_is_refused() {
 // name, and check the call against it themselves.
 #[test]
 fn a_call_to_a_built_in_system_reaches_the_built_in() {
-    let call = read(
-        r#"{"_type":"QUERY_CALL","system_id":"cdr.aql","call_name":"stored_query","query_id":"org.example::vitals.v1"}"#,
-    );
+    let call = call("cdr.aql", "run", &[], &[]);
     let catalogue = SystemCatalogue::default();
-    let target = check(&call, &catalogue, no_context);
+    let target = check(&call, &catalogue, variables);
     assert_eq!(target, Ok(Target::BuiltIn(BuiltIn::CdrAql)));
-}
-
-// NOTE: PROC TP §5.3.3.2 and FerroTASK #226: `EL_TYPE_DEF` is the one
-// type-definition class, read through its descendants into a type reference.
-#[test]
-fn every_el_type_def_descendant_reads_into_its_type_reference() {
-    for class in [
-        TypeDefClass::Boolean,
-        TypeDefClass::Date,
-        TypeDefClass::DateTime,
-        TypeDefClass::Duration,
-        TypeDefClass::Integer,
-        TypeDefClass::ObjectRef,
-        TypeDefClass::Real,
-        TypeDefClass::String,
-        TypeDefClass::TerminologyCode,
-        TypeDefClass::Time,
-        TypeDefClass::Uri,
-    ] {
-        let type_def = type_def(class.name(), "T");
-        let parameter: ParameterDef =
-            serde_json::from_str(&format!(r#"{{"name":"p","type":{type_def},"value":1}}"#))
-                .unwrap_or_else(|error| panic!("{} should read: {error}", class.name()));
-        assert_eq!(TypeDefClass::of(&parameter.r#type), class);
-        let named: TypeDefClass = serde_json::from_str(&format!(r#""{}""#, class.name()))
-            .expect("a signature should name it");
-        assert_eq!(named, class);
-    }
-}
-
-// NOTE: FerroTASK #226 patches `EXPR_TYPE_DEF` out of TP §5.2, so the name
-// reads nowhere, in a definition or in a signature.
-#[test]
-fn any_other_type_definition_class_name_is_refused() {
-    for name in [
-        "EXPR_TYPE_DEF",
-        "EL_TYPE_DEF",
-        "EXPR_TYPE_DEF_INTEGER",
-        "TYPE_DEF",
-    ] {
-        let type_def = type_def(name, "Integer");
-        let parameter = serde_json::from_str::<ParameterDef>(&format!(
-            r#"{{"name":"p","type":{type_def},"value":1}}"#
-        ));
-        assert!(
-            parameter.is_err(),
-            "{name} should not read as a PARAMETER_DEF type"
-        );
-        let named = serde_json::from_str::<TypeDefClass>(&format!(r#""{name}""#));
-        assert!(named.is_err(), "{name} should not name a signature type");
-    }
 }

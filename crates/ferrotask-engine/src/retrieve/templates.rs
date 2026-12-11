@@ -7,7 +7,7 @@
 //! draft, master03 `DEPENDENCY_MANIFEST.Published_digests`), so a deployment
 //! holds the OPT 1.4 documents its artefacts pin, read with `openehr-its`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use openehr_its::opt14::types::{CArchetypeRoot, CAttribute, CObject, OperationalTemplate};
 
@@ -67,6 +67,19 @@ pub fn archetype_roots<'a>(
         let mut nested = Vec::new();
         collect_roots(&root.attributes, &mut nested);
         pending.extend(nested.into_iter().rev());
+    }
+    found
+}
+
+/// Returns the archetype id of every archetype root of `template`, its
+/// definition's own included.
+#[must_use]
+pub fn archetype_ids(template: &OperationalTemplate) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    let mut pending = vec![&template.definition];
+    while let Some(root) = pending.pop() {
+        found.insert(root.archetype_id.value.clone());
+        collect_roots(&root.attributes, &mut pending);
     }
     found
 }
