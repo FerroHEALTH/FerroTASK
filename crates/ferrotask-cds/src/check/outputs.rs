@@ -24,8 +24,8 @@ use openehr_cds::draft::cds_3_0::output::rm_entry_class::RmEntryClass;
 
 use crate::check::data::generation;
 use crate::check::{Ctx, items};
-use crate::id::{is_name, work_plan_version};
 use crate::refusal::LoadCode;
+use ferrotask_tp::id::{DefinitionClass, definition_id, is_name};
 
 /// The summary length CDS Hooks admits is under 140 characters (master09,
 /// `CARD_DEFINITION`).
@@ -198,7 +198,7 @@ fn action_checks(ctx: &mut Ctx<'_>, index: usize, action: &ActionDefinition) {
         _ => {}
     }
     if let Some(plan) = &action.plan_id {
-        if work_plan_version(plan).is_none() {
+        if !definition_id(plan).is_ok_and(|parts| parts.class == DefinitionClass::WorkPlan) {
             ctx.refuse(
                 LoadCode::Action,
                 format!("{at}/plan_id"),

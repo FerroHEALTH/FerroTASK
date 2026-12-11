@@ -136,13 +136,8 @@ pub fn definition_id(value: &str) -> Result<DefinitionIdParts, IdError> {
 pub fn module_id(value: &str) -> Result<ModuleIdParts, IdError> {
     let (namespace, rest) = split_namespace(value)?;
     let (concept, version) = split_version(rest)?;
-    // NOTE: CDS 3.0.0 draft, masterA "Module identifiers" and "Names":
-    // `concept-id = name`, a letter then letters, digits and `_`.
-    let name_valid = concept.starts_with(|c: char| c.is_ascii_alphabetic())
-        && concept
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_');
-    if !name_valid {
+    // NOTE: CDS 3.0.0 draft, masterA "Module identifiers": `concept-id = name`.
+    if !is_name(concept) {
         return Err(IdError::Concept);
     }
     Ok(ModuleIdParts {
@@ -150,6 +145,18 @@ pub fn module_id(value: &str) -> Result<ModuleIdParts, IdError> {
         concept: concept.to_owned(),
         version,
     })
+}
+
+/// Returns whether `text` matches the CDS 3.0.0 draft's `name` rule
+/// (masterA, "Names"): a lower-case letter, then lower-case letters, digits
+/// and `_`, at most 64 characters.
+#[must_use]
+pub fn is_name(text: &str) -> bool {
+    text.len() <= 64
+        && text.starts_with(|c: char| c.is_ascii_lowercase())
+        && text
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
 fn split_namespace(value: &str) -> Result<(&str, &str), IdError> {
@@ -249,7 +256,19 @@ fn number(text: &str) -> Result<u64, IdError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{DefinitionClass, IdError, definition_id, module_id};
+    use super::{DefinitionClass, IdError, definition_id, is_name, module_id};
+
+    #[test]
+    fn a_module_concept_follows_the_name_rule() {
+        assert!(module_id("org.example::cha2ds2_vasc.v1.0.0").is_ok());
+        assert_eq!(
+            module_id("org.example::Cha2ds2.v1.0.0"),
+            Err(IdError::Concept)
+        );
+        assert!(is_name("cha2ds2_vasc"));
+        assert!(!is_name("_age"));
+        assert!(!is_name(&"a".repeat(65)));
+    }
 
     #[test]
     fn the_draft_example_reads() {

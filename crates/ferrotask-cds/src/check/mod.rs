@@ -19,10 +19,10 @@ mod terminology;
 use ferrotask_engine::retrieve::compile::CompiledRequirement;
 use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 
-use crate::id::ModuleIdParts;
 use crate::load::LoadContext;
 use crate::refusal::{Findings, LoadCode};
 use crate::set::ModuleSet;
+use ferrotask_tp::id::{ModuleIdParts, module_id};
 
 /// What every check reads: the module, its parsed identifier, its canonical
 /// bytes, the deployment's sources and the modules already loaded.
@@ -47,7 +47,7 @@ impl<'a> Ctx<'a> {
     ) -> Self {
         Self {
             module,
-            id: ModuleIdParts::parse(&module.id.value),
+            id: module_id(&module.id.value).ok(),
             canonical,
             context,
             loaded,

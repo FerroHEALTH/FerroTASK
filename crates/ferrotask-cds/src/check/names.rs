@@ -10,8 +10,8 @@ use std::collections::BTreeMap;
 use ferrotask_engine::expression::scope::is_context_feature;
 
 use crate::check::{Ctx, items};
-use crate::id::is_name;
 use crate::refusal::LoadCode;
+use ferrotask_tp::id::is_name;
 
 /// Names masterA reserves beside the features of `DECISION_CONTEXT`.
 const RESERVED: [&str; 2] = ["anchor_time", "not_available"];

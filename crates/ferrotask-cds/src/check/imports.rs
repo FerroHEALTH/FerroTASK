@@ -15,8 +15,8 @@ use openehr_cds::draft::cds_3_0::output::action_kind::ActionKind;
 
 use crate::canonical::digest_matches;
 use crate::check::{Ctx, items};
-use crate::id::{ModuleIdParts, work_plan_version};
 use crate::refusal::LoadCode;
+use ferrotask_tp::id::{DefinitionClass, definition_id, module_id};
 
 /// Runs the import and manifest checks.
 pub(crate) fn check(ctx: &mut Ctx<'_>) {
@@ -52,7 +52,7 @@ fn imports(ctx: &mut Ctx<'_>) {
             );
             continue;
         }
-        if released(ctx) && ModuleIdParts::parse(id).is_some_and(|parts| !parts.is_release()) {
+        if released(ctx) && module_id(id).is_ok_and(|parts| !parts.version.is_release()) {
             ctx.refuse(
                 LoadCode::ImportModifier,
                 format!("{at}/module"),
@@ -291,8 +291,9 @@ fn artefacts_manifest(ctx: &mut Ctx<'_>) {
                 }
             }
             ArtefactKind::WorkPlan => {
-                let modified =
-                    work_plan_version(&pin.id).is_some_and(|version| version.modifier.is_some());
+                let modified = definition_id(&pin.id).is_ok_and(|parts| {
+                    parts.class == DefinitionClass::WorkPlan && !parts.version.is_release()
+                });
                 if released(ctx) && modified {
                     ctx.refuse(
                         LoadCode::Manifest,

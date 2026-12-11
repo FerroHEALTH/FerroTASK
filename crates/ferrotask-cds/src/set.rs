@@ -21,10 +21,10 @@ use openehr_cds::draft::cds_3_0::module::signature_item::SignatureItem;
 use crate::canonical::{DigestAlgorithm, module_bytes};
 use crate::check::expr::Expressions;
 use crate::check::{Ctx, items, run};
-use crate::id::ModuleIdParts;
 use crate::load::{Deployment, LoadContext};
 use crate::read::read;
 use crate::refusal::{Findings, LoadCode, LoadError};
+use ferrotask_tp::id::ModuleIdParts;
 
 /// A module that passed every load check.
 #[derive(Debug)]

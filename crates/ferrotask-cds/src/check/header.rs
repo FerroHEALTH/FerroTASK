@@ -12,8 +12,8 @@ use openehr_cds::draft::cds_3_0::module::module_lifecycle_state::ModuleLifecycle
 
 use crate::canonical::digest_matches;
 use crate::check::{Ctx, items};
-use crate::id::{ModifierKind, ModuleIdParts};
 use crate::refusal::{LoadCode, pointer};
+use ferrotask_tp::id::{ModuleIdParts, module_id};
 
 /// The `language_version` this engine implements (master03, `DECISION_MODULE`).
 pub(crate) const LANGUAGE_VERSION: &str = "3.0.0-draft";
@@ -89,7 +89,7 @@ fn ids(ctx: &mut Ctx<'_>) {
         }
     }
     for (at, value) in found {
-        if ModuleIdParts::parse(value).is_none() {
+        if module_id(value).is_err() {
             ctx.refuse(
                 LoadCode::IdGrammar,
                 at,
@@ -102,12 +102,14 @@ fn ids(ctx: &mut Ctx<'_>) {
 /// `L-ID-STATE`: `development` needs `alpha` or `beta`, `release_candidate`
 /// needs `rc`, and `published` and `deprecated` need none.
 fn id_state(ctx: &mut Ctx<'_>, id: &ModuleIdParts, state: &ModuleLifecycleState) {
-    let modifier = id.version.modifier.map(|modifier| modifier.kind);
+    let modifier = id
+        .version
+        .modifier
+        .as_deref()
+        .map(|modifier| modifier.split('.').next().unwrap_or(modifier));
     let fits = match state {
-        ModuleLifecycleState::Development => {
-            matches!(modifier, Some(ModifierKind::Alpha | ModifierKind::Beta))
-        }
-        ModuleLifecycleState::ReleaseCandidate => modifier == Some(ModifierKind::Rc),
+        ModuleLifecycleState::Development => matches!(modifier, Some("alpha" | "beta")),
+        ModuleLifecycleState::ReleaseCandidate => modifier == Some("rc"),
         ModuleLifecycleState::Published | ModuleLifecycleState::Deprecated => modifier.is_none(),
         ModuleLifecycleState::Rejected | ModuleLifecycleState::Other(_) => true,
     };

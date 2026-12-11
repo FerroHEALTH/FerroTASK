@@ -12,7 +12,7 @@ use std::cmp::Ordering;
 use openehr_lang::v1_1::el::ast::{ExprKind, parse_expression};
 use openehr_lang::v1_1::el::{ElBound, ElInterval, ElLiteral, ElPrimitive};
 
-use crate::id::is_name;
+use ferrotask_tp::id::is_name;
 
 /// A read input entry.
 #[derive(Debug, Clone, PartialEq)]
