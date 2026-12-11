@@ -110,6 +110,7 @@ cases/D8/modifier-move.case.json
 cases/D8/other-content.case.json
 cases/D8/same-content.case.json
 cases/E1/names-no-copy.case.json
+cases/E16/replace-names-both.case.json
 cases/E2/repeat-reaches-one-iteration.case.json
 cases/E2/sequential-reaches-one.case.json
 cases/E22/completed-unknown-output.case.json
@@ -118,6 +119,7 @@ cases/E22/data-required.case.json
 cases/E22/failed.case.json
 cases/E22/not-applicable.case.json
 cases/E22/refused.case.json
+cases/E5/retry-failed.case.json
 cases/L/worked-example-loads.case.json
 pending E10: group-subject executions (#57)
 pending E11: callbacks (#61)
@@ -125,7 +127,6 @@ pending E12: timers and triggers (#500)
 pending E13: relative timing (#500)
 pending E14: repeats (#59)
 pending E15: change detection (#503)
-pending E16: replace_execution (#62)
 pending E17: discretionary items (#59)
 pending E18: timeouts (#501)
 pending E19: start_early and choice overrides (#59)
@@ -139,7 +140,6 @@ pending E27: item events (#500)
 pending E28: update_execution (#57)
 pending E3: task executions to move by the transition table (#57)
 pending E4: group and plan aggregate state (#59)
-pending E5: retry (#62)
 pending E6: entered in error in an open group (#59)
 pending E7: engine moves and the never-list (#502)
 pending E8: proposals (#502)

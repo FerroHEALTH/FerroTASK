@@ -1,0 +1,2 @@
+- The executor retries a terminal task execution as a new execution of its item beside the old one, and ends a running execution by `cancel_execution`, `abandon_execution` or `replace_execution` as the PROC 2.0.0 draft's "Ending an execution" gives. Every open scope is left and its timers and subscriptions are disarmed. A person's started task is offered back under a `HOLD`, and a replacement creates the new execution on the newer definition version, each history naming the other.
+  The TP conformance cases now cover rules E5 and E16.
