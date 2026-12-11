@@ -1,0 +1,20 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! Data requirements: their compiled queries and the retrieve over the rows.
+//!
+//! The CDS 3.0.0 draft defines both (master06 "Data requirements and the
+//! retrieve"), and the PROC 2.0.0 draft reads the same class ("Data
+//! requirements and change detection").
+//!
+//! [`compile`] checks a `DATA_REQUIREMENT` once at load and builds its one
+//! AQL query as an `openehr-query` tree, printed by that crate's canonical
+//! printer, which reads every candidate entry of the archetype in one EHR.
+//! The window and the currency are never compiled into the query, since AQL
+//! compares neither by the draft's temporal rules. [`rows`] runs the steps
+//! that follow on the rows the caller expanded from the returned entries:
+//! the window, the currency, the selection verdicts, the uncertain-row
+//! rule, the order, the reduction and the cardinality.
+
+pub mod compile;
+pub mod rows;

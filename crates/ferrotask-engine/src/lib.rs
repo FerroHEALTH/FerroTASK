@@ -15,11 +15,12 @@
 //! `SYSTEM_CALL` takes from the system it names, and refuses a call that
 //! disagrees with it. [`automation`] is the automation policy every
 //! artefact path calls, [`cdr`] is the CDR port every read
-//! and commit goes through, and [`halt`] the halt switches every evaluation
-//! is refused under.
+//! and commit goes through, [`halt`] the halt switches every evaluation
+//! is refused under, and [`lifecycle`] the PROC 2.0.0 task lifecycle as one
+//! closed transition table.
 //!
 //! This crate is planned to hold the Task Planning materialiser and
-//! executor and the transition table; each joins with the issue that builds
+//! executor; each joins with the issue that builds
 //! it. It depends on no async runtime, database client or HTTP crate.
 
 pub mod artefact;
@@ -30,7 +31,10 @@ pub mod condition;
 pub mod decision;
 pub mod expression;
 pub mod halt;
+pub mod lifecycle;
 pub mod quantity;
+pub mod retrieve;
 pub mod system_call;
+pub mod temporal;
 pub mod terminology;
 pub mod timing;
