@@ -208,7 +208,7 @@ async fn a_signature_the_store_does_not_admit_is_refused() {
 }
 
 /// Each column that names an algorithm, with the one id it admits.
-const ALGORITHM_COLUMNS: [(&str, &str, &str); 16] = [
+const ALGORITHM_COLUMNS: [(&str, &str, &str); 17] = [
     ("history", "hash_algorithm", "sha-256"),
     ("history", "seal_algorithm", "aes-256-gcm"),
     ("history_anchor", "hash_algorithm", "sha-256"),
@@ -219,7 +219,8 @@ const ALGORITHM_COLUMNS: [(&str, &str, &str); 16] = [
     ("subject_key", "ehr_index_algorithm", "hmac-sha-256"),
     ("subject_key", "wrap_algorithm", "aes-256-gcm"),
     ("subject_key", "seal_algorithm", "aes-256-gcm"),
-    ("plan_instance", "seal_algorithm", "aes-256-gcm"),
+    ("work_plan_execution", "seal_algorithm", "aes-256-gcm"),
+    ("item_execution", "seal_algorithm", "aes-256-gcm"),
     ("commit_point", "seal_algorithm", "aes-256-gcm"),
     ("history_anchor", "signature_algorithm", "openpgp-v6-id30"),
     ("head_checkpoint", "signature_algorithm", "openpgp-v6-id30"),
@@ -344,21 +345,21 @@ async fn an_index_or_a_sealed_value_under_an_unknown_algorithm_is_refused() {
 
     let instance = |seal: &str| {
         format!(
-            "INSERT INTO plan_instance (instance_id, artefact_hash, key_id, ehr_id_sealed, seal_algorithm, plan_state, materialised) \
-             VALUES ('00000000-0000-4000-8000-0000000000a1', decode(repeat('aa', 32), 'hex'), {key}, \
-             decode(repeat('cc', 40), 'hex'), '{seal}', 'active', '{{}}')"
+            "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, key_id, record_sealed, seal_algorithm) \
+             VALUES ('00000000-0000-4000-8000-0000000000a1', decode(repeat('aa', 32), 'hex'), 'individual', 'active', {key}, \
+             decode(repeat('cc', 40), 'hex'), '{seal}')"
         )
     };
     refused_by(
         &owner,
         &instance("aes-128-gcm"),
-        "plan_instance_seal_algorithm",
+        "work_plan_execution_seal_algorithm",
     )
     .await;
     run(&owner, instance("aes-256-gcm")).await.unwrap();
     let commit = |sealed: &str, seal: &str| {
         format!(
-            "INSERT INTO commit_point (commit_id, instance_id, intent, commit_state, composition_uid_sealed, seal_algorithm) \
+            "INSERT INTO commit_point (commit_id, execution_id, intent, commit_state, composition_uid_sealed, seal_algorithm) \
              VALUES (gen_random_uuid(), '00000000-0000-4000-8000-0000000000a1', '{{}}', 'committed', {sealed}, {seal})"
         )
     };

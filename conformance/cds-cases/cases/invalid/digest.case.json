@@ -1,0 +1,30 @@
+{
+  "suite": "invalid",
+  "rule": "L-DIGEST",
+  "title": "A digest that does not match the canonical form",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "add",
+        "path": "/authentication",
+        "value": {
+          "_type": "MODULE_AUTHENTICATION",
+          "digest": {
+            "_type": "CONTENT_DIGEST",
+            "algorithm": "sha-256",
+            "value": "00"
+          }
+        }
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-DIGEST",
+        "pointer": "/authentication/digest"
+      }
+    ]
+  }
+}

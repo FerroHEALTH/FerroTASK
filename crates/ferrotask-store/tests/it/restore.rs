@@ -366,7 +366,7 @@ async fn the_lost_instance_record_chains_to_the_epoch_once() {
         run(
             &roles.application,
             format!(
-                "INSERT INTO lost_instance (safe_mode_id, instance_id) \
+                "INSERT INTO lost_instance (safe_mode_id, execution_id) \
                  SELECT max(safe_mode_id), '{instance}' FROM safe_mode"
             ),
         )

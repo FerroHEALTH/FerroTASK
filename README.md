@@ -15,7 +15,7 @@
 Badge plan. scripts/checks/conformance.sh renders the block below from
 committed data and CI holds it under --check (every-measure-a-badge). It
 adds each badge once its source exists: the TP cases with their pass list
-(#66), the perf gate with its workflow
+(#66), the CDS cases with theirs (#584), the perf gate with its workflow
 (#97), the release, GHCR, signed-release and SLSA badges with the first
 released changelog section, and crates.io and docs.rs per crate past 0.0.0.
 Docs joins when ferrotask.eu/docs is live (#92).
@@ -47,6 +47,7 @@ Docs joins when ferrotask.eu/docs is live (#92).
 <sub>Self-tested and self-assessed; none is a certification.</sub><br>
 **Conformance**<br>
 [![TP cases](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Ftp-cases.json)](conformance/tp-cases/pass-list.txt)
+[![CDS cases](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fcds-cases.json)](conformance/cds-cases/pass-list.txt)
 
 **Performance**<br>
 [![History append p99](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fbench-history.json)](conformance/bench/history.json)

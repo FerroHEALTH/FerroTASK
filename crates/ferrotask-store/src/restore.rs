@@ -722,7 +722,7 @@ pub async fn lost_instances(
         return Err(RestoreError::LostInstancesSigned);
     }
     let lost: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT instance_id FROM lost_instance WHERE safe_mode_id = $1 ORDER BY instance_id",
+        "SELECT execution_id FROM lost_instance WHERE safe_mode_id = $1 ORDER BY execution_id",
     )
     .bind(mode.id)
     .fetch_all(&mut *tx)

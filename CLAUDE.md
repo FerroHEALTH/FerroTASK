@@ -162,7 +162,12 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   data requirement through its `retrieve`; `set` is the loaded module set
   by complete identifier, the `ModuleSource` Task Planning reads, with
   each module's canonical bytes, resolved imports, typed expressions and
-  compiled requirements, and the deployment check.
+  compiled requirements, and the deployment check. Its `conformance` test
+  runs FerroTASK's CDS 3.0.0 cases under `conformance/cds-cases/cases/`
+  (the valid, invalid, request and automation sets of the draft's
+  conformance suite, our own JSON format over the worked example) and
+  holds them to `conformance/cds-cases/pass-list.txt` the way the TP
+  cases are held.
 - `crates/ferrotask-cdr`: the CDR port's ITS-REST 1.1.0 adapter over the
   generated `openehr-its` `rest-client`, never published. `adapter` reads
   the base URL from a `Location` on every call (the server's

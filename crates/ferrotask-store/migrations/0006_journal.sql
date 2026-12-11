@@ -119,15 +119,16 @@ CREATE TABLE safe_mode (
   )
 );
 
--- Each instance the recovery of a safe mode found lost (section 25.1, step
--- 6): a `ferrotask` workflow_id the CDR names that the store does not hold.
--- `restore-anchor --lost-instances` signs them into the lost-instance
--- record of the restore epoch. Insert only.
+-- Each work plan execution the recovery of a safe mode found lost
+-- (section 25.1, step 6): a `ferrotask` workflow_id the CDR names whose
+-- execution the store does not hold, so no reference to
+-- work_plan_execution. `restore-anchor --lost-instances` signs them into
+-- the lost-instance record of the restore epoch. Insert only.
 CREATE TABLE lost_instance (
   safe_mode_id bigint NOT NULL REFERENCES safe_mode (safe_mode_id),
-  instance_id uuid NOT NULL,
+  execution_id uuid NOT NULL,
   found_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  PRIMARY KEY (safe_mode_id, instance_id)
+  PRIMARY KEY (safe_mode_id, execution_id)
 );
 
 -- Each sink entry of a replay window the replay refused (section 25.1): a

@@ -744,13 +744,13 @@ async fn erasure_run(
             Erasure::Erased {
                 key_id,
                 abandoned,
-                instances,
+                executions,
             } => {
-                tracing::info!(%key_id, abandoned = abandoned.len(), instances = instances.len(), "subject erased");
+                tracing::info!(%key_id, abandoned = abandoned.len(), executions = executions.len(), "subject erased");
                 println!(
-                    "ferrotask: subject key {key_id} destroyed, {} instances abandoned, the operational rows of {} instances deleted",
+                    "ferrotask: subject key {key_id} destroyed, {} executions abandoned, the operational rows of {} executions deleted",
                     abandoned.len(),
-                    instances.len()
+                    executions.len()
                 );
             }
             Erasure::NoSubjectKey => {

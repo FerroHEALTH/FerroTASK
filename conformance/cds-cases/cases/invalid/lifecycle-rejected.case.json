@@ -1,0 +1,28 @@
+{
+  "suite": "invalid",
+  "rule": "L-LIFECYCLE-REJECTED",
+  "title": "A rejected module",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/lifecycle_state",
+        "value": "rejected"
+      },
+      {
+        "op": "replace",
+        "path": "/description/lifecycle_state",
+        "value": "rejected"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-LIFECYCLE-REJECTED",
+        "pointer": "/lifecycle_state"
+      }
+    ]
+  }
+}

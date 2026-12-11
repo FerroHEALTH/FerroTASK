@@ -402,11 +402,13 @@ mod tests {
     #[test]
     fn a_sealed_value_opens_under_its_key_and_column_only() {
         let key = SubjectKey::generate();
-        let sealed = key.seal("plan_instance.ehr_id_sealed", b"ehr-1").unwrap();
+        let sealed = key
+            .seal("work_plan_execution.record_sealed", b"ehr-1")
+            .unwrap();
         assert!(sealed.len() > 28, "the nonce, the ciphertext and the tag");
         assert_eq!(
             b"ehr-1".as_slice(),
-            key.open("plan_instance.ehr_id_sealed", "aes-256-gcm", &sealed)
+            key.open("work_plan_execution.record_sealed", "aes-256-gcm", &sealed)
                 .unwrap()
                 .as_slice()
         );
@@ -419,11 +421,15 @@ mod tests {
             Err(SealError::Open)
         ));
         assert!(matches!(
-            SubjectKey::generate().open("plan_instance.ehr_id_sealed", "aes-256-gcm", &sealed),
+            SubjectKey::generate().open(
+                "work_plan_execution.record_sealed",
+                "aes-256-gcm",
+                &sealed
+            ),
             Err(SealError::Open)
         ));
         assert!(matches!(
-            key.open("plan_instance.ehr_id_sealed", "aes-128-gcm", &sealed),
+            key.open("work_plan_execution.record_sealed", "aes-128-gcm", &sealed),
             Err(SealError::Algorithm { .. })
         ));
     }

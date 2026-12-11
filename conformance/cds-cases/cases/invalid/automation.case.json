@@ -1,0 +1,23 @@
+{
+  "suite": "invalid",
+  "rule": "L-AUTOMATION",
+  "title": "A score output of the INSTRUCTION class",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/outputs/0/rm_class",
+        "value": "INSTRUCTION"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-AUTOMATION",
+        "pointer": "/outputs/0/action_class"
+      }
+    ]
+  }
+}

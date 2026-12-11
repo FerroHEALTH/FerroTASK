@@ -1,0 +1,23 @@
+{
+  "suite": "invalid",
+  "rule": "L-TABLE-INCOMPLETE",
+  "title": "A complete table with a gap",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/decision_tables/0/complete",
+        "value": true
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-TABLE-INCOMPLETE",
+        "pointer": "/decision_tables/0/inputs/0/allowed_values"
+      }
+    ]
+  }
+}

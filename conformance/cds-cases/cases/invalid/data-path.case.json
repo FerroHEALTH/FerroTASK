@@ -1,0 +1,23 @@
+{
+  "suite": "invalid",
+  "rule": "L-DATA-PATH",
+  "title": "A path that does not resolve",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/data_requirements/0/elements/0/path",
+        "value": "/data[at0001]/items[at9999]/value"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-DATA-PATH",
+        "pointer": "/data_requirements/0/elements/0/path"
+      }
+    ]
+  }
+}
