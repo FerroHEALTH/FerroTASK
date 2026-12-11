@@ -1145,7 +1145,7 @@ async fn a_result_a_running_execution_holds_is_kept_past_its_period_until_the_ex
         &key,
         &NewRecord {
             uid: RESULT,
-            artefact_kind: ArtefactKind::Gdl2,
+            artefact_kind: ArtefactKind::Cds,
             data_category: "default",
             body: b"{}",
         },
@@ -1234,7 +1234,7 @@ async fn an_erasure_shreds_a_held_result_and_ends_the_execution_that_holds_it() 
         &key,
         &NewRecord {
             uid: RESULT,
-            artefact_kind: ArtefactKind::Gdl2,
+            artefact_kind: ArtefactKind::Cds,
             data_category: "default",
             body: b"{}",
         },
