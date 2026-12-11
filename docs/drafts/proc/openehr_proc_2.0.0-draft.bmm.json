@@ -117,6 +117,7 @@
         "HISTORY_SEGMENT",
         "EXECUTION_EVENT",
         "EXECUTION_STATUS_EVENT",
+        "EXECUTION_UPDATED_EVENT",
         "TASK_TRANSITION_EVENT",
         "ALLOCATION_EVENT",
         "DISPATCH_EVENT",
@@ -1648,7 +1649,7 @@
         "timeline_origin": {
           "_type": "P_BMM_SINGLE_PROPERTY",
           "name": "timeline_origin",
-          "documentation": "Origin of the timeline, set at activation.",
+          "documentation": "Origin of the timeline, set by `update_execution` before activation or at activation.",
           "type": "Iso8601_date_time"
         },
         "termination_time": {
@@ -2372,6 +2373,50 @@
           "documentation": "For a replacement, the other execution.",
           "type": "HIER_OBJECT_ID"
         }
+      }
+    },
+    "EXECUTION_UPDATED_EVENT": {
+      "name": "EXECUTION_UPDATED_EVENT",
+      "documentation": "A change, by `update_execution` before activation, of a work plan execution's `based_on`, `encounter` or `timeline_origin`.",
+      "ancestors": [
+        "EXECUTION_EVENT"
+      ],
+      "properties": {
+        "target": {
+          "_type": "P_BMM_SINGLE_PROPERTY",
+          "name": "target",
+          "documentation": "The work plan execution.",
+          "type": "HIER_OBJECT_ID",
+          "is_mandatory": true
+        },
+        "based_on": {
+          "_type": "P_BMM_CONTAINER_PROPERTY",
+          "name": "based_on",
+          "documentation": "The new `based_on`; target class `INSTRUCTION`.",
+          "type_def": {
+            "container_type": "List",
+            "type": "LOCATABLE_REF"
+          },
+          "cardinality": {
+            "lower": 1,
+            "upper_unbounded": true
+          }
+        },
+        "encounter": {
+          "_type": "P_BMM_SINGLE_PROPERTY",
+          "name": "encounter",
+          "documentation": "The new `encounter`; no target class.",
+          "type": "OBJECT_REF"
+        },
+        "timeline_origin": {
+          "_type": "P_BMM_SINGLE_PROPERTY",
+          "name": "timeline_origin",
+          "documentation": "The new `timeline_origin`.",
+          "type": "Iso8601_date_time"
+        }
+      },
+      "invariants": {
+        "Inv_changes_something": "at least one of based_on, encounter and timeline_origin is present."
       }
     },
     "TASK_TRANSITION_EVENT": {
