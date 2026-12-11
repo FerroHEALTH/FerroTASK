@@ -203,3 +203,26 @@ fn a_template_id_two_documents_state_is_refused() {
     let error = Templates::new([read(), read()]).unwrap_err();
     assert_eq!(OTHER, error.0);
 }
+
+#[test]
+fn a_template_names_every_archetype_it_roots() {
+    let templates = deployed();
+    let ids = |template: &str| {
+        ferrotask_engine::retrieve::templates::archetype_ids(templates.get(template).unwrap())
+    };
+    let report = "openEHR-EHR-COMPOSITION.ferrotask_report.v1";
+    assert_eq!(
+        [report, READING, PROCEDURE, DIAGNOSIS]
+            .map(str::to_owned)
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>(),
+        ids(WIDE)
+    );
+    assert_eq!(
+        [report, PROCEDURE]
+            .map(str::to_owned)
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>(),
+        ids(OTHER)
+    );
+}

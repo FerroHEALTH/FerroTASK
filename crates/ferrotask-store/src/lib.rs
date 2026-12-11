@@ -72,3 +72,4 @@ pub mod transition;
 pub mod transport;
 pub mod upload;
 pub mod verify;
+pub mod watch;

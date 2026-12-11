@@ -75,3 +75,5 @@ mod transport;
 mod upload;
 #[cfg(test)]
 mod versions;
+#[cfg(test)]
+mod watches;
