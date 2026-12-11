@@ -10,13 +10,12 @@ use std::collections::BTreeMap;
 use ferrotask_engine::automation::class::{A2bAction, Never};
 use ferrotask_engine::automation::load::{Handling, Move, move_handling};
 use ferrotask_engine::automation::run::{
-    A2bCheck, A2bVerdict, CancelVerdict, Cancellation, Deployment, HeldGrant, PriorityRead, Unmet,
-    authorise, cancellation, priority_applies,
+    A2bCheck, A2bVerdict, CancelVerdict, Cancellation, Deployment, HeldGrant, InputState,
+    PriorityRead, Unmet, authorise, cancellation, priority_applies,
 };
 use ferrotask_engine::automation::trigger::{Firing, Trigger};
-use ferrotask_engine::decision::{AutomationClass, InputState};
 
-use crate::automation::{grant_on, key, record};
+use crate::automation::{grant_on, key};
 
 const ON: Deployment = Deployment {
     unattended_clinical: true,
@@ -40,40 +39,31 @@ fn verdict(
     inputs: &BTreeMap<String, InputState>,
 ) -> A2bVerdict {
     let key = key("artefact-1", "opt-1");
-    authorise(
-        &A2bCheck {
-            action: A2bAction::Score,
-            key: &key,
-            grant,
-            deployment,
-            inputs,
-        },
-        &mut record(),
-    )
+    authorise(&A2bCheck {
+        action: A2bAction::Score,
+        key: &key,
+        grant,
+        deployment,
+        inputs,
+    })
 }
 
 #[test]
 fn an_a2b_action_with_every_condition_applies_and_names_its_grant() {
     let grant = held(&[A2bAction::Score]);
     let key = key("artefact-1", "opt-1");
-    let mut record = record();
-    let verdict = authorise(
-        &A2bCheck {
-            action: A2bAction::Score,
-            key: &key,
-            grant: Some(&grant),
-            deployment: ON,
-            inputs: &present(),
-        },
-        &mut record,
-    );
+    let verdict = authorise(&A2bCheck {
+        action: A2bAction::Score,
+        key: &key,
+        grant: Some(&grant),
+        deployment: ON,
+        inputs: &present(),
+    });
     let A2bVerdict::Apply(authorised) = verdict else {
         panic!("expected the action to apply, got {verdict:?}");
     };
     assert_eq!(authorised.grant(), "grant-7");
     assert_eq!(authorised.action(), A2bAction::Score);
-    assert_eq!(record.automation.class, AutomationClass::A2b);
-    assert_eq!(record.automation.grant.as_deref(), Some("grant-7"));
 }
 
 #[test]
@@ -155,7 +145,7 @@ fn a_grant_on_another_action_or_a_changed_hash_does_not_cover_it() {
 }
 
 #[test]
-fn an_absent_or_unknown_bound_input_withholds_the_action_and_is_recorded() {
+fn an_absent_or_unknown_bound_input_withholds_the_action_and_names_it() {
     let grant = held(&[A2bAction::Score]);
     for state in [InputState::Absent, InputState::Unknown] {
         let inputs = BTreeMap::from([
@@ -163,17 +153,13 @@ fn an_absent_or_unknown_bound_input_withholds_the_action_and_is_recorded() {
             ("gt0003".to_owned(), state),
         ]);
         let key = key("artefact-1", "opt-1");
-        let mut record = record();
-        let verdict = authorise(
-            &A2bCheck {
-                action: A2bAction::WorklistPriority,
-                key: &key,
-                grant: Some(&grant),
-                deployment: ON,
-                inputs: &inputs,
-            },
-            &mut record,
-        );
+        let verdict = authorise(&A2bCheck {
+            action: A2bAction::WorklistPriority,
+            key: &key,
+            grant: Some(&grant),
+            deployment: ON,
+            inputs: &inputs,
+        });
         assert_eq!(
             verdict,
             A2bVerdict::Withhold {
@@ -181,9 +167,6 @@ fn an_absent_or_unknown_bound_input_withholds_the_action_and_is_recorded() {
             },
             "{state:?}"
         );
-        assert_eq!(record.withheld_by, ["gt0003"]);
-        assert_eq!(record.automation.class, AutomationClass::A2a);
-        assert_eq!(record.automation.grant, None);
     }
 }
 

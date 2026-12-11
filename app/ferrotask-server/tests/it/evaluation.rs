@@ -402,6 +402,24 @@ async fn the_store_keeps_each_result_as_a_sealed_decision_record() {
         !rows[0].body.windows(EHR.len()).any(|w| w == EHR.as_bytes()),
         "the EHR id is never stored in the clear"
     );
+    let body = ferrotask_store::decision::open(
+        stores.application.pool(),
+        Uuid::parse_str(uid.value()).unwrap(),
+        &Kek::new("kek-1", &[0x4b; 32]).unwrap(),
+    )
+    .await
+    .unwrap()
+    .expect("the record opens");
+    let record: EvaluationResult = serde_json::from_slice(&body).unwrap();
+    assert_eq!(kept, record, "the decision record is the EVALUATION_RESULT");
+    let inputs = record.inputs.expect("the record names its inputs");
+    assert_ne!(0, inputs.len(), "the record names an input");
+    assert!(
+        inputs
+            .iter()
+            .all(|input| input.digest.algorithm == "sha-256"),
+        "each input carries the draft's content digest"
+    );
 }
 
 /// A decision call of the example module: its score into `score` and the

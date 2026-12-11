@@ -2064,7 +2064,6 @@ dependencies = [
  "ferrotask-testkit",
  "ferrotask-tp",
  "hex",
- "hmac 0.13.0",
  "jiff 1.1.1",
  "libm",
  "openehr-base",
@@ -2078,10 +2077,8 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.3",
- "subtle",
  "thiserror",
  "tokio",
- "zeroize",
 ]
 
 [[package]]

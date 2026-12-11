@@ -6,8 +6,7 @@
 //! The core does no I/O and reads no clock of its own: every source of time
 //! and data is a port the caller injects. [`clock`] is the clock port.
 //! [`condition`] compiles and evaluates
-//! Task Planning conditions through `openehr-lang`'s EL. [`decision`] is the decision record an
-//! evaluation returns, with its keyed input digests, and [`expression`] is
+//! Task Planning conditions through `openehr-lang`'s EL, and [`expression`] is
 //! the EL check of the CDS 3.0.0 and PROC 2.0.0 drafts, and [`quantity`]
 //! compares two quantities, across units by UCUM. [`artefact`] is the key
 //! an approval and a grant cover. [`system_call`] holds the signature a Task Planning
@@ -39,7 +38,6 @@ pub mod cdr;
 pub mod change;
 pub mod clock;
 pub mod condition;
-pub mod decision;
 pub mod dispatch;
 pub mod execution;
 pub mod expression;

@@ -1196,7 +1196,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `proposal` | each `PROPOSAL` of section 7.3: its uid, execution, target, the move it stands for (kind, verb, branch), state, the record as canonical JSON, row version | inserted `pending`, at most one per move of a target; decided or withdrawn once under its row version, never reopened |
 | `hold` | each `HOLD` of section 7.3: its uid, execution, task execution, state, `hold_until`, the record as canonical JSON, row version | inserted `open`, at most one per task execution; ended once under its row version, never reopened |
 | `timer` | timer id, execution, the scope it is armed in, kind, due instant, the local rule of a clock time (section 25.3), idempotency key, claim, firing record, disarmed mark | section 8.3 |
-| `history` | every event: transitions, evaluations, commits, overrides, feedback; ids and HMAC digests only, with every subject identifier pseudonymised (8.5) | insert only for the application role; whole segments deleted only by the retention role (8.5) |
+| `history` | every event: transitions, evaluations, commits, overrides, feedback; ids and references only in the clear, with every subject identifier pseudonymised and every evaluation result sealed (8.5) | insert only for the application role; whole segments deleted only by the retention role (8.5) |
 | `history_segment` | the `HISTORY_SEGMENT` records of each work plan execution: the range of sequence numbers, the segment before it, and whether its close ended the execution (8.4) | insert and close once, by the application and privacy roles; deleted by the retention role once its rows are gone (8.5) |
 | `history_anchor` | one signed checkpoint per deleted segment: instance, the range of deleted sequence numbers, the chain head hash at the cut with its hash algorithm, the signing key's fingerprint, the signature with its algorithm id (section 26) | insert only, by the signer role (8.5) |
 | `head_checkpoint` | each signed aggregate head of 8.5: the time, every active chain's head as a leaf, the Merkle root, the previous root, the hash algorithm, the signing key's fingerprint, the signature with its algorithm id (section 26) | insert only, by the signer role (8.5) |
@@ -1339,8 +1339,6 @@ conversion of plan time to clock time.
 
 ### 8.4 The history is the audit trail and the decision record
 
-**Pending rewrite against the drafts.** The history rows still hold PROC 1.7.0 event records and GDL2 evaluations; the draft's history model (#505) and the CDS result shape of the decision record (#488) replace them.
-
 Every row in `history` is immutable and the store's application role holds no
 `UPDATE` or `DELETE` privilege on it; only the retention role of 8.5 may
 delete, and only whole segments behind a signed anchor. Each instance's rows
@@ -1361,8 +1359,9 @@ outside the store (8.5), and a chain whose head falls behind its last
 published head is detected. A point-in-time restore is the one legitimate
 way a chain falls behind or forks, and verification accepts it only at a
 signed restore epoch (8.5). The
-history holds no clinical value: only ids, references and HMAC digests, with
-every subject identifier pseudonymised (8.5).
+history holds no clinical value in the clear: only ids and references, with
+every subject identifier pseudonymised and every decision record sealed
+under its EHR's key (8.5).
 
 A work plan execution's chain is the PROC 2.0.0 draft's history ("History
 model"): each row is one `EXECUTION_EVENT` of the generated
@@ -1388,26 +1387,38 @@ completed". FerroTASK takes it: it keeps the full history after the plan
 completes, as its archive, and deletes it past the retention period of
 8.1.
 
-Each evaluation, of a GDL2 guideline or of a TP condition, writes one
-**decision record**:
+Each evaluation of a decision module writes one **decision record**: the
+CDS 3.0.0 draft's `EVALUATION_RESULT` (master10, "The evaluation result"),
+the generated `openehr_cds::draft::cds_3_0::result::evaluation_result`
+class, as its RFC 8785 canonical JSON. That covers a module evaluated
+through the API or a hook and a Task Planning `DECISION_CALL`, which
+evaluates through the same evaluation service and keeps the result's
+`uid` (PROC 2.0.0 draft, "Decision calls"). The record holds the module's
+complete identifier and digest, the engine, the instant and time zone, the
+parameters in force, the supplied inputs, each `INPUT_RECORD` (requirement,
+composition version, entry and event position, anchor time, and the
+`sha-256` `CONTENT_DIGEST` of the entry's canonical JSON), the exclusions,
+the requirement states, the applicability, each rule and table outcome with
+its reason, the outputs, actions and cards, the terminology answers by
+reference and version, the unattended acts, and the messages. The store
+writes it as one history row in a chain of its own, sealed whole under the
+EHR's key of 8.5 (`ferrotask_store::decision`).
 
-- the artefact id, version label and content hash, and the engine version;
-- the evaluation instant passed in;
-- each input as a reference: EHR id and composition version uid (both
-  pseudonymised, 8.5), path, and an HMAC-SHA-256 digest of the canonical
-  JSON of the value read. The digest is keyed with a deployment secret,
-  since a plain digest of a low-entropy value such as a boolean could be
-  reversed by trying every value. It records the id of the key that made
-  it and its algorithm, `hmac-sha-256` (sections 25.9 and 26);
-- the terminology versions used;
-- each rule or condition with its outcome (fired, not fired, unknown,
-  ambiguous) and the reason;
-- the outputs, the automation class, and for A2b the grant that allowed it;
-- the acting person, or the process and the approving person.
+**Decision:** an input digest is the draft's plain `CONTENT_DIGEST`, with no
+deployment key. A keyed digest guarded a digest stored where someone who
+cannot read the EHR could see it: a plain digest of a low-entropy value
+can be reversed by trying every value. The record is sealed whole under the
+EHR's key and opened only for a caller who reads that EHR (`get_result`,
+master10), and erased with the key, so no unsealed digest exists to reverse.
+A Task Planning condition (a precondition, a guard, an exit) is no module
+evaluation and writes no result: the draft records it in the execution's
+history, through the `CONTEXT_VALUE` it read and the event or `PROPOSAL`
+its outcome caused ("History model"). FerroTASK's own design.
 
-The record holds references, not values: an openEHR composition version is
-immutable, so a version uid and a path reproduce the value as long as the CDR
-keeps the version, and the digest proves what was read. **Decision:** value
+The input records hold references, not values: an openEHR composition
+version is immutable, so a version uid and an entry position reproduce the
+value as long as the CDR keeps the version, and the digest proves what was
+read. **Decision:** value
 snapshots are off by default and a deployment may turn them on with
 `value_snapshots` in the `decision_record` runtime setting (section
 25.11), a per-deployment opt-in. Turned on, each input's canonical JSON is stored beside its digest, encrypted under
@@ -1432,7 +1443,7 @@ cannot do another's work:
 
 | Role | Runs as | Holds |
 |---|---|---|
-| application | `ferrotask serve` and `ferrotask keys rotate-lookup` | exactly: `SELECT` and `INSERT` on `artefact`, `template`, `compiled_program`, `approval`, `automation_grant`, `deployment`, `user_mapping`, `setting`, `halt`, `safe_mode`, `history`, `subject_key` and `worklist_priority`; `UPDATE` of the index and lookup key id columns of `subject_key`, for a lookup-key rotation; `SELECT` and `UPDATE` on `journal_head` and `lookup_key`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published mark; `SELECT` and `INSERT` on `journal_refused` and `lost_instance`; `EXECUTE` on `pg_control_system()` and `journal_entry_superseded()`; `SELECT`, `INSERT` and `UPDATE` on `work_plan_execution`, `task_plan_execution`, `item_execution`, `scope`, `proposal`, `hold`, `commit_point`, `feed_position` and `poll_position`; `SELECT` and `INSERT` on `history_segment`, and `UPDATE` of its `last_seq` and `ends_execution`; `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `timer`, `subscription` and `worklist_item`; `SELECT`, `INSERT` and `DELETE` on `erase_event_pending`; `SELECT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; `INSERT` on `erasure_request`; nothing on `erasure_candidate`; the key-encryption key, the lookup keys, the digest keys of section 8.4, the user-assertion key of section 11.3 and the application journal key; append and read access to the published-head sink, and no delete |
+| application | `ferrotask serve` and `ferrotask keys rotate-lookup` | exactly: `SELECT` and `INSERT` on `artefact`, `template`, `compiled_program`, `approval`, `automation_grant`, `deployment`, `user_mapping`, `setting`, `halt`, `safe_mode`, `history`, `subject_key` and `worklist_priority`; `UPDATE` of the index and lookup key id columns of `subject_key`, for a lookup-key rotation; `SELECT` and `UPDATE` on `journal_head` and `lookup_key`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published mark; `SELECT` and `INSERT` on `journal_refused` and `lost_instance`; `EXECUTE` on `pg_control_system()` and `journal_entry_superseded()`; `SELECT`, `INSERT` and `UPDATE` on `work_plan_execution`, `task_plan_execution`, `item_execution`, `scope`, `proposal`, `hold`, `commit_point`, `feed_position` and `poll_position`; `SELECT` and `INSERT` on `history_segment`, and `UPDATE` of its `last_seq` and `ends_execution`; `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `timer`, `subscription` and `worklist_item`; `SELECT`, `INSERT` and `DELETE` on `erase_event_pending`; `SELECT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; `INSERT` on `erasure_request`; nothing on `erasure_candidate`; the key-encryption key, the lookup keys, the user-assertion key of section 11.3 and the application journal key; append and read access to the published-head sink, and no delete |
 | signer | `ferrotask anchor sign` (a scheduled job), `ferrotask restore-anchor`, `restore-anchor --lost-instances` and `journal resolve-fork` | the anchor signing key, outside the store; `SELECT` on `history` and `history_segment`; `SELECT` on `approval`, `automation_grant`, `deployment`, `halt`, `setting` and `user_mapping`, for the state checkpoint; `SELECT` and `INSERT` on `history_anchor`, `head_checkpoint` and `restore_epoch`, and `UPDATE` of the published mark of `head_checkpoint` and `restore_epoch`; `SELECT` on `lost_instance`; `SELECT` and `INSERT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published and superseded marks; `SELECT` on `journal_refused`; `EXECUTE` on `pg_control_system()` and `journal_entry_superseded()`; the signer journal key; append and read access to the published-head sink, and no delete; nothing else |
 | retention | `ferrotask retention run`, a scheduled job | `SELECT` on `history_anchor` and `setting`, for the periods of section 8.1, and `EXECUTE` on `journal_entry_superseded()`, which tells a setting row a fork record superseded; `SELECT` and `DELETE` on `history` and `history_segment` under the row-level policies below; no key and no `INSERT` on any anchor table |
 | privacy | `ferrotask erasure run` (`--ehr <id>` and `--pending`), `erasure reconcile`, `erasure confirm`, `erasure dismiss` and `erasure replay`, run by the customer's privacy role | exactly: `SELECT` on `subject_key`, `work_plan_execution`, `history` and `setting` (the CDR's URL for `erasure reconcile`); `DELETE` on `subject_key`; `UPDATE` of the status and row version columns of `work_plan_execution`, to abandon executions; `DELETE` on `task_plan_execution`, `item_execution`, `scope`, `timer`, `commit_point`, `subscription`, `worklist_item`, `worklist_priority`, `proposal` and `hold`, each limited by a row-level policy to the executions of the subject being erased; `SELECT`, `INSERT` and `DELETE` on `erasure_request`; `SELECT`, `INSERT` and `UPDATE` of the decision on `erasure_candidate`; `INSERT` on `history`; `SELECT` and `INSERT` on `history_segment`, and `UPDATE` of its `last_seq` and `ends_execution`; `SELECT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published mark; `SELECT` on `journal_refused`; `EXECUTE` on `pg_control_system()` and `journal_entry_superseded()`; the lookup keys; the key-encryption key, used only by `erasure reconcile`; the privacy journal key; append and read access to the published-head sink, and no delete; and its own CDR client credentials holding only the CDR's existence-check scope |
@@ -1966,7 +1977,6 @@ FerroTASK's store is:
 - ciphertext under a destroyed key (the identifiers, the sealed
   `work_plan_execution` record with its link to the EHR, the opt-in value
   snapshots);
-- keyed digests of values with no subject;
 - random key and instance ids that resolve to nothing in the store.
 
 The erasure record names only the destroyed key's random id. It opens a
@@ -4277,9 +4287,9 @@ flowchart LR
 | Store | PostgreSQL 18 or 19, verified TLS, `sqlx` | family line and TLS rule (8) | an embedded store |
 | Post-quantum | owner decision 17: every TLS 1.3 key exchange offers X25519MLKEM768 first; FerroTASK's anchors, checkpoints, restore epochs, lost-instance records, journal entries and fork records are OpenPGP v6 signatures by ML-DSA-65+Ed25519 and a classical key stops the start; its user assertions and client assertions are ML-DSA-65 JWS; access tokens verify with ML-DSA alone by default; CDS client JWTs verify with ES384, RS384 or ML-DSA; AES-256-GCM, HMAC-SHA-256 with 256-bit keys and SHA-256 stay; every signature, digest, chain hash and sealed value names its algorithm | RFC 10024; RFC 9980 §2.1, §3.2; RFC 9964 §5; RFC 9881; NIST IR 8547 §3.2.2, §4.1.1 to §4.1.3; CDS Hooks 2.0.1 §JWT Signing Algorithm; the family's practice (26) | Ed25519 alone; ML-DSA for CDS clients only; a FerroTASK cryptography crate |
 | Timers | claim, effect and mark in one transaction with `SKIP LOCKED` | exactly-once effect across replicas and restarts (8.3) | an in-memory scheduler |
-| History | append-only, hash-chained; one signed aggregate head per interval, a Merkle root over every active chain head, published to an append-only sink; a fork accepted only at a signed restore epoch that supersedes the lost window's checkpoints and chains to the newest published head; ids and HMAC digests only, subject identifiers pseudonymised per EHR; one record serves audit, decision record and TP history | the draft's history model; GDPR Art 4(5); RFC 6962 §2.1 (8.4, 8.5) | separate audit and history stores; one published head per instance; `ehds-logging` as the checkpoint sink |
+| History | append-only, hash-chained; one signed aggregate head per interval, a Merkle root over every active chain head, published to an append-only sink; a fork accepted only at a signed restore epoch that supersedes the lost window's checkpoints and chains to the newest published head; ids and references only in the clear, subject identifiers pseudonymised and decision records sealed per EHR; one record serves audit, decision record and TP history | the draft's history model; GDPR Art 4(5); RFC 6962 §2.1 (8.4, 8.5) | separate audit and history stores; one published head per instance; `ehds-logging` as the checkpoint sink |
 | Erasure | crypto-shredding the per-EHR key, wrapped under a key held outside the store; run by the privacy role from the EHR id through the lookup key with nothing decrypted, the key-encryption key used only by `erasure reconcile`; queued only by a privacy-role request or a CDR `erase` event on the change feed; a candidate only from the CDR's existence check (`GET /admin/ehr-existence` on the reference CDR, scope `__ferroehr.ehr_existence`) read by the privacy role's own identity, none on a CDR without one, a dismissed candidate raised again only on a status change, a confirm citing the CDR's reference; complete in FerroTASK's store when the oldest backup holding the wrapped key expires (35 days by default); chains stay verifiable; the CDR's `workflow_id` erased by the CDR | GDPR Art 4(5), Art 17, Art 19; EHDS Art 8 (a restriction answers `404`): FerroTASK's own design (8.5) | deleting rows and breaking the chain; no erasure; erasing on a `404` |
-| Input digests | HMAC-SHA-256 with a deployment key | a plain digest of a low-entropy value is reversible (8.4) | plain SHA-256; stored values by default |
+| Input digests | the CDS 3.0.0 draft's `sha-256` `CONTENT_DIGEST` of each input entry, inside a decision record sealed whole under the EHR's key | master10 `INPUT_RECORD.digest`; a sealed record leaves no digest to reverse (8.4) | a keyed digest beside the result; stored values by default |
 | CDR access | one port; ITS-REST adapter; fixture adapter in the testkit | testability without a server (9.1) | direct client calls from the core |
 | Change detection | the reference CDR's change feed as an extension, AQL polling as the baseline; both feed domains read and acknowledged; FerroTASK's own feed position, acknowledgements only after processing, the CDR's feed retention at least the backup horizon plus a week as a deployment requirement (the reference CDR defaults to `42d`); after a restore a replay with `?after=` and no acknowledgement below the floor the first cursor read gives, so no acknowledgement answers `409`; a `410` answered by the AQL reconciliation | ITS-REST has no feed; FerroEHR `outbox-feed.md` (9.3) | polling only; feed only; the CDR's cursor as FerroTASK's position |
 | Restore | every control-plane change committed with its signed journal entry in a `journal_outbox` row, its gap-free sequence allocated by one advisory lock, and published to the sink in sequence order by the server's publisher, so the sink holds only committed changes and lags the store by at most the publish interval; a new timeline, a new cluster or a store behind the sink is a restore, found at start, on every tick and in every acting request; safe mode at once on a restore, as a stored row every replica honours (global halt, A2b suspended, no timers), an automatic failover included; one journal key per role, each entry type accepted only under its role's key; the signed restore epoch, then every sink entry above the store's head replayed by sequence, then erasures from the journal and the feed, then engine commit points reconciled and missing ones held; safe mode lifted by the clinical approver or administrator role after the restore report | FerroTASK's own design (8.5, 25.1) | serving straight after a restore; erasures read back from the audit record repository; appending each entry to the sink before its commit, which leaves orphan entries to void |
@@ -4837,16 +4847,14 @@ carries a clinical value, an EHR id or a token.
 
 ### 25.9 Keys
 
-Every HMAC digest and every signature records the id of the key that made
-it and its algorithm (section 26). The digest keys are `[[keys.digest]]`
-entries of the bootstrap file (section 25.11), each an id with its
-`secret_file`, and `[keys] current_digest` names the one that digests. A
+Every keyed index and every signature records the id of the key that made
+it and its algorithm (section 26). A
 rotation adds a new current key; a retired key stays for
 verification only, for at least the retention period of the records it covers,
 and never makes a new digest or signature. A compromised key is retired at
 once, and the records it covers are marked in the console as digested with a
 compromised key. Keys live in the secret store through `ferrohealth-secret`,
-as `_file` secrets or environment values: the HMAC keys, the lookup key,
+as `_file` secrets or environment values: the lookup key,
 the anchor signing key, the three journal keys and the key-encryption key
 of section 8.5, and the key that signs the user assertions of section 11.3.
 The anchor and journal keys are RFC 9980 ML-DSA-65+Ed25519 Transferable
@@ -4958,7 +4966,7 @@ names every change.
 | `[telemetry]` | bootstrap | the console filter and the OTLP export, needed to report a start that fails |
 | `[store]` | bootstrap | the application, owner and retention store URLs with their `_file` secrets, and the pool size: how the process reaches the settings at all |
 | `[journal] sink` | bootstrap | the location of the published-head sink (8.5); a restore checks the store against it, so it cannot live in the store it checks |
-| `[keys]` | bootstrap | every key source: the digest keys and the current digest key (8.4, 25.9), the lookup keys, the key-encryption key, the process role's journal key, the anchor signing key and the user-assertion key (8.5, 11.3), each of the algorithm section 26 requires; keys never enter the store |
+| `[keys]` | bootstrap | every key source: the lookup keys, the key-encryption key, the process role's journal key, the anchor signing key and the user-assertion key (8.5, 11.3), each of the algorithm section 26 requires; keys never enter the store |
 | `[credentials]` | bootstrap | the service identity's client key and mTLS certificate for the CDR (9.5), the privacy role's own CDR client credentials under `[credentials.privacy_cdr]` (8.5: `issuer` or `token_endpoint`, `client_id`, `assertion_key_file`, `assertion_key_id`, `cdr_trust_roots_file`), and the client credentials of the terminology server and of each external system, as `_file` secrets |
 | `[auth]` | bootstrap | the authorisation server issuer and audience the resource server trusts (11.5) its `post_quantum_only` switch (26), and the role claim that names the administrator: without them no operator can sign in to make the first change |
 | `[usage_report]` | bootstrap | the FerroPULSE switch of `ferrohealth-usage-report`, read at start and off in every test lane |
@@ -5261,14 +5269,14 @@ ML-DSA parameter sets.
 | Use | Primitive | Why it stays |
 |---|---|---|
 | per-EHR keys sealing every subject identifier, value snapshots and contest statements (8.5) | AES-256-GCM, a fresh 256-bit key per EHR, wrapped under the 256-bit key-encryption key | AES-256 is Category 5 (IR 8547 §4.1.3, Table 6) |
-| input digests (8.4), the subject-key index and its advisory lock (8.5) | HMAC-SHA-256 with 256-bit keys | an approved keyed hash with at least 128 bits of classical security meets Category 1 or above (IR 8547 §4.1.3); a 256-bit key and SHA-256's Category 5 preimage strength (Table 8) leave about 128 bits against a quantum key search |
+| the subject-key index and its advisory lock (8.5) | HMAC-SHA-256 with 256-bit keys | an approved keyed hash with at least 128 bits of classical security meets Category 1 or above (IR 8547 §4.1.3); a 256-bit key and SHA-256's Category 5 preimage strength (Table 8) leave about 128 bits against a quantum key search |
 | history chains, Merkle roots, content hashes of artefacts and OPTs, journal entry hashes | SHA-256 | Category 2 for collisions and 5 for preimages (IR 8547 Table 8) |
 
 A quantum key search (Grover's algorithm) gives at most a square-root
 speed-up, so a 256-bit key keeps about 128 bits against it, which is why
 the 256-bit block cipher key is IR 8547's Category 5 reference (Table 1).
-None of these needs a change. A digest key shorter than 256 bits is
-refused (`MIN_KEY_BYTES`, 32 bytes, in `ferrotask-engine`). SHA-384 would add collision margin to
+None of these needs a change. A lookup key shorter than 256 bits is
+refused (`KEY_BYTES`, 32 bytes, in `ferrotask-store`). SHA-384 would add collision margin to
 the chains (Category 4), and section 26.6 makes that a later choice with no
 migration.
 
@@ -5282,8 +5290,8 @@ and rewrites nothing:
   algorithm and the issuer's v6 fingerprint in its packet, and its store
   row repeats the algorithm id (#280);
 - a JWS carries `alg` and `kid` in its header;
-- an HMAC digest and the subject-key index carry `hmac-sha-256` beside the
-  key id (sections 8.4 and 25.9);
+- the subject-key index carries `hmac-sha-256` beside the lookup key id
+  (sections 8.5 and 25.9);
 - each history row and each checkpoint names its hash algorithm, `sha-256`;
 - each sealed value and wrapped key names `aes-256-gcm` beside its key id.
 
