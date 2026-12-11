@@ -4777,9 +4777,7 @@ on the CDR has a ceiling.
 Metrics and traces go out through `ferrohealth-telemetry` over
 OpenTelemetry: evaluation counts and latencies per artefact, timer lag,
 commit-point outcomes, CDR and terminology call latencies and errors,
-CDR values under a terminology id the mapping does not name, per id
-(section 5.4), entries an `is_a` found uncoded or absent, per artefact and
-binding (section 5.4), unknown values an evaluation left uncommitted, per
+unknown values an evaluation left uncommitted, per
 artefact (section 6.3), and queue depths. The CDS Hooks latency is measured against its budget of p99
 400 ms at the service (section 11.2). No metric label, span attribute or log line
 carries a clinical value, an EHR id or a token.

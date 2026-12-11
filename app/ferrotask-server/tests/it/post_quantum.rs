@@ -21,7 +21,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ferrohealth_server::test_peer::{KxPeer, kx_probe};
-use ferrotask_engine::terminology::TerminologyPort as _;
+use ferrotask_cds::evaluate::terminology::{Coding, Function, Question, TerminologyServer as _};
 use ferrotask_testkit::containers::{E2E_GATE, E2E_GATE_VALUE, e2e_enabled, postgres};
 use rustls::crypto::{CryptoProvider, SupportedKxGroup, aws_lc_rs};
 use rustls::pki_types::pem::PemObject as _;
@@ -225,8 +225,19 @@ async fn the_terminology_client_cases() {
             });
         let adapter =
             ferrotask_server::terminology::ServerTerminology::new(Client::new(config).unwrap());
+        let coding = |code: &str| Coding {
+            reference: "sct".to_owned(),
+            system: "http://snomed.info/sct".to_owned(),
+            version: None,
+            code: code.to_owned(),
+        };
         let answer = adapter
-            .subsumes("http://snomed.info/sct", "372862008", "372756006")
+            .ask(&Question {
+                function: Function::Subsumes,
+                code_a: coding("372862008"),
+                code_b: Some(coding("372756006")),
+                value_set: None,
+            })
             .await;
         assert!(
             answer.is_err(),

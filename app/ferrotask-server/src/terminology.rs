@@ -1,33 +1,29 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The terminology port's adapter over FerroBRIDGE's `ferrobridge-term`
-//! client, the production answer to every `is_a` call
-//! (`docs/architecture.md` sections 5.4 and 24.4).
+//! The adapter of `ferrotask-cds`'s `TerminologyServer` port over
+//! FerroBRIDGE's `ferrobridge-term` client.
 //!
-//! Each method answers what the operation's `out` parameters state. A value
-//! set the server does not know is the one negative answer `$expand` gives;
-//! every refused or failed call is a [`TerminologyError`] carrying the
-//! upstream status and body, never a negative answer. A `$validate-code`
-//! `result` of `false` is "not a member" only when the server checked the
-//! code: an error issue that says the check could not run is a
-//! [`TerminologyError::Unchecked`]. A translation keeps only the equivalent
-//! matches in the target system. The same adapter answers a CDS 3.0.0
-//! evaluation's questions (`TerminologyServer`, master07).
+//! It answers every terminology function of a CDS 3.0.0 evaluation (draft
+//! master07, `docs/architecture.md` section 24.4).
+//!
+//! `in_value_set` is `ValueSet/$validate-code` with the value set's URL and
+//! version, `systemVersion` and the code; `subsumes`, `subsumed_by` and
+//! `equivalent` are `CodeSystem/$subsumes` with `version`, each read by its
+//! row of master07. A `$validate-code` `result` of `false` is "not a member"
+//! only when the server checked the code: an error issue that says the
+//! check could not run is a [`TerminologyError::Unchecked`]. Every refused
+//! or failed call is a [`TerminologyError`] carrying the upstream status and
+//! body, never a negative answer (master07, "Failure").
 
 use std::future::Future;
 
 use axum::http::StatusCode;
 use ferrobridge_term::client::Client;
 use ferrobridge_term::error::{Error, Outcome, UpstreamError};
-use ferrobridge_term::outcome::{
-    ExpandOutcome, SubsumesOutcome, ValidateOutcome, ValidationDetails,
-};
-use ferrobridge_term::request::{
-    Coded, Expansion, Subsumption as SubsumptionRequest, Translation, Validation,
-};
+use ferrobridge_term::outcome::{SubsumesOutcome, ValidateOutcome, ValidationDetails};
+use ferrobridge_term::request::{Coded, Subsumption as SubsumptionRequest, Validation};
 use ferrotask_cds::evaluate::terminology::{Answer, Function, Question, TerminologyServer};
-use ferrotask_engine::terminology::{Subsumption, TerminologyPort};
 
 /// A terminology call that did not reach an answer the operation states.
 ///
@@ -49,9 +45,6 @@ pub enum TerminologyError {
     /// takes, so no call is made.
     #[error("the terminology question lacks the value set or code its function takes")]
     Unasked,
-    /// No terminology server is configured, so no call is made.
-    #[error("no terminology server is configured")]
-    NoServer,
     /// The server answered `result` `false` with an issue saying it could not
     /// check the code: an unknown code system or value set, a value set it
     /// cannot expand, or another error it names.
@@ -71,7 +64,7 @@ impl TerminologyError {
     pub fn status(&self) -> Option<StatusCode> {
         match self {
             Self::Call(source) => source.upstream_status(),
-            Self::Unread { .. } | Self::Unchecked { .. } | Self::NoServer | Self::Unasked => None,
+            Self::Unread { .. } | Self::Unchecked { .. } | Self::Unasked => None,
         }
     }
 
@@ -86,11 +79,7 @@ impl TerminologyError {
                 | Error::Unauthorized { upstream, .. }
                 | Error::Renewal { upstream, .. },
             ) => Some(upstream),
-            Self::Call(_)
-            | Self::Unread { .. }
-            | Self::Unchecked { .. }
-            | Self::NoServer
-            | Self::Unasked => None,
+            Self::Call(_) | Self::Unread { .. } | Self::Unchecked { .. } | Self::Unasked => None,
         }
     }
 
@@ -100,7 +89,7 @@ impl TerminologyError {
     pub fn unchecked_outcome(&self) -> Option<&Outcome> {
         match self {
             Self::Unchecked { outcome, .. } => outcome.as_deref(),
-            Self::Call(_) | Self::Unread { .. } | Self::NoServer | Self::Unasked => None,
+            Self::Call(_) | Self::Unread { .. } | Self::Unasked => None,
         }
     }
 }
@@ -173,80 +162,6 @@ impl ServerTerminology {
     #[must_use]
     pub fn new(client: Client) -> Self {
         Self { client }
-    }
-}
-
-impl TerminologyPort for ServerTerminology {
-    type Error = TerminologyError;
-
-    fn subsumes(
-        &self,
-        system: &str,
-        code_a: &str,
-        code_b: &str,
-    ) -> impl Future<Output = Result<Subsumption, Self::Error>> + Send {
-        let request = SubsumptionRequest::new(system, code_a, code_b);
-        async move {
-            Ok(match self.client.subsumes(&request).await? {
-                SubsumesOutcome::Equivalent => Subsumption::Equivalent,
-                SubsumesOutcome::Subsumes => Subsumption::Subsumes,
-                SubsumesOutcome::SubsumedBy => Subsumption::SubsumedBy,
-                SubsumesOutcome::NotSubsumed => Subsumption::NotSubsumed,
-            })
-        }
-    }
-
-    fn validate_code(
-        &self,
-        value_set: &str,
-        system: &str,
-        code: &str,
-    ) -> impl Future<Output = Result<bool, Self::Error>> + Send {
-        let (value_set, system, code) = (value_set.to_owned(), system.to_owned(), code.to_owned());
-        async move {
-            membership(
-                self.client
-                    .validate_code(&value_set, &system, &code)
-                    .await?,
-            )
-        }
-    }
-
-    fn value_set_known(
-        &self,
-        value_set: &str,
-    ) -> impl Future<Output = Result<bool, Self::Error>> + Send {
-        let expansion = Expansion::new(value_set).with_page(0, 0);
-        async move {
-            Ok(match self.client.expand(&expansion).await? {
-                ExpandOutcome::Expanded(_) => true,
-                ExpandOutcome::NotFound { .. } => false,
-                _ => {
-                    return Err(TerminologyError::Unread {
-                        operation: ferrobridge_term::EXPAND,
-                    });
-                }
-            })
-        }
-    }
-
-    fn translate(
-        &self,
-        system: &str,
-        code: &str,
-        target_system: &str,
-    ) -> impl Future<Output = Result<Vec<String>, Self::Error>> + Send {
-        let translation = Translation::new(system, code).with_target_system(target_system);
-        let target = target_system.to_owned();
-        async move {
-            let outcome = self.client.translate(&translation).await?;
-            Ok(outcome
-                .accepted()
-                .filter_map(|found| found.concept.as_ref())
-                .filter(|concept| concept.system.as_deref() == Some(target.as_str()))
-                .filter_map(|concept| concept.code.clone())
-                .collect())
-        }
     }
 }
 
