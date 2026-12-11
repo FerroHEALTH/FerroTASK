@@ -8,8 +8,8 @@
 use std::path::Path;
 
 use ferrotask_engine::cdr::{
-    CdrPort, Commit, EhrId, Query, QueryRequest, StoredQuery, Subject, Template,
-    TemplateId, VersionUid,
+    CdrPort, Commit, EhrId, Query, QueryRequest, StoredQuery, Subject, Template, TemplateId,
+    VersionUid,
 };
 use ferrotask_testkit::cdr::{Call, FixtureCdr, FixtureError};
 

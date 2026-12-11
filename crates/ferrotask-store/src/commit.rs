@@ -267,19 +267,24 @@ type ClaimRow = (
 );
 
 /// Claims the oldest point in `intent` inside `tx`, skipping the points
-/// another transaction holds.
+/// another transaction holds and those in `attempted`, the points the
+/// caller has already attempted in this pass.
 ///
 /// # Errors
 ///
 /// Returns [`CommitPointError::Store`] when the statement fails and
 /// [`CommitPointError::UnknownState`] for a state this build does not know.
-pub async fn claim(tx: &mut PgConnection) -> Result<Option<Claimed>, CommitPointError> {
+pub async fn claim(
+    tx: &mut PgConnection,
+    attempted: &[Uuid],
+) -> Result<Option<Claimed>, CommitPointError> {
     let row: Option<ClaimRow> = sqlx::query_as(
         "SELECT commit_id, execution_id, commit_key, commit_state, attempts, description, \
          key_id, seal_algorithm, ehr_id_sealed, composition_sealed FROM commit_point \
-         WHERE commit_state = 'intent' ORDER BY created_at, commit_id \
-         LIMIT 1 FOR UPDATE SKIP LOCKED",
+         WHERE commit_state = 'intent' AND commit_id <> ALL($1) \
+         ORDER BY created_at, commit_id LIMIT 1 FOR UPDATE SKIP LOCKED",
     )
+    .bind(attempted)
     .fetch_optional(&mut *tx)
     .await?;
     row.map(claimed).transpose()

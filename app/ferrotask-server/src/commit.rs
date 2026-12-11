@@ -165,7 +165,7 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
         }
     }
 
-    /// Attempts every point in `intent`, oldest first, at most
+    /// Attempts every point in `intent` once, oldest first, at most
     /// [`ATTEMPTS_PER_PASS`], each in a transaction of its own, and returns
     /// what each attempt ended in.
     ///
@@ -177,11 +177,13 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
     /// for the next pass.
     pub async fn pass(&self) -> Result<Vec<Attempted>, CommitError> {
         self.register().await?;
-        let mut attempted = Vec::new();
+        let mut attempted: Vec<Attempted> = Vec::new();
+        let mut ids: Vec<Uuid> = Vec::new();
         while attempted.len() < ATTEMPTS_PER_PASS {
-            let Some(one) = self.attempt_next().await? else {
+            let Some(one) = self.attempt_next(&ids).await? else {
                 break;
             };
+            ids.push(one.commit_id);
             attempted.push(one);
         }
         Ok(attempted)
@@ -201,9 +203,9 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
     }
 
     /// Claims the next point and attempts it; `None` when none is waiting.
-    async fn attempt_next(&self) -> Result<Option<Attempted>, CommitError> {
+    async fn attempt_next(&self, attempted: &[Uuid]) -> Result<Option<Attempted>, CommitError> {
         let mut tx = self.store.pool().begin().await?;
-        let Some(claimed) = store::claim(&mut tx).await? else {
+        let Some(claimed) = store::claim(&mut tx, attempted).await? else {
             return Ok(None);
         };
         let opened = claimed.open(&mut tx, &self.kek).await?;

@@ -253,29 +253,39 @@ CREATE INDEX timer_by_execution ON timer (execution_id);
 CREATE INDEX timer_armed_by_scope ON timer (scope_id)
   WHERE fired_at IS NULL AND claimed_at IS NULL AND disarmed_at IS NULL;
 
--- Engine commits alone (section 9.4). A refusal keeps the CDR status, the
--- typed refusal class and the request id, never the CDR's error body
--- (section 25.10).
+-- Engine commits alone (section 9.4), one row per commit key. The intent
+-- is written before any CDR call: the EHR it goes to and the composition,
+-- each sealed under the EHR's key from subject_key, which key_id names. A
+-- committed point names the version the CDR holds under the key. A failed
+-- attempt keeps the CDR status, the typed refusal class and the request id,
+-- never the CDR's error body (section 25.8).
 CREATE TABLE commit_point (
   commit_id uuid PRIMARY KEY,
   execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
-  intent jsonb NOT NULL,
+  commit_key text NOT NULL UNIQUE CHECK (commit_key <> ''),
+  key_id uuid NOT NULL,
+  ehr_id_sealed bytea NOT NULL CHECK (octet_length(ehr_id_sealed) > 28),
+  composition_sealed bytea NOT NULL CHECK (octet_length(composition_sealed) > 28),
+  description text CHECK (description <> ''),
   commit_state text NOT NULL CHECK (
     commit_state IN ('intent', 'committed', 'commit pending', 'held', 'discarded')
   ),
   composition_uid_sealed bytea CHECK (octet_length(composition_uid_sealed) > 28),
+  attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
   cdr_status smallint CHECK (cdr_status BETWEEN 100 AND 599),
   refusal_class text CHECK (refusal_class <> ''),
   request_id text CHECK (request_id <> ''),
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  seal_algorithm text,
+  seal_algorithm text NOT NULL,
   CONSTRAINT commit_point_seal_algorithm CHECK (seal_algorithm IN ('aes-256-gcm')),
-  CONSTRAINT commit_point_seal_names_its_value CHECK (
-    (composition_uid_sealed IS NULL) = (seal_algorithm IS NULL)
+  CONSTRAINT commit_point_committed_names_its_version CHECK (
+    (commit_state = 'committed') = (composition_uid_sealed IS NOT NULL)
   )
 );
 CREATE INDEX commit_point_by_execution ON commit_point (execution_id);
+CREATE INDEX commit_point_waiting ON commit_point (created_at, commit_id)
+  WHERE commit_state = 'intent';
 
 -- The AQL poll watermarks of an execution and the expressions each change
 -- re-evaluates, moved by the scheduler, each armed in a live scope and

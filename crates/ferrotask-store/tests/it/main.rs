@@ -16,6 +16,8 @@ mod allocation;
 #[cfg(test)]
 mod anchor;
 #[cfg(test)]
+mod commit;
+#[cfg(test)]
 mod constraints;
 #[cfg(test)]
 mod decision;

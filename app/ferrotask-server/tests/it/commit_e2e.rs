@@ -209,7 +209,7 @@ async fn a_killed_commit_is_reconciled_to_exactly_one_composition() {
     // The killed attempt: its write reached the CDR, and its transaction,
     // which held the claim, rolled back with nothing recorded.
     let mut tx = case.stores.application.pool().begin().await.unwrap();
-    let claimed = store::claim(&mut tx).await.unwrap().unwrap();
+    let claimed = store::claim(&mut tx, &[]).await.unwrap().unwrap();
     let opened = claimed.open(&mut tx, &kek()).await.unwrap();
     let composition: Composition = serde_json::from_slice(&opened.composition).unwrap();
     case.adapter
