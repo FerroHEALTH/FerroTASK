@@ -357,26 +357,39 @@ async fn an_index_or_a_sealed_value_under_an_unknown_algorithm_is_refused() {
     )
     .await;
     run(&owner, instance("aes-256-gcm")).await.unwrap();
-    let commit = |sealed: &str, seal: &str| {
+    let commit = |key: &str, state: &str, version: &str, seal: &str| {
         format!(
-            "INSERT INTO commit_point (commit_id, execution_id, intent, commit_state, composition_uid_sealed, seal_algorithm) \
-             VALUES (gen_random_uuid(), '00000000-0000-4000-8000-0000000000a1', '{{}}', 'committed', {sealed}, {seal})"
+            "INSERT INTO commit_point (commit_id, execution_id, commit_key, key_id, ehr_id_sealed, \
+             composition_sealed, commit_state, composition_uid_sealed, seal_algorithm) \
+             VALUES (gen_random_uuid(), '00000000-0000-4000-8000-0000000000a1', '{key}', {KEY}, \
+             decode(repeat('cc', 40), 'hex'), decode(repeat('cc', 40), 'hex'), '{state}', {version}, '{seal}')"
         )
     };
     let sealed = "decode(repeat('cc', 40), 'hex')";
     refused_by(
         &owner,
-        &commit(sealed, "'aes-128-gcm'"),
+        &commit("k1", "committed", sealed, "aes-128-gcm"),
         "commit_point_seal_algorithm",
     )
     .await;
     refused_by(
         &owner,
-        &commit(sealed, "NULL"),
-        "commit_point_seal_names_its_value",
+        &commit("k1", "committed", "NULL", "aes-256-gcm"),
+        "commit_point_committed_names_its_version",
     )
     .await;
-    run(&owner, commit(sealed, "'aes-256-gcm'")).await.unwrap();
+    refused_by(
+        &owner,
+        &commit("k1", "intent", sealed, "aes-256-gcm"),
+        "commit_point_committed_names_its_version",
+    )
+    .await;
+    run(&owner, commit("k1", "committed", sealed, "aes-256-gcm"))
+        .await
+        .unwrap();
+    run(&owner, commit("k2", "intent", "NULL", "aes-256-gcm"))
+        .await
+        .unwrap();
 
     refused_by(
         &owner,

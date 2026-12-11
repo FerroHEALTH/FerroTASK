@@ -1,0 +1,602 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The executor's phases over the store (PROC 2.0.0 draft, "Phases"):
+//! creation with its parameter values, activation that reaches only what
+//! execution reaches (rule E2), termination by the aggregate of the
+//! top-level plans, a halted definition refused, and a discretionary item
+//! added with its actor.
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "a test fixture built as canonical JSON, the wire seam of the generated model"
+)]
+
+use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
+use ferrotask_engine::group::discretionary::{AdditionRefusal, Performs, Requester};
+use ferrotask_engine::phase::{ActivateError, Create, CreateError, HandOffs, Supplied};
+use ferrotask_store::execution::{self, Change, Write};
+use ferrotask_store::executor::{self, Addition, ExecutorError};
+use ferrotask_store::halt::{self, Scope};
+use ferrotask_store::history;
+use ferrotask_store::seal::SubjectKey;
+use ferrotask_store::store::Store;
+use ferrotask_store::transition::Recording;
+use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
+use openehr_proc::draft::proc_2_0::definition::discretionary_item::DiscretionaryItem;
+use openehr_proc::draft::proc_2_0::definition::group_ordering::GroupOrdering;
+use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
+use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
+use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
+use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
+use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
+use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
+use openehr_rm::v1_2::common::generic::party_identified::PartyIdentifiedData;
+use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
+use openehr_rm::v1_2::common::generic::party_self::PartySelf;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::journal_sink::{UNREAD, application};
+use crate::records::{self, DEFINITION, EHR};
+use crate::support::{admitted, login_as, migrated};
+
+const EXECUTION: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0f01);
+
+fn at() -> Iso8601DateTime {
+    Iso8601DateTime {
+        value: "2027-01-04T12:00:00Z".to_owned(),
+    }
+}
+
+fn nurse() -> Caller {
+    Caller {
+        source: Source::Performer,
+        actor: PartyProxy::PartyIdentified(
+            PartyIdentifiedData {
+                external_ref: None,
+                name: Some("nurse-a".to_owned()),
+                identifiers: None,
+            }
+            .into(),
+        ),
+    }
+}
+
+fn task(id: &str) -> Value {
+    json!({
+        "_type": "PERFORMABLE_TASK",
+        "id": id,
+        "archetype_node_id": "id9",
+        "name": {"_type": "DV_TEXT", "value": id},
+        "required": true
+    })
+}
+
+fn group(id: &str, ordering: &str, members: &[Value]) -> Value {
+    json!({
+        "_type": "TASK_GROUP",
+        "id": id,
+        "archetype_node_id": "id8",
+        "name": {"_type": "DV_TEXT", "value": id},
+        "required": true,
+        "ordering": ordering,
+        "join": "all",
+        "members": members
+    })
+}
+
+/// A 90-day, four-times-daily repeat of `item`.
+fn repeated(mut item: Value) -> Value {
+    item["repeat"] = json!({
+        "_type": "REPEAT_SPEC",
+        "max_count": 360,
+        "period": {"_type": "Iso8601_duration", "value": "PT6H"},
+        "parallel": false,
+        "instance_is_focus": false
+    });
+    item
+}
+
+/// A work plan of one plan with `body`, with a mandatory parameter.
+fn work_plan(body: &Value) -> WorkPlan {
+    serde_json::from_value(json!({
+        "_type": "WORK_PLAN",
+        "definition_id": {
+            "_type": "DEFINITION_ID",
+            "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0"
+        },
+        "name": {"_type": "DV_TEXT", "value": "Fluids"},
+        "archetype_node_id": "id1",
+        "original_language": {
+            "_type": "Terminology_code",
+            "terminology_id": "ISO_639-1",
+            "code_string": "en"
+        },
+        "subject_kind": "individual",
+        "context": [{
+            "_type": "PARAMETER_VARIABLE",
+            "name": "target_volume",
+            "type": "Integer",
+            "patient_derived": false,
+            "is_mandatory": true
+        }],
+        "plans": [{
+            "_type": "TASK_PLAN",
+            "id": "p1",
+            "archetype_node_id": "id2",
+            "name": {"_type": "DV_TEXT", "value": "plan"},
+            "body": body
+        }]
+    }))
+    .unwrap()
+}
+
+fn sequential() -> WorkPlan {
+    work_plan(&group(
+        "body",
+        "sequential",
+        &[task("a"), task("b"), task("c")],
+    ))
+}
+
+fn ehr() -> HierObjectId {
+    HierObjectId::new(EHR).unwrap()
+}
+
+fn subject() -> PartyProxy {
+    PartyProxy::PartySelf(PartySelf { external_ref: None })
+}
+
+fn volume() -> Supplied {
+    Supplied {
+        name: "target_volume".to_owned(),
+        r#type: "Integer".to_owned(),
+        value: json!(500),
+    }
+}
+
+fn recording(key: &SubjectKey) -> Recording<'_> {
+    Recording {
+        data_category: "default",
+        subject: Some(key),
+    }
+}
+
+/// Creates [`EXECUTION`] of `plan` for the subject of `key`.
+async fn create(
+    store: &Store,
+    plan: &WorkPlan,
+    key: &SubjectKey,
+) -> Result<history::Head, ExecutorError> {
+    let (caller, at, subject, parameters) = (nurse(), at(), subject(), [volume()]);
+    let hash = hex::encode(DEFINITION);
+    executor::create(
+        store.pool(),
+        &Create {
+            definition: plan,
+            content_hash: &hash,
+            loaded: Loaded::Usable,
+            manifest: None,
+            modules: None,
+            subject_kind: &SubjectKind::Individual,
+            subject: &subject,
+            ehr_id: Some(ehr()),
+            time_zone: "Europe/Amsterdam",
+            encounter: None,
+            based_on: None,
+            part_of: None,
+            parameters: &parameters,
+            uid: EXECUTION.into(),
+            history_head: Uuid::nil().into(),
+            act: Act {
+                caller: &caller,
+                at: &at,
+                reason: None,
+            },
+        },
+        recording(key),
+    )
+    .await
+}
+
+async fn activate(store: &Store, plan: &WorkPlan, key: &SubjectKey) -> Result<(), ExecutorError> {
+    let (caller, at) = (nurse(), at());
+    executor::activate(
+        store.pool(),
+        EXECUTION,
+        plan,
+        None,
+        Act {
+            caller: &caller,
+            at: &at,
+            reason: None,
+        },
+        recording(key),
+    )
+    .await
+    .map(|_| ())
+}
+
+/// The item executions of [`EXECUTION`] by item id, iteration and
+/// whether a performer added them.
+async fn items(store: &Store, key: &SubjectKey) -> Vec<(String, Option<i32>, bool)> {
+    let mut conn = store.pool().acquire().await.unwrap();
+    let mut items: Vec<_> = execution::items(&mut conn, EXECUTION, Some(key))
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|stored| match stored.record {
+            ItemExecution::GroupExecution(group) => {
+                (group.item_id, group.iteration, group.discretionary)
+            }
+            ItemExecution::TaskExecution(task) => {
+                (task.item_id, task.iteration, task.discretionary)
+            }
+        })
+        .collect();
+    items.sort();
+    items
+}
+
+/// The event kinds of [`EXECUTION`]'s history, in order.
+async fn kinds(store: &Store) -> Vec<String> {
+    history::rows(store.pool(), EXECUTION)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|row| row.event_kind)
+        .collect()
+}
+
+/// Reads [`EXECUTION`] on a connection of its own.
+async fn read_plan(
+    store: &Store,
+    key: &SubjectKey,
+) -> execution::Stored<
+    openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution,
+> {
+    let mut conn = store.pool().acquire().await.unwrap();
+    execution::work_plan(&mut conn, EXECUTION, Some(key))
+        .await
+        .unwrap()
+}
+
+/// Stores the plan execution of [`EXECUTION`] as completed, the aggregate
+/// state change the group rules make.
+async fn complete_the_plan(store: &Store, key: &SubjectKey) {
+    let mut tx = store.pool().begin().await.unwrap();
+    let plan_record = execution::plans(&mut tx, EXECUTION).await.unwrap();
+    let mut completed = plan_record[0].record.clone();
+    completed.status = ExecutionStatus::Completed;
+    execution::write(
+        &mut tx,
+        EXECUTION,
+        &Change {
+            plans: vec![Write::Changed {
+                record: &completed,
+                row_version: plan_record[0].row_version,
+            }],
+            ..Change::default()
+        },
+        records::pending([crate::events::status(
+            0,
+            execution::uuid(&completed.uid).unwrap(),
+            "active",
+            "completed",
+            None,
+        )]),
+        recording(key),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn create_activate_and_terminate_each_store_their_records_and_events() {
+    if !admitted("create_activate_and_terminate_each_store_their_records_and_events") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    records::definition(&store).await;
+    let key = SubjectKey::generate();
+    let plan = sequential();
+
+    create(&store, &plan, &key).await.unwrap();
+    assert_eq!(
+        vec!["WORK_PLAN_EXECUTION_CREATED_EVENT", "CONTEXT_EVENT"],
+        kinds(&store).await
+    );
+    let values = {
+        let mut conn = store.pool().acquire().await.unwrap();
+        execution::values(&mut conn, EXECUTION, Some(&key))
+            .await
+            .unwrap()
+    };
+    assert_eq!(1, values.len());
+    assert_eq!(Some(&json!(500)), values[0].value.as_deref());
+    let stored = read_plan(&store, &key).await;
+    assert_eq!(ExecutionStatus::Planned, stored.record.status);
+    assert_eq!(
+        (None, None),
+        (stored.record.manifest, stored.record.modules),
+        "the execution names what it resolved and copies nothing (rule E1)"
+    );
+    assert!(
+        items(&store, &key).await.is_empty(),
+        "nothing is reached before activation"
+    );
+
+    activate(&store, &plan, &key).await.unwrap();
+    assert_eq!(
+        vec![
+            ("a".to_owned(), None, false),
+            ("body".to_owned(), None, false)
+        ],
+        items(&store, &key).await,
+        "a sequential group of three holds one task execution after activation (rule E2)"
+    );
+    let stored = read_plan(&store, &key).await;
+    assert_eq!(ExecutionStatus::Active, stored.record.status);
+    assert!(stored.record.activation_time.is_some());
+    assert!(matches!(
+        activate(&store, &plan, &key).await,
+        Err(ExecutorError::Activate(ActivateError::NotPlanned(_)))
+    ));
+
+    let at = at();
+    assert_eq!(
+        None,
+        executor::terminate(
+            store.pool(),
+            EXECUTION,
+            HandOffs::Closed,
+            &at,
+            recording(&key)
+        )
+        .await
+        .unwrap(),
+        "an execution with an open plan runs on"
+    );
+    complete_the_plan(&store, &key).await;
+    assert_eq!(
+        Some(ExecutionStatus::Completed),
+        executor::terminate(
+            store.pool(),
+            EXECUTION,
+            HandOffs::Closed,
+            &at,
+            recording(&key)
+        )
+        .await
+        .unwrap()
+    );
+    let stored = read_plan(&store, &key).await;
+    assert_eq!(ExecutionStatus::Completed, stored.record.status);
+    assert!(stored.record.termination_time.is_some());
+    let ended: bool = sqlx::query_scalar(
+        "SELECT ends_execution FROM history_segment WHERE instance_id = $1 AND last_seq IS NOT NULL",
+    )
+    .bind(EXECUTION)
+    .fetch_one(owner.pool())
+    .await
+    .unwrap();
+    assert!(ended, "the termination closes the history's segment");
+    history::verify(store.pool(), EXECUTION).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_repeat_is_reached_one_iteration_at_a_time() {
+    if !admitted("a_repeat_is_reached_one_iteration_at_a_time") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    records::definition(&store).await;
+    let key = SubjectKey::generate();
+    let plan = work_plan(&group("body", "parallel", &[repeated(task("obs"))]));
+    create(&store, &plan, &key).await.unwrap();
+    activate(&store, &plan, &key).await.unwrap();
+    assert_eq!(
+        vec![
+            ("body".to_owned(), None, false),
+            ("obs".to_owned(), Some(1), false)
+        ],
+        items(&store, &key).await,
+        "a 90-day four-times-daily repeat holds its first iteration only (rule E2)"
+    );
+}
+
+#[tokio::test]
+async fn a_halted_definition_is_neither_created_nor_activated() {
+    if !admitted("a_halted_definition_is_neither_created_nor_activated") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    records::definition(&store).await;
+    let key = SubjectKey::generate();
+    let plan = sequential();
+    create(&store, &plan, &key).await.unwrap();
+    let mut tx = store.pool().begin().await.unwrap();
+    halt::set(
+        &mut tx,
+        application(),
+        UNREAD,
+        halt::Change {
+            scope: Scope::Artefact(DEFINITION),
+            halted: true,
+            set_by: "approver-1",
+            reason: "recall",
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    assert!(matches!(
+        activate(&store, &plan, &key).await,
+        Err(ExecutorError::Activate(ActivateError::Halted(_)))
+    ));
+    let refused = create(&store, &plan, &key).await;
+    assert!(
+        matches!(refused, Err(ExecutorError::Create(CreateError::Halted(_)))),
+        "{refused:?}"
+    );
+    let mut conn = store.pool().acquire().await.unwrap();
+    assert_eq!(
+        ExecutionStatus::Planned,
+        execution::work_plan(&mut conn, EXECUTION, Some(&key))
+            .await
+            .unwrap()
+            .record
+            .status,
+        "a refused activation leaves the execution planned"
+    );
+}
+
+fn offer() -> DiscretionaryItem {
+    serde_json::from_value(json!({
+        "_type": "DISCRETIONARY_ITEM",
+        "item": task("extra")
+    }))
+    .unwrap()
+}
+
+/// The group execution `body` of [`EXECUTION`].
+async fn body(store: &Store, key: &SubjectKey) -> Uuid {
+    let mut conn = store.pool().acquire().await.unwrap();
+    execution::items(&mut conn, EXECUTION, Some(key))
+        .await
+        .unwrap()
+        .into_iter()
+        .find_map(|stored| match stored.record {
+            ItemExecution::GroupExecution(group) if group.item_id == "body" => {
+                Some(execution::uuid(&group.uid).unwrap())
+            }
+            _ => None,
+        })
+        .unwrap()
+}
+
+async fn add(
+    store: &Store,
+    ordering: &GroupOrdering,
+    key: &SubjectKey,
+) -> Result<(), ExecutorError> {
+    let (caller, at, offer) = (nurse(), at(), offer());
+    let group = body(store, key).await;
+    executor::add_discretionary(
+        store.pool(),
+        Addition {
+            group,
+            ordering,
+            offer: &offer,
+            applicability: None,
+            requester: Requester {
+                roles: &[],
+                performs_group: Performs::Group,
+            },
+            act: Act {
+                caller: &caller,
+                at: &at,
+                reason: None,
+            },
+        },
+        recording(key),
+    )
+    .await
+    .map(|_| ())
+}
+
+#[tokio::test]
+async fn a_discretionary_addition_is_stored_with_its_actor() {
+    if !admitted("a_discretionary_addition_is_stored_with_its_actor") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    records::definition(&store).await;
+    let key = SubjectKey::generate();
+    let plan = work_plan(&group("body", "parallel", &[task("a")]));
+    create(&store, &plan, &key).await.unwrap();
+    activate(&store, &plan, &key).await.unwrap();
+
+    add(&store, &GroupOrdering::Parallel, &key).await.unwrap();
+    assert_eq!(
+        vec![
+            ("a".to_owned(), None, false),
+            ("body".to_owned(), None, false),
+            ("extra".to_owned(), None, true)
+        ],
+        items(&store, &key).await,
+        "a parallel group reaches the added item at once, marked discretionary"
+    );
+    let rows = history::rows(store.pool(), EXECUTION).await.unwrap();
+    let added = rows
+        .iter()
+        .find(|row| row.event_kind == "STRUCTURE_EVENT")
+        .expect("the addition is recorded");
+    let Some(ExecutionEvent::StructureEvent(event)) =
+        history::decode(&added.event_kind, &added.body).unwrap()
+    else {
+        panic!("a STRUCTURE_EVENT");
+    };
+    assert_eq!(StructureEventKind::DiscretionaryAdded, event.kind);
+    assert_eq!(Some("extra"), event.item_id.as_deref());
+    assert_eq!(
+        Some(nurse().actor),
+        event.actor.map(|actor| *actor),
+        "the event names the performer who added the item"
+    );
+    assert_eq!(
+        "ITEM_EXECUTION_CREATED_EVENT",
+        rows.last().unwrap().event_kind,
+        "the added item's creation follows the addition"
+    );
+    let body = body(&store, &key).await;
+    let mut conn = store.pool().acquire().await.unwrap();
+    let group = execution::item(&mut conn, body, Some(&key)).await.unwrap();
+    let ItemExecution::GroupExecution(group) = group.record else {
+        panic!("the body is a group execution");
+    };
+    assert_eq!(Some(vec!["extra".to_owned()]), group.added_items);
+
+    assert!(
+        matches!(
+            add(&store, &GroupOrdering::Parallel, &key).await,
+            Err(ExecutorError::Addition(AdditionRefusal::LimitReached(1)))
+        ),
+        "an offer with no max_additions is added once"
+    );
+}
+
+#[tokio::test]
+async fn a_sequential_group_reaches_an_added_item_after_its_open_members() {
+    if !admitted("a_sequential_group_reaches_an_added_item_after_its_open_members") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    records::definition(&store).await;
+    let key = SubjectKey::generate();
+    let plan = sequential();
+    create(&store, &plan, &key).await.unwrap();
+    activate(&store, &plan, &key).await.unwrap();
+    add(&store, &GroupOrdering::Sequential, &key).await.unwrap();
+    assert_eq!(
+        vec![
+            ("a".to_owned(), None, false),
+            ("body".to_owned(), None, false)
+        ],
+        items(&store, &key).await,
+        "the added item waits behind the open member (rule E2)"
+    );
+    assert_eq!(
+        Some("STRUCTURE_EVENT"),
+        kinds(&store).await.last().map(String::as_str)
+    );
+}

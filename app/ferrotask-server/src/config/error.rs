@@ -103,4 +103,21 @@ pub enum Error {
         #[source]
         source: ferrotask_store::seal::SealError,
     },
+    /// The `[credentials.onward]` table that `ferrohealth-smart` refuses.
+    #[error("credentials.onward is refused")]
+    Onward {
+        /// Why, naming the key and never a secret.
+        #[source]
+        source: Box<ferrohealth_smart::config::ConfigError>,
+    },
+    /// A CDR client's TLS that does not build from its roots, certificate
+    /// and key.
+    #[error("{key} is refused: the TLS client does not build")]
+    Tls {
+        /// The key.
+        key: String,
+        /// Why.
+        #[source]
+        source: rustls::Error,
+    },
 }

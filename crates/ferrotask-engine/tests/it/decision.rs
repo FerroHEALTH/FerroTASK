@@ -1,17 +1,11 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-use std::collections::{BTreeMap, BTreeSet};
-
 use ferrotask_engine::decision::digest::{DigestKey, KeyRing};
 use ferrotask_engine::decision::{
     Actor, ArtefactRef, Automation, AutomationClass, Cause, DecisionRecord, EntryRef, Outcome,
-    Output, OutputValue, Reason, RuleOutcome, SelectionMismatch, Snapshots, TerminologyNote,
+    Output, OutputValue, Reason, RuleOutcome, Snapshots,
 };
-use ferrotask_engine::terminology::compile::{TermBindings, compile};
-use ferrotask_engine::terminology::evaluate::{Missing, Tested, Unknown, select};
-use ferrotask_engine::terminology::mapping::{SystemEntry, SystemMapping};
-use ferrotask_testkit::terminology::FixtureTerminology;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
@@ -60,7 +54,6 @@ fn the_record_carries_every_field_of_section_8_4() {
         &ring(),
         Snapshots::Off,
     );
-    record.terminology_versions.insert("ferrotask-1".to_owned());
     record.rules.push(RuleOutcome {
         rule: "gt0010".to_owned(),
         outcome: Outcome::Unknown,
@@ -92,7 +85,6 @@ fn the_record_carries_every_field_of_section_8_4() {
         "digest",
         "algorithm",
         "key_id",
-        "terminology_versions",
         "rules",
         "outcome",
         "reason",
@@ -100,7 +92,6 @@ fn the_record_carries_every_field_of_section_8_4() {
         "because_of",
         "automation",
         "actor",
-        "notes",
     ] {
         assert!(
             json.contains(&format!("\"{field}\"")),
@@ -154,90 +145,4 @@ fn debug_names_no_subject_identifier_and_no_snapshot() {
             "{hidden} is not rendered: {rendered}"
         );
     }
-}
-
-#[tokio::test]
-async fn the_terminology_notes_carry_ids_and_no_value() {
-    let npu = "urn:oid:1.2.208.176.2.1";
-    let mapping = SystemMapping::deployed(
-        Some("test-npu"),
-        BTreeMap::from([("NPU".to_owned(), SystemEntry::new(npu))]),
-    )
-    .unwrap();
-    let bindings = TermBindings::new().with(
-        "NPU",
-        "gt0052",
-        vec!["NPU::NPU01796".to_owned()],
-        "/ontology/term_bindings/NPU/bindings/gt0052/codes",
-    );
-    let port = FixtureTerminology::new();
-    let reached = BTreeSet::from(["gt0052".to_owned()]);
-    let compiled = compile(&bindings, &reached, &mapping, false, &port)
-        .await
-        .unwrap();
-    let values = [
-        Tested::Coded {
-            terminology_id: "LOINC",
-            code: "2160-0",
-        },
-        Tested::Coded {
-            terminology_id: "READ2",
-            code: "44J3.",
-        },
-        Tested::Uncoded,
-        Tested::Absent,
-    ];
-    let entries = [entry("d1"), entry("d2"), entry("d3"), entry("d4")];
-    let selected = select(&compiled, "gt0052", false, &values, &port)
-        .await
-        .unwrap();
-    let mut record = record();
-    record.select("gt0021", &entries, &selected).unwrap();
-    assert!(
-        record.notes.contains(&TerminologyNote::UnknownEntry {
-            binding: "gt0021".to_owned(),
-            entry: entry("d1"),
-            unknown: Unknown::NoBinding {
-                terminology_id: "LOINC".to_owned()
-            },
-        }),
-        "the LOINC entry that made the variable unknown"
-    );
-    assert!(
-        record.notes.contains(&TerminologyNote::UnknownEntry {
-            binding: "gt0021".to_owned(),
-            entry: entry("d2"),
-            unknown: Unknown::UnmappedTerminology {
-                terminology_id: "READ2".to_owned()
-            },
-        }),
-        "the value under an unmapped id"
-    );
-    assert_eq!(
-        1,
-        record.excluded("gt0021", Missing::Uncoded),
-        "1 uncoded entry excluded"
-    );
-    assert_eq!(
-        1,
-        record.excluded("gt0021", Missing::Absent),
-        "1 absent entry excluded"
-    );
-    let json = serde_json::to_string(&record.notes).unwrap();
-    for value in ["2160-0", "44J3."] {
-        assert!(!json.contains(value), "no value: {json}");
-    }
-    let mut short = self::record();
-    let mismatch = short
-        .select("gt0021", &entries[..2], &selected)
-        .unwrap_err();
-    assert_eq!(
-        SelectionMismatch {
-            index: 2,
-            entries: 2
-        },
-        mismatch,
-        "an entry outside the read is a caller defect"
-    );
-    assert!(short.notes.is_empty(), "and records no note");
 }

@@ -104,7 +104,7 @@ flowchart LR
     SCHED <--> STORE
     PORT -->|"AQL, composition reads,<br/>contributions"| CDR
     CDR -->|"change feed or AQL poll"| SCHED
-    CORE -->|"is_a, $subsumes"| TERM
+    CORE -->|"$validate-code, $subsumes"| TERM
     API -->|"token checks, token exchange"| IDP
     HOOKS -->|"token exchange with FerroTASK's user assertion"| IDP
     API --> AUDIT
@@ -684,6 +684,16 @@ the records it creates or changes, with their history events in order.
   `cancel_execution`, `abandon_execution` and `replace_execution` end it
   too (section 7.3, "Ending an execution").
 
+`ferrotask_store::executor` runs each phase as one transaction over the
+stored records: it reads the halts in force (section 25.10), so a halted
+definition is neither created nor activated, hands the records to the pure
+function, and stores what it returns with its events. Creation stores
+each supplied parameter as a `CONTEXT_VALUE`, sealed under the subject's
+key for an individual. A discretionary item a performer adds is recorded
+by its `STRUCTURE_EVENT` `discretionary_added` naming that performer, and
+its execution is created when the group reaches it: at once in a
+parallel group, after the members before it in a sequential one.
+
 A running execution keeps its definition version to its end. Moving the
 subject to a newer version is `replace_execution`: the old execution ends
 `abandoned` with `replaced_by`, and the new one starts from its beginning
@@ -1040,6 +1050,9 @@ the draft's plan status table (section 7.3). `ferrotask_engine::dispatch` (#61)
 resolves a dispatch task with its task definition, makes each dispatch
 through the deployment's channel, applies its callbacks and ends a task
 that waits for one, each step returning the `DISPATCH_EVENT`s it records.
+`dispatch::decision` makes a `DECISION_CALL` through the CDS
+`DECISION_SERVICE` port, which the server's evaluation service implements,
+and maps the result's status onto the decision task by the draft's table.
 
 **Callbacks.** Each dispatch carries a correlation id that FerroTASK
 generates and no other dispatch shares, a retry's included. A
@@ -1173,6 +1186,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `deployment` | which approved artefacts serve which hooks, guideline sets, triggers, timeouts and runtime windows | versioned rows |
 | `work_plan_execution` | each `WORK_PLAN_EXECUTION` (section 7.2): its uid, the definition version's artefact hash, subject kind, status, `replaces` and `replaced_by`, and the record as canonical JSON, sealed under the subject key with the seal's algorithm for an individual (8.5, 26), in the clear for a group; never any content of the definition (rule E1) | optimistic concurrency by row version; keeps its definition, subject and key for life |
 | `task_plan_execution` | each `TASK_PLAN_EXECUTION`: its uid, execution, plan id, execution number, `started_by`, status, the record as canonical JSON | created when its plan starts; optimistic concurrency by row version |
+| `context_value` | each `CONTEXT_VALUE`: execution, variable, the item execution it belongs to, value state, and the record as canonical JSON, sealed under the subject key for an individual's execution | one row per variable and scope, replaced in place; never in the history (the draft's rule 4) |
 | `item_execution` | each `GROUP_EXECUTION` and `TASK_EXECUTION`: its uid, execution, task plan execution, item id, execution number, parent and `retry_of` in the same plan execution, state, and the record as canonical JSON, sealed under the subject key when it names a patient (a focus, an EHR, entries) | created only when execution reaches its item (rule E2); changed only through the transition table, the aggregate state and the allocation operations; a terminal one never changes state but by `mark_in_error` (rule E5) |
 | `scope` | each execution scope of section 7.5: scope id, execution, kind (task execution, branch, group, task plan, work plan), path, execution number, the enclosing scope, the decided branch of a group with XOR logic, live or left with the history sequence of the transaction that left it, row version | a scope is opened live and left once, never reopened; a re-run opens new scopes |
 | `proposal` | each `PROPOSAL` of section 7.3: its uid, execution, target, the move it stands for (kind, verb, branch), state, the record as canonical JSON, row version | inserted `pending`, at most one per move of a target; decided or withdrawn once under its row version, never reopened |
@@ -1196,7 +1210,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `journal_head` | one row: the sequence number and hash of the newest journal entry the store has committed with its hash algorithm (8.5, 26), and the store's cluster identity at that commit | updated in the same transaction as each control-plane change |
 | `journal_outbox` | one row per control-plane journal entry (8.5): the gap-free sequence number, the previous entry's hash, the cluster identity, the entry signed by the acting role with the signing key's fingerprint, the signature's algorithm id and the hash algorithm (section 26), when the publisher appended it to the sink, and the superseded mark: the id of the fork record of the `journal resolve-fork` that superseded it, empty for a live row. A live row is unique by sequence and a superseded row by (sequence, fork record id), so a superseded row and the sink's entry replayed at the same sequence (8.5) are two rows, a second fork can supersede a row at a sequence that already holds a superseded row, and at most one row per sequence is live | insert by the role making the change, in the change's own transaction; the published mark set only by a publisher: the server's, or the one a CLI runs before it exits (8.5); the superseded mark set only by the signer's `journal resolve-fork` (8.5) |
 | `journal_refused` | each sink entry of a safe mode's replay window that the replay refused (25.1): the safe mode it belongs to, the sequence, the entry hash and the reason (a signature under another role's key or of another algorithm, a broken chain, an entry type its role may not write, a frame that does not read); the restore report lists them, and the window is replayed once every sequence in it holds a live outbox row or a refusal | insert only, by the application role's replay |
-| `commit_point` | the intent and outcome of each engine commit (section 9.4), its state (`intent`, `committed`, `commit pending`, `held`, `discarded`) and, for a refusal, the CDR status, the typed refusal class and the request id, never the CDR's error body | sections 9.4 and 25.10 |
+| `commit_point` | the intent and outcome of each engine commit (section 9.4), one row per commit key: the EHR and the composition sealed under the EHR's key, the committed version sealed the same way, its state (`intent`, `committed`, `commit pending`, `held`, `discarded`), the attempts made and, for the last failed one, the CDR status, the typed refusal class and the request id, never the CDR's error body | sections 9.4, 25.8 and 25.10 |
 | `worklist_item` | the worklist index of section 7.7: the item key (work plan execution, task definition id), task path or decision record, role, state | rebuilt from runtime state, with each priority re-attached from `worklist_priority` |
 | `worklist_priority` | each `worklist_priority` value of section 10.1: the item key, the value (none for a reset or a contest), whether the row pins the item (section 10.2), the artefact hash, the decision record id, `computed_at` | append only, by the application role: a value only under an A2b grant, and a reset, a contest, a reviewer's outcome or a pin clear with or without one; the current value is the latest row per item key |
 | `subscription` | the AQL poll watermarks and the expressions each change re-evaluates, each with the scope it is armed in and its disarmed mark | moved by the scheduler; disarmed with its scope (8.3) |
@@ -2030,8 +2044,8 @@ templates (#525). The window and the currency are never compiled into the
 query, since AQL compares neither by the draft's temporal rules; the engine
 applies the window, the currency, the selection, the uncertain-row rule,
 the order, the reduction and the cardinality to the rows the CDR returns.
-A subsumption test is never compiled into AQL either: the engine tests each
-entry after the read (5.4).
+A terminology function in a selection is never compiled into AQL either:
+the engine evaluates the selection on each row after the read (5.4).
 
 A Task Planning `QUERY_CALL` runs only the stored query its `query_name`
 and `query_version` name. The AQL a data requirement compiles to is
@@ -2134,37 +2148,50 @@ document and to the operator. FerroTASK's own design.
 
 ### 9.4 Commit points
 
-**Pending rewrite against the drafts.** The commit sources listed here name PROC 1.7.0 tasks and GDL2 outputs; the draft's tasks that commit to an EHR and CDS module outputs replace them with #71.
-
 Results go to the CDR at named points:
 
-- a task's capture data set at its `DATASET_COMMIT_GROUP` completion step
-  (TP §6.6.3);
-- a performed task's entries;
-- a GDL2 output the automation policy lets through;
-- a plan's termination record where the artefact asks for one.
+- the entries of a task that commits to an EHR (PROC 2.0.0 draft,
+  `TASK.commits_to_ehr ()`), made by its performer;
+- the output of a system task;
+- a decision module's output the automation policy lets through;
+- a work plan execution's termination record where the artefact asks for
+  one.
 
 Only the engine's own
-commits are stored as commit points (below).
+commits are stored as commit points (below). The mechanism is
+`ferrotask_cdr::commit`: the key, the composition and one attempt.
 
 - **What is committed:** standard RM 1.1.0 compositions built from the
   customer's templates; no TP class is committed. A composition is built
   through the template's Web Template with `openehr-sdt` and checked as an
   RM instance before it is sent, so a malformed composition is refused in
-  FerroTASK with its path, before the CDR sees it. Each entry carries
-  `ENTRY.workflow_id` (an `OBJECT_REF` to the FerroTASK task, namespace
-  `ferrotask`) for TP work, which TP §12.2 names for exactly this, and
-  `CARE_ENTRY.guideline_id` (an `OBJECT_REF` to the artefact by id and hash)
-  for GDL2 outputs. `TASK_TRANSITION_EVENT.entries` records the
-  committed entries forward (PROC 2.0.0 draft, "History model").
+  FerroTASK with its path, before the CDR sees it; no refusal names a
+  value. Every entry carries the commit key in `ENTRY.workflow_id`, which
+  the PROC 2.0.0 draft ("Relationship to the openEHR RM") names for the
+  task execution that produced it: an `OBJECT_REF` with namespace
+  `ferrotask`, type `TASK_EXECUTION` and a `GENERIC_ID` of scheme
+  `ferrotask-commit-key`. A decision module's output names the module in
+  `CARE_ENTRY.guideline_id`, an `OBJECT_REF` with namespace `ferrotask`,
+  type `DECISION_MODULE` and a `GENERIC_ID` of scheme `ferrotask-artefact`
+  whose value is `<module id>::<sha256>`. A composition with no `ENTRY`, or
+  with a `GENERIC_ENTRY`, which has no `workflow_id`, is refused.
+  `TASK_TRANSITION_EVENT.entries` records the committed entries forward
+  (PROC 2.0.0 draft, "History model").
+- **Templates and the key (Q13, settled).** FerroTASK owns
+  `ENTRY.workflow_id` on every entry it commits. A template that constrains
+  `workflow_id` on any entry, or removes it with `existence matches {0}`,
+  cannot carry the key, so it is refused as a commit template with the
+  entry's path (`CommitTemplate::new`), and the RM instance check refuses a
+  composition whose key the template would not admit. FerroTASK never
+  commits a composition without its key. FerroTASK's own design.
 - **The artefact reference on an `ADMIN_ENTRY`.** In RM 1.1.0
   `guideline_id` is an attribute of `CARE_ENTRY` only; `ADMIN_ENTRY`
   inherits `ENTRY.workflow_id`, which carries the commit key below, and has
-  no guideline attribute. **Decision:** for a GDL2 output committed as an
-  `ADMIN_ENTRY`, the artefact reference goes in `LOCATABLE.feeder_audit`:
-  `originating_system_audit.system_id` is `ferrotask` and
-  `originating_system_item_ids` holds one `DV_IDENTIFIER` with issuer
-  `ferrotask`, type `gdl2-artefact` and id `<artefact id>::<sha256>`.
+  no guideline attribute. **Decision:** for a decision module's output
+  committed as an `ADMIN_ENTRY`, the module reference goes in
+  `LOCATABLE.feeder_audit`: `originating_system_audit.system_id` is
+  `ferrotask` and `originating_system_item_ids` holds one `DV_IDENTIFIER`
+  with issuer `ferrotask`, type `cds-module` and id `<module id>::<sha256>`.
   `FEEDER_AUDIT` is the RM's record of where data in an entry came from
   ("the origin of data that have been transformed into openEHR form", RM
   1.1.0 Common IM, `FEEDER_AUDIT`), and a rule output's origin is FerroTASK
@@ -2173,12 +2200,20 @@ commits are stored as commit points (below).
   and `ENTRY.other_participations` because a participation names a party,
   never an artefact. FerroTASK's own design.
 - **Idempotence:** ITS-REST 1.1.0 defines no idempotency key. Every commit
-  puts a deterministic key (instance, task path, commit point name,
-  iteration) in the `workflow_id` it commits. For an engine commit, FerroTASK writes the commit
+  puts a deterministic key (work plan execution, task path, commit point
+  name, iteration), rendered `<execution>::<path>::<point>::<iteration>`,
+  in the `workflow_id` it commits. For an engine commit, FerroTASK writes the commit
   point's intent with that key and then, before every write, the first
   included, asks the CDR by AQL whether a composition with that key exists.
+  The question is one stored query, registered like a data requirement's
+  (9.2) and named by the hex SHA-256 of its text: `SELECT DISTINCT
+  c/uid/value FROM EHR h[ehr_id/value=$ehr_id] CONTAINS COMPOSITION c
+  CONTAINS ENTRY n WHERE n/workflow_id/namespace = 'ferrotask' AND
+  n/workflow_id/id/value = $commit_key`.
   A found composition is adopted: its version is recorded as the outcome
-  and nothing is written. This holds always, so a commit that a restore
+  and nothing is written. After a write the key is read back once, so the
+  outcome is always the version the CDR holds; a key that reads back on
+  two compositions is a typed failure. This holds always, so a commit that a restore
   dropped from the store (section 25.1) is never written twice. A
   performer's commit asks the same question before it writes. No key
   produces two compositions. FerroTASK's own design. The `workflow_id` is part of
@@ -2202,8 +2237,9 @@ commits are stored as commit points (below).
   the request id in the CDR's own logs. FerroTASK never reshapes the
   composition to get it accepted.
 - **Never an update of someone else's entry:** FerroTASK only creates
-  compositions. It never updates or deletes a composition another party
-  committed (the never-list, section 10.4).
+  compositions. The CDR port's commit carries new compositions only, so
+  no call FerroTASK can make updates or deletes a composition another
+  party committed (the never-list, section 10.4).
 
 ### 9.5 Identity on every call
 
@@ -3427,7 +3463,7 @@ the testkit are not published. FerroTASK's own design, the family's practice.
 | Path | Role | Layer |
 |---|---|---|
 | `crates/ferrotask-tp` | the PROC 2.0.0 draft's definitions read onto `openehr-proc`'s generated model and held to the draft's definition rules, the loaded set keyed by content hash, and the materialised runtime model (section 4.1) | hand-written over a generated model |
-| `crates/ferrotask-engine` | the core with no I/O: the terminology classification of section 5.4, the TP materialiser and executor, the EL type and value environments FerroTASK gives `openehr-lang` and the free-variable walk over its `ast::Expr`, the transition table, the automation policy, decision records as values, and the port traits (CDR, terminology, clock) | hand-written |
+| `crates/ferrotask-engine` | the core with no I/O: the TP materialiser and executor, the EL type and value environments FerroTASK gives `openehr-lang` and the free-variable walk over its `ast::Expr`, the transition table, the automation policy, decision records as values, and the port traits (CDR, terminology, clock); its GDL2 `is_a` terminology module and port leave with #596 | hand-written |
 | `crates/ferrotask-store` | the PostgreSQL store (18 or 19): migrations, artefacts, approvals, grants, instances, transitions, durable timers, history with its hash chain, commit points | hand-written |
 | `crates/ferrotask-cdr` | the CDR port's ITS-REST adapter over `openehr-its` `rest-client`, the AQL compilation of bindings into `openehr-query` trees, composition building through `openehr-sdt`, the change-feed reader and the AQL poller, commit points with reconciliation | hand-written |
 | `crates/ferrotask-cds-hooks` | CDS Hooks 2.0.1 discovery, request, response, card and feedback types and the service surface | hand-written |
@@ -3467,9 +3503,6 @@ takes are listed in section 24.
     (`WhenReadsUnassigned`), and a `then` or `default_actions` statement
     that assigns an input variable (`ThenAssignsInput`) (6.2.1);
   - a `fired()` operand that names no rule of the guideline (6.7);
-  - an `is_a` over a binding of no kind section 5.4 answers, over a
-    terminology id the mapping does not name, and over a value set URI
-    the server does not know;
   - a `FOR_ALL` over two bindings, and a group with `execution_rules`;
   - a next state Figure 13 cannot reach, on a callback, a `TASK_WAIT`
     timeout or a `REMINDER`, and a timeout handler that names completed;
@@ -3488,54 +3521,27 @@ takes are listed in section 24.
   `fired` of the rule itself or of a later rule gives false and `!fired`
   of it true, and the five files of 6.7 that write them load; two
   `use_template` statements of one template give two renderings in
-  execution order; `is_a`
-  over a code asks `$subsumes`, over a ref-set, a value set or an
-  expression asks `$validate-code`, and a server that lacks the operation
-  or the value set gives a typed failure, never false. A code URI under a
-  configured prefix asks `$subsumes` with the code the prefix leaves. A
-  gt-code bound to several codes is true when any one answers true, and a
-  value is asked only against the bindings in its own system. A LOINC
-  value against an NPU-only gt-code gives unknown, `!is_a` of it unknown
-  too, with no terminology call and no failure, and asks `$translate` only
-  when the deployment configures it. In `CKID_U25_EGFR.v0.1.0`, with NPU's
-  URI configured, the analyte binding's AQL carries no `is_a`; an entry
-  coded with the creatinine NPU code is kept, an NPU entry for another
-  analyte is dropped, a LOINC-coded analyte entry makes the creatinine
-  variable unknown, `== null` of it included, so the rule reading it does
-  not fire and the decision record names the entry and LOINC, and a failed
-  `$subsumes` call fails the evaluation with a typed error. An analyte
-  entry whose `at0024` is a plain `DV_TEXT` "Creatinine" with no
-  `defining_code`, and one with no `at0024`, are each dropped with no
-  terminology call, leave the variable known, are named in the decision
-  record as uncoded or absent and are counted in the uncoded `is_a`
-  metric, and a `!is_a` predicate drops them the same way. A rule whose
-  `when` is `$gt0010|Current medication| !is_a local::gt0020|Anticoagulant|`
-  does not fire on a free-text "warfarin" medication entry with no
-  `defining_code`, nor on an absent one: the assertion is unknown, with no
-  terminology call, recorded and counted, and an `is_a` pre-condition on
-  the same entry leaves the guideline not applying. A `max` over that binding picks among the kept entries only.
-  With an unknown member, `count`, `sum`, `max` and `min` give unknown,
-  and so do `count` and `sum` over a binding whose only entry is the
-  LOINC-coded analyte. Over a binding that selected no entry, `count` and
+  execution order. With an unknown member, `count`, `sum`, `max` and
+  `min` give unknown. Over a binding that selected no entry, `count` and
   `sum` give 0, so a `when` of `count($gt0010) == 0` fires, and `max`
   and `min` give absent, so a comparison on them is unknown. An empty
   `sum` over a `DV_QUANTITY` binding compares in the binding's declared
-  unit, and as unknown when the binding declares none. With the
-  free-text "Creatinine" entry the only candidate, `count` gives 0 and
-  the decision record and the explanation endpoint say "1 uncoded entry
-  excluded". `1 g` against `500 mg` compares by UCUM conversion, and
-  `mg/dL` against `umol/L`, which are not commensurable, compares as
-  unknown with no error. Arithmetic on unknown gives unknown, `FOR_ALL` takes it under Kleene
+  unit, and as unknown when the binding declares none. `1 g` against
+  `500 mg` compares by UCUM conversion, and `mg/dL` against `umol/L`,
+  which are not commensurable, compares as unknown with no error.
+  Arithmetic on unknown gives unknown, `FOR_ALL` takes it under Kleene
   logic, and a `then` that assigns from it leaves an unknown output that
-  is never committed. A CDR value under a
-  terminology id the mapping does not name gives unknown with no call, is
-  counted in the metric per id and is named in the decision record.
-  `SNOMED-CT`, `SNOMED CT` and `SNOMED_CT` all resolve to
-  `http://snomed.info/sct`, `ICD10` and `ICD-10` to
-  `http://hl7.org/fhir/sid/icd-10`, and the GDL2 QRISK2 example's
-  `SNOMED-CT` and `ICD-10` bindings resolve under the shipped defaults.
+  is never committed.
+- **The CDS terminology functions** (5.4, master07): each has a test case
+  answered by `TERMINOLOGY_FIXTURE`s (master11). A value under a
+  terminology id no code system reference names gives unknown with no
+  call and a `terminology_unmatched` message; two codes in different
+  systems give unknown with no call; an uncoded or absent value gives
+  absent with no call; and a failing server ends the evaluation with
+  status `failed`, never `False`.
 - **The corpus pass lists** of section 14: GDL2 guidelines, the GDL2
-  interpreter's language cases, the EL examples, and FerroTASK's own TP cases.
+  interpreter's language cases, the EL examples, and FerroTASK's own TP and
+  CDS cases.
 - **The automation policy** has engine-level negative tests per
   never-list item, at load, at run time and at commit. Among them are an
   unattended discharge through an `ADMIN_ENTRY`, an unclassified output,
@@ -4253,7 +4259,7 @@ flowchart LR
 | Decision Language | not implemented; decision logic in CDS 3.0.0 decision modules called through `DECISION_CALL` | DL PAUSED, execution model TBD; the draft leaves it out (5.3) | an own language under DL's name |
 | Decision modules | the CDS 3.0.0 draft's module model, logic, outputs and result | owner decision of 2026-12-10 (6) | GDL2 2.0.1 |
 | Maths | binary64 with a pure-Rust `libm` | identical results on every target (6.6) | the platform maths library |
-| Terminology | `$subsumes` on the terminology server | the family terminology rule (5.4) | an embedded code system |
+| Terminology | the CDS terminology functions on the terminology server, at the versions the module pins | the family terminology rule and master07 (5.4) | an embedded code system |
 | Definition and execution storage | FerroTASK's store | the draft: definitions are artefacts, never EHR content, and executions live outside the EHR (7) | definitions or executions in the CDR |
 | Transition table | the draft's Transitions table as one closed table, each row admitting only the causes it names, the generated `TASK_TRANSITION` verbs as API verbs | the draft's "Task lifecycle" (7.3) | an own vocabulary |
 | Timeouts and callbacks | a timeout ends an open task by its outcome, a person's started one through a `HOLD`, a callback wait at once with a cancellation sent; a callback matched by correlation id alone and applied by the table, never chained | the draft's `TIMEOUT_SPEC`, `CALLBACK_NOTIFICATION` and "Interruption of underway work" (7.3, 7.5, 7.6) | a timeout that completes; a callback that chains two rows |
@@ -4299,7 +4305,7 @@ Each becomes a tracker issue, settled by the work of its milestone.
   draft serialises modules as canonical JSON (section 4.3).
 - **Q5. `$subsumes` in `ferrobridge-term`.** Settled: the crate carries
   `$subsumes` and `$validate-code`, and a server that lacks the code system
-  or value set gives a typed evaluation failure (section 5.4).
+  or value set ends the evaluation with status `failed` (section 5.4).
 - **Q6. The change-feed contract.** The reference CDR's feed wire, its grant,
   and the cursor FerroTASK keeps; the polling interval and its cost on a large
   CDR.
@@ -4314,9 +4320,8 @@ Each becomes a tracker issue, settled by the work of its milestone.
   calling it unattended are decided (section 7.6).
 - **Q12. Plan iconography.** The terms of the draw.io palettes, before the
   console uses them.
-- **Q13. Commit key placement.** Whether every customer template admits the
-  `workflow_id` FerroTASK sets, and what happens when a template constrains it
-  away.
+- **Q13. Commit key placement.** Settled with #71 (section 9.4): a template
+  that constrains `ENTRY.workflow_id` is refused as a commit template.
 - **Q14. Repeating plans at scale.** The cost of creating each iteration
   as the draft's repeat rule reaches it, for long-running repeating plans (a diabetes plan repeating every three months for life).
 - **Q15. RM generations.** The reference CDR defaults to RM 1.2.0 and emits
@@ -4500,7 +4505,7 @@ that adds each dependency.
 | Crate | What FerroTASK takes |
 |---|---|
 | `fhir-types` | the FHIR R4 resources CDS Hooks 2.0.1 carries in hook context (`draftOrders` and the like) |
-| `ferrobridge-term` | the FHIR terminology client: `CodeSystem/$subsumes`, `ValueSet/$validate-code` and `ValueSet/$expand` for GDL2 `is_a`, and `ConceptMap/$translate` where a deployment configures it (section 5.4) |
+| `ferrobridge-term` | the FHIR terminology client: `ValueSet/$validate-code` and `CodeSystem/$subsumes` for the CDS terminology functions (section 5.4), through the adapter #596 puts behind the CDS `TerminologyServer` port |
 | `ferrobridge-fhirpath` | taken for its `ucum` module (`Canonical`), through which quantities in different units compare (section 6.6); its FHIRPath evaluator is not used, since FerroTASK asks for no CDS Hooks `prefetch` (section 11.2) |
 
 ### 24.5 The family crate features FerroTASK needs
@@ -4788,9 +4793,7 @@ on the CDR has a ceiling.
 Metrics and traces go out through `ferrohealth-telemetry` over
 OpenTelemetry: evaluation counts and latencies per artefact, timer lag,
 commit-point outcomes, CDR and terminology call latencies and errors,
-CDR values under a terminology id the mapping does not name, per id
-(section 5.4), entries an `is_a` found uncoded or absent, per artefact and
-binding (section 5.4), unknown values an evaluation left uncommitted, per
+unknown values an evaluation left uncommitted, per
 artefact (section 6.3), and queue depths. The CDS Hooks latency is measured against its budget of p99
 400 ms at the service (section 11.2). No metric label, span attribute or log line
 carries a clinical value, an EHR id or a token.
@@ -4932,7 +4935,7 @@ names every change.
 | `[credentials]` | bootstrap | the service identity's client key and mTLS certificate for the CDR (9.5), the privacy role's own CDR client credentials under `[credentials.privacy_cdr]` (8.5: `issuer` or `token_endpoint`, `client_id`, `assertion_key_file`, `assertion_key_id`, `cdr_trust_roots_file`), and the client credentials of the terminology server and of each external system, as `_file` secrets |
 | `[auth]` | bootstrap | the authorisation server issuer and audience the resource server trusts (11.5) its `post_quantum_only` switch (26), and the role claim that names the administrator: without them no operator can sign in to make the first change |
 | `[usage_report]` | bootstrap | the FerroPULSE switch of `ferrohealth-usage-report`, read at start and off in every test lane |
-| `terminology` | runtime | the terminology server URL and FHIR version, the versioned id-to-URI mapping (`systems`) with its code URI prefixes, and `translate` (5.4); its credentials are under `[credentials]` |
+| `terminology` | runtime | the terminology server URL and FHIR version (5.4); its credentials are under `[credentials]`. The GDL2-era `version`, `systems` and `translate` members the code still accepts leave with #596 |
 | `decision_record` | runtime | `value_snapshots` (8.4), a privacy choice of the controller |
 | `automation` | runtime | `unattended_clinical`, the A2b deployment switch (10.2), beside the grants and approvals already in the control plane |
 | `retention` | runtime | the periods per table group, artefact kind and data category, the floor with its Art 5(1)(e) assessment reference (8.1), the backup horizon the operator keeps (8.5, 25.1), which decides when a retired key may be destroyed (25.9), and through the default history period the sink's retention (8.5) |
@@ -4961,9 +4964,7 @@ snapshot once at entry and keeps it to its end. Where a stale snapshot
 could do harm, the acting transaction reads the row itself: an A2b
 application and an engine commit read the `automation` row in their own
 transaction, so switching A2b off stops the next A2b action on every
-replica. A change of the terminology mapping that changes a URI an
-artefact resolves makes that artefact's program a changed program, refused
-until it is compiled and approved again (5.4). A new terminology server or
+replica. A new terminology server or
 CDR URL applies to the next call, and a call in flight finishes against
 the old one. A time zone change applies to timers created after it, since
 each timer keeps the rule and zone it came from (25.3).
@@ -4992,8 +4993,11 @@ loads the artefact files in the order given into one set, so a file may
 depend on one before it: a PROC 2.0.0 `WORK_PLAN` or `TASK_DEFINITION`
 through `ferrotask-tp`, each refusal printed with its rule (D1 to D8) and
 JSON pointer, and a CDS 3.0.0 `DECISION_MODULE` through `ferrotask-cds`'s
-module set, against the OPT files as served templates and with no trusted
-signing key, each refusal printed with its load code. A definition's
+module set, against the OPT files as served templates and with the keys
+`--trust NAMESPACE=FILE` names as the keys the deployment trusts, each an
+ML-DSA public key in a JSON Web Key of key type `AKP` (RFC 9964), so a
+`published` module's signature is checked offline; each refusal is printed
+with its load code. A definition's
 decision calls resolve against the modules loaded before it. FerroTASK's
 own design.
 
@@ -5048,8 +5052,8 @@ is down while a replica cannot serve its settings):
   out;
 - no CDR URL, so the CDR readiness indicator reports it unset and nothing
   evaluates against a CDR;
-- the shipped id mapping of 5.4 and no terminology server, so an artefact
-  whose `is_a` needs a call is refused at load;
+- no terminology server, so an evaluation that asks a terminology question
+  ends with status `failed` (5.4);
 - no external system;
 - retention three years with a three-year floor, a 35-day backup horizon,
   and value snapshots off;

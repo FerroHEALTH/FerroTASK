@@ -55,12 +55,7 @@ pub enum Command {
     /// signer role (`store.signer_url`) under the anchor key
     /// (`keys.anchor_file`) and the signer journal key (`keys.journal_file`);
     /// run before the server serves, it enters safe mode.
-    RestoreAnchor {
-        /// Signs the lost-instance record of the current safe mode's epoch
-        /// instead, once the recovery has found the lost instances.
-        #[arg(long)]
-        lost_instances: bool,
-    },
+    RestoreAnchor(RestoreAnchorArgs),
     /// Checks the history chains against their signed anchors, the head
     /// checkpoints against their leaves and the heads the sink holds
     /// against the store, under the anchor certificates
@@ -118,10 +113,38 @@ pub struct CheckArgs {
     /// the `template_id` it states; given once per template.
     #[arg(long = "template", value_name = "FILE")]
     pub templates: Vec<PathBuf>,
+    /// A signing key to trust for the modules a namespace publishes, as
+    /// `NAMESPACE=FILE`, the file an ML-DSA public key in a JSON Web Key of
+    /// key type `AKP`; given once per key.
+    #[arg(long = "trust", value_name = "NAMESPACE=FILE")]
+    pub trust: Vec<Trust>,
     /// The artefact files, loaded in this order, so a file may depend on
     /// one before it.
     #[arg(required = true)]
     pub artefacts: Vec<PathBuf>,
+}
+
+/// A key `artefact check` trusts: the signer namespace and the key file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Trust {
+    /// The namespace the key signs for, as a signature's `signer` names it.
+    pub namespace: String,
+    /// The JSON Web Key file.
+    pub file: PathBuf,
+}
+
+impl std::str::FromStr for Trust {
+    type Err = &'static str;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value.split_once('=') {
+            Some((namespace, file)) if !namespace.is_empty() && !file.is_empty() => Ok(Self {
+                namespace: namespace.to_owned(),
+                file: PathBuf::from(file),
+            }),
+            _ => Err("expected NAMESPACE=FILE"),
+        }
+    }
 }
 
 /// The jobs of `ferrotask journal`.
@@ -217,4 +240,13 @@ pub enum ErasureCommand {
         #[arg(long)]
         by: String,
     },
+}
+
+/// The arguments of `ferrotask restore-anchor`.
+#[derive(Debug, Args)]
+pub struct RestoreAnchorArgs {
+    /// Signs the lost-instance record of the current safe mode's epoch
+    /// instead, once the recovery has found the lost instances.
+    #[arg(long)]
+    pub lost_instances: bool,
 }

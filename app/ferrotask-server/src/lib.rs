@@ -13,7 +13,8 @@
 //! the retention role's, [`journal`] is each process's journal lane,
 //! [`halt`] holds the halt switches of a recall and the lift of safe mode,
 //! [`artefact`] checks an artefact file with no CDR, [`cdr`] reads where
-//! the CDR is from the runtime settings, and [`deploy`] deploys an approved
+//! the CDR is from the runtime settings, [`commit`] makes the engine's commit
+//! points, and [`deploy`] deploys an approved
 //! artefact. `main.rs` only hands in the
 //! arguments and returns the exit code. No specification governs the run
 //! path: our own design, the family's shape.
@@ -22,8 +23,10 @@ pub mod artefact;
 pub mod cdr;
 pub mod change;
 pub mod cli;
+pub mod commit;
 pub mod config;
 pub mod deploy;
+pub mod evaluation;
 pub mod halt;
 pub mod indicator;
 pub mod journal;
@@ -48,6 +51,7 @@ use ferrohealth_server::telemetry::{Installed, TelemetryBuildError};
 use ferrohealth_server::tls::{HealthcheckTls, TlsKeys};
 use ferrohealth_telemetry::section::TelemetrySection;
 use ferrohealth_telemetry::telemetry::Service;
+use ferrotask_cds::trust::{Keyring, TrustedKey};
 
 use crate::artefact::{Report, Templates};
 use crate::cli::{
@@ -100,7 +104,7 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
         Command::Common(common) => common.refused(error),
         Command::Migrate
         | Command::Anchor { .. }
-        | Command::RestoreAnchor { .. }
+        | Command::RestoreAnchor(_)
         | Command::Verify
         | Command::Erasure { .. }
         | Command::Journal { .. }
@@ -118,7 +122,7 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
         Command::Anchor {
             command: AnchorCommand::Sign,
         } => anchor_sign(settings).await,
-        Command::RestoreAnchor { lost_instances } => restore_anchor(settings, lost_instances).await,
+        Command::RestoreAnchor(args) => Box::pin(restore_anchor(settings, &args)).await,
         Command::Verify => verify(settings).await,
         Command::Erasure {
             command: ErasureCommand::Run { ehr, pending },
@@ -204,7 +208,15 @@ async fn artefact_check(loaded: &Loaded<Config>, args: CheckArgs) -> Result<Exit
     let templates = Templates::new(files).map_err(|error| {
         Failure::from(error).with_context("the OPT files do not serve the check")
     })?;
-    let groups = match &args.settings {
+    let mut keyring = Keyring::new();
+    for trust in &args.trust {
+        let key = TrustedKey::from_jwk(&read(&trust.file)?).map_err(|error| {
+            Failure::from(error).with_context(format!("{} is no trusted key", trust.file.display()))
+        })?;
+        keyring = keyring.with_key(trust.namespace.clone(), key);
+    }
+    // NOTE: docs/architecture.md section 25.11: the check runs under valid settings, the document's or the store's.
+    match &args.settings {
         Some(path) => {
             let claim = loaded.settings().auth.administrator_claim.as_deref();
             let context = settings::validate::Context {
@@ -212,7 +224,7 @@ async fn artefact_check(loaded: &Loaded<Config>, args: CheckArgs) -> Result<Exit
                 cdr_binds_system_caller: false,
             };
             match settings::document::read(&read(path)?, &context) {
-                Ok(snapshot) => snapshot.groups().clone(),
+                Ok(_snapshot) => {}
                 Err(error) => {
                     println!("ferrotask: {}: refused: {error}", path.display());
                     if let settings::document::DocumentError::Invalid(groups) = &error {
@@ -229,14 +241,22 @@ async fn artefact_check(loaded: &Loaded<Config>, args: CheckArgs) -> Result<Exit
                 }
             }
         }
-        None => stored_settings(loaded).await?,
-    };
+        None => {
+            stored_settings(loaded).await?;
+        }
+    }
     for template_id in templates.ids() {
         println!("ferrotask: template {template_id} reads");
     }
-    let report = artefact::check(&groups.terminology, &templates, &artefacts);
+    for trust in &args.trust {
+        println!(
+            "ferrotask: key file {} trusted for {}",
+            trust.file.display(),
+            trust.namespace
+        );
+    }
+    let report = artefact::check(&templates, &keyring, &artefacts);
     match &report {
-        Report::Mapping(error) => println!("ferrotask: refused: the terminology mapping: {error}"),
         Report::Artefacts(error) => println!("ferrotask: refused: the templates: {error}"),
         Report::Files(files) => {
             for (name, finding) in files {
@@ -529,13 +549,16 @@ async fn anchor_sign(settings: Settings) -> Result<ExitCode, Failure> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// Runs `restore-anchor` as the signer role, or with `lost_instances` its
+/// Runs `restore-anchor` as the signer role, or with `--lost-instances` its
 /// lost-instance record, and reports what it signed.
 #[expect(
     clippy::print_stdout,
     reason = "the job's report goes to standard output"
 )]
-async fn restore_anchor(settings: Settings, lost_instances: bool) -> Result<ExitCode, Failure> {
+async fn restore_anchor(
+    settings: Settings,
+    args: &cli::RestoreAnchorArgs,
+) -> Result<ExitCode, Failure> {
     use ferrotask_store::journal::SigningRole;
     let anchor_key = required(settings.keys.anchor, "keys.anchor_file")?;
     let (key, sink) = journal_parts(settings.keys.journal, settings.journal.sink)?;
@@ -545,7 +568,7 @@ async fn restore_anchor(settings: Settings, lost_instances: bool) -> Result<Exit
         .await
         .map_err(|error| Failure::from(error).with_context("the store does not answer"))?;
     let report = match store_policy(&store).await {
-        Ok(policy) if lost_instances => ferrotask_store::restore::lost_instances(
+        Ok(policy) if args.lost_instances => ferrotask_store::restore::lost_instances(
             store.pool(),
             &sink,
             anchor_key.as_ref(),

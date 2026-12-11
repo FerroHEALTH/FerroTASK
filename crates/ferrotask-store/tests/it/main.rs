@@ -16,6 +16,8 @@ mod allocation;
 #[cfg(test)]
 mod anchor;
 #[cfg(test)]
+mod commit;
+#[cfg(test)]
 mod constraints;
 #[cfg(test)]
 mod decision;
@@ -27,6 +29,8 @@ mod erasure;
 mod events;
 #[cfg(test)]
 mod execution;
+#[cfg(test)]
+mod executor;
 #[cfg(test)]
 mod feed;
 #[cfg(test)]

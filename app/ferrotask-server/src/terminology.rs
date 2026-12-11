@@ -1,29 +1,29 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The terminology port's adapter over FerroBRIDGE's `ferrobridge-term`
-//! client, the production answer to every `is_a` call
-//! (`docs/architecture.md` sections 5.4 and 24.4).
+//! The adapter of `ferrotask-cds`'s `TerminologyServer` port over
+//! FerroBRIDGE's `ferrobridge-term` client.
 //!
-//! Each method answers what the operation's `out` parameters state. A value
-//! set the server does not know is the one negative answer `$expand` gives;
-//! every refused or failed call is a [`TerminologyError`] carrying the
-//! upstream status and body, never a negative answer. A `$validate-code`
-//! `result` of `false` is "not a member" only when the server checked the
-//! code: an error issue that says the check could not run is a
-//! [`TerminologyError::Unchecked`]. A translation keeps only the equivalent
-//! matches in the target system.
+//! It answers every terminology function of a CDS 3.0.0 evaluation (draft
+//! master07, `docs/architecture.md` section 24.4).
+//!
+//! `in_value_set` is `ValueSet/$validate-code` with the value set's URL and
+//! version, `systemVersion` and the code; `subsumes`, `subsumed_by` and
+//! `equivalent` are `CodeSystem/$subsumes` with `version`, each read by its
+//! row of master07. A `$validate-code` `result` of `false` is "not a member"
+//! only when the server checked the code: an error issue that says the
+//! check could not run is a [`TerminologyError::Unchecked`]. Every refused
+//! or failed call is a [`TerminologyError`] carrying the upstream status and
+//! body, never a negative answer (master07, "Failure").
 
 use std::future::Future;
 
 use axum::http::StatusCode;
 use ferrobridge_term::client::Client;
 use ferrobridge_term::error::{Error, Outcome, UpstreamError};
-use ferrobridge_term::outcome::{
-    ExpandOutcome, SubsumesOutcome, ValidateOutcome, ValidationDetails,
-};
-use ferrobridge_term::request::{Expansion, Subsumption as SubsumptionRequest, Translation};
-use ferrotask_engine::terminology::{Subsumption, TerminologyPort};
+use ferrobridge_term::outcome::{SubsumesOutcome, ValidateOutcome, ValidationDetails};
+use ferrobridge_term::request::{Coded, Subsumption as SubsumptionRequest, Validation};
+use ferrotask_cds::evaluate::terminology::{Answer, Function, Question, TerminologyServer};
 
 /// A terminology call that did not reach an answer the operation states.
 ///
@@ -41,9 +41,10 @@ pub enum TerminologyError {
         /// The operation, as `Resource/$code`.
         operation: &'static str,
     },
-    /// No terminology server is configured, so no call is made.
-    #[error("no terminology server is configured")]
-    NoServer,
+    /// A CDS question lacked the value set or second code its function
+    /// takes, so no call is made.
+    #[error("the terminology question lacks the value set or code its function takes")]
+    Unasked,
     /// The server answered `result` `false` with an issue saying it could not
     /// check the code: an unknown code system or value set, a value set it
     /// cannot expand, or another error it names.
@@ -63,7 +64,7 @@ impl TerminologyError {
     pub fn status(&self) -> Option<StatusCode> {
         match self {
             Self::Call(source) => source.upstream_status(),
-            Self::Unread { .. } | Self::Unchecked { .. } | Self::NoServer => None,
+            Self::Unread { .. } | Self::Unchecked { .. } | Self::Unasked => None,
         }
     }
 
@@ -78,7 +79,7 @@ impl TerminologyError {
                 | Error::Unauthorized { upstream, .. }
                 | Error::Renewal { upstream, .. },
             ) => Some(upstream),
-            Self::Call(_) | Self::Unread { .. } | Self::Unchecked { .. } | Self::NoServer => None,
+            Self::Call(_) | Self::Unread { .. } | Self::Unchecked { .. } | Self::Unasked => None,
         }
     }
 
@@ -88,7 +89,7 @@ impl TerminologyError {
     pub fn unchecked_outcome(&self) -> Option<&Outcome> {
         match self {
             Self::Unchecked { outcome, .. } => outcome.as_deref(),
-            Self::Call(_) | Self::Unread { .. } | Self::NoServer => None,
+            Self::Call(_) | Self::Unread { .. } | Self::Unasked => None,
         }
     }
 }
@@ -164,76 +165,94 @@ impl ServerTerminology {
     }
 }
 
-impl TerminologyPort for ServerTerminology {
-    type Error = TerminologyError;
+/// A CDS evaluation's terminology question the server did not answer.
+///
+/// It displays the failure with the status the server answered, which the
+/// result's `terminology_failure` message records (CDS 3.0.0 draft
+/// master07, "Failure").
+#[derive(Debug, thiserror::Error)]
+#[error("{source}{}", .source.status().map(|status| format!(", status {}", status.as_u16())).unwrap_or_default())]
+pub struct AskError {
+    /// The failed call.
+    #[source]
+    pub source: TerminologyError,
+}
 
-    fn subsumes(
-        &self,
-        system: &str,
-        code_a: &str,
-        code_b: &str,
-    ) -> impl Future<Output = Result<Subsumption, Self::Error>> + Send {
-        let request = SubsumptionRequest::new(system, code_a, code_b);
-        async move {
-            Ok(match self.client.subsumes(&request).await? {
-                SubsumesOutcome::Equivalent => Subsumption::Equivalent,
-                SubsumesOutcome::Subsumes => Subsumption::Subsumes,
-                SubsumesOutcome::SubsumedBy => Subsumption::SubsumedBy,
-                SubsumesOutcome::NotSubsumed => Subsumption::NotSubsumed,
-            })
+impl From<TerminologyError> for AskError {
+    fn from(source: TerminologyError) -> Self {
+        Self { source }
+    }
+}
+
+impl From<Error> for AskError {
+    fn from(source: Error) -> Self {
+        Self {
+            source: TerminologyError::Call(source),
         }
     }
+}
 
-    fn validate_code(
-        &self,
-        value_set: &str,
-        system: &str,
-        code: &str,
-    ) -> impl Future<Output = Result<bool, Self::Error>> + Send {
-        let (value_set, system, code) = (value_set.to_owned(), system.to_owned(), code.to_owned());
-        async move {
-            membership(
-                self.client
-                    .validate_code(&value_set, &system, &code)
-                    .await?,
-            )
-        }
-    }
+/// Returns the version an answer was given at: the version the module pins.
+///
+/// R4's `$subsumes` reports no version, and `$validate-code` reports the
+/// code system's and never the value set's, while a server asked at a
+/// version it does not hold fails (master07, "Failure").
+fn answered_version(pinned: Option<&String>) -> String {
+    // NOTE: CDS 3.0.0 draft master10 TERMINOLOGY_ANSWER.version: the pinned version is the one that answered, and an unpinned module records none.
+    pinned.cloned().unwrap_or_default()
+}
 
-    fn value_set_known(
-        &self,
-        value_set: &str,
-    ) -> impl Future<Output = Result<bool, Self::Error>> + Send {
-        let expansion = Expansion::new(value_set).with_page(0, 0);
+impl TerminologyServer for ServerTerminology {
+    type Error = AskError;
+
+    fn ask(&self, question: &Question) -> impl Future<Output = Result<Answer, AskError>> + Send {
+        let question = question.clone();
         async move {
-            Ok(match self.client.expand(&expansion).await? {
-                ExpandOutcome::Expanded(_) => true,
-                ExpandOutcome::NotFound { .. } => false,
-                _ => {
-                    return Err(TerminologyError::Unread {
-                        operation: ferrobridge_term::EXPAND,
-                    });
+            let a = &question.code_a;
+            match (question.function, &question.value_set, &question.code_b) {
+                (Function::InValueSet, Some(set), _) => {
+                    let mut validation = Validation::new(
+                        set.url.clone(),
+                        Coded::Code {
+                            system: a.system.clone(),
+                            code: a.code.clone(),
+                            version: a.version.clone(),
+                            display: None,
+                        },
+                    );
+                    validation.value_set_version.clone_from(&set.version);
+                    let holds = membership(self.client.validate(&validation).await?)?;
+                    Ok(Answer {
+                        holds,
+                        version: answered_version(set.version.as_ref()),
+                    })
                 }
-            })
-        }
-    }
-
-    fn translate(
-        &self,
-        system: &str,
-        code: &str,
-        target_system: &str,
-    ) -> impl Future<Output = Result<Vec<String>, Self::Error>> + Send {
-        let translation = Translation::new(system, code).with_target_system(target_system);
-        let target = target_system.to_owned();
-        async move {
-            let outcome = self.client.translate(&translation).await?;
-            Ok(outcome
-                .accepted()
-                .filter_map(|found| found.concept.as_ref())
-                .filter(|concept| concept.system.as_deref() == Some(target.as_str()))
-                .filter_map(|concept| concept.code.clone())
-                .collect())
+                (function, _, Some(b)) if function != Function::InValueSet => {
+                    let mut request = SubsumptionRequest::new(&a.system, &a.code, &b.code);
+                    if let Some(version) = &a.version {
+                        request = request.with_version(version);
+                    }
+                    let outcome = self.client.subsumes(&request).await?;
+                    let holds = match function {
+                        Function::Subsumes => matches!(
+                            outcome,
+                            SubsumesOutcome::Equivalent | SubsumesOutcome::Subsumes
+                        ),
+                        Function::SubsumedBy => matches!(
+                            outcome,
+                            SubsumesOutcome::Equivalent | SubsumesOutcome::SubsumedBy
+                        ),
+                        Function::Equivalent | Function::InValueSet => {
+                            outcome == SubsumesOutcome::Equivalent
+                        }
+                    };
+                    Ok(Answer {
+                        holds,
+                        version: answered_version(a.version.as_ref()),
+                    })
+                }
+                _ => Err(AskError::from(TerminologyError::Unasked)),
+            }
         }
     }
 }

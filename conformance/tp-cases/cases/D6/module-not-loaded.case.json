@@ -1,0 +1,22 @@
+{
+  "rule": "D6",
+  "title": "A decision call naming a module that is not loaded (check 1, decided by D5)",
+  "modules": [],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": []
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D5",
+            "path": "/plans/0/body/members/0/call/module"
+          }
+        ]
+      }
+    }
+  ]
+}

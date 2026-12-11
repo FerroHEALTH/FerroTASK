@@ -72,3 +72,63 @@ async fn the_service_token_is_sent_and_renewed_once_after_a_401() {
         .count();
     assert_eq!(2, tokens, "one fetch, one renewal after the 401");
 }
+
+#[tokio::test]
+async fn an_engine_commit_goes_under_the_service_identity_with_its_decision_audit() {
+    use ferrotask_engine::cdr::{EhrId, EngineAudit};
+    use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
+    use wiremock::matchers::body_partial_json;
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .and(body_string_contains("grant_type=client_credentials"))
+        .respond_with(issued("service-token-1"))
+        .mount(&server)
+        .await;
+    let description = "FerroTASK engine commit: decision record dr-9, artefact sha256 00ff";
+    let audit = serde_json::json!({ "description": { "value": description } });
+    Mock::given(method("POST"))
+        .and(path(format!(
+            "/openehr/v1/ehr/{}/contribution",
+            crate::support::EHR
+        )))
+        .and(header("authorization", "Bearer service-token-1"))
+        .and(body_partial_json(
+            serde_json::json!({ "audit": audit.clone() }),
+        ))
+        .and(body_partial_json(
+            serde_json::json!({ "versions": [ { "commit_audit": audit } ] }),
+        ))
+        .respond_with(
+            ResponseTemplate::new(201)
+                .insert_header("etag", "\"f0e1d2c3-b4a5-4697-8879-6a5b4c3d2e1f\""),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    let endpoint = Endpoint::Token(url::Url::parse(&format!("{}/token", server.uri())).unwrap());
+    let token = ServiceToken::new(ClientCredentials::new(
+        endpoint,
+        "ferrotask-service".to_owned(),
+        "test-secret".to_owned().into(),
+    ))
+    .unwrap();
+    let moving = Moving::default();
+    moving.set(Some(&format!("{}/openehr/v1", server.uri())));
+    let cdr = ItsRestCdr::new(&config(), moving.location(), token).unwrap();
+    let committer: PartyProxy =
+        serde_json::from_value(serde_json::json!({ "_type": "PARTY_SELF" })).unwrap();
+    let composition = serde_json::from_str(include_str!(
+        "../../../../tools/ferrotask-testkit/fixtures/cdr/compositions/7d44b88c-4199-4bad-97dc-d78268e01398/8849182c-82ad-4088-a07f-48ead4180515::ferroehr.test::1.json"
+    ))
+    .unwrap();
+    let commit = ferrotask_engine::cdr::Commit::engine(
+        vec![composition],
+        committer,
+        &EngineAudit::new("dr-9", "00ff"),
+    );
+    cdr.commit(&EhrId::new(crate::support::EHR), &commit)
+        .await
+        .unwrap();
+}

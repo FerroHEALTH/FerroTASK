@@ -21,7 +21,8 @@ use crate::chain::ORIGIN;
 use crate::history::{
     self, ArtefactKind, BODY_COLUMN, Body, DECISION_RECORD, Head, HistoryError, Record,
 };
-use crate::seal::{SEAL_ALGORITHM, SealError, SubjectKey};
+use crate::seal::{Kek, SEAL_ALGORITHM, SealError, SubjectKey};
+use crate::subject::{SubjectError, key_by_id};
 
 /// A decision record to write.
 #[derive(Clone, Copy)]
@@ -66,6 +67,9 @@ pub enum DecisionError {
     /// The record is not sealed under the key that reads it.
     #[error("the decision record is not sealed under that key")]
     OtherKey,
+    /// The subject key the record is sealed under could not be read.
+    #[error("the decision record's subject key could not be read")]
+    Subject(#[from] SubjectError),
 }
 
 /// Writes `record` inside `tx`, sealed under `subject`, and returns the head
@@ -188,4 +192,32 @@ fn minted_at(uid: Uuid) -> Option<i64> {
         .ok()?
         .checked_mul(1_000_000)?
         .checked_add(i64::from(nanos.div_euclid(1_000)))
+}
+
+/// Reads the decision record `uid` and opens it under the subject key it
+/// is sealed under, returning its canonical JSON; `None` when no record is
+/// stored under `uid` or an erasure shredded its key.
+///
+/// # Errors
+///
+/// Returns [`DecisionError::Subject`] when the key cannot be read,
+/// [`DecisionError::OtherKey`] for a record sealed under no key,
+/// [`DecisionError::Seal`] when it does not open, and
+/// [`DecisionError::History`] when the read fails.
+pub async fn open(
+    pool: &PgPool,
+    uid: Uuid,
+    kek: &Kek,
+) -> Result<Option<Zeroizing<Vec<u8>>>, DecisionError> {
+    let rows = history::rows(pool, uid).await?;
+    let Some(row) = rows.iter().find(|row| row.event_kind == DECISION_RECORD) else {
+        return Ok(None);
+    };
+    let (Some(key_id), Some(algorithm)) = (row.key_id, row.seal_algorithm.as_deref()) else {
+        return Err(DecisionError::OtherKey);
+    };
+    let Some(subject) = key_by_id(pool, key_id, kek).await? else {
+        return Ok(None);
+    };
+    Ok(Some(subject.open(BODY_COLUMN, algorithm, &row.body)?))
 }

@@ -7,33 +7,19 @@
 //! The record holds references and keyed digests, never a value read, unless
 //! the deployment turns value snapshots on. It names the artefact and the
 //! engine, the instant, each input by EHR id, composition version uid, path
-//! and [`digest::Digest`], the terminology mapping versions, each rule with
-//! its outcome and reason, the outputs, the automation class with its grant,
-//! the acting party, and the notes the terminology port hands over. Its
+//! and [`digest::Digest`], each rule with its outcome and reason, the
+//! outputs, the automation class with its grant, and the acting party. Its
 //! `Debug` rendering names no subject identifier and no snapshot. The store
 //! seals the subject identifiers under the EHR's key when it writes the
 //! record. Our own design.
 
 pub mod digest;
 
-use std::collections::BTreeSet;
 use std::fmt;
 
 use jiff::ZonedDateTime;
 
 use crate::decision::digest::{Digest, KeyRing};
-use crate::terminology::evaluate::{Missing, Selected, Unknown};
-
-/// A selection that names an entry its read did not return, a caller
-/// defect.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("the selection names entry {index}, outside the {entries} entries its read returned")]
-pub struct SelectionMismatch {
-    /// The entry index the selection names.
-    pub index: usize,
-    /// How many entries the read returned.
-    pub entries: usize,
-}
 
 /// Whether each input's canonical JSON is kept beside its digest; off
 /// unless the caller passes the deployment's `value_snapshots` choice from
@@ -265,50 +251,6 @@ impl fmt::Debug for Actor {
     }
 }
 
-/// A note the terminology port handed over, by id and never by value
-/// (section 5.4).
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case", tag = "kind")]
-pub enum TerminologyNote {
-    /// A data-binding predicate dropped an entry whose tested element names
-    /// no concept.
-    Excluded {
-        /// The binding gt-code.
-        binding: String,
-        /// The entry.
-        entry: EntryRef,
-        /// Uncoded or absent.
-        missing: Missing,
-    },
-    /// An entry could not be tested, which made the bound variable unknown:
-    /// another terminology, or an id the mapping does not name.
-    UnknownEntry {
-        /// The binding gt-code.
-        binding: String,
-        /// The entry.
-        entry: EntryRef,
-        /// Why, with the value's terminology id.
-        unknown: Unknown,
-    },
-    /// An aggregate left out an entry whose element is absent (section 6.4).
-    Skipped {
-        /// The binding gt-code.
-        binding: String,
-        /// The entry.
-        entry: EntryRef,
-    },
-    /// A `when` or pre-condition read an element unknown or missing for
-    /// `is_a`.
-    Condition {
-        /// The rule gt-code or pre-condition.
-        rule: String,
-        /// Why the element was unknown, when it was coded.
-        unknown: Option<Unknown>,
-        /// Uncoded or absent, when it was not.
-        missing: Option<Missing>,
-    },
-}
-
 /// The decision record of one evaluation.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DecisionRecord {
@@ -320,8 +262,6 @@ pub struct DecisionRecord {
     pub instant: ZonedDateTime,
     /// Each input.
     pub inputs: Vec<Input>,
-    /// The terminology mapping versions used.
-    pub terminology_versions: BTreeSet<String>,
     /// Each rule and pre-condition, in evaluation order.
     pub rules: Vec<RuleOutcome>,
     /// The outputs.
@@ -330,8 +270,6 @@ pub struct DecisionRecord {
     pub automation: Automation,
     /// Who the evaluation acted for.
     pub actor: Actor,
-    /// The terminology notes.
-    pub notes: Vec<TerminologyNote>,
     /// The bound inputs read absent or unknown that withheld an A2b output
     /// (section 10.3), by binding.
     pub withheld_by: Vec<String>,
@@ -351,12 +289,10 @@ impl DecisionRecord {
             engine_version: env!("CARGO_PKG_VERSION").to_owned(),
             instant,
             inputs: Vec::new(),
-            terminology_versions: BTreeSet::new(),
             rules: Vec::new(),
             outputs: Vec::new(),
             automation,
             actor,
-            notes: Vec::new(),
             withheld_by: Vec::new(),
         }
     }
@@ -377,56 +313,5 @@ impl DecisionRecord {
             digest: keys.digest(canonical),
             snapshot: (snapshots == Snapshots::On).then(|| canonical.to_vec()),
         });
-    }
-
-    /// Records the notes of a data-binding predicate's selection over
-    /// `entries`, the entries its read returned in order.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`SelectionMismatch`] when `selected` names an entry outside
-    /// `entries`, and records no note, so no excluded entry is lost
-    /// silently.
-    pub fn select(
-        &mut self,
-        binding: &str,
-        entries: &[EntryRef],
-        selected: &Selected,
-    ) -> Result<(), SelectionMismatch> {
-        let entry = |index: usize| {
-            entries.get(index).cloned().ok_or(SelectionMismatch {
-                index,
-                entries: entries.len(),
-            })
-        };
-        let mut notes = Vec::new();
-        for (index, missing) in selected.excluded() {
-            notes.push(TerminologyNote::Excluded {
-                binding: binding.to_owned(),
-                entry: entry(*index)?,
-                missing: *missing,
-            });
-        }
-        for (index, unknown) in selected.unknown() {
-            notes.push(TerminologyNote::UnknownEntry {
-                binding: binding.to_owned(),
-                entry: entry(*index)?,
-                unknown: unknown.clone(),
-            });
-        }
-        self.notes.append(&mut notes);
-        Ok(())
-    }
-
-    /// Returns how many entries of `binding` a predicate excluded as uncoded
-    /// or absent, for the explanation's "1 uncoded entry excluded".
-    #[must_use]
-    pub fn excluded(&self, binding: &str, missing: Missing) -> usize {
-        self.notes
-            .iter()
-            .filter(|note| {
-                matches!(note, TerminologyNote::Excluded { binding: b, missing: m, .. } if b == binding && *m == missing)
-            })
-            .count()
     }
 }
