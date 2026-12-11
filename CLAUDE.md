@@ -92,7 +92,7 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   re-checks every entry at the commit point and every call at dispatch, and
   holds the proposal a person confirms (its `boundary` test holds the core
   to no runtime, database or HTTP crate), and the CDR port (`cdr`): resolve
-  a subject to its EHR id, register a stored AQL query and run one at its
+  a subject to its EHR id, answer whether its reader may read an EHR, register a stored AQL query and run one at its
   version (never ad hoc AQL), read a composition at a version, fetch an OPT and commit a contribution, with
   the `404` for the EHR answered as absent and no subject identifier or
   value in a `Debug` rendering, and the task lifecycle (`lifecycle`): the
@@ -225,7 +225,11 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   token for that query and exactly the watched templates; `config check`
   states what the CDR needs.
   `terminology` is the terminology port's adapter over FerroBRIDGE's
-  `ferrobridge-term`. `artefact` is `ferrotask artefact check`: the OPT
+  `ferrobridge-term`, which also answers a CDS evaluation's questions.
+  `evaluation` is the CDS 3.0.0 evaluation service: `evaluate` with the
+  draft's request refusals, the EHR read through the caller's CDR port and
+  the result kept as a sealed decision record, and `get_result` with the
+  one `R-RESULT-UNKNOWN` for an unknown or unreadable `uid`. `artefact` is `ferrotask artefact check`: the OPT
   files `--template` names read with no CDR, under a `--settings` document
   or the store's settings, then each artefact file loaded in the order
   given: a PROC 2.0.0 definition through `ferrotask-tp` and the engine's

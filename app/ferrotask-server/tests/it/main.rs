@@ -30,6 +30,8 @@ mod e2e;
 #[cfg(test)]
 mod erasure_e2e;
 #[cfg(test)]
+mod evaluation;
+#[cfg(test)]
 mod halt_e2e;
 #[cfg(test)]
 mod poll_scope;

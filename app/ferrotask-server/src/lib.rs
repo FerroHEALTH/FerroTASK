@@ -24,6 +24,7 @@ pub mod change;
 pub mod cli;
 pub mod config;
 pub mod deploy;
+pub mod evaluation;
 pub mod halt;
 pub mod indicator;
 pub mod journal;
