@@ -340,7 +340,9 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   restore lost and enters safe mode, and its lost-instance record, and
   `decision::lost_in_restore` answers a decision id of the lost window;
   `recovery` records the executions a restore lost and builds the restore
-  report; `verify` checks the chains,
+  report; `erasure_replay` is the privacy role's `erasure replay`, which
+  re-applies a replay window's erasures, drains the queue and journals its
+  completion; `verify` checks the chains,
   the anchors and the published heads; `seal` holds the per-EHR
   AES-256-GCM keys, their wrapping under the key-encryption key and the
   lookup keys' HMAC index; `subject` makes an EHR's key once under the

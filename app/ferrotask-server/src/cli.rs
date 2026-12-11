@@ -10,7 +10,8 @@
 //! `journal resolve-fork`, the signer's resolution of a journal fork;
 //! `restore-anchor`, the signer's restore epoch after every restore;
 //! `restore-report`, the report read before safe mode is lifted;
-//! `erasure run`, the privacy role's erasure, and `erasure reconcile`,
+//! `erasure run`, the privacy role's erasure, `erasure replay` after a
+//! restore, and `erasure reconcile`,
 //! `erasure confirm` and `erasure dismiss`, its reconciliation against the
 //! CDR's existence check; `keys rotate-lookup`;
 //! `anchor sign`, the signer role's scheduled job; `verify`, which checks
@@ -217,6 +218,12 @@ pub enum ErasureCommand {
         #[arg(long)]
         pending: bool,
     },
+    /// After a restore, in safe mode once the journal replay is complete:
+    /// re-applies the replay window's erasure requests and decisions,
+    /// drains the erasure queue and journals the completion, as the privacy
+    /// role (`store.privacy_url`) under the privacy journal key
+    /// (`keys.journal_file`).
+    Replay,
     /// Reconciles every subject key against the CDR's existence check, as the
     /// privacy role (`store.privacy_url`) with the key-encryption key
     /// (`keys.kek`) under its own CDR client (`credentials.privacy_cdr`), and

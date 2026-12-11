@@ -4,8 +4,9 @@
 //! The privacy role's journal entries: each erasure request, confirmation
 //! and dismissal committed under the privacy journal key in its own
 //! transaction, naming the random key id and no EHR-derived value; refused
-//! under another key and during a sink outage; and the completion of
-//! `erasure replay` taken in safe mode only once the replay is complete.
+//! under another key and during a sink outage; the completion of
+//! `erasure replay` taken in safe mode only once the replay is complete;
+//! and `erasure replay` re-applying the window's erasures after a restore.
 
 use ferrotask_store::journal::{JournalError, SinkHead, SinkView, enter_safe_mode};
 use ferrotask_store::privacy::{
@@ -267,5 +268,103 @@ async fn erasure_replay_completes_in_safe_mode_only_once_the_journal_is_replayed
         last.1.contains("\"type\":\"erasure_replay_complete\""),
         "{}",
         last.1
+    );
+}
+
+/// The subject key of `ehr`, made as the application role makes it.
+async fn subject(application: &Store, ehr: &str) -> Uuid {
+    let lookup = ferrotask_store::seal::LookupKeys::new(vec![
+        ferrotask_store::seal::LookupKey::new("lookup-a", &[0x6c; 32]).unwrap(),
+    ])
+    .unwrap();
+    let kek = ferrotask_store::seal::Kek::new("kek-1", &[0x4b; 32]).unwrap();
+    ferrotask_store::subject::key_for(application.pool(), ehr, &lookup, &kek)
+        .await
+        .unwrap()
+        .key_id()
+}
+
+#[tokio::test]
+async fn erasure_replay_requeues_the_windows_erasures_erases_them_and_names_a_lost_key() {
+    if !admitted("erasure_replay_requeues_the_windows_erasures_erases_them_and_names_a_lost_key") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let application_store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let store = login_as(&postgres, &owner, "ferrotask_privacy").await;
+    let kept = subject(&application_store, "6d1f2e3a-4b5c-4d6e-8f70-81a2b3c4d5e6").await;
+    let gone = subject(&application_store, "7e2a3b4c-5d6e-4f70-8192-a3b4c5d6e7f8").await;
+    for key_id in [kept, gone] {
+        let mut tx = store.pool().begin().await.unwrap();
+        request(&mut tx, journal(UNREAD), key_id, Origin::PrivacyRequest)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+    // The restored store lost both queued requests, and the second subject's
+    // key with them; the journal replay wrote entries 1 and 2 back. The safe
+    // mode row names entry 2 as the one below its own, which no entry holds.
+    run(
+        &owner,
+        format!(
+            "DELETE FROM erasure_request; DELETE FROM subject_key WHERE key_id = '{gone}'; \
+             INSERT INTO safe_mode (state, journal_seq, journal_entry, window_store_seq, \
+             window_sink_seq, entered_by) VALUES ('entered', 2, decode(repeat('a3', 32), 'hex'), \
+             0, 2, 'replica')"
+        ),
+    )
+    .await
+    .unwrap();
+
+    let replayed = ferrotask_store::erasure_replay::erasure_replay(store.pool(), journal(UNREAD))
+        .await
+        .unwrap();
+    assert_eq!(
+        1, replayed.requeued,
+        "the held subject's request is queued again"
+    );
+    assert_eq!(vec![(2, gone)], replayed.missing, "the lost key is named");
+    assert_eq!(vec![kept], replayed.erased, "and the queue is drained");
+    let held: i64 = sqlx::query_scalar("SELECT count(*) FROM subject_key")
+        .fetch_one(owner.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        0, held,
+        "the subject erased in the lost window is shredded again"
+    );
+    let missing: Vec<(i64, Uuid)> =
+        sqlx::query_as("SELECT seq, key_id FROM erasure_replay_missing")
+            .fetch_all(owner.pool())
+            .await
+            .unwrap();
+    assert_eq!(vec![(2, gone)], missing);
+    let last = entries(&owner).await.pop().unwrap();
+    assert_eq!("privacy", last.0, "the completion is under the privacy key");
+    assert!(
+        last.1.contains("\"type\":\"erasure_replay_complete\""),
+        "{}",
+        last.1
+    );
+    let report = ferrotask_store::recovery::report(application_store.pool())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(report.erasure_replay_complete);
+    assert_eq!(
+        vec![(2, gone)],
+        report.erasure_missing,
+        "the restore report lists it"
+    );
+
+    let again = ferrotask_store::erasure_replay::erasure_replay(store.pool(), journal(UNREAD))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            again,
+            ferrotask_store::erasure_replay::ErasureReplayError::Complete
+        ),
+        "once per safe mode: {again:?}"
     );
 }
