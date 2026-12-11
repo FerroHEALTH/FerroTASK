@@ -67,3 +67,5 @@ mod support;
 mod terminology;
 #[cfg(test)]
 mod usage_report;
+#[cfg(test)]
+mod watch_e2e;

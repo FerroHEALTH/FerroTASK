@@ -46,6 +46,8 @@ const TABLES: [&str; 39] = [
     "template",
     "timer",
     "user_mapping",
+    "watch",
+    "watch_reread",
     "work_plan_execution",
     "worklist_item",
     "worklist_priority",

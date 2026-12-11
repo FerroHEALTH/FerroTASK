@@ -353,6 +353,41 @@ CREATE TABLE subscription (
 CREATE INDEX subscription_by_execution ON subscription (execution_id);
 CREATE INDEX subscription_armed_by_scope ON subscription (scope_id) WHERE disarmed_at IS NULL;
 
+-- Section 9.3: the watch index of the PROC 2.0.0 draft ("Data requirements
+-- and change detection"), one row per requirement of an on_change external
+-- variable: the subject_key id of the EHR it is read against, the
+-- archetype id and optional template id a change is matched on, and the
+-- variable read again. A watch is armed in a live scope and disarmed with
+-- it, so the live watches stay bounded by the open items.
+CREATE TABLE watch (
+  watch_id uuid PRIMARY KEY,
+  execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
+  scope_id uuid NOT NULL,
+  key_id uuid NOT NULL REFERENCES subject_key (key_id),
+  archetype_id text NOT NULL CHECK (archetype_id <> ''),
+  template_id text CHECK (template_id <> ''),
+  variable text NOT NULL CHECK (variable <> ''),
+  armed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  disarmed_at timestamptz,
+  CONSTRAINT watch_armed_in_its_execution FOREIGN KEY (scope_id, execution_id)
+    REFERENCES scope (scope_id, execution_id)
+);
+CREATE INDEX watch_live_by_subject ON watch (key_id, archetype_id) WHERE disarmed_at IS NULL;
+CREATE INDEX watch_armed_by_scope ON watch (scope_id) WHERE disarmed_at IS NULL;
+CREATE INDEX watch_by_execution ON watch (execution_id);
+
+-- A change a live watch matched: the variable is read again for that
+-- contribution, recorded once however often the feed delivers it.
+CREATE TABLE watch_reread (
+  watch_id uuid NOT NULL REFERENCES watch (watch_id),
+  execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
+  contribution text NOT NULL CHECK (contribution <> ''),
+  committed_at timestamptz,
+  noted_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (watch_id, contribution)
+);
+CREATE INDEX watch_reread_by_execution ON watch_reread (execution_id, noted_at);
+
 -- Section 7.5: no arm outlives its scope and no scope outlives the scope
 -- that encloses it. A scope opens, and an arm is armed, only in a scope
 -- that is live once its row is locked, so it waits for a transaction
@@ -381,6 +416,8 @@ CREATE TRIGGER timer_in_live_scope BEFORE INSERT ON timer
   FOR EACH ROW EXECUTE FUNCTION refuse_arm_outside_live_scope('scope_id');
 CREATE TRIGGER subscription_in_live_scope BEFORE INSERT ON subscription
   FOR EACH ROW EXECUTE FUNCTION refuse_arm_outside_live_scope('scope_id');
+CREATE TRIGGER watch_in_live_scope BEFORE INSERT ON watch
+  FOR EACH ROW EXECUTE FUNCTION refuse_arm_outside_live_scope('scope_id');
 
 -- A scope is left once and never reopened, and its kind, its record and
 -- its place never change.
@@ -401,7 +438,7 @@ CREATE TRIGGER scope_left_once BEFORE UPDATE ON scope
   FOR EACH ROW EXECUTE FUNCTION refuse_scope_reopen();
 
 -- Checked at commit: a left scope holds no live scope and no armed timer
--- or subscription, and a claimed timer has fired.
+-- subscription or watch, and a claimed timer has fired.
 CREATE FUNCTION refuse_outliving_arm() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
@@ -423,6 +460,9 @@ BEGIN
       )
       OR EXISTS (
         SELECT 1 FROM subscription b WHERE b.scope_id = s.scope_id AND b.disarmed_at IS NULL
+      )
+      OR EXISTS (
+        SELECT 1 FROM watch w WHERE w.scope_id = s.scope_id AND w.disarmed_at IS NULL
       )
     )
   ) THEN
@@ -580,7 +620,7 @@ DECLARE
 BEGIN
   FOREACH table_name IN ARRAY ARRAY[
     'task_plan_execution', 'item_execution', 'context_value', 'scope', 'timer', 'commit_point',
-    'subscription', 'worklist_item', 'worklist_priority', 'proposal', 'hold'
+    'subscription', 'watch', 'watch_reread', 'worklist_item', 'worklist_priority', 'proposal', 'hold'
   ] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', table_name);
     EXECUTE format(

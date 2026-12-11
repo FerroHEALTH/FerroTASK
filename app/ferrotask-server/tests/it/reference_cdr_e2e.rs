@@ -10,6 +10,7 @@
 //! Q15). Each case says it skipped and returns at once without
 //! `FERROTASK_E2E=1`.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use ferrotask_cdr::adapter::{Config, ItsRestCdr, client_tls};
@@ -18,9 +19,10 @@ use ferrotask_engine::cdr::{CdrPort, Template, TemplateId};
 use ferrotask_engine::change::FeedDomain;
 use ferrotask_engine::retrieve::compile::{CompiledRequirement, Fault, Reader};
 use ferrotask_engine::retrieve::templates::Templates;
-use ferrotask_server::change::{ChangeLane, Unwatched};
+use ferrotask_server::change::ChangeLane;
 use ferrotask_server::deploy::{Deployer, Request};
 use ferrotask_server::settings::snapshot::SettingsCache;
+use ferrotask_server::watch::Watches;
 use ferrotask_store::seal::{LookupKey, LookupKeys};
 use ferrotask_testkit::containers::{Cdr, cdr};
 use ferrotask_testkit::seed::{
@@ -98,14 +100,14 @@ fn lookup() -> LookupKeys {
     LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
 }
 
-pub(crate) fn lane(stores: &Stores, adapter: ItsRestCdr) -> ChangeLane<Unwatched> {
+pub(crate) fn lane(stores: &Stores, adapter: ItsRestCdr) -> ChangeLane<Watches> {
     ChangeLane::with_cdr(
         stores.application.clone(),
         SettingsCache::new(stores.application.clone()),
         stores.lane(&stores.application),
         adapter,
-        lookup(),
-        Unwatched,
+        Arc::new(lookup()),
+        Watches::new(Arc::new(lookup())),
     )
 }
 
