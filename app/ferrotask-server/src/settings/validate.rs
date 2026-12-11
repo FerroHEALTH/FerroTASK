@@ -404,6 +404,15 @@ fn cdr(value: &Cdr, fail: &mut impl FnMut(String, &'static str)) {
             fail(path.to_owned(), "at least 1");
         }
     }
+    // NOTE: RFC 6749 §3.3; an onward grant never asks for offline_access (RFC 8693 §2.2.1, no refresh token).
+    for (index, scope) in value.scope_ceiling.iter().enumerate() {
+        if !ferrohealth_smart::scope::is_scope_token(scope) || scope == "offline_access" {
+            fail(
+                format!("scope_ceiling[{index}]"),
+                "an RFC 6749 scope token other than offline_access",
+            );
+        }
+    }
     // NOTE: FerroEHR book, "Naming the readers": a reader name matches
     // ^[a-z][a-z0-9-]{0,62}$.
     if value

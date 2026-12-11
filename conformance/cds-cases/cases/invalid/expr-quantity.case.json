@@ -1,0 +1,57 @@
+{
+  "suite": "invalid",
+  "rule": "L-EXPR-QUANTITY",
+  "title": "The product of two quantities",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "add",
+        "path": "/inputs/-",
+        "value": {
+          "_type": "INPUT_DEFINITION",
+          "name": "lactate",
+          "type": "DV_QUANTITY",
+          "min": 0
+        }
+      },
+      {
+        "op": "add",
+        "path": "/terminology/term_definitions/0/terms/-",
+        "value": {
+          "_type": "TERM",
+          "code": "lactate",
+          "text": "lactate"
+        }
+      },
+      {
+        "op": "add",
+        "path": "/definitions/-",
+        "value": {
+          "_type": "DEFINITION",
+          "name": "squared",
+          "type": "Any",
+          "expression": "lactate * lactate",
+          "visibility": "private"
+        }
+      },
+      {
+        "op": "add",
+        "path": "/terminology/term_definitions/0/terms/-",
+        "value": {
+          "_type": "TERM",
+          "code": "squared",
+          "text": "squared"
+        }
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-EXPR-QUANTITY",
+        "pointer": "/definitions/8/expression"
+      }
+    ]
+  }
+}

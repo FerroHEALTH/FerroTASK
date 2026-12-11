@@ -279,6 +279,37 @@ impl Seeder {
             elapsed: started.elapsed(),
         })
     }
+
+    /// Commits `count` more notes to `ehrs`, round robin, with at most
+    /// `concurrency` calls in flight, and returns their version uids in
+    /// order. Note `k` of the call is [`note`]`(first + k)`, so a run that
+    /// grows a seeded CDR keeps every note's text distinct.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first [`SeedError`] of a call; what was committed before
+    /// it stays committed.
+    pub async fn grow(
+        &self,
+        ehrs: &[EhrId],
+        first: usize,
+        count: usize,
+        concurrency: usize,
+    ) -> Result<Vec<VersionUid>, SeedError> {
+        let targets = ehrs.iter().cycle().take(count).cloned().collect();
+        bounded(targets, concurrency.max(1), {
+            let seeder = self.clone();
+            move |index, ehr| {
+                let seeder = seeder.clone();
+                async move {
+                    seeder
+                        .commit(&ehr, &note(first.saturating_add(index)))
+                        .await
+                }
+            }
+        })
+        .await
+    }
 }
 
 /// Returns the synthetic subject `index` of a run.

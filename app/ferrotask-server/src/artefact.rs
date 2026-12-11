@@ -11,11 +11,11 @@
 //! through `ferrotask-tp`, checked against the draft's definition rules with
 //! the engine's expression check, and a CDS 3.0.0 `DECISION_MODULE` through
 //! `ferrotask-cds`'s module set, checked against the CDS draft's load checks
-//! with the OPT files as the served templates and no trusted signing key. A
-//! definition that names an ADL2 template is refused, since the check
-//! loads none. A
-//! definition's decision calls resolve against the modules loaded before
-//! it, and a module's plan activations against the definitions loaded
+//! with the OPT files as the served templates and the keys `--trust` names
+//! as the keys the deployment trusts (master12, Digests and signatures). A
+//! definition that names an ADL2 template is refused, since the check loads
+//! none. A definition's decision calls resolve against the modules loaded
+//! before it, and a module's plan activations against the definitions loaded
 //! before it. Each file's [`Finding`] is the artefact it loaded or every
 //! reason it is refused. No specification governs the subcommand: our own
 //! design.
@@ -201,7 +201,7 @@ struct Sets<'a> {
     definitions: Library,
     definition_templates: ferrotask_tp::template::Templates,
     modules: ModuleSet,
-    keyring: Keyring,
+    keyring: &'a Keyring,
     artefacts: &'a Artefacts,
 }
 
@@ -237,7 +237,7 @@ fn load(sets: &mut Sets<'_>, text: &str) -> Finding {
         }
         "DECISION_MODULE" => {
             let context = LoadContext {
-                keyring: &sets.keyring,
+                keyring: sets.keyring,
                 artefacts: sets.artefacts,
                 definitions: &sets.definitions,
             };
@@ -253,11 +253,13 @@ fn load(sets: &mut Sets<'_>, text: &str) -> Finding {
 }
 
 /// Checks the artefact `files`, each `(name, text)` in the order given,
-/// against the `templates` under the `terminology` settings.
+/// against the `templates` under the `terminology` settings, with the
+/// signing keys of `keyring` trusted.
 #[must_use]
 pub fn check(
     terminology: &Terminology,
     templates: &Templates,
+    keyring: &Keyring,
     files: &[(String, String)],
 ) -> Report {
     if let Err(error) = mapping(terminology) {
@@ -271,7 +273,7 @@ pub fn check(
         definitions: Library::new(),
         definition_templates: ferrotask_tp::template::Templates::default(),
         modules: ModuleSet::new(),
-        keyring: Keyring::new(),
+        keyring,
         artefacts: &artefacts,
     };
     Report::Files(

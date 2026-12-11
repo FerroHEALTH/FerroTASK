@@ -1,0 +1,23 @@
+{
+  "suite": "invalid",
+  "rule": "L-EXPR-NAME",
+  "title": "A name that resolves to nothing",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/rule_sets/0/rules/0/condition",
+        "value": "missing_score >= 2"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-EXPR-NAME",
+        "pointer": "/rule_sets/0/rules/0/condition"
+      }
+    ]
+  }
+}

@@ -44,6 +44,8 @@ impl fmt::Display for RequestId {
 pub enum Operation {
     /// `GET /ehr?subject_id&subject_namespace`.
     ResolveEhr,
+    /// `GET /ehr/{ehr_id}`.
+    ReadEhr,
     /// `PUT /definition/query/{qualified_query_name}/{version}`, and the
     /// read back of a stored version on a `409`.
     RegisterQuery,
@@ -71,6 +73,7 @@ impl fmt::Display for Operation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::ResolveEhr => "the EHR resolution",
+            Self::ReadEhr => "the EHR read",
             Self::RegisterQuery => "the stored query registration",
             Self::StoredQuery => "the stored query",
             Self::ReadComposition => "the composition read",
