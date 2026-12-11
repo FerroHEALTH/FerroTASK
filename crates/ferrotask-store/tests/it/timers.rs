@@ -6,6 +6,7 @@
 //! disarmed timer never fires, and no arm outlives its scope.
 
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use ferrotask_store::scope::{self, Left, NewScope, ScopeError, ScopeId, ScopeKind};
 use ferrotask_store::store::Store;
@@ -49,6 +50,9 @@ async fn instance(store: &Store) -> Uuid {
     id
 }
 
+/// The next record id `open` gives a scope; each test has its own database.
+static NEXT_RECORD: AtomicU64 = AtomicU64::new(0x7100);
+
 /// Opens a scope of `kind` for a record of its own; `label` names a branch
 /// scope's branch.
 async fn open(
@@ -63,7 +67,7 @@ async fn open(
         &NewScope {
             execution_id,
             kind,
-            record: Uuid::new_v4(),
+            record: Uuid::from_u128(u128::from(NEXT_RECORD.fetch_add(1, Ordering::Relaxed))),
             branch: (kind == ScopeKind::Branch).then_some(label),
             enclosing,
         },

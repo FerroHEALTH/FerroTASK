@@ -126,7 +126,7 @@ async fn each_record_opens_its_scope_inside_its_enclosing_record_s() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let execution = Uuid::new_v4();
+    let execution = Uuid::from_u128(0x5c0e_0001);
     records::seed(&store, execution, None, "available").await;
     assert_eq!(
         vec![
@@ -161,7 +161,7 @@ async fn a_record_created_ended_opens_and_leaves_its_scope_in_one_write() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let execution = Uuid::new_v4();
+    let execution = Uuid::from_u128(0x5c0e_0002);
     records::seed(&store, execution, None, "completed").await;
     assert_eq!(
         vec![
@@ -180,7 +180,7 @@ async fn ending_a_task_leaves_its_scope_and_disarms_its_timers_only() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let execution = Uuid::new_v4();
+    let execution = Uuid::from_u128(0x5c0e_0003);
     records::seed(&store, execution, None, "available").await;
     let task_scope = scope_of(&store, execution, task_of(execution))
         .await
@@ -219,7 +219,7 @@ async fn rearm_disarms_the_open_timers_and_arms_the_recomputed_set() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let execution = Uuid::new_v4();
+    let execution = Uuid::from_u128(0x5c0e_0004);
     records::seed(&store, execution, None, "available").await;
     let task_scope = scope_of(&store, execution, task_of(execution))
         .await
@@ -292,8 +292,8 @@ async fn no_arm_outlives_its_record_s_scope_over_executions() {
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     let mut rng = Lcg(0x5c0e_5eed);
-    for case in 0..40 {
-        let execution = Uuid::new_v4();
+    for case in 0..40_u8 {
+        let execution = Uuid::from_u128(0x5c0e_1000 + u128::from(case));
         records::seed(&store, execution, None, "available").await;
         let records = [execution, plan_of(execution), task_of(execution)];
         for n in 0..rng.below(6) {
