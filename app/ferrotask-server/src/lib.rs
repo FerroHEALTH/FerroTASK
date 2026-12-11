@@ -87,7 +87,15 @@ pub const HEALTHCHECK_TIMEOUT: Duration = Duration::from_secs(3);
 pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
     if let Command::Keys { command } = &cli.command {
         match command {
-            KeysCommand::JournalKey => return make_key("FerroTASK application journal key"),
+            KeysCommand::JournalKey { role } => {
+                let role = match role {
+                    cli::Role::Application => ferrotask_store::journal::SigningRole::Application,
+                    cli::Role::Privacy => ferrotask_store::journal::SigningRole::Privacy,
+                    cli::Role::Signer => ferrotask_store::journal::SigningRole::Signer,
+                };
+                return make_key(&config::keys::journal_user_id(role));
+            }
+            KeysCommand::JournalCertificates => return journal_certificates(),
             KeysCommand::AnchorKey => return make_key("FerroTASK anchor key"),
             KeysCommand::RotateLookup { .. } => {}
         }
@@ -400,6 +408,35 @@ fn make_key(name: &str) -> Result<ExitCode, Failure> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// Writes the certificate of every journal key on standard input to
+/// standard output, ASCII-armored.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job writes the certificates to standard output"
+)]
+fn journal_certificates() -> Result<ExitCode, Failure> {
+    use ferrohealth_openpgp_pq::certificate::encode_all;
+    use ferrohealth_openpgp_pq::encoding::Encoding;
+    use std::io::Read as _;
+    let mut armored = zeroize::Zeroizing::new(Vec::new());
+    std::io::stdin()
+        .read_to_end(&mut armored)
+        .map_err(|error| Failure::from(error).with_context("standard input does not read"))?;
+    let mut certificates = Vec::new();
+    for block in config::keys::armored_blocks(&armored) {
+        let keys = ferrohealth_openpgp_pq::key::Key::read_all(block).map_err(|error| {
+            Failure::from(error)
+                .with_context("standard input holds no ML-DSA-65+Ed25519 journal keys")
+        })?;
+        certificates.extend(keys.iter().map(|key| key.certificate().clone()));
+    }
+    let written = encode_all(&certificates, Encoding::Armored).map_err(|error| {
+        Failure::from(error).with_context("the certificates could not be written")
+    })?;
+    print!("{}", String::from_utf8_lossy(&written));
+    Ok(ExitCode::SUCCESS)
+}
+
 /// Installs the telemetry `section` asks for, described as the `ferrotask`
 /// service: its console, its export over `[telemetry.otlp.tls]` and the
 /// panic hook.
@@ -470,10 +507,16 @@ pub async fn probe(section: &ServerSection) -> Outcome {
 /// until `SIGTERM` or `SIGINT` and the bounded drain.
 async fn serve(mut settings: Settings) -> Result<ExitCode, Failure> {
     let (key, sink) = journal_parts(settings.keys.journal.take(), settings.journal.sink.take())?;
+    let keyring = settings.keys.journal_certificates.take().ok_or_else(|| {
+        Failure::refused_configuration(Error::Missing {
+            key: String::from("keys.journal_certificates_file"),
+        })
+    })?;
     let installed = telemetry(&settings.telemetry).map_err(Failure::refused_configuration)?;
     let code = match Box::pin(serve::serve(
         settings,
         Arc::new(key),
+        keyring,
         sink,
         Arc::clone(installed.telemetry()),
     ))

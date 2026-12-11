@@ -129,10 +129,10 @@ impl<F: Future> Future for CatchUnwind<F> {
 }
 
 /// The journal key every case signs with, made once per test binary.
-fn key() -> &'static Key {
+pub(crate) fn key() -> &'static Key {
     static KEY: OnceLock<Key> = OnceLock::new();
     KEY.get_or_init(|| {
-        Key::generate(&["FerroTASK application journal <journal@ferrotask.invalid>"]).unwrap()
+        Key::generate(&["FerroTASK application journal key <journal@ferrotask.invalid>"]).unwrap()
     })
 }
 
