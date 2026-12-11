@@ -1143,9 +1143,9 @@ approves each declaration (section 25.11), and an artefact's approval lists
 every operation it calls with its class. A `SYSTEM_CALL`'s parameters are
 checked at load against the operation's signature, and a call that
 disagrees is refused with the element's path. One system is built in:
-`cdr.aql` runs a `QUERY_CALL` as a stored query on the CDR, a `query_text`
-being registered as a stored query at deployment (#314) and never run as
-ad hoc text. FerroTASK's own design.
+`cdr.aql` runs a `QUERY_CALL` as the stored query its `query_name` and
+`query_version` name (PROC 2.0.0 draft, `QUERY_CALL`: a definition never
+holds AQL text). FerroTASK's own design.
 
 **When the engine calls unattended.** The engine calls a built-in system on
 any trigger, and a configured operation by itself only when it is of class
@@ -2041,8 +2041,10 @@ Every read and every commit goes through one port, a trait in the engine
 core:
 
 - resolve a subject to an EHR id (`GET /ehr?subject_id&subject_namespace`);
-- run an AQL query, ad hoc or stored (`POST /query/aql`,
-  `POST /query/{qualified_query_name}`);
+- register a stored AQL query
+  (`PUT /definition/query/{qualified_query_name}/{version}`);
+- run a stored query at its version
+  (`POST /query/{qualified_query_name}/{version}`), never ad hoc AQL;
 - read a composition at a version (`GET /ehr/{ehr_id}/composition/...`);
 - fetch an OPT (`GET /definition/template/adl1.4/{id}`,
   `GET /definition/template/adl2/{id}`);
@@ -2091,11 +2093,16 @@ the order, the reduction and the cardinality to the rows the CDR returns.
 A subsumption test is never compiled into AQL either: the engine tests each
 entry after the read (5.4).
 
-A Task Planning `QUERY_CALL` runs only stored queries, registered on the
-CDR through `PUT /definition/query/...`: a `query_id` names one a
-deployment registered, and a `query_text` is parsed with `openehr-query` at
-load and registered as a stored query when the artefact is deployed
-(section 7.6, #314). FerroTASK's own design.
+A Task Planning `QUERY_CALL` runs only the stored query its `query_name`
+and `query_version` name. The AQL a data requirement compiles to is
+registered as a stored query when its artefact is deployed (#314),
+through `PUT /definition/query/{qualified_query_name}/{version}`, in the
+namespace `eu.ferrotask` under the hex SHA-256 of the artefact's content
+hash and the requirement's JSON pointer, at version `1.0.0`. A `409` is a
+registration only when the stored version reads back the same text, and a
+failed registration leaves no deployment. The retrieve runs only that
+stored version, and the CDR port has no ad hoc query. FerroTASK's own
+design.
 
 ### 9.3 Change detection
 
@@ -3518,8 +3525,6 @@ takes are listed in section 24.
     cancelled and suspended each refused (7.3);
   - a callback handler or a `SYSTEM_NOTIFICATION` handler that names
     cancelled (7.3);
-  - a `QUERY_CALL` with neither `query_id` nor `query_text`, or with both,
-    and a `query_text` that `openehr-query` refuses (7.6);
   - a `wait = True` `HAND_OFF` that sets `order_tags` or
     `callback.custom_actions` (7.6);
   - an output that would need a CDS Hooks `systemActions` entry (11.2).
@@ -4300,7 +4305,7 @@ flowchart LR
 | Transition table | the draft's Transitions table as one closed table, each row admitting only the causes it names, the generated `TASK_TRANSITION` verbs as API verbs | the draft's "Task lifecycle" (7.3) | an own vocabulary |
 | Timeouts and callbacks | a timeout ends an open task by its outcome, a person's started one through a `HOLD`, a callback wait at once with a cancellation sent; a callback matched by correlation id alone and applied by the table, never chained | the draft's `TIMEOUT_SPEC`, `CALLBACK_NOTIFICATION` and "Interruption of underway work" (7.3, 7.5, 7.6) | a timeout that completes; a callback that chains two rows |
 | Scopes, groups and choices | every arm belongs to one live scope and leaving a scope disarms everything inside it in the move's transaction; a choice recorded once under the group scope's row version | the draft's arming rule; the store mechanics are FerroTASK's own design (7.4, 7.5) | arms that outlive their scope |
-| Dispatch | the draft's dispatch tasks; an external request a person's dispatch; configured operations classified in `systems`, called unattended only when `logistics` and not fired by patient data, otherwise proposed; `cdr.aql` built in | the draft and owner decision 9 (7.6) | unattended clinical calls |
+| Dispatch | the draft's dispatch tasks; an external request a person's dispatch; configured operations classified in `systems`, called unattended only when `logistics` and not fired by patient data, otherwise proposed; `cdr.aql` built in; the AQL of each data requirement registered as a stored query at deployment, and no ad hoc AQL sent | the draft and owner decision 9 (7.6) | unattended clinical calls |
 | Recall | per-artefact and global halt switches that stop evaluation and new instances at once, logged, with no redeploy; a halt holds the stored commit points, which are the engine's (A1 `logistics`, A2b, system tasks), each reconciled by key first and released or discarded only by an operator's recorded decision after the halt is lifted; a performer's commit is made only in the performer's own request and never stored | FerroTASK's own design (9.4, 25.10) | retirement as the only stop; committing pending points after a halt; holding human documentation; retrying a performer's commit under another identity |
 | Store | PostgreSQL 18 or 19, verified TLS, `sqlx` | family line and TLS rule (8) | an embedded store |
 | Post-quantum | owner decision 17: every TLS 1.3 key exchange offers X25519MLKEM768 first; FerroTASK's anchors, checkpoints, restore epochs, lost-instance records, journal entries and fork records are OpenPGP v6 signatures by ML-DSA-65+Ed25519 and a classical key stops the start; its user assertions and client assertions are ML-DSA-65 JWS; access tokens verify with ML-DSA alone by default; CDS client JWTs verify with ES384, RS384 or ML-DSA; AES-256-GCM, HMAC-SHA-256 with 256-bit keys and SHA-256 stay; every signature, digest, chain hash and sealed value names its algorithm | RFC 10024; RFC 9980 §2.1, §3.2; RFC 9964 §5; RFC 9881; NIST IR 8547 §3.2.2, §4.1.1 to §4.1.3; CDS Hooks 2.0.1 §JWT Signing Algorithm; the family's practice (26) | Ed25519 alone; ML-DSA for CDS clients only; a FerroTASK cryptography crate |

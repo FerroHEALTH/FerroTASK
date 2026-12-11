@@ -92,8 +92,8 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   re-checks every entry at the commit point and every call at dispatch, and
   holds the proposal a person confirms (its `boundary` test holds the core
   to no runtime, database or HTTP crate), and the CDR port (`cdr`): resolve
-  a subject to its EHR id, run an AQL query ad hoc or stored, read a
-  composition at a version, fetch an OPT and commit a contribution, with
+  a subject to its EHR id, register a stored AQL query and run one at its
+  version (never ad hoc AQL), read a composition at a version, fetch an OPT and commit a contribution, with
   the `404` for the EHR answered as absent and no subject identifier or
   value in a `Debug` rendering, and the task lifecycle (`lifecycle`): the
   PROC 2.0.0 draft's closed transition table over the generated
