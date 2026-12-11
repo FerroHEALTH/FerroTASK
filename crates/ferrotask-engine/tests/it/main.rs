@@ -33,6 +33,8 @@ mod dispatch;
 #[cfg(test)]
 mod expression;
 #[cfg(test)]
+mod group;
+#[cfg(test)]
 mod history;
 #[cfg(test)]
 mod lifecycle;
