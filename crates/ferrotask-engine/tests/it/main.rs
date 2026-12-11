@@ -63,4 +63,6 @@ mod reread;
 #[cfg(test)]
 mod retrieve;
 #[cfg(test)]
+mod sequential;
+#[cfg(test)]
 mod system_call;
