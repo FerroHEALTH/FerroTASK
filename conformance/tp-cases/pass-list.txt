@@ -140,6 +140,9 @@ cases/E25/before-end.case.json
 cases/E25/before-start.case.json
 cases/E25/concurrent-with-end.case.json
 cases/E25/concurrent-with-start.case.json
+cases/E26/period-on-time.case.json
+cases/E26/period-overrun.case.json
+cases/E26/schedule-overrun.case.json
 cases/E28/update-before-activation.case.json
 cases/E3/closed-table.case.json
 cases/E5/retry-failed.case.json
@@ -155,7 +158,6 @@ pending E20: notification events (#500)
 pending E21: appointment events (#500)
 pending E23: condition classification and data_absent proposals (#502)
 pending E24: required members cancelled (#59)
-pending E26: sequential repeat slots (#500)
 pending E27: item events (#500)
 pending E4: group and plan aggregate state (#59)
 pending E6: entered in error in an open group (#59)
@@ -172,4 +174,4 @@ pending W2: allocation on task executions (#140)
 pending W3: bulk operations (#80)
 pending W4: population counts (#80)
 pending W5: confirm, reject and acknowledge (#502)
-total 172
+total 174
