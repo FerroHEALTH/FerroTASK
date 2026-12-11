@@ -137,7 +137,8 @@ fn refused(operation: Operation, status: StatusCode, request_id: RequestId) -> C
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WireVersion {
-    vo_id: String,
+    #[serde(default)]
+    vo_id: Option<String>,
     #[serde(default)]
     kind: Option<String>,
     #[serde(default)]
@@ -159,6 +160,8 @@ struct WireEvent {
     #[serde(default)]
     contribution_id: Option<String>,
     ehr_id: Option<String>,
+    #[serde(default)]
+    vo_id: Option<String>,
     #[serde(default)]
     committed_at: Option<String>,
     versions: Vec<WireVersion>,
@@ -194,9 +197,16 @@ fn event(domain: FeedDomain, wire: WireEvent) -> Option<ChangeEvent> {
     };
     // NOTE: FerroEHR book, "The event envelope": an erasure tombstone has no
     // contribution and no commit instant, and every commit has both.
+    // NOTE: FerroEHR `service/admin/delete.rs`: only a party's tombstone names the party's vo_id, and only a commit names each version's.
     let shaped = match kind {
-        EventKind::Commit => wire.contribution_id.is_some() && wire.committed_at.is_some(),
-        EventKind::Erase => wire.contribution_id.is_none() && wire.committed_at.is_none(),
+        EventKind::Commit => {
+            wire.contribution_id.is_some() && wire.committed_at.is_some() && wire.vo_id.is_none()
+        }
+        EventKind::Erase => {
+            wire.contribution_id.is_none()
+                && wire.committed_at.is_none()
+                && (wire.vo_id.is_some() == (domain == FeedDomain::Party))
+        }
     };
     if !shaped {
         return None;
@@ -206,8 +216,10 @@ fn event(domain: FeedDomain, wire: WireEvent) -> Option<ChangeEvent> {
         .into_iter()
         .map(|v| {
             let erase = v.change_type == "erase";
-            let complete =
-                v.kind.is_some() && v.sys_version.is_some() && v.version_tree_id.is_some();
+            let complete = v.vo_id.is_some()
+                && v.kind.is_some()
+                && v.sys_version.is_some()
+                && v.version_tree_id.is_some();
             ((kind == EventKind::Erase) == erase && (erase || complete)).then(|| ChangedVersion {
                 vo_id: v.vo_id,
                 kind: v.kind.unwrap_or_default(),
@@ -348,7 +360,7 @@ mod tests {
         let body = br#"{"reader":"ferrotask","events":[
           {"seq":42,"contribution_id":"c1","ehr_id":"e1","committed_at":"2026-11-02T09:15:00Z",
            "versions":[{"vo_id":"v1","kind":"COMPOSITION","sys_version":3,"version_tree_id":"3","change_type":"251","template_id":"vital_signs.v1"}]},
-          {"seq":43,"event":"erase","ehr_id":"e2","versions":[{"vo_id":"v2","change_type":"erase"}]}]}"#;
+          {"seq":43,"event":"erase","ehr_id":"e2","versions":[{"kind":"EHR","change_type":"erase"}]}]}"#;
         let events = page(body, FeedDomain::Clinical, &reader()).expect("reads");
         assert_eq!(events.len(), 2);
         assert_eq!(events[0].kind, EventKind::Commit);
@@ -358,6 +370,25 @@ mod tests {
         );
         assert_eq!(events[1].kind, EventKind::Erase);
         assert_eq!(events[1].seq, Some(43));
+        assert_eq!(
+            events[1].versions[0].vo_id, None,
+            "an EHR's tombstone names no object"
+        );
+    }
+
+    #[test]
+    fn a_party_tombstone_reads_and_an_ehr_tombstone_naming_a_party_does_not() {
+        let party = br#"{"reader":"ferrotask","events":[
+          {"seq":7,"event":"erase","ehr_id":null,"vo_id":"p1","versions":[
+            {"vo_id":"p1","kind":"PERSON","change_type":"erase"},
+            {"vo_id":"r1","kind":"PARTY_RELATIONSHIP","change_type":"erase"}]}]}"#;
+        let events = page(party, FeedDomain::Party, &reader()).expect("reads");
+        assert_eq!(events[0].kind, EventKind::Erase);
+        assert_eq!(events[0].versions.len(), 2);
+        assert!(
+            page(party, FeedDomain::Clinical, &reader()).is_none(),
+            "a clinical tombstone names no party"
+        );
     }
 
     #[test]
