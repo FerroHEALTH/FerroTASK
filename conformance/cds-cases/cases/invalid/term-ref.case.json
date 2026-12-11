@@ -1,0 +1,23 @@
+{
+  "suite": "invalid",
+  "rule": "L-TERM-REF",
+  "title": "A code reference naming no code system",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/terminology/codes/0/system",
+        "value": "loinc"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-TERM-REF",
+        "pointer": "/terminology/codes/0/system"
+      }
+    ]
+  }
+}

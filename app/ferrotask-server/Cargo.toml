@@ -91,6 +91,8 @@ ferrohealth-server = { workspace = true, features = ["test-peer"] }
 rcgen.workspace = true
 wiremock.workspace = true
 ferrotask-testkit = { path = "../../tools/ferrotask-testkit" }
+# The RM release a requirement compiles against in the reference CDR suite.
+openehr-rm.workspace = true
 rustix.workspace = true
 sqlx.workspace = true
 tempfile.workspace = true

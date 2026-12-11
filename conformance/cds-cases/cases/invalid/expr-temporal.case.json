@@ -1,0 +1,57 @@
+{
+  "suite": "invalid",
+  "rule": "L-EXPR-TEMPORAL",
+  "title": "A point moved by an operator",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "add",
+        "path": "/inputs/-",
+        "value": {
+          "_type": "INPUT_DEFINITION",
+          "name": "onset",
+          "type": "Iso8601_date_time",
+          "min": 0
+        }
+      },
+      {
+        "op": "add",
+        "path": "/terminology/term_definitions/0/terms/-",
+        "value": {
+          "_type": "TERM",
+          "code": "onset",
+          "text": "onset"
+        }
+      },
+      {
+        "op": "add",
+        "path": "/definitions/-",
+        "value": {
+          "_type": "DEFINITION",
+          "name": "later",
+          "type": "Iso8601_date_time",
+          "expression": "onset + PT1H",
+          "visibility": "private"
+        }
+      },
+      {
+        "op": "add",
+        "path": "/terminology/term_definitions/0/terms/-",
+        "value": {
+          "_type": "TERM",
+          "code": "later",
+          "text": "later"
+        }
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-EXPR-TEMPORAL",
+        "pointer": "/definitions/8/expression"
+      }
+    ]
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "suite": "invalid",
+  "rule": "L-CEILING",
+  "title": "A deployment ceiling above the module's",
+  "module": {
+    "base": "cha2ds2_vasc"
+  },
+  "deployment": {
+    "ceiling": "unattended_derived"
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-CEILING",
+        "pointer": "/intended_use/automation_ceiling"
+      }
+    ]
+  }
+}

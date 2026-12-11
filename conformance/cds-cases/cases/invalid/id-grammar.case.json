@@ -1,0 +1,23 @@
+{
+  "suite": "invalid",
+  "rule": "L-ID-GRAMMAR",
+  "title": "An identifier off the module-id rule",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/id/value",
+        "value": "cha2ds2_vasc.v1.0.0"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-ID-GRAMMAR",
+        "pointer": "/id/value"
+      }
+    ]
+  }
+}

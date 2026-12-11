@@ -1,0 +1,50 @@
+{
+  "suite": "invalid",
+  "rule": "L-PARAM",
+  "title": "A deployed value off its constraint",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "add",
+        "path": "/parameters",
+        "value": [
+          {
+            "_type": "PARAMETER_DEFINITION",
+            "name": "cut_off",
+            "type": "Integer",
+            "default_value": "75",
+            "constraint": "value >= 60 and value <= 80"
+          }
+        ]
+      },
+      {
+        "op": "add",
+        "path": "/terminology/term_definitions/0/terms/-",
+        "value": {
+          "_type": "TERM",
+          "code": "cut_off",
+          "text": "cut_off"
+        }
+      },
+      {
+        "op": "replace",
+        "path": "/decision_tables/0/rows/2/input_entries/2",
+        "value": ">= cut_off"
+      }
+    ]
+  },
+  "deployment": {
+    "parameters": {
+      "cut_off": "90"
+    }
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-PARAM",
+        "pointer": "/parameters/0"
+      }
+    ]
+  }
+}
