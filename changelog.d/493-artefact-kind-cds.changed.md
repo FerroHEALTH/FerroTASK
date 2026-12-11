@@ -1,0 +1,1 @@
+- The store names a CDS 3.0.0 decision module's artefact kind `cds`, beside `tp` for a Task Planning definition, in the artefact table, the history and the `retention` runtime setting's `artefact_kind`. A retention period keyed `gdl2` is refused. The built-in system `gdl2.evaluate` is removed: a plan evaluates a decision module through a decision call.

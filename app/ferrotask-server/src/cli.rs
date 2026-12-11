@@ -9,6 +9,7 @@
 //! the history past its retention under the retention role's credential;
 //! `journal resolve-fork`, the signer's resolution of a journal fork;
 //! `restore-anchor`, the signer's restore epoch after every restore;
+//! `restore-report`, the report read before safe mode is lifted;
 //! `erasure run`, the privacy role's erasure, and `erasure reconcile`,
 //! `erasure confirm` and `erasure dismiss`, its reconciliation against the
 //! CDR's existence check; `keys rotate-lookup`;
@@ -56,6 +57,12 @@ pub enum Command {
     /// (`keys.anchor_file`) and the signer journal key (`keys.journal_file`);
     /// run before the server serves, it enters safe mode.
     RestoreAnchor(RestoreAnchorArgs),
+    /// Prints the restore report of the safe mode in effect, as the
+    /// application role (`store.url_file`): the epoch, the replay and its
+    /// refusals, the lost window, the erasure replay, the held commit
+    /// points, the lost executions and the superseded entries. The
+    /// approver or administrator reads it before the lift.
+    RestoreReport,
     /// Checks the history chains against their signed anchors, the head
     /// checkpoints against their leaves and the heads the sink holds
     /// against the store, under the anchor certificates

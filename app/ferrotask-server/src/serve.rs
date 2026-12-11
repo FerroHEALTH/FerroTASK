@@ -182,6 +182,7 @@ pub async fn serve(
         Scheduler::recording(store.clone(), Arc::clone(&cache), Arc::clone(&lane)).run(stopping),
     );
     let commits = crate::commit::start(&store, &cache, &credentials, keys.kek, stop.subscribe());
+    let recovering = crate::recovery::start(&store, &cache, &credentials, stop.subscribe());
     let background = Background::start(
         &store,
         &cache,
@@ -244,6 +245,9 @@ pub async fn serve(
         .map_err(ServeError::Serve);
     finish(scheduler, shutdown_timeout, "the scheduler").await;
     // NOTE: docs/architecture.md section 9.4: an attempt cut off rolls its claim back, and the next claim asks the CDR for the key first.
+    if let Some(recovering) = recovering {
+        finish(recovering, shutdown_timeout, "the recovery lane").await;
+    }
     if let Some(commits) = commits {
         finish(commits, shutdown_timeout, "the commit lane").await;
     }

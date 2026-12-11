@@ -238,7 +238,7 @@ fn a_retention_period_names_one_scope_once() {
         vec!["periods[0]", "periods[1].data_category", "periods[3]"],
         refused(
             Group::Retention,
-            r#"{"periods":[{"days":1200},{"data_category":"","days":1200},{"table_group":"decision_record","artefact_kind":"gdl2","days":1200},{"artefact_kind":"gdl2","table_group":"decision_record","days":2000}]}"#
+            r#"{"periods":[{"days":1200},{"data_category":"","days":1200},{"table_group":"decision_record","artefact_kind":"cds","days":1200},{"artefact_kind":"cds","table_group":"decision_record","days":2000}]}"#
         ),
         "an empty scope, an empty category and a repeated scope"
     );
@@ -252,6 +252,15 @@ fn a_retention_period_names_one_scope_once() {
         panic!("the retention group");
     };
     assert_eq!(2, retention.periods.len());
+    assert!(
+        parse(
+            Group::Retention,
+            r#"{"periods":[{"artefact_kind":"gdl2","days":1200}]}"#,
+            &CONTEXT
+        )
+        .is_err(),
+        "an artefact kind is cds or tp"
+    );
     assert!(
         parse(
             Group::Retention,

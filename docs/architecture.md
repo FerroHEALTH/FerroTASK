@@ -1172,11 +1172,11 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 
 ### 8.1 What it holds
 
-**Pending rewrite against the drafts.** The tables still carry the `gdl2` artefact kind and scopes keyed by plan path; scopes and arms on the execution records (#500) and the artefact kind for CDS modules (#493) replace them.
+**Pending rewrite against the drafts.** The tables still carry scopes keyed by plan path; scopes and arms on the execution records (#500) replace them.
 
 | Table | Holds | Mutability |
 |---|---|---|
-| `artefact` | kind (`gdl2`, `tp`), declared id and version label, SHA-256 content hash, canonical bytes (at most 1 MiB; a larger upload is refused), uploader, upload time | insert only; the hash is the key |
+| `artefact` | kind (`cds` for a CDS 3.0.0 decision module, `tp` for a Task Planning definition), declared id and version label, SHA-256 content hash, canonical bytes (at most 1 MiB; a larger upload is refused), uploader, upload time | insert only; the hash is the key |
 | `template` | each OPT an artefact compiled against: template id, SHA-256 content hash, bytes | insert only; the hash is the key |
 | `compiled_program` | the compiled program of section 6.8, keyed by the artefact hash and its OPT hashes, with the engine version that compiled it | insert only |
 | `approval` | artefact hash and the OPT hashes it covers, state (`draft`, `approved`, `retired`), approver, role, time, reason, the customer's risk assessment reference, the action class of every output (section 10.1) | append only; the current state is the latest row |
@@ -1236,7 +1236,7 @@ section 8.5 into `journal_outbox` in the same transaction, and each row
 names its journal entry.
 
 **Retention.** Retention is configured per table group, and within the
-history and decision records per artefact kind (GDL2 or TP) and per data
+history and decision records per artefact kind (`cds` or `tp`) and per data
 category the artefact's bindings read. That granularity follows EHDS Annex
 II 3.4, which asks the harmonised components of an EHR system that store
 health data to "support different retention periods and access rights that
@@ -2409,12 +2409,13 @@ clinical meaning:
   the closest guidance on reprioritising from patient values. A2b
   therefore stays exactly the two actions of the table.
 
-**The built-in internal reads.** The built-in systems `cdr.aql` and
-`gdl2.evaluate` (section 7.6) are internal reads. A call to either reads
-the CDR or evaluates a guideline inside FerroTASK. It has no external
+**The built-in internal read.** The built-in system `cdr.aql` (section 7.6)
+is an internal read: a call to it runs a stored query on the CDR. A decision
+module is evaluated through a `DECISION_CALL` and the evaluation service,
+with no built-in system (PROC 2.0.0 draft, "Decision calls"). It has no external
 effect and never commits, and its result only binds the plan's context
-variables. The engine calls them automatically on any trigger, patient
-data included, and never makes a proposal for one: within A1 they are the
+variables. The engine calls it automatically on any trigger, patient
+data included, and never makes a proposal for it: within A1 it is the
 only exception to the trigger rule above. Every context variable a built-in
 call binds is patient-derived, so what follows from the result goes
 through the normal check where it happens. A task enabled on such a
@@ -2645,8 +2646,7 @@ controller. FerroTASK's own design under GDPR Art 22(3).
   refuses the dispatch and holds the task (section 7.6). An unattended
   call of a class other than `logistics`, or on a trigger that reads
   patient data, becomes a proposal to a performer, and a deny-listed class
-  is never called unattended. A call to the built-in `cdr.aql` or
-  `gdl2.evaluate` is an internal read and runs on any trigger with no
+  is never called unattended. A call to the built-in `cdr.aql` is an internal read and runs on any trigger with no
   proposal (10.1); an entry committed from its result is checked at
   commit. A deny-listed `system_call` that a
   performer's own action fires runs only after that performer confirms it
@@ -3614,8 +3614,7 @@ takes are listed in section 24.
   that performer confirms it; a `system_call` refused at dispatch holds
   its event action and leaves the task's state unchanged; and a `wait =
   True` hand-off receives `success` when its linked task plan completes
-  and `fail` when it is abandoned. A `SYSTEM_REQUEST` to `cdr.aql` and
-  one to `gdl2.evaluate`, each fired by a timer and by a `STATE_TRIGGER`
+  and `fail` when it is abandoned. A `SYSTEM_REQUEST` to `cdr.aql`, fired by a timer and by a `STATE_TRIGGER`
   on patient data, is called with no proposal; with `wait = True` it
   moves its task to underway, and the engine's callback takes it to
   completed with the result bound on success and to abandoned with the
@@ -4732,11 +4731,15 @@ recorded:
    instants, their runtime windows and their live scopes (sections 7.5
    and 8.3), instead of the restored `timer` rows, so no timer of a left
    scope is armed again. They fire only after the lift.
-6. **Lost work.** An event read in step 3 whose composition carries a
-   `ferrotask` `workflow_id` naming an instance the store does not hold
-   shows work done in the lost window. Such instances cannot be
-   reconstructed. Their entries stay in the CDR, and FerroTASK never
-   restarts them by itself. The signer role runs `ferrotask restore-anchor
+6. **Lost work.** A composition committed since the restore point whose
+   entries carry a `ferrotask` commit key in `workflow_id` naming a work
+   plan execution the store does not hold shows work done in the lost
+   window. Once the restore epoch is written, the server's recovery lane
+   asks the CDR for every such key once per safe mode, by a stored AQL
+   query under the service identity whose token reads the templates of the
+   store's commit points, and records each such execution in
+   `lost_instance`. Such executions cannot be reconstructed. Their entries
+   stay in the CDR, and FerroTASK never restarts them by itself. The signer role runs `ferrotask restore-anchor
    --lost-instances`, which signs the lost-instance record of the restore
    epoch (section 8.5). The console shows them as lost, with their
    artefacts and the CDR entries that name them, and the operator decides
@@ -4753,7 +4756,8 @@ The operator re-applies any superseded change still wanted through the
 normal API, and the privacy role makes each superseded erasure request
 again. The publisher then resumes, and the lift can be published.
 
-**Leaving safe mode.** The server writes a restore report: the epoch, the
+**Leaving safe mode.** `ferrotask restore-report`, run as the application
+role, prints the restore report (the procedure is `docs/backup-and-restore.md`): the epoch, the
 replayed journal entries and any it refused, the unpublished window whose
 changes are lost (section 8.5), the erasures run, the held
 commit points, the artefacts refused for a changed OPT, the lost

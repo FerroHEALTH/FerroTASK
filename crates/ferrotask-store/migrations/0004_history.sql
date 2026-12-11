@@ -124,7 +124,7 @@ CREATE TABLE history (
   event_kind text NOT NULL CHECK (event_kind <> ''),
   recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   artefact_kind text NOT NULL,
-  CONSTRAINT history_artefact_kind CHECK (artefact_kind IN ('gdl2', 'tp')),
+  CONSTRAINT history_artefact_kind CHECK (artefact_kind IN ('cds', 'tp')),
   data_category text NOT NULL,
   CONSTRAINT history_data_category CHECK (data_category <> ''),
   key_id uuid,

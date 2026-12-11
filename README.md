@@ -104,7 +104,7 @@ with the step that verifies them, the signed restore epoch and its
 lost-instance record after a restore, and the `ferrotask` binary's shape (`serve` with its
 health routes and journal publisher, `config check`, `healthcheck`,
 `migrate`, `retention run`, `journal resolve-fork`, `anchor sign`,
-`restore-anchor`,
+`restore-anchor`, `restore-report`,
 `verify`, `erasure run`, `erasure reconcile`, `erasure confirm`,
 `erasure dismiss` and `keys rotate-lookup`), the engine's clock
 port and the terminology port that answers a subsumption test through a

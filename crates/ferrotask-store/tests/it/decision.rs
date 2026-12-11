@@ -28,7 +28,7 @@ async fn write_one(store: &Store, subject: &SubjectKey, uid: Uuid) -> Result<(),
         subject,
         &NewRecord {
             uid,
-            artefact_kind: ArtefactKind::Gdl2,
+            artefact_kind: ArtefactKind::Cds,
             data_category: "default",
             body: RECORD,
         },

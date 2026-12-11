@@ -31,6 +31,8 @@ mod dispatch;
 #[cfg(test)]
 mod execution;
 #[cfg(test)]
+mod exit;
+#[cfg(test)]
 mod expression;
 #[cfg(test)]
 mod group;
@@ -40,6 +42,8 @@ mod history;
 mod lifecycle;
 #[cfg(test)]
 mod moves;
+#[cfg(test)]
+mod patient;
 #[cfg(test)]
 mod phase;
 #[cfg(test)]
