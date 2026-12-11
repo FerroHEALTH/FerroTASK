@@ -12,10 +12,11 @@
 //! example with JSON Patch edits (RFC 6902 `add`, `replace`, `remove`) or a
 //! document of its own, each with the outcome it expects: `accepted`, the
 //! refusals by rule, invariant and JSON pointer, or the member the reader
-//! refuses. The execution steps `create` and `activate` run the definition
-//! through `ferrotask_engine::phase` and expect the records they make: the
-//! `WORK_PLAN_EXECUTION` at JSON pointers, the number of records of each
-//! class, and that no record holds content of the definition. A rule whose engine part has not landed is a `pending` line of
+//! refuses. The execution steps `create`, `activate`, `transition`, `retry`
+//! and `replace` run the definition through `ferrotask_engine` and expect
+//! the records they make: the `WORK_PLAN_EXECUTION` at JSON pointers, the
+//! number of records of each class, the task executions, that no record
+//! holds content of the definition, and a replacement's links. A rule whose engine part has not landed is a `pending` line of
 //! the pass list naming the issue that builds it.
 //!
 //! The run is held to the committed list: a case that passes and is not
@@ -38,13 +39,23 @@ use ferrotask_tp::template::Templates;
 use openehr_cds::draft::cds_3_0::module::module_kind::ModuleKind;
 use serde_json::Value;
 
-use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
+use ferrotask_engine::execution::{
+    Act, Attempt, Caller, Concept, Loaded, OpenTask, Replace, Retry, Source, Work, replace, retry,
+};
 use ferrotask_engine::halt::Halts;
+use ferrotask_engine::lifecycle::{
+    self, Cause, Commits, Enclosing, EngineMove, Item as LifecycleItem, Task, WorkedBy,
+};
 use ferrotask_engine::phase::{Activate, Create, activate, create};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
+use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
+use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
+use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
+use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
+use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::common::generic::party_self::PartySelf;
@@ -211,11 +222,33 @@ fn module_kind(kind: &str) -> Result<ModuleKind, String> {
 struct Run {
     plan: Option<WorkPlan>,
     execution: Option<WorkPlanExecution>,
-    records: Vec<(&'static str, Value)>,
+    plans: Vec<TaskPlanExecution>,
+    groups: Vec<GroupExecution>,
+    tasks: Vec<TaskExecution>,
+    replacement: Option<Value>,
     next_uid: u32,
 }
 
 impl Run {
+    /// Every record the steps made but the work plan execution, by class.
+    fn records(&self) -> Vec<(&'static str, Value)> {
+        let json = |record: Result<Value, serde_json::Error>| record.expect("a record serialises");
+        self.plans
+            .iter()
+            .map(|plan| ("TASK_PLAN_EXECUTION", json(serde_json::to_value(plan))))
+            .chain(
+                self.groups
+                    .iter()
+                    .map(|group| ("GROUP_EXECUTION", json(serde_json::to_value(group)))),
+            )
+            .chain(
+                self.tasks
+                    .iter()
+                    .map(|task| ("TASK_EXECUTION", json(serde_json::to_value(task)))),
+            )
+            .collect()
+    }
+
     fn mint(&mut self) -> HierObjectId {
         self.next_uid += 1;
         HierObjectId::new(format!("6f1d2a3b-0000-4000-8000-{:012}", self.next_uid))
@@ -259,7 +292,7 @@ fn records_outcome(run: &Run, expect: &Value) -> Value {
     }
     if expect.get("counts").is_some() {
         let mut counts = serde_json::Map::new();
-        for (class, _) in &run.records {
+        for (class, _) in &run.records() {
             let count = counts.entry((*class).to_owned()).or_insert(Value::from(0));
             *count = Value::from(count.as_u64().unwrap_or_default() + 1);
         }
@@ -268,10 +301,32 @@ fn records_outcome(run: &Run, expect: &Value) -> Value {
     if expect.get("holds_no_definition").is_some() {
         let holds = holds_definition(&execution)
             || run
-                .records
+                .records()
                 .iter()
                 .any(|(_, record)| holds_definition(record));
         got.insert("holds_no_definition".to_owned(), Value::from(!holds));
+    }
+    if expect.get("tasks").is_some() {
+        let mut tasks: Vec<Value> = run
+            .tasks
+            .iter()
+            .map(|task| {
+                serde_json::json!([
+                    task.item_id,
+                    task.execution_number,
+                    task.state.as_str(),
+                    task.retry_of.is_some()
+                ])
+            })
+            .collect();
+        tasks.sort_by_key(ToString::to_string);
+        got.insert("tasks".to_owned(), Value::Array(tasks));
+    }
+    if expect.get("replacement").is_some() {
+        got.insert(
+            "replacement".to_owned(),
+            run.replacement.clone().unwrap_or(Value::Null),
+        );
     }
     Value::Object(got)
 }
@@ -293,8 +348,175 @@ fn execute(run: &mut Run, step: &Value, action: &str) -> Result<Value, String> {
     match action {
         "create" => create_step(run, step, act),
         "activate" => activate_step(run, step, act),
+        "transition" => transition_step(run, step),
+        "retry" => retry_step(run, step, act),
+        "replace" => replace_step(run, step, act),
         other => Err(format!("no action {other}")),
     }
+}
+
+/// The newest execution of the task `item`.
+fn latest<'a>(run: &'a mut Run, item: &str) -> Result<&'a mut TaskExecution, String> {
+    run.tasks
+        .iter_mut()
+        .filter(|task| task.item_id == item)
+        .max_by_key(|task| task.execution_number)
+        .ok_or_else(|| format!("no task execution of {item}"))
+}
+
+/// Runs a `transition` step: a performer's verb, or the engine's when the
+/// step's `cause` is `availability`, on the newest execution of `item`, held to the transition table of "Task lifecycle".
+fn transition_step(run: &mut Run, step: &Value) -> Result<Value, String> {
+    let item = step["item"].as_str().ok_or("a transition names its item")?;
+    let verb: TaskTransition =
+        serde_json::from_value(step["verb"].clone()).map_err(|e| e.to_string())?;
+    let task = latest(run, item)?;
+    let person = LifecycleItem::Task(Task {
+        worked_by: WorkedBy::Person,
+        commits: Commits::NotToEhr,
+    });
+    // NOTE: the case format's own: `availability` is the engine's move when start conditions hold.
+    let cause = match step.get("cause").and_then(Value::as_str) {
+        Some("availability") => Cause::Engine(EngineMove::Availability),
+        _ => Cause::Performer,
+    };
+    match lifecycle::transition(person, &task.state, &verb, &cause) {
+        Ok(to) => {
+            task.state = to;
+            Ok(records_outcome(run, &step["expect"]))
+        }
+        Err(refusal) => Ok(serde_json::json!({ "error": refusal.to_string() })),
+    }
+}
+
+/// Whether the group execution `parent`, when there is one, is open.
+fn enclosing(run: &Run, parent: Option<&HierObjectId>) -> Result<Enclosing, String> {
+    let Some(parent) = parent else {
+        return Ok(Enclosing::Open);
+    };
+    let group = run
+        .groups
+        .iter()
+        .find(|group| &group.uid == parent)
+        .ok_or("no enclosing group")?;
+    Ok(
+        if lifecycle::outcome(&group.state)
+            .map_err(|e| e.to_string())?
+            .is_terminal()
+        {
+            Enclosing::Ended
+        } else {
+            Enclosing::Open
+        },
+    )
+}
+
+/// Runs a `retry` step on the newest execution of `item`.
+fn retry_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<Value, String> {
+    let item = step["item"].as_str().ok_or("a retry names its item")?;
+    let old = latest(run, item)?.clone();
+    let enclosing = enclosing(run, old.parent.as_ref())?;
+    let attempt = if run
+        .tasks
+        .iter()
+        .any(|task| task.retry_of.as_ref() == Some(&old.uid))
+    {
+        Attempt::Retried
+    } else {
+        Attempt::Latest
+    };
+    let status = run
+        .execution
+        .as_ref()
+        .ok_or("retry before create")?
+        .status
+        .clone();
+    let uid = run.mint();
+    match retry(&Retry {
+        old: &old,
+        execution: &status,
+        enclosing,
+        attempt,
+        number: old.execution_number + 1,
+        uid,
+        act,
+    }) {
+        Ok(retried) => {
+            run.tasks.push(retried.execution);
+            Ok(records_outcome(run, &step["expect"]))
+        }
+        Err(error) => Ok(serde_json::json!({ "error": error.to_string() })),
+    }
+}
+
+/// Runs a `replace` step: `replace_execution` by the step's definition id,
+/// recording whether the two executions and their events name each other.
+fn replace_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<Value, String> {
+    let execution = run.execution.clone().ok_or("replace before create")?;
+    let definition: DefinitionId = serde_json::from_value(serde_json::json!({
+        "_type": "DEFINITION_ID",
+        "value": step["definition_id"].as_str().ok_or("a replace names its definition_id")?
+    }))
+    .map_err(|e| e.to_string())?;
+    let (uid, head) = (run.mint(), run.mint());
+    let mut next = run.next_uid;
+    let open: Vec<OpenTask<'_>> = run
+        .tasks
+        .iter()
+        .filter(|task| lifecycle::outcome(&task.state).is_ok_and(|outcome| !outcome.is_terminal()))
+        .map(|task| OpenTask {
+            execution: task,
+            work: Work::Person,
+            commits: Commits::NotToEhr,
+        })
+        .collect();
+    let replaced = replace(
+        &Replace {
+            old: &execution,
+            plans: &run.plans,
+            tasks: &open,
+            definition: &definition,
+            loaded: Loaded::Usable,
+            concept: Concept::Same,
+            manifest: None,
+            modules: None,
+            uid: uid.clone(),
+            history_head: head,
+            act,
+        },
+        &mut || {
+            next += 1;
+            HierObjectId::new(format!("6f1d2a3b-0000-4000-8000-{next:012}"))
+                .expect("a UUID is a HIER_OBJECT_ID")
+        },
+    );
+    drop(open);
+    run.next_uid = next;
+    let replaced = match replaced {
+        Ok(replaced) => replaced,
+        Err(error) => return Ok(serde_json::json!({ "error": error.to_string() })),
+    };
+    let old = &replaced.old.execution;
+    let old_event_names_new = replaced.old.events.iter().any(|event| {
+        let event = serde_json::to_value(event).expect("an event serialises");
+        event["target"]["value"] == old.uid.value()
+            && event["related_execution"]["value"] == uid.value()
+    });
+    run.replacement = Some(serde_json::json!({
+        "old_status": old.status.as_str(),
+        "new_status": replaced.new.status.as_str(),
+        "old_names_new": old.replaced_by.as_ref() == Some(&uid) && old_event_names_new,
+        "new_names_old": replaced.new.replaces.as_ref() == Some(&old.uid)
+            && replaced.created.replaces.as_ref() == Some(&old.uid),
+        "holds": replaced.old.holds.len()
+    }));
+    for task in &replaced.old.tasks {
+        if let Some(stored) = run.tasks.iter_mut().find(|stored| stored.uid == task.uid) {
+            stored.clone_from(task);
+        }
+    }
+    run.execution = Some(replaced.old.execution);
+    Ok(records_outcome(run, &step["expect"]))
 }
 
 /// Runs a `create` step: `create_execution` over the step's definition.
@@ -371,25 +593,9 @@ fn activate_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<Value, Str
     run.next_uid = next;
     match activated {
         Ok(activated) => {
-            let json = |class: &'static str, record: Value| (class, record);
-            for plan in &activated.plans {
-                run.records.push(json(
-                    "TASK_PLAN_EXECUTION",
-                    serde_json::to_value(plan).expect("a record serialises"),
-                ));
-            }
-            for group in &activated.reached.groups {
-                run.records.push(json(
-                    "GROUP_EXECUTION",
-                    serde_json::to_value(group).expect("a record serialises"),
-                ));
-            }
-            for task in &activated.reached.tasks {
-                run.records.push(json(
-                    "TASK_EXECUTION",
-                    serde_json::to_value(task).expect("a record serialises"),
-                ));
-            }
+            run.plans.extend(activated.plans);
+            run.groups.extend(activated.reached.groups);
+            run.tasks.extend(activated.reached.tasks);
             run.execution = Some(activated.execution);
             Ok(records_outcome(run, &step["expect"]))
         }
@@ -446,8 +652,10 @@ fn run(case: &Value) -> Result<(), String> {
                 step["id"].as_str().ok_or("no id")?,
                 step["state"].as_str().ok_or("no state")?,
             )),
-            action @ ("create" | "activate") => execute(&mut execution, step, action)
-                .map_err(|error| format!("step {index}: {error}"))?,
+            action @ ("create" | "activate" | "transition" | "retry" | "replace") => {
+                execute(&mut execution, step, action)
+                    .map_err(|error| format!("step {index}: {error}"))?
+            }
             other => return Err(format!("step {index}: no action {other}")),
         };
         if got != step["expect"] {
