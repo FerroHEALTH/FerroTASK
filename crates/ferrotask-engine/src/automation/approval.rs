@@ -16,6 +16,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+use openehr_cds::draft::cds_3_0::module::art9_ground::Art9Ground;
+use openehr_cds::draft::cds_3_0::module::art22_ground::Art22Ground;
+
 use crate::artefact::ProgramKey;
 use crate::automation::class::{A2bAction, ActionClass};
 use crate::automation::load::{
@@ -167,39 +170,13 @@ pub fn approve(
     })
 }
 
-/// The GDPR Art 22(2) ground of an A2b grant.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum Art22Ground {
-    /// (a): a contract between the data subject and the controller.
-    A,
-    /// (b): Union or Member State law that lays down suitable measures.
-    B,
-    /// (c): the data subject's explicit consent.
-    C,
-}
-
-/// The GDPR Art 9(2) ground Art 22(4) requires with any Art 22(2) ground.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum Art9Ground {
-    /// (a): explicit consent.
-    A,
-    /// (g): substantial public interest.
-    G,
-}
-
 /// The controller's basis as the grant request carries it, each field
 /// possibly missing.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BasisRequest {
-    /// The Art 22(2) ground.
+    /// The Art 22(2) ground, as the CDS draft's `ART22_GROUND` spells it.
     pub art22: Option<Art22Ground>,
-    /// The Art 9(2) ground.
+    /// The Art 9(2) ground, as the CDS draft's `ART9_GROUND` spells it.
     pub art9: Option<Art9Ground>,
     /// The reference to the suitable measures.
     pub measures_reference: Option<String>,
@@ -311,6 +288,12 @@ pub enum GrantProblem {
     /// The basis lacks its Art 9(2) ground.
     #[error("the basis records no GDPR Art 9(2) ground")]
     NoArt9Ground,
+    /// The Art 22(2) ground is outside the draft's `ART22_GROUND`.
+    #[error("the GDPR Art 22(2) ground {0:?} is not an ART22_GROUND value")]
+    UnknownArt22Ground(String),
+    /// The Art 9(2) ground is outside the draft's `ART9_GROUND`.
+    #[error("the GDPR Art 9(2) ground {0:?} is not an ART9_GROUND value")]
+    UnknownArt9Ground(String),
     /// The basis lacks the reference to the suitable measures.
     #[error("the basis records no reference to the suitable measures")]
     NoMeasuresReference,
@@ -363,7 +346,8 @@ impl Grant {
     /// clinical approver, is a named author or the uploader; an artefact
     /// that names no author or one the author table does not map; no action,
     /// or one the approved artefact cannot produce; no reason or risk
-    /// reference; and each missing field of the controller's basis.
+    /// reference; each missing field of the controller's basis; and a ground
+    /// outside the draft's `ART22_GROUND` or `ART9_GROUND`.
     pub fn enable(request: GrantRequest, approved: &Approved) -> Result<Self, GrantRefused> {
         let mut problems = Vec::new();
         if !request.clinical_approver {
@@ -400,11 +384,19 @@ impl Grant {
             problems.push(GrantProblem::NoRiskReference);
         }
         let basis = &request.basis;
-        if basis.art22.is_none() {
-            problems.push(GrantProblem::NoArt22Ground);
+        match &basis.art22 {
+            None => problems.push(GrantProblem::NoArt22Ground),
+            Some(Art22Ground::Other(token)) => {
+                problems.push(GrantProblem::UnknownArt22Ground(token.clone()));
+            }
+            Some(_) => {}
         }
-        if basis.art9.is_none() {
-            problems.push(GrantProblem::NoArt9Ground);
+        match &basis.art9 {
+            None => problems.push(GrantProblem::NoArt9Ground),
+            Some(Art9Ground::Other(token)) => {
+                problems.push(GrantProblem::UnknownArt9Ground(token.clone()));
+            }
+            Some(_) => {}
         }
         let measures = recorded(basis.measures_reference.as_deref());
         if measures.is_none() {
@@ -414,12 +406,12 @@ impl Grant {
         if assessment.is_none() {
             problems.push(GrantProblem::NoAssessmentReference);
         }
-        match (basis.art22, basis.art9, measures, assessment) {
+        match (&basis.art22, &basis.art9, measures, assessment) {
             (Some(art22), Some(art9), Some(measures), Some(assessment)) if problems.is_empty() => {
                 Ok(Self {
                     basis: Basis {
-                        art22,
-                        art9,
+                        art22: art22.clone(),
+                        art9: art9.clone(),
                         measures_reference: measures.to_owned(),
                         assessment_reference: assessment.to_owned(),
                     },

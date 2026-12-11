@@ -60,36 +60,41 @@ async fn an_approver_never_uploaded_or_wrote_the_artefact() {
     run(&application, approval("approver")).await.unwrap();
     refused_by(
         &application,
-        &grant(ARTEFACT, "uploader", "c", "a"),
+        &grant(ARTEFACT, "uploader", "explicit_consent", "explicit_consent"),
         "approver_not_uploader",
     )
     .await;
     refused_by(
         &application,
-        &grant(ARTEFACT, "author", "c", "a"),
+        &grant(ARTEFACT, "author", "explicit_consent", "explicit_consent"),
         "approver_not_author",
     )
     .await;
     refused_by(
         &application,
-        &grant(ANONYMOUS, "approver", "c", "a"),
+        &grant(
+            ANONYMOUS,
+            "approver",
+            "explicit_consent",
+            "explicit_consent",
+        ),
         "grant_needs_author",
     )
     .await;
     refused_by(
         &application,
-        &grant(ARTEFACT, "approver", "d", "a"),
+        &grant(ARTEFACT, "approver", "c", "explicit_consent"),
         "automation_grant_art22_ground_check",
     )
     .await;
     refused_by(
         &application,
-        &grant(ARTEFACT, "approver", "a", "b"),
+        &grant(ARTEFACT, "approver", "contract", "g"),
         "automation_grant_art9_ground_check",
     )
     .await;
-    for art22 in ["a", "b", "c"] {
-        for art9 in ["a", "g"] {
+    for art22 in ["contract", "law", "explicit_consent"] {
+        for art9 in ["explicit_consent", "substantial_public_interest"] {
             run(&application, grant(ARTEFACT, "approver", art22, art9))
                 .await
                 .unwrap();
