@@ -5,7 +5,8 @@
 //! reads and loads, the reader refuses what the class model does not define
 //! with its JSON pointer, each definition rule D1 to D5 refuses its
 //! violation naming the rule, and a loaded version is immutable and keyed
-//! by its content hash (D8).
+//! by its content hash (D8), and a `WORK_PLAN` template loads, validates
+//! against the PROC 2.0.0 class table and compiles to an OPT2.
 //!
 //! The modules carry `#[cfg(test)]`, which an integration test always has, so
 //! the test-scoped relaxations of `clippy.toml` reach their helpers too.
@@ -18,3 +19,5 @@ mod read;
 mod rules;
 #[cfg(test)]
 mod support;
+#[cfg(test)]
+mod template;

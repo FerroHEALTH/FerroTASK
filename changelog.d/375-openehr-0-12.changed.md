@@ -1,0 +1,1 @@
+- The openEHR crates move to 0.12.0, and `openehr-adl` and `openehr-am` join at 0.12.0.

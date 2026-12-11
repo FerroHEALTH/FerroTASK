@@ -118,8 +118,11 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   through the ports of `source` (the loaded definitions, the loaded CDS
   modules and the engine's expression check, `ProcExpressions`); `library`
   is the loaded set, each version immutable and keyed by its SHA-256
-  content hash, with the lifecycle moves of D8. The decision call checks
-  of D6 join with #507 and the template check of D7 with #375.
+  content hash, with the lifecycle moves of D8; `template` loads the ADL2
+  archetypes and templates of definitions through `openehr-adl`, validated
+  against the RM extended by the draft's class table (`PROC_RM`) and each
+  template compiled to its OPT2. The decision call checks of D6 join with
+  #507, and the instance check of D7 with #375 once FerroEHR #7476 ships.
 - `crates/ferrotask-cdr`: the CDR port's ITS-REST 1.1.0 adapter over the
   generated `openehr-its` `rest-client`, never published. `adapter` reads
   the base URL from a `Location` on every call (the server's
