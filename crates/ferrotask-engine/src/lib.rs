@@ -8,7 +8,8 @@
 //! [`terminology`] the terminology port with the rules that turn a
 //! subsumption test into a terminology call. [`condition`] compiles and evaluates
 //! Task Planning conditions through `openehr-lang`'s EL. [`decision`] is the decision record an
-//! evaluation returns, with its keyed input digests, and [`quantity`]
+//! evaluation returns, with its keyed input digests, and [`expression`] is
+//! the EL check of the CDS 3.0.0 and PROC 2.0.0 drafts, and [`quantity`]
 //! compares two quantities, across units by UCUM. [`artefact`] is the key
 //! an approval and a grant cover. [`system_call`] holds the signature a Task Planning
 //! `SYSTEM_CALL` takes from the system it names, and refuses a call that
@@ -28,6 +29,7 @@ pub mod cdr;
 pub mod clock;
 pub mod condition;
 pub mod decision;
+pub mod expression;
 pub mod halt;
 pub mod lifecycle;
 pub mod quantity;
