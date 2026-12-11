@@ -15,10 +15,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ferrotask_engine::arm::events::{self as plan_events, Poster};
 use ferrotask_engine::arm::related::Window;
 use ferrotask_engine::arm::retime::{self, Target, Waiting};
 use ferrotask_engine::arm::timeout::{self, Notified, Timeout};
-use ferrotask_engine::arm::{self, Gate, NoAppointments, Slot, Specs, Timeline, Timer, instant};
+use ferrotask_engine::arm::{
+    self, Appointments, Gate, NoAppointments, Slot, Specs, Timeline, Timer, instant,
+};
 use ferrotask_engine::execution::{Act, Caller, OpenTask, Source, Work};
 use ferrotask_engine::history::{Attribution, Header, Pending};
 use ferrotask_engine::lifecycle::{self, Commits, Task, WorkedBy};
@@ -28,15 +31,19 @@ use ferrotask_engine::repeat::sequential::{self, Bounds, Ended, Iteration, Next,
 use jiff::{Timestamp, ZonedDateTime};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
+use openehr_proc::draft::proc_2_0::definition::appointment_event::AppointmentEvent;
+use openehr_proc::draft::proc_2_0::definition::context_expression::ContextExpression;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
+use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::common::generic::party_self::PartySelf;
+use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use serde_json::Value;
 
 use super::{Run, ended, exit_group, now, records_outcome, within};
@@ -58,6 +65,28 @@ pub(super) struct Timing {
     structure: Vec<Value>,
     fired: Vec<Value>,
     notified: Vec<Value>,
+    reached: BTreeMap<String, Timestamp>,
+    appointments: BTreeMap<(String, String), Timestamp>,
+}
+
+/// The appointments the case's scheduling system holds, by the
+/// appointment's expression and point.
+#[derive(Debug)]
+struct Scheduled(BTreeMap<(String, String), Timestamp>);
+
+/// The text of an appointment's expression, which names it in a case.
+fn appointment_key(event: &AppointmentEvent) -> Option<String> {
+    match &event.appointment {
+        ContextExpression::ContextExpression(data) => data.expression.clone(),
+        ContextExpression::BooleanContextExpression(_) => None,
+    }
+}
+
+impl Appointments for Scheduled {
+    fn point(&self, event: &AppointmentEvent) -> Option<Timestamp> {
+        let key = appointment_key(event)?;
+        self.0.get(&(key, event.point.as_str().to_owned())).copied()
+    }
 }
 
 /// A person's task facts, as every task of a case is.
@@ -94,8 +123,17 @@ pub(super) fn reached(
             .ok_or("not activated")?,
     )
     .map_err(|e| e.to_string())?;
-    let armed = arm::stamp(reached, events, plans, plan, at, &timeline, &NoAppointments)
+    let scheduled = Scheduled(run.timing.appointments.clone());
+    let armed = arm::stamp(reached, events, plans, plan, at, &timeline, &scheduled)
         .map_err(|e| e.to_string())?;
+    for uid in reached
+        .tasks
+        .iter()
+        .map(|task| &task.uid)
+        .chain(reached.groups.iter().map(|group| &group.uid))
+    {
+        run.timing.reached.insert(uid.value().to_owned(), at);
+    }
     let item_of = |uid: &HierObjectId| {
         plans
             .iter()
@@ -626,4 +664,254 @@ pub(super) fn lists(run: &Run, expect: &Value, got: &mut serde_json::Map<String,
             Value::Array(run.timing.notified.clone()),
         );
     }
+}
+
+/// The timing members of the item of the record `task`.
+fn specs_of<'a>(run: &Run, plan: &'a WorkPlan, task: &TaskExecution) -> Option<Specs<'a>> {
+    let plan_id = plan_id(run, &task.plan_execution)?;
+    Specs::find(plan, &plan_id, &task.item_id)
+}
+
+/// Lets the slots `slots` of the open task `uid` occur: a start event
+/// counts toward its gate, and an exit event of a group exits it.
+fn occur(
+    run: &mut Run,
+    uid: &HierObjectId,
+    slots: &[Slot],
+    attribution: &Attribution,
+    now: &ZonedDateTime,
+) -> Result<Option<String>, String> {
+    for slot in slots {
+        match *slot {
+            Slot::Start(index) => {
+                run.timing
+                    .occurred
+                    .entry(uid.value().to_owned())
+                    .or_default()
+                    .insert(index);
+            }
+            Slot::Exit(_) => {
+                let item = run
+                    .groups
+                    .iter()
+                    .find(|group| &group.uid == uid)
+                    .map(|group| group.item_id.clone())
+                    .ok_or("an exit event of a case is armed on a group")?;
+                if let Some(error) = exit_group(run, &item, attribution.clone(), now)? {
+                    return Ok(Some(error));
+                }
+            }
+            Slot::Timeout | Slot::EarliestStart => {}
+        }
+    }
+    if slots.iter().any(|slot| matches!(slot, Slot::Start(_))) {
+        gate(run, uid, attribution.clone(), now)?;
+    }
+    Ok(None)
+}
+
+fn open_tasks(run: &Run) -> Vec<TaskExecution> {
+    run.tasks
+        .iter()
+        .filter(|task| lifecycle::outcome(&task.state).is_ok_and(|o| !o.is_terminal()))
+        .cloned()
+        .collect()
+}
+
+/// Lets the `ITEM_EVENT`s occur that the move of the task `uid` into its
+/// state makes occur, in every other open task of its task plan
+/// execution, when `uid` is the most recent execution of its item.
+pub(super) fn item_moved(
+    run: &mut Run,
+    uid: &HierObjectId,
+    now: &ZonedDateTime,
+) -> Result<(), String> {
+    let Some(moved) = run.tasks.iter().find(|task| &task.uid == uid).cloned() else {
+        return Ok(());
+    };
+    let latest = run
+        .tasks
+        .iter()
+        .filter(|task| task.item_id == moved.item_id && task.plan_execution == moved.plan_execution)
+        .map(|task| task.execution_number)
+        .max();
+    if latest != Some(moved.execution_number) {
+        return Ok(());
+    }
+    let plan = run.plan.clone().ok_or("no plan")?;
+    for waiting in open_tasks(run) {
+        if waiting.uid == moved.uid || waiting.plan_execution != moved.plan_execution {
+            continue;
+        }
+        let Some(specs) = specs_of(run, &plan, &waiting) else {
+            continue;
+        };
+        let slots = plan_events::item_events(&specs, &moved.item_id, &moved.state);
+        occur(run, &waiting.uid, &slots, &Attribution::system(), now)?;
+    }
+    Ok(())
+}
+
+/// Arms the timers of the task `uid`, reached now by a retry, and lets
+/// each of its `ITEM_EVENT`s occur whose item already is in one of its
+/// states.
+pub(super) fn armed_at(
+    run: &mut Run,
+    uid: &HierObjectId,
+    now: &ZonedDateTime,
+) -> Result<(), String> {
+    let plan = run.plan.clone().ok_or("no plan")?;
+    let task = run
+        .tasks
+        .iter()
+        .find(|task| &task.uid == uid)
+        .cloned()
+        .ok_or("no task")?;
+    let Some(specs) = specs_of(run, &plan, &task) else {
+        return Ok(());
+    };
+    run.timing
+        .reached
+        .insert(uid.value().to_owned(), now.timestamp());
+    let timeline = timeline(run)?;
+    let scheduled = Scheduled(run.timing.appointments.clone());
+    let armed =
+        arm::arm(&specs, now.timestamp(), &timeline, &scheduled).map_err(|e| e.to_string())?;
+    for timer in armed.timers {
+        run.timing.armed.push(Armed {
+            record: uid.clone(),
+            item: task.item_id.clone(),
+            timer,
+            fired: false,
+        });
+    }
+    let latest = |item_id: &str| {
+        run.tasks
+            .iter()
+            .filter(|other| other.item_id == item_id && other.plan_execution == task.plan_execution)
+            .max_by_key(|other| other.execution_number)
+            .map(|other| other.state.clone())
+    };
+    let slots = plan_events::at_arming(&specs, &latest);
+    occur(run, uid, &slots, &Attribution::system(), now)?;
+    Ok(())
+}
+
+fn coded(value: &Value) -> Result<DvCodedText, String> {
+    serde_json::from_value(serde_json::json!({
+        "_type": "DV_CODED_TEXT",
+        "value": value["value"],
+        "defining_code": {
+            "_type": "CODE_PHRASE",
+            "terminology_id": {"_type": "TERMINOLOGY_ID", "value": value["terminology"]},
+            "code_string": value["code"]
+        }
+    }))
+    .map_err(|e| e.to_string())
+}
+
+/// Runs a `notify` step: a notification of the step's `kind` by a person
+/// holding its `roles`.
+pub(super) fn notify(run: &mut Run, step: &Value) -> Result<Value, String> {
+    let now = now(step)?;
+    let kind = coded(&step["kind"])?;
+    let roles = step["roles"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(coded)
+        .collect::<Result<Vec<_>, String>>()?;
+    let plan = run.plan.clone().ok_or("no plan")?;
+    let open = open_tasks(run);
+    let waiting: Vec<plan_events::Waiting<'_>> = open
+        .iter()
+        .filter_map(|task| {
+            Some(plan_events::Waiting {
+                record: &task.uid,
+                item_id: &task.item_id,
+                specs: specs_of(run, &plan, task)?,
+                party: None,
+            })
+        })
+        .collect();
+    let attribution = Attribution::new(
+        EventSource::Notification,
+        Some(PartyProxy::PartySelf(PartySelf { external_ref: None })),
+    )
+    .map_err(|e| e.to_string())?;
+    let notified = match plan_events::notify(
+        &kind,
+        &Poster {
+            roles: &roles,
+            function: None,
+            location: None,
+            organisation: None,
+            party: None,
+        },
+        attribution.clone(),
+        &waiting,
+        &now,
+    ) {
+        Ok(notified) => notified,
+        Err(error) => return Ok(serde_json::json!({ "error": error.to_string() })),
+    };
+    record_events(run, &[notified.event]);
+    for (record, _, slot) in notified.occurred {
+        if let Some(error) = occur(run, &record, &[slot], &attribution, &now)? {
+            return Ok(serde_json::json!({ "error": error }));
+        }
+    }
+    Ok(records_outcome(run, &step["expect"]))
+}
+
+/// Runs an `appointment` step: the scheduling system moves the
+/// appointment the step names to its `start` and `end`, and every timer of
+/// an open task that waits for a point of it is armed again.
+pub(super) fn appointment(run: &mut Run, step: &Value) -> Result<Value, String> {
+    let name = step["appointment"]
+        .as_str()
+        .ok_or("an appointment step names it")?;
+    for point in ["start", "end"] {
+        if let Some(at) = step[point].as_str() {
+            let at: Timestamp = at.parse().map_err(|e: jiff::Error| e.to_string())?;
+            run.timing
+                .appointments
+                .insert((name.to_owned(), point.to_owned()), at);
+        }
+    }
+    if run
+        .execution
+        .as_ref()
+        .is_none_or(|execution| execution.timeline_origin.is_none())
+    {
+        return Ok(serde_json::json!({}));
+    }
+    let plan = run.plan.clone().ok_or("no plan")?;
+    let timeline = timeline(run)?;
+    let scheduled = Scheduled(run.timing.appointments.clone());
+    for task in open_tasks(run) {
+        let (Some(specs), Some(reached)) = (
+            specs_of(run, &plan, &task),
+            run.timing.reached.get(task.uid.value()).copied(),
+        ) else {
+            continue;
+        };
+        let moved =
+            plan_events::appointment_moved(&specs, reached, &timeline, &scheduled, &|event| {
+                appointment_key(event).as_deref() == Some(name)
+            })
+            .map_err(|e| e.to_string())?;
+        for timer in moved {
+            run.timing.armed.retain(|armed| {
+                !(armed.record == task.uid && armed.timer.slot == timer.slot && !armed.fired)
+            });
+            run.timing.armed.push(Armed {
+                record: task.uid.clone(),
+                item: task.item_id.clone(),
+                timer,
+                fired: false,
+            });
+        }
+    }
+    Ok(records_outcome(run, &step["expect"]))
 }

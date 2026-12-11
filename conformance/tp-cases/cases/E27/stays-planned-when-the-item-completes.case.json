@@ -1,0 +1,181 @@
+{
+  "rule": "E27",
+  "title": "A task waiting for an ITEM_EVENT with states [failed] stays planned when the other task completes",
+  "modules": [],
+  "steps": [
+    {
+      "action": "create",
+      "definition": {
+        "document": {
+          "_type": "WORK_PLAN",
+          "definition_id": {
+            "_type": "DEFINITION_ID",
+            "value": "org.example.ward::openEHR-PROC-WORK_PLAN.timing.v1.0.0"
+          },
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "Timing"
+          },
+          "archetype_node_id": "id1",
+          "original_language": {
+            "_type": "Terminology_code",
+            "terminology_id": "ISO_639-1",
+            "code_string": "en"
+          },
+          "subject_kind": "individual",
+          "plans": [
+            {
+              "_type": "TASK_PLAN",
+              "id": "p1",
+              "archetype_node_id": "id2",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "plan"
+              },
+              "body": {
+                "_type": "TASK_GROUP",
+                "id": "body",
+                "archetype_node_id": "id8",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "body"
+                },
+                "required": true,
+                "ordering": "parallel",
+                "join": "all",
+                "members": [
+                  {
+                    "_type": "PERFORMABLE_TASK",
+                    "id": "send",
+                    "archetype_node_id": "id9",
+                    "name": {
+                      "_type": "DV_TEXT",
+                      "value": "send"
+                    },
+                    "required": true
+                  },
+                  {
+                    "_type": "PERFORMABLE_TASK",
+                    "id": "escalate",
+                    "archetype_node_id": "id9",
+                    "name": {
+                      "_type": "DV_TEXT",
+                      "value": "escalate"
+                    },
+                    "required": true,
+                    "start": {
+                      "_type": "START_SPEC",
+                      "events": [
+                        {
+                          "_type": "ITEM_EVENT",
+                          "item_id": "send",
+                          "states": [
+                            "failed"
+                          ]
+                        }
+                      ],
+                      "override": "prohibited",
+                      "confirmation": "none"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "execution": {
+          "/status": "planned"
+        }
+      }
+    },
+    {
+      "action": "activate",
+      "at": "2027-01-04T12:00:00Z",
+      "expect": {
+        "tasks": [
+          [
+            "escalate",
+            1,
+            "planned",
+            false
+          ],
+          [
+            "send",
+            1,
+            "planned",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "action": "transition",
+      "item": "send",
+      "verb": "enable",
+      "at": "2027-01-04T12:00:00Z",
+      "cause": "availability",
+      "expect": {
+        "tasks": [
+          [
+            "escalate",
+            1,
+            "planned",
+            false
+          ],
+          [
+            "send",
+            1,
+            "available",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "action": "transition",
+      "item": "send",
+      "verb": "commence",
+      "at": "2027-01-04T12:00:00Z",
+      "expect": {
+        "tasks": [
+          [
+            "escalate",
+            1,
+            "planned",
+            false
+          ],
+          [
+            "send",
+            1,
+            "underway",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "action": "transition",
+      "item": "send",
+      "verb": "finish",
+      "at": "2027-01-04T12:10:00Z",
+      "expect": {
+        "tasks": [
+          [
+            "escalate",
+            1,
+            "planned",
+            false
+          ],
+          [
+            "send",
+            1,
+            "completed",
+            false
+          ]
+        ]
+      }
+    }
+  ]
+}

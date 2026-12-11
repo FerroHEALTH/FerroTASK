@@ -134,8 +134,11 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   reached item arms (`arm`): each timer
   event of its `start` and `exit` and its timeout due in the execution's
   zone, the timeout's outcome on the open tasks of its item, the gate of
-  a waiting task, and `RELATED_TIMING`'s `earliest_start` and `due_time`
-  with the check of a `before_*` relation, and the patient (`patient`): the
+  a waiting task, `RELATED_TIMING`'s `earliest_start` and `due_time`
+  with the check of a `before_*` relation, and the events that are no
+  timers (`arm::events`): an `ITEM_EVENT` on a move or at arming, a
+  notification its event's `from` admits, and a moved appointment's
+  timers, and the patient (`patient`): the
   one EHR a task's entries belong to, its own or its nearest focused
   item's in a group-subject execution, with a commit or a callback's
   entries for another EHR refused; `crates/ferrotask-tp`,

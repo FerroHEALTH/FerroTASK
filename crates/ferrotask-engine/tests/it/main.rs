@@ -31,6 +31,8 @@ mod decision_call;
 #[cfg(test)]
 mod dispatch;
 #[cfg(test)]
+mod events;
+#[cfg(test)]
 mod execution;
 #[cfg(test)]
 mod exit;
