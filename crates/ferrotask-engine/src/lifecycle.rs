@@ -300,7 +300,10 @@ pub enum EngineMove {
     /// The end of the task's execution by `cancel_execution`,
     /// `abandon_execution` or `replace_execution`, with the status it took
     /// ("Ending an execution"): it cancels a task nobody started and a
-    /// started decision task.
+    /// started decision task. A started sub-plan task ends through
+    /// [`EngineMove::StartedPlanEnded`] and a callback wait through
+    /// [`EngineMove::CallbackWaitEnded`], which alone sends the target a
+    /// cancellation.
     ExecutionEnded(ExecutionStatus),
 }
 
