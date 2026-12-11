@@ -36,6 +36,7 @@
 //! executor; each joins with the issue that builds
 //! it. It depends on no async runtime, database client or HTTP crate.
 
+pub mod advance;
 pub mod allocation;
 pub mod arm;
 pub mod artefact;
