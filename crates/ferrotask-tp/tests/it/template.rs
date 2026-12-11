@@ -10,11 +10,14 @@ use ferrotask_tp::template::{PROC_RM, TemplateRefusal, Templates};
 use openehr_adl::validate::catalogue::ValidationCode;
 use openehr_adl::validate::rm::{ProductionRmModel, RmModel};
 
-const ARCHETYPE: &str =
-    include_str!("../fixtures/templates/openEHR-PROC-WORK_PLAN.sepsis_pathway.v1.0.0.adls");
-const TEMPLATE: &str =
-    include_str!("../fixtures/templates/openEHR-PROC-WORK_PLAN.sepsis_pathway_ward.v1.0.0.adlt");
-const TEMPLATE_ID: &str = "openEHR-PROC-WORK_PLAN.sepsis_pathway_ward.v1.0.0";
+const ARCHETYPE: &str = include_str!(
+    "../../../../conformance/tp-cases/templates/openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0.adls"
+);
+const TEMPLATE: &str = include_str!(
+    "../../../../conformance/tp-cases/templates/openEHR-PROC-WORK_PLAN.sepsis_screening_ward.v1.0.0.adlt"
+);
+const ARCHETYPE_ID: &str = "openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0";
+const TEMPLATE_ID: &str = "openEHR-PROC-WORK_PLAN.sepsis_screening_ward.v1.0.0";
 const PATTERN: &str =
     r"org\.example\.hospital::openEHR-PROC-WORK_PLAN\.sepsis_[a-z_]+\.v1\.[0-9]+\.[0-9]+";
 
@@ -41,7 +44,7 @@ fn a_work_plan_template_loads_validates_and_compiles_to_an_opt2() {
     );
     assert_eq!(
         None,
-        templates.operational("openEHR-PROC-WORK_PLAN.sepsis_pathway.v1.0.0"),
+        templates.operational(ARCHETYPE_ID),
         "an archetype compiles to no OPT2"
     );
 }
@@ -67,7 +70,7 @@ fn an_attribute_the_draft_does_not_define_is_refused_with_its_path() {
     else {
         panic!("an undefined attribute is refused");
     };
-    assert_eq!("openEHR-PROC-WORK_PLAN.sepsis_pathway.v1.0.0", archetype_id);
+    assert_eq!(ARCHETYPE_ID, archetype_id);
     let [issue] = issues.as_slice() else {
         panic!("one error: {issues:?}");
     };
@@ -76,14 +79,14 @@ fn an_attribute_the_draft_does_not_define_is_refused_with_its_path() {
         issue
             .path
             .as_deref()
-            .is_some_and(|path| path.contains("id4")),
+            .is_some_and(|path| path.contains("id9")),
         "the path names the hand-off: {issue:?}"
     );
 }
 
 #[test]
 fn a_class_the_draft_does_not_define_is_refused() {
-    let wrong = ARCHETYPE.replace("HAND_OFF_TASK[id4]", "HAND_OVER_TASK[id4]");
+    let wrong = ARCHETYPE.replace("HAND_OFF_TASK[id9]", "HAND_OVER_TASK[id9]");
     let Err(TemplateRefusal::Invalid { issues, .. }) = Templates::load([wrong.as_str()]) else {
         panic!("an undefined class is refused");
     };

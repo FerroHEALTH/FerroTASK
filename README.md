@@ -173,6 +173,28 @@ on the GitHub release ([docs/release.md](docs/release.md)). The viewer image
 follows with the viewer. The
 server will run beside an openEHR CDR it reaches over ITS-REST.
 
+FerroTASK learns what changed on the CDR from the reference CDR's change
+feed, an extension of that CDR, where the deployment has one. Set
+`[credentials.service_cdr]` and the `cdr` runtime setting's
+`change_feed_reader`. On the reference CDR, the service identity's `AGENT`
+needs a `read_change_feed` grant naming that reader, which `ferroehr
+party-binding grant --issuer <issuer> --client-id <client> --operation
+read_change_feed --element reader=<reader>` writes; `[authz.grants] allowed` must admit
+`read_change_feed`, the identity's token asks for the scope
+`__ferroehr.outbox`, and with `[authz.rbac]` on it needs the CDR's admin
+role. The CDR's `[record.change_feed] retention` must be at least
+FerroTASK's backup horizon plus a week; the default `42d` covers the
+default 35 days. `ferrotask config check` repeats these requirements when
+`[credentials.service_cdr]` is set.
+
+Where the CDR has no feed, or no reader is set, FerroTASK polls with AQL
+over `commit_audit/time_committed` through one stored query it registers,
+`eu.ferrotask::changes_since`. The service identity's token then asks for
+`system/aql-eu.ferrotask::changes_since.s` and
+`system/composition-<template>.r` for each template the deployments
+watch, never `composition-*`, so register those templates on the client
+at the authorization server.
+
 ## Security and conformance
 
 Planned, as across the FerroHEALTH family:

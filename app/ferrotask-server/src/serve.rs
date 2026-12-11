@@ -52,7 +52,9 @@ pub enum ServeError {
 /// after each commit and on every publish interval (section 8.5), and the
 /// scheduler ticks: it rereads the settings, runs the journal check and
 /// fires due timers, and on shutdown finishes the firing in hand within
-/// `server.shutdown_timeout`.
+/// `server.shutdown_timeout`. With `[credentials.service_cdr]` the change
+/// lane reads the CDR's change feed as the reader the `cdr` runtime setting
+/// names (section 9.3).
 ///
 /// The store's pool opens no session until readiness asks, so the server
 /// starts while its database is down and reports it not ready.
@@ -73,6 +75,8 @@ pub async fn serve(
         telemetry: section,
         store,
         usage_report,
+        credentials,
+        keys,
         ..
     } = settings;
     let started = std::time::Instant::now();
@@ -85,6 +89,14 @@ pub async fn serve(
     let (stop, stopping) = tokio::sync::watch::channel(false);
     let scheduler = tokio::spawn(
         Scheduler::recording(store.clone(), Arc::clone(&cache), Arc::clone(&lane)).run(stopping),
+    );
+    let changes = crate::change::start(
+        &store,
+        &cache,
+        &lane,
+        credentials.service_cdr,
+        keys.lookup,
+        stop.subscribe(),
     );
     let registry = Registry::default()
         .and(Arc::new(StoreIndicator::new(store.clone())))
@@ -147,6 +159,9 @@ pub async fn serve(
     }
     follower.abort();
     publisher.abort();
+    if let Some(changes) = changes {
+        changes.abort();
+    }
     if let Some(report) = report {
         report.abort();
     }

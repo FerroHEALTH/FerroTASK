@@ -1,0 +1,44 @@
+{
+  "rule": "D7",
+  "title": "A definition naming a template that is not loaded",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/archetype_details",
+            "value": {
+              "_type": "ARCHETYPED",
+              "archetype_id": {
+                "_type": "ARCHETYPE_ID",
+                "value": "openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0"
+              },
+              "template_id": {
+                "_type": "TEMPLATE_ID",
+                "value": "openEHR-PROC-WORK_PLAN.sepsis_screening_ward.v1.0.0"
+              },
+              "rm_version": "1.2.0"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D7",
+            "path": "/archetype_details/template_id/value"
+          }
+        ]
+      }
+    }
+  ]
+}

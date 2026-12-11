@@ -1,0 +1,1 @@
+- Deployment registers the AQL each data requirement of the artefact compiles to as a stored query on the CDR, under a name derived from the artefact's content hash and the requirement's path. A conflicting stored version or a refused registration leaves no deployment. The retrieve runs only that stored version, and FerroTASK no longer sends ad hoc AQL to the CDR.

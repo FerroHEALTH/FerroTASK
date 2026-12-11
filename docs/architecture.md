@@ -229,12 +229,13 @@ owning repository (the family's shared-crate rule).
   definition library, an `openehr-adl` `ArchetypeRepository`, each
   validated against the RM extended by the draft's class table and each
   template compiled to its OPT2 (`ferrotask_tp::template`, #375). The
-  definition itself stays the canonical-JSON instance above. The check of a
-  definition against the template its `archetype_details.template_id`
-  names (the draft's rule D7) joins with #375 on the `openehr-adl` release that
-  carries FerroEHR #7476. FerroTASK writes no ADL parser, validator, flattener or
-  instance checker (section 24.5). FerroTASK's own example archetypes and
-  templates are CC BY-SA 4.0 (section 14).
+  definition itself stays the canonical-JSON instance above. A definition
+  whose `archetype_details.template_id` names a template is checked against
+  that template's OPT2 by `openehr-adl`'s instance check (the draft's rule
+  D7), and every finding refuses it with its JSON pointer; a template that
+  is not loaded refuses it too. FerroTASK writes no ADL parser, validator,
+  flattener or instance checker (section 24.5). FerroTASK's own example
+  archetypes and templates are its own content under BUSL-1.1.
 - **CDS decision modules** are read as canonical JSON onto the generated
   `draft::cds_3_0` model (#497).
 - **Unknown members are refused.** A member the model does not define is a
@@ -1142,9 +1143,9 @@ approves each declaration (section 25.11), and an artefact's approval lists
 every operation it calls with its class. A `SYSTEM_CALL`'s parameters are
 checked at load against the operation's signature, and a call that
 disagrees is refused with the element's path. One system is built in:
-`cdr.aql` runs a `QUERY_CALL` as a stored query on the CDR, a `query_text`
-being registered as a stored query at deployment (#314) and never run as
-ad hoc text. FerroTASK's own design.
+`cdr.aql` runs a `QUERY_CALL` as the stored query its `query_name` and
+`query_version` name (PROC 2.0.0 draft, `QUERY_CALL`: a definition never
+holds AQL text). FerroTASK's own design.
 
 **When the engine calls unattended.** The engine calls a built-in system on
 any trigger, and a configured operation by itself only when it is of class
@@ -1284,6 +1285,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `worklist_priority` | each `worklist_priority` value of section 10.1: the item key, the value (none for a reset or a contest), whether the row pins the item (section 10.2), the artefact hash, the decision record id, `computed_at` | append only, by the application role: a value only under an A2b grant, and a reset, a contest, a reviewer's outcome or a pin clear with or without one; the current value is the latest row per item key |
 | `subscription` | the AQL poll watermarks and the expressions each change re-evaluates, each with the scope it is armed in and its disarmed mark | moved by the scheduler; disarmed with its scope (8.3) |
 | `feed_position` | FerroTASK's own position on the CDR's change feed, per feed domain: the last `seq` processed, the last `seq` acknowledged and, after a restore, the acknowledgement floor (section 9.3) | moved by the feed reader only after the events up to it are processed |
+| `poll_position` | FerroTASK's own position on the AQL poll over `commit_audit/time_committed`: the commit instant the next poll reads from, one row (section 9.3) | moved by the poller only after the versions up to it are processed |
 
 Every column in any table that resolves to the subject (the EHR id, a
 composition version uid, a subject id from a hook) is stored encrypted under
@@ -1481,7 +1483,7 @@ cannot do another's work:
 
 | Role | Runs as | Holds |
 |---|---|---|
-| application | `ferrotask serve` and `ferrotask keys rotate-lookup` | exactly: `SELECT` and `INSERT` on `artefact`, `template`, `compiled_program`, `approval`, `automation_grant`, `deployment`, `user_mapping`, `setting`, `halt`, `safe_mode`, `history`, `subject_key` and `worklist_priority`; `UPDATE` of the index and lookup key id columns of `subject_key`, for a lookup-key rotation; `SELECT` and `UPDATE` on `journal_head` and `lookup_key`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published mark; `SELECT` and `INSERT` on `journal_refused`; `EXECUTE` on `pg_control_system()` and `journal_entry_superseded()`; `SELECT`, `INSERT` and `UPDATE` on `plan_instance`, `task_state`, `commit_point` and `feed_position`; `SELECT` and `INSERT` on `history_segment`, and `UPDATE` of its `last_seq` and `ends_execution`; `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `timer`, `subscription` and `worklist_item`; `SELECT`, `INSERT` and `DELETE` on `erase_event_pending`; `SELECT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; `INSERT` on `erasure_request`; nothing on `erasure_candidate`; the key-encryption key, the lookup keys, the digest keys of section 8.4, the user-assertion key of section 11.3 and the application journal key; append and read access to the published-head sink, and no delete |
+| application | `ferrotask serve` and `ferrotask keys rotate-lookup` | exactly: `SELECT` and `INSERT` on `artefact`, `template`, `compiled_program`, `approval`, `automation_grant`, `deployment`, `user_mapping`, `setting`, `halt`, `safe_mode`, `history`, `subject_key` and `worklist_priority`; `UPDATE` of the index and lookup key id columns of `subject_key`, for a lookup-key rotation; `SELECT` and `UPDATE` on `journal_head` and `lookup_key`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published mark; `SELECT` and `INSERT` on `journal_refused`; `EXECUTE` on `pg_control_system()` and `journal_entry_superseded()`; `SELECT`, `INSERT` and `UPDATE` on `plan_instance`, `task_state`, `commit_point`, `feed_position` and `poll_position`; `SELECT` and `INSERT` on `history_segment`, and `UPDATE` of its `last_seq` and `ends_execution`; `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `timer`, `subscription` and `worklist_item`; `SELECT`, `INSERT` and `DELETE` on `erase_event_pending`; `SELECT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; `INSERT` on `erasure_request`; nothing on `erasure_candidate`; the key-encryption key, the lookup keys, the digest keys of section 8.4, the user-assertion key of section 11.3 and the application journal key; append and read access to the published-head sink, and no delete |
 | signer | `ferrotask anchor sign` (a scheduled job), `ferrotask restore-anchor`, `restore-anchor --lost-instances` and `journal resolve-fork` | the anchor signing key, outside the store; `SELECT` on `history` and `history_segment`; `SELECT` on `approval`, `automation_grant`, `deployment`, `halt`, `setting` and `user_mapping`, for the state checkpoint; `SELECT` and `INSERT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; `SELECT` and `INSERT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published and superseded marks; `SELECT` on `journal_refused`; `EXECUTE` on `pg_control_system()` and `journal_entry_superseded()`; the signer journal key; append and read access to the published-head sink, and no delete; nothing else |
 | retention | `ferrotask retention run`, a scheduled job | `SELECT` on `history_anchor` and `setting`, for the periods of section 8.1, and `EXECUTE` on `journal_entry_superseded()`, which tells a setting row a fork record superseded; `SELECT` and `DELETE` on `history` and `history_segment` under the row-level policies below; no key and no `INSERT` on any anchor table |
 | privacy | `ferrotask erasure run` (`--ehr <id>` and `--pending`), `erasure reconcile`, `erasure confirm`, `erasure dismiss` and `erasure replay`, run by the customer's privacy role | exactly: `SELECT` on `subject_key`, `plan_instance`, `history` and `setting` (the CDR's URL for `erasure reconcile`); `DELETE` on `subject_key`; `UPDATE` of the state column of `plan_instance`, to abandon instances; `DELETE` on `task_state`, `timer`, `commit_point`, `subscription`, `worklist_item` and `worklist_priority`, each limited by a row-level policy to the instances of the subject being erased; `SELECT`, `INSERT` and `DELETE` on `erasure_request`; `SELECT`, `INSERT` and `UPDATE` of the decision on `erasure_candidate`; `INSERT` on `history`; `SELECT` and `INSERT` on `history_segment`, and `UPDATE` of its `last_seq` and `ends_execution`; `SELECT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published mark; `SELECT` on `journal_refused`; `EXECUTE` on `pg_control_system()` and `journal_entry_superseded()`; the lookup keys; the key-encryption key, used only by `erasure reconcile`; the privacy journal key; append and read access to the published-head sink, and no delete; and its own CDR client credentials holding only the CDR's existence-check scope |
@@ -2040,8 +2042,10 @@ Every read and every commit goes through one port, a trait in the engine
 core:
 
 - resolve a subject to an EHR id (`GET /ehr?subject_id&subject_namespace`);
-- run an AQL query, ad hoc or stored (`POST /query/aql`,
-  `POST /query/{qualified_query_name}`);
+- register a stored AQL query
+  (`PUT /definition/query/{qualified_query_name}/{version}`);
+- run a stored query at its version
+  (`POST /query/{qualified_query_name}/{version}`), never ad hoc AQL;
 - read a composition at a version (`GET /ehr/{ehr_id}/composition/...`);
 - fetch an OPT (`GET /definition/template/adl1.4/{id}`,
   `GET /definition/template/adl2/{id}`);
@@ -2090,11 +2094,16 @@ the order, the reduction and the cardinality to the rows the CDR returns.
 A subsumption test is never compiled into AQL either: the engine tests each
 entry after the read (5.4).
 
-A Task Planning `QUERY_CALL` runs only stored queries, registered on the
-CDR through `PUT /definition/query/...`: a `query_id` names one a
-deployment registered, and a `query_text` is parsed with `openehr-query` at
-load and registered as a stored query when the artefact is deployed
-(section 7.6, #314). FerroTASK's own design.
+A Task Planning `QUERY_CALL` runs only the stored query its `query_name`
+and `query_version` name. The AQL a data requirement compiles to is
+registered as a stored query when its artefact is deployed (#314),
+through `PUT /definition/query/{qualified_query_name}/{version}`, in the
+namespace `eu.ferrotask` under the hex SHA-256 of the artefact's content
+hash and the requirement's JSON pointer, at version `1.0.0`. A `409` is a
+registration only when the stored version reads back the same text, and a
+failed registration leaves no deployment. The retrieve runs only that
+stored version, and the CDR port has no ad hoc query. FerroTASK's own
+design.
 
 ### 9.3 Change detection
 
@@ -3517,8 +3526,6 @@ takes are listed in section 24.
     cancelled and suspended each refused (7.3);
   - a callback handler or a `SYSTEM_NOTIFICATION` handler that names
     cancelled (7.3);
-  - a `QUERY_CALL` with neither `query_id` nor `query_text`, or with both,
-    and a `query_text` that `openehr-query` refuses (7.6);
   - a `wait = True` `HAND_OFF` that sets `order_tags` or
     `callback.custom_actions` (7.6);
   - an output that would need a CDS Hooks `systemActions` entry (11.2).
@@ -4299,7 +4306,7 @@ flowchart LR
 | Transition table | the draft's Transitions table as one closed table, each row admitting only the causes it names, the generated `TASK_TRANSITION` verbs as API verbs | the draft's "Task lifecycle" (7.3) | an own vocabulary |
 | Timeouts and callbacks | a timeout ends an open task by its outcome, a person's started one through a `HOLD`, a callback wait at once with a cancellation sent; a callback matched by correlation id alone and applied by the table, never chained | the draft's `TIMEOUT_SPEC`, `CALLBACK_NOTIFICATION` and "Interruption of underway work" (7.3, 7.5, 7.6) | a timeout that completes; a callback that chains two rows |
 | Scopes, groups and choices | every arm belongs to one live scope and leaving a scope disarms everything inside it in the move's transaction; a choice recorded once under the group scope's row version | the draft's arming rule; the store mechanics are FerroTASK's own design (7.4, 7.5) | arms that outlive their scope |
-| Dispatch | the draft's dispatch tasks; an external request a person's dispatch; configured operations classified in `systems`, called unattended only when `logistics` and not fired by patient data, otherwise proposed; `cdr.aql` built in | the draft and owner decision 9 (7.6) | unattended clinical calls |
+| Dispatch | the draft's dispatch tasks; an external request a person's dispatch; configured operations classified in `systems`, called unattended only when `logistics` and not fired by patient data, otherwise proposed; `cdr.aql` built in; the AQL of each data requirement registered as a stored query at deployment, and no ad hoc AQL sent | the draft and owner decision 9 (7.6) | unattended clinical calls |
 | Recall | per-artefact and global halt switches that stop evaluation and new instances at once, logged, with no redeploy; a halt holds the stored commit points, which are the engine's (A1 `logistics`, A2b, system tasks), each reconciled by key first and released or discarded only by an operator's recorded decision after the halt is lifted; a performer's commit is made only in the performer's own request and never stored | FerroTASK's own design (9.4, 25.10) | retirement as the only stop; committing pending points after a halt; holding human documentation; retrying a performer's commit under another identity |
 | Store | PostgreSQL 18 or 19, verified TLS, `sqlx` | family line and TLS rule (8) | an embedded store |
 | Post-quantum | owner decision 17: every TLS 1.3 key exchange offers X25519MLKEM768 first; FerroTASK's anchors, checkpoints, restore epochs, lost-instance records, journal entries and fork records are OpenPGP v6 signatures by ML-DSA-65+Ed25519 and a classical key stops the start; its user assertions and client assertions are ML-DSA-65 JWS; access tokens verify with ML-DSA alone by default; CDS client JWTs verify with ES384, RS384 or ML-DSA; AES-256-GCM, HMAC-SHA-256 with 256-bit keys and SHA-256 stay; every signature, digest, chain hash and sealed value names its algorithm | RFC 10024; RFC 9980 §2.1, §3.2; RFC 9964 §5; RFC 9881; NIST IR 8547 §3.2.2, §4.1.1 to §4.1.3; CDS Hooks 2.0.1 §JWT Signing Algorithm; the family's practice (26) | Ed25519 alone; ML-DSA for CDS clients only; a FerroTASK cryptography crate |
@@ -4974,7 +4981,7 @@ names every change.
 | `retention` | runtime | the periods per table group, artefact kind and data category, the floor with its Art 5(1)(e) assessment reference (8.1), the backup horizon the operator keeps (8.5, 25.1), which decides when a retired key may be destroyed (25.9), and through the default history period the sink's retention (8.5) |
 | `journal` | runtime | `publish_interval`, how often the publisher runs besides after each commit, and `segment_interval`, how often a new sink segment opens (8.5) |
 | `cds_clients` | runtime | each trusted client: its `iss`, its `jku` allow-list or key set, the clock tolerance and its card language (11.2, 25.5); the user mapping stays its own control-plane table (11.3) |
-| `cdr` | runtime | the ITS-REST base URL, the `subject_namespace`, the scope ceiling of the token exchange, the interval at which the declared capability is read again, and the AQL poll interval with its bound on queries in flight (9.3, 9.5, 11.3) |
+| `cdr` | runtime | the ITS-REST base URL, the `subject_namespace`, the scope ceiling of the token exchange, the interval at which the declared capability is read again, the AQL poll interval with its bound on queries in flight, and the change feed reader, none by default (9.3, 9.5, 11.3) |
 | `systems` | runtime | the endpoint of each organisation an `EXTERNAL_REQUEST` names, keyed by its `external_ref`, and the systems a `SYSTEM_REQUEST` or an `EVENT_ACTION.system_call` reaches, each with every operation FerroTASK may call: its endpoint, its signature and its one action class; every one of them may send callbacks (7.6, 10.1, 11.1) |
 
 | `limits` | runtime | the evaluation concurrency per CDS client and per API client (25.6); the HTTP request limits stay under `[server]` |
@@ -5023,9 +5030,12 @@ a JSON object with `schema_version` and every group under `settings`, a
 missing group at its default. It takes the OPTs the artefact's paths
 resolve against as files (`--template`, once per template, each keyed by
 the `template_id` it states), so it reads no CDR, prints the load report
-and exits 1 when the artefact or the settings document is refused. It
-loads Task Planning definitions and CDS modules with #552; until then it
-refuses every artefact as having no reader. FerroTASK's own design.
+and exits 1 when an artefact or the settings document is refused. It
+loads the artefact files in the order given into one set, so a file may
+depend on one before it: a PROC 2.0.0 `WORK_PLAN` or `TASK_DEFINITION`
+through `ferrotask-tp`, each refusal printed with its rule (D1 to D8) and
+JSON pointer. CDS 3.0.0 decision modules join with #497. FerroTASK's own
+design.
 
 **Schema changes are migrations from v0.1.0 on.** Until then a group's
 schema changes in place and a database is recreated, as the store's schema

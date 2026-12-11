@@ -1,0 +1,1 @@
+- A definition whose `archetype_details` names a template is checked against that template's OPT2 through `openehr-adl`'s instance check (PROC 2.0.0 draft rule D7). Each finding refuses the definition with its JSON pointer, including a `DEFINITION_ID` that breaks a `C_STRING` pattern, and so does a template that is not loaded. The openEHR crates move to 0.12.1.

@@ -22,7 +22,7 @@ use sha2::{Digest, Sha256};
 use crate::read::{ReadError, read};
 use crate::refusal::{Fault, Refusal};
 use crate::rules::{self, Ports};
-use crate::source::{DefinitionSource, ExpressionCheck, ModuleSource};
+use crate::source::{DefinitionSource, ExpressionCheck, ModuleSource, TemplateCheck};
 
 /// The SHA-256 hash of a definition's canonical JSON.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -124,13 +124,16 @@ impl Library {
     ///
     /// # Errors
     ///
-    /// [`LoadError::Read`] when the document does not read, and
-    /// [`LoadError::Refused`] with every refusal when it breaks a rule.
+    /// [`LoadError::Read`] when the document does not read,
+    /// [`LoadError::Refused`] with every refusal when it breaks a rule, and
+    /// [`LoadError::Write`] when it cannot be written as canonical JSON for
+    /// the template check.
     pub fn validate(
         &self,
         json: &[u8],
         modules: &dyn ModuleSource,
         expressions: &dyn ExpressionCheck,
+        templates: &dyn TemplateCheck,
     ) -> Result<ProcDefinition, LoadError> {
         let definition = read(json).map_err(LoadError::Read)?;
         let ports = Ports {
@@ -138,7 +141,8 @@ impl Library {
             modules,
             expressions,
         };
-        let refusals = rules::check(&definition, ports);
+        let mut refusals = rules::check(&definition, ports);
+        refusals.extend(rules::template::check(&definition, templates).map_err(LoadError::Write)?);
         if refusals.is_empty() {
             Ok(definition)
         } else {
@@ -159,8 +163,9 @@ impl Library {
         json: &[u8],
         modules: &dyn ModuleSource,
         expressions: &dyn ExpressionCheck,
+        templates: &dyn TemplateCheck,
     ) -> Result<&Loaded, LoadError> {
-        let definition = self.validate(json, modules, expressions)?;
+        let definition = self.validate(json, modules, expressions, templates)?;
         let hash = ContentHash::of(&definition)?;
         let id = definition_id(&definition).to_owned();
         if let Some(loaded) = self.loaded.get(&id)

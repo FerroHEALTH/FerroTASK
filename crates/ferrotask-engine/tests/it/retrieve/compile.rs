@@ -141,12 +141,40 @@ fn the_query_reads_the_latest_version_of_each_composition() {
     assert_eq!(vec!["EHR", "COMPOSITION", "OBSERVATION"], classes);
 }
 
+const ARTEFACT: [u8; 32] = [0xaa; 32];
+
+#[test]
+fn the_stored_query_holds_the_compiled_aql_under_a_name_of_the_artefact_and_path() {
+    let compiled = compiled(&with(r#", "cardinality": "many""#));
+    let stored = compiled.stored_query(&ARTEFACT);
+    assert_eq!(compiled.aql(), stored.aql());
+    assert_eq!(&Query::derived(&ARTEFACT, compiled.path()), stored.query());
+    assert_eq!("1.0.0", stored.query().version());
+    let name = stored.query().name();
+    let hex = name.strip_prefix("eu.ferrotask::").unwrap();
+    assert_eq!(64, hex.len());
+    assert!(
+        hex.bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    );
+    assert_ne!(
+        stored.query(),
+        compiled.stored_query(&[0xab; 32]).query(),
+        "another artefact registers another name"
+    );
+    assert_ne!(
+        stored.query(),
+        &Query::derived(&ARTEFACT, "/data_requirements/1"),
+        "another path registers another name"
+    );
+}
+
 #[test]
 fn the_request_bounds_the_read_to_one_ehr() {
     let compiled = compiled(&with(r#", "cardinality": "many""#));
     let ehr = EhrId::new("7d44b88c-4199-4bad-97dc-d78268e01398");
-    let request = compiled.request(&ehr);
-    assert_eq!(Query::AdHoc(compiled.aql().to_owned()), request.query);
+    let request = compiled.request(&ARTEFACT, &ehr);
+    assert_eq!(compiled.stored_query(&ARTEFACT).query(), &request.query);
     assert_eq!(Some(ehr), request.ehr);
     assert_eq!(
         Some(&Parameter::Text(

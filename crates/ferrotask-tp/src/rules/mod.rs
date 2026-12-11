@@ -13,11 +13,15 @@
 //! definition; D4 every inline expression through the [`ExpressionCheck`]
 //! port; D5 every dependency and module resolved through the
 //! [`DefinitionSource`] and [`ModuleSource`] ports. The decision call checks
-//! of D6 are FerroTASK #507's, and the template conformance of D7 is #375's.
+//! of D6 are FerroTASK #507's. [`template`] is D7, the conformance of a
+//! definition to the template it names, which the library runs beside
+//! [`check`] through the [`TemplateCheck`](crate::source::TemplateCheck)
+//! port.
 
 mod expressions;
 mod items;
 mod tasks;
+pub mod template;
 mod timing;
 
 use std::collections::{BTreeMap, BTreeSet};
