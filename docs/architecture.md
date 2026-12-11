@@ -1146,6 +1146,10 @@ through the execution operations.
   old one, and the history of each names the other. The new execution starts
   from its beginning; the old one's open tasks end as for an interrupting
   exit ("Running executions and new definition versions").
+- **In the store.** `ferrotask_store::executor` runs `retry`, `end` and
+  `replace` as one transaction each over the execution records, with the
+  holds the end opens; an end and a replacement leave every open scope of
+  the old execution, so no timer or subscription of it fires afterwards.
 - **Entered in error.** `mark_execution_in_error` moves an execution and
   every open record in it to `entered_in_error` and cancels its timers; the
   cascade is the calling performer's act (section 7.3).

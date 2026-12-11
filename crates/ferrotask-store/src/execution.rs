@@ -1015,6 +1015,7 @@ pub struct Replacement<'a> {
 /// The old execution ends abandoned naming the new one, and the new one is
 /// created for the same subject on a newer version of the old one's
 /// definition naming the old one; each history names the other (rule E16).
+/// It returns the old execution's history head.
 ///
 /// # Errors
 ///
@@ -1072,7 +1073,7 @@ pub async fn replace(
         return Err(ExecutionError::NotANewVersion);
     }
     // NOTE: the new execution goes first, since the old one's replaced_by references it.
-    let head = create(
+    create(
         tx,
         replacement.artefact,
         replacement.new,
@@ -1085,7 +1086,7 @@ pub async fn replace(
             .await
             .map_err(|error| ExecutionError::Hold(Box::new(error)))?;
     }
-    write(
+    let head = write(
         tx,
         old_id,
         &replacement.old,

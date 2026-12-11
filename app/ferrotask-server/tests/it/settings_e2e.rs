@@ -6,6 +6,7 @@
 //! migration and the health document. Each case says it skipped and returns
 //! at once without `FERROTASK_E2E=1`.
 
+use ferrotask_server::declaration::{CdrDeclaration, Declaration};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -117,7 +118,11 @@ pub(crate) fn service(stores: &Stores, declared: bool) -> SettingsService {
         stores.application.clone(),
         stores.lane(&stores.application),
         "ferrotask-admin",
-        declared,
+        CdrDeclaration::new(if declared {
+            Declaration::Declared
+        } else {
+            Declaration::Undeclared
+        }),
     )
 }
 
@@ -644,7 +649,7 @@ async fn a_failed_outbox_write_refuses_the_change() {
         stores.application.clone(),
         stores.lane_signing(&stores.application, Arc::new(Failing)),
         "ferrotask-admin",
-        false,
+        CdrDeclaration::new(Declaration::Undeclared),
     );
     let seeded = version(&stores.application, Group::Journal).await;
     let refused = failing
