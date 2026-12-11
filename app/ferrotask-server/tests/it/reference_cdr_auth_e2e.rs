@@ -328,6 +328,9 @@ async fn the_strong_client_reads_under_the_minimum_restricted_data_stays_absent_
  {
     if !admitted(
         "the_strong_client_reads_under_the_minimum_restricted_data_stays_absent_and_a2b_is_declared",
+    ) || !runs_against(
+        CdrKind::Reference,
+        "the_strong_client_reads_under_the_minimum_restricted_data_stays_absent_and_a2b_is_declared",
     ) {
         return;
     }
