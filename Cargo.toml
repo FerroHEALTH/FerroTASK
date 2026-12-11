@@ -124,6 +124,9 @@ openehr-its = { version = "0.11.0", default-features = false, features = ["opt14
 openehr-proc = { version = "0.11.0", features = ["draft"] }
 openehr-cds = { version = "0.11.0", features = ["draft"] }
 openehr-lang = "0.11.0"
+# The AQL tree and canonical printer a data requirement compiles to (CDS 3.0.0
+# draft, master06). Verified against crates.io on 2026-12-10.
+openehr-query = "0.11.0"
 # The instance, task and key ids of the execution store. Verified against
 # crates.io on 2026-12-10.
 uuid = { version = "1.29.3", default-features = false, features = ["std"] }

@@ -90,7 +90,12 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   a subject to its EHR id, run an AQL query ad hoc or stored, read a
   composition at a version, fetch an OPT and commit a contribution, with
   the `404` for the EHR answered as absent and no subject identifier or
-  value in a `Debug` rendering, `crates/ferrotask-cdr`,
+  value in a `Debug` rendering, and the task lifecycle (`lifecycle`): the
+  PROC 2.0.0 draft's closed transition table over the generated
+  `TASK_STATE` and `TASK_TRANSITION`, each row admitting only the causes
+  its "caused by" column names, the never-list over the engine's own
+  moves, callbacks, retry and entered in error, with a typed refusal for
+  every other move; `crates/ferrotask-cdr`,
   `crates/ferrotask-cds`, `crates/ferrotask-store`, `app/ferrotask-server`
   and `tools/ferrotask-testkit`. Every other crate of section 15 joins through
   its own issue.
