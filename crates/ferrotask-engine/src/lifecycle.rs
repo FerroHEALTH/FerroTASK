@@ -257,6 +257,13 @@ pub enum Cause {
     /// An engine move a person confirmed through a `PROPOSAL`: that person's
     /// act, admitted where the engine move is, outside the never-list.
     Confirmed(EngineMove),
+    /// A completion the CDR holds and a restore lost: a composition whose
+    /// `workflow_id` names the task was committed in the lost window, so the
+    /// task is recorded as done with that version and offered to no one
+    /// (`docs/architecture.md` section 25.1, step 4). It records the act of
+    /// the party who committed it, never an engine move, so the never-list
+    /// does not apply; FerroTASK's own design.
+    Recovered,
 }
 
 /// The engine's own reasons for a move, one per case the table names.
@@ -527,6 +534,11 @@ fn admits(from: &TaskState, verb: &TaskTransition, cause: &Cause) -> bool {
         ),
         Cause::Callback(outcome) => callback_admits(from, verb, outcome),
         Cause::Engine(engine) | Cause::Confirmed(engine) => engine_admits(from, verb, engine),
+        Cause::Recovered => matches!(
+            (from, verb),
+            (TaskState::Available, TaskTransition::Complete)
+                | (TaskState::Underway, TaskTransition::Finish)
+        ),
     }
 }
 

@@ -607,11 +607,11 @@ pub fn start(
     store: &Store,
     settings: &Arc<SettingsCache>,
     credentials: &CredentialsSettings,
-    kek: Option<Kek>,
+    kek: Option<Arc<Kek>>,
     stop: watch::Receiver<bool>,
 ) -> Option<tokio::task::JoinHandle<()>> {
     let (identity, kek) = (credentials.service_cdr.clone()?, kek?);
-    let lane = CommitLane::new(store.clone(), Arc::clone(settings), identity, Arc::new(kek));
+    let lane = CommitLane::new(store.clone(), Arc::clone(settings), identity, kek);
     Some(tokio::spawn(lane.run(stop)))
 }
 
