@@ -1,0 +1,44 @@
+{
+  "rule": "D1",
+  "title": "A hand-off with no target",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/plans/0/body/members/1/branches/0/body/members/-",
+            "value": {
+              "_type": "HAND_OFF_TASK",
+              "id": "transfer",
+              "archetype_node_id": "id71",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "transfer"
+              },
+              "required": true,
+              "blocking": false
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/plans/0/body/members/1/branches/0/body/members/2",
+            "invariant": "Inv_one_target"
+          }
+        ]
+      }
+    }
+  ]
+}

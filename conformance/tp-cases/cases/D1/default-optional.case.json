@@ -1,0 +1,45 @@
+{
+  "rule": "D1",
+  "title": "A default on a mandatory parameter",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/context/-",
+            "value": {
+              "_type": "PARAMETER_VARIABLE",
+              "name": "threshold",
+              "type": "Integer",
+              "patient_derived": false,
+              "is_mandatory": true,
+              "default": {
+                "_type": "CONTEXT_EXPRESSION",
+                "expression": "2",
+                "type": "Integer"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/context/2/default",
+            "invariant": "Inv_default_optional"
+          }
+        ]
+      }
+    }
+  ]
+}

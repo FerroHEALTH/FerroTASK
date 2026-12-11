@@ -1,0 +1,51 @@
+{
+  "rule": "D1",
+  "title": "A request kind on a performable task definition",
+  "modules": [],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "document": {
+          "_type": "TASK_DEFINITION",
+          "definition_id": {
+            "_type": "DEFINITION_ID",
+            "value": "org.example.hospital::openEHR-PROC-TASK_DEFINITION.take_bloods.v1.0.0"
+          },
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "Take bloods"
+          },
+          "archetype_node_id": "id1",
+          "original_language": {
+            "_type": "Terminology_code",
+            "terminology_id": "ISO_639-1",
+            "code_string": "en"
+          },
+          "task_kind": "PERFORMABLE_TASK",
+          "request_kind": {
+            "_type": "DV_CODED_TEXT",
+            "value": "Radiology",
+            "defining_code": {
+              "_type": "CODE_PHRASE",
+              "terminology_id": {
+                "_type": "TERMINOLOGY_ID",
+                "value": "local"
+              },
+              "code_string": "at99"
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/request_kind",
+            "invariant": "Inv_request_kind_kind"
+          }
+        ]
+      }
+    }
+  ]
+}

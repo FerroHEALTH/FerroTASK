@@ -14,6 +14,8 @@
 //! anchored segments of the history. [`chain`] is the history's hash
 //! chain, [`history`] appends to it and verifies it, and [`transition`]
 //! applies a task transition and its history record in one transaction.
+//! [`moves`] keeps the proposals and holds of engine moves that wait for a
+//! person, each step with its history records in the caller's transaction.
 //! [`scope`] keeps the execution scopes and disarms what a left scope
 //! holds, and [`timer`] arms and fires durable timers exactly once.
 //! [`artefact`] admits a new use of an artefact by its approval state,
@@ -43,6 +45,7 @@ pub mod history;
 pub mod instance;
 pub mod journal;
 pub mod merkle;
+pub mod moves;
 pub mod privacy;
 pub mod reconcile;
 pub mod retention;

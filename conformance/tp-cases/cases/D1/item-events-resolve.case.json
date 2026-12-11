@@ -1,0 +1,42 @@
+{
+  "rule": "D1",
+  "title": "An item event naming the waiting item itself",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/plans/0/body/members/1/branches/0/body/members/1/start/events",
+            "value": [
+              {
+                "_type": "ITEM_EVENT",
+                "item_id": "first_antibiotic",
+                "states": [
+                  "completed"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/plans/0/body/members/1/branches/0/body/members/1/start/events/0/item_id",
+            "invariant": "Inv_item_events_resolve"
+          }
+        ]
+      }
+    }
+  ]
+}

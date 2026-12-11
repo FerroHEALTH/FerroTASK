@@ -1,0 +1,56 @@
+{
+  "rule": "D1",
+  "title": "A system request that makes a decision call",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/plans/0/body/members/1/branches/0/body/members/-",
+            "value": {
+              "_type": "SYSTEM_REQUEST_TASK",
+              "id": "order_lab",
+              "archetype_node_id": "id70",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "order_lab"
+              },
+              "required": true,
+              "blocking": false,
+              "call": {
+                "_type": "DECISION_CALL",
+                "service": {
+                  "_type": "DV_URI",
+                  "value": "urn:example:decision-service"
+                },
+                "operation": "evaluate",
+                "module": {
+                  "_type": "MODULE_ID",
+                  "value": "org.example::sepsis_screen.v1.2.0"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/plans/0/body/members/1/branches/0/body/members/2/call",
+            "invariant": "Inv_not_decision"
+          }
+        ]
+      }
+    }
+  ]
+}

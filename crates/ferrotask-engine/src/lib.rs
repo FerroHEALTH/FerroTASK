@@ -20,7 +20,8 @@
 //! closed transition table, [`allocation`] the claim, release, assign and
 //! reassign operations beside it, [`group`] its task groups, choices
 //! and discretionary items, [`execution`] the operations that retry a
-//! task execution and end or replace a work plan execution, and
+//! task execution and end or replace a work plan execution, [`moves`] the
+//! proposals and holds of the engine moves that wait for a person, and
 //! [`history`] the events of the draft's history model, built from the
 //! moves that cause them.
 //!
@@ -42,6 +43,7 @@ pub mod group;
 pub mod halt;
 pub mod history;
 pub mod lifecycle;
+pub mod moves;
 pub mod quantity;
 pub mod retrieve;
 pub mod system_call;

@@ -1,0 +1,39 @@
+{
+  "rule": "D1",
+  "title": "A plan item id outside its pattern",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "replace",
+            "path": "/plans/0/body/members/1/branches/0/body/members/0/id",
+            "value": "1cultures"
+          },
+          {
+            "op": "replace",
+            "path": "/plans/0/body/members/1/branches/0/body/members/1/start/related/0/target_id",
+            "value": "1cultures"
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/plans/0/body/members/1/branches/0/body/members/0/id",
+            "invariant": "Inv_id_valid"
+          }
+        ]
+      }
+    }
+  ]
+}

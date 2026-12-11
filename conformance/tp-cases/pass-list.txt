@@ -1,0 +1,136 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+cases/D1/blocking-kind.case.json
+cases/D1/blocking-resolved.case.json
+cases/D1/boolean.case.json
+cases/D1/branch-count.case.json
+cases/D1/call-kind.case.json
+cases/D1/change-needs-requirements.case.json
+cases/D1/choice-branch-id-valid.case.json
+cases/D1/condition-kind.case.json
+cases/D1/counts.case.json
+cases/D1/decision-call-resolved.case.json
+cases/D1/default-optional.case.json
+cases/D1/definition-target-class.case.json
+cases/D1/discretionary-not-required.case.json
+cases/D1/enumeration-value.case.json
+cases/D1/evaluate-operation.case.json
+cases/D1/event-kind.case.json
+cases/D1/exit-not-empty.case.json
+cases/D1/focus-from-list.case.json
+cases/D1/group-commits-per-patient.case.json
+cases/D1/group-reads-per-patient.case.json
+cases/D1/hold-interrupting.case.json
+cases/D1/identifier-matches-state.case.json
+cases/D1/ids-unique.case.json
+cases/D1/input-map-needs-target.case.json
+cases/D1/inputs-are-expressions.case.json
+cases/D1/instance-variable.case.json
+cases/D1/instances-parallel.case.json
+cases/D1/item-events-resolve.case.json
+cases/D1/join-count.case.json
+cases/D1/lifecycle-state.case.json
+cases/D1/max-additions.case.json
+cases/D1/no-completed-exit.case.json
+cases/D1/no-ehr-commit.case.json
+cases/D1/no-link-cycle.case.json
+cases/D1/no-self-dependency.case.json
+cases/D1/not-decision.case.json
+cases/D1/not-self.case.json
+cases/D1/offset-not-negative.case.json
+cases/D1/offset-ordered-calendar.case.json
+cases/D1/offset-ordered.case.json
+cases/D1/one-bound.case.json
+cases/D1/one-default.case.json
+cases/D1/one-form.case.json
+cases/D1/one-side.case.json
+cases/D1/one-target.case.json
+cases/D1/outputs-are-variables.case.json
+cases/D1/parallel-bounded.case.json
+cases/D1/patient-derived.case.json
+cases/D1/performer-kind.case.json
+cases/D1/performer-not-empty.case.json
+cases/D1/period-or-schedule.case.json
+cases/D1/periodic-schedule.case.json
+cases/D1/plan-item-id-valid.case.json
+cases/D1/read-age-on-use.case.json
+cases/D1/relations-resolve.case.json
+cases/D1/repeat-join-count.case.json
+cases/D1/request-kind-kind.case.json
+cases/D1/request-kind-resolved.case.json
+cases/D1/same-plan.case.json
+cases/D1/sequential-join.case.json
+cases/D1/start-not-empty.case.json
+cases/D1/states-entered.case.json
+cases/D1/system-call-resolved.case.json
+cases/D1/targets-resolve.case.json
+cases/D1/task-kind-valid.case.json
+cases/D1/task-plan-id-valid.case.json
+cases/D1/timeout-blocking.case.json
+cases/D1/top-level-exists.case.json
+cases/D1/trigger-needs-requirements.case.json
+cases/D1/unknown-member.case.json
+cases/D1/valid-duration.case.json
+cases/D1/value-kind.case.json
+cases/D1/variable-names-unique.case.json
+cases/D2/no-namespace.case.json
+cases/D2/other-class.case.json
+cases/D2/reduced-version.case.json
+cases/D3/modified-module.case.json
+cases/D3/reduced-module.case.json
+cases/D4/assignment.case.json
+cases/D4/integer-condition.case.json
+cases/D4/temporal-plus.case.json
+cases/D4/unknown-variable.case.json
+cases/D5/hand-off-target-not-loaded.case.json
+cases/D5/library-class.case.json
+cases/D5/module-not-loaded.case.json
+cases/D5/task-definition-not-loaded.case.json
+cases/D5/task-kind.case.json
+cases/D5/task-refines-definition.case.json
+cases/D8/deprecate.case.json
+cases/D8/modifier-move.case.json
+cases/D8/other-content.case.json
+cases/D8/same-content.case.json
+cases/L/worked-example-loads.case.json
+pending D6: the decision call checks of "Decision calls" (#507)
+pending D7: template conformance (#375)
+pending E1: work plan executions (#57)
+pending E10: group-subject executions (#57)
+pending E11: callbacks (#61)
+pending E12: timers and triggers (#500)
+pending E13: relative timing (#500)
+pending E14: repeats (#59)
+pending E15: change detection (#503)
+pending E16: replace_execution (#62)
+pending E17: discretionary items (#59)
+pending E18: timeouts (#501)
+pending E19: start_early and choice overrides (#59)
+pending E2: work plan executions (#57)
+pending E20: notification events (#500)
+pending E21: appointment events (#500)
+pending E22: decision tasks (#507)
+pending E23: condition classification and data_absent proposals (#502)
+pending E24: required members cancelled (#59)
+pending E25: relative timing across daylight saving (#500)
+pending E26: sequential repeat slots (#500)
+pending E27: item events (#500)
+pending E3: task executions to move by the transition table (#57)
+pending E4: group and plan aggregate state (#59)
+pending E5: retry (#62)
+pending E6: entered in error in an open group (#59)
+pending E7: engine moves and the never-list (#502)
+pending E8: proposals (#502)
+pending E9: holds (#501)
+pending H1: the history model (#505)
+pending H2: the history model (#505)
+pending H3: the history model (#505)
+pending H4: the history model (#505)
+pending H5: the history model (#505)
+pending S1: subscribe (#77)
+pending W1: the worklist (#80)
+pending W2: allocation on task executions (#140)
+pending W3: bulk operations (#80)
+pending W4: population counts (#80)
+pending W5: confirm, reject and acknowledge (#502)
+total 133

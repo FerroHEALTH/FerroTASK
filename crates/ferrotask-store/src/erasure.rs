@@ -192,6 +192,8 @@ async fn erase_key(connection: &mut PgConnection, key_id: Uuid) -> Result<Erasur
         "subscription",
         "worklist_item",
         "worklist_priority",
+        "proposal",
+        "hold",
         "scope",
     ] {
         sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {table}")))

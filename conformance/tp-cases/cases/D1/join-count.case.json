@@ -1,0 +1,39 @@
+{
+  "rule": "D1",
+  "title": "A count join without its count",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "replace",
+            "path": "/plans/0/body/ordering",
+            "value": "parallel"
+          },
+          {
+            "op": "replace",
+            "path": "/plans/0/body/join",
+            "value": "count"
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/plans/0/body/join_count",
+            "invariant": "Inv_join_count"
+          }
+        ]
+      }
+    }
+  ]
+}

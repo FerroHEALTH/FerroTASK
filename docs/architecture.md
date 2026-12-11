@@ -59,6 +59,8 @@ section 18.
 
 ## 1. The picture
 
+**Pending rewrite against the drafts.** Parts of this section still name GDL2 2.0.1 or PROC 1.7.0; #549 restates it against the drafts.
+
 FerroTASK is one server process beside a CDR, with its own PostgreSQL store.
 The store holds the artefacts, the running plans and the record of what the
 engine did. It holds no clinical record: every clinical value FerroTASK reads
@@ -75,7 +77,7 @@ flowchart LR
     subgraph task["FerroTASK"]
         API["REST API<br/>artefacts, approvals, instances,<br/>worklist, explanations"]
         HOOKS["CDS Hooks 2.0.1<br/>discovery, services, feedback"]
-        CORE["Engine core, no I/O<br/>GDL2 evaluator, TP executor,<br/>automation policy"]
+        CORE["Engine core, no I/O<br/>CDS evaluator, TP executor,<br/>automation policy"]
         LANG["openehr-lang<br/>EL parser; EL type checker<br/>and evaluator pending in FerroEHR"]
         MODELS["openehr-proc<br/>generated TP model<br/>pending in FerroEHR"]
         SCHED["Scheduler<br/>durable timers, change events"]
@@ -120,11 +122,12 @@ fixtures with no server (section 9.1).
 
 | Text | Status as published | What FerroTASK does with it |
 |---|---|---|
-| Task Planning (TP), PROC Release-1.7.0 | RETIRED on every document; development line PAUSED (SPECPROC-56) | implements the release text, marked RETIRED, section 7 |
-| Decision Language (DL), PROC | PAUSED; execution model "TBD" | not implemented; decision logic goes to GDL2, section 5.3 |
+| Task Planning 2.0.0, FerroHEALTH draft (`docs/drafts/proc/`) | FerroHEALTH draft, written because PROC Release-1.7.0 is RETIRED and its development line PAUSED (SPECPROC-56) | the design FerroTASK executes, sections 4, 5 and 7 |
+| Decision Language (DL), PROC | PAUSED; execution model "TBD" | not implemented; the Task Planning draft leaves it out and calls CDS decision modules, section 5.3 |
 | TP Visual Modelling Language (TP-VML), PROC | PAUSED | read as iconography for the console's plan graph, no interchange format |
 | Expression Language (EL), LANG development | DEVELOPMENT | the language of TP conditions, parsed by the EL parser of the family's `openehr-lang` crate, section 5.1 |
-| GDL2, CDS Release 2.0.1 | STABLE | not implemented: FerroHEALTH's CDS 3.0.0 draft replaces it (owner decision of 2026-12-10), section 6 |
+| CDS 3.0.0, FerroHEALTH draft (`docs/drafts/cds/`) | FerroHEALTH draft | decision modules, their data requirements and their evaluation, sections 5, 6 and 9 |
+| GDL2, CDS Release 2.0.1 | STABLE | not implemented: the CDS 3.0.0 draft replaces it (owner decision of 2026-12-10) |
 | ITS-REST 1.1.0 | EHR, Query, Definition, System STABLE | the CDR wire, through the published `openehr-its` client, section 9 |
 | HL7 CDS Hooks 2.0.1 | STU 2 Release 2 | the decision-time push to the EPD, section 11.2 |
 
@@ -134,10 +137,11 @@ PROC Release-1.7.0 carries the status RETIRED on all five of its documents,
 and its development line carries PAUSED. By the owner decision of
 2026-12-10 FerroTASK never implements it and keeps no compatibility with
 it: FerroHEALTH writes its own Task Planning 2.0.0 draft
-(`docs/drafts/proc/`), which FerroTASK implements. The store's instance and
-history records keep the generated `openehr-proc` `v1_7` types until they
-move to the draft model (#64, #55), and the vendored Release-1.7.0 text
-and its patches are removed (#471).
+(`docs/drafts/proc/`), which FerroTASK implements, beside the CDS 3.0.0
+draft (`docs/drafts/cds/`). The store's history and execution records
+move from the generated `openehr-proc` `v1_7` types to the draft model with
+#505 and #57, and the vendored Release-1.7.0 text and its patches are
+removed (#471).
 
 ### 2.2 The two specification licences
 
@@ -159,8 +163,8 @@ tag or `latest` URL is used.
 
 | Component | Pin | Ground |
 |---|---|---|
-| Task Planning (PROC) | Release-1.7.0, `openEHR/specifications-PROC` tag `Release-1.7.0` at `4b367a8f305169b4477beb2d037c6b63c75f19ab`; status RETIRED, development PAUSED | the last released text; section 2.1 |
-| GDL2 (CDS) | Release-2.0.1, `openEHR/specifications-CDS` at `99f5bb102e31d5ec76f041c9cac7930e21232d84` (2024-07-31); GDL2 document 2.0.0, STABLE | the only STABLE text in scope; the development text is unchanged in content |
+| Task Planning | FerroHEALTH's PROC 2.0.0 draft at the commit of `docs/drafts/proc/`, with its computable form `openehr_proc_2.0.0-draft.bmm.json`; it pins the BASE, RM, LANG and CDS versions it builds on in its "Base versions" | the design of record for execution; section 2.1 |
+| Decision support | FerroHEALTH's CDS 3.0.0 draft at the commit of `docs/drafts/cds/`, with its computable form | the design of record for decision modules; GDL2 Release-2.0.1 is not implemented |
 | Expression Language (LANG) | development, `openEHR/specifications-LANG` at `46406fe57c606aba7c0c7a9fd60a31bc7749c175`; EL DEVELOPMENT | TP conditions are EL strings (TP §5.2); no released EL text exists (LANG Release-1.0.0 predates EL) |
 | EL grammar | the grammar `openehr-lang` vendors and parses: `openEHR/openEHR-antlr4` `reader_common/src/main/antlr/{ElParser,ElLexer}.g4` with their imports, at `767ce2137eef5fbf4e74251280244a831c2c874c` (2026-10-09) in `openehr-lang` 0.12.0, which vendors it; FerroTASK records the pin and keeps no second copy (the family reuse rule); Apache-2.0 | the grammar EL Appendix A names; its published include path is wrong (upstream report 8); FerroTASK takes the pin of the crate that parses it, section 24 |
 | BASE | Release-1.2.0 (STABLE), `openEHR/specifications-BASE` tag `Release-1.2.0` at `fba868df1fad9fe15ae0483f3e3ac1c3fa94d735` | the foundation types TP and GDL2 use (`Iso8601_*`, `Hash`, `List`, `Interval`, `AUTHORED_RESOURCE`) |
@@ -177,65 +181,32 @@ tag or `latest` URL is used.
 
 ## 4. The models
 
-### 4.1 Task Planning and GDL2: generated from FerroHEALTH's own BMM
+### 4.1 Task Planning and CDS: generated from the drafts' computable forms
 
-**Decision (owner, 2026-12-09):** the TP model (the `definition` and
-`history` packages) and the GDL2 model are generated from a BMM through
-FerroEHR's `tools/openehr-codegen`, the generator the `openehr-rm`, `-base`,
-`-am`, `-term` and `-lang` crates come from.
+**Decision (owner, 2026-12-10):** the Task Planning and CDS models are
+FerroHEALTH's PROC 2.0.0 and CDS 3.0.0 drafts, each with its computable
+form beside it: a P_BMM 2.4 schema (`openehr_proc_2.0.0-draft.bmm.json`,
+and the CDS draft's) derived from the draft's class and enumeration tables.
+`tools/ferrotask-draft-bmm` generates both schemas from those tables, and
+`scripts/checks/draft-bmm.sh` refuses a schema that drifts from its text,
+so the two never disagree. openEHR publishes no PROC or CDS BMM of its own.
 
-openEHR publishes no official BMM for either. `openEHR/specifications-ITS-BMM`
-at its head `1c67840603911a4e8a3e5ec74cd1593b76ce0e3d` (2026-10-12) holds AM,
-BASE, LANG, RM and TERM schemas only. ITS-JSON and ITS-XML hold no PROC or
-CDS schema. The only computable PROC and CDS artefacts the openEHR
-repositories publish are MagicDraw `.mdzip` UML files. An unofficial PROC BMM
-for 1.0.0, 1.5.0 and 1.6.0 lives in the `openEHR/archie` implementation
-repository at `171fce61bf75a0aa4aac2e3bb799163d0b1fcafc`. It is not used.
-It is an implementation repository's file with `schema_lifecycle_state =
-"development"`. Its included schema ids (`openehr_rm_ehr_1.1.0`) do not
-match ITS-BMM's single `openehr_rm_1.1.0`. Its licence is unclear: an
-Apache-2.0 file header against the governance page's CC BY-SA for computable
-artefacts.
+FerroEHR's `tools/openehr-codegen`, the generator of every `openehr-*`
+crate, emits the schemas as the `draft::proc_2_0` module of `openehr-proc`
+and the `draft::cds_3_0` module of `openehr-cds`, each behind its crate's
+`draft` feature, with the generated-file banner, the drift check and
+byte-determinism. FerroTASK takes both from crates.io at the pins of
+`docs/VERSIONS.md`. A generated type that is wrong or missing is fixed in
+the draft's table or in FerroEHR's emitter, never by a type of FerroTASK's
+own. The store's history and execution records still use the generated
+`v1_7` module of PROC Release-1.7.0 until #505 and #57 move them to the
+draft model.
 
-So FerroHEALTH writes two P_BMM 2.4 schemas of its own: one for PROC Task
-Planning Release-1.7.0 (106 classes) and one for CDS GDL2 Release 2.0.1 (29
-classes). They live in FerroEHR under `tools/openehr-codegen/authored/bmm/`
-(FerroEHR #7361, built by #7363).
-
-- **Taken from the class tables:** class names, attributes, types,
-  cardinalities and inheritance, with a section reference per class.
-- **Self-contained in FerroEHR.** FerroEHR #7361 vendors the PROC and CDS
-  texts it reads the class tables from, at the pins of section 3. FerroEHR
-  applies FerroTASK's patches (section 14.1), the same files under the same
-  `<issue>-<slug>.patch` names, to an ignored copy of its vendored text, and
-  its class-table test reads that copy, so a corrected name needs no
-  correction in the schemas. FerroEHR reads nothing from FerroTASK at build
-  or test time.
-- **Not taken:** no specification prose. The schemas carry the model's
-  structure only and no CC BY-ND text.
-- **Labelled:** each schema is marked as FerroHEALTH-authored and
-  unofficial.
-- **Two renames:** TP's `EVENT` is `TP_EVENT` and GDL2's `ELEMENT` is
-  `GDL2_ELEMENT`, since RM 1.1.0 already defines both names and a BMM
-  schema merged with its includes holds one class per name.
-
-`openehr-codegen` emits two published crates from them under FerroEHR's
-naming rule, `openehr-proc` (module `v1_7`) and `openehr-cds` (module
-`v2_0`). They come with the generated-file banner, the drift check in CI,
-byte-determinism and the family's codegen rules. Both are on crates.io (0.10.0
-on 2026-12-10). FerroTASK depends on `openehr-proc` from there, like the
-other `openehr-*` crates, until its records move to the Task Planning 2.0.0
-draft model; it takes no `openehr-cds` (#471). It hand-writes only what the specifications do not
-define: the materialised runtime model, the engine and the store. If
-openEHR publishes an official PROC or CDS BMM, it replaces FerroHEALTH's
-schema.
-
-**The materialised model is ours.** TP §9.1 says the materialised model
-"should not be considered either normative or complete", and §5 that it is
-"presented in outline only". FerroTASK's runtime types (the materialised
-plan, the expanded repeats, the per-task runtime record) are its own design,
-shaped by TP §8 and §9 and named in the code as FerroTASK types. No type is
-named as an `M_*` class, which would claim to be the specification's.
+**The execution records are the draft's.** The draft defines the execution
+model (`WORK_PLAN_EXECUTION`, `TASK_PLAN_EXECUTION`, `ITEM_EXECUTION` and
+its subclasses, `PROPOSAL`, `HOLD`) and the history model, so FerroTASK
+keeps no materialised model of its own: an execution names definition items
+by id and copies nothing of the definition (the draft's "Phases").
 
 ### 4.2 The openEHR RM: the published crates
 
@@ -248,52 +219,45 @@ owning repository (the family's shared-crate rule).
 
 ### 4.3 The serialised forms FerroTASK reads
 
-- **Task Planning definitions:** no specification defines a serialisation for
-  TP instances: TP §4.5 places definitions in archetypes and templates of the
-  definition classes, and no ITS-JSON schema covers them. FerroTASK reads a
-  work plan definition as openEHR canonical JSON applied to the TP classes
-  (the `_type` discriminator and attribute names of ITS-JSON, the class and
-  attribute names of the TP text). FerroTASK's own design.
-- **Task Planning archetypes and templates (Q1, settled on #67):** TP §4.5
-  places a work plan at design time in "openEHR templated archetype(s)
-  based on the Task Planning definition model", instantiated for a subject
-  "from its templated archetypes", which the planner "may adjust ... in any
-  way that maintains conformance with its archetypes and template".
-  FerroTASK follows that split. ADL2 archetypes and templates of the TP
-  classes go into a definition library, an `openehr-adl`
-  `ArchetypeRepository`; each is validated with `openehr_adl::validate`
-  against the RM extended by the PROC TP 1.7.0 class table, and each
-  template is compiled to an OPT2 with `openehr_adl::opt::create_opt`
-  (#375). The definition itself stays the canonical-JSON instance above.
-  One whose `archetype_details.template_id` (RM `ARCHETYPED`) names a
-  loaded template is checked for conformance with that OPT2 before it
-  becomes an artefact (section 7.2), and one naming a template the library
-  lacks is refused. FerroTASK writes no ADL parser, validator, flattener,
-  class table or instance checker, and three FerroEHR issues carry the
-  rest (section 24.5). FerroTASK's own example archetypes and templates are CC
-  BY-SA 4.0 (section 14).
+- **Task Planning definitions** are read as canonical JSON onto the
+  generated `draft::proc_2_0` model, the draft's "Serialisation":
+  `ferrotask_tp::read` reads a `WORK_PLAN` or a `TASK_DEFINITION`, and
+  `ferrotask_tp::rules` checks the definition rules of the draft's
+  Conformance chapter, each refusal naming its rule, its invariant and its
+  JSON pointer. `ferrotask_tp::library` holds the loaded versions, each
+  immutable and keyed by the SHA-256 of its content (#55).
+- **Task Planning archetypes and templates (Q1, settled on #67):** ADL2
+  archetypes and templates of the draft's definition classes go into a
+  definition library, an `openehr-adl` `ArchetypeRepository`, each
+  validated against the RM extended by the draft's class table and each
+  template compiled to its OPT2 (`ferrotask_tp::template`, #375). The
+  definition itself stays the canonical-JSON instance above. The check of a
+  definition against the template its `archetype_details.template_id`
+  names (the draft's rule D7) joins once FerroEHR #7476 ships the instance
+  checker (#375). FerroTASK writes no ADL parser, validator, flattener or
+  instance checker (section 24.5). FerroTASK's own example archetypes and
+  templates are CC BY-SA 4.0 (section 14).
+- **CDS decision modules** are read as canonical JSON onto the generated
+  `draft::cds_3_0` model (#497).
 - **Unknown members are refused.** A member the model does not define is a
-  load error with its JSON path, in both formats, under the strictness rule
+  load error with its JSON path, in every format, under the strictness rule
   of `.claude/rules/spec-adherence.md`, with no exception.
 
 ## 5. Expressions
 
 ### 5.1 Task Planning conditions: the Expression Language
 
-TP keeps conditions as strings: `CONTEXT_EXPRESSION.expression: String` and
-its `BOOLEAN_CONTEXT_EXPRESSION` subtype (TP §5.2), used by
-`SUBJECT_PRECONDITION`, `CONDITION_BRANCH`, `DECISION_GROUP.value`,
-`DECISION_BRANCH.value_constraint` (a `BOOLEAN_CONTEXT_EXPRESSION`,
-§6.7.5.7) and `STATE_TRIGGER`. The repeat terminate condition is no
-expression of its own: `TASK_REPEAT.terminate_condition` is a `PLAN_EVENT`
-(§6.2.5.8). For a `STATE_TRIGGER` FerroTASK evaluates its expression
-before each further repetition; for any other `PLAN_EVENT` (a timer, a
-notification) repetition stops once that event has occurred. The reading of
-a non-trigger event is FerroTASK's own design, since §6.2.5.8 says only that the
-condition is "tested prior to each further potential repetition". TP §5.2
-names the
-Expression Language as their language and carries the note "this section needs
-to be upgraded to latest EL and BMM model".
+The Task Planning draft keeps every condition and selector as EL text:
+`CONTEXT_EXPRESSION.expression` and its `BOOLEAN_CONTEXT_EXPRESSION`
+subtype, used by `START_SPEC.preconditions`, `EXIT_SPEC.condition`,
+`CHOICE_BRANCH.condition` and `value_constraint`, `CHOICE_GROUP.selector`,
+`REPEAT_SPEC.until_condition` and `instances`, `STATE_TRIGGER`, and a
+discretionary item's `applicability`. Both drafts restrict EL to one
+profile (the PROC draft's "The expression profile", the CDS draft's
+expression chapter): no procedures, assignments or agent calls, every
+expression type-checked at load, and an outcome classified as true, false,
+absent-driven or unknown, so each place a condition is read says where each
+leads (section 7.4).
 
 **Decision:** TP conditions are parsed, type-checked and evaluated by
 the family's `openehr-lang` crate (FerroEHR), and FerroTASK has no EL
@@ -352,31 +316,32 @@ logic. The numbers follow BASE `foundation_types`: `Integer` and `Real` are
 
 **The version.** `openehr-lang` 0.12.0 publishes all three functions with
 the grammar's precedence and the BASE number sizes (FerroEHR #7392), and
-FerroTASK compiles and evaluates every TP condition through it in its
-`condition` module. Q2 is closed: the EL subset is the one `openehr-lang`
+FerroTASK checks every expression through it in its `expression` module
+and evaluates through its `condition` module. Q2 is closed: the EL subset is the one `openehr-lang`
 realises.
 
 EL is DEVELOPMENT and its object model, the BMM3 expression package, is
 PAUSED. FerroTASK records the `openehr-lang` version it parses with, and a
 change upstream is a new, recorded pin.
 
-**Typing.** TP §5.2 types context variables with `EL_TYPE_DEF` (#226
-patches the text's `EXPR_TYPE_DEF`, a name no specification defines), which
-it marks for replacement by a BMM equivalent that was never published.
-FerroTASK types each context value with a BASE foundation type or an RM
-`DATA_VALUE` type, declared by the variable's populating call (a stored AQL
-query's select clause, or a GDL2 guideline's output). FerroTASK type-checks
-every expression at artefact load with `check::check`, handing it that type
-environment, and an expression that does not type-check refuses the
-artefact. FerroTASK never runs an expression it has not type-checked. The
-type environment is FerroTASK's own design.
+**Typing.** A context variable is typed by its declaration in the
+definition, a BASE foundation type or an RM `DATA_VALUE` type, and a
+populating call's result is checked against it. `ferrotask_engine::expression`
+is the one check both loaders call: `openehr-lang`'s parse and type check
+in the caller's scope with `DECISION_CONTEXT` and the RM 1.2 features
+behind it, and the profile, name, shadow, temporal, quantity and interval
+refusals of the CDS draft, each with its byte offset. An expression that
+does not type-check refuses the definition or the module, and FerroTASK
+never runs an expression it has not type-checked. The type environment is
+FerroTASK's own design.
 
 ### 5.2 Guideline expressions
 
-The expression grammar of guidelines is defined by FerroHEALTH's CDS 3.0.0
-draft (`docs/drafts/cds/master04-expressions.adoc`), which FerroTASK reads
-once its reader lands. FerroTASK reads no GDL2 2.0.1 guideline (owner
-decision of 2026-12-10).
+Decision module expressions follow the CDS 3.0.0 draft's expression chapter
+(`docs/drafts/cds/master04-expressions.adoc`) and go through the same
+`expression` check as plan conditions (section 5.1); the modules themselves
+load with #497. FerroTASK reads no GDL2 2.0.1 guideline (owner decision of
+2026-12-10).
 
 ### 5.3 The Decision Language is not implemented
 
@@ -384,16 +349,16 @@ decision of 2026-12-10).
 PAUSED, its execution model is "TBD" (DL §2.2), its output section is "TBD"
 (§3.10), its requirements are "only very rough for now" (§2.1), and it has no
 grammar, only an abstract syntax. An implementation would be FerroTASK's own
-language wearing DL's name. Decision logic a plan needs goes to GDL2: a
-`SYSTEM_REQUEST` whose `SYSTEM_CALL` names a deployed GDL2 guideline evaluates
-it for the plan's subject and binds its outputs to the plan's context
-variables (section 7.6). The openEHR overview's intent that "decisional logic
-is expressed in dedicated Decision Logic Modules, rather than within the
-plan" (Overview §6.2) is met by GDL2 guidelines, which are the CDS
-component's STABLE decision artefact. If DL is resumed upstream with an
-execution model, the decision is reopened.
+language wearing DL's name. The Task Planning draft leaves DL out ("What PROC 1.7.0
+had that this draft leaves out"): decision logic lives in CDS 3.0.0
+decision modules, which a plan calls through a `DECISION_CALL` from a
+`DECISION_TASK` or to populate an `EXTERNAL_VARIABLE` (the draft's
+"Decision calls", #507). If DL is resumed upstream with an execution model,
+the decision is reopened.
 
 ### 5.4 Terminology
+
+**Pending rewrite against the drafts.** This section reads subsumption through GDL2 term bindings; the CDS 3.0.0 draft's terminology rules replace it with the module evaluation (#498).
 
 GDL2 `is_a` and `!is_a` test a value against what a guideline binds in
 `term_bindings`, a two-level table keyed first by terminology id and then
@@ -547,6 +512,8 @@ client is the family's `ferrobridge-term` crate, which carries
 (`Client::expand`), `$lookup` and `$translate` (Q5, settled).
 
 ## 6. Guideline evaluation
+
+**Pending rewrite against the drafts.** Sections 6.3 to 6.7 state their choices in GDL2 terms; each is restated against the CDS 3.0.0 draft, or removed where the draft governs it, with the module evaluation (#498) and its decision record (#488).
 
 Guideline evaluation follows FerroHEALTH's CDS 3.0.0 draft
 (`docs/drafts/cds/`), whose reader and evaluator land together. FerroTASK
@@ -759,6 +726,8 @@ sections 7.1 and 7.2 cite the TP Release-1.7.0 text by section number.
 
 ### 7.1 Where the plan definition lives
 
+**Pending rewrite against the drafts.** Sections 7.1 and 7.2 cite PROC 1.7.0 for where definitions and instances live and for the three phases; the draft's "Phases" and "Running executions and new definition versions" replace them with the execution records (#57) and the execution operations (#62).
+
 TP §4.5.1 expects a work plan definition instance to be "stored in a
 Composition in the patient EHR", and §4.7 calls `WORK_PLAN`, `TASK_PLAN` and
 `TASK` "new types of information that can be committed to the EHR". RM 1.1.0
@@ -887,6 +856,27 @@ rules that a single move can break:
   `hold_until` passes. A dispatch task that waits for a callback is not
   held: the engine ends it at once and sends its target a cancellation
   through the dispatch channel (`sends_cancellation`).
+
+**Proposals and holds.** `ferrotask_engine::moves` holds both records
+over the generated `PROPOSAL` and `HOLD` of the draft. A proposal is made
+`pending`, with no second one for the same move of a target while it is
+pending, and no rejected move again until a variable of its basis changes.
+`confirm_move` and `reject_move` are refused for a caller who is neither a
+performer of the target nor holds the deployment's confirming role, and for
+a proposal no longer `pending`. A confirmation applies the move as the
+person's act (`Cause::Confirmed`) and is refused when the table no longer
+admits it in the target's state; a `data_absent` proposal settles by
+`start_early` when confirmed and by `cancel`, or `abandon` for a required
+task, when rejected. The engine withdraws a proposal whose basis no longer
+gives the move or whose target ended. A hold opens only on a person's
+`underway` or `suspended` task, with the outcome verb its cause gives, and
+ends by `acknowledge_hold` from the owner or a party with the right to
+reassign, by `hold_until`, or by release when the performer ends the task
+first. Each step returns the `STRUCTURE_EVENT` of its kind, and
+`ferrotask_store::moves` writes the record and its history records in the
+caller's transaction. At load, `confirmation = none` on a move derived from
+patient data is refused unless the deployment allows it, and a deployment
+refuses it by default.
 
 A callback and a confirmed proposal are not engine moves, so the list does
 not hold them. The other rules of the list (no commit on a performer's
@@ -1134,7 +1124,10 @@ completion off a task that commits to an EHR (section 7.3).
   commences both at once.
 
 A sub-plan or hand-off task ends in the state of the plan it started, by
-the draft's plan status table (section 7.3).
+the draft's plan status table (section 7.3). `ferrotask_engine::dispatch` (#61)
+resolves a dispatch task with its task definition, makes each dispatch
+through the deployment's channel, applies its callbacks and ends a task
+that waits for one, each step returning the `DISPATCH_EVENT`s it records.
 
 **Callbacks.** Each dispatch carries a correlation id that FerroTASK
 generates and no other dispatch shares, a retry's included. A
@@ -1186,6 +1179,10 @@ with source `system`, assigns or reassigns one. Releasing an `available`
 task clears its owner; releasing an `underway` or `suspended` one is the
 lifecycle's `release` (section 7.3). The engine never claims or assigns a
 task to a person by itself (never-list).
+
+`ferrotask_engine::allocation` (#140) holds the four operations, each
+changing only the owner, and the state for the release of a started task,
+with its `ALLOCATION_EVENT` and the draft's refusals typed.
 
 The worklist is a view over the open task executions across executions and
 subjects; it stores nothing of its own. `query_worklist` orders entries by
@@ -1252,6 +1249,8 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 
 ### 8.1 What it holds
 
+**Pending rewrite against the drafts.** The tables still carry the `gdl2` artefact kind and the PROC 1.7.0 instance and task rows; the PROC 2.0.0 execution records (#57), the history model (#505), scopes and arms on those records (#500) and the artefact kind for CDS modules (#493) replace them.
+
 | Table | Holds | Mutability |
 |---|---|---|
 | `artefact` | kind (`gdl2`, `tp`), declared id and version label, SHA-256 content hash, canonical bytes (at most 1 MiB; a larger upload is refused), uploader, upload time | insert only; the hash is the key |
@@ -1263,6 +1262,8 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `plan_instance` | instance id (a FerroTASK UUID), artefact hash, the subject key id, the EHR id encrypted under that key with the seal's algorithm (8.5, 26), plan state, materialised plan | optimistic concurrency by row version |
 | `task_state` | instance, task path, the instance-level task id (a FerroTASK UUID), lifecycle state, the correlation id of its open dispatch (section 7.6), owner, row version | changed only through the transition table and the allocation operations |
 | `scope` | each execution scope of section 7.5: scope id, instance, kind (task execution, branch, group, task plan, work plan), path, execution number, the enclosing scope, the decided branch of a group with XOR logic, live or left with the history sequence of the transaction that left it, row version | a scope is opened live and left once, never reopened; a re-run opens new scopes |
+| `proposal` | each `PROPOSAL` of section 7.3: its uid, instance, target, the move it stands for (kind, verb, branch), state, the record as canonical JSON, row version | inserted `pending`, at most one per move of a target; decided or withdrawn once under its row version, never reopened |
+| `hold` | each `HOLD` of section 7.3: its uid, instance, task execution, state, `hold_until`, the record as canonical JSON, row version | inserted `open`, at most one per task execution; ended once under its row version, never reopened |
 | `timer` | timer id, instance, the scope it is armed in, kind, due instant, the local rule of a clock time (section 25.3), idempotency key, claim, firing record, disarmed mark | section 8.3 |
 | `history` | every event: transitions, evaluations, commits, overrides, feedback; ids and HMAC digests only, with every subject identifier pseudonymised (8.5) | insert only for the application role; whole segments deleted only by the retention role (8.5) |
 | `history_segment` | the `HISTORY_SEGMENT` records of each work plan execution: the range of sequence numbers, the segment before it, and whether its close ended the execution (8.4) | insert and close once, by the application and privacy roles; deleted by the retention role once its rows are gone (8.5) |
@@ -1349,6 +1350,8 @@ with a conflict, so it is applied once.
 
 ### 8.3 Durable timers
 
+**Pending rewrite against the drafts.** The timer kinds named here are PROC 1.7.0's waits; the draft's timers and their scopes (section 7.5) replace them with #500.
+
 A timer's due instant is computed once, when the timer is armed, and
 stored. A timer is armed at activation (the global timeout of section
 7.5), at window advance, or at the event a relative timer counts from (a
@@ -1387,6 +1390,8 @@ schedules anything after `$apply`; TP §8.1.2 asks for exactly this
 conversion of plan time to clock time.
 
 ### 8.4 The history is the audit trail and the decision record
+
+**Pending rewrite against the drafts.** The history rows still hold PROC 1.7.0 event records and GDL2 evaluations; the draft's history model (#505) and the CDS result shape of the decision record (#488) replace them.
 
 Every row in `history` is immutable and the store's application role holds no
 `UPDATE` or `DELETE` privilege on it; only the retention role of 8.5 may
@@ -2072,25 +2077,27 @@ then proceeds with those inputs absent (section 6.3) and completes. It is
 never a `500`, and the trace says "not available" without saying why. Every
 other `4xx` stays a typed error. FerroTASK's own design under EHDS Art 8.
 
-### 9.2 Input bindings over AQL
+### 9.2 Data requirements over AQL
 
-A GDL2 `INPUT` binding (archetype, optional template, element paths,
-predicates) compiles at load into one AQL query per binding, parameterised
-by EHR id, selecting the composition version uid and the bound paths. The
-query is built as an `openehr-query` syntax tree and printed by its
-canonical printer with no string joining, and a stored query a deployment
-registers is parsed by the same crate before FerroTASK relies on its select
-clause. Predicates on paths compile into the `WHERE` clause; `max` and
-`min` predicates compile into `ORDER BY` with the tie-break of 6.4. An
-`is_a` predicate is never compiled into AQL: the query selects the
-element it tests, coded or not, the engine tests each entry after the read (5.4), and
-`max` or `min` then picks among the entries the test kept. TP
-`QUERY_CALL`s run only stored queries, registered on the CDR through
-`PUT /definition/query/...`: a `query_id` names one a deployment
-registered, and a `query_text` is parsed with `openehr-query` at load and
-registered as a stored query when the artefact is deployed (section 7.6,
-#314). FerroTASK's own design (GDL2 §1.7 makes bindings "agnostic to EHR
-data models" and names no query form).
+A CDS `DATA_REQUIREMENT` (the CDS draft's "Data requirements and the
+retrieve", which the Task Planning draft reads for its watches) is checked
+once at load and compiled into one AQL query (`ferrotask_engine::retrieve`,
+#70). The query is built as an `openehr-query` syntax tree and printed by
+that crate's canonical printer with no string joining, and it reads every
+candidate entry of the requirement's archetype in one EHR, parameterised by
+EHR id. Every path is checked at load against the deployment's operational
+templates (#525). The window and the currency are never compiled into the
+query, since AQL compares neither by the draft's temporal rules; the engine
+applies the window, the currency, the selection, the uncertain-row rule,
+the order, the reduction and the cardinality to the rows the CDR returns.
+A subsumption test is never compiled into AQL either: the engine tests each
+entry after the read (5.4).
+
+A Task Planning `QUERY_CALL` runs only stored queries, registered on the
+CDR through `PUT /definition/query/...`: a `query_id` names one a
+deployment registered, and a `query_text` is parsed with `openehr-query` at
+load and registered as a stored query when the artefact is deployed
+(section 7.6, #314). FerroTASK's own design.
 
 ### 9.3 Change detection
 
@@ -2171,6 +2178,8 @@ section 25.1 from its position's time, and reports the gap in the health
 document and to the operator. FerroTASK's own design.
 
 ### 9.4 Commit points
+
+**Pending rewrite against the drafts.** The commit sources listed here name PROC 1.7.0 tasks and GDL2 outputs; the draft's tasks that commit to an EHR and CDS module outputs replace them with #71.
 
 Results go to the CDR at named points:
 
@@ -2284,6 +2293,8 @@ an A2b commit the grant id and the approving person. Anyone reading the
 record sees that a rule wrote it (section 10.5).
 
 ## 10. The automation policy
+
+**Pending rewrite against the drafts.** Sections 10.1 to 10.4 classify GDL2 outputs and PROC 1.7.0 moves; the CDS 3.0.0 draft's action classes and automation ceiling, the PROC 2.0.0 confirmation rule (#502), decision calls (#507) and the renamed artefact kind (#493) restate them.
 
 This section is the owner decision of 2026-12-09 (decision 9) as built. Its
 ground has three parts:
@@ -2673,6 +2684,8 @@ rubber-stamping signal the EDPB-endorsed guidelines on automated
 decision-making (WP251rev.01) warn about, for the customer to review.
 
 ## 11. The API surface
+
+**Pending rewrite against the drafts.** The routes and the CDS Hooks service still name PROC 1.7.0 verbs and GDL2 guidelines; the REST API (#77), CDS Hooks (#78) and the worklist (#80) restate them against the drafts' service models.
 
 No openEHR specification publishes an API for a TP or GDL2 engine: ITS-REST
 1.1.0 has no Task Planning, guideline or CDS endpoint, and TP §11's service
@@ -3151,6 +3164,8 @@ data handled as personal data. The EHDS reading is in section 13.3.
 
 ### 13.1 Intended purpose
 
+**Pending rewrite against the drafts.** Parts of this section still name PROC 1.7.0 or GDL2 2.0.1; #549 restates it against the drafts.
+
 Owner decision 1 (2026-12-09): FerroTASK is a generic engine; Cadasto ships no
 clinical content and makes no medical claim. The intended purpose, in the
 draft wording of the research pass, for a regulatory professional to review
@@ -3315,6 +3330,8 @@ zorgaanbieders); FerroTASK supports them through the access record of
 section 11.5 and verified TLS on every connection.
 
 ## 14. Examples and conformance corpora
+
+**Pending rewrite against the drafts.** Parts of this section still name PROC 1.7.0 or GDL2 2.0.1; #549 restates it against the drafts.
 
 Owner decision 7 (2026-12-09): examples ship for development, testing and
 demonstration only, and not for production. Each corpus is vendored verbatim by
@@ -3490,6 +3507,8 @@ client or HTTP crate; a boundary test holds that. The family crates FerroTASK
 takes are listed in section 24.
 
 ## 16. Verification
+
+**Pending rewrite against the drafts.** Many cases below test PROC 1.7.0 or GDL2 2.0.1 behaviour; the draft conformance cases (#66) and each implementing issue replace them, and the cross-cutting rest moves with #549.
 
 - **Unit and property tests** per crate. The transition table is tested
   exhaustively: every state and verb pair, allowed or refused. GDL2 evaluation
@@ -4290,6 +4309,8 @@ flowchart LR
 
 ## 19. Decision register
 
+**Pending rewrite against the drafts.** Parts of this section still name PROC 1.7.0 or GDL2 2.0.1; #549 restates it against the drafts.
+
 | Decision | Choice | Ground | Rejected |
 |---|---|---|---|
 | TP text | PROC Release-1.7.0 at `4b367a8`, quoted RETIRED, development PAUSED | last released text; content equals 1.6.0 and development (2.1) | the development snapshot `6e4559b`; not implementing TP |
@@ -4342,6 +4363,8 @@ flowchart LR
 
 ## 20. Open questions
 
+**Pending rewrite against the drafts.** Parts of this section still name PROC 1.7.0 or GDL2 2.0.1; #549 restates it against the drafts.
+
 Each becomes a tracker issue, settled by the work of its milestone.
 
 - **Q1. Loading ADL2 `TASK_PLANNING` archetypes and templates.** Settled:
@@ -4386,6 +4409,8 @@ Each becomes a tracker issue, settled by the work of its milestone.
   round-trip unchanged against a 1.2.0 CDR.
 
 ## 21. Upstream reports
+
+**Pending rewrite against the drafts.** Parts of this section still name PROC 1.7.0 or GDL2 2.0.1; #549 restates it against the drafts.
 
 Each is an `upstream-report` issue on FerroTASK's tracker with what the
 specification says, what FerroTASK does and the resolution an upstream would
@@ -4597,6 +4622,8 @@ the owner's.
 
 ## 23. What is outside
 
+**Pending rewrite against the drafts.** Parts of this section still name PROC 1.7.0 or GDL2 2.0.1; #549 restates it against the drafts.
+
 - **The Decision Language** (section 5.3), until openEHR publishes an
   execution model.
 - **FHIR clinical reasoning** (`PlanDefinition/$apply`, CQL). FerroTASK runs
@@ -4624,6 +4651,8 @@ crate already does. Versions are pinned in `docs/VERSIONS.md` by the issue
 that adds each dependency.
 
 ### 24.1 From FerroEHR: the openEHR crates
+
+**Pending rewrite against the drafts.** Parts of this section still name PROC 1.7.0 or GDL2 2.0.1; #549 restates it against the drafts.
 
 | Crate | What FerroTASK takes |
 |---|---|
@@ -4670,6 +4699,8 @@ that adds each dependency.
 | `ferrobridge-fhirpath` | taken for its `ucum` module (`Canonical`), through which quantities in different units compare (section 6.6); its FHIRPath evaluator is not used, since FerroTASK asks for no CDS Hooks `prefetch` (section 11.2) |
 
 ### 24.5 The family crate features FerroTASK needs
+
+**Pending rewrite against the drafts.** Parts of this section still name PROC 1.7.0 or GDL2 2.0.1; #549 restates it against the drafts.
 
 Each gap below is an issue on the crate's owning repository, filed with the
 backlog of section 18, and no FerroTASK copy stands in for it:
@@ -4942,6 +4973,8 @@ used only for logs and metrics.
 
 ### 25.5 Card and worklist language
 
+**Pending rewrite against the drafts.** Parts of this section still name PROC 1.7.0 or GDL2 2.0.1; #549 restates it against the drafts.
+
 CDS Hooks 2.0.1 carries no locale. Card and worklist text comes from the
 guideline's term definitions (GDL2 §3.2 requires translations) in the
 language set per CDS client, falling back to the deployment default and
@@ -5019,6 +5052,8 @@ expires.
 
 ### 25.10 Running plans and new versions
 
+**Pending rewrite against the drafts.** Parts of this section still name PROC 1.7.0 or GDL2 2.0.1; #549 restates it against the drafts.
+
 There is no live migration. A running instance finishes on its immutable
 artefact version, and a new version applies to new instances. An operator
 may terminate an instance and start a new one on the new version; the old
@@ -5069,6 +5104,8 @@ Each halt and each release is a history record and an audit record naming
 who set it and why. Releasing a halt fires the held timers in due order.
 
 ### 25.11 Settings: a bootstrap file and runtime settings
+
+**Pending rewrite against the drafts.** Parts of this section still name PROC 1.7.0 or GDL2 2.0.1; #549 restates it against the drafts.
 
 No specification governs this: FerroTASK's own design (owner decision 16,
 2026-12-09). A product that keeps every setting in its TOML file asks every

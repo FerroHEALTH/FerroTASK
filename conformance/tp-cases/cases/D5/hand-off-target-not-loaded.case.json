@@ -1,0 +1,47 @@
+{
+  "rule": "D5",
+  "title": "A hand-off to a work plan that is not loaded",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/plans/0/body/members/-",
+            "value": {
+              "_type": "HAND_OFF_TASK",
+              "id": "transfer",
+              "archetype_node_id": "id40",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "transfer"
+              },
+              "required": true,
+              "blocking": false,
+              "target_definition": {
+                "_type": "DEFINITION_ID",
+                "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.icu_admission.v1.0.0"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D5",
+            "path": "/plans/0/body/members/2/target_definition/value"
+          }
+        ]
+      }
+    }
+  ]
+}
