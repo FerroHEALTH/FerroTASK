@@ -61,10 +61,6 @@ use crate::seal::SubjectKey;
 use crate::timer::{self, DueTimer, NewTimer};
 use crate::transition::Recording;
 
-/// The name FerroTASK acts under when it creates a record on its own, as
-/// it names itself to the CDR.
-const SERVICE: &str = "ferrotask";
-
 /// What a fired timer did, which its firing record keeps.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Fired {
@@ -1101,7 +1097,7 @@ async fn iterate(
         return Ok(());
     }
     let last = last_iteration(tx, &state, &moved, number, now, recording).await?;
-    let caller = service();
+    let caller = service(recording)?;
     let at = Header::new(now, Attribution::system()).time().clone();
     let act = Act {
         caller: &caller,
@@ -1231,21 +1227,23 @@ fn has_focus(definition: &WorkPlan, item_id: &str) -> bool {
     }
 }
 
-/// The caller FerroTASK creates a record as when no person asked for it.
-fn service() -> Caller {
-    // NOTE: docs/architecture.md section 9.4: FerroTASK acts under its own service identity, the
-    // name it gives the CDR; no specification governs this: our own design.
-    Caller {
+/// The caller FerroTASK creates a record as when no person asked for it:
+/// its service identity, named by its `client_id` as the CDR names it.
+fn service(recording: Recording<'_>) -> Result<Caller, ExecutorError> {
+    // NOTE: docs/architecture.md section 9.5: the service identity is named by its client_id, as
+    // the committer is; no specification governs this: our own design.
+    let client_id = recording.service.ok_or(ExecutorError::NoServiceIdentity)?;
+    Ok(Caller {
         source: Source::Service,
         actor: PartyProxy::PartyIdentified(
             PartyIdentifiedData {
                 external_ref: None,
-                name: Some(SERVICE.to_owned()),
+                name: Some(client_id.to_owned()),
                 identifiers: None,
             }
             .into(),
         ),
-    }
+    })
 }
 
 /// Settles every exit that waited on open work once its scope has none:

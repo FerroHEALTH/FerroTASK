@@ -174,6 +174,7 @@ fn recording(key: &SubjectKey) -> Recording<'_> {
     Recording {
         data_category: "default",
         subject: Some(key),
+        service: Some(crate::support::SERVICE),
     }
 }
 

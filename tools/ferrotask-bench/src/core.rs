@@ -177,7 +177,12 @@ struct Logged {
 }
 
 impl TimerEffect for Logged {
-    fn fire<'a>(&'a self, tx: &'a mut PgConnection, due: &'a DueTimer) -> EffectFuture<'a> {
+    fn fire<'a>(
+        &'a self,
+        tx: &'a mut PgConnection,
+        due: &'a DueTimer,
+        _at: ClaimInstant,
+    ) -> EffectFuture<'a> {
         Box::pin(async move {
             sqlx::query("INSERT INTO bench_firing (timer_id, claimant) VALUES ($1, $2)")
                 .bind(due.id.0)

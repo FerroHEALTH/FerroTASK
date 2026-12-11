@@ -36,6 +36,7 @@ const ITEM_NAMED: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_00
 const RECORDING: Recording<'static> = Recording {
     data_category: "default",
     subject: None,
+    service: None,
 };
 
 /// The task `t1` in `state`.
@@ -210,6 +211,7 @@ async fn a_refused_or_failed_transition_stores_nothing() {
         Recording {
             data_category: "",
             subject: None,
+            service: None,
         },
         |_| Ok::<_, std::io::Error>(step("available", "commence", "underway")),
     )

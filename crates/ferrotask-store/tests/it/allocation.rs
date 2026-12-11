@@ -83,6 +83,7 @@ async fn allocate(
     let recording = Recording {
         data_category: "default",
         subject: None,
+        service: None,
     };
     transition::apply(
         store.pool(),

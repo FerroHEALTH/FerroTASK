@@ -1390,8 +1390,11 @@ ends, with its skipped slots, reads the relative timing and gate of each
 waiting task of the plan again, and settles a waiting exit. The step repeats
 until no further task moves. What has occurred in a scope is kept in
 `occurrence`. The records are opened with the subject's key under the
-key-encryption key. A record FerroTASK creates on its own is attributed to
-its service identity, the name it gives the CDR. A timer evaluates no
+key-encryption key. A record FerroTASK creates on its own, such as a
+repeat's next iteration, is attributed to its service identity, named by
+its `client_id` as the committer of section 9.5 is. Without a configured
+service identity the scheduler applies no timer, and such a step is
+refused (`NoServiceIdentity`). A timer evaluates no
 precondition, so a task with preconditions becomes available through their
 evaluation.
 

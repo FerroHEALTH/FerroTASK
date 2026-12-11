@@ -193,6 +193,7 @@ impl Case {
         Recording {
             data_category: "default",
             subject: Some(&self.subject),
+            service: Some("ferrotask"),
         }
     }
 

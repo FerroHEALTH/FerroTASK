@@ -106,11 +106,15 @@ impl TimerEffect for Recorded {
 }
 
 /// The effect `serve` fires timers with: the timer's effect applied
-/// through the store (PROC 2.0.0 draft, "Timing and events"), its records
-/// opened with the subject's key under the key-encryption key.
+/// through the store (PROC 2.0.0 draft, "Timing and events").
+///
+/// Its records are opened with the subject's key under the key-encryption
+/// key, and what the engine creates on its own is attributed to the service
+/// identity.
 pub struct Applied {
     claimant: String,
     kek: Option<Arc<Kek>>,
+    service: Option<String>,
 }
 
 impl std::fmt::Debug for Applied {
@@ -118,18 +122,22 @@ impl std::fmt::Debug for Applied {
         f.debug_struct("Applied")
             .field("claimant", &self.claimant)
             .field("kek", &self.kek.is_some())
+            .field("service", &self.service)
             .finish()
     }
 }
 
 impl Applied {
     /// The effect that applies each timer as `claimant`, opening sealed
-    /// records with subject keys wrapped under `kek`.
+    /// records with subject keys wrapped under `kek` and attributing what
+    /// the engine creates on its own to `service`, the service identity's
+    /// `client_id`; without one every timer is refused.
     #[must_use]
-    pub fn new(claimant: &str, kek: Option<Arc<Kek>>) -> Self {
+    pub fn new(claimant: &str, kek: Option<Arc<Kek>>, service: Option<String>) -> Self {
         Self {
             claimant: claimant.to_owned(),
             kek,
+            service,
         }
     }
 }
@@ -147,6 +155,10 @@ pub enum AppliedError {
     /// The execution's subject key was erased.
     #[error("the execution's subject key was erased")]
     Erased,
+    /// No service identity is configured, so no engine move is applied on
+    /// FerroTASK's own account.
+    #[error("no service identity is configured to apply a timer's effect under")]
+    NoServiceIdentity,
     /// A statement failed.
     #[error("a timer effect statement failed")]
     Store(#[from] sqlx::Error),
@@ -171,6 +183,10 @@ impl Applied {
         due: &DueTimer,
         at: ClaimInstant,
     ) -> Result<Box<RawValue>, AppliedError> {
+        let service = self
+            .service
+            .as_deref()
+            .ok_or(AppliedError::NoServiceIdentity)?;
         let key_id: Option<uuid::Uuid> =
             sqlx::query_scalar("SELECT key_id FROM work_plan_execution WHERE execution_id = $1")
                 .bind(due.execution_id)
@@ -206,6 +222,7 @@ impl Applied {
             Recording {
                 data_category: DATA_CATEGORY,
                 subject: key.as_ref(),
+                service: Some(service),
             },
             &now,
         )
@@ -312,16 +329,18 @@ impl Scheduler {
     }
 
     /// A scheduler whose timers apply their effect through the store, as
-    /// `serve` runs it, opening sealed records under `kek`.
+    /// `serve` runs it, opening sealed records under `kek` and acting as the
+    /// service identity whose `client_id` is `service`.
     #[must_use]
     pub fn applying(
         store: Store,
         settings: Arc<SettingsCache>,
         lane: Arc<Lane>,
         kek: Option<Arc<Kek>>,
+        service: Option<String>,
     ) -> Self {
         let claimant = claimant();
-        let effect = Arc::new(Applied::new(&claimant, kek));
+        let effect = Arc::new(Applied::new(&claimant, kek, service));
         Self::new(store, settings, lane, claimant, effect)
     }
 

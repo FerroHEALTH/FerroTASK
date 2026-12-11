@@ -155,6 +155,7 @@ pub async fn record(
         let recording = Recording {
             data_category: DATA_CATEGORY,
             subject: subject.as_ref(),
+            service: None,
         };
         let micros: i64 =
             sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint")

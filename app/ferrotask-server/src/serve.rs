@@ -144,6 +144,31 @@ fn cdr_lanes(
     .collect()
 }
 
+/// Starts the scheduler, which applies each fired timer through the store
+/// under the service identity of `credentials`, opening sealed records
+/// under `kek`.
+fn scheduler(
+    store: &Store,
+    cache: &Arc<SettingsCache>,
+    lane: &Arc<Lane>,
+    kek: Option<Arc<Kek>>,
+    credentials: &CredentialsSettings,
+    stop: &tokio::sync::watch::Sender<bool>,
+) -> tokio::task::JoinHandle<()> {
+    let service = credentials
+        .service_cdr
+        .as_ref()
+        .map(|identity| identity.grant.client_id.clone());
+    let scheduler = Scheduler::applying(
+        store.clone(),
+        Arc::clone(cache),
+        Arc::clone(lane),
+        kek,
+        service,
+    );
+    tokio::spawn(scheduler.run(stop.subscribe()))
+}
+
 /// Waits for `task`, named `what`, to finish its work in hand within
 /// `bound`, and aborts it with a warning past the bound.
 async fn finish(task: tokio::task::JoinHandle<()>, bound: std::time::Duration, what: &str) {
@@ -199,14 +224,8 @@ pub async fn serve(
     let follower = tokio::spawn(Arc::clone(&cache).follow(TICK));
     let lane = Lane::new(store.clone(), sink, journal);
     let publisher = tokio::spawn(Arc::clone(&lane).follow(Arc::clone(&cache)));
-    let (stop, stopping) = tokio::sync::watch::channel(false);
-    let scheduler = Scheduler::applying(
-        store.clone(),
-        Arc::clone(&cache),
-        Arc::clone(&lane),
-        keys.kek.clone(),
-    );
-    let scheduler = tokio::spawn(scheduler.run(stopping));
+    let stop = tokio::sync::watch::Sender::new(false);
+    let scheduler = scheduler(&store, &cache, &lane, keys.kek.clone(), &credentials, &stop);
     let cdr_lanes = cdr_lanes(&store, &cache, &credentials, keys.kek, &stop);
     let background = Background::start(
         &store,

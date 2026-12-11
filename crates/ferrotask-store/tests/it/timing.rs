@@ -4,7 +4,8 @@
 //! A fired timer's effect and the step after a move, applied through the
 //! store (PROC 2.0.0 draft, "Timing and events"): a timeout fails and holds
 //! the item's open tasks, an iteration that overran its period records its
-//! skipped slots and gates the next one, an exit by timer cancels what was
+//! skipped slots and gates the next one under the service identity, and is
+//! refused without one, an exit by timer cancels what was
 //! not started and settles its group once the underway work ends, and a
 //! timer takes effect once across two claimants and never in safe mode.
 //! Each case says it skipped and returns at once without `FERROTASK_E2E=1`.
@@ -31,18 +32,26 @@ use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
+use openehr_proc::draft::proc_2_0::history::structure_event::StructureEvent;
 use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
+use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 
 use crate::executor::{EXECUTION, activate, create, group, task, work_plan};
-use crate::support::{admitted, bytea, login_as, migrated, run};
+use crate::support::{SERVICE, admitted, bytea, login_as, migrated, run};
 
 fn recording(key: &SubjectKey) -> Recording<'_> {
     Recording {
         data_category: "default",
         subject: Some(key),
+        service: Some(SERVICE),
     }
+}
+
+/// The party [`SERVICE`] names.
+fn service_party() -> PartyProxy {
+    serde_json::from_value(json!({"_type": "PARTY_IDENTIFIED", "name": SERVICE})).unwrap()
 }
 
 fn instant(text: &str) -> Timestamp {
@@ -157,7 +166,27 @@ async fn group_state(store: &Store, key: &SubjectKey, item: &str) -> String {
 
 /// The kinds of the structure events of [`EXECUTION`]'s history, in order.
 async fn structure(store: &Store, key: &SubjectKey) -> Vec<StructureEventKind> {
-    let mut kinds = Vec::new();
+    structure_events(store, key)
+        .await
+        .into_iter()
+        .map(|event| event.kind)
+        .collect()
+}
+
+/// The actor of the first structure event of `kind` in [`EXECUTION`]'s
+/// history.
+async fn actor(store: &Store, key: &SubjectKey, kind: StructureEventKind) -> Option<PartyProxy> {
+    structure_events(store, key)
+        .await
+        .into_iter()
+        .find(|event| event.kind == kind)
+        .and_then(|event| event.actor)
+        .map(|actor| *actor)
+}
+
+/// The structure events of [`EXECUTION`]'s history, in order.
+async fn structure_events(store: &Store, key: &SubjectKey) -> Vec<StructureEvent> {
+    let mut events = Vec::new();
     for row in history::rows(store.pool(), EXECUTION).await.unwrap() {
         if row.event_kind != "STRUCTURE_EVENT" {
             continue;
@@ -172,10 +201,10 @@ async fn structure(store: &Store, key: &SubjectKey) -> Vec<StructureEventKind> {
         if let Some(ExecutionEvent::StructureEvent(event)) =
             history::decode(&row.event_kind, &body).unwrap()
         {
-            kinds.push(event.kind);
+            events.push(*event);
         }
     }
-    kinds
+    events
 }
 
 /// Moves the task execution of `item` numbered `number` by `verb` into
@@ -187,6 +216,20 @@ async fn moved(
     (item, number): (&str, i32),
     (verb, to, at): (&str, &str, &str),
 ) {
+    moved_as(store, key, (item, number), (verb, to, at), recording(key))
+        .await
+        .unwrap();
+}
+
+/// As [`moved`], recorded as `recording`; the move is committed only when
+/// the step after it is applied.
+async fn moved_as(
+    store: &Store,
+    key: &SubjectKey,
+    (item, number): (&str, i32),
+    (verb, to, at): (&str, &str, &str),
+    recording: Recording<'_>,
+) -> Result<(), ExecutorError> {
     let (mut task, row_version) = tasks(store, key, item)
         .await
         .into_iter()
@@ -224,7 +267,7 @@ async fn moved(
             ..Change::default()
         },
         crate::records::pending([event]),
-        recording(key),
+        recording,
     )
     .await
     .unwrap();
@@ -236,11 +279,11 @@ async fn moved(
             task: &task,
             now: &now,
         },
-        recording(key),
+        recording,
     )
-    .await
-    .unwrap();
+    .await?;
     tx.commit().await.unwrap();
+    Ok(())
 }
 
 fn earliest(task: &TaskExecution) -> Option<Timestamp> {
@@ -389,6 +432,11 @@ async fn an_overrun_iteration_skips_its_slots_and_gates_the_next_one() {
         structure(&application, &key).await,
         "the 18:00 and 00:00 slots iteration 1 overran are skipped, never made up"
     );
+    assert_eq!(
+        Some(service_party()),
+        actor(&application, &key, StructureEventKind::IterationCreated).await,
+        "the engine creates the next iteration as the service identity, named by its client_id"
+    );
 
     moved(
         &application,
@@ -429,6 +477,53 @@ async fn an_overrun_iteration_skips_its_slots_and_gates_the_next_one() {
     history::verify(application.pool(), EXECUTION)
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn an_iteration_s_end_is_refused_without_a_service_identity_to_create_the_next_under() {
+    if !admitted(
+        "an_iteration_s_end_is_refused_without_a_service_identity_to_create_the_next_under",
+    ) {
+        return;
+    }
+    let (_owner, application, key, _postgres) = activated(&every_six_hours()).await;
+    moved(
+        &application,
+        &key,
+        ("dose", 1),
+        ("enable", "available", "2027-01-04T12:00:00Z"),
+    )
+    .await;
+    moved(
+        &application,
+        &key,
+        ("dose", 1),
+        ("commence", "underway", "2027-01-04T12:30:00Z"),
+    )
+    .await;
+    let unattributed = Recording {
+        service: None,
+        ..recording(&key)
+    };
+    assert!(
+        matches!(
+            moved_as(
+                &application,
+                &key,
+                ("dose", 1),
+                ("finish", "completed", "2027-01-04T13:00:00Z"),
+                unattributed,
+            )
+            .await,
+            Err(ExecutorError::NoServiceIdentity)
+        ),
+        "no next iteration is created on nobody's account"
+    );
+    assert_eq!(
+        vec!["underway"],
+        states(&application, &key, "dose").await,
+        "the refused step rolls the move back with it"
+    );
 }
 
 #[tokio::test]

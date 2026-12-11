@@ -187,6 +187,10 @@ pub enum ExecutorError {
     /// The steps after one move did not come to rest.
     #[error("the moves after a move did not come to rest")]
     Unsettled,
+    /// A step would create a record on FerroTASK's own account, and no
+    /// service identity is configured to attribute it to.
+    #[error("no service identity is configured to attribute an engine-created record to")]
+    NoServiceIdentity,
 }
 
 impl From<RetryError> for ExecutorError {

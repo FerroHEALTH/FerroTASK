@@ -10,3 +10,8 @@
   iteration at its gate when one ends (recording each slot the last
   iteration overran as `slot_skipped`), reads the relative timing of each
   waiting task again, and settles a waiting exit.
+- A record the engine creates on its own, such as a repeat's next
+  iteration, names the service identity of `[credentials.service_cdr]` by
+  its `client_id` as its actor. Without a configured service identity the
+  scheduler applies no timer, and a step that would create such a record is
+  refused.
