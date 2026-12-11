@@ -5,6 +5,7 @@
 //! the safe defaults, a settings document, the rights, and the bootstrap
 //! file that no longer takes an operational key.
 
+use ferrotask_server::declaration::Declaration;
 use std::collections::BTreeMap;
 
 use ferrotask_engine::decision::digest::KeyError;
@@ -20,7 +21,7 @@ use crate::support::file;
 
 const CONTEXT: Context<'static> = Context {
     administrator_claim: "ferrotask-admin",
-    cdr_binds_system_caller: false,
+    cdr_declaration: Declaration::Undeclared,
 };
 
 fn refused(group: Group, json: &str) -> Vec<String> {
@@ -318,18 +319,20 @@ fn unattended_clinical_needs_the_cdr_declaration() {
     assert_eq!(
         vec!["unattended_clinical"],
         refused(Group::Automation, r#"{"unattended_clinical":true}"#),
-        "no declaration"
+        "a CDR that answered without the declaration"
     );
-    let declared = Context {
-        cdr_binds_system_caller: true,
-        ..CONTEXT
-    };
-    parse(
-        Group::Automation,
-        r#"{"unattended_clinical":true}"#,
-        &declared,
-    )
-    .unwrap();
+    for known in [Declaration::Declared, Declaration::Unread] {
+        let context = Context {
+            cdr_declaration: known,
+            ..CONTEXT
+        };
+        parse(
+            Group::Automation,
+            r#"{"unattended_clinical":true}"#,
+            &context,
+        )
+        .unwrap();
+    }
 }
 
 #[test]

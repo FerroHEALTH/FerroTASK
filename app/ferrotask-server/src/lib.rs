@@ -25,6 +25,7 @@ pub mod change;
 pub mod cli;
 pub mod commit;
 pub mod config;
+pub mod declaration;
 pub mod deploy;
 pub mod evaluation;
 pub mod halt;
@@ -221,7 +222,7 @@ async fn artefact_check(loaded: &Loaded<Config>, args: CheckArgs) -> Result<Exit
             let claim = loaded.settings().auth.administrator_claim.as_deref();
             let context = settings::validate::Context {
                 administrator_claim: claim.map_or("", |claim| claim),
-                cdr_binds_system_caller: false,
+                cdr_declaration: declaration::Declaration::Unread,
             };
             match settings::document::read(&read(path)?, &context) {
                 Ok(_snapshot) => {}

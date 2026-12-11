@@ -96,9 +96,18 @@ struct Body {
     ehrs: Vec<Entry>,
 }
 
-/// Returns the extensions base of `base`, the ITS-REST base URL: its path
-/// without the two last segments, then `extensions/v1`.
+/// Returns the extensions base of `base`, the ITS-REST base URL: its REST
+/// root, then `extensions/v1`.
 pub(crate) fn extensions_base(base: &Url) -> Result<Url, CdrError> {
+    let mut url = rest_root(base)?;
+    let path = format!("{}/extensions/v1", url.path().trim_end_matches('/'));
+    url.set_path(&path);
+    Ok(url)
+}
+
+/// Returns the REST root of `base`, the ITS-REST base URL without its two
+/// last segments, the API name and its version.
+pub(crate) fn rest_root(base: &Url) -> Result<Url, CdrError> {
     let mut segments: Vec<&str> = base
         .path_segments()
         .ok_or(CdrError::BaseUrl)?
@@ -108,7 +117,6 @@ pub(crate) fn extensions_base(base: &Url) -> Result<Url, CdrError> {
         return Err(CdrError::BaseUrl);
     }
     segments.truncate(segments.len() - 2);
-    segments.extend(["extensions", "v1"]);
     let mut url = base.clone();
     url.set_path(&format!("/{}", segments.join("/")));
     url.set_query(None);
