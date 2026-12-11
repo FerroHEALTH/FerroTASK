@@ -2170,6 +2170,22 @@ change of an archetype no watch names records nothing and reads nothing
 populating an `EXTERNAL_VARIABLE` through its call is #637. The storage is
 our own design.
 
+**The re-read.** A variable is due when a re-read of it is pending or a
+watch's `stale_at` has passed. The re-read reads it through its populating
+call (`ferrotask_store::populate`): a `QUERY_CALL` runs its stored query
+with `ehr_id` bound to the EHR the value is read against, and a
+non-decision `SYSTEM_CALL` goes through the system caller port. For each
+requirement with a `currency` it then runs the requirement's stored query,
+takes the newest matching entry's anchor time (CDS 3.0.0 draft master06,
+"Time window and anchor") and keeps in the watch's `stale_at` the instant
+that entry passes the currency, or nothing when it already has. One
+transaction stores the value with its `CONTEXT_EVENT`, removes the re-reads
+the read answered and marks `stale_at`. A read that fails writes nothing,
+so its re-reads stay pending for the next pass. The engine then
+re-evaluates only the armed conditions that read the variable, directly or
+through a context expression (`ferrotask_engine::change::reread`). Our own
+design over the draft's rule.
+
 **A grant narrower than the poll asks.** The poller's token asks for its
 change query and for the read scope of each watched template. The
 authorization server may grant less (RFC 6749 §3.3), and a template whose

@@ -380,7 +380,9 @@ CREATE INDEX subscription_armed_by_scope ON subscription (scope_id) WHERE disarm
 -- variable: the subject_key id of the EHR it is read against, the
 -- archetype id and optional template id a change is matched on, and the
 -- variable read again. A watch is armed in a live scope and disarmed with
--- it, so the live watches stay bounded by the open items.
+-- it, so the live watches stay bounded by the open items. stale_at is the
+-- instant the newest matching entry the last read found passes the
+-- requirement's currency, when the variable is read again.
 CREATE TABLE watch (
   watch_id uuid PRIMARY KEY,
   execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
@@ -389,6 +391,7 @@ CREATE TABLE watch (
   archetype_id text NOT NULL CHECK (archetype_id <> ''),
   template_id text CHECK (template_id <> ''),
   variable text NOT NULL CHECK (variable <> ''),
+  stale_at timestamptz,
   armed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   disarmed_at timestamptz,
   CONSTRAINT watch_armed_in_its_execution FOREIGN KEY (scope_id, execution_id)
@@ -397,6 +400,7 @@ CREATE TABLE watch (
 CREATE INDEX watch_live_by_subject ON watch (key_id, archetype_id) WHERE disarmed_at IS NULL;
 CREATE INDEX watch_armed_by_scope ON watch (scope_id) WHERE disarmed_at IS NULL;
 CREATE INDEX watch_by_execution ON watch (execution_id);
+CREATE INDEX watch_stale ON watch (execution_id, stale_at) WHERE disarmed_at IS NULL AND stale_at IS NOT NULL;
 
 -- A change a live watch matched: the variable is read again for that
 -- contribution, recorded once however often the feed delivers it.

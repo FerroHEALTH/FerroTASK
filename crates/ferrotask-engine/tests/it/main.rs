@@ -61,6 +61,8 @@ mod quantity;
 #[cfg(test)]
 mod repeat;
 #[cfg(test)]
+mod reread;
+#[cfg(test)]
 mod retrieve;
 #[cfg(test)]
 mod sequential;

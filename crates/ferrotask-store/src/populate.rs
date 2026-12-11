@@ -26,7 +26,7 @@ use openehr_proc::draft::proc_2_0::definition::external_variable::ExternalVariab
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use serde_json::value::RawValue;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::execution::{self, Change, ExecutionError};
@@ -105,6 +105,37 @@ where
     C: CdrPort + Sync,
     S: SystemCaller + Sync,
 {
+    let read = prepare(pool, populating, recording).await?;
+    let populated = call(&read, populating, cdr, systems).await?;
+    let mut tx = pool.begin().await?;
+    let stored = store(&mut tx, populating.execution_id, populated, recording).await?;
+    tx.commit().await?;
+    Ok(stored)
+}
+
+/// What a read needs from the store before its call.
+pub(crate) struct Prepared {
+    /// The work plan execution's uid.
+    pub(crate) uid: HierObjectId,
+    /// The item execution the value belongs to.
+    pub(crate) scope: Option<HierObjectId>,
+    /// The EHR the value is read against.
+    pub(crate) ehr: EhrId,
+    /// The value held before.
+    pub(crate) previous: Option<ContextValue>,
+}
+
+/// Reads the EHR the value of `populating` is read against and the value
+/// it holds.
+pub(crate) async fn prepare<Q, S>(
+    pool: &PgPool,
+    populating: &Populating<'_>,
+    recording: Recording<'_>,
+) -> Result<Prepared, PopulateError<Q, S>>
+where
+    Q: std::error::Error + 'static,
+    S: std::error::Error + 'static,
+{
     let execution_id = populating.execution_id;
     let mut conn = pool.acquire().await?;
     let work_plan = execution::work_plan(&mut conn, execution_id, recording.subject)
@@ -132,26 +163,57 @@ where
         .map_err(PopulateError::Read)?
         .into_iter()
         .find(|value| value.variable == populating.variable.name && value.scope == scope);
-    drop(conn);
+    Ok(Prepared {
+        uid: work_plan.record.uid,
+        scope,
+        ehr,
+        previous,
+    })
+}
+
+/// Makes the populating call of `populating` for `read`, with no
+/// transaction open.
+pub(crate) async fn call<C, S>(
+    read: &Prepared,
+    populating: &Populating<'_>,
+    cdr: &C,
+    systems: &S,
+) -> Result<engine::Populated, PopulateError<C::Error, S::Error>>
+where
+    C: CdrPort + Sync,
+    S: SystemCaller + Sync,
+{
     let header = Header::new(populating.now, Attribution::system());
-    let populated = engine::populate(
+    engine::populate(
         &Read {
             variable: populating.variable,
-            work_plan_execution: &work_plan.record.uid,
-            scope: scope.as_ref(),
-            ehr: &ehr,
+            work_plan_execution: &read.uid,
+            scope: read.scope.as_ref(),
+            ehr: &read.ehr,
             inputs: populating.inputs,
-            previous: previous.as_ref(),
+            previous: read.previous.as_ref(),
             header: &header,
         },
         cdr,
         systems,
     )
     .await
-    .map_err(PopulateError::Call)?;
-    let mut tx = pool.begin().await?;
+    .map_err(PopulateError::Call)
+}
+
+/// Writes the value `populated` gives with its event in `tx`.
+pub(crate) async fn store<Q, S>(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    populated: engine::Populated,
+    recording: Recording<'_>,
+) -> Result<Stored, PopulateError<Q, S>>
+where
+    Q: std::error::Error + 'static,
+    S: std::error::Error + 'static,
+{
     let head = execution::write(
-        &mut tx,
+        tx,
         execution_id,
         &Change {
             values: vec![&populated.value],
@@ -162,7 +224,6 @@ where
     )
     .await
     .map_err(PopulateError::Write)?;
-    tx.commit().await?;
     Ok(Stored {
         value: populated.value,
         head,
