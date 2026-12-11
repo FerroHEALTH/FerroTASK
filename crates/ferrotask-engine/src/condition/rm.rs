@@ -58,6 +58,20 @@ pub(super) fn object(value: &DataValue) -> Result<ElValue, ValueError> {
     Ok(ElValue::Object(ElObject::new(class, Arc::new(json))))
 }
 
+/// Returns the EL value of a model object's canonical JSON, an object of
+/// the class its `_type` names; `None` when it names none.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a model object is held as its canonical ITS-JSON, the seam to openehr-rm"
+)]
+pub(super) fn object_json(json: &Json) -> Option<ElValue> {
+    let class = json.get("_type").and_then(Json::as_str)?.to_owned();
+    Some(ElValue::Object(ElObject::new(
+        class,
+        Arc::new(json.clone()),
+    )))
+}
+
 /// Returns the attribute `name` of the RM object `object`, or `None` when
 /// the value does not carry it.
 ///
