@@ -1230,9 +1230,25 @@ pub async fn transition(
     transitioning: Transitioning<'_>,
     recording: Recording<'_>,
 ) -> Result<Applied, ExecutorError> {
-    let expected = transitioning.expected;
     let mut tx = pool.begin().await?;
-    let stored = execution::item(&mut tx, transitioning.task, recording.subject).await?;
+    let applied = transition_in(&mut tx, transitioning, recording).await?;
+    tx.commit().await?;
+    Ok(applied)
+}
+
+/// Runs [`transition`] inside the caller's transaction `tx`, which the
+/// caller commits; it begins and commits nothing.
+///
+/// # Errors
+///
+/// As [`transition`]; the caller rolls `tx` back on an error.
+pub async fn transition_in(
+    tx: &mut PgConnection,
+    transitioning: Transitioning<'_>,
+    recording: Recording<'_>,
+) -> Result<Applied, ExecutorError> {
+    let expected = transitioning.expected;
+    let stored = execution::item(tx, transitioning.task, recording.subject).await?;
     if stored.row_version != expected {
         return Err(ExecutorError::Conflict { expected });
     }
@@ -1256,12 +1272,10 @@ pub async fn transition(
         comment: transitioning.comment,
         now: &now,
     })?;
-    let ended = lifecycle::outcome(&moved.task.state)
-        .map_err(ExecutorError::State)?
-        .is_terminal();
+    let moved_task = moved.task.clone();
     let record = ItemExecution::from(moved.task);
     let head = match execution::write(
-        &mut tx,
+        tx,
         stored.execution_id,
         &Change {
             items: vec![Write::Changed {
@@ -1279,18 +1293,57 @@ pub async fn transition(
         Err(ExecutionError::Conflict) => return Err(ExecutorError::Conflict { expected }),
         Err(error) => return Err(error.into()),
     };
-    let head = if ended {
-        release_hold(&mut tx, stored.execution_id, task, &now, recording)
-            .await?
-            .unwrap_or(head)
-    } else {
-        head
-    };
-    tx.commit().await?;
+    let head = after_move(
+        tx,
+        &Moved {
+            execution_id: stored.execution_id,
+            task: &moved_task,
+            now: &now,
+        },
+        recording,
+    )
+    .await?
+    .unwrap_or(head);
     Ok(Applied {
         row_version: expected.saturating_add(1),
         head,
     })
+}
+
+/// A task execution as one move left it, written in the caller's
+/// transaction.
+#[derive(Debug, Clone, Copy)]
+pub struct Moved<'a> {
+    /// The work plan execution.
+    pub execution_id: Uuid,
+    /// The task as the move left it.
+    pub task: &'a TaskExecution,
+    /// The move's instant.
+    pub now: &'a jiff::ZonedDateTime,
+}
+
+/// The step every task move runs after its write, a performer's and the
+/// engine's alike, in the move's transaction, and returns the history head
+/// its events made, if any.
+///
+/// A move that ends the task releases its open `HOLD` (PROC 2.0.0 draft,
+/// `HOLD`).
+///
+/// # Errors
+///
+/// Returns an [`ExecutorError`] when a read or write fails.
+pub async fn after_move(
+    tx: &mut PgConnection,
+    moved: &Moved<'_>,
+    recording: Recording<'_>,
+) -> Result<Option<Head>, ExecutorError> {
+    let ended = lifecycle::outcome(&moved.task.state)
+        .map_err(ExecutorError::State)?
+        .is_terminal();
+    if !ended {
+        return Ok(None);
+    }
+    release_hold(tx, moved.execution_id, moved.task, moved.now, recording).await
 }
 
 /// Releases the open hold on `task`, if any, with its `hold_released`
