@@ -440,6 +440,13 @@ pub enum HarnessError {
         /// How long the probe waited.
         budget: Duration,
     },
+    /// The reference CDR did not become ready; its log says why, with no
+    /// patient data, since the harness seeds synthetic data alone.
+    #[error("the reference CDR did not become ready: {log}")]
+    CdrNotReady {
+        /// The tail of what the server wrote.
+        log: String,
+    },
 }
 
 /// A started PostgreSQL that accepts TCP connections over TLS 1.3 alone,
@@ -551,13 +558,90 @@ pub struct Cdr {
     base_url: String,
     /// The root of the CDR's own extensions.
     extensions_url: String,
+    /// The container name of the database, the network both run on and the
+    /// authority the database's certificate chains to, kept for a restart.
+    database_name: String,
+    network: String,
+    material: TlsMaterial,
+    /// What it was started with, which a restart keeps.
+    options: CdrOptions,
 }
+
+/// Where the configuration file of an authenticated restart is copied in the
+/// CDR container.
+const CDR_AUTH_CONFIG: &str = "/etc/ferroehr-e2e/ferroehr.toml";
 
 impl Cdr {
     /// Returns which CDR was started.
     #[must_use]
     pub fn kind(&self) -> CdrKind {
         self.kind
+    }
+
+    /// Replaces the server with one that runs with authentication on,
+    /// against the same database, and returns once it is ready.
+    ///
+    /// It trusts `issuer` alone, with the rest of its `ferroehr.toml`
+    /// (`FERROEHR_CONFIG`) in `extra`, such as `[authz.rbac]
+    /// ehr_access_default = "restricted"`, which FerroEHR refuses while
+    /// authentication is off. What the first server stored, the seed, the
+    /// restrictions and the grants, stays; the base URL moves to the new
+    /// server.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HarnessError::NotOffered`] on EHRbase,
+    /// [`HarnessError::Container`] when the old server cannot be stopped or
+    /// the new one started, and [`HarnessError::CdrNotReady`],
+    /// with the tail of its log, when it does not become ready.
+    pub async fn restart_authenticated(
+        &mut self,
+        issuer: &crate::issuer::TestIssuer,
+        extra: &str,
+    ) -> Result<(), HarnessError> {
+        self.reference("an authenticated restart")?;
+        self.server
+            .stop()
+            .await
+            .map_err(|source| container_error(CDR, source))?;
+        let mut request = cdr_request(
+            &self.database_name,
+            &self.network,
+            &self.material,
+            self.options,
+        )
+        .with_env_var("FERROEHR__AUTH__ENABLED", "true")
+        .with_env_var("FERROEHR_CONFIG", CDR_AUTH_CONFIG)
+        .with_copy_to(
+            CDR_AUTH_CONFIG,
+            crate::issuer::TestIssuer::config(extra).into_bytes(),
+        );
+        for (path, bytes) in issuer.files() {
+            request = request.with_copy_to(path, bytes);
+        }
+        let server = start(CDR, request, Vec::new()).await?;
+        let origin = origin(&server).await?;
+        if await_readiness(&format!("{origin}/health/readiness"))
+            .await
+            .is_err()
+        {
+            let mut log = server.stdout_to_vec().await.unwrap_or_default();
+            log.extend(server.stderr_to_vec().await.unwrap_or_default());
+            let text = String::from_utf8_lossy(&log);
+            let tail: String = text
+                .chars()
+                .rev()
+                .take(4000)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
+            return Err(HarnessError::CdrNotReady { log: tail });
+        }
+        self.server = server;
+        self.base_url = format!("{origin}{CDR_API_PATH}");
+        self.extensions_url = format!("{origin}{CDR_EXTENSIONS_PATH}");
+        Ok(())
     }
 
     /// Returns the openEHR REST API root of the started CDR.
@@ -627,15 +711,34 @@ impl Cdr {
     /// when a feed read cannot be sent, and [`HarnessError::FeedRefused`]
     /// when the CDR does not serve the feed within twenty reads.
     pub async fn grant_change_feed(&self, reader: &str) -> Result<(), HarnessError> {
+        self.grant_change_feed_to(CDR_READER_ISSUER, reader, reader)
+            .await
+    }
+
+    /// Grants `reader` the CDR's change feed for the OAuth 2.0 client
+    /// `client_id` of `issuer`, which binds that client to an `AGENT` of the
+    /// CDR's party store, and returns once the CDR serves the feed, so
+    /// every later commit writes its outbox row for `reader`. It is run
+    /// while authentication is off, before a restart with it on.
+    ///
+    /// # Errors
+    ///
+    /// As [`Cdr::grant_change_feed`].
+    pub async fn grant_change_feed_to(
+        &self,
+        issuer: &str,
+        client_id: &str,
+        reader: &str,
+    ) -> Result<(), HarnessError> {
         self.reference("the change feed")?;
         let element = format!("reader={reader}");
         self.grant(
             reader,
             &[
                 "--issuer",
-                CDR_READER_ISSUER,
+                issuer,
                 "--client-id",
-                reader,
+                client_id,
                 "--operation",
                 "read_change_feed",
                 "--element",
@@ -799,6 +902,23 @@ pub async fn reference_cdr(options: CdrOptions) -> Result<Cdr, HarnessError> {
         Vec::new(),
     )
     .await?;
+    let origin = origin(&server).await?;
+    await_readiness(&format!("{origin}/health/readiness")).await?;
+    Ok(Cdr {
+        kind: CdrKind::Reference,
+        server,
+        database,
+        base_url: format!("{origin}{CDR_API_PATH}"),
+        extensions_url: format!("{origin}{CDR_EXTENSIONS_PATH}"),
+        database_name,
+        network,
+        material,
+        options,
+    })
+}
+
+/// Returns the origin the started CDR `server` answers at on the host.
+async fn origin(server: &ContainerAsync<GenericImage>) -> Result<String, HarnessError> {
     let host = server
         .get_host()
         .await
@@ -807,15 +927,7 @@ pub async fn reference_cdr(options: CdrOptions) -> Result<Cdr, HarnessError> {
         .get_host_port_ipv4(CDR_PORT.tcp())
         .await
         .map_err(|source| container_error(CDR, source))?;
-    let origin = format!("http://{host}:{port}");
-    await_readiness(&format!("{origin}/health/readiness")).await?;
-    Ok(Cdr {
-        kind: CdrKind::Reference,
-        server,
-        database,
-        base_url: format!("{origin}{CDR_API_PATH}"),
-        extensions_url: format!("{origin}{CDR_EXTENSIONS_PATH}"),
-    })
+    Ok(format!("http://{host}:{port}"))
 }
 
 /// Starts EHRbase against its preconfigured PostgreSQL and returns it once
@@ -872,6 +984,10 @@ pub async fn ehrbase() -> Result<Cdr, HarnessError> {
         database,
         extensions_url: format!("{extensions}/extensions/v1"),
         base_url,
+        database_name,
+        network,
+        material,
+        options: CdrOptions::default(),
     })
 }
 

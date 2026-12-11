@@ -20,11 +20,13 @@
 //! closed transition table, [`allocation`] the claim, release, assign and
 //! reassign operations beside it, [`group`] its task groups, choices
 //! and discretionary items, [`execution`] the operations that retry a
-//! task execution and end or replace a work plan execution, [`moves`] the
+//! task execution and end or replace a work plan execution, [`exit`] the
+//! exits that end an item's scope, [`moves`] the
 //! proposals and holds of the engine moves that wait for a person, and
 //! [`history`] the events of the draft's history model, built from the
 //! moves that cause them, [`phase`] the creation, activation and
-//! termination of an execution, and [`patient`] the one EHR a task's
+//! termination of an execution, [`focus`] the focus and patient's EHR an
+//! item execution is created with, and [`patient`] the one EHR a task's
 //! entries and commits belong to.
 //!
 //! This crate is planned to hold the Task Planning materialiser and
@@ -41,7 +43,9 @@ pub mod clock;
 pub mod condition;
 pub mod dispatch;
 pub mod execution;
+pub mod exit;
 pub mod expression;
+pub mod focus;
 pub mod group;
 pub mod halt;
 pub mod history;

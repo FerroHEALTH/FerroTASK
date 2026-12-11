@@ -297,6 +297,9 @@ pub enum EngineMove {
     HoldEnded(TaskTransition),
     /// The end, at once, of a dispatch task that waits for a callback.
     CallbackWaitEnded,
+    /// A patient focus whose EHR the CDR does not resolve, which fails the
+    /// execution it creates ("Group subjects").
+    FocusUnresolved,
     /// The end of the task's execution by `cancel_execution`,
     /// `abandon_execution` or `replace_execution`, with the status it took
     /// ("Ending an execution"): it cancels a task nobody started and a
@@ -571,14 +574,19 @@ fn engine_admits(from: &TaskState, verb: &TaskTransition, engine: &EngineMove) -
             )
             | EngineMove::StartedPlanEnded(ExecutionStatus::Completed),
         ) => true,
+        // NOTE: PROC 2.0.0 draft, EXIT_SPEC: an exit cancels the work nobody started for outcome
+        // cancelled or completed, and abandons it for outcome abandoned.
         (
             TaskTransition::Cancel,
-            EngineMove::Exit(ExitOutcome::Cancelled)
+            EngineMove::Exit(ExitOutcome::Cancelled | ExitOutcome::Completed)
             | EngineMove::JoinCompleted
             | EngineMove::ScopeEnded,
         )
         | (TaskTransition::Abandon, EngineMove::Exit(ExitOutcome::Abandoned)) => unstarted,
         (TaskTransition::Fail, EngineMove::NotMade) => *from == TaskState::Available,
+        // NOTE: PROC 2.0.0 draft, "Group subjects": an unresolved patient focus fails the
+        // execution it creates, which is still planned.
+        (TaskTransition::Fail, EngineMove::FocusUnresolved) => *from == TaskState::Planned,
         // NOTE: PROC 2.0.0 draft, "Ending an execution": an ended execution cancels its open tasks
         // under every operation, a person's started one only through a hold (the never-list).
         (

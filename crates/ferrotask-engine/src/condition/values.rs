@@ -88,6 +88,68 @@ impl<'c> ContextValues<'c> {
         let object = rm::object(value)?;
         self.set(name, object)
     }
+
+    /// Sets the variable `name` to `value`, the JSON a `CONTEXT_VALUE`
+    /// holds, read as the variable's declared type: a model object from its
+    /// canonical JSON naming its `_type`, a primitive from its JSON form.
+    ///
+    /// # Errors
+    ///
+    /// [`ValueError::Json`] for JSON that does not read as the declared
+    /// type, and the errors of [`Self::set`].
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a CONTEXT_VALUE holds its value as JSON, read here by the declared type"
+    )]
+    pub fn set_json(&mut self, name: &str, value: &serde_json::Value) -> Result<(), ValueError> {
+        let key = VariableName::new(name).map_err(ValueError::Name)?;
+        let ty = match self.context.declared(&key) {
+            Some(Declared::Variable { ty, .. }) => ty,
+            Some(Declared::Constant { .. } | Declared::Expression(_)) => {
+                return Err(ValueError::NotAVariable {
+                    name: name.to_owned(),
+                });
+            }
+            None => {
+                return Err(ValueError::Unknown {
+                    name: name.to_owned(),
+                });
+            }
+        };
+        let unread = || ValueError::Json {
+            name: name.to_owned(),
+            declared: ty.clone(),
+        };
+        let read = match ty {
+            ElType::Model(_) => rm::object_json(value).ok_or_else(unread)?,
+            ElType::Boolean => ElValue::Boolean(value.as_bool().ok_or_else(unread)?),
+            ElType::Integer => ElValue::Integer(
+                value
+                    .as_i64()
+                    .and_then(|n| i32::try_from(n).ok())
+                    .ok_or_else(unread)?,
+            ),
+            ElType::Integer64 => ElValue::Integer64(value.as_i64().ok_or_else(unread)?),
+            ElType::Double => ElValue::Double(value.as_f64().ok_or_else(unread)?),
+            ElType::String => ElValue::String(value.as_str().ok_or_else(unread)?.to_owned()),
+            _ => return Err(unread()),
+        };
+        self.set(name, read)
+    }
+
+    /// Returns the canonical JSON a model object `value` holds, or `None`
+    /// for any other value.
+    #[must_use]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a model object holds its canonical JSON, the seam to the generated models"
+    )]
+    pub fn object_json(value: &ElValue) -> Option<&serde_json::Value> {
+        match value {
+            ElValue::Object(object) => object.downcast::<serde_json::Value>(),
+            _ => None,
+        }
+    }
 }
 
 impl ValueEnv for ContextValues<'_> {
@@ -100,6 +162,7 @@ impl ValueEnv for ContextValues<'_> {
     ) -> Result<Option<ElValue>, ElEvalError> {
         match (scope, args) {
             (ValueScope::Value(ElValue::Object(object)), None) => rm::read(object, name, at),
+            (ValueScope::Context, None) => self.bound_variable(name, at),
             _ => Err(unresolved(name, at)),
         }
     }
@@ -196,4 +259,12 @@ pub enum ValueError {
     /// An RM data value whose JSON names no `_type`.
     #[error("the data value's JSON names no `_type`")]
     DataValueType,
+    /// A JSON value that does not read as the variable's declared type.
+    #[error("the value of `{name}` does not read as {declared}")]
+    Json {
+        /// The name as written.
+        name: String,
+        /// The variable's type.
+        declared: ElType,
+    },
 }

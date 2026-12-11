@@ -124,7 +124,7 @@ CREATE TABLE history (
   event_kind text NOT NULL CHECK (event_kind <> ''),
   recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   artefact_kind text NOT NULL,
-  CONSTRAINT history_artefact_kind CHECK (artefact_kind IN ('gdl2', 'tp')),
+  CONSTRAINT history_artefact_kind CHECK (artefact_kind IN ('cds', 'tp')),
   data_category text NOT NULL,
   CONSTRAINT history_data_category CHECK (data_category <> ''),
   key_id uuid,
@@ -330,7 +330,8 @@ CREATE TRIGGER restore_epoch_immutable BEFORE UPDATE ON restore_epoch
 -- the longest period of every entry whose set table group, artefact kind
 -- and data category all match the row, or the default period when none
 -- matches. With no approved row, or a row of a schema version this function
--- does not read, nothing expires. It reads the setting each time it runs, so
+-- does not read, nothing expires, and a decision record whose uid a running
+-- execution holds (result_held) does not expire either. It reads the setting each time it runs, so
 -- a changed period applies to the next purge; plpgsql, since the setting
 -- table is created after this file.
 CREATE FUNCTION history_expired(entry history) RETURNS boolean
@@ -343,6 +344,9 @@ BEGIN
   WHERE setting_group = 'retention' AND state = 'approved'
   ORDER BY id DESC LIMIT 1;
   IF NOT FOUND OR latest.schema_version <> 1 THEN
+    RETURN false;
+  END IF;
+  IF entry.event_kind = 'decision_record' AND result_held(entry.instance_id) THEN
     RETURN false;
   END IF;
   SELECT max((period ->> 'days')::integer) INTO period_days
