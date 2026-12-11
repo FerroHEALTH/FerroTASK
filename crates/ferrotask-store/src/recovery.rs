@@ -168,10 +168,36 @@ pub struct Report {
     pub erase_events_pending: i64,
     /// The engine commit points held, by id.
     pub held_commit_points: Vec<Uuid>,
+    /// The artefact uploads the replay refused because the CDR now serves
+    /// one of their templates with another hash, by content hash: a
+    /// deployment that names one serves nothing (section 25.1, step 2).
+    pub changed_opt_artefacts: Vec<[u8; 32]>,
     /// The executions the recovery found lost.
     pub lost_executions: Vec<Uuid>,
     /// The outbox rows a fork record superseded.
     pub superseded: Vec<Superseded>,
+}
+
+/// Returns the artefact uploads the replay of the safe mode `safe_mode_id`
+/// refused for a changed OPT, in sequence order.
+async fn changed_opt(
+    connection: &mut PgConnection,
+    safe_mode_id: i64,
+) -> Result<Vec<[u8; 32]>, RecoveryError> {
+    let hashes: Vec<Vec<u8>> = sqlx::query_scalar(
+        "SELECT artefact_hash FROM journal_refused \
+         WHERE safe_mode_id = $1 AND reason = 'changed_opt' ORDER BY seq",
+    )
+    .bind(safe_mode_id)
+    .fetch_all(&mut *connection)
+    .await?;
+    Ok(hashes
+        .into_iter()
+        .map(|hash| {
+            <[u8; 32]>::try_from(hash)
+                .map_err(|_not_32| sqlx::Error::Decode("an artefact hash is 32 bytes".into()))
+        })
+        .collect::<Result<Vec<_>, _>>()?)
 }
 
 /// Returns the restore report of the safe mode in effect, or `None`
@@ -237,6 +263,7 @@ pub async fn report(pool: &PgPool) -> Result<Option<Report>, RecoveryError> {
     )
     .fetch_all(&mut *connection)
     .await?;
+    let changed_opt_artefacts = changed_opt(&mut connection, mode.id).await?;
     let lost_executions: Vec<Uuid> = sqlx::query_scalar(
         "SELECT execution_id FROM lost_instance WHERE safe_mode_id = $1 ORDER BY execution_id",
     )
@@ -268,6 +295,7 @@ pub async fn report(pool: &PgPool) -> Result<Option<Report>, RecoveryError> {
         erasure_missing,
         erase_events_pending,
         held_commit_points,
+        changed_opt_artefacts,
         lost_executions,
         superseded,
     }))

@@ -261,6 +261,16 @@ pub fn lines(report: &Report) -> Vec<String> {
         lines.push(format!("ferrotask:   held commit point {point}"));
     }
     lines.push(format!(
+        "ferrotask: {} artefact uploads refused for a changed OPT",
+        report.changed_opt_artefacts.len()
+    ));
+    for artefact in &report.changed_opt_artefacts {
+        lines.push(format!(
+            "ferrotask:   artefact {} refused: the CDR serves one of its templates with another hash, so a deployment that names it serves nothing",
+            hex::encode(artefact)
+        ));
+    }
+    lines.push(format!(
         "ferrotask: {} lost executions, the record {}",
         report.lost_executions.len(),
         if report.lost_record_signed {
@@ -286,8 +296,42 @@ mod tests {
     use std::collections::BTreeSet;
 
     use ferrotask_cdr::commit::lost;
+    use ferrotask_store::journal::{EnteredBy, SafeMode};
+    use ferrotask_store::recovery::Report;
 
-    use super::scopes;
+    use super::{lines, scopes};
+
+    #[test]
+    fn the_report_names_each_artefact_refused_for_a_changed_opt() {
+        let report = Report {
+            safe_mode: SafeMode {
+                id: 1,
+                journal_seq: 9,
+                window_store_seq: 5,
+                window_sink_seq: 8,
+                entered_by: EnteredBy::RestoreEpoch,
+            },
+            entered_at: jiff::Timestamp::UNIX_EPOCH,
+            epoch: None,
+            lost_record_signed: false,
+            replayed: true,
+            refused: Vec::new(),
+            last_published_seq: 8,
+            erasure_replay_complete: false,
+            erasure_missing: Vec::new(),
+            erase_events_pending: 0,
+            held_commit_points: Vec::new(),
+            changed_opt_artefacts: vec![[0xab; 32]],
+            lost_executions: Vec::new(),
+            superseded: Vec::new(),
+        };
+        let printed = lines(&report).join("\n");
+        assert!(
+            printed.contains("1 artefact uploads refused for a changed OPT"),
+            "{printed}"
+        );
+        assert!(printed.contains(&format!("artefact {} refused", "ab".repeat(32))));
+    }
 
     #[test]
     fn the_lost_read_asks_for_its_query_and_read_on_each_commit_template() {

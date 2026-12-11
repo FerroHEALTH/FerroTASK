@@ -133,6 +133,15 @@ async fn a_replayed_upload_applies_again_only_when_the_cdr_serves_the_same_templ
     .await
     .unwrap();
     assert_eq!(0, outbox, "the refused entry holds no outbox row");
+    let report = ferrotask_store::recovery::report(changed.pool())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        vec![hash],
+        report.changed_opt_artefacts,
+        "the restore report lists the refused artefact"
+    );
 
     // A CDR that serves the template no more refuses it the same way.
     let (gone_postgres, gone_owner) = migrated().await;
