@@ -45,6 +45,7 @@ pub mod chain;
 pub mod commit;
 pub mod decision;
 pub mod deployment;
+pub mod done;
 pub mod erasure;
 pub mod execution;
 pub mod executor;

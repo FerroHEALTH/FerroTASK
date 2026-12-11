@@ -24,6 +24,8 @@ mod decision;
 #[cfg(test)]
 mod deployment;
 #[cfg(test)]
+mod done;
+#[cfg(test)]
 mod erasure;
 #[cfg(test)]
 mod events;

@@ -27,6 +27,7 @@ pub mod commit;
 pub mod config;
 pub mod declaration;
 pub mod deploy;
+pub mod done;
 pub mod evaluation;
 pub mod halt;
 pub mod indicator;
