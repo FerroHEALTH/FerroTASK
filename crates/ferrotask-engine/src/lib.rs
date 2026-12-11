@@ -15,8 +15,9 @@
 //! disagrees with it. [`automation`] is the automation policy every
 //! artefact path calls, [`cdr`] is the CDR port every read
 //! and commit goes through, [`halt`] the halt switches every evaluation
-//! is refused under, and [`lifecycle`] the PROC 2.0.0 task lifecycle as one
-//! closed transition table.
+//! is refused under, [`lifecycle`] the PROC 2.0.0 task lifecycle as one
+//! closed transition table, and [`execution`] the operations that retry a
+//! task execution and end or replace a work plan execution.
 //!
 //! This crate is planned to hold the Task Planning materialiser and
 //! executor; each joins with the issue that builds
@@ -28,6 +29,7 @@ pub mod cdr;
 pub mod clock;
 pub mod condition;
 pub mod decision;
+pub mod execution;
 pub mod halt;
 pub mod lifecycle;
 pub mod quantity;
