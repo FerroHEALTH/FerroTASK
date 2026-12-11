@@ -39,7 +39,7 @@ async fn an_individual_execution_is_sealed_and_opens_only_under_its_key() {
     }
     let (postgres, owner) = migrated().await;
     let application = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate();
+    let key = SubjectKey::generate().unwrap();
     seed(&application, EXECUTION, Some(&key), "available").await;
 
     let (clear, sealed, key_id) = row(&owner, EXECUTION).await;
@@ -68,7 +68,7 @@ async fn an_individual_execution_is_sealed_and_opens_only_under_its_key() {
         "the history head is the open segment"
     );
     assert_eq!(1, stored.row_version);
-    for other in [None, Some(&SubjectKey::generate())] {
+    for other in [None, Some(&SubjectKey::generate().unwrap())] {
         assert!(
             matches!(
                 execution::work_plan(&mut conn, EXECUTION, other).await,
@@ -126,7 +126,7 @@ async fn an_item_execution_with_a_patient_focus_is_sealed() {
     }
     let (postgres, owner) = migrated().await;
     let application = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate();
+    let key = SubjectKey::generate().unwrap();
     seed(&application, EXECUTION, Some(&key), "available").await;
     let focused = Uuid::from_u128(0x0e_f0);
     let mut item = task(focused, plan_of(EXECUTION), "planned", true);
