@@ -1548,7 +1548,7 @@ these verbs, except `mark_in_error`.
 |`planned` |`start_early` |`available` |A performer, when the item's `start.override` allows it; recorded with a reason.
 |`planned` |`cancel` |`cancelled` |A performer, for a task that is not required; or the engine for an exit with outcome `cancelled` or `completed`, a join that completed without it, the end of its enclosing scope, or the end of its execution (<<_ending_an_execution>>).
 |`planned` |`abandon` |`abandoned` |A performer; or the engine for an exit with outcome `abandoned` or a timeout with outcome `abandon`.
-|`planned` |`fail` |`failed` |The engine on a timeout with outcome `fail`, or when the EHR of a patient focus cannot be resolved (<<_group_subjects>>).
+|`planned` |`fail` |`failed` |The engine on a timeout with outcome `fail`, when the EHR of a patient focus cannot be resolved (<<_group_subjects>>), or for the own execution of a parallel repeat whose `instances` cannot reach its `join_count` (<<_repeat_spec_class>>).
 |`available` |`commence` |`underway` |A performer; or the engine when it dispatches a blocking dispatch task or starts a decision task or a sub-plan task, each of which it enables and commences at once.
 |`available` |`complete` |`completed` |A performer who does the work in one step; or the engine for a non-blocking dispatch, which records only that the work was sent.
 |`available` |`cancel` |`cancelled` |As from `planned`.
@@ -2332,9 +2332,11 @@ opens a `HOLD` of cause `join` on each underway or suspended instance of a
 person, as for a parallel group (<<_interruption_of_underway_work>>); if so
 many instances failed that `join_count` can no longer be reached, the
 repeat ends in the state of the failure that made it unreachable. When
-`instances` yields fewer elements than `join_count`, the repeat ends
-`failed` with the coded reason `join_unreachable` at the moment it is
-reached. The engine never creates an
+`instances` yields fewer elements than `join_count`, none included, the
+engine creates no instance: it creates the repeated item's own execution,
+with no `iteration`, and moves it from `planned` to `failed` at once with
+the coded reason `join_unreachable`, whose text states the count of
+elements, and the enclosing group counts it as any failed member. The engine never creates an
 iteration in advance of the rule above, which is what keeps a 90-day,
 four-times-daily task at one open iteration at a time.
 

@@ -43,7 +43,7 @@ use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_server::watch::Watches;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_store::subject;
-use ferrotask_testkit::containers::{Cdr, CdrKind, CdrOptions, cdr_with};
+use ferrotask_testkit::containers::{Cdr, CdrOptions, cdr_with};
 use ferrotask_testkit::issuer::{ISSUER, TestIssuer};
 use ferrotask_testkit::seed::{Plan, Seeder};
 use ferrotask_testkit::tls::TlsMaterial;
@@ -55,7 +55,7 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::commit_e2e::{self, ARTEFACT, EXECUTION, execution, template_shaped};
-use crate::settings_e2e::{admitted, runs_against, stores};
+use crate::settings_e2e::{admitted, offered, stores};
 
 /// FerroTASK's service identity, and the change feed reader it is granted.
 const SERVICE: &str = "ferrotask";
@@ -121,18 +121,21 @@ fn kek() -> Kek {
 #[tokio::test]
 async fn under_a_restricted_default_the_service_identity_reads_the_feed_and_a_tombstone_queues_the_erasure()
  {
-    if !admitted(
-        "under_a_restricted_default_the_service_identity_reads_the_feed_and_a_tombstone_queues_the_erasure",
-    ) || !runs_against(
-        CdrKind::Reference,
-        "under_a_restricted_default_the_service_identity_reads_the_feed_and_a_tombstone_queues_the_erasure",
-    ) {
+    const CASE: &str = "under_a_restricted_default_the_service_identity_reads_the_feed_and_a_tombstone_queues_the_erasure";
+    if !admitted(CASE) {
         return;
     }
-    let mut cdr = cdr_with(CdrOptions { admin: true }).await.unwrap();
-    cdr.grant_change_feed_to(ISSUER, SERVICE, SERVICE)
-        .await
-        .unwrap();
+    let Some(mut cdr) = offered(CASE, cdr_with(CdrOptions { admin: true }).await) else {
+        return;
+    };
+    if offered(
+        CASE,
+        cdr.grant_change_feed_to(ISSUER, SERVICE, SERVICE).await,
+    )
+    .is_none()
+    {
+        return;
+    }
     let seeded = Seeder::new(cdr.base_url())
         .unwrap()
         .seed(&Plan {
@@ -152,15 +155,20 @@ async fn under_a_restricted_default_the_service_identity_reads_the_feed_and_a_to
     )
     .await
     .unwrap();
-    cdr.delete_ehr(erased.as_str()).await.unwrap();
+    if offered(CASE, cdr.delete_ehr(erased.as_str()).await).is_none() {
+        return;
+    }
 
     let issuer = TestIssuer::new().unwrap();
-    cdr.restart_authenticated(
-        &issuer,
-        "[authz.rbac]\nehr_access_default = \"restricted\"\nrole_issuers = [\"e2e\"]\n",
-    )
-    .await
-    .unwrap();
+    let restarted = cdr
+        .restart_authenticated(
+            &issuer,
+            "[authz.rbac]\nehr_access_default = \"restricted\"\nrole_issuers = [\"e2e\"]\n",
+        )
+        .await;
+    if offered(CASE, restarted).is_none() {
+        return;
+    }
     let (service, _endpoint) =
         adapter(&cdr, issuer.token(SERVICE, OUTBOX, &["ADMIN"]).unwrap()).await;
     let lane = ChangeLane::with_cdr(
@@ -326,19 +334,17 @@ async fn restrict(cdr: &Cdr, ehr: &EhrId, named: &VersionUid, role: &VersionUid)
 #[tokio::test]
 async fn the_strong_client_reads_under_the_minimum_restricted_data_stays_absent_and_a2b_is_declared()
  {
-    if !admitted(
-        "the_strong_client_reads_under_the_minimum_restricted_data_stays_absent_and_a2b_is_declared",
-    ) || !runs_against(
-        CdrKind::Reference,
-        "the_strong_client_reads_under_the_minimum_restricted_data_stays_absent_and_a2b_is_declared",
-    ) {
+    const CASE: &str = "the_strong_client_reads_under_the_minimum_restricted_data_stays_absent_and_a2b_is_declared";
+    if !admitted(CASE) {
         return;
     }
-    let mut cdr = cdr_with(CdrOptions { admin: true }).await.unwrap();
+    let Some(mut cdr) = offered(CASE, cdr_with(CdrOptions { admin: true }).await) else {
+        return;
+    };
     for client in [SERVICE, UNLISTED] {
-        cdr.grant_change_feed_to(ISSUER, client, client)
-            .await
-            .unwrap();
+        if offered(CASE, cdr.grant_change_feed_to(ISSUER, client, client).await).is_none() {
+            return;
+        }
     }
     let seeded = Seeder::new(cdr.base_url())
         .unwrap()
@@ -353,9 +359,15 @@ async fn the_strong_client_reads_under_the_minimum_restricted_data_stays_absent_
     let [open, named, role] = [0, 1, 2].map(|index| seeded.versions[index].clone());
     restrict(&cdr, &seeded.ehr_id, &named, &role).await;
     let issuer = TestIssuer::new().unwrap();
-    cdr.restart_authenticated(&issuer, &strong_client_config())
-        .await
-        .unwrap();
+    if offered(
+        CASE,
+        cdr.restart_authenticated(&issuer, &strong_client_config())
+            .await,
+    )
+    .is_none()
+    {
+        return;
+    }
 
     let (service, _endpoint) = adapter(&cdr, issuer.token(SERVICE, READ, &[]).unwrap()).await;
     assert_eq!(
@@ -417,12 +429,8 @@ fn bound_strong_client_config() -> String {
 #[tokio::test]
 async fn over_mutual_tls_a_certificate_bound_token_reads_under_the_minimum_and_an_unbound_one_is_refused()
  {
-    if !admitted(
-        "over_mutual_tls_a_certificate_bound_token_reads_under_the_minimum_and_an_unbound_one_is_refused",
-    ) || !runs_against(
-        CdrKind::Reference,
-        "over_mutual_tls_a_certificate_bound_token_reads_under_the_minimum_and_an_unbound_one_is_refused",
-    ) {
+    const CASE: &str = "over_mutual_tls_a_certificate_bound_token_reads_under_the_minimum_and_an_unbound_one_is_refused";
+    if !admitted(CASE) {
         return;
     }
     let mut cdr = cdr_with(CdrOptions::default()).await.unwrap();
@@ -437,10 +445,13 @@ async fn over_mutual_tls_a_certificate_bound_token_reads_under_the_minimum_and_a
         .unwrap();
     let seeded = &seeded.ehrs[0];
     let issuer = TestIssuer::new().unwrap();
-    let listener = cdr
-        .restart_authenticated_mutual_tls(&issuer, &bound_strong_client_config())
-        .await
-        .unwrap();
+    let Some(listener) = offered(
+        CASE,
+        cdr.restart_authenticated_mutual_tls(&issuer, &bound_strong_client_config())
+            .await,
+    ) else {
+        return;
+    };
 
     let bound = issuer
         .bound_token(SERVICE, READ, &[], listener.client_thumbprint())
@@ -491,12 +502,9 @@ fn relayed(mut value: Value) -> Value {
 
 #[tokio::test]
 async fn an_engine_commit_under_the_service_identity_names_its_agent_and_the_decision_record() {
-    if !admitted(
-        "an_engine_commit_under_the_service_identity_names_its_agent_and_the_decision_record",
-    ) || !runs_against(
-        CdrKind::Reference,
-        "an_engine_commit_under_the_service_identity_names_its_agent_and_the_decision_record",
-    ) {
+    const CASE: &str =
+        "an_engine_commit_under_the_service_identity_names_its_agent_and_the_decision_record";
+    if !admitted(CASE) {
         return;
     }
     let mut cdr = cdr_with(CdrOptions::default()).await.unwrap();
@@ -510,12 +518,15 @@ async fn an_engine_commit_under_the_service_identity_names_its_agent_and_the_dec
         .await
         .unwrap();
     let ehr = seeded.ehrs[0].ehr_id.clone();
-    let (template, flat) = template_shaped(&commit_e2e::adapter(&cdr), relayed).await;
-    let agent = cdr
-        .grant_commit_composition(ISSUER, SERVICE, FACILITY_ISSUER, FACILITY)
-        .await
-        .unwrap();
+    let Some(agent) = offered(
+        CASE,
+        cdr.grant_commit_composition(ISSUER, SERVICE, FACILITY_ISSUER, FACILITY)
+            .await,
+    ) else {
+        return;
+    };
     cdr.grant_system_queries(ISSUER, SERVICE).await.unwrap();
+    let (template, flat) = template_shaped(&commit_e2e::adapter(&cdr), relayed).await;
     let issuer = TestIssuer::new().unwrap();
     cdr.restart_authenticated(&issuer, "").await.unwrap();
 
