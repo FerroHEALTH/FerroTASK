@@ -1,0 +1,23 @@
+{
+  "suite": "invalid",
+  "rule": "L-DATA-SHAPE",
+  "title": "A first reduction without an order",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "add",
+        "path": "/data_requirements/0/reduction",
+        "value": "first"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-DATA-SHAPE",
+        "pointer": "/data_requirements/0/reduction"
+      }
+    ]
+  }
+}

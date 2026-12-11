@@ -1,0 +1,32 @@
+{
+  "suite": "invalid",
+  "rule": "L-IMPORT-CYCLE",
+  "title": "A module that imports itself",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "add",
+        "path": "/imports",
+        "value": [
+          {
+            "_type": "MODULE_IMPORT",
+            "module": {
+              "_type": "MODULE_ID",
+              "value": "org.example::cha2ds2_vasc.v1.0.0-rc.1"
+            },
+            "alias": "me"
+          }
+        ]
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-IMPORT-CYCLE",
+        "pointer": "/imports/0/module"
+      }
+    ]
+  }
+}

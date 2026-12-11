@@ -1,0 +1,45 @@
+{
+  "suite": "invalid",
+  "rule": "L-TERM-VERSION",
+  "title": "An unversioned code system in a published module",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/lifecycle_state",
+        "value": "published"
+      },
+      {
+        "op": "replace",
+        "path": "/description/lifecycle_state",
+        "value": "published"
+      },
+      {
+        "op": "replace",
+        "path": "/id/value",
+        "value": "org.example::cha2ds2_vasc.v1.0.0"
+      },
+      {
+        "op": "add",
+        "path": "/lifecycle/approval_date",
+        "value": {
+          "_type": "Iso8601_date",
+          "value": "2027-01-01"
+        }
+      },
+      {
+        "op": "remove",
+        "path": "/terminology/code_systems/1/version"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-TERM-VERSION",
+        "pointer": "/terminology/code_systems/1"
+      }
+    ]
+  }
+}

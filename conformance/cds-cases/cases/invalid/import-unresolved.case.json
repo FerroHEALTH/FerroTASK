@@ -1,0 +1,52 @@
+{
+  "suite": "invalid",
+  "rule": "L-IMPORT-UNRESOLVED",
+  "title": "An import that is not loaded",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "add",
+        "path": "/imports",
+        "value": [
+          {
+            "_type": "MODULE_IMPORT",
+            "module": {
+              "_type": "MODULE_ID",
+              "value": "org.example::risk_library.v1.0.0-rc.1"
+            },
+            "alias": "lib",
+            "input_bindings": [
+              {
+                "_type": "INPUT_BINDING",
+                "input": "age_years",
+                "expression": "70"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "op": "add",
+        "path": "/dependencies/modules",
+        "value": [
+          {
+            "_type": "MODULE_PIN",
+            "module": {
+              "_type": "MODULE_ID",
+              "value": "org.example::risk_library.v1.0.0-rc.1"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-IMPORT-UNRESOLVED",
+        "pointer": "/imports/0/module"
+      }
+    ]
+  }
+}

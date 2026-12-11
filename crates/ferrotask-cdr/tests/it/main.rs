@@ -3,7 +3,8 @@
 
 //! The CDR adapter's suite: one `wiremock` contract test per port operation
 //! against the ITS-REST 1.1.0 shapes, the typed failures, the base URL read
-//! per call, the service identity's token and the post-quantum handshake.
+//! per call, the service identity's token, a person's exchanged token and the
+//! post-quantum handshake.
 
 #[cfg(test)]
 mod contract;
@@ -17,6 +18,8 @@ mod existence;
 mod feed;
 #[cfg(test)]
 mod location;
+#[cfg(test)]
+mod onward;
 #[cfg(test)]
 mod post_quantum;
 #[cfg(test)]

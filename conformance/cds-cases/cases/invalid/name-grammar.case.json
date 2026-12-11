@@ -1,0 +1,23 @@
+{
+  "suite": "invalid",
+  "rule": "L-NAME-GRAMMAR",
+  "title": "A name off the name rule",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/inputs/0/name",
+        "value": "Birth"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-NAME-GRAMMAR",
+        "pointer": "/inputs/0/name"
+      }
+    ]
+  }
+}

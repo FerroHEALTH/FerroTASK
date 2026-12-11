@@ -1,0 +1,23 @@
+{
+  "suite": "invalid",
+  "rule": "L-OUTPUT",
+  "title": "A precision on an Integer output",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "add",
+        "path": "/outputs/0/precision",
+        "value": 2
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-OUTPUT",
+        "pointer": "/outputs/0/precision"
+      }
+    ]
+  }
+}

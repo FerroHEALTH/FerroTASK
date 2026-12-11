@@ -502,3 +502,12 @@ fn a_classical_or_missing_journal_key_is_refused() {
         "a file that does not read is a secret error: {unread:?}"
     );
 }
+
+#[test]
+fn a_scope_ceiling_takes_scope_tokens_and_never_offline_access() {
+    let errors = refused(
+        Group::Cdr,
+        r#"{"scope_ceiling": ["user/composition-*.r", "two words", "offline_access"]}"#,
+    );
+    assert_eq!(errors, ["scope_ceiling[1]", "scope_ceiling[2]"]);
+}

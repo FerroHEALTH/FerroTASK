@@ -1,0 +1,23 @@
+{
+  "suite": "invalid",
+  "rule": "L-JSON-MEMBER",
+  "title": "A member unknown to its class",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "add",
+        "path": "/intended_use/foo",
+        "value": 1
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-JSON-MEMBER",
+        "pointer": "/intended_use/foo"
+      }
+    ]
+  }
+}
