@@ -27,14 +27,16 @@
 //! moves that cause them, [`phase`] the creation, activation and
 //! termination of an execution, [`focus`] the focus and patient's EHR an
 //! item execution is created with, [`repeat`] the instances of a parallel
-//! repeat, and [`patient`] the one EHR a task's
-//! entries and commits belong to.
+//! repeat, [`patient`] the one EHR a task's
+//! entries and commits belong to, and [`arm`] the timers a reached item
+//! arms with what each does when it fires.
 //!
 //! This crate is planned to hold the Task Planning materialiser and
 //! executor; each joins with the issue that builds
 //! it. It depends on no async runtime, database client or HTTP crate.
 
 pub mod allocation;
+pub mod arm;
 pub mod artefact;
 pub mod automation;
 pub mod backoff;

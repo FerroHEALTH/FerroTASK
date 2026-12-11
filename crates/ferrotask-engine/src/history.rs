@@ -91,6 +91,15 @@ impl Attribution {
         }
     }
 
+    /// Returns the attribution of an event a timer caused.
+    #[must_use]
+    pub fn timer() -> Self {
+        Self {
+            source: EventSource::Timer,
+            actor: None,
+        }
+    }
+
     /// Returns the source.
     #[must_use]
     pub fn source(&self) -> &EventSource {
