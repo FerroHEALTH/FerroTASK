@@ -2645,7 +2645,11 @@ unattended act"):
    subject's explicit consent. The second is the Art 9(2) ground, (a) or
    (g), which Art 22(4) requires with any of the three. A contract ground
    therefore stands only with Art 9(2)(a) explicit consent or the
-   Art 9(2)(g) substantial public interest. The third is a reference to the
+   Art 9(2)(g) substantial public interest. The row and the engine spell
+   the grounds as the CDS draft's `ART22_GROUND` and `ART9_GROUND`
+   (master03): `contract`, `law` or `explicit_consent`, and
+   `explicit_consent` or `substantial_public_interest`; the engine refuses
+   any other token. The third is a reference to the
    suitable measures, and the fourth a reference to the controller's Art 35
    assessment. Art 35(1) requires an impact assessment where processing "is
    likely to result in a high risk to the rights and freedoms of natural

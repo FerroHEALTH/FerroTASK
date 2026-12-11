@@ -18,13 +18,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ferrotask_engine::artefact::{ContentHash, ProgramKey};
 use ferrotask_engine::automation::approval::{
-    Art9Ground, Art22Ground, Author, BasisRequest, Confirmation, Grant, GrantRequest, approve,
+    Author, BasisRequest, Confirmation, Grant, GrantRequest, approve,
 };
 use ferrotask_engine::automation::class::{A2bAction, RmClass};
 use ferrotask_engine::automation::load::{
     ArtefactDecl, LoadRefused, Operation, Organisation, OutputDecl, Sink, Systems,
 };
 use ferrotask_engine::automation::trigger::{Attendance, Trigger};
+use openehr_cds::draft::cds_3_0::module::art9_ground::Art9Ground;
+use openehr_cds::draft::cds_3_0::module::art22_ground::Art22Ground;
 use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
 
 /// Every action class of CDS 3.0.0 draft master09, `ACTION_CLASS`.
@@ -135,8 +137,8 @@ pub(crate) fn grant_request(key: ProgramKey, actions: &[A2bAction]) -> GrantRequ
         reason: "validated against the local score".to_owned(),
         risk_reference: "RISK-TEST-1".to_owned(),
         basis: BasisRequest {
-            art22: Some(Art22Ground::B),
-            art9: Some(Art9Ground::G),
+            art22: Some(Art22Ground::Law),
+            art9: Some(Art9Ground::SubstantialPublicInterest),
             measures_reference: Some("MEASURES-TEST-1".to_owned()),
             assessment_reference: Some("DPIA-TEST-1".to_owned()),
         },
