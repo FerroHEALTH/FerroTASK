@@ -193,7 +193,7 @@ async fn artefact_check(loaded: &Loaded<Config>, args: CheckArgs) -> Result<Exit
     // Every artefact file must read, so a missing one fails the check first.
     let mut artefacts = Vec::with_capacity(args.artefacts.len());
     for path in &args.artefacts {
-        artefacts.push((path.display().to_string(), read(path)?.into_bytes()));
+        artefacts.push((path.display().to_string(), read(path)?));
     }
     let mut files = Vec::with_capacity(args.templates.len());
     for path in &args.templates {
@@ -232,9 +232,10 @@ async fn artefact_check(loaded: &Loaded<Config>, args: CheckArgs) -> Result<Exit
     for template_id in templates.ids() {
         println!("ferrotask: template {template_id} reads");
     }
-    let report = artefact::check(&groups.terminology, &artefacts);
+    let report = artefact::check(&groups.terminology, &templates, &artefacts);
     match &report {
         Report::Mapping(error) => println!("ferrotask: refused: the terminology mapping: {error}"),
+        Report::Artefacts(error) => println!("ferrotask: refused: the templates: {error}"),
         Report::Files(files) => {
             for (name, finding) in files {
                 for line in finding.to_string().lines() {

@@ -42,9 +42,10 @@ ferrohealth-telemetry = { workspace = true, features = ["axum", "otlp"] }
 # The FerroPULSE installation report, and the request log feeding its window.
 ferrohealth-usage-report = { workspace = true, features = ["telemetry"] }
 ferrotask-engine = { path = "../../crates/ferrotask-engine" }
-# `artefact check`: Task Planning definitions read, checked against the
-# draft's rules and loaded through `ferrotask-tp`, onto the drafts' models.
+# `artefact check`: Task Planning definitions and CDS decision modules
+# read and checked through `ferrotask-tp` and `ferrotask-cds`.
 ferrotask-tp = { path = "../../crates/ferrotask-tp" }
+ferrotask-cds = { path = "../../crates/ferrotask-cds" }
 openehr-cds.workspace = true
 openehr-proc.workspace = true
 openehr-its.workspace = true
