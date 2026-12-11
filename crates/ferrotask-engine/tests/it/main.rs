@@ -24,6 +24,8 @@ mod condition;
 #[cfg(test)]
 mod decision;
 #[cfg(test)]
+mod dispatch;
+#[cfg(test)]
 mod lifecycle;
 #[cfg(test)]
 mod precedence;
