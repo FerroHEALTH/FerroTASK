@@ -112,9 +112,11 @@ pub enum Refusal {
     Undocumented,
 }
 
-impl fmt::Display for Refusal {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
+impl Refusal {
+    /// Returns the class's name, as a commit point keeps it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
             Self::Malformed => "malformed",
             Self::Invalid => "invalid",
             Self::Unauthorized => "unauthorized",
@@ -124,7 +126,13 @@ impl fmt::Display for Refusal {
             Self::QueryTimeout => "query timeout",
             Self::Conflict => "conflict",
             Self::Undocumented => "undocumented status",
-        })
+        }
+    }
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 

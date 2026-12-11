@@ -135,6 +135,10 @@ openehr-am = "0.12.1"
 # The AQL tree and canonical printer a data requirement compiles to (CDS 3.0.0
 # draft, master06). Verified against crates.io on 2026-12-10.
 openehr-query = "0.12.1"
+# The Web Template and FLAT formats and the RM instance check an engine
+# commit's composition is built and checked through (docs/architecture.md
+# section 9.4). Verified against crates.io on 2026-12-11.
+openehr-sdt = { version = "0.12.1", default-features = false, features = ["flat"] }
 # The instance, task and key ids of the execution store. Verified against
 # crates.io on 2026-12-10.
 uuid = { version = "1.29.3", default-features = false, features = ["std"] }

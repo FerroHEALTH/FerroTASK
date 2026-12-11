@@ -49,6 +49,9 @@ ferrotask-cds = { path = "../../crates/ferrotask-cds" }
 openehr-cds.workspace = true
 openehr-proc.workspace = true
 openehr-its.workspace = true
+# An engine commit's composition read back from its commit point and the
+# committer its audit names (docs/architecture.md section 9.4).
+openehr-rm.workspace = true
 # The application role's journal key, an RFC 9980 ML-DSA-65+Ed25519 key.
 ferrohealth-openpgp-pq.workspace = true
 pgp.workspace = true
@@ -78,6 +81,8 @@ tracing.workspace = true
 # zeroed once read.
 hex.workspace = true
 zeroize.workspace = true
+# A commit point's id and execution.
+uuid.workspace = true
 
 [dev-dependencies]
 hex.workspace = true

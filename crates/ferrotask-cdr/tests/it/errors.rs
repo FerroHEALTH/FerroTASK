@@ -14,14 +14,14 @@ use std::time::Duration;
 use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cdr::error::{CdrError, Operation, Refusal};
 use ferrotask_engine::cdr::{
-    CdrPort, Commit, CommitVersion, EhrId, Query, QueryRequest, StoredQuery, Subject, TemplateId,
-    VersionUid,
+    CdrPort, Commit, EhrId, Query, QueryRequest, StoredQuery, Subject, TemplateId, VersionUid,
 };
 use http::StatusCode;
 use openehr_its::rest::client::{Credentials, CredentialsError, CredentialsProvider};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
+use crate::contract::COMPOSITION;
 use crate::support::{EHR, Moving, VERSION, adapter, config};
 
 /// An error body naming the EHR and quoting a value, as a CDR may send.
@@ -65,11 +65,9 @@ async fn received_request_id(server: &MockServer) -> String {
         .to_owned()
 }
 
-fn deletion() -> Commit {
+fn creation() -> Commit {
     Commit {
-        versions: vec![CommitVersion::Delete {
-            preceding: VersionUid::new(VERSION),
-        }],
+        compositions: vec![serde_json::from_str(COMPOSITION).unwrap()],
         committer: serde_json::from_str(r#"{"_type":"PARTY_SELF"}"#).unwrap(),
         description: None,
     }
@@ -123,7 +121,7 @@ async fn a_commit_refusal_reads_the_body_only_for_its_class() {
         .mount(&server)
         .await;
     let error = adapter(&server.uri())
-        .commit(&EhrId::new(EHR), &deletion())
+        .commit(&EhrId::new(EHR), &creation())
         .await
         .unwrap_err();
     assert_eq!(
@@ -143,7 +141,7 @@ async fn a_commit_refusal_reads_the_body_only_for_its_class() {
         .mount(&server)
         .await;
     let error = adapter(&server.uri())
-        .commit(&EhrId::new(EHR), &deletion())
+        .commit(&EhrId::new(EHR), &creation())
         .await
         .unwrap_err();
     assert_eq!(
@@ -163,7 +161,7 @@ async fn a_conflict_and_an_unknown_ehr_on_commit_are_typed() {
             .mount(&server)
             .await;
         let error = adapter(&server.uri())
-            .commit(&EhrId::new(EHR), &deletion())
+            .commit(&EhrId::new(EHR), &creation())
             .await
             .unwrap_err();
         assert_eq!(Some(class), error.class(), "{status}");

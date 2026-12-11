@@ -380,44 +380,18 @@ impl CompositionVersion {
     }
 }
 
-/// One version of a contribution: a new composition, a new version of one,
-/// or the deletion of one. Its `Debug` rendering names no value.
-#[derive(Clone, PartialEq)]
-pub enum CommitVersion {
-    /// The first version of a new composition (change type `creation`).
-    Create(Box<Composition>),
-    /// A new version of the composition at `preceding` (change type
-    /// `modification`).
-    Modify {
-        /// The version it follows.
-        preceding: VersionUid,
-        /// The new content.
-        composition: Box<Composition>,
-    },
-    /// The deletion of the composition at `preceding` (change type
-    /// `deleted`).
-    Delete {
-        /// The version it deletes.
-        preceding: VersionUid,
-    },
-}
-
-impl fmt::Debug for CommitVersion {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Create(_) => "Create",
-            Self::Modify { .. } => "Modify",
-            Self::Delete { .. } => "Delete",
-        })
-    }
-}
-
-/// A contribution to commit: its versions and its audit. Its `Debug`
-/// rendering names no value and no party.
+/// A contribution to commit: the compositions it creates and its audit. Its
+/// `Debug` rendering names no value and no party.
+///
+/// A commit only creates compositions: the port has no way to write a new
+/// version of a composition or to delete one, so FerroTASK can never change
+/// a composition another party committed (`docs/architecture.md` section
+/// 9.4, the never-list of section 10.4).
 #[derive(Clone, PartialEq)]
 pub struct Commit {
-    /// The versions, in order.
-    pub versions: Vec<CommitVersion>,
+    /// The compositions, in order, each the first version of a new one
+    /// (change type `creation`).
+    pub compositions: Vec<Composition>,
     /// The committer the contribution's `AUDIT_DETAILS` names (section 9.5).
     pub committer: PartyProxy,
     /// The audit description: for an engine commit, the decision record and
@@ -428,7 +402,7 @@ pub struct Commit {
 impl fmt::Debug for Commit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Commit")
-            .field("versions", &self.versions)
+            .field("compositions", &self.compositions.len())
             .finish_non_exhaustive()
     }
 }

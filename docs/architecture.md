@@ -2195,37 +2195,50 @@ document and to the operator. FerroTASK's own design.
 
 ### 9.4 Commit points
 
-**Pending rewrite against the drafts.** The commit sources listed here name PROC 1.7.0 tasks and GDL2 outputs; the draft's tasks that commit to an EHR and CDS module outputs replace them with #71.
-
 Results go to the CDR at named points:
 
-- a task's capture data set at its `DATASET_COMMIT_GROUP` completion step
-  (TP §6.6.3);
-- a performed task's entries;
-- a GDL2 output the automation policy lets through;
-- a plan's termination record where the artefact asks for one.
+- the entries of a task that commits to an EHR (PROC 2.0.0 draft,
+  `TASK.commits_to_ehr ()`), made by its performer;
+- the output of a system task;
+- a decision module's output the automation policy lets through;
+- a work plan execution's termination record where the artefact asks for
+  one.
 
 Only the engine's own
-commits are stored as commit points (below).
+commits are stored as commit points (below). The mechanism is
+`ferrotask_cdr::commit`: the key, the composition and one attempt.
 
 - **What is committed:** standard RM 1.1.0 compositions built from the
   customer's templates; no TP class is committed. A composition is built
   through the template's Web Template with `openehr-sdt` and checked as an
   RM instance before it is sent, so a malformed composition is refused in
-  FerroTASK with its path, before the CDR sees it. Each entry carries
-  `ENTRY.workflow_id` (an `OBJECT_REF` to the FerroTASK task, namespace
-  `ferrotask`) for TP work, which TP §12.2 names for exactly this, and
-  `CARE_ENTRY.guideline_id` (an `OBJECT_REF` to the artefact by id and hash)
-  for GDL2 outputs. `TASK_TRANSITION_EVENT.entries` records the
-  committed entries forward (PROC 2.0.0 draft, "History model").
+  FerroTASK with its path, before the CDR sees it; no refusal names a
+  value. Every entry carries the commit key in `ENTRY.workflow_id`, which
+  the PROC 2.0.0 draft ("Relationship to the openEHR RM") names for the
+  task execution that produced it: an `OBJECT_REF` with namespace
+  `ferrotask`, type `TASK_EXECUTION` and a `GENERIC_ID` of scheme
+  `ferrotask-commit-key`. A decision module's output names the module in
+  `CARE_ENTRY.guideline_id`, an `OBJECT_REF` with namespace `ferrotask`,
+  type `DECISION_MODULE` and a `GENERIC_ID` of scheme `ferrotask-artefact`
+  whose value is `<module id>::<sha256>`. A composition with no `ENTRY`, or
+  with a `GENERIC_ENTRY`, which has no `workflow_id`, is refused.
+  `TASK_TRANSITION_EVENT.entries` records the committed entries forward
+  (PROC 2.0.0 draft, "History model").
+- **Templates and the key (Q13, settled).** FerroTASK owns
+  `ENTRY.workflow_id` on every entry it commits. A template that constrains
+  `workflow_id` on any entry, or removes it with `existence matches {0}`,
+  cannot carry the key, so it is refused as a commit template with the
+  entry's path (`CommitTemplate::new`), and the RM instance check refuses a
+  composition whose key the template would not admit. FerroTASK never
+  commits a composition without its key. FerroTASK's own design.
 - **The artefact reference on an `ADMIN_ENTRY`.** In RM 1.1.0
   `guideline_id` is an attribute of `CARE_ENTRY` only; `ADMIN_ENTRY`
   inherits `ENTRY.workflow_id`, which carries the commit key below, and has
-  no guideline attribute. **Decision:** for a GDL2 output committed as an
-  `ADMIN_ENTRY`, the artefact reference goes in `LOCATABLE.feeder_audit`:
-  `originating_system_audit.system_id` is `ferrotask` and
-  `originating_system_item_ids` holds one `DV_IDENTIFIER` with issuer
-  `ferrotask`, type `gdl2-artefact` and id `<artefact id>::<sha256>`.
+  no guideline attribute. **Decision:** for a decision module's output
+  committed as an `ADMIN_ENTRY`, the module reference goes in
+  `LOCATABLE.feeder_audit`: `originating_system_audit.system_id` is
+  `ferrotask` and `originating_system_item_ids` holds one `DV_IDENTIFIER`
+  with issuer `ferrotask`, type `cds-module` and id `<module id>::<sha256>`.
   `FEEDER_AUDIT` is the RM's record of where data in an entry came from
   ("the origin of data that have been transformed into openEHR form", RM
   1.1.0 Common IM, `FEEDER_AUDIT`), and a rule output's origin is FerroTASK
@@ -2234,12 +2247,20 @@ commits are stored as commit points (below).
   and `ENTRY.other_participations` because a participation names a party,
   never an artefact. FerroTASK's own design.
 - **Idempotence:** ITS-REST 1.1.0 defines no idempotency key. Every commit
-  puts a deterministic key (instance, task path, commit point name,
-  iteration) in the `workflow_id` it commits. For an engine commit, FerroTASK writes the commit
+  puts a deterministic key (work plan execution, task path, commit point
+  name, iteration), rendered `<execution>::<path>::<point>::<iteration>`,
+  in the `workflow_id` it commits. For an engine commit, FerroTASK writes the commit
   point's intent with that key and then, before every write, the first
   included, asks the CDR by AQL whether a composition with that key exists.
+  The question is one stored query, registered like a data requirement's
+  (9.2) and named by the hex SHA-256 of its text: `SELECT DISTINCT
+  c/uid/value FROM EHR h[ehr_id/value=$ehr_id] CONTAINS COMPOSITION c
+  CONTAINS ENTRY n WHERE n/workflow_id/namespace = 'ferrotask' AND
+  n/workflow_id/id/value = $commit_key`.
   A found composition is adopted: its version is recorded as the outcome
-  and nothing is written. This holds always, so a commit that a restore
+  and nothing is written. After a write the key is read back once, so the
+  outcome is always the version the CDR holds; a key that reads back on
+  two compositions is a typed failure. This holds always, so a commit that a restore
   dropped from the store (section 25.1) is never written twice. A
   performer's commit asks the same question before it writes. No key
   produces two compositions. FerroTASK's own design. The `workflow_id` is part of
@@ -2263,8 +2284,9 @@ commits are stored as commit points (below).
   the request id in the CDR's own logs. FerroTASK never reshapes the
   composition to get it accepted.
 - **Never an update of someone else's entry:** FerroTASK only creates
-  compositions. It never updates or deletes a composition another party
-  committed (the never-list, section 10.4).
+  compositions. The CDR port's commit carries new compositions only, so
+  no call FerroTASK can make updates or deletes a composition another
+  party committed (the never-list, section 10.4).
 
 ### 9.5 Identity on every call
 
@@ -4372,9 +4394,8 @@ Each becomes a tracker issue, settled by the work of its milestone.
   calling it unattended are decided (section 7.6).
 - **Q12. Plan iconography.** The terms of the draw.io palettes, before the
   console uses them.
-- **Q13. Commit key placement.** Whether every customer template admits the
-  `workflow_id` FerroTASK sets, and what happens when a template constrains it
-  away.
+- **Q13. Commit key placement.** Settled with #71 (section 9.4): a template
+  that constrains `ENTRY.workflow_id` is refused as a commit template.
 - **Q14. Repeating plans at scale.** The cost of creating each iteration
   as the draft's repeat rule reaches it, for long-running repeating plans (a diabetes plan repeating every three months for life).
 - **Q15. RM generations.** The reference CDR defaults to RM 1.2.0 and emits

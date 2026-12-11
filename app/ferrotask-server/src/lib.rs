@@ -13,7 +13,8 @@
 //! the retention role's, [`journal`] is each process's journal lane,
 //! [`halt`] holds the halt switches of a recall and the lift of safe mode,
 //! [`artefact`] checks an artefact file with no CDR, [`cdr`] reads where
-//! the CDR is from the runtime settings, and [`deploy`] deploys an approved
+//! the CDR is from the runtime settings, [`commit`] makes the engine's commit
+//! points, and [`deploy`] deploys an approved
 //! artefact. `main.rs` only hands in the
 //! arguments and returns the exit code. No specification governs the run
 //! path: our own design, the family's shape.
@@ -22,6 +23,7 @@ pub mod artefact;
 pub mod cdr;
 pub mod change;
 pub mod cli;
+pub mod commit;
 pub mod config;
 pub mod deploy;
 pub mod halt;
