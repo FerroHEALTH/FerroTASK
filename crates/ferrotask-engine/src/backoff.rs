@@ -8,10 +8,14 @@
 //! The ceiling before the attempt after the `n`th is the initial delay
 //! doubled `n - 1` times, never above the cap, and the delay is a uniform
 //! draw below that ceiling, so replicas that failed together do not retry
-//! together. The budget bounds the attempts. The engine draws no random
+//! together. The budget bounds the attempts. A polling lane waits between
+//! failed rounds by [`Backoff::rounds`] instead: never less than its round
+//! interval, doubled per failed round in a row and jittered above that by
+//! up to a tenth ([`Backoff::round_wait`]). The engine draws no random
 //! number: the caller passes the draw, so a test fixes it. No specification
 //! governs this: our own design.
 
+use std::num::NonZeroU64;
 use std::time::Duration;
 
 /// A backoff that cannot be formed.
@@ -49,7 +53,47 @@ impl Default for Backoff {
     }
 }
 
+/// The longest a polling lane waits between rounds after failures, unless
+/// its round interval is longer.
+pub const ROUND_CAP: Duration = Duration::from_secs(3600);
+
+/// The most doublings of a round interval after failed rounds.
+const ROUND_DOUBLINGS: u32 = 64;
+
 impl Backoff {
+    /// Returns the backoff of a lane polling every `seconds`: the interval
+    /// doubled per failed round in a row, up to 64 times and [`ROUND_CAP`],
+    /// never below the interval, over any number of rounds.
+    #[must_use]
+    pub fn rounds(seconds: NonZeroU64) -> Self {
+        let interval = Duration::from_secs(seconds.get());
+        Self {
+            initial: interval,
+            cap: interval
+                .saturating_mul(ROUND_DOUBLINGS)
+                .min(ROUND_CAP.max(interval)),
+            attempts: u32::MAX,
+        }
+    }
+
+    /// Returns the wait before the next round after `failures` failed
+    /// rounds in a row: the interval after none, and otherwise the ceiling
+    /// after `failures + 1` attempts plus the fraction `draw`, clamped to
+    /// `[0, 1]`, of a tenth of it, so replicas do not retry in step.
+    #[must_use]
+    pub fn round_wait(&self, failures: u32, draw: f64) -> Duration {
+        if failures == 0 {
+            return self.initial;
+        }
+        let draw = if draw.is_nan() {
+            0.0
+        } else {
+            draw.clamp(0.0, 1.0)
+        };
+        let delay = self.ceiling(failures.saturating_add(1));
+        delay.saturating_add((delay / 10).mul_f64(draw))
+    }
+
     /// Takes the delay after the first failed attempt, the longest delay
     /// and the number of attempts, the first included.
     ///
@@ -118,6 +162,7 @@ impl Backoff {
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroU64;
     use std::time::Duration;
 
     use super::{Backoff, BackoffError};
@@ -142,6 +187,37 @@ mod tests {
         assert_eq!(Duration::from_secs(8), backoff().delay(3, 1.0));
         assert_eq!(Duration::from_secs(8), backoff().delay(3, 7.0));
         assert_eq!(Duration::ZERO, backoff().delay(3, f64::NAN));
+    }
+
+    #[test]
+    fn a_failed_round_backs_off_doubling_within_its_bound_and_jitter() {
+        let seconds = |n| NonZeroU64::new(n).unwrap();
+        let minute = Duration::from_secs(60);
+        let rounds = Backoff::rounds(seconds(60));
+        assert_eq!(
+            minute,
+            rounds.round_wait(0, 1.0),
+            "no failure, no wait added"
+        );
+        assert_eq!(Duration::from_secs(120), rounds.round_wait(1, 0.0));
+        assert_eq!(
+            Duration::from_secs(126),
+            rounds.round_wait(1, 0.5),
+            "a tenth at most"
+        );
+        assert!(rounds.round_wait(1, 0.999_999) < Duration::from_secs(132));
+        assert_eq!(super::ROUND_CAP, rounds.round_wait(40, 0.0), "bounded");
+        let slow = Duration::from_secs(7200);
+        assert_eq!(
+            slow,
+            Backoff::rounds(seconds(7200)).round_wait(3, 0.0),
+            "never below the interval"
+        );
+        assert_eq!(
+            Duration::from_secs(64),
+            Backoff::rounds(seconds(1)).round_wait(40, 0.0),
+            "at most 64 times the interval"
+        );
     }
 
     #[test]
