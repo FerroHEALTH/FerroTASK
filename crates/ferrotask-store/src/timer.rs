@@ -42,8 +42,8 @@ pub struct LocalRule {
 /// A timer to arm.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewTimer<'a> {
-    /// The plan instance.
-    pub instance_id: Uuid,
+    /// The work plan execution.
+    pub execution_id: Uuid,
     /// The live scope the timer is armed in (section 7.5).
     pub scope: ScopeId,
     /// The kind of timer, as the engine names it.
@@ -80,8 +80,8 @@ impl ClaimInstant {
 pub struct DueTimer {
     /// The timer's id.
     pub id: TimerId,
-    /// The plan instance.
-    pub instance_id: Uuid,
+    /// The work plan execution.
+    pub execution_id: Uuid,
     /// The scope it is armed in.
     pub scope: ScopeId,
     /// The kind.
@@ -97,8 +97,8 @@ pub struct DueTimer {
 /// A subscription to arm.
 #[derive(Debug, Clone)]
 pub struct NewSubscription<'a> {
-    /// The plan instance.
-    pub instance_id: Uuid,
+    /// The work plan execution.
+    pub execution_id: Uuid,
     /// The live scope the subscription is armed in (section 7.5).
     pub scope: ScopeId,
     /// The expressions each change re-evaluates, as JSON.
@@ -131,7 +131,7 @@ pub enum TimerError {
 }
 
 /// Arms `timer` in `tx`, and returns its id. Arming a timer whose
-/// idempotency key, instance, scope, kind, due instant and rule equal an
+/// idempotency key, execution, scope, kind, due instant and rule equal an
 /// armed one returns that timer, so a retried arm arms once.
 ///
 /// # Errors
@@ -139,7 +139,7 @@ pub enum TimerError {
 /// Returns [`TimerError::ScopeLeft`] when the scope is left,
 /// [`TimerError::KeyTaken`] when the key names a different timer, and
 /// [`TimerError::Store`] when a statement fails or the scope belongs to
-/// another instance.
+/// another execution.
 pub async fn arm(tx: &mut PgConnection, timer: &NewTimer<'_>) -> Result<TimerId, TimerError> {
     let (zone, local_time, recurrence) = match &timer.rule {
         Some(rule) => (
@@ -150,11 +150,11 @@ pub async fn arm(tx: &mut PgConnection, timer: &NewTimer<'_>) -> Result<TimerId,
         None => (None, None, None),
     };
     let inserted: Option<Uuid> = sqlx::query_scalar(
-        "INSERT INTO timer (timer_id, instance_id, scope_id, kind, due_at, zone, local_time, recurrence, idempotency_key) \
+        "INSERT INTO timer (timer_id, execution_id, scope_id, kind, due_at, zone, local_time, recurrence, idempotency_key) \
          VALUES (gen_random_uuid(), $1, $2, $3, timestamptz 'epoch' + $4 * interval '1 microsecond', $5, $6::timestamp, $7, $8) \
          ON CONFLICT (idempotency_key) DO NOTHING RETURNING timer_id",
     )
-    .bind(timer.instance_id)
+    .bind(timer.execution_id)
     .bind(timer.scope.0)
     .bind(timer.kind)
     .bind(timer.due_at.as_microsecond())
@@ -175,13 +175,13 @@ pub async fn arm(tx: &mut PgConnection, timer: &NewTimer<'_>) -> Result<TimerId,
         return Ok(TimerId(id));
     }
     let same: Option<Uuid> = sqlx::query_scalar(
-        "SELECT timer_id FROM timer WHERE idempotency_key = $1 AND instance_id = $2 AND scope_id = $3 \
+        "SELECT timer_id FROM timer WHERE idempotency_key = $1 AND execution_id = $2 AND scope_id = $3 \
          AND kind = $4 AND due_at = timestamptz 'epoch' + $5 * interval '1 microsecond' \
          AND zone IS NOT DISTINCT FROM $6 AND local_time IS NOT DISTINCT FROM $7::timestamp \
          AND recurrence IS NOT DISTINCT FROM $8",
     )
     .bind(timer.idempotency_key)
-    .bind(timer.instance_id)
+    .bind(timer.execution_id)
     .bind(timer.scope.0)
     .bind(timer.kind)
     .bind(timer.due_at.as_microsecond())
@@ -198,7 +198,7 @@ pub async fn arm(tx: &mut PgConnection, timer: &NewTimer<'_>) -> Result<TimerId,
 /// `claimant`, in `tx`, or returns `None` when no timer is due.
 ///
 /// A timer is held, and not claimed, while the store is in safe mode
-/// (section 25.1) and while the global halt or a halt of its instance's
+/// (section 25.1) and while the global halt or a halt of its execution's
 /// artefact is set (section 25.10), as `halt::in_force` reads them in the
 /// claim's transaction. The caller writes the timer's effect and calls [`mark_fired`] before
 /// committing `tx`; the schema refuses a commit that leaves a claimed timer
@@ -226,10 +226,10 @@ pub async fn claim_due(
            WHERE t.fired_at IS NULL AND t.claimed_at IS NULL AND t.disarmed_at IS NULL \
              AND t.due_at <= coalesce(timestamptz 'epoch' + $2 * interval '1 microsecond', clock_timestamp()) \
              AND NOT EXISTS ( \
-               SELECT 1 FROM plan_instance p \
-               WHERE p.instance_id = t.instance_id AND p.artefact_hash = ANY($3)) \
+               SELECT 1 FROM work_plan_execution p \
+               WHERE p.execution_id = t.execution_id AND p.artefact_hash = ANY($3)) \
            ORDER BY t.due_at, t.timer_id LIMIT 1 FOR UPDATE OF t SKIP LOCKED) \
-         RETURNING timer_id, instance_id, scope_id, kind, \
+         RETURNING timer_id, execution_id, scope_id, kind, \
            (extract(epoch FROM due_at) * 1000000)::bigint, zone, \
            to_char(local_time, 'YYYY-MM-DD\"T\"HH24:MI:SS.US'), recurrence, idempotency_key",
     )
@@ -343,16 +343,16 @@ pub enum FireError<E: std::error::Error + 'static> {
 ///
 /// Returns [`TimerError::ScopeLeft`] when the scope is left, and
 /// [`TimerError::Store`] when a statement fails or the scope belongs to
-/// another instance.
+/// another execution.
 pub async fn arm_subscription(
     tx: &mut PgConnection,
     subscription: &NewSubscription<'_>,
 ) -> Result<SubscriptionId, TimerError> {
     let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO subscription (subscription_id, instance_id, scope_id, expressions) \
+        "INSERT INTO subscription (subscription_id, execution_id, scope_id, expressions) \
          VALUES (gen_random_uuid(), $1, $2, $3::jsonb) RETURNING subscription_id",
     )
-    .bind(subscription.instance_id)
+    .bind(subscription.execution_id)
     .bind(subscription.scope.0)
     .bind(subscription.expressions.get())
     .fetch_one(&mut *tx)
@@ -382,7 +382,7 @@ type StoredTimer = (
 
 /// The [`DueTimer`] of a claimed row.
 fn due_timer(stored: StoredTimer) -> Result<DueTimer, TimerError> {
-    let (id, instance_id, scope, kind, due_micros, zone, local_time, recurrence, idempotency_key) =
+    let (id, execution_id, scope, kind, due_micros, zone, local_time, recurrence, idempotency_key) =
         stored;
     let due_at = Timestamp::from_microsecond(due_micros).map_err(TimerError::Instant)?;
     let rule = match (zone, local_time) {
@@ -395,7 +395,7 @@ fn due_timer(stored: StoredTimer) -> Result<DueTimer, TimerError> {
     };
     Ok(DueTimer {
         id: TimerId(id),
-        instance_id,
+        execution_id,
         scope: ScopeId(scope),
         kind,
         due_at,

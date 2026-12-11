@@ -1,38 +1,37 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! New artefact versions, terminate-and-restart and retirement
-//! (`docs/architecture.md` sections 7.2 and 25.10): an instance keeps its
-//! artefact, a restart abandons the old instance for a new one on a newer
-//! version, and a retired artefact refuses new instances and evaluations,
-//! lets running instances continue and stops its grants.
+//! New definition versions, replacement and retirement
+//! (`docs/architecture.md` sections 7.2 and 25.10): an execution keeps its
+//! definition, a replacement abandons the old execution for a new one on a
+//! newer version, and a retired artefact refuses new executions and
+//! evaluations, lets running executions continue and stops its grants.
 
 use ferrotask_store::artefact::{
     ApprovalState, ArtefactError, Retirement, Use, admit, grant, retire, state,
 };
 use std::sync::LazyLock;
 
+use ferrotask_store::execution::{self, Change, ExecutionError, Replacement};
 use ferrotask_store::history;
-use ferrotask_store::instance::{
-    ABANDONED, InstanceError, NewInstance, PLANNED, Restart, materialise, restart,
-};
 use ferrotask_store::journal::SinkView;
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use serde_json::value::RawValue;
 use uuid::Uuid;
 
 use crate::events;
+use crate::records::{self, EHR, pending, recording};
 use crate::support::{admitted, constraint, login_as, migrated, run, signer};
+
+const PLANNED: &str = "planned";
+const ABANDONED: &str = "abandoned";
 
 const V1: [u8; 32] = [0xa1; 32];
 const V2: [u8; 32] = [0xa2; 32];
 const OTHER: [u8; 32] = [0xb1; 32];
 const DRAFT: [u8; 32] = [0xd1; 32];
 const OPT: [u8; 32] = [0xcc; 32];
-const SEALED: [u8; 40] = [0x5e; 40];
-const EHR: &str = "8f6e3b4c-1a2d-4e5f-9a0b-0c1d2e3f4a5b";
 
 /// The one subject every instance of the suite belongs to.
 static SUBJECT: LazyLock<SubjectKey> = LazyLock::new(SubjectKey::generate);
@@ -68,23 +67,14 @@ async fn approve(store: &Store, hash: &[u8; 32]) {
     .unwrap();
 }
 
-fn plan() -> Box<RawValue> {
-    RawValue::from_string("{}".to_owned()).unwrap()
-}
-
-async fn new_instance(store: &Store, id: Uuid, artefact: &[u8; 32]) -> Result<(), InstanceError> {
-    let materialised = plan();
+async fn new_instance(store: &Store, id: Uuid, artefact: &[u8; 32]) -> Result<(), ExecutionError> {
     let mut tx = store.pool().begin().await.unwrap();
-    materialise(
+    execution::create(
         &mut tx,
-        &NewInstance {
-            instance_id: id,
-            artefact,
-            key_id: SUBJECT.key_id(),
-            ehr_id_sealed: &SEALED,
-            seal_algorithm: "aes-256-gcm",
-            materialised: &materialised,
-        },
+        artefact,
+        &records::work_plan(id, PLANNED, true),
+        pending([records::created(id, true)]),
+        recording(Some(&SUBJECT)),
     )
     .await?;
     tx.commit().await.unwrap();
@@ -113,12 +103,12 @@ async fn retire_now(store: &Store, artefact: &[u8; 32]) -> Result<i64, ArtefactE
     Ok(seq)
 }
 
-/// The one event of `id`'s history, opened under the subject's key when
-/// sealed.
-async fn only_event(store: &Store, id: Uuid) -> ExecutionEvent {
+/// The newest event of `id`'s history, which holds `count` events, opened
+/// under the subject's key when sealed.
+async fn last_event(store: &Store, id: Uuid, count: usize) -> ExecutionEvent {
     let rows = history::rows(store.pool(), id).await.unwrap();
-    assert_eq!(1, rows.len(), "one event in the history of {id}");
-    let row = &rows[0];
+    assert_eq!(count, rows.len(), "the events in the history of {id}");
+    let row = &rows[count - 1];
     let body = match row.seal_algorithm.as_deref() {
         Some(algorithm) => SUBJECT
             .open(history::BODY_COLUMN, algorithm, &row.body)
@@ -129,9 +119,9 @@ async fn only_event(store: &Store, id: Uuid) -> ExecutionEvent {
     history::decode(&row.event_kind, &body).unwrap().unwrap()
 }
 
-async fn instance_row(store: &Store, id: Uuid) -> (Vec<u8>, String, Uuid, Vec<u8>) {
+async fn instance_row(store: &Store, id: Uuid) -> (Vec<u8>, String, Option<Uuid>) {
     sqlx::query_as(
-        "SELECT artefact_hash, plan_state, key_id, ehr_id_sealed FROM plan_instance WHERE instance_id = $1",
+        "SELECT artefact_hash, status, key_id FROM work_plan_execution WHERE execution_id = $1",
     )
     .bind(id)
     .fetch_one(store.pool())
@@ -144,9 +134,9 @@ async fn restart_once(
     old: Uuid,
     new: Uuid,
     artefact: &[u8; 32],
-) -> Result<(), InstanceError> {
-    let ended = move |sequence| events::status(sequence, old, PLANNED, ABANDONED, Some(new));
-    restart_with(store, old, new, artefact, &ended).await
+) -> Result<(), ExecutionError> {
+    let ended = events::status(0, old, PLANNED, ABANDONED, Some(new));
+    restart_with(store, old, new, artefact, ended).await
 }
 
 async fn restart_with(
@@ -154,23 +144,31 @@ async fn restart_with(
     old: Uuid,
     new: Uuid,
     artefact: &[u8; 32],
-    ended: &(dyn Fn(i64) -> ExecutionEvent + Sync),
-) -> Result<(), InstanceError> {
-    let materialised = plan();
-    let created = move |sequence| events::created(sequence, new, EHR, Some(old));
+    ended: ExecutionEvent,
+) -> Result<(), ExecutionError> {
     let mut tx = store.pool().begin().await.unwrap();
-    restart(
+    let running = match execution::work_plan(&mut tx, old, Some(&SUBJECT)).await {
+        Ok(running) => running,
+        Err(error) => return Err(error),
+    };
+    let mut abandoned = records::work_plan(old, ABANDONED, true);
+    abandoned.replaced_by = Some(new.into());
+    let mut created = records::work_plan(new, PLANNED, true);
+    created.replaces = Some(old.into());
+    execution::replace(
         &mut tx,
-        &Restart {
-            old,
-            new,
+        Replacement {
             artefact,
-            materialised: &materialised,
-            data_category: "default",
-            subject: &SUBJECT,
-            ended,
-            created: &created,
+            old: Change {
+                work_plan: Some((&abandoned, running.row_version)),
+                ..Change::default()
+            },
+            holds: &[],
+            old_events: pending([ended]),
+            new: &created,
+            new_events: pending([events::created(0, new, EHR, Some(old))]),
         },
+        recording(Some(&SUBJECT)),
     )
     .await?;
     tx.commit().await.unwrap();
@@ -200,7 +198,7 @@ async fn a_retired_artefact_refuses_new_instances_and_evaluations_and_stops_its_
     assert!(
         matches!(
             new_instance(&application, Uuid::from_u128(2), &V1).await,
-            Err(InstanceError::Artefact(ArtefactError::Retired))
+            Err(ExecutionError::Artefact(ArtefactError::Retired))
         ),
         "no new instance of a retired artefact"
     );
@@ -220,7 +218,9 @@ async fn a_retired_artefact_refuses_new_instances_and_evaluations_and_stops_its_
     );
     run(
         &application,
-        format!("UPDATE plan_instance SET plan_state = 'active' WHERE instance_id = '{running}'"),
+        format!(
+            "UPDATE work_plan_execution SET status = 'active' WHERE execution_id = '{running}'"
+        ),
     )
     .await
     .unwrap();
@@ -261,7 +261,7 @@ async fn a_draft_is_neither_admitted_nor_retired() {
     assert!(
         matches!(
             new_instance(&application, Uuid::from_u128(3), &DRAFT).await,
-            Err(InstanceError::Artefact(ArtefactError::NotApproved))
+            Err(ExecutionError::Artefact(ArtefactError::NotApproved))
         ),
         "no instance of an unapproved artefact"
     );
@@ -275,7 +275,7 @@ async fn a_draft_is_neither_admitted_nor_retired() {
     assert!(
         matches!(
             new_instance(&application, Uuid::from_u128(4), &OTHER).await,
-            Err(InstanceError::Artefact(ArtefactError::Unknown))
+            Err(ExecutionError::Artefact(ArtefactError::Unknown))
         ),
         "no instance of an artefact the store does not hold"
     );
@@ -301,51 +301,46 @@ async fn terminate_and_restart_abandons_the_old_instance_for_the_new_version() {
     assert!(
         matches!(
             restart_to(&OTHER, Uuid::from_u128(12)).await,
-            Err(InstanceError::NotANewVersion)
+            Err(ExecutionError::NotANewVersion)
         ),
         "another artefact's plan is no new version"
     );
     assert!(
         matches!(
             restart_to(&V1, Uuid::from_u128(12)).await,
-            Err(InstanceError::NotANewVersion)
+            Err(ExecutionError::NotANewVersion)
         ),
         "the same version is no new version"
     );
-    let unnamed = move |sequence| events::status(sequence, old, PLANNED, ABANDONED, None);
+    let unnamed = events::status(0, old, PLANNED, ABANDONED, None);
     assert!(
         matches!(
-            restart_with(&application, old, new, &V2, &unnamed).await,
-            Err(InstanceError::Replacement)
+            restart_with(&application, old, new, &V2, unnamed).await,
+            Err(ExecutionError::Replacement)
         ),
         "the old execution's end names its replacement (rule E16)"
     );
     restart_to(&V2, new).await.unwrap();
 
-    let (artefact, plan_state, _, _) = instance_row(&application, old).await;
+    let (artefact, plan_state, _) = instance_row(&application, old).await;
     assert_eq!(
         (V1.to_vec(), ABANDONED),
         (artefact, plan_state.as_str()),
         "the old instance ends abandoned on its own version"
     );
     assert_eq!(
-        (
-            V2.to_vec(),
-            PLANNED.to_owned(),
-            SUBJECT.key_id(),
-            SEALED.to_vec()
-        ),
+        (V2.to_vec(), PLANNED.to_owned(), Some(SUBJECT.key_id())),
         instance_row(&application, new).await,
         "the new instance runs the new version for the same subject"
     );
     assert_eq!(
-        events::status(1, old, PLANNED, ABANDONED, Some(new)),
-        only_event(&application, old).await,
+        events::status(2, old, PLANNED, ABANDONED, Some(new)),
+        last_event(&application, old, 2).await,
         "the old history names the new execution"
     );
     assert_eq!(
         events::created(1, new, EHR, Some(old)),
-        only_event(&application, new).await,
+        last_event(&application, new, 1).await,
         "the new history's creation names the old execution"
     );
     for id in [old, new] {
@@ -360,7 +355,7 @@ async fn terminate_and_restart_abandons_the_old_instance_for_the_new_version() {
     assert!(
         matches!(
             restart_to(&V2, Uuid::from_u128(13)).await,
-            Err(InstanceError::Ended(state)) if state == ABANDONED
+            Err(ExecutionError::Ended(state)) if state == ABANDONED
         ),
         "an abandoned instance is not restarted again"
     );
@@ -384,7 +379,7 @@ async fn a_restart_onto_a_retired_version_is_refused() {
     assert!(
         matches!(
             refused,
-            Err(InstanceError::Artefact(ArtefactError::Retired))
+            Err(ExecutionError::Artefact(ArtefactError::Retired))
         ),
         "a retired version takes no new instance: {refused:?}"
     );
@@ -411,14 +406,14 @@ async fn an_instance_keeps_its_artefact() {
     let error = run(
         &application,
         format!(
-            "UPDATE plan_instance SET artefact_hash = '\\x{}' WHERE instance_id = '{id}'",
+            "UPDATE work_plan_execution SET artefact_hash = '\\x{}' WHERE execution_id = '{id}'",
             hex::encode(V2)
         ),
     )
     .await
     .unwrap_err();
     assert_eq!(
-        "plan_instance_keeps_artefact",
+        "work_plan_execution_keeps_definition",
         constraint(&error),
         "no live migration to a new version"
     );
