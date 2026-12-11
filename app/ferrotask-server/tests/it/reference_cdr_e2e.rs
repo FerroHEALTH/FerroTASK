@@ -175,6 +175,7 @@ async fn a_deployed_requirement_compiles_against_the_seeded_cdr_and_reads_its_no
                         artefact_hash: ARTEFACT,
                         template_hashes: vec![TEMPLATE_HASH],
                         stored_queries: &queries,
+                        watches: &[],
                         settings: &settings,
                         set_by: "deployer",
                     },

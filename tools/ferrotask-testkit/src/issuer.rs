@@ -68,12 +68,47 @@ impl TestIssuer {
     ///
     /// Returns [`IssuerError::Sign`] when the signature fails.
     pub fn token(&self, client: &str, scope: &str, roles: &[&str]) -> Result<String, IssuerError> {
+        self.sign(client, scope, roles, None)
+    }
+
+    /// Returns the access token [`TestIssuer::token`] returns, bound to the
+    /// client certificate whose `x5t#S256` thumbprint is `thumbprint` by its
+    /// `cnf` claim (RFC 8705 §3.1), so the CDR admits it only over mutual
+    /// TLS with that certificate.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IssuerError::Sign`] when the signature fails.
+    pub fn bound_token(
+        &self,
+        client: &str,
+        scope: &str,
+        roles: &[&str],
+        thumbprint: &str,
+    ) -> Result<String, IssuerError> {
+        self.sign(client, scope, roles, Some(thumbprint))
+    }
+
+    fn sign(
+        &self,
+        client: &str,
+        scope: &str,
+        roles: &[&str],
+        thumbprint: Option<&str>,
+    ) -> Result<String, IssuerError> {
         let now = jiff::Timestamp::now().as_second();
-        let claims = serde_json::json!({
-            "iss": ISSUER, "sub": client, "client_id": client, "aud": AUDIENCE,
-            "iat": now, "exp": now + 600, "jti": format!("{client}-{}", jiff::Timestamp::now().as_nanosecond()),
-            "scope": scope, "roles": roles,
-        });
+        let jti = format!("{client}-{}", jiff::Timestamp::now().as_nanosecond());
+        let claims = match thumbprint {
+            None => serde_json::json!({
+                "iss": ISSUER, "sub": client, "client_id": client, "aud": AUDIENCE,
+                "iat": now, "exp": now + 600, "jti": jti, "scope": scope, "roles": roles,
+            }),
+            Some(thumbprint) => serde_json::json!({
+                "iss": ISSUER, "sub": client, "client_id": client, "aud": AUDIENCE,
+                "iat": now, "exp": now + 600, "jti": jti, "scope": scope, "roles": roles,
+                "cnf": { "x5t#S256": thumbprint },
+            }),
+        };
         self.key.sign("at+jwt", &claims).map_err(IssuerError::Sign)
     }
 

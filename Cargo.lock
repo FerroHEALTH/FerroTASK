@@ -2155,6 +2155,7 @@ dependencies = [
  "jiff 1.1.1",
  "openehr-base",
  "openehr-cds",
+ "openehr-its",
  "openehr-proc",
  "openehr-rm",
  "pgp",
@@ -2180,6 +2181,7 @@ dependencies = [
 name = "ferrotask-testkit"
 version = "0.0.0"
 dependencies = [
+ "base64 0.23.1",
  "ferrohealth-smart",
  "ferrotask-engine",
  "http",
@@ -2192,6 +2194,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "sqlx",
  "tempfile",
  "testcontainers",

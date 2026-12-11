@@ -5,26 +5,33 @@
 //! (`docs/architecture.md` sections 8.5 and 25.1): the signed epoch after a
 //! store restored behind its published heads, the safe mode it enters, the
 //! lift it holds back, the verify step that accepts a fork only at a
-//! verified epoch, and the decision ids of the lost window.
+//! verified epoch, the decision ids of the lost window, and the timers
+//! recomputed from state before the lift.
 
 use ferrotask_store::anchor::{self, AnchorError, HeadId};
 use ferrotask_store::decision::lost_in_restore;
+use ferrotask_store::done::{self, Recovered};
 use ferrotask_store::feed::{ChangeSink, FeedError};
 use ferrotask_store::journal::check::{self as journal_check, Restore};
 use ferrotask_store::journal::{
     EnteredBy, JournalError, SinkView, enter_safe_mode, lift_safe_mode, safe_mode,
 };
 use ferrotask_store::poll;
+use ferrotask_store::recovery::{self, Rearmed};
 use ferrotask_store::restore::{
     RestoreError, RestoreFrame, instances_root, lost_instances, restore_anchor,
 };
+use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
 use ferrotask_store::sink::Sink;
 use ferrotask_store::sink::record::{HeadKind, HeadRecord, Record};
 use ferrotask_store::store::Store;
+use ferrotask_store::subject;
+use ferrotask_store::timer::{self, ClaimInstant};
 use ferrotask_store::verify::{self, Finding};
 use std::future::Future;
 
 use ferrotask_engine::change::ChangeEvent;
+use serde_json::json;
 use uuid::Uuid;
 
 use crate::anchor::{Certificates, TestKey, append, sink};
@@ -488,44 +495,39 @@ async fn the_recovery_records_only_the_lost_executions_and_reports_the_restore()
     crate::records::seed(&roles.owner, held, None, "available").await;
     assert_eq!(
         None,
-        ferrotask_store::recovery::since(roles.application.pool())
-            .await
-            .unwrap(),
+        recovery::since(roles.application.pool()).await.unwrap(),
         "outside safe mode there is nothing to recover"
     );
     assert_eq!(
         None,
-        ferrotask_store::recovery::report(roles.application.pool())
-            .await
-            .unwrap()
+        recovery::report(roles.application.pool()).await.unwrap()
     );
 
     let restored = restore_anchor(roles.signer.pool(), &sink, &key, signer(), POLICY)
         .await
         .unwrap();
-    let (mode, since) = ferrotask_store::recovery::since(roles.application.pool())
+    let (mode, since) = recovery::since(roles.application.pool())
         .await
         .unwrap()
         .expect("the epoch names the restore point");
     assert_eq!(restored.restore_point, since);
-    let recorded =
-        ferrotask_store::recovery::record_lost(roles.application.pool(), mode, &[held, lost])
-            .await
-            .unwrap();
+    let recorded = recovery::record_lost(roles.application.pool(), mode, &[held, lost])
+        .await
+        .unwrap();
     assert_eq!(
         vec![lost],
         recorded,
         "an execution the store holds is not lost"
     );
     assert!(
-        ferrotask_store::recovery::record_lost(roles.application.pool(), mode, &[lost])
+        recovery::record_lost(roles.application.pool(), mode, &[lost])
             .await
             .unwrap()
             .is_empty(),
         "each is recorded once"
     );
 
-    let report = ferrotask_store::recovery::report(roles.application.pool())
+    let report = recovery::report(roles.application.pool())
         .await
         .unwrap()
         .unwrap();
@@ -542,7 +544,7 @@ async fn the_recovery_records_only_the_lost_executions_and_reports_the_restore()
     lost_instances(roles.signer.pool(), &sink, &key, signer(), POLICY)
         .await
         .unwrap();
-    let report = ferrotask_store::recovery::report(roles.application.pool())
+    let report = recovery::report(roles.application.pool())
         .await
         .unwrap()
         .unwrap();
@@ -617,4 +619,209 @@ async fn the_poll_reads_the_lost_window_again_from_the_restore_point_once_per_ep
         "past the time of the restore the poll has read the lost window"
     );
     assert_eq!(None, poll::rewind_for_restore(pool).await.unwrap());
+}
+
+/// The live timers of [`crate::executor::EXECUTION`]: kind, due instant and
+/// the uid of the record whose scope holds them, by due instant.
+async fn live_timers(owner: &Store) -> Vec<(String, jiff::Timestamp, Uuid)> {
+    let rows: Vec<(String, i64, Uuid)> = sqlx::query_as(
+        "SELECT t.kind, (extract(epoch FROM t.due_at) * 1000000)::bigint, s.record_uid \
+         FROM timer t JOIN scope s ON s.scope_id = t.scope_id \
+         WHERE t.execution_id = $1 AND t.disarmed_at IS NULL AND t.fired_at IS NULL \
+         ORDER BY t.due_at",
+    )
+    .bind(crate::executor::EXECUTION)
+    .fetch_all(owner.pool())
+    .await
+    .unwrap();
+    rows.into_iter()
+        .map(|(kind, micros, record)| {
+            (
+                kind,
+                jiff::Timestamp::from_microsecond(micros).unwrap(),
+                record,
+            )
+        })
+        .collect()
+}
+
+/// Activates [`crate::executor::EXECUTION`] at 12:00 for the subject of
+/// `key`, with its definition stored as its artefact's canonical bytes:
+/// `dose` waits 30 minutes, `review` times out after two hours and `check`
+/// after one and is offered. Returns the three tasks' uids.
+async fn timed_execution(roles: &Roles, key: &SubjectKey) -> [Uuid; 3] {
+    use crate::executor::{activate, create, group, move_task, task, task_uuid, work_plan};
+
+    let timeout = |after: &str| {
+        json!({
+            "_type": "TIMEOUT_SPEC",
+            "after": {"_type": "Iso8601_duration", "value": after},
+            "outcome": "fail"
+        })
+    };
+    let mut dose = task("dose");
+    dose["start"] = json!({
+        "_type": "START_SPEC",
+        "events": [{"_type": "DURATION_EVENT", "duration": {"_type": "Iso8601_duration", "value": "PT30M"}}],
+        "override": "prohibited",
+        "confirmation": "none"
+    });
+    let mut review = task("review");
+    review["timeout"] = timeout("PT2H");
+    let mut check = task("check");
+    check["timeout"] = timeout("PT1H");
+    let plan = work_plan(&group("body", "parallel", &[dose, review, check]));
+    run(
+        &roles.owner,
+        format!(
+            "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
+             VALUES (decode(repeat('aa', 32), 'hex'), 'tp', 'plan', '1.0.0', {}, ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))",
+            crate::support::bytea(&serde_json::to_vec(&plan).unwrap())
+        ),
+    )
+    .await
+    .unwrap();
+    crate::records::definition(&roles.application).await;
+    create(&roles.application, &plan, key).await.unwrap();
+    activate(&roles.application, &plan, key).await.unwrap();
+    move_task(&roles.application, key, "check", "enable", "available").await;
+    let mut uids = [Uuid::nil(); 3];
+    for (uid, item) in uids.iter_mut().zip(["dose", "review", "check"]) {
+        *uid = task_uuid(&roles.application, key, item, 1).await;
+    }
+    uids
+}
+
+/// Claims and fires every timer due at `at`, one transaction each, and
+/// returns each fired timer's kind and due instant.
+async fn fire(store: &Store, at: ClaimInstant) -> Vec<(String, jiff::Timestamp)> {
+    let mut fired = Vec::new();
+    for _ in 0..4 {
+        let mut tx = store.pool().begin().await.unwrap();
+        let Some(due) = timer::claim_due(&mut tx, "replica", at).await.unwrap() else {
+            break;
+        };
+        let firing = serde_json::value::to_raw_value(&json!({"kind": due.kind})).unwrap();
+        timer::mark_fired(&mut tx, &due, &firing).await.unwrap();
+        tx.commit().await.unwrap();
+        fired.push((due.kind, due.due_at));
+    }
+    fired
+}
+
+/// Records the task `item` of [`crate::executor::EXECUTION`] as done in
+/// the lost window, as the CDR shows it.
+async fn done_in_lost_window(pool: &sqlx::PgPool, kek: &Kek, item: &str) {
+    let recorded = done::record(
+        pool,
+        kek,
+        &[Recovered {
+            execution: crate::executor::EXECUTION,
+            item_id: item.to_owned(),
+            execution_number: 1,
+            version: "8849182c-82ad-4088-a07f-48ead4180515::ferroehr.test::1".to_owned(),
+            entry_class: "OBSERVATION".to_owned(),
+        }],
+    )
+    .await
+    .unwrap();
+    assert_eq!(1, recorded.len());
+}
+
+#[tokio::test]
+async fn the_timers_are_recomputed_from_state_once_and_fire_only_after_the_lift() {
+    if !admitted("the_timers_are_recomputed_from_state_once_and_fire_only_after_the_lift") {
+        return;
+    }
+    let roles = roles().await;
+    let directory = tempfile::tempdir().unwrap();
+    let sink = sink(directory.path()).await;
+    let pool = roles.application.pool();
+    let kek = Kek::new("kek-a", &[0x4b; 32]).unwrap();
+    let lookup = LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap();
+    let key = subject::key_for(pool, crate::records::EHR, &lookup, &kek)
+        .await
+        .unwrap();
+    let [dose, review, check] = timed_execution(&roles, &key).await;
+    let at = |text: &str| text.parse::<jiff::Timestamp>().unwrap();
+    let (half_past, two) = (at("2027-01-04T12:30:00Z"), at("2027-01-04T14:00:00Z"));
+    assert_eq!(
+        vec![
+            ("start/0".to_owned(), half_past, dose),
+            ("timeout".to_owned(), at("2027-01-04T13:00:00Z"), check),
+            ("timeout".to_owned(), two, review),
+        ],
+        live_timers(&roles.owner).await
+    );
+    assert_eq!(
+        None,
+        recovery::rearm(pool, &kek).await.unwrap(),
+        "outside safe mode nothing is recomputed"
+    );
+
+    // The restored rows are not trusted: one moved and one lost.
+    run(
+        &roles.owner,
+        format!(
+            "UPDATE timer SET due_at = '2030-01-01T00:00:00Z' WHERE idempotency_key = '{dose}/start/0'; \
+             DELETE FROM timer WHERE idempotency_key = '{review}/timeout'"
+        ),
+    )
+    .await
+    .unwrap();
+    restore_anchor(
+        roles.signer.pool(),
+        &sink,
+        &TestKey::new(),
+        signer(),
+        POLICY,
+    )
+    .await
+    .unwrap();
+    // The CDR shows `check` done in the lost window, so its scope is left.
+    done_in_lost_window(pool, &kek, "check").await;
+
+    let rearmed = Some(Rearmed {
+        executions: 1,
+        timers: 2,
+    });
+    assert_eq!(rearmed, recovery::rearm(pool, &kek).await.unwrap());
+    assert_eq!(
+        vec![
+            ("start/0".to_owned(), half_past, dose),
+            ("timeout".to_owned(), two, review),
+        ],
+        live_timers(&roles.owner).await,
+        "each due instant is derived again, and the left scope holds none"
+    );
+    assert_eq!(
+        None,
+        recovery::rearm(pool, &kek).await.unwrap(),
+        "once per safe mode"
+    );
+    assert_eq!(
+        rearmed,
+        recovery::report(pool).await.unwrap().unwrap().rearmed
+    );
+
+    let late = ClaimInstant::At(at("2027-01-04T18:00:00Z"));
+    assert!(
+        fire(&roles.application, late).await.is_empty(),
+        "no timer fires before the lift"
+    );
+    let view = SinkView {
+        highest: crate::journal_sink::highest(&sink).await,
+        writable: true,
+    };
+    lift_safe_mode(pool, application(), view, "operator", None)
+        .await
+        .unwrap();
+    assert_eq!(
+        vec![
+            ("start/0".to_owned(), half_past),
+            ("timeout".to_owned(), two)
+        ],
+        fire(&roles.application, late).await,
+        "after the lift each fires once, in due order"
+    );
 }

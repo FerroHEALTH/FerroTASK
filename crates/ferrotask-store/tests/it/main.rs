@@ -62,6 +62,8 @@ mod records;
 #[cfg(test)]
 mod replay_control;
 #[cfg(test)]
+mod reread;
+#[cfg(test)]
 mod restore;
 #[cfg(test)]
 mod retention;

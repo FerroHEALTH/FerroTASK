@@ -26,6 +26,9 @@ openehr-rm.workspace = true
 # access tokens it signs.
 ferrohealth-smart = { workspace = true, features = ["fetch"] }
 rcgen = { workspace = true, features = ["aws_lc_rs_unstable"] }
+# The x5t#S256 thumbprint of the client certificate a bound token names.
+base64.workspace = true
+sha2.workspace = true
 # The object store's readiness probe and its bucket, made with object lock
 # enabled over a signed S3 request.
 http.workspace = true

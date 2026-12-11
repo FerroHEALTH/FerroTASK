@@ -5,14 +5,15 @@
 //! the currency of the newest entry read (PROC 2.0.0 draft, "Data
 //! requirements and change detection").
 
+use ferrotask_engine::cdr::{Column, Rows};
 use ferrotask_engine::change::watch::{
-    Occasion, Refresh, Staleness, WatchError, WatchSpec, specs, staleness,
+    Occasion, Refresh, Staleness, WatchError, WatchSpec, newest, specs, stale_at, staleness,
 };
 use ferrotask_engine::retrieve::compile::{Fault, Reader};
 use ferrotask_engine::retrieve::rows::Anchor;
 use jiff::civil::date;
 use jiff::tz::TimeZone;
-use jiff::{SignedDuration, ZonedDateTime};
+use jiff::{SignedDuration, Timestamp, ZonedDateTime};
 use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
 use openehr_rm::Generation;
 
@@ -277,5 +278,88 @@ fn a_requirement_without_currency_has_no_staleness() {
     assert_eq!(
         None,
         staleness(&specs[0].requirements()[0], &Anchor::Absent, &now).unwrap()
+    );
+}
+
+/// The rows of a watched requirement's compiled query, one per entry:
+/// the composition's uid, its start time and the entry.
+fn compiled_rows(entries: &[&str]) -> Rows {
+    let cell = |json: &str| serde_json::value::RawValue::from_string(json.to_owned()).unwrap();
+    Rows {
+        columns: ["#0", "#1", "#2"]
+            .map(|name| Column {
+                name: name.to_owned(),
+                path: None,
+            })
+            .to_vec(),
+        rows: entries
+            .iter()
+            .map(|entry| {
+                vec![
+                    cell(r#""8e7f6a5b-1c2d-4e3f-9a8b-7c6d5e4f3a2b::ferrotask::1""#),
+                    cell(r#"{"_type": "DV_DATE_TIME", "value": "2026-03-01T00:00:00Z"}"#),
+                    cell(entry),
+                ]
+            })
+            .collect(),
+    }
+}
+
+/// A reading whose history holds one event at each of `times`, and one
+/// event of another node.
+fn reading(times: &[&str]) -> String {
+    let events: Vec<String> = times
+        .iter()
+        .map(|time| {
+            format!(
+                r#"{{"_type": "POINT_EVENT", "archetype_node_id": "at0002",
+                    "time": {{"_type": "DV_DATE_TIME", "value": "{time}"}}}}"#
+            )
+        })
+        .chain([r#"{"_type": "POINT_EVENT", "archetype_node_id": "at0099",
+            "time": {"_type": "DV_DATE_TIME", "value": "2026-03-29T11:00:00Z"}}"#
+            .to_owned()])
+        .collect();
+    format!(
+        r#"{{"_type": "OBSERVATION", "archetype_node_id": "{READING}",
+            "data": {{"_type": "HISTORY", "archetype_node_id": "at0001",
+              "origin": {{"_type": "DV_DATE_TIME", "value": "2026-03-01T00:00:00Z"}},
+              "events": [{}]}}}}"#,
+        events.join(",")
+    )
+}
+
+// NOTE: CDS 3.0.0 draft master06 "Time window and anchor": a reading read per event is
+// anchored on each event's time, and an entry whose anchor does not read is left out.
+#[test]
+fn the_newest_entry_is_the_latest_event_of_the_watched_node() {
+    let spec = currency_spec("P1D");
+    let [requirement] = spec.requirements() else {
+        panic!("one requirement");
+    };
+    let zone = TimeZone::get("Europe/Amsterdam").unwrap();
+    let rows = compiled_rows(&[
+        &reading(&["2026-03-28T10:00:00Z", "2026-03-29T08:00:00+01:00"]),
+        &reading(&["2026-03-27T10:00:00Z"]),
+        &reading(&["no date"]),
+    ]);
+    let found = newest(requirement, &rows, &zone).expect("a newest entry");
+    let at: Timestamp = "2026-03-29T07:00:00Z".parse().unwrap();
+    assert_eq!(
+        Anchor::instant(at),
+        found,
+        "the newest event of node at0002"
+    );
+    assert_eq!(
+        Some("2026-03-30T07:00:00Z".parse().unwrap()),
+        stale_at(requirement, &found, &zone).unwrap(),
+        "stale a day after its anchor"
+    );
+    assert_eq!(None, newest(requirement, &compiled_rows(&[]), &zone));
+    let unwatched = read(&[watched(QUERY, "on_change")]).unwrap();
+    assert_eq!(
+        None,
+        stale_at(&unwatched[0].requirements()[0], &found, &zone).unwrap(),
+        "no currency, never stale"
     );
 }
