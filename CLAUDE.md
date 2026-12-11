@@ -111,7 +111,9 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   discretionary item, and the execution operations (`execution`): `retry`
   of a terminal task and the end of a work plan execution by
   `cancel_execution`, `abandon_execution` or `replace_execution`,
-  returning the changed records and their history events;
+  returning the changed records and their history events, and the
+  phases (`phase`): the creation, activation and termination of a work
+  plan execution, with item executions created only when reached;
   `crates/ferrotask-tp`, `crates/ferrotask-cdr`,
   `crates/ferrotask-store`, `app/ferrotask-server`
   and `tools/ferrotask-testkit`. Every other crate of section 15 joins through
