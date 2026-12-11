@@ -27,7 +27,7 @@ use uuid::Uuid;
 
 use crate::settings_e2e::{Stores, admin, admitted, service, stores, version};
 
-fn noon() -> Timestamp {
+pub(crate) fn noon() -> Timestamp {
     "2027-01-04T12:00:00Z".parse().unwrap()
 }
 
@@ -40,7 +40,7 @@ async fn sql(store: &Store, statement: String) {
 
 /// A work plan execution with a work plan scope, and `count` timers armed in it,
 /// due a minute apart before noon.
-async fn armed(stores: &Stores, count: i64) -> Uuid {
+pub(crate) async fn armed(stores: &Stores, count: i64) -> Uuid {
     let id: Uuid = sqlx::query_scalar("SELECT gen_random_uuid()")
         .fetch_one(stores.owner.pool())
         .await
@@ -87,7 +87,7 @@ async fn armed(stores: &Stores, count: i64) -> Uuid {
     id
 }
 
-fn scheduler(stores: &Stores, claimant: &str) -> (Scheduler, Arc<SettingsCache>) {
+pub(crate) fn scheduler(stores: &Stores, claimant: &str) -> (Scheduler, Arc<SettingsCache>) {
     let cache = SettingsCache::new(stores.application.clone());
     let effect: Arc<dyn TimerEffect> = Arc::new(Recorded::new(claimant));
     let scheduler = Scheduler::new(

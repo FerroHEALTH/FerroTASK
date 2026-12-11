@@ -74,6 +74,8 @@ mod scopes;
 #[cfg(test)]
 mod sink;
 #[cfg(test)]
+mod standby;
+#[cfg(test)]
 mod support;
 #[cfg(test)]
 mod timers;
