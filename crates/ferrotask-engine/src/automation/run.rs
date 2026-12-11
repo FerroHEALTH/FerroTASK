@@ -66,11 +66,22 @@ pub enum Unmet {
 }
 
 /// The proof that an A2b action passed every run-time check, which an A2b
-/// commit or priority write requires. Only [`authorise`] makes one.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// commit or priority write requires. Only [`authorise`] makes one. Its
+/// `Debug` rendering never names the approver.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Authorised {
     action: A2bAction,
     grant: String,
+    approver: String,
+}
+
+impl std::fmt::Debug for Authorised {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Authorised")
+            .field("action", &self.action)
+            .field("grant", &self.grant)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Authorised {
@@ -84,6 +95,12 @@ impl Authorised {
     #[must_use]
     pub fn grant(&self) -> &str {
         &self.grant
+    }
+
+    /// Returns the token subject of the person who approved that grant.
+    #[must_use]
+    pub fn approver(&self) -> &str {
+        &self.approver
     }
 }
 
@@ -141,6 +158,7 @@ pub fn authorise(check: &A2bCheck<'_>, record: &mut DecisionRecord) -> A2bVerdic
             A2bVerdict::Apply(Authorised {
                 action: check.action,
                 grant: held.id.clone(),
+                approver: held.grant.approver().to_owned(),
             })
         }
         _ => {

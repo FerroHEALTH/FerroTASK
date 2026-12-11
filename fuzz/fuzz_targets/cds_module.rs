@@ -1,34 +1,32 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! Arbitrary bytes into the CDS 3.0.0 module reader of `openehr-cds`, then
-//! the load-time compile of every data requirement the module declares,
-//! against no deployed template. A refusal is the correct answer; a panic is
-//! the bug.
+//! Arbitrary bytes into FerroTASK's CDS 3.0.0 module loader,
+//! `ferrotask_cds::set::ModuleSet::load`, with an empty load context: no
+//! trusted key, no served template and no loaded definition, so the input
+//! reaches every load check of the CDS draft's conformance chapter. A
+//! refusal is the correct answer; a panic is the bug.
 
 #![no_main]
 
-use ferrotask_engine::retrieve::compile::{CompiledRequirement, Reader};
-use ferrotask_engine::retrieve::templates::Templates;
+use ferrotask_cds::artefact::Artefacts;
+use ferrotask_cds::load::LoadContext;
+use ferrotask_cds::set::ModuleSet;
+use ferrotask_cds::trust::Keyring;
+use ferrotask_tp::library::Library;
 use libfuzzer_sys::fuzz_target;
-use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
-use openehr_rm::Generation;
 
 fuzz_target!(|data: &[u8]| {
-    let Ok(module) = serde_json::from_slice::<DecisionModule>(data) else {
+    let Ok(text) = std::str::from_utf8(data) else {
         return;
     };
-    let rm = if module.rm_release == "1.1.0" {
-        Generation::V1_1
-    } else {
-        Generation::V1_2
+    let keyring = Keyring::new();
+    let artefacts = Artefacts::default();
+    let definitions = Library::new();
+    let context = LoadContext {
+        keyring: &keyring,
+        artefacts: &artefacts,
+        definitions: &definitions,
     };
-    let requirements = module.data_requirements.unwrap_or_default();
-    let _compiled = CompiledRequirement::compile_all(
-        &requirements,
-        Reader::Retrieve,
-        rm,
-        &Templates::default(),
-        "/data_requirements",
-    );
+    let _loaded = ModuleSet::new().load(text, &context);
 });

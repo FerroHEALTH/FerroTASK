@@ -231,6 +231,15 @@ pub enum ReplayError {
         #[source]
         source: halt::HaltError,
     },
+    /// The entry's commit point decision does not apply.
+    #[error("entry {seq} does not apply as its commit point decision")]
+    CommitPoint {
+        /// The sequence.
+        seq: i64,
+        /// The failure.
+        #[source]
+        source: crate::commit::CommitPointError,
+    },
     /// The entry's erasure request from a feed event does not apply.
     #[error("entry {seq} does not apply as its erasure request")]
     Feed {
@@ -388,6 +397,16 @@ async fn apply(
                 .await
                 .map_err(|source| ReplayError::Halt { seq, source })?;
             Ok(Replayed::Applied)
+        }
+        EntryType::CommitPointDecision => {
+            let applied = crate::commit::replay(tx, &verified.entry, &record.entry_hash)
+                .await
+                .map_err(|source| ReplayError::CommitPoint { seq, source })?;
+            Ok(if applied {
+                Replayed::Applied
+            } else {
+                Replayed::Recorded
+            })
         }
         EntryType::ErasureRequestFromEvent => {
             let appended = Appended {

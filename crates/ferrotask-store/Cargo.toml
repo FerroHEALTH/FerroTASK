@@ -35,6 +35,8 @@ reqsign-crypto-rustcrypto.workspace = true
 reqwest = { workspace = true, features = ["rustls"] }
 hmac.workspace = true
 openehr-base.workspace = true
+# The VALUE_STATE of a context value the executor stores.
+openehr-cds.workspace = true
 openehr-proc.workspace = true
 openehr-rm.workspace = true
 serde.workspace = true
@@ -45,7 +47,8 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util"] }
 tracing.workspace = true
 zeroize.workspace = true
-uuid.workspace = true
+# A commit point's id is a random UUID (docs/architecture.md section 9.4).
+uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
 openehr-rm.workspace = true

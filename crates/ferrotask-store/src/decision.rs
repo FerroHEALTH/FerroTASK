@@ -9,7 +9,9 @@
 //! id, the composition version uids and any value snapshots in it then open
 //! only while the key exists, and an erasure shreds them with the key. The
 //! body is opaque to the store, so a new record shape changes what the
-//! engine writes and not how it is stored.
+//! engine writes and not how it is stored. A decision id is a `UUIDv7` (RFC
+//! 9562 section 5.7), whose instant tells a record lost in a restore from
+//! an id the store never held ([`lost_in_restore`], section 11.4).
 
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -19,13 +21,14 @@ use crate::chain::ORIGIN;
 use crate::history::{
     self, ArtefactKind, BODY_COLUMN, Body, DECISION_RECORD, Head, HistoryError, Record,
 };
-use crate::seal::{SEAL_ALGORITHM, SealError, SubjectKey};
+use crate::seal::{Kek, SEAL_ALGORITHM, SealError, SubjectKey};
+use crate::subject::{SubjectError, key_by_id};
 
 /// A decision record to write.
 #[derive(Clone, Copy)]
 pub struct NewRecord<'a> {
-    /// The decision record's id, which the API, the worklist and the
-    /// explanation endpoint name.
+    /// The decision record's id, a `UUIDv7`, which the API, the worklist and
+    /// the explanation endpoint name.
     pub uid: Uuid,
     /// The kind of artefact evaluated.
     pub artefact_kind: ArtefactKind,
@@ -64,6 +67,9 @@ pub enum DecisionError {
     /// The record is not sealed under the key that reads it.
     #[error("the decision record is not sealed under that key")]
     OtherKey,
+    /// The subject key the record is sealed under could not be read.
+    #[error("the decision record's subject key could not be read")]
+    Subject(#[from] SubjectError),
 }
 
 /// Writes `record` inside `tx`, sealed under `subject`, and returns the head
@@ -125,4 +131,93 @@ pub async fn read(
         return Err(DecisionError::OtherKey);
     }
     Ok(subject.open(BODY_COLUMN, algorithm, &row.body)?)
+}
+
+/// Returns the restore point of the lost window that holds `uid`.
+///
+/// It answers when the store holds no record under `uid` and its instant
+/// lies in a restore epoch's lost window: the explanation endpoint then
+/// answers "record lost in restore at T" (`docs/architecture.md` sections
+/// 8.5 and 11.4). An id that is no `UUIDv7`, or in no window, answers `None`.
+///
+/// # Errors
+///
+/// Returns [`DecisionError::History`] when a read fails.
+pub async fn lost_in_restore(
+    pool: &PgPool,
+    uid: Uuid,
+) -> Result<Option<jiff::Timestamp>, DecisionError> {
+    let Some(instant) = minted_at(uid) else {
+        return Ok(None);
+    };
+    let held: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT FROM history WHERE instance_id = $1)")
+            .bind(uid)
+            .fetch_one(pool)
+            .await
+            .map_err(HistoryError::from)?;
+    if held {
+        return Ok(None);
+    }
+    let restore_point: Option<i64> = sqlx::query_scalar(
+        "SELECT (extract(epoch FROM restore_point) * 1000000)::bigint FROM restore_epoch \
+         WHERE record_kind = 'epoch' \
+           AND $1 BETWEEN (extract(epoch FROM restore_point) * 1000000)::bigint \
+                      AND (extract(epoch FROM restored_at) * 1000000)::bigint \
+         ORDER BY epoch_id DESC LIMIT 1",
+    )
+    .bind(instant)
+    .fetch_optional(pool)
+    .await
+    .map_err(HistoryError::from)?;
+    // NOTE: no specification governs this: our own design; a stored restore point the timestamp type cannot hold breaks its own check.
+    restore_point
+        .map(jiff::Timestamp::from_microsecond)
+        .transpose()
+        .map_err(|_out_of_range| {
+            DecisionError::History(HistoryError::from(sqlx::Error::Decode(
+                "a restore point is a timestamp".into(),
+            )))
+        })
+}
+
+/// Returns the instant a `UUIDv7` was minted at, in microseconds since the
+/// Unix epoch, or `None` for another version.
+fn minted_at(uid: Uuid) -> Option<i64> {
+    if uid.get_version_num() != 7 {
+        return None;
+    }
+    let (seconds, nanos) = uid.get_timestamp()?.to_unix();
+    i64::try_from(seconds)
+        .ok()?
+        .checked_mul(1_000_000)?
+        .checked_add(i64::from(nanos.div_euclid(1_000)))
+}
+
+/// Reads the decision record `uid` and opens it under the subject key it
+/// is sealed under, returning its canonical JSON; `None` when no record is
+/// stored under `uid` or an erasure shredded its key.
+///
+/// # Errors
+///
+/// Returns [`DecisionError::Subject`] when the key cannot be read,
+/// [`DecisionError::OtherKey`] for a record sealed under no key,
+/// [`DecisionError::Seal`] when it does not open, and
+/// [`DecisionError::History`] when the read fails.
+pub async fn open(
+    pool: &PgPool,
+    uid: Uuid,
+    kek: &Kek,
+) -> Result<Option<Zeroizing<Vec<u8>>>, DecisionError> {
+    let rows = history::rows(pool, uid).await?;
+    let Some(row) = rows.iter().find(|row| row.event_kind == DECISION_RECORD) else {
+        return Ok(None);
+    };
+    let (Some(key_id), Some(algorithm)) = (row.key_id, row.seal_algorithm.as_deref()) else {
+        return Err(DecisionError::OtherKey);
+    };
+    let Some(subject) = key_by_id(pool, key_id, kek).await? else {
+        return Ok(None);
+    };
+    Ok(Some(subject.open(BODY_COLUMN, algorithm, &row.body)?))
 }

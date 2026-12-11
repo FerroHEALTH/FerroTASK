@@ -6,6 +6,8 @@
 use std::collections::BTreeSet;
 
 use openehr_base::v1_3::foundation_types::time::iso8601_duration::Iso8601Duration;
+use openehr_cds::draft::cds_3_0::logic::visibility::Visibility;
+use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
 use openehr_cds::draft::cds_3_0::module::module_kind::ModuleKind;
 use openehr_proc::draft::proc_2_0::definition::boolean_context_expression::BooleanContextExpression;
@@ -15,7 +17,7 @@ use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use openehr_proc::draft::proc_2_0::definition::refresh_policy::RefreshPolicy;
 
 use crate::id::{self, DefinitionClass, DefinitionIdParts};
-use crate::refusal::Fault;
+use crate::refusal::{DecisionCallFault, Fault};
 use crate::rules::{Checker, closed};
 
 /// The parts of a `CONTEXT_EXPRESSION` the rules read.
@@ -75,6 +77,13 @@ impl<'a> Checker<'a> {
         }
         if let Some(module) = form.library_ref {
             self.at("library_ref", |checker| checker.module_ref(module, true));
+            let modules = self.ports.modules;
+            if let (Some(library), Some(name)) =
+                (modules.module(&module.value), form.expression_name)
+                && library.kind == ModuleKind::Library
+            {
+                self.library_expression(library, name, form.ty);
+            }
             return BTreeSet::new();
         }
         let Some(text) = form.expression else {
@@ -89,6 +98,44 @@ impl<'a> Checker<'a> {
             Err(error) => {
                 self.refuse_at("expression", Fault::Expression(error));
                 BTreeSet::new()
+            }
+        }
+    }
+
+    /// The load-time checks 6 and 7 of "Decision calls": the named public
+    /// definition of the library and its type, and the library's required
+    /// inputs, which only its own data requirements may fill (D6).
+    fn library_expression(&mut self, library: &DecisionModule, name: &str, declared: &str) {
+        let public = library.definitions.iter().flatten().find(|definition| {
+            definition.name == name && definition.visibility == Visibility::Public
+        });
+        match public {
+            None => self.refuse_at(
+                "expression_name",
+                Fault::DecisionCall(DecisionCallFault::UnknownDefinition(name.to_owned())),
+            ),
+            Some(definition) => {
+                if !self
+                    .ports
+                    .expressions
+                    .conforms(&definition.r#type, declared)
+                {
+                    self.refuse_at(
+                        "expression_name",
+                        Fault::DecisionCall(DecisionCallFault::DefinitionType {
+                            found: definition.r#type.clone(),
+                            declared: declared.to_owned(),
+                        }),
+                    );
+                }
+            }
+        }
+        for input in library.inputs.iter().flatten() {
+            if input.min >= 1 && input.data_requirement.is_none() {
+                self.refuse_at(
+                    "library_ref",
+                    Fault::DecisionCall(DecisionCallFault::LibraryInput(input.name.clone())),
+                );
             }
         }
     }

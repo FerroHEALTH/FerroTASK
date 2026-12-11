@@ -10,6 +10,8 @@
 //! degraded while snapshots are on, so the health document says the store
 //! holds priority-category data. The CDR indicator is degraded while the
 //! `cdr` setting names no base URL, so nothing evaluates against a CDR.
+//! The poll scope indicator is degraded while the AQL poller's granted
+//! scope does not read every watched template (RFC 6749 §5.1).
 //!
 //! No specification governs health probes: our own design.
 
@@ -18,6 +20,7 @@ use std::sync::Arc;
 
 use ferrotask_store::store::{Schema, Store};
 
+use crate::change::{AssuranceRefusal, NarrowedScope, Refused};
 use crate::settings::SCHEMA_VERSION;
 use crate::settings::snapshot::SettingsCache;
 
@@ -187,6 +190,104 @@ impl HealthIndicator for CdrIndicator {
 
     fn check(&self) -> Check<'_> {
         Box::pin(async move { cdr_outcome(self.cache.current().ok().as_deref()) })
+    }
+}
+
+/// The name the poll scope indicator answers under in the readiness
+/// document.
+pub const POLL_SCOPE: &str = "cdr_poll_scope";
+
+/// Returns the poll scope indicator's outcome while the poller's grant
+/// narrowed `templates` away: degraded naming each, up for none.
+#[must_use]
+pub fn poll_scope_outcome(templates: &std::collections::BTreeSet<String>) -> Outcome {
+    if templates.is_empty() {
+        return Outcome::up();
+    }
+    let names = templates
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(", ");
+    Outcome::degraded(format!(
+        "the AQL poller's granted scope does not read the watched template(s) {names}; \
+         their changes are missed until the CDR client's registered ceiling covers them"
+    ))
+}
+
+/// Degraded while the AQL poller's granted scope narrowed a watched
+/// template's read scope away, naming each such template.
+///
+/// Degraded keeps the replica ready, since every other template and route
+/// still serves. No specification governs this: our own design.
+#[derive(Debug, Clone)]
+pub struct PollScopeIndicator {
+    narrowed: NarrowedScope,
+}
+
+impl PollScopeIndicator {
+    /// Returns the indicator over `narrowed`.
+    #[must_use]
+    pub fn new(narrowed: NarrowedScope) -> Self {
+        Self { narrowed }
+    }
+}
+
+impl HealthIndicator for PollScopeIndicator {
+    fn name(&self) -> &'static str {
+        POLL_SCOPE
+    }
+
+    fn check(&self) -> Check<'_> {
+        Box::pin(async move { poll_scope_outcome(&self.narrowed.templates()) })
+    }
+}
+
+/// The name the background assurance indicator answers under in the
+/// readiness document.
+pub const ASSURANCE: &str = "cdr_assurance";
+
+/// Returns the background assurance indicator's outcome over the last
+/// `cdr_assurance_refused` answer: degraded naming its status and request
+/// id, up for none.
+#[must_use]
+pub fn assurance_outcome(refused: Option<&Refused>) -> Outcome {
+    match refused {
+        None => Outcome::up(),
+        Some(refused) => Outcome::degraded(format!(
+            "cdr_assurance_refused: the CDR answered {} (request {}) to the service identity's \
+             background read, below its assurance minimum; list the service identity in the \
+             CDR's strong clients",
+            refused.status, refused.request_id
+        )),
+    }
+}
+
+/// Degraded while the CDR's assurance minimum refuses the service
+/// identity's background reads (`docs/architecture.md` section 11.3).
+///
+/// Degraded keeps the replica ready, since a person's calls still serve
+/// under their own token. No specification governs this: our own design.
+#[derive(Debug, Clone)]
+pub struct AssuranceIndicator {
+    refusal: AssuranceRefusal,
+}
+
+impl AssuranceIndicator {
+    /// Returns the indicator over `refusal`.
+    #[must_use]
+    pub fn new(refusal: AssuranceRefusal) -> Self {
+        Self { refusal }
+    }
+}
+
+impl HealthIndicator for AssuranceIndicator {
+    fn name(&self) -> &'static str {
+        ASSURANCE
+    }
+
+    fn check(&self) -> Check<'_> {
+        Box::pin(async move { assurance_outcome(self.refusal.last().as_ref()) })
     }
 }
 

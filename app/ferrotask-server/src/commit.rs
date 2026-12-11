@@ -1,0 +1,840 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The engine's commit points, from intent to outcome
+//! (`docs/architecture.md` section 9.4).
+//!
+//! [`intend`] builds a composition through its commit template, stamped
+//! with the key, and writes the intent before any CDR call. [`Committer`]
+//! claims each point in `intent` in a transaction of its own, asks the CDR
+//! for the key, adopts a composition the CDR holds or writes once, and
+//! records the outcome, or the failed attempt with the CDR status, the
+//! refusal class and the request id, in that transaction. A process killed
+//! during an attempt rolls its claim back, and the next claim asks the CDR
+//! for the key before it writes. Every engine commit runs under the
+//! service identity (section 9.5). No specification governs this: our own
+//! design.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use ferrohealth_smart::client::ClientCredentials;
+use ferrohealth_smart::scope::{ScopeError, ScopeSet};
+use ferrotask_cdr::adapter::{Config as CdrConfig, ItsRestCdr};
+use ferrotask_cdr::credentials::ServiceToken;
+use tokio::sync::watch;
+
+use crate::config::credentials::{CredentialsSettings, PrivacyCdr};
+use crate::journal::Lane;
+use crate::settings::rights::{Person, Role};
+use crate::settings::snapshot::SettingsCache;
+
+use ferrotask_cdr::commit::compose::{CommitTemplate, ComposeError, FlatDocument, Origin};
+use ferrotask_cdr::commit::key::{CommitKey, KeyError};
+use ferrotask_cdr::commit::point::{self, Attempt, AttemptError, Outcome};
+use ferrotask_cdr::error::CdrError;
+use ferrotask_engine::backoff::Backoff;
+use ferrotask_engine::cdr::{CdrPort, EhrId, EngineAudit, VersionUid};
+use ferrotask_store::commit::{
+    self as store, CommitPointError, Decision, Failure, NewPoint, Next, PointDecision, State,
+};
+use ferrotask_store::halt::{HaltError, in_force};
+use ferrotask_store::journal::JournalError;
+use ferrotask_store::seal::{Kek, SubjectKey};
+use ferrotask_store::store::Store;
+use jiff::Timestamp;
+use openehr_rm::v1_2::common::generic::party_identified::{PartyIdentified, PartyIdentifiedData};
+use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
+use openehr_rm::v1_2::composition::composition::Composition;
+use uuid::Uuid;
+
+/// The most points one pass attempts, so a backlog never starves the tick.
+pub const ATTEMPTS_PER_PASS: usize = 64;
+
+/// The name the contribution's audit gives the committer; the CDR names
+/// the service identity's own party in its place (section 9.5).
+const SERVICE_NAME: &str = "FerroTASK";
+
+/// A commit point that could not be written or attempted.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum CommitError {
+    /// The composition is refused before the CDR sees it.
+    #[error(transparent)]
+    Compose(#[from] ComposeError),
+    /// The store refused a statement or a sealed value.
+    #[error(transparent)]
+    Store(#[from] CommitPointError),
+    /// A transaction could not begin or commit.
+    #[error("a commit point transaction failed")]
+    Transaction(#[from] sqlx::Error),
+    /// A composition could not be written as canonical JSON or read back.
+    #[error("a commit point's composition is no canonical JSON")]
+    Json(#[from] serde_json::Error),
+    /// A stored commit key does not read.
+    #[error("a stored commit key does not read")]
+    Key(#[source] KeyError),
+    /// The halts in force could not be read.
+    #[error(transparent)]
+    Halt(#[from] HaltError),
+    /// A sealed EHR id is no text.
+    #[error("a commit point's EHR id is no text")]
+    EhrId,
+}
+
+/// An engine commit to make.
+#[derive(Clone, Copy)]
+pub struct Intent<'a> {
+    /// The work plan execution it belongs to.
+    pub execution: Uuid,
+    /// The content hash of the artefact that generates the commit, whose
+    /// halt holds it (section 25.10).
+    pub artefact_hash: &'a [u8; 32],
+    /// The key every entry carries.
+    pub key: &'a CommitKey,
+    /// What produced the content.
+    pub origin: &'a Origin,
+    /// The EHR it goes to.
+    pub ehr: &'a EhrId,
+    /// The template the composition is built through.
+    pub template: &'a CommitTemplate,
+    /// The content, as a FLAT document of the template.
+    pub flat: &'a FlatDocument,
+    /// What the commit's audit description names (section 9.5).
+    pub audit: &'a EngineAudit,
+}
+
+impl std::fmt::Debug for Intent<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Intent")
+            .field("execution", &self.execution)
+            .field("key", self.key)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Builds the composition of `intent` at `now`, checks it and writes its
+/// intent under `subject`, the EHR's key, and returns the point's id.
+///
+/// # Errors
+///
+/// Returns [`CommitError::Compose`] for a composition refused before the
+/// CDR sees it, with its path, and [`CommitError`] when the intent cannot
+/// be written.
+pub async fn intend(
+    store: &Store,
+    subject: &SubjectKey,
+    intent: &Intent<'_>,
+    now: Timestamp,
+) -> Result<Uuid, CommitError> {
+    let composition = intent
+        .template
+        .compose(intent.flat, intent.key, intent.origin, now)?;
+    let json = serde_json::to_vec(&composition)?;
+    let mut tx = store.pool().begin().await?;
+    let id = store::record(
+        &mut tx,
+        subject,
+        &NewPoint {
+            execution: intent.execution,
+            artefact_hash: intent.artefact_hash,
+            key: &intent.key.value(),
+            template_id: intent.template.template_id(),
+            ehr_id: intent.ehr.as_str(),
+            composition: &json,
+            description: Some(&intent.audit.description()),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// What one attempt at a point ended in.
+#[derive(Debug)]
+pub struct Attempted {
+    /// The point.
+    pub commit_id: Uuid,
+    /// The outcome, or why the attempt failed.
+    pub result: Result<Ended, AttemptError>,
+}
+
+/// How an attempt that did not fail ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ended {
+    /// The CDR holds the composition under the key: adopted or written.
+    Commit(Outcome),
+    /// A halt holds the point's artefact, and the CDR does not hold its key
+    /// or could not be asked: the point is `held` and nothing was written
+    /// (section 25.10).
+    Held,
+}
+
+/// Makes the attempts of the engine's commit points against the CDR under
+/// the service identity.
+pub struct Committer<P> {
+    store: Store,
+    cdr: P,
+    kek: Arc<Kek>,
+    backoff: Backoff,
+    draw: fn() -> f64,
+    registered: AtomicBool,
+}
+
+impl<P> std::fmt::Debug for Committer<P> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Committer").finish_non_exhaustive()
+    }
+}
+
+impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
+    /// Takes the store, the CDR adapter acting for the service identity,
+    /// the key-encryption key the points' keys are wrapped under and the
+    /// backoff a failed attempt waits by.
+    #[must_use]
+    pub fn new(store: Store, cdr: P, kek: Arc<Kek>, backoff: Backoff) -> Self {
+        Self {
+            store,
+            cdr,
+            kek,
+            backoff,
+            draw: jitter,
+            registered: AtomicBool::new(false),
+        }
+    }
+
+    /// Returns this committer with `draw` as the source of the backoff's
+    /// uniform draw, for a test that fixes it.
+    #[must_use]
+    pub fn with_draw(mut self, draw: fn() -> f64) -> Self {
+        self.draw = draw;
+        self
+    }
+
+    /// Attempts every due point in `intent` or `commit pending` once, at
+    /// most [`ATTEMPTS_PER_PASS`], each in a transaction of its own, and
+    /// returns what each attempt ended in.
+    ///
+    /// Each attempt asks the CDR for the key before it writes, so a point
+    /// is reconciled before every new attempt. A failed point waits by the
+    /// backoff; once its budget runs out it moves to `commit pending` and is
+    /// attempted again after the backoff's cap, never dropped
+    /// (`docs/architecture.md` section 25.8).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommitError`] when a point cannot be claimed,
+    /// opened or recorded; that point's transaction rolls back and it stays
+    /// for the next pass.
+    pub async fn pass(&self) -> Result<Vec<Attempted>, CommitError> {
+        let mut attempted: Vec<Attempted> = Vec::new();
+        let mut ids: Vec<Uuid> = Vec::new();
+        while attempted.len() < ATTEMPTS_PER_PASS {
+            let Some(one) = self.attempt_next(&ids).await? else {
+                break;
+            };
+            ids.push(one.commit_id);
+            attempted.push(one);
+        }
+        Ok(attempted)
+    }
+
+    /// Registers the key query once per committer; a failed registration
+    /// fails the attempt that needed it.
+    async fn register(&self) -> Result<(), CdrError> {
+        if self.registered.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        self.cdr.register_query(&point::key_query()).await?;
+        self.registered.store(true, Ordering::Release);
+        Ok(())
+    }
+
+    /// Claims the next point and attempts it; `None` when none is waiting.
+    ///
+    /// A point whose artefact a halt holds is only reconciled by key: a
+    /// composition the CDR holds is recorded as committed, and otherwise the
+    /// point moves to `held`. Nothing is written while the halt holds.
+    async fn attempt_next(&self, attempted: &[Uuid]) -> Result<Option<Attempted>, CommitError> {
+        let mut tx = self.store.pool().begin().await?;
+        let halts = in_force(&mut tx).await?;
+        let Some(claimed) = store::claim(&mut tx, attempted, &halts).await? else {
+            return Ok(None);
+        };
+        let opened = claimed.open(&mut tx, &self.kek).await?;
+        let ehr = EhrId::new(
+            std::str::from_utf8(&opened.ehr_id).map_err(|_not_text| CommitError::EhrId)?,
+        );
+        let key = CommitKey::parse(&claimed.key).map_err(CommitError::Key)?;
+        let made = u32::try_from(claimed.attempts)
+            .unwrap_or(u32::MAX)
+            .saturating_add(1);
+        let (result, kept) = if halts.halts(&claimed.artefact_hash) {
+            self.reconcile(&ehr, &key).await
+        } else {
+            let composition: Composition = serde_json::from_slice(&opened.composition)?;
+            let result = self
+                .write(&ehr, &key, &composition, claimed.description.as_deref())
+                .await;
+            let kept = result.as_ref().err().map(Kept::of).unwrap_or_default();
+            (result.map(Ended::Commit), kept)
+        };
+        let record = AttemptRecord {
+            attempt: made,
+            outcome: match &result {
+                Ok(Ended::Commit(Outcome::Adopted(_))) => "adopted",
+                Ok(Ended::Commit(Outcome::Committed { .. })) => "committed",
+                Ok(Ended::Held) => "held",
+                Err(_) => "failed",
+            },
+            status: kept.status,
+            class: kept.class,
+            request_id: kept.request_id.as_deref(),
+        };
+        store::record_attempt(
+            &mut tx,
+            &opened.subject,
+            claimed.commit_id,
+            &serde_json::to_vec(&record)?,
+        )
+        .await?;
+        match &result {
+            Ok(Ended::Commit(outcome)) => {
+                store::committed(
+                    &mut tx,
+                    &opened.subject,
+                    claimed.commit_id,
+                    outcome.version().as_str(),
+                )
+                .await?;
+            }
+            Ok(Ended::Held) => store::hold(&mut tx, claimed.commit_id, &kept.as_failure()).await?,
+            Err(_) => {
+                let next = if claimed.state == State::CommitPending || self.backoff.exhausted(made)
+                {
+                    Next::Pending(self.backoff.cap())
+                } else {
+                    Next::Retry(self.backoff.delay(made, (self.draw)()))
+                };
+                store::failed(&mut tx, claimed.commit_id, &kept.as_failure(), next).await?;
+            }
+        }
+        tx.commit().await?;
+        Ok(Some(Attempted {
+            commit_id: claimed.commit_id,
+            result,
+        }))
+    }
+}
+
+impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
+    /// Asks the CDR for `key` and writes `composition` once when it holds
+    /// none (section 9.4).
+    async fn write(
+        &self,
+        ehr: &EhrId,
+        key: &CommitKey,
+        composition: &Composition,
+        description: Option<&str>,
+    ) -> Result<Outcome, AttemptError> {
+        self.register().await?;
+        point::attempt(
+            &self.cdr,
+            Attempt {
+                ehr,
+                key,
+                composition,
+                committer: &service(),
+                description,
+            },
+        )
+        .await
+    }
+
+    /// Asks the CDR for `key` only, for a point a halt holds: a composition
+    /// found is adopted, and otherwise the point is held, keeping the
+    /// failure when the CDR could not be asked (section 25.10).
+    async fn reconcile(&self, ehr: &EhrId, key: &CommitKey) -> (Result<Ended, AttemptError>, Kept) {
+        let found = match self.register().await {
+            Ok(()) => point::lookup(&self.cdr, ehr, key).await,
+            Err(error) => Err(AttemptError::Cdr(error)),
+        };
+        match found {
+            Ok(Some(version)) => (
+                Ok(Ended::Commit(Outcome::Adopted(version))),
+                Kept::default(),
+            ),
+            Ok(None) => (Ok(Ended::Held), Kept::default()),
+            Err(error) => (Ok(Ended::Held), Kept::of(&error)),
+        }
+    }
+}
+
+/// What a failed call keeps: never an error body.
+#[derive(Debug, Clone, Default)]
+struct Kept {
+    status: Option<u16>,
+    class: Option<&'static str>,
+    request_id: Option<String>,
+}
+
+impl Kept {
+    /// Returns what `error` keeps.
+    fn of(error: &AttemptError) -> Self {
+        match error {
+            AttemptError::Cdr(cdr) => Self {
+                status: cdr.status().map(|status| status.as_u16()),
+                class: cdr.class().map(ferrotask_cdr::error::Refusal::as_str),
+                request_id: cdr.request_id().map(|id| id.as_str().to_owned()),
+            },
+            _ => Self::default(),
+        }
+    }
+
+    /// Returns it as the store keeps it.
+    fn as_failure(&self) -> Failure<'_> {
+        Failure {
+            status: self.status,
+            class: self.class,
+            request_id: self.request_id.as_deref(),
+        }
+    }
+}
+
+/// One attempt as the point's history keeps it: no value and no error body.
+#[derive(serde::Serialize)]
+struct AttemptRecord<'a> {
+    attempt: u32,
+    outcome: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    status: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    class: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    request_id: Option<&'a str>,
+}
+
+/// Returns a uniform draw in `[0, 1)` for the backoff's jitter.
+fn jitter() -> f64 {
+    rand::random::<f64>()
+}
+
+/// Returns the committer an engine commit's audit names.
+fn service() -> PartyProxy {
+    PartyProxy::from(PartyIdentified::from(PartyIdentifiedData {
+        external_ref: None,
+        name: Some(SERVICE_NAME.to_owned()),
+        identifiers: None,
+    }))
+}
+
+/// The engine's commit lane of `serve`.
+///
+/// Every tick it attempts the due commit points under the service identity, whose token asks for the key
+/// query and the create scope of each waiting point's template, renewed
+/// whenever that set changes (`docs/architecture.md` sections 9.4, 9.5 and
+/// 25.8). No specification governs this: our own design.
+pub struct CommitLane {
+    store: Store,
+    settings: Arc<SettingsCache>,
+    grant: ClientCredentials,
+    config: CdrConfig,
+    kek: Arc<Kek>,
+    cached: tokio::sync::Mutex<Option<(ScopeSet, Arc<Committer<ItsRestCdr>>)>>,
+}
+
+impl std::fmt::Debug for CommitLane {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CommitLane").finish_non_exhaustive()
+    }
+}
+
+/// A commit lane tick that failed; the points stay for the next one.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum LaneError {
+    /// The waiting templates could not be read.
+    #[error(transparent)]
+    Store(#[from] CommitPointError),
+    /// A template id is no scope token.
+    #[error("a waiting template id is no scope token")]
+    Scope(#[source] ScopeError),
+    /// The service identity's token source does not build.
+    #[error("the service identity's token source does not build")]
+    Token(#[source] Box<dyn std::error::Error + Send + Sync>),
+    /// The CDR client does not build.
+    #[error("the CDR client does not build")]
+    Client(#[source] ferrotask_cdr::adapter::BuildError),
+    /// A pass failed.
+    #[error(transparent)]
+    Pass(#[from] CommitError),
+}
+
+impl CommitLane {
+    /// The lane over `store` under the service identity `identity`, the
+    /// points' keys unwrapped under `kek`.
+    #[must_use]
+    pub fn new(
+        store: Store,
+        settings: Arc<SettingsCache>,
+        identity: PrivacyCdr,
+        kek: Arc<Kek>,
+    ) -> Self {
+        Self {
+            store,
+            settings,
+            grant: identity.grant,
+            config: CdrConfig::new(*identity.tls),
+            kek,
+            cached: tokio::sync::Mutex::new(None),
+        }
+    }
+
+    /// Returns the scopes a commit of `templates` asks for: the key query
+    /// and the create scope of each template, with read for the key's
+    /// answer.
+    #[must_use]
+    pub fn scopes(templates: &BTreeSet<String>) -> String {
+        let mut scopes = vec![format!(
+            "system/aql-{}.s",
+            point::key_query().query().name()
+        )];
+        scopes.extend(
+            templates
+                .iter()
+                .map(|template| format!("system/composition-{template}.cr")),
+        );
+        scopes.join(" ")
+    }
+
+    /// The backoff the current `cdr` runtime setting names; the defaults
+    /// while no snapshot is read.
+    fn backoff(&self) -> Backoff {
+        let Ok(snapshot) = self.settings.current() else {
+            return Backoff::default();
+        };
+        let cdr = &snapshot.groups().cdr;
+        // NOTE: settings::validate refuses a zero and a cap below the initial delay, so a stored setting always forms a backoff.
+        Backoff::new(
+            Duration::from_secs(u64::from(cdr.commit_retry_initial_seconds)),
+            Duration::from_secs(u64::from(cdr.commit_retry_cap_seconds)),
+            cdr.commit_attempts,
+        )
+        .unwrap_or_default()
+    }
+
+    /// Attempts the due points once.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LaneError`] when the waiting templates do not read, the
+    /// token or client does not build, or the pass fails.
+    pub async fn tick(&self) -> Result<Vec<Attempted>, LaneError> {
+        let templates = store::waiting_templates(self.store.pool()).await?;
+        if templates.is_empty() {
+            return Ok(Vec::new());
+        }
+        let scopes = ScopeSet::parse(&Self::scopes(&templates)).map_err(LaneError::Scope)?;
+        let backoff = self.backoff();
+        let committer = {
+            let mut cached = self.cached.lock().await;
+            match cached.as_ref() {
+                Some((held, committer)) if *held == scopes && committer.backoff == backoff => {
+                    Arc::clone(committer)
+                }
+                _ => {
+                    let mut grant = self.grant.clone();
+                    grant.scope = Some(scopes.clone());
+                    let token = ServiceToken::new(grant)
+                        .map_err(|error| LaneError::Token(Box::new(error)))?;
+                    let cdr = ItsRestCdr::new(
+                        &self.config,
+                        crate::cdr::location(Arc::clone(&self.settings)),
+                        token,
+                    )
+                    .map_err(LaneError::Client)?;
+                    let committer = Arc::new(Committer::new(
+                        self.store.clone(),
+                        cdr,
+                        Arc::clone(&self.kek),
+                        backoff,
+                    ));
+                    *cached = Some((scopes, Arc::clone(&committer)));
+                    committer
+                }
+            }
+        };
+        Ok(committer.pass().await?)
+    }
+
+    /// Runs a tick every [`crate::scheduler::TICK`] until `stop` is set.
+    pub async fn run(self, mut stop: watch::Receiver<bool>) {
+        loop {
+            tokio::select! {
+                () = tokio::time::sleep(crate::scheduler::TICK) => {}
+                changed = stop.changed() => {
+                    if changed.is_err() || *stop.borrow() {
+                        return;
+                    }
+                }
+            }
+            if *stop.borrow() {
+                return;
+            }
+            match self.tick().await {
+                Ok(attempted) => {
+                    for one in &attempted {
+                        if let Err(error) = &one.result {
+                            tracing::warn!(commit_id = %one.commit_id, error = %error, "a commit attempt failed");
+                        }
+                    }
+                }
+                Err(error) => tracing::warn!(error = %error, "the commit lane's tick failed"),
+            }
+        }
+    }
+}
+
+/// Starts the commit lane under the service identity, when `serve` has one
+/// and a key-encryption key.
+#[must_use]
+pub fn start(
+    store: &Store,
+    settings: &Arc<SettingsCache>,
+    credentials: &CredentialsSettings,
+    kek: Option<Kek>,
+    stop: watch::Receiver<bool>,
+) -> Option<tokio::task::JoinHandle<()>> {
+    let (identity, kek) = (credentials.service_cdr.clone()?, kek?);
+    let lane = CommitLane::new(store.clone(), Arc::clone(settings), identity, Arc::new(kek));
+    Some(tokio::spawn(lane.run(stop)))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use ferrotask_cdr::commit::point;
+
+    use super::CommitLane;
+
+    #[test]
+    fn a_commit_token_asks_for_the_key_query_and_each_template_s_create_scope() {
+        let templates: BTreeSet<String> = ["b.v1", "a.v1"].map(str::to_owned).into();
+        assert_eq!(
+            format!(
+                "system/aql-{}.s system/composition-a.v1.cr system/composition-b.v1.cr",
+                point::key_query().query().name()
+            ),
+            CommitLane::scopes(&templates)
+        );
+    }
+}
+
+/// An operator's decision on a held point that is refused; nothing was
+/// stored.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum DecisionRefusal {
+    /// Only a clinical approver or an administrator decides (`403`).
+    #[error("only a clinical approver or an administrator decides a held commit point")]
+    Forbidden,
+    /// A decision records why it is taken.
+    #[error("a commit point decision records why it is taken")]
+    NoReason,
+    /// No point has that id.
+    #[error("no commit point has that id")]
+    Unknown,
+    /// The point is not held.
+    #[error("the commit point is not held")]
+    NotHeld,
+    /// A halt still holds the point's artefact; decide after the lift.
+    #[error("a halt still holds the commit point's artefact")]
+    Halted,
+    /// The store is in safe mode, which takes no decision (`503`).
+    #[error("the store is in safe mode")]
+    SafeMode,
+    /// The CDR could not be asked for the point's key, which a discard
+    /// needs first.
+    #[error("the CDR could not be asked for the commit point's key")]
+    Cdr(#[source] AttemptError),
+    /// The store did not commit.
+    #[error("the commit point decision could not be committed")]
+    Store(#[source] CommitError),
+}
+
+impl From<CommitPointError> for DecisionRefusal {
+    fn from(error: CommitPointError) -> Self {
+        match error {
+            CommitPointError::NoReason => Self::NoReason,
+            CommitPointError::Unknown => Self::Unknown,
+            CommitPointError::NotHeld => Self::NotHeld,
+            CommitPointError::Halted => Self::Halted,
+            CommitPointError::Journal(JournalError::SafeMode) => Self::SafeMode,
+            other => Self::Store(CommitError::Store(other)),
+        }
+    }
+}
+
+impl From<sqlx::Error> for DecisionRefusal {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Store(CommitError::Transaction(error))
+    }
+}
+
+/// How a discard ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Discarded {
+    /// The point is `discarded`, under the journal entry at this sequence.
+    Discarded(i64),
+    /// The CDR already held the key, so the point is recorded as committed
+    /// at that version and never discarded (section 25.10).
+    Committed(VersionUid),
+}
+
+/// The operator's decisions on the commit points a halt held, taken only
+/// after the lift (`docs/architecture.md` section 25.10).
+///
+/// A release puts the point back in `intent`, and the commit lane commits
+/// it after the reconciliation by key of section 9.4. A discard asks the
+/// CDR for the key first: a composition found is recorded as committed and
+/// never discarded. Each decision is a journal entry and a history record
+/// naming who took it and why. Lifting a halt decides nothing. No
+/// specification governs this: our own design.
+pub struct HeldPoints<P> {
+    store: Store,
+    lane: Arc<Lane>,
+    cdr: P,
+    kek: Arc<Kek>,
+}
+
+impl<P> std::fmt::Debug for HeldPoints<P> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HeldPoints").finish_non_exhaustive()
+    }
+}
+
+impl<P: CdrPort<Error = CdrError> + Sync> HeldPoints<P> {
+    /// Takes the store, the journal lane, the CDR adapter acting for the
+    /// service identity and the key-encryption key.
+    #[must_use]
+    pub fn new(store: Store, lane: Arc<Lane>, cdr: P, kek: Arc<Kek>) -> Self {
+        Self {
+            store,
+            lane,
+            cdr,
+            kek,
+        }
+    }
+
+    /// Releases the held point `commit_id` for `person`, recording
+    /// `reason`, and returns the journal entry's sequence.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DecisionRefusal`]: another role, an empty reason, an
+    /// unknown point, a point that is not held, a halt still in force, safe
+    /// mode, or a failed commit.
+    pub async fn release(
+        &self,
+        person: &Person,
+        commit_id: Uuid,
+        reason: &str,
+    ) -> Result<i64, DecisionRefusal> {
+        Self::admit(person, reason)?;
+        let mut tx = self.store.pool().begin().await?;
+        let appended = store::decide(
+            &mut tx,
+            self.lane.signer(),
+            self.lane.view(),
+            PointDecision {
+                commit_id,
+                decision: Decision::Release,
+                decided_by: person.subject(),
+                reason,
+            },
+        )
+        .await?;
+        tx.commit().await?;
+        self.lane.committed();
+        Ok(appended.seq)
+    }
+
+    /// Discards the held point `commit_id` for `person`, recording
+    /// `reason`, once the CDR answers that it holds no composition with the
+    /// point's key.
+    ///
+    /// # Errors
+    ///
+    /// As [`HeldPoints::release`], and [`DecisionRefusal::Cdr`] when the
+    /// CDR cannot be asked for the key.
+    pub async fn discard(
+        &self,
+        person: &Person,
+        commit_id: Uuid,
+        reason: &str,
+    ) -> Result<Discarded, DecisionRefusal> {
+        Self::admit(person, reason)?;
+        let mut tx = self.store.pool().begin().await?;
+        let point = store::lock(&mut tx, commit_id)
+            .await?
+            .ok_or(DecisionRefusal::Unknown)?;
+        if point.state != State::Held {
+            return Err(DecisionRefusal::NotHeld);
+        }
+        if in_force(&mut tx)
+            .await
+            .map_err(|error| DecisionRefusal::Store(error.into()))?
+            .halts(&point.artefact_hash)
+        {
+            return Err(DecisionRefusal::Halted);
+        }
+        let opened = point.open(&mut tx, &self.kek).await?;
+        let ehr = EhrId::new(
+            std::str::from_utf8(&opened.ehr_id)
+                .map_err(|_not_text| DecisionRefusal::Store(CommitError::EhrId))?,
+        );
+        let key = CommitKey::parse(&point.key)
+            .map_err(|error| DecisionRefusal::Store(CommitError::Key(error)))?;
+        self.cdr
+            .register_query(&point::key_query())
+            .await
+            .map_err(|error| DecisionRefusal::Cdr(AttemptError::Cdr(error)))?;
+        let found = point::lookup(&self.cdr, &ehr, &key)
+            .await
+            .map_err(DecisionRefusal::Cdr)?;
+        if let Some(version) = found {
+            store::committed(&mut tx, &opened.subject, commit_id, version.as_str()).await?;
+            tx.commit().await?;
+            return Ok(Discarded::Committed(version));
+        }
+        let appended = store::decide(
+            &mut tx,
+            self.lane.signer(),
+            self.lane.view(),
+            PointDecision {
+                commit_id,
+                decision: Decision::Discard,
+                decided_by: person.subject(),
+                reason,
+            },
+        )
+        .await?;
+        tx.commit().await?;
+        self.lane.committed();
+        Ok(Discarded::Discarded(appended.seq))
+    }
+
+    /// Refuses another role and an empty reason.
+    fn admit(person: &Person, reason: &str) -> Result<(), DecisionRefusal> {
+        if !(person.holds(Role::ClinicalApprover) || person.holds(Role::Administrator)) {
+            return Err(DecisionRefusal::Forbidden);
+        }
+        if reason.trim().is_empty() {
+            return Err(DecisionRefusal::NoReason);
+        }
+        Ok(())
+    }
+}

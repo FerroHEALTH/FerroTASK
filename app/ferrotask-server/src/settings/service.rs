@@ -23,6 +23,7 @@ use ferrotask_store::settings::{
 use ferrotask_store::store::Store;
 use serde_json::value::RawValue;
 
+use crate::declaration::CdrDeclaration;
 use crate::journal::Lane;
 use crate::settings::rights::{Class, Person, classify};
 use crate::settings::validate::{Context, FieldError, Invalid, parse, typed};
@@ -118,7 +119,7 @@ pub struct SettingsService {
     store: Store,
     lane: Arc<Lane>,
     administrator_claim: String,
-    cdr_binds_system_caller: bool,
+    declaration: CdrDeclaration,
 }
 
 impl std::fmt::Debug for SettingsService {
@@ -147,20 +148,21 @@ impl SettingsService {
     /// Creates the service over `store`, journalling through `lane`.
     ///
     /// `administrator_claim` is the bootstrap claim no runtime role may
-    /// share, and `cdr_binds_system_caller` the CDR's declaration of
-    /// section 11.3, which turning `unattended_clinical` on needs.
+    /// share, and `declaration` the replica's view of the CDR's declaration
+    /// of section 11.3, read at each validation, against whose missing
+    /// declaration turning `unattended_clinical` on is refused.
     #[must_use]
     pub fn new(
         store: Store,
         lane: Arc<Lane>,
         administrator_claim: impl Into<String>,
-        cdr_binds_system_caller: bool,
+        declaration: CdrDeclaration,
     ) -> Self {
         Self {
             store,
             lane,
             administrator_claim: administrator_claim.into(),
-            cdr_binds_system_caller,
+            declaration,
         }
     }
 
@@ -175,7 +177,7 @@ impl SettingsService {
     fn context(&self) -> Context<'_> {
         Context {
             administrator_claim: &self.administrator_claim,
-            cdr_binds_system_caller: self.cdr_binds_system_caller,
+            cdr_declaration: self.declaration.state(),
         }
     }
 

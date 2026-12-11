@@ -1,0 +1,40 @@
+{
+  "suite": "invalid",
+  "rule": "L-ACTION",
+  "title": "A draft entry without a template",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "add",
+        "path": "/actions",
+        "value": [
+          {
+            "_type": "ACTION_DEFINITION",
+            "name": "record_score",
+            "kind": "draft_entry",
+            "action_class": "observation_note",
+            "rm_class": "OBSERVATION"
+          }
+        ]
+      },
+      {
+        "op": "add",
+        "path": "/terminology/term_definitions/0/terms/-",
+        "value": {
+          "_type": "TERM",
+          "code": "record_score",
+          "text": "record_score"
+        }
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-ACTION",
+        "pointer": "/actions/0"
+      }
+    ]
+  }
+}

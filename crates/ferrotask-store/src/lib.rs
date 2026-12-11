@@ -16,21 +16,25 @@
 //! applies a task transition and its history record in one transaction.
 //! [`moves`] keeps the proposals and holds of engine moves that wait for a
 //! person, each step with its history records in the caller's transaction.
+//! [`commit`] keeps the engine's commit points from intent to outcome.
 //! [`scope`] keeps the execution scopes and disarms what a left scope
 //! holds, and [`timer`] arms and fires durable timers exactly once.
 //! [`artefact`] admits a new use of an artefact by its approval state,
-//! retires it and finds the A2b grant that may act on it, and [`instance`]
-//! materialises a plan instance and moves a patient to a new artefact
-//! version. [`deployment`] reads whether an artefact may be deployed and
+//! retires it and finds the A2b grant that may act on it, and [`execution`]
+//! keeps the execution records of a work plan execution and moves a
+//! patient to a new definition version, and [`executor`] runs the phases
+//! of an execution over them. [`deployment`] reads whether an artefact may be deployed and
 //! writes each deployment version. [`feed`] keeps FerroTASK's own position
-//! on the CDR's change feed and applies the events up to it. [`retention`] purges the history rows past the periods of the
+//! on the CDR's change feed and applies the events up to it, and [`poll`]
+//! its position on the AQL poll with the templates the poll reads. [`retention`] purges the history rows past the periods of the
 //! `retention` runtime setting. [`journal`] writes a control-plane change's
 //! signed outbox entry in the change's own transaction, [`settings`] keeps
 //! the runtime settings rows, [`halt`] the halt switches of a recall,
 //! [`privacy`] the privacy role's journal entries, [`sink`] is the
 //! append-only published-head sink outside the database, [`anchor`] is the
 //! signer role's anchors and head checkpoints over the [`merkle`] tree
-//! hash, and [`verify`] checks the chains, the anchors and the published
+//! hash, [`restore`] its restore epochs and their lost-instance records
+//! after a restore, and [`verify`] checks the chains, the anchors and the published
 //! heads against each other.
 //!
 //! No specification governs the store: our own design.
@@ -38,18 +42,22 @@
 pub mod anchor;
 pub mod artefact;
 pub mod chain;
+pub mod commit;
 pub mod decision;
 pub mod deployment;
 pub mod erasure;
+pub mod execution;
+pub mod executor;
 pub mod feed;
 pub mod halt;
 pub mod history;
-pub mod instance;
 pub mod journal;
 pub mod merkle;
 pub mod moves;
+pub mod poll;
 pub mod privacy;
 pub mod reconcile;
+pub mod restore;
 pub mod retention;
 pub mod scope;
 pub mod seal;

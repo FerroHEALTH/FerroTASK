@@ -6,8 +6,7 @@
 //! HTTP crate, TP conditions compile and evaluate through `openehr-lang`
 //! with the grammar's operator precedence,
 //! the decision record keeps keyed digests and ids, the
-//! quantity comparisons convert by UCUM, and the terminology port's
-//! rules for `is_a` hold, answered by the testkit's fixture adapter, and
+//! quantity comparisons convert by UCUM, and
 //! a Task Planning system call agrees with the signature its system
 //! publishes, a data requirement compiles to its one AQL query and its
 //! retrieve steps run on the returned rows, the EL check of the CDS
@@ -29,6 +28,8 @@ mod condition;
 #[cfg(test)]
 mod decision;
 #[cfg(test)]
+mod decision_call;
+#[cfg(test)]
 mod dispatch;
 #[cfg(test)]
 mod execution;
@@ -43,6 +44,8 @@ mod lifecycle;
 #[cfg(test)]
 mod moves;
 #[cfg(test)]
+mod phase;
+#[cfg(test)]
 mod precedence;
 #[cfg(test)]
 mod quantity;
@@ -50,5 +53,3 @@ mod quantity;
 mod retrieve;
 #[cfg(test)]
 mod system_call;
-#[cfg(test)]
-mod terminology;

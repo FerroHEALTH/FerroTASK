@@ -5,23 +5,23 @@
 //! the safe defaults, a settings document, the rights, and the bootstrap
 //! file that no longer takes an operational key.
 
+use ferrotask_server::declaration::Declaration;
 use std::collections::BTreeMap;
 
 use ferrotask_engine::decision::digest::KeyError;
 use ferrotask_engine::system_call::{SignatureFault, check};
-use ferrotask_engine::terminology::mapping::SHIPPED_VERSION;
 use ferrotask_server::config::Config;
 use ferrotask_server::config::error::Error;
 use ferrotask_server::settings::document::{DocumentError, read};
 use ferrotask_server::settings::schema::Groups;
-use ferrotask_server::settings::validate::{Context, Invalid, catalogue, mapping, parse};
+use ferrotask_server::settings::validate::{Context, Invalid, catalogue, parse};
 use ferrotask_server::settings::{Group, GroupValue};
 
 use crate::support::file;
 
 const CONTEXT: Context<'static> = Context {
     administrator_claim: "ferrotask-admin",
-    cdr_binds_system_caller: false,
+    cdr_declaration: Declaration::Undeclared,
 };
 
 fn refused(group: Group, json: &str) -> Vec<String> {
@@ -45,8 +45,8 @@ fn every_default_validates_and_is_safe() {
     assert!(defaults.cds_clients.is_empty(), "no trusted CDS client");
     assert_eq!(None, defaults.cdr.base_url, "no CDR URL");
     assert!(
-        defaults.terminology.server.is_none() && defaults.terminology.systems.is_empty(),
-        "the shipped mapping and no server"
+        defaults.terminology.server.is_none(),
+        "no terminology server"
     );
     assert!(defaults.systems.is_empty(), "no external system");
     assert_eq!(
@@ -72,11 +72,6 @@ fn every_default_validates_and_is_safe() {
         ferrotask_server::settings::schema::Roles::default(),
         defaults.roles,
         "no role claim"
-    );
-    assert_eq!(
-        SHIPPED_VERSION,
-        mapping(&defaults.terminology).unwrap().version(),
-        "the shipped id mapping"
     );
 }
 
@@ -284,58 +279,22 @@ fn a_lowered_floor_needs_its_assessment() {
     .unwrap();
 }
 
+// NOTE: CDS 3.0.0 draft master07: a module names its own code systems with versions, so the
+// setting holds the server alone and refuses the GDL2 mapping members.
 #[test]
-fn a_terminology_id_is_spelled_once() {
-    assert_eq!(
-        vec!["systems[1].id"],
-        refused(
-            Group::Terminology,
-            r#"{"version":"site-1","systems":[{"id":"NPU","uri":"urn:oid:1.2.208.176.2.1"},{"id":"NPU","uri":"urn:oid:9"}]}"#
-        ),
-        "a repeated id"
-    );
-    assert_eq!(
-        vec!["version"],
-        refused(
-            Group::Terminology,
-            r#"{"systems":[{"id":"NPU","uri":"urn:oid:1.2.208.176.2.1"}]}"#
-        ),
-        "an unversioned mapping"
-    );
-}
-
-#[test]
-fn a_code_uri_prefix_that_would_read_a_value_set_as_a_code_is_refused() {
-    let with = |prefix: &str| {
-        format!(
-            r#"{{"version":"site-1","systems":[{{"id":"NPU","uri":"urn:oid:1.2.208.176.2.1"}},{{"id":"SNOMED-CT","uri":"http://snomed.info/sct","code_prefixes":["http://snomed.info/id/",{prefix}]}}]}}"#
-        )
-    };
-    for prefix in [
-        r#""""#,
-        r#""snomed.info/id/""#,
-        r#""http://snomed.info/sct""#,
-        r#""http://snomed.info/""#,
-        r#""http://snomed.info/sct?fhir_vs=ecl/""#,
+fn the_terminology_setting_holds_the_server_alone() {
+    for member in [
+        r#"{"version":"site-1"}"#,
+        r#"{"systems":[{"id":"NPU","uri":"urn:oid:1.2.208.176.2.1"}]}"#,
+        r#"{"translate":true}"#,
     ] {
+        let field = member.split('"').nth(1).unwrap();
         assert_eq!(
-            vec!["systems[1].code_prefixes[1]"],
-            refused(Group::Terminology, &with(prefix)),
-            "{prefix}"
+            vec![field],
+            refused(Group::Terminology, member),
+            "{field} is refused"
         );
     }
-}
-
-#[test]
-fn a_code_uri_prefix_overlapping_another_system_is_refused() {
-    assert_eq!(
-        vec!["systems[0].code_prefixes[0]"],
-        refused(
-            Group::Terminology,
-            r#"{"version":"site-1","systems":[{"id":"ICD-10-SE","uri":"http://example.se/icd-10-se","code_prefixes":["http://who.int/icd10/"]},{"id":"ICD10","uri":"http://hl7.org/fhir/sid/icd-10","code_prefixes":["http://who.int/icd10/id/"]}]}"#
-        ),
-        "an overlapping prefix"
-    );
 }
 
 #[test]
@@ -360,18 +319,20 @@ fn unattended_clinical_needs_the_cdr_declaration() {
     assert_eq!(
         vec!["unattended_clinical"],
         refused(Group::Automation, r#"{"unattended_clinical":true}"#),
-        "no declaration"
+        "a CDR that answered without the declaration"
     );
-    let declared = Context {
-        cdr_binds_system_caller: true,
-        ..CONTEXT
-    };
-    parse(
-        Group::Automation,
-        r#"{"unattended_clinical":true}"#,
-        &declared,
-    )
-    .unwrap();
+    for known in [Declaration::Declared, Declaration::Unread] {
+        let context = Context {
+            cdr_declaration: known,
+            ..CONTEXT
+        };
+        parse(
+            Group::Automation,
+            r#"{"unattended_clinical":true}"#,
+            &context,
+        )
+        .unwrap();
+    }
 }
 
 #[test]
@@ -501,4 +462,13 @@ fn a_classical_or_missing_journal_key_is_refused() {
         matches!(&unread, Error::Secret(_)),
         "a file that does not read is a secret error: {unread:?}"
     );
+}
+
+#[test]
+fn a_scope_ceiling_takes_scope_tokens_and_never_offline_access() {
+    let errors = refused(
+        Group::Cdr,
+        r#"{"scope_ceiling": ["user/composition-*.r", "two words", "offline_access"]}"#,
+    );
+    assert_eq!(errors, ["scope_ceiling[1]", "scope_ceiling[2]"]);
 }

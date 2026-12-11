@@ -12,9 +12,9 @@ use std::error::Error;
 
 use ferrotask_tp::source::{ExpressionCheck, ExpressionScope};
 
-use crate::expression::check;
 use crate::expression::scope::Scope;
 use crate::expression::types::parse_type;
+use crate::expression::{check, type_conforms};
 
 /// The [`ExpressionCheck`] of `ferrotask-tp`'s loader.
 #[derive(Debug, Clone, Copy, Default)]
@@ -34,5 +34,9 @@ impl ExpressionCheck for ProcExpressions {
         let declared = parse_type(declared)?;
         let checked = check(expression, &names, &declared)?;
         Ok(checked.features().clone())
+    }
+
+    fn conforms(&self, sub: &str, sup: &str) -> bool {
+        type_conforms(sub, sup)
     }
 }

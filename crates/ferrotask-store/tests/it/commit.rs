@@ -1,0 +1,264 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The engine's commit points (`docs/architecture.md` section 9.4): one row
+//! per key, sealed under the EHR's key, claimed by one transaction at a
+//! time, and kept with the CDR's status, class and request id after a
+//! failed attempt.
+
+use std::time::Duration;
+
+use ferrotask_store::commit::{
+    self, COMPOSITION_COLUMN, CommitPointError, Failure, NewPoint, Next, State,
+};
+use ferrotask_store::halt::Halts;
+use ferrotask_store::history;
+use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
+use ferrotask_store::store::Store;
+use ferrotask_store::subject;
+use uuid::Uuid;
+
+use crate::support::{admitted, login_as, migrated, run};
+
+const ARTEFACT: [u8; 32] = [0xaa; 32];
+
+/// No halt in force.
+const CALM: Halts = Halts {
+    global: false,
+    safe_mode: false,
+    artefacts: std::collections::BTreeSet::new(),
+};
+const EXECUTION: Uuid = Uuid::from_u128(0x0c01);
+const OTHER: Uuid = Uuid::from_u128(0x0c02);
+const EHR: &str = "7d44b88c-4199-4bad-97dc-d78268e01398";
+const COMPOSITION: &[u8] = br#"{"_type":"COMPOSITION","name":{"value":"14 days"}}"#;
+
+fn kek() -> Kek {
+    Kek::new("kek-a", &[0x4b; 32]).unwrap()
+}
+
+fn lookup() -> LookupKeys {
+    LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
+}
+
+async fn executions(owner: &Store) {
+    run(
+        owner,
+        "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
+         VALUES (decode(repeat('aa', 32), 'hex'), 'tp', 'plan', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))",
+    )
+    .await
+    .unwrap();
+    for execution in [EXECUTION, OTHER] {
+        run(
+            owner,
+            format!(
+                "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record) \
+                 VALUES ('{execution}', decode(repeat('aa', 32), 'hex'), 'group', 'planned', '{{}}'::jsonb)"
+            ),
+        )
+        .await
+        .unwrap();
+    }
+}
+
+fn point(execution: Uuid, key: &str) -> NewPoint<'_> {
+    NewPoint {
+        execution,
+        artefact_hash: &ARTEFACT,
+        key,
+        template_id: "ferrotask.follow_up.v1",
+        ehr_id: EHR,
+        composition: COMPOSITION,
+        description: Some("decision record dr-1"),
+    }
+}
+
+/// Asserts that the point `id` stores nothing about the subject in the
+/// clear.
+async fn sealed(pool: &sqlx::PgPool, id: Uuid) {
+    let (ehr_sealed, composition_sealed): (Vec<u8>, Vec<u8>) = sqlx::query_as(
+        "SELECT ehr_id_sealed, composition_sealed FROM commit_point WHERE commit_id = $1",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    for sealed in [&ehr_sealed, &composition_sealed] {
+        assert!(
+            !sealed.windows(7).any(|window| window == b"14 days")
+                && !sealed.windows(36).any(|window| window == EHR.as_bytes()),
+            "nothing about the subject is stored in the clear"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_commit_point_is_one_sealed_row_per_key_claimed_by_one_transaction() {
+    if !admitted("a_commit_point_is_one_sealed_row_per_key_claimed_by_one_transaction") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    executions(&owner).await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    let pool = application.pool();
+    let subject = subject::key_for(pool, EHR, &lookup(), &kek())
+        .await
+        .unwrap();
+
+    let mut tx = pool.begin().await.unwrap();
+    let id = commit::record(&mut tx, &subject, &point(EXECUTION, "k::1"))
+        .await
+        .unwrap();
+    let again = commit::record(&mut tx, &subject, &point(EXECUTION, "k::1"))
+        .await
+        .unwrap();
+    assert_eq!(id, again, "one key holds one point");
+    assert!(matches!(
+        commit::record(&mut tx, &subject, &point(OTHER, "k::1")).await,
+        Err(CommitPointError::OtherExecution)
+    ));
+    tx.commit().await.unwrap();
+
+    sealed(pool, id).await;
+
+    let mut first = pool.begin().await.unwrap();
+    let claimed = commit::claim(&mut first, &[], &CALM)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(id, claimed.commit_id);
+    assert_eq!(State::Intent, claimed.state);
+    let mut second = pool.begin().await.unwrap();
+    assert!(
+        commit::claim(&mut second, &[], &CALM)
+            .await
+            .unwrap()
+            .is_none(),
+        "a claimed point is skipped by every other transaction"
+    );
+    second.rollback().await.unwrap();
+    let opened = claimed.open(&mut first, &kek()).await.unwrap();
+    assert_eq!(EHR.as_bytes(), opened.ehr_id.as_slice());
+    assert_eq!(COMPOSITION, opened.composition.as_slice());
+    commit::failed(
+        &mut first,
+        id,
+        &Failure {
+            status: Some(503),
+            class: None,
+            request_id: Some("req-1"),
+        },
+        Next::Retry(Duration::ZERO),
+    )
+    .await
+    .unwrap();
+    first.commit().await.unwrap();
+
+    let kept = commit::point(pool, id).await.unwrap();
+    assert_eq!(
+        State::Intent,
+        kept.state,
+        "a failed attempt keeps the point"
+    );
+    assert_eq!(1, kept.attempts);
+    assert_eq!(Some(503), kept.cdr_status);
+    assert_eq!(Some("req-1"), kept.request_id.as_deref());
+
+    let mut tx = pool.begin().await.unwrap();
+    let claimed = commit::claim(&mut tx, &[], &CALM).await.unwrap().unwrap();
+    let opened = claimed.open(&mut tx, &kek()).await.unwrap();
+    commit::committed(&mut tx, &opened.subject, id, "v::ferroehr.test::1")
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let done = commit::point(pool, id).await.unwrap();
+    assert_eq!(State::Committed, done.state);
+    assert_eq!(2, done.attempts);
+    assert_eq!(None, done.cdr_status, "a committed point keeps no failure");
+    assert_eq!(
+        b"v::ferroehr.test::1".as_slice(),
+        commit::version(pool, &subject, id)
+            .await
+            .unwrap()
+            .as_slice()
+    );
+    let mut tx = pool.begin().await.unwrap();
+    assert!(commit::claim(&mut tx, &[], &CALM).await.unwrap().is_none());
+    let other = commit::record(&mut tx, &subject, &point(EXECUTION, "k::2"))
+        .await
+        .unwrap();
+    assert!(
+        commit::claim(&mut tx, &[other], &CALM)
+            .await
+            .unwrap()
+            .is_none(),
+        "a point attempted in this pass is not claimed again"
+    );
+    assert_eq!("commit_point.composition_sealed", COMPOSITION_COLUMN);
+}
+
+#[tokio::test]
+async fn a_point_whose_budget_ran_out_waits_in_commit_pending_and_keeps_every_attempt() {
+    if !admitted("a_point_whose_budget_ran_out_waits_in_commit_pending_and_keeps_every_attempt") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    executions(&owner).await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    let pool = application.pool();
+    let subject = subject::key_for(pool, EHR, &lookup(), &kek())
+        .await
+        .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    let id = commit::record(&mut tx, &subject, &point(EXECUTION, "k::p"))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let mut tx = pool.begin().await.unwrap();
+    let claimed = commit::claim(&mut tx, &[], &CALM).await.unwrap().unwrap();
+    let opened = claimed.open(&mut tx, &kek()).await.unwrap();
+    commit::record_attempt(&mut tx, &opened.subject, id, br#"{"attempt":2}"#)
+        .await
+        .unwrap();
+    commit::failed(
+        &mut tx,
+        id,
+        &Failure::default(),
+        Next::Pending(Duration::from_secs(600)),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        State::CommitPending,
+        commit::point(pool, id).await.unwrap().state
+    );
+    let mut tx = pool.begin().await.unwrap();
+    assert!(
+        commit::claim(&mut tx, &[], &CALM).await.unwrap().is_none(),
+        "a pending point waits its delay"
+    );
+    let halted = Halts {
+        artefacts: [ARTEFACT].into(),
+        ..Halts::default()
+    };
+    assert!(
+        commit::claim(&mut tx, &[], &halted)
+            .await
+            .unwrap()
+            .is_some(),
+        "a halt reaches a point at once"
+    );
+    tx.rollback().await.unwrap();
+    assert!(commit::retry_now(pool, id).await.unwrap());
+    let rows = history::rows(pool, id).await.unwrap();
+    assert_eq!(1, rows.len());
+    assert_eq!(commit::COMMIT_ATTEMPT, rows[0].event_kind);
+    assert_eq!(
+        Some(subject.key_id()),
+        rows[0].key_id,
+        "the attempt is sealed"
+    );
+}

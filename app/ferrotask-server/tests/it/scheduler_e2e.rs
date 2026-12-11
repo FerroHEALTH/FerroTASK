@@ -38,7 +38,7 @@ async fn sql(store: &Store, statement: String) {
         .unwrap();
 }
 
-/// A plan instance with a work plan scope, and `count` timers armed in it,
+/// A work plan execution with a work plan scope, and `count` timers armed in it,
 /// due a minute apart before noon.
 async fn armed(stores: &Stores, count: i64) -> Uuid {
     let id: Uuid = sqlx::query_scalar("SELECT gen_random_uuid()")
@@ -50,8 +50,8 @@ async fn armed(stores: &Stores, count: i64) -> Uuid {
         format!(
             "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
              VALUES (sha256('{id}'::bytea), 'tp', 'plan', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')); \
-             INSERT INTO plan_instance (instance_id, artefact_hash, key_id, ehr_id_sealed, seal_algorithm, plan_state, materialised) \
-             VALUES ('{id}', sha256('{id}'::bytea), gen_random_uuid(), decode(repeat('cc', 40), 'hex'), 'aes-256-gcm', 'active', '{{}}')"
+             INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record) \
+             VALUES ('{id}', sha256('{id}'::bytea), 'group', 'active', '{{}}')"
         ),
     )
     .await;
@@ -59,7 +59,7 @@ async fn armed(stores: &Stores, count: i64) -> Uuid {
     let work_plan = scope::open(
         &mut tx,
         &NewScope {
-            instance_id: id,
+            execution_id: id,
             kind: ScopeKind::WorkPlan,
             path: "/",
             execution: 1,
@@ -72,7 +72,7 @@ async fn armed(stores: &Stores, count: i64) -> Uuid {
         timer::arm(
             &mut tx,
             &NewTimer {
-                instance_id: id,
+                execution_id: id,
                 scope: work_plan,
                 kind: "global_timeout",
                 due_at: noon() - SignedDuration::from_mins(n + 1),
@@ -207,8 +207,8 @@ async fn no_timer_fires_on_a_tick_in_safe_mode_or_under_a_halt() {
         &stores.owner,
         "INSERT INTO halt (scope, artefact_hash, halted, set_by, reason, journal_entry) \
          VALUES ('global', NULL, false, 'approver', 'released', decode(repeat('b2', 32), 'hex')); \
-         INSERT INTO safe_mode (state, journal_seq, journal_entry, window_store_seq, window_sink_seq) \
-         VALUES ('entered', 1, decode(repeat('a1', 32), 'hex'), 0, 0)"
+         INSERT INTO safe_mode (state, journal_seq, journal_entry, window_store_seq, window_sink_seq, \
+         entered_by) VALUES ('entered', 1, decode(repeat('a1', 32), 'hex'), 0, 0, 'replica')"
             .to_owned(),
     )
     .await;

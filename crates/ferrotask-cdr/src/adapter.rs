@@ -19,11 +19,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ferrotask_engine::cdr::{
-    CdrPort, Column, Commit, CommitVersion, CompositionVersion, ContributionUid, EhrId, Parameter,
-    Query, QueryRequest, Rows, StoredQuery, Subject, Template, TemplateId, VersionUid,
+    CdrPort, Column, Commit, CompositionVersion, ContributionUid, EhrId, Parameter, Query,
+    QueryRequest, Rows, StoredQuery, Subject, Template, TemplateId, VersionUid,
 };
 use http::StatusCode;
-use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_base::v1_3::base_types::identification::terminology_id::TerminologyId;
 use openehr_its::rest::client::{
     CallOptions, Client, ClientError, CredentialsProvider, ErrorBody, ReqwestTransport,
@@ -39,11 +38,12 @@ use openehr_its::rest::generated::definition::{
     DefinitionTemplateAdl2GetParams, DefinitionTemplateAdl14GetParams,
 };
 use openehr_its::rest::generated::ehr::client::{
-    CompositionGetOutcome, ContributionCreateOutcome, EhrClient, EhrGetBySubjectOutcome,
+    CompositionGetOutcome, ContributionCreateOutcome, EhrClient, EhrGetByIdOutcome,
+    EhrGetBySubjectOutcome,
 };
 use openehr_its::rest::generated::ehr::{
-    CompositionGetParams, ContributionCreateParams, EhrGetBySubjectParams, NewContribution,
-    UpdateVersion, Versionable,
+    CompositionGetParams, ContributionCreateParams, EhrGetByIdParams, EhrGetBySubjectParams,
+    NewContribution, UpdateVersion, Versionable,
 };
 use openehr_its::rest::generated::query::client::{
     QueryClient, QueryExecuteStoredQueryVersionBodyOutcome,
@@ -110,6 +110,27 @@ pub fn client_tls(roots: rustls::RootCertStore) -> Result<rustls::ClientConfig, 
             .with_root_certificates(roots)
             .with_no_client_auth(),
     )
+}
+
+/// Returns the client TLS of a CDR call over `roots` presenting `chain`.
+///
+/// It presents the client certificate `chain` with `key` (RFC 8446
+/// §4.4.2), the mutual TLS a certificate-bound token is presented over (RFC
+/// 8705 §3), with the provider and the version of [`client_tls`].
+///
+/// # Errors
+///
+/// Returns the rustls error when the provider cannot speak TLS 1.3 or
+/// refuses the key.
+pub fn client_tls_presenting(
+    roots: rustls::RootCertStore,
+    chain: Vec<rustls::pki_types::CertificateDer<'static>>,
+    key: rustls::pki_types::PrivateKeyDer<'static>,
+) -> Result<rustls::ClientConfig, rustls::Error> {
+    rustls::ClientConfig::builder_with_provider(ferrohealth_server::tls::provider())
+        .with_protocol_versions(&[&rustls::version::TLS13])?
+        .with_root_certificates(roots)
+        .with_client_auth_cert(chain, key)
 }
 
 /// How the adapter reaches the CDR.
@@ -304,9 +325,17 @@ pub(crate) fn failure(
         request_id: request_id.clone(),
     };
     match source {
-        ClientError::Unauthorized { .. } => {
-            refused(StatusCode::UNAUTHORIZED, Refusal::Unauthorized)
-        }
+        ClientError::Unauthorized { challenge, .. } => refused(
+            StatusCode::UNAUTHORIZED,
+            if challenge
+                .as_deref()
+                .is_some_and(insufficient_authentication)
+            {
+                Refusal::AssuranceRefused
+            } else {
+                Refusal::Unauthorized
+            },
+        ),
         ClientError::Forbidden { .. } => refused(StatusCode::FORBIDDEN, Refusal::Forbidden),
         ClientError::UndocumentedStatus { status, .. } => refused(status, Refusal::Undocumented),
         ClientError::ServiceFailure { status, .. } => CdrError::Failed {
@@ -346,6 +375,19 @@ pub(crate) fn failure(
             reason: "the client refused to build the request",
         },
     }
+}
+
+/// Returns whether the `WWW-Authenticate` value `challenge` carries the
+/// error code `insufficient_user_authentication` (RFC 9470 §3, RFC 6750
+/// §3), compared on the auth-param's name and value.
+fn insufficient_authentication(challenge: &str) -> bool {
+    challenge
+        .split([',', ' '])
+        .filter_map(|param| param.trim().split_once('='))
+        .any(|(name, value)| {
+            name.trim().eq_ignore_ascii_case("error")
+                && value.trim().trim_matches('"') == "insufficient_user_authentication"
+        })
 }
 
 /// Returns the refusal of a documented error answer.
@@ -473,73 +515,36 @@ fn audit(commit: &Commit, change: AuditChangeType) -> UpdateAudit {
     })
 }
 
-/// Returns the version uid `uid` as the wire carries it.
-fn version_uid(operation: Operation, uid: &VersionUid) -> Result<ObjectVersionId, CdrError> {
-    ObjectVersionId::new(uid.as_str()).map_err(|_malformed| CdrError::Request {
-        operation,
-        reason: "a preceding version uid is not an OBJECT_VERSION_ID",
-    })
-}
-
 /// Returns the ITS-REST contribution of `commit`.
 ///
-/// RM Release 1.2.0 common, change control: a new version is `creation`, a
-/// later one `modification`, and a logical deletion carries no data, the
-/// change type `deleted` and the lifecycle state `deleted`.
-fn contribution(commit: &Commit) -> Result<NewContribution, CdrError> {
-    let operation = Operation::Commit;
+/// RM Release 1.2.0 common, change control: each version is the first of a
+/// new composition, of change type `creation` and lifecycle state
+/// `complete`.
+fn contribution(commit: &Commit) -> NewContribution {
     let complete = openehr_coded(
         VersionLifecycleState::Complete.code(),
         VersionLifecycleState::Complete.rubric(),
     );
     let versions = commit
-        .versions
+        .compositions
         .iter()
-        .map(|version| {
-            let (preceding, data, lifecycle, change) = match version {
-                CommitVersion::Create(composition) => (
-                    None,
-                    Some(Versionable::Composition((**composition).clone())),
-                    complete.clone(),
-                    AuditChangeType::Creation,
-                ),
-                CommitVersion::Modify {
-                    preceding,
-                    composition,
-                } => (
-                    Some(version_uid(operation, preceding)?),
-                    Some(Versionable::Composition((**composition).clone())),
-                    complete.clone(),
-                    AuditChangeType::Modification,
-                ),
-                CommitVersion::Delete { preceding } => (
-                    Some(version_uid(operation, preceding)?),
-                    None,
-                    openehr_coded(
-                        VersionLifecycleState::Deleted.code(),
-                        VersionLifecycleState::Deleted.rubric(),
-                    ),
-                    AuditChangeType::Deleted,
-                ),
-            };
-            Ok(UpdateVersion {
-                preceding_version_uid: preceding,
-                signature: None,
-                lifecycle_state: lifecycle,
-                attestations: None,
-                data,
-                commit_audit: audit(commit, change),
-                additional_properties: BTreeMap::default(),
-            })
+        .map(|composition| UpdateVersion {
+            preceding_version_uid: None,
+            signature: None,
+            lifecycle_state: complete.clone(),
+            attestations: None,
+            data: Some(Versionable::Composition(composition.clone())),
+            commit_audit: audit(commit, AuditChangeType::Creation),
+            additional_properties: BTreeMap::default(),
         })
-        .collect::<Result<Vec<_>, CdrError>>()?;
-    Ok(NewContribution {
+        .collect();
+    NewContribution {
         uid: None,
         versions,
         // NOTE: RM Release 1.2.0 CONTRIBUTION.audit records the commit of the contribution as a whole, which is its creation.
         audit: audit(commit, AuditChangeType::Creation),
         additional_properties: BTreeMap::default(),
-    })
+    }
 }
 
 /// Returns the contribution uid an `ETag` names (RFC 9110 §8.8.3, an
@@ -673,6 +678,25 @@ impl CdrPort for ItsRestCdr {
             EhrGetBySubjectOutcome::Ok { body, .. } => Some(EhrId::new(body.ehr_id.value())),
             // NOTE: docs/architecture.md section 9.1: no EHR and an EHDS Art 8 restriction answer the same 404, and both mean the inputs are absent.
             EhrGetBySubjectOutcome::NotFound { .. } => None,
+        })
+    }
+
+    async fn reads_ehr(&self, ehr: &EhrId) -> Result<bool, CdrError> {
+        let params = EhrGetByIdParams {
+            ehr_id: ehr.as_str().to_owned(),
+            accept: None,
+        };
+        let call = self.prepare(Operation::ReadEhr)?;
+        let outcome = renewing!(call, options => {
+            EhrClient::new(&call.client)
+                .with_options(options)
+                .ehr_get_by_id(&params)
+                .await
+        })?;
+        Ok(match outcome {
+            EhrGetByIdOutcome::Ok { .. } => true,
+            // NOTE: docs/architecture.md section 11.3: an unknown EHR and one the reader's restrictions hide answer the same 404.
+            EhrGetByIdOutcome::NotFound { .. } => false,
         })
     }
 
@@ -816,7 +840,7 @@ impl CdrPort for ItsRestCdr {
 
     async fn commit(&self, ehr: &EhrId, commit: &Commit) -> Result<ContributionUid, CdrError> {
         let operation = Operation::Commit;
-        let body = contribution(commit)?;
+        let body = contribution(commit);
         let params = ContributionCreateParams {
             ehr_id: ehr.as_str().to_owned(),
             prefer: Some(PREFER_MINIMAL.to_owned()),

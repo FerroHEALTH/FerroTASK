@@ -191,15 +191,18 @@ async fn two_subjects(application: &Store) {
                  ehr_index_algorithm, wrap_algorithm, seal_algorithm) \
                  VALUES ('{key}', decode(repeat('{index}', 32), 'hex'), '\\x01', 'kek-1', 'lookup-1', decode(repeat('dd', 40), 'hex'), \
                  'hmac-sha-256', 'aes-256-gcm', 'aes-256-gcm'); \
-                 INSERT INTO plan_instance (instance_id, artefact_hash, key_id, ehr_id_sealed, seal_algorithm, plan_state, materialised) \
-                 VALUES ('{instance}', decode(repeat('aa', 32), 'hex'), '{key}', decode(repeat('cc', 40), 'hex'), 'aes-256-gcm', 'active', '{{}}'); \
-                 INSERT INTO task_state (instance_id, task_path, lifecycle_state) VALUES ('{instance}', '/t1', 'available'); \
-                 INSERT INTO scope (scope_id, instance_id, kind, path, execution) \
+                 INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, key_id, record_sealed, seal_algorithm) \
+                 VALUES ('{instance}', decode(repeat('aa', 32), 'hex'), 'individual', 'active', '{key}', decode(repeat('cc', 40), 'hex'), 'aes-256-gcm'); \
+                 INSERT INTO task_plan_execution (plan_execution_id, execution_id, plan_id, execution_number, status, record) \
+                 VALUES ('{instance}', '{instance}', 'p1', 1, 'active', '{{}}'); \
+                 INSERT INTO item_execution (item_execution_id, execution_id, plan_execution_id, is_group, item_id, execution_number, state, record) \
+                 VALUES ('{instance}', '{instance}', '{instance}', false, 't1', 1, 'available', '{{}}'); \
+                 INSERT INTO scope (scope_id, execution_id, kind, path, execution) \
                  VALUES (gen_random_uuid(), '{instance}', 'work_plan', '/', 1); \
-                 INSERT INTO timer (timer_id, instance_id, scope_id, kind, due_at, idempotency_key) \
+                 INSERT INTO timer (timer_id, execution_id, scope_id, kind, due_at, idempotency_key) \
                  SELECT gen_random_uuid(), '{instance}', scope_id, 'wait', now(), '{instance}-t1' \
-                 FROM scope WHERE instance_id = '{instance}'; \
-                 INSERT INTO worklist_priority (instance_id, task_definition_id, priority, artefact_hash, decision_record) \
+                 FROM scope WHERE execution_id = '{instance}'; \
+                 INSERT INTO worklist_priority (execution_id, task_definition_id, priority, artefact_hash, decision_record) \
                  VALUES ('{instance}', 't1', 5, decode(repeat('aa', 32), 'hex'), 'd1')"
             ),
         )
@@ -237,10 +240,10 @@ async fn the_privacy_role_erases_one_subject_and_keeps_the_history() {
     .unwrap();
 
     // Without the subject named, the privacy role's deletes reach nothing.
-    run(&privacy, "DELETE FROM task_state").await.unwrap();
+    run(&privacy, "DELETE FROM item_execution").await.unwrap();
     assert_eq!(
         2,
-        count(&owner, "task_state").await,
+        count(&owner, "item_execution").await,
         "no subject, no delete"
     );
 
@@ -250,10 +253,10 @@ async fn the_privacy_role_erases_one_subject_and_keeps_the_history() {
         format!(
             "BEGIN; \
              SET LOCAL ferrotask.erasing_key = '{key}'; \
-             UPDATE plan_instance SET plan_state = 'abandoned' WHERE key_id = '{key}'; \
-             DELETE FROM task_state; DELETE FROM timer; DELETE FROM commit_point; \
-             DELETE FROM subscription; DELETE FROM worklist_item; DELETE FROM worklist_priority; \
-             DELETE FROM scope; DELETE FROM subject_key WHERE key_id = '{key}'; \
+             UPDATE work_plan_execution SET status = 'abandoned' WHERE key_id = '{key}'; \
+             DELETE FROM item_execution; DELETE FROM task_plan_execution; DELETE FROM timer; \
+             DELETE FROM commit_point; DELETE FROM subscription; DELETE FROM worklist_item; \
+             DELETE FROM worklist_priority; DELETE FROM scope; DELETE FROM subject_key WHERE key_id = '{key}'; \
              DELETE FROM erasure_request WHERE key_id = '{key}'; \
              COMMIT"
         ),
@@ -261,7 +264,8 @@ async fn the_privacy_role_erases_one_subject_and_keeps_the_history() {
     .await
     .unwrap();
     for table in [
-        "task_state",
+        "task_plan_execution",
+        "item_execution",
         "scope",
         "timer",
         "worklist_priority",
@@ -274,7 +278,7 @@ async fn the_privacy_role_erases_one_subject_and_keeps_the_history() {
         );
     }
     let state: String = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT plan_state FROM plan_instance WHERE instance_id = '{instance}'"
+        "SELECT status FROM work_plan_execution WHERE execution_id = '{instance}'"
     )))
     .fetch_one(owner.pool())
     .await
@@ -282,9 +286,9 @@ async fn the_privacy_role_erases_one_subject_and_keeps_the_history() {
     assert_eq!("abandoned", state);
 
     refused(&privacy, "DELETE FROM history").await;
-    refused(&privacy, "DELETE FROM plan_instance").await;
-    refused(&privacy, "UPDATE plan_instance SET materialised = '{}'").await;
-    refused(&privacy, "SELECT * FROM task_state").await;
+    refused(&privacy, "DELETE FROM work_plan_execution").await;
+    refused(&privacy, "UPDATE work_plan_execution SET record = '{}'").await;
+    refused(&privacy, "SELECT * FROM item_execution").await;
     assert_eq!(1, rows(&owner).await, "the history keeps its rows");
 }
 
@@ -400,15 +404,15 @@ async fn the_outbox_takes_entries_and_each_publisher_marks_them() {
 
     run(
         &signer,
-        "INSERT INTO safe_mode (state, journal_seq, journal_entry, window_store_seq, window_sink_seq) \
-         VALUES ('entered', 2, decode(repeat('ee', 32), 'hex'), 1, 3)",
+        "INSERT INTO safe_mode (state, journal_seq, journal_entry, window_store_seq, window_sink_seq, \
+         entered_by) VALUES ('entered', 2, decode(repeat('ee', 32), 'hex'), 1, 3, 'replica')",
     )
     .await
     .unwrap();
     refused(
         &privacy,
-        "INSERT INTO safe_mode (state, journal_seq, journal_entry, window_store_seq, window_sink_seq) \
-         VALUES ('entered', 3, decode(repeat('ee', 32), 'hex'), 1, 3)",
+        "INSERT INTO safe_mode (state, journal_seq, journal_entry, window_store_seq, window_sink_seq, \
+         entered_by) VALUES ('entered', 3, decode(repeat('ee', 32), 'hex'), 1, 3, 'replica')",
     )
     .await;
 }
@@ -434,7 +438,7 @@ async fn the_application_role_holds_no_candidate_and_no_priority_change() {
     refused(&application, "UPDATE worklist_priority SET priority = 1").await;
     let error = run(
         &application,
-        "INSERT INTO worklist_priority (instance_id, task_definition_id, artefact_hash, decision_record, kind) \
+        "INSERT INTO worklist_priority (execution_id, task_definition_id, artefact_hash, decision_record, kind) \
          VALUES ('00000000-0000-4000-8000-0000000000a1', 't1', decode(repeat('aa', 32), 'hex'), 'd2', 'reset')",
     )
     .await
@@ -442,7 +446,7 @@ async fn the_application_role_holds_no_candidate_and_no_priority_change() {
     assert_eq!("23514", sqlstate(&error), "a reset names its journal entry");
     run(
         &application,
-        "INSERT INTO worklist_priority (instance_id, task_definition_id, artefact_hash, decision_record, kind, journal_entry) \
+        "INSERT INTO worklist_priority (execution_id, task_definition_id, artefact_hash, decision_record, kind, journal_entry) \
          VALUES ('00000000-0000-4000-8000-0000000000a1', 't1', decode(repeat('aa', 32), 'hex'), 'd2', 'reset', \
          decode(repeat('ee', 32), 'hex'))",
     )

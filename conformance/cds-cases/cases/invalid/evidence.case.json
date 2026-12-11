@@ -1,0 +1,23 @@
+{
+  "suite": "invalid",
+  "rule": "L-EVIDENCE",
+  "title": "A citation of no evidence reference",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/rule_sets/0/rules/0/evidence/0",
+        "value": "unknown_trial"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-EVIDENCE",
+        "pointer": "/rule_sets/0/rules/0/evidence/0"
+      }
+    ]
+  }
+}

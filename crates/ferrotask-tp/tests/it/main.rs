@@ -15,6 +15,8 @@
 #[cfg(test)]
 mod conformance;
 #[cfg(test)]
+mod decide;
+#[cfg(test)]
 mod library;
 #[cfg(test)]
 mod read;

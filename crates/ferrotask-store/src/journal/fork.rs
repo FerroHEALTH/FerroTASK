@@ -178,8 +178,8 @@ pub async fn resolve_fork(
     let entry_hash = write(&mut tx, signer, &slot, current.current, &entry).await?;
     let window_store_seq = fork_seq.checked_sub(1).ok_or(JournalError::Exhausted)?;
     sqlx::query(
-        "INSERT INTO safe_mode (state, journal_seq, journal_entry, window_store_seq, window_sink_seq) \
-         VALUES ('entered', $1, $2, $3, $4)",
+        "INSERT INTO safe_mode (state, journal_seq, journal_entry, window_store_seq, window_sink_seq, \
+         entered_by) VALUES ('entered', $1, $2, $3, $4, 'fork_record')",
     )
     .bind(slot.seq)
     .bind(entry_hash.as_slice())

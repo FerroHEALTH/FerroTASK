@@ -320,8 +320,8 @@ async fn the_sixth_review_tables_hold_their_rules() {
     .unwrap();
     run(
         &application,
-        "INSERT INTO safe_mode (state, journal_seq, journal_entry, window_store_seq, window_sink_seq) \
-         VALUES ('entered', 1, decode(repeat('ee', 32), 'hex'), 1, 3)",
+        "INSERT INTO safe_mode (state, journal_seq, journal_entry, window_store_seq, window_sink_seq, \
+         entered_by) VALUES ('entered', 1, decode(repeat('ee', 32), 'hex'), 1, 3, 'replica')",
     )
     .await
     .unwrap();
@@ -329,6 +329,13 @@ async fn the_sixth_review_tables_hold_their_rules() {
         &application,
         "INSERT INTO safe_mode (state, journal_seq, journal_entry) VALUES ('lifted', 2, decode(repeat('ee', 32), 'hex'))",
         "safe_mode_lift_names_its_lifter",
+    )
+    .await;
+    refused_by(
+        &application,
+        "INSERT INTO safe_mode (state, journal_seq, journal_entry, window_store_seq, window_sink_seq) \
+         VALUES ('entered', 2, decode(repeat('ee', 32), 'hex'), 1, 3)",
+        "safe_mode_entry_window",
     )
     .await;
 }

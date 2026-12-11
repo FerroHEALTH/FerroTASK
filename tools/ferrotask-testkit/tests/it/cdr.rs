@@ -8,8 +8,8 @@
 use std::path::Path;
 
 use ferrotask_engine::cdr::{
-    CdrPort, Commit, CommitVersion, EhrId, Query, QueryRequest, StoredQuery, Subject, Template,
-    TemplateId, VersionUid,
+    CdrPort, Commit, EhrId, Query, QueryRequest, StoredQuery, Subject, Template, TemplateId,
+    VersionUid,
 };
 use ferrotask_testkit::cdr::{Call, FixtureCdr, FixtureError};
 
@@ -57,9 +57,7 @@ async fn through_the_port<P: CdrPort>(cdr: &P) -> Result<(), P::Error> {
         .commit(
             &ehr,
             &Commit {
-                versions: vec![CommitVersion::Delete {
-                    preceding: VersionUid::new(VERSION),
-                }],
+                compositions: Vec::new(),
                 committer: serde_json::from_str(r#"{"_type":"PARTY_SELF"}"#).unwrap(),
                 description: None,
             },
@@ -134,5 +132,27 @@ async fn a_stored_query_registers_once_per_name_and_version_and_text() {
     assert_eq!(
         std::collections::BTreeMap::from([(query, "SELECT e FROM EHR e".to_owned())]),
         cdr.registered()
+    );
+}
+
+#[tokio::test]
+async fn an_ehr_reads_unless_unknown_or_hidden() {
+    let cdr = fixture();
+    assert!(cdr.reads_ehr(&EhrId::new(EHR)).await.unwrap());
+    assert!(
+        !cdr.reads_ehr(&EhrId::new("00000000-0000-4000-8000-000000000000"))
+            .await
+            .unwrap(),
+        "an unknown EHR answers as the CDR's 404"
+    );
+    let hidden = fixture().hiding(EhrId::new(EHR));
+    assert!(
+        !hidden.reads_ehr(&EhrId::new(EHR)).await.unwrap(),
+        "a hidden EHR answers as the CDR's 404"
+    );
+    assert_eq!(
+        vec![Call::ReadsEhr(EhrId::new(EHR))],
+        hidden.calls(),
+        "the read is logged"
     );
 }

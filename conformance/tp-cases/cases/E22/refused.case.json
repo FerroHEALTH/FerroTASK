@@ -1,0 +1,35 @@
+{
+  "rule": "E22",
+  "title": "A refused request fails the task with the refusal code and keeps no result",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "decide",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": []
+      },
+      "call": "/plans/0/body/members/0/call",
+      "result": {
+        "status": "failed",
+        "refused": "R-NOT-CLINICAL"
+      },
+      "expect": {
+        "task": "failed",
+        "reason": "R-NOT-CLINICAL",
+        "variables": {},
+        "events": [
+          "task_transition",
+          {
+            "decision": null
+          }
+        ]
+      }
+    }
+  ]
+}

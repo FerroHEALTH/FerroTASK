@@ -12,7 +12,8 @@
 //! head checkpoint: the row at each leaf's sequence with the leaf's chain
 //! hash, or an anchor that covers it, so a store that lost the newest end
 //! of a chain after the checkpoint was published is a restore too. A
-//! checkpoint a restore epoch supersedes is no longer compared.
+//! checkpoint a restore epoch supersedes is no longer compared, and a
+//! published restore epoch is compared by its restored heads.
 //! No specification governs this: our own design.
 
 use sqlx::{PgConnection, PgPool};
@@ -20,7 +21,7 @@ use uuid::Uuid;
 
 use crate::anchor::Leaf;
 use crate::journal::{ClusterIdentity, JournalError, SafeMode, SinkHead, read_head, safe_mode};
-use crate::sink::record::HeadRecord;
+use crate::sink::record::{HeadKind, HeadRecord};
 
 /// What a restore looks like to the check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,13 +49,13 @@ pub enum Restore {
         /// The sink's highest sequence.
         sink: i64,
     },
-    /// The store holds no checkpoint with the root of the newest published
-    /// head.
+    /// The store holds no checkpoint or restore epoch with the root of the
+    /// newest published head.
     CheckpointMissing,
     /// The store lacks a chain head of the newest published checkpoint, or
     /// holds it with another chain hash.
     HeadsMissing {
-        /// The checkpoint.
+        /// The checkpoint, or the restore epoch whose heads are compared.
         checkpoint_id: i64,
         /// How many of its chain heads the store lacks.
         missing: usize,
@@ -68,11 +69,11 @@ pub enum Heads {
     Held,
     /// A restore epoch supersedes the checkpoint, so it is not compared.
     Superseded,
-    /// No stored checkpoint has the published root.
+    /// No stored checkpoint or restore epoch has the published root.
     CheckpointMissing,
     /// Chain heads are missing or changed.
     Missing {
-        /// The checkpoint.
+        /// The checkpoint, or the restore epoch whose heads are compared.
         checkpoint_id: i64,
         /// How many.
         missing: usize,
@@ -97,8 +98,9 @@ impl Heads {
     }
 }
 
-/// Compares the store with `published`, the newest head checkpoint the
-/// sink holds.
+/// Compares the store with `published`, the newest head the sink holds: a
+/// head checkpoint by its leaves, and a restore epoch or its lost-instance
+/// record by the epoch's restored heads.
 ///
 /// # Errors
 ///
@@ -107,21 +109,41 @@ pub async fn published_heads(
     connection: &mut PgConnection,
     published: &HeadRecord,
 ) -> Result<Heads, JournalError> {
-    let stored: Option<(i64, sqlx::types::Json<Vec<Leaf>>, bool)> = sqlx::query_as(
-        "SELECT c.checkpoint_id, c.leaves, EXISTS ( \
-           SELECT FROM restore_epoch e WHERE c.checkpoint_id = ANY(e.superseded_checkpoints)) \
-         FROM head_checkpoint c WHERE c.merkle_root = $1 \
-         ORDER BY c.checkpoint_id DESC LIMIT 1",
-    )
-    .bind(published.merkle_root.as_slice())
-    .fetch_optional(&mut *connection)
-    .await?;
-    let Some((checkpoint_id, leaves, superseded)) = stored else {
+    let root = published.merkle_root.as_slice();
+    let stored: Option<(i64, sqlx::types::Json<Vec<Leaf>>)> = match published.head_kind {
+        HeadKind::Checkpoint => {
+            let superseded: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT FROM restore_epoch e WHERE $1 = ANY(e.superseded_roots))",
+            )
+            .bind(root)
+            .fetch_one(&mut *connection)
+            .await?;
+            if superseded {
+                return Ok(Heads::Superseded);
+            }
+            sqlx::query_as(
+                "SELECT checkpoint_id, leaves FROM head_checkpoint WHERE merkle_root = $1 \
+                 ORDER BY checkpoint_id DESC LIMIT 1",
+            )
+            .bind(root)
+            .fetch_optional(&mut *connection)
+            .await?
+        }
+        HeadKind::RestoreEpoch => {
+            sqlx::query_as(
+                "SELECT e.epoch_id, e.restored_leaves FROM restore_epoch e \
+             WHERE e.record_kind = 'epoch' AND e.epoch_id <= ( \
+               SELECT max(r.epoch_id) FROM restore_epoch r WHERE r.merkle_root = $1) \
+             ORDER BY e.epoch_id DESC LIMIT 1",
+            )
+            .bind(root)
+            .fetch_optional(&mut *connection)
+            .await?
+        }
+    };
+    let Some((checkpoint_id, leaves)) = stored else {
         return Ok(Heads::CheckpointMissing);
     };
-    if superseded {
-        return Ok(Heads::Superseded);
-    }
     let mut missing = 0_usize;
     for leaf in leaves.0 {
         // NOTE: no specification governs this: our own design; a leaf that does not read is a missing head, never a skipped one.

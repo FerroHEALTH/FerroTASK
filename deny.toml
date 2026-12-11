@@ -79,9 +79,14 @@ exceptions = [
   { allow = ["BUSL-1.1"], crate = "ferrotask-engine" },
   # The Task Planning definition loader (docs/architecture.md section 15).
   { allow = ["BUSL-1.1"], crate = "ferrotask-tp" },
+  # The CDS 3.0.0 decision module loader, never published.
+  { allow = ["BUSL-1.1"], crate = "ferrotask-cds" },
   # FerroEHR's ADL2 engine, which loads, validates and compiles the
   # templates of PROC 2.0.0 definitions.
   { allow = ["BUSL-1.1"], crate = "openehr-adl" },
+  # FerroEHR's Simplified Formats and RM instance check, which build and
+  # check an engine commit's composition (docs/architecture.md section 9.4).
+  { allow = ["BUSL-1.1"], crate = "openehr-sdt" },
   # The execution store, never published (docs/architecture.md section 15).
   { allow = ["BUSL-1.1"], crate = "ferrotask-store" },
   # FerroSYS's secret types, which the store's connection URLs use.

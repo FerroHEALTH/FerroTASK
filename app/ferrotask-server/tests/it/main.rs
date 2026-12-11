@@ -22,7 +22,11 @@ mod cdr;
 #[cfg(test)]
 mod change_e2e;
 #[cfg(test)]
+mod commit_e2e;
+#[cfg(test)]
 mod config;
+#[cfg(test)]
+mod declaration;
 #[cfg(test)]
 mod deploy_e2e;
 #[cfg(test)]
@@ -30,13 +34,21 @@ mod e2e;
 #[cfg(test)]
 mod erasure_e2e;
 #[cfg(test)]
+mod evaluation;
+#[cfg(test)]
 mod halt_e2e;
+#[cfg(test)]
+mod outage_e2e;
+#[cfg(test)]
+mod poll_scope;
 #[cfg(test)]
 mod post_quantum;
 #[cfg(test)]
 mod reconcile;
 #[cfg(test)]
 mod reconcile_e2e;
+#[cfg(test)]
+mod reference_cdr_e2e;
 #[cfg(test)]
 mod run;
 #[cfg(test)]

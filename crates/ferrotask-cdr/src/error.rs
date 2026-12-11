@@ -44,6 +44,8 @@ impl fmt::Display for RequestId {
 pub enum Operation {
     /// `GET /ehr?subject_id&subject_namespace`.
     ResolveEhr,
+    /// `GET /ehr/{ehr_id}`.
+    ReadEhr,
     /// `PUT /definition/query/{qualified_query_name}/{version}`, and the
     /// read back of a stored version on a `409`.
     RegisterQuery,
@@ -59,6 +61,9 @@ pub enum Operation {
     /// The reference CDR's existence check,
     /// `GET {rest_root}/extensions/v1/admin/ehr-existence`.
     EhrExistence,
+    /// The CDR's SMART discovery document,
+    /// `GET {rest_root}/.well-known/smart-configuration`.
+    Discovery,
     /// The reference CDR's change feed read,
     /// `GET {rest_root}/extensions/v1/admin/outbox/{reader}`.
     FeedRead,
@@ -71,12 +76,14 @@ impl fmt::Display for Operation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::ResolveEhr => "the EHR resolution",
+            Self::ReadEhr => "the EHR read",
             Self::RegisterQuery => "the stored query registration",
             Self::StoredQuery => "the stored query",
             Self::ReadComposition => "the composition read",
             Self::FetchTemplate => "the template fetch",
             Self::Commit => "the contribution commit",
             Self::EhrExistence => "the EHR existence check",
+            Self::Discovery => "the discovery document read",
             Self::FeedRead => "the change feed read",
             Self::FeedAcknowledge => "the change feed acknowledgement",
         })
@@ -95,6 +102,12 @@ pub enum Refusal {
     Invalid,
     /// `401`: the credential was refused, also after one renewal.
     Unauthorized,
+    /// `401` with the RFC 9470 §3 challenge `insufficient_user_authentication`:
+    /// the identity's authentication is below the CDR's assurance minimum,
+    /// which a new token of the same identity does not change; FerroTASK
+    /// reports it as `cdr_assurance_refused` (`docs/architecture.md`
+    /// section 11.3).
+    AssuranceRefused,
     /// `403`: the identity may not make the call.
     Forbidden,
     /// `404` where it is not the EHR's absence: an unknown template, an
@@ -112,19 +125,28 @@ pub enum Refusal {
     Undocumented,
 }
 
-impl fmt::Display for Refusal {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
+impl Refusal {
+    /// Returns the class's name, as a commit point keeps it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
             Self::Malformed => "malformed",
             Self::Invalid => "invalid",
             Self::Unauthorized => "unauthorized",
+            Self::AssuranceRefused => "cdr_assurance_refused",
             Self::Forbidden => "forbidden",
             Self::NotFound => "not found",
             Self::NotAcceptable => "not acceptable",
             Self::QueryTimeout => "query timeout",
             Self::Conflict => "conflict",
             Self::Undocumented => "undocumented status",
-        })
+        }
+    }
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 
@@ -237,6 +259,13 @@ impl CdrError {
             Self::Refused { class, .. } => Some(*class),
             _ => None,
         }
+    }
+
+    /// Returns whether the CDR refused the identity's authentication as below
+    /// its assurance minimum (RFC 9470 §3).
+    #[must_use]
+    pub fn assurance_refused(&self) -> bool {
+        self.class() == Some(Refusal::AssuranceRefused)
     }
 
     /// Returns the request id sent, when a request was sent.

@@ -136,6 +136,29 @@ pub(super) fn check(
     Ok(events)
 }
 
+/// Returns the RM types the template admits at the one node the
+/// composition path `path` reaches from the template's root.
+///
+/// CDS 3.0.0 draft master09 reads an output's target and a draft entry's
+/// dynamic values this way (`OUTPUT_TARGET`, `DYNAMIC_VALUE`), with the
+/// `composition-path` rule of master A, "Paths".
+///
+/// # Errors
+///
+/// Returns a [`RequirementError`] at `{pointer}/path` naming [`Fault::Path`]
+/// or [`Fault::PathUnresolved`].
+pub fn composition_types(
+    template: &OperationalTemplate,
+    path: &str,
+    rm: Generation,
+    pointer: &str,
+) -> Result<BTreeSet<String>, RequirementError> {
+    super::check::entry_path(path, &format!("{pointer}/path"))?;
+    // NOTE: CDS draft master09 `OUTPUT_TARGET`: a target names the node it writes, and
+    // only a requirement's element paths are held to one node within a row.
+    reach(&template.definition, path, usize::MAX, rm, pointer).map(|reach| reach.types)
+}
+
 /// Returns the events node every bound path of an `OBSERVATION` names, or
 /// `None` when no bound path passes through the history's events.
 fn events(rm_class: &str, bound: &[Bound<'_>]) -> Result<Option<String>, RequirementError> {

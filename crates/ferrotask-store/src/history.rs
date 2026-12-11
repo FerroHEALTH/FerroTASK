@@ -128,8 +128,9 @@ pub fn sequence(event: &ExecutionEvent) -> i64 {
 
 /// Returns whether `event` names an EHR or the execution's subject.
 ///
-/// Such an event is sealed under the subject's key (section 8.5): a work plan execution's
-/// creation (its `subject`), an item execution's creation with an `ehr_id`,
+/// Such an event is sealed under the subject's key (section 8.5): an
+/// individual's work plan execution's creation (its `subject` and
+/// `ehr_id`), an item execution's creation with an `ehr_id`,
 /// a `focus` or `entries`, a transition with `entries` and a context change
 /// with a `source_entry`.
 #[must_use]
@@ -137,7 +138,7 @@ pub fn names_a_subject(event: &ExecutionEvent) -> bool {
     match event {
         ExecutionEvent::ExecutionStatusEvent(status) => matches!(
             status.as_ref(),
-            ExecutionStatusEvent::WorkPlanExecutionCreatedEvent(_)
+            ExecutionStatusEvent::WorkPlanExecutionCreatedEvent(created) if created.ehr_id.is_some()
         ),
         ExecutionEvent::TaskTransitionEvent(transition) => match transition.as_ref() {
             TaskTransitionEvent::TaskTransitionEvent(data) => data.entries.is_some(),

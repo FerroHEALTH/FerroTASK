@@ -13,7 +13,8 @@
 //! the retention role's, [`journal`] is each process's journal lane,
 //! [`halt`] holds the halt switches of a recall and the lift of safe mode,
 //! [`artefact`] checks an artefact file with no CDR, [`cdr`] reads where
-//! the CDR is from the runtime settings, and [`deploy`] deploys an approved
+//! the CDR is from the runtime settings, [`commit`] makes the engine's commit
+//! points, and [`deploy`] deploys an approved
 //! artefact. `main.rs` only hands in the
 //! arguments and returns the exit code. No specification governs the run
 //! path: our own design, the family's shape.
@@ -22,8 +23,11 @@ pub mod artefact;
 pub mod cdr;
 pub mod change;
 pub mod cli;
+pub mod commit;
 pub mod config;
+pub mod declaration;
 pub mod deploy;
+pub mod evaluation;
 pub mod halt;
 pub mod indicator;
 pub mod journal;
@@ -48,6 +52,7 @@ use ferrohealth_server::telemetry::{Installed, TelemetryBuildError};
 use ferrohealth_server::tls::{HealthcheckTls, TlsKeys};
 use ferrohealth_telemetry::section::TelemetrySection;
 use ferrohealth_telemetry::telemetry::Service;
+use ferrotask_cds::trust::{Keyring, TrustedKey};
 
 use crate::artefact::{Report, Templates};
 use crate::cli::{
@@ -100,6 +105,7 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
         Command::Common(common) => common.refused(error),
         Command::Migrate
         | Command::Anchor { .. }
+        | Command::RestoreAnchor(_)
         | Command::Verify
         | Command::Erasure { .. }
         | Command::Journal { .. }
@@ -117,6 +123,7 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
         Command::Anchor {
             command: AnchorCommand::Sign,
         } => anchor_sign(settings).await,
+        Command::RestoreAnchor(args) => Box::pin(restore_anchor(settings, &args)).await,
         Command::Verify => verify(settings).await,
         Command::Erasure {
             command: ErasureCommand::Run { ehr, pending },
@@ -193,7 +200,7 @@ async fn artefact_check(loaded: &Loaded<Config>, args: CheckArgs) -> Result<Exit
     // Every artefact file must read, so a missing one fails the check first.
     let mut artefacts = Vec::with_capacity(args.artefacts.len());
     for path in &args.artefacts {
-        artefacts.push((path.display().to_string(), read(path)?.into_bytes()));
+        artefacts.push((path.display().to_string(), read(path)?));
     }
     let mut files = Vec::with_capacity(args.templates.len());
     for path in &args.templates {
@@ -202,15 +209,23 @@ async fn artefact_check(loaded: &Loaded<Config>, args: CheckArgs) -> Result<Exit
     let templates = Templates::new(files).map_err(|error| {
         Failure::from(error).with_context("the OPT files do not serve the check")
     })?;
-    let groups = match &args.settings {
+    let mut keyring = Keyring::new();
+    for trust in &args.trust {
+        let key = TrustedKey::from_jwk(&read(&trust.file)?).map_err(|error| {
+            Failure::from(error).with_context(format!("{} is no trusted key", trust.file.display()))
+        })?;
+        keyring = keyring.with_key(trust.namespace.clone(), key);
+    }
+    // NOTE: docs/architecture.md section 25.11: the check runs under valid settings, the document's or the store's.
+    match &args.settings {
         Some(path) => {
             let claim = loaded.settings().auth.administrator_claim.as_deref();
             let context = settings::validate::Context {
                 administrator_claim: claim.map_or("", |claim| claim),
-                cdr_binds_system_caller: false,
+                cdr_declaration: declaration::Declaration::Unread,
             };
             match settings::document::read(&read(path)?, &context) {
-                Ok(snapshot) => snapshot.groups().clone(),
+                Ok(_snapshot) => {}
                 Err(error) => {
                     println!("ferrotask: {}: refused: {error}", path.display());
                     if let settings::document::DocumentError::Invalid(groups) = &error {
@@ -227,14 +242,23 @@ async fn artefact_check(loaded: &Loaded<Config>, args: CheckArgs) -> Result<Exit
                 }
             }
         }
-        None => stored_settings(loaded).await?,
-    };
+        None => {
+            stored_settings(loaded).await?;
+        }
+    }
     for template_id in templates.ids() {
         println!("ferrotask: template {template_id} reads");
     }
-    let report = artefact::check(&groups.terminology, &artefacts);
+    for trust in &args.trust {
+        println!(
+            "ferrotask: key file {} trusted for {}",
+            trust.file.display(),
+            trust.namespace
+        );
+    }
+    let report = artefact::check(&templates, &keyring, &artefacts);
     match &report {
-        Report::Mapping(error) => println!("ferrotask: refused: the terminology mapping: {error}"),
+        Report::Artefacts(error) => println!("ferrotask: refused: the templates: {error}"),
         Report::Files(files) => {
             for (name, finding) in files {
                 for line in finding.to_string().lines() {
@@ -526,6 +550,75 @@ async fn anchor_sign(settings: Settings) -> Result<ExitCode, Failure> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// Runs `restore-anchor` as the signer role, or with `--lost-instances` its
+/// lost-instance record, and reports what it signed.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job's report goes to standard output"
+)]
+async fn restore_anchor(
+    settings: Settings,
+    args: &cli::RestoreAnchorArgs,
+) -> Result<ExitCode, Failure> {
+    use ferrotask_store::journal::SigningRole;
+    let anchor_key = required(settings.keys.anchor, "keys.anchor_file")?;
+    let (key, sink) = journal_parts(settings.keys.journal, settings.journal.sink)?;
+    let key = key.into_role(SigningRole::Signer);
+    let options = required(settings.store.signer, "store.signer_url")?;
+    let store = ferrotask_store::store::Store::connect(&options, 1)
+        .await
+        .map_err(|error| Failure::from(error).with_context("the store does not answer"))?;
+    let report = match store_policy(&store).await {
+        Ok(policy) if args.lost_instances => ferrotask_store::restore::lost_instances(
+            store.pool(),
+            &sink,
+            anchor_key.as_ref(),
+            &key,
+            policy,
+        )
+        .await
+        .map(|record| {
+            format!(
+                "ferrotask: lost-instance record {} signed with {} lost instances",
+                record.epoch_id,
+                record.lost_instances.len()
+            )
+        }),
+        Ok(policy) => ferrotask_store::restore::restore_anchor(
+            store.pool(),
+            &sink,
+            anchor_key.as_ref(),
+            &key,
+            policy,
+        )
+        .await
+        .map(|restored| {
+            format!(
+                "ferrotask: restore epoch {} signed for the restore point {}, lost window to {}, \
+                 {} published heads superseded{}",
+                restored.epoch_id,
+                restored.restore_point,
+                restored.window_end,
+                restored.superseded,
+                if restored.entered_safe_mode {
+                    "; the store is in safe mode"
+                } else {
+                    ""
+                }
+            )
+        }),
+        Err(failure) => {
+            store.close().await;
+            return Err(failure);
+        }
+    };
+    store.close().await;
+    let report = report
+        .map_err(|error| Failure::from(error).with_context("the restore epoch is not written"))?;
+    println!("{report}");
+    Ok(ExitCode::SUCCESS)
+}
+
 /// Runs `verify` and prints each finding; exits 1 when anything does not
 /// verify.
 #[expect(
@@ -553,8 +646,14 @@ async fn verify(settings: Settings) -> Result<ExitCode, Failure> {
         println!("ferrotask: does not verify: {finding:?}");
     }
     println!(
-        "ferrotask: {} anchors, {} chains, {} checkpoints and {} published heads checked",
-        report.anchors, report.chains, report.checkpoints, report.published
+        "ferrotask: {} anchors, {} chains, {} checkpoints, {} restore records and {} published \
+         heads checked, {} of them superseded by a restore epoch",
+        report.anchors,
+        report.chains,
+        report.checkpoints,
+        report.epochs,
+        report.published,
+        report.superseded
     );
     Ok(if report.verified() {
         ExitCode::SUCCESS
@@ -669,13 +768,13 @@ async fn erasure_run(
             Erasure::Erased {
                 key_id,
                 abandoned,
-                instances,
+                executions,
             } => {
-                tracing::info!(%key_id, abandoned = abandoned.len(), instances = instances.len(), "subject erased");
+                tracing::info!(%key_id, abandoned = abandoned.len(), executions = executions.len(), "subject erased");
                 println!(
-                    "ferrotask: subject key {key_id} destroyed, {} instances abandoned, the operational rows of {} instances deleted",
+                    "ferrotask: subject key {key_id} destroyed, {} executions abandoned, the operational rows of {} executions deleted",
                     abandoned.len(),
-                    instances.len()
+                    executions.len()
                 );
             }
             Erasure::NoSubjectKey => {

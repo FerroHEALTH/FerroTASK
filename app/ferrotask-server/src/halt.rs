@@ -44,6 +44,10 @@ pub enum Refusal {
     /// newest published checkpoint (`409`).
     #[error("the store lacks a chain head of the newest published checkpoint")]
     HeadsMissing,
+    /// Safe mode entered on a restore lifts only after the signer has
+    /// written its restore epoch with `ferrotask restore-anchor` (`409`).
+    #[error("the restore epoch is not written yet")]
+    EpochPending,
     /// The sink cannot be written, which takes a halt only (`503`).
     #[error("the journal sink cannot be written; only a halt is taken")]
     SinkUnavailable,
@@ -157,7 +161,8 @@ impl HaltService {
     /// Returns [`Refusal::Forbidden`] for another role,
     /// [`Refusal::ReplayPending`] before the replay is complete,
     /// [`Refusal::HeadsMissing`] while the store lacks a chain head of the
-    /// newest published checkpoint, [`Refusal::SinkUnavailable`] when the
+    /// newest published checkpoint, [`Refusal::EpochPending`] before the
+    /// restore epoch, [`Refusal::SinkUnavailable`] when the
     /// sink cannot be read, [`Refusal::SafeMode`] outside safe mode, and
     /// [`Refusal::Store`] when the commit fails.
     pub async fn lift_safe_mode(&self, person: &Person) -> Result<i64, Refusal> {
@@ -207,6 +212,7 @@ impl HaltService {
             HaltError::Journal(JournalError::SafeMode) => Refusal::SafeMode,
             HaltError::Journal(JournalError::ReplayPending) => Refusal::ReplayPending,
             HaltError::Journal(JournalError::HeadsMissing(_)) => Refusal::HeadsMissing,
+            HaltError::Journal(JournalError::EpochPending) => Refusal::EpochPending,
             HaltError::Journal(JournalError::SinkUnavailable) => Refusal::SinkUnavailable,
             HaltError::Journal(error) if error.is_restore() => {
                 match self.lane.enter_safe_mode().await {

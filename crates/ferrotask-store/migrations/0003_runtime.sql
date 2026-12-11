@@ -1,18 +1,18 @@
 -- SPDX-FileCopyrightText: Cadasto B.V.
 -- SPDX-License-Identifier: BUSL-1.1
 --
--- The per-EHR keys, the current lookup key and the runtime state of plan
--- instances (docs/architecture.md sections 7.3, 7.7, 8.1, 8.3, 8.5, 9.3, 9.4,
+-- The per-EHR keys, the current lookup key and the runtime state of work
+-- plan executions (docs/architecture.md sections 7.3, 7.7, 8.1, 8.3, 8.5, 9.3, 9.4,
 -- 10.1 and 25.9).
 --
 -- Every column that resolves to the subject is sealed: AES-256-GCM under the
 -- EHR's key from subject_key, stored as the 12-byte nonce, the ciphertext
 -- and the 16-byte tag in one value, so a sealed value is longer than 28
--- bytes. The operational tables reach the EHR only through plan_instance,
--- whose key_id names the key. Every HMAC digest, sealed value and wrapped
+-- bytes. The operational tables reach the EHR only through the execution
+-- records, whose key_id names the key. Every HMAC digest, sealed value and wrapped
 -- key names its algorithm, and a check admits only the ids this build
 -- knows (section 26). Row-level policies limit the privacy role's deletes
--- to the instances of the subject being erased. No specification governs
+-- to the executions of the subject being erased. No specification governs
 -- this: our own design.
 
 -- One key per EHR, found by an HMAC of the EHR id under a deployment
@@ -46,57 +46,180 @@ CREATE TABLE lookup_key (
 );
 INSERT INTO lookup_key (lookup_key_id) VALUES (NULL);
 
--- key_id carries no foreign key: an erasure destroys the key row, and the
--- instance keeps its ciphertext under a key id that resolves to nothing.
-CREATE TABLE plan_instance (
-  instance_id uuid PRIMARY KEY,
+-- The execution records of the PROC 2.0.0 draft ("Execution records"),
+-- flat and naming one another by uid, none holding definition content
+-- (rule E1). A record that names a patient (an individual execution, an
+-- item execution with a focus, an EHR or entries) is kept whole as its
+-- canonical JSON sealed under that patient's key; any other is kept in the
+-- clear. Beside it sit the columns the store reads, which a write keeps
+-- equal to the record. key_id carries no foreign key: an erasure destroys
+-- the key row, and the record stays sealed under a key that resolves to
+-- nothing. WORK_PLAN_EXECUTION.history_head is read from history_segment.
+CREATE TABLE work_plan_execution (
+  execution_id uuid PRIMARY KEY,
   artefact_hash bytea NOT NULL REFERENCES artefact (content_hash),
-  key_id uuid NOT NULL,
-  ehr_id_sealed bytea NOT NULL CHECK (octet_length(ehr_id_sealed) > 28),
-  plan_state text NOT NULL CHECK (plan_state <> ''),
-  materialised jsonb NOT NULL,
+  subject_kind text NOT NULL CHECK (subject_kind IN ('individual', 'group')),
+  status text NOT NULL CHECK (
+    status IN (
+      'planned', 'active', 'suspended', 'completed', 'cancelled', 'abandoned', 'failed',
+      'entered_in_error'
+    )
+  ),
+  replaces uuid REFERENCES work_plan_execution (execution_id),
+  replaced_by uuid REFERENCES work_plan_execution (execution_id),
+  key_id uuid,
+  record jsonb CHECK (jsonb_typeof(record) = 'object'),
+  record_sealed bytea CHECK (octet_length(record_sealed) > 28),
+  seal_algorithm text,
   row_version bigint NOT NULL DEFAULT 0 CHECK (row_version >= 0),
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  seal_algorithm text NOT NULL,
-  CONSTRAINT plan_instance_seal_algorithm CHECK (seal_algorithm IN ('aes-256-gcm'))
+  CONSTRAINT work_plan_execution_seal_algorithm CHECK (seal_algorithm IN ('aes-256-gcm')),
+  CONSTRAINT work_plan_execution_one_record CHECK ((record IS NULL) <> (record_sealed IS NULL)),
+  CONSTRAINT work_plan_execution_sealed_under_key CHECK (
+    (record_sealed IS NULL) = (key_id IS NULL) AND (record_sealed IS NULL) = (seal_algorithm IS NULL)
+  ),
+  CONSTRAINT work_plan_execution_ehr_for_individual CHECK (
+    (subject_kind = 'individual') = (key_id IS NOT NULL)
+  ),
+  CONSTRAINT work_plan_execution_replacement_link CHECK (replaced_by IS NULL OR status = 'abandoned')
 );
-CREATE INDEX plan_instance_by_key ON plan_instance (key_id);
+CREATE INDEX work_plan_execution_by_key ON work_plan_execution (key_id);
 
--- An instance keeps the artefact it was materialised from for its whole
--- life (section 7.2): a new version applies to new instances only.
-CREATE FUNCTION refuse_artefact_change() RETURNS trigger
+-- An execution keeps the definition version it was created for, its
+-- subject and its key for its whole life (PROC 2.0.0 draft, "Running
+-- executions and new definition versions"): a new version applies to new
+-- executions only.
+CREATE FUNCTION refuse_definition_change() RETURNS trigger
 LANGUAGE plpgsql AS $refuse$
 BEGIN
-  IF NEW.artefact_hash IS DISTINCT FROM OLD.artefact_hash THEN
-    RAISE EXCEPTION 'an instance keeps its artefact'
-      USING ERRCODE = 'check_violation', CONSTRAINT = 'plan_instance_keeps_artefact';
+  IF (NEW.artefact_hash, NEW.subject_kind, NEW.key_id, NEW.replaces)
+    IS DISTINCT FROM (OLD.artefact_hash, OLD.subject_kind, OLD.key_id, OLD.replaces)
+  THEN
+    RAISE EXCEPTION 'an execution keeps its definition and its subject'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'work_plan_execution_keeps_definition';
   END IF;
   RETURN NEW;
 END
 $refuse$;
 
-CREATE TRIGGER plan_instance_keeps_artefact BEFORE UPDATE ON plan_instance
-  FOR EACH ROW EXECUTE FUNCTION refuse_artefact_change();
+CREATE TRIGGER work_plan_execution_keeps_definition BEFORE UPDATE ON work_plan_execution
+  FOR EACH ROW EXECUTE FUNCTION refuse_definition_change();
 
--- Changed only through the transition table and the allocation
--- operations (section 7.3). owner is the canonical JSON of the PARTY_PROXY
--- that claimed or was assigned the task (PROC 2.0.0 draft, TASK_EXECUTION).
-CREATE TABLE task_state (
-  instance_id uuid NOT NULL REFERENCES plan_instance (instance_id),
-  task_path text NOT NULL CHECK (task_path <> ''),
-  lifecycle_state text NOT NULL CHECK (lifecycle_state <> ''),
-  owner jsonb CHECK (jsonb_typeof(owner) = 'object'),
+-- TASK_PLAN_EXECUTION: one per execution of a task plan, never sealed (it
+-- names no patient). started_by names the sub-plan or hand-off task
+-- execution that started it.
+CREATE TABLE task_plan_execution (
+  plan_execution_id uuid PRIMARY KEY,
+  execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
+  plan_id text NOT NULL CHECK (plan_id <> ''),
+  execution_number integer NOT NULL CHECK (execution_number > 0),
+  started_by uuid,
+  status text NOT NULL CHECK (
+    status IN (
+      'planned', 'active', 'suspended', 'completed', 'cancelled', 'abandoned', 'failed',
+      'entered_in_error'
+    )
+  ),
+  record jsonb NOT NULL CHECK (jsonb_typeof(record) = 'object'),
   row_version bigint NOT NULL DEFAULT 0 CHECK (row_version >= 0),
-  PRIMARY KEY (instance_id, task_path)
+  UNIQUE (plan_execution_id, execution_id),
+  UNIQUE (execution_id, plan_id, execution_number)
 );
 
--- Section 7.5: the execution scopes of an instance. A scope is opened live
--- inside a live enclosing scope of the same instance and left once, with the
+-- GROUP_EXECUTION and TASK_EXECUTION, created only when execution reaches
+-- their item (rule E2) and changed only through the transition table, the
+-- aggregate state and the allocation operations (section 7.3). Each sits
+-- in one task plan execution of its work plan execution, under a parent
+-- group execution and a retried execution of that same plan execution.
+CREATE TABLE item_execution (
+  item_execution_id uuid PRIMARY KEY,
+  execution_id uuid NOT NULL,
+  plan_execution_id uuid NOT NULL,
+  is_group boolean NOT NULL,
+  item_id text NOT NULL CHECK (item_id <> ''),
+  execution_number integer NOT NULL CHECK (execution_number > 0),
+  parent uuid,
+  retry_of uuid,
+  state text NOT NULL CHECK (
+    state IN (
+      'planned', 'available', 'underway', 'suspended', 'completed', 'cancelled', 'abandoned',
+      'failed', 'entered_in_error'
+    )
+  ),
+  key_id uuid,
+  record jsonb CHECK (jsonb_typeof(record) = 'object'),
+  record_sealed bytea CHECK (octet_length(record_sealed) > 28),
+  seal_algorithm text,
+  row_version bigint NOT NULL DEFAULT 0 CHECK (row_version >= 0),
+  UNIQUE (item_execution_id, plan_execution_id),
+  UNIQUE (plan_execution_id, item_id, execution_number),
+  CONSTRAINT item_execution_in_its_plan FOREIGN KEY (plan_execution_id, execution_id)
+    REFERENCES task_plan_execution (plan_execution_id, execution_id),
+  CONSTRAINT item_execution_parent_in_its_plan FOREIGN KEY (parent, plan_execution_id)
+    REFERENCES item_execution (item_execution_id, plan_execution_id),
+  CONSTRAINT item_execution_retries_in_its_plan FOREIGN KEY (retry_of, plan_execution_id)
+    REFERENCES item_execution (item_execution_id, plan_execution_id),
+  CONSTRAINT item_execution_seal_algorithm CHECK (seal_algorithm IN ('aes-256-gcm')),
+  CONSTRAINT item_execution_one_record CHECK ((record IS NULL) <> (record_sealed IS NULL)),
+  CONSTRAINT item_execution_sealed_under_key CHECK (
+    (record_sealed IS NULL) = (key_id IS NULL) AND (record_sealed IS NULL) = (seal_algorithm IS NULL)
+  )
+);
+CREATE INDEX item_execution_by_execution ON item_execution (execution_id);
+
+-- An item execution keeps its place: its plan execution, item, number,
+-- parent and the execution it retries. A terminal one never changes state
+-- (rule E5) except by mark_in_error ("Transitions").
+CREATE FUNCTION refuse_item_move() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF (NEW.execution_id, NEW.plan_execution_id, NEW.is_group, NEW.item_id, NEW.execution_number,
+      NEW.parent, NEW.retry_of)
+    IS DISTINCT FROM (OLD.execution_id, OLD.plan_execution_id, OLD.is_group, OLD.item_id,
+      OLD.execution_number, OLD.parent, OLD.retry_of)
+    OR OLD.state IN ('completed', 'cancelled', 'abandoned', 'failed', 'entered_in_error')
+      AND NEW.state IS DISTINCT FROM OLD.state
+      AND (OLD.state = 'entered_in_error' OR NEW.state <> 'entered_in_error')
+  THEN
+    RAISE EXCEPTION 'item execution % keeps its place and its terminal state', OLD.item_execution_id
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'item_execution_keeps_place';
+  END IF;
+  RETURN NEW;
+END
+$$;
+CREATE TRIGGER item_execution_keeps_place BEFORE UPDATE ON item_execution
+  FOR EACH ROW EXECUTE FUNCTION refuse_item_move();
+
+-- CONTEXT_VALUE: the current value of one context variable in one
+-- execution, for the whole execution or for one item execution ("Execution
+-- records"). It is runtime state and leaves no copy in the history (the
+-- draft's rule 4). A value of an individual's execution is sealed under the
+-- subject's key, as a clinical value may be.
+CREATE TABLE context_value (
+  execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
+  variable text NOT NULL CHECK (variable <> ''),
+  scope uuid REFERENCES item_execution (item_execution_id),
+  value_state text NOT NULL CHECK (value_state IN ('present', 'absent', 'unknown')),
+  key_id uuid,
+  record jsonb CHECK (jsonb_typeof(record) = 'object'),
+  record_sealed bytea CHECK (octet_length(record_sealed) > 28),
+  seal_algorithm text,
+  row_version bigint NOT NULL DEFAULT 0 CHECK (row_version >= 0),
+  UNIQUE NULLS NOT DISTINCT (execution_id, variable, scope),
+  CONSTRAINT context_value_seal_algorithm CHECK (seal_algorithm IN ('aes-256-gcm')),
+  CONSTRAINT context_value_one_record CHECK ((record IS NULL) <> (record_sealed IS NULL)),
+  CONSTRAINT context_value_sealed_under_key CHECK (
+    (record_sealed IS NULL) = (key_id IS NULL) AND (record_sealed IS NULL) = (seal_algorithm IS NULL)
+  )
+);
+
+-- Section 7.5: the scopes of a work plan execution. A scope is opened live
+-- inside a live enclosing scope of the same execution and left once, with the
 -- history sequence of the transaction that left it; a re-run opens new
 -- scopes. Only the work plan's scope has no enclosing scope.
 CREATE TABLE scope (
   scope_id uuid PRIMARY KEY,
-  instance_id uuid NOT NULL REFERENCES plan_instance (instance_id),
+  execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
   kind text NOT NULL CHECK (
     kind IN ('task_execution', 'branch', 'group', 'task_plan', 'work_plan')
   ),
@@ -107,10 +230,10 @@ CREATE TABLE scope (
   left_at_seq bigint CHECK (left_at_seq >= 0),
   row_version bigint NOT NULL DEFAULT 0 CHECK (row_version >= 0),
   opened_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  UNIQUE (scope_id, instance_id),
-  UNIQUE (instance_id, kind, path, execution),
-  CONSTRAINT scope_encloses_within_its_instance FOREIGN KEY (enclosing_scope, instance_id)
-    REFERENCES scope (scope_id, instance_id),
+  UNIQUE (scope_id, execution_id),
+  UNIQUE (execution_id, kind, path, execution),
+  CONSTRAINT scope_encloses_within_its_execution FOREIGN KEY (enclosing_scope, execution_id)
+    REFERENCES scope (scope_id, execution_id),
   CONSTRAINT scope_only_the_work_plan_is_outermost CHECK (
     (kind = 'work_plan') = (enclosing_scope IS NULL)
   ),
@@ -125,7 +248,7 @@ CREATE INDEX scope_live_by_enclosing ON scope (enclosing_scope) WHERE left_at_se
 -- a live scope, and the transaction that leaves the scope disarms it.
 CREATE TABLE timer (
   timer_id uuid PRIMARY KEY,
-  instance_id uuid NOT NULL REFERENCES plan_instance (instance_id),
+  execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
   scope_id uuid NOT NULL,
   kind text NOT NULL CHECK (kind <> ''),
   due_at timestamptz NOT NULL,
@@ -138,8 +261,8 @@ CREATE TABLE timer (
   fired_at timestamptz,
   firing jsonb,
   disarmed_at timestamptz,
-  CONSTRAINT timer_armed_in_its_instance FOREIGN KEY (scope_id, instance_id)
-    REFERENCES scope (scope_id, instance_id),
+  CONSTRAINT timer_armed_in_its_execution FOREIGN KEY (scope_id, execution_id)
+    REFERENCES scope (scope_id, execution_id),
   CONSTRAINT timer_local_rule_whole CHECK ((zone IS NULL) = (local_time IS NULL)),
   CONSTRAINT timer_recurs_by_local_rule CHECK (recurrence IS NULL OR local_time IS NOT NULL),
   CONSTRAINT timer_claimed_by_someone CHECK ((claimed_by IS NULL) = (claimed_at IS NULL)),
@@ -149,49 +272,79 @@ CREATE TABLE timer (
 );
 CREATE INDEX timer_due ON timer (due_at, timer_id)
   WHERE fired_at IS NULL AND claimed_at IS NULL AND disarmed_at IS NULL;
-CREATE INDEX timer_by_instance ON timer (instance_id);
+CREATE INDEX timer_by_execution ON timer (execution_id);
 CREATE INDEX timer_armed_by_scope ON timer (scope_id)
   WHERE fired_at IS NULL AND claimed_at IS NULL AND disarmed_at IS NULL;
 
--- Engine commits alone (section 9.4). A refusal keeps the CDR status, the
--- typed refusal class and the request id, never the CDR's error body
--- (section 25.10).
+-- Engine commits alone (section 9.4), one row per commit key. The intent
+-- is written before any CDR call: the EHR it goes to and the composition,
+-- each sealed under the EHR's key from subject_key, which key_id names, and
+-- the template it is built from, whose create scope its commit asks for. A
+-- committed point names the version the CDR holds under the key. A failed
+-- attempt keeps the CDR status, the typed refusal class and the request id,
+-- never the CDR's error body, and the instant of the next attempt; a point
+-- whose budget runs out is in commit pending and is never dropped (section
+-- 25.8). A halt of the artefact that generated the point holds it, and an
+-- operator's release or discard after the lift names who decided, why, and
+-- the decision's journal entry (section 25.10).
 CREATE TABLE commit_point (
   commit_id uuid PRIMARY KEY,
-  instance_id uuid NOT NULL REFERENCES plan_instance (instance_id),
-  intent jsonb NOT NULL,
+  execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
+  artefact_hash bytea NOT NULL REFERENCES artefact (content_hash),
+  commit_key text NOT NULL UNIQUE CHECK (commit_key <> ''),
+  template_id text NOT NULL CHECK (template_id <> ''),
+  key_id uuid NOT NULL,
+  ehr_id_sealed bytea NOT NULL CHECK (octet_length(ehr_id_sealed) > 28),
+  composition_sealed bytea NOT NULL CHECK (octet_length(composition_sealed) > 28),
+  description text CHECK (description <> ''),
   commit_state text NOT NULL CHECK (
     commit_state IN ('intent', 'committed', 'commit pending', 'held', 'discarded')
   ),
   composition_uid_sealed bytea CHECK (octet_length(composition_uid_sealed) > 28),
+  attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  next_attempt_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   cdr_status smallint CHECK (cdr_status BETWEEN 100 AND 599),
   refusal_class text CHECK (refusal_class <> ''),
   request_id text CHECK (request_id <> ''),
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  seal_algorithm text,
+  seal_algorithm text NOT NULL,
+  decided_by text CHECK (decided_by <> ''),
+  decision_reason text CHECK (decision_reason <> ''),
+  decision_entry bytea CHECK (octet_length(decision_entry) = 32),
   CONSTRAINT commit_point_seal_algorithm CHECK (seal_algorithm IN ('aes-256-gcm')),
-  CONSTRAINT commit_point_seal_names_its_value CHECK (
-    (composition_uid_sealed IS NULL) = (seal_algorithm IS NULL)
+  CONSTRAINT commit_point_committed_names_its_version CHECK (
+    (commit_state = 'committed') = (composition_uid_sealed IS NOT NULL)
+  ),
+  CONSTRAINT commit_point_decision_whole CHECK (
+    (decided_by IS NULL) = (decision_reason IS NULL)
+    AND (decided_by IS NULL) = (decision_entry IS NULL)
+  ),
+  CONSTRAINT commit_point_discard_decided CHECK (
+    commit_state <> 'discarded' OR decided_by IS NOT NULL
   )
 );
-CREATE INDEX commit_point_by_instance ON commit_point (instance_id);
+CREATE INDEX commit_point_by_execution ON commit_point (execution_id);
+CREATE INDEX commit_point_by_artefact ON commit_point (artefact_hash)
+  WHERE commit_state IN ('intent', 'commit pending');
+CREATE INDEX commit_point_waiting ON commit_point (next_attempt_at, commit_id)
+  WHERE commit_state IN ('intent', 'commit pending');
 
--- The AQL poll watermarks of an instance and the expressions each change
+-- The AQL poll watermarks of an execution and the expressions each change
 -- re-evaluates, moved by the scheduler, each armed in a live scope and
 -- disarmed with it (section 8.3).
 CREATE TABLE subscription (
   subscription_id uuid PRIMARY KEY,
-  instance_id uuid NOT NULL REFERENCES plan_instance (instance_id),
+  execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
   scope_id uuid NOT NULL,
   watermark text,
   expressions jsonb NOT NULL,
   moved_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   disarmed_at timestamptz,
-  CONSTRAINT subscription_armed_in_its_instance FOREIGN KEY (scope_id, instance_id)
-    REFERENCES scope (scope_id, instance_id)
+  CONSTRAINT subscription_armed_in_its_execution FOREIGN KEY (scope_id, execution_id)
+    REFERENCES scope (scope_id, execution_id)
 );
-CREATE INDEX subscription_by_instance ON subscription (instance_id);
+CREATE INDEX subscription_by_execution ON subscription (execution_id);
 CREATE INDEX subscription_armed_by_scope ON subscription (scope_id) WHERE disarmed_at IS NULL;
 
 -- Section 7.5: no arm outlives its scope and no scope outlives the scope
@@ -224,13 +377,13 @@ CREATE TRIGGER subscription_in_live_scope BEFORE INSERT ON subscription
   FOR EACH ROW EXECUTE FUNCTION refuse_arm_outside_live_scope('scope_id');
 
 -- A scope is left once and never reopened, and its kind, place and
--- instance never change.
+-- execution never change.
 CREATE FUNCTION refuse_scope_reopen() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
   IF OLD.left_at_seq IS NOT NULL AND NEW.left_at_seq IS DISTINCT FROM OLD.left_at_seq
-    OR (NEW.instance_id, NEW.kind, NEW.path, NEW.execution, NEW.enclosing_scope)
-      IS DISTINCT FROM (OLD.instance_id, OLD.kind, OLD.path, OLD.execution, OLD.enclosing_scope)
+    OR (NEW.execution_id, NEW.kind, NEW.path, NEW.execution, NEW.enclosing_scope)
+      IS DISTINCT FROM (OLD.execution_id, OLD.kind, OLD.path, OLD.execution, OLD.enclosing_scope)
   THEN
     RAISE EXCEPTION 'scope % is left once and keeps its place', OLD.scope_id
       USING ERRCODE = 'check_violation', CONSTRAINT = 'scope_left_once';
@@ -290,18 +443,26 @@ CREATE TABLE feed_position (
   moved_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 
--- The worklist index of section 7.7, keyed by plan instance and task
+-- FerroTASK's own position on the AQL poll over commit_audit/time_committed:
+-- the commit instant the next poll reads from, one row (section 9.3).
+CREATE TABLE poll_position (
+  only_row boolean PRIMARY KEY DEFAULT true CHECK (only_row),
+  since timestamptz NOT NULL,
+  moved_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+
+-- The worklist index of section 7.7, keyed by work plan execution and task
 -- definition id and rebuilt from runtime state, each priority re-attached
 -- from worklist_priority.
 CREATE TABLE worklist_item (
-  instance_id uuid NOT NULL REFERENCES plan_instance (instance_id),
+  execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
   task_definition_id text NOT NULL CHECK (task_definition_id <> ''),
   task_path text,
   decision_record text,
   CONSTRAINT worklist_item_names_its_work CHECK (task_path IS NOT NULL OR decision_record IS NOT NULL),
   performer_role text NOT NULL CHECK (performer_role <> ''),
   item_state text NOT NULL CHECK (item_state <> ''),
-  PRIMARY KEY (instance_id, task_definition_id)
+  PRIMARY KEY (execution_id, task_definition_id)
 );
 
 -- Append only; the current value is the latest row per item key (section
@@ -311,7 +472,7 @@ CREATE TABLE worklist_item (
 -- clinician clears it (section 10.2).
 CREATE TABLE worklist_priority (
   priority_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  instance_id uuid NOT NULL REFERENCES plan_instance (instance_id),
+  execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
   task_definition_id text NOT NULL CHECK (task_definition_id <> ''),
   priority integer,
   artefact_hash bytea NOT NULL REFERENCES artefact (content_hash),
@@ -324,7 +485,7 @@ CREATE TABLE worklist_priority (
   CONSTRAINT worklist_priority_journalled CHECK ((kind = 'value') = (journal_entry IS NULL)),
   CONSTRAINT worklist_priority_value CHECK (kind <> 'value' OR priority IS NOT NULL)
 );
-CREATE INDEX worklist_priority_by_item ON worklist_priority (instance_id, task_definition_id, priority_id);
+CREATE INDEX worklist_priority_by_item ON worklist_priority (execution_id, task_definition_id, priority_id);
 
 -- The PROPOSAL and HOLD records of the PROC 2.0.0 draft ("Engine moves,
 -- confirmation and the never-list", "Interruption of underway work"), each
@@ -333,7 +494,7 @@ CREATE INDEX worklist_priority_by_item ON worklist_priority (instance_id, task_d
 -- hold; a state leaves pending or open once.
 CREATE TABLE proposal (
   proposal_id text PRIMARY KEY CHECK (proposal_id <> ''),
-  instance_id uuid NOT NULL REFERENCES plan_instance (instance_id),
+  execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
   target text NOT NULL CHECK (target <> ''),
   move text NOT NULL CHECK (move <> ''),
   proposal_state text NOT NULL
@@ -341,26 +502,26 @@ CREATE TABLE proposal (
   record jsonb NOT NULL,
   row_version bigint NOT NULL DEFAULT 0 CHECK (row_version >= 0)
 );
-CREATE UNIQUE INDEX proposal_one_pending ON proposal (instance_id, target, move)
+CREATE UNIQUE INDEX proposal_one_pending ON proposal (execution_id, target, move)
   WHERE proposal_state = 'pending';
 
 CREATE TABLE hold (
   hold_id text PRIMARY KEY CHECK (hold_id <> ''),
-  instance_id uuid NOT NULL REFERENCES plan_instance (instance_id),
+  execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
   task_execution text NOT NULL CHECK (task_execution <> ''),
   hold_state text NOT NULL CHECK (hold_state IN ('open', 'acknowledged', 'expired', 'released')),
   hold_until timestamptz,
   record jsonb NOT NULL,
   row_version bigint NOT NULL DEFAULT 0 CHECK (row_version >= 0)
 );
-CREATE UNIQUE INDEX hold_one_open ON hold (instance_id, task_execution) WHERE hold_state = 'open';
+CREATE UNIQUE INDEX hold_one_open ON hold (execution_id, task_execution) WHERE hold_state = 'open';
 CREATE INDEX hold_due ON hold (hold_until, hold_id) WHERE hold_state = 'open' AND hold_until IS NOT NULL;
 
 CREATE FUNCTION refuse_proposal_reopen() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
   IF OLD.proposal_state <> 'pending'
-    OR (NEW.instance_id, NEW.target, NEW.move) IS DISTINCT FROM (OLD.instance_id, OLD.target, OLD.move)
+    OR (NEW.execution_id, NEW.target, NEW.move) IS DISTINCT FROM (OLD.execution_id, OLD.target, OLD.move)
   THEN
     RAISE EXCEPTION 'proposal % is decided once and keeps its move', OLD.proposal_id
       USING ERRCODE = 'check_violation', CONSTRAINT = 'proposal_decided_once';
@@ -375,8 +536,8 @@ CREATE FUNCTION refuse_hold_reopen() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
   IF OLD.hold_state <> 'open'
-    OR (NEW.instance_id, NEW.task_execution, NEW.hold_until)
-      IS DISTINCT FROM (OLD.instance_id, OLD.task_execution, OLD.hold_until)
+    OR (NEW.execution_id, NEW.task_execution, NEW.hold_until)
+      IS DISTINCT FROM (OLD.execution_id, OLD.task_execution, OLD.hold_until)
   THEN
     RAISE EXCEPTION 'hold % ends once and keeps its task', OLD.hold_id
       USING ERRCODE = 'check_violation', CONSTRAINT = 'hold_ended_once';
@@ -390,11 +551,11 @@ CREATE TRIGGER hold_ended_once BEFORE UPDATE ON hold
 -- The subject being erased: the erasure sets ferrotask.erasing_key to the
 -- key id of the subject_key row it destroys, for its own transaction
 -- (SET LOCAL), and the privacy role's deletes reach only that subject's
--- instances. Unset, they reach nothing.
-CREATE FUNCTION erasing_instances() RETURNS SETOF uuid
+-- executions. Unset, they reach nothing.
+CREATE FUNCTION erasing_executions() RETURNS SETOF uuid
 LANGUAGE sql STABLE
 BEGIN ATOMIC
-  SELECT instance_id FROM plan_instance
+  SELECT execution_id FROM work_plan_execution
   WHERE key_id = nullif(current_setting('ferrotask.erasing_key', true), '')::uuid;
 END;
 
@@ -403,8 +564,8 @@ DECLARE
   table_name text;
 BEGIN
   FOREACH table_name IN ARRAY ARRAY[
-    'task_state', 'scope', 'timer', 'commit_point', 'subscription', 'worklist_item', 'worklist_priority',
-    'proposal', 'hold'
+    'task_plan_execution', 'item_execution', 'context_value', 'scope', 'timer', 'commit_point',
+    'subscription', 'worklist_item', 'worklist_priority', 'proposal', 'hold'
   ] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', table_name);
     EXECUTE format(
@@ -412,7 +573,7 @@ BEGIN
       table_name || '_application', table_name
     );
     EXECUTE format(
-      'CREATE POLICY %I ON %I FOR DELETE TO ferrotask_privacy USING (instance_id IN (SELECT erasing_instances()))',
+      'CREATE POLICY %I ON %I FOR DELETE TO ferrotask_privacy USING (execution_id IN (SELECT erasing_executions()))',
       table_name || '_erasure', table_name
     );
   END LOOP;
