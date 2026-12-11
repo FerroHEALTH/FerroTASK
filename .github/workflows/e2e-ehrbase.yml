@@ -1,0 +1,58 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# The ITS-REST end-to-end suites against EHRbase at its newest release
+# (#649): the server's and the testkit's container suites with
+# FERROTASK_E2E_CDR=ehrbase, so every case that starts a CDR starts EHRbase
+# on its preconfigured PostgreSQL, pinned by digest in docs/VERSIONS.md and
+# pulled from the GHCR mirror. A case that meets an EHRbase deviation filed
+# as an upstream report runs under an expected-failure marker naming the
+# report, and fails as "now passes, remove the marker" once EHRbase fixes it.
+# Informational: this lane is outside ci.yml and its `conclusion` job, so it
+# gates no merge. No specification governs this: our own design.
+name: E2E (EHRbase)
+
+on:
+  pull_request:
+    paths:
+      - app/**
+      - crates/**
+      - tools/**
+      - Cargo.toml
+      - Cargo.lock
+      - docker/mirror/ehrbase/**
+      - docker/mirror/ehrbase-postgres/**
+      - .github/workflows/e2e-ehrbase.yml
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-ehrbase-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+jobs:
+  e2e:
+    name: e2e (EHRbase)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      FERROTASK_E2E: "1"
+      FERROTASK_E2E_CDR: ehrbase
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-save-if: false
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        with:
+          tool: cargo-nextest@0.9.152
+          fallback: none
+      - name: The CDR suites against EHRbase
+        run: cargo nextest run --locked -p ferrotask-testkit -p ferrotask-server

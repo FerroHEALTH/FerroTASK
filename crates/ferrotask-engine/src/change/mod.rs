@@ -19,6 +19,7 @@
 //! outbox feed (FerroEHR book, `beyond-core/outbox-feed.md`).
 
 pub mod poll;
+pub mod watch;
 
 use std::fmt;
 use std::future::Future;

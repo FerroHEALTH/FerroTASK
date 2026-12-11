@@ -78,7 +78,10 @@ family runs by default (`docs/architecture.md` section 3), and CI's `e2e`
 job runs the container suites once more on the 18 line, the oldest the
 store runs on, through `FERROTASK_E2E_POSTGRES=18`. The reference CDR is
 FerroEHR's 6.0.0 line, the first that runs on PostgreSQL 19 and verifies its
-database's certificate. The object store is the Versity S3
+database's certificate. EHRbase is the second CDR the ITS-REST suites run
+against, under `FERROTASK_E2E_CDR=ehrbase` in the informational `e2e-ehrbase.yml` lane, at its
+newest release on the preconfigured PostgreSQL its README names; Dependabot
+moves it to each new release with no cooldown. The object store is the Versity S3
 gateway, which keeps S3 object lock in compliance mode over a POSIX
 directory, for the published-head sink's suite.
 
@@ -111,6 +114,8 @@ branch changes nothing main pulls.
 | PostgreSQL 18 test image | `ghcr.io/ferrohealth/ferrotask-mirror/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328` | `tools/ferrotask-testkit/src/containers.rs` |
 | Reference CDR image | `ghcr.io/ferrohealth/ferroehr:6.0.0-rc9@sha256:b532ef0de815c5a4b67ff0a9b37b75b9b9e0988437dbbde569569a6dd4e1c97d` | `tools/ferrotask-testkit/src/containers.rs` |
 | Reference CDR database image | `ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc9@sha256:a90e3160dca8427da407f45144626314d087809a2ca6663de782beda1451101b` | `tools/ferrotask-testkit/src/containers.rs` |
+| EHRbase image | `ghcr.io/ferrohealth/ferrotask-mirror/ehrbase/ehrbase:2.40.0@sha256:d2c1452b3456a3f3c8bb99db5b6b2c203388246a9b6667376033b9ed365ca732` | `tools/ferrotask-testkit/src/containers.rs` |
+| EHRbase database image | `ghcr.io/ferrohealth/ferrotask-mirror/ehrbase/ehrbase-v2-postgres:16.2@sha256:abe14e8f9ba33cabc9946c6c17c5aa95b64b35387f266cd20a894149203196d7` | `tools/ferrotask-testkit/src/containers.rs` |
 | Object store test image | `ghcr.io/ferrohealth/ferrotask-mirror/versity/versitygw:v1.11.0@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5` | `tools/ferrotask-testkit/src/containers.rs` |
 
 ## Specification corpora
