@@ -21,6 +21,7 @@
 //! execution's zone and compared on the UTC time line. The module is
 //! pure; the store keeps the timers.
 
+pub mod events;
 pub mod related;
 pub mod retime;
 pub mod schedule;
