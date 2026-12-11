@@ -1,0 +1,250 @@
+{
+  "benchmark": "definition",
+  "shapes": [
+    {
+      "depth": 1,
+      "fan_out": 1,
+      "form": "referenced",
+      "definition_bytes": 737,
+      "load_p50_micros": 6,
+      "executions": {
+        "count": 200,
+        "create_p50_millis": 12.43,
+        "activate_p50_millis": 25.72,
+        "activate_p99_millis": 42.7,
+        "rows_per_execution": 9.0,
+        "bytes_per_execution": 5606.0
+      }
+    },
+    {
+      "depth": 1,
+      "fan_out": 1,
+      "form": "nested",
+      "definition_bytes": 733,
+      "load_p50_micros": 6,
+      "executions": {
+        "count": 200,
+        "create_p50_millis": 11.88,
+        "activate_p50_millis": 24.79,
+        "activate_p99_millis": 37.4,
+        "rows_per_execution": 9.0,
+        "bytes_per_execution": 5602.0
+      }
+    },
+    {
+      "depth": 1,
+      "fan_out": 8,
+      "form": "referenced",
+      "definition_bytes": 1612,
+      "load_p50_micros": 14,
+      "executions": {
+        "count": 200,
+        "create_p50_millis": 12.0,
+        "activate_p50_millis": 25.78,
+        "activate_p99_millis": 31.26,
+        "rows_per_execution": 9.0,
+        "bytes_per_execution": 5606.0
+      }
+    },
+    {
+      "depth": 1,
+      "fan_out": 8,
+      "form": "nested",
+      "definition_bytes": 1608,
+      "load_p50_micros": 14,
+      "executions": {
+        "count": 200,
+        "create_p50_millis": 12.06,
+        "activate_p50_millis": 25.25,
+        "activate_p99_millis": 31.91,
+        "rows_per_execution": 9.0,
+        "bytes_per_execution": 5602.0
+      }
+    },
+    {
+      "depth": 8,
+      "fan_out": 1,
+      "form": "referenced",
+      "definition_bytes": 4461,
+      "load_p50_micros": 42,
+      "executions": {
+        "count": 200,
+        "create_p50_millis": 11.69,
+        "activate_p50_millis": 24.66,
+        "activate_p99_millis": 30.54,
+        "rows_per_execution": 9.0,
+        "bytes_per_execution": 5606.0
+      }
+    },
+    {
+      "depth": 8,
+      "fan_out": 1,
+      "form": "nested",
+      "definition_bytes": 2756,
+      "load_p50_micros": 23,
+      "executions": {
+        "count": 200,
+        "create_p50_millis": 11.97,
+        "activate_p50_millis": 25.23,
+        "activate_p99_millis": 30.61,
+        "rows_per_execution": 9.0,
+        "bytes_per_execution": 5602.0
+      }
+    },
+    {
+      "depth": 8,
+      "fan_out": 8,
+      "form": "referenced",
+      "definition_bytes": 11461,
+      "load_p50_micros": 92,
+      "executions": {
+        "count": 200,
+        "create_p50_millis": 12.26,
+        "activate_p50_millis": 25.03,
+        "activate_p99_millis": 33.29,
+        "rows_per_execution": 9.0,
+        "bytes_per_execution": 5606.0
+      }
+    },
+    {
+      "depth": 8,
+      "fan_out": 8,
+      "form": "nested",
+      "definition_bytes": 9756,
+      "load_p50_micros": 78,
+      "executions": {
+        "count": 200,
+        "create_p50_millis": 12.37,
+        "activate_p50_millis": 26.32,
+        "activate_p99_millis": 36.39,
+        "rows_per_execution": 9.0,
+        "bytes_per_execution": 5602.0
+      }
+    },
+    {
+      "depth": 16,
+      "fan_out": 1,
+      "form": "referenced",
+      "definition_bytes": 8770,
+      "load_p50_micros": 73,
+      "executions": {
+        "count": 200,
+        "create_p50_millis": 12.15,
+        "activate_p50_millis": 25.54,
+        "activate_p99_millis": 32.41,
+        "rows_per_execution": 9.0,
+        "bytes_per_execution": 5607.0
+      }
+    },
+    {
+      "depth": 16,
+      "fan_out": 1,
+      "form": "nested",
+      "definition_bytes": 5093,
+      "load_p50_micros": 43,
+      "executions": {
+        "count": 200,
+        "create_p50_millis": 11.93,
+        "activate_p50_millis": 24.77,
+        "activate_p99_millis": 36.13,
+        "rows_per_execution": 9.0,
+        "bytes_per_execution": 5603.0
+      }
+    },
+    {
+      "depth": 16,
+      "fan_out": 8,
+      "form": "referenced",
+      "definition_bytes": 22854,
+      "load_p50_micros": 186,
+      "executions": {
+        "count": 200,
+        "create_p50_millis": 12.12,
+        "activate_p50_millis": 25.29,
+        "activate_p99_millis": 31.63,
+        "rows_per_execution": 9.0,
+        "bytes_per_execution": 5607.0
+      }
+    },
+    {
+      "depth": 16,
+      "fan_out": 8,
+      "form": "nested",
+      "definition_bytes": 19177,
+      "load_p50_micros": 149,
+      "executions": {
+        "count": 200,
+        "create_p50_millis": 12.56,
+        "activate_p50_millis": 25.48,
+        "activate_p99_millis": 32.48,
+        "rows_per_execution": 9.0,
+        "bytes_per_execution": 5603.0
+      }
+    },
+    {
+      "depth": 64,
+      "fan_out": 1,
+      "form": "referenced",
+      "definition_bytes": 34738,
+      "load_p50_micros": 438,
+      "executions": {
+        "count": 200,
+        "create_p50_millis": 12.22,
+        "activate_p50_millis": 25.7,
+        "activate_p99_millis": 33.37,
+        "rows_per_execution": 9.0,
+        "bytes_per_execution": 5607.0
+      }
+    },
+    {
+      "depth": 64,
+      "fan_out": 1,
+      "form": "nested",
+      "definition_bytes": 19157,
+      "refused": "the definition does not read: the document nests deeper than 64 levels at \"/plans/0/body/members/1/members/1/members/1/members/1/members/1/members/1/members/1/members/1/members/1/members/1/members/1/members/1/members/1/members/1/members/1/members/1/members/1/members/1/members/1/members/1/members/1/members/1/members/1/members/1/members/1/members/1/members/1/members/1/members/1/members/0/name\": the document nests deeper than 64 levels"
+    },
+    {
+      "depth": 64,
+      "fan_out": 8,
+      "form": "referenced",
+      "definition_bytes": 91494,
+      "load_p50_micros": 904,
+      "executions": {
+        "count": 200,
+        "create_p50_millis": 11.87,
+        "activate_p50_millis": 24.95,
+        "activate_p99_millis": 32.73,
+        "rows_per_execution": 9.0,
+        "bytes_per_execution": 5607.0
+      }
+    },
+    {
+      "depth": 64,
+      "fan_out": 8,
+      "form": "nested",
+      "definition_bytes": 75913,
+      "refused": "the definition does not read: the document nests deeper than 64 levels at \"/plans/0/body/members/8/members/8/members/8/members/8/members/8/members/8/members/8/members/8/members/8/members/8/members/8/members/8/members/8/members/8/members/8/members/8/members/8/members/8/members/8/members/8/members/8/members/8/members/8/members/8/members/8/members/8/members/8/members/8/members/8/members/0/name\": the document nests deeper than 64 levels"
+    }
+  ],
+  "reference": {
+    "depth": 8,
+    "fan_out": 4,
+    "form": "referenced",
+    "definition_bytes": 7461,
+    "load_p50_micros": 59,
+    "executions": {
+      "count": 50000,
+      "create_p50_millis": 13.27,
+      "activate_p50_millis": 27.73,
+      "activate_p99_millis": 43.27,
+      "rows_per_execution": 9.0,
+      "bytes_per_execution": 5606.0
+    }
+  },
+  "pending": [
+    {
+      "measure": "release_comparison",
+      "issue": 428
+    }
+  ]
+}

@@ -271,7 +271,16 @@ fn refusal(error: &LoadError) -> String {
             .map(ToString::to_string)
             .collect::<Vec<_>>()
             .join("; "),
-        other => other.to_string(),
+        other => {
+            let mut text = other.to_string();
+            let mut source = std::error::Error::source(other);
+            while let Some(cause) = source {
+                text.push_str(": ");
+                text.push_str(&cause.to_string());
+                source = cause.source();
+            }
+            text
+        }
     }
 }
 
@@ -309,9 +318,7 @@ async fn execute(
         subject: Some(&key),
     };
     let (caller, at) = (caller(), at());
-    let subject = PartyProxy::PartySelf(PartySelf {
-        external_ref: None,
-    });
+    let subject = PartyProxy::PartySelf(PartySelf { external_ref: None });
     let id = Uuid::new_v4();
     let ehr: HierObjectId = Uuid::new_v4().into();
     let act = || Act {
@@ -478,8 +485,15 @@ async fn measure(
         Ok((p50, plan)) => {
             measured.load_p50_micros = Some(p50);
             let hash = artefact(owner, &json).await?;
-            let executions =
-                executions(store, owner, Arc::new(plan), Arc::from(hash), count, workers).await?;
+            let executions = executions(
+                store,
+                owner,
+                Arc::new(plan),
+                Arc::from(hash),
+                count,
+                workers,
+            )
+            .await?;
             println!(
                 "{form:?} depth {depth} fan-out {fan_out}: {} bytes, load p50 {p50} us, activate p99 {} ms, {} rows and {} bytes per execution",
                 json.len(),

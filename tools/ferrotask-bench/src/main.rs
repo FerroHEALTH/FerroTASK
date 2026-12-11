@@ -102,9 +102,7 @@ fn main() -> ExitCode {
         Command::History(options) => runtime.block_on(history::run(&options)).map_err(report),
         Command::Change(options) => runtime.block_on(change::run(&options)).map_err(report),
         Command::Core(options) => runtime.block_on(core::run(&options)).map_err(report),
-        Command::Definition(options) => {
-            runtime.block_on(definition::run(&options)).map_err(report)
-        }
+        Command::Definition(options) => runtime.block_on(definition::run(&options)).map_err(report),
     };
     match result {
         Ok(true) => ExitCode::SUCCESS,
