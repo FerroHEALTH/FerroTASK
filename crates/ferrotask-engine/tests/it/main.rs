@@ -10,7 +10,9 @@
 //! rules for `is_a` hold, answered by the testkit's fixture adapter, and
 //! a Task Planning system call agrees with the signature its system
 //! publishes, and a data requirement compiles to its one AQL query and
-//! its retrieve steps run on the returned rows.
+//! its retrieve steps run on the returned rows, and every lifecycle move
+//! and every history event class is recorded as the PROC 2.0.0 draft's
+//! history model says.
 //!
 //! The modules carry `#[cfg(test)]`, which an integration test always has, so
 //! the test-scoped relaxations of `clippy.toml` reach their helpers too.
@@ -23,6 +25,8 @@ mod boundary;
 mod condition;
 #[cfg(test)]
 mod decision;
+#[cfg(test)]
+mod history;
 #[cfg(test)]
 mod lifecycle;
 #[cfg(test)]

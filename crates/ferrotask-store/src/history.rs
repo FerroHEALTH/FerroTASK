@@ -7,21 +7,35 @@
 //! transaction: it takes the instance's append lock, reads the chain head,
 //! reads the database's clock, hashes the row with [`chain::hash`] and
 //! inserts it, so the rows of one instance are gap-free and in commit order.
-//! [`verify`] reads an instance's chain and checks it from its origin or
-//! from the newest anchor. A task event's body is the canonical JSON of TP's
-//! `TASK_EVENT_RECORD`, a plan event's that of `TASK_PLAN_EVENT_RECORD`
-//! (TP §10.2). No specification governs the store: our own design.
+//! [`append_event`] writes one event of a work plan execution's history, the
+//! PROC 2.0.0 draft's `EXECUTION_EVENT` as its canonical JSON: the row's
+//! sequence number is the event's `sequence`, the event kind its class
+//! name, an event that names an EHR is sealed under the subject's key, and
+//! the `HISTORY_SEGMENT` records move with the appends. [`verify`] reads an
+//! instance's chain and checks it from its origin or from the newest anchor.
+//! No specification governs the row and its chain: our own design.
 
-use openehr_proc::v1_7::task_planning::history::task_event_record::TaskEventRecord;
-use openehr_proc::v1_7::task_planning::history::task_plan_event_record::TaskPlanEventRecord;
+use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
+use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
+use openehr_proc::draft::proc_2_0::history::execution_status_event::ExecutionStatusEvent;
+use openehr_proc::draft::proc_2_0::history::history_segment::HistorySegment;
+use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::chain::{self, ChainError, HASH_LEN, HashAlgorithm, Link, Start, StoredLink};
+use crate::chain::{self, ChainError, HASH_LEN, HashAlgorithm, Link, ORIGIN, Start, StoredLink};
+use crate::seal::{SEAL_ALGORITHM, SealError, SubjectKey};
 
 /// The first key of the two-key advisory lock each instance's appends take;
 /// the second is a hash of the instance id.
 pub const APPEND_LOCK: i32 = 0x4654_4849;
+
+/// The most events a `HISTORY_SEGMENT` holds (`Inv_size`).
+// NOTE: PROC 2.0.0 draft, "History model, Rules" rule 2: a segment closes at the latest at 10,000 events.
+pub const SEGMENT_EVENTS: i64 = 10_000;
+
+/// The column a sealed history body is sealed for.
+pub const BODY_COLUMN: &str = "history.body";
 
 /// The kind of artefact an event belongs to (section 8.1), as the history
 /// and the `retention` setting name it.
@@ -47,58 +61,143 @@ impl ArtefactKind {
     }
 }
 
-/// A TP history event (TP §10.2).
-#[derive(Debug, Clone, PartialEq)]
-pub enum Event {
-    /// A `TASK_EVENT_RECORD`.
-    Task(TaskEventRecord),
-    /// A `TASK_PLAN_EVENT_RECORD`.
-    Plan(TaskPlanEventRecord),
-}
-
-/// The event kind of a task event's row.
-pub const TASK_EVENT: &str = "task_event";
-/// The event kind of a plan event's row.
-pub const TASK_PLAN_EVENT: &str = "task_plan_event";
 /// The event kind of a decision record's row (section 8.4), the one kind of
 /// the `decision_record` table group.
 pub const DECISION_RECORD: &str = "decision_record";
 
-impl Event {
-    /// Returns the row's event kind.
-    #[must_use]
-    pub const fn kind(&self) -> &'static str {
-        match self {
-            Self::Task(_) => TASK_EVENT,
-            Self::Plan(_) => TASK_PLAN_EVENT,
-        }
-    }
+/// The event kinds of a work plan execution's history: the class name of
+/// each concrete `EXECUTION_EVENT` of the PROC 2.0.0 draft.
+pub const EVENT_KINDS: [&str; 10] = [
+    "EXECUTION_STATUS_EVENT",
+    "WORK_PLAN_EXECUTION_CREATED_EVENT",
+    "TASK_PLAN_EXECUTION_CREATED_EVENT",
+    "TASK_TRANSITION_EVENT",
+    "ITEM_EXECUTION_CREATED_EVENT",
+    "ALLOCATION_EVENT",
+    "DISPATCH_EVENT",
+    "DECISION_EVENT",
+    "CONTEXT_EVENT",
+    "STRUCTURE_EVENT",
+];
 
-    /// Returns the canonical JSON of the record, the row's clear body.
-    ///
-    /// # Errors
-    ///
-    /// Returns the encoding failure.
-    pub fn encode(&self) -> Result<Vec<u8>, serde_json::Error> {
-        match self {
-            Self::Task(record) => serde_json::to_vec(record),
-            Self::Plan(record) => serde_json::to_vec(record),
-        }
+/// Returns the class name of `event`, the row's event kind.
+#[must_use]
+pub fn event_kind(event: &ExecutionEvent) -> &'static str {
+    match event {
+        ExecutionEvent::ExecutionStatusEvent(status) => match status.as_ref() {
+            ExecutionStatusEvent::ExecutionStatusEvent(_) => "EXECUTION_STATUS_EVENT",
+            ExecutionStatusEvent::WorkPlanExecutionCreatedEvent(_) => {
+                "WORK_PLAN_EXECUTION_CREATED_EVENT"
+            }
+            ExecutionStatusEvent::TaskPlanExecutionCreatedEvent(_) => {
+                "TASK_PLAN_EXECUTION_CREATED_EVENT"
+            }
+        },
+        ExecutionEvent::TaskTransitionEvent(transition) => match transition.as_ref() {
+            TaskTransitionEvent::TaskTransitionEvent(_) => "TASK_TRANSITION_EVENT",
+            TaskTransitionEvent::ItemExecutionCreatedEvent(_) => "ITEM_EXECUTION_CREATED_EVENT",
+        },
+        ExecutionEvent::AllocationEvent(_) => "ALLOCATION_EVENT",
+        ExecutionEvent::DispatchEvent(_) => "DISPATCH_EVENT",
+        ExecutionEvent::DecisionEvent(_) => "DECISION_EVENT",
+        ExecutionEvent::ContextEvent(_) => "CONTEXT_EVENT",
+        ExecutionEvent::StructureEvent(_) => "STRUCTURE_EVENT",
     }
+}
 
-    /// Reads a clear body of the row kind `kind`, or `None` for a kind that
-    /// is no TP event.
-    ///
-    /// # Errors
-    ///
-    /// Returns the decoding failure.
-    pub fn decode(kind: &str, body: &[u8]) -> Result<Option<Self>, serde_json::Error> {
-        Ok(match kind {
-            TASK_EVENT => Some(Self::Task(serde_json::from_slice(body)?)),
-            TASK_PLAN_EVENT => Some(Self::Plan(serde_json::from_slice(body)?)),
-            _ => None,
-        })
+/// Returns the `sequence` of `event`.
+#[must_use]
+pub fn sequence(event: &ExecutionEvent) -> i64 {
+    match event {
+        ExecutionEvent::ExecutionStatusEvent(status) => match status.as_ref() {
+            ExecutionStatusEvent::ExecutionStatusEvent(data) => data.sequence,
+            ExecutionStatusEvent::WorkPlanExecutionCreatedEvent(created) => created.sequence,
+            ExecutionStatusEvent::TaskPlanExecutionCreatedEvent(created) => created.sequence,
+        },
+        ExecutionEvent::TaskTransitionEvent(transition) => match transition.as_ref() {
+            TaskTransitionEvent::TaskTransitionEvent(data) => data.sequence,
+            TaskTransitionEvent::ItemExecutionCreatedEvent(created) => created.sequence,
+        },
+        ExecutionEvent::AllocationEvent(event) => event.sequence,
+        ExecutionEvent::DispatchEvent(event) => event.sequence,
+        ExecutionEvent::DecisionEvent(event) => event.sequence,
+        ExecutionEvent::ContextEvent(event) => event.sequence,
+        ExecutionEvent::StructureEvent(event) => event.sequence,
     }
+}
+
+/// Returns whether `event` names an EHR or the execution's subject.
+///
+/// Such an event is sealed under the subject's key (section 8.5): a work plan execution's
+/// creation (its `subject`), an item execution's creation with an `ehr_id`,
+/// a `focus` or `entries`, a transition with `entries` and a context change
+/// with a `source_entry`.
+#[must_use]
+pub fn names_a_subject(event: &ExecutionEvent) -> bool {
+    match event {
+        ExecutionEvent::ExecutionStatusEvent(status) => matches!(
+            status.as_ref(),
+            ExecutionStatusEvent::WorkPlanExecutionCreatedEvent(_)
+        ),
+        ExecutionEvent::TaskTransitionEvent(transition) => match transition.as_ref() {
+            TaskTransitionEvent::TaskTransitionEvent(data) => data.entries.is_some(),
+            TaskTransitionEvent::ItemExecutionCreatedEvent(created) => {
+                created.ehr_id.is_some() || created.focus.is_some() || created.entries.is_some()
+            }
+        },
+        ExecutionEvent::ContextEvent(event) => event.source_entry.is_some(),
+        ExecutionEvent::AllocationEvent(_)
+        | ExecutionEvent::DispatchEvent(_)
+        | ExecutionEvent::DecisionEvent(_)
+        | ExecutionEvent::StructureEvent(_) => false,
+    }
+}
+
+/// Returns whether `event` ends the work plan execution `instance_id`: a
+/// status event of that execution into a terminal `EXECUTION_STATUS`.
+#[must_use]
+pub fn ends_execution(event: &ExecutionEvent, instance_id: Uuid) -> bool {
+    let ExecutionEvent::ExecutionStatusEvent(status) = event else {
+        return false;
+    };
+    let (target, to) = match status.as_ref() {
+        ExecutionStatusEvent::ExecutionStatusEvent(data) => (&data.target, &data.to_status),
+        ExecutionStatusEvent::WorkPlanExecutionCreatedEvent(created) => {
+            (&created.target, &created.to_status)
+        }
+        ExecutionStatusEvent::TaskPlanExecutionCreatedEvent(created) => {
+            (&created.target, &created.to_status)
+        }
+    };
+    target.value() == instance_id.to_string()
+        && matches!(
+            to,
+            ExecutionStatus::Completed
+                | ExecutionStatus::Cancelled
+                | ExecutionStatus::Abandoned
+                | ExecutionStatus::Failed
+                | ExecutionStatus::EnteredInError
+        )
+}
+
+/// Reads a clear body of the row kind `kind`: the event, or `None` for a
+/// kind that is no `EXECUTION_EVENT`.
+///
+/// # Errors
+///
+/// Returns the decoding failure, which a body that is no event of its kind
+/// gives.
+pub fn decode(kind: &str, body: &[u8]) -> Result<Option<ExecutionEvent>, serde_json::Error> {
+    if !EVENT_KINDS.contains(&kind) {
+        return Ok(None);
+    }
+    let event: ExecutionEvent = serde_json::from_slice(body)?;
+    if event_kind(&event) != kind {
+        return Err(<serde_json::Error as serde::de::Error>::custom(
+            "the body is an event of another kind than its row",
+        ));
+    }
+    Ok(Some(event))
 }
 
 /// A row's body as stored.
@@ -180,21 +279,37 @@ pub enum HistoryError {
     /// The instance's chain is at the largest sequence number.
     #[error("the history sequence is exhausted")]
     Exhausted,
+    /// The event's `sequence` is not the row's sequence number.
+    #[error("an event with sequence {found} was built for row {expected}")]
+    Sequence {
+        /// The row's sequence number.
+        expected: i64,
+        /// The event's `sequence`.
+        found: i64,
+    },
+    /// The event names an EHR or a subject and no subject key was given.
+    #[error("an event that names a subject is never stored in the clear")]
+    Unsealed,
+    /// The event could not be sealed.
+    #[error("the event could not be sealed")]
+    Seal(#[from] SealError),
+    /// The event could not be encoded.
+    #[error("the event could not be encoded")]
+    Encode(#[source] serde_json::Error),
+    /// The chain holds rows outside the work plan execution's segments.
+    #[error("history row {seq} has no history segment to go in")]
+    Segment {
+        /// The row's sequence number.
+        seq: i64,
+    },
 }
 
-/// Appends `record` to the chain of `instance_id` inside `tx`, and returns
-/// the new head.
-///
-/// # Errors
-///
-/// Returns [`HistoryError`] when a statement fails, the row cannot be
-/// hashed or the sequence is exhausted; the caller's transaction then
-/// fails and nothing is stored.
-pub async fn append(
+/// Takes the append lock of `instance_id` and returns the next row's
+/// sequence number and the previous row's chain hash.
+async fn next(
     tx: &mut PgConnection,
     instance_id: Uuid,
-    record: &Record,
-) -> Result<Head, HistoryError> {
+) -> Result<(i64, Option<[u8; HASH_LEN]>), HistoryError> {
     sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2::text))")
         .bind(APPEND_LOCK)
         .bind(instance_id)
@@ -206,13 +321,23 @@ pub async fn append(
     .bind(instance_id)
     .fetch_optional(&mut *tx)
     .await?;
-    let (seq, prev_hash) = match last {
+    Ok(match last {
         Some((seq, hash)) => (
             seq.checked_add(1).ok_or(HistoryError::Exhausted)?,
             Some(hash_of(&hash, seq)?),
         ),
-        None => (0, None),
-    };
+        None => (ORIGIN, None),
+    })
+}
+
+/// Inserts `record` as row `seq` of `instance_id`'s chain after `prev_hash`.
+async fn insert(
+    tx: &mut PgConnection,
+    instance_id: Uuid,
+    seq: i64,
+    prev_hash: Option<[u8; HASH_LEN]>,
+    record: &Record,
+) -> Result<Head, HistoryError> {
     let recorded_at_micros: i64 = sqlx::query_scalar(
         "SELECT (extract(epoch FROM date_trunc('microseconds', clock_timestamp())) * 1000000)::bigint",
     )
@@ -262,6 +387,214 @@ pub async fn append(
     .execute(&mut *tx)
     .await?;
     Ok(Head { seq, chain_hash })
+}
+
+/// Appends `record` to the chain of `instance_id` inside `tx`, and returns
+/// the new head.
+///
+/// # Errors
+///
+/// Returns [`HistoryError`] when a statement fails, the row cannot be
+/// hashed or the sequence is exhausted; the caller's transaction then
+/// fails and nothing is stored.
+pub async fn append(
+    tx: &mut PgConnection,
+    instance_id: Uuid,
+    record: &Record,
+) -> Result<Head, HistoryError> {
+    let (seq, prev_hash) = next(tx, instance_id).await?;
+    insert(tx, instance_id, seq, prev_hash, record).await
+}
+
+/// Where an event of a work plan execution goes.
+#[derive(Clone, Copy)]
+pub struct EventTarget<'a> {
+    /// The work plan execution, whose id is the chain's instance id.
+    pub instance_id: Uuid,
+    /// The data category its retention follows.
+    pub data_category: &'a str,
+    /// The subject's key, which seals every event that names an EHR or the
+    /// subject; `None` for a writer that holds no key, which then writes
+    /// only events that name none.
+    pub subject: Option<&'a SubjectKey>,
+}
+
+impl std::fmt::Debug for EventTarget<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EventTarget")
+            .field("instance_id", &self.instance_id)
+            .field("data_category", &self.data_category)
+            .field("sealed", &self.subject.is_some())
+            .finish()
+    }
+}
+
+/// Appends one event of the work plan execution `target.instance_id` inside
+/// `tx`: `build` makes the event for the row's sequence number, which is
+/// its `sequence`.
+///
+/// The event is sealed under `target.subject` when it names an EHR or the
+/// subject ([`names_a_subject`]) and stored in the clear otherwise. The
+/// segment that holds it is opened, or closed and its successor opened at
+/// [`SEGMENT_EVENTS`], and an event that ends the execution closes it.
+///
+/// # Errors
+///
+/// Returns [`HistoryError::Sequence`] when the built event's `sequence` is
+/// not the row's, [`HistoryError::Unsealed`] for an event that names a
+/// subject with no key, [`HistoryError::Segment`] for a chain whose rows
+/// lie outside its segments, and another [`HistoryError`] when a statement
+/// fails; the caller's transaction then fails and nothing is stored.
+pub async fn append_event<F>(
+    tx: &mut PgConnection,
+    target: EventTarget<'_>,
+    build: F,
+) -> Result<(Head, ExecutionEvent), HistoryError>
+where
+    F: FnOnce(i64) -> ExecutionEvent,
+{
+    let instance_id = target.instance_id;
+    let (seq, prev_hash) = next(tx, instance_id).await?;
+    let event = build(seq);
+    let found = sequence(&event);
+    if found != seq {
+        return Err(HistoryError::Sequence {
+            expected: seq,
+            found,
+        });
+    }
+    let clear = serde_json::to_vec(&event).map_err(HistoryError::Encode)?;
+    let body = if names_a_subject(&event) {
+        let subject = target.subject.ok_or(HistoryError::Unsealed)?;
+        Body::Sealed {
+            key_id: subject.key_id(),
+            seal_algorithm: SEAL_ALGORITHM,
+            ciphertext: subject.seal(BODY_COLUMN, &clear)?,
+        }
+    } else {
+        Body::Clear(clear)
+    };
+    let record = Record {
+        event_kind: event_kind(&event).to_owned(),
+        artefact_kind: ArtefactKind::Tp,
+        data_category: target.data_category.to_owned(),
+        body,
+    };
+    let head = insert(tx, instance_id, seq, prev_hash, &record).await?;
+    segment(tx, instance_id, seq, ends_execution(&event, instance_id)).await?;
+    Ok((head, event))
+}
+
+/// Puts row `seq` of `instance_id` in its segment, opening and closing
+/// segments as the draft's rule 2 says.
+async fn segment(
+    tx: &mut PgConnection,
+    instance_id: Uuid,
+    seq: i64,
+    ends: bool,
+) -> Result<(), HistoryError> {
+    let open: Option<(Uuid, i64)> = sqlx::query_as(
+        "SELECT segment_id, first_seq FROM history_segment \
+         WHERE instance_id = $1 AND last_seq IS NULL",
+    )
+    .bind(instance_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let current = match open {
+        Some((segment_id, first_seq)) if seq.checked_sub(first_seq) == Some(SEGMENT_EVENTS) => {
+            close(tx, segment_id, seq - 1, false).await?;
+            open_segment(tx, instance_id, seq, Some(segment_id)).await?
+        }
+        Some((segment_id, first_seq)) if first_seq <= seq => segment_id,
+        Some(_) => return Err(HistoryError::Segment { seq }),
+        None => {
+            let last: Option<(Uuid, i64)> = sqlx::query_as(
+                "SELECT segment_id, last_seq FROM history_segment \
+                 WHERE instance_id = $1 ORDER BY first_seq DESC LIMIT 1",
+            )
+            .bind(instance_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+            match last {
+                None if seq == ORIGIN => open_segment(tx, instance_id, seq, None).await?,
+                Some((segment_id, last_seq)) if last_seq.checked_add(1) == Some(seq) => {
+                    open_segment(tx, instance_id, seq, Some(segment_id)).await?
+                }
+                _ => return Err(HistoryError::Segment { seq }),
+            }
+        }
+    };
+    if ends {
+        close(tx, current, seq, true).await?;
+    }
+    Ok(())
+}
+
+async fn open_segment(
+    tx: &mut PgConnection,
+    instance_id: Uuid,
+    first_seq: i64,
+    previous: Option<Uuid>,
+) -> Result<Uuid, HistoryError> {
+    Ok(sqlx::query_scalar(
+        "INSERT INTO history_segment (segment_id, instance_id, first_seq, previous_segment) \
+         VALUES (gen_random_uuid(), $1, $2, $3) RETURNING segment_id",
+    )
+    .bind(instance_id)
+    .bind(first_seq)
+    .bind(previous)
+    .fetch_one(&mut *tx)
+    .await?)
+}
+
+async fn close(
+    tx: &mut PgConnection,
+    segment_id: Uuid,
+    last_seq: i64,
+    ends: bool,
+) -> Result<(), HistoryError> {
+    sqlx::query(
+        "UPDATE history_segment SET last_seq = $2, ends_execution = $3 WHERE segment_id = $1",
+    )
+    .bind(segment_id)
+    .bind(last_seq)
+    .bind(ends)
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
+}
+
+/// Returns the `HISTORY_SEGMENT` records of the work plan execution
+/// `instance_id` in sequence order, without their events, which [`rows`]
+/// reads.
+///
+/// # Errors
+///
+/// Returns [`HistoryError::Store`] when the read fails.
+pub async fn segments(
+    pool: &PgPool,
+    instance_id: Uuid,
+) -> Result<Vec<HistorySegment>, HistoryError> {
+    let raw: Vec<(Uuid, i64, Option<i64>, Option<Uuid>)> = sqlx::query_as(
+        "SELECT segment_id, first_seq, last_seq, previous_segment FROM history_segment \
+         WHERE instance_id = $1 ORDER BY first_seq",
+    )
+    .bind(instance_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(raw
+        .into_iter()
+        .map(
+            |(uid, first_sequence, last_sequence, previous)| HistorySegment {
+                uid: uid.into(),
+                work_plan_execution: instance_id.into(),
+                first_sequence,
+                last_sequence,
+                previous_segment: previous.map(Into::into),
+                events: None,
+            },
+        )
+        .collect())
 }
 
 /// One stored row, as [`rows`] reads it.

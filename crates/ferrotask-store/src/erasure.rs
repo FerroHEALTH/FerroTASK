@@ -18,18 +18,33 @@
 //! [`Erasure::NoSubjectKey`], never a success. No specification governs
 //! this: our own design.
 
+use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
+use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
+use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
+use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
+use openehr_proc::draft::proc_2_0::history::execution_status_event::{
+    ExecutionStatusEvent, ExecutionStatusEventData,
+};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::history::{self, ArtefactKind, Body, HistoryError, Record};
+use crate::history::{self, ArtefactKind, Body, EventTarget, HistoryError, Record};
 use crate::privacy::{self, Journal, Origin, PrivacyError};
 use crate::seal::LookupKeys;
 
-/// The plan states an erasure leaves as they are: a plan that has ended.
-const ENDED: [&str; 3] = ["completed", "cancelled", "abandoned"];
+/// The plan states an erasure leaves as they are: the five terminal
+/// `EXECUTION_STATUS` values of the PROC 2.0.0 draft.
+pub const ENDED: [&str; 5] = [
+    "completed",
+    "cancelled",
+    "abandoned",
+    "failed",
+    "entered_in_error",
+];
 
-/// The event kind of an instance's record that an erasure abandoned it.
-pub const ABANDONED_EVENT: &str = "plan_abandoned_by_erasure";
+/// The comment of the status event that records an instance an erasure
+/// abandoned.
+pub const ABANDONED_COMMENT: &str = "abandoned by the erasure of its subject";
 
 /// The event kind of the erasure record.
 pub const ERASURE_EVENT: &str = "erasure";
@@ -80,6 +95,45 @@ struct ErasureBody {
     destroyed_key_id: Uuid,
 }
 
+/// Appends to `instance`'s history the `EXECUTION_STATUS_EVENT` that the
+/// erasure, an engine rule, abandoned it from `from`, in the clear.
+async fn abandoned(
+    connection: &mut PgConnection,
+    instance: Uuid,
+    from: &str,
+) -> Result<(), ErasureError> {
+    let time: String = sqlx::query_scalar(
+        "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')",
+    )
+    .fetch_one(&mut *connection)
+    .await?;
+    let from = ExecutionStatus::from_wire(from);
+    history::append_event(
+        connection,
+        EventTarget {
+            instance_id: instance,
+            data_category: ERASURE_CATEGORY,
+            subject: None,
+        },
+        |sequence| {
+            ExecutionEvent::from(ExecutionStatusEvent::from(ExecutionStatusEventData {
+                sequence,
+                time: Iso8601DateTime { value: time },
+                source: EventSource::System,
+                actor: None,
+                reason: None,
+                comment: Some(ABANDONED_COMMENT.to_owned()),
+                target: instance.into(),
+                from_status: Some(from),
+                to_status: ExecutionStatus::Abandoned,
+                related_execution: None,
+            }))
+        },
+    )
+    .await?;
+    Ok(())
+}
+
 /// Appends one erasure history record of `event_kind` to `instance`'s chain.
 async fn record(
     connection: &mut PgConnection,
@@ -117,19 +171,19 @@ async fn erase_key(connection: &mut PgConnection, key_id: Uuid) -> Result<Erasur
     .bind(key_id)
     .fetch_all(&mut *connection)
     .await?;
-    let abandoned: Vec<Uuid> = sqlx::query_scalar(
+    let mut ended: Vec<(Uuid, String)> = sqlx::query_as(
         "UPDATE plan_instance SET plan_state = 'abandoned' \
-         WHERE key_id = $1 AND plan_state <> ALL($2) RETURNING instance_id",
+         WHERE key_id = $1 AND plan_state <> ALL($2) RETURNING instance_id, old.plan_state",
     )
     .bind(key_id)
     .bind(ENDED.as_slice())
     .fetch_all(&mut *connection)
     .await?;
-    let mut abandoned = abandoned;
-    abandoned.sort();
-    for instance in &abandoned {
-        record(connection, *instance, ABANDONED_EVENT, key_id).await?;
+    ended.sort();
+    for (instance, from) in &ended {
+        abandoned(connection, *instance, from).await?;
     }
+    let abandoned: Vec<Uuid> = ended.into_iter().map(|(instance, _)| instance).collect();
     // NOTE: docs/architecture.md section 8.5; the privacy role reads none of these tables, so its row-level policies alone scope each delete to the erased subject.
     for table in [
         "task_state",

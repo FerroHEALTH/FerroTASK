@@ -120,7 +120,7 @@ $names$;
 -- follows (section 8.1), and history_expired below decides its expiry.
 CREATE TABLE history (
   instance_id uuid NOT NULL,
-  seq bigint NOT NULL CHECK (seq >= 0),
+  seq bigint NOT NULL CHECK (seq >= 1),
   event_kind text NOT NULL CHECK (event_kind <> ''),
   recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   artefact_kind text NOT NULL,
@@ -131,7 +131,7 @@ CREATE TABLE history (
   body bytea NOT NULL,
   prev_hash bytea CHECK (octet_length(prev_hash) = 32),
   chain_hash bytea NOT NULL CHECK (octet_length(chain_hash) = 32),
-  CONSTRAINT history_chain_starts_once CHECK ((seq = 0) = (prev_hash IS NULL)),
+  CONSTRAINT history_chain_starts_once CHECK ((seq = 1) = (prev_hash IS NULL)),
   PRIMARY KEY (instance_id, seq),
   hash_algorithm text NOT NULL,
   CONSTRAINT history_hash_algorithm CHECK (hash_algorithm IN ('sha-256')),
@@ -152,12 +152,51 @@ $refuse$;
 CREATE TRIGGER history_immutable BEFORE UPDATE ON history
   FOR EACH ROW EXECUTE FUNCTION refuse_history_update();
 
+-- The HISTORY_SEGMENT records of each work plan execution's history (PROC
+-- 2.0.0 draft, "History model"): contiguous ranges of the instance's chain,
+-- the first at sequence 1, each naming the one before it, closed when the
+-- next opens at 10,000 events or when the work plan execution ends, and
+-- never changed once closed. A chain of no work plan execution (a decision
+-- record, a subject key) has none.
+CREATE TABLE history_segment (
+  segment_id uuid PRIMARY KEY,
+  instance_id uuid NOT NULL,
+  first_seq bigint NOT NULL CHECK (first_seq >= 1),
+  last_seq bigint,
+  CONSTRAINT history_segment_range CHECK (last_seq IS NULL OR last_seq >= first_seq),
+  CONSTRAINT history_segment_size CHECK (last_seq IS NULL OR last_seq - first_seq < 10000),
+  previous_segment uuid,
+  CONSTRAINT history_segment_first CHECK ((previous_segment IS NULL) = (first_seq = 1)),
+  ends_execution boolean NOT NULL DEFAULT false,
+  CONSTRAINT history_segment_end_is_closed CHECK (NOT ends_execution OR last_seq IS NOT NULL),
+  UNIQUE (instance_id, first_seq)
+);
+CREATE UNIQUE INDEX history_segment_one_open ON history_segment (instance_id)
+  WHERE last_seq IS NULL;
+
+-- A segment is closed once and never changes after (the draft's rule 2).
+CREATE FUNCTION refuse_segment_change() RETURNS trigger
+LANGUAGE plpgsql AS $refuse$
+BEGIN
+  IF (NEW.segment_id, NEW.instance_id, NEW.first_seq, NEW.previous_segment)
+     IS DISTINCT FROM (OLD.segment_id, OLD.instance_id, OLD.first_seq, OLD.previous_segment)
+     OR OLD.last_seq IS NOT NULL OR NEW.last_seq IS NULL THEN
+    RAISE EXCEPTION 'a history segment is closed once and never changes after'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN NEW;
+END
+$refuse$;
+
+CREATE TRIGGER history_segment_closed_once BEFORE UPDATE ON history_segment
+  FOR EACH ROW EXECUTE FUNCTION refuse_segment_change();
+
 -- One signed checkpoint per deleted segment: a signature over the
 -- instance, the range, the chain head at the cut and the time.
 CREATE TABLE history_anchor (
   anchor_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   instance_id uuid NOT NULL,
-  first_seq bigint NOT NULL CHECK (first_seq >= 0),
+  first_seq bigint NOT NULL CHECK (first_seq >= 1),
   last_seq bigint NOT NULL,
   CONSTRAINT history_anchor_range CHECK (first_seq <= last_seq),
   head_hash bytea NOT NULL CHECK (octet_length(head_hash) = 32),
@@ -341,5 +380,51 @@ CREATE POLICY history_anchor_sign ON history_anchor FOR INSERT
       WHERE kept.instance_id = history_anchor.instance_id
         AND kept.seq BETWEEN history_anchor.first_seq AND history_anchor.last_seq
         AND NOT history_expired(kept)
+    )
+    -- A work plan execution's history goes only once the execution has
+    -- ended, and only as whole segments (the PROC 2.0.0 draft's rule 2).
+    AND (
+      NOT EXISTS (
+        SELECT FROM history_segment segment
+        WHERE segment.instance_id = history_anchor.instance_id
+      )
+      OR (
+        EXISTS (
+          SELECT FROM history_segment ended
+          WHERE ended.instance_id = history_anchor.instance_id AND ended.ends_execution
+        )
+        AND EXISTS (
+          SELECT FROM history_segment cut
+          WHERE cut.instance_id = history_anchor.instance_id
+            AND cut.last_seq = history_anchor.last_seq
+        )
+      )
+    )
+  );
+
+ALTER TABLE history_segment ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY history_segment_read ON history_segment FOR SELECT
+  TO ferrotask_application, ferrotask_signer, ferrotask_retention, ferrotask_privacy
+  USING (true);
+
+CREATE POLICY history_segment_open ON history_segment FOR INSERT
+  TO ferrotask_application, ferrotask_privacy
+  WITH CHECK (true);
+
+CREATE POLICY history_segment_close ON history_segment FOR UPDATE
+  TO ferrotask_application, ferrotask_privacy
+  USING (true) WITH CHECK (true);
+
+-- The retention role deletes a segment record once the purge has removed
+-- every row of its range.
+CREATE POLICY history_segment_purge ON history_segment FOR DELETE
+  TO ferrotask_retention
+  USING (
+    last_seq IS NOT NULL
+    AND NOT EXISTS (
+      SELECT FROM history kept
+      WHERE kept.instance_id = history_segment.instance_id
+        AND kept.seq BETWEEN history_segment.first_seq AND history_segment.last_seq
     )
   );

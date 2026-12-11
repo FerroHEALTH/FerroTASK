@@ -1070,7 +1070,7 @@ async fn aged_chain(owner: &Store) -> String {
     .unwrap();
     let mut prev: Option<[u8; 32]> = None;
     for (seq, age) in [400_i64, 400, 400, 1].into_iter().enumerate() {
-        let seq = i64::try_from(seq).unwrap();
+        let seq = i64::try_from(seq).unwrap() + chain::ORIGIN;
         let recorded = now - age * 86_400_000_000;
         let hash = chain::hash(&Link {
             hash_algorithm: "sha-256",
@@ -1098,7 +1098,7 @@ async fn aged_chain(owner: &Store) -> String {
         .execute(owner.pool())
         .await
         .unwrap();
-        if seq == 1 {
+        if seq == 2 {
             let signature = key()
                 .unlock(&pgp::types::Password::empty())
                 .unwrap()
@@ -1111,7 +1111,7 @@ async fn aged_chain(owner: &Store) -> String {
             sqlx::raw_sql(AssertSqlSafe(format!(
                 "INSERT INTO history_anchor (instance_id, first_seq, last_seq, head_hash, key_id, \
                  signature, signature_algorithm, hash_algorithm) \
-                 VALUES ('{instance}', 0, 1, {}, {}, {}, 'openpgp-v6-id30', 'sha-256')",
+                 VALUES ('{instance}', 1, 2, {}, {}, {}, 'openpgp-v6-id30', 'sha-256')",
                 bytea(&hash),
                 bytea(key().fingerprint().as_bytes()),
                 bytea(&packet)
@@ -1186,5 +1186,5 @@ async fn retention_run_reads_its_periods_from_the_setting_at_each_run() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(3, head.seq, "the chain verifies from its anchor");
+    assert_eq!(4, head.seq, "the chain verifies from its anchor");
 }

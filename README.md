@@ -86,7 +86,8 @@ the database that holds the published heads and the journal (a directory
 on an append-only file system, or an S3 bucket with object lock in
 compliance mode), the signed control-plane journal published to that sink
 with its safe mode, fork resolution and replay, its task transitions in one
-transaction, its hash-chained history and its retention by the runtime
+transaction, its hash-chained history of the PROC 2.0.0 draft's
+execution events in segments of 10,000, and its retention by the runtime
 `retention` setting, the signer's anchors and published head checkpoints
 with the step that verifies them, and the `ferrotask` binary's shape (`serve` with its
 health routes and journal publisher, `config check`, `healthcheck`,
