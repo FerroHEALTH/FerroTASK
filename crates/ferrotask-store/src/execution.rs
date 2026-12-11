@@ -9,7 +9,7 @@
 //! and 8.1).
 //!
 //! [`create`] stores a new work plan execution with its first events, and
-//! [`write`] stores what one operation of [`ferrotask_engine::phase`] or
+//! [`write()`] stores what one operation of [`ferrotask_engine::phase`] or
 //! [`ferrotask_engine::execution`] returns: the records it creates or
 //! changes and their events, in one transaction. Every write is recorded:
 //! a record created has its creation event, a status or state changed has
@@ -63,7 +63,7 @@ pub struct Stored<T> {
     pub row_version: i64,
 }
 
-/// One record a [`write`] stores: a new one, or a change of one read at
+/// One record a [`write()`] stores: a new one, or a change of one read at
 /// `row_version`.
 #[derive(Debug, PartialEq)]
 pub enum Write<'a, T> {
@@ -909,7 +909,7 @@ pub struct Replacement<'a> {
 /// not name each other, the new subject differs or the key is not the old
 /// one's,
 /// [`ExecutionError::NotANewVersion`] when the artefact is no other version
-/// of the old one's, and the [`ExecutionError`] of [`write`] or [`create`].
+/// of the old one's, and the [`ExecutionError`] of [`write()`] or [`create`].
 pub async fn replace(
     tx: &mut PgConnection,
     replacement: Replacement<'_>,
