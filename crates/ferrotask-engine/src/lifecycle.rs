@@ -300,6 +300,9 @@ pub enum EngineMove {
     /// A patient focus whose EHR the CDR does not resolve, which fails the
     /// execution it creates ("Group subjects").
     FocusUnresolved,
+    /// A parallel repeat reached with fewer instances than its `join_count`,
+    /// which fails the repeat's own execution (`REPEAT_SPEC`).
+    JoinUnreachable,
     /// The end of the task's execution by `cancel_execution`,
     /// `abandon_execution` or `replace_execution`, with the status it took
     /// ("Ending an execution"): it cancels a task nobody started and a
@@ -584,9 +587,11 @@ fn engine_admits(from: &TaskState, verb: &TaskTransition, engine: &EngineMove) -
         )
         | (TaskTransition::Abandon, EngineMove::Exit(ExitOutcome::Abandoned)) => unstarted,
         (TaskTransition::Fail, EngineMove::NotMade) => *from == TaskState::Available,
-        // NOTE: PROC 2.0.0 draft, "Group subjects": an unresolved patient focus fails the
-        // execution it creates, which is still planned.
-        (TaskTransition::Fail, EngineMove::FocusUnresolved) => *from == TaskState::Planned,
+        // NOTE: PROC 2.0.0 draft, "Group subjects" and REPEAT_SPEC: an unresolved patient focus
+        // or an unreachable join fails the execution it creates, which is still planned.
+        (TaskTransition::Fail, EngineMove::FocusUnresolved | EngineMove::JoinUnreachable) => {
+            *from == TaskState::Planned
+        }
         // NOTE: PROC 2.0.0 draft, "Ending an execution": an ended execution cancels its open tasks
         // under every operation, a person's started one only through a hold (the never-list).
         (

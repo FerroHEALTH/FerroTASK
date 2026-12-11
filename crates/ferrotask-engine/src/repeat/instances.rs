@@ -32,7 +32,15 @@ use crate::execution::Act;
 use crate::focus::{self, FocusError, ReachedError};
 use crate::group::aggregate::{Aggregate, AggregateError, Join, Member, parallel};
 use crate::history::{self, Attribution, Header};
-use crate::phase::{Parallel, Place, Reached, Supplied, plan_item, reach_instance, repeat_of};
+use crate::lifecycle::EngineMove;
+use crate::phase::{
+    Parallel, Place, Reached, Supplied, item_id as root_id, plan_item, reach_instance,
+    reach_repeat, repeat_of,
+};
+
+/// The coded reason of a parallel repeat whose `join_count` its instances
+/// cannot reach.
+pub const JOIN_UNREACHABLE: &str = "join_unreachable";
 
 /// A parallel repeat whose instances cannot be created.
 #[derive(Debug, thiserror::Error)]
@@ -159,6 +167,15 @@ async fn instances<C: CdrPort>(
         .filter(|repeat| repeat.parallel)
         .ok_or_else(|| fault(InstancesError::NotParallel(id.clone())))?;
     let elements = elements(plan, values, item, id).map_err(fault)?;
+    let place = Place {
+        plan_execution: &parallel.plan_execution,
+        parent: parallel.parent.as_ref(),
+    };
+    if let Some(join_count) = repeat.join_count
+        && usize::try_from(join_count).is_ok_and(|join_count| elements.len() < join_count)
+    {
+        return unreachable(item, place, elements.len(), join_count, reach, uid).map_err(fault);
+    }
     let mut created = Reached::default();
     for (index, element) in elements.into_iter().enumerate() {
         let number = i32::try_from(index + 1).map_err(|source| {
@@ -214,6 +231,34 @@ async fn instances<C: CdrPort>(
         created.events.extend(instance.events);
         created.parallel.extend(instance.parallel);
     }
+    Ok(created)
+}
+
+/// The repeat's own execution, created with no instance and failed at once
+/// with the coded reason [`JOIN_UNREACHABLE`] and the count of instances.
+fn unreachable(
+    item: &PlanItem,
+    place: Place<'_>,
+    count: usize,
+    join_count: i32,
+    reach: Reach<'_>,
+    uid: &mut (dyn FnMut() -> HierObjectId + Send),
+) -> Result<Reached, InstancesError> {
+    // NOTE: PROC 2.0.0 draft, REPEAT_SPEC, Iterations: fewer instances than join_count end the
+    // repeat failed with join_unreachable when reached, carried by its own execution.
+    let mut created = reach_repeat(item, place, reach.act, uid);
+    let reason = focus::reason(
+        JOIN_UNREACHABLE,
+        &format!("{JOIN_UNREACHABLE}: {count} instances for a join_count of {join_count}"),
+    );
+    let event = if let Some(group) = created.groups.first_mut() {
+        focus::fail_group(group, reason, reach.now)?
+    } else if let Some(task) = created.tasks.first_mut() {
+        focus::fail(task, &EngineMove::JoinUnreachable, reason, reach.now)?
+    } else {
+        return Err(InstancesError::NoInstance(root_id(item).to_owned()));
+    };
+    created.events.push(event);
     Ok(created)
 }
 
