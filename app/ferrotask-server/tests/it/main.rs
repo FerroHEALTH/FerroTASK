@@ -64,6 +64,8 @@ mod reference_cdr_e2e;
 #[cfg(test)]
 mod replay_e2e;
 #[cfg(test)]
+mod restore_drill_e2e;
+#[cfg(test)]
 mod restored;
 #[cfg(test)]
 mod run;

@@ -30,7 +30,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::settings_e2e::{Stores, admitted, stores};
 
-const READ: &str = "/extensions/v1/admin/outbox/ferrotask";
+pub(crate) const READ: &str = "/extensions/v1/admin/outbox/ferrotask";
 
 fn lookup() -> LookupKeys {
     LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
@@ -84,7 +84,7 @@ async fn lane(stores: &Stores, server: &MockServer) -> (ChangeLane<Watches>, Its
     (lane, feed)
 }
 
-fn page(seqs: &[u64]) -> String {
+pub(crate) fn page(seqs: &[u64]) -> String {
     let events: Vec<String> = seqs
         .iter()
         .map(|seq| {
@@ -386,9 +386,9 @@ async fn after_a_restore_a_cdr_that_serves_only_after_its_cursor_is_found_unposi
 }
 
 /// The change query's run path on the stub.
-const RUN: &str = "/openehr/v1/query/eu.ferrotask::changes_since/1.0.0";
+pub(crate) const RUN: &str = "/openehr/v1/query/eu.ferrotask::changes_since/1.0.0";
 
-fn result_set(rows: &str) -> String {
+pub(crate) fn result_set(rows: &str) -> String {
     format!(
         r#"{{"meta":{{"_type":"RESULTSET","_schema_version":"1.0.0"}},"columns":[{{"name":"ehr_id"}},{{"name":"contribution_id"}},{{"name":"committed_at"}},{{"name":"version_uid"}},{{"name":"change_type"}},{{"name":"template_id"}}],"rows":[{rows}]}}"#
     )

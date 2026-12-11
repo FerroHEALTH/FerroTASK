@@ -70,7 +70,7 @@ fn lookup() -> LookupKeys {
     LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
 }
 
-async fn seeded(cdr: &Cdr) -> Seeded {
+pub(crate) async fn seeded(cdr: &Cdr) -> Seeded {
     Seeder::new(cdr.base_url())
         .unwrap()
         .seed(&Plan {
