@@ -92,6 +92,8 @@ pub enum EntryType {
     Halt,
     /// A halt released.
     HaltRelease,
+    /// An operator's release or discard of a commit point a halt held.
+    CommitPointDecision,
     /// Safe mode entered.
     SafeModeEntered,
     /// Safe mode lifted.
@@ -142,7 +144,7 @@ pub enum EntryType {
 
 impl EntryType {
     /// Every entry type.
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 31] = [
         Self::ArtefactUpload,
         Self::Approval,
         Self::Retirement,
@@ -150,6 +152,7 @@ impl EntryType {
         Self::GrantWithdrawn,
         Self::Halt,
         Self::HaltRelease,
+        Self::CommitPointDecision,
         Self::SafeModeEntered,
         Self::SafeModeLifted,
         Self::Deployment,
@@ -186,6 +189,7 @@ impl EntryType {
             Self::GrantWithdrawn => "grant_withdrawn",
             Self::Halt => "halt",
             Self::HaltRelease => "halt_release",
+            Self::CommitPointDecision => "commit_point_decision",
             Self::SafeModeEntered => "safe_mode_entered",
             Self::SafeModeLifted => "safe_mode_lifted",
             Self::Deployment => "deployment",

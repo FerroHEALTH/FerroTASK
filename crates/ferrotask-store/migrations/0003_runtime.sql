@@ -284,10 +284,13 @@ CREATE INDEX timer_armed_by_scope ON timer (scope_id)
 -- attempt keeps the CDR status, the typed refusal class and the request id,
 -- never the CDR's error body, and the instant of the next attempt; a point
 -- whose budget runs out is in commit pending and is never dropped (section
--- 25.8).
+-- 25.8). A halt of the artefact that generated the point holds it, and an
+-- operator's release or discard after the lift names who decided, why, and
+-- the decision's journal entry (section 25.10).
 CREATE TABLE commit_point (
   commit_id uuid PRIMARY KEY,
   execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
+  artefact_hash bytea NOT NULL REFERENCES artefact (content_hash),
   commit_key text NOT NULL UNIQUE CHECK (commit_key <> ''),
   template_id text NOT NULL CHECK (template_id <> ''),
   key_id uuid NOT NULL,
@@ -306,12 +309,24 @@ CREATE TABLE commit_point (
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   seal_algorithm text NOT NULL,
+  decided_by text CHECK (decided_by <> ''),
+  decision_reason text CHECK (decision_reason <> ''),
+  decision_entry bytea CHECK (octet_length(decision_entry) = 32),
   CONSTRAINT commit_point_seal_algorithm CHECK (seal_algorithm IN ('aes-256-gcm')),
   CONSTRAINT commit_point_committed_names_its_version CHECK (
     (commit_state = 'committed') = (composition_uid_sealed IS NOT NULL)
+  ),
+  CONSTRAINT commit_point_decision_whole CHECK (
+    (decided_by IS NULL) = (decision_reason IS NULL)
+    AND (decided_by IS NULL) = (decision_entry IS NULL)
+  ),
+  CONSTRAINT commit_point_discard_decided CHECK (
+    commit_state <> 'discarded' OR decided_by IS NOT NULL
   )
 );
 CREATE INDEX commit_point_by_execution ON commit_point (execution_id);
+CREATE INDEX commit_point_by_artefact ON commit_point (artefact_hash)
+  WHERE commit_state IN ('intent', 'commit pending');
 CREATE INDEX commit_point_waiting ON commit_point (next_attempt_at, commit_id)
   WHERE commit_state IN ('intent', 'commit pending');
 

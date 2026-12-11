@@ -11,6 +11,7 @@ use std::time::Duration;
 use ferrotask_store::commit::{
     self, COMPOSITION_COLUMN, CommitPointError, Failure, NewPoint, Next, State,
 };
+use ferrotask_store::halt::Halts;
 use ferrotask_store::history;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_store::store::Store;
@@ -19,6 +20,14 @@ use uuid::Uuid;
 
 use crate::support::{admitted, login_as, migrated, run};
 
+const ARTEFACT: [u8; 32] = [0xaa; 32];
+
+/// No halt in force.
+const CALM: Halts = Halts {
+    global: false,
+    safe_mode: false,
+    artefacts: std::collections::BTreeSet::new(),
+};
 const EXECUTION: Uuid = Uuid::from_u128(0x0c01);
 const OTHER: Uuid = Uuid::from_u128(0x0c02);
 const EHR: &str = "7d44b88c-4199-4bad-97dc-d78268e01398";
@@ -56,11 +65,31 @@ async fn executions(owner: &Store) {
 fn point(execution: Uuid, key: &str) -> NewPoint<'_> {
     NewPoint {
         execution,
+        artefact_hash: &ARTEFACT,
         key,
         template_id: "ferrotask.follow_up.v1",
         ehr_id: EHR,
         composition: COMPOSITION,
         description: Some("decision record dr-1"),
+    }
+}
+
+/// Asserts that the point `id` stores nothing about the subject in the
+/// clear.
+async fn sealed(pool: &sqlx::PgPool, id: Uuid) {
+    let (ehr_sealed, composition_sealed): (Vec<u8>, Vec<u8>) = sqlx::query_as(
+        "SELECT ehr_id_sealed, composition_sealed FROM commit_point WHERE commit_id = $1",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    for sealed in [&ehr_sealed, &composition_sealed] {
+        assert!(
+            !sealed.windows(7).any(|window| window == b"14 days")
+                && !sealed.windows(36).any(|window| window == EHR.as_bytes()),
+            "nothing about the subject is stored in the clear"
+        );
     }
 }
 
@@ -91,28 +120,21 @@ async fn a_commit_point_is_one_sealed_row_per_key_claimed_by_one_transaction() {
     ));
     tx.commit().await.unwrap();
 
-    let (ehr_sealed, composition_sealed): (Vec<u8>, Vec<u8>) = sqlx::query_as(
-        "SELECT ehr_id_sealed, composition_sealed FROM commit_point WHERE commit_id = $1",
-    )
-    .bind(id)
-    .fetch_one(pool)
-    .await
-    .unwrap();
-    for sealed in [&ehr_sealed, &composition_sealed] {
-        assert!(
-            !sealed.windows(7).any(|window| window == b"14 days")
-                && !sealed.windows(36).any(|window| window == EHR.as_bytes()),
-            "nothing about the subject is stored in the clear"
-        );
-    }
+    sealed(pool, id).await;
 
     let mut first = pool.begin().await.unwrap();
-    let claimed = commit::claim(&mut first, &[]).await.unwrap().unwrap();
+    let claimed = commit::claim(&mut first, &[], &CALM)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(id, claimed.commit_id);
     assert_eq!(State::Intent, claimed.state);
     let mut second = pool.begin().await.unwrap();
     assert!(
-        commit::claim(&mut second, &[]).await.unwrap().is_none(),
+        commit::claim(&mut second, &[], &CALM)
+            .await
+            .unwrap()
+            .is_none(),
         "a claimed point is skipped by every other transaction"
     );
     second.rollback().await.unwrap();
@@ -144,7 +166,7 @@ async fn a_commit_point_is_one_sealed_row_per_key_claimed_by_one_transaction() {
     assert_eq!(Some("req-1"), kept.request_id.as_deref());
 
     let mut tx = pool.begin().await.unwrap();
-    let claimed = commit::claim(&mut tx, &[]).await.unwrap().unwrap();
+    let claimed = commit::claim(&mut tx, &[], &CALM).await.unwrap().unwrap();
     let opened = claimed.open(&mut tx, &kek()).await.unwrap();
     commit::committed(&mut tx, &opened.subject, id, "v::ferroehr.test::1")
         .await
@@ -162,12 +184,15 @@ async fn a_commit_point_is_one_sealed_row_per_key_claimed_by_one_transaction() {
             .as_slice()
     );
     let mut tx = pool.begin().await.unwrap();
-    assert!(commit::claim(&mut tx, &[]).await.unwrap().is_none());
+    assert!(commit::claim(&mut tx, &[], &CALM).await.unwrap().is_none());
     let other = commit::record(&mut tx, &subject, &point(EXECUTION, "k::2"))
         .await
         .unwrap();
     assert!(
-        commit::claim(&mut tx, &[other]).await.unwrap().is_none(),
+        commit::claim(&mut tx, &[other], &CALM)
+            .await
+            .unwrap()
+            .is_none(),
         "a point attempted in this pass is not claimed again"
     );
     assert_eq!("commit_point.composition_sealed", COMPOSITION_COLUMN);
@@ -192,7 +217,7 @@ async fn a_point_whose_budget_ran_out_waits_in_commit_pending_and_keeps_every_at
     tx.commit().await.unwrap();
 
     let mut tx = pool.begin().await.unwrap();
-    let claimed = commit::claim(&mut tx, &[]).await.unwrap().unwrap();
+    let claimed = commit::claim(&mut tx, &[], &CALM).await.unwrap().unwrap();
     let opened = claimed.open(&mut tx, &kek()).await.unwrap();
     commit::record_attempt(&mut tx, &opened.subject, id, br#"{"attempt":2}"#)
         .await
@@ -212,8 +237,19 @@ async fn a_point_whose_budget_ran_out_waits_in_commit_pending_and_keeps_every_at
     );
     let mut tx = pool.begin().await.unwrap();
     assert!(
-        commit::claim(&mut tx, &[]).await.unwrap().is_none(),
+        commit::claim(&mut tx, &[], &CALM).await.unwrap().is_none(),
         "a pending point waits its delay"
+    );
+    let halted = Halts {
+        artefacts: [ARTEFACT].into(),
+        ..Halts::default()
+    };
+    assert!(
+        commit::claim(&mut tx, &[], &halted)
+            .await
+            .unwrap()
+            .is_some(),
+        "a halt reaches a point at once"
     );
     tx.rollback().await.unwrap();
     assert!(commit::retry_now(pool, id).await.unwrap());
