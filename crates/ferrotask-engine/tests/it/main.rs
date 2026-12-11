@@ -53,6 +53,8 @@ mod precedence;
 #[cfg(test)]
 mod quantity;
 #[cfg(test)]
+mod repeat;
+#[cfg(test)]
 mod retrieve;
 #[cfg(test)]
 mod system_call;

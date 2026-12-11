@@ -124,7 +124,11 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   executions created only when reached, the focus (`focus`): a task's
   `focus` evaluated when its execution is created and a person's EHR
   resolved through the CDR port into `ehr_id`, failing the execution when
-  it does not resolve, and the patient (`patient`): the
+  it does not resolve, the parallel repeats (`repeat::instances`): every
+  instance created when the repeat is reached, from `instances` or
+  `max_count`, each list element bound to `instance_variable` and, with
+  `instance_is_focus`, made the instance's focus, with the repeat's join
+  by `join_count`, and the patient (`patient`): the
   one EHR a task's entries belong to, its own or its nearest focused
   item's in a group-subject execution, with a commit or a callback's
   entries for another EHR refused; `crates/ferrotask-tp`,

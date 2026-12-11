@@ -26,7 +26,8 @@
 //! [`history`] the events of the draft's history model, built from the
 //! moves that cause them, [`phase`] the creation, activation and
 //! termination of an execution, [`focus`] the focus and patient's EHR an
-//! item execution is created with, and [`patient`] the one EHR a task's
+//! item execution is created with, [`repeat`] the instances of a parallel
+//! repeat, and [`patient`] the one EHR a task's
 //! entries and commits belong to.
 //!
 //! This crate is planned to hold the Task Planning materialiser and
@@ -54,6 +55,7 @@ pub mod moves;
 pub mod patient;
 pub mod phase;
 pub mod quantity;
+pub mod repeat;
 pub mod retrieve;
 pub mod system_call;
 pub mod temporal;

@@ -30,6 +30,7 @@ use ferrotask_store::store::Store;
 use ferrotask_store::subject;
 use ferrotask_store::timer::{self, NewTimer};
 use ferrotask_store::transition::Recording;
+use ferrotask_testkit::cdr::FixtureCdr;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
@@ -182,7 +183,18 @@ async fn create(
     plan: &WorkPlan,
     key: &SubjectKey,
 ) -> Result<history::Head, ExecutorError> {
-    let (caller, at, subject, parameters) = (nurse(), at(), subject(), [volume()]);
+    create_with(store, plan, key, &[volume()]).await
+}
+
+/// Creates [`EXECUTION`] of `plan` for the subject of `key` with
+/// `parameters`.
+async fn create_with(
+    store: &Store,
+    plan: &WorkPlan,
+    key: &SubjectKey,
+    parameters: &[Supplied],
+) -> Result<history::Head, ExecutorError> {
+    let (caller, at, subject) = (nurse(), at(), subject());
     let hash = hex::encode(DEFINITION);
     executor::create(
         store.pool(),
@@ -199,7 +211,7 @@ async fn create(
             encounter: None,
             based_on: None,
             part_of: None,
-            parameters: &parameters,
+            parameters,
             uid: EXECUTION.into(),
             history_head: Uuid::nil().into(),
             act: Act {
@@ -217,6 +229,7 @@ async fn activate(store: &Store, plan: &WorkPlan, key: &SubjectKey) -> Result<()
     let (caller, at) = (nurse(), at());
     executor::activate(
         store.pool(),
+        &FixtureCdr::default(),
         EXECUTION,
         plan,
         None,
@@ -419,6 +432,72 @@ async fn a_repeat_is_reached_one_iteration_at_a_time() {
         ],
         items(&store, &key).await,
         "a 90-day four-times-daily repeat holds its first iteration only (rule E2)"
+    );
+}
+
+#[tokio::test]
+async fn a_parallel_repeat_is_stored_with_every_instance_and_its_bound_element() {
+    if !admitted("a_parallel_repeat_is_stored_with_every_instance_and_its_bound_element") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    records::definition(&store).await;
+    let key = SubjectKey::generate().unwrap();
+    let mut obs = task("obs");
+    obs["repeat"] = json!({
+        "_type": "REPEAT_SPEC",
+        "parallel": true,
+        "instances": {"_type": "CONTEXT_EXPRESSION", "expression": "sites", "type": "List<String>"},
+        "instance_variable": "site",
+        "instance_is_focus": false
+    });
+    let mut definition =
+        serde_json::to_value(work_plan(&group("body", "parallel", &[obs]))).unwrap();
+    let context = definition["context"].as_array_mut().unwrap();
+    context.push(
+        json!({"_type": "PARAMETER_VARIABLE", "name": "sites", "type": "List<String>",
+        "patient_derived": false, "is_mandatory": true}),
+    );
+    context.push(
+        json!({"_type": "LOCAL_VARIABLE", "name": "site", "type": "String",
+        "patient_derived": false}),
+    );
+    let plan: WorkPlan = serde_json::from_value(definition).unwrap();
+    let sites = Supplied {
+        name: "sites".to_owned(),
+        r#type: "List<String>".to_owned(),
+        value: json!(["left arm", "right arm", "left leg"]),
+    };
+    create_with(&store, &plan, &key, &[volume(), sites])
+        .await
+        .unwrap();
+    activate(&store, &plan, &key).await.unwrap();
+    assert_eq!(
+        vec![
+            ("body".to_owned(), None, false),
+            ("obs".to_owned(), Some(1), false),
+            ("obs".to_owned(), Some(2), false),
+            ("obs".to_owned(), Some(3), false)
+        ],
+        items(&store, &key).await,
+        "a parallel repeat creates every instance when reached (rule E14)"
+    );
+    let mut conn = store.pool().acquire().await.unwrap();
+    let mut bound: Vec<Value> = execution::values(&mut conn, EXECUTION, Some(&key))
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|value| value.variable == "site")
+        .map(|value| {
+            assert!(value.scope.is_some(), "an instance's value is scoped to it");
+            *value.value.unwrap()
+        })
+        .collect();
+    bound.sort_by_key(ToString::to_string);
+    assert_eq!(
+        vec![json!("left arm"), json!("left leg"), json!("right arm")],
+        bound
     );
 }
 
