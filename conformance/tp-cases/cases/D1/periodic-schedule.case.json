@@ -1,0 +1,47 @@
+{
+  "rule": "D1",
+  "title": "A repeat schedule that is not periodic",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/plans/0/body/members/1/branches/0/body/members/0/repeat",
+            "value": {
+              "_type": "REPEAT_SPEC",
+              "parallel": false,
+              "instance_is_focus": false,
+              "schedule": {
+                "_type": "DV_PERIODIC_TIME_SPECIFICATION",
+                "value": {
+                  "_type": "DV_PARSABLE",
+                  "value": "HS",
+                  "formalism": "HL7:EIVL"
+                }
+              },
+              "max_count": 3
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/plans/0/body/members/1/branches/0/body/members/0/repeat/schedule",
+            "invariant": "Inv_periodic_schedule"
+          }
+        ]
+      }
+    }
+  ]
+}

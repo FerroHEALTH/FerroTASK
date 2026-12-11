@@ -1,0 +1,60 @@
+{
+  "rule": "D1",
+  "title": "A callback timeout on a non-blocking dispatch",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/plans/0/body/members/1/branches/0/body/members/-",
+            "value": {
+              "_type": "SYSTEM_REQUEST_TASK",
+              "id": "order_lab",
+              "archetype_node_id": "id70",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "order_lab"
+              },
+              "required": true,
+              "blocking": false,
+              "call": {
+                "_type": "SYSTEM_CALL",
+                "service": {
+                  "_type": "DV_URI",
+                  "value": "urn:example:lab"
+                },
+                "operation": "order"
+              },
+              "callback_timeout": {
+                "_type": "TIMEOUT_SPEC",
+                "after": {
+                  "_type": "Iso8601_duration",
+                  "value": "PT1H"
+                },
+                "outcome": "fail"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/plans/0/body/members/1/branches/0/body/members/2/callback_timeout",
+            "invariant": "Inv_timeout_blocking"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "rule": "D1",
+  "title": "An exit with no event or condition",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/plans/0/body/members/1/branches/0/body/members/0/exit",
+            "value": {
+              "_type": "EXIT_SPEC",
+              "interrupting": false,
+              "outcome": "cancelled",
+              "confirmation": "none"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/plans/0/body/members/1/branches/0/body/members/0/exit",
+            "invariant": "Inv_not_empty"
+          }
+        ]
+      }
+    }
+  ]
+}

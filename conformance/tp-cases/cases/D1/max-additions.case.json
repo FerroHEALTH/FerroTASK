@@ -1,0 +1,49 @@
+{
+  "rule": "D1",
+  "title": "A discretionary item offered zero times",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/plans/0/body/members/1/branches/0/body/discretionary_items",
+            "value": [
+              {
+                "_type": "DISCRETIONARY_ITEM",
+                "item": {
+                  "_type": "PERFORMABLE_TASK",
+                  "id": "extra_lactate",
+                  "archetype_node_id": "id50",
+                  "name": {
+                    "_type": "DV_TEXT",
+                    "value": "extra_lactate"
+                  },
+                  "required": false
+                },
+                "max_additions": 0
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/plans/0/body/members/1/branches/0/body/discretionary_items/0/max_additions",
+            "invariant": "Inv_max_additions"
+          }
+        ]
+      }
+    }
+  ]
+}

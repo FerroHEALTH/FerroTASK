@@ -1,0 +1,39 @@
+{
+  "rule": "D1",
+  "title": "A task definition for a hand-off",
+  "modules": [],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "document": {
+          "_type": "TASK_DEFINITION",
+          "definition_id": {
+            "_type": "DEFINITION_ID",
+            "value": "org.example.hospital::openEHR-PROC-TASK_DEFINITION.take_bloods.v1.0.0"
+          },
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "Take bloods"
+          },
+          "archetype_node_id": "id1",
+          "original_language": {
+            "_type": "Terminology_code",
+            "terminology_id": "ISO_639-1",
+            "code_string": "en"
+          },
+          "task_kind": "HAND_OFF_TASK"
+        }
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/task_kind",
+            "invariant": "Inv_task_kind_valid"
+          }
+        ]
+      }
+    }
+  ]
+}

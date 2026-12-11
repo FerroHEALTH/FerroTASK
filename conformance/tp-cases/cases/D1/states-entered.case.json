@@ -1,0 +1,42 @@
+{
+  "rule": "D1",
+  "title": "An item event on the planned state",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/plans/0/body/members/1/branches/0/body/members/1/start/events",
+            "value": [
+              {
+                "_type": "ITEM_EVENT",
+                "item_id": "blood_cultures",
+                "states": [
+                  "planned"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/plans/0/body/members/1/branches/0/body/members/1/start/events/0/states",
+            "invariant": "Inv_states_entered"
+          }
+        ]
+      }
+    }
+  ]
+}

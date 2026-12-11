@@ -1,0 +1,38 @@
+{
+  "rule": "D1",
+  "title": "A parallel repeat with no bound",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/plans/0/body/members/1/branches/0/body/members/0/repeat",
+            "value": {
+              "_type": "REPEAT_SPEC",
+              "parallel": true,
+              "instance_is_focus": false
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/plans/0/body/members/1/branches/0/body/members/0/repeat/parallel",
+            "invariant": "Inv_parallel_bounded"
+          }
+        ]
+      }
+    }
+  ]
+}
