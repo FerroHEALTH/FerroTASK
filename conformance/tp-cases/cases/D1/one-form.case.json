@@ -1,0 +1,34 @@
+{
+  "rule": "D1",
+  "title": "An expression with inline text and a library",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/plans/0/body/members/1/branches/0/condition/expression_name",
+            "value": "is_septic"
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/plans/0/body/members/1/branches/0/condition",
+            "invariant": "Inv_one_form"
+          }
+        ]
+      }
+    }
+  ]
+}

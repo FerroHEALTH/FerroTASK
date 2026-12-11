@@ -44,6 +44,10 @@ Docs joins when ferrotask.eu/docs is live (#92).
 **Specification errata**<br>
 [![Open errata](https://img.shields.io/github/issues/FerroHEALTH/FerroTASK/errata?logo=github&label=errata)](https://github.com/FerroHEALTH/FerroTASK/issues?q=is%3Aissue%20is%3Aopen%20label%3Aerrata)
 
+<sub>Self-tested and self-assessed; none is a certification.</sub><br>
+**Conformance**<br>
+[![TP cases](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Ftp-cases.json)](conformance/tp-cases/pass-list.txt)
+
 **Performance**<br>
 [![History append p99](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fbench-history.json)](conformance/bench/history.json)
 [![Head checkpoint](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fbench-checkpoint.json)](conformance/bench/history.json)
@@ -86,7 +90,8 @@ the database that holds the published heads and the journal (a directory
 on an append-only file system, or an S3 bucket with object lock in
 compliance mode), the signed control-plane journal published to that sink
 with its safe mode, fork resolution and replay, its task transitions in one
-transaction, its hash-chained history and its retention by the runtime
+transaction, its hash-chained history of the PROC 2.0.0 draft's
+execution events in segments of 10,000, and its retention by the runtime
 `retention` setting, the signer's anchors and published head checkpoints
 with the step that verifies them, and the `ferrotask` binary's shape (`serve` with its
 health routes and journal publisher, `config check`, `healthcheck`,

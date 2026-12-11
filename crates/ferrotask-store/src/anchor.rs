@@ -296,6 +296,7 @@ async fn anchor_segments(
     signer: &dyn RecordSigner,
 ) -> Result<Vec<i64>, AnchorError> {
     // NOTE: no specification governs this: our own design; history_expired is the predicate the purge and anchor policies test.
+    // NOTE: PROC 2.0.0 draft, "History model, Rules" rule 2: an execution's history goes as whole segments once it ended.
     let segments: Vec<(String, i64, i64, Vec<u8>)> = sqlx::query_as(
         "WITH rows AS ( \
            SELECT h.instance_id, h.seq, h.chain_hash, history_expired(h) AS expired, \
@@ -304,15 +305,25 @@ async fn anchor_segments(
          kept AS ( \
            SELECT instance_id, min(seq) FILTER (WHERE NOT expired) AS first_kept \
            FROM rows GROUP BY instance_id), \
-         segment AS ( \
+         expired AS ( \
            SELECT r.instance_id, r.oldest AS first_seq, max(r.seq) AS last_seq \
            FROM rows r JOIN kept k USING (instance_id) \
            WHERE r.expired AND (k.first_kept IS NULL OR r.seq < k.first_kept) \
-           GROUP BY r.instance_id, r.oldest) \
+           GROUP BY r.instance_id, r.oldest), \
+         segment AS ( \
+           SELECT e.instance_id, e.first_seq, \
+             CASE WHEN NOT EXISTS (SELECT FROM history_segment g WHERE g.instance_id = e.instance_id) \
+               THEN e.last_seq \
+               ELSE (SELECT max(g.last_seq) FROM history_segment g \
+                     WHERE g.instance_id = e.instance_id AND g.last_seq <= e.last_seq \
+                       AND EXISTS (SELECT FROM history_segment d \
+                                   WHERE d.instance_id = e.instance_id AND d.ends_execution)) \
+             END AS last_seq \
+           FROM expired e) \
          SELECT s.instance_id::text, s.first_seq, s.last_seq, cut.chain_hash \
          FROM segment s \
          JOIN history cut ON cut.instance_id = s.instance_id AND cut.seq = s.last_seq \
-         WHERE NOT EXISTS ( \
+         WHERE s.last_seq IS NOT NULL AND NOT EXISTS ( \
            SELECT FROM history_anchor a \
            WHERE a.instance_id = s.instance_id AND a.first_seq = s.first_seq \
              AND a.last_seq >= s.last_seq) \

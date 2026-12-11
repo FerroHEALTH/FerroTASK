@@ -1,0 +1,51 @@
+{
+  "rule": "D1",
+  "title": "A system request without blocking",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/plans/0/body/members/1/branches/0/body/members/-",
+            "value": {
+              "_type": "SYSTEM_REQUEST_TASK",
+              "id": "order_lab",
+              "archetype_node_id": "id70",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "order_lab"
+              },
+              "required": true,
+              "call": {
+                "_type": "SYSTEM_CALL",
+                "service": {
+                  "_type": "DV_URI",
+                  "value": "urn:example:lab"
+                },
+                "operation": "order"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/plans/0/body/members/1/branches/0/body/members/2/blocking",
+            "invariant": "Inv_blocking_resolved"
+          }
+        ]
+      }
+    }
+  ]
+}

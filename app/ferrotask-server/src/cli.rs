@@ -14,7 +14,7 @@
 //! `anchor sign`, the signer role's scheduled job; `verify`, which checks
 //! the history chains, their anchors and the published heads;
 //! `keys journal-key` and `keys anchor-key`, which make a key; and
-//! `artefact check`, which reads, validates and compiles an artefact file
+//! `artefact check`, which reads, validates and compiles artefact files
 //! with no CDR.
 
 use std::path::PathBuf;
@@ -91,8 +91,8 @@ pub enum Command {
 /// The jobs of `ferrotask artefact`.
 #[derive(Debug, Subcommand)]
 pub enum ArtefactCommand {
-    /// Checks an artefact file with no CDR and prints its report, exiting 1
-    /// when it is refused.
+    /// Checks artefact files with no CDR and prints the report, exiting 1
+    /// when a file is refused.
     Check(CheckArgs),
 }
 
@@ -107,8 +107,10 @@ pub struct CheckArgs {
     /// the `template_id` it states; given once per template.
     #[arg(long = "template", value_name = "FILE")]
     pub templates: Vec<PathBuf>,
-    /// The artefact file.
-    pub artefact: PathBuf,
+    /// The artefact files, loaded in this order, so a file may depend on
+    /// one before it.
+    #[arg(required = true)]
+    pub artefacts: Vec<PathBuf>,
 }
 
 /// The jobs of `ferrotask journal`.

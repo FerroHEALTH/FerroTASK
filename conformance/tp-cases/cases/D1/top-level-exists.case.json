@@ -1,0 +1,49 @@
+{
+  "rule": "D1",
+  "title": "A single task plan that starts itself as a sub-plan",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/plans/0/body/members/-",
+            "value": {
+              "_type": "SUB_PLAN_TASK",
+              "id": "again",
+              "archetype_node_id": "id30",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "again"
+              },
+              "required": true,
+              "target_plan": "screening"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "",
+            "invariant": "Inv_top_level_exists"
+          },
+          {
+            "rule": "D1",
+            "path": "/plans/0",
+            "invariant": "Inv_no_link_cycle"
+          }
+        ]
+      }
+    }
+  ]
+}

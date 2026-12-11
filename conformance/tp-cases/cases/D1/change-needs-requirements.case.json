@@ -1,0 +1,46 @@
+{
+  "rule": "D1",
+  "title": "An on-change external variable without data requirements",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/context/-",
+            "value": {
+              "_type": "EXTERNAL_VARIABLE",
+              "name": "lactate",
+              "type": "DV_QUANTITY",
+              "patient_derived": true,
+              "populating_call": {
+                "_type": "QUERY_CALL",
+                "query_name": "org.example::latest_lactate",
+                "query_version": "1.0.0"
+              },
+              "output": "lactate",
+              "refresh": "on_change"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/context/2/refresh",
+            "invariant": "Inv_change_needs_requirements"
+          }
+        ]
+      }
+    }
+  ]
+}

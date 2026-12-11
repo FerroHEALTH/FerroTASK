@@ -1,0 +1,44 @@
+{
+  "rule": "D8",
+  "title": "A lifecycle move that changes the required modifier is refused",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "load",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "replace",
+            "path": "/definition_id/value",
+            "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0-rc.1"
+          },
+          {
+            "op": "replace",
+            "path": "/description/lifecycle_state",
+            "value": "release_candidate"
+          }
+        ]
+      },
+      "expect": "accepted"
+    },
+    {
+      "action": "set_lifecycle_state",
+      "id": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0-rc.1",
+      "state": "published",
+      "expect": {
+        "refused": [
+          {
+            "rule": "D8",
+            "path": "/description/lifecycle_state"
+          }
+        ]
+      }
+    }
+  ]
+}

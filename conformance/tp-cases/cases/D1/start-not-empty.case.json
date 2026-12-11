@@ -1,0 +1,33 @@
+{
+  "rule": "D1",
+  "title": "A start with no event, precondition or relation",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "remove",
+            "path": "/plans/0/body/members/1/branches/0/body/members/1/start/related"
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/plans/0/body/members/1/branches/0/body/members/1/start",
+            "invariant": "Inv_not_empty"
+          }
+        ]
+      }
+    }
+  ]
+}

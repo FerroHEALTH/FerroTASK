@@ -24,6 +24,8 @@ mod deployment;
 #[cfg(test)]
 mod erasure;
 #[cfg(test)]
+mod events;
+#[cfg(test)]
 mod grants;
 #[cfg(test)]
 mod halt;
@@ -36,7 +38,11 @@ mod journal_sink;
 #[cfg(test)]
 mod migrate;
 #[cfg(test)]
+mod moves;
+#[cfg(test)]
 mod privacy;
+#[cfg(test)]
+mod proc_history;
 #[cfg(test)]
 mod reconcile;
 #[cfg(test)]

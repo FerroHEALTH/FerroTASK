@@ -182,16 +182,18 @@ fn read(path: &std::path::Path) -> Result<String, Failure> {
 
 /// Runs `artefact check`: the artefact and the OPT files it is given read,
 /// under the settings document it is given or the settings of the store the
-/// configuration names, and its report printed. It exits 1, since this build
-/// reads no artefact language (`artefact::Report::NoReader`).
+/// configuration names, and its report printed. It exits 1 when a file is
+/// refused.
 #[expect(
     clippy::print_stdout,
     reason = "the job's load report goes to standard output"
 )]
 async fn artefact_check(loaded: &Loaded<Config>, args: CheckArgs) -> Result<ExitCode, Failure> {
-    let name = args.artefact.display().to_string();
-    // The artefact file must read, so a missing one fails the check first.
-    read(&args.artefact)?;
+    // Every artefact file must read, so a missing one fails the check first.
+    let mut artefacts = Vec::with_capacity(args.artefacts.len());
+    for path in &args.artefacts {
+        artefacts.push((path.display().to_string(), read(path)?.into_bytes()));
+    }
     let mut files = Vec::with_capacity(args.templates.len());
     for path in &args.templates {
         files.push((path.display().to_string(), read(path)?));
@@ -226,12 +228,25 @@ async fn artefact_check(loaded: &Loaded<Config>, args: CheckArgs) -> Result<Exit
         }
         None => stored_settings(loaded).await?,
     };
-    let report: Report = artefact::check(&groups.terminology);
     for template_id in templates.ids() {
-        println!("ferrotask: {name}: template {template_id} reads");
+        println!("ferrotask: template {template_id} reads");
     }
-    print!("ferrotask: {name}: {report}");
-    Ok(ExitCode::FAILURE)
+    let report = artefact::check(&groups.terminology, &artefacts);
+    match &report {
+        Report::Mapping(error) => println!("ferrotask: refused: the terminology mapping: {error}"),
+        Report::Files(files) => {
+            for (name, finding) in files {
+                for line in finding.to_string().lines() {
+                    println!("ferrotask: {name}: {line}");
+                }
+            }
+        }
+    }
+    Ok(if report.passed() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
 }
 
 /// The current settings of the store the configuration names, read as the

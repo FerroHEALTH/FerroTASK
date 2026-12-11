@@ -15,8 +15,12 @@ GRANT SELECT, INSERT
   ON artefact, template, compiled_program, approval, automation_grant, deployment, halt,
     user_mapping, subject_key, history, worklist_priority, safe_mode, journal_outbox, setting
   TO ferrotask_application;
-GRANT SELECT, INSERT, UPDATE ON plan_instance, task_state, scope, commit_point, feed_position
+GRANT SELECT, INSERT, UPDATE
+  ON plan_instance, task_state, scope, commit_point, feed_position, proposal, hold
   TO ferrotask_application;
+-- A history segment is opened and closed beside the appends (section 8.4).
+GRANT SELECT, INSERT, UPDATE (last_seq, ends_execution) ON history_segment
+  TO ferrotask_application, ferrotask_privacy;
 GRANT SELECT, INSERT, UPDATE, DELETE ON timer, subscription, worklist_item
   TO ferrotask_application;
 GRANT INSERT ON erasure_request TO ferrotask_application;
@@ -36,7 +40,7 @@ GRANT SELECT (version, checksum, success) ON _sqlx_migrations TO ferrotask_appli
 -- `ferrotask journal resolve-fork`, and the publisher of its own journal
 -- entries. It reads the control-plane tables the state checkpoint restates
 -- and writes none of them, and sets the superseded mark of a fork.
-GRANT SELECT ON history TO ferrotask_signer;
+GRANT SELECT ON history, history_segment TO ferrotask_signer;
 -- The signer reads the retention periods its anchor policy tests.
 GRANT SELECT ON setting TO ferrotask_signer;
 GRANT SELECT, INSERT ON history_anchor, head_checkpoint, restore_epoch, safe_mode, journal_outbox
@@ -49,7 +53,7 @@ GRANT UPDATE (published_at) ON head_checkpoint TO ferrotask_signer;
 
 -- The retention role: `ferrotask retention run`.
 GRANT SELECT ON history_anchor, setting TO ferrotask_retention;
-GRANT SELECT, DELETE ON history TO ferrotask_retention;
+GRANT SELECT, DELETE ON history, history_segment TO ferrotask_retention;
 
 -- The application role reads the signed records the signer writes, to
 -- verify the chains and the published heads.
@@ -62,7 +66,9 @@ GRANT SELECT ON plan_instance, safe_mode, setting TO ferrotask_privacy;
 GRANT SELECT, DELETE ON subject_key TO ferrotask_privacy;
 GRANT SELECT, INSERT ON history, erasure_candidate, journal_outbox TO ferrotask_privacy;
 GRANT UPDATE (plan_state) ON plan_instance TO ferrotask_privacy;
-GRANT DELETE ON task_state, scope, timer, commit_point, subscription, worklist_item, worklist_priority
+GRANT DELETE
+  ON task_state, scope, timer, commit_point, subscription, worklist_item, worklist_priority,
+    proposal, hold
   TO ferrotask_privacy;
 GRANT SELECT, INSERT, DELETE ON erasure_request TO ferrotask_privacy;
 GRANT UPDATE (decision, decided_by, decided_at, reason, confirm_reference, decision_journal_entry)

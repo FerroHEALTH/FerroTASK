@@ -1,0 +1,39 @@
+{
+  "rule": "D1",
+  "title": "A month against thirty days is out of order for some instant",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "replace",
+            "path": "/plans/0/body/members/1/branches/0/body/members/1/start/related/0/offset_min/value",
+            "value": "P1M"
+          },
+          {
+            "op": "replace",
+            "path": "/plans/0/body/members/1/branches/0/body/members/1/start/related/0/offset_max/value",
+            "value": "P30D"
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/plans/0/body/members/1/branches/0/body/members/1/start/related/0",
+            "invariant": "Inv_offset_ordered"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -23,7 +23,7 @@ use openehr_cds::draft::cds_3_0::result::data_requirement_readout::DataRequireme
 use openehr_query::ast::SelectQuery;
 use openehr_rm::Generation;
 
-use crate::cdr::{EhrId, Parameter, Query, QueryRequest};
+use crate::cdr::{EhrId, Parameter, Query, QueryRequest, StoredQuery};
 use crate::retrieve::templates::Templates;
 use crate::temporal::{self, Duration, DurationFault, OutOfRange};
 
@@ -272,6 +272,7 @@ impl Window {
 #[derive(Debug, Clone, PartialEq)]
 pub struct CompiledRequirement {
     name: String,
+    path: String,
     reader: Reader,
     rm_class: String,
     archetype_id: String,
@@ -359,6 +360,7 @@ impl CompiledRequirement {
         let aql = openehr_query::printer::to_aql(&query, None);
         Ok(Self {
             name: requirement.name.clone(),
+            path: path.to_owned(),
             reader,
             rm_class,
             archetype_id: requirement.archetype_id.clone(),
@@ -499,10 +501,26 @@ impl CompiledRequirement {
         &self.aql
     }
 
-    /// Returns the request that runs the query for the EHR `ehr`.
+    /// Returns the JSON pointer of the requirement in its artefact.
     #[must_use]
-    pub fn request(&self, ehr: &EhrId) -> QueryRequest {
-        let mut request = QueryRequest::new(Query::AdHoc(self.aql.clone()));
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    /// Returns the stored query a deployment registers for the requirement
+    /// of the artefact whose content hash is `artefact_hash`: the compiled
+    /// AQL under the name [`Query::derived`] gives its path.
+    #[must_use]
+    pub fn stored_query(&self, artefact_hash: &[u8; 32]) -> StoredQuery {
+        StoredQuery::new(Query::derived(artefact_hash, &self.path), self.aql.clone())
+    }
+
+    /// Returns the request that runs the requirement's stored query, as a
+    /// deployment of the artefact `artefact_hash` registered it, for the
+    /// EHR `ehr`.
+    #[must_use]
+    pub fn request(&self, artefact_hash: &[u8; 32], ehr: &EhrId) -> QueryRequest {
+        let mut request = QueryRequest::new(Query::derived(artefact_hash, &self.path));
         request.ehr = Some(ehr.clone());
         request.parameters.insert(
             EHR_PARAMETER.to_owned(),

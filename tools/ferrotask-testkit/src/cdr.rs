@@ -11,8 +11,10 @@
 //! templates under `templates/adl1.4/<template id>.opt` and
 //! `templates/adl2/<template id>.adl`. A subject or a composition the
 //! fixture does not hold answers as the CDR's `404` does, absent; a query
-//! or a template it does not hold is a [`FixtureError`]. Commits are kept,
-//! and every call is logged. The fixtures are synthetic: no patient data.
+//! or a template it does not hold is a [`FixtureError`]. Commits and stored
+//! query registrations are kept, a registration of another text under a
+//! registered name and version is refused as the CDR's `409` is, and every
+//! call is logged. The fixtures are synthetic: no patient data.
 
 use std::collections::BTreeMap;
 use std::future::{Future, ready};
@@ -21,7 +23,7 @@ use std::sync::{Mutex, PoisonError};
 
 use ferrotask_engine::cdr::{
     CdrPort, Column, Commit, CompositionVersion, ContributionUid, EhrId, Query, QueryRequest, Rows,
-    Subject, Template, TemplateId, VersionUid,
+    StoredQuery, Subject, Template, TemplateId, VersionUid,
 };
 use openehr_rm::v1_2::composition::composition::Composition;
 use serde::Deserialize;
@@ -32,6 +34,8 @@ use serde_json::value::RawValue;
 pub enum Call {
     /// A subject resolution.
     EhrOf(Subject),
+    /// A stored query registration.
+    RegisterQuery(StoredQuery),
     /// A query.
     Query(QueryRequest),
     /// A composition read.
@@ -67,6 +71,10 @@ pub enum FixtureError {
     /// No result set is stated for the query.
     #[error("the fixture CDR holds no result for the query")]
     UnknownQuery,
+    /// The stored query's name and version already hold another text, as
+    /// the CDR's `409` on a registration that reads back another text.
+    #[error("the fixture CDR holds another text under the stored query")]
+    QueryConflict,
     /// No template of that id is stated.
     #[error("the fixture CDR holds no template {0:?}")]
     UnknownTemplate(TemplateId),
@@ -84,13 +92,13 @@ struct EhrRow {
     ehr_id: String,
 }
 
-/// One query row of `cdr.toml`: an ad hoc text or a stored name, the EHR it
-/// runs within, and the result set file.
+/// One query row of `cdr.toml`: a stored query's name and version, the EHR
+/// it runs within, and the result set file.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct QueryRow {
-    aql: Option<String>,
-    stored: Option<String>,
+    stored: String,
+    version: String,
     ehr_id: Option<String>,
     result: PathBuf,
 }
@@ -125,6 +133,7 @@ struct ColumnFile {
 pub struct FixtureCdr {
     ehrs: BTreeMap<(String, String), EhrId>,
     queries: BTreeMap<String, Rows>,
+    registered: Mutex<BTreeMap<Query, String>>,
     compositions: BTreeMap<(EhrId, VersionUid), CompositionVersion>,
     templates: BTreeMap<TemplateId, Template>,
     failing: bool,
@@ -181,12 +190,10 @@ fn stem(path: &Path) -> Result<String, FixtureError> {
 
 /// Returns the key a query is stated and looked up under.
 fn key(query: &Query, ehr: Option<&EhrId>) -> String {
-    let (kind, text) = match query {
-        Query::AdHoc(text) => ("aql", text.as_str()),
-        Query::Stored(name) => ("stored", name.as_str()),
-    };
     format!(
-        "{kind}\u{0}{text}\u{0}{}",
+        "{}\u{0}{}\u{0}{}",
+        query.name(),
+        query.version(),
         ehr.map(EhrId::as_str).unwrap_or_default()
     )
 }
@@ -215,16 +222,7 @@ impl FixtureCdr {
             );
         }
         for row in manifest.query {
-            let query = match (row.aql, row.stored) {
-                (Some(text), None) => Query::AdHoc(text),
-                (None, Some(name)) => Query::Stored(name),
-                _ => {
-                    return Err(FixtureError::Shape {
-                        path: manifest_path,
-                        source: "a query row names exactly one of aql and stored".into(),
-                    });
-                }
-            };
+            let query = Query::new(row.stored, row.version);
             let path = root.join(&row.result);
             let file: ResultSetFile =
                 serde_json::from_str(&read(&path)?).map_err(|source| shape(&path, source))?;
@@ -319,6 +317,15 @@ impl FixtureCdr {
             .clone()
     }
 
+    /// Returns every stored query registered so far, with its text.
+    #[must_use]
+    pub fn registered(&self) -> BTreeMap<Query, String> {
+        self.registered
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
     /// Returns every commit so far, in order, with its EHR.
     #[must_use]
     pub fn commits(&self) -> Vec<(EhrId, Commit)> {
@@ -353,6 +360,26 @@ impl CdrPort for FixtureCdr {
             self.ehrs
                 .get(&(subject.id().to_owned(), subject.namespace().to_owned()))
                 .cloned()
+        }))
+    }
+
+    fn register_query(
+        &self,
+        query: &StoredQuery,
+    ) -> impl Future<Output = Result<(), FixtureError>> + Send {
+        ready(self.log(Call::RegisterQuery(query.clone())).and_then(|()| {
+            let mut registered = self
+                .registered
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            match registered.get(query.query()) {
+                Some(held) if held != query.aql() => Err(FixtureError::QueryConflict),
+                Some(_) => Ok(()),
+                None => {
+                    registered.insert(query.query().clone(), query.aql().to_owned());
+                    Ok(())
+                }
+            }
         }))
     }
 

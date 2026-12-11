@@ -1,0 +1,28 @@
+{
+  "rule": "D8",
+  "title": "The same content loads again as the loaded version",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "load",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": []
+      },
+      "expect": "accepted"
+    },
+    {
+      "action": "load",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": []
+      },
+      "expect": "accepted"
+    }
+  ]
+}

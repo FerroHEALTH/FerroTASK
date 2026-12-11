@@ -12,10 +12,11 @@ use ferrotask_engine::group::aggregate::{
     self, Aggregate, AggregateError, ChoiceStatus, Join, Member, Progress, Shape, ShapeError,
 };
 use ferrotask_engine::group::choice::{
-    self, Choice, ChoiceError, Effect, Guards, OverrideRefusal, Selector,
+    self, Choice, ChoiceError, Guards, OverrideRefusal, Selector,
 };
 use ferrotask_engine::group::discretionary::{self, AdditionRefusal, Performs, Requester};
 use ferrotask_engine::lifecycle::{Enclosing, Necessity, Refusal};
+use ferrotask_engine::moves::confirmation::Effect;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::definition::choice_group::ChoiceGroup;
