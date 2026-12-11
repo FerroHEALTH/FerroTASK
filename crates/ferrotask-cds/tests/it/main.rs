@@ -30,4 +30,6 @@ mod semantics;
 #[cfg(test)]
 mod signatures;
 #[cfg(test)]
+mod unattended;
+#[cfg(test)]
 mod worked_pair;
