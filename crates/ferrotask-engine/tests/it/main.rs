@@ -9,10 +9,11 @@
 //! quantity comparisons convert by UCUM, and the terminology port's
 //! rules for `is_a` hold, answered by the testkit's fixture adapter, and
 //! a Task Planning system call agrees with the signature its system
-//! publishes, and a data requirement compiles to its one AQL query and
-//! its retrieve steps run on the returned rows, and every lifecycle move
-//! and every history event class is recorded as the PROC 2.0.0 draft's
-//! history model says.
+//! publishes, a data requirement compiles to its one AQL query and its
+//! retrieve steps run on the returned rows, the EL check of the CDS
+//! and PROC drafts refuses each construct, name and form the drafts refuse,
+//! and every lifecycle move and every history event class is recorded as
+//! the PROC 2.0.0 draft's history model says.
 //!
 //! The modules carry `#[cfg(test)]`, which an integration test always has, so
 //! the test-scoped relaxations of `clippy.toml` reach their helpers too.
@@ -25,6 +26,8 @@ mod boundary;
 mod condition;
 #[cfg(test)]
 mod decision;
+#[cfg(test)]
+mod expression;
 #[cfg(test)]
 mod history;
 #[cfg(test)]

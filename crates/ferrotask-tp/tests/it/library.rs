@@ -1,0 +1,180 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The loaded set (PROC 2.0.0 draft, "Definition operations", rule D8), and
+//! the task definitions a work plan's tasks refine (D5).
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "a test edits the worked example's canonical JSON member by member"
+)]
+
+use ferrotask_engine::expression::proc::ProcExpressions;
+use ferrotask_tp::library::{Library, LoadError};
+use ferrotask_tp::refusal::Rule;
+use serde_json::{Value, json};
+
+use crate::support::{EXAMPLE, Modules, at, example, validate_in};
+
+const ID: &str = "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0";
+const CULTURES: &str = "/plans/0/body/members/1/branches/0/body/members/0";
+const TAKE_BLOODS: &str = "org.example.hospital::openEHR-PROC-TASK_DEFINITION.take_bloods.v1.0.0";
+
+fn bytes(value: &Value) -> Vec<u8> {
+    serde_json::to_vec(value).expect("writes")
+}
+
+fn refused_rule(result: Result<impl std::fmt::Debug, LoadError>) -> Rule {
+    match result {
+        Err(LoadError::Refused(found)) => {
+            assert_eq!(found.len(), 1, "{found:#?}");
+            found[0].rule()
+        }
+        other => panic!("expected one refusal, got {other:?}"),
+    }
+}
+
+fn task_definition(kind: &str) -> Value {
+    json!({
+        "_type": "TASK_DEFINITION",
+        "definition_id": {"_type": "DEFINITION_ID", "value": TAKE_BLOODS},
+        "name": {"_type": "DV_TEXT", "value": "Take bloods"},
+        "archetype_node_id": "id1",
+        "original_language": {"_type": "Terminology_code", "terminology_id": "ISO_639-1", "code_string": "en"},
+        "task_kind": kind
+    })
+}
+
+#[test]
+fn the_worked_example_loads_keyed_by_its_content_hash() {
+    let mut library = Library::new();
+    let modules = Modules::example();
+    let hash = library
+        .load(EXAMPLE, &modules, &ProcExpressions)
+        .expect("loads")
+        .hash();
+    assert!(
+        hash.to_string().starts_with("sha-256:"),
+        "the hash names its algorithm"
+    );
+    let again = library
+        .load(&bytes(&example()), &modules, &ProcExpressions)
+        .expect("the same content loads again")
+        .hash();
+    assert_eq!(hash, again, "the same content has the same hash");
+    assert_eq!(library.ids().collect::<Vec<_>>(), vec![ID], "one version");
+}
+
+#[test]
+fn d8_other_content_under_a_loaded_identifier_is_refused() {
+    let mut library = Library::new();
+    let modules = Modules::example();
+    library
+        .load(EXAMPLE, &modules, &ProcExpressions)
+        .expect("loads");
+    let mut changed = example();
+    changed["name"]["value"] = "Sepsis screening, edited".into();
+    assert_eq!(
+        refused_rule(library.load(&bytes(&changed), &modules, &ProcExpressions)),
+        Rule::D8
+    );
+    assert_eq!(
+        library.get(ID).expect("still loaded").definition(),
+        &ferrotask_tp::read::read(EXAMPLE).expect("reads"),
+        "the loaded version is unchanged"
+    );
+}
+
+#[test]
+fn d8_published_moves_to_deprecated() {
+    let mut library = Library::new();
+    library
+        .load(EXAMPLE, &Modules::example(), &ProcExpressions)
+        .expect("loads");
+    library
+        .set_lifecycle_state(ID, "deprecated")
+        .expect("allowed");
+    assert_eq!(
+        library.get(ID).unwrap().lifecycle_state(),
+        Some("deprecated")
+    );
+}
+
+#[test]
+fn d8_a_move_that_changes_the_required_modifier_is_refused() {
+    let mut library = Library::new();
+    let mut candidate = example();
+    candidate["definition_id"]["value"] = format!("{ID}-rc.1").into();
+    candidate["description"]["lifecycle_state"] = "release_candidate".into();
+    library
+        .load(&bytes(&candidate), &Modules::example(), &ProcExpressions)
+        .expect("loads");
+    let id = format!("{ID}-rc.1");
+    assert_eq!(
+        refused_rule(library.set_lifecycle_state(&id, "published")),
+        Rule::D8
+    );
+    assert_eq!(
+        library.get(&id).unwrap().lifecycle_state(),
+        Some("release_candidate")
+    );
+}
+
+#[test]
+fn a_task_refines_a_loaded_task_definition_of_its_class() {
+    let mut library = Library::new();
+    let modules = Modules::example();
+    library
+        .load(
+            &bytes(&task_definition("PERFORMABLE_TASK")),
+            &modules,
+            &ProcExpressions,
+        )
+        .expect("the task definition loads");
+    let mut plan = example();
+    at(&mut plan, CULTURES)["definition_ref"] =
+        json!({"_type": "DEFINITION_ID", "value": TAKE_BLOODS});
+    validate_in(&library, &modules, &plan).expect("the refining task checks");
+}
+
+#[test]
+fn d5_a_task_of_another_class_than_its_definition_is_refused() {
+    let mut library = Library::new();
+    let modules = Modules::example();
+    library
+        .load(
+            &bytes(&task_definition("SYSTEM_REQUEST_TASK")),
+            &modules,
+            &ProcExpressions,
+        )
+        .expect("the task definition loads");
+    let mut plan = example();
+    at(&mut plan, CULTURES)["definition_ref"] =
+        json!({"_type": "DEFINITION_ID", "value": TAKE_BLOODS});
+    assert_eq!(
+        refused_rule(validate_in(&library, &modules, &plan)),
+        Rule::D5
+    );
+}
+
+#[test]
+fn d5_a_task_definition_that_is_not_loaded_is_refused() {
+    let mut plan = example();
+    at(&mut plan, CULTURES)["definition_ref"] =
+        json!({"_type": "DEFINITION_ID", "value": TAKE_BLOODS});
+    assert_eq!(
+        refused_rule(validate_in(&Library::new(), &Modules::example(), &plan)),
+        Rule::D5
+    );
+}
+
+#[test]
+fn d1_a_task_definition_for_a_hand_off_is_refused() {
+    let library = Library::new();
+    let result = library.validate(
+        &bytes(&task_definition("HAND_OFF_TASK")),
+        &Modules::default(),
+        &ProcExpressions,
+    );
+    assert_eq!(refused_rule(result), Rule::D1);
+}
