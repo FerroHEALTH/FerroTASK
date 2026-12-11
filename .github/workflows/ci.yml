@@ -74,14 +74,15 @@ jobs:
       # ---- actionlint --------------------------------------------------
       - name: actionlint / Lint .github/workflows
         if: ${{ !cancelled() }}
-        # The official image, digest-pinned; it bundles the shellcheck that
-        # reads every run: block. SC2016 is excluded alone: every occurrence
-        # here is a jq filter or a printf format.
+        # The official image from its GHCR mirror (docker/mirror/actionlint),
+        # digest-pinned; it bundles the shellcheck that reads every run:
+        # block. SC2016 is excluded alone: every occurrence here is a jq
+        # filter or a printf format.
         run: |
           docker run --rm \
             -v "$PWD:/repo" --workdir /repo \
             -e SHELLCHECK_OPTS='-e SC2016' \
-            rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \
+            ghcr.io/ferrohealth/ferrotask-mirror/rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \
             -color
 
       # ---- shellcheck --------------------------------------------------
@@ -124,7 +125,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          for guard in comment-style versions corpus-isolation errata bash-compat todo-issues changelog-guard changelog-released changelog-security changelog-structure release-window writing-style conflict-markers test-timing generated-files one-form design-record ci-gates usage-report-off; do
+          for guard in comment-style versions corpus-isolation errata bash-compat todo-issues changelog-guard changelog-released changelog-security changelog-structure release-window writing-style conflict-markers test-timing generated-files one-form design-record ci-gates usage-report-off image-registry; do
             bash "scripts/checks/$guard.sh" --self-test
           done
       - name: self-tests / The image mirror maps each Docker Hub source under GHCR and checks every copy's digest
@@ -205,6 +206,13 @@ jobs:
       - name: usage-report-off
         if: ${{ !cancelled() }}
         run: bash scripts/checks/usage-report-off.sh
+
+      # ---- image-registry ----------------------------------------------
+      # No image the testkit or a workflow pulls names Docker Hub, and every
+      # GHCR mirror image it names is one docker/mirror/ holds.
+      - name: image-registry
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/image-registry.sh
 
       # ---- bash-compat -------------------------------------------------
       # Every shell program runs under the bash macOS ships, 3.2, or
