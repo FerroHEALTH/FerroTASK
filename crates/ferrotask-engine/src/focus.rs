@@ -288,7 +288,7 @@ pub fn apply(
         group.focus = Some(Box::new(focus));
         group.ehr_id = ehr;
         if unresolved {
-            let event = fail_group(group, now)?;
+            let event = fail_group(group, reason(UNRESOLVED, UNRESOLVED), now)?;
             reached.events.push(event);
         }
         return Ok(());
@@ -301,7 +301,12 @@ pub fn apply(
     task.focus = Some(Box::new(focus));
     task.ehr_id = ehr;
     if unresolved {
-        let event = fail(task, now)?;
+        let event = fail(
+            task,
+            &EngineMove::FocusUnresolved,
+            reason(UNRESOLVED, UNRESOLVED),
+            now,
+        )?;
         reached.events.push(event);
     }
     Ok(())
@@ -337,13 +342,14 @@ pub fn stamp(events: &mut [ExecutionEvent], reached: &Reached) {
     }
 }
 
-/// Gives the group execution `group` the state `failed` for an unresolved
-/// EHR, as its aggregate state change.
-fn fail_group(
+/// Gives the group execution `group`, just created, the state `failed`
+/// with `reason`, as its aggregate state change.
+pub(crate) fn fail_group(
     group: &mut GroupExecution,
+    reason: DvCodedText,
     now: &ZonedDateTime,
 ) -> Result<ExecutionEvent, FocusError> {
-    let header = Header::new(now, Attribution::system()).with_reason(reason());
+    let header = Header::new(now, Attribution::system()).with_reason(reason);
     let event = history::aggregate(
         &ItemExecution {
             uid: group.uid.clone(),
@@ -359,11 +365,17 @@ fn fail_group(
     Ok(event.at(0))
 }
 
-/// Moves `task` from `planned` to `failed` for an unresolved EHR.
-fn fail(task: &mut TaskExecution, now: &ZonedDateTime) -> Result<ExecutionEvent, FocusError> {
-    // NOTE: PROC 2.0.0 draft, "Group subjects": a focus whose EHR cannot be resolved fails the
-    // creation of that execution, created in planned and moved to failed with a coded reason.
-    let header = Header::new(now, Attribution::system()).with_reason(reason());
+/// Moves `task`, just created, from `planned` to `failed` for `cause` with
+/// `reason`.
+pub(crate) fn fail(
+    task: &mut TaskExecution,
+    cause: &EngineMove,
+    reason: DvCodedText,
+    now: &ZonedDateTime,
+) -> Result<ExecutionEvent, FocusError> {
+    // NOTE: PROC 2.0.0 draft, "Group subjects" and REPEAT_SPEC: an execution whose creation fails
+    // is created in planned and moved to failed with a coded reason.
+    let header = Header::new(now, Attribution::system()).with_reason(reason);
     let (to, event) = history::transition(
         &ItemExecution {
             uid: task.uid.clone(),
@@ -377,7 +389,7 @@ fn fail(task: &mut TaskExecution, now: &ZonedDateTime) -> Result<ExecutionEvent,
             }),
             from: &task.state,
             verb: &TaskTransition::Fail,
-            cause: &Cause::Engine(EngineMove::FocusUnresolved),
+            cause: &Cause::Engine(cause.clone()),
         },
         header.clone(),
         Vec::new(),
@@ -388,11 +400,11 @@ fn fail(task: &mut TaskExecution, now: &ZonedDateTime) -> Result<ExecutionEvent,
     Ok(event.at(0))
 }
 
-/// The coded reason [`UNRESOLVED`].
-fn reason() -> DvCodedText {
-    // NOTE: PROC 2.0.0 draft, "Group subjects": the draft names the code and no terminology id for its codes (FerroTASK's own).
+/// The coded reason `code` of the draft, with the text `value`.
+pub(crate) fn reason(code: &str, value: &str) -> DvCodedText {
+    // NOTE: PROC 2.0.0 draft, "Group subjects" and REPEAT_SPEC: the draft names its codes and no terminology id for them (FerroTASK's own).
     DvCodedText {
-        value: UNRESOLVED.to_owned(),
+        value: value.to_owned(),
         hyperlink: None,
         formatting: None,
         mappings: None,
@@ -400,7 +412,7 @@ fn reason() -> DvCodedText {
         encoding: None,
         defining_code: CodePhrase {
             terminology_id: TerminologyId::new("openehr_proc", ""),
-            code_string: UNRESOLVED.to_owned(),
+            code_string: code.to_owned(),
             preferred_term: None,
         },
     }

@@ -508,7 +508,7 @@ pub fn reach(
     uid: &mut dyn FnMut() -> HierObjectId,
 ) -> Reached {
     let mut reached = Reached::default();
-    reach_into(item, place, None, act, uid, &mut reached);
+    reach_into(item, place, Reaching::Item, act, uid, &mut reached);
     reached
 }
 
@@ -523,14 +523,46 @@ pub fn reach_instance(
     uid: &mut dyn FnMut() -> HierObjectId,
 ) -> Reached {
     let mut reached = Reached::default();
-    reach_into(item, place, Some(instance), act, uid, &mut reached);
+    reach_into(
+        item,
+        place,
+        Reaching::Instance(instance),
+        act,
+        uid,
+        &mut reached,
+    );
     reached
+}
+
+/// Creates the parallel repeat `item`'s own execution, reached at `place`,
+/// with no `iteration`, number 1 and nothing it would reach: the record
+/// that carries the end of a repeat that creates no instance.
+pub fn reach_repeat(
+    item: &PlanItem,
+    place: Place<'_>,
+    act: &Act<'_>,
+    uid: &mut dyn FnMut() -> HierObjectId,
+) -> Reached {
+    let mut reached = Reached::default();
+    reach_into(item, place, Reaching::Repeat, act, uid, &mut reached);
+    reached
+}
+
+/// What a reach of an item creates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reaching {
+    /// The item as execution reaches it.
+    Item,
+    /// Instance n of a parallel repeat.
+    Instance(i32),
+    /// A parallel repeat's own execution, alone.
+    Repeat,
 }
 
 fn reach_into(
     item: &PlanItem,
     place: Place<'_>,
-    instance: Option<i32>,
+    reaching: Reaching,
     act: &Act<'_>,
     uid: &mut dyn FnMut() -> HierObjectId,
     reached: &mut Reached,
@@ -538,7 +570,7 @@ fn reach_into(
     let (id, repeat, start) = head(item);
     // NOTE: PROC 2.0.0 draft, REPEAT_SPEC, Iterations: a parallel repeat evaluates `instances`
     // once, when the item is reached, and creates every instance then.
-    if instance.is_none() && repeat.is_some_and(|repeat| repeat.parallel) {
+    if reaching == Reaching::Item && repeat.is_some_and(|repeat| repeat.parallel) {
         reached.parallel.push(Parallel {
             item_id: id.to_owned(),
             plan_execution: place.plan_execution.clone(),
@@ -546,8 +578,11 @@ fn reach_into(
         });
         return;
     }
-    let iteration = instance.or(repeat.map(|_| 1));
-    let number = instance.unwrap_or(1);
+    let (iteration, number) = match reaching {
+        Reaching::Item => (repeat.map(|_| 1), 1),
+        Reaching::Instance(instance) => (Some(instance), instance),
+        Reaching::Repeat => (None, 1),
+    };
     let new = uid();
     let header = act.header();
     let group = matches!(item, PlanItem::TaskGroup(_) | PlanItem::ChoiceGroup(_));
@@ -631,7 +666,7 @@ fn reach_into(
         chosen_branch: None,
         added_items: None,
     });
-    if let (PlanItem::TaskGroup(group), None) = (item, start) {
+    if let (PlanItem::TaskGroup(group), None, false) = (item, start, reaching == Reaching::Repeat) {
         start_group(group, place.plan_execution, &new, act, uid, reached);
     }
 }
@@ -654,7 +689,7 @@ fn start_group(
         _ => group.members.len(),
     };
     for member in group.members.iter().take(first) {
-        reach_into(member, place, None, act, uid, reached);
+        reach_into(member, place, Reaching::Item, act, uid, reached);
     }
 }
 
@@ -691,6 +726,12 @@ fn in_item<'a>(item: &'a PlanItem, id: &str) -> Option<&'a PlanItem> {
             .find_map(|branch| in_item(&branch.body, id)),
         _ => None,
     }
+}
+
+/// The `id` of a plan item.
+#[must_use]
+pub fn item_id(item: &PlanItem) -> &str {
+    head(item).0
 }
 
 /// The `repeat` of a plan item.
