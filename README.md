@@ -220,6 +220,15 @@ background work within Art 8. The identity asks for the least it needs:
 `system/aql-eu.ferrotask::changes_since.s` and one
 `system/composition-<template>.r` per watched template for the AQL poll.
 
+A2b, unattended clinical writes, runs only against a CDR that declares
+`ferroehr-restriction-binds-system` in its SMART discovery document,
+`{rest_root}/.well-known/smart-configuration`. The server starts without
+waiting on the CDR, with A2b suspended; the service identity reads the
+declaration at once and every `capability_interval_seconds`, and while it is
+unread or missing every A2b action becomes an A2a proposal and the health
+document's `cdr_declaration` indicator says why. Turning `unattended_clinical`
+on is refused against a CDR that answered without the declaration.
+
 A call made for a person reaches the CDR under a token exchanged for that
 person (RFC 8693) at the CDR's authorization server. Set
 `[credentials.onward]`, `ferrohealth-smart`'s onward table naming that
