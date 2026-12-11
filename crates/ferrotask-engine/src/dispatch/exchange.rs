@@ -202,7 +202,8 @@ pub struct Callback {
 /// open dispatch.
 ///
 /// `in_ehr` answers whether a reported entry belongs to the EHR the task
-/// execution's entries belong to. A move to a terminal state closes the
+/// execution's entries belong to: [`crate::patient::Placement::holds`] of
+/// the callback's entries, placed against [`crate::patient::home`]. A move to a terminal state closes the
 /// dispatch, so a later callback for it is refused.
 ///
 /// # Errors

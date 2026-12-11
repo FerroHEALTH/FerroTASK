@@ -626,6 +626,54 @@ async fn a_callback_with_an_entry_of_another_ehr_is_refused() {
     assert!(dispatches.open(&CorrelationId::new("c-1")).is_some());
 }
 
+/// The testkit's fixture CDR, which holds one composition in one EHR.
+fn fixture_cdr() -> ferrotask_testkit::cdr::FixtureCdr {
+    ferrotask_testkit::cdr::FixtureCdr::from_dir(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tools/ferrotask-testkit/fixtures/cdr"),
+    )
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_callback_entry_outside_the_task_s_patient_s_ehr_is_refused_and_moves_nothing() {
+    // NOTE: PROC 2.0.0 draft, "Group subjects": an engine refuses a callback for any other EHR.
+    let version = "8849182c-82ad-4088-a07f-48ead4180515";
+    for (home, accepted) in [
+        ("7d44b88c-4199-4bad-97dc-d78268e01398", true),
+        ("0b5c1e2d-3f4a-4b6c-8d7e-9f0a1b2c3d4e", false),
+    ] {
+        let receiver = Receiver::default();
+        let mut dispatches = Dispatches::default();
+        let dispatchable = underway(&receiver, &mut dispatches, "", "c-1").await;
+        let mut completed = notification("c-1", CallbackOutcome::Completed);
+        completed.entries = Some(vec![entry(version)]);
+        let home = HierObjectId::new(home).unwrap();
+        let placement = ferrotask_engine::patient::place(
+            &fixture_cdr(),
+            Some(&home),
+            completed.entries.clone().unwrap(),
+        )
+        .await
+        .unwrap();
+        let applied = callback(
+            &mut dispatches,
+            &dispatchable,
+            &execution(),
+            &TaskState::Underway,
+            &completed,
+            |entry| placement.holds(entry),
+        );
+        if accepted {
+            assert_eq!(vec![entry(version)], applied.unwrap().reported_entries);
+            assert!(dispatches.open(&CorrelationId::new("c-1")).is_none());
+        } else {
+            assert_eq!(Err(CallbackError::EntriesOutsideEhr), applied);
+            assert!(dispatches.open(&CorrelationId::new("c-1")).is_some());
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_callback_timeout_ends_the_wait_at_once_by_its_outcome_and_cancels() {
     for (outcome, verb, state) in [

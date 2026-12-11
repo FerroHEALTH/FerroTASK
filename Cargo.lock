@@ -2205,6 +2205,7 @@ name = "ferrotask-tp"
 version = "0.0.0"
 dependencies = [
  "ferrotask-engine",
+ "ferrotask-testkit",
  "hex",
  "jiff 1.1.1",
  "openehr-adl",

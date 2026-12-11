@@ -120,7 +120,10 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   source its cause can have, and every other `EXECUTION_EVENT` admitted
   once its class invariants hold, and the phases (`phase`): the creation,
   activation and termination of a work plan execution, with item
-  executions created only when reached; `crates/ferrotask-tp`,
+  executions created only when reached, and the patient (`patient`): the
+  one EHR a task's entries belong to, its own or its nearest focused
+  item's in a group-subject execution, with a commit or a callback's
+  entries for another EHR refused; `crates/ferrotask-tp`,
   `crates/ferrotask-cds`,
   `crates/ferrotask-cdr`,
   `crates/ferrotask-store`, `app/ferrotask-server`

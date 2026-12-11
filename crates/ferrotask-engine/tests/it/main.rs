@@ -44,6 +44,8 @@ mod lifecycle;
 #[cfg(test)]
 mod moves;
 #[cfg(test)]
+mod patient;
+#[cfg(test)]
 mod phase;
 #[cfg(test)]
 mod precedence;

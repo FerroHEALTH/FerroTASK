@@ -35,6 +35,8 @@ thiserror.workspace = true
 [dev-dependencies]
 openehr-adl.workspace = true
 ferrotask-engine = { path = "../ferrotask-engine" }
+# The fixture CDR the conformance cases place committed entries against.
+ferrotask-testkit = { path = "../../tools/ferrotask-testkit" }
 jiff.workspace = true
 openehr-lang.workspace = true
 serde_json.workspace = true
