@@ -10,8 +10,10 @@
 //! [`verify`] reads an instance's chain and checks it from its origin or
 //! from the newest anchor. A task event's body is the canonical JSON of TP's
 //! `TASK_EVENT_RECORD`, a plan event's that of `TASK_PLAN_EVENT_RECORD`
-//! (TP §10.2). No specification governs the store: our own design.
+//! (TP §10.2), and an allocation's that of the PROC 2.0.0 draft's
+//! `ALLOCATION_EVENT`. No specification governs the store: our own design.
 
+use openehr_proc::draft::proc_2_0::history::allocation_event::AllocationEvent;
 use openehr_proc::v1_7::task_planning::history::task_event_record::TaskEventRecord;
 use openehr_proc::v1_7::task_planning::history::task_plan_event_record::TaskPlanEventRecord;
 use sqlx::{PgConnection, PgPool};
@@ -54,12 +56,16 @@ pub enum Event {
     Task(TaskEventRecord),
     /// A `TASK_PLAN_EVENT_RECORD`.
     Plan(TaskPlanEventRecord),
+    /// An `ALLOCATION_EVENT` of the PROC 2.0.0 draft.
+    Allocation(AllocationEvent),
 }
 
 /// The event kind of a task event's row.
 pub const TASK_EVENT: &str = "task_event";
 /// The event kind of a plan event's row.
 pub const TASK_PLAN_EVENT: &str = "task_plan_event";
+/// The event kind of an allocation's row.
+pub const ALLOCATION_EVENT: &str = "allocation_event";
 /// The event kind of a decision record's row (section 8.4), the one kind of
 /// the `decision_record` table group.
 pub const DECISION_RECORD: &str = "decision_record";
@@ -71,6 +77,7 @@ impl Event {
         match self {
             Self::Task(_) => TASK_EVENT,
             Self::Plan(_) => TASK_PLAN_EVENT,
+            Self::Allocation(_) => ALLOCATION_EVENT,
         }
     }
 
@@ -83,6 +90,7 @@ impl Event {
         match self {
             Self::Task(record) => serde_json::to_vec(record),
             Self::Plan(record) => serde_json::to_vec(record),
+            Self::Allocation(event) => serde_json::to_vec(event),
         }
     }
 
@@ -96,6 +104,7 @@ impl Event {
         Ok(match kind {
             TASK_EVENT => Some(Self::Task(serde_json::from_slice(body)?)),
             TASK_PLAN_EVENT => Some(Self::Plan(serde_json::from_slice(body)?)),
+            ALLOCATION_EVENT => Some(Self::Allocation(serde_json::from_slice(body)?)),
             _ => None,
         })
     }

@@ -11,13 +11,14 @@
 
 use std::collections::BTreeMap;
 
-use openehr_cds::draft::cds_3_0::model::TABLE as CDS_TABLE;
+use openehr_lang::v1_1::el::ElOperator;
 use openehr_lang::v1_1::el::check::conforms;
-use openehr_lang::v1_1::el::types::{ElType, Scope as ElScope, TypeEnv};
+use openehr_lang::v1_1::el::types::{ElType, Operands, Scope as ElScope, TypeEnv};
 use openehr_rm::v1_2::model::{self as rm, Container, RmAttribute};
 use openehr_rm::v1_2::typing::{RmType, attribute_type};
 
 use crate::expression::types::parse_type;
+use crate::expression::{context, operators};
 
 /// The model type an import alias types as, so that `alias.name` resolves
 /// in the alias's scope; `@` is in no BMM class name.
@@ -117,19 +118,7 @@ impl Scope {
 /// level of master04's name resolution.
 #[must_use]
 pub fn is_context_feature(name: &str) -> bool {
-    context_feature(name).is_some()
-}
-
-fn context_feature(name: &str) -> Option<&'static RmAttribute> {
-    // TODO(#524): DECISION_CONTEXT's functions with parameters, once the
-    // generated class table carries them (FerroHEALTH/FerroEHR#7469).
-    CDS_TABLE
-        .classes
-        .iter()
-        .find(|class| class.name == "DECISION_CONTEXT")?
-        .computed_attributes
-        .iter()
-        .find(|attribute| attribute.name == name)
+    context::function(name).is_some()
 }
 
 /// The EL type of a model attribute: its declared type in its container.
@@ -170,13 +159,9 @@ impl TypeEnv for Env<'_> {
                 if args.is_none() && self.scope.alias(name).is_some() {
                     return Some(ElType::Model(format!("{ALIAS_PREFIX}{name}")));
                 }
-                let found = context_feature(name)?;
                 // NOTE: CDS master04, "The type environment": a context
                 // feature without parameters reads with or without `()`.
-                if args.is_some_and(|args| !args.is_empty()) {
-                    return None;
-                }
-                attribute_el_type(found, found.declared_type)
+                context::call(name, args.unwrap_or_default(), self)
             }
             ElScope::Value(ElType::Model(model)) => {
                 if let Some(alias) = model.strip_prefix(ALIAS_PREFIX) {
@@ -193,6 +178,14 @@ impl TypeEnv for Env<'_> {
             }
             ElScope::Value(_) | ElScope::Type(_) => None,
         }
+    }
+
+    fn operator(&self, operator: ElOperator, operands: Operands<'_>) -> Option<ElType> {
+        operators::operator(operator, operands)
+    }
+
+    fn conversion(&self, from: &ElType) -> Option<ElType> {
+        operators::conversion(from)
     }
 
     fn is_type(&self, name: &str) -> bool {
