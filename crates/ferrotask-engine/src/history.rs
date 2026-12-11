@@ -26,6 +26,7 @@ use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTi
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
+use openehr_proc::draft::proc_2_0::history::allocation_event::AllocationEvent;
 use openehr_proc::draft::proc_2_0::history::allocation_kind::AllocationKind;
 use openehr_proc::draft::proc_2_0::history::dispatch_kind::DispatchKind;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
@@ -380,6 +381,7 @@ fn sequence_mut(event: &mut ExecutionEvent) -> &mut i64 {
             TaskTransitionEvent::TaskTransitionEvent(data) => &mut data.sequence,
             TaskTransitionEvent::ItemExecutionCreatedEvent(created) => &mut created.sequence,
         },
+        ExecutionEvent::ExecutionUpdatedEvent(event) => &mut event.sequence,
         ExecutionEvent::AllocationEvent(event) => &mut event.sequence,
         ExecutionEvent::DispatchEvent(event) => &mut event.sequence,
         ExecutionEvent::DecisionEvent(event) => &mut event.sequence,
@@ -436,17 +438,21 @@ fn check(event: &ExecutionEvent) -> Result<(), EventRefusal> {
                 Ok(())
             }
         },
-        ExecutionEvent::AllocationEvent(event) => {
-            let released = event.kind == AllocationKind::Released;
-            if released == event.owner.is_some() {
+        ExecutionEvent::ExecutionUpdatedEvent(event) => {
+            // NOTE: PROC 2.0.0 draft, EXECUTION_UPDATED_EVENT invariant Inv_changes_something.
+            if event.based_on.is_none()
+                && event.encounter.is_none()
+                && event.timeline_origin.is_none()
+            {
                 return Err(kind(
-                    "ALLOCATION_EVENT",
-                    event.kind.as_str(),
-                    "owner absent exactly when released",
+                    "EXECUTION_UPDATED_EVENT",
+                    "update",
+                    "at least one of based_on, encounter and timeline_origin",
                 ));
             }
             Ok(())
         }
+        ExecutionEvent::AllocationEvent(event) => allocation(event),
         ExecutionEvent::DispatchEvent(event) => {
             let callback = event.kind == DispatchKind::Callback;
             if callback != event.outcome.is_some()
@@ -470,6 +476,32 @@ fn check(event: &ExecutionEvent) -> Result<(), EventRefusal> {
     }
 }
 
+/// Checks the invariants of `ALLOCATION_EVENT`.
+fn allocation(event: &AllocationEvent) -> Result<(), EventRefusal> {
+    let released = event.kind == AllocationKind::Released;
+    if released == event.owner.is_some() {
+        return Err(kind(
+            "ALLOCATION_EVENT",
+            event.kind.as_str(),
+            "owner absent exactly when released",
+        ));
+    }
+    // NOTE: PROC 2.0.0 draft, ALLOCATION_EVENT invariant Inv_previous_owner_by_kind.
+    let previous_fits = match event.kind {
+        AllocationKind::Reassigned => event.previous_owner.is_some(),
+        AllocationKind::Claimed | AllocationKind::Assigned => event.previous_owner.is_none(),
+        _ => true,
+    };
+    if !previous_fits {
+        return Err(kind(
+            "ALLOCATION_EVENT",
+            event.kind.as_str(),
+            "previous_owner present when reassigned, absent when claimed or assigned",
+        ));
+    }
+    Ok(())
+}
+
 fn attribution(event: &ExecutionEvent) -> (&EventSource, Option<&PartyProxy>) {
     match event {
         ExecutionEvent::ExecutionStatusEvent(status) => match status.as_ref() {
@@ -489,6 +521,7 @@ fn attribution(event: &ExecutionEvent) -> (&EventSource, Option<&PartyProxy>) {
                 (&created.source, created.actor.as_deref())
             }
         },
+        ExecutionEvent::ExecutionUpdatedEvent(event) => (&event.source, event.actor.as_deref()),
         ExecutionEvent::AllocationEvent(event) => (&event.source, event.actor.as_deref()),
         ExecutionEvent::DispatchEvent(event) => (&event.source, event.actor.as_deref()),
         ExecutionEvent::DecisionEvent(event) => (&event.source, event.actor.as_deref()),

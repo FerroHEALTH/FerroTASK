@@ -4,7 +4,7 @@
 //! The executor of a PROC 2.0.0 work plan execution's phases, each one
 //! transaction over the stored records.
 //!
-//! [`create`], [`activate`] and [`terminate`] run the draft's "Phases"
+//! [`create`], [`update`], [`activate`] and [`terminate`] run the draft's "Phases"
 //! through [`ferrotask_engine::phase`], and [`add_discretionary`] runs
 //! `add_discretionary_item` through [`ferrotask_engine::group::discretionary`]
 //! (`docs/architecture.md` section 7.2). Each reads what the engine needs,
@@ -23,9 +23,12 @@ use ferrotask_engine::halt::Halts as EngineHalts;
 use ferrotask_engine::history::{EventRefusal, Pending};
 use ferrotask_engine::lifecycle::{self, Commits, Enclosing};
 use ferrotask_engine::phase::{
-    self, Activate, ActivateError, Create, CreateError, HandOffs, Place, Reached,
+    self, Activate, ActivateError, Create, CreateError, HandOffs, Place, Reached, Supplied, Update,
+    UpdateError,
 };
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
+use openehr_base::v1_3::base_types::identification::object_ref::ObjectRef;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
 use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
@@ -62,6 +65,9 @@ pub enum ExecutorError {
     /// `create_execution` refused the request.
     #[error("the execution was not created")]
     Create(#[from] CreateError),
+    /// `update_execution` refused the update.
+    #[error("the execution was not updated")]
+    Update(#[from] UpdateError),
     /// `activate` refused the execution.
     #[error("the execution was not activated")]
     Activate(#[from] ActivateError),
@@ -210,6 +216,78 @@ pub async fn create(
         )
         .await?;
     }
+    tx.commit().await?;
+    Ok(head)
+}
+
+/// An `update_execution` of the `planned` execution `execution`.
+#[derive(Debug, Clone)]
+pub struct Updating<'a> {
+    /// The execution.
+    pub execution: Uuid,
+    /// Its definition.
+    pub definition: &'a WorkPlan,
+    /// The parameter values it sets.
+    pub parameters: &'a [Supplied],
+    /// The new `based_on`.
+    pub based_on: Option<Vec<LocatableRef>>,
+    /// The new `encounter`.
+    pub encounter: Option<ObjectRef>,
+    /// The new `timeline_origin`.
+    pub timeline_origin: Option<Iso8601DateTime>,
+    /// Who updates it, when and why.
+    pub act: Act<'a>,
+}
+
+/// Runs `update_execution` on a `planned` execution and stores the record,
+/// the parameter values and the events that record them (rule E28).
+///
+/// # Errors
+///
+/// Returns [`ExecutorError::Update`] for an update the draft refuses, an
+/// execution that is no longer `planned` among them, and another
+/// [`ExecutorError`] when a read or write fails; nothing is then changed.
+pub async fn update(
+    pool: &PgPool,
+    updating: Updating<'_>,
+    recording: Recording<'_>,
+) -> Result<Head, ExecutorError> {
+    let mut tx = pool.begin().await?;
+    let stored = execution::work_plan(&mut tx, updating.execution, recording.subject).await?;
+    let updated = phase::update(&Update {
+        execution: &stored.record,
+        definition: updating.definition,
+        parameters: updating.parameters,
+        based_on: updating.based_on,
+        encounter: updating.encounter,
+        timeline_origin: updating.timeline_origin,
+        act: updating.act.clone(),
+    })?;
+    let values: Vec<ContextValue> = updated
+        .values
+        .into_iter()
+        .map(|supplied| ContextValue {
+            work_plan_execution: updated.execution.uid.clone(),
+            variable: supplied.name,
+            scope: None,
+            state: ValueState::Present,
+            value: Some(Box::new(supplied.value)),
+            as_of: updating.act.at.clone(),
+            source: None,
+        })
+        .collect();
+    let head = execution::write(
+        &mut tx,
+        updating.execution,
+        &Change {
+            work_plan: Some((&updated.execution, stored.row_version)),
+            values: values.iter().collect(),
+            ..Change::default()
+        },
+        pending(updated.events)?,
+        recording,
+    )
+    .await?;
     tx.commit().await?;
     Ok(head)
 }

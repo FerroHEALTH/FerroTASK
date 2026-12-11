@@ -85,6 +85,11 @@ fn every_class(sequence: i64) -> ExecutionEvent {
             "STRUCTURE_EVENT",
             json!({"kind": "timer_fired", "item_id": "t1"}),
         ),
+        10 => (
+            "EXECUTION_UPDATED_EVENT",
+            json!({"target": id(EXECUTION),
+                "timeline_origin": {"_type": "Iso8601_date_time", "value": "2027-01-05T08:00:00Z"}}),
+        ),
         _ => return events::status(sequence, EXECUTION, "planned", "active", None),
     };
     events::event(class, sequence, &fields)
@@ -100,7 +105,7 @@ async fn each_event_class_is_appended_at_its_sequence_and_sealed_where_it_names_
     let application = login_as(&postgres, &owner, "ferrotask_application").await;
     let key = SubjectKey::generate();
     let mut tx = application.pool().begin().await.unwrap();
-    for _ in 0..10 {
+    for _ in 0..11 {
         history::append_event(&mut tx, target(Some(&key)), every_class)
             .await
             .unwrap();
@@ -109,7 +114,7 @@ async fn each_event_class_is_appended_at_its_sequence_and_sealed_where_it_names_
 
     let rows = history::rows(application.pool(), EXECUTION).await.unwrap();
     assert_eq!(
-        (1..=10).collect::<Vec<i64>>(),
+        (1..=11).collect::<Vec<i64>>(),
         rows.iter().map(|row| row.seq).collect::<Vec<_>>(),
         "the sequence starts at 1 with no gap (H2)"
     );

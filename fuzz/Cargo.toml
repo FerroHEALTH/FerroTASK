@@ -23,9 +23,9 @@ ferrotask-engine = { path = "../crates/ferrotask-engine" }
 ferrotask-tp = { path = "../crates/ferrotask-tp" }
 ferrotask-cds = { path = "../crates/ferrotask-cds" }
 # The same pins as the workspace (docs/VERSIONS.md).
-openehr-cds = { version = "0.12.1", features = ["draft"] }
-openehr-lang = "0.12.1"
-openehr-proc = { version = "0.12.1", features = ["draft"] }
+openehr-cds = { version = "0.13.0", features = ["draft"] }
+openehr-lang = "0.13.0"
+openehr-proc = { version = "0.13.0", features = ["draft"] }
 
 [[bin]]
 name = "proc_definition"
