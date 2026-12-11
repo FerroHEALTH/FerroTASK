@@ -67,3 +67,30 @@ async fn a_failed_read_leaves_the_declaration_unknown() {
     let unread = answering(ResponseTemplate::new(200).set_body_raw("<html/>", "text/html")).await;
     assert!(adapter(&unread.uri()).binds_system_caller().await.is_err());
 }
+
+#[tokio::test]
+async fn the_document_is_read_below_a_rest_root_with_a_path() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(format!("/ferroehr/rest{DISCOVERY}")))
+        .respond_with(document(&[RESTRICTION_BINDS_SYSTEM]))
+        .mount(&server)
+        .await;
+    let moving = crate::support::Moving::default();
+    moving.set(Some(&format!("{}/ferroehr/rest/openehr/v1", server.uri())));
+    let cdr = ferrotask_cdr::adapter::ItsRestCdr::new(
+        &crate::support::config(),
+        moving.location(),
+        openehr_its::rest::client::Credentials::bearer("t"),
+    )
+    .unwrap();
+    assert!(cdr.binds_system_caller().await.unwrap());
+    let asked: Vec<String> = server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .map(|request| request.url.path().to_owned())
+        .collect();
+    assert_eq!(asked, [format!("/ferroehr/rest{DISCOVERY}")]);
+}
