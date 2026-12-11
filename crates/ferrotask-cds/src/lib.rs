@@ -12,14 +12,18 @@
 //! typed at load, so an evaluation reads it as it is. The loader does no
 //! I/O: the trusted keys ([`trust`]), the templates the CDR served
 //! ([`artefact`]) and the Task Planning definitions come in a
-//! [`load::LoadContext`].
+//! [`load::LoadContext`]. [`evaluate`] evaluates a loaded module for one
+//! subject at one instant into its `EVALUATION_RESULT` (master10), and
+//! [`suite`] runs the module's own test suites (master11).
 
 pub mod artefact;
 pub mod canonical;
 pub mod cell;
 mod check;
+pub mod evaluate;
 pub mod load;
 mod read;
 pub mod refusal;
 pub mod set;
+pub mod suite;
 pub mod trust;

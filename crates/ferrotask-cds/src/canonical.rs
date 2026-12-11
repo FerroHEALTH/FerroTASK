@@ -75,9 +75,9 @@ pub fn module_bytes(form: &serde_json::Value) -> Result<Vec<u8>, NotCanonicalisa
                 .iter()
                 .filter(|(key, _)| *key != "authentication")
                 .collect();
-            write_object(&kept, &mut out)?;
+            write_object(&kept, Numbers::Integers, &mut out)?;
         }
-        other => write(other, &mut out)?,
+        other => write(other, Numbers::Integers, &mut out)?,
     }
     Ok(out)
 }
@@ -94,8 +94,76 @@ pub fn module_bytes(form: &serde_json::Value) -> Result<Vec<u8>, NotCanonicalisa
 )]
 pub fn jcs(value: &serde_json::Value) -> Result<Vec<u8>, NotCanonicalisable> {
     let mut out = Vec::new();
-    write(value, &mut out)?;
+    write(value, Numbers::Integers, &mut out)?;
     Ok(out)
+}
+
+/// Returns the RFC 8785 bytes of an RM value's canonical JSON.
+///
+/// Such a value is an entry an evaluation records by digest (master10,
+/// `INPUT_RECORD.digest`); every number takes the form RFC 8785 section
+/// 3.2.2.3 gives it.
+///
+/// # Errors
+///
+/// Returns [`NotCanonicalisable`] for a number that is not finite binary64.
+#[expect(
+    clippy::disallowed_types,
+    reason = "an RM value's canonical JSON is the wire seam its digest is taken over (master10)"
+)]
+pub fn jcs_data(value: &serde_json::Value) -> Result<Vec<u8>, NotCanonicalisable> {
+    let mut out = Vec::new();
+    write(value, Numbers::Reals, &mut out)?;
+    Ok(out)
+}
+
+/// Which numbers a canonical form admits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Numbers {
+    /// Integers only, as in a module's JSON form.
+    Integers,
+    /// Every finite binary64 value, as in RM data.
+    Reals,
+}
+
+/// Writes a finite binary64 value as ECMAScript's `Number.prototype.toString`
+/// does, which RFC 8785 section 3.2.2.3 adopts.
+fn write_real(x: f64, out: &mut Vec<u8>) -> Result<(), NotCanonicalisable> {
+    if !x.is_finite() {
+        return Err(NotCanonicalisable);
+    }
+    if x == 0.0 {
+        out.push(b'0');
+        return Ok(());
+    }
+    if x < 0.0 {
+        out.push(b'-');
+    }
+    // NOTE: Rust's `{:e}` writes the shortest digits that read back to the value, the
+    // digits ECMAScript's algorithm takes.
+    let scientific = format!("{:e}", x.abs());
+    let (mantissa, exponent) = scientific.split_once('e').ok_or(NotCanonicalisable)?;
+    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
+    let exponent: i64 = exponent.parse().map_err(|_unread| NotCanonicalisable)?;
+    let k = i64::try_from(digits.len()).map_err(|_unread| NotCanonicalisable)?;
+    let n = exponent + 1;
+    let zeros = |count: i64| "0".repeat(usize::try_from(count).unwrap_or_default());
+    let text = if k <= n && n <= 21 {
+        format!("{digits}{}", zeros(n - k))
+    } else if 0 < n && n <= 21 {
+        let split = usize::try_from(n).map_err(|_unread| NotCanonicalisable)?;
+        let (whole, fraction) = digits.split_at_checked(split).ok_or(NotCanonicalisable)?;
+        format!("{whole}.{fraction}")
+    } else if -6 < n && n <= 0 {
+        format!("0.{}{digits}", zeros(-n))
+    } else {
+        let (first, rest) = digits.split_at_checked(1).ok_or(NotCanonicalisable)?;
+        let sign = if n - 1 < 0 { '-' } else { '+' };
+        let dot = if rest.is_empty() { "" } else { "." };
+        format!("{first}{dot}{rest}e{sign}{}", (n - 1).abs())
+    };
+    out.extend_from_slice(text.as_bytes());
+    Ok(())
 }
 
 /// A JSON number with a fraction or exponent, which a module never holds
@@ -108,7 +176,11 @@ pub struct NotCanonicalisable;
     clippy::disallowed_types,
     reason = "the JSON form of a module is the wire seam its canonical form is taken over (master12)"
 )]
-fn write(value: &serde_json::Value, out: &mut Vec<u8>) -> Result<(), NotCanonicalisable> {
+fn write(
+    value: &serde_json::Value,
+    numbers: Numbers,
+    out: &mut Vec<u8>,
+) -> Result<(), NotCanonicalisable> {
     match value {
         serde_json::Value::Null => out.extend_from_slice(b"null"),
         serde_json::Value::Bool(true) => out.extend_from_slice(b"true"),
@@ -118,9 +190,12 @@ fn write(value: &serde_json::Value, out: &mut Vec<u8>) -> Result<(), NotCanonica
             let digits = number
                 .as_i64()
                 .map(|n| n.to_string())
-                .or_else(|| number.as_u64().map(|n| n.to_string()))
-                .ok_or(NotCanonicalisable)?;
-            out.extend_from_slice(digits.as_bytes());
+                .or_else(|| number.as_u64().map(|n| n.to_string()));
+            match (digits, numbers, number.as_f64()) {
+                (Some(digits), _, _) => out.extend_from_slice(digits.as_bytes()),
+                (None, Numbers::Reals, Some(x)) => write_real(x, out)?,
+                _ => return Err(NotCanonicalisable),
+            }
         }
         serde_json::Value::String(text) => write_string(text, out),
         serde_json::Value::Array(items) => {
@@ -129,13 +204,13 @@ fn write(value: &serde_json::Value, out: &mut Vec<u8>) -> Result<(), NotCanonica
                 if index > 0 {
                     out.push(b',');
                 }
-                write(item, out)?;
+                write(item, numbers, out)?;
             }
             out.push(b']');
         }
         serde_json::Value::Object(members) => {
             let members: Vec<_> = members.iter().collect();
-            write_object(&members, out)?;
+            write_object(&members, numbers, out)?;
         }
     }
     Ok(())
@@ -149,6 +224,7 @@ fn write(value: &serde_json::Value, out: &mut Vec<u8>) -> Result<(), NotCanonica
 )]
 fn write_object(
     members: &[(&String, &serde_json::Value)],
+    numbers: Numbers,
     out: &mut Vec<u8>,
 ) -> Result<(), NotCanonicalisable> {
     let mut sorted = members.to_vec();
@@ -160,7 +236,7 @@ fn write_object(
         }
         write_string(key, out);
         out.push(b':');
-        write(value, out)?;
+        write(value, numbers, out)?;
     }
     out.push(b'}');
     Ok(())
@@ -208,6 +284,16 @@ mod tests {
             "{\"a\":\"x\\u0001\\n\\\"é\",\"b\":[1,true,null],\"\u{20ac}\":1,\"\u{1d11e}\":2}"
         );
         assert!(jcs(&json!({"a": 1.5})).is_err());
+    }
+
+    #[test]
+    fn rm_data_numbers_take_the_ecmascript_form() {
+        let bytes = super::jcs_data(&json!([1.5, 100.0, 1e21, 1e-7, 0.000_001, -0.0, 123.456]))
+            .expect("finite");
+        assert_eq!(
+            String::from_utf8(bytes).expect("utf-8"),
+            "[1.5,100,1e+21,1e-7,0.000001,0,123.456]"
+        );
     }
 
     #[test]

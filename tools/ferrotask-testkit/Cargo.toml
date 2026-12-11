@@ -34,7 +34,8 @@ serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 testcontainers.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["time"] }
+# The seeder holds a bounded number of ITS-REST calls in flight on tasks.
+tokio = { workspace = true, features = ["rt", "time"] }
 toml.workspace = true
 
 [dev-dependencies]

@@ -11,7 +11,10 @@
 //! [`tls`] makes the throwaway
 //! certificate authority they serve under; [`pins`] reads the container
 //! image rows of `docs/VERSIONS.md`; [`clock`] reads the clock sidecar that
-//! fixes the instant and zone of a corpus case; [`terminology`] is the
+//! fixes the instant and zone of a corpus case; [`seed`] uploads FerroTASK's
+//! own template to a started reference CDR and fills it with EHRs and
+//! compositions over ITS-REST, the seeded CDR every end-to-end and scale
+//! suite shares; [`terminology`] is the
 //! fixture terminology adapter an evaluation test runs against with no
 //! server; [`cdr`] is the fixture CDR adapter, the CDR port answered from
 //! files (`docs/architecture.md` section 9.1). The corpus runners (section
@@ -27,5 +30,6 @@ pub mod clock;
 pub mod containers;
 pub mod object_store;
 pub mod pins;
+pub mod seed;
 pub mod terminology;
 pub mod tls;

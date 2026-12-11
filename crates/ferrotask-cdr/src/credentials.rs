@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use ferrohealth_smart::client::cache::{Token, TokenSource};
 use ferrohealth_smart::client::{ClientCredentials, TokenError};
+use ferrohealth_smart::scope::ScopeSet;
 use http::HeaderValue;
 use openehr_its::rest::client::{Credentials, CredentialsError, CredentialsProvider};
 
@@ -40,6 +41,14 @@ impl ServiceToken {
     /// Returns [`TokenError`] when the token client cannot be built.
     pub fn new(credentials: ClientCredentials) -> Result<Self, TokenError> {
         TokenSource::new(credentials).map(Self::from)
+    }
+
+    /// Returns the scope the held token was granted: the token response's
+    /// `scope`, else the requested scope an omitted one grants (RFC 6749
+    /// §5.1); `None` while no token is held.
+    #[must_use]
+    pub fn granted_scope(&self) -> Option<ScopeSet> {
+        self.source.granted_scope()
     }
 }
 
