@@ -16,6 +16,7 @@
 //! Each step returns the `DISPATCH_EVENT`s it records as [`Record`]s, which
 //! the history numbers and times when it appends them.
 
+pub mod decision;
 pub mod exchange;
 pub mod resolve;
 

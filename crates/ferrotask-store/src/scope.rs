@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The execution scopes of an instance (`docs/architecture.md` sections 7.5
+//! The scopes of a work plan execution (`docs/architecture.md` sections 7.5
 //! and 8.3).
 //!
-//! Every arm of an instance (a timer, a subscription, an expectation, a
+//! Every arm of an execution (a timer, a subscription, an expectation, a
 //! proposal, a work item) belongs to exactly one live scope. [`open`] opens
 //! a scope inside a live enclosing one, and [`leave`] leaves a scope and
 //! every live scope inside it and disarms every timer and subscription armed
@@ -73,8 +73,8 @@ impl ScopeKind {
 /// A scope to open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewScope<'a> {
-    /// The plan instance.
-    pub instance_id: Uuid,
+    /// The work plan execution.
+    pub execution_id: Uuid,
     /// The kind.
     pub kind: ScopeKind,
     /// The path of the plan node the scope belongs to.
@@ -180,14 +180,14 @@ pub(crate) fn is_left_scope_refusal(error: &sqlx::Error, name: &str) -> bool {
 ///
 /// Returns [`ScopeError::Left`] when the enclosing scope is left, or a
 /// transaction leaving it commits first, and [`ScopeError::Store`] when a
-/// statement fails, the enclosing scope belongs to another instance, or a
+/// statement fails, the enclosing scope belongs to another execution, or a
 /// scope of the same node and execution exists.
 pub async fn open(tx: &mut PgConnection, new: &NewScope<'_>) -> Result<ScopeId, ScopeError> {
     let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO scope (scope_id, instance_id, kind, path, execution, enclosing_scope) \
+        "INSERT INTO scope (scope_id, execution_id, kind, path, execution, enclosing_scope) \
          VALUES (gen_random_uuid(), $1, $2, $3, $4, $5) RETURNING scope_id",
     )
-    .bind(new.instance_id)
+    .bind(new.execution_id)
     .bind(new.kind.name())
     .bind(new.path)
     .bind(new.execution)
@@ -388,18 +388,21 @@ pub async fn choose(
     Ok(Chosen { row_version, left })
 }
 
-/// Reads the scopes of `instance_id`, live and left, in path order.
+/// Reads the scopes of `execution_id`, live and left, in path order.
 ///
 /// # Errors
 ///
 /// Returns [`ScopeError::UnknownKind`] for a row of a kind this build does
 /// not know and [`ScopeError::Store`] when a statement fails.
-pub async fn scopes(tx: &mut PgConnection, instance_id: Uuid) -> Result<Vec<ScopeRow>, ScopeError> {
+pub async fn scopes(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+) -> Result<Vec<ScopeRow>, ScopeError> {
     let rows: Vec<StoredScope> = sqlx::query_as(
         "SELECT scope_id, kind, path, execution, enclosing_scope, decided_branch, left_at_seq, row_version \
-         FROM scope WHERE instance_id = $1 ORDER BY path, execution, scope_id",
+         FROM scope WHERE execution_id = $1 ORDER BY path, execution, scope_id",
     )
-    .bind(instance_id)
+    .bind(execution_id)
     .fetch_all(&mut *tx)
     .await
     .map_err(ScopeError::Store)?;

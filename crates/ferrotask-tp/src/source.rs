@@ -53,6 +53,10 @@ pub trait ExpressionCheck {
         declared: &str,
         scope: &ExpressionScope,
     ) -> Result<BTreeSet<String>, Box<dyn Error + Send + Sync>>;
+
+    /// Returns whether the BMM type `sub` conforms to the BMM type `sup`;
+    /// `false` when either does not read as a type.
+    fn conforms(&self, sub: &str, sup: &str) -> bool;
 }
 
 /// The loaded templates a definition's `archetype_details` names (rule D7).

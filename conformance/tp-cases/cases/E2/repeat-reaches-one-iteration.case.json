@@ -1,0 +1,94 @@
+{
+  "rule": "E2",
+  "title": "A 90-day, four-times-daily repeat holds one iteration after activation",
+  "modules": [],
+  "steps": [
+    {
+      "action": "create",
+      "definition": {
+        "document": {
+          "_type": "WORK_PLAN",
+          "definition_id": {
+            "_type": "DEFINITION_ID",
+            "value": "org.example.ward::openEHR-PROC-WORK_PLAN.fluids.v1.0.0"
+          },
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "Fluids"
+          },
+          "archetype_node_id": "id1",
+          "original_language": {
+            "_type": "Terminology_code",
+            "terminology_id": "ISO_639-1",
+            "code_string": "en"
+          },
+          "subject_kind": "individual",
+          "plans": [
+            {
+              "_type": "TASK_PLAN",
+              "id": "p1",
+              "archetype_node_id": "id2",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "plan"
+              },
+              "body": {
+                "_type": "TASK_GROUP",
+                "id": "body",
+                "archetype_node_id": "id8",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "body"
+                },
+                "required": true,
+                "ordering": "parallel",
+                "join": "all",
+                "members": [
+                  {
+                    "_type": "PERFORMABLE_TASK",
+                    "id": "obs",
+                    "archetype_node_id": "id9",
+                    "name": {
+                      "_type": "DV_TEXT",
+                      "value": "obs"
+                    },
+                    "required": true,
+                    "repeat": {
+                      "_type": "REPEAT_SPEC",
+                      "max_count": 360,
+                      "period": {
+                        "_type": "Iso8601_duration",
+                        "value": "PT6H"
+                      },
+                      "parallel": false,
+                      "instance_is_focus": false
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "execution": {
+          "/status": "planned"
+        },
+        "counts": {}
+      }
+    },
+    {
+      "action": "activate",
+      "expect": {
+        "execution": {
+          "/status": "active"
+        },
+        "counts": {
+          "TASK_PLAN_EXECUTION": 1,
+          "GROUP_EXECUTION": 1,
+          "TASK_EXECUTION": 1
+        }
+      }
+    }
+  ]
+}

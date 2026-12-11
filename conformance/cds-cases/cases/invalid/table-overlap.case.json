@@ -1,0 +1,27 @@
+{
+  "suite": "invalid",
+  "rule": "L-TABLE-OVERLAP",
+  "title": "Overlapping rows of a unique table",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/decision_tables/0/hit_policy",
+        "value": "unique"
+      },
+      {
+        "op": "remove",
+        "path": "/decision_tables/0/aggregation"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-TABLE-OVERLAP",
+        "pointer": "/decision_tables/0/rows/1"
+      }
+    ]
+  }
+}

@@ -154,6 +154,15 @@ fn aad(key_id: Uuid, column: &str) -> Vec<u8> {
     aad
 }
 
+/// Returns a random version 4 UUID from the operating system's generator,
+/// the form of every id the store mints.
+#[must_use]
+pub fn random_id() -> Uuid {
+    let mut id = [0_u8; 16];
+    OsRng.fill_bytes(&mut id);
+    uuid::Builder::from_random_bytes(id).into_uuid()
+}
+
 /// One EHR's key, which seals every identifier that resolves to it.
 pub struct SubjectKey {
     key_id: Uuid,
@@ -174,10 +183,8 @@ impl SubjectKey {
     pub fn generate() -> Self {
         let mut key = Zeroizing::new([0_u8; KEY_BYTES]);
         OsRng.fill_bytes(key.as_mut_slice());
-        let mut id = [0_u8; 16];
-        OsRng.fill_bytes(&mut id);
         Self {
-            key_id: uuid::Builder::from_random_bytes(id).into_uuid(),
+            key_id: random_id(),
             key,
         }
     }
@@ -402,11 +409,13 @@ mod tests {
     #[test]
     fn a_sealed_value_opens_under_its_key_and_column_only() {
         let key = SubjectKey::generate();
-        let sealed = key.seal("plan_instance.ehr_id_sealed", b"ehr-1").unwrap();
+        let sealed = key
+            .seal("work_plan_execution.record_sealed", b"ehr-1")
+            .unwrap();
         assert!(sealed.len() > 28, "the nonce, the ciphertext and the tag");
         assert_eq!(
             b"ehr-1".as_slice(),
-            key.open("plan_instance.ehr_id_sealed", "aes-256-gcm", &sealed)
+            key.open("work_plan_execution.record_sealed", "aes-256-gcm", &sealed)
                 .unwrap()
                 .as_slice()
         );
@@ -419,11 +428,15 @@ mod tests {
             Err(SealError::Open)
         ));
         assert!(matches!(
-            SubjectKey::generate().open("plan_instance.ehr_id_sealed", "aes-256-gcm", &sealed),
+            SubjectKey::generate().open(
+                "work_plan_execution.record_sealed",
+                "aes-256-gcm",
+                &sealed
+            ),
             Err(SealError::Open)
         ));
         assert!(matches!(
-            key.open("plan_instance.ehr_id_sealed", "aes-128-gcm", &sealed),
+            key.open("work_plan_execution.record_sealed", "aes-128-gcm", &sealed),
             Err(SealError::Algorithm { .. })
         ));
     }

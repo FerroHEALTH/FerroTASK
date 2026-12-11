@@ -4,9 +4,8 @@
 //! The FerroTASK engine core.
 //!
 //! The core does no I/O and reads no clock of its own: every source of time
-//! and data is a port the caller injects. [`clock`] is the clock port and
-//! [`terminology`] the terminology port with the rules that turn a
-//! subsumption test into a terminology call. [`condition`] compiles and evaluates
+//! and data is a port the caller injects. [`clock`] is the clock port.
+//! [`condition`] compiles and evaluates
 //! Task Planning conditions through `openehr-lang`'s EL. [`decision`] is the decision record an
 //! evaluation returns, with its keyed input digests, and [`expression`] is
 //! the EL check of the CDS 3.0.0 and PROC 2.0.0 drafts, and [`quantity`]
@@ -52,5 +51,4 @@ pub mod quantity;
 pub mod retrieve;
 pub mod system_call;
 pub mod temporal;
-pub mod terminology;
 pub mod timing;

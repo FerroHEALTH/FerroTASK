@@ -34,7 +34,7 @@ use std::time::Duration;
 
 use ferrohealth_smart::client::ClientCredentials;
 use ferrohealth_smart::scope::{ScopeError, ScopeSet};
-use ferrotask_cdr::adapter::Config as CdrConfig;
+use ferrotask_cdr::adapter::{Config as CdrConfig, ItsRestCdr};
 use ferrotask_cdr::credentials::{ServiceCdr, ServiceToken};
 use ferrotask_cdr::error::{CdrError, Refusal};
 use ferrotask_cdr::feed::{ItsRestFeed, Reader};
@@ -248,7 +248,7 @@ pub struct ChangeLane<S> {
     store: Store,
     settings: Arc<SettingsCache>,
     lane: Arc<Lane>,
-    cdr: ServiceCdr,
+    cdr: ItsRestCdr,
     poller: Poller,
     lookup: LookupKeys,
     sink: S,
@@ -271,7 +271,7 @@ pub struct Ticked {
 struct Identity {
     grant: ClientCredentials,
     config: CdrConfig,
-    cached: Mutex<Option<(ScopeSet, ServiceCdr, ServiceToken)>>,
+    cached: Mutex<Option<(ScopeSet, ItsRestCdr, ServiceToken)>>,
 }
 
 /// Where the poller's client comes from: the service identity, asking for
@@ -281,7 +281,7 @@ enum Poller {
     Identity(Box<Identity>),
     /// One client that acts for the service identity already.
     Fixed {
-        cdr: ServiceCdr,
+        cdr: ItsRestCdr,
         registered: Mutex<bool>,
     },
 }
@@ -334,7 +334,8 @@ impl<S: ChangeSink> ChangeLane<S> {
         let token = ServiceToken::new(identity.grant.clone())
             .map_err(|error| LaneBuildError::Token(Box::new(error)))?;
         let cdr = ServiceCdr::new(&config, crate::cdr::location(Arc::clone(&settings)), token)
-            .map_err(LaneBuildError::Client)?;
+            .map_err(LaneBuildError::Client)?
+            .into_cdr();
         let poller = Poller::Identity(Box::new(Identity {
             grant: identity.grant,
             config,
@@ -362,13 +363,16 @@ impl<S: ChangeSink> ChangeLane<S> {
     }
 
     /// The lane over `cdr`, a client that acts for the service identity;
-    /// its grant is not this lane's, so nothing is compared with it.
+    /// its grant is not this lane's, so nothing is compared with it. It is
+    /// the seam of a harness whose CDR runs with authentication off;
+    /// `serve` builds its lane with [`ChangeLane::new`] from the service
+    /// identity alone.
     #[must_use]
     pub fn with_cdr(
         store: Store,
         settings: Arc<SettingsCache>,
         lane: Arc<Lane>,
-        cdr: ServiceCdr,
+        cdr: ItsRestCdr,
         lookup: LookupKeys,
         sink: S,
     ) -> Self {
@@ -395,12 +399,12 @@ impl<S: ChangeSink> ChangeLane<S> {
     async fn poll_client(
         &self,
         scopes: &ScopeSet,
-    ) -> Result<(ServiceCdr, Option<ServiceToken>), RoundError> {
+    ) -> Result<(ItsRestCdr, Option<ServiceToken>), RoundError> {
         match &self.poller {
             Poller::Fixed { cdr, registered } => {
                 let mut registered = registered.lock().await;
                 if !*registered {
-                    cdr.cdr().register_query(&poll::stored()).await?;
+                    cdr.register_query(&poll::stored()).await?;
                     *registered = true;
                 }
                 Ok((cdr.clone(), None))
@@ -426,8 +430,9 @@ impl<S: ChangeSink> ChangeLane<S> {
                     crate::cdr::location(Arc::clone(&self.settings)),
                     token.clone(),
                 )
-                .map_err(RoundError::Client)?;
-                cdr.cdr().register_query(&poll::stored()).await?;
+                .map_err(RoundError::Client)?
+                .into_cdr();
+                cdr.register_query(&poll::stored()).await?;
                 *cached = Some((scopes.clone(), cdr.clone(), token.clone()));
                 Ok((cdr, Some(token)))
             }
@@ -455,7 +460,7 @@ impl<S: ChangeSink> ChangeLane<S> {
         let mut offset = 0;
         for _page in 0..PAGES_PER_ROUND {
             let since = ferrotask_store::poll::since(self.store.pool()).await?;
-            let rows = cdr.cdr().query(&poll::request(since, offset, PAGE)).await?;
+            let rows = cdr.query(&poll::request(since, offset, PAGE)).await?;
             let page = poll::page(&rows)?;
             let moved = ferrotask_store::poll::apply(
                 self.store.pool(),
@@ -579,7 +584,7 @@ impl<S: ChangeSink> ChangeLane<S> {
         let mut poll = true;
         if let Some(reader) = self.reader() {
             poll = false;
-            let source = ItsRestFeed::new(self.cdr.cdr().clone(), reader);
+            let source = ItsRestFeed::new(self.cdr.clone(), reader);
             for domain in FeedDomain::ALL {
                 match self.round(&source, domain).await {
                     Ok(Round {

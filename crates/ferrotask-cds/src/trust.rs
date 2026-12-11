@@ -8,7 +8,8 @@
 //! `jws` signature is verified over a module's canonical bytes.
 //!
 //! Which keys a deployment trusts is its configuration; a [`Keyring`] holds
-//! them, and [`Keyring::verifies`] answers for one signature.
+//! them, [`TrustedKey::from_jwk`] reads an ML-DSA key from its JSON Web Key,
+//! and [`Keyring::verifies`] answers for one signature.
 
 use std::collections::BTreeMap;
 
@@ -43,6 +44,16 @@ impl MlDsa {
             _ => None,
         }
     }
+
+    /// The length of a public key of the parameter set (FIPS 204, Table 2).
+    #[must_use]
+    pub const fn public_key_len(self) -> usize {
+        match self {
+            Self::MlDsa44 => 1312,
+            Self::MlDsa65 => 1952,
+            Self::MlDsa87 => 2592,
+        }
+    }
 }
 
 /// One key a deployment trusts.
@@ -60,6 +71,92 @@ pub enum TrustedKey {
         /// The raw public key.
         public: Vec<u8>,
     },
+}
+
+/// Why a JSON Web Key does not read as an ML-DSA public key.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum JwkError {
+    /// The text is no JSON object with exactly the members an `AKP` public
+    /// key has.
+    #[error("the key is no JSON Web Key with `kty`, `alg`, `kid` and `pub`")]
+    Json(#[source] serde_json::Error),
+    /// The key carries its private part, which a trust file never holds.
+    #[error("the key carries a private part (`priv`)")]
+    PrivateKey,
+    /// `kty` is not `AKP`.
+    #[error("`kty` {0:?} is not `AKP`")]
+    KeyType(String),
+    /// `alg` names no ML-DSA parameter set.
+    #[error("`alg` {0:?} is no ML-DSA algorithm")]
+    Algorithm(String),
+    /// `pub` is no unpadded base64url text.
+    #[error("`pub` is no unpadded base64url text")]
+    Encoding(#[source] base64::DecodeError),
+    /// `pub` has the wrong length for its parameter set.
+    #[error("`pub` holds {found} bytes, where {alg} has {expected}")]
+    Length {
+        /// The `alg`.
+        alg: String,
+        /// The public key length of the parameter set (FIPS 204, Table 2).
+        expected: usize,
+        /// The length found.
+        found: usize,
+    },
+}
+
+/// An `AKP` JSON Web Key as a trust file holds it (RFC 9964): the public part
+/// only.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Jwk {
+    kty: String,
+    alg: String,
+    kid: String,
+    #[serde(rename = "pub")]
+    public: String,
+    #[serde(rename = "priv")]
+    private: Option<serde::de::IgnoredAny>,
+}
+
+impl TrustedKey {
+    /// Reads an ML-DSA public key from a JSON Web Key of key type `AKP`
+    /// (RFC 9964): `{"kty": "AKP", "alg": "ML-DSA-65", "kid": ..., "pub": ...}`,
+    /// `pub` the raw public key in unpadded base64url. The key verifies JWS
+    /// signatures whose `kid` is the key's `kid`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`JwkError`] for text that is no such key, for a key that
+    /// carries its private part, and for a public key of the wrong length.
+    pub fn from_jwk(text: &str) -> Result<Self, JwkError> {
+        let jwk: Jwk = serde_json::from_str(text).map_err(JwkError::Json)?;
+        if jwk.private.is_some() {
+            return Err(JwkError::PrivateKey);
+        }
+        if jwk.kty != "AKP" {
+            return Err(JwkError::KeyType(jwk.kty));
+        }
+        let Some(algorithm) = MlDsa::from_alg(&jwk.alg) else {
+            return Err(JwkError::Algorithm(jwk.alg));
+        };
+        let public = URL_SAFE_NO_PAD
+            .decode(&jwk.public)
+            .map_err(JwkError::Encoding)?;
+        let expected = algorithm.public_key_len();
+        if public.len() != expected {
+            return Err(JwkError::Length {
+                alg: jwk.alg,
+                expected,
+                found: public.len(),
+            });
+        }
+        Ok(Self::Jws {
+            kid: jwk.kid,
+            algorithm,
+            public,
+        })
+    }
 }
 
 /// The keys a deployment trusts, by signer namespace.
@@ -179,4 +276,102 @@ fn jws_verifies(algorithm: MlDsa, public: &[u8], value: &str, canonical: &[u8]) 
         && UnparsedPublicKey::new(parameters, public)
             .verify(&input, &signature)
             .is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use aws_lc_rs::signature::{KeyPair as _, ML_DSA_44_SIGNING, ML_DSA_65_SIGNING, PqdsaKeyPair};
+    use base64::Engine as _;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+
+    use super::{JwkError, MlDsa, TrustedKey};
+
+    /// The public JWK of a key generated for the case.
+    fn jwk(alg: &str, extra: &str) -> (String, Vec<u8>) {
+        let pair = PqdsaKeyPair::generate(&ML_DSA_65_SIGNING).expect("a key");
+        let public = pair.public_key().as_ref().to_vec();
+        let text = format!(
+            r#"{{"kty":"AKP","alg":"{alg}","kid":"case-key","pub":"{}"{extra}}}"#,
+            URL_SAFE_NO_PAD.encode(&public)
+        );
+        (text, public)
+    }
+
+    #[test]
+    fn an_akp_public_key_reads_with_its_kid_and_algorithm() {
+        let (text, public) = jwk("ML-DSA-65", "");
+        match TrustedKey::from_jwk(&text).expect("reads") {
+            TrustedKey::Jws {
+                kid,
+                algorithm,
+                public: read,
+            } => {
+                assert_eq!("case-key", kid);
+                assert_eq!(MlDsa::MlDsa65, algorithm);
+                assert_eq!(public, read);
+            }
+            TrustedKey::OpenPgp(_) => panic!("a JWS key"),
+        }
+    }
+
+    #[test]
+    fn a_key_with_its_private_part_is_refused() {
+        let (text, _) = jwk("ML-DSA-65", r#","priv":"AAAA""#);
+        assert!(matches!(
+            TrustedKey::from_jwk(&text),
+            Err(JwkError::PrivateKey)
+        ));
+    }
+
+    #[test]
+    fn another_member_is_refused() {
+        let (text, _) = jwk("ML-DSA-65", r#","use":"sig""#);
+        assert!(matches!(
+            TrustedKey::from_jwk(&text),
+            Err(JwkError::Json(_))
+        ));
+    }
+
+    #[test]
+    fn another_key_type_or_algorithm_is_refused() {
+        let (text, _) = jwk("ML-DSA-65", "");
+        let okp = text.replace(r#""kty":"AKP""#, r#""kty":"OKP""#);
+        assert!(matches!(
+            TrustedKey::from_jwk(&okp),
+            Err(JwkError::KeyType(kty)) if kty == "OKP"
+        ));
+        let (text, _) = jwk("EdDSA", "");
+        assert!(matches!(
+            TrustedKey::from_jwk(&text),
+            Err(JwkError::Algorithm(alg)) if alg == "EdDSA"
+        ));
+    }
+
+    #[test]
+    fn a_public_key_of_another_parameter_set_is_refused() {
+        let (text, _) = jwk("ML-DSA-44", "");
+        assert!(matches!(
+            TrustedKey::from_jwk(&text),
+            Err(JwkError::Length {
+                expected: 1312,
+                found: 1952,
+                ..
+            })
+        ));
+        let pair = PqdsaKeyPair::generate(&ML_DSA_44_SIGNING).expect("a key");
+        assert_eq!(
+            MlDsa::MlDsa44.public_key_len(),
+            pair.public_key().as_ref().len()
+        );
+    }
+
+    #[test]
+    fn a_padded_public_key_is_refused() {
+        let (text, _) = jwk("ML-DSA-65", "");
+        let padded = text.replace(r#""}"#, r#"=="}"#);
+        assert!(matches!(
+            TrustedKey::from_jwk(&padded),
+            Err(JwkError::Encoding(_))
+        ));
+    }
 }

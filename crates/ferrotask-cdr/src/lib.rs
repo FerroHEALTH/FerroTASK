@@ -7,7 +7,8 @@
 //!
 //! [`adapter`] is the port's production implementation, [`capability`] the
 //! CDR's declaration that it binds a system caller by every restriction
-//! (section 11.3), [`credentials`] the
+//! (section 11.3), [`commit`] the commit points with their key and
+//! reconciliation (section 9.4), [`credentials`] the
 //! service identity's client credentials token (section 9.5), [`existence`]
 //! the reference CDR's EHR existence check the privacy role reconciles
 //! erasures with (section 8.5), [`feed`] the reference CDR's change feed,
@@ -21,6 +22,7 @@
 
 pub mod adapter;
 pub mod capability;
+pub mod commit;
 pub mod credentials;
 pub mod error;
 pub mod existence;

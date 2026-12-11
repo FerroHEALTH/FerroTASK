@@ -12,6 +12,7 @@ mod dispatch;
 mod load;
 mod proposal;
 mod run;
+mod unattended;
 
 use std::collections::{BTreeMap, BTreeSet};
 
