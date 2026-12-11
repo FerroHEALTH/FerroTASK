@@ -41,7 +41,7 @@ const TEMPLATE_HASH: [u8; 32] = [0xb7; 32];
 pub(crate) const READER: &str = "ferrotask";
 
 /// The adapter over the started CDR, its authentication off.
-fn adapter(cdr: &Cdr) -> ItsRestCdr {
+pub(crate) fn adapter(cdr: &Cdr) -> ItsRestCdr {
     let config = Config::new(client_tls(rustls::RootCertStore::empty()).unwrap())
         .with_timeout(Duration::from_secs(30))
         .with_retry(RetryPolicy {
