@@ -406,7 +406,7 @@ fn the_worked_plan_loads_after_the_worked_module_under_its_trusted_key() {
     let report = stdout(&output);
     assert_eq!(Some(0), output.status.code(), "{report}");
     assert!(
-        report.contains("key example-content-2026 trusted for org.example"),
+        report.contains(&format!("key file {SEPSIS_KEY} trusted for org.example")),
         "{report}"
     );
     assert!(
