@@ -1180,13 +1180,10 @@ async fn a_batch_in_safe_mode_fires_nothing() {
     let id = instance(&owner).await;
     let (_, task_plan) = plan_scopes(&pool, id).await;
     arm_committed(&pool, id, task_plan, noon() - minutes(1), "due").await;
-    run(
-        &owner,
-        "INSERT INTO safe_mode (state, journal_seq, journal_entry, window_store_seq, window_sink_seq) \
-         VALUES ('entered', 1, decode(repeat('a1', 32), 'hex'), 0, 0)",
-    )
-    .await
-    .unwrap();
+    ferrotask_store::journal::enter_safe_mode(&pool, support::signer().as_ref(), None)
+        .await
+        .unwrap()
+        .expect("the store was not in safe mode");
     let batch = timer::fire_batch(
         &pool,
         "replica-1",
