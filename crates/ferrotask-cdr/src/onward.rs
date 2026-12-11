@@ -1,0 +1,266 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! A person's identity on every CDR call (`docs/architecture.md` sections
+//! 9.5 and 11.3).
+//!
+//! A call made for a person reaches the CDR under a token the CDR's
+//! authorization server exchanges for that person, through
+//! `ferrohealth-smart`'s onward client: an API caller's own access token as
+//! the RFC 8693 §2.1 `subject_token`, or, for a user a CDS client asserts, a
+//! JWT FerroTASK signs ([`AssertedUser`]) with no `actor_token`. The client
+//! authenticates as FerroTASK by `private_key_jwt` (RFC 7523 §2.2), checks
+//! every issued token and holds it in memory until a margin before its
+//! `exp`, keyed by the subject and the target, whose scope is the `cdr`
+//! runtime setting's ceiling read at each exchange. A failed exchange is a
+//! typed refusal carrying the upstream status, and nothing here ever falls
+//! back to the service identity. No specification governs these choices:
+//! our own design over RFC 8693.
+
+use std::fmt;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use ferrohealth_smart::client::TokenError;
+use ferrohealth_smart::client::onward::exchange::Onward;
+use ferrohealth_smart::client::onward::{AssertedUser, OnwardError, SubjectToken, Target};
+use ferrohealth_smart::config::onward::OnwardLane;
+use ferrohealth_smart::resource::Caller;
+use ferrohealth_smart::scope::ScopeSet;
+use http::{HeaderValue, StatusCode};
+use openehr_its::rest::client::{Credentials, CredentialsError, CredentialsProvider};
+use secrecy::SecretString;
+
+/// The scheme of an RFC 6750 §2.1 bearer credential, with its separator.
+const BEARER: &str = "Bearer ";
+
+/// The scope ceiling of every exchange, read at each one so an approved
+/// change of the `cdr` runtime setting bounds the next.
+pub trait Ceiling: Send + Sync {
+    /// Returns the ceiling, or `None` while none is set.
+    fn scope(&self) -> Option<ScopeSet>;
+}
+
+impl<F: Fn() -> Option<ScopeSet> + Send + Sync> Ceiling for F {
+    fn scope(&self) -> Option<ScopeSet> {
+        self()
+    }
+}
+
+/// The onward lane to the CDR: the client of the CDR authorization server's
+/// token exchange, the CDR as its target, and the scope ceiling.
+///
+/// Cheap to clone: clones share one token cache.
+#[derive(Clone)]
+pub struct CdrOnward {
+    client: Onward,
+    issuer: String,
+    target: Target,
+    ceiling: Arc<dyn Ceiling>,
+}
+
+impl fmt::Debug for CdrOnward {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CdrOnward")
+            .field("issuer", &self.issuer)
+            .field("audiences", &self.target.audiences())
+            .finish_non_exhaustive()
+    }
+}
+
+/// Why a call for a person does not reach the CDR.
+///
+/// No variant carries a token, a secret or a claim value.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum OnwardRefusal {
+    /// The caller authenticated without a verified bearer token to
+    /// exchange.
+    #[error("the caller presented no verified token to exchange")]
+    NoSubjectToken,
+    /// The caller's token was issued by another authorization server than
+    /// the CDR's, whose exchange takes only its own tokens (section 11.3).
+    #[error("the caller's token is not issued by the CDR's authorization server")]
+    ForeignIssuer,
+    /// The `cdr` runtime setting names no scope ceiling, so nothing is
+    /// asked for.
+    #[error("the cdr setting names no scope ceiling for the token exchange")]
+    NoCeiling,
+    /// The authorization server refused the exchange, could not be reached,
+    /// or issued a token that fails the onward check.
+    #[error("the token exchange for the CDR failed")]
+    Exchange(#[source] OnwardError),
+}
+
+impl OnwardRefusal {
+    /// Returns the status the authorization server answered, when it
+    /// answered.
+    #[must_use]
+    pub fn status(&self) -> Option<StatusCode> {
+        match self {
+            Self::Exchange(error) => error.status(),
+            Self::NoSubjectToken | Self::ForeignIssuer | Self::NoCeiling => None,
+        }
+    }
+}
+
+impl CdrOnward {
+    /// Returns the lane over `lane`, the resolved `[credentials.onward]`
+    /// table whose issuer is `issuer`, asking for the scope `ceiling` reads.
+    #[must_use]
+    pub fn new(
+        lane: OnwardLane,
+        issuer: impl Into<String>,
+        ceiling: impl Ceiling + 'static,
+    ) -> Self {
+        Self {
+            client: lane.onward,
+            issuer: issuer.into(),
+            target: lane.target,
+            ceiling: Arc::new(ceiling),
+        }
+    }
+
+    /// Returns the issuer whose tokens the lane exchanges.
+    #[must_use]
+    pub fn issuer(&self) -> &str {
+        &self.issuer
+    }
+
+    /// Returns the target of the next exchange: the CDR under the current
+    /// ceiling.
+    fn target(&self) -> Result<Target, OnwardRefusal> {
+        let scope = self
+            .ceiling
+            .scope()
+            .filter(|scope| !scope.is_empty())
+            .ok_or(OnwardRefusal::NoCeiling)?;
+        let mut target = Target::new(self.target.audiences().iter().cloned());
+        for indicator in self.target.indicators() {
+            target = target.with_indicator(indicator.clone());
+        }
+        Ok(target.with_scope(scope))
+    }
+
+    /// Returns the identity an API caller's CDR calls carry: `token`, the
+    /// bearer token `caller` was admitted with, exchanged once now, so a
+    /// refusal is known before any CDR call.
+    ///
+    /// # Errors
+    ///
+    /// [`OnwardRefusal::NoSubjectToken`] for a caller without a verified
+    /// bearer token, [`OnwardRefusal::ForeignIssuer`] for a token of
+    /// another issuer, [`OnwardRefusal::NoCeiling`] with no ceiling set, and
+    /// [`OnwardRefusal::Exchange`] with the upstream status when the
+    /// exchange fails.
+    pub async fn for_caller(
+        &self,
+        caller: &Caller,
+        token: SecretString,
+    ) -> Result<ActingFor, OnwardRefusal> {
+        if caller.issuer() != Some(self.issuer.as_str()) {
+            return Err(OnwardRefusal::ForeignIssuer);
+        }
+        let subject = SubjectToken::from_caller(caller, token).map_err(|error| match error {
+            OnwardError::NoSubjectToken => OnwardRefusal::NoSubjectToken,
+            other => OnwardRefusal::Exchange(other),
+        })?;
+        self.acting(Who::Caller(subject)).await
+    }
+
+    /// Returns the identity the CDR calls for `user`, a user FerroTASK
+    /// asserts itself, carry; the exchange runs once now.
+    ///
+    /// # Errors
+    ///
+    /// [`OnwardRefusal::NoCeiling`] with no ceiling set, and
+    /// [`OnwardRefusal::Exchange`] with the upstream status when the
+    /// assertion cannot be signed or the exchange fails.
+    pub async fn for_user(&self, user: AssertedUser) -> Result<ActingFor, OnwardRefusal> {
+        self.acting(Who::Asserted(user)).await
+    }
+
+    /// Exchanges for `who` once and returns the identity that keeps doing
+    /// so.
+    async fn acting(&self, who: Who) -> Result<ActingFor, OnwardRefusal> {
+        let acting = ActingFor {
+            client: self.client.clone(),
+            who,
+            target: self.target()?,
+            served: Arc::new(Mutex::new(None)),
+        };
+        acting.token().await.map_err(OnwardRefusal::Exchange)?;
+        Ok(acting)
+    }
+}
+
+/// Whom an identity's token is exchanged for.
+#[derive(Clone)]
+enum Who {
+    /// An API caller, by its own access token.
+    Caller(SubjectToken),
+    /// A user FerroTASK asserts; each exchange signs a fresh assertion,
+    /// since the authorization server accepts each `jti` once.
+    Asserted(AssertedUser),
+}
+
+/// The identity of one person's CDR calls: every call carries a token
+/// exchanged for that person, from the lane's cache while one is held.
+///
+/// Its `Debug` rendering names no token, subject or claim.
+#[derive(Clone)]
+pub struct ActingFor {
+    client: Onward,
+    who: Who,
+    target: Target,
+    // The subject and `Authorization` value last handed out, so a refusal
+    // drops exactly that token.
+    served: Arc<Mutex<Option<(SubjectToken, HeaderValue)>>>,
+}
+
+impl fmt::Debug for ActingFor {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ActingFor").finish_non_exhaustive()
+    }
+}
+
+impl ActingFor {
+    /// Returns the bare bearer token for the next call, exchanging when the
+    /// cache holds none.
+    async fn token(&self) -> Result<String, OnwardError> {
+        let subject = match &self.who {
+            Who::Caller(subject) => subject.clone(),
+            Who::Asserted(user) => self.client.assert_user(user).await?,
+        };
+        let issued = self.client.token(&subject, None, &self.target).await?;
+        let header = issued.header().clone();
+        let bare = header
+            .to_str()
+            .ok()
+            .and_then(|value| value.strip_prefix(BEARER))
+            .map(str::to_owned)
+            .ok_or(OnwardError::Token(TokenError::Unusable))?;
+        *self.served.lock().unwrap_or_else(PoisonError::into_inner) = Some((subject, header));
+        Ok(bare)
+    }
+}
+
+#[async_trait::async_trait]
+impl CredentialsProvider for ActingFor {
+    async fn credentials(&self) -> Result<Credentials, CredentialsError> {
+        self.token()
+            .await
+            .map(Credentials::bearer)
+            .map_err(CredentialsError::new)
+    }
+
+    fn refused(&self) {
+        let served = self
+            .served
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some((subject, stale)) = served {
+            self.client.invalidate(&subject, None, &self.target, &stale);
+        }
+    }
+}

@@ -380,44 +380,18 @@ impl CompositionVersion {
     }
 }
 
-/// One version of a contribution: a new composition, a new version of one,
-/// or the deletion of one. Its `Debug` rendering names no value.
-#[derive(Clone, PartialEq)]
-pub enum CommitVersion {
-    /// The first version of a new composition (change type `creation`).
-    Create(Box<Composition>),
-    /// A new version of the composition at `preceding` (change type
-    /// `modification`).
-    Modify {
-        /// The version it follows.
-        preceding: VersionUid,
-        /// The new content.
-        composition: Box<Composition>,
-    },
-    /// The deletion of the composition at `preceding` (change type
-    /// `deleted`).
-    Delete {
-        /// The version it deletes.
-        preceding: VersionUid,
-    },
-}
-
-impl fmt::Debug for CommitVersion {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Create(_) => "Create",
-            Self::Modify { .. } => "Modify",
-            Self::Delete { .. } => "Delete",
-        })
-    }
-}
-
-/// A contribution to commit: its versions and its audit. Its `Debug`
-/// rendering names no value and no party.
+/// A contribution to commit: the compositions it creates and its audit. Its
+/// `Debug` rendering names no value and no party.
+///
+/// A commit only creates compositions: the port has no way to write a new
+/// version of a composition or to delete one, so FerroTASK can never change
+/// a composition another party committed (`docs/architecture.md` section
+/// 9.4, the never-list of section 10.4).
 #[derive(Clone, PartialEq)]
 pub struct Commit {
-    /// The versions, in order.
-    pub versions: Vec<CommitVersion>,
+    /// The compositions, in order, each the first version of a new one
+    /// (change type `creation`).
+    pub compositions: Vec<Composition>,
     /// The committer the contribution's `AUDIT_DETAILS` names (section 9.5).
     pub committer: PartyProxy,
     /// The audit description: for an engine commit, the decision record and
@@ -428,8 +402,88 @@ pub struct Commit {
 impl fmt::Debug for Commit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Commit")
-            .field("versions", &self.versions)
+            .field("compositions", &self.compositions.len())
             .finish_non_exhaustive()
+    }
+}
+
+impl Commit {
+    /// Returns an engine commit of `compositions`: made under the service
+    /// identity, whose `AGENT` the CDR names as the committer, with the
+    /// description `audit` writes (section 9.5).
+    #[must_use]
+    pub fn engine(
+        compositions: Vec<Composition>,
+        committer: PartyProxy,
+        audit: &EngineAudit,
+    ) -> Self {
+        Self {
+            compositions,
+            committer,
+            description: Some(audit.description()),
+        }
+    }
+}
+
+/// What an engine commit's audit description names (section 9.5).
+///
+/// A client credentials token carries no RFC 8693 `act` chain, so the
+/// description names the decision record and the artefact hash, and for an
+/// A2b commit the grant and the person who approved it. Its `Debug`
+/// rendering names no person.
+#[derive(Clone, PartialEq, Eq)]
+pub struct EngineAudit {
+    decision: String,
+    artefact_hash: String,
+    grant: Option<(String, String)>,
+}
+
+impl fmt::Debug for EngineAudit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EngineAudit")
+            .field("decision", &self.decision)
+            .field("artefact_hash", &self.artefact_hash)
+            .finish_non_exhaustive()
+    }
+}
+
+impl EngineAudit {
+    /// Returns the audit of an unattended commit the decision record
+    /// `decision` made from the artefact whose content hash is
+    /// `artefact_hash`.
+    #[must_use]
+    pub fn new(decision: impl Into<String>, artefact_hash: impl Into<String>) -> Self {
+        Self {
+            decision: decision.into(),
+            artefact_hash: artefact_hash.into(),
+            grant: None,
+        }
+    }
+
+    /// Returns this audit of an A2b commit made under `authorised`, naming
+    /// its grant and that grant's approver.
+    #[must_use]
+    pub fn under(mut self, authorised: &crate::automation::run::Authorised) -> Self {
+        self.grant = Some((
+            authorised.grant().to_owned(),
+            authorised.approver().to_owned(),
+        ));
+        self
+    }
+
+    /// Returns the description the commit's `AUDIT_DETAILS` carries.
+    #[must_use]
+    pub fn description(&self) -> String {
+        let commit = format!(
+            "FerroTASK engine commit: decision record {}, artefact sha256 {}",
+            self.decision, self.artefact_hash
+        );
+        match &self.grant {
+            Some((grant, approver)) => {
+                format!("{commit}, A2b grant {grant} approved by {approver}")
+            }
+            None => commit,
+        }
     }
 }
 
@@ -448,6 +502,11 @@ pub trait CdrPort {
         &self,
         subject: &Subject,
     ) -> impl Future<Output = Result<Option<EhrId>, Self::Error>> + Send;
+
+    /// Returns whether the identity the port reads under may read the EHR
+    /// `ehr`: `false` when the CDR answers `404`, no EHR or one that
+    /// identity's restrictions hide (EHDS Art 8).
+    fn reads_ehr(&self, ehr: &EhrId) -> impl Future<Output = Result<bool, Self::Error>> + Send;
 
     /// Registers `query` as a stored query. A query already stored under
     /// the same name and version with the same AQL text is registered.

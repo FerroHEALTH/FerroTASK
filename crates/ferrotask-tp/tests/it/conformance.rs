@@ -6,13 +6,20 @@
 //! list `scripts/checks/conformance.sh` renders as the "TP cases" badge.
 //!
 //! A case is our own format, no specification governs it: a rule, a title,
-//! the decision modules it loads, the ADL2 archetypes and templates it
+//! the decision modules it loads (a CDS worked module by `source`, the
+//! paired `sepsis_screen` unless it names another, with JSON Patch
+//! `edits`), the ADL2 archetypes and templates it
 //! loads from `conformance/tp-cases/templates/`, and steps (`load`, `validate`,
-//! `set_lifecycle_state`) over a definition that is the draft's worked
+//! `set_lifecycle_state`, and `decide`, the decision call at a pointer
+//! evaluated against a stubbed service, in the `decide` module) over a
+//! definition that is the draft's worked
 //! example with JSON Patch edits (RFC 6902 `add`, `replace`, `remove`) or a
 //! document of its own, each with the outcome it expects: `accepted`, the
 //! refusals by rule, invariant and JSON pointer, or the member the reader
-//! refuses. A rule whose engine part has not landed is a `pending` line of
+//! refuses. The execution steps `create` and `activate` run the definition
+//! through `ferrotask_engine::phase` and expect the records they make: the
+//! `WORK_PLAN_EXECUTION` at JSON pointers, the number of records of each
+//! class, and that no record holds content of the definition. A rule whose engine part has not landed is a `pending` line of
 //! the pass list naming the issue that builds it.
 //!
 //! The run is held to the committed list: a case that passes and is not
@@ -34,6 +41,17 @@ use ferrotask_tp::library::{Library, LoadError};
 use ferrotask_tp::template::Templates;
 use openehr_cds::draft::cds_3_0::module::module_kind::ModuleKind;
 use serde_json::Value;
+
+use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
+use ferrotask_engine::halt::Halts;
+use ferrotask_engine::phase::{Activate, Create, activate, create};
+use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
+use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
+use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
+use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
+use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
+use openehr_rm::v1_2::common::generic::party_self::PartySelf;
 
 use crate::support::Modules;
 
@@ -192,14 +210,210 @@ fn module_kind(kind: &str) -> Result<ModuleKind, String> {
     }
 }
 
+/// What the execution steps of one case have made so far.
+#[derive(Default)]
+struct Run {
+    plan: Option<WorkPlan>,
+    execution: Option<WorkPlanExecution>,
+    records: Vec<(&'static str, Value)>,
+    next_uid: u32,
+}
+
+impl Run {
+    fn mint(&mut self) -> HierObjectId {
+        self.next_uid += 1;
+        HierObjectId::new(format!("6f1d2a3b-0000-4000-8000-{:012}", self.next_uid))
+            .expect("a UUID is a HIER_OBJECT_ID")
+    }
+}
+
+/// The members of a definition no execution record may hold (rule E1).
+const DEFINITION_MEMBERS: [&str; 5] = ["plans", "body", "members", "context", "definition_id"];
+
+/// Whether `record` holds a member of a definition anywhere.
+fn holds_definition(record: &Value) -> bool {
+    match record {
+        Value::Object(members) => members.iter().any(|(name, value)| {
+            DEFINITION_MEMBERS.contains(&name.as_str()) || holds_definition(value)
+        }),
+        Value::Array(items) => items.iter().any(holds_definition),
+        _ => false,
+    }
+}
+
+/// The outcome of an execution step: `accepted` with what the step's
+/// `expect` asks to see, or the refusal.
+fn records_outcome(run: &Run, expect: &Value) -> Value {
+    let Some(execution) = &run.execution else {
+        return Value::from("no execution");
+    };
+    let execution = serde_json::to_value(execution).expect("a record serialises");
+    let mut got = serde_json::Map::new();
+    if let Some(pointers) = expect.get("execution").and_then(Value::as_object) {
+        let seen: serde_json::Map<String, Value> = pointers
+            .keys()
+            .map(|pointer| {
+                (
+                    pointer.clone(),
+                    execution.pointer(pointer).cloned().unwrap_or(Value::Null),
+                )
+            })
+            .collect();
+        got.insert("execution".to_owned(), Value::Object(seen));
+    }
+    if expect.get("counts").is_some() {
+        let mut counts = serde_json::Map::new();
+        for (class, _) in &run.records {
+            let count = counts.entry((*class).to_owned()).or_insert(Value::from(0));
+            *count = Value::from(count.as_u64().unwrap_or_default() + 1);
+        }
+        got.insert("counts".to_owned(), Value::Object(counts));
+    }
+    if expect.get("holds_no_definition").is_some() {
+        let holds = holds_definition(&execution)
+            || run
+                .records
+                .iter()
+                .any(|(_, record)| holds_definition(record));
+        got.insert("holds_no_definition".to_owned(), Value::from(!holds));
+    }
+    Value::Object(got)
+}
+
+/// Runs the execution step `step` of a case.
+fn execute(run: &mut Run, step: &Value, action: &str) -> Result<Value, String> {
+    let caller = Caller {
+        source: Source::Performer,
+        actor: PartyProxy::PartySelf(PartySelf { external_ref: None }),
+    };
+    let at = Iso8601DateTime {
+        value: "2027-01-04T12:00:00Z".to_owned(),
+    };
+    let act = Act {
+        caller: &caller,
+        at: &at,
+        reason: None,
+    };
+    match action {
+        "create" => create_step(run, step, act),
+        "activate" => activate_step(run, step, act),
+        other => Err(format!("no action {other}")),
+    }
+}
+
+/// Runs a `create` step: `create_execution` over the step's definition.
+fn create_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<Value, String> {
+    let plan: WorkPlan =
+        serde_json::from_slice(&definition(&step["definition"])?).map_err(|e| e.to_string())?;
+    let modules = step.get("modules").map(|ids| {
+        ids.as_array()
+            .into_iter()
+            .flatten()
+            .map(|id| {
+                serde_json::from_value::<ModuleId>(
+                    serde_json::json!({"_type": "MODULE_ID", "value": id}),
+                )
+                .expect("a module id")
+            })
+            .collect()
+    });
+    let subject = PartyProxy::PartySelf(PartySelf { external_ref: None });
+    let uid = run.mint();
+    let head = run.mint();
+    let created = create(
+        &Create {
+            definition: &plan,
+            content_hash: "ab",
+            loaded: Loaded::Usable,
+            manifest: None,
+            modules,
+            subject_kind: &plan.subject_kind,
+            subject: &subject,
+            ehr_id: Some(run.mint()),
+            time_zone: "Europe/Amsterdam",
+            encounter: None,
+            based_on: None,
+            part_of: None,
+            parameters: &[],
+            uid,
+            history_head: head,
+            act,
+        },
+        &Halts::none(),
+    );
+    match created {
+        Ok(created) => {
+            run.execution = Some(created.execution);
+            run.plan = Some(plan);
+            Ok(records_outcome(run, &step["expect"]))
+        }
+        Err(error) => Ok(serde_json::json!({ "error": error.to_string() })),
+    }
+}
+
+/// Runs an `activate` step over the execution the case created.
+fn activate_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<Value, String> {
+    let (Some(plan), Some(execution)) = (run.plan.clone(), run.execution.clone()) else {
+        return Err("activate before create".to_owned());
+    };
+    let mut next = run.next_uid;
+    let activated = activate(
+        &Activate {
+            execution: &execution,
+            definition: &plan,
+            content_hash: "ab",
+            origin: None,
+            act,
+        },
+        &Halts::none(),
+        &mut || {
+            next += 1;
+            HierObjectId::new(format!("6f1d2a3b-0000-4000-8000-{next:012}"))
+                .expect("a UUID is a HIER_OBJECT_ID")
+        },
+    );
+    run.next_uid = next;
+    match activated {
+        Ok(activated) => {
+            let json = |class: &'static str, record: Value| (class, record);
+            for plan in &activated.plans {
+                run.records.push(json(
+                    "TASK_PLAN_EXECUTION",
+                    serde_json::to_value(plan).expect("a record serialises"),
+                ));
+            }
+            for group in &activated.reached.groups {
+                run.records.push(json(
+                    "GROUP_EXECUTION",
+                    serde_json::to_value(group).expect("a record serialises"),
+                ));
+            }
+            for task in &activated.reached.tasks {
+                run.records.push(json(
+                    "TASK_EXECUTION",
+                    serde_json::to_value(task).expect("a record serialises"),
+                ));
+            }
+            run.execution = Some(activated.execution);
+            Ok(records_outcome(run, &step["expect"]))
+        }
+        Err(error) => Ok(serde_json::json!({ "error": error.to_string() })),
+    }
+}
+
 /// Runs one case; `Ok` when every step has its expected outcome.
 fn run(case: &Value) -> Result<(), String> {
     let mut modules = Modules::default();
     for module in case["modules"].as_array().ok_or("modules is no list")? {
         let id = module["id"].as_str().ok_or("a module has no id")?;
-        modules.add(
+        let mut source = Modules::source(module["source"].as_str().unwrap_or("sepsis_screen"));
+        if let Some(edits) = module.get("edits") {
+            patch(&mut source, edits.as_array().ok_or("edits is no list")?)?;
+        }
+        modules.add_json(
             id,
             module_kind(module["kind"].as_str().unwrap_or_default())?,
+            source,
         );
     }
     let sources = case.get("templates").map_or(Ok(Vec::new()), |names| {
@@ -217,6 +431,7 @@ fn run(case: &Value) -> Result<(), String> {
     let templates = Templates::load(sources.iter().map(String::as_str))
         .map_err(|refusal| format!("the templates do not load: {refusal:?}"))?;
     let mut library = Library::new();
+    let mut execution = Run::default();
     for (index, step) in case["steps"]
         .as_array()
         .ok_or("steps is no list")?
@@ -236,10 +451,17 @@ fn run(case: &Value) -> Result<(), String> {
                 &ProcExpressions,
                 &templates,
             )),
+            "decide" => {
+                let bytes = definition(&step["definition"])?;
+                let document: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                crate::decide::step(&document, step)?
+            }
             "set_lifecycle_state" => outcome(library.set_lifecycle_state(
                 step["id"].as_str().ok_or("no id")?,
                 step["state"].as_str().ok_or("no state")?,
             )),
+            action @ ("create" | "activate") => execute(&mut execution, step, action)
+                .map_err(|error| format!("step {index}: {error}"))?,
             other => return Err(format!("step {index}: no action {other}")),
         };
         if got != step["expect"] {

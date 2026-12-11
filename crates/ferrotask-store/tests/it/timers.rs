@@ -28,7 +28,7 @@ fn minutes(count: i64) -> SignedDuration {
     SignedDuration::from_mins(count)
 }
 
-/// A plan instance of a fresh artefact, as `store`.
+/// A work plan execution of a fresh artefact, as `store`.
 async fn instance(store: &Store) -> Uuid {
     let id: Uuid = sqlx::query_scalar("SELECT gen_random_uuid()")
         .fetch_one(store.pool())
@@ -40,8 +40,8 @@ async fn instance(store: &Store) -> Uuid {
             "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
              VALUES (sha256('{id}'::bytea), 'tp', 'plan', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')) \
              ON CONFLICT DO NOTHING; \
-             INSERT INTO plan_instance (instance_id, artefact_hash, key_id, ehr_id_sealed, seal_algorithm, plan_state, materialised) \
-             VALUES ('{id}', sha256('{id}'::bytea), gen_random_uuid(), decode(repeat('cc', 40), 'hex'), 'aes-256-gcm', 'active', '{{}}')"
+             INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record) \
+             VALUES ('{id}', sha256('{id}'::bytea), 'group', 'active', '{{}}')"
         ),
     )
     .await
@@ -51,7 +51,7 @@ async fn instance(store: &Store) -> Uuid {
 
 async fn open(
     tx: &mut PgConnection,
-    instance_id: Uuid,
+    execution_id: Uuid,
     kind: ScopeKind,
     path: &str,
     enclosing: Option<ScopeId>,
@@ -59,7 +59,7 @@ async fn open(
     scope::open(
         tx,
         &NewScope {
-            instance_id,
+            execution_id,
             kind,
             path,
             execution: 1,
@@ -70,14 +70,14 @@ async fn open(
 }
 
 /// A work plan scope with a task plan scope inside, committed.
-async fn plan_scopes(pool: &PgPool, instance_id: Uuid) -> (ScopeId, ScopeId) {
+async fn plan_scopes(pool: &PgPool, execution_id: Uuid) -> (ScopeId, ScopeId) {
     let mut tx = pool.begin().await.unwrap();
-    let work_plan = open(&mut tx, instance_id, ScopeKind::WorkPlan, "/", None)
+    let work_plan = open(&mut tx, execution_id, ScopeKind::WorkPlan, "/", None)
         .await
         .unwrap();
     let task_plan = open(
         &mut tx,
-        instance_id,
+        execution_id,
         ScopeKind::TaskPlan,
         "/plan",
         Some(work_plan),
@@ -90,7 +90,7 @@ async fn plan_scopes(pool: &PgPool, instance_id: Uuid) -> (ScopeId, ScopeId) {
 
 async fn arm(
     tx: &mut PgConnection,
-    instance_id: Uuid,
+    execution_id: Uuid,
     scope: ScopeId,
     due_at: Timestamp,
     key: &str,
@@ -98,7 +98,7 @@ async fn arm(
     timer::arm(
         tx,
         &NewTimer {
-            instance_id,
+            execution_id,
             scope,
             kind: "task_wait_timeout",
             due_at,
@@ -111,13 +111,15 @@ async fn arm(
 
 async fn arm_committed(
     pool: &PgPool,
-    instance_id: Uuid,
+    execution_id: Uuid,
     scope: ScopeId,
     due_at: Timestamp,
     key: &str,
 ) -> scope::TimerId {
     let mut tx = pool.begin().await.unwrap();
-    let id = arm(&mut tx, instance_id, scope, due_at, key).await.unwrap();
+    let id = arm(&mut tx, execution_id, scope, due_at, key)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     id
 }
@@ -393,7 +395,7 @@ async fn a_timer_keeps_its_local_rule() {
     timer::arm(
         &mut tx,
         &NewTimer {
-            instance_id: id,
+            execution_id: id,
             scope: task_plan,
             kind: "timer_wait",
             due_at: due,
@@ -446,7 +448,7 @@ async fn leaving_a_scope_leaves_every_scope_inside_and_disarms_their_arms() {
     let subscription = timer::arm_subscription(
         &mut tx,
         &NewSubscription {
-            instance_id: id,
+            execution_id: id,
             scope: group,
             expressions: &expressions,
         },
@@ -481,7 +483,7 @@ async fn leaving_a_scope_leaves_every_scope_inside_and_disarms_their_arms() {
     .unwrap();
     assert_eq!(None, none, "a disarmed timer never fires");
     let seqs: Vec<Option<i64>> =
-        sqlx::query_scalar("SELECT left_at_seq FROM scope WHERE instance_id = $1 ORDER BY path")
+        sqlx::query_scalar("SELECT left_at_seq FROM scope WHERE execution_id = $1 ORDER BY path")
             .bind(id)
             .fetch_all(&pool)
             .await
@@ -775,20 +777,20 @@ impl Choices {
     }
 }
 
-/// The violations of section 7.5's invariant in `instance_id`: a live scope
+/// The violations of section 7.5's invariant in `execution_id`: a live scope
 /// inside a left one, and an armed timer or subscription in a left scope.
-async fn violations(pool: &PgPool, instance_id: Uuid) -> i64 {
+async fn violations(pool: &PgPool, execution_id: Uuid) -> i64 {
     sqlx::query_scalar(
         "SELECT \
            (SELECT count(*) FROM scope c JOIN scope p ON p.scope_id = c.enclosing_scope \
-            WHERE c.instance_id = $1 AND c.left_at_seq IS NULL AND p.left_at_seq IS NOT NULL) \
+            WHERE c.execution_id = $1 AND c.left_at_seq IS NULL AND p.left_at_seq IS NOT NULL) \
          + (SELECT count(*) FROM timer t JOIN scope s ON s.scope_id = t.scope_id \
-            WHERE t.instance_id = $1 AND s.left_at_seq IS NOT NULL \
+            WHERE t.execution_id = $1 AND s.left_at_seq IS NOT NULL \
               AND t.fired_at IS NULL AND t.claimed_at IS NULL AND t.disarmed_at IS NULL) \
          + (SELECT count(*) FROM subscription b JOIN scope s ON s.scope_id = b.scope_id \
-            WHERE b.instance_id = $1 AND s.left_at_seq IS NOT NULL AND b.disarmed_at IS NULL)",
+            WHERE b.execution_id = $1 AND s.left_at_seq IS NOT NULL AND b.disarmed_at IS NULL)",
     )
-    .bind(instance_id)
+    .bind(execution_id)
     .fetch_one(pool)
     .await
     .unwrap()
@@ -834,7 +836,7 @@ async fn no_arm_outlives_its_scope() {
                     timer::arm_subscription(
                         &mut tx,
                         &NewSubscription {
-                            instance_id: id,
+                            execution_id: id,
                             scope: target,
                             expressions: &expressions,
                         },
@@ -888,12 +890,12 @@ async fn no_arm_outlives_its_scope() {
 
 /// A choice group with two branch scopes, each with an armed event timer,
 /// committed.
-async fn choice_scopes(pool: &PgPool, instance_id: Uuid) -> (ScopeId, ScopeId, ScopeId) {
-    let (_, task_plan) = plan_scopes(pool, instance_id).await;
+async fn choice_scopes(pool: &PgPool, execution_id: Uuid) -> (ScopeId, ScopeId, ScopeId) {
+    let (_, task_plan) = plan_scopes(pool, execution_id).await;
     let mut tx = pool.begin().await.unwrap();
     let group = open(
         &mut tx,
-        instance_id,
+        execution_id,
         ScopeKind::Group,
         "/plan/c",
         Some(task_plan),
@@ -902,7 +904,7 @@ async fn choice_scopes(pool: &PgPool, instance_id: Uuid) -> (ScopeId, ScopeId, S
     .unwrap();
     let left = open(
         &mut tx,
-        instance_id,
+        execution_id,
         ScopeKind::Branch,
         "/plan/c/a",
         Some(group),
@@ -911,17 +913,17 @@ async fn choice_scopes(pool: &PgPool, instance_id: Uuid) -> (ScopeId, ScopeId, S
     .unwrap();
     let right = open(
         &mut tx,
-        instance_id,
+        execution_id,
         ScopeKind::Branch,
         "/plan/c/b",
         Some(group),
     )
     .await
     .unwrap();
-    arm(&mut tx, instance_id, left, noon(), "event-a")
+    arm(&mut tx, execution_id, left, noon(), "event-a")
         .await
         .unwrap();
-    arm(&mut tx, instance_id, right, noon(), "event-b")
+    arm(&mut tx, execution_id, right, noon(), "event-b")
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -1043,4 +1045,159 @@ async fn a_choice_read_at_a_stale_row_version_is_refused() {
         matches!(stale, Err(ScopeError::Conflict { expected }) if expected == version + 1),
         "{stale:?}"
     );
+}
+
+/// Logs each firing of `due` by `claimant` in `fired_effect`.
+fn logged(
+    claimant: &'static str,
+) -> impl for<'a> Fn(&'a mut PgConnection, &'a DueTimer) -> timer::BatchEffect<'a, EffectFailed> {
+    move |tx, due| {
+        Box::pin(async move {
+            sqlx::query("INSERT INTO fired_effect (timer_id, claimant) VALUES ($1, $2)")
+                .bind(due.id.0)
+                .bind(claimant)
+                .execute(&mut *tx)
+                .await
+                .map_err(|_effect| EffectFailed)?;
+            Ok(firing(due))
+        })
+    }
+}
+
+#[tokio::test]
+async fn two_schedulers_firing_batches_fire_each_timer_exactly_once() {
+    if !admitted("two_schedulers_firing_batches_fire_each_timer_exactly_once") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    run(
+        &owner,
+        "CREATE TABLE fired_effect (timer_id uuid PRIMARY KEY, claimant text NOT NULL); \
+         GRANT INSERT, SELECT ON fired_effect TO ferrotask_application",
+    )
+    .await
+    .unwrap();
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    let pool = application.pool().clone();
+    let id = instance(&application).await;
+    let (_, task_plan) = plan_scopes(&pool, id).await;
+    for n in 0..100 {
+        arm_committed(&pool, id, task_plan, noon() - minutes(n), &format!("t{n}")).await;
+    }
+    let scheduler = |claimant: &'static str, pool: PgPool| async move {
+        let mut fired = 0_usize;
+        loop {
+            let batch = timer::fire_batch(
+                &pool,
+                claimant,
+                ClaimInstant::At(noon()),
+                7,
+                logged(claimant),
+            )
+            .await
+            .unwrap();
+            assert!(batch.stopped.is_none());
+            assert!(batch.fired.len() <= 7, "a batch keeps to its limit");
+            if batch.fired.is_empty() {
+                return fired;
+            }
+            fired += batch.fired.len();
+        }
+    };
+    let (one, other) = tokio::join!(
+        scheduler("replica-1", pool.clone()),
+        scheduler("replica-2", pool.clone())
+    );
+    assert_eq!(100, one + other, "every timer fired, none twice");
+    let effects: i64 = sqlx::query_scalar("SELECT count(*) FROM fired_effect")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(100, effects, "each effect is written once");
+}
+
+#[tokio::test]
+async fn a_failing_effect_ends_its_batch_and_frees_only_its_timer() {
+    if !admitted("a_failing_effect_ends_its_batch_and_frees_only_its_timer") {
+        return;
+    }
+    let (_postgres, owner) = migrated().await;
+    let pool = owner.pool().clone();
+    let id = instance(&owner).await;
+    let (_, task_plan) = plan_scopes(&pool, id).await;
+    for (key, ago) in [("first", 30), ("second", 20), ("third", 10), ("fourth", 5)] {
+        arm_committed(&pool, id, task_plan, noon() - minutes(ago), key).await;
+    }
+    let batch = timer::fire_batch(
+        &pool,
+        "replica-1",
+        ClaimInstant::At(noon()),
+        10,
+        |_tx, due: &DueTimer| -> timer::BatchEffect<'_, EffectFailed> {
+            let fails = due.idempotency_key == "third";
+            let record = firing(due);
+            Box::pin(async move { if fails { Err(EffectFailed) } else { Ok(record) } })
+        },
+    )
+    .await
+    .unwrap();
+    let keys: Vec<&str> = batch
+        .fired
+        .iter()
+        .map(|due| due.idempotency_key.as_str())
+        .collect();
+    assert_eq!(vec!["first", "second"], keys, "the timers before it commit");
+    assert!(matches!(
+        batch.stopped,
+        Some(FireError::Effect(EffectFailed))
+    ));
+    let states: Vec<(String, bool, bool)> = sqlx::query_as(
+        "SELECT idempotency_key, claimed_at IS NOT NULL, fired_at IS NOT NULL FROM timer \
+         ORDER BY due_at",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        vec![
+            ("first".to_owned(), true, true),
+            ("second".to_owned(), true, true),
+            ("third".to_owned(), false, false),
+            ("fourth".to_owned(), false, false),
+        ],
+        states,
+        "the failed timer's claim is rolled back and the batch ends before the next"
+    );
+}
+
+#[tokio::test]
+async fn a_batch_in_safe_mode_fires_nothing() {
+    if !admitted("a_batch_in_safe_mode_fires_nothing") {
+        return;
+    }
+    let (_postgres, owner) = migrated().await;
+    let pool = owner.pool().clone();
+    let id = instance(&owner).await;
+    let (_, task_plan) = plan_scopes(&pool, id).await;
+    arm_committed(&pool, id, task_plan, noon() - minutes(1), "due").await;
+    run(
+        &owner,
+        "INSERT INTO safe_mode (state, journal_seq, journal_entry, window_store_seq, window_sink_seq) \
+         VALUES ('entered', 1, decode(repeat('a1', 32), 'hex'), 0, 0)",
+    )
+    .await
+    .unwrap();
+    let batch = timer::fire_batch(
+        &pool,
+        "replica-1",
+        ClaimInstant::At(noon()),
+        10,
+        |_tx, due: &DueTimer| -> timer::BatchEffect<'_, EffectFailed> {
+            let record = firing(due);
+            Box::pin(async move { Ok(record) })
+        },
+    )
+    .await
+    .unwrap();
+    assert!(batch.fired.is_empty(), "safe mode holds every timer");
 }

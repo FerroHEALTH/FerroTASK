@@ -6,9 +6,10 @@
 //!
 //! An erasure takes the EHR id and decrypts nothing: it computes the id's
 //! HMAC under every retained lookup key, finds the `subject_key` row by
-//! those indexes and the instances by the row's key id. In one transaction
-//! it abandons the running instances with a history record each, deletes
-//! the operational rows (scopes included) of every instance of the EHR, finished ones
+//! those indexes and the work plan executions by the row's key id. In one
+//! transaction it abandons the running executions with a history record
+//! each, deletes the operational rows (scopes and the task plan and item
+//! executions included) of every execution of the EHR, finished ones
 //! included, through the row-level policies that reach only the subject
 //! being erased, destroys the key row, drains the subject's queued requests
 //! and writes the erasure record, which names only the destroyed key's
@@ -32,7 +33,7 @@ use crate::history::{self, ArtefactKind, Body, EventTarget, HistoryError, Record
 use crate::privacy::{self, Journal, Origin, PrivacyError};
 use crate::seal::LookupKeys;
 
-/// The plan states an erasure leaves as they are: the five terminal
+/// The execution statuses an erasure leaves as they are: the five terminal
 /// `EXECUTION_STATUS` values of the PROC 2.0.0 draft.
 pub const ENDED: [&str; 5] = [
     "completed",
@@ -42,7 +43,7 @@ pub const ENDED: [&str; 5] = [
     "entered_in_error",
 ];
 
-/// The comment of the status event that records an instance an erasure
+/// The comment of the status event that records an execution an erasure
 /// abandoned.
 pub const ABANDONED_COMMENT: &str = "abandoned by the erasure of its subject";
 
@@ -59,10 +60,10 @@ pub enum Erasure {
     Erased {
         /// The destroyed key's random id.
         key_id: Uuid,
-        /// The running instances it abandoned.
+        /// The running executions it abandoned.
         abandoned: Vec<Uuid>,
-        /// Every instance of the subject, whose operational rows went.
-        instances: Vec<Uuid>,
+        /// Every execution of the subject, whose operational rows went.
+        executions: Vec<Uuid>,
     },
     /// No `subject_key` row was found: nothing was erased.
     NoSubjectKey,
@@ -165,15 +166,15 @@ async fn erase_key(connection: &mut PgConnection, key_id: Uuid) -> Result<Erasur
         .bind(key_id.to_string())
         .execute(&mut *connection)
         .await?;
-    let instances: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT instance_id FROM plan_instance WHERE key_id = $1 ORDER BY instance_id",
+    let executions: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT execution_id FROM work_plan_execution WHERE key_id = $1 ORDER BY execution_id",
     )
     .bind(key_id)
     .fetch_all(&mut *connection)
     .await?;
     let mut ended: Vec<(Uuid, String)> = sqlx::query_as(
-        "UPDATE plan_instance SET plan_state = 'abandoned' \
-         WHERE key_id = $1 AND plan_state <> ALL($2) RETURNING instance_id, old.plan_state",
+        "UPDATE work_plan_execution SET status = 'abandoned', row_version = row_version + 1 \
+         WHERE key_id = $1 AND status <> ALL($2) RETURNING execution_id, old.status",
     )
     .bind(key_id)
     .bind(ENDED.as_slice())
@@ -186,7 +187,6 @@ async fn erase_key(connection: &mut PgConnection, key_id: Uuid) -> Result<Erasur
     let abandoned: Vec<Uuid> = ended.into_iter().map(|(instance, _)| instance).collect();
     // NOTE: docs/architecture.md section 8.5; the privacy role reads none of these tables, so its row-level policies alone scope each delete to the erased subject.
     for table in [
-        "task_state",
         "timer",
         "commit_point",
         "subscription",
@@ -195,6 +195,9 @@ async fn erase_key(connection: &mut PgConnection, key_id: Uuid) -> Result<Erasur
         "proposal",
         "hold",
         "scope",
+        "context_value",
+        "item_execution",
+        "task_plan_execution",
     ] {
         sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {table}")))
             .execute(&mut *connection)
@@ -212,7 +215,7 @@ async fn erase_key(connection: &mut PgConnection, key_id: Uuid) -> Result<Erasur
     Ok(Erasure::Erased {
         key_id,
         abandoned,
-        instances,
+        executions,
     })
 }
 

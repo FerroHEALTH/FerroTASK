@@ -3,8 +3,8 @@
 
 //! `ferrotask artefact check`: the OPT files, the settings document and the
 //! artefact files it is given are read with no store and no CDR, each
-//! Task Planning 2.0.0 definition loaded or refused with its rule and JSON
-//! pointer, in the order given.
+//! Task Planning 2.0.0 definition and CDS 3.0.0 decision module loaded or
+//! refused with its rule or load code and JSON pointer, in the order given.
 
 use std::process::Output;
 
@@ -166,8 +166,48 @@ fn the_files_load_into_one_set_in_the_order_given() {
     );
 }
 
+/// The OPTs the worked decision module's data requirements and outputs
+/// resolve against.
+const MODULE_TEMPLATES: [&str; 2] = [
+    concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../crates/ferrotask-cds/tests/fixtures/templates/problem_list.opt"
+    ),
+    concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../crates/ferrotask-cds/tests/fixtures/templates/stroke_risk_score.opt"
+    ),
+];
+
+/// The arguments that check `files` against the worked module's templates
+/// under `settings`.
+fn with_module_templates<'a>(
+    settings: &'a NamedTempFile,
+    files: &[&'a std::ffi::OsStr],
+) -> Vec<&'a std::ffi::OsStr> {
+    let mut args: Vec<&std::ffi::OsStr> = vec!["--settings".as_ref(), settings.path().as_os_str()];
+    for template in MODULE_TEMPLATES {
+        args.push("--template".as_ref());
+        args.push(template.as_ref());
+    }
+    args.extend(files);
+    args
+}
+
 #[test]
-fn a_decision_module_is_refused_while_no_module_reader_is_built_in() {
+fn a_decision_module_loads_against_its_templates() {
+    let settings = file(DEFAULTS);
+    let output = check(&with_module_templates(&settings, &[WORKED_MODULE.as_ref()]));
+    let report = stdout(&output);
+    assert_eq!(Some(0), output.status.code(), "{report}");
+    assert!(
+        report.contains("loaded the decision module org.example::cha2ds2_vasc.v1.0.0-rc.1"),
+        "{report}"
+    );
+}
+
+#[test]
+fn a_decision_module_without_its_templates_is_refused_with_its_load_codes() {
     let settings = file(DEFAULTS);
     let output = check(&[
         "--settings".as_ref(),
@@ -177,9 +217,61 @@ fn a_decision_module_is_refused_while_no_module_reader_is_built_in() {
     let report = stdout(&output);
     assert_eq!(Some(1), output.status.code(), "{report}");
     assert!(
-        report.contains("refused: this build reads no CDS 3.0.0 decision module"),
+        report.contains("refused: L-DATA-PATH at /data_requirements/0/archetype_id:"),
         "{report}"
     );
+    assert!(
+        report.contains("refused: L-DATA-PATH at /outputs/0/target/path:"),
+        "{report}"
+    );
+}
+
+#[test]
+fn a_plan_loads_after_the_module_it_calls() {
+    let plan = std::fs::read_to_string(WORKED_PLAN)
+        .unwrap()
+        .replace(
+            "sepsis_screening.v1.0.0\"",
+            "sepsis_screening.v1.0.0-rc.1\"",
+        )
+        .replace(
+            r#""lifecycle_state": "published""#,
+            r#""lifecycle_state": "release_candidate""#,
+        );
+    let plan = file(&plan);
+    let trust = format!("org.example={SEPSIS_KEY}");
+    // NOTE: PROC 2.0.0 draft, Decision calls, Load-time checks: the call must match the
+    // signature of the module it names, so the plan calls its paired module.
+    let output = with_sepsis_template(&[&trust], &[SEPSIS_MODULE, plan.path().to_str().unwrap()]);
+    let report = stdout(&output);
+    assert_eq!(Some(0), output.status.code(), "{report}");
+    assert!(
+        report.contains(
+            "loaded the definition org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0-rc.1"
+        ),
+        "{report}"
+    );
+}
+
+#[test]
+fn a_plan_before_the_module_it_calls_is_refused() {
+    let plan = std::fs::read_to_string(WORKED_PLAN).unwrap().replace(
+        "org.example::sepsis_screen.v1.2.0",
+        "org.example::cha2ds2_vasc.v1.0.0-rc.1",
+    );
+    let plan = file(&plan);
+    let settings = file(DEFAULTS);
+    let output = check(&with_module_templates(
+        &settings,
+        &[plan.path().as_os_str(), WORKED_MODULE.as_ref()],
+    ));
+    let report = stdout(&output);
+    assert_eq!(Some(1), output.status.code(), "{report}");
+    assert!(
+        report.contains(r#"refused: D5 at "/plans/0/body/members/0/call/module""#),
+        "{report}"
+    );
+    assert!(report.contains("loaded the decision module"), "{report}");
 }
 
 #[test]
@@ -262,4 +354,114 @@ fn a_settings_document_that_does_not_read_names_the_field() {
     let report = stdout(&output);
     assert_eq!(Some(1), output.status.code(), "{report}");
     assert!(report.contains("settings.automation"), "{report}");
+}
+
+/// The CDS 3.0.0 draft's worked module the worked plan calls, a published
+/// module signed by the example key.
+const SEPSIS_MODULE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../docs/drafts/cds/examples/sepsis_screen.module.json"
+);
+
+/// The operational template the worked `sepsis_screen` module pins.
+const SEPSIS_TEMPLATE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../docs/drafts/cds/examples/sepsis_screen.opt"
+);
+
+/// The example key's public JSON Web Key.
+const SEPSIS_KEY: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../docs/drafts/cds/examples/sepsis_screen.public.jwk.json"
+);
+
+/// Checks `files` against the worked module's template, trusting each
+/// `NAMESPACE=FILE` of `trust`.
+fn with_sepsis_template(trust: &[&str], files: &[&str]) -> Output {
+    let settings = file(DEFAULTS);
+    let mut args: Vec<std::ffi::OsString> = vec![
+        "--settings".into(),
+        settings.path().as_os_str().into(),
+        "--template".into(),
+        SEPSIS_TEMPLATE.into(),
+    ];
+    for key in trust {
+        args.push("--trust".into());
+        args.push((*key).into());
+    }
+    args.extend(files.iter().map(Into::into));
+    let args: Vec<&std::ffi::OsStr> = args.iter().map(std::ffi::OsString::as_os_str).collect();
+    check(&args)
+}
+
+#[test]
+fn the_worked_plan_loads_after_the_worked_module_under_its_trusted_key() {
+    let trust = format!("org.example={SEPSIS_KEY}");
+    let output = with_sepsis_template(&[&trust], &[SEPSIS_MODULE, WORKED_PLAN]);
+    let report = stdout(&output);
+    assert_eq!(Some(0), output.status.code(), "{report}");
+    assert!(
+        report.contains(&format!("key file {SEPSIS_KEY} trusted for org.example")),
+        "{report}"
+    );
+    assert!(
+        report.contains("loaded the decision module org.example::sepsis_screen.v1.2.0"),
+        "{report}"
+    );
+    assert!(
+        report.contains(
+            "loaded the definition org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0 (sha256 "
+        ),
+        "{report}"
+    );
+}
+
+#[test]
+fn a_published_module_with_no_trusted_key_is_refused_and_so_is_its_caller() {
+    let output = with_sepsis_template(&[], &[SEPSIS_MODULE, WORKED_PLAN]);
+    let report = stdout(&output);
+    assert_eq!(Some(1), output.status.code(), "{report}");
+    assert!(
+        report.contains(
+            "refused: L-SIGNATURE at /authentication/signatures: no signature verifies under a trusted key of its signer"
+        ),
+        "{report}"
+    );
+    assert!(
+        report.contains(r#"refused: D5 at "/plans/0/body/members/0/call/module""#),
+        "{report}"
+    );
+}
+
+#[test]
+fn a_key_trusted_for_another_namespace_does_not_verify_the_module() {
+    let trust = format!("org.other={SEPSIS_KEY}");
+    let output = with_sepsis_template(&[&trust], &[SEPSIS_MODULE]);
+    let report = stdout(&output);
+    assert_eq!(Some(1), output.status.code(), "{report}");
+    assert!(
+        report.contains("refused: L-SIGNATURE at /authentication/signatures"),
+        "{report}"
+    );
+}
+
+#[test]
+fn a_trust_file_holding_a_private_part_refuses_the_check() {
+    let public = std::fs::read_to_string(SEPSIS_KEY).unwrap();
+    let key = file(&public.replacen('{', r#"{"priv": "AAAA","#, 1));
+    let trust = format!("org.example={}", key.path().display());
+    let output = with_sepsis_template(&[&trust], &[SEPSIS_MODULE]);
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(Some(1), output.status.code(), "{stderr}");
+    assert!(stderr.contains("is no trusted key"), "{stderr}");
+    assert!(stderr.contains("carries a private part"), "{stderr}");
+}
+
+#[test]
+fn a_trust_argument_with_no_namespace_is_a_usage_error() {
+    let trust = format!("={SEPSIS_KEY}");
+    let output = with_sepsis_template(&[&trust], &[SEPSIS_MODULE]);
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(Some(2), output.status.code(), "{stderr}");
+    assert!(stderr.contains("expected NAMESPACE=FILE"), "{stderr}");
 }

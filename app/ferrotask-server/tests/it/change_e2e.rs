@@ -11,14 +11,16 @@
 
 use std::time::Duration;
 
-use ferrotask_cdr::adapter::{Config, ItsRestCdr, client_tls};
+use ferrohealth_smart::client::{ClientCredentials, Endpoint};
+use ferrotask_cdr::adapter::{Config, client_tls};
+use ferrotask_cdr::credentials::{ServiceCdr, ServiceToken};
 use ferrotask_cdr::feed::{ItsRestFeed, Reader};
 use ferrotask_engine::change::FeedDomain;
 use ferrotask_server::change::{ChangeLane, Round, Stopped, Unwatched};
 use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_store::feed::{self, Position};
 use ferrotask_store::seal::{LookupKey, LookupKeys};
-use openehr_its::rest::client::{Credentials, RetryPolicy};
+use openehr_its::rest::client::RetryPolicy;
 use wiremock::matchers::{method, path, query_param, query_param_is_missing};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -30,7 +32,22 @@ fn lookup() -> LookupKeys {
     LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
 }
 
-fn cdr(base: &str) -> ItsRestCdr {
+/// Mounts the stub token endpoint that issues the service identity's
+/// client credentials token.
+async fn token_endpoint(server: &MockServer) {
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            r#"{"access_token":"service-token","token_type":"Bearer","expires_in":300}"#,
+            "application/json",
+        ))
+        .mount(server)
+        .await;
+}
+
+/// The service identity's adapter at `server`, with its token endpoint.
+async fn cdr(server: &MockServer) -> ServiceCdr {
+    token_endpoint(server).await;
     let config = Config::new(client_tls(rustls::RootCertStore::empty()).unwrap())
         .with_timeout(Duration::from_secs(5))
         .with_retry(RetryPolicy {
@@ -38,29 +55,29 @@ fn cdr(base: &str) -> ItsRestCdr {
             initial_backoff: Duration::from_millis(1),
             max_backoff: Duration::from_millis(1),
         });
-    let url = url::Url::parse(&format!("{base}/openehr/v1")).unwrap();
-    ItsRestCdr::new(
-        &config,
-        move || Some(url.clone()),
-        Credentials::bearer("test-token"),
-    )
-    .unwrap()
+    let endpoint = Endpoint::Token(url::Url::parse(&format!("{}/token", server.uri())).unwrap());
+    let token = ServiceToken::new(ClientCredentials::new(
+        endpoint,
+        "ferrotask".to_owned(),
+        "test-secret".to_owned().into(),
+    ))
+    .unwrap();
+    let url = url::Url::parse(&format!("{}/openehr/v1", server.uri())).unwrap();
+    ServiceCdr::new(&config, move || Some(url.clone()), token).unwrap()
 }
 
-fn lane(stores: &Stores, server: &MockServer) -> (ChangeLane<Unwatched>, ItsRestFeed) {
-    let cdr = cdr(&server.uri());
+async fn lane(stores: &Stores, server: &MockServer) -> (ChangeLane<Unwatched>, ItsRestFeed) {
+    let cdr = cdr(server).await;
+    let feed = ItsRestFeed::new(cdr.cdr().clone(), Reader::new("ferrotask").unwrap());
     let lane = ChangeLane::with_cdr(
         stores.application.clone(),
         SettingsCache::new(stores.application.clone()),
         stores.lane(&stores.application),
-        cdr.clone(),
+        cdr.into_cdr(),
         lookup(),
         Unwatched,
     );
-    (
-        lane,
-        ItsRestFeed::new(cdr, Reader::new("ferrotask").unwrap()),
-    )
+    (lane, feed)
 }
 
 fn page(seqs: &[u64]) -> String {
@@ -105,7 +122,7 @@ async fn a_round_applies_after_the_position_then_acknowledges() {
         .expect(1)
         .mount(&server)
         .await;
-    let (lane, source) = lane(&stores, &server);
+    let (lane, source) = lane(&stores, &server).await;
     let round = lane.round(&source, FeedDomain::Clinical).await.unwrap();
     assert_eq!(
         round,
@@ -148,7 +165,7 @@ async fn a_404_and_a_410_stop_the_round() {
         ))
         .mount(&server)
         .await;
-    let (lane, source) = lane(&stores, &server);
+    let (lane, source) = lane(&stores, &server).await;
     let party = lane.round(&source, FeedDomain::Party).await.unwrap();
     assert_eq!(party.stopped, Some(Stopped::Unavailable));
     let clinical = lane.round(&source, FeedDomain::Clinical).await.unwrap();
@@ -191,7 +208,7 @@ async fn an_acknowledgement_below_the_cursor_leaves_the_position_moved() {
         .respond_with(ResponseTemplate::new(409))
         .mount(&server)
         .await;
-    let (lane, source) = lane(&stores, &server);
+    let (lane, source) = lane(&stores, &server).await;
     let round = lane.round(&source, FeedDomain::Clinical).await.unwrap();
     assert_eq!(round.applied, 1);
     assert_eq!(round.acknowledged, None);
@@ -204,4 +221,110 @@ async fn an_acknowledgement_below_the_cursor_leaves_the_position_moved() {
             acknowledged: None
         }
     );
+}
+
+/// The change query's run path on the stub.
+const RUN: &str = "/openehr/v1/query/eu.ferrotask::changes_since/1.0.0";
+
+fn result_set(rows: &str) -> String {
+    format!(
+        r#"{{"meta":{{"_type":"RESULTSET","_schema_version":"1.0.0"}},"columns":[{{"name":"ehr_id"}},{{"name":"contribution_id"}},{{"name":"committed_at"}},{{"name":"version_uid"}},{{"name":"change_type"}},{{"name":"template_id"}}],"rows":[{rows}]}}"#
+    )
+}
+
+#[tokio::test]
+async fn a_poll_registers_its_query_runs_it_from_the_position_and_moves_it() {
+    if !admitted("a_poll_registers_its_query_runs_it_from_the_position_and_moves_it") {
+        return;
+    }
+    let stores = stores().await;
+    let server = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .and(path(
+            "/openehr/v1/definition/query/eu.ferrotask::changes_since/1.0.0",
+        ))
+        .and(query_param("query_type", "AQL"))
+        .and(wiremock::matchers::body_string(
+            ferrotask_engine::change::poll::AQL,
+        ))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(RUN))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            result_set(
+                r#"["8f6e3b4c-1a2d-4e5f-9a0b-0c1d2e3f4a5b","c1","2099-01-01T00:00:00Z","v1::sys::1","249","vital_signs.v1"]"#,
+            ),
+            "application/json",
+        ))
+        .mount(&server)
+        .await;
+    let (lane, _source) = lane(&stores, &server).await;
+    let polled = lane.poll().await.unwrap();
+    assert_eq!(polled.applied, 1);
+    assert_eq!(
+        polled.since,
+        Some("2099-01-01T00:00:00Z".parse().unwrap()),
+        "the position moves to the page's latest commit"
+    );
+    let again = lane.poll().await.unwrap();
+    assert_eq!(
+        again.applied, 1,
+        "the commit at the position comes again: at least once"
+    );
+}
+
+#[tokio::test]
+async fn an_assurance_refusal_applies_nothing_and_is_reported_until_a_round_passes() {
+    use ferrotask_server::change::AssuranceRefusal;
+
+    if !admitted("an_assurance_refusal_applies_nothing_and_is_reported_until_a_round_passes") {
+        return;
+    }
+    let stores = stores().await;
+    let server = MockServer::start().await;
+    let refusal = AssuranceRefusal::default();
+    let (lane, _source) = lane(&stores, &server).await;
+    Mock::given(wiremock::matchers::path_regex("^/openehr/"))
+        .respond_with(ResponseTemplate::new(401).insert_header(
+            "www-authenticate",
+            r#"Bearer realm="ferroehr", error="insufficient_user_authentication""#,
+        ))
+        .mount(&server)
+        .await;
+    let lane = lane.reporting(refusal.clone());
+    let before = ferrotask_store::poll::since(stores.application.pool())
+        .await
+        .unwrap();
+    let ticked = lane.tick().await;
+    assert!(ticked.failed && ticked.assurance_refused, "{ticked:?}");
+    let refused = refusal.last().expect("the refusal is recorded");
+    assert_eq!(http::StatusCode::UNAUTHORIZED, refused.status);
+    assert!(!refused.request_id.is_empty(), "the request id is named");
+    assert_eq!(
+        before,
+        ferrotask_store::poll::since(stores.application.pool())
+            .await
+            .unwrap(),
+        "the poll position does not move"
+    );
+    server.reset().await;
+    token_endpoint(&server).await;
+    Mock::given(method("PUT"))
+        .and(path(
+            "/openehr/v1/definition/query/eu.ferrotask::changes_since/1.0.0",
+        ))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(RUN))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(result_set(""), "application/json"))
+        .mount(&server)
+        .await;
+    let ticked = lane.tick().await;
+    assert!(!ticked.failed, "{ticked:?}");
+    assert_eq!(None, refusal.last(), "a passing round clears it");
 }

@@ -290,6 +290,45 @@ async fn pend(
     Ok(())
 }
 
+/// Moves the position on `domain` past events the CDR pruned.
+///
+/// The position moves to just below `oldest_seq`, and the instant it last
+/// moved is returned, which the AQL reconciliation reads again from
+/// (section 9.3); with no position or no retained event it moves nothing
+/// and returns `None`.
+///
+/// # Errors
+///
+/// Returns [`FeedError::Store`] when a statement fails.
+pub async fn skip_pruned(
+    pool: &PgPool,
+    domain: FeedDomain,
+    oldest_seq: Option<u64>,
+) -> Result<Option<jiff::Timestamp>, FeedError> {
+    let moved: Option<i64> = sqlx::query_scalar(
+        "SELECT (extract(epoch FROM moved_at) * 1000000)::bigint FROM feed_position \
+         WHERE feed_domain = $1",
+    )
+    .bind(domain.as_str())
+    .fetch_optional(pool)
+    .await?;
+    let (Some(moved), Some(oldest)) = (moved, oldest_seq) else {
+        return Ok(None);
+    };
+    let below = to_i64(oldest)?.saturating_sub(1).max(0);
+    sqlx::query(
+        "UPDATE feed_position SET processed_seq = GREATEST(processed_seq, $2), \
+         moved_at = clock_timestamp() WHERE feed_domain = $1",
+    )
+    .bind(domain.as_str())
+    .bind(below)
+    .execute(pool)
+    .await?;
+    jiff::Timestamp::from_microsecond(moved)
+        .map(Some)
+        .map_err(|_range| FeedError::Seq)
+}
+
 /// Records that the CDR's cursor on `domain` was moved to `seq`.
 ///
 /// # Errors

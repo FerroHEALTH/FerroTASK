@@ -1,0 +1,23 @@
+{
+  "suite": "invalid",
+  "rule": "L-RULE",
+  "title": "A rule that emits no action or card",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/rule_sets/0/rules/0/emits/0",
+        "value": "absent_card"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-RULE",
+        "pointer": "/rule_sets/0/rules/0/emits/0"
+      }
+    ]
+  }
+}

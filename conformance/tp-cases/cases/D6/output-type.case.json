@@ -1,0 +1,33 @@
+{
+  "rule": "D6",
+  "title": "An output map variable whose type does not conform to the output's (check 4)",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "replace",
+            "path": "/plans/0/body/members/0/call/output_map/0/parameter",
+            "value": "qsofa_score"
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D6",
+            "path": "/plans/0/body/members/0/call/output_map/0/variable"
+          }
+        ]
+      }
+    }
+  ]
+}

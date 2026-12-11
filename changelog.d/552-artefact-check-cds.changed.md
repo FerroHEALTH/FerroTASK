@@ -1,0 +1,1 @@
+- `ferrotask artefact check` loads CDS 3.0.0 decision modules through the CDS loader, with the OPT files it is given as the served templates, and prints each refusal with its load code and JSON pointer; a Task Planning definition's decision calls resolve against the modules loaded before it.

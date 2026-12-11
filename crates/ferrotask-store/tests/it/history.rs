@@ -6,50 +6,54 @@
 //! detects a removed or altered row.
 
 use ferrotask_store::chain::ChainError;
+use ferrotask_store::execution::ExecutionError;
 use ferrotask_store::history::{self, EventTarget, HistoryError};
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
-use ferrotask_store::transition::{self, Recording, Step, TaskKey, TransitionError};
+use ferrotask_store::transition::{self, Recording, Step, TransitionError};
+use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use uuid::Uuid;
 
 use crate::events::{self, moved};
+use crate::records::{self, pending, seed, task_of};
 use crate::support::{admitted, login_as, migrated, run};
 
 const INSTANCE: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_00c1);
 
-/// An instance of a TP artefact with one available task, `/t1`.
-async fn instance(owner: &Store) {
-    run(
-        owner,
-        format!(
-            "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-             VALUES (decode(repeat('aa', 32), 'hex'), 'tp', 'plan', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')); \
-             INSERT INTO plan_instance (instance_id, artefact_hash, key_id, ehr_id_sealed, seal_algorithm, plan_state, materialised) \
-             VALUES ('{INSTANCE}', decode(repeat('aa', 32), 'hex'), gen_random_uuid(), decode(repeat('cc', 40), 'hex'), 'aes-256-gcm', 'active', '{{}}'); \
-             INSERT INTO task_state (instance_id, task_path, lifecycle_state) VALUES ('{INSTANCE}', '/t1', 'available')"
-        ),
-    )
-    .await
-    .unwrap();
+/// The task execution `t1` of [`INSTANCE`].
+fn item() -> Uuid {
+    task_of(INSTANCE)
 }
 
-/// The task execution `/t1` names in its events.
-const ITEM: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_00d1);
+/// An execution of a group subject with one available task, `t1`.
+async fn instance(owner: &Store) {
+    seed(owner, INSTANCE, None, "available").await;
+}
+
+/// The task execution `/t1`'s events name.
+const ITEM_NAMED: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_00d1);
 
 const RECORDING: Recording<'static> = Recording {
     data_category: "default",
     subject: None,
 };
 
+/// The task `t1` in `state`.
+fn record(state: &str) -> openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution {
+    records::task(item(), records::plan_of(INSTANCE), state, false)
+}
+
+/// A step with `events` to `to`.
+fn step_with(to: &str, events: Vec<ExecutionEvent>) -> Step {
+    Step {
+        record: record(to),
+        events: pending(events),
+    }
+}
+
 /// A step from `from` by `verb` to `to`, with its event.
 fn step(from: &'static str, verb: &'static str, to: &'static str) -> Step {
-    Step {
-        lifecycle_state: to.to_owned(),
-        owner: None,
-        events: vec![Box::new(move |sequence| {
-            moved(sequence, ITEM, from, verb, to)
-        })],
-    }
+    step_with(to, vec![moved(0, item(), from, verb, to)])
 }
 
 /// Returns once `count` application sessions wait on a row lock, as the
@@ -70,6 +74,16 @@ pub(crate) async fn waiting_on_the_row(owner: &Store, count: i64) {
     }
 }
 
+/// The history rows of [`INSTANCE`] after its seeded four.
+async fn moves_after_seed(store: &Store) -> Vec<history::Row> {
+    history::rows(store.pool(), INSTANCE)
+        .await
+        .unwrap()
+        .into_iter()
+        .skip(4)
+        .collect()
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn concurrent_transitions_on_one_task_give_one_success_and_one_conflict() {
     if !admitted("concurrent_transitions_on_one_task_give_one_success_and_one_conflict") {
@@ -78,15 +92,12 @@ async fn concurrent_transitions_on_one_task_give_one_success_and_one_conflict() 
     let (postgres, owner) = migrated().await;
     instance(&owner).await;
     let application = login_as(&postgres, &owner, "ferrotask_application").await;
-    let task = TaskKey {
-        instance_id: INSTANCE,
-        task_path: "/t1",
-    };
+    let task = item();
 
     // A third session holds the task row, so both transitions read version
     // 0, decide, and wait at their version-compared update.
     let mut holder = owner.pool().begin().await.unwrap();
-    sqlx::query("SELECT 1 FROM task_state WHERE task_path = '/t1' FOR UPDATE")
+    sqlx::query("SELECT 1 FROM item_execution WHERE item_id = 't1' FOR UPDATE")
         .execute(&mut *holder)
         .await
         .unwrap();
@@ -117,18 +128,17 @@ async fn concurrent_transitions_on_one_task_give_one_success_and_one_conflict() 
         "the other is refused with a conflict"
     );
     assert_eq!(1, applied[0].row_version);
-    assert_eq!(1, applied[0].head.seq);
+    assert_eq!(5, applied[0].head.seq);
 
-    let rows = history::rows(owner.pool(), INSTANCE).await.unwrap();
+    let rows = moves_after_seed(&owner).await;
     assert_eq!(1, rows.len(), "the history records the one transition");
-    let state: (String, i64) =
-        sqlx::query_as("SELECT lifecycle_state, row_version FROM task_state")
-            .fetch_one(owner.pool())
-            .await
-            .unwrap();
+    let state: (String, i64) = sqlx::query_as("SELECT state, row_version FROM item_execution")
+        .fetch_one(owner.pool())
+        .await
+        .unwrap();
     assert_eq!(("underway".to_owned(), 1), state);
     assert_eq!(
-        Some(moved(1, ITEM, "available", "commence", "underway")),
+        Some(moved(5, item(), "available", "commence", "underway")),
         history::decode(&rows[0].event_kind, &rows[0].body).unwrap(),
         "the event records the move that applied"
     );
@@ -156,10 +166,7 @@ async fn concurrent_transitions_on_one_task_give_one_success_and_one_conflict() 
             .filter(|o| matches!(o, Err(TransitionError::Conflict { expected: 1 })))
             .count()
     );
-    assert_eq!(
-        2,
-        history::rows(owner.pool(), INSTANCE).await.unwrap().len()
-    );
+    assert_eq!(2, moves_after_seed(&owner).await.len());
     history::verify(owner.pool(), INSTANCE).await.unwrap();
 
     // A stale version is refused before anything is decided.
@@ -185,10 +192,7 @@ async fn a_refused_or_failed_transition_stores_nothing() {
     let (postgres, owner) = migrated().await;
     instance(&owner).await;
     let application = login_as(&postgres, &owner, "ferrotask_application").await;
-    let task = TaskKey {
-        instance_id: INSTANCE,
-        task_path: "/t1",
-    };
+    let task = item();
     let refused = transition::apply(
         application.pool(),
         task,
@@ -210,81 +214,106 @@ async fn a_refused_or_failed_transition_stores_nothing() {
         |_| Ok::<_, std::io::Error>(step("available", "commence", "underway")),
     )
     .await;
-    assert!(matches!(failed, Err(TransitionError::History(_))));
+    assert!(matches!(
+        failed,
+        Err(TransitionError::Write(ExecutionError::History(_)))
+    ));
     // An event that records another move than the one applied is refused.
     let mismatch = transition::apply(application.pool(), task, 0, RECORDING, |_| {
-        Ok::<_, std::io::Error>(Step {
-            lifecycle_state: "underway".to_owned(),
-            owner: None,
-            events: vec![Box::new(|sequence| {
-                moved(sequence, ITEM, "planned", "enable", "available")
-            })],
-        })
-    })
-    .await;
-    assert!(matches!(mismatch, Err(TransitionError::Mismatch)));
-    // An event built for another sequence number is refused.
-    let renumbered = transition::apply(application.pool(), task, 0, RECORDING, |_| {
-        Ok::<_, std::io::Error>(Step {
-            lifecycle_state: "underway".to_owned(),
-            owner: None,
-            events: vec![Box::new(|sequence| {
-                moved(sequence + 1, ITEM, "available", "commence", "underway")
-            })],
-        })
+        Ok::<_, std::io::Error>(step_with(
+            "underway",
+            vec![moved(0, item(), "planned", "enable", "available")],
+        ))
     })
     .await;
     assert!(matches!(
-        renumbered,
-        Err(TransitionError::History(HistoryError::Sequence {
-            expected: 1,
-            found: 2
-        }))
+        mismatch,
+        Err(TransitionError::Write(ExecutionError::Mismatch))
+    ));
+    // An event of another task execution's move is refused.
+    let elsewhere = transition::apply(application.pool(), task, 0, RECORDING, |_| {
+        Ok::<_, std::io::Error>(step_with(
+            "underway",
+            vec![moved(0, ITEM_NAMED, "available", "commence", "underway")],
+        ))
+    })
+    .await;
+    assert!(matches!(
+        elsewhere,
+        Err(TransitionError::Write(ExecutionError::Mismatch))
     ));
     // A state change with no event, or with no event of its move, is
     // refused.
     let silent = transition::apply(application.pool(), task, 0, RECORDING, |_| {
-        Ok::<_, std::io::Error>(Step {
-            lifecycle_state: "underway".to_owned(),
-            owner: None,
-            events: Vec::new(),
-        })
+        Ok::<_, std::io::Error>(step_with("underway", Vec::new()))
     })
     .await;
-    assert!(matches!(silent, Err(TransitionError::Unrecorded)));
+    assert!(matches!(
+        silent,
+        Err(TransitionError::Write(ExecutionError::Unrecorded))
+    ));
     let unmoved = transition::apply(application.pool(), task, 0, RECORDING, |_| {
-        Ok::<_, std::io::Error>(Step {
-            lifecycle_state: "underway".to_owned(),
-            owner: None,
-            events: vec![Box::new(|sequence| events::context(sequence, "lactate"))],
-        })
+        Ok::<_, std::io::Error>(step_with("underway", vec![events::context(0, "lactate")]))
     })
     .await;
-    assert!(matches!(unmoved, Err(TransitionError::Mismatch)));
-    let missing = transition::apply(
-        application.pool(),
-        TaskKey {
-            instance_id: INSTANCE,
-            task_path: "/none",
-        },
-        0,
-        RECORDING,
-        |_| Ok::<_, std::io::Error>(step("available", "commence", "underway")),
-    )
+    assert!(matches!(
+        unmoved,
+        Err(TransitionError::Write(ExecutionError::Mismatch))
+    ));
+    // A move of a task execution to a state the record does not reach is
+    // refused.
+    let unwritten = transition::apply(application.pool(), task, 0, RECORDING, |_| {
+        Ok::<_, std::io::Error>(step_with(
+            "available",
+            vec![moved(0, item(), "available", "commence", "underway")],
+        ))
+    })
+    .await;
+    assert!(matches!(
+        unwritten,
+        Err(TransitionError::Write(ExecutionError::Mismatch))
+    ));
+    let missing = transition::apply(application.pool(), ITEM_NAMED, 0, RECORDING, |_| {
+        Ok::<_, std::io::Error>(step("available", "commence", "underway"))
+    })
     .await;
     assert!(matches!(missing, Err(TransitionError::NotFound)));
-    let version: i64 = sqlx::query_scalar("SELECT row_version FROM task_state")
+    let version: i64 = sqlx::query_scalar("SELECT row_version FROM item_execution")
         .fetch_one(owner.pool())
         .await
         .unwrap();
     assert_eq!(0, version, "the task did not move");
-    assert_eq!(
-        Vec::<history::Row>::new(),
-        history::rows(owner.pool(), INSTANCE).await.unwrap()
-    );
+    assert_eq!(Vec::<history::Row>::new(), moves_after_seed(&owner).await);
 }
 
-const EHR: &str = "8f6e3b4c-1a2d-4e5f-9a0b-0c1d2e3f4a5b";
+#[tokio::test]
+async fn an_event_built_for_another_sequence_number_is_refused() {
+    if !admitted("an_event_built_for_another_sequence_number_is_refused") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    let mut tx = application.pool().begin().await.unwrap();
+    let renumbered = history::append_event(
+        &mut tx,
+        EventTarget {
+            instance_id: INSTANCE,
+            data_category: "default",
+            subject: None,
+        },
+        |sequence| events::context(sequence + 1, "lactate"),
+    )
+    .await;
+    assert!(matches!(
+        renumbered,
+        Err(HistoryError::Sequence {
+            expected: 1,
+            found: 2
+        })
+    ));
+}
+
+const EHR: &str = records::EHR;
 
 /// Appends the execution's creation, sealed under `key`, a move and a
 /// context change, both in the clear.
@@ -301,7 +330,7 @@ async fn three_rows(application: &Store, key: &SubjectKey) {
     .await
     .unwrap();
     history::append_event(&mut tx, target, |sequence| {
-        moved(sequence, ITEM, "planned", "enable", "available")
+        moved(sequence, ITEM_NAMED, "planned", "enable", "available")
     })
     .await
     .unwrap();
@@ -347,7 +376,7 @@ async fn history_rows_carry_the_proc_events_and_verify() {
         history::decode(&rows[0].event_kind, &opened).unwrap()
     );
     assert_eq!(
-        Some(moved(2, ITEM, "planned", "enable", "available")),
+        Some(moved(2, ITEM_NAMED, "planned", "enable", "available")),
         history::decode(&rows[1].event_kind, &rows[1].body).unwrap()
     );
     assert_eq!(None, rows[2].key_id, "a context change names no subject");

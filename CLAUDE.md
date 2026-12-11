@@ -22,11 +22,11 @@ FerroTASK is in its design phase. The repository holds the licence, the
 brand, the tracker, this working discipline, the CI tier that needs no
 Rust, the vendored specification texts and example corpora, and the Cargo
 workspace with the family lint set, a `ferrotask-engine` that holds its
-clock, terminology and CDR ports, the CDR port's ITS-REST adapter in
+clock and CDR ports, the CDR port's ITS-REST adapter in
 `ferrotask-cdr`, the execution store's schema in
 `ferrotask-store`, the `ferrotask` binary's shape in `ferrotask-server` with
-the terminology adapter, and the `ferrotask-testkit` with its container
-gate, clock sidecars and fixture terminology and CDR adapters. No artefact
+the CDS terminology adapter, and the `ferrotask-testkit` with its container
+gate, clock sidecars and fixture CDR adapter. No artefact
 language has a reader yet: the readers for the two drafts are planned.
 
 - **`docs/architecture.md` is the design of record. Read it first.** It is
@@ -79,20 +79,17 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   master04 and master05, each with its byte offset, the one check both
   loaders call, the quantity comparison across units by UCUM through
   `ferrobridge-fhirpath`'s `ucum` module (`quantity`), the key an approval
-  and a grant cover (`artefact`), the terminology port (`terminology`): the versioned mapping from openEHR
-  terminology ids to FHIR systems with the shipped defaults, the load-time
-  classification of every reached binding with the value set check, and
-  the `is_a` answers with unknown for another terminology or an unmapped
-  id and a typed failure for a failed call, the automation policy
+  and a grant cover (`artefact`), the automation policy
   (`automation`) that classifies an artefact at load by each output's
   declared action class, RM class and trigger, refuses what the never-list
   forbids, records the approver's confirmed classes, enables an A2b grant
   only on its checks, decides each A2b action at run time from the grant,
   the switch, the CDR's declaration and the presence of every bound input,
-  re-checks every entry at the commit point and every call at dispatch, and
-  holds the proposal a person confirms (its `boundary` test holds the core
+  re-checks every entry at the commit point and every call at dispatch,
+  judges whether a CDS output may act without a person by the draft's `A-`
+  refusals (`unattended`), and holds the proposal a person confirms (its `boundary` test holds the core
   to no runtime, database or HTTP crate), and the CDR port (`cdr`): resolve
-  a subject to its EHR id, register a stored AQL query and run one at its
+  a subject to its EHR id, answer whether its reader may read an EHR, register a stored AQL query and run one at its
   version (never ad hoc AQL), read a composition at a version, fetch an OPT and commit a contribution, with
   the `404` for the EHR answered as absent and no subject identifier or
   value in a `Debug` rendering, and the task lifecycle (`lifecycle`): the
@@ -108,7 +105,10 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   sequential, parallel and choice groups with the members a group's end
   closes, the choice of a branch by each `choice_kind` with its
   confirmation and override, and the admission and `STRUCTURE_EVENT` of a
-  discretionary item, the execution operations (`execution`): `retry`
+  discretionary item, the decision call (`dispatch::decision`): one
+  `EVALUATION_REQUEST` through the `DECISION_SERVICE` port, the status
+  mapped onto the decision task, the outputs onto the call's variables and
+  the result's `uid` kept, the execution operations (`execution`): `retry`
   of a terminal task and the end of a work plan execution by
   `cancel_execution`, `abandon_execution` or `replace_execution`,
   returning the changed records and their history events, the engine
@@ -118,7 +118,10 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   or release, and the history model (`history`): every lifecycle move
   recorded as its `TASK_TRANSITION_EVENT` through the table, with the
   source its cause can have, and every other `EXECUTION_EVENT` admitted
-  once its class invariants hold; `crates/ferrotask-tp`,
+  once its class invariants hold, and the phases (`phase`): the creation,
+  activation and termination of a work plan execution, with item
+  executions created only when reached; `crates/ferrotask-tp`,
+  `crates/ferrotask-cds`,
   `crates/ferrotask-cdr`,
   `crates/ferrotask-store`, `app/ferrotask-server`
   and `tools/ferrotask-testkit`. Every other crate of section 15 joins through
@@ -143,8 +146,30 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   rule of the draft's Conformance chapter, our own JSON format over the
   worked example) and holds them to `conformance/tp-cases/pass-list.txt`,
   where a rule whose engine part has not landed is a `pending` line naming
-  its issue; `FERROTASK_PASS_LIST=write` rewrites the list. The decision
-  call checks of D6 join with #507.
+  its issue; `FERROTASK_PASS_LIST=write` rewrites the list. `rules` also
+  checks D6, every decision call and library expression against the
+  signature of the module it names, and a case's `decide` step evaluates a
+  decision call against a stubbed service (E22).
+- `crates/ferrotask-cds`: the CDS 3.0.0 decision module loader, never
+  published and with no I/O. `read` reads a module's JSON form onto the
+  generated `openehr-cds` draft model and holds it to its one serialised
+  form; `canonical` is the RFC 8785 canonical form and its SHA-256 and
+  SHA3-512 digests; `trust` is the deployment's keyring and the `openpgp`
+  and `jws` signature checks; `artefact` holds the operational templates
+  the caller fetched from the CDR with the bytes they were served as;
+  `cell` reads decision table cells and decides overlap and completeness;
+  `check` runs every load check of the draft's Conformance chapter, each
+  refusal with its `L-` code and JSON pointer (`refusal`), typing every
+  expression through `ferrotask-engine`'s EL check and compiling every
+  data requirement through its `retrieve`; `set` is the loaded module set
+  by complete identifier, the `ModuleSource` Task Planning reads, with
+  each module's canonical bytes, resolved imports, typed expressions and
+  compiled requirements, and the deployment check. Its `conformance` test
+  runs FerroTASK's CDS 3.0.0 cases under `conformance/cds-cases/cases/`
+  (the valid, invalid, request and automation sets of the draft's
+  conformance suite, our own JSON format over the worked example) and
+  holds them to `conformance/cds-cases/pass-list.txt` the way the TP
+  cases are held.
 - `crates/ferrotask-cdr`: the CDR port's ITS-REST 1.1.0 adapter over the
   generated `openehr-its` `rest-client`, never published. `adapter` reads
   the base URL from a `Location` on every call (the server's
@@ -152,7 +177,10 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `X-Request-Id`, renews a credential the CDR refuses with `401` once, and
   speaks TLS 1.3 over the family provider (`client_tls`); `credentials` is
   the service identity's client credentials token through
-  `ferrohealth-smart`; `error` is the typed failure with the operation, the
+  `ferrohealth-smart` and `ServiceCdr`, the adapter acting for it that
+  every background lane takes; `onward` is a person's identity on every call, the
+  token exchange through its onward client under the `cdr` setting's scope
+  ceiling, never falling back to the service identity; `error` is the typed failure with the operation, the
   status, the refusal class and the request id, which keeps no error body,
   URL or engine message; `feed` is the reference CDR's change feed, an
   extension of that CDR (the engine's `change::ChangeFeed` port): a read
@@ -201,14 +229,28 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `change_feed_reader`, applies each page with the position, then
   acknowledges it, journals the erasures a sink outage left pending, and
   hands each commit to `Unwatched` until the watch index (#503) implements
-  the store's `ChangeSink`; `config check` states what the CDR needs.
-  `terminology` is the terminology port's adapter over FerroBRIDGE's
-  `ferrobridge-term`. `artefact` is `ferrotask artefact check`: the OPT
+  the store's `ChangeSink`; without a reader, or when the feed has no
+  grant for it or lost events, it polls with the engine's one registered
+  change query (`change::poll`) from the store's `poll` position, under a
+  token for that query and exactly the watched templates; `config check`
+  states what the CDR needs.
+  `terminology` is the adapter of `ferrotask-cds`'s `TerminologyServer`
+  port over FerroBRIDGE's `ferrobridge-term`: each CDS terminology function
+  asked at the versions the module pins, with master07's not-a-member and
+  failure readings; the `terminology` runtime setting holds the server
+  alone.
+  `evaluation` is the CDS 3.0.0 evaluation service: `evaluate` with the
+  draft's request refusals, the EHR read through the caller's CDR port and
+  the result kept as a sealed decision record, and `get_result` with the
+  one `R-RESULT-UNKNOWN` for an unknown or unreadable `uid`. `artefact` is `ferrotask artefact check`: the OPT
   files `--template` names read with no CDR, under a `--settings` document
   or the store's settings, then each artefact file loaded in the order
-  given into one set: a PROC 2.0.0 definition through `ferrotask-tp` and
-  the engine's expression check, each refusal printed with its rule and
-  JSON pointer, exiting 1 when a file is refused.
+  given: a PROC 2.0.0 definition through `ferrotask-tp` and the engine's
+  expression check, a CDS 3.0.0 decision module through `ferrotask-cds`'s
+  module set with the OPT files as its templates and the ML-DSA keys
+  `--trust NAMESPACE=FILE` names as the trusted keys, each refusal printed
+  with its rule or load code and JSON pointer, exiting 1 when a file is
+  refused.
   `cdr` reads the CDR's base URL from the `cdr` runtime setting, and the
   `cdr` readiness indicator is degraded while none is set.
   `deploy` deploys an approved artefact: it runs every deployment step
@@ -299,9 +341,7 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   first (`ssl_groups`). `clock` reads the clock
   sidecar of each corpus case under `conformance/<corpus>/clock/`, the
   instant and IANA zone the case runs at, with a fixed default and never
-  the wall clock. `terminology` is the fixture terminology adapter, the
-  engine's terminology port over tables a test states, logging every call,
-  so an evaluation test needs no server. `cdr` is the fixture CDR adapter,
+  the wall clock. `cdr` is the fixture CDR adapter,
   the CDR port answered from a directory of synthetic files (`cdr.toml`,
   compositions, templates and result sets) with every call logged. The
   corpus runners join it with their issues.
@@ -312,7 +352,21 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   testkit's PostgreSQL with synthetic data. It fails when append p99 grows
   more than 10 percent with length. The scheduled `bench-history.yml` runs
   it, and `conformance/bench/history.json` holds the committed results the
-  README badge is generated from (#430).
+  README badge is generated from (#430). `ferrotask-bench change` seeds the
+  testkit's reference CDR to 1,000, 10,000 and 50,000 compositions and, at
+  each size, measures the change feed's lag from commit to applied event at
+  100 commits a second through `serve`'s change lane, and the AQL poller's
+  time per poll and rows per page. `bench-change.yml` runs it weekly, and
+  `conformance/bench/change.json` holds its committed results; the trigger
+  fan-out measures are listed as pending on the watch index (#503) and the
+  execution records (#57) (#431). `ferrotask-bench core` runs `serve`'s
+  scheduler as two replicas over one store of 50,000 executions and 500,000
+  armed timers: a burst of 5,000 timers due in one second (claim rate and
+  lag), a second burst with one replica killed halfway that fails the run
+  unless each timer fired exactly once, and leaves of scopes holding 1, 100
+  and 1,000 armed timers. `bench-core.yml` runs it weekly and
+  `conformance/bench/core.json` holds its results; the transition, callback
+  and worklist measures are listed as pending on #57, #83 and #80 (#429).
 - `README.md` and the community set: `CONTRIBUTING.md`, `SECURITY.md`,
   `SUPPORT.md`, `CODE_OF_CONDUCT.md`, `GOVERNANCE.md`, `MAINTAINERS.md`,
   with `LICENSE` and `NOTICE`.

@@ -1,0 +1,23 @@
+{
+  "suite": "invalid",
+  "rule": "L-LANG-VERSION",
+  "title": "A language version the engine does not implement",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/language_version",
+        "value": "2.0.0"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-LANG-VERSION",
+        "pointer": "/language_version"
+      }
+    ]
+  }
+}

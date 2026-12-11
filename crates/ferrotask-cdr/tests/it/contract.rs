@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 
 use ferrotask_cdr::error::Refusal;
 use ferrotask_engine::cdr::{
-    CdrPort, Column, Commit, CommitVersion, EhrId, Parameter, Query, QueryRequest, StoredQuery,
-    Subject, Template, TemplateId, VersionUid,
+    CdrPort, Column, Commit, EhrId, Parameter, Query, QueryRequest, StoredQuery, Subject, Template,
+    TemplateId, VersionUid,
 };
 use http::StatusCode;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
@@ -22,7 +22,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use crate::support::{EHR, TOKEN, VERSION, adapter};
 
 /// The synthetic composition of the testkit's fixture CDR.
-const COMPOSITION: &str = include_str!(
+pub(crate) const COMPOSITION: &str = include_str!(
     "../../../../tools/ferrotask-testkit/fixtures/cdr/compositions/7d44b88c-4199-4bad-97dc-d78268e01398/8849182c-82ad-4088-a07f-48ead4180515::ferroehr.test::1.json"
 );
 
@@ -104,6 +104,54 @@ async fn a_404_for_the_subject_is_an_absent_ehr() {
         .await
         .unwrap();
     assert_eq!(None, found, "no EHR and a restricted one read as absent");
+}
+
+#[tokio::test]
+async fn an_ehr_the_reader_reads_answers_true() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(format!("/openehr/v1/ehr/{EHR}")))
+        .and(header("authorization", format!("Bearer {TOKEN}").as_str()))
+        .and(header_exists("x-request-id"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(ehr_body()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let reads = adapter(&server.uri())
+        .reads_ehr(&EhrId::new(EHR))
+        .await
+        .unwrap();
+    assert!(reads);
+}
+
+#[tokio::test]
+async fn a_404_for_the_ehr_is_an_ehr_the_reader_may_not_read() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(format!("/openehr/v1/ehr/{EHR}")))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    let reads = adapter(&server.uri())
+        .reads_ehr(&EhrId::new(EHR))
+        .await
+        .unwrap();
+    assert!(!reads, "no EHR and a restricted one read the same");
+}
+
+#[tokio::test]
+async fn a_403_for_the_ehr_is_a_typed_refusal() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(format!("/openehr/v1/ehr/{EHR}")))
+        .respond_with(ResponseTemplate::new(403))
+        .mount(&server)
+        .await;
+    let error = adapter(&server.uri())
+        .reads_ehr(&EhrId::new(EHR))
+        .await
+        .unwrap_err();
+    assert_eq!(Some(StatusCode::FORBIDDEN), error.status());
 }
 
 #[tokio::test]
@@ -351,7 +399,6 @@ async fn an_adl14_template_is_fetched_as_xml_and_an_adl2_one_as_text() {
 #[tokio::test]
 async fn a_commit_posts_a_contribution_and_reads_its_uid_from_the_etag() {
     let server = MockServer::start().await;
-    let preceding = "c0f4b6a4-6f0c-4c3c-9f5a-3f4c2b9d1e10::ferroehr.test::1";
     Mock::given(method("POST"))
         .and(path(format!("/openehr/v1/ehr/{EHR}/contribution")))
         .and(header("prefer", "return=minimal"))
@@ -369,14 +416,9 @@ async fn a_commit_posts_a_contribution_and_reads_its_uid_from_the_etag() {
                     "data": { "_type": "COMPOSITION", "archetype_node_id": "openEHR-EHR-COMPOSITION.report.v1" }
                 },
                 {
-                    "preceding_version_uid": { "value": VERSION },
                     "lifecycle_state": { "defining_code": { "code_string": "532" } },
-                    "commit_audit": { "change_type": { "defining_code": { "code_string": "251" } } }
-                },
-                {
-                    "preceding_version_uid": { "value": preceding },
-                    "lifecycle_state": { "defining_code": { "code_string": "523" } },
-                    "commit_audit": { "change_type": { "defining_code": { "code_string": "523" } } }
+                    "commit_audit": { "change_type": { "defining_code": { "code_string": "249" } } },
+                    "data": { "_type": "COMPOSITION" }
                 }
             ]
         })))
@@ -392,16 +434,7 @@ async fn a_commit_posts_a_contribution_and_reads_its_uid_from_the_etag() {
         .mount(&server)
         .await;
     let commit = Commit {
-        versions: vec![
-            CommitVersion::Create(Box::new(composition())),
-            CommitVersion::Modify {
-                preceding: VersionUid::new(VERSION),
-                composition: Box::new(composition()),
-            },
-            CommitVersion::Delete {
-                preceding: VersionUid::new(preceding),
-            },
-        ],
+        compositions: vec![composition(), composition()],
         committer: committer(),
         description: Some("decision record dr-1, artefact 00ff".to_owned()),
     };
@@ -412,8 +445,12 @@ async fn a_commit_posts_a_contribution_and_reads_its_uid_from_the_etag() {
     assert_eq!("f0e1d2c3-b4a5-4697-8879-6a5b4c3d2e1f", uid.as_str());
     let received = server.received_requests().await.unwrap();
     let body: serde_json::Value = serde_json::from_slice(&received[0].body).unwrap();
+    let versions = body["versions"].as_array().unwrap();
+    assert_eq!(2, versions.len());
     assert!(
-        body["versions"][2].get("data").is_none(),
-        "a logical deletion carries no data"
+        versions
+            .iter()
+            .all(|version| version.get("preceding_version_uid").is_none()),
+        "every version creates a composition"
     );
 }

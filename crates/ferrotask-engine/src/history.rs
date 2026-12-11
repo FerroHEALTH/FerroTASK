@@ -23,10 +23,14 @@ use jiff::ZonedDateTime;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
+use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::history::allocation_kind::AllocationKind;
+use openehr_proc::draft::proc_2_0::history::context_event::ContextEvent;
+use openehr_proc::draft::proc_2_0::history::context_event_kind::ContextEventKind;
+use openehr_proc::draft::proc_2_0::history::decision_event::DecisionEvent;
 use openehr_proc::draft::proc_2_0::history::dispatch_kind::DispatchKind;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
@@ -314,6 +318,48 @@ pub fn aggregate(
         Vec::new(),
         None,
     )))
+}
+
+/// Records an evaluation of `module` through a `DECISION_CALL` as its
+/// `DECISION_EVENT`, with the result's `uid` when the service returned one
+/// and the context variables the call set.
+#[must_use]
+pub fn decision(
+    header: Header,
+    task_execution: Option<HierObjectId>,
+    module: ModuleId,
+    result: Option<HierObjectId>,
+    bound_variables: Vec<String>,
+) -> Pending {
+    Pending(ExecutionEvent::DecisionEvent(Box::new(DecisionEvent {
+        sequence: 0,
+        time: header.time,
+        source: header.attribution.source,
+        actor: header.attribution.actor.map(Box::new),
+        reason: header.reason.map(Box::new),
+        comment: header.comment,
+        task_execution,
+        module,
+        result,
+        bound_variables: (!bound_variables.is_empty()).then_some(bound_variables),
+    })))
+}
+
+/// Records a change of the context variable `variable` as its
+/// `CONTEXT_EVENT`, which never holds the value.
+#[must_use]
+pub fn context(header: Header, variable: &str, kind: ContextEventKind) -> Pending {
+    Pending(ExecutionEvent::ContextEvent(ContextEvent {
+        sequence: 0,
+        time: header.time,
+        source: header.attribution.source,
+        actor: header.attribution.actor.map(Box::new),
+        reason: header.reason.map(Box::new),
+        comment: header.comment,
+        variable: variable.to_owned(),
+        kind,
+        source_entry: None,
+    }))
 }
 
 /// Returns the sources an event of a move with `cause` may name.

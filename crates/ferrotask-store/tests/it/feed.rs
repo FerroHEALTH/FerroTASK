@@ -6,7 +6,8 @@
 //! one transaction, a refused sink moves nothing, an acknowledgement never
 //! passes the processed position, and an `erase` event becomes a journalled
 //! erasure request, or a pending row during a sink outage, which the reader
-//! moves past.
+//! moves past. The AQL poll keeps its own commit instant, and the templates
+//! it reads are those the current deployments compiled against.
 
 use std::sync::Mutex;
 
@@ -14,6 +15,7 @@ use ferrotask_engine::cdr::{ContributionUid, EhrId};
 use ferrotask_engine::change::{ChangeEvent, ChangedVersion, EventKind, FeedDomain};
 use ferrotask_store::feed::{self, ChangeSink, Erasures, FeedError, Position};
 use ferrotask_store::journal::SinkView;
+use ferrotask_store::poll;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_store::subject;
 use sqlx::PgConnection;
@@ -92,7 +94,7 @@ impl ChangeSink for Recording {
         let result = if self.refuse {
             Err(FeedError::Sink("refused for the test".into()))
         } else {
-            self.seqs.lock().unwrap().push(event.seq.unwrap());
+            self.seqs.lock().unwrap().push(event.seq.unwrap_or(0));
             Ok(())
         };
         std::future::ready(result)
@@ -316,4 +318,152 @@ async fn an_erase_event_for_an_ehr_with_no_key_queues_nothing() {
         .await
         .unwrap();
     assert_eq!(requests, 0);
+}
+
+#[tokio::test]
+async fn the_poll_position_starts_at_the_database_clock_and_moves_only_forward() {
+    if !admitted("the_poll_position_starts_at_the_database_clock_and_moves_only_forward") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let pool = store.pool();
+    let first = poll::since(pool).await.unwrap();
+    assert_eq!(
+        poll::since(pool).await.unwrap(),
+        first,
+        "the first poll's instant is kept"
+    );
+    let sink = Recording::default();
+    let later = first + jiff::SignedDuration::from_secs(60);
+    let moved = poll::apply(
+        pool,
+        &[ChangeEvent {
+            seq: None,
+            ..commit(1)
+        }],
+        Some(later),
+        &sink,
+    )
+    .await
+    .unwrap();
+    assert_eq!(moved, later);
+    let earlier = first - jiff::SignedDuration::from_secs(60);
+    assert_eq!(
+        poll::apply(pool, &[], Some(earlier), &sink).await.unwrap(),
+        later,
+        "an older page never moves the position back"
+    );
+    poll::rewind(pool, earlier).await.unwrap();
+    assert_eq!(
+        poll::since(pool).await.unwrap(),
+        earlier,
+        "a reconciliation rewinds it"
+    );
+    poll::rewind(pool, later).await.unwrap();
+    assert_eq!(
+        poll::since(pool).await.unwrap(),
+        earlier,
+        "a rewind never moves it forward"
+    );
+}
+
+#[tokio::test]
+async fn a_refused_poll_page_moves_nothing() {
+    if !admitted("a_refused_poll_page_moves_nothing") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let pool = store.pool();
+    let first = poll::since(pool).await.unwrap();
+    let sink = Recording {
+        refuse: true,
+        ..Recording::default()
+    };
+    let later = first + jiff::SignedDuration::from_secs(60);
+    assert!(
+        poll::apply(pool, &[commit(1)], Some(later), &sink)
+            .await
+            .is_err()
+    );
+    assert_eq!(poll::since(pool).await.unwrap(), first);
+}
+
+#[tokio::test]
+async fn the_watched_templates_are_those_the_current_deployments_compiled_against() {
+    if !admitted("the_watched_templates_are_those_the_current_deployments_compiled_against") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    assert!(
+        poll::watched_templates(store.pool())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    sqlx::raw_sql(sqlx::AssertSqlSafe(
+        "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
+         VALUES (decode(repeat('a1', 32), 'hex'), 'tp', 'plan', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')), \
+                (decode(repeat('a2', 32), 'hex'), 'tp', 'other', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')); \
+         INSERT INTO template (content_hash, template_id, content) VALUES \
+           (decode(repeat('b1', 32), 'hex'), 'vital_signs.v1', '\\x00'), \
+           (decode(repeat('b2', 32), 'hex'), 'lab.v2', '\\x00'); \
+         INSERT INTO compiled_program (artefact_hash, template_hashes, engine_version, program) VALUES \
+           (decode(repeat('a1', 32), 'hex'), ARRAY[decode(repeat('b1', 32), 'hex')], 'e', '\\x00'), \
+           (decode(repeat('a2', 32), 'hex'), ARRAY[decode(repeat('b2', 32), 'hex')], 'e', '\\x00'); \
+         INSERT INTO deployment (deployment_id, version, artefact_hash, settings, set_by, journal_entry) VALUES \
+           ('00000000-0000-4000-8000-000000000001', 1, decode(repeat('a2', 32), 'hex'), '{}', 'admin', decode(repeat('ee', 32), 'hex')), \
+           ('00000000-0000-4000-8000-000000000001', 2, decode(repeat('a1', 32), 'hex'), '{}', 'admin', decode(repeat('ee', 32), 'hex'))"
+            .to_owned(),
+    ))
+    .execute(owner.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        poll::watched_templates(store.pool()).await.unwrap(),
+        ["vital_signs.v1".to_owned()].into(),
+        "only the latest version of each deployment counts"
+    );
+}
+
+#[tokio::test]
+async fn a_pruned_gap_moves_the_feed_position_past_it_and_names_when_it_last_moved() {
+    if !admitted("a_pruned_gap_moves_the_feed_position_past_it_and_names_when_it_last_moved") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let pool = store.pool();
+    let lookup = lookup();
+    assert_eq!(
+        feed::skip_pruned(pool, FeedDomain::Clinical, Some(100))
+            .await
+            .unwrap(),
+        None
+    );
+    feed::apply(
+        pool,
+        FeedDomain::Clinical,
+        &[commit(5)],
+        &Recording::default(),
+        erasures(&lookup, true),
+    )
+    .await
+    .unwrap();
+    let moved = feed::skip_pruned(pool, FeedDomain::Clinical, Some(100))
+        .await
+        .unwrap();
+    assert!(
+        moved.is_some(),
+        "the reconciliation reads from when the position last moved"
+    );
+    assert_eq!(
+        feed::position(pool, FeedDomain::Clinical)
+            .await
+            .unwrap()
+            .processed,
+        Some(99)
+    );
 }

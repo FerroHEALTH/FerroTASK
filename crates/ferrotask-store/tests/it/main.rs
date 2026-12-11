@@ -16,6 +16,8 @@ mod allocation;
 #[cfg(test)]
 mod anchor;
 #[cfg(test)]
+mod commit;
+#[cfg(test)]
 mod constraints;
 #[cfg(test)]
 mod decision;
@@ -25,6 +27,10 @@ mod deployment;
 mod erasure;
 #[cfg(test)]
 mod events;
+#[cfg(test)]
+mod execution;
+#[cfg(test)]
+mod executor;
 #[cfg(test)]
 mod feed;
 #[cfg(test)]
@@ -47,6 +53,8 @@ mod privacy;
 mod proc_history;
 #[cfg(test)]
 mod reconcile;
+#[cfg(test)]
+mod records;
 #[cfg(test)]
 mod retention;
 #[cfg(test)]

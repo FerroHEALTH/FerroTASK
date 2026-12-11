@@ -26,8 +26,12 @@ use ferrotask_store::store::Store;
 use tokio::net::TcpListener;
 
 use crate::METER;
+use crate::change::LaneHealth;
 use crate::config::Settings;
-use crate::indicator::{CdrIndicator, SettingsIndicator, SnapshotIndicator, StoreIndicator, facts};
+use crate::indicator::{
+    AssuranceIndicator, CdrIndicator, PollScopeIndicator, SettingsIndicator, SnapshotIndicator,
+    StoreIndicator, facts,
+};
 use crate::journal::Lane;
 use crate::scheduler::{Scheduler, TICK};
 use crate::settings::snapshot::SettingsCache;
@@ -43,6 +47,18 @@ pub enum ServeError {
     /// The TLS files could not be read or serving failed.
     #[error("serving failed")]
     Serve(#[source] StackError),
+}
+
+/// The readiness indicators of `serve`: the store, the settings in `cache`,
+/// the value snapshots, the CDR's location and the poller's granted scope.
+fn indicators(store: &Store, cache: &Arc<SettingsCache>, health: LaneHealth) -> Registry {
+    Registry::default()
+        .and(Arc::new(StoreIndicator::new(store.clone())))
+        .and(Arc::new(SettingsIndicator::new(Arc::clone(cache))))
+        .and(Arc::new(SnapshotIndicator::new(Arc::clone(cache))))
+        .and(Arc::new(CdrIndicator::new(Arc::clone(cache))))
+        .and(Arc::new(PollScopeIndicator::new(health.narrowed)))
+        .and(Arc::new(AssuranceIndicator::new(health.refusal)))
 }
 
 /// Serves `settings` until `SIGTERM` or `SIGINT`, then withdraws readiness
@@ -90,19 +106,17 @@ pub async fn serve(
     let scheduler = tokio::spawn(
         Scheduler::recording(store.clone(), Arc::clone(&cache), Arc::clone(&lane)).run(stopping),
     );
+    let health = LaneHealth::default();
     let changes = crate::change::start(
         &store,
         &cache,
         &lane,
         credentials.service_cdr,
         keys.lookup,
+        health.clone(),
         stop.subscribe(),
     );
-    let registry = Registry::default()
-        .and(Arc::new(StoreIndicator::new(store.clone())))
-        .and(Arc::new(SettingsIndicator::new(Arc::clone(&cache))))
-        .and(Arc::new(SnapshotIndicator::new(Arc::clone(&cache))))
-        .and(Arc::new(CdrIndicator::new(Arc::clone(&cache))));
+    let registry = indicators(&store, &cache, health);
     let lifecycle = Lifecycle::default();
     let meter = telemetry.meter(METER);
     let policy = StackPolicy {

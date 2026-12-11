@@ -15,7 +15,7 @@
 Badge plan. scripts/checks/conformance.sh renders the block below from
 committed data and CI holds it under --check (every-measure-a-badge). It
 adds each badge once its source exists: the TP cases with their pass list
-(#66), the perf gate with its workflow
+(#66), the CDS cases with theirs (#584), the perf gate with its workflow
 (#97), the release, GHCR, signed-release and SLSA badges with the first
 released changelog section, and crates.io and docs.rs per crate past 0.0.0.
 Docs joins when ferrotask.eu/docs is live (#92).
@@ -47,11 +47,16 @@ Docs joins when ferrotask.eu/docs is live (#92).
 <sub>Self-tested and self-assessed; none is a certification.</sub><br>
 **Conformance**<br>
 [![TP cases](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Ftp-cases.json)](conformance/tp-cases/pass-list.txt)
+[![CDS cases](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fcds-cases.json)](conformance/cds-cases/pass-list.txt)
 
 **Performance**<br>
 [![History append p99](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fbench-history.json)](conformance/bench/history.json)
 [![Head checkpoint](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fbench-checkpoint.json)](conformance/bench/history.json)
 [![Segment delete](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fbench-segment-delete.json)](conformance/bench/history.json)
+[![Change feed lag p99](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fbench-feed-lag.json)](conformance/bench/change.json)
+[![Change poll p99](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fbench-change-poll.json)](conformance/bench/change.json)
+[![Timer burst lag p99](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fbench-timer-lag.json)](conformance/bench/core.json)
+[![Timer claims](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fbench-timer-claims.json)](conformance/bench/core.json)
 
 **Security and compliance**<br>
 [![EHDS](https://img.shields.io/badge/EHDS-design%20record-blue?logo=europeanunion&labelColor=003399&logoColor=FFCC00)](docs/architecture.md#133-ehds)
@@ -186,6 +191,48 @@ role. The CDR's `[record.change_feed] retention` must be at least
 FerroTASK's backup horizon plus a week; the default `42d` covers the
 default 35 days. `ferrotask config check` repeats these requirements when
 `[credentials.service_cdr]` is set.
+
+The service identity authenticates by `private_key_jwt` with an ML-DSA-65
+key (`assertion_key_file`; a classical key stops `config check` and the
+start, and no client secret is taken), and over mutual TLS with a
+certificate-bound token (RFC 8705) when `client_certificate_file` and
+`client_key_file` are set. On a CDR with an assurance minimum, list it in the
+CDR's `[[authz.strong_clients]]` with its issuer, client id,
+`authentication = "private_key_jwt"` and, under mutual TLS,
+`certificate_bound = true`. Without that entry every background read answers
+`401`: the change lane applies nothing, backs off, reads on from its own
+position, and the health document's `cdr_assurance` indicator names
+`cdr_assurance_refused` with the status and the request id.
+
+Background work (the change lane, and timer-driven and `STATE_TRIGGER`
+evaluations) reads only under the service identity, never under a person's
+token, and its reads are held to every EHDS Art 8 restriction on the EHR:
+the CDR must bind a system caller by every restriction in force, whoever it
+names, as the reference CDR does and declares with
+`ferroehr-restriction-binds-system` in its SMART discovery document. A CDR
+that exempts service clients from restrictions cannot run FerroTASK's
+background work within Art 8. The identity asks for the least it needs:
+`__ferroehr.outbox` for the change feed, or
+`system/aql-eu.ferrotask::changes_since.s` and one
+`system/composition-<template>.r` per watched template for the AQL poll.
+
+A call made for a person reaches the CDR under a token exchanged for that
+person (RFC 8693) at the CDR's authorization server. Set
+`[credentials.onward]`, `ferrohealth-smart`'s onward table naming that
+server and the CDR's audience; FerroTASK authenticates to it as the
+`[credentials.service_cdr]` client with `private_key_jwt`. The scope it asks
+for is the `cdr` runtime setting's `scope_ceiling`, and with no ceiling a
+person's call reads nothing. A caller's token must come from that
+authorization server, and a refused exchange is never retried under the
+service identity.
+
+Where the CDR has no feed, or no reader is set, FerroTASK polls with AQL
+over `commit_audit/time_committed` through one stored query it registers,
+`eu.ferrotask::changes_since`. The service identity's token then asks for
+`system/aql-eu.ferrotask::changes_since.s` and
+`system/composition-<template>.r` for each template the deployments
+watch, never `composition-*`, so register those templates on the client
+at the authorization server.
 
 ## Security and conformance
 

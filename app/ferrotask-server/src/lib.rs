@@ -13,7 +13,8 @@
 //! the retention role's, [`journal`] is each process's journal lane,
 //! [`halt`] holds the halt switches of a recall and the lift of safe mode,
 //! [`artefact`] checks an artefact file with no CDR, [`cdr`] reads where
-//! the CDR is from the runtime settings, and [`deploy`] deploys an approved
+//! the CDR is from the runtime settings, [`commit`] makes the engine's commit
+//! points, and [`deploy`] deploys an approved
 //! artefact. `main.rs` only hands in the
 //! arguments and returns the exit code. No specification governs the run
 //! path: our own design, the family's shape.
@@ -22,8 +23,10 @@ pub mod artefact;
 pub mod cdr;
 pub mod change;
 pub mod cli;
+pub mod commit;
 pub mod config;
 pub mod deploy;
+pub mod evaluation;
 pub mod halt;
 pub mod indicator;
 pub mod journal;
@@ -48,6 +51,7 @@ use ferrohealth_server::telemetry::{Installed, TelemetryBuildError};
 use ferrohealth_server::tls::{HealthcheckTls, TlsKeys};
 use ferrohealth_telemetry::section::TelemetrySection;
 use ferrohealth_telemetry::telemetry::Service;
+use ferrotask_cds::trust::{Keyring, TrustedKey};
 
 use crate::artefact::{Report, Templates};
 use crate::cli::{
@@ -193,7 +197,7 @@ async fn artefact_check(loaded: &Loaded<Config>, args: CheckArgs) -> Result<Exit
     // Every artefact file must read, so a missing one fails the check first.
     let mut artefacts = Vec::with_capacity(args.artefacts.len());
     for path in &args.artefacts {
-        artefacts.push((path.display().to_string(), read(path)?.into_bytes()));
+        artefacts.push((path.display().to_string(), read(path)?));
     }
     let mut files = Vec::with_capacity(args.templates.len());
     for path in &args.templates {
@@ -202,7 +206,15 @@ async fn artefact_check(loaded: &Loaded<Config>, args: CheckArgs) -> Result<Exit
     let templates = Templates::new(files).map_err(|error| {
         Failure::from(error).with_context("the OPT files do not serve the check")
     })?;
-    let groups = match &args.settings {
+    let mut keyring = Keyring::new();
+    for trust in &args.trust {
+        let key = TrustedKey::from_jwk(&read(&trust.file)?).map_err(|error| {
+            Failure::from(error).with_context(format!("{} is no trusted key", trust.file.display()))
+        })?;
+        keyring = keyring.with_key(trust.namespace.clone(), key);
+    }
+    // NOTE: docs/architecture.md section 25.11: the check runs under valid settings, the document's or the store's.
+    match &args.settings {
         Some(path) => {
             let claim = loaded.settings().auth.administrator_claim.as_deref();
             let context = settings::validate::Context {
@@ -210,7 +222,7 @@ async fn artefact_check(loaded: &Loaded<Config>, args: CheckArgs) -> Result<Exit
                 cdr_binds_system_caller: false,
             };
             match settings::document::read(&read(path)?, &context) {
-                Ok(snapshot) => snapshot.groups().clone(),
+                Ok(_snapshot) => {}
                 Err(error) => {
                     println!("ferrotask: {}: refused: {error}", path.display());
                     if let settings::document::DocumentError::Invalid(groups) = &error {
@@ -227,14 +239,23 @@ async fn artefact_check(loaded: &Loaded<Config>, args: CheckArgs) -> Result<Exit
                 }
             }
         }
-        None => stored_settings(loaded).await?,
-    };
+        None => {
+            stored_settings(loaded).await?;
+        }
+    }
     for template_id in templates.ids() {
         println!("ferrotask: template {template_id} reads");
     }
-    let report = artefact::check(&groups.terminology, &artefacts);
+    for trust in &args.trust {
+        println!(
+            "ferrotask: key file {} trusted for {}",
+            trust.file.display(),
+            trust.namespace
+        );
+    }
+    let report = artefact::check(&templates, &keyring, &artefacts);
     match &report {
-        Report::Mapping(error) => println!("ferrotask: refused: the terminology mapping: {error}"),
+        Report::Artefacts(error) => println!("ferrotask: refused: the templates: {error}"),
         Report::Files(files) => {
             for (name, finding) in files {
                 for line in finding.to_string().lines() {
@@ -669,13 +690,13 @@ async fn erasure_run(
             Erasure::Erased {
                 key_id,
                 abandoned,
-                instances,
+                executions,
             } => {
-                tracing::info!(%key_id, abandoned = abandoned.len(), instances = instances.len(), "subject erased");
+                tracing::info!(%key_id, abandoned = abandoned.len(), executions = executions.len(), "subject erased");
                 println!(
-                    "ferrotask: subject key {key_id} destroyed, {} instances abandoned, the operational rows of {} instances deleted",
+                    "ferrotask: subject key {key_id} destroyed, {} executions abandoned, the operational rows of {} executions deleted",
                     abandoned.len(),
-                    instances.len()
+                    executions.len()
                 );
             }
             Erasure::NoSubjectKey => {

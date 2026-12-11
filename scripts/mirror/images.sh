@@ -81,14 +81,17 @@ sha256_of() {
 # Copies every source of the checkout at $1 to its mirror, then reads the
 # mirror's tag back and refuses a manifest whose digest is not the source's.
 copy() {
-  local root="$1" pairs source mirror tagged digest got
+  local root="$1" pairs source mirror tagged digest got pulled
   command -v skopeo >/dev/null 2>&1 || die "skopeo is not on PATH"
   pairs="$(list "$root")"
   while IFS="$(printf '\t')" read -r source mirror; do
     tagged="${mirror%@*}"
     digest="${mirror##*@}"
+    # NOTE: skopeo refuses a reference with both a tag and a digest, so the source is read by digest alone.
+    pulled="${source%@*}"
+    pulled="${pulled%:*}@$digest"
     echo "mirror-images: $source -> $tagged"
-    skopeo copy --all --preserve-digests --retry-times 3 "docker://$source" "docker://$tagged" >&2 ||
+    skopeo copy --all --preserve-digests --retry-times 3 "docker://$pulled" "docker://$tagged" >&2 ||
       die "the copy of $source to $tagged failed"
     got="sha256:$(skopeo inspect --raw --retry-times 3 "docker://$tagged" | sha256_of)"
     [[ "$got" == "$digest" ]] || die "$tagged resolves to $got after the copy, not $digest"
@@ -159,7 +162,7 @@ FROM postgres:18.7@$digest"
   fixture "pg=FROM postgres:19.0@$digest"
   rm -f "$work/log"
   expect 0 "a copy whose mirror keeps the digest" copy
-  grep -qF -- "copy --all --preserve-digests --retry-times 3 docker://postgres:19.0@$digest docker://$MIRROR/postgres:19.0" "$work/log" ||
+  grep -qxF -- "copy --all --preserve-digests --retry-times 3 docker://postgres@$digest docker://$MIRROR/postgres:19.0" "$work/log" ||
     { echo "mirror-images: self-test failed: the copy did not preserve the digest of every platform: $(cat "$work/log")" >&2; failed=1; }
   STUB_MANIFEST='{"schemaVersion":2,"changed":true}' expect 1 "a copy whose mirror changed the digest" copy
 

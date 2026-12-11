@@ -52,6 +52,7 @@ pin() {
 # word for word: the build and test tools a workflow or a script installs.
 readonly REPEATED_ROWS=(
   "actionlint"
+  "actionlint image"
   "shellcheck"
   "zizmor"
   "EL grammar"

@@ -22,7 +22,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use ferrohealth_server::run::Failure;
-use ferrotask_cdr::adapter::{Config as CdrConfig, ItsRestCdr, client_tls};
+use ferrotask_cdr::adapter::{Config as CdrConfig, ItsRestCdr};
 use ferrotask_cdr::credentials::ServiceToken;
 use ferrotask_cdr::existence::{Existence, ExistenceAnswer, MAX_IDS};
 use ferrotask_engine::cdr::EhrId;
@@ -75,7 +75,7 @@ fn status(existence: Existence) -> Status {
 )]
 fn print_view(view: &CandidateView) {
     println!(
-        "ferrotask: candidate {} key {} status {} raised {} checked {} cdr_deleted_at {} cdr_audit_reference {} feed_erase_event {} instances {} running {}",
+        "ferrotask: candidate {} key {} status {} raised {} checked {} cdr_deleted_at {} cdr_audit_reference {} feed_erase_event {} executions {} running {}",
         view.candidate_id,
         view.key_id,
         view.existence,
@@ -84,21 +84,20 @@ fn print_view(view: &CandidateView) {
         view.cdr_deleted_at.as_deref().unwrap_or("-"),
         view.cdr_audit_reference.as_deref().unwrap_or("-"),
         if view.erase_event { "yes" } else { "no" },
-        view.instances.len(),
+        view.executions.len(),
         view.running(),
     );
-    for instance in &view.instances {
+    for execution in &view.executions {
         println!(
-            "ferrotask:   instance {} artefact {} state {}",
-            instance.instance_id, instance.artefact, instance.plan_state
+            "ferrotask:   execution {} definition {} status {}",
+            execution.execution_id, execution.artefact, execution.status
         );
     }
 }
 
 /// Returns the CDR client at `base` acting for the privacy role's `identity`.
 fn client(identity: PrivacyCdr, base: url::Url) -> Result<ItsRestCdr, Failure> {
-    let tls = client_tls(identity.roots)
-        .map_err(|error| Failure::from(error).with_context("the CDR's TLS does not build"))?;
+    let tls = *identity.tls;
     let token = ServiceToken::new(identity.grant).map_err(|error| {
         Failure::from(error).with_context("the privacy role's CDR client does not build")
     })?;

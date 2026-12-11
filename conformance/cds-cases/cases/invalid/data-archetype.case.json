@@ -1,0 +1,23 @@
+{
+  "suite": "invalid",
+  "rule": "L-DATA-ARCHETYPE",
+  "title": "An archetype of no entry class",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/data_requirements/0/archetype_id",
+        "value": "openEHR-EHR-COMPOSITION.problem_list.v2"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-DATA-ARCHETYPE",
+        "pointer": "/data_requirements/0/archetype_id"
+      }
+    ]
+  }
+}

@@ -534,7 +534,7 @@ h|Attribute h|Type h|Card. h|Meaning
 h|Attribute h|Type h|Card. h|Meaning
 |`definition_id` |`DEFINITION_ID` |1..1 |Identifier of this definition version.
 |`name` |`DV_TEXT` |1..1 |Name of the definition, for people.
-|`archetype_node_id` |`String` |1..1 |The root node id of the archetype the definition conforms to (`id1` under ADL2), as RM `LOCATABLE._archetype_node_id_` gives it for EHR content.
+|`archetype_node_id` |`String` |1..1 |The root node id of the archetype or template the definition conforms to, as RM `LOCATABLE._archetype_node_id_` gives it for EHR content: under ADL2, `id1` in an archetype and its specialised form, such as `id1.1`, in a template or specialised archetype, whose root node is always redefined (ADL2 "Specialisation", "Object Redefinition", "Node Identifiers").
 |`archetype_details` |`ARCHETYPED` |0..1 |The archetype and template the definition conforms to.
 |`context` |`List<CONTEXT_VARIABLE>` |0..1 |The variables expressions of this definition read and write (<<_plan_data_context>>).
 4+h|Functions
@@ -1200,6 +1200,7 @@ flowchart RL
 
 Each arrow points from a record to the record it names by `HIER_OBJECT_ID`.
 
+[#_phases]
 === Phases
 
 An execution passes through three phases (PROC TP §8.1 names materialisation,
@@ -1210,8 +1211,12 @@ the definition version is loaded and valid, resolves every dependency to a
 loaded definition or module (failing the operation otherwise), checks the
 supplied parameters, and creates a `WORK_PLAN_EXECUTION` in status `planned`
 with its first history segment. Nothing of the definition is copied. Before
-activation, the execution's parameters, `based_on`, `encounter` and
-`timeline_origin` may still change, each change recorded in the history.
+activation, the `update_execution` operation may still change the
+execution's parameters, `based_on`, `encounter` and `timeline_origin`. It
+records each parameter it changes as a `CONTEXT_EVENT` of kind `set`, and
+the other fields it changes in one `EXECUTION_UPDATED_EVENT`. A
+`timeline_origin` set this way is kept at activation in place of
+`WORK_PLAN._timeline_origin_`. After activation none of the four changes.
 
 *Activation.* The `activate` operation sets `activation_time` and the
 timeline origin, moves the execution to `active`, creates a
@@ -1302,7 +1307,7 @@ h|Attribute h|Type h|Card. h|Meaning
 |`status` |`EXECUTION_STATUS` |1..1 |The aggregate status.
 |`created_time` |`Iso8601_date_time` |1..1 |Time of creation.
 |`activation_time` |`Iso8601_date_time` |0..1 |Time of activation.
-|`timeline_origin` |`Iso8601_date_time` |0..1 |Origin of the timeline, set at activation.
+|`timeline_origin` |`Iso8601_date_time` |0..1 |Origin of the timeline, set by `update_execution` before activation or at activation.
 |`termination_time` |`Iso8601_date_time` |0..1 |Time the execution ended.
 |`history_head` |`HIER_OBJECT_ID` |1..1 |The open history segment.
 4+h|Invariants
@@ -2006,6 +2011,22 @@ h|Attribute h|Type h|Card. h|Meaning
 |`related_execution` |`HIER_OBJECT_ID` |0..1 |For a replacement, the other execution.
 |===
 
+[#_execution_updated_event_class]
+==== EXECUTION_UPDATED_EVENT class
+
+[cols="2,3,1,5"]
+|===
+4+h|*EXECUTION_UPDATED_EVENT*, inherits `EXECUTION_EVENT`
+4+|A change, by `update_execution` before activation, of a work plan execution's `based_on`, `encounter` or `timeline_origin`. Each field changed is present with its new value; a parameter change is a `CONTEXT_EVENT` instead.
+h|Attribute h|Type h|Card. h|Meaning
+|`target` |`HIER_OBJECT_ID` |1..1 |The work plan execution.
+|`based_on` |`List<LOCATABLE_REF>` |0..1 |The new `based_on`; target class `INSTRUCTION`.
+|`encounter` |`OBJECT_REF` |0..1 |The new `encounter`; no target class.
+|`timeline_origin` |`Iso8601_date_time` |0..1 |The new `timeline_origin`.
+4+h|Invariants
+4+|`Inv_changes_something`: at least one of `based_on`, `encounter` and `timeline_origin` is present.
+|===
+
 [#_task_transition_event_class]
 ==== TASK_TRANSITION_EVENT class
 
@@ -2035,6 +2056,10 @@ h|Attribute h|Type h|Card. h|Meaning
 |`target` |`HIER_OBJECT_ID` |1..1 |The execution record.
 |`kind` |`ALLOCATION_KIND` |1..1 |What happened.
 |`owner` |`PARTY_PROXY` |0..1 |The new owner; absent when released.
+|`previous_owner` |`PARTY_PROXY` |0..1 |The owner before the change; present when `kind` is `reassigned`, and when `kind` is `released` and the task had an owner.
+4+h|Invariants
+4+|`Inv_owner_by_kind`: `kind = released` if and only if `owner = Void`.
+4+|`Inv_previous_owner_by_kind`: `kind = reassigned` implies `previous_owner /= Void`, and `kind` in {`claimed`, `assigned`} implies `previous_owner = Void`.
 |===
 
 [#_dispatch_event_class]
@@ -2725,6 +2750,10 @@ in one atomic step with the change.
 |A work plan `DEFINITION_ID`, one or more subjects, parameter values, and optionally `based_on`, `encounter` and a time zone (absent: the deployment's default zone). Creates one `WORK_PLAN_EXECUTION` in `planned` per subject (FHIR `$apply` with `subject 1..*`), atomically for all or none.
 |the definition is not loaded or not in `published` or `release_candidate`; a mandatory parameter is missing or ill-typed; a subject's kind does not match `subject_kind`; an individual subject's EHR cannot be resolved; the time zone given is not an IANA zone name.
 
+|`update_execution`
+|An execution in `planned`, and any of: parameter values, `based_on`, `encounter`, `timeline_origin`. Replaces each field given and records the change (<<_phases>>).
+|the execution is not `planned`; a parameter is not one of the definition's, or a value is ill-typed; a mandatory parameter would be left without a value.
+
 |`activate`
 |An execution in `planned`; activates it (<<_execution_model>>).
 |the execution is not `planned`.
@@ -2824,7 +2853,7 @@ nothing of its own.
 |the task is terminal; the party does not match the task's `PERFORMER_SPEC`.
 
 |`reassign`
-|As `assign` for a task that has an owner; records the previous owner.
+|As `assign` for a task that has an owner; the `ALLOCATION_EVENT` records the previous owner in `previous_owner`.
 |as `assign`.
 
 |`bulk_transition`, `bulk_assign`
@@ -2983,7 +3012,7 @@ as follows. This layout is informative.
 |`/definition/plan` |`list_definitions` (GET), `validate_definition` (POST `/$validate`)
 |`/definition/plan/{definition_id}` |`load_definition` (PUT), `get_definition` (GET), `set_lifecycle_state` (POST `/$lifecycle`)
 |`/execution` |`create_execution` (POST), `list_executions` (GET)
-|`/execution/{uid}` |`get_execution` (GET), `activate`, `suspend_execution`, `resume_execution`, `cancel_execution`, `abandon_execution`, `replace_execution`, `mark_execution_in_error` (POST `/$<operation>`)
+|`/execution/{uid}` |`get_execution` (GET), `update_execution`, `activate`, `suspend_execution`, `resume_execution`, `cancel_execution`, `abandon_execution`, `replace_execution`, `mark_execution_in_error` (POST `/$<operation>`)
 |`/execution/{uid}/history` |`read_history` (GET, `?from=&to=` or `?segment=`)
 |`/execution/{uid}/notification` |`notify` (POST)
 |`/group/{uid}` |`choose_branch`, `add_discretionary_item` (POST `/$<operation>`)
@@ -3067,6 +3096,7 @@ fixed clock.
 |E25 |Relative timing sets `earliest_start` and `due_time` by the table of <<_related_timing_class>>, `before_*` relations from a planned instant or as a check. |One case per relationship, each across a daylight saving change in the execution's zone.
 |E26 |A sequential repeat starts iteration n+1 at the later of `plus(start n, period)` and the end of n, and with a schedule at the first schedule instant after the end of n, recording each skipped slot. |An iteration that overruns two slots: the next starts at the end of the overrun and two `slot_skipped` events exist.
 |E27 |An `ITEM_EVENT` occurs when the most recent execution of its item in the same task plan execution enters one of its states while the waiting item is open, and at arming when that execution is already in one. |A task waiting for `ITEM_EVENT` on a dispatch task with `states = [failed]`: it is enabled when the dispatch fails and stays `planned` while the dispatch completes; a second case where the dispatch failed before the waiting task was reached enables it at arming.
+|E28 |An execution's parameters, `based_on`, `encounter` and `timeline_origin` change only by `update_execution` while it is `planned`, and each change is recorded: a parameter as a `CONTEXT_EVENT` of kind `set` with no value, the other fields in one `EXECUTION_UPDATED_EVENT`; a `timeline_origin` set so is kept at activation. |`update_execution` on a `planned` execution: its history has the two events and the record the new fields; on an `active` execution it is refused and nothing changes; activation keeps the origin set before it.
 |===
 
 === History rules (E, S)

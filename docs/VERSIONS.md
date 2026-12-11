@@ -30,8 +30,9 @@ and the minimum supported version one minor below it.
 
 The linters the `lint` job of `.github/workflows/ci.yml` installs or runs,
 and the cargo tools of the Rust tier and the coverage run of
-`.github/workflows/sonar.yml`. actionlint runs from its official image,
-pinned by tag and digest; the others come through `taiki-e/install-action`,
+`.github/workflows/sonar.yml`. actionlint runs from the GHCR mirror of its
+official image (the container images section below), pinned by tag and
+digest; the others come through `taiki-e/install-action`,
 which checks each download against its manifest, with no fallback to a
 build from source. The workflow actions themselves are pinned by
 commit digest in each workflow and moved by Dependabot.
@@ -39,6 +40,7 @@ commit digest in each workflow and moved by Dependabot.
 | Item | Pin | Repeated in |
 |---|---|---|
 | actionlint | `1.7.12` | `.github/workflows/ci.yml` |
+| actionlint image | `ghcr.io/ferrohealth/ferrotask-mirror/rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667` | `.github/workflows/ci.yml` |
 | shellcheck | `0.11.0` | `.github/workflows/ci.yml` |
 | zizmor | `1.33.1` | `.github/workflows/ci.yml` |
 | cargo-nextest | `0.9.152` | `.github/workflows/ci.yml`, `.github/workflows/sonar.yml` |
@@ -80,13 +82,36 @@ database's certificate. The object store is the Versity S3
 gateway, which keeps S3 object lock in compliance mode over a POSIX
 directory, for the published-head sink's suite.
 
+No image the testkit or CI pulls comes from Docker Hub, whose pulls failed
+CI twice on 2026-12-11. Each Docker Hub image is mirrored to
+`ghcr.io/ferrohealth/ferrotask-mirror` under its Docker Hub path, with its
+tag and the digest of its image index unchanged, so a row below is the
+upstream image's own pin on GHCR. The source of each mirror is the one
+`FROM image:tag@sha256:digest` line of `docker/mirror/<name>/Dockerfile`,
+and `.github/workflows/mirror-images.yml` copies every source with
+`skopeo copy --all --preserve-digests` through `scripts/mirror/images.sh`
+on each change to `docker/mirror/` on main, then reads the digest back.
+`scripts/checks/image-registry.sh` refuses a testkit or workflow image on
+Docker Hub, and a mirror reference whose tag and digest no source names.
+
+To refresh a mirror, change its source: Dependabot's docker ecosystem over
+`/docker/mirror/*` proposes each bump (PostgreSQL majors are a deliberate
+change), or edit the `FROM` line by hand. In the same pull request, move the
+testkit constant or the workflow reference and its row below to the new tag
+and digest; the guard holds the two together. The mirror holds the new digest
+once `mirror-images.yml` runs: a maintainer dispatches it on the pull
+request's branch (`gh workflow run mirror-images.yml --ref <branch>`) so the
+`e2e` job can pull it, and the merge to main runs it again. A copy keeps the
+upstream digest and every reference pins that digest, so a dispatch on a
+branch changes nothing main pulls.
+
 | Item | Pin | Repeated in |
 |---|---|---|
-| PostgreSQL test image | `postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e` | `tools/ferrotask-testkit/src/containers.rs` |
-| PostgreSQL 18 test image | `postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328` | `tools/ferrotask-testkit/src/containers.rs` |
-| Reference CDR image | `ghcr.io/ferrohealth/ferroehr:6.0.0-rc7@sha256:f4933808c82d76dd6a5d2d7a1c52059735a3ba4f24511704ba734175f892186f` | `tools/ferrotask-testkit/src/containers.rs` |
-| Reference CDR database image | `ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc7@sha256:a95646fdb4f9f39e12617918793be71fb98dfe43ae1105402a99e6700c6458cd` | `tools/ferrotask-testkit/src/containers.rs` |
-| Object store test image | `versity/versitygw:v1.11.0@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5` | `tools/ferrotask-testkit/src/containers.rs` |
+| PostgreSQL test image | `ghcr.io/ferrohealth/ferrotask-mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e` | `tools/ferrotask-testkit/src/containers.rs` |
+| PostgreSQL 18 test image | `ghcr.io/ferrohealth/ferrotask-mirror/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328` | `tools/ferrotask-testkit/src/containers.rs` |
+| Reference CDR image | `ghcr.io/ferrohealth/ferroehr:6.0.0-rc9@sha256:b532ef0de815c5a4b67ff0a9b37b75b9b9e0988437dbbde569569a6dd4e1c97d` | `tools/ferrotask-testkit/src/containers.rs` |
+| Reference CDR database image | `ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc9@sha256:a90e3160dca8427da407f45144626314d087809a2ca6663de782beda1451101b` | `tools/ferrotask-testkit/src/containers.rs` |
+| Object store test image | `ghcr.io/ferrohealth/ferrotask-mirror/versity/versitygw:v1.11.0@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5` | `tools/ferrotask-testkit/src/containers.rs` |
 
 ## Specification corpora
 
@@ -140,7 +165,7 @@ crate of this table with another version. `ferrohealth-ui` and `ferrohealth-open
 | `openehr-rm` | `0.12.1` | FerroEHR |
 | `openehr-its` | `0.12.1` | FerroEHR |
 | `openehr-query` | `0.12.1` | FerroEHR |
-| `openehr-sdt` | `0.8.1` | FerroEHR |
+| `openehr-sdt` | `0.12.1` | FerroEHR |
 | `openehr-adl` | `0.12.1` | FerroEHR |
 | `openehr-am` | `0.12.1` | FerroEHR |
 | `openehr-term` | `0.12.1` | FerroEHR |
@@ -155,7 +180,7 @@ crate of this table with another version. `ferrohealth-ui` and `ferrohealth-open
 | `ferrohealth-usage-report` | `0.9.1` | FerroSYS |
 | `ferrohealth-perf` | `0.29.0` | FerroSYS |
 | `ferrohealth-openpgp-pq` | `=0.1.0` | FerroSYS |
-| `ferrohealth-smart` | `0.41.4` | FerroSMART |
+| `ferrohealth-smart` | `0.42.0` | FerroSMART |
 | `ferrohealth-session` | `0.39.0` | FerroSMART |
 | `ferrohealth-ui` | `=0.6.11` | FerroUI |
 | `ehds-logging` | `0.45.0` | FerroAUDIT |

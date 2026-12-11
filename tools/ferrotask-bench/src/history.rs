@@ -163,7 +163,7 @@ struct Results {
     segment_delete: SegmentDelete,
 }
 
-fn options(postgres: &Postgres, url: &str) -> Result<StoreOptions, TransportError> {
+pub(crate) fn options(postgres: &Postgres, url: &str) -> Result<StoreOptions, TransportError> {
     Ok(
         StoreOptions::from_url("bench.store_url", &SecretUrl::new(url))?
             .with_root_certificate(postgres.ca().as_bytes().to_vec()),
@@ -183,6 +183,16 @@ pub(crate) async fn login(
     )))
     .execute(owner.pool())
     .await?;
+    connect(postgres, &login, connections).await
+}
+
+/// A store of its own, a pool apart from every other, through the login
+/// [`login`] made for `role` (`{role}_bench`).
+pub(crate) async fn connect(
+    postgres: &Postgres,
+    login: &str,
+    connections: u32,
+) -> Result<Store, BenchError> {
     let url = postgres.url();
     let rest = url.split_once('@').map_or(url.as_str(), |(_, rest)| rest);
     let url = format!("postgres://{login}:bench@{rest}");
@@ -191,7 +201,7 @@ pub(crate) async fn login(
 
 /// Makes `count` active plan instances of one synthetic artefact and returns
 /// their ids.
-async fn instances(owner: &Store, count: usize) -> Result<Vec<Uuid>, BenchError> {
+pub(crate) async fn instances(owner: &Store, count: usize) -> Result<Vec<Uuid>, BenchError> {
     sqlx::query(
         "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
          VALUES (decode(repeat('aa', 32), 'hex'), 'tp', 'bench-plan', '1.0.0', '\\x7b7d', ARRAY['bench'], 'bench', decode(repeat('ee', 32), 'hex')) \
@@ -201,9 +211,9 @@ async fn instances(owner: &Store, count: usize) -> Result<Vec<Uuid>, BenchError>
     .await?;
     let count = i64::try_from(count)?;
     let ids: Vec<Uuid> = sqlx::query_scalar(
-        "INSERT INTO plan_instance (instance_id, artefact_hash, key_id, ehr_id_sealed, seal_algorithm, plan_state, materialised) \
-         SELECT gen_random_uuid(), decode(repeat('aa', 32), 'hex'), gen_random_uuid(), decode(repeat('cc', 40), 'hex'), 'aes-256-gcm', 'active', '{}' \
-         FROM generate_series(1, $1) RETURNING instance_id",
+        "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record) \
+         SELECT gen_random_uuid(), decode(repeat('aa', 32), 'hex'), 'group', 'active', '{}' \
+         FROM generate_series(1, $1) RETURNING execution_id",
     )
     .bind(count)
     .fetch_all(owner.pool())

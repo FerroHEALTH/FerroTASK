@@ -16,7 +16,8 @@ GRANT SELECT, INSERT
     user_mapping, subject_key, history, worklist_priority, safe_mode, journal_outbox, setting
   TO ferrotask_application;
 GRANT SELECT, INSERT, UPDATE
-  ON plan_instance, task_state, scope, commit_point, feed_position, proposal, hold
+  ON work_plan_execution, task_plan_execution, item_execution, context_value, scope, commit_point,
+    feed_position, poll_position, proposal, hold
   TO ferrotask_application;
 -- A history segment is opened and closed beside the appends (section 8.4).
 GRANT SELECT, INSERT, UPDATE (last_seq, ends_execution) ON history_segment
@@ -62,13 +63,13 @@ GRANT SELECT ON history_anchor, head_checkpoint, restore_epoch TO ferrotask_appl
 -- The privacy role: `ferrotask erasure run`, `erasure reconcile`,
 -- `erasure confirm` and `erasure dismiss`, exactly as section 8.5 lists,
 -- and the publisher of its own journal entries.
-GRANT SELECT ON plan_instance, safe_mode, setting TO ferrotask_privacy;
+GRANT SELECT ON work_plan_execution, safe_mode, setting TO ferrotask_privacy;
 GRANT SELECT, DELETE ON subject_key TO ferrotask_privacy;
 GRANT SELECT, INSERT ON history, erasure_candidate, journal_outbox TO ferrotask_privacy;
-GRANT UPDATE (plan_state) ON plan_instance TO ferrotask_privacy;
+GRANT UPDATE (status, row_version) ON work_plan_execution TO ferrotask_privacy;
 GRANT DELETE
-  ON task_state, scope, timer, commit_point, subscription, worklist_item, worklist_priority,
-    proposal, hold
+  ON task_plan_execution, item_execution, context_value, scope, timer, commit_point, subscription,
+    worklist_item, worklist_priority, proposal, hold
   TO ferrotask_privacy;
 GRANT SELECT, INSERT, DELETE ON erasure_request TO ferrotask_privacy;
 GRANT UPDATE (decision, decided_by, decided_at, reason, confirm_reference, decision_journal_entry)

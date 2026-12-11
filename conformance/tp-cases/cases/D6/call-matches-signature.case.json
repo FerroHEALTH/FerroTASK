@@ -1,0 +1,20 @@
+{
+  "rule": "D6",
+  "title": "A decision call that matches its module's signature",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": []
+      },
+      "expect": "accepted"
+    }
+  ]
+}

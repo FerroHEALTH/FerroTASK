@@ -1,0 +1,43 @@
+{
+  "rule": "E1",
+  "title": "An execution of the worked example names its definition and module and holds no definition content",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "load",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": []
+      },
+      "expect": "accepted"
+    },
+    {
+      "action": "create",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": []
+      },
+      "modules": ["org.example::sepsis_screen.v1.2.0"],
+      "expect": {
+        "execution": {
+          "/definition/value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0",
+          "/manifest": null,
+          "/modules/0/value": "org.example::sepsis_screen.v1.2.0",
+          "/status": "planned"
+        },
+        "holds_no_definition": true
+      }
+    },
+    {
+      "action": "activate",
+      "expect": {
+        "holds_no_definition": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "suite": "invalid",
+  "rule": "L-ACTION",
+  "title": "A plan activation of a plan the manifest does not pin",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "add",
+        "path": "/actions",
+        "value": [
+          {
+            "_type": "ACTION_DEFINITION",
+            "name": "start_screening",
+            "kind": "plan_activation",
+            "action_class": "logistics",
+            "plan_id": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0",
+            "values": [
+              {
+                "_type": "DYNAMIC_VALUE",
+                "target": "urgent",
+                "expression": "cha2ds2_vasc >= 2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "op": "add",
+        "path": "/terminology/term_definitions/0/terms/-",
+        "value": {
+          "_type": "TERM",
+          "code": "start_screening",
+          "text": "start_screening"
+        }
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-ACTION",
+        "pointer": "/actions/0/plan_id"
+      }
+    ]
+  }
+}

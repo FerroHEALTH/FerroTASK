@@ -1243,7 +1243,7 @@ dependencies = [
  "pkcs8 0.10.2",
  "rand_core 0.6.4",
  "serdect 0.3.0",
- "sha3",
+ "sha3 0.10.9",
  "signature 2.2.0",
  "subtle",
  "zeroize",
@@ -1873,9 +1873,9 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-smart"
-version = "0.41.4"
+version = "0.42.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "93b3a98ed0142e26a3772e3ff3a6438ada1d5a2fce63e5b28db3ec90f1afbe48"
+checksum = "ff4d36c5b99b2c9d4e45a5a07ae46778a72945fcef7ffaf1e2be1c02f576e641"
 dependencies = [
  "argon2 0.6.0",
  "aws-lc-rs",
@@ -1966,16 +1966,22 @@ dependencies = [
  "clap",
  "ferrohealth-openpgp-pq",
  "ferrohealth-secret",
+ "ferrotask-cdr",
+ "ferrotask-engine",
  "ferrotask-server",
  "ferrotask-store",
  "ferrotask-testkit",
+ "jiff 1.1.1",
  "openehr-base",
+ "openehr-its",
  "openehr-proc",
+ "rustls",
  "serde",
  "serde_json",
  "sqlx",
  "thiserror",
  "tokio",
+ "url",
  "uuid",
 ]
 
@@ -1984,25 +1990,63 @@ name = "ferrotask-cdr"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
+ "ferrohealth-config",
  "ferrohealth-server",
  "ferrohealth-smart",
  "ferrotask-engine",
  "ferrotask-testkit",
+ "hex",
  "http",
+ "jiff 1.1.1",
  "openehr-base",
  "openehr-its",
+ "openehr-query",
  "openehr-rm",
+ "openehr-sdt",
  "openehr-term",
  "rcgen",
  "reqwest",
  "rustls",
+ "secrecy",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "thiserror",
  "tokio",
  "url",
  "uuid",
  "wiremock",
+]
+
+[[package]]
+name = "ferrotask-cds"
+version = "0.0.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "ferrohealth-openpgp-pq",
+ "ferrotask-engine",
+ "ferrotask-tp",
+ "hex",
+ "jiff 1.1.1",
+ "libm",
+ "openehr-base",
+ "openehr-cds",
+ "openehr-its",
+ "openehr-lang",
+ "openehr-proc",
+ "openehr-rm",
+ "pgp",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "serde_path_to_error",
+ "sha2 0.11.3",
+ "sha3 0.12.0",
+ "thiserror",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -2056,6 +2100,7 @@ dependencies = [
  "ferrohealth-telemetry",
  "ferrohealth-usage-report",
  "ferrotask-cdr",
+ "ferrotask-cds",
  "ferrotask-engine",
  "ferrotask-store",
  "ferrotask-testkit",
@@ -2064,9 +2109,12 @@ dependencies = [
  "http",
  "jiff 1.1.1",
  "jsonschema",
+ "openehr-base",
  "openehr-cds",
  "openehr-its",
  "openehr-proc",
+ "openehr-rm",
+ "openehr-sdt",
  "oxilangtag",
  "pgp",
  "rand 0.8.8",
@@ -2103,6 +2151,7 @@ dependencies = [
  "http",
  "jiff 1.1.1",
  "openehr-base",
+ "openehr-cds",
  "openehr-proc",
  "openehr-rm",
  "pgp",
@@ -2153,6 +2202,7 @@ version = "0.0.0"
 dependencies = [
  "ferrotask-engine",
  "hex",
+ "jiff 1.1.1",
  "openehr-adl",
  "openehr-am",
  "openehr-base",
@@ -2164,6 +2214,7 @@ dependencies = [
  "serde_path_to_error",
  "sha2 0.11.3",
  "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -3268,6 +3319,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "keccak"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d8f198d1db720e4940b5a493201d199d9f24f568f8f746bd13706243a2f71598"
+dependencies = [
+ "cfg-if",
+ "cpufeatures 0.3.1",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3819,6 +3880,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "openehr-sdt"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "afaf2ff553f3aad38e1b471e7a9a5afd48fedc7dca17b91c7965e19b8618b203"
+dependencies = [
+ "fancy-regex",
+ "indexmap 2.14.2",
+ "openehr-am",
+ "openehr-base",
+ "openehr-its",
+ "openehr-lang",
+ "openehr-rm",
+ "openehr-term",
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "openehr-term"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4140,7 +4221,7 @@ dependencies = [
  "sha1 0.10.7",
  "sha1-checked",
  "sha2 0.10.9",
- "sha3",
+ "sha3 0.10.9",
  "signature 2.2.0",
  "smallvec",
  "snafu",
@@ -5327,6 +5408,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "sha1_smol"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bbfa15b3dddfee50a0fff136974b3e1bde555604ba463834a7eb7deb6417705d"
+
+[[package]]
 name = "sha2"
 version = "0.10.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5355,7 +5442,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77fd7028345d415a4034cf8777cd4f8ab1851274233b45f84e3d955502d93874"
 dependencies = [
  "digest 0.10.7",
- "keccak",
+ "keccak 0.1.6",
+]
+
+[[package]]
+name = "sha3"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bc9bad02c26382724b2d2692c6f179285e4b54eeecd7968f52a50059c3c11759"
+dependencies = [
+ "digest 0.11.3",
+ "keccak 0.2.2",
+ "sponge-cursor",
 ]
 
 [[package]]
@@ -5498,6 +5596,12 @@ dependencies = [
  "base64ct",
  "der 0.8.3",
 ]
+
+[[package]]
+name = "sponge-cursor"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3a0219bd7d979d58245a4f41f695e1ac9f8befdffadd7f61f1bae9e39abc6620"
 
 [[package]]
 name = "sqlx"
@@ -6436,6 +6540,7 @@ dependencies = [
  "js-sys",
  "rand 0.10.5",
  "serde_core",
+ "sha1_smol",
  "wasm-bindgen",
 ]
 

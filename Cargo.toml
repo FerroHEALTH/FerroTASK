@@ -81,6 +81,13 @@ hmac = "0.13.0"
 # Verified against crates.io on 2026-12-11.
 aes-gcm = "0.11.1"
 sha2 = "0.11.3"
+# The SHA3-512 module digest of the CDS 3.0.0 draft (master12, Digests and
+# signatures). Verified against crates.io on 2026-12-10.
+sha3 = "0.12.0"
+# The ML-DSA verification of a module's JWS signature (RFC 9964), on the
+# provider the TLS stack already links. Verified against crates.io on
+# 2026-12-10.
+aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys"] }
 zeroize = "1.9.2"
 # The digests compare in constant time, and the digests and journal hashes
 # print as lower-case hexadecimal. Verified against crates.io on 2026-12-09.
@@ -128,6 +135,10 @@ openehr-am = "0.12.1"
 # The AQL tree and canonical printer a data requirement compiles to (CDS 3.0.0
 # draft, master06). Verified against crates.io on 2026-12-10.
 openehr-query = "0.12.1"
+# The Web Template and FLAT formats and the RM instance check an engine
+# commit's composition is built and checked through (docs/architecture.md
+# section 9.4). Verified against crates.io on 2026-12-11.
+openehr-sdt = { version = "0.12.1", default-features = false, features = ["flat"] }
 # The instance, task and key ids of the execution store. Verified against
 # crates.io on 2026-12-10.
 uuid = { version = "1.29.3", default-features = false, features = ["std"] }
@@ -160,7 +171,11 @@ tokio = { version = "1.54.1", default-features = false }
 # takes the status type from `http` and the request id from `uuid` above.
 # Verified against crates.io on 2026-12-10.
 async-trait = "0.1.92"
-ferrohealth-smart = { version = "0.41.4", default-features = false }
+ferrohealth-smart = { version = "0.42.0", default-features = false }
+# The caller's token handed to ferrohealth-smart's onward exchange
+# (docs/architecture.md section 9.5), the type its API takes. Verified
+# against crates.io on 2026-12-11.
+secrecy = "0.10.3"
 openehr-term = "0.12.1"
 
 # The reliability bar (no specification governs it: our own design), the
