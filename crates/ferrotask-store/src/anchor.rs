@@ -10,7 +10,7 @@
 //! hash of the range's last row and the time. A head checkpoint lists every
 //! active chain's head, sorted by instance id, and signs the RFC 6962
 //! Merkle root over them with the time, the leaf count and the previous
-//! head's root, a checkpoint's or a [`restore`](crate::restore) epoch's.
+//! head's root, a checkpoint's or a [`restore`] epoch's.
 //! Every signature is an `OpenPGP` v6 signature by the
 //! deployment's ML-DSA-65+Ed25519 anchor key (RFC 9980 algorithm ID 30). A
 //! head is committed first and then published under the sink lock, which
