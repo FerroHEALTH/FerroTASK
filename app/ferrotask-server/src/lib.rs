@@ -48,6 +48,7 @@ use ferrohealth_server::telemetry::{Installed, TelemetryBuildError};
 use ferrohealth_server::tls::{HealthcheckTls, TlsKeys};
 use ferrohealth_telemetry::section::TelemetrySection;
 use ferrohealth_telemetry::telemetry::Service;
+use ferrotask_cds::trust::{Keyring, TrustedKey};
 
 use crate::artefact::{Report, Templates};
 use crate::cli::{
@@ -202,6 +203,17 @@ async fn artefact_check(loaded: &Loaded<Config>, args: CheckArgs) -> Result<Exit
     let templates = Templates::new(files).map_err(|error| {
         Failure::from(error).with_context("the OPT files do not serve the check")
     })?;
+    let mut keyring = Keyring::new();
+    let mut trusted = Vec::with_capacity(args.trust.len());
+    for trust in &args.trust {
+        let key = TrustedKey::from_jwk(&read(&trust.file)?).map_err(|error| {
+            Failure::from(error).with_context(format!("{} is no trusted key", trust.file.display()))
+        })?;
+        if let TrustedKey::Jws { kid, .. } = &key {
+            trusted.push((kid.clone(), trust.namespace.clone()));
+        }
+        keyring = keyring.with_key(trust.namespace.clone(), key);
+    }
     let groups = match &args.settings {
         Some(path) => {
             let claim = loaded.settings().auth.administrator_claim.as_deref();
@@ -232,7 +244,10 @@ async fn artefact_check(loaded: &Loaded<Config>, args: CheckArgs) -> Result<Exit
     for template_id in templates.ids() {
         println!("ferrotask: template {template_id} reads");
     }
-    let report = artefact::check(&groups.terminology, &templates, &artefacts);
+    for (kid, namespace) in &trusted {
+        println!("ferrotask: key {kid} trusted for {namespace}");
+    }
+    let report = artefact::check(&groups.terminology, &templates, &keyring, &artefacts);
     match &report {
         Report::Mapping(error) => println!("ferrotask: refused: the terminology mapping: {error}"),
         Report::Artefacts(error) => println!("ferrotask: refused: the templates: {error}"),

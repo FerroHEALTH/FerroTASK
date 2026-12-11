@@ -8,6 +8,9 @@
 //! member `authentication` removed; its digest (Digests and signatures) is
 //! SHA-256 or SHA3-512.
 
+use openehr_rm::v1_2::common::change_control::canonical_form_impl::{
+    canonical_json, canonical_object,
+};
 use sha2::Digest as _;
 
 /// A digest algorithm master12 admits.
@@ -57,157 +60,63 @@ pub fn digest_matches(algorithm: &str, value: &str, bytes: &[u8]) -> bool {
 }
 
 /// Returns the canonical bytes of a module's JSON form: RFC 8785 over the
-/// form with the root member `authentication` removed.
+/// form with the root member `authentication` removed, written by the RFC
+/// 8785 writer of `openehr-rm`.
 ///
 /// # Errors
 ///
-/// Returns [`NotCanonicalisable`] when the form holds a number that is no
-/// integer, which master12 never admits in a module.
+/// Returns [`NotCanonicalisable`] when the form holds a number with no finite
+/// IEEE 754 double form, which RFC 8785 section 3.2.2.3 requires.
 #[expect(
     clippy::disallowed_types,
     reason = "the JSON form of a module is the wire seam its canonical form is taken over (master12)"
 )]
 pub fn module_bytes(form: &serde_json::Value) -> Result<Vec<u8>, NotCanonicalisable> {
-    let mut out = Vec::new();
-    match form {
-        serde_json::Value::Object(members) => {
-            let kept: Vec<_> = members
+    let text = match form {
+        serde_json::Value::Object(members) => canonical_object(
+            members
                 .iter()
                 .filter(|(key, _)| *key != "authentication")
-                .collect();
-            write_object(&kept, &mut out)?;
-        }
-        other => write(other, &mut out)?,
+                .map(|(key, value)| (key.as_str(), value)),
+        ),
+        other => canonical_json(other),
     }
-    Ok(out)
+    .map_err(NotCanonicalisable)?;
+    Ok(text.into_bytes())
 }
 
-/// Returns the RFC 8785 bytes of `value`.
-///
-/// # Errors
-///
-/// Returns [`NotCanonicalisable`] when `value` holds a number that is no
-/// integer.
-#[expect(
-    clippy::disallowed_types,
-    reason = "the JSON form of a module is the wire seam its canonical form is taken over (master12)"
-)]
-pub fn jcs(value: &serde_json::Value) -> Result<Vec<u8>, NotCanonicalisable> {
-    let mut out = Vec::new();
-    write(value, &mut out)?;
-    Ok(out)
-}
-
-/// A JSON number with a fraction or exponent, which a module never holds
-/// (master12, JSON form) and so has no canonical form here.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("the JSON form holds a number that is no integer")]
-pub struct NotCanonicalisable;
-
-#[expect(
-    clippy::disallowed_types,
-    reason = "the JSON form of a module is the wire seam its canonical form is taken over (master12)"
-)]
-fn write(value: &serde_json::Value, out: &mut Vec<u8>) -> Result<(), NotCanonicalisable> {
-    match value {
-        serde_json::Value::Null => out.extend_from_slice(b"null"),
-        serde_json::Value::Bool(true) => out.extend_from_slice(b"true"),
-        serde_json::Value::Bool(false) => out.extend_from_slice(b"false"),
-        serde_json::Value::Number(number) => {
-            // NOTE: RFC 8785 section 3.2.2.3 serialises integers in the safe range as their decimal digits.
-            let digits = number
-                .as_i64()
-                .map(|n| n.to_string())
-                .or_else(|| number.as_u64().map(|n| n.to_string()))
-                .ok_or(NotCanonicalisable)?;
-            out.extend_from_slice(digits.as_bytes());
-        }
-        serde_json::Value::String(text) => write_string(text, out),
-        serde_json::Value::Array(items) => {
-            out.push(b'[');
-            for (index, item) in items.iter().enumerate() {
-                if index > 0 {
-                    out.push(b',');
-                }
-                write(item, out)?;
-            }
-            out.push(b']');
-        }
-        serde_json::Value::Object(members) => {
-            let members: Vec<_> = members.iter().collect();
-            write_object(&members, out)?;
-        }
-    }
-    Ok(())
-}
-
-/// Writes members sorted by the UTF-16 code units of their names (RFC 8785
-/// section 3.2.3).
-#[expect(
-    clippy::disallowed_types,
-    reason = "the JSON form of a module is the wire seam its canonical form is taken over (master12)"
-)]
-fn write_object(
-    members: &[(&String, &serde_json::Value)],
-    out: &mut Vec<u8>,
-) -> Result<(), NotCanonicalisable> {
-    let mut sorted = members.to_vec();
-    sorted.sort_by(|(a, _), (b, _)| a.encode_utf16().cmp(b.encode_utf16()));
-    out.push(b'{');
-    for (index, (key, value)) in sorted.iter().enumerate() {
-        if index > 0 {
-            out.push(b',');
-        }
-        write_string(key, out);
-        out.push(b':');
-        write(value, out)?;
-    }
-    out.push(b'}');
-    Ok(())
-}
-
-/// Writes a string by RFC 8785 section 3.2.2.2: `"` and `\` escaped, the
-/// short escapes for the five control characters that have one, `\u00xx` in
-/// lower case for the others, and every other character as itself.
-fn write_string(text: &str, out: &mut Vec<u8>) {
-    out.push(b'"');
-    for c in text.chars() {
-        match c {
-            '"' => out.extend_from_slice(b"\\\""),
-            '\\' => out.extend_from_slice(b"\\\\"),
-            '\u{8}' => out.extend_from_slice(b"\\b"),
-            '\u{c}' => out.extend_from_slice(b"\\f"),
-            '\n' => out.extend_from_slice(b"\\n"),
-            '\r' => out.extend_from_slice(b"\\r"),
-            '\t' => out.extend_from_slice(b"\\t"),
-            c if u32::from(c) < 0x20 => {
-                out.extend_from_slice(format!("\\u{:04x}", u32::from(c)).as_bytes());
-            }
-            c => {
-                let mut buffer = [0; 4];
-                out.extend_from_slice(c.encode_utf8(&mut buffer).as_bytes());
-            }
-        }
-    }
-    out.push(b'"');
-}
+/// A JSON number with no finite IEEE 754 double form, which RFC 8785 cannot
+/// write.
+#[derive(Debug, thiserror::Error)]
+#[error("the JSON form has no RFC 8785 canonical form")]
+pub struct NotCanonicalisable(#[source] serde_json::Error);
 
 #[cfg(test)]
 mod tests {
     use serde_json::json;
 
-    use super::{DigestAlgorithm, jcs, module_bytes};
+    use super::{DigestAlgorithm, module_bytes};
 
     #[test]
     fn members_sort_by_utf16_and_strings_escape_by_rfc_8785() {
         let value =
             json!({"b": [1, true, null], "a": "x\u{1}\n\"é", "\u{20ac}": 1, "\u{1d11e}": 2});
-        let bytes = jcs(&value).expect("integers only");
+        let bytes = module_bytes(&value).expect("canonical");
         assert_eq!(
             String::from_utf8(bytes).expect("utf-8"),
             "{\"a\":\"x\\u0001\\n\\\"é\",\"b\":[1,true,null],\"\u{20ac}\":1,\"\u{1d11e}\":2}"
         );
-        assert!(jcs(&json!({"a": 1.5})).is_err());
+    }
+
+    #[test]
+    fn a_real_is_written_as_its_ecmascript_number_form() {
+        // NOTE: RFC 8785 section 3.2.2.3 writes every number as ECMAScript's Number-to-String does.
+        let value = json!({"a": 1.5, "b": 22.0, "c": 1e21, "d": -0.000_001});
+        let bytes = module_bytes(&value).expect("canonical");
+        assert_eq!(
+            String::from_utf8(bytes).expect("utf-8"),
+            "{\"a\":1.5,\"b\":22,\"c\":1e+21,\"d\":-0.000001}"
+        );
     }
 
     #[test]

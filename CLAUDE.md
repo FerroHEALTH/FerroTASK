@@ -230,7 +230,8 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   or the store's settings, then each artefact file loaded in the order
   given: a PROC 2.0.0 definition through `ferrotask-tp` and the engine's
   expression check, a CDS 3.0.0 decision module through `ferrotask-cds`'s
-  module set with the OPT files as its templates, each refusal printed
+  module set with the OPT files as its templates and the ML-DSA keys
+  `--trust NAMESPACE=FILE` names as the trusted keys, each refusal printed
   with its rule or load code and JSON pointer, exiting 1 when a file is
   refused.
   `cdr` reads the CDR's base URL from the `cdr` runtime setting, and the
