@@ -11,7 +11,11 @@
 //! `seq`, so the CDR's cursor never passes what FerroTASK processed. It
 //! journals the erasures that waited out a sink outage once the sink can be
 //! written. A `404` means no grant names the reader, a `410` that the CDR
-//! pruned events after the position; both are reported. The commits go to
+//! pruned events after the position; both are reported, and both turn to
+//! the AQL poll, which also runs when no reader is set: FerroTASK's one
+//! registered change query from its own poll position, under a token that
+//! asks to run that query and to read exactly the templates the
+//! deployments watch. The commits go to
 //! the watch index of section 9.3, and until it lands to [`Unwatched`],
 //! which records that an event arrived and re-evaluates nothing. No
 //! specification governs this: our own design.
@@ -19,16 +23,18 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use ferrohealth_smart::client::ClientCredentials;
 use ferrotask_cdr::adapter::{Config as CdrConfig, ItsRestCdr, client_tls};
 use ferrotask_cdr::credentials::ServiceToken;
 use ferrotask_cdr::error::{CdrError, Refusal};
 use ferrotask_cdr::feed::{ItsRestFeed, Reader};
-use ferrotask_engine::change::{ChangeEvent, ChangeFeed, FeedDomain, FeedRead};
+use ferrotask_engine::cdr::CdrPort;
+use ferrotask_engine::change::{ChangeEvent, ChangeFeed, FeedDomain, FeedRead, poll};
 use ferrotask_store::feed::{self, ChangeSink, Erasures, FeedError};
 use ferrotask_store::seal::LookupKeys;
 use ferrotask_store::store::Store;
 use sqlx::PgConnection;
-use tokio::sync::watch;
+use tokio::sync::{Mutex, watch};
 
 use crate::config::credentials::PrivacyCdr;
 use crate::journal::Lane;
@@ -42,7 +48,10 @@ On the reference CDR the identity's AGENT needs a read_change_feed grant naming 
 [authz.grants] allowed must admit read_change_feed, the token asks for the scope \
 __ferroehr.outbox, with [authz.rbac] on the identity needs the CDR's admin role, and \
 [record.change_feed] retention must be at least the store's backup horizon plus a week \
-(the CDR's default 42d covers a 35-day horizon).";
+(the CDR's default 42d covers a 35-day horizon). Where it polls with AQL instead, the token \
+asks for system/aql-eu.ferrotask::changes_since.s and system/composition-<template>.r for \
+each template the deployments watch, never composition-*, so the client's registered \
+ceiling must cover those templates.";
 
 /// The most events one feed read asks for.
 pub const PAGE: u32 = 500;
@@ -102,8 +111,28 @@ pub struct ChangeLane<S> {
     settings: Arc<SettingsCache>,
     lane: Arc<Lane>,
     cdr: ItsRestCdr,
+    poller: Poller,
     lookup: LookupKeys,
     sink: S,
+}
+
+/// The service identity's grant and the poller's client per scope set.
+struct Identity {
+    grant: ClientCredentials,
+    config: CdrConfig,
+    cached: Mutex<Option<(String, ItsRestCdr)>>,
+}
+
+/// Where the poller's client comes from: the service identity, asking for
+/// the scopes of the templates watched now, or a fixed client.
+enum Poller {
+    /// A client per scope set, built from the service identity's grant.
+    Identity(Box<Identity>),
+    /// One client that acts for the service identity already.
+    Fixed {
+        cdr: ItsRestCdr,
+        registered: Mutex<bool>,
+    },
 }
 
 impl<S> std::fmt::Debug for ChangeLane<S> {
@@ -126,6 +155,15 @@ pub enum LaneBuildError {
     Client(#[source] ferrotask_cdr::adapter::BuildError),
 }
 
+/// What one poll did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Polled {
+    /// The commits applied.
+    pub applied: usize,
+    /// The instant the next poll reads from.
+    pub since: Option<jiff::Timestamp>,
+}
+
 impl<S: ChangeSink> ChangeLane<S> {
     /// The lane that reads the feed of the CDR the settings name under
     /// `identity`, and applies its commits to `sink`.
@@ -143,15 +181,25 @@ impl<S: ChangeSink> ChangeLane<S> {
         sink: S,
     ) -> Result<Self, LaneBuildError> {
         let tls = client_tls(identity.roots).map_err(LaneBuildError::Tls)?;
-        let token = ServiceToken::new(identity.grant)
+        let config = CdrConfig::new(tls);
+        let token = ServiceToken::new(identity.grant.clone())
             .map_err(|error| LaneBuildError::Token(Box::new(error)))?;
-        let cdr = ItsRestCdr::new(
-            &CdrConfig::new(tls),
-            crate::cdr::location(Arc::clone(&settings)),
-            token,
-        )
-        .map_err(LaneBuildError::Client)?;
-        Ok(Self::with_cdr(store, settings, lane, cdr, lookup, sink))
+        let cdr = ItsRestCdr::new(&config, crate::cdr::location(Arc::clone(&settings)), token)
+            .map_err(LaneBuildError::Client)?;
+        let poller = Poller::Identity(Box::new(Identity {
+            grant: identity.grant,
+            config,
+            cached: Mutex::new(None),
+        }));
+        Ok(Self {
+            store,
+            settings,
+            lane,
+            cdr,
+            poller,
+            lookup,
+            sink,
+        })
     }
 
     /// The lane over `cdr`, a client that acts for the service identity.
@@ -164,14 +212,104 @@ impl<S: ChangeSink> ChangeLane<S> {
         lookup: LookupKeys,
         sink: S,
     ) -> Self {
+        let poller = Poller::Fixed {
+            cdr: cdr.clone(),
+            registered: Mutex::new(false),
+        };
         Self {
             store,
             settings,
             lane,
             cdr,
+            poller,
             lookup,
             sink,
         }
+    }
+
+    /// The poller's client for `scopes`, with the change query registered
+    /// on it: under the service identity a new token whenever the watched
+    /// templates change.
+    async fn poll_client(&self, scopes: &str) -> Result<ItsRestCdr, RoundError> {
+        match &self.poller {
+            Poller::Fixed { cdr, registered } => {
+                let mut registered = registered.lock().await;
+                if !*registered {
+                    cdr.register_query(&poll::stored()).await?;
+                    *registered = true;
+                }
+                Ok(cdr.clone())
+            }
+            Poller::Identity(identity) => {
+                let Identity {
+                    grant,
+                    config,
+                    cached,
+                } = identity.as_ref();
+                let mut cached = cached.lock().await;
+                if let Some((held, cdr)) = cached.as_ref()
+                    && held == scopes
+                {
+                    return Ok(cdr.clone());
+                }
+                let mut grant = grant.clone();
+                grant.scope = Some(scopes.to_owned());
+                let token =
+                    ServiceToken::new(grant).map_err(|error| RoundError::Token(Box::new(error)))?;
+                let cdr = ItsRestCdr::new(
+                    config,
+                    crate::cdr::location(Arc::clone(&self.settings)),
+                    token,
+                )
+                .map_err(RoundError::Client)?;
+                cdr.register_query(&poll::stored()).await?;
+                *cached = Some((scopes.to_owned(), cdr.clone()));
+                Ok(cdr)
+            }
+        }
+    }
+
+    /// Polls with the change query from the poll position, a page at a
+    /// time, until a page comes back short or [`PAGES_PER_ROUND`] pages are
+    /// read, applying each page with the position.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RoundError`] when the client does not build, the query is
+    /// not registered or does not run, a page does not read, or the store
+    /// refuses it; what was applied before it stays applied.
+    pub async fn poll(&self) -> Result<Polled, RoundError> {
+        let templates = ferrotask_store::poll::watched_templates(self.store.pool()).await?;
+        // TODO(#568): report each watched template the granted scope narrowed
+        // away, once ferrohealth-smart exposes it (FerroHEALTH/FerroSMART#1217).
+        let cdr = self.poll_client(&poll::scopes(&templates)).await?;
+        let mut polled = Polled::default();
+        let mut offset = 0;
+        for _page in 0..PAGES_PER_ROUND {
+            let since = ferrotask_store::poll::since(self.store.pool()).await?;
+            let rows = cdr.query(&poll::request(since, offset, PAGE)).await?;
+            let page = poll::page(&rows)?;
+            let moved = ferrotask_store::poll::apply(
+                self.store.pool(),
+                &page.events,
+                page.latest,
+                &self.sink,
+            )
+            .await?;
+            polled.applied += page.events.len();
+            polled.since = Some(moved);
+            if page.events.len() < usize::try_from(PAGE).unwrap_or(usize::MAX) {
+                break;
+            }
+            // NOTE: no specification governs this: our own design; a full
+            // page at one instant reads on by offset rather than again.
+            offset = if moved > since {
+                0
+            } else {
+                offset.saturating_add(PAGE)
+            };
+        }
+        Ok(polled)
     }
 
     /// The reader the current settings name, if any.
@@ -250,42 +388,72 @@ impl<S: ChangeSink> ChangeLane<S> {
         Ok(round)
     }
 
-    /// Runs one round over both domains, then journals the pending
-    /// erasures while the sink can be written; each failure is logged and
-    /// left for the next round.
+    /// Runs one round: the change feed over both domains when a reader is
+    /// set, and the AQL poll when none is, when the feed has no grant for
+    /// the reader, or when it lost events, after moving the feed position
+    /// past them and the poll position back to when the feed last moved;
+    /// then journals the pending erasures while the sink can be written.
+    /// Each failure is logged and left for the next round.
     pub async fn tick(&self) {
         if self.lane.view().writable
             && let Err(error) = feed::journal_pending(self.store.pool(), self.erasures()).await
         {
             tracing::warn!(error = %error, "the pending feed erasures were not journalled");
         }
-        let Some(reader) = self.reader() else {
-            return;
-        };
-        let source = ItsRestFeed::new(self.cdr.clone(), reader);
-        for domain in FeedDomain::ALL {
-            match self.round(&source, domain).await {
-                Ok(Round {
-                    stopped: Some(Stopped::Unavailable),
-                    ..
-                }) => tracing::warn!(
-                    domain = %domain,
-                    "the CDR has no change feed for the configured reader: grant read_change_feed to it"
-                ),
-                Ok(Round {
-                    stopped: Some(Stopped::Pruned { oldest_seq }),
-                    ..
-                }) => tracing::error!(
-                    domain = %domain,
-                    oldest_seq = ?oldest_seq,
-                    "the CDR pruned change events after FerroTASK's position"
-                ),
-                Ok(_) => {}
-                Err(error) => {
-                    tracing::warn!(domain = %domain, error = %error, "a change feed round failed");
+        let mut poll = true;
+        if let Some(reader) = self.reader() {
+            poll = false;
+            let source = ItsRestFeed::new(self.cdr.clone(), reader);
+            for domain in FeedDomain::ALL {
+                match self.round(&source, domain).await {
+                    Ok(Round {
+                        stopped: Some(Stopped::Unavailable),
+                        ..
+                    }) => {
+                        tracing::warn!(
+                            domain = %domain,
+                            "the CDR has no change feed for the configured reader: grant read_change_feed to it; polling instead"
+                        );
+                        poll = true;
+                    }
+                    Ok(Round {
+                        stopped: Some(Stopped::Pruned { oldest_seq }),
+                        ..
+                    }) => {
+                        tracing::error!(
+                            domain = %domain,
+                            oldest_seq = ?oldest_seq,
+                            "the CDR pruned change events after FerroTASK's position; reconciling by AQL"
+                        );
+                        if let Err(error) = self.reconcile(domain, oldest_seq).await {
+                            tracing::warn!(error = %error, "the feed gap was not reconciled");
+                        }
+                        poll = true;
+                    }
+                    Ok(_) => {}
+                    Err(error) => {
+                        tracing::warn!(domain = %domain, error = %error, "a change feed round failed");
+                    }
                 }
             }
         }
+        if poll && let Err(error) = self.poll().await {
+            tracing::warn!(error = %error, "an AQL poll failed");
+        }
+    }
+
+    /// Moves the feed position past the events the CDR pruned and the poll
+    /// position back to when the feed position last moved, so the next
+    /// poll reads the lost window again.
+    async fn reconcile(
+        &self,
+        domain: FeedDomain,
+        oldest_seq: Option<u64>,
+    ) -> Result<(), RoundError> {
+        if let Some(moved) = feed::skip_pruned(self.store.pool(), domain, oldest_seq).await? {
+            ferrotask_store::poll::rewind(self.store.pool(), moved).await?;
+        }
+        Ok(())
     }
 
     /// Runs a round every `poll_interval_seconds` until `stop` is set.
@@ -316,6 +484,15 @@ pub enum RoundError {
     /// The store refused the page.
     #[error(transparent)]
     Store(#[from] FeedError),
+    /// The poll's page does not read.
+    #[error(transparent)]
+    Poll(#[from] poll::PollError),
+    /// The poller's token source does not build.
+    #[error("the poller's token source does not build")]
+    Token(#[source] Box<dyn std::error::Error + Send + Sync>),
+    /// The poller's client does not build.
+    #[error("the poller's CDR client does not build")]
+    Client(#[source] ferrotask_cdr::adapter::BuildError),
 }
 
 /// Starts the change lane of `serve` under `identity`, when one is

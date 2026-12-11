@@ -205,3 +205,56 @@ async fn an_acknowledgement_below_the_cursor_leaves_the_position_moved() {
         }
     );
 }
+
+/// The change query's run path on the stub.
+const RUN: &str = "/openehr/v1/query/eu.ferrotask::changes_since/1.0.0";
+
+fn result_set(rows: &str) -> String {
+    format!(
+        r#"{{"meta":{{"_type":"RESULTSET","_schema_version":"1.0.0"}},"columns":[{{"name":"ehr_id"}},{{"name":"contribution_id"}},{{"name":"committed_at"}},{{"name":"version_uid"}},{{"name":"change_type"}},{{"name":"template_id"}}],"rows":[{rows}]}}"#
+    )
+}
+
+#[tokio::test]
+async fn a_poll_registers_its_query_runs_it_from_the_position_and_moves_it() {
+    if !admitted("a_poll_registers_its_query_runs_it_from_the_position_and_moves_it") {
+        return;
+    }
+    let stores = stores().await;
+    let server = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .and(path(
+            "/openehr/v1/definition/query/eu.ferrotask::changes_since/1.0.0",
+        ))
+        .and(query_param("query_type", "AQL"))
+        .and(wiremock::matchers::body_string(
+            ferrotask_engine::change::poll::AQL,
+        ))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(RUN))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            result_set(
+                r#"["8f6e3b4c-1a2d-4e5f-9a0b-0c1d2e3f4a5b","c1","2099-01-01T00:00:00Z","v1::sys::1","249","vital_signs.v1"]"#,
+            ),
+            "application/json",
+        ))
+        .mount(&server)
+        .await;
+    let (lane, _source) = lane(&stores, &server);
+    let polled = lane.poll().await.unwrap();
+    assert_eq!(polled.applied, 1);
+    assert_eq!(
+        polled.since,
+        Some("2099-01-01T00:00:00Z".parse().unwrap()),
+        "the position moves to the page's latest commit"
+    );
+    let again = lane.poll().await.unwrap();
+    assert_eq!(
+        again.applied, 1,
+        "the commit at the position comes again: at least once"
+    );
+}

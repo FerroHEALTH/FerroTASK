@@ -187,6 +187,14 @@ FerroTASK's backup horizon plus a week; the default `42d` covers the
 default 35 days. `ferrotask config check` repeats these requirements when
 `[credentials.service_cdr]` is set.
 
+Where the CDR has no feed, or no reader is set, FerroTASK polls with AQL
+over `commit_audit/time_committed` through one stored query it registers,
+`eu.ferrotask::changes_since`. The service identity's token then asks for
+`system/aql-eu.ferrotask::changes_since.s` and
+`system/composition-<template>.r` for each template the deployments
+watch, never `composition-*`, so register those templates on the client
+at the authorization server.
+
 ## Security and conformance
 
 Planned, as across the FerroHEALTH family:

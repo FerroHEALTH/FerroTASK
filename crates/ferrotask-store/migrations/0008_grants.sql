@@ -16,7 +16,7 @@ GRANT SELECT, INSERT
     user_mapping, subject_key, history, worklist_priority, safe_mode, journal_outbox, setting
   TO ferrotask_application;
 GRANT SELECT, INSERT, UPDATE
-  ON plan_instance, task_state, scope, commit_point, feed_position, proposal, hold
+  ON plan_instance, task_state, scope, commit_point, feed_position, poll_position, proposal, hold
   TO ferrotask_application;
 -- A history segment is opened and closed beside the appends (section 8.4).
 GRANT SELECT, INSERT, UPDATE (last_seq, ends_execution) ON history_segment

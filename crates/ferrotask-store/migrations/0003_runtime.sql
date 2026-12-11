@@ -290,6 +290,14 @@ CREATE TABLE feed_position (
   moved_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 
+-- FerroTASK's own position on the AQL poll over commit_audit/time_committed:
+-- the commit instant the next poll reads from, one row (section 9.3).
+CREATE TABLE poll_position (
+  only_row boolean PRIMARY KEY DEFAULT true CHECK (only_row),
+  since timestamptz NOT NULL,
+  moved_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+
 -- The worklist index of section 7.7, keyed by plan instance and task
 -- definition id and rebuilt from runtime state, each priority re-attached
 -- from worklist_priority.
