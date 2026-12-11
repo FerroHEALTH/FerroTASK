@@ -21,6 +21,8 @@
 //! the node, which the CDS loader names by its `L-EXPR-*` code and the PROC
 //! loader by rule D4, through [`proc::ProcExpressions`].
 
+mod context;
+mod operators;
 pub mod proc;
 mod profile;
 pub mod scope;

@@ -115,7 +115,7 @@ value of a Pin cell against each file the row's "Repeated in" cell names.
 
 | Item | Pin | Ground | Repeated in |
 |---|---|---|---|
-| EL grammar | `openEHR/openEHR-antlr4` `reader_common/src/main/antlr/{ElParser,ElLexer}.g4` at `767ce2137eef5fbf4e74251280244a831c2c874c`, the commit `openehr-lang` `0.11.0` parses | the grammar EL Appendix A includes; `openehr-lang` vendors and parses it, and FerroTASK keeps no second copy (`scripts/checks/versions.sh` refuses any tracked `*.g4`) | `docs/architecture.md` |
+| EL grammar | `openEHR/openEHR-antlr4` `reader_common/src/main/antlr/{ElParser,ElLexer}.g4` at `767ce2137eef5fbf4e74251280244a831c2c874c`, the commit `openehr-lang` `0.12.0` parses | the grammar EL Appendix A includes; `openehr-lang` vendors and parses it, and FerroTASK keeps no second copy (`scripts/checks/versions.sh` refuses any tracked `*.g4`) | `docs/architecture.md` |
 | openEHR BASE | `Release-1.2.0`, `openEHR/specifications-BASE` at `fba868df1fad9fe15ae0483f3e3ac1c3fa94d735`; STABLE | the foundation types the engine uses, read through `openehr-base` | `docs/architecture.md` |
 | openEHR RM | `1.1.0`, the `v1_1` module of `openehr-rm` | the RM the engine's values and bindings name | `docs/architecture.md` |
 | openEHR AQL | `Release-1.1.0`, `openEHR/specifications-QUERY` at `b03c48000d17eeae1e4f8868bfba3dfb59df8b3f`; STABLE | the query language of input bindings and stored queries, read through `openehr-query` | `docs/architecture.md` |
