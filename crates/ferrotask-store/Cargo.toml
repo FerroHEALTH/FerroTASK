@@ -33,6 +33,7 @@ reqwest = { workspace = true, features = ["rustls"] }
 hmac.workspace = true
 openehr-base.workspace = true
 openehr-proc.workspace = true
+openehr-rm.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 sha2.workspace = true
@@ -44,6 +45,8 @@ zeroize.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+ferrotask-engine = { path = "../ferrotask-engine" }
+openehr-rm.workspace = true
 openehr-base.workspace = true
 pgp.workspace = true
 rand.workspace = true
