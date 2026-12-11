@@ -571,9 +571,11 @@ fn engine_admits(from: &TaskState, verb: &TaskTransition, engine: &EngineMove) -
             )
             | EngineMove::StartedPlanEnded(ExecutionStatus::Completed),
         ) => true,
+        // NOTE: PROC 2.0.0 draft, EXIT_SPEC: an exit cancels the work nobody started for outcome
+        // cancelled or completed, and abandons it for outcome abandoned.
         (
             TaskTransition::Cancel,
-            EngineMove::Exit(ExitOutcome::Cancelled)
+            EngineMove::Exit(ExitOutcome::Cancelled | ExitOutcome::Completed)
             | EngineMove::JoinCompleted
             | EngineMove::ScopeEnded,
         )

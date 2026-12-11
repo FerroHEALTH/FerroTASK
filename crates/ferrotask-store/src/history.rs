@@ -44,8 +44,8 @@ pub const BODY_COLUMN: &str = "history.body";
 )]
 #[serde(rename_all = "lowercase")]
 pub enum ArtefactKind {
-    /// A GDL2 guideline.
-    Gdl2,
+    /// A CDS 3.0.0 decision module.
+    Cds,
     /// A Task Planning plan.
     Tp,
 }
@@ -55,7 +55,7 @@ impl ArtefactKind {
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
-            Self::Gdl2 => "gdl2",
+            Self::Cds => "cds",
             Self::Tp => "tp",
         }
     }

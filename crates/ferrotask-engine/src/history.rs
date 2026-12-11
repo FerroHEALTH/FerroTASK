@@ -35,7 +35,10 @@ use openehr_proc::draft::proc_2_0::history::decision_event::DecisionEvent;
 use openehr_proc::draft::proc_2_0::history::dispatch_kind::DispatchKind;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::execution_status_event::ExecutionStatusEvent;
+use openehr_proc::draft::proc_2_0::history::execution_status_event::{
+    ExecutionStatusEvent, ExecutionStatusEventData,
+};
+use openehr_proc::draft::proc_2_0::history::structure_event::StructureEvent;
 use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
 use openehr_proc::draft::proc_2_0::history::task_transition_event::{
     TaskTransitionEvent, TaskTransitionEventData,
@@ -117,6 +120,12 @@ impl Header {
             reason: None,
             comment: None,
         }
+    }
+
+    /// Returns the instant the event took effect.
+    #[must_use]
+    pub fn time(&self) -> &Iso8601DateTime {
+        &self.time
     }
 
     /// Sets the coded reason.
@@ -319,6 +328,65 @@ pub fn aggregate(
         Vec::new(),
         None,
     )))
+}
+
+/// Records a status change of the plan or work plan execution `target` as
+/// its `EXECUTION_STATUS_EVENT`.
+///
+/// # Errors
+///
+/// Returns [`EventRefusal::Status`] for a change the history model refuses
+/// and the refusal of its attribution.
+pub fn status(
+    header: Header,
+    target: HierObjectId,
+    from: ExecutionStatus,
+    to: ExecutionStatus,
+) -> Result<Pending, EventRefusal> {
+    Pending::new(ExecutionStatusEvent::ExecutionStatusEvent(
+        ExecutionStatusEventData {
+            sequence: 0,
+            time: header.time,
+            source: header.attribution.source,
+            actor: header.attribution.actor.map(Box::new),
+            reason: header.reason.map(Box::new),
+            comment: header.comment,
+            target,
+            from_status: Some(from),
+            to_status: to,
+            related_execution: None,
+        },
+    ))
+}
+
+/// Records a change of an execution's shape, or a timer, trigger, proposal
+/// or hold step, as its `STRUCTURE_EVENT` of `kind`.
+///
+/// # Errors
+///
+/// Returns the [`EventRefusal`] of the first invariant of the class that
+/// fails, among them `Inv_record_kinds`.
+pub fn shape(
+    header: Header,
+    kind: StructureEventKind,
+    item_execution: Option<HierObjectId>,
+    item_id: Option<String>,
+    record: Option<HierObjectId>,
+) -> Result<Pending, EventRefusal> {
+    Pending::new(StructureEvent {
+        sequence: 0,
+        time: header.time,
+        source: header.attribution.source,
+        actor: header.attribution.actor.map(Box::new),
+        reason: header.reason.map(Box::new),
+        comment: header.comment,
+        kind,
+        item_execution,
+        item_id,
+        record,
+        code: None,
+        instant: None,
+    })
 }
 
 /// Records an evaluation of `module` through a `DECISION_CALL` as its

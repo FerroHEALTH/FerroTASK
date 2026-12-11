@@ -24,10 +24,6 @@ use openehr_proc::v1_7::task_planning::definition::system_call::SystemCall;
 /// query on the CDR (`docs/architecture.md` section 7.6).
 pub const CDR_AQL: &str = "cdr.aql";
 
-/// The name of the built-in system that evaluates a deployed GDL2 guideline
-/// for the plan's subject (`docs/architecture.md` section 7.6).
-pub const GDL2_EVALUATE: &str = "gdl2.evaluate";
-
 /// A descendant class of LANG `EL_TYPE_DEF`, the type of a parameter.
 ///
 /// PROC TP §5.3.3.2 types `PARAMETER_DEF.type` as `EL_TYPE_DEF`, the one
@@ -142,8 +138,6 @@ pub struct Operation {
 pub enum BuiltIn {
     /// [`CDR_AQL`].
     CdrAql,
-    /// [`GDL2_EVALUATE`].
-    Gdl2Evaluate,
 }
 
 impl BuiltIn {
@@ -152,7 +146,6 @@ impl BuiltIn {
     pub fn named(system_id: &str) -> Option<Self> {
         match system_id {
             CDR_AQL => Some(Self::CdrAql),
-            GDL2_EVALUATE => Some(Self::Gdl2Evaluate),
             _ => None,
         }
     }

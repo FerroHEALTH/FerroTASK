@@ -77,7 +77,7 @@ pub struct Link<'a> {
     pub event_kind: &'a str,
     /// The recording instant, in microseconds since the Unix epoch.
     pub recorded_at_micros: i64,
-    /// The kind of the artefact whose event it records (`gdl2`, `tp`).
+    /// The kind of the artefact whose event it records (`cds`, `tp`).
     pub artefact_kind: &'a str,
     /// The data category its retention follows.
     pub data_category: &'a str,
