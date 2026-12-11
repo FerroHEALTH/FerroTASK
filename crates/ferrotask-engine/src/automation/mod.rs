@@ -16,7 +16,9 @@
 //! switch, the CDR's declaration and the presence of every bound input, and
 //! decides a cancellation; [`commit`] re-checks every entry at the commit
 //! point; [`dispatch`] checks every call against the current `systems`
-//! snapshot; and a [`proposal::Proposal`] is what a person confirms. The
+//! snapshot; [`unattended`] judges whether an output of a CDS 3.0.0
+//! module may act without a person by the draft's automation refusals;
+//! and a [`proposal::Proposal`] is what a person confirms. The
 //! policy fails closed: an unattended action is allowed only when
 //! every check passes, and everything else is a proposal or a refusal.
 
@@ -29,3 +31,4 @@ pub mod manifest;
 pub mod proposal;
 pub mod run;
 pub mod trigger;
+pub mod unattended;
