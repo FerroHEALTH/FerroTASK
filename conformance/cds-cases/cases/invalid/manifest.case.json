@@ -1,0 +1,23 @@
+{
+  "suite": "invalid",
+  "rule": "L-MANIFEST",
+  "title": "A manifest of another RM release",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/dependencies/rm_release",
+        "value": "1.1.0"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-MANIFEST",
+        "pointer": "/dependencies/rm_release"
+      }
+    ]
+  }
+}

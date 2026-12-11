@@ -1,0 +1,339 @@
+{
+  "suite": "valid",
+  "rule": "hit:priority",
+  "title": "A priority table gives the matching row of the highest priority output",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/decision_tables/0/hit_policy",
+        "value": "priority"
+      },
+      {
+        "op": "add",
+        "path": "/decision_tables/0/outputs/0/priority_values",
+        "value": [
+          "2",
+          "1"
+        ]
+      },
+      {
+        "op": "remove",
+        "path": "/decision_tables/0/aggregation"
+      },
+      {
+        "op": "replace",
+        "path": "/test_suites",
+        "value": [
+          {
+            "_type": "TEST_SUITE",
+            "name": "priority",
+            "cases": [
+              {
+                "_type": "TEST_CASE",
+                "name": "highest_priority",
+                "instant": {
+                  "_type": "Iso8601_date_time",
+                  "value": "2026-03-31T10:00:00+02:00"
+                },
+                "time_zone": "Europe/Amsterdam",
+                "tzdb_version": "2026a",
+                "clinical_use": false,
+                "inputs": [
+                  {
+                    "_type": "NAMED_VALUE",
+                    "name": "birth_date",
+                    "value": "1950-01-20"
+                  },
+                  {
+                    "_type": "NAMED_VALUE",
+                    "name": "sex",
+                    "value": "#female"
+                  }
+                ],
+                "compositions": [
+                  {
+                    "_type": "TEST_COMPOSITION",
+                    "version_uid": {
+                      "_type": "OBJECT_VERSION_ID",
+                      "value": "5a1b4c3e-9d2f-4e61-8a7b-0c1d2e3f4a5b::example.org::1"
+                    },
+                    "content": {
+                      "_type": "COMPOSITION",
+                      "name": {
+                        "_type": "DV_TEXT",
+                        "value": "Problem list"
+                      },
+                      "archetype_node_id": "openEHR-EHR-COMPOSITION.problem_list.v2",
+                      "archetype_details": {
+                        "_type": "ARCHETYPED",
+                        "archetype_id": {
+                          "_type": "ARCHETYPE_ID",
+                          "value": "openEHR-EHR-COMPOSITION.problem_list.v2"
+                        },
+                        "rm_version": "1.2.0"
+                      },
+                      "language": {
+                        "_type": "CODE_PHRASE",
+                        "terminology_id": {
+                          "_type": "TERMINOLOGY_ID",
+                          "value": "ISO_639-1"
+                        },
+                        "code_string": "en"
+                      },
+                      "territory": {
+                        "_type": "CODE_PHRASE",
+                        "terminology_id": {
+                          "_type": "TERMINOLOGY_ID",
+                          "value": "ISO_3166-1"
+                        },
+                        "code_string": "NL"
+                      },
+                      "category": {
+                        "_type": "DV_CODED_TEXT",
+                        "value": "persistent",
+                        "defining_code": {
+                          "_type": "CODE_PHRASE",
+                          "terminology_id": {
+                            "_type": "TERMINOLOGY_ID",
+                            "value": "openehr"
+                          },
+                          "code_string": "431"
+                        }
+                      },
+                      "composer": {
+                        "_type": "PARTY_SELF"
+                      },
+                      "content": [
+                        {
+                          "_type": "EVALUATION",
+                          "name": {
+                            "_type": "DV_TEXT",
+                            "value": "Problem/Diagnosis"
+                          },
+                          "archetype_node_id": "openEHR-EHR-EVALUATION.problem_diagnosis.v1",
+                          "language": {
+                            "_type": "CODE_PHRASE",
+                            "terminology_id": {
+                              "_type": "TERMINOLOGY_ID",
+                              "value": "ISO_639-1"
+                            },
+                            "code_string": "en"
+                          },
+                          "encoding": {
+                            "_type": "CODE_PHRASE",
+                            "terminology_id": {
+                              "_type": "TERMINOLOGY_ID",
+                              "value": "IANA_character-sets"
+                            },
+                            "code_string": "UTF-8"
+                          },
+                          "subject": {
+                            "_type": "PARTY_SELF"
+                          },
+                          "data": {
+                            "_type": "ITEM_TREE",
+                            "name": {
+                              "_type": "DV_TEXT",
+                              "value": "structure"
+                            },
+                            "archetype_node_id": "at0001",
+                            "items": [
+                              {
+                                "_type": "ELEMENT",
+                                "name": {
+                                  "_type": "DV_TEXT",
+                                  "value": "Problem/Diagnosis name"
+                                },
+                                "archetype_node_id": "at0002",
+                                "value": {
+                                  "_type": "DV_CODED_TEXT",
+                                  "value": "Atrial fibrillation",
+                                  "defining_code": {
+                                    "_type": "CODE_PHRASE",
+                                    "terminology_id": {
+                                      "_type": "TERMINOLOGY_ID",
+                                      "value": "SNOMED-CT"
+                                    },
+                                    "code_string": "49436004"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "_type": "EVALUATION",
+                          "name": {
+                            "_type": "DV_TEXT",
+                            "value": "Problem/Diagnosis"
+                          },
+                          "archetype_node_id": "openEHR-EHR-EVALUATION.problem_diagnosis.v1",
+                          "language": {
+                            "_type": "CODE_PHRASE",
+                            "terminology_id": {
+                              "_type": "TERMINOLOGY_ID",
+                              "value": "ISO_639-1"
+                            },
+                            "code_string": "en"
+                          },
+                          "encoding": {
+                            "_type": "CODE_PHRASE",
+                            "terminology_id": {
+                              "_type": "TERMINOLOGY_ID",
+                              "value": "IANA_character-sets"
+                            },
+                            "code_string": "UTF-8"
+                          },
+                          "subject": {
+                            "_type": "PARTY_SELF"
+                          },
+                          "data": {
+                            "_type": "ITEM_TREE",
+                            "name": {
+                              "_type": "DV_TEXT",
+                              "value": "structure"
+                            },
+                            "archetype_node_id": "at0001",
+                            "items": [
+                              {
+                                "_type": "ELEMENT",
+                                "name": {
+                                  "_type": "DV_TEXT",
+                                  "value": "Problem/Diagnosis name"
+                                },
+                                "archetype_node_id": "at0002",
+                                "value": {
+                                  "_type": "DV_CODED_TEXT",
+                                  "value": "Essential hypertension",
+                                  "defining_code": {
+                                    "_type": "CODE_PHRASE",
+                                    "terminology_id": {
+                                      "_type": "TERMINOLOGY_ID",
+                                      "value": "SNOMED-CT"
+                                    },
+                                    "code_string": "59621000"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ],
+                "terminology": [
+                  {
+                    "_type": "TERMINOLOGY_FIXTURE",
+                    "function": "in_value_set",
+                    "code_a": "http://snomed.info/sct|49436004",
+                    "value_set": "af",
+                    "answer": "true"
+                  },
+                  {
+                    "_type": "TERMINOLOGY_FIXTURE",
+                    "function": "in_value_set",
+                    "code_a": "http://snomed.info/sct|49436004",
+                    "value_set": "chf",
+                    "answer": "false"
+                  },
+                  {
+                    "_type": "TERMINOLOGY_FIXTURE",
+                    "function": "in_value_set",
+                    "code_a": "http://snomed.info/sct|49436004",
+                    "value_set": "hypertension",
+                    "answer": "false"
+                  },
+                  {
+                    "_type": "TERMINOLOGY_FIXTURE",
+                    "function": "in_value_set",
+                    "code_a": "http://snomed.info/sct|49436004",
+                    "value_set": "diabetes",
+                    "answer": "false"
+                  },
+                  {
+                    "_type": "TERMINOLOGY_FIXTURE",
+                    "function": "in_value_set",
+                    "code_a": "http://snomed.info/sct|49436004",
+                    "value_set": "stroke_tia_te",
+                    "answer": "false"
+                  },
+                  {
+                    "_type": "TERMINOLOGY_FIXTURE",
+                    "function": "in_value_set",
+                    "code_a": "http://snomed.info/sct|49436004",
+                    "value_set": "vascular",
+                    "answer": "false"
+                  },
+                  {
+                    "_type": "TERMINOLOGY_FIXTURE",
+                    "function": "in_value_set",
+                    "code_a": "http://snomed.info/sct|59621000",
+                    "value_set": "af",
+                    "answer": "false"
+                  },
+                  {
+                    "_type": "TERMINOLOGY_FIXTURE",
+                    "function": "in_value_set",
+                    "code_a": "http://snomed.info/sct|59621000",
+                    "value_set": "chf",
+                    "answer": "false"
+                  },
+                  {
+                    "_type": "TERMINOLOGY_FIXTURE",
+                    "function": "in_value_set",
+                    "code_a": "http://snomed.info/sct|59621000",
+                    "value_set": "hypertension",
+                    "answer": "true"
+                  },
+                  {
+                    "_type": "TERMINOLOGY_FIXTURE",
+                    "function": "in_value_set",
+                    "code_a": "http://snomed.info/sct|59621000",
+                    "value_set": "diabetes",
+                    "answer": "false"
+                  },
+                  {
+                    "_type": "TERMINOLOGY_FIXTURE",
+                    "function": "in_value_set",
+                    "code_a": "http://snomed.info/sct|59621000",
+                    "value_set": "stroke_tia_te",
+                    "answer": "false"
+                  },
+                  {
+                    "_type": "TERMINOLOGY_FIXTURE",
+                    "function": "in_value_set",
+                    "code_a": "http://snomed.info/sct|59621000",
+                    "value_set": "vascular",
+                    "answer": "false"
+                  }
+                ],
+                "expected_status": "completed",
+                "expected_outputs": [
+                  {
+                    "_type": "OUTPUT_VALUE",
+                    "name": "cha2ds2_vasc",
+                    "state": "present",
+                    "value": "2"
+                  }
+                ],
+                "expected_table_outcomes": [
+                  {
+                    "_type": "TABLE_OUTCOME",
+                    "table": "points",
+                    "rows": [
+                      "row_age_75"
+                    ],
+                    "state": "present"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

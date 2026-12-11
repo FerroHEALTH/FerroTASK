@@ -1,0 +1,28 @@
+{
+  "suite": "invalid",
+  "rule": "L-TERM-TEXT",
+  "title": "A term code with no text",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "add",
+        "path": "/inputs/-",
+        "value": {
+          "_type": "INPUT_DEFINITION",
+          "name": "weight",
+          "type": "DV_QUANTITY",
+          "min": 0
+        }
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-TERM-TEXT",
+        "pointer": "/inputs/2/name"
+      }
+    ]
+  }
+}

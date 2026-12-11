@@ -1,0 +1,23 @@
+{
+  "suite": "invalid",
+  "rule": "L-JSON-SHAPE",
+  "title": "A member of the wrong shape",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/rm_release",
+        "value": 5
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-JSON-SHAPE",
+        "pointer": "/rm_release"
+      }
+    ]
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "suite": "invalid",
+  "rule": "L-EXPR-TYPE",
+  "title": "A condition that is not Boolean",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/applicability/0",
+        "value": "age"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-EXPR-TYPE",
+        "pointer": "/applicability/0"
+      }
+    ]
+  }
+}
