@@ -21,7 +21,7 @@ use ferrohealth_server::stack::{self, StackPolicy};
 use ferrohealth_telemetry::request_log::RequestLog;
 use ferrohealth_telemetry::telemetry::Telemetry;
 use ferrotask_store::journal::JournalSigner;
-use ferrotask_store::seal::LookupKeys;
+use ferrotask_store::seal::{Kek, LookupKeys};
 use ferrotask_store::sink::Sink;
 use ferrotask_store::store::Store;
 use tokio::net::TcpListener;
@@ -29,7 +29,7 @@ use tokio::net::TcpListener;
 use crate::METER;
 use crate::change::LaneHealth;
 use crate::config::Settings;
-use crate::config::credentials::PrivacyCdr;
+use crate::config::credentials::{CredentialsSettings, PrivacyCdr};
 use crate::declaration::{CdrDeclaration, DeclarationIndicator};
 use crate::indicator::{
     AssuranceIndicator, CdrIndicator, FeedGapIndicator, PollScopeIndicator, SettingsIndicator,
@@ -122,6 +122,28 @@ impl Background {
     }
 }
 
+/// Starts the lanes that open subject keys under the service identity, the
+/// recovery lane first and then the commit lane, each with its name, in the
+/// order `serve` finishes them.
+fn cdr_lanes(
+    store: &Store,
+    cache: &Arc<SettingsCache>,
+    credentials: &CredentialsSettings,
+    kek: Option<Arc<Kek>>,
+    stop: &tokio::sync::watch::Sender<bool>,
+) -> Vec<(tokio::task::JoinHandle<()>, &'static str)> {
+    let recovering =
+        crate::recovery::start(store, cache, credentials, kek.clone(), stop.subscribe());
+    let commits = crate::commit::start(store, cache, credentials, kek, stop.subscribe());
+    [
+        recovering.map(|task| (task, "the recovery lane")),
+        commits.map(|task| (task, "the commit lane")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
 /// Waits for `task`, named `what`, to finish its work in hand within
 /// `bound`, and aborts it with a warning past the bound.
 async fn finish(task: tokio::task::JoinHandle<()>, bound: std::time::Duration, what: &str) {
@@ -181,8 +203,7 @@ pub async fn serve(
     let scheduler = tokio::spawn(
         Scheduler::recording(store.clone(), Arc::clone(&cache), Arc::clone(&lane)).run(stopping),
     );
-    let commits = crate::commit::start(&store, &cache, &credentials, keys.kek, stop.subscribe());
-    let recovering = crate::recovery::start(&store, &cache, &credentials, stop.subscribe());
+    let cdr_lanes = cdr_lanes(&store, &cache, &credentials, keys.kek, &stop);
     let background = Background::start(
         &store,
         &cache,
@@ -245,11 +266,8 @@ pub async fn serve(
         .map_err(ServeError::Serve);
     finish(scheduler, shutdown_timeout, "the scheduler").await;
     // NOTE: docs/architecture.md section 9.4: an attempt cut off rolls its claim back, and the next claim asks the CDR for the key first.
-    if let Some(recovering) = recovering {
-        finish(recovering, shutdown_timeout, "the recovery lane").await;
-    }
-    if let Some(commits) = commits {
-        finish(commits, shutdown_timeout, "the commit lane").await;
+    for (task, what) in cdr_lanes {
+        finish(task, shutdown_timeout, what).await;
     }
     follower.abort();
     publisher.abort();
