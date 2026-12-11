@@ -534,7 +534,7 @@ h|Attribute h|Type h|Card. h|Meaning
 h|Attribute h|Type h|Card. h|Meaning
 |`definition_id` |`DEFINITION_ID` |1..1 |Identifier of this definition version.
 |`name` |`DV_TEXT` |1..1 |Name of the definition, for people.
-|`archetype_node_id` |`String` |1..1 |The root node id of the archetype the definition conforms to (`id1` under ADL2), as RM `LOCATABLE._archetype_node_id_` gives it for EHR content.
+|`archetype_node_id` |`String` |1..1 |The root node id of the archetype or template the definition conforms to, as RM `LOCATABLE._archetype_node_id_` gives it for EHR content: under ADL2, `id1` in an archetype and its specialised form, such as `id1.1`, in a template or specialised archetype, whose root node is always redefined (ADL2 "Specialisation", "Object Redefinition", "Node Identifiers").
 |`archetype_details` |`ARCHETYPED` |0..1 |The archetype and template the definition conforms to.
 |`context` |`List<CONTEXT_VARIABLE>` |0..1 |The variables expressions of this definition read and write (<<_plan_data_context>>).
 4+h|Functions
@@ -2035,6 +2035,10 @@ h|Attribute h|Type h|Card. h|Meaning
 |`target` |`HIER_OBJECT_ID` |1..1 |The execution record.
 |`kind` |`ALLOCATION_KIND` |1..1 |What happened.
 |`owner` |`PARTY_PROXY` |0..1 |The new owner; absent when released.
+|`previous_owner` |`PARTY_PROXY` |0..1 |The owner before the change; present when `kind` is `reassigned`, and when `kind` is `released` and the task had an owner.
+4+h|Invariants
+4+|`Inv_owner_by_kind`: `kind = released` if and only if `owner = Void`.
+4+|`Inv_previous_owner_by_kind`: `kind = reassigned` implies `previous_owner /= Void`, and `kind` in {`claimed`, `assigned`} implies `previous_owner = Void`.
 |===
 
 [#_dispatch_event_class]
@@ -2824,7 +2828,7 @@ nothing of its own.
 |the task is terminal; the party does not match the task's `PERFORMER_SPEC`.
 
 |`reassign`
-|As `assign` for a task that has an owner; records the previous owner.
+|As `assign` for a task that has an owner; the `ALLOCATION_EVENT` records the previous owner in `previous_owner`.
 |as `assign`.
 
 |`bulk_transition`, `bulk_assign`

@@ -235,7 +235,7 @@
         "archetype_node_id": {
           "_type": "P_BMM_SINGLE_PROPERTY",
           "name": "archetype_node_id",
-          "documentation": "The root node id of the archetype the definition conforms to (`id1` under ADL2), as RM `LOCATABLE._archetype_node_id_` gives it for EHR content.",
+          "documentation": "The root node id of the archetype or template the definition conforms to, as RM `LOCATABLE._archetype_node_id_` gives it for EHR content: under ADL2, `id1` in an archetype and its specialised form, such as `id1.1`, in a template or specialised archetype, whose root node is always redefined (ADL2 \"Specialisation\", \"Object Redefinition\", \"Node Identifiers\").",
           "type": "String",
           "is_mandatory": true
         },
@@ -2468,7 +2468,17 @@
           "name": "owner",
           "documentation": "The new owner; absent when released.",
           "type": "PARTY_PROXY"
+        },
+        "previous_owner": {
+          "_type": "P_BMM_SINGLE_PROPERTY",
+          "name": "previous_owner",
+          "documentation": "The owner before the change; present when `kind` is `reassigned`, and when `kind` is `released` and the task had an owner.",
+          "type": "PARTY_PROXY"
         }
+      },
+      "invariants": {
+        "Inv_owner_by_kind": "kind = released if and only if owner = Void.",
+        "Inv_previous_owner_by_kind": "kind = reassigned implies previous_owner /= Void, and kind in {claimed, assigned} implies previous_owner = Void."
       }
     },
     "DISPATCH_EVENT": {
