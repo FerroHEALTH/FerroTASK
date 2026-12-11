@@ -377,7 +377,22 @@ mod tests {
     }
 
     #[test]
+    fn the_reference_cdrs_ehr_tombstone_reads() {
+        // NOTE: captured from FerroEHR 6.0.0-rc9 after `DELETE /admin/ehr/{ehr_id}`, verbatim.
+        let body = br#"{"reader":"ferrotask","events":[{"seq":2,"event":"erase","ehr_id":"01a2651b-e7d2-7371-940f-154caed94a57","versions":[{"kind":"EHR","change_type":"erase"}]}]}"#;
+        let events = page(body, FeedDomain::Clinical, &reader()).expect("reads");
+        assert_eq!(events[0].kind, EventKind::Erase);
+        assert_eq!(
+            events[0].ehr_id.as_ref().map(EhrId::as_str),
+            Some("01a2651b-e7d2-7371-940f-154caed94a57")
+        );
+        assert_eq!(events[0].versions[0].kind, "EHR");
+        assert_eq!(events[0].versions[0].vo_id, None);
+    }
+
+    #[test]
     fn a_party_tombstone_reads_and_an_ehr_tombstone_naming_a_party_does_not() {
+        // NOTE: FerroEHR book, beyond-core/outbox-feed.md "The event envelope": a party's tombstone has a null ehr_id and the party's vo_id.
         let party = br#"{"reader":"ferrotask","events":[
           {"seq":7,"event":"erase","ehr_id":null,"vo_id":"p1","versions":[
             {"vo_id":"p1","kind":"PERSON","change_type":"erase"},

@@ -72,9 +72,10 @@ fn erase(seq: u64) -> ChangeEvent {
         ehr_id: Some(EhrId::new(EHR)),
         contribution: None,
         committed_at: None,
+        // NOTE: the shape the reference CDR writes for an EHR's tombstone (FerroEHR `service/admin/delete.rs`).
         versions: vec![ChangedVersion {
-            vo_id: Some("0196f1f4-8c3b-7a10-8f2e-4d6c8b0a2e4f".to_owned()),
-            kind: String::new(),
+            vo_id: None,
+            kind: "EHR".to_owned(),
             template_id: None,
             change_type: "erase".to_owned(),
         }],
