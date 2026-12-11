@@ -181,6 +181,10 @@ pub struct Cdr {
     pub poll_interval_seconds: u32,
     /// The most AQL polls in flight.
     pub poll_in_flight: u32,
+    /// The reader FerroTASK reads the reference CDR's change feed as, the
+    /// `reader` of the service identity's `read_change_feed` grant; none by
+    /// default, so FerroTASK polls with AQL.
+    pub change_feed_reader: Option<String>,
 }
 
 impl Default for Cdr {
@@ -192,6 +196,7 @@ impl Default for Cdr {
             capability_interval_seconds: 3600,
             poll_interval_seconds: 60,
             poll_in_flight: 4,
+            change_feed_reader: None,
         }
     }
 }

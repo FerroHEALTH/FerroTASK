@@ -14,6 +14,8 @@ mod errors;
 #[cfg(test)]
 mod existence;
 #[cfg(test)]
+mod feed;
+#[cfg(test)]
 mod location;
 #[cfg(test)]
 mod post_quantum;

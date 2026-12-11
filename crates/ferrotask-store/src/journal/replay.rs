@@ -231,6 +231,15 @@ pub enum ReplayError {
         #[source]
         source: halt::HaltError,
     },
+    /// The entry's erasure request from a feed event does not apply.
+    #[error("entry {seq} does not apply as its erasure request")]
+    Feed {
+        /// The sequence.
+        seq: i64,
+        /// The failure.
+        #[source]
+        source: crate::feed::FeedError,
+    },
     /// The entry's change does not read.
     #[error("entry {seq} does not read as its change")]
     Change {
@@ -378,6 +387,16 @@ async fn apply(
             halt::replay(tx, verified.kind, &verified.entry, &appended)
                 .await
                 .map_err(|source| ReplayError::Halt { seq, source })?;
+            Ok(Replayed::Applied)
+        }
+        EntryType::ErasureRequestFromEvent => {
+            let appended = Appended {
+                seq,
+                entry_hash: record.entry_hash,
+            };
+            crate::feed::replay(tx, &verified.entry, &appended)
+                .await
+                .map_err(|source| ReplayError::Feed { seq, source })?;
             Ok(Replayed::Applied)
         }
         kind => Err(ReplayError::Unapplied { seq, kind }),
