@@ -27,6 +27,8 @@ mod condition;
 #[cfg(test)]
 mod decision;
 #[cfg(test)]
+mod dispatch;
+#[cfg(test)]
 mod expression;
 #[cfg(test)]
 mod lifecycle;

@@ -31,6 +31,7 @@ pub mod cdr;
 pub mod clock;
 pub mod condition;
 pub mod decision;
+pub mod dispatch;
 pub mod expression;
 pub mod halt;
 pub mod lifecycle;
