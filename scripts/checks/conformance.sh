@@ -74,8 +74,10 @@ readonly STANDARDS=(
 
 # One measured corpus per line: directory under conformance/, label, logo.
 # The TP cases are #66; their runner is ferrotask-tp's `conformance` test.
+# The CDS cases are #584; their runner is ferrotask-cds's `conformance` test.
 readonly CORPORA=(
   "tp-cases|TP cases|award"
+  "cds-cases|CDS cases|shield-check"
 )
 
 # One benchmark measure per line: results name under conformance/bench/,

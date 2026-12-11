@@ -1,0 +1,23 @@
+{
+  "suite": "invalid",
+  "rule": "L-TABLE-SHAPE",
+  "title": "An output entry of the wrong type",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/decision_tables/0/rows/0/output_entries/0",
+        "value": "True"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-TABLE-SHAPE",
+        "pointer": "/decision_tables/0/rows/0/output_entries/0"
+      }
+    ]
+  }
+}

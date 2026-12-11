@@ -1,0 +1,58 @@
+{
+  "suite": "invalid",
+  "rule": "L-EXPR-CYCLE",
+  "title": "Definitions that read each other",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "add",
+        "path": "/definitions/-",
+        "value": {
+          "_type": "DEFINITION",
+          "name": "loop_a",
+          "type": "Boolean",
+          "expression": "loop_b",
+          "visibility": "private"
+        }
+      },
+      {
+        "op": "add",
+        "path": "/terminology/term_definitions/0/terms/-",
+        "value": {
+          "_type": "TERM",
+          "code": "loop_a",
+          "text": "loop_a"
+        }
+      },
+      {
+        "op": "add",
+        "path": "/definitions/-",
+        "value": {
+          "_type": "DEFINITION",
+          "name": "loop_b",
+          "type": "Boolean",
+          "expression": "loop_a",
+          "visibility": "private"
+        }
+      },
+      {
+        "op": "add",
+        "path": "/terminology/term_definitions/0/terms/-",
+        "value": {
+          "_type": "TERM",
+          "code": "loop_b",
+          "text": "loop_b"
+        }
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-EXPR-CYCLE",
+        "pointer": "/definitions/8/expression"
+      }
+    ]
+  }
+}
