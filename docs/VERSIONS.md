@@ -140,8 +140,8 @@ crate of this table with another version. `ferrohealth-ui` and `ferrohealth-open
 | `openehr-its` | `0.12.0` | FerroEHR |
 | `openehr-query` | `0.12.0` | FerroEHR |
 | `openehr-sdt` | `0.8.1` | FerroEHR |
-| `openehr-adl` | `0.8.1` | FerroEHR |
-| `openehr-am` | `0.8.1` | FerroEHR |
+| `openehr-adl` | `0.12.0` | FerroEHR |
+| `openehr-am` | `0.12.0` | FerroEHR |
 | `openehr-term` | `0.12.0` | FerroEHR |
 | `openehr-lang` | `0.12.0` | FerroEHR |
 | `openehr-proc` | `0.12.0` | FerroEHR |

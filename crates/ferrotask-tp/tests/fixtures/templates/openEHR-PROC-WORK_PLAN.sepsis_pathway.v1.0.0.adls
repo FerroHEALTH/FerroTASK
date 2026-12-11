@@ -1,0 +1,67 @@
+archetype (adl_version=2.0.6; rm_release=1.2.0)
+	openEHR-PROC-WORK_PLAN.sepsis_pathway.v1.0.0
+
+language
+	original_language = <[ISO_639-1::en]>
+
+description
+	original_author = <
+		["name"] = <"FerroTASK">
+		["organisation"] = <"Cadasto B.V.">
+	>
+	copyright = <"Copyright (c) 2026 Cadasto B.V.">
+	licence = <"Business Source License 1.1">
+	details = <
+		["en"] = <
+			language = <[ISO_639-1::en]>
+			purpose = <"A sepsis pathway work plan whose ward plan hands off to a sepsis work plan of the hospital.">
+		>
+	>
+	lifecycle_state = <"unmanaged">
+
+definition
+	WORK_PLAN[id1] matches {	-- Sepsis pathway
+		plans matches {
+			TASK_PLAN[id2] occurrences matches {1} matches {	-- Ward plan
+				body matches {
+					TASK_GROUP[id3] matches {	-- Ward tasks
+						members matches {
+							HAND_OFF_TASK[id4] matches {	-- Hand-off to the sepsis team
+								target_definition matches {
+									DEFINITION_ID[id5] matches {
+										value matches {/org\.example\.hospital::openEHR-PROC-WORK_PLAN\.sepsis_[a-z_]+\.v1\.[0-9]+\.[0-9]+/}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+terminology
+	term_definitions = <
+		["en"] = <
+			["id1"] = <
+				text = <"Sepsis pathway">
+				description = <"A sepsis pathway work plan.">
+			>
+			["id2"] = <
+				text = <"Ward plan">
+				description = <"The ward's task plan.">
+			>
+			["id3"] = <
+				text = <"Ward tasks">
+				description = <"The tasks of the ward plan.">
+			>
+			["id4"] = <
+				text = <"Hand-off to the sepsis team">
+				description = <"Hands the patient off to a sepsis work plan of the hospital.">
+			>
+			["id5"] = <
+				text = <"Sepsis work plan">
+				description = <"The identifier of a sepsis work plan of the hospital.">
+			>
+		>
+	>

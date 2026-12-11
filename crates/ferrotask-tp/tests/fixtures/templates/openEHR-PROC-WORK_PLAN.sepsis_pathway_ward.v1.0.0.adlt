@@ -1,0 +1,36 @@
+template (adl_version=2.0.6; rm_release=1.2.0)
+	openEHR-PROC-WORK_PLAN.sepsis_pathway_ward.v1.0.0
+
+specialize
+	openEHR-PROC-WORK_PLAN.sepsis_pathway.v1
+
+language
+	original_language = <[ISO_639-1::en]>
+
+description
+	original_author = <
+		["name"] = <"FerroTASK">
+		["organisation"] = <"Cadasto B.V.">
+	>
+	copyright = <"Copyright (c) 2026 Cadasto B.V.">
+	licence = <"Business Source License 1.1">
+	details = <
+		["en"] = <
+			language = <[ISO_639-1::en]>
+			purpose = <"The sepsis pathway as one ward runs it.">
+		>
+	>
+	lifecycle_state = <"unmanaged">
+
+definition
+	WORK_PLAN[id1.1]	-- Sepsis pathway, ward
+
+terminology
+	term_definitions = <
+		["en"] = <
+			["id1.1"] = <
+				text = <"Sepsis pathway, ward">
+				description = <"The sepsis pathway as one ward runs it.">
+			>
+		>
+	>

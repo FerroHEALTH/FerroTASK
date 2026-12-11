@@ -885,3 +885,162 @@ async fn no_arm_outlives_its_scope() {
         assert_eq!(0, violations(&pool, id).await, "seed {seed} after firing");
     }
 }
+
+/// A choice group with two branch scopes, each with an armed event timer,
+/// committed.
+async fn choice_scopes(pool: &PgPool, instance_id: Uuid) -> (ScopeId, ScopeId, ScopeId) {
+    let (_, task_plan) = plan_scopes(pool, instance_id).await;
+    let mut tx = pool.begin().await.unwrap();
+    let group = open(
+        &mut tx,
+        instance_id,
+        ScopeKind::Group,
+        "/plan/c",
+        Some(task_plan),
+    )
+    .await
+    .unwrap();
+    let left = open(
+        &mut tx,
+        instance_id,
+        ScopeKind::Branch,
+        "/plan/c/a",
+        Some(group),
+    )
+    .await
+    .unwrap();
+    let right = open(
+        &mut tx,
+        instance_id,
+        ScopeKind::Branch,
+        "/plan/c/b",
+        Some(group),
+    )
+    .await
+    .unwrap();
+    arm(&mut tx, instance_id, left, noon(), "event-a")
+        .await
+        .unwrap();
+    arm(&mut tx, instance_id, right, noon(), "event-b")
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    (group, left, right)
+}
+
+fn read(scope: ScopeId, expected: i64) -> scope::Read {
+    scope::Read { scope, expected }
+}
+
+#[tokio::test]
+async fn a_choice_records_its_branch_and_disarms_the_unchosen_branches() {
+    if !admitted("a_choice_records_its_branch_and_disarms_the_unchosen_branches") {
+        return;
+    }
+    let (_postgres, owner) = migrated().await;
+    let pool = owner.pool().clone();
+    let id = instance(&owner).await;
+    let (group, chosen, unchosen) = choice_scopes(&pool, id).await;
+    let mut tx = pool.begin().await.unwrap();
+    let done = scope::choose(
+        &mut tx,
+        read(group, row_version(&pool, group).await),
+        "a",
+        &[read(unchosen, row_version(&pool, unchosen).await)],
+        11,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(1, done.left.len());
+    assert_eq!(
+        1,
+        done.left[0].disarmed_timers.len(),
+        "the unchosen event is disarmed"
+    );
+    let rows = scope::scopes(&mut pool.acquire().await.unwrap(), id)
+        .await
+        .unwrap();
+    let row = |scope: ScopeId| rows.iter().find(|row| row.id == scope).unwrap().clone();
+    assert_eq!(Some("a".to_owned()), row(group).decided_branch);
+    assert_eq!(done.row_version, row(group).row_version);
+    assert_eq!(
+        None,
+        row(chosen).left_at_seq,
+        "the chosen branch stays live"
+    );
+    assert_eq!(Some(11), row(unchosen).left_at_seq);
+}
+
+#[tokio::test]
+async fn a_choice_decides_once() {
+    if !admitted("a_choice_decides_once") {
+        return;
+    }
+    let (_postgres, owner) = migrated().await;
+    let pool = owner.pool().clone();
+    let id = instance(&owner).await;
+    let (group, left, right) = choice_scopes(&pool, id).await;
+    let version = row_version(&pool, group).await;
+    let (left_version, right_version) = (
+        row_version(&pool, left).await,
+        row_version(&pool, right).await,
+    );
+
+    let mut first = pool.begin().await.unwrap();
+    scope::choose(
+        &mut first,
+        read(group, version),
+        "a",
+        &[read(right, right_version)],
+        3,
+    )
+    .await
+    .unwrap();
+    let second_pool = pool.clone();
+    let second = tokio::spawn(async move {
+        let mut tx = second_pool.begin().await.unwrap();
+        scope::choose(
+            &mut tx,
+            read(group, version),
+            "b",
+            &[read(left, left_version)],
+            4,
+        )
+        .await
+    });
+    first.commit().await.unwrap();
+    assert!(
+        matches!(second.await.unwrap(), Err(ScopeError::Decided)),
+        "the concurrent choice waits on the group's row and is refused"
+    );
+
+    let mut tx = pool.begin().await.unwrap();
+    let stale = scope::choose(&mut tx, read(group, version), "b", &[], 5).await;
+    assert!(matches!(stale, Err(ScopeError::Decided)), "{stale:?}");
+}
+
+#[tokio::test]
+async fn a_choice_read_at_a_stale_row_version_is_refused() {
+    if !admitted("a_choice_read_at_a_stale_row_version_is_refused") {
+        return;
+    }
+    let (_postgres, owner) = migrated().await;
+    let pool = owner.pool().clone();
+    let id = instance(&owner).await;
+    let (group, _, right) = choice_scopes(&pool, id).await;
+    let version = row_version(&pool, group).await;
+    let mut tx = pool.begin().await.unwrap();
+    let stale = scope::choose(
+        &mut tx,
+        read(group, version + 1),
+        "a",
+        &[read(right, row_version(&pool, right).await)],
+        3,
+    )
+    .await;
+    assert!(
+        matches!(stale, Err(ScopeError::Conflict { expected }) if expected == version + 1),
+        "{stale:?}"
+    );
+}
