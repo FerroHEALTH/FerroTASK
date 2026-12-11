@@ -6,14 +6,14 @@
   "burst": {
     "timers": 5000,
     "fired": 5000,
-    "claims_per_second": 501,
-    "lag_p50_millis": 3901,
-    "lag_p99_millis": 9801,
-    "lag_max_millis": 9981
+    "claims_per_second": 4739,
+    "lag_p50_millis": 495,
+    "lag_p99_millis": 987,
+    "lag_max_millis": 1055
   },
   "kill": {
     "timers": 5000,
-    "killed_after": 2505,
+    "killed_after": 2560,
     "fired_once": 5000,
     "fired_twice": 0,
     "never": 0
@@ -22,20 +22,20 @@
     {
       "arms": 1,
       "samples": 5,
-      "p50_millis": 3,
-      "max_millis": 9
+      "p50_millis": 2,
+      "max_millis": 5
     },
     {
       "arms": 100,
       "samples": 5,
-      "p50_millis": 6,
-      "max_millis": 7
+      "p50_millis": 3,
+      "max_millis": 5
     },
     {
       "arms": 1000,
       "samples": 5,
-      "p50_millis": 14,
-      "max_millis": 17
+      "p50_millis": 11,
+      "max_millis": 12
     }
   ],
   "pending": [

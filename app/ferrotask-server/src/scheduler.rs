@@ -6,9 +6,9 @@
 //!
 //! Each replica runs one loop. Every [`TICK`] it rereads the runtime
 //! settings, runs the journal check of section 8.5, and fires the timers
-//! due by the database clock, one claim per transaction under
-//! `FOR UPDATE SKIP LOCKED`, so replicas sharing the store fire each timer
-//! once. The claim holds every timer while the store is in safe mode and
+//! due by the database clock in batches of up to [`BATCH`] claims per
+//! transaction under `FOR UPDATE SKIP LOCKED`, so replicas sharing the store
+//! fire each timer once. The claim holds every timer while the store is in safe mode and
 //! the timers of a halted artefact. A timer's effect is a [`TimerEffect`],
 //! written in the claim's transaction. On shutdown the loop finishes the
 //! firing in hand and claims nothing more. No specification governs this:

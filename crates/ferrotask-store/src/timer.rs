@@ -10,7 +10,9 @@
 //! `SELECT ... FOR UPDATE SKIP LOCKED` ([`claim_due`]), so replicas sharing
 //! the store never claim one timer twice; the caller writes the timer's
 //! effect, and [`mark_fired`] its firing record, in the claim's transaction,
-//! which the schema checks at commit. A replica that dies mid-transaction
+//! which the schema checks at commit. [`fire_batch`] claims a batch in one
+//! statement and fires it in one transaction, so a burst of due timers
+//! fires at the rate of its effects rather than of its commits. A replica that dies mid-transaction
 //! leaves the timer unclaimed for the next loop, and overdue timers come in
 //! due order. In production a timer is due by PostgreSQL's
 //! `clock_timestamp()` in the claiming statement ([`ClaimInstant::Database`]),

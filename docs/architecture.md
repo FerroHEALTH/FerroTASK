@@ -1293,10 +1293,13 @@ stored. A timer is armed at activation (the global timeout of section
 7.5), at window advance, or at the event a relative timer counts from (a
 dispatch for a callback timeout, the moment a task is reached for its
 `TASK_WAIT` timeout). Several server replicas share the store, and each scheduler loop
-claims due timers with `SELECT ... FOR UPDATE SKIP LOCKED`. The timer's
+claims due timers with `SELECT ... FOR UPDATE SKIP LOCKED`, in batches of up
+to 64 per transaction. The timer's
 effect (the transition, the evaluation, the history record, any commit-point
 intent) and its `fired_at` mark are written in the same transaction as the
-claim. A timer therefore takes effect exactly once, whichever replica claims
+claim; when one effect of a batch fails, the batch is fired again with each
+timer under a savepoint of its own, so the failing timer stays unclaimed and
+the others fire. A timer therefore takes effect exactly once, whichever replica claims
 it, and a replica that dies mid-transaction leaves the timer unclaimed for the
 next loop. After a restart, overdue timers fire in due order with their
 original due instant in the history. The clock is a port (`jiff`), so tests
