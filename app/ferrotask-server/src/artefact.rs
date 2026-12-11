@@ -6,28 +6,41 @@
 //!
 //! The check reads the OPT files it names, keyed by the `template_id` each
 //! states, and the terminology mapping of the runtime settings it is given.
-//! It then loads each artefact file in the order given into one set, so a
-//! file may depend on one before it: a PROC 2.0.0 `WORK_PLAN` or
-//! `TASK_DEFINITION` through `ferrotask-tp`, checked against the draft's
-//! definition rules with the engine's expression check. Each file's
-//! [`Finding`] is the artefact it loaded or every reason it is refused. No
-//! specification governs the subcommand: our own design.
+//! It then loads each artefact file in the order given, so a file may
+//! depend on one before it: a PROC 2.0.0 `WORK_PLAN` or `TASK_DEFINITION`
+//! through `ferrotask-tp`, checked against the draft's definition rules with
+//! the engine's expression check, and a CDS 3.0.0 `DECISION_MODULE` through
+//! `ferrotask-cds`'s module set, checked against the CDS draft's load checks
+//! with the OPT files as the served templates and no trusted signing key. A
+//! definition that names an ADL2 template is refused, since the check
+//! loads none. A
+//! definition's decision calls resolve against the modules loaded before
+//! it, and a module's plan activations against the definitions loaded
+//! before it. Each file's [`Finding`] is the artefact it loaded or every
+//! reason it is refused. No specification governs the subcommand: our own
+//! design.
 
 use std::collections::BTreeSet;
 use std::fmt;
 
+use ferrotask_cds::artefact::{ArtefactError, Artefacts};
+use ferrotask_cds::load::LoadContext;
+use ferrotask_cds::set::{LoadFailure, ModuleSet};
+use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::expression::proc::ProcExpressions;
 use ferrotask_tp::library::{Library, LoadError, Loaded};
-use ferrotask_tp::source::ModuleSource;
-use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 
 use crate::settings::schema::Terminology;
 use crate::settings::validate::mapping;
 
-/// The OPTs a check reads, by the `template_id` each states.
+/// The OPTs a check reads, by the `template_id` each states, with the text
+/// of each file.
 #[derive(Debug, Default)]
-pub struct Templates(BTreeSet<String>);
+pub struct Templates {
+    ids: BTreeSet<String>,
+    served: Vec<Vec<u8>>,
+}
 
 /// Why the OPT files of a check do not serve it.
 #[derive(Debug, thiserror::Error)]
@@ -55,7 +68,7 @@ pub enum TemplatesError {
 impl Templates {
     /// The template ids the files state, in order.
     pub fn ids(&self) -> impl Iterator<Item = &str> {
-        self.0.iter().map(String::as_str)
+        self.ids.iter().map(String::as_str)
     }
 
     /// Keys each `(file, xml)` OPT by the `template_id` it states.
@@ -65,7 +78,8 @@ impl Templates {
     /// Returns [`TemplatesError`] for a document that is not an OPT 1.4 and
     /// for a template id two files state.
     pub fn new(files: Vec<(String, String)>) -> Result<Self, TemplatesError> {
-        let mut by_id = BTreeSet::new();
+        let mut ids = BTreeSet::new();
+        let mut served = Vec::with_capacity(files.len());
         for (file, xml) in files {
             let template = openehr_its::opt14::from_xml(&xml).map_err(|source| {
                 TemplatesError::Unreadable {
@@ -74,12 +88,13 @@ impl Templates {
                 }
             })?;
             let template_id = template.template_id.value;
-            if by_id.contains(&template_id) {
+            if ids.contains(&template_id) {
                 return Err(TemplatesError::Twice { file, template_id });
             }
-            by_id.insert(template_id);
+            ids.insert(template_id);
+            served.push(xml.into_bytes());
         }
-        Ok(Self(by_id))
+        Ok(Self { ids, served })
     }
 }
 
@@ -101,22 +116,26 @@ pub enum Finding {
         /// The SHA-256 of its canonical JSON, in lower-case hex.
         sha256: String,
     },
+    /// The file loaded as the CDS 3.0.0 decision module `id`.
+    Module {
+        /// The complete `MODULE_ID`.
+        id: String,
+    },
     /// The file is no JSON object with a `_type`.
     NoClass(Option<serde_json::Error>),
     /// The file's `_type` names no artefact class the check reads.
     UnknownClass(String),
-    /// The file is a CDS 3.0.0 `DECISION_MODULE`, which this build does not
-    /// read yet.
-    ModuleUnread,
     /// The Task Planning definition does not load.
     Refused(LoadError),
+    /// The decision module does not load.
+    ModuleRefused(LoadFailure),
 }
 
 impl Finding {
     /// Returns whether the file loaded.
     #[must_use]
     pub fn loaded(&self) -> bool {
-        matches!(self, Self::Definition { .. })
+        matches!(self, Self::Definition { .. } | Self::Module { .. })
     }
 }
 
@@ -126,14 +145,12 @@ impl fmt::Display for Finding {
             Self::Definition { id, sha256 } => {
                 writeln!(f, "loaded the definition {id} (sha256 {sha256})")
             }
+            Self::Module { id } => writeln!(f, "loaded the decision module {id}"),
             Self::NoClass(_) => writeln!(f, "refused: no JSON object with a `_type`"),
             Self::UnknownClass(class) => writeln!(
                 f,
                 "refused: `_type` {class:?} is no WORK_PLAN, TASK_DEFINITION or DECISION_MODULE"
             ),
-            Self::ModuleUnread => {
-                writeln!(f, "refused: this build reads no CDS 3.0.0 decision module")
-            }
             Self::Refused(LoadError::Read(error)) => writeln!(f, "refused: {error}"),
             Self::Refused(LoadError::Refused(refusals)) => {
                 for refusal in refusals {
@@ -145,16 +162,25 @@ impl fmt::Display for Finding {
                 Ok(())
             }
             Self::Refused(error) => writeln!(f, "refused: {error}"),
+            Self::ModuleRefused(LoadFailure::Refused(error)) => {
+                for refusal in error.refusals() {
+                    writeln!(f, "refused: {refusal}")?;
+                }
+                Ok(())
+            }
+            Self::ModuleRefused(failure) => writeln!(f, "refused: {failure}"),
         }
     }
 }
 
-/// What a check found: the settings' terminology mapping, then a finding
-/// per artefact file in the order given.
+/// What a check found: the settings' terminology mapping, the templates,
+/// then a finding per artefact file in the order given.
 #[derive(Debug)]
 pub enum Report {
     /// The terminology mapping of the settings does not build.
     Mapping(ferrotask_engine::terminology::mapping::MappingError),
+    /// The OPT files do not read as the templates a module loads against.
+    Artefacts(ArtefactError),
     /// Each file's name with its finding.
     Files(Vec<(String, Finding)>),
 }
@@ -164,20 +190,19 @@ impl Report {
     #[must_use]
     pub fn passed(&self) -> bool {
         match self {
-            Self::Mapping(_) => false,
+            Self::Mapping(_) | Self::Artefacts(_) => false,
             Self::Files(files) => files.iter().all(|(_, finding)| finding.loaded()),
         }
     }
 }
 
-/// The decision modules a definition's check reaches: none, since this
-/// build loads no module.
-struct NoModules;
-
-impl ModuleSource for NoModules {
-    fn module(&self, _id: &str) -> Option<&DecisionModule> {
-        None
-    }
+/// The sets one check loads its files into.
+struct Sets<'a> {
+    definitions: Library,
+    definition_templates: ferrotask_tp::template::Templates,
+    modules: ModuleSet,
+    keyring: Keyring,
+    artefacts: &'a Artefacts,
 }
 
 /// The complete `DEFINITION_ID` of a loaded definition.
@@ -188,21 +213,20 @@ fn definition_id(loaded: &Loaded) -> String {
     }
 }
 
-/// Loads one file into `library`.
-fn load(library: &mut Library, text: &[u8]) -> Finding {
-    let class = match serde_json::from_slice::<Head>(text) {
+/// Loads one file into `sets`.
+fn load(sets: &mut Sets<'_>, text: &str) -> Finding {
+    let class = match serde_json::from_str::<Head>(text) {
         Ok(Head { class: Some(class) }) => class,
         Ok(Head { class: None }) => return Finding::NoClass(None),
         Err(error) => return Finding::NoClass(Some(error)),
     };
     match class.as_str() {
-        // NOTE: PROC 2.0.0 draft rule D7: the check loads no template, so a definition naming one is refused as not loaded.
         "WORK_PLAN" | "TASK_DEFINITION" => {
-            match library.load(
-                text,
-                &NoModules,
+            match sets.definitions.load(
+                text.as_bytes(),
+                &sets.modules,
                 &ProcExpressions,
-                &ferrotask_tp::template::Templates::default(),
+                &sets.definition_templates,
             ) {
                 Ok(loaded) => Finding::Definition {
                     id: definition_id(loaded),
@@ -211,23 +235,49 @@ fn load(library: &mut Library, text: &[u8]) -> Finding {
                 Err(error) => Finding::Refused(error),
             }
         }
-        "DECISION_MODULE" => Finding::ModuleUnread,
+        "DECISION_MODULE" => {
+            let context = LoadContext {
+                keyring: &sets.keyring,
+                artefacts: sets.artefacts,
+                definitions: &sets.definitions,
+            };
+            match sets.modules.load(text, &context) {
+                Ok(loaded) => Finding::Module {
+                    id: loaded.module().id.value.clone(),
+                },
+                Err(failure) => Finding::ModuleRefused(failure),
+            }
+        }
         _ => Finding::UnknownClass(class),
     }
 }
 
-/// Checks the artefact `files`, each `(name, bytes)` in the order given,
-/// under the `terminology` settings.
+/// Checks the artefact `files`, each `(name, text)` in the order given,
+/// against the `templates` under the `terminology` settings.
 #[must_use]
-pub fn check(terminology: &Terminology, files: &[(String, Vec<u8>)]) -> Report {
+pub fn check(
+    terminology: &Terminology,
+    templates: &Templates,
+    files: &[(String, String)],
+) -> Report {
     if let Err(error) = mapping(terminology) {
         return Report::Mapping(error);
     }
-    let mut library = Library::new();
+    let artefacts = match Artefacts::new(templates.served.iter().cloned()) {
+        Ok(artefacts) => artefacts,
+        Err(error) => return Report::Artefacts(error),
+    };
+    let mut sets = Sets {
+        definitions: Library::new(),
+        definition_templates: ferrotask_tp::template::Templates::default(),
+        modules: ModuleSet::new(),
+        keyring: Keyring::new(),
+        artefacts: &artefacts,
+    };
     Report::Files(
         files
             .iter()
-            .map(|(name, text)| (name.clone(), load(&mut library, text)))
+            .map(|(name, text)| (name.clone(), load(&mut sets, text)))
             .collect(),
     )
 }

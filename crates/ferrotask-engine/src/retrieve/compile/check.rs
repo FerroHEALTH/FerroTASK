@@ -174,7 +174,7 @@ pub(super) fn order(
 }
 
 /// Checks `path` against the `entry-path` rule of master A, "Paths".
-fn entry_path(path: &str, pointer: &str) -> Result<(), RequirementError> {
+pub(super) fn entry_path(path: &str, pointer: &str) -> Result<(), RequirementError> {
     let refuse = || RequirementError::new(pointer.to_owned(), Fault::Path(path.to_owned()));
     let rest = path.strip_prefix('/').ok_or_else(refuse)?;
     // NOTE: an archetype-ref predicate may hold `/` free characters only, so `/` splits segments.

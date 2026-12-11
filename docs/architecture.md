@@ -720,61 +720,60 @@ partial load is worse than a refusal.
 
 ## 7. Task Planning execution
 
-Sections 7.3 to 7.8 execute the PROC 2.0.0 draft and name its sections;
-sections 7.1 and 7.2 cite the TP Release-1.7.0 text by section number.
+Section 7 executes the PROC 2.0.0 draft
+(`docs/drafts/proc/openehr_proc.adoc`) and names its sections.
 
-### 7.1 Where the plan definition lives
+### 7.1 Where definitions and executions live
 
-**Pending rewrite against the drafts.** Sections 7.1 and 7.2 cite PROC 1.7.0 for where definitions and instances live and for the three phases; the draft's "Phases" and "Running executions and new definition versions" replace them with the execution records (#57) and the execution operations (#62).
+Definitions and executions live in FerroTASK's store, never in the CDR. The
+EHR holds what the work produces: RM `ENTRY` instances, each with
+`ENTRY.workflow_id` naming the task execution that produced it (section
+9.4), and an execution names the orders that authorise it in
+`WORK_PLAN_EXECUTION.based_on`. Ground: the draft's "Relationship to the
+openEHR RM", since the RM has no class that holds a definition or an
+execution.
 
-TP §4.5.1 expects a work plan definition instance to be "stored in a
-Composition in the patient EHR", and §4.7 calls `WORK_PLAN`, `TASK_PLAN` and
-`TASK` "new types of information that can be committed to the EHR". RM 1.1.0
-has no such class: the TP classes sit in their own `TASK_PLANNING` package
-outside the RM, no ITS-JSON schema covers them, and a CDR that validates
-compositions against RM 1.1.0 meets an unknown `_type` in `content`.
+### 7.2 The three phases
 
-**Decision:** plan definitions and plan instances live in FerroTASK's store,
-never in the CDR. The EHR holds what the RM can hold: the entries the
-performed work produces, each carrying `ENTRY.workflow_id` back to the
-FerroTASK task that caused it (section 9.4). Ground: RM 1.1.0 has no storage
-for `WORK_PLAN`, and TP §8.3 recommends "that run-time state persistence be
-implemented outside the EHR proper". If a later RM release adds the
-`TASK_PLANNING` package, the decision is reopened.
+A definition version is immutable once loaded (section 4.3). An execution
+runs one version for one subject, to its end. Its records are flat and name
+one another by `HIER_OBJECT_ID`. A `WORK_PLAN_EXECUTION` names its
+definition, manifest and modules by complete identifier and copies nothing
+of them (rule E1). Its `TASK_PLAN_EXECUTION`, `GROUP_EXECUTION` and
+`TASK_EXECUTION` records are created only when execution reaches their
+item (rule E2). `ferrotask_engine::phase` holds the three phases of the
+draft's "Phases" as pure functions over the generated records; each returns
+the records it creates or changes, with their history events in order.
 
-### 7.2 Artefacts, instances and the three phases
+- **Creation.** `create` is `create_execution` for one subject. It refuses
+  a halted, unloaded or unusable definition, a subject of the wrong kind or
+  EHR, and a parameter that is unknown, supplied twice, ill-typed or
+  missing. It creates the execution in `planned`, with its first event and
+  one `CONTEXT_EVENT` of kind `set` per parameter, never the value. Until
+  activation, `update_execution` may change the parameters, `based_on`,
+  `encounter` and `timeline_origin`, each change recorded.
+- **Activation.** `activate` moves a `planned` execution to `active`. It
+  keeps a `timeline_origin` set before activation, else the value of
+  `WORK_PLAN.timeline_origin`, else the activation time. It creates a task
+  plan execution per top-level plan, `active` with its body reached, or
+  `planned` while its `start` waits. `reach` creates only what execution
+  reaches: a task group that starts reaches its first member when
+  sequential and every member when parallel; a group with a `start`, and a
+  choice group before its choice, reach none; a repeat reaches its first
+  iteration. The size of an execution grows with the work done, never with
+  the length of the plan's schedule.
+- **Termination.** An execution ends when every top-level plan has ended
+  and no hand-off it started is open: `completed` when every top-level
+  plan completed (a cancelled plan counts as success, as a cancelled member
+  does for a group), otherwise `abandoned` or `failed` as the first plan
+  that ended so. This is an engine move recorded with `source` `system`.
+  `cancel_execution`, `abandon_execution` and `replace_execution` end it
+  too (section 7.3, "Ending an execution").
 
-TP §4.5 and §8.1 name three phases. FerroTASK maps them to three records:
-
-| TP phase | FerroTASK record | Change rule |
-|---|---|---|
-| Design: the definition (§4.5) | an **artefact**: one immutable work plan definition, keyed by the SHA-256 of its canonical bytes | never changes; a new definition is a new artefact |
-| Planning and materialisation (§8.1.1) | a **plan instance**: the artefact hash, the subject's EHR id, and the materialised plan | before activation, any part may change (§8.1.4) |
-| Execution (§8.1.2, §8.1.3) | the same instance, activated, with task states, timers and history | after activation, only ahead of the runtime window (§8.1.4) |
-
-A running instance keeps the exact artefact it was materialised from for its
-whole life. A new artefact version never changes a running instance. Moving
-a patient to it abandons the running instance and materialises a new one:
-TP §8.1.4 says that for changes beyond the allowed ones "the current version
-if already in use will be abandoned in favour of a newer version". The old
-instance ends in the abandoned state with a history record naming the new
-instance, and the new instance's history root names the old one (section
-25.10).
-
-**Materialisation** (§8.1.1) copies the definition into the instance and
-unrolls each `TASK_REPEAT` up to the end of the first runtime window. It
-keeps dead branches, since pruning is left to execution and the record then
-shows every path the definition offered. It creates the execution history
-root.
-**Activation** (§8.1.2) starts the timeline clock: every `TIMELINE_MOMENT`
-offset becomes an absolute instant from its `timeline_origin`, and every
-timer inside the window is written to the store as a durable timer (8.3). The
-runtime window defaults to 12 hours, the upper end of the "at least a working
-shift (e.g. 8-12 hours)" TP §8.1.2 asks for, and is set per deployment. As the
-window advances, the scheduler materialises the next window's repeats, so an
-unbounded repeating plan stays bounded in the store. **Termination** (§8.1.3)
-follows the text: a task plan ends when its path completes or is abandoned,
-a work plan when all its task plans have ended, each with a history record.
+A running execution keeps its definition version to its end. Moving the
+subject to a newer version is `replace_execution`: the old execution ends
+`abandoned` with `replaced_by`, and the new one starts from its beginning
+with `replaces`, each history naming the other (rule E16).
 
 ### 7.3 The task lifecycle: one closed transition table
 
@@ -5040,8 +5039,11 @@ and exits 1 when an artefact or the settings document is refused. It
 loads the artefact files in the order given into one set, so a file may
 depend on one before it: a PROC 2.0.0 `WORK_PLAN` or `TASK_DEFINITION`
 through `ferrotask-tp`, each refusal printed with its rule (D1 to D8) and
-JSON pointer. CDS 3.0.0 decision modules join with #497. FerroTASK's own
-design.
+JSON pointer, and a CDS 3.0.0 `DECISION_MODULE` through `ferrotask-cds`'s
+module set, against the OPT files as served templates and with no trusted
+signing key, each refusal printed with its load code. A definition's
+decision calls resolve against the modules loaded before it. FerroTASK's
+own design.
 
 **Schema changes are migrations from v0.1.0 on.** Until then a group's
 schema changes in place and a database is recreated, as the store's schema
