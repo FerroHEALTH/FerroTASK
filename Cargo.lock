@@ -2106,6 +2106,7 @@ dependencies = [
  "ferrotask-cdr",
  "ferrotask-cds",
  "ferrotask-engine",
+ "ferrotask-server",
  "ferrotask-store",
  "ferrotask-testkit",
  "ferrotask-tp",
