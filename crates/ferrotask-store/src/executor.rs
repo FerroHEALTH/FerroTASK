@@ -13,10 +13,12 @@
 //! [`crate::execution`], so a change and its history commit together. No
 //! specification governs the transaction boundaries: our own design.
 
+use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::execution::{
     self as execution_ops, Act, Attempt, Concept, EndError, Ended, Ending, Loaded, OpenTask,
     Replace as ExecutionReplace, ReplaceError, Retry as ExecutionRetry, RetryError, Work,
 };
+use ferrotask_engine::focus;
 use ferrotask_engine::group::Classification;
 use ferrotask_engine::group::discretionary::{self, AdditionRefusal, Requester};
 use ferrotask_engine::halt::Halts as EngineHalts;
@@ -26,6 +28,7 @@ use ferrotask_engine::phase::{
     self, Activate, ActivateError, Create, CreateError, HandOffs, Place, Reached, Supplied, Update,
     UpdateError,
 };
+use ferrotask_engine::repeat::instances;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
 use openehr_base::v1_3::base_types::identification::object_ref::ObjectRef;
@@ -113,6 +116,12 @@ pub enum ExecutorError {
     /// A statement failed.
     #[error("an executor statement failed")]
     Store(#[from] sqlx::Error),
+    /// A parallel repeat's instances or a focus could not be resolved.
+    #[error("the reached executions could not be resolved")]
+    Reach(#[source] Box<dyn std::error::Error + Send + Sync>),
+    /// The act's instant is no RFC 3339 instant.
+    #[error("the act's instant is no instant")]
+    Instant(#[source] jiff::Error),
 }
 
 impl From<RetryError> for ExecutorError {
@@ -301,15 +310,23 @@ pub async fn update(
 /// halt in force halts the definition.
 ///
 /// `origin` is the value of `WORK_PLAN._timeline_origin_` the caller
-/// evaluated. A sealed execution opens under `recording.subject`.
+/// evaluated. A sealed execution opens under `recording.subject`. The
+/// instances of each parallel repeat reached are created with their
+/// `instance_variable` values, and every focus is resolved through `cdr`
+/// ([`ferrotask_engine::repeat::instances`], [`ferrotask_engine::focus`]).
+/// The CDR is asked between the read and the write, and the write
+/// compares the execution's row version, so a concurrent change is
+/// refused rather than overwritten.
 ///
 /// # Errors
 ///
 /// Returns [`ExecutorError::Activate`] for an execution that is not
-/// `planned` or a halted definition, and another [`ExecutorError`] when a
-/// read or write fails.
-pub async fn activate(
+/// `planned` or a halted definition, [`ExecutorError::Reach`] for a
+/// repeat or a focus that cannot be resolved, and another
+/// [`ExecutorError`] when a read or write fails.
+pub async fn activate<C: CdrPort + Sync>(
     pool: &PgPool,
+    cdr: &C,
     execution_id: Uuid,
     definition: &WorkPlan,
     origin: Option<Iso8601DateTime>,
@@ -320,8 +337,12 @@ pub async fn activate(
     let stored = execution::work_plan(&mut tx, execution_id, recording.subject).await?;
     let artefact = artefact_of(&mut tx, execution_id).await?;
     let halts = halts(&mut tx).await?;
+    let stored_values = execution::values(&mut tx, execution_id, recording.subject).await?;
+    tx.commit().await?;
+    let now = instant(act.at)?;
+    let reach_act = act.clone();
     let mut mint = minter()?;
-    let activated = phase::activate(
+    let mut activated = phase::activate(
         &Activate {
             execution: &stored.record,
             definition,
@@ -332,23 +353,62 @@ pub async fn activate(
         &halts,
         &mut mint,
     )?;
+    let values = supplied(&stored_values);
+    let bound = instances::reached(
+        cdr,
+        definition,
+        &values,
+        &mut activated.reached,
+        instances::Reach {
+            work_plan_execution: &stored.record.uid,
+            act: &reach_act,
+            now: &now,
+        },
+        &mut mint,
+    )
+    .await
+    .map_err(|error| ExecutorError::Reach(Box::new(error)))?;
+    focus::reached(cdr, definition, &values, &mut activated.reached, &now)
+        .await
+        .map_err(|error| ExecutorError::Reach(Box::new(error)))?;
+    focus::stamp(&mut activated.events, &activated.reached);
     let items = reached_items(&activated.reached);
     let change = Change {
         work_plan: Some((&activated.execution, stored.row_version)),
         plans: activated.plans.iter().map(Write::New).collect(),
         items: items.iter().map(Write::New).collect(),
-        values: Vec::new(),
+        values: bound.iter().collect(),
     };
-    let head = execution::write(
-        &mut tx,
-        execution_id,
-        &change,
-        pending(activated.events)?,
-        recording,
-    )
-    .await?;
+    let mut events = activated.events;
+    events.append(&mut activated.reached.events);
+    let mut tx = pool.begin().await?;
+    let head =
+        execution::write(&mut tx, execution_id, &change, pending(events)?, recording).await?;
     tx.commit().await?;
     Ok(head)
+}
+
+/// The stored execution-wide values as the engine reads them.
+fn supplied(values: &[ContextValue]) -> Vec<Supplied> {
+    values
+        .iter()
+        .filter(|value| value.scope.is_none())
+        .filter_map(|value| {
+            Some(Supplied {
+                name: value.variable.clone(),
+                r#type: String::new(),
+                value: value.value.as_deref()?.clone(),
+            })
+        })
+        .collect()
+}
+
+/// The instant of an act, in UTC.
+fn instant(at: &Iso8601DateTime) -> Result<jiff::ZonedDateTime, ExecutorError> {
+    at.value
+        .parse::<jiff::Timestamp>()
+        .and_then(|timestamp| timestamp.in_tz("UTC"))
+        .map_err(ExecutorError::Instant)
 }
 
 /// The content hash of the definition version an execution runs.

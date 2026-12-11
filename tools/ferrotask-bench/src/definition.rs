@@ -356,7 +356,9 @@ async fn execute(
     .await?;
     let created = started.elapsed();
     let started = Instant::now();
-    executor::activate(store.pool(), id, plan, None, act(), recording).await?;
+    // No focus or parallel repeat of a measured definition asks the CDR.
+    let cdr = ferrotask_testkit::cdr::FixtureCdr::default();
+    executor::activate(store.pool(), &cdr, id, plan, None, act(), recording).await?;
     Ok((created, started.elapsed(), id))
 }
 
