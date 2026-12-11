@@ -3,8 +3,8 @@
 
 //! `ferrotask artefact check`: the OPT files, the settings document and the
 //! artefact files it is given are read with no store and no CDR, each
-//! Task Planning 2.0.0 definition loaded or refused with its rule and JSON
-//! pointer, in the order given.
+//! Task Planning 2.0.0 definition and CDS 3.0.0 decision module loaded or
+//! refused with its rule or load code and JSON pointer, in the order given.
 
 use std::process::Output;
 
@@ -166,8 +166,48 @@ fn the_files_load_into_one_set_in_the_order_given() {
     );
 }
 
+/// The OPTs the worked decision module's data requirements and outputs
+/// resolve against.
+const MODULE_TEMPLATES: [&str; 2] = [
+    concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../crates/ferrotask-cds/tests/fixtures/templates/problem_list.opt"
+    ),
+    concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../crates/ferrotask-cds/tests/fixtures/templates/stroke_risk_score.opt"
+    ),
+];
+
+/// The arguments that check `files` against the worked module's templates
+/// under `settings`.
+fn with_module_templates<'a>(
+    settings: &'a NamedTempFile,
+    files: &[&'a std::ffi::OsStr],
+) -> Vec<&'a std::ffi::OsStr> {
+    let mut args: Vec<&std::ffi::OsStr> = vec!["--settings".as_ref(), settings.path().as_os_str()];
+    for template in MODULE_TEMPLATES {
+        args.push("--template".as_ref());
+        args.push(template.as_ref());
+    }
+    args.extend(files);
+    args
+}
+
 #[test]
-fn a_decision_module_is_refused_while_no_module_reader_is_built_in() {
+fn a_decision_module_loads_against_its_templates() {
+    let settings = file(DEFAULTS);
+    let output = check(&with_module_templates(&settings, &[WORKED_MODULE.as_ref()]));
+    let report = stdout(&output);
+    assert_eq!(Some(0), output.status.code(), "{report}");
+    assert!(
+        report.contains("loaded the decision module org.example::cha2ds2_vasc.v1.0.0-rc.1"),
+        "{report}"
+    );
+}
+
+#[test]
+fn a_decision_module_without_its_templates_is_refused_with_its_load_codes() {
     let settings = file(DEFAULTS);
     let output = check(&[
         "--settings".as_ref(),
@@ -177,9 +217,66 @@ fn a_decision_module_is_refused_while_no_module_reader_is_built_in() {
     let report = stdout(&output);
     assert_eq!(Some(1), output.status.code(), "{report}");
     assert!(
-        report.contains("refused: this build reads no CDS 3.0.0 decision module"),
+        report.contains("refused: L-DATA-PATH at /data_requirements/0/archetype_id:"),
         "{report}"
     );
+    assert!(
+        report.contains("refused: L-DATA-PATH at /outputs/0/target/path:"),
+        "{report}"
+    );
+}
+
+#[test]
+fn a_plan_loads_after_the_module_it_calls() {
+    let plan = std::fs::read_to_string(WORKED_PLAN)
+        .unwrap()
+        .replace(
+            "sepsis_screening.v1.0.0\"",
+            "sepsis_screening.v1.0.0-rc.1\"",
+        )
+        .replace(
+            r#""lifecycle_state": "published""#,
+            r#""lifecycle_state": "release_candidate""#,
+        )
+        .replace(
+            "org.example::sepsis_screen.v1.2.0",
+            "org.example::cha2ds2_vasc.v1.0.0-rc.1",
+        );
+    let plan = file(&plan);
+    let settings = file(DEFAULTS);
+    let output = check(&with_module_templates(
+        &settings,
+        &[WORKED_MODULE.as_ref(), plan.path().as_os_str()],
+    ));
+    let report = stdout(&output);
+    assert_eq!(Some(0), output.status.code(), "{report}");
+    assert!(
+        report.contains(
+            "loaded the definition org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0-rc.1"
+        ),
+        "{report}"
+    );
+}
+
+#[test]
+fn a_plan_before_the_module_it_calls_is_refused() {
+    let plan = std::fs::read_to_string(WORKED_PLAN).unwrap().replace(
+        "org.example::sepsis_screen.v1.2.0",
+        "org.example::cha2ds2_vasc.v1.0.0-rc.1",
+    );
+    let plan = file(&plan);
+    let settings = file(DEFAULTS);
+    let output = check(&with_module_templates(
+        &settings,
+        &[plan.path().as_os_str(), WORKED_MODULE.as_ref()],
+    ));
+    let report = stdout(&output);
+    assert_eq!(Some(1), output.status.code(), "{report}");
+    assert!(
+        report.contains(r#"refused: D5 at "/plans/0/body/members/0/call/module""#),
+        "{report}"
+    );
+    assert!(report.contains("loaded the decision module"), "{report}");
 }
 
 #[test]

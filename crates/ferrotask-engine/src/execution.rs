@@ -91,15 +91,15 @@ pub struct Act<'a> {
 }
 
 /// The fields every event of an act shares.
-struct Header {
-    time: Iso8601DateTime,
-    source: EventSource,
-    actor: Option<Box<PartyProxy>>,
-    reason: Option<Box<DvCodedText>>,
+pub(crate) struct Header {
+    pub(crate) time: Iso8601DateTime,
+    pub(crate) source: EventSource,
+    pub(crate) actor: Option<Box<PartyProxy>>,
+    pub(crate) reason: Option<Box<DvCodedText>>,
 }
 
 impl Act<'_> {
-    fn header(&self) -> Header {
+    pub(crate) fn header(&self) -> Header {
         Header {
             time: self.at.clone(),
             source: self.caller.source.event_source(),

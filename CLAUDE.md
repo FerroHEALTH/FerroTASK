@@ -118,7 +118,10 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   or release, and the history model (`history`): every lifecycle move
   recorded as its `TASK_TRANSITION_EVENT` through the table, with the
   source its cause can have, and every other `EXECUTION_EVENT` admitted
-  once its class invariants hold; `crates/ferrotask-tp`, `crates/ferrotask-cds`,
+  once its class invariants hold, and the phases (`phase`): the creation,
+  activation and termination of a work plan execution, with item
+  executions created only when reached; `crates/ferrotask-tp`,
+  `crates/ferrotask-cds`,
   `crates/ferrotask-cdr`,
   `crates/ferrotask-store`, `app/ferrotask-server`
   and `tools/ferrotask-testkit`. Every other crate of section 15 joins through
@@ -225,9 +228,11 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `ferrobridge-term`. `artefact` is `ferrotask artefact check`: the OPT
   files `--template` names read with no CDR, under a `--settings` document
   or the store's settings, then each artefact file loaded in the order
-  given into one set: a PROC 2.0.0 definition through `ferrotask-tp` and
-  the engine's expression check, each refusal printed with its rule and
-  JSON pointer, exiting 1 when a file is refused.
+  given: a PROC 2.0.0 definition through `ferrotask-tp` and the engine's
+  expression check, a CDS 3.0.0 decision module through `ferrotask-cds`'s
+  module set with the OPT files as its templates, each refusal printed
+  with its rule or load code and JSON pointer, exiting 1 when a file is
+  refused.
   `cdr` reads the CDR's base URL from the `cdr` runtime setting, and the
   `cdr` readiness indicator is degraded while none is set.
   `deploy` deploys an approved artefact: it runs every deployment step
