@@ -106,6 +106,8 @@ jsonschema.workspace = true
 ferrohealth-server = { workspace = true, features = ["test-peer"] }
 # ML-DSA-65 client assertion keys and certificates in the credential tests.
 rcgen = { workspace = true, features = ["aws_lc_rs_unstable"] }
+# The reference CDR's admin routes, written while its authentication is off.
+reqwest = { workspace = true, features = ["json", "rustls"] }
 wiremock.workspace = true
 ferrotask-testkit = { path = "../../tools/ferrotask-testkit" }
 # The RM release a requirement compiles against in the reference CDR suite.

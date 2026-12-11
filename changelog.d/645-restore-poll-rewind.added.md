@@ -1,0 +1,1 @@
+- After a restore, the change lane finds a CDR that serves its change feed only after its cursor, so the lost window cannot be read from the feed. It then rewinds the AQL poll position to the restore epoch's restore point, once per epoch, and polls beside the feed until the poll has passed the time of the restore. A deployment that polls with no feed rewinds the same way.

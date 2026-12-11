@@ -11,7 +11,8 @@
 //! each, deletes the operational rows (scopes and the task plan and item
 //! executions included) of every execution of the EHR, finished ones
 //! included, through the row-level policies that reach only the subject
-//! being erased, destroys the key row, drains the subject's queued requests
+//! being erased, clears every other execution's reference to the subject's
+//! decision records, destroys the key row, drains the subject's queued requests
 //! and writes the erasure record, which names only the destroyed key's
 //! random id. The history keeps its rows, so every chain still verifies; the
 //! erasure record opens a chain of its own under the destroyed key's id,
@@ -205,6 +206,10 @@ async fn erase_key(connection: &mut PgConnection, key_id: Uuid) -> Result<Erasur
             .execute(&mut *connection)
             .await?;
     }
+    // NOTE: CDS 3.0.0 draft, "The evaluation service"; a hold keeps a result from the purge, never from an erasure, so no reference to one survives.
+    sqlx::query("UPDATE context_value SET names_uid = NULL")
+        .execute(&mut *connection)
+        .await?;
     sqlx::query("DELETE FROM subject_key WHERE key_id = $1")
         .bind(key_id)
         .execute(&mut *connection)

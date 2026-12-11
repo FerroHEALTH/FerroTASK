@@ -22,7 +22,10 @@ ferrotask-engine = { path = "../../crates/ferrotask-engine" }
 jiff = { workspace = true, features = ["tzdb-bundle-always"] }
 # The fixture CDR adapter reads canonical JSON compositions onto the RM.
 openehr-rm.workspace = true
-rcgen.workspace = true
+# The authenticated CDR's issuer: its ML-DSA-65 key, its key set and the
+# access tokens it signs.
+ferrohealth-smart = { workspace = true, features = ["fetch"] }
+rcgen = { workspace = true, features = ["aws_lc_rs_unstable"] }
 # The object store's readiness probe and its bucket, made with object lock
 # enabled over a signed S3 request.
 http.workspace = true

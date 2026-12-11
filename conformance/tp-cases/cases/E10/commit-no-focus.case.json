@@ -1,6 +1,6 @@
 {
   "rule": "E10",
-  "title": "A commit of a task with no resolved patient focus is refused in a group-subject execution",
+  "title": "A commit of a task with no patient focus is refused in a group-subject execution",
   "modules": [],
   "steps": [
     {
@@ -25,10 +25,11 @@
           "subject_kind": "group",
           "context": [
             {
-              "_type": "LOCAL_VARIABLE",
+              "_type": "PARAMETER_VARIABLE",
               "name": "patient",
               "type": "PARTY_REF",
-              "patient_derived": false
+              "patient_derived": false,
+              "is_mandatory": true
             }
           ],
           "plans": [
@@ -61,11 +62,6 @@
                       "value": "Draw blood"
                     },
                     "required": true,
-                    "focus": {
-                      "_type": "CONTEXT_EXPRESSION",
-                      "expression": "patient",
-                      "type": "PARTY_REF"
-                    },
                     "action": {
                       "_type": "ENTRY_ACTION",
                       "template_id": {
@@ -86,7 +82,23 @@
           "/subject_kind": "group",
           "/ehr_id": null
         }
-      }
+      },
+      "parameters": [
+        {
+          "name": "patient",
+          "type": "PARTY_REF",
+          "value": {
+            "_type": "PARTY_REF",
+            "namespace": "ferrotask.test",
+            "type": "PERSON",
+            "id": {
+              "_type": "GENERIC_ID",
+              "value": "synthetic-subject-1",
+              "scheme": "local"
+            }
+          }
+        }
+      ]
     },
     {
       "action": "activate",
@@ -97,6 +109,12 @@
             1,
             "planned",
             false
+          ]
+        ],
+        "ehrs": [
+          [
+            "draw",
+            null
           ]
         ]
       }

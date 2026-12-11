@@ -194,7 +194,9 @@ CREATE TRIGGER item_execution_keeps_place BEFORE UPDATE ON item_execution
 -- execution, for the whole execution or for one item execution ("Execution
 -- records"). It is runtime state and leaves no copy in the history (the
 -- draft's rule 4). A value of an individual's execution is sealed under the
--- subject's key, as a clinical value may be.
+-- subject's key, as a clinical value may be. A value that is a
+-- HIER_OBJECT_ID naming a UUID keeps that UUID in names_uid, in the clear,
+-- so the retention purge sees which results a running execution holds.
 CREATE TABLE context_value (
   execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
   variable text NOT NULL CHECK (variable <> ''),
@@ -204,13 +206,33 @@ CREATE TABLE context_value (
   record jsonb CHECK (jsonb_typeof(record) = 'object'),
   record_sealed bytea CHECK (octet_length(record_sealed) > 28),
   seal_algorithm text,
+  names_uid uuid,
   row_version bigint NOT NULL DEFAULT 0 CHECK (row_version >= 0),
   UNIQUE NULLS NOT DISTINCT (execution_id, variable, scope),
   CONSTRAINT context_value_seal_algorithm CHECK (seal_algorithm IN ('aes-256-gcm')),
   CONSTRAINT context_value_one_record CHECK ((record IS NULL) <> (record_sealed IS NULL)),
   CONSTRAINT context_value_sealed_under_key CHECK (
     (record_sealed IS NULL) = (key_id IS NULL) AND (record_sealed IS NULL) = (seal_algorithm IS NULL)
-  )
+  ),
+  CONSTRAINT context_value_names_only_when_present CHECK (names_uid IS NULL OR value_state = 'present')
+);
+CREATE INDEX context_value_by_named_uid ON context_value (names_uid) WHERE names_uid IS NOT NULL;
+
+-- Whether a running execution holds `uid`: a context value of a work plan
+-- execution in no terminal status names it. An engine keeps a result at
+-- least as long as a task plan that holds its uid runs (CDS 3.0.0 draft,
+-- "The evaluation service"). It runs as its owner, the schema owner, with
+-- its search path pinned, the temporary schema last and every table named
+-- with its schema, so the signer and the retention role test it
+-- without reading context values; it answers that boolean and nothing
+-- else.
+CREATE FUNCTION result_held(uid uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+RETURN EXISTS (
+  SELECT 1 FROM public.context_value v
+  JOIN public.work_plan_execution e ON e.execution_id = v.execution_id
+  WHERE v.names_uid = result_held.uid
+    AND e.status IN ('planned', 'active', 'suspended')
 );
 
 -- Section 7.5: the scopes of a work plan execution, one per work plan, task
@@ -503,7 +525,11 @@ CREATE TABLE feed_position (
 CREATE TABLE poll_position (
   only_row boolean PRIMARY KEY DEFAULT true CHECK (only_row),
   since timestamptz NOT NULL,
-  moved_at timestamptz NOT NULL DEFAULT clock_timestamp()
+  moved_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  -- The restore epoch whose restore point the position was rewound to
+  -- after a restore on a CDR without a positioned feed (section 25.1), so
+  -- each restore rewinds it once.
+  rewound_epoch bigint
 );
 
 -- The worklist index of section 7.7, keyed by work plan execution and task

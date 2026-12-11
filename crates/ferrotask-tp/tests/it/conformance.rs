@@ -22,11 +22,16 @@
 //! number of records of each class, the task executions, that no record
 //! holds content of the definition, a replacement's links and the events
 //! of an update. `transition_table` holds the lifecycle to the
-//! transition table the draft's text gives. In a group-subject execution,
-//! `focus` gives the newest execution of a task the EHR its patient focus
-//! resolved to, and `commit` applies a performer's verb with the entries it
-//! committed, each placed against the testkit's fixture CDR, which holds
-//! one composition in one EHR. A rule whose engine part has not landed is a `pending` line of
+//! transition table the draft's text gives. A `create` step may supply
+//! parameter values, and `activate` resolves the focus of each task it
+//! reaches against the testkit's fixture CDR, which resolves two synthetic
+//! subjects and holds one composition in one EHR. `commit` applies a
+//! performer's verb with the entries it committed, each placed against
+//! that CDR. `exit` applies the exit the definition arms
+//! on a group to the open tasks within it, and `acknowledge_hold` and
+//! `expire_hold` end the hold an interrupting exit opened on a person's
+//! started task; a person's own end of a held task releases its hold, and
+//! an exit settles once its scope has no open task. A rule whose engine part has not landed is a `pending` line of
 //! the pass list naming the issue that builds it.
 //!
 //! The run is held to the committed list: a case that passes and is not
@@ -52,26 +57,37 @@ use serde_json::Value;
 use ferrotask_engine::execution::{
     Act, Attempt, Caller, Concept, Loaded, OpenTask, Replace, Retry, Source, Work, replace, retry,
 };
+use ferrotask_engine::exit::{self, Exit, Exited, Settled, SettledItem};
+use ferrotask_engine::focus;
 use ferrotask_engine::halt::Halts;
+use ferrotask_engine::history::Attribution;
 use ferrotask_engine::lifecycle::{
     self, Cause, Commits, Enclosing, EngineMove, Item as LifecycleItem, STATES, Task, WorkedBy,
 };
+use ferrotask_engine::moves::Stamp;
+use ferrotask_engine::moves::hold::{self, Answerer};
 use ferrotask_engine::patient;
 use ferrotask_engine::phase::{Activate, Create, Supplied, Update, activate, create, update};
 use ferrotask_testkit::cdr::FixtureCdr;
+use jiff::ZonedDateTime;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
 use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
+use openehr_proc::draft::proc_2_0::definition::exit_outcome::ExitOutcome;
+use openehr_proc::draft::proc_2_0::definition::exit_spec::ExitSpec;
 use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
+use openehr_proc::draft::proc_2_0::execution::hold::Hold;
+use openehr_proc::draft::proc_2_0::execution::hold_state::HoldState;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
+use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::common::generic::party_self::PartySelf;
 
@@ -242,7 +258,17 @@ struct Run {
     tasks: Vec<TaskExecution>,
     replacement: Option<Value>,
     events: Vec<Value>,
+    holds: Vec<Hold>,
+    exits: Vec<PendingExit>,
+    values: Vec<Supplied>,
     next_uid: u32,
+}
+
+/// An exit of a group whose scope still has an open task.
+struct PendingExit {
+    group: HierObjectId,
+    outcome: ExitOutcome,
+    open: Vec<HierObjectId>,
 }
 
 impl Run {
@@ -338,6 +364,57 @@ fn records_outcome(run: &Run, expect: &Value) -> Value {
         tasks.sort_by_key(ToString::to_string);
         got.insert("tasks".to_owned(), Value::Array(tasks));
     }
+    lists(run, expect, &mut got);
+    if expect.get("events").is_some() {
+        got.insert("events".to_owned(), Value::Array(run.events.clone()));
+    }
+    if expect.get("replacement").is_some() {
+        got.insert(
+            "replacement".to_owned(),
+            run.replacement.clone().unwrap_or(Value::Null),
+        );
+    }
+    Value::Object(got)
+}
+
+/// The per-record lists an execution step's `expect` asks to see: the
+/// holds, the groups, the tasks' EHRs and their committed entries.
+fn lists(run: &Run, expect: &Value, got: &mut serde_json::Map<String, Value>) {
+    if expect.get("holds").is_some() {
+        let holds = run
+            .holds
+            .iter()
+            .map(|hold| {
+                let item = run
+                    .tasks
+                    .iter()
+                    .find(|task| task.uid == hold.task_execution)
+                    .map(|task| task.item_id.clone());
+                serde_json::json!([item, hold.state.as_str()])
+            })
+            .collect();
+        got.insert("holds".to_owned(), Value::Array(holds));
+    }
+    if expect.get("groups").is_some() {
+        let mut groups: Vec<Value> = run
+            .groups
+            .iter()
+            .map(|group| serde_json::json!([group.item_id, group.state.as_str()]))
+            .collect();
+        groups.sort_by_key(ToString::to_string);
+        got.insert("groups".to_owned(), Value::Array(groups));
+    }
+    if expect.get("ehrs").is_some() {
+        let mut ehrs: Vec<Value> = run
+            .tasks
+            .iter()
+            .map(|task| {
+                serde_json::json!([task.item_id, task.ehr_id.as_ref().map(HierObjectId::value)])
+            })
+            .collect();
+        ehrs.sort_by_key(ToString::to_string);
+        got.insert("ehrs".to_owned(), Value::Array(ehrs));
+    }
     if expect.get("entries").is_some() {
         let mut entries: Vec<Value> = run
             .tasks
@@ -350,16 +427,6 @@ fn records_outcome(run: &Run, expect: &Value) -> Value {
         entries.sort_by_key(ToString::to_string);
         got.insert("entries".to_owned(), Value::Array(entries));
     }
-    if expect.get("events").is_some() {
-        got.insert("events".to_owned(), Value::Array(run.events.clone()));
-    }
-    if expect.get("replacement").is_some() {
-        got.insert(
-            "replacement".to_owned(),
-            run.replacement.clone().unwrap_or(Value::Null),
-        );
-    }
-    Value::Object(got)
 }
 
 /// Runs the execution step `step` of a case.
@@ -384,7 +451,9 @@ fn execute(run: &mut Run, step: &Value, action: &str) -> Result<Value, String> {
         "replace" => replace_step(run, step, act),
         "update" => update_step(run, step, act),
         "transition_table" => transition_table_step(),
-        "focus" => focus_step(run, step),
+        "exit" => exit_step(run, step),
+        "acknowledge_hold" => hold_step(run, step, true),
+        "expire_hold" => hold_step(run, step, false),
         "commit" => commit_step(run, step),
         other => Err(format!("no action {other}")),
     }
@@ -418,19 +487,237 @@ fn transition_step(run: &mut Run, step: &Value) -> Result<Value, String> {
     match lifecycle::transition(person, &task.state, &verb, &cause) {
         Ok(to) => {
             task.state = to;
+            let uid = task.uid.clone();
+            ended(run, &uid)?;
             Ok(records_outcome(run, &step["expect"]))
         }
         Err(refusal) => Ok(serde_json::json!({ "error": refusal.to_string() })),
     }
 }
 
-/// Runs a `focus` step: the EHR the newest execution of `item`'s patient
-/// focus resolved to.
-fn focus_step(run: &mut Run, step: &Value) -> Result<Value, String> {
-    // TODO(#631): resolve the focus when the execution is created and drop this step.
-    let item = step["item"].as_str().ok_or("a focus names its item")?;
-    let ehr = step["ehr"].as_str().ok_or("a focus names its EHR")?;
-    latest(run, item)?.ehr_id = Some(HierObjectId::new(ehr).map_err(|e| e.to_string())?);
+/// The instant a case's step takes effect: its `at`, or the fixed instant.
+fn now(step: &Value) -> Result<ZonedDateTime, String> {
+    let at = step["at"].as_str().unwrap_or("2027-01-04T12:00:00Z");
+    at.parse::<jiff::Timestamp>()
+        .map_err(|e| e.to_string())?
+        .in_tz("UTC")
+        .map_err(|e| e.to_string())
+}
+
+/// The exit the definition arms on the plan item `item`.
+fn exit_spec(run: &Run, item: &str) -> Result<ExitSpec, String> {
+    fn find<'a>(value: &'a Value, item: &str) -> Option<&'a Value> {
+        match value {
+            Value::Object(members) => {
+                if members.get("id").and_then(Value::as_str) == Some(item) {
+                    return members.get("exit");
+                }
+                members.values().find_map(|value| find(value, item))
+            }
+            Value::Array(values) => values.iter().find_map(|value| find(value, item)),
+            _ => None,
+        }
+    }
+    let plan = serde_json::to_value(run.plan.as_ref().ok_or("exit before create")?)
+        .map_err(|e| e.to_string())?;
+    let spec = find(&plan, item).ok_or_else(|| format!("{item} arms no exit"))?;
+    serde_json::from_value(spec.clone()).map_err(|e| e.to_string())
+}
+
+/// Whether the task execution `task` lies within the group execution `group`.
+fn within(run: &Run, task: &TaskExecution, group: &HierObjectId) -> bool {
+    let mut parent = task.parent.as_ref();
+    for _ in 0..=run.groups.len() {
+        let Some(uid) = parent else {
+            return false;
+        };
+        if uid == group {
+            return true;
+        }
+        parent = run
+            .groups
+            .iter()
+            .find(|candidate| &candidate.uid == uid)
+            .and_then(|candidate| candidate.parent.as_ref());
+    }
+    false
+}
+
+/// Runs an `exit` step: the exit the definition arms on the group `item`,
+/// triggered by a notification, over the open tasks within it, each a
+/// person's.
+fn exit_step(run: &mut Run, step: &Value) -> Result<Value, String> {
+    let item = step["item"].as_str().ok_or("an exit names its item")?;
+    let spec = exit_spec(run, item)?;
+    let group = run
+        .groups
+        .iter()
+        .find(|group| group.item_id == item)
+        .cloned()
+        .ok_or_else(|| format!("no group execution of {item}"))?;
+    let execution = run.execution.clone().ok_or("exit before create")?;
+    let open: Vec<TaskExecution> = run
+        .tasks
+        .iter()
+        .filter(|task| within(run, task, &group.uid))
+        .filter(|task| lifecycle::outcome(&task.state).is_ok_and(|outcome| !outcome.is_terminal()))
+        .cloned()
+        .collect();
+    let scope: Vec<OpenTask<'_>> = open
+        .iter()
+        .map(|execution| OpenTask {
+            execution,
+            work: Work::Person,
+            commits: Commits::NotToEhr,
+        })
+        .collect();
+    let now = now(step)?;
+    let mut next = run.next_uid;
+    let exited = exit::exit(
+        &Exit {
+            spec: &spec,
+            item: Exited::Group(&group),
+            scope: &scope,
+            work_plan_execution: &execution.uid,
+            attribution: Attribution::new(
+                EventSource::Notification,
+                Some(PartyProxy::PartySelf(PartySelf { external_ref: None })),
+            )
+            .map_err(|e| e.to_string())?,
+            proposal: None,
+            now: &now,
+        },
+        &mut || {
+            next += 1;
+            HierObjectId::new(format!("6f1d2a3b-0000-4000-8000-{next:012}"))
+                .expect("a UUID is a HIER_OBJECT_ID")
+        },
+    );
+    run.next_uid = next;
+    let exiting = match exited {
+        Ok(exiting) => exiting,
+        Err(error) => return Ok(serde_json::json!({ "error": error.to_string() })),
+    };
+    for moved in exiting.tasks {
+        if let Some(task) = run.tasks.iter_mut().find(|task| task.uid == moved.uid) {
+            *task = moved;
+        }
+    }
+    run.holds.extend(exiting.holds);
+    match exiting.settled {
+        Some(settled) => settle(run, settled),
+        None => run.exits.push(PendingExit {
+            group: group.uid.clone(),
+            outcome: spec.outcome,
+            open: exiting.open,
+        }),
+    }
+    Ok(records_outcome(run, &step["expect"]))
+}
+
+/// Writes the group an exit settled.
+fn settle(run: &mut Run, settled: Settled) {
+    if let SettledItem::Group(exited) = settled.item
+        && let Some(group) = run.groups.iter_mut().find(|group| group.uid == exited.uid)
+    {
+        *group = exited;
+    }
+}
+
+/// The task execution `uid` may have ended: its open hold is released,
+/// and each exit whose scope has no open task left settles.
+fn ended(run: &mut Run, uid: &HierObjectId) -> Result<(), String> {
+    let terminal = |run: &Run, uid: &HierObjectId| {
+        run.tasks.iter().any(|task| {
+            &task.uid == uid
+                && lifecycle::outcome(&task.state).is_ok_and(lifecycle::Outcome::is_terminal)
+        })
+    };
+    if !terminal(run, uid) {
+        return Ok(());
+    }
+    let now = now(&Value::Null)?;
+    for hold in run
+        .holds
+        .iter_mut()
+        .filter(|hold| &hold.task_execution == uid && hold.state == HoldState::Open)
+    {
+        let released = hold::release(
+            hold,
+            Stamp {
+                sequence: 0,
+                now: &now,
+            },
+        )
+        .map_err(|e| e.to_string())?;
+        *hold = released.hold;
+    }
+    let mut pending = std::mem::take(&mut run.exits);
+    let mut settled = Vec::new();
+    pending.retain(|exit| {
+        let done = exit.open.iter().all(|open| terminal(run, open));
+        if done {
+            settled.push((exit.group.clone(), exit.outcome.clone()));
+        }
+        !done
+    });
+    run.exits = pending;
+    for (uid, outcome) in settled {
+        let group = run
+            .groups
+            .iter()
+            .find(|group| group.uid == uid)
+            .cloned()
+            .ok_or("no exited group")?;
+        let done =
+            exit::settle(Exited::Group(&group), &outcome, &now).map_err(|e| e.to_string())?;
+        settle(run, done);
+    }
+    Ok(())
+}
+
+/// Runs an `acknowledge_hold` step by the held task's owner, or an
+/// `expire_hold` step at the step's `at`, on the open hold of the newest
+/// execution of `item`.
+fn hold_step(run: &mut Run, step: &Value, acknowledge: bool) -> Result<Value, String> {
+    let item = step["item"].as_str().ok_or("a hold step names its item")?;
+    let task = latest(run, item)?.clone();
+    let index = run
+        .holds
+        .iter()
+        .position(|hold| hold.task_execution == task.uid && hold.state == HoldState::Open)
+        .ok_or_else(|| format!("no open hold on {item}"))?;
+    let now = now(step)?;
+    let stamp = Stamp {
+        sequence: 0,
+        now: &now,
+    };
+    let person = Task {
+        worked_by: WorkedBy::Person,
+        commits: Commits::NotToEhr,
+    };
+    let hold = &run.holds[index];
+    let result = if acknowledge {
+        hold::acknowledge(
+            hold,
+            Answerer::Owner,
+            PartyProxy::PartySelf(PartySelf { external_ref: None }),
+            person,
+            &task.state,
+            stamp,
+        )
+    } else {
+        hold::expire(hold, person, &task.state, stamp)
+    };
+    let ended_hold = match result {
+        Ok(ended_hold) => ended_hold,
+        Err(error) => return Ok(serde_json::json!({ "error": error.to_string() })),
+    };
+    run.holds[index] = ended_hold.hold;
+    if let Some(applied) = ended_hold.applied {
+        latest(run, item)?.state = applied.to;
+        ended(run, &task.uid)?;
+    }
     Ok(records_outcome(run, &step["expect"]))
 }
 
@@ -767,6 +1054,25 @@ fn create_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<Value, Strin
             .collect()
     });
     let subject = PartyProxy::PartySelf(PartySelf { external_ref: None });
+    let parameters = step
+        .get("parameters")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|parameter| {
+            Ok(Supplied {
+                name: parameter["name"]
+                    .as_str()
+                    .ok_or("a parameter has a name")?
+                    .to_owned(),
+                r#type: parameter["type"]
+                    .as_str()
+                    .ok_or("a parameter has a type")?
+                    .to_owned(),
+                value: parameter["value"].clone(),
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
     let uid = run.mint();
     let head = run.mint();
     let created = create(
@@ -783,7 +1089,7 @@ fn create_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<Value, Strin
             encounter: None,
             based_on: None,
             part_of: None,
-            parameters: &[],
+            parameters: &parameters,
             uid,
             history_head: head,
             act,
@@ -794,6 +1100,7 @@ fn create_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<Value, Strin
         Ok(created) => {
             run.execution = Some(created.execution);
             run.plan = Some(plan);
+            run.values = created.values;
             Ok(records_outcome(run, &step["expect"]))
         }
         Err(error) => Ok(serde_json::json!({ "error": error.to_string() })),
@@ -823,7 +1130,22 @@ fn activate_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<Value, Str
     );
     run.next_uid = next;
     match activated {
-        Ok(activated) => {
+        Ok(mut activated) => {
+            let cdr = fixture_cdr()?;
+            let now = now(step)?;
+            let resolved = tokio::runtime::Builder::new_current_thread()
+                .build()
+                .map_err(|e| e.to_string())?
+                .block_on(focus::reached(
+                    &cdr,
+                    &plan,
+                    &run.values,
+                    &mut activated.reached,
+                    &now,
+                ));
+            if let Err(error) = resolved {
+                return Ok(serde_json::json!({ "error": error.to_string() }));
+            }
             run.plans.extend(activated.plans);
             run.groups.extend(activated.reached.groups);
             run.tasks.extend(activated.reached.tasks);
@@ -894,7 +1216,8 @@ fn run(case: &Value) -> Result<(), String> {
                 step["state"].as_str().ok_or("no state")?,
             )),
             action @ ("create" | "activate" | "transition" | "retry" | "replace" | "update"
-            | "transition_table" | "focus" | "commit") => execute(&mut execution, step, action)
+            | "transition_table" | "commit" | "exit" | "acknowledge_hold"
+            | "expire_hold") => execute(&mut execution, step, action)
                 .map_err(|error| format!("step {index}: {error}"))?,
             other => return Err(format!("step {index}: no action {other}")),
         };

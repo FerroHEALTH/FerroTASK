@@ -26,7 +26,7 @@ async fn upload(store: &Store) {
         store,
         format!(
             "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-             VALUES ({}, 'gdl2', 'demo', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))",
+             VALUES ({}, 'cds', 'demo', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))",
             hex(&ARTEFACT)
         ),
     )

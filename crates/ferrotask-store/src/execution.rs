@@ -730,6 +730,23 @@ async fn write_item(
 /// The sealed column of a context value's record.
 const VALUE_COLUMN: &str = "context_value.record_sealed";
 
+/// The UUID a present context value names when the value is a
+/// `HIER_OBJECT_ID` whose value is a UUID, such as the `uid` of an
+/// `EVALUATION_RESULT` a `result_variable` receives.
+///
+/// The store keeps it in the clear beside the value, so the retention purge
+/// keeps a result while a running execution holds its `uid` (CDS 3.0.0
+/// draft, "The evaluation service").
+fn named_uid(value: &ContextValue) -> Option<Uuid> {
+    let json = value.value.as_deref()?;
+    if json.get("_type")?.as_str()? != "HIER_OBJECT_ID" {
+        return None;
+    }
+    // NOTE: CDS 3.0.0 draft, "The evaluation service": a result uid is a UUID, so any other value names no result.
+    let id = <HierObjectId as serde::Deserialize>::deserialize(json).ok()?;
+    Uuid::try_parse(id.value()).ok()
+}
+
 async fn write_value(
     tx: &mut PgConnection,
     execution_id: Uuid,
@@ -757,10 +774,11 @@ async fn write_value(
     )?;
     sqlx::query(
         "INSERT INTO context_value (execution_id, variable, scope, value_state, key_id, record, \
-         record_sealed, seal_algorithm) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8) \
+         record_sealed, seal_algorithm, names_uid) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9) \
          ON CONFLICT (execution_id, variable, scope) DO UPDATE SET value_state = EXCLUDED.value_state, \
          key_id = EXCLUDED.key_id, record = EXCLUDED.record, record_sealed = EXCLUDED.record_sealed, \
-         seal_algorithm = EXCLUDED.seal_algorithm, row_version = context_value.row_version + 1",
+         seal_algorithm = EXCLUDED.seal_algorithm, names_uid = EXCLUDED.names_uid, \
+         row_version = context_value.row_version + 1",
     )
     .bind(execution_id)
     .bind(&value.variable)
@@ -770,6 +788,7 @@ async fn write_value(
     .bind(encoded.clear)
     .bind(encoded.sealed)
     .bind(encoded.seal_algorithm)
+    .bind(named_uid(value))
     .execute(&mut *tx)
     .await?;
     expected.values.push(value.variable.clone());

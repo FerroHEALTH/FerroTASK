@@ -2121,6 +2121,7 @@ dependencies = [
  "pgp",
  "rand 0.8.8",
  "rcgen",
+ "reqwest",
  "rustix",
  "rustls",
  "serde",
@@ -2179,6 +2180,7 @@ dependencies = [
 name = "ferrotask-testkit"
 version = "0.0.0"
 dependencies = [
+ "ferrohealth-smart",
  "ferrotask-engine",
  "http",
  "jiff 1.1.1",

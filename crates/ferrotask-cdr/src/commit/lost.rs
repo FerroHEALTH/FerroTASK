@@ -1,0 +1,208 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The work plan executions a restore lost (`docs/architecture.md` section
+//! 25.1, step 6).
+//!
+//! An engine commit stamps every entry with its commit key in
+//! `ENTRY.workflow_id` ([`crate::commit::key`]). After a restore the CDR is
+//! asked by AQL for every key committed at or after the restore point, and
+//! the work plan execution each key names is read from it. An execution the
+//! restored store does not hold did work in the lost window. The query is
+//! stored in `eu.ferrotask` under the hex SHA-256 of its text, as the key
+//! query is. Our own design over AQL 1.1.
+
+use openehr_query::ast::Primitive;
+use openehr_query::ast::{
+    ClassExprOperand, ColumnExpr, CompareOperand, ContainsConstraint, ContainsExpr, IdentifiedExpr,
+    IdentifiedPath, ObjectPath, PathPart, SelectClause, SelectExpr, SelectQuery, Terminal,
+    WhereExpr,
+};
+use openehr_query::lexer::CompOp;
+use sha2::{Digest as _, Sha256};
+use uuid::Uuid;
+
+use ferrotask_engine::cdr::{
+    CdrPort, Parameter, QUERY_NAMESPACE, QUERY_VERSION, Query, QueryRequest, Rows, StoredQuery,
+};
+
+use crate::commit::key::{CommitKey, NAMESPACE, SCHEME};
+use crate::error::CdrError;
+
+/// The parameter naming the restore point.
+const SINCE_PARAMETER: &str = "since";
+
+/// A lost-execution read that failed.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum LostError {
+    /// The CDR refused or failed the query.
+    #[error(transparent)]
+    Cdr(#[from] CdrError),
+    /// A row is no commit key.
+    #[error("a row of the lost-execution query is no commit key")]
+    Unread,
+}
+
+/// Returns the stored query that lists every commit key committed at or
+/// after `$since`.
+#[must_use]
+pub fn query() -> StoredQuery {
+    let aql = openehr_query::printer::to_aql(&select(), None);
+    let name = format!(
+        "{QUERY_NAMESPACE}::{}",
+        hex::encode(Sha256::digest(aql.as_bytes()))
+    );
+    StoredQuery::new(Query::new(name, QUERY_VERSION), aql)
+}
+
+/// Returns the request for the keys committed at or after `since`.
+#[must_use]
+pub fn request(since: jiff::Timestamp) -> QueryRequest {
+    let mut request = QueryRequest::new(query().query().clone());
+    request.parameters.insert(
+        SINCE_PARAMETER.to_owned(),
+        Parameter::Text(since.to_string()),
+    );
+    request
+}
+
+/// Asks the CDR which work plan executions committed at or after `since`,
+/// and returns them sorted, each once.
+///
+/// # Errors
+///
+/// Returns [`LostError::Cdr`] for a failed call and [`LostError::Unread`]
+/// for a row that is no commit key.
+pub async fn executions<P>(port: &P, since: jiff::Timestamp) -> Result<Vec<Uuid>, LostError>
+where
+    P: CdrPort<Error = CdrError>,
+{
+    let rows = port.query(&request(since)).await?;
+    read(&rows)
+}
+
+/// Returns the executions the keys of `rows` name, sorted, each once.
+///
+/// # Errors
+///
+/// Returns [`LostError::Unread`] for a row that is no commit key.
+pub fn read(rows: &Rows) -> Result<Vec<Uuid>, LostError> {
+    let mut executions = std::collections::BTreeSet::new();
+    for row in &rows.rows {
+        let cell = row.first().ok_or(LostError::Unread)?;
+        let value: String =
+            serde_json::from_str(cell.get()).map_err(|_unread| LostError::Unread)?;
+        let key = CommitKey::parse(&value).map_err(|_unread| LostError::Unread)?;
+        executions.insert(key.execution());
+    }
+    Ok(executions.into_iter().collect())
+}
+
+/// Builds `SELECT DISTINCT n/workflow_id/id/value FROM EHR h CONTAINS
+/// VERSION v CONTAINS COMPOSITION c CONTAINS ENTRY n WHERE
+/// n/workflow_id/namespace = 'ferrotask' AND n/workflow_id/id/scheme =
+/// 'ferrotask-commit-key' AND v/commit_audit/time_committed/value >=
+/// $since`.
+fn select() -> SelectQuery {
+    let parts = |names: &[&str]| ObjectPath {
+        parts: names
+            .iter()
+            .map(|name| PathPart {
+                name: (*name).to_owned(),
+                predicate: None,
+            })
+            .collect(),
+    };
+    let path =
+        |root: &str, names: &[&str]| IdentifiedPath::new(root.to_owned(), None, Some(parts(names)));
+    let class =
+        |rm_type: &str, variable: &str, contains: Option<ContainsExpr>| ContainsExpr::Contained {
+            operand: ClassExprOperand::Class {
+                rm_type: rm_type.to_owned(),
+                variable: Some(variable.to_owned()),
+                predicate: None,
+            },
+            contains: contains.map(|expr| {
+                Box::new(ContainsConstraint {
+                    negated: false,
+                    expr,
+                })
+            }),
+        };
+    let entry = class("ENTRY", "n", None);
+    let composition = class("COMPOSITION", "c", Some(entry));
+    let version = class("VERSION", "v", Some(composition));
+    let ehr = class("EHR", "h", Some(version));
+    let equals = |root: &str, names: &[&str], value: &str| {
+        WhereExpr::identified(IdentifiedExpr::Compare {
+            lhs: CompareOperand::Path(path(root, names)),
+            op: CompOp::Eq,
+            rhs: Terminal::Primitive(Primitive::String(value.to_owned())),
+        })
+    };
+    let since = WhereExpr::identified(IdentifiedExpr::Compare {
+        lhs: CompareOperand::Path(path("v", &["commit_audit", "time_committed", "value"])),
+        op: CompOp::Ge,
+        rhs: Terminal::Parameter(format!("${SINCE_PARAMETER}")),
+    });
+    let namespace = equals("n", &["workflow_id", "namespace"], NAMESPACE);
+    let scheme = equals("n", &["workflow_id", "id", "scheme"], SCHEME);
+    SelectQuery {
+        select: SelectClause {
+            distinct: true,
+            top: None,
+            columns: vec![SelectExpr {
+                column: ColumnExpr::Path(path("n", &["workflow_id", "id", "value"])),
+                alias: None,
+            }],
+        },
+        from: ehr,
+        where_: Some(WhereExpr::And(
+            Box::new(WhereExpr::And(Box::new(namespace), Box::new(scheme))),
+            Box::new(since),
+        )),
+        order_by: Vec::new(),
+        limit: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{query, read};
+    use ferrotask_engine::cdr::{Column, Rows};
+    use serde_json::value::RawValue;
+    use uuid::Uuid;
+
+    #[test]
+    fn the_query_reads_every_ferrotask_key_since_the_restore_point() {
+        let stored = query();
+        let aql = stored.aql();
+        assert!(aql.contains("CONTAINS VERSION v"), "{aql}");
+        assert!(aql.contains("'ferrotask-commit-key'"), "{aql}");
+        assert!(aql.contains(">= $since"), "{aql}");
+        assert!(stored.query().name().starts_with("eu.ferrotask::"));
+    }
+
+    #[test]
+    fn the_rows_name_each_execution_once_and_a_foreign_value_is_unread() {
+        let one = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_1a2b);
+        let cell = |value: &str| RawValue::from_string(format!("\"{value}\"")).unwrap();
+        let rows = Rows {
+            columns: vec![Column {
+                name: "#0".to_owned(),
+                path: None,
+            }],
+            rows: vec![
+                vec![cell(&format!("{one}::/definition/tasks/2::follow-up::1"))],
+                vec![cell(&format!("{one}::/definition/tasks/3::note::1"))],
+            ],
+        };
+        assert_eq!(vec![one], read(&rows).unwrap());
+        let foreign = Rows {
+            columns: rows.columns.clone(),
+            rows: vec![vec![cell("not-a-key")]],
+        };
+        assert!(read(&foreign).is_err());
+    }
+}

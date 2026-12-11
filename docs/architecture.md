@@ -1176,11 +1176,9 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 
 ### 8.1 What it holds
 
-**Pending rewrite against the drafts.** The tables still carry the `gdl2` artefact kind; the artefact kind for CDS modules (#493) replaces it.
-
 | Table | Holds | Mutability |
 |---|---|---|
-| `artefact` | kind (`gdl2`, `tp`), declared id and version label, SHA-256 content hash, canonical bytes (at most 1 MiB; a larger upload is refused), uploader, upload time | insert only; the hash is the key |
+| `artefact` | kind (`cds` for a CDS 3.0.0 decision module, `tp` for a Task Planning definition), declared id and version label, SHA-256 content hash, canonical bytes (at most 1 MiB; a larger upload is refused), uploader, upload time | insert only; the hash is the key |
 | `template` | each OPT an artefact compiled against: template id, SHA-256 content hash, bytes | insert only; the hash is the key |
 | `compiled_program` | the compiled program of section 6.8, keyed by the artefact hash and its OPT hashes, with the engine version that compiled it | insert only |
 | `approval` | artefact hash and the OPT hashes it covers, state (`draft`, `approved`, `retired`), approver, role, time, reason, the customer's risk assessment reference, the action class of every output (section 10.1) | append only; the current state is the latest row |
@@ -1200,6 +1198,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `head_checkpoint` | each signed aggregate head of 8.5: the time, every active chain's head as a leaf, the Merkle root, the previous root, the hash algorithm, the signing key's fingerprint, the signature with its algorithm id (section 26) | insert only, by the signer role (8.5) |
 | `restore_epoch` | each signed restore epoch of 8.5: the restore point, the restored chain heads with their root, the checkpoint it falls behind, the roots of the published heads it supersedes, the previous published head it chains to, the lost window, its journal entry, the hash algorithm, the signing key's fingerprint, the signature with its algorithm id (section 26), the published mark; and each lost-instance record: the lost instances, sorted, with the root over them | insert only, by the signer role, and the published mark set once (8.5) |
 | `lost_instance` | each work plan execution the recovery of a safe mode found lost (25.1, step 6): the safe mode, the execution id, the time | insert only, by the application role; read by `restore-anchor --lost-instances` |
+| `erasure_replay_missing` | each erasure entry of a safe mode's replay window whose subject key the restored store does not hold (25.1, step 3): the safe mode, the entry's sequence, the key id, the time | insert only, by the privacy role's `erasure replay`; the restore report lists them |
 | `lookup_key` | one row: the id of the current lookup key (8.5) | changed only by `keys rotate-lookup`, under the subject-key lock in exclusive mode (8.5, 25.9) |
 | `subject_key` | one pseudonymisation key per EHR: a random key id, an HMAC index of the EHR id under the lookup key with that lookup key's id, the EHR id encrypted under the row's own key, and the key wrapped under the key-encryption key held outside the store, each naming its algorithm (8.5, 26) | insert by the application role under its per-subject lock (8.5), after a search under every retained lookup key finds no row for the EHR; index re-written only by a lookup-key rotation (25.9); deleted only by the privacy role's erasure (8.5) |
 | `erasure_request` | pending erasures: the random `subject_key` id of the EHR to erase, the origin (a privacy-role request, a confirmed candidate, or a CDR `erase` event), the time | insert by the application and privacy roles; drained by the privacy role (8.5) |
@@ -1242,7 +1241,7 @@ section 8.5 into `journal_outbox` in the same transaction, and each row
 names its journal entry.
 
 **Retention.** Retention is configured per table group, and within the
-history and decision records per artefact kind (GDL2 or TP) and per data
+history and decision records per artefact kind (`cds` or `tp`) and per data
 category the artefact's bindings read. That granularity follows EHDS Annex
 II 3.4, which asks the harmonised components of an EHR system that store
 health data to "support different retention periods and access rights that
@@ -1415,6 +1414,22 @@ evaluation and writes no result: the draft records it in the execution's
 history, through the `CONTEXT_VALUE` it read and the event or `PROPOSAL`
 its outcome caused ("History model"). FerroTASK's own design.
 
+An engine keeps every result it created as long as the deployment keeps
+decision records, and at least as long as any task plan that holds its
+`uid` runs (CDS 3.0.0 draft, "The evaluation service"). A result is the
+decision record of its `uid`, so it follows the decision record periods of
+section 8.1. A context value that is a `HIER_OBJECT_ID` of a UUID, the
+form a `result_variable` receives, keeps that UUID in the clear beside the
+sealed value, and while a work plan execution in no terminal status holds
+it, its decision record is not past its retention: the signer does not
+anchor it and the purge does not delete it. Once no running execution
+holds it, the normal period applies at the next run. A hold never delays
+an erasure: the erasure destroys the key the record is sealed under and
+clears every context value's reference to the subject's decision records,
+a group-subject execution's included. A group-subject execution's value
+keeps the result's `uid` it holds as plan state, which identifies no one:
+it is a random id of a record whose key is destroyed.
+
 The input records hold references, not values: an openEHR composition
 version is immutable, so a version uid and an entry position reproduce the
 value as long as the CDR keeps the version, and the digest proves what was
@@ -1443,10 +1458,10 @@ cannot do another's work:
 
 | Role | Runs as | Holds |
 |---|---|---|
-| application | `ferrotask serve` and `ferrotask keys rotate-lookup` | exactly: `SELECT` and `INSERT` on `artefact`, `template`, `compiled_program`, `approval`, `automation_grant`, `deployment`, `user_mapping`, `setting`, `halt`, `safe_mode`, `history`, `subject_key` and `worklist_priority`; `UPDATE` of the index and lookup key id columns of `subject_key`, for a lookup-key rotation; `SELECT` and `UPDATE` on `journal_head` and `lookup_key`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published mark; `SELECT` and `INSERT` on `journal_refused` and `lost_instance`; `EXECUTE` on `pg_control_system()` and `journal_entry_superseded()`; `SELECT`, `INSERT` and `UPDATE` on `work_plan_execution`, `task_plan_execution`, `item_execution`, `scope`, `proposal`, `hold`, `commit_point`, `feed_position` and `poll_position`; `SELECT` and `INSERT` on `history_segment`, and `UPDATE` of its `last_seq` and `ends_execution`; `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `timer`, `subscription` and `worklist_item`; `SELECT` and `INSERT` on `watch`, and `UPDATE` of its disarmed mark; `SELECT`, `INSERT` and `DELETE` on `watch_reread`; `SELECT`, `INSERT` and `DELETE` on `erase_event_pending`; `SELECT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; `INSERT` on `erasure_request`; nothing on `erasure_candidate`; the key-encryption key, the lookup keys, the user-assertion key of section 11.3 and the application journal key; append and read access to the published-head sink, and no delete |
-| signer | `ferrotask anchor sign` (a scheduled job), `ferrotask restore-anchor`, `restore-anchor --lost-instances` and `journal resolve-fork` | the anchor signing key, outside the store; `SELECT` on `history` and `history_segment`; `SELECT` on `approval`, `automation_grant`, `deployment`, `halt`, `setting` and `user_mapping`, for the state checkpoint; `SELECT` and `INSERT` on `history_anchor`, `head_checkpoint` and `restore_epoch`, and `UPDATE` of the published mark of `head_checkpoint` and `restore_epoch`; `SELECT` on `lost_instance`; `SELECT` and `INSERT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published and superseded marks; `SELECT` on `journal_refused`; `EXECUTE` on `pg_control_system()` and `journal_entry_superseded()`; the signer journal key; append and read access to the published-head sink, and no delete; nothing else |
-| retention | `ferrotask retention run`, a scheduled job | `SELECT` on `history_anchor` and `setting`, for the periods of section 8.1, and `EXECUTE` on `journal_entry_superseded()`, which tells a setting row a fork record superseded; `SELECT` and `DELETE` on `history` and `history_segment` under the row-level policies below; no key and no `INSERT` on any anchor table |
-| privacy | `ferrotask erasure run` (`--ehr <id>` and `--pending`), `erasure reconcile`, `erasure confirm`, `erasure dismiss` and `erasure replay`, run by the customer's privacy role | exactly: `SELECT` on `subject_key`, `work_plan_execution`, `history` and `setting` (the CDR's URL for `erasure reconcile`); `DELETE` on `subject_key`; `UPDATE` of the status and row version columns of `work_plan_execution`, to abandon executions; `DELETE` on `task_plan_execution`, `item_execution`, `scope`, `timer`, `commit_point`, `subscription`, `watch`, `watch_reread`, `worklist_item`, `worklist_priority`, `proposal` and `hold`, each limited by a row-level policy to the executions of the subject being erased; `SELECT`, `INSERT` and `DELETE` on `erasure_request`; `SELECT`, `INSERT` and `UPDATE` of the decision on `erasure_candidate`; `INSERT` on `history`; `SELECT` and `INSERT` on `history_segment`, and `UPDATE` of its `last_seq` and `ends_execution`; `SELECT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published mark; `SELECT` on `journal_refused`; `EXECUTE` on `pg_control_system()` and `journal_entry_superseded()`; the lookup keys; the key-encryption key, used only by `erasure reconcile`; the privacy journal key; append and read access to the published-head sink, and no delete; and its own CDR client credentials holding only the CDR's existence-check scope |
+| application | `ferrotask serve` and `ferrotask keys rotate-lookup` | exactly: `SELECT` and `INSERT` on `artefact`, `template`, `compiled_program`, `approval`, `automation_grant`, `deployment`, `user_mapping`, `setting`, `halt`, `safe_mode`, `history`, `subject_key` and `worklist_priority`; `UPDATE` of the index and lookup key id columns of `subject_key`, for a lookup-key rotation; `SELECT` and `UPDATE` on `journal_head` and `lookup_key`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published mark; `SELECT` and `INSERT` on `journal_refused` and `lost_instance`; `SELECT` on `erasure_replay_missing`; `EXECUTE` on `pg_control_system()`, `journal_entry_superseded()` and `result_held()`; `SELECT`, `INSERT` and `UPDATE` on `work_plan_execution`, `task_plan_execution`, `item_execution`, `scope`, `proposal`, `hold`, `commit_point`, `feed_position` and `poll_position`; `SELECT` and `INSERT` on `history_segment`, and `UPDATE` of its `last_seq` and `ends_execution`; `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `timer`, `subscription` and `worklist_item`; `SELECT` and `INSERT` on `watch`, and `UPDATE` of its disarmed mark; `SELECT`, `INSERT` and `DELETE` on `watch_reread`; `SELECT`, `INSERT` and `DELETE` on `erase_event_pending`; `SELECT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; `INSERT` on `erasure_request`; nothing on `erasure_candidate`; the key-encryption key, the lookup keys, the user-assertion key of section 11.3 and the application journal key; append and read access to the published-head sink, and no delete |
+| signer | `ferrotask anchor sign` (a scheduled job), `ferrotask restore-anchor`, `restore-anchor --lost-instances` and `journal resolve-fork` | the anchor signing key, outside the store; `SELECT` on `history` and `history_segment`; `SELECT` on `approval`, `automation_grant`, `deployment`, `halt`, `setting` and `user_mapping`, for the state checkpoint; `SELECT` and `INSERT` on `history_anchor`, `head_checkpoint` and `restore_epoch`, and `UPDATE` of the published mark of `head_checkpoint` and `restore_epoch`; `SELECT` on `lost_instance`; `SELECT` and `INSERT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published and superseded marks; `SELECT` on `journal_refused`; `EXECUTE` on `pg_control_system()`, `journal_entry_superseded()` and `result_held()`; the signer journal key; append and read access to the published-head sink, and no delete; nothing else |
+| retention | `ferrotask retention run`, a scheduled job | `SELECT` on `history_anchor` and `setting`, for the periods of section 8.1, and `EXECUTE` on `journal_entry_superseded()`, which tells a setting row a fork record superseded, and on `result_held()`, which tells a decision record a running execution holds; `SELECT` and `DELETE` on `history` and `history_segment` under the row-level policies below; no key and no `INSERT` on any anchor table |
+| privacy | `ferrotask erasure run` (`--ehr <id>` and `--pending`), `erasure reconcile`, `erasure confirm`, `erasure dismiss` and `erasure replay`, run by the customer's privacy role | exactly: `SELECT` on `subject_key`, `work_plan_execution`, `history` and `setting` (the CDR's URL for `erasure reconcile`); `DELETE` on `subject_key`; `UPDATE` of the status and row version columns of `work_plan_execution`, to abandon executions; `DELETE` on `task_plan_execution`, `item_execution`, `scope`, `timer`, `commit_point`, `subscription`, `watch`, `watch_reread`, `worklist_item`, `worklist_priority`, `proposal` and `hold`, each limited by a row-level policy to the executions of the subject being erased; `UPDATE` of `names_uid` on `context_value`, limited by a row-level policy to the values naming a decision record of the subject being erased, which it clears; `SELECT`, `INSERT` and `DELETE` on `erasure_request`; `SELECT` and `INSERT` on `erasure_replay_missing`; `SELECT`, `INSERT` and `UPDATE` of the decision on `erasure_candidate`; `INSERT` on `history`; `SELECT` and `INSERT` on `history_segment`, and `UPDATE` of its `last_seq` and `ends_execution`; `SELECT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published mark; `SELECT` on `journal_refused`; `EXECUTE` on `pg_control_system()`, `journal_entry_superseded()` and `result_held()`; the lookup keys; the key-encryption key, used only by `erasure reconcile`; the privacy journal key; append and read access to the published-head sink, and no delete; and its own CDR client credentials holding only the CDR's existence-check scope |
 
 `ferrotask migrate` runs under the schema owner's credential, which owns
 every table, and takes the application journal key for the settings
@@ -2414,12 +2429,13 @@ clinical meaning:
   the closest guidance on reprioritising from patient values. A2b
   therefore stays exactly the two actions of the table.
 
-**The built-in internal reads.** The built-in systems `cdr.aql` and
-`gdl2.evaluate` (section 7.6) are internal reads. A call to either reads
-the CDR or evaluates a guideline inside FerroTASK. It has no external
+**The built-in internal read.** The built-in system `cdr.aql` (section 7.6)
+is an internal read: a call to it runs a stored query on the CDR. A decision
+module is evaluated through a `DECISION_CALL` and the evaluation service,
+with no built-in system (PROC 2.0.0 draft, "Decision calls"). It has no external
 effect and never commits, and its result only binds the plan's context
-variables. The engine calls them automatically on any trigger, patient
-data included, and never makes a proposal for one: within A1 they are the
+variables. The engine calls it automatically on any trigger, patient
+data included, and never makes a proposal for it: within A1 it is the
 only exception to the trigger rule above. Every context variable a built-in
 call binds is patient-derived, so what follows from the result goes
 through the normal check where it happens. A task enabled on such a
@@ -2650,8 +2666,7 @@ controller. FerroTASK's own design under GDPR Art 22(3).
   refuses the dispatch and holds the task (section 7.6). An unattended
   call of a class other than `logistics`, or on a trigger that reads
   patient data, becomes a proposal to a performer, and a deny-listed class
-  is never called unattended. A call to the built-in `cdr.aql` or
-  `gdl2.evaluate` is an internal read and runs on any trigger with no
+  is never called unattended. A call to the built-in `cdr.aql` is an internal read and runs on any trigger with no
   proposal (10.1); an entry committed from its result is checked at
   commit. A deny-listed `system_call` that a
   performer's own action fires runs only after that performer confirms it
@@ -3619,8 +3634,7 @@ takes are listed in section 24.
   that performer confirms it; a `system_call` refused at dispatch holds
   its event action and leaves the task's state unchanged; and a `wait =
   True` hand-off receives `success` when its linked task plan completes
-  and `fail` when it is abandoned. A `SYSTEM_REQUEST` to `cdr.aql` and
-  one to `gdl2.evaluate`, each fired by a timer and by a `STATE_TRIGGER`
+  and `fail` when it is abandoned. A `SYSTEM_REQUEST` to `cdr.aql`, fired by a timer and by a `STATE_TRIGGER`
   on patient data, is called with no proposal; with `wait = True` it
   moves its task to underway, and the engine's callback takes it to
   completed with the result bound on success and to abandoned with the
@@ -4737,11 +4751,15 @@ recorded:
    instants, their runtime windows and their live scopes (sections 7.5
    and 8.3), instead of the restored `timer` rows, so no timer of a left
    scope is armed again. They fire only after the lift.
-6. **Lost work.** An event read in step 3 whose composition carries a
-   `ferrotask` `workflow_id` naming an instance the store does not hold
-   shows work done in the lost window. Such instances cannot be
-   reconstructed. Their entries stay in the CDR, and FerroTASK never
-   restarts them by itself. The signer role runs `ferrotask restore-anchor
+6. **Lost work.** A composition committed since the restore point whose
+   entries carry a `ferrotask` commit key in `workflow_id` naming a work
+   plan execution the store does not hold shows work done in the lost
+   window. Once the restore epoch is written, the server's recovery lane
+   asks the CDR for every such key once per safe mode, by a stored AQL
+   query under the service identity whose token reads the templates of the
+   store's commit points, and records each such execution in
+   `lost_instance`. Such executions cannot be reconstructed. Their entries
+   stay in the CDR, and FerroTASK never restarts them by itself. The signer role runs `ferrotask restore-anchor
    --lost-instances`, which signs the lost-instance record of the restore
    epoch (section 8.5). The console shows them as lost, with their
    artefacts and the CDR entries that name them, and the operator decides
@@ -4758,7 +4776,8 @@ The operator re-applies any superseded change still wanted through the
 normal API, and the privacy role makes each superseded erasure request
 again. The publisher then resumes, and the lift can be published.
 
-**Leaving safe mode.** The server writes a restore report: the epoch, the
+**Leaving safe mode.** `ferrotask restore-report`, run as the application
+role, prints the restore report (the procedure is `docs/backup-and-restore.md`): the epoch, the
 replayed journal entries and any it refused, the unpublished window whose
 changes are lost (section 8.5), the erasures run, the held
 commit points, the artefacts refused for a changed OPT, the lost
@@ -4785,7 +4804,16 @@ until a reconciliation or a privacy-role request finds the EHR. A
 positioned feed replays such an event from the restored position, which is
 why a production deployment needs a CDR that serves one. The restore re-runs
 the lost window's subscriptions by the AQL poll over
-`commit_audit/time_committed` from the restore point. It finds lost
+`commit_audit/time_committed` from the restore point. FerroTASK finds such a
+CDR on the first read after the lift: a read after its restored position that
+begins at the floor a read after the cursor serves, past the next event, was
+answered from the cursor. It then rewinds the poll position to the newest
+restore epoch's restore point, once per epoch (`poll::rewind_for_restore`),
+and polls until the position passes the time of the restore, beside the
+feed. A deployment that polls with no feed rewinds the same way. A gap the
+CDR's withheld events leave reads the same as an unpositioned answer; the
+poll it leads to delivers each commit again, at least once, and changes
+nothing else. It finds lost
 instances by an AQL query for `ferrotask` `workflow_id`s committed in the
 window. A `410` from a CDR whose feed retention is shorter than the lost
 window takes the same path, and the restore report says so (section 9.3).

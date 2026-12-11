@@ -133,7 +133,8 @@ async fn a_round_applies_after_the_position_then_acknowledges() {
         Round {
             applied: 2,
             acknowledged: Some(2),
-            stopped: None
+            stopped: None,
+            unpositioned: false,
         }
     );
     assert_eq!(
@@ -313,6 +314,10 @@ async fn after_a_restore_the_reader_scans_then_acknowledges_only_above_the_floor
         "the lost window is read again from the restored position"
     );
     assert_eq!(replayed.acknowledged, Some(8), "only at or above the floor");
+    assert!(
+        !replayed.unpositioned,
+        "the CDR read from the restored position"
+    );
     let position = feed::position(pool, FeedDomain::Clinical).await.unwrap();
     assert_eq!(
         (Some(8), Some(8), None, false),
@@ -322,6 +327,61 @@ async fn after_a_restore_the_reader_scans_then_acknowledges_only_above_the_floor
             position.ack_floor,
             position.floor_pending
         )
+    );
+}
+
+#[tokio::test]
+async fn after_a_restore_a_cdr_that_serves_only_after_its_cursor_is_found_unpositioned() {
+    if !admitted("after_a_restore_a_cdr_that_serves_only_after_its_cursor_is_found_unpositioned") {
+        return;
+    }
+    let stores = stores().await;
+    let server = MockServer::start().await;
+    let (lane, source) = lane(&stores, &server).await;
+    let pool = stores.application.pool();
+    // The restored position is 5 and the CDR's cursor stood at 7: this CDR
+    // ignores the position and serves 8 first, whatever it is asked.
+    Mock::given(method("GET"))
+        .and(path(READ))
+        .and(query_param("domain", "clinical"))
+        .and(query_param("after", "8"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(page(&[]), "application/json"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(READ))
+        .and(query_param("domain", "clinical"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(page(&[8]), "application/json"))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!("{READ}/ack")))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&server)
+        .await;
+    sqlx::query("INSERT INTO feed_position (feed_domain, processed_seq, acknowledged_seq) VALUES ('clinical', 5, 5)")
+        .execute(stores.owner.pool())
+        .await
+        .unwrap();
+    ferrotask_store::journal::enter_safe_mode(
+        pool,
+        stores.lane(&stores.application).signer(),
+        None,
+    )
+    .await
+    .unwrap();
+    lane.round(&source, FeedDomain::Clinical).await.unwrap();
+    sqlx::query(
+        "INSERT INTO safe_mode (state, journal_seq, journal_entry, lifted_by, lifted_at) \
+         VALUES ('lifted', 99, decode(repeat('a2', 32), 'hex'), 'admin', clock_timestamp())",
+    )
+    .execute(stores.owner.pool())
+    .await
+    .unwrap();
+    let after = lane.round(&source, FeedDomain::Clinical).await.unwrap();
+    assert!(
+        after.unpositioned,
+        "the read after 5 began at the floor 8, so 6 and 7 come only from the poll"
     );
 }
 

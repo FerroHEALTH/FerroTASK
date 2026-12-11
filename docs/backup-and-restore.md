@@ -1,0 +1,83 @@
+<!-- SPDX-FileCopyrightText: Cadasto B.V. -->
+<!-- SPDX-License-Identifier: BUSL-1.1 -->
+
+# Backup and restore
+
+This page is the operator's procedure for backing up FerroTASK's store and
+restoring it. The design of record is `docs/architecture.md` section 25.1,
+with the journal, the restore epoch and erasure in section 8.5 and the
+change feed in section 9.3. No specification governs any of it: it is
+FerroTASK's own design.
+
+## What the deployment must provide
+
+- **Point-in-time recovery of the store.** Take base backups of the
+  PostgreSQL store and archive its WAL. Keep them for the backup horizon of
+  the `retention` runtime setting, 35 days by default. That horizon is also
+  how long an erasure takes to be complete in the backups.
+- **Keys outside the backup.** The key-encryption key, the anchor key, the
+  three journal keys, the lookup keys and the digest keys live in the secret
+  store, never in the database or its backups.
+- **An append-only sink.** The published-head sink of `[journal.sink]` is a
+  directory on an append-only file system or a bucket with object lock in
+  compliance mode. It is outside the store and is never restored.
+- **Fencing on failover.** On any failover, fence the old primary before the
+  standby is promoted, through the cluster manager or by revoking its network
+  or storage access. FerroTASK cannot see an unfenced old primary. Its
+  commits after the promotion fork the journal, and the deployment then stays
+  in safe mode until the signer resolves the fork.
+- **A CDR with a positioned change feed.** The CDR must serve its change feed
+  from a named position (`?after=<seq>`), as the reference CDR does. An
+  `erase` event that waited out a sink outage is then read again from the
+  restored position. On a CDR without one, such an event is lost with the
+  store until a reconciliation or a privacy-role request finds the EHR.
+- **CDR change-feed retention.** Set the CDR's `[record.change_feed]
+  retention` to at least the backup horizon plus a week. The reference CDR's
+  default is `42d`. A shorter retention answers `410` to a replay, which
+  FerroTASK reports as the degraded `cdr_feed_gap` readiness indicator and
+  covers by an AQL reconciliation.
+
+## Restoring
+
+1. **Restore the store.** Recover the PostgreSQL store to the point you
+   choose. Do not start `ferrotask serve` yet.
+2. **Sign the restore epoch.** As the signer role, run `ferrotask
+   restore-anchor`. It signs and publishes the restore epoch, supersedes the
+   published heads the restored store lacks, and enters safe mode. Run it
+   after every restore of any kind, a snapshot that kept the cluster
+   identity included. When a running server found the restore itself, as
+   after an automatic failover, it is already in safe mode; run
+   `restore-anchor` then.
+3. **Start the server.** `ferrotask serve` starts in safe mode: the global
+   halt is on, A2b is suspended, no timer fires and the API still answers.
+   The server replays the journal entries of the lost window from the sink.
+   It scans the change feed for `erase` events and journals them once the
+   replay is complete. It checks each engine commit point against the CDR
+   by its key and holds a point it does not find. It reads the executions
+   the CDR shows committed since the restore point that the store does not
+   hold, and records them as lost.
+4. **Replay the erasures.** As the privacy role, run `ferrotask erasure
+   replay` once the journal replay is complete. It queues again each
+   erasure request and confirmation of the lost window, applies each
+   candidate decision, drains the erasure queue and journals its
+   completion, once per safe mode. An entry whose subject key the restored
+   store does not hold is named, and the restore report lists it: make
+   that request again by EHR id with `ferrotask erasure run --ehr`.
+5. **Sign the lost executions.** As the signer role, run `ferrotask
+   restore-anchor --lost-instances`. It signs the lost-instance record of the
+   epoch.
+6. **Read the restore report.** As the application role, run `ferrotask
+   restore-report`. It states the epoch and the lost window, the journal
+   replay and any entry it refused, the changes lost with the store, the
+   erasure replay, the held commit points, the lost executions and any entry
+   a fork record superseded. It names no EHR id and no clinical value.
+7. **Lift safe mode.** A clinical approver or an administrator lifts safe
+   mode through the halt API. The lift is refused before the journal replay
+   is complete and before the restore epoch is written. A halt the replay
+   re-applied stays on until it is released on its own. After the lift the
+   timers fire in due order and the change feed is read again from the
+   restored position.
+
+After the lift, a clinical approver or an administrator releases or
+discards each held commit point, and the operator decides whether to start
+a new execution for each lost one.

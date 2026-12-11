@@ -242,6 +242,22 @@ pub struct Round {
     pub acknowledged: Option<u64>,
     /// Why the round stopped before the feed ran dry, if it did.
     pub stopped: Option<Stopped>,
+    /// Whether the CDR answered the read after a safe mode from its cursor
+    /// instead of from FerroTASK's position: a CDR without a positioned
+    /// feed (`docs/architecture.md` section 25.1).
+    pub unpositioned: bool,
+}
+
+/// Returns whether a read after the position `read_from` that served from
+/// `first` was answered from the CDR's cursor: its first event is the floor
+/// the read after the cursor serves and lies past the next event after the
+/// position. A gap the CDR's withheld events leave reads the same way, and
+/// the AQL poll it leads to delivers each commit at least once again.
+fn unpositioned(read_from: Option<u64>, first: Option<u64>, floor: Option<u64>) -> bool {
+    matches!(
+        (read_from, first, floor),
+        (Some(from), Some(first), Some(floor)) if first == floor && first > from.saturating_add(1)
+    )
 }
 
 /// Why a round stopped reading a domain.
@@ -558,7 +574,8 @@ impl<S: ChangeSink> ChangeLane<S> {
         let safe = feed::in_safe_mode(self.store.pool()).await?;
         for _page in 0..PAGES_PER_ROUND {
             let position = feed::position(self.store.pool(), domain).await?;
-            let events = match source.read(domain, position.read_after(safe), PAGE).await? {
+            let read_from = position.read_after(safe);
+            let events = match source.read(domain, read_from, PAGE).await? {
                 FeedRead::Page(events) => events,
                 FeedRead::Unavailable => {
                     round.stopped = Some(Stopped::Unavailable);
@@ -572,6 +589,7 @@ impl<S: ChangeSink> ChangeLane<S> {
             let Some(last) = events.last().and_then(|event| event.seq) else {
                 return Ok(round);
             };
+            let first = events.first().and_then(|event| event.seq);
             let mut position = feed::apply(
                 self.store.pool(),
                 domain,
@@ -586,6 +604,7 @@ impl<S: ChangeSink> ChangeLane<S> {
             }
             if position.floor_pending {
                 position = self.read_floor(source, domain).await?;
+                round.unpositioned |= unpositioned(read_from, first, position.ack_floor);
             }
             // NOTE: docs/architecture.md section 9.3: nothing below the floor above the CDR's cursor is acknowledged, so no acknowledgement answers 409.
             if position.acknowledges(last) {
@@ -636,6 +655,7 @@ impl<S: ChangeSink> ChangeLane<S> {
             tracing::warn!(error = %error, "the pending feed erasures were not journalled");
         }
         let mut poll = true;
+        let mut unpositioned = false;
         if let Some(reader) = self.reader() {
             poll = false;
             let source = ItsRestFeed::new(self.cdr.clone(), reader);
@@ -666,7 +686,15 @@ impl<S: ChangeSink> ChangeLane<S> {
                         }
                         poll = true;
                     }
-                    Ok(_) => {}
+                    Ok(round) => {
+                        if round.unpositioned {
+                            tracing::warn!(
+                                domain = %domain,
+                                "the CDR serves the change feed only after its cursor; the AQL poll reads the restore's lost window again"
+                            );
+                            unpositioned = true;
+                        }
+                    }
                     Err(error) => {
                         tracing::warn!(domain = %domain, error = %error, "a change feed round failed");
                         self.failed(&error, &mut ticked);
@@ -674,7 +702,22 @@ impl<S: ChangeSink> ChangeLane<S> {
                 }
             }
         }
-        if poll && let Err(error) = self.poll().await {
+        if !poll {
+            match ferrotask_store::poll::catching_up(self.store.pool()).await {
+                Ok(catching_up) => poll = catching_up,
+                Err(error) => {
+                    tracing::warn!(error = %error, "the restore\'s poll catch-up was not read");
+                }
+            }
+        }
+        if (poll || unpositioned)
+            && let Err(error) = ferrotask_store::poll::rewind_for_restore(self.store.pool()).await
+        {
+            tracing::warn!(error = %error, "the poll position was not rewound to the restore point");
+        }
+        if (poll || unpositioned)
+            && let Err(error) = self.poll().await
+        {
             tracing::warn!(error = %error, "an AQL poll failed");
             self.failed(&error, &mut ticked);
         }

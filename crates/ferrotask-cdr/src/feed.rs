@@ -407,6 +407,14 @@ mod tests {
     }
 
     #[test]
+    fn a_commit_entry_without_its_vo_id_is_unread() {
+        let body = br#"{"reader":"ferrotask","events":[
+          {"seq":1,"contribution_id":"c1","ehr_id":"e1","committed_at":"2026-11-02T09:15:00Z",
+           "versions":[{"kind":"COMPOSITION","sys_version":1,"version_tree_id":"1","change_type":"249"}]}]}"#;
+        assert!(page(body, FeedDomain::Clinical, &reader()).is_none());
+    }
+
+    #[test]
     fn a_page_of_another_shape_or_order_is_unread() {
         let unknown = br#"{"reader":"ferrotask","events":[{"seq":1,"contribution_id":"c","ehr_id":"e","committed_at":"t","versions":[],"extra":1}]}"#;
         assert!(
