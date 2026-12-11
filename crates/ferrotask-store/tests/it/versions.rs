@@ -34,7 +34,7 @@ const DRAFT: [u8; 32] = [0xd1; 32];
 const OPT: [u8; 32] = [0xcc; 32];
 
 /// The one subject every instance of the suite belongs to.
-static SUBJECT: LazyLock<SubjectKey> = LazyLock::new(SubjectKey::generate);
+static SUBJECT: LazyLock<SubjectKey> = LazyLock::new(|| SubjectKey::generate().unwrap());
 
 /// Uploads a Task Planning artefact under `declared_id`.
 async fn upload(store: &Store, hash: &[u8; 32], declared_id: &str) {
