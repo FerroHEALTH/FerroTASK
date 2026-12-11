@@ -9,12 +9,14 @@
 //! id. Each case says it skipped and returns at once without
 //! `FERROTASK_E2E=1`.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use ferrotask_cdr::adapter::{Config, ItsRestCdr, client_tls};
 use ferrotask_cdr::commit::compose::{CommitTemplate, FlatDocument, Origin};
 use ferrotask_cdr::commit::key::CommitKey;
-use ferrotask_cdr::commit::point::{self, Outcome};
+use ferrotask_cdr::commit::point::{self, AttemptError, Outcome};
+use ferrotask_engine::backoff::Backoff;
 use ferrotask_engine::cdr::{CdrPort, Commit, EhrId, EngineAudit, Template, TemplateId};
 use ferrotask_server::commit::{Committer, Intent, intend};
 use ferrotask_store::commit::{self as store, State};
@@ -158,7 +160,12 @@ impl Case {
     }
 
     fn committer(&self) -> Committer<ItsRestCdr> {
-        Committer::new(self.stores.application.clone(), self.adapter.clone(), kek())
+        Committer::new(
+            self.stores.application.clone(),
+            self.adapter.clone(),
+            Arc::new(kek()),
+            Backoff::default(),
+        )
     }
 }
 
@@ -275,4 +282,117 @@ async fn a_refused_attempt_keeps_the_status_class_and_request_id_and_stays_for_t
     assert!(stored.refusal_class.is_some(), "{stored:?}");
     assert!(stored.request_id.is_some(), "{stored:?}");
     assert!(!stored.has_version);
+}
+
+/// The adapter over a CDR stub that answers `503` to every call.
+async fn down() -> (wiremock::MockServer, ItsRestCdr) {
+    let stub = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::any())
+        .respond_with(wiremock::ResponseTemplate::new(503))
+        .mount(&stub)
+        .await;
+    let config = Config::new(client_tls(rustls::RootCertStore::empty()).unwrap())
+        .with_timeout(Duration::from_secs(5))
+        .with_retry(RetryPolicy {
+            max_attempts: 1,
+            initial_backoff: Duration::from_millis(1),
+            max_backoff: Duration::from_millis(1),
+        });
+    let url = url::Url::parse(&format!("{}/openehr/v1", stub.uri())).unwrap();
+    let adapter = ItsRestCdr::new(
+        &config,
+        move || Some(url.clone()),
+        Credentials::bearer("unchecked"),
+    )
+    .unwrap();
+    (stub, adapter)
+}
+
+async fn attempts_in_history(case: &Case, id: Uuid) -> usize {
+    ferrotask_store::history::rows(case.stores.application.pool(), id)
+        .await
+        .unwrap()
+        .iter()
+        .filter(|row| row.event_kind == store::COMMIT_ATTEMPT)
+        .count()
+}
+
+#[tokio::test]
+async fn an_outage_backs_off_moves_the_point_to_commit_pending_and_loses_nothing() {
+    if !admitted("an_outage_backs_off_moves_the_point_to_commit_pending_and_loses_nothing") {
+        return;
+    }
+    let case = case().await;
+    let key = key("outage");
+    let id = case.intend(&key).await;
+    let (_stub, adapter) = down().await;
+    let backoff = Backoff::new(Duration::from_secs(1), Duration::from_secs(60), 3).unwrap();
+    let outage = Committer::new(
+        case.stores.application.clone(),
+        adapter,
+        Arc::new(kek()),
+        backoff,
+    )
+    .with_draw(|| 0.0);
+    let pool = case.stores.application.pool();
+    for made in 1_usize..=3 {
+        let pass = outage.pass().await.unwrap();
+        assert_eq!(1, pass.len(), "attempt {made}");
+        let AttemptError::Cdr(error) = pass[0].result.as_ref().unwrap_err() else {
+            panic!("a CDR failure: {:?}", pass[0].result);
+        };
+        assert_eq!(Some(http::StatusCode::SERVICE_UNAVAILABLE), error.status());
+        let point = store::point(pool, id).await.unwrap();
+        assert_eq!(made, usize::try_from(point.attempts).unwrap());
+        assert_eq!(Some(503), point.cdr_status);
+        assert!(point.request_id.is_some());
+        let expected = if made < 3 {
+            State::Intent
+        } else {
+            State::CommitPending
+        };
+        assert_eq!(expected, point.state, "after attempt {made}");
+        assert_eq!(made, attempts_in_history(&case, id).await);
+    }
+    assert!(
+        outage.pass().await.unwrap().is_empty(),
+        "a point in commit pending waits the backoff's cap"
+    );
+    let wait: f64 = sqlx::query_scalar(
+        "SELECT extract(epoch FROM next_attempt_at - clock_timestamp())::float8 \
+         FROM commit_point WHERE commit_id = $1",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert!(
+        (50.0..=60.0).contains(&wait),
+        "the wait is bounded by the cap: {wait}"
+    );
+
+    assert!(
+        store::retry_now(pool, id).await.unwrap(),
+        "an operator's retry"
+    );
+    let pass = case.committer().pass().await.unwrap();
+    assert_eq!(1, pass.len());
+    assert!(
+        matches!(pass[0].result, Ok(Outcome::Committed { .. })),
+        "{:?}",
+        pass[0].result
+    );
+    assert_eq!(
+        State::Committed,
+        store::point(pool, id).await.unwrap().state
+    );
+    assert_eq!(
+        4,
+        attempts_in_history(&case, id).await,
+        "every attempt is in the history"
+    );
+    point::lookup(&case.adapter, &case.ehr, &key)
+        .await
+        .expect("the key reads back on exactly one composition")
+        .expect("the CDR holds the key");
 }

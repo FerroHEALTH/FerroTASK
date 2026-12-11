@@ -38,7 +38,7 @@ const ARTEFACT: [u8; 32] = [0xa7; 32];
 const TEMPLATE_HASH: [u8; 32] = [0xb7; 32];
 
 /// The reader the change feed is granted to.
-const READER: &str = "ferrotask";
+pub(crate) const READER: &str = "ferrotask";
 
 /// The adapter over the started CDR, its authentication off.
 fn adapter(cdr: &Cdr) -> ItsRestCdr {
@@ -58,7 +58,7 @@ fn adapter(cdr: &Cdr) -> ItsRestCdr {
     .unwrap()
 }
 
-async fn seeded(cdr: &Cdr, ehrs: usize, compositions_per_ehr: usize) -> Seeded {
+pub(crate) async fn seeded(cdr: &Cdr, ehrs: usize, compositions_per_ehr: usize) -> Seeded {
     Seeder::new(cdr.base_url())
         .unwrap()
         .seed(&Plan {
@@ -98,7 +98,7 @@ fn lookup() -> LookupKeys {
     LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
 }
 
-fn lane(stores: &Stores, adapter: ItsRestCdr) -> ChangeLane<Unwatched> {
+pub(crate) fn lane(stores: &Stores, adapter: ItsRestCdr) -> ChangeLane<Unwatched> {
     ChangeLane::with_cdr(
         stores.application.clone(),
         SettingsCache::new(stores.application.clone()),

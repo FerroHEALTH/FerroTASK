@@ -13,13 +13,24 @@
 //! killed during the attempt leaves the point as it was for the next claim,
 //! which asks the CDR for the key first. A failed attempt keeps the CDR
 //! status, the typed refusal class and the request id, never the CDR's
-//! error body. No specification governs this: our own design.
+//! error body, and the instant of the next attempt the caller's backoff
+//! chose; a point whose budget runs out moves to `commit pending`, which is
+//! still claimed when its next attempt is due, and is never dropped. Every
+//! attempt is a row of the point's own history chain, sealed under the
+//! EHR's key. No specification governs this: our own design.
 
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+use crate::history::{self, ArtefactKind, BODY_COLUMN, Body, HistoryError, Record};
 use crate::seal::{Kek, SEAL_ALGORITHM, SealError, SubjectKey, random_id};
+
+/// The event kind of a commit attempt in the point's history chain.
+pub const COMMIT_ATTEMPT: &str = "commit_attempt";
+
+/// The data category an attempt's retention follows.
+const DATA_CATEGORY: &str = "default";
 
 /// The column the EHR id is sealed in.
 pub const EHR_COLUMN: &str = "commit_point.ehr_id_sealed";
@@ -51,6 +62,12 @@ pub enum CommitPointError {
     /// No point has that id.
     #[error("no commit point has that id")]
     Unknown,
+    /// The attempt's history row was refused.
+    #[error(transparent)]
+    History(#[from] HistoryError),
+    /// A delay does not fit an interval.
+    #[error("a retry delay does not fit an interval")]
+    Delay,
     /// A stored state is none this build knows.
     #[error("a commit point holds an unknown state")]
     UnknownState,
@@ -104,6 +121,8 @@ pub struct NewPoint<'a> {
     pub execution: Uuid,
     /// The commit key, as `ENTRY.workflow_id` carries it.
     pub key: &'a str,
+    /// The template the composition is built from.
+    pub template_id: &'a str,
     /// The EHR the composition goes to.
     pub ehr_id: &'a str,
     /// The composition, as canonical JSON.
@@ -139,14 +158,15 @@ pub async fn record(
     point: &NewPoint<'_>,
 ) -> Result<Uuid, CommitPointError> {
     let inserted: Option<Uuid> = sqlx::query_scalar(
-        "INSERT INTO commit_point (commit_id, execution_id, commit_key, key_id, ehr_id_sealed, \
-         composition_sealed, description, commit_state, seal_algorithm) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'intent', $8) \
+        "INSERT INTO commit_point (commit_id, execution_id, commit_key, template_id, key_id, \
+         ehr_id_sealed, composition_sealed, description, commit_state, seal_algorithm) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'intent', $9) \
          ON CONFLICT (commit_key) DO NOTHING RETURNING commit_id",
     )
     .bind(random_id()?)
     .bind(point.execution)
     .bind(point.key)
+    .bind(point.template_id)
     .bind(subject.key_id())
     .bind(subject.seal(EHR_COLUMN, point.ehr_id.as_bytes())?)
     .bind(subject.seal(COMPOSITION_COLUMN, point.composition)?)
@@ -176,6 +196,8 @@ pub struct Claimed {
     pub execution: Uuid,
     /// The commit key.
     pub key: String,
+    /// The template the composition is built from.
+    pub template_id: String,
     /// The state it was claimed in.
     pub state: State,
     /// The attempts made before this one.
@@ -259,6 +281,7 @@ type ClaimRow = (
     Uuid,
     String,
     String,
+    String,
     i32,
     Option<String>,
     Uuid,
@@ -267,9 +290,11 @@ type ClaimRow = (
     Vec<u8>,
 );
 
-/// Claims the oldest point in `intent` inside `tx`, skipping the points
-/// another transaction holds and those in `attempted`, the points the
-/// caller has already attempted in this pass.
+/// Claims the due point in `intent` or `commit pending` inside `tx`.
+///
+/// The point whose next attempt is due earliest is claimed, skipping the
+/// points another transaction holds and those in `attempted`, the points
+/// the caller has already attempted in this pass.
 ///
 /// # Errors
 ///
@@ -280,10 +305,11 @@ pub async fn claim(
     attempted: &[Uuid],
 ) -> Result<Option<Claimed>, CommitPointError> {
     let row: Option<ClaimRow> = sqlx::query_as(
-        "SELECT commit_id, execution_id, commit_key, commit_state, attempts, description, \
-         key_id, seal_algorithm, ehr_id_sealed, composition_sealed FROM commit_point \
-         WHERE commit_state = 'intent' AND commit_id <> ALL($1) \
-         ORDER BY created_at, commit_id LIMIT 1 FOR UPDATE SKIP LOCKED",
+        "SELECT commit_id, execution_id, commit_key, template_id, commit_state, attempts, \
+         description, key_id, seal_algorithm, ehr_id_sealed, composition_sealed \
+         FROM commit_point WHERE commit_state IN ('intent', 'commit pending') \
+         AND next_attempt_at <= clock_timestamp() AND commit_id <> ALL($1) \
+         ORDER BY next_attempt_at, commit_id LIMIT 1 FOR UPDATE SKIP LOCKED",
     )
     .bind(attempted)
     .fetch_optional(&mut *tx)
@@ -297,6 +323,7 @@ fn claimed(row: ClaimRow) -> Result<Claimed, CommitPointError> {
         commit_id,
         execution,
         key,
+        template_id,
         state,
         attempts,
         description,
@@ -309,6 +336,7 @@ fn claimed(row: ClaimRow) -> Result<Claimed, CommitPointError> {
         commit_id,
         execution,
         key,
+        template_id,
         state: State::parse(&state)?,
         attempts,
         description,
@@ -359,32 +387,123 @@ pub struct Failure<'a> {
     pub request_id: Option<&'a str>,
 }
 
-/// Records inside `tx` a failed attempt of the point, which stays in its
-/// state for the next one.
+/// When a failed point is attempted again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Next {
+    /// Within its budget, after the delay: it stays in its state.
+    Retry(std::time::Duration),
+    /// Its budget ran out: it moves to `commit pending` and is attempted
+    /// again after the delay, on the next schedule.
+    Pending(std::time::Duration),
+}
+
+/// Records inside `tx` a failed attempt of the point and when it is
+/// attempted again.
 ///
 /// # Errors
 ///
-/// Returns [`CommitPointError::Unknown`] when no point has the id and
+/// Returns [`CommitPointError::Unknown`] when no point has the id,
+/// [`CommitPointError::Delay`] for a delay no interval holds and
 /// [`CommitPointError::Store`] when a statement fails.
 pub async fn failed(
     tx: &mut PgConnection,
     commit_id: Uuid,
     failure: &Failure<'_>,
+    next: Next,
 ) -> Result<(), CommitPointError> {
+    let (pending, delay) = match next {
+        Next::Retry(delay) => (false, delay),
+        Next::Pending(delay) => (true, delay),
+    };
+    let micros = i64::try_from(delay.as_micros()).map_err(|_overflow| CommitPointError::Delay)?;
     let updated = sqlx::query(
         "UPDATE commit_point SET attempts = attempts + 1, cdr_status = $2, refusal_class = $3, \
-         request_id = $4, updated_at = clock_timestamp() WHERE commit_id = $1",
+         request_id = $4, updated_at = clock_timestamp(), \
+         next_attempt_at = clock_timestamp() + make_interval(secs => $5::double precision / 1e6), \
+         commit_state = CASE WHEN $6 THEN 'commit pending' ELSE commit_state END \
+         WHERE commit_id = $1",
     )
     .bind(commit_id)
     .bind(failure.status.and_then(|status| i16::try_from(status).ok()))
     .bind(failure.class)
     .bind(failure.request_id)
+    .bind(micros)
+    .bind(pending)
     .execute(&mut *tx)
     .await?;
     if updated.rows_affected() == 0 {
         return Err(CommitPointError::Unknown);
     }
     Ok(())
+}
+
+/// Appends one attempt of the point `commit_id` to its own history chain
+/// inside `tx`: `record`, the attempt's canonical JSON, sealed under
+/// `subject`.
+///
+/// # Errors
+///
+/// Returns [`CommitPointError::Seal`] when sealing fails and
+/// [`CommitPointError::History`] when the row is refused.
+pub async fn record_attempt(
+    tx: &mut PgConnection,
+    subject: &SubjectKey,
+    commit_id: Uuid,
+    record: &[u8],
+) -> Result<(), CommitPointError> {
+    // NOTE: docs/architecture.md section 25.8: every attempt is in the history; a point's attempts chain under its id, as a decision record does.
+    history::append(
+        tx,
+        commit_id,
+        &Record {
+            event_kind: COMMIT_ATTEMPT.to_owned(),
+            artefact_kind: ArtefactKind::Tp,
+            data_category: DATA_CATEGORY.to_owned(),
+            body: Body::Sealed {
+                key_id: subject.key_id(),
+                seal_algorithm: SEAL_ALGORITHM,
+                ciphertext: subject.seal(BODY_COLUMN, record)?,
+            },
+        },
+    )
+    .await?;
+    Ok(())
+}
+
+/// Makes the point `commit_id`, in `intent` or `commit pending`, due now:
+/// an operator's retry (section 25.8). Returns whether a point waited.
+///
+/// # Errors
+///
+/// Returns [`CommitPointError::Store`] when the statement fails.
+pub async fn retry_now(pool: &PgPool, commit_id: Uuid) -> Result<bool, CommitPointError> {
+    let updated = sqlx::query(
+        "UPDATE commit_point SET next_attempt_at = clock_timestamp(), \
+         updated_at = clock_timestamp() WHERE commit_id = $1 \
+         AND commit_state IN ('intent', 'commit pending')",
+    )
+    .bind(commit_id)
+    .execute(pool)
+    .await?;
+    Ok(updated.rows_affected() == 1)
+}
+
+/// Returns the templates of the points in `intent` or `commit pending`,
+/// whose create scopes the committing token asks for.
+///
+/// # Errors
+///
+/// Returns [`CommitPointError::Store`] when the read fails.
+pub async fn waiting_templates(
+    pool: &PgPool,
+) -> Result<std::collections::BTreeSet<String>, CommitPointError> {
+    let templates: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT template_id FROM commit_point \
+         WHERE commit_state IN ('intent', 'commit pending')",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(templates.into_iter().collect())
 }
 
 /// A point as the operator sees it: no sealed value.
@@ -396,6 +515,8 @@ pub struct Point {
     pub execution: Uuid,
     /// The commit key.
     pub key: String,
+    /// The template the composition is built from.
+    pub template_id: String,
     /// The state.
     pub state: State,
     /// The attempts made.
@@ -416,6 +537,7 @@ type PointRow = (
     Uuid,
     String,
     String,
+    String,
     i32,
     Option<i16>,
     Option<String>,
@@ -431,9 +553,9 @@ type PointRow = (
 /// [`CommitPointError::Store`] when the read fails.
 pub async fn point(pool: &PgPool, commit_id: Uuid) -> Result<Point, CommitPointError> {
     let row: Option<PointRow> = sqlx::query_as(
-        "SELECT commit_id, execution_id, commit_key, commit_state, attempts, cdr_status, \
-         refusal_class, request_id, composition_uid_sealed IS NOT NULL FROM commit_point \
-         WHERE commit_id = $1",
+        "SELECT commit_id, execution_id, commit_key, template_id, commit_state, attempts, \
+         cdr_status, refusal_class, request_id, composition_uid_sealed IS NOT NULL \
+         FROM commit_point WHERE commit_id = $1",
     )
     .bind(commit_id)
     .fetch_optional(pool)
@@ -442,6 +564,7 @@ pub async fn point(pool: &PgPool, commit_id: Uuid) -> Result<Point, CommitPointE
         commit_id,
         execution,
         key,
+        template_id,
         state,
         attempts,
         cdr_status,
@@ -453,6 +576,7 @@ pub async fn point(pool: &PgPool, commit_id: Uuid) -> Result<Point, CommitPointE
         commit_id,
         execution,
         key,
+        template_id,
         state: State::parse(&state)?,
         attempts,
         cdr_status,

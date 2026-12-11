@@ -2660,8 +2660,18 @@ maps the result's status:
 |`completed` |`finish`; each output in `output_map` sets its variable with the output's state and value.
 |`not_applicable` |`finish`; each mapped variable is set to `absent`.
 |`data_required` |`fail` with the coded reason `data_required`; mapped variables are not changed.
-|`failed` |`fail` with the coded reason the result gives; mapped variables are not changed.
+|`failed` |`fail` with the coded reason the result gives, the code of its first message of severity `failure`; mapped variables are not changed.
 |===
+
+*A refused or unanswered call.* When `evaluate` refuses the request with a
+request refusal code of the CDS draft, or the service gives no answer, no
+result exists and the call fails: the decision task moves by `fail`, with the
+refusal code as its coded reason for a refusal and no coded reason when the
+service gave no answer. Mapped variables are not changed, `result_variable`
+receives nothing, and the `DECISION_EVENT` names no `result`.
+
+Every coded reason of a decision task is a code of the CDS draft's
+terminology `openehr_cds` (CDS, "Reason codes").
 
 The engine records a `DECISION_EVENT` with the result's `uid` and one
 `CONTEXT_EVENT` per variable set. `result_variable`, when present, receives
