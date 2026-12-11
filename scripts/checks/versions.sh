@@ -17,8 +17,9 @@
 #   3. Repeated pins: every backticked value of the Pin cell of each row
 #      REPEATED_ROWS names is carried word for word by every file its
 #      "Repeated in" cell names.
-#   4. Family crates: once the root Cargo.toml exists, a dependency line
-#      there that names a crate of the Family crates table carries its pin.
+#   4. Family crates: a dependency line of the root Cargo.toml, or of the
+#      fuzz crate's fuzz/Cargo.toml, that names a crate of the Family crates
+#      table carries its pin.
 #   5. Licence: every tracked first-party file names Cadasto B.V. in an
 #      `SPDX-FileCopyrightText` line within its first 25 lines, and no
 #      header there claims a licence other than BUSL-1.1. LICENSE, NOTICE,
@@ -196,6 +197,12 @@ self_test() {
   expect 0 "a family crate at its pin"
   sed -i.bak 's/openehr-rm = "0.8.1"/openehr-rm = "0.8.0"/' "$d/Cargo.toml" && rm "$d/Cargo.toml.bak"
   expect 1 "a family crate off its pin"
+  mkdir -p "$d/fuzz"
+  sed -i.bak 's/openehr-rm = "0.8.0"/openehr-rm = "0.8.1"/' "$d/Cargo.toml" && rm "$d/Cargo.toml.bak"
+  printf '# SPDX-FileCopyrightText: Cadasto B.V.\n# SPDX-License-Identifier: BUSL-1.1\n[dependencies]\nopenehr-rm = "0.8.1"\n' > "$d/fuzz/Cargo.toml"
+  expect 0 "a family crate at its pin in the fuzz crate"
+  sed -i.bak 's/openehr-rm = "0.8.1"/openehr-rm = "0.8.0"/' "$d/fuzz/Cargo.toml" && rm "$d/fuzz/Cargo.toml.bak"
+  expect 1 "a family crate off its pin in the fuzz crate"
   case_dir
   mkdir -p "$d/scripts"
   # shellcheck disable=SC2016 # the backticks are Markdown in the fixture
@@ -313,15 +320,17 @@ for item in "${REPEATED_ROWS[@]}"; do
   done < <(pin_values "$item")
 done
 
-# 4. The family crates, once the root Cargo.toml names them.
-if [[ -f Cargo.toml ]]; then
+# 4. The family crates, in the root Cargo.toml and in the fuzz crate's, which
+#    sits outside the workspace and names its own.
+for manifest in Cargo.toml fuzz/Cargo.toml; do
+  [[ -f "$manifest" ]] || continue
   while read -r crate want; do
-    line="$(grep -E "^[[:space:]]*${crate}[[:space:]]*=" Cargo.toml | head -n1 || true)"
+    line="$(grep -E "^[[:space:]]*${crate}[[:space:]]*=" "$manifest" | head -n1 || true)"
     [[ -n "$line" ]] || continue
     grep -qF -- "\"$want\"" <<< "$line" ||
-      drift "Cargo.toml names $crate as '$line', docs/VERSIONS.md pins $want"
+      drift "$manifest names $crate as '$line', docs/VERSIONS.md pins $want"
   done < <(family_crates)
-fi
+done
 
 # 5. Licence.
 while IFS= read -r file; do
