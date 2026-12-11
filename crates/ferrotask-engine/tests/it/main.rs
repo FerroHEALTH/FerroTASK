@@ -51,6 +51,8 @@ mod patient;
 #[cfg(test)]
 mod phase;
 #[cfg(test)]
+mod populate;
+#[cfg(test)]
 mod precedence;
 #[cfg(test)]
 mod quantity;

@@ -11,13 +11,16 @@
 //! commit. Each case says it skipped and returns at once without
 //! `FERROTASK_E2E=1`.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use ferrotask_cdr::adapter::{Config, ItsRestCdr, client_tls};
 use ferrotask_cdr::feed::{ItsRestFeed, Reader as FeedReader};
-use ferrotask_engine::cdr::{CdrPort, Template, TemplateId};
+use ferrotask_engine::cdr::{CdrPort, Query, StoredQuery, Template, TemplateId};
 use ferrotask_engine::change::FeedDomain;
+use ferrotask_engine::history::{Attribution, Header};
+use ferrotask_engine::populate::{PopulateError, Read, populate};
 use ferrotask_engine::retrieve::compile::{CompiledRequirement, Fault, Reader};
 use ferrotask_engine::retrieve::templates::Templates;
 use ferrotask_server::change::ChangeLane;
@@ -32,8 +35,12 @@ use ferrotask_testkit::containers::{Cdr, cdr};
 use ferrotask_testkit::seed::{
     NOTE_ARCHETYPE, NOTE_TEXT_PATH, Plan, RM_VERSION, Seeded, Seeder, TEMPLATE_ID, subject,
 };
+use ferrotask_testkit::systems::FixtureSystems;
+use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_cds::draft::cds_3_0::data::data_requirement::DataRequirement;
+use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
 use openehr_its::rest::client::{Credentials, RetryPolicy};
+use openehr_proc::draft::proc_2_0::definition::external_variable::ExternalVariable;
 use openehr_rm::Generation;
 use serde_json::value::RawValue;
 
@@ -241,6 +248,92 @@ async fn a_composition_committed_as_rm_1_1_0_reads_back_unchanged() {
         Some(TEMPLATE_ID),
         details.template_id.as_ref().map(|id| id.value.as_str())
     );
+}
+
+/// An external variable of every note's text, populated by the stored
+/// query `name`.
+fn notes_variable(name: &str) -> ExternalVariable {
+    serde_json::from_str(&format!(
+        r#"{{"_type": "EXTERNAL_VARIABLE", "name": "notes", "type": "List<DV_TEXT>",
+            "patient_derived": true, "output": "note", "refresh": "on_use",
+            "populating_call": {{"_type": "QUERY_CALL", "query_name": "{name}",
+              "query_version": "1.0.0"}}}}"#
+    ))
+    .unwrap()
+}
+
+// NOTE: PROC 2.0.0 draft, QUERY_CALL: the stored query runs with ehr_id bound to the EHR the
+// value is read against, and a refused query sets no value and names the CDR's status.
+#[tokio::test]
+async fn an_external_variable_reads_its_stored_query_from_the_cdr() {
+    if !admitted("an_external_variable_reads_its_stored_query_from_the_cdr") {
+        return;
+    }
+    deviates_on_ehrbase(
+        &[655],
+        "an_external_variable_reads_its_stored_query_from_the_cdr",
+        async move {
+            let cdr = cdr().await.unwrap();
+            let seed = seeded(&cdr, 2, 3).await;
+            let adapter = adapter(&cdr);
+            let query = Query::new("eu.ferrotask.e2e::note_texts", "1.0.0");
+            adapter
+                .register_query(&StoredQuery::new(
+                    query.clone(),
+                    format!(
+                        "SELECT e{NOTE_TEXT_PATH} AS note FROM EHR h[ehr_id/value=$ehr_id] \
+                         CONTAINS COMPOSITION c CONTAINS EVALUATION e[{NOTE_ARCHETYPE}]"
+                    ),
+                ))
+                .await
+                .unwrap();
+            let execution = HierObjectId::new("6b1f0a52-4c8e-4a39-9a42-2f6f1d6c1a10").unwrap();
+            let now: jiff::ZonedDateTime = "2027-01-04T09:30:00+01:00[Europe/Amsterdam]"
+                .parse()
+                .unwrap();
+            let header = Header::new(&now, Attribution::system());
+            let inputs = BTreeMap::new();
+            let ehr = &seed.ehrs[0];
+            let read = |variable| Read {
+                variable,
+                work_plan_execution: &execution,
+                scope: None,
+                ehr: &ehr.ehr_id,
+                inputs: &inputs,
+                previous: None,
+                header: &header,
+            };
+            let systems = FixtureSystems::default();
+            let notes = notes_variable(query.name());
+            let populated = populate(&read(&notes), &adapter, &systems).await.unwrap();
+            assert_eq!(ValueState::Present, populated.value.state);
+            let texts = populated
+                .value
+                .value
+                .as_deref()
+                .and_then(|value| value.as_array())
+                .expect("a list");
+            assert_eq!(
+                ehr.versions.len(),
+                texts.len(),
+                "every note of the EHR and no other's"
+            );
+            let unregistered = notes_variable("eu.ferrotask.e2e::never_registered");
+            let refused = populate(&read(&unregistered), &adapter, &systems)
+                .await
+                .unwrap_err();
+            let PopulateError::Query(failure) = &refused else {
+                panic!("the CDR's refusal: {refused:?}");
+            };
+            assert!(
+                failure
+                    .status()
+                    .is_some_and(|status| status.is_client_error()),
+                "the refusal carries the CDR's status: {failure:?}"
+            );
+        },
+    )
+    .await;
 }
 
 #[tokio::test]

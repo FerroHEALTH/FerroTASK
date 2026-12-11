@@ -28,8 +28,9 @@
 //! termination of an execution, [`focus`] the focus and patient's EHR an
 //! item execution is created with, [`repeat`] the instances of a parallel
 //! repeat, [`patient`] the one EHR a task's
-//! entries and commits belong to, and [`arm`] the timers a reached item
-//! arms with what each does when it fires.
+//! entries and commits belong to, [`arm`] the timers a reached item
+//! arms with what each does when it fires, and [`populate`] the read of an
+//! external variable through its query or system call.
 //!
 //! This crate is planned to hold the Task Planning materialiser and
 //! executor; each joins with the issue that builds
@@ -56,6 +57,7 @@ pub mod lifecycle;
 pub mod moves;
 pub mod patient;
 pub mod phase;
+pub mod populate;
 pub mod quantity;
 pub mod repeat;
 pub mod retrieve;
