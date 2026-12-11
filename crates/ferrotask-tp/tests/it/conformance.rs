@@ -535,6 +535,7 @@ fn transition_step(run: &mut Run, step: &Value) -> Result<Value, String> {
             task.state = to;
             let uid = task.uid.clone();
             ended(run, &uid)?;
+            timing::iterate(run, &uid, &now)?;
             timing::moved(run, &now)?;
             Ok(records_outcome(run, &step["expect"]))
         }
