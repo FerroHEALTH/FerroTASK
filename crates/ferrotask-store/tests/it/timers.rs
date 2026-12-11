@@ -1182,8 +1182,8 @@ async fn a_batch_in_safe_mode_fires_nothing() {
     arm_committed(&pool, id, task_plan, noon() - minutes(1), "due").await;
     run(
         &owner,
-        "INSERT INTO safe_mode (state, journal_seq, journal_entry, window_store_seq, window_sink_seq) \
-         VALUES ('entered', 1, decode(repeat('a1', 32), 'hex'), 0, 0)",
+        "INSERT INTO safe_mode (state, journal_seq, journal_entry, window_store_seq, window_sink_seq, \
+         entered_by) VALUES ('entered', 1, decode(repeat('a1', 32), 'hex'), 0, 0, 'replica')",
     )
     .await
     .unwrap();
