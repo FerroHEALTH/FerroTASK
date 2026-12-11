@@ -1243,6 +1243,20 @@ async fn an_erasure_shreds_a_held_result_and_ends_the_execution_that_holds_it() 
     .unwrap();
     tx.commit().await.unwrap();
     hold_result(&store, &key).await;
+    // A group-subject execution, sealed under no subject's key, holds the
+    // same result.
+    run(
+        &owner,
+        format!(
+            "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, \
+             record) VALUES ('{GROUP}', {}, 'group', 'active', '{{}}'); \
+             INSERT INTO context_value (execution_id, variable, value_state, record, names_uid) \
+             VALUES ('{GROUP}', 'screen_result', 'present', '{{}}', '{RESULT}')",
+            crate::support::bytea(&DEFINITION)
+        ),
+    )
+    .await
+    .unwrap();
     approve_retention(&owner, r#"{"default_days":0}"#).await;
     assert!(
         !result_expired(&owner).await,
@@ -1280,8 +1294,24 @@ async fn an_erasure_shreds_a_held_result_and_ends_the_execution_that_holds_it() 
         (keys, values, status),
         "the record's key is destroyed, the holding value deleted and its execution abandoned"
     );
+    let group: (String, Option<Uuid>) = sqlx::query_as(
+        "SELECT e.status, v.names_uid FROM work_plan_execution e \
+         JOIN context_value v ON v.execution_id = e.execution_id WHERE e.execution_id = $1",
+    )
+    .bind(GROUP)
+    .fetch_one(owner.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        ("active".to_owned(), None),
+        group,
+        "the group execution runs on and no longer names the erased subject's result"
+    );
     assert!(
         result_expired(&owner).await,
         "nothing holds the shredded record, so its normal period applies"
     );
 }
+
+/// A group-subject execution beside [`EXECUTION`].
+const GROUP: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0f0e);

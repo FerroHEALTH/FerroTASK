@@ -69,6 +69,8 @@ GRANT SELECT ON work_plan_execution, safe_mode, setting TO ferrotask_privacy;
 GRANT SELECT, DELETE ON subject_key TO ferrotask_privacy;
 GRANT SELECT, INSERT ON history, erasure_candidate, journal_outbox TO ferrotask_privacy;
 GRANT UPDATE (status, row_version) ON work_plan_execution TO ferrotask_privacy;
+-- An erasure clears the references to the erased subject's results.
+GRANT UPDATE (names_uid) ON context_value TO ferrotask_privacy;
 GRANT DELETE
   ON task_plan_execution, item_execution, context_value, scope, timer, commit_point, subscription,
     worklist_item, worklist_priority, proposal, hold

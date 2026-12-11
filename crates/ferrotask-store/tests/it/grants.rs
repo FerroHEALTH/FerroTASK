@@ -130,6 +130,7 @@ const RETENTION: &[(&str, &[&str])] = &[
 const PRIVACY: &[(&str, &[&str])] = &[
     ("commit_point", &["DELETE"]),
     ("context_value", &["DELETE"]),
+    ("context_value.names_uid", &["UPDATE"]),
     ("erasure_candidate", &["INSERT", "SELECT"]),
     ("erasure_candidate.confirm_reference", &["UPDATE"]),
     ("erasure_candidate.decided_at", &["UPDATE"]),
