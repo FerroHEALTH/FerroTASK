@@ -11,9 +11,18 @@
 //! execution and the task done in the lost window and recomputes the
 //! timers, the commit lane reconciles each point by its key and writes
 //! nothing, and after the lift the timers fire once and an engine commit
-//! the restore dropped is adopted by its key. The lost window holds no
-//! journal entry, so the lift needs no journal replay. Each case says it
-//! skipped and returns at once without `FERROTASK_E2E=1`.
+//! the restore dropped is adopted by its key.
+//!
+//! The other cases restore a lost window that holds journal entries: the
+//! recovery lane replays a halt, a retirement and an artefact upload from
+//! the sink before the lift (step 2); `erasure replay` erases a subject the
+//! window erased, whose point the reconciliation never commits (steps 3 and
+//! 4); a restore between a commit and its mark replays only the later
+//! entries and stays lifted; an `erase` event parked during a sink outage
+//! is read again from the positioned feed; and on a CDR that serves only
+//! after its cursor the poll reads the lost window again from the restore
+//! point. Each case says it skipped and returns at once without
+//! `FERROTASK_E2E=1`.
 
 #![expect(
     clippy::disallowed_types,
@@ -383,6 +392,7 @@ impl Commits {
         Committer::new(
             store.clone(),
             self.adapter.clone(),
+            "ferrotask",
             Arc::new(kek()),
             Backoff::default(),
         )
@@ -537,12 +547,8 @@ async fn an_older_store_restored_recovers_in_safe_mode_and_lifts() {
     restore(&maintenance).await;
 
     // The signer runs restore-anchor before the server starts.
-    let signer = SignerKey(
-        ferrohealth_openpgp_pq::key::Key::generate(&[
-            "FerroTASK signer <signer@ferrotask.invalid>",
-        ])
-        .unwrap(),
-    );
+    let signer =
+        SignerKey(Key::generate(&["FerroTASK signer <signer@ferrotask.invalid>"]).unwrap());
     let sink = || Sink::File(FileSink::new(stores.sink.path()));
     ferrotask_store::restore::restore_anchor(
         stores.owner.pool(),
@@ -864,17 +870,18 @@ async fn a_halt_a_retirement_and_an_upload_of_the_lost_window_are_replayed_befor
     restore(&maintenance).await;
     assert_eq!(
         0,
-        count(&stores, "SELECT count(*) FROM artefact WHERE declared_id = 'lost_window'").await,
+        count(
+            &stores,
+            "SELECT count(*) FROM artefact WHERE declared_id = 'lost_window'"
+        )
+        .await,
         "the restored store lost the upload"
     );
     let signer = signer();
     let lane = anchored(&stores, &signer).await;
     let halts = HaltService::new(stores.application.clone(), Arc::clone(&lane));
     let refused = halts.lift_safe_mode(&admin("admin-1")).await.unwrap_err();
-    assert!(
-        matches!(refused, HaltRefusal::ReplayPending),
-        "{refused:?}"
-    );
+    assert!(matches!(refused, HaltRefusal::ReplayPending), "{refused:?}");
 
     // The recovery lane replays the window from the sink, the upload
     // checked against the template the CDR serves.
@@ -1025,7 +1032,11 @@ async fn an_erasure_of_the_lost_window_is_replayed_and_its_subject_never_committ
         vec![commits.subject.key_id()],
         erasure_replayed(&replaying, &privacy_store).await
     );
-    assert_eq!(0, count(&stores, held_keys).await, "the key is destroyed again");
+    assert_eq!(
+        0,
+        count(&stores, held_keys).await,
+        "the key is destroyed again"
+    );
     assert_eq!(
         0,
         count(&stores, "SELECT count(*) FROM commit_point").await,
@@ -1135,7 +1146,10 @@ async fn a_restore_between_a_commit_and_its_mark_replays_the_later_entries_and_s
     let halts = HaltService::new(stores.application.clone(), Arc::clone(&lane));
     halts.lift_safe_mode(&admin("admin-1")).await.unwrap();
     let pass = lane.pass(POLICY).await.unwrap();
-    assert_eq!(None, pass.entered, "the next publisher run finds no restore");
+    assert_eq!(
+        None, pass.entered,
+        "the next publisher run finds no restore"
+    );
     assert!(
         matches!(pass.published.outcome, Published::Clean),
         "{:?}",
@@ -1204,8 +1218,13 @@ async fn an_erase_event_parked_in_a_sink_outage_is_read_again_and_erases_the_ehr
     let maintenance = maintenance(&stores.postgres).await;
     copy(&maintenance).await;
 
-    // The lost window, during a sink outage: the CDR deletes an EHR and its
-    // `erase` event is parked, not journalled.
+    // The lost window: a halt is published, then during a sink outage the
+    // CDR deletes an EHR and its `erase` event is parked, not journalled.
+    HaltService::new(stores.application.clone(), Arc::clone(&lane))
+        .halt(&clinician(), Scope::Global, "a recall of the guideline")
+        .await
+        .unwrap();
+    lane.pass(POLICY).await.unwrap();
     let pending = "SELECT count(*) FROM erase_event_pending";
     let requested = "SELECT count(*) FROM erasure_request";
     std::fs::set_permissions(stores.sink.path(), std::fs::Permissions::from_mode(0o000)).unwrap();
@@ -1252,7 +1271,7 @@ async fn an_erase_event_parked_in_a_sink_outage_is_read_again_and_erases_the_ehr
     );
     let privacy = privacy_key();
     let mut done = None;
-    replay_window(
+    let report = replay_window(
         &stores.application,
         &file_sink(&stores),
         &keyring(&privacy, &signer),
@@ -1260,7 +1279,9 @@ async fn an_erase_event_parked_in_a_sink_outage_is_read_again_and_erases_the_ehr
         &mut done,
     )
     .await
-    .unwrap();
+    .unwrap()
+    .expect("the window holds the halt");
+    assert_eq!(vec![Replayed::Applied], kinds(&report));
     // The change lane's tick journals the pending erasure first.
     let journalled = feed::journal_pending(
         stores.application.pool(),
@@ -1377,10 +1398,14 @@ async fn on_a_cdr_that_serves_only_after_its_cursor_the_poll_reads_the_lost_wind
             .collect::<Vec<_>>()
     };
     lane.tick().await;
-    assert!(runs(&server.received_requests().await.unwrap()).is_empty());
+    assert_eq!(
+        Vec::<String>::new(),
+        runs(&server.received_requests().await.unwrap()),
+        "no poll in safe mode"
+    );
     let mut done = None;
     replay_window(
-        pool,
+        &stores.application,
         &file_sink(&stores),
         &keyring(&privacy_key(), &signer),
         &cdr,
