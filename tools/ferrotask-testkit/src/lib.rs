@@ -14,7 +14,8 @@
 //! fixes the instant and zone of a corpus case; [`seed`] uploads FerroTASK's
 //! own template to a started reference CDR and fills it with EHRs and
 //! compositions over ITS-REST, the seeded CDR every end-to-end and scale
-//! suite shares; [`cdr`] is the fixture CDR adapter, the CDR port answered from
+//! suite shares; [`standby`] starts a store primary with a streaming
+//! standby behind one address and promotes the standby; [`cdr`] is the fixture CDR adapter, the CDR port answered from
 //! files (`docs/architecture.md` section 9.1), [`systems`] the fixture
 //! system caller a `SYSTEM_CALL` is made through, and [`issuer`] the issuer an
 //! authenticated reference CDR trusts. The corpus runners (section
@@ -32,5 +33,6 @@ pub mod issuer;
 pub mod object_store;
 pub mod pins;
 pub mod seed;
+pub mod standby;
 pub mod systems;
 pub mod tls;

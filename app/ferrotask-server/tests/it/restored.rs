@@ -8,12 +8,12 @@
 use ferrohealth_secret::secret_url::SecretUrl;
 use ferrotask_store::store::Store;
 use ferrotask_store::transport::StoreOptions;
-use ferrotask_testkit::containers::Postgres;
 
 use crate::deploy_e2e::run;
+use crate::settings_e2e::Database;
 
 /// The superuser's connection to the cluster's maintenance database.
-pub(crate) async fn maintenance(postgres: &Postgres) -> Store {
+pub(crate) async fn maintenance(postgres: &Database) -> Store {
     let url = postgres.url().replace("/ferrotask?", "/postgres?");
     let options = StoreOptions::from_url("store.owner_url", &SecretUrl::new(url))
         .unwrap()

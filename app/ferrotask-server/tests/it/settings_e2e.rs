@@ -35,6 +35,7 @@ use ferrotask_testkit::containers::{
     CDR_SELECTION, CdrKind, E2E_GATE, E2E_GATE_VALUE, HarnessError, Postgres, e2e_enabled,
     postgres, selected_cdr,
 };
+use ferrotask_testkit::standby::StandbyPair;
 use sqlx::AssertSqlSafe;
 use tempfile::TempDir;
 
@@ -140,8 +141,35 @@ pub(crate) fn journal() -> Arc<JournalKey> {
     Arc::new(JournalKey::from_key(key()).unwrap())
 }
 
+/// The store's database: one PostgreSQL, or a primary with a streaming
+/// standby behind one address.
+pub(crate) enum Database {
+    /// One PostgreSQL.
+    Single(Box<Postgres>),
+    /// A primary with a standby the case may promote.
+    Pair(Box<StandbyPair>),
+}
+
+impl Database {
+    /// The superuser's URL, the server verified.
+    pub(crate) fn url(&self) -> String {
+        match self {
+            Self::Single(postgres) => postgres.url(),
+            Self::Pair(pair) => pair.url(),
+        }
+    }
+
+    /// The authority the server's certificate chains to.
+    pub(crate) fn ca(&self) -> &str {
+        match self {
+            Self::Single(postgres) => postgres.ca(),
+            Self::Pair(pair) => pair.ca(),
+        }
+    }
+}
+
 pub(crate) struct Stores {
-    pub(crate) postgres: Postgres,
+    pub(crate) postgres: Database,
     pub(crate) owner: Store,
     pub(crate) application: Store,
     pub(crate) sink: TempDir,
@@ -164,7 +192,11 @@ impl Stores {
 }
 
 pub(crate) async fn stores() -> Stores {
-    let postgres = postgres().await.unwrap();
+    stores_on(Database::Single(Box::new(postgres().await.unwrap()))).await
+}
+
+/// The migrated store on `postgres`, with the application's login role.
+pub(crate) async fn stores_on(postgres: Database) -> Stores {
     let owner_options = StoreOptions::from_url("store.owner_url", &SecretUrl::new(postgres.url()))
         .unwrap()
         .with_root_certificate(postgres.ca().as_bytes().to_vec());
