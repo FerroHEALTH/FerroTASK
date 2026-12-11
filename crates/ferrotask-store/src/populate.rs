@@ -1,0 +1,170 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! An external variable read through its populating call and stored
+//! (PROC 2.0.0 draft, the `EXTERNAL_VARIABLE` and `CONTEXT_VALUE`
+//! classes).
+//!
+//! [`populate`] reads the EHR the value is read against, the work plan
+//! execution's `ehr_id` or the scoping item execution's, and the value the
+//! variable holds; makes the call through
+//! [`ferrotask_engine::populate::populate`] with no transaction open; and
+//! stores the value with its `CONTEXT_EVENT` through [`execution::write()`],
+//! sealed under the subject's key for an individual. A call that sets no
+//! value writes nothing, so the stored value stays as it was. No
+//! specification governs the transaction boundaries: our own design.
+
+use std::collections::BTreeMap;
+
+use ferrotask_engine::cdr::{CdrPort, EhrId};
+use ferrotask_engine::history::{Attribution, Header};
+use ferrotask_engine::populate::{self as engine, Read};
+use ferrotask_engine::system_call::SystemCaller;
+use jiff::ZonedDateTime;
+use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_proc::draft::proc_2_0::definition::external_variable::ExternalVariable;
+use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
+use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
+use serde_json::value::RawValue;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::execution::{self, Change, ExecutionError};
+use crate::history::Head;
+use crate::transition::Recording;
+
+/// One external variable to read and store.
+#[derive(Debug, Clone, Copy)]
+pub struct Populating<'a> {
+    /// The work plan execution.
+    pub execution_id: Uuid,
+    /// The variable, as the definition states it.
+    pub variable: &'a ExternalVariable,
+    /// The item execution the value belongs to and whose `ehr_id` it is
+    /// read against; `None` for the execution's own value and `ehr_id`.
+    pub scope: Option<Uuid>,
+    /// One canonical JSON value per `input_map` member, evaluated by the
+    /// caller.
+    pub inputs: &'a BTreeMap<String, Box<RawValue>>,
+    /// The instant of the read, from the clock port.
+    pub now: &'a ZonedDateTime,
+}
+
+/// A read stored.
+#[derive(Debug)]
+pub struct Stored {
+    /// The value as it is now stored.
+    pub value: ContextValue,
+    /// The history head after its `CONTEXT_EVENT`.
+    pub head: Head,
+}
+
+/// A read that stored no value; the stored value stays as it was.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum PopulateError<Q, S>
+where
+    Q: std::error::Error + 'static,
+    S: std::error::Error + 'static,
+{
+    /// The execution, its scope or its values could not be read.
+    #[error("the execution could not be read")]
+    Read(#[source] ExecutionError),
+    /// Neither the scope nor the execution names an EHR to read against.
+    #[error("no EHR to read the value against")]
+    NoEhr,
+    /// The call set no value: refused, failed or answered without the
+    /// output.
+    #[error("the populating call set no value")]
+    Call(#[source] engine::PopulateError<Q, S>),
+    /// The value and its event could not be written.
+    #[error("the value was not written")]
+    Write(#[source] ExecutionError),
+    /// A transaction statement failed.
+    #[error("a populate statement failed")]
+    Store(#[from] sqlx::Error),
+}
+
+/// Reads `populating.variable` through its populating call on `cdr` or
+/// `systems` and stores the value with its `CONTEXT_EVENT`.
+///
+/// # Errors
+///
+/// Returns [`PopulateError::Call`] for a call that set no value, carrying
+/// the upstream failure, [`PopulateError::NoEhr`] when no EHR is named, and
+/// another [`PopulateError`] when a read or the write fails. Nothing is
+/// written in any of these cases.
+pub async fn populate<C, S>(
+    pool: &PgPool,
+    cdr: &C,
+    systems: &S,
+    populating: &Populating<'_>,
+    recording: Recording<'_>,
+) -> Result<Stored, PopulateError<C::Error, S::Error>>
+where
+    C: CdrPort + Sync,
+    S: SystemCaller + Sync,
+{
+    let execution_id = populating.execution_id;
+    let mut conn = pool.acquire().await?;
+    let work_plan = execution::work_plan(&mut conn, execution_id, recording.subject)
+        .await
+        .map_err(PopulateError::Read)?;
+    let (scope, ehr) = match populating.scope {
+        Some(id) => {
+            let item = execution::item(&mut conn, id, recording.subject)
+                .await
+                .map_err(PopulateError::Read)?;
+            if item.execution_id != execution_id {
+                return Err(PopulateError::Read(ExecutionError::Foreign));
+            }
+            let ehr = match &item.record {
+                ItemExecution::TaskExecution(task) => task.ehr_id.clone(),
+                ItemExecution::GroupExecution(group) => group.ehr_id.clone(),
+            };
+            (Some(HierObjectId::from(id)), ehr)
+        }
+        None => (None, work_plan.record.ehr_id.clone()),
+    };
+    let ehr = EhrId::new(ehr.ok_or(PopulateError::NoEhr)?.value());
+    let previous = execution::values(&mut conn, execution_id, recording.subject)
+        .await
+        .map_err(PopulateError::Read)?
+        .into_iter()
+        .find(|value| value.variable == populating.variable.name && value.scope == scope);
+    drop(conn);
+    let header = Header::new(populating.now, Attribution::system());
+    let populated = engine::populate(
+        &Read {
+            variable: populating.variable,
+            work_plan_execution: &work_plan.record.uid,
+            scope: scope.as_ref(),
+            ehr: &ehr,
+            inputs: populating.inputs,
+            previous: previous.as_ref(),
+            header: &header,
+        },
+        cdr,
+        systems,
+    )
+    .await
+    .map_err(PopulateError::Call)?;
+    let mut tx = pool.begin().await?;
+    let head = execution::write(
+        &mut tx,
+        execution_id,
+        &Change {
+            values: vec![&populated.value],
+            ..Change::default()
+        },
+        vec![populated.event],
+        recording,
+    )
+    .await
+    .map_err(PopulateError::Write)?;
+    tx.commit().await?;
+    Ok(Stored {
+        value: populated.value,
+        head,
+    })
+}

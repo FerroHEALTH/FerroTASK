@@ -22,8 +22,9 @@
 //! [`artefact`] admits a new use of an artefact by its approval state,
 //! retires it and finds the A2b grant that may act on it, and [`execution`]
 //! keeps the execution records of a work plan execution and moves a
-//! patient to a new definition version, and [`executor`] runs the phases
-//! of an execution over them. [`deployment`] reads whether an artefact may be deployed and
+//! patient to a new definition version, [`executor`] runs the phases
+//! of an execution over them, and [`populate`] reads an external variable
+//! through its populating call and stores it. [`deployment`] reads whether an artefact may be deployed and
 //! writes each deployment version. [`feed`] keeps FerroTASK's own position
 //! on the CDR's change feed and applies the events up to it, and [`poll`]
 //! its position on the AQL poll with the templates the poll reads. [`retention`] purges the history rows past the periods of the
@@ -57,6 +58,7 @@ pub mod journal;
 pub mod merkle;
 pub mod moves;
 pub mod poll;
+pub mod populate;
 pub mod privacy;
 pub mod reconcile;
 pub mod recovery;

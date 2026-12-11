@@ -175,6 +175,18 @@ pub(crate) fn pending(events: impl IntoIterator<Item = ExecutionEvent>) -> Vec<P
 /// store's own writes; individual and sealed under `key` when given, else
 /// of a group in the clear.
 pub(crate) async fn seed(store: &Store, execution: Uuid, key: Option<&SubjectKey>, state: &str) {
+    seed_with(store, execution, key, state, false).await;
+}
+
+/// Seeds as [`seed`] does, the task execution with a patient focus on
+/// [`EHR`] when `focused`.
+pub(crate) async fn seed_with(
+    store: &Store,
+    execution: Uuid,
+    key: Option<&SubjectKey>,
+    state: &str,
+    focused: bool,
+) {
     definition(store).await;
     let individual = key.is_some();
     let plan = plan_of(execution);
@@ -191,7 +203,7 @@ pub(crate) async fn seed(store: &Store, execution: Uuid, key: Option<&SubjectKey
     .unwrap();
     let active = work_plan(execution, "active", individual);
     let task_plan = task_plan(plan, execution, "active");
-    let item = self::task(task, plan, state, false);
+    let item = self::task(task, plan, state, focused);
     execution::write(
         &mut tx,
         execution,

@@ -50,6 +50,8 @@ mod migrate;
 #[cfg(test)]
 mod moves;
 #[cfg(test)]
+mod populate;
+#[cfg(test)]
 mod privacy;
 #[cfg(test)]
 mod proc_history;
