@@ -22,7 +22,7 @@ use std::time::Duration;
 
 use ferrohealth_smart::client::ClientCredentials;
 use ferrohealth_smart::scope::{ScopeError, ScopeSet};
-use ferrotask_cdr::adapter::{Config as CdrConfig, ItsRestCdr, client_tls};
+use ferrotask_cdr::adapter::{Config as CdrConfig, ItsRestCdr};
 use ferrotask_cdr::credentials::ServiceToken;
 use tokio::sync::watch;
 
@@ -392,24 +392,21 @@ pub enum LaneError {
 impl CommitLane {
     /// The lane over `store` under the service identity `identity`, the
     /// points' keys unwrapped under `kek`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the TLS error when the client TLS does not build.
+    #[must_use]
     pub fn new(
         store: Store,
         settings: Arc<SettingsCache>,
         identity: PrivacyCdr,
         kek: Arc<Kek>,
-    ) -> Result<Self, rustls::Error> {
-        Ok(Self {
+    ) -> Self {
+        Self {
             store,
             settings,
             grant: identity.grant,
-            config: CdrConfig::new(client_tls(identity.roots)?),
+            config: CdrConfig::new(*identity.tls),
             kek,
             cached: tokio::sync::Mutex::new(None),
-        })
+        }
     }
 
     /// Returns the scopes a commit of `templates` asks for: the key query
@@ -528,11 +525,6 @@ pub fn start(
     stop: watch::Receiver<bool>,
 ) -> Option<tokio::task::JoinHandle<()>> {
     let (identity, kek) = (credentials.service_cdr.clone()?, kek?);
-    match CommitLane::new(store.clone(), Arc::clone(settings), identity, Arc::new(kek)) {
-        Ok(lane) => Some(tokio::spawn(lane.run(stop))),
-        Err(error) => {
-            tracing::error!(error = %error, "the commit lane does not start");
-            None
-        }
-    }
+    let lane = CommitLane::new(store.clone(), Arc::clone(settings), identity, Arc::new(kek));
+    Some(tokio::spawn(lane.run(stop)))
 }

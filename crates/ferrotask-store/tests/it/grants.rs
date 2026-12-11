@@ -42,6 +42,7 @@ const APPLICATION: &[(&str, &[&str])] = &[
     ("artefact", &["INSERT", "SELECT"]),
     ("automation_grant", &["INSERT", "SELECT"]),
     ("commit_point", &["INSERT", "SELECT", "UPDATE"]),
+    ("context_value", &["INSERT", "SELECT", "UPDATE"]),
     ("compiled_program", &["INSERT", "SELECT"]),
     ("deployment", &["INSERT", "SELECT"]),
     ("erase_event_pending", &["DELETE", "INSERT", "SELECT"]),
@@ -122,6 +123,7 @@ const RETENTION: &[(&str, &[&str])] = &[
 /// The privacy role's privileges (section 8.5).
 const PRIVACY: &[(&str, &[&str])] = &[
     ("commit_point", &["DELETE"]),
+    ("context_value", &["DELETE"]),
     ("erasure_candidate", &["INSERT", "SELECT"]),
     ("erasure_candidate.confirm_reference", &["UPDATE"]),
     ("erasure_candidate.decided_at", &["UPDATE"]),

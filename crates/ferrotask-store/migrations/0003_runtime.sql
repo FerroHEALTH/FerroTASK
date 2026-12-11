@@ -190,6 +190,29 @@ $$;
 CREATE TRIGGER item_execution_keeps_place BEFORE UPDATE ON item_execution
   FOR EACH ROW EXECUTE FUNCTION refuse_item_move();
 
+-- CONTEXT_VALUE: the current value of one context variable in one
+-- execution, for the whole execution or for one item execution ("Execution
+-- records"). It is runtime state and leaves no copy in the history (the
+-- draft's rule 4). A value of an individual's execution is sealed under the
+-- subject's key, as a clinical value may be.
+CREATE TABLE context_value (
+  execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
+  variable text NOT NULL CHECK (variable <> ''),
+  scope uuid REFERENCES item_execution (item_execution_id),
+  value_state text NOT NULL CHECK (value_state IN ('present', 'absent', 'unknown')),
+  key_id uuid,
+  record jsonb CHECK (jsonb_typeof(record) = 'object'),
+  record_sealed bytea CHECK (octet_length(record_sealed) > 28),
+  seal_algorithm text,
+  row_version bigint NOT NULL DEFAULT 0 CHECK (row_version >= 0),
+  UNIQUE NULLS NOT DISTINCT (execution_id, variable, scope),
+  CONSTRAINT context_value_seal_algorithm CHECK (seal_algorithm IN ('aes-256-gcm')),
+  CONSTRAINT context_value_one_record CHECK ((record IS NULL) <> (record_sealed IS NULL)),
+  CONSTRAINT context_value_sealed_under_key CHECK (
+    (record_sealed IS NULL) = (key_id IS NULL) AND (record_sealed IS NULL) = (seal_algorithm IS NULL)
+  )
+);
+
 -- Section 7.5: the scopes of a work plan execution. A scope is opened live
 -- inside a live enclosing scope of the same execution and left once, with the
 -- history sequence of the transaction that left it; a re-run opens new
@@ -526,8 +549,8 @@ DECLARE
   table_name text;
 BEGIN
   FOREACH table_name IN ARRAY ARRAY[
-    'task_plan_execution', 'item_execution', 'scope', 'timer', 'commit_point', 'subscription', 'worklist_item', 'worklist_priority',
-    'proposal', 'hold'
+    'task_plan_execution', 'item_execution', 'context_value', 'scope', 'timer', 'commit_point',
+    'subscription', 'worklist_item', 'worklist_priority', 'proposal', 'hold'
   ] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', table_name);
     EXECUTE format(

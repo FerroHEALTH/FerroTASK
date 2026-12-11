@@ -71,29 +71,30 @@ ferrotask-store = { path = "../../crates/ferrotask-store" }
 ferrotask-cdr = { path = "../../crates/ferrotask-cdr" }
 ferrohealth-smart = { workspace = true, features = ["fetch"] }
 rustls.workspace = true
-# The terminology port's adapter: CodeSystem/$subsumes, ValueSet/$validate-code,
-# ValueSet/$expand and ConceptMap/$translate.
+# The CDS terminology port's adapter: CodeSystem/$subsumes and
+# ValueSet/$validate-code at the versions a module pins.
 ferrobridge-term.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "macros", "signal", "sync", "time"] }
 tracing.workspace = true
 uuid = { workspace = true, features = ["v4"] }
-# The jitter of a commit point's backoff (docs/architecture.md section 25.8).
-rand.workspace = true
 # The lookup and key-encryption keys, read as 64 hexadecimal digits and
 # zeroed once read.
 hex.workspace = true
 zeroize.workspace = true
+# The status a background refusal names, and the jitter of the change lane's
+# and the commit lane's backoff (docs/architecture.md section 25.8).
+http.workspace = true
+rand.workspace = true
 
 [dev-dependencies]
 hex.workspace = true
-http.workspace = true
 jsonschema.workspace = true
-rand.workspace = true
 # The family's key exchange test peer and probe, and the listener's certificate.
 ferrohealth-server = { workspace = true, features = ["test-peer"] }
-rcgen.workspace = true
+# ML-DSA-65 client assertion keys and certificates in the credential tests.
+rcgen = { workspace = true, features = ["aws_lc_rs_unstable"] }
 wiremock.workspace = true
 ferrotask-testkit = { path = "../../tools/ferrotask-testkit" }
 # The RM release a requirement compiles against in the reference CDR suite.

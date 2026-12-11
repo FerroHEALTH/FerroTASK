@@ -5,8 +5,7 @@
 //! and their report (`docs/architecture.md` sections 15 and 25.11).
 //!
 //! The check reads the OPT files it names, keyed by the `template_id` each
-//! states, and the terminology mapping of the runtime settings it is given.
-//! It then loads each artefact file in the order given, so a file may
+//! states. It then loads each artefact file in the order given, so a file may
 //! depend on one before it: a PROC 2.0.0 `WORK_PLAN` or `TASK_DEFINITION`
 //! through `ferrotask-tp`, checked against the draft's definition rules with
 //! the engine's expression check, and a CDS 3.0.0 `DECISION_MODULE` through
@@ -30,9 +29,6 @@ use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::expression::proc::ProcExpressions;
 use ferrotask_tp::library::{Library, LoadError, Loaded};
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
-
-use crate::settings::schema::Terminology;
-use crate::settings::validate::mapping;
 
 /// The OPTs a check reads, by the `template_id` each states, with the text
 /// of each file.
@@ -173,12 +169,10 @@ impl fmt::Display for Finding {
     }
 }
 
-/// What a check found: the settings' terminology mapping, the templates,
-/// then a finding per artefact file in the order given.
+/// What a check found: the templates, then a finding per artefact file in
+/// the order given.
 #[derive(Debug)]
 pub enum Report {
-    /// The terminology mapping of the settings does not build.
-    Mapping(ferrotask_engine::terminology::mapping::MappingError),
     /// The OPT files do not read as the templates a module loads against.
     Artefacts(ArtefactError),
     /// Each file's name with its finding.
@@ -190,7 +184,7 @@ impl Report {
     #[must_use]
     pub fn passed(&self) -> bool {
         match self {
-            Self::Mapping(_) | Self::Artefacts(_) => false,
+            Self::Artefacts(_) => false,
             Self::Files(files) => files.iter().all(|(_, finding)| finding.loaded()),
         }
     }
@@ -253,18 +247,9 @@ fn load(sets: &mut Sets<'_>, text: &str) -> Finding {
 }
 
 /// Checks the artefact `files`, each `(name, text)` in the order given,
-/// against the `templates` under the `terminology` settings, with the
-/// signing keys of `keyring` trusted.
+/// against the `templates`, with the signing keys of `keyring` trusted.
 #[must_use]
-pub fn check(
-    terminology: &Terminology,
-    templates: &Templates,
-    keyring: &Keyring,
-    files: &[(String, String)],
-) -> Report {
-    if let Err(error) = mapping(terminology) {
-        return Report::Mapping(error);
-    }
+pub fn check(templates: &Templates, keyring: &Keyring, files: &[(String, String)]) -> Report {
     let artefacts = match Artefacts::new(templates.served.iter().cloned()) {
         Ok(artefacts) => artefacts,
         Err(error) => return Report::Artefacts(error),

@@ -98,6 +98,12 @@ pub enum Refusal {
     Invalid,
     /// `401`: the credential was refused, also after one renewal.
     Unauthorized,
+    /// `401` with the RFC 9470 §3 challenge `insufficient_user_authentication`:
+    /// the identity's authentication is below the CDR's assurance minimum,
+    /// which a new token of the same identity does not change; FerroTASK
+    /// reports it as `cdr_assurance_refused` (`docs/architecture.md`
+    /// section 11.3).
+    AssuranceRefused,
     /// `403`: the identity may not make the call.
     Forbidden,
     /// `404` where it is not the EHR's absence: an unknown template, an
@@ -123,6 +129,7 @@ impl Refusal {
             Self::Malformed => "malformed",
             Self::Invalid => "invalid",
             Self::Unauthorized => "unauthorized",
+            Self::AssuranceRefused => "cdr_assurance_refused",
             Self::Forbidden => "forbidden",
             Self::NotFound => "not found",
             Self::NotAcceptable => "not acceptable",
@@ -248,6 +255,13 @@ impl CdrError {
             Self::Refused { class, .. } => Some(*class),
             _ => None,
         }
+    }
+
+    /// Returns whether the CDR refused the identity's authentication as below
+    /// its assurance minimum (RFC 9470 §3).
+    #[must_use]
+    pub fn assurance_refused(&self) -> bool {
+        self.class() == Some(Refusal::AssuranceRefused)
     }
 
     /// Returns the request id sent, when a request was sent.

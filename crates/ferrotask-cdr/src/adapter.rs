@@ -112,6 +112,27 @@ pub fn client_tls(roots: rustls::RootCertStore) -> Result<rustls::ClientConfig, 
     )
 }
 
+/// Returns the client TLS of a CDR call over `roots` presenting `chain`.
+///
+/// It presents the client certificate `chain` with `key` (RFC 8446
+/// §4.4.2), the mutual TLS a certificate-bound token is presented over (RFC
+/// 8705 §3), with the provider and the version of [`client_tls`].
+///
+/// # Errors
+///
+/// Returns the rustls error when the provider cannot speak TLS 1.3 or
+/// refuses the key.
+pub fn client_tls_presenting(
+    roots: rustls::RootCertStore,
+    chain: Vec<rustls::pki_types::CertificateDer<'static>>,
+    key: rustls::pki_types::PrivateKeyDer<'static>,
+) -> Result<rustls::ClientConfig, rustls::Error> {
+    rustls::ClientConfig::builder_with_provider(ferrohealth_server::tls::provider())
+        .with_protocol_versions(&[&rustls::version::TLS13])?
+        .with_root_certificates(roots)
+        .with_client_auth_cert(chain, key)
+}
+
 /// How the adapter reaches the CDR.
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -304,9 +325,17 @@ pub(crate) fn failure(
         request_id: request_id.clone(),
     };
     match source {
-        ClientError::Unauthorized { .. } => {
-            refused(StatusCode::UNAUTHORIZED, Refusal::Unauthorized)
-        }
+        ClientError::Unauthorized { challenge, .. } => refused(
+            StatusCode::UNAUTHORIZED,
+            if challenge
+                .as_deref()
+                .is_some_and(insufficient_authentication)
+            {
+                Refusal::AssuranceRefused
+            } else {
+                Refusal::Unauthorized
+            },
+        ),
         ClientError::Forbidden { .. } => refused(StatusCode::FORBIDDEN, Refusal::Forbidden),
         ClientError::UndocumentedStatus { status, .. } => refused(status, Refusal::Undocumented),
         ClientError::ServiceFailure { status, .. } => CdrError::Failed {
@@ -346,6 +375,19 @@ pub(crate) fn failure(
             reason: "the client refused to build the request",
         },
     }
+}
+
+/// Returns whether the `WWW-Authenticate` value `challenge` carries the
+/// error code `insufficient_user_authentication` (RFC 9470 §3, RFC 6750
+/// §3), compared on the auth-param's name and value.
+fn insufficient_authentication(challenge: &str) -> bool {
+    challenge
+        .split([',', ' '])
+        .filter_map(|param| param.trim().split_once('='))
+        .any(|(name, value)| {
+            name.trim().eq_ignore_ascii_case("error")
+                && value.trim().trim_matches('"') == "insufficient_user_authentication"
+        })
 }
 
 /// Returns the refusal of a documented error answer.

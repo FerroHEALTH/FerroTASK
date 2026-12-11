@@ -30,6 +30,8 @@ mod events;
 #[cfg(test)]
 mod execution;
 #[cfg(test)]
+mod executor;
+#[cfg(test)]
 mod feed;
 #[cfg(test)]
 mod grants;

@@ -258,3 +258,55 @@ async fn a_poll_registers_its_query_runs_it_from_the_position_and_moves_it() {
         "the commit at the position comes again: at least once"
     );
 }
+
+#[tokio::test]
+async fn an_assurance_refusal_applies_nothing_and_is_reported_until_a_round_passes() {
+    use ferrotask_server::change::AssuranceRefusal;
+
+    if !admitted("an_assurance_refusal_applies_nothing_and_is_reported_until_a_round_passes") {
+        return;
+    }
+    let stores = stores().await;
+    let server = MockServer::start().await;
+    Mock::given(wiremock::matchers::any())
+        .respond_with(ResponseTemplate::new(401).insert_header(
+            "www-authenticate",
+            r#"Bearer realm="ferroehr", error="insufficient_user_authentication""#,
+        ))
+        .mount(&server)
+        .await;
+    let refusal = AssuranceRefusal::default();
+    let (lane, _source) = lane(&stores, &server);
+    let lane = lane.reporting(refusal.clone());
+    let before = ferrotask_store::poll::since(stores.application.pool())
+        .await
+        .unwrap();
+    let ticked = lane.tick().await;
+    assert!(ticked.failed && ticked.assurance_refused, "{ticked:?}");
+    let refused = refusal.last().expect("the refusal is recorded");
+    assert_eq!(http::StatusCode::UNAUTHORIZED, refused.status);
+    assert!(!refused.request_id.is_empty(), "the request id is named");
+    assert_eq!(
+        before,
+        ferrotask_store::poll::since(stores.application.pool())
+            .await
+            .unwrap(),
+        "the poll position does not move"
+    );
+    server.reset().await;
+    Mock::given(method("PUT"))
+        .and(path(
+            "/openehr/v1/definition/query/eu.ferrotask::changes_since/1.0.0",
+        ))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(RUN))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(result_set(""), "application/json"))
+        .mount(&server)
+        .await;
+    let ticked = lane.tick().await;
+    assert!(!ticked.failed, "{ticked:?}");
+    assert_eq!(None, refusal.last(), "a passing round clears it");
+}
