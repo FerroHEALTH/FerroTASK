@@ -24,6 +24,8 @@ GRANT SELECT, INSERT, UPDATE (last_seq, ends_execution) ON history_segment
   TO ferrotask_application, ferrotask_privacy;
 GRANT SELECT, INSERT, UPDATE, DELETE ON timer, subscription, worklist_item
   TO ferrotask_application;
+GRANT SELECT, INSERT, UPDATE (disarmed_at) ON watch TO ferrotask_application;
+GRANT SELECT, INSERT, DELETE ON watch_reread TO ferrotask_application;
 GRANT INSERT ON erasure_request TO ferrotask_application;
 GRANT SELECT, INSERT, DELETE ON erase_event_pending TO ferrotask_application;
 GRANT SELECT, UPDATE ON journal_head, lookup_key TO ferrotask_application;
@@ -74,7 +76,7 @@ GRANT UPDATE (status, row_version) ON work_plan_execution TO ferrotask_privacy;
 GRANT UPDATE (names_uid) ON context_value TO ferrotask_privacy;
 GRANT DELETE
   ON task_plan_execution, item_execution, context_value, scope, timer, commit_point, subscription,
-    worklist_item, worklist_priority, proposal, hold
+    watch, watch_reread, worklist_item, worklist_priority, proposal, hold
   TO ferrotask_privacy;
 GRANT SELECT, INSERT, DELETE ON erasure_request TO ferrotask_privacy;
 -- `erasure replay` records each replayed erasure entry whose key is gone.

@@ -145,18 +145,24 @@ CREATE TABLE erasure_replay_missing (
 
 -- Each sink entry of a replay window the replay refused (section 25.1): a
 -- signature under another role's key or of another algorithm, a broken
--- chain, an entry type its role may not write, or a frame that does not
--- read. The restore report lists them, and the window is replayed once
+-- chain, an entry type its role may not write, a frame that does not
+-- read, or an artefact upload whose template the CDR now serves with
+-- another hash, which names the artefact. The restore report lists them,
+-- and the window is replayed once
 -- every sequence in it holds a live outbox row or a refusal. Insert only.
 CREATE TABLE journal_refused (
   safe_mode_id bigint NOT NULL REFERENCES safe_mode (safe_mode_id),
   seq bigint NOT NULL CHECK (seq > 0),
   entry_hash bytea CHECK (octet_length(entry_hash) = 32),
   reason text NOT NULL CHECK (reason IN (
-    'wrong_role_key', 'signature', 'chain', 'entry_type', 'frame'
+    'wrong_role_key', 'signature', 'chain', 'entry_type', 'frame', 'changed_opt'
   )),
+  artefact_hash bytea CHECK (octet_length(artefact_hash) = 32),
   refused_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  PRIMARY KEY (safe_mode_id, seq)
+  PRIMARY KEY (safe_mode_id, seq),
+  CONSTRAINT journal_refused_names_the_changed_artefact CHECK (
+    (reason = 'changed_opt') = (artefact_hash IS NOT NULL)
+  )
 );
 
 -- Whether a fork record superseded the journal entry with hash `named`: a

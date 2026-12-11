@@ -72,4 +72,8 @@ mod timers;
 #[cfg(test)]
 mod transport;
 #[cfg(test)]
+mod upload;
+#[cfg(test)]
 mod versions;
+#[cfg(test)]
+mod watches;

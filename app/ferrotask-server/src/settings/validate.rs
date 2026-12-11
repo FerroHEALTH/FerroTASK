@@ -8,7 +8,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferrotask_engine::system_call::{BuiltIn, Operation, SystemCatalogue};
+use ferrotask_engine::expression::types::parse_type;
+use ferrotask_engine::system_call::{BuiltIn, Operation, Parameter, SystemCatalogue};
 
 use crate::settings::schema::{
     Cdr, CdsClient, Groups, Journal, Limits, Locale, Retention, Roles, System, THREE_YEARS_DAYS,
@@ -385,16 +386,22 @@ fn operations(value: &[Operation], at: &str, fail: &mut impl FnMut(String, &'sta
         } else if !seen.insert(operation.name.as_str()) {
             fail(format!("{at}.name"), "each operation of a system once");
         }
-        let mut parameters = BTreeSet::new();
-        for (index, parameter) in operation.parameters.iter().enumerate() {
-            if parameter.name.is_empty() {
-                fail(format!("{at}.parameters[{index}].name"), "a name");
-            } else if !parameters.insert(parameter.name.as_str()) {
-                fail(
-                    format!("{at}.parameters[{index}].name"),
-                    "each parameter of an operation once",
-                );
-            }
+        signature(&operation.parameters, &format!("{at}.parameters"), fail);
+        signature(&operation.outputs, &format!("{at}.outputs"), fail);
+    }
+}
+
+fn signature(value: &[Parameter], at: &str, fail: &mut impl FnMut(String, &'static str)) {
+    let mut seen = BTreeSet::new();
+    for (index, parameter) in value.iter().enumerate() {
+        let at = format!("{at}[{index}]");
+        if parameter.name.is_empty() {
+            fail(format!("{at}.name"), "a name");
+        } else if !seen.insert(parameter.name.as_str()) {
+            fail(format!("{at}.name"), "each parameter of an operation once");
+        }
+        if parse_type(&parameter.r#type).is_err() {
+            fail(format!("{at}.type"), "a BMM type name");
         }
     }
 }
