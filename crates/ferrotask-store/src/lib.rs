@@ -41,6 +41,7 @@
 //!
 //! No specification governs the store: our own design.
 
+pub mod advance;
 pub mod anchor;
 pub mod artefact;
 pub mod chain;

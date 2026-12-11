@@ -1387,8 +1387,16 @@ Every task move, a performer's or the engine's, runs one step after it in
 the same transaction (`executor::after_move`). That step lets the move's
 `ITEM_EVENT`s occur, creates a sequential repeat's next iteration when one
 ends, with its skipped slots, reads the relative timing and gate of each
-waiting task of the plan again, and settles a waiting exit. The step repeats
-until no further task moves. What has occurred in a scope is kept in
+waiting task of the plan again, and settles a waiting exit. It then makes
+the engine's own moves of the draft's "Phases" and "Aggregate state"
+(`ferrotask_store::advance` over `ferrotask_engine::advance`): each
+enclosing group takes its aggregate state, a completed join cancelling its
+open members or holding a person's started one, a sequential group reaches
+its next member, the task plan follows its body, and the work plan
+execution terminates with its last top-level plan. A reached task with no
+`start` and no `earliest_start` is enabled in the write that reaches it,
+at activation as after a move. The step repeats until no further task
+moves. What has occurred in a scope is kept in
 `occurrence`. The records are opened with the subject's key under the
 key-encryption key. A record FerroTASK creates on its own, such as a
 repeat's next iteration, is attributed to its service identity, named by

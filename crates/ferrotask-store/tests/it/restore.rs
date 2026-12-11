@@ -650,7 +650,7 @@ async fn live_timers(owner: &Store) -> Vec<(String, jiff::Timestamp, Uuid)> {
 /// `dose` waits 30 minutes, `review` times out after two hours and `check`
 /// after one and is offered. Returns the three tasks' uids.
 async fn timed_execution(roles: &Roles, key: &SubjectKey) -> [Uuid; 3] {
-    use crate::executor::{activate, create, group, move_task, task, task_uuid, work_plan};
+    use crate::executor::{activate, create, group, task, task_uuid, work_plan};
 
     let timeout = |after: &str| {
         json!({
@@ -675,7 +675,6 @@ async fn timed_execution(roles: &Roles, key: &SubjectKey) -> [Uuid; 3] {
     crate::records::definition(&roles.application).await;
     create(&roles.application, &plan, key).await.unwrap();
     activate(&roles.application, &plan, key).await.unwrap();
-    move_task(&roles.application, key, "check", "enable", "available").await;
     let mut uids = [Uuid::nil(); 3];
     for (uid, item) in uids.iter_mut().zip(["dose", "review", "check"]) {
         *uid = task_uuid(&roles.application, key, item, 1).await;
