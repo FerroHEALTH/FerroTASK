@@ -53,7 +53,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::deploy_e2e::run;
-use crate::settings_e2e::{Stores, admitted, stores};
+use crate::settings_e2e::{Stores, admitted, deviates_on_ehrbase, stores};
 
 /// The content hash of the work plan definition.
 const DEFINITION: [u8; 32] = [0xe1; 32];
@@ -377,6 +377,16 @@ async fn a_performer_s_entries_commit_under_the_task_s_key_before_the_move_recor
     if !admitted("a_performer_s_entries_commit_under_the_task_s_key_before_the_move_records_them") {
         return;
     }
+    deviates_on_ehrbase(
+        &[655],
+        "a_performer_s_entries_commit_under_the_task_s_key_before_the_move_records_them",
+        Box::pin(performer_entries()),
+    )
+    .await;
+}
+
+/// The body of the performer's entries case.
+async fn performer_entries() {
     let case = case().await;
     case.enable("record").await;
     let (_, _, available) = case.task("record").await;
@@ -438,6 +448,16 @@ async fn a_system_task_s_output_is_a_commit_point_the_lane_commits_under_the_tas
     if !admitted("a_system_task_s_output_is_a_commit_point_the_lane_commits_under_the_task_s_key") {
         return;
     }
+    deviates_on_ehrbase(
+        &[655],
+        "a_system_task_s_output_is_a_commit_point_the_lane_commits_under_the_task_s_key",
+        Box::pin(system_output()),
+    )
+    .await;
+}
+
+/// The body of the system task's output case.
+async fn system_output() {
     let case = case().await;
     let read = executor::read_task(
         case.stores.application.pool(),
