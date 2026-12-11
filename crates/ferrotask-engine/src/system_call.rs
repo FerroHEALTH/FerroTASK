@@ -1,123 +1,44 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The signature of a Task Planning `SYSTEM_CALL`, taken from the system it
-//! names, and the load-time check of a call against it.
+//! The signature of a `SYSTEM_CALL`, taken from the system it names, and
+//! the load-time check of a call against it.
 //!
-//! A `SYSTEM_CALL` carries no signature of its own: "The formal signature of
-//! the call is the one the system identified by `_system_id_` publishes for
-//! `_call_name_`" (PROC TP §5.3.3.1, patched by FerroTASK #103). A
-//! deployment declares each system's operations, with their parameters, in
-//! the `systems` runtime setting (`docs/architecture.md` sections 7.6 and
-//! 25.11); a [`SystemCatalogue`] holds those declarations and [`check`]
-//! refuses a call whose parameters disagree with them, before the artefact
-//! is accepted.
+//! A `SYSTEM_CALL` "calls an operation of an application or service" by its
+//! `service` and `operation`, with its parameters in `input_map` and
+//! `output_map` (PROC 2.0.0 draft, the `SYSTEM_CALL` and
+//! `PARAMETER_MAPPING` classes); the draft gives no signature of its own. A
+//! deployment declares each system's operations, with their inputs and
+//! outputs, in the `systems` runtime setting (`docs/architecture.md`
+//! sections 7.6 and 25.11); a [`SystemCatalogue`] holds those declarations
+//! and [`check`] refuses a call that disagrees with them, before the
+//! artefact is accepted.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use openehr_lang::v1_0::obsolete_elom::types::el_type_def::ElTypeDef;
-use openehr_proc::v1_7::task_planning::definition::parameter_def::ParameterDef;
-use openehr_proc::v1_7::task_planning::definition::parameter_mapping::ParameterMapping;
-use openehr_proc::v1_7::task_planning::definition::system_call::SystemCall;
+use openehr_proc::draft::proc_2_0::definition::context_expression::ContextExpression;
+use openehr_proc::draft::proc_2_0::definition::parameter_mapping::ParameterMapping;
+use openehr_proc::draft::proc_2_0::definition::system_call::SystemCallData;
+use openehr_rm::v1_2::data_types::uri::dv_uri::DvUri;
+
+use crate::expression::type_conforms;
 
 /// The name of the built-in system that runs a `QUERY_CALL` as a stored AQL
 /// query on the CDR (`docs/architecture.md` section 7.6).
 pub const CDR_AQL: &str = "cdr.aql";
 
-/// A descendant class of LANG `EL_TYPE_DEF`, the type of a parameter.
-///
-/// PROC TP §5.3.3.2 types `PARAMETER_DEF.type` as `EL_TYPE_DEF`, the one
-/// type-definition class FerroTASK names (FerroTASK #226). A signature names
-/// each parameter's type by its class name, and a bound parameter's
-/// `EL_TYPE_DEF` reads into the same reference through
-/// [`TypeDefClass::of`], so the two compare exactly.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
-)]
-pub enum TypeDefClass {
-    /// `TYPE_DEF_BOOLEAN`.
-    #[serde(rename = "TYPE_DEF_BOOLEAN")]
-    Boolean,
-    /// `TYPE_DEF_DATE`.
-    #[serde(rename = "TYPE_DEF_DATE")]
-    Date,
-    /// `TYPE_DEF_DATE_TIME`.
-    #[serde(rename = "TYPE_DEF_DATE_TIME")]
-    DateTime,
-    /// `TYPE_DEF_DURATION`.
-    #[serde(rename = "TYPE_DEF_DURATION")]
-    Duration,
-    /// `TYPE_DEF_INTEGER`.
-    #[serde(rename = "TYPE_DEF_INTEGER")]
-    Integer,
-    /// `TYPE_DEF_OBJECT_REF`.
-    #[serde(rename = "TYPE_DEF_OBJECT_REF")]
-    ObjectRef,
-    /// `TYPE_DEF_REAL`.
-    #[serde(rename = "TYPE_DEF_REAL")]
-    Real,
-    /// `TYPE_DEF_STRING`.
-    #[serde(rename = "TYPE_DEF_STRING")]
-    String,
-    /// `TYPE_DEF_TERMINOLOGY_CODE`.
-    #[serde(rename = "TYPE_DEF_TERMINOLOGY_CODE")]
-    TerminologyCode,
-    /// `TYPE_DEF_TIME`.
-    #[serde(rename = "TYPE_DEF_TIME")]
-    Time,
-    /// `TYPE_DEF_URI`.
-    #[serde(rename = "TYPE_DEF_URI")]
-    Uri,
-}
-
-impl TypeDefClass {
-    /// Returns the class of a read `EL_TYPE_DEF`.
-    #[must_use]
-    pub fn of(type_def: &ElTypeDef) -> Self {
-        match type_def {
-            ElTypeDef::TypeDefBoolean(_) => Self::Boolean,
-            ElTypeDef::TypeDefDate(_) => Self::Date,
-            ElTypeDef::TypeDefDateTime(_) => Self::DateTime,
-            ElTypeDef::TypeDefDuration(_) => Self::Duration,
-            ElTypeDef::TypeDefInteger(_) => Self::Integer,
-            ElTypeDef::TypeDefObjectRef(_) => Self::ObjectRef,
-            ElTypeDef::TypeDefReal(_) => Self::Real,
-            ElTypeDef::TypeDefString(_) => Self::String,
-            ElTypeDef::TypeDefTerminologyCode(_) => Self::TerminologyCode,
-            ElTypeDef::TypeDefTime(_) => Self::Time,
-            ElTypeDef::TypeDefUri(_) => Self::Uri,
-        }
-    }
-
-    /// Returns the LANG class name.
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Boolean => "TYPE_DEF_BOOLEAN",
-            Self::Date => "TYPE_DEF_DATE",
-            Self::DateTime => "TYPE_DEF_DATE_TIME",
-            Self::Duration => "TYPE_DEF_DURATION",
-            Self::Integer => "TYPE_DEF_INTEGER",
-            Self::ObjectRef => "TYPE_DEF_OBJECT_REF",
-            Self::Real => "TYPE_DEF_REAL",
-            Self::String => "TYPE_DEF_STRING",
-            Self::TerminologyCode => "TYPE_DEF_TERMINOLOGY_CODE",
-            Self::Time => "TYPE_DEF_TIME",
-            Self::Uri => "TYPE_DEF_URI",
-        }
-    }
-}
-
-/// One parameter of an operation's signature.
+/// One input or output of an operation's signature.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Parameter {
     /// The parameter's name in the system's API.
     pub name: String,
-    /// The parameter's type.
-    pub r#type: TypeDefClass,
-    /// Whether a call may leave the parameter out; every parameter is
-    /// required unless the system says otherwise.
+    /// The parameter's type, a BMM type name such as `String` or
+    /// `List<DV_CODED_TEXT>`, the type vocabulary of the PROC 2.0.0 draft's
+    /// expressions.
+    pub r#type: String,
+    /// Whether a call may leave the input out; every input is required
+    /// unless the system says otherwise. An output is never required.
     #[serde(default)]
     pub optional: bool,
 }
@@ -128,9 +49,12 @@ pub struct Parameter {
 pub struct Operation {
     /// The operation's name, which `SYSTEM_CALL.call_name` names.
     pub name: String,
-    /// The operation's parameters, each name once.
+    /// The operation's inputs, each name once.
     #[serde(default)]
     pub parameters: Vec<Parameter>,
+    /// The operation's outputs, each name once.
+    #[serde(default)]
+    pub outputs: Vec<Parameter>,
 }
 
 /// The built-in systems, whose calls are checked by the built-in itself.
@@ -181,8 +105,8 @@ impl SystemCatalogue {
 
     /// Returns the operation a system publishes under a name.
     #[must_use]
-    pub fn operation(&self, system_id: &str, call_name: &str) -> Option<&Operation> {
-        self.systems.get(system_id)?.get(call_name)
+    pub fn operation(&self, system: &str, operation: &str) -> Option<&Operation> {
+        self.systems.get(system)?.get(operation)
     }
 }
 
@@ -204,94 +128,91 @@ pub enum Target<'a> {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum SignatureFault {
-    /// `system_id` names neither a built-in nor a configured system.
-    #[error("system_id: no built-in or configured system has this name")]
+    /// `service` names neither a built-in nor a configured system.
+    #[error("service: no built-in or configured system has this name")]
     UnknownSystem,
-    /// `call_name` names no operation the system publishes.
-    #[error("call_name: the system publishes no operation of this name")]
+    /// `operation` names no operation the system publishes.
+    #[error("operation: the system publishes no operation of this name")]
     UnknownOperation,
-    /// A bound or mapped parameter names no parameter of the signature.
-    #[error("{at}: the operation has no parameter of this name")]
+    /// A mapping names no input, or no output, of the signature.
+    #[error("{at}: the operation has no {side} of this name")]
     UnknownParameter {
-        /// The attribute, such as `bound_parameters[0].name`.
+        /// The attribute, such as `input_map[0].parameter`.
         at: String,
+        /// `input` or `output`.
+        side: &'static str,
     },
-    /// A bound parameter's type is not the signature's.
-    #[error("{at}: the operation types this parameter as {expected}, not {found}")]
+    /// A mapping's type does not conform to the type it is passed to: an
+    /// input expression's to the signature's input, or the signature's
+    /// output to the receiving variable's.
+    #[error("{at}: {found} does not conform to {expected}")]
     TypeMismatch {
-        /// The attribute, such as `bound_parameters[0].type`.
+        /// The attribute, such as `input_map[0].expression`.
         at: String,
-        /// The signature's type class.
-        expected: &'static str,
-        /// The bound parameter's type class.
-        found: &'static str,
+        /// The type the value is passed to.
+        expected: String,
+        /// The type of the value passed.
+        found: String,
     },
-    /// A parameter is supplied more than once across `parameter_map` and
-    /// `bound_parameters`.
-    #[error("{at}: the parameter is already supplied")]
+    /// An output mapping's `variable` names no context variable.
+    #[error("{at}: no context variable has this name")]
+    UnknownVariable {
+        /// The attribute, such as `output_map[0].variable`.
+        at: String,
+    },
+    /// A parameter is mapped more than once on the same side.
+    #[error("{at}: the parameter is already mapped")]
     SuppliedTwice {
-        /// The attribute of the second supply.
+        /// The attribute of the second mapping.
         at: String,
     },
-    /// A required parameter of the signature is supplied by nothing.
-    #[error("the required parameter {parameter} is not supplied")]
+    /// A required input of the signature is supplied by nothing.
+    #[error("the required input {parameter} is not supplied")]
     Unsupplied {
-        /// The signature's parameter name, a name of the system's API.
+        /// The signature's input name, a name of the system's API.
         parameter: String,
     },
 }
 
-/// Checks a `SYSTEM_CALL` against the signature of the operation it names.
+/// Checks a non-decision `SYSTEM_CALL` against the signature of the
+/// operation it names.
 ///
-/// The parameters of a call are the union of `parameter_map` and
-/// `bound_parameters`, "where either may be empty" (PROC TP §5.3.1); every
-/// name in them is a parameter of the signature, supplied once, and a bound
-/// parameter's `EL_TYPE_DEF` is the signature's type. Every required
-/// parameter is supplied, since "when the call is invoked, all required
-/// parameters are passed" (§5.3.1). A `QUERY_CALL` also takes a parameter
-/// from a Work Plan context value of the same name (§5.3.2), which
-/// `is_context_value` answers.
+/// `service` names the system by its configured name and `operation` one of
+/// its operations. Every `input_map` member names an input of the signature
+/// once, and its expression's type conforms to the input's; every required
+/// input is mapped. Every `output_map` member names an output once, and the
+/// output's type conforms to that of the context variable it fills, which
+/// `variable_type` answers. A `DECISION_CALL` is checked against its
+/// module's signature instead (PROC 2.0.0 draft, "Decision calls").
 ///
 /// # Errors
 ///
 /// Returns every [`SignatureFault`] the call shows. A call to an unknown
 /// system or operation shows that fault alone.
-pub fn check<'a>(
-    call: &SystemCall,
+pub fn check<'a, 'v>(
+    call: &SystemCallData,
     catalogue: &'a SystemCatalogue,
-    is_context_value: impl Fn(&str) -> bool,
+    variable_type: impl Fn(&str) -> Option<&'v str>,
 ) -> Result<Target<'a>, Vec<SignatureFault>> {
-    let (system_id, call_name, parameter_map, bound_parameters, implicit) = match call {
-        SystemCall::ApiCall(call) => (
-            &call.system_id,
-            &call.call_name,
-            &call.parameter_map,
-            &call.bound_parameters,
-            false,
-        ),
-        SystemCall::QueryCall(call) => (
-            &call.system_id,
-            &call.call_name,
-            &call.parameter_map,
-            &call.bound_parameters,
-            true,
-        ),
+    let service = match &call.service {
+        DvUri::DvUri(uri) => uri.value.as_str(),
+        DvUri::DvEhrUri(uri) => uri.value.as_str(),
     };
-    if let Some(built_in) = BuiltIn::named(system_id) {
+    if let Some(built_in) = BuiltIn::named(service) {
         return Ok(Target::BuiltIn(built_in));
     }
-    if !catalogue.systems.contains_key(system_id.as_str()) {
+    if !catalogue.systems.contains_key(service) {
         return Err(vec![SignatureFault::UnknownSystem]);
     }
-    let Some(operation) = catalogue.operation(system_id, call_name) else {
+    let Some(operation) = catalogue.operation(service, &call.operation) else {
         return Err(vec![SignatureFault::UnknownOperation]);
     };
-    let faults = agree(
+    let mut faults = inputs(operation, call.input_map.as_deref().unwrap_or_default());
+    faults.extend(outputs(
         operation,
-        parameter_map.as_deref().unwrap_or_default(),
-        bound_parameters.as_deref().unwrap_or_default(),
-        |name| implicit && is_context_value(name),
-    );
+        call.output_map.as_deref().unwrap_or_default(),
+        variable_type,
+    ));
     if faults.is_empty() {
         Ok(Target::Configured(operation))
     } else {
@@ -299,59 +220,118 @@ pub fn check<'a>(
     }
 }
 
-/// Lists how the supplied parameters disagree with the operation's
-/// signature.
-fn agree(
-    operation: &Operation,
-    parameter_map: &[ParameterMapping],
-    bound_parameters: &[ParameterDef],
-    implicit: impl Fn(&str) -> bool,
-) -> Vec<SignatureFault> {
-    let signature: BTreeMap<&str, &Parameter> = operation
-        .parameters
+/// The signature's parameters by name.
+fn by_name(parameters: &[Parameter]) -> BTreeMap<&str, &Parameter> {
+    parameters
         .iter()
         .map(|parameter| (parameter.name.as_str(), parameter))
-        .collect();
+        .collect()
+}
+
+/// Returns the declared parameter a mapping names, recording a fault when
+/// it names none or one already mapped.
+fn mapped<'p>(
+    signature: &BTreeMap<&str, &'p Parameter>,
+    mapping: &ParameterMapping,
+    (side, at): (&'static str, &str),
+    mapped: &mut BTreeSet<String>,
+    faults: &mut Vec<SignatureFault>,
+) -> Option<&'p Parameter> {
+    let Some(parameter) = signature.get(mapping.parameter.as_str()).copied() else {
+        faults.push(SignatureFault::UnknownParameter {
+            at: format!("{at}.parameter"),
+            side,
+        });
+        return None;
+    };
+    if mapped.insert(mapping.parameter.clone()) {
+        Some(parameter)
+    } else {
+        faults.push(SignatureFault::SuppliedTwice { at: at.to_owned() });
+        None
+    }
+}
+
+/// Lists how `input_map` disagrees with the operation's inputs.
+fn inputs(operation: &Operation, input_map: &[ParameterMapping]) -> Vec<SignatureFault> {
+    let signature = by_name(&operation.parameters);
     let mut faults = Vec::new();
     let mut supplied = BTreeSet::new();
-    let mut supply = |name: &str, at: String, faults: &mut Vec<SignatureFault>| {
-        let known = signature.get(name).copied();
-        if known.is_none() {
-            faults.push(SignatureFault::UnknownParameter {
-                at: format!("{at}.name"),
-            });
-        } else if !supplied.insert(name.to_owned()) {
-            faults.push(SignatureFault::SuppliedTwice { at });
-        }
-        known
-    };
-    for (index, mapping) in parameter_map.iter().enumerate() {
-        supply(
-            &mapping.name,
-            format!("parameter_map[{index}]"),
+    for (index, mapping) in input_map.iter().enumerate() {
+        let at = format!("input_map[{index}]");
+        let Some(parameter) = mapped(
+            &signature,
+            mapping,
+            ("input", &at),
+            &mut supplied,
             &mut faults,
-        );
-    }
-    for (index, bound) in bound_parameters.iter().enumerate() {
-        let at = format!("bound_parameters[{index}]");
-        let Some(parameter) = supply(&bound.name, at.clone(), &mut faults) else {
+        ) else {
             continue;
         };
-        let found = TypeDefClass::of(&bound.r#type);
-        if found != parameter.r#type {
-            faults.push(SignatureFault::TypeMismatch {
-                at: format!("{at}.type"),
-                expected: parameter.r#type.name(),
-                found: found.name(),
-            });
+        // NOTE: PROC 2.0.0 draft, PARAMETER_MAPPING `Inv_one_side`: the loader
+        // refuses an input without its expression, so only a present one is typed.
+        if let Some(expression) = &mapping.expression {
+            let found = match expression.as_ref() {
+                ContextExpression::BooleanContextExpression(e) => &e.r#type,
+                ContextExpression::ContextExpression(e) => &e.r#type,
+            };
+            if !type_conforms(found, &parameter.r#type) {
+                faults.push(SignatureFault::TypeMismatch {
+                    at: format!("{at}.expression"),
+                    expected: parameter.r#type.clone(),
+                    found: found.clone(),
+                });
+            }
         }
     }
     for parameter in &operation.parameters {
-        let name = parameter.name.as_str();
-        if !parameter.optional && !supplied.contains(name) && !implicit(name) {
+        if !parameter.optional && !supplied.contains(&parameter.name) {
             faults.push(SignatureFault::Unsupplied {
                 parameter: parameter.name.clone(),
             });
+        }
+    }
+    faults
+}
+
+/// Lists how `output_map` disagrees with the operation's outputs and the
+/// variables they fill.
+fn outputs<'v>(
+    operation: &Operation,
+    output_map: &[ParameterMapping],
+    variable_type: impl Fn(&str) -> Option<&'v str>,
+) -> Vec<SignatureFault> {
+    let signature = by_name(&operation.outputs);
+    let mut faults = Vec::new();
+    let mut filled = BTreeSet::new();
+    for (index, mapping) in output_map.iter().enumerate() {
+        let at = format!("output_map[{index}]");
+        let Some(output) = mapped(
+            &signature,
+            mapping,
+            ("output", &at),
+            &mut filled,
+            &mut faults,
+        ) else {
+            continue;
+        };
+        // NOTE: PROC 2.0.0 draft, PARAMETER_MAPPING `Inv_one_side`: the loader
+        // refuses an output without its variable, so only a present one is typed.
+        let Some(variable) = &mapping.variable else {
+            continue;
+        };
+        match variable_type(variable) {
+            None => faults.push(SignatureFault::UnknownVariable {
+                at: format!("{at}.variable"),
+            }),
+            Some(declared) if !type_conforms(&output.r#type, declared) => {
+                faults.push(SignatureFault::TypeMismatch {
+                    at: format!("{at}.variable"),
+                    expected: declared.to_owned(),
+                    found: output.r#type.clone(),
+                });
+            }
+            Some(_) => {}
         }
     }
     faults

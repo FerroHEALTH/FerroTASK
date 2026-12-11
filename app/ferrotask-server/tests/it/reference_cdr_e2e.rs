@@ -11,6 +11,7 @@
 //! commit. Each case says it skipped and returns at once without
 //! `FERROTASK_E2E=1`.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use ferrotask_cdr::adapter::{Config, ItsRestCdr, client_tls};
@@ -19,14 +20,15 @@ use ferrotask_engine::cdr::{CdrPort, Template, TemplateId};
 use ferrotask_engine::change::FeedDomain;
 use ferrotask_engine::retrieve::compile::{CompiledRequirement, Fault, Reader};
 use ferrotask_engine::retrieve::templates::Templates;
-use ferrotask_server::change::{ChangeLane, Unwatched};
+use ferrotask_server::change::ChangeLane;
 use ferrotask_server::deploy::{Deployer, Request};
 use ferrotask_server::settings::Group;
 use ferrotask_server::settings::migrate::run;
 use ferrotask_server::settings::service::Committed;
 use ferrotask_server::settings::snapshot::SettingsCache;
+use ferrotask_server::watch::Watches;
 use ferrotask_store::seal::{LookupKey, LookupKeys};
-use ferrotask_testkit::containers::{Cdr, CdrKind, cdr};
+use ferrotask_testkit::containers::{Cdr, cdr};
 use ferrotask_testkit::seed::{
     NOTE_ARCHETYPE, NOTE_TEXT_PATH, Plan, RM_VERSION, Seeded, Seeder, TEMPLATE_ID, subject,
 };
@@ -37,7 +39,7 @@ use serde_json::value::RawValue;
 
 use crate::deploy_e2e::approve;
 use crate::settings_e2e::{
-    Stores, admin, admitted, deviates_on_ehrbase, runs_against, service, stores, version,
+    Stores, admin, admitted, deviates_on_ehrbase, offered, service, stores, version,
 };
 
 const ARTEFACT: [u8; 32] = [0xa7; 32];
@@ -104,14 +106,14 @@ fn lookup() -> LookupKeys {
     LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
 }
 
-pub(crate) fn lane(stores: &Stores, adapter: ItsRestCdr) -> ChangeLane<Unwatched> {
+pub(crate) fn lane(stores: &Stores, adapter: ItsRestCdr) -> ChangeLane<Watches> {
     ChangeLane::with_cdr(
         stores.application.clone(),
         SettingsCache::new(stores.application.clone()),
         stores.lane(&stores.application),
         adapter,
-        lookup(),
-        Unwatched,
+        Arc::new(lookup()),
+        Watches::new(Arc::new(lookup())),
     )
 }
 
@@ -272,16 +274,14 @@ async fn a_seeded_subject_resolves_to_its_ehr_and_an_unknown_one_to_none() {
 
 #[tokio::test]
 async fn the_change_feed_and_the_poller_each_see_every_seeded_commit() {
-    if !admitted("the_change_feed_and_the_poller_each_see_every_seeded_commit")
-        || !runs_against(
-            CdrKind::Reference,
-            "the_change_feed_and_the_poller_each_see_every_seeded_commit",
-        )
-    {
+    const CASE: &str = "the_change_feed_and_the_poller_each_see_every_seeded_commit";
+    if !admitted(CASE) {
         return;
     }
     let cdr = cdr().await.unwrap();
-    cdr.grant_change_feed(READER).await.unwrap();
+    if offered(CASE, cdr.grant_change_feed(READER).await).is_none() {
+        return;
+    }
     let stores = stores().await;
     let adapter = adapter(&cdr);
     let lane = lane(&stores, adapter.clone());
@@ -353,7 +353,7 @@ async fn without_a_granted_feed_the_lane_polls_with_aql_and_sees_every_commit() 
 
 /// A change lane over `adapter` whose `cdr` setting names [`READER`] as its
 /// change feed reader, approved by two administrators.
-pub(crate) async fn reading(stores: &Stores, adapter: ItsRestCdr) -> ChangeLane<Unwatched> {
+pub(crate) async fn reading(stores: &Stores, adapter: ItsRestCdr) -> ChangeLane<Watches> {
     run(&stores.owner, &stores.lane(&stores.owner))
         .await
         .unwrap();
@@ -375,7 +375,7 @@ pub(crate) async fn reading(stores: &Stores, adapter: ItsRestCdr) -> ChangeLane<
         cache,
         stores.lane(&stores.application),
         adapter,
-        lookup(),
-        Unwatched,
+        Arc::new(lookup()),
+        Watches::new(Arc::new(lookup())),
     )
 }

@@ -13,7 +13,10 @@
 use std::sync::Arc;
 
 use ferrohealth_smart::scope::ScopeSet;
+use ferrotask_cdr::error::{CdrError, Refusal};
 use ferrotask_cdr::onward::CdrOnward;
+use ferrotask_engine::cdr::{CdrPort, Template, TemplateId};
+use ferrotask_store::upload::{ServedTemplates, TemplateFormat};
 use url::Url;
 
 use crate::config::credentials::OnwardCdr;
@@ -65,4 +68,31 @@ pub fn onward(table: OnwardCdr, cache: Arc<SettingsCache>) -> CdrOnward {
             .ok()
             .and_then(|snapshot| scope_ceiling(&snapshot))
     })
+}
+
+/// The operational templates a CDR serves, which a restore's replay checks
+/// each replayed artefact upload against (`docs/architecture.md` section
+/// 25.1, step 2): a `404` is a template the CDR serves no more.
+#[derive(Debug)]
+pub struct Served<'a, P>(pub &'a P);
+
+impl<P> ServedTemplates for Served<'_, P>
+where
+    P: CdrPort<Error = CdrError> + Sync,
+{
+    async fn served(
+        &self,
+        template_id: &str,
+        format: TemplateFormat,
+    ) -> Result<Option<Vec<u8>>, Box<dyn std::error::Error + Send + Sync>> {
+        let id = match format {
+            TemplateFormat::Adl14 => TemplateId::Adl14(template_id.to_owned()),
+            TemplateFormat::Adl2 => TemplateId::Adl2(template_id.to_owned()),
+        };
+        match self.0.template(&id).await {
+            Ok(Template::Adl14(text) | Template::Adl2(text)) => Ok(Some(text.into_bytes())),
+            Err(error) if error.class() == Some(Refusal::NotFound) => Ok(None),
+            Err(error) => Err(Box::new(error)),
+        }
+    }
 }

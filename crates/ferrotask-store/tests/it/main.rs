@@ -24,6 +24,8 @@ mod decision;
 #[cfg(test)]
 mod deployment;
 #[cfg(test)]
+mod done;
+#[cfg(test)]
 mod erasure;
 #[cfg(test)]
 mod events;
@@ -56,6 +58,8 @@ mod reconcile;
 #[cfg(test)]
 mod records;
 #[cfg(test)]
+mod replay_control;
+#[cfg(test)]
 mod restore;
 #[cfg(test)]
 mod retention;
@@ -72,4 +76,8 @@ mod timers;
 #[cfg(test)]
 mod transport;
 #[cfg(test)]
+mod upload;
+#[cfg(test)]
 mod versions;
+#[cfg(test)]
+mod watches;

@@ -251,8 +251,11 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   both feed domains every `poll_interval_seconds` as the `cdr` setting's
   `change_feed_reader`, applies each page with the position, then
   acknowledges it, journals the erasures a sink outage left pending, and
-  hands each commit to `Unwatched` until the watch index (#503) implements
-  the store's `ChangeSink`; without a reader, or when the feed has no
+  hands each commit to `watch::Watches`, the store's `ChangeSink` over the
+  watch index (#503), which names the archetypes of each changed
+  composition's deployed template, finds the live watches of the event's
+  EHR on them with one lookup, and records each match as a variable to
+  read again; without a reader, or when the feed has no
   grant for it or lost events, it polls with the engine's one registered
   change query (`change::poll`) from the store's `poll` position, under a
   token for that query and exactly the watched templates; `config check`

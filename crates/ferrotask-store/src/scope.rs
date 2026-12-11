@@ -29,6 +29,10 @@ pub struct TimerId(pub Uuid);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SubscriptionId(pub Uuid);
 
+/// The id of a watch (`docs/architecture.md` section 9.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct WatchId(pub Uuid);
+
 /// The kind of an execution scope (section 7.5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ScopeKind {
@@ -131,6 +135,8 @@ pub struct Left {
     pub disarmed_timers: Vec<TimerId>,
     /// The subscriptions disarmed, in id order.
     pub disarmed_subscriptions: Vec<SubscriptionId>,
+    /// The watches disarmed, in id order.
+    pub disarmed_watches: Vec<WatchId>,
 }
 
 /// A scope operation that was not applied.
@@ -336,8 +342,18 @@ pub async fn leave(
     .map_err(ScopeError::Store)?;
     left.disarmed_timers = timers.into_iter().map(TimerId).collect();
     left.disarmed_timers.sort();
+    let watches: Vec<Uuid> = sqlx::query_scalar(
+        "UPDATE watch SET disarmed_at = clock_timestamp() \
+         WHERE scope_id = ANY($1) AND disarmed_at IS NULL RETURNING watch_id",
+    )
+    .bind(&all)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(ScopeError::Store)?;
     left.disarmed_subscriptions = subscriptions.into_iter().map(SubscriptionId).collect();
     left.disarmed_subscriptions.sort();
+    left.disarmed_watches = watches.into_iter().map(WatchId).collect();
+    left.disarmed_watches.sort();
     Ok(left)
 }
 

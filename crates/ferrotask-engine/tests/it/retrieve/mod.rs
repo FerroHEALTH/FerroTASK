@@ -8,6 +8,7 @@ mod compile;
 mod definition;
 mod rows;
 mod templates;
+mod watch;
 
 use ferrotask_engine::retrieve::compile::{CompiledRequirement, Reader};
 use jiff::tz::TimeZone;

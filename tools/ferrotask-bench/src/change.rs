@@ -283,7 +283,7 @@ async fn lane(
         SettingsCache::new(store),
         journal,
         adapter,
-        lookup,
+        Arc::new(lookup),
         arrivals,
     );
     Ok((lane, postgres))
