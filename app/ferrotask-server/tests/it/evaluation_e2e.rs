@@ -233,6 +233,7 @@ async fn a_decision_module_evaluates_over_the_compositions_the_cdr_holds() {
                     artefact_hash: hash,
                     template_hashes: vec![TEMPLATE_HASH],
                     stored_queries: &queries,
+                    watches: &[],
                     settings: &settings,
                     set_by: "deployer",
                 },
