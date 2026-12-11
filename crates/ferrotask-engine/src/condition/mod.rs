@@ -3,8 +3,9 @@
 
 //! Task Planning conditions through `openehr-lang`'s EL.
 //!
-//! TP keeps every condition as a string in the openEHR Expression Language
-//! (`CONTEXT_EXPRESSION.expression`, TP §5.2). FerroTASK has no EL parser,
+//! The PROC 2.0.0 draft keeps every condition as text in the openEHR
+//! Expression Language (`CONTEXT_EXPRESSION.expression`, "The expression
+//! profile"). FerroTASK has no EL parser,
 //! tree, type checker or evaluator of its own (`docs/architecture.md`
 //! section 5.1): [`openehr_lang::v1_1::el::ast::parse_expression`] reads the
 //! text, [`openehr_lang::v1_1::el::check::check`] types it against the

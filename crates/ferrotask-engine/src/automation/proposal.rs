@@ -10,8 +10,8 @@
 //! identity, and it is refused with the new effect when the action would now
 //! do something other than the proposal showed; the performer may confirm
 //! the new effect. The runtime workers hold the effect each kind of proposal
-//! shows: the tasks a resume cancels and makes available, the operation and
-//! arguments of a held dispatch, the output of an A2b fallback.
+//! shows: the move a `PROPOSAL` stands for, the operation and arguments of
+//! a held dispatch, the output of an A2b fallback.
 
 use std::fmt;
 

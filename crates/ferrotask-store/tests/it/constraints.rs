@@ -258,6 +258,14 @@ async fn every_control_plane_change_names_its_journal_entry() {
         "false", pins,
         "a priority row pins nothing unless it says so"
     );
+    // NOTE: CDS 3.0.0 draft master09, Priority_class: a priority is a code of the task priority group.
+    refused_by(
+        &application,
+        "INSERT INTO worklist_priority (execution_id, task_execution_id, priority, artefact_hash, decision_record) \
+         VALUES (gen_random_uuid(), gen_random_uuid(), '5', decode(repeat('aa', 32), 'hex'), 'd1')",
+        "worklist_priority_code",
+    )
+    .await;
 }
 
 #[tokio::test]
