@@ -32,7 +32,8 @@ use ferrotask_store::sink::file::FileSink;
 use ferrotask_store::store::{Store, migrate};
 use ferrotask_store::transport::StoreOptions;
 use ferrotask_testkit::containers::{
-    CDR_SELECTION, CdrKind, E2E_GATE, E2E_GATE_VALUE, Postgres, e2e_enabled, postgres, selected_cdr,
+    CDR_SELECTION, CdrKind, E2E_GATE, E2E_GATE_VALUE, HarnessError, Postgres, e2e_enabled,
+    postgres, selected_cdr,
 };
 use sqlx::AssertSqlSafe;
 use tempfile::TempDir;
@@ -60,6 +61,25 @@ pub(crate) fn runs_against(kind: CdrKind, case: &str) -> bool {
         );
     }
     runs
+}
+
+/// Returns what the harness answered `case`, or `None` after saying on
+/// standard error that the CDR it started does not offer what the case
+/// asked of it: a feature of the reference CDR, which EHRbase lacks by
+/// design and no expected-failure marker covers.
+///
+/// # Panics
+///
+/// Panics on any other harness error, which fails the case.
+pub(crate) fn offered<T>(case: &str, answer: Result<T, HarnessError>) -> Option<T> {
+    match answer {
+        Ok(value) => Some(value),
+        Err(HarnessError::NotOffered { cdr, what }) => {
+            eprintln!("skipped {case}: the {cdr} CDR does not offer {what}");
+            None
+        }
+        Err(error) => panic!("{case}: {error}"),
+    }
 }
 
 /// Runs `body`, the case `case`, against the selected CDR. On EHRbase the

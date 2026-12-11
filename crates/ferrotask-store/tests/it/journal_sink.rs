@@ -16,7 +16,7 @@ use ferrohealth_openpgp_pq::mode::Mode;
 use ferrotask_store::journal::check::{Finding, Restore, check};
 use ferrotask_store::journal::fork::resolve_fork;
 use ferrotask_store::journal::publish::{Outcome, SegmentPolicy, publish};
-use ferrotask_store::journal::replay::{Keyring, Refusal, Replayed, replay};
+use ferrotask_store::journal::replay::{Keyring, Refusal, ReplayError, Replayed, Report, replay};
 use ferrotask_store::journal::segment::{ChainError, anchor, verify_chain};
 use ferrotask_store::journal::{
     Appended, JournalError, JournalSigner, SigningRole, SinkHead, SinkView, append,
@@ -489,7 +489,7 @@ async fn a_replay_applies_the_window_refuses_another_roles_key_and_a_classical_s
         .await
         .expect("a halt is taken before the replay");
 
-    let report = replay(store.pool(), &sink, &keyring()).await.unwrap();
+    let report = replayed(store.pool(), &sink).await.unwrap();
     assert_eq!(
         vec![
             (2, Replayed::Applied),
@@ -743,7 +743,7 @@ async fn a_fork_stops_the_publisher_until_the_signer_resolves_it() {
         "the restore report lists every entry the fork record superseded"
     );
 
-    let report = replay(store.pool(), &sink, &keyring()).await.unwrap();
+    let report = replayed(store.pool(), &sink).await.unwrap();
     assert_eq!(vec![(4, Replayed::Applied)], report.entries, "the sink's 4");
     assert_eq!(
         vec![
@@ -875,7 +875,7 @@ async fn a_second_fork_at_a_superseded_sequence_leaves_two_superseded_rows_and_o
         .await
         .unwrap();
     assert_eq!(2, second_fork.fork_seq);
-    replay(store.pool(), &sink, &keyring()).await.unwrap();
+    replayed(store.pool(), &sink).await.unwrap();
     let at_two: Vec<(bool, Option<i64>)> = sqlx::query_as(
         "SELECT published_at IS NOT NULL, superseded_by FROM journal_outbox WHERE seq = 2 \
          ORDER BY superseded_by NULLS FIRST",
@@ -1086,7 +1086,7 @@ async fn a_replay_applies_a_settings_seed_and_a_settings_migration() {
         .await
         .unwrap();
 
-    let report = replay(store.pool(), &sink, &keyring()).await.unwrap();
+    let report = replayed(store.pool(), &sink).await.unwrap();
     assert_eq!(
         vec![(2, Replayed::Applied), (3, Replayed::Applied)],
         report.entries
@@ -1134,4 +1134,10 @@ async fn a_replay_applies_a_settings_seed_and_a_settings_migration() {
         vec![ferrotask_store::settings::MIGRATE.to_owned()],
         migrators
     );
+}
+
+/// Replays the window of `pool`'s safe mode from `sink` against a CDR that
+/// serves no template.
+async fn replayed(pool: &sqlx::PgPool, sink: &Sink) -> Result<Report, ReplayError> {
+    replay(pool, sink, &keyring(), &crate::support::Served::default()).await
 }

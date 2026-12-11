@@ -26,6 +26,8 @@ use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTi
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
+use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
+use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use serde_json::{Value, json};
 
@@ -270,4 +272,37 @@ fn a_join_count_completes_the_repeat_and_closes_its_open_instances() {
         open.close,
         "without join_count every instance ends"
     );
+}
+
+#[tokio::test]
+async fn too_few_instances_for_the_join_count_fail_the_repeat_s_own_execution_at_once() {
+    for subjects in [&[][..], &["synthetic-subject-1"][..]] {
+        let (reached, bound) = instanced(&patients_plan(Some(2)), &patients(subjects))
+            .await
+            .unwrap();
+        assert_eq!(0, bound.len(), "no instance is created");
+        let [repeat] = reached.tasks.as_slice() else {
+            panic!("the repeat's own execution only: {:?}", reached.tasks);
+        };
+        assert_eq!(None, repeat.iteration);
+        assert_eq!(TaskState::Failed, repeat.state);
+        let Some(ExecutionEvent::TaskTransitionEvent(failed)) = reached.events.last() else {
+            panic!("the failure is recorded last");
+        };
+        let TaskTransitionEvent::TaskTransitionEvent(failed) = failed.as_ref() else {
+            panic!("a move");
+        };
+        let reason = failed.reason.as_deref().unwrap();
+        assert_eq!(
+            instances::JOIN_UNREACHABLE,
+            reason.defining_code.code_string
+        );
+        assert!(
+            reason
+                .value
+                .contains(&format!("{} instances", subjects.len())),
+            "the count is stated: {}",
+            reason.value
+        );
+    }
 }

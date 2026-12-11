@@ -122,6 +122,8 @@ cases/E13/after-end-window.case.json
 cases/E14/instance-focus.case.json
 cases/E14/instances-bound.case.json
 cases/E14/join-count.case.json
+cases/E14/join-unreachable-none.case.json
+cases/E14/join-unreachable-one.case.json
 cases/E16/replace-names-both.case.json
 cases/E18/notify-leaves-the-task-open.case.json
 cases/E18/planned-task-fails.case.json
@@ -177,4 +179,4 @@ pending W2: allocation on task executions (#140)
 pending W3: bulk operations (#80)
 pending W4: population counts (#80)
 pending W5: confirm, reject and acknowledge (#502)
-total 177
+total 179

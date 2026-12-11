@@ -6,7 +6,9 @@
 //! A deployment binds an approved artefact to what it serves. Its rows are
 //! versioned: each change is a new version of one deployment id, written
 //! with its control-plane journal entry in one transaction, and the current
-//! deployment is its latest version. [`readiness`] reads whether an
+//! deployment is its latest version. The entry carries the version whole,
+//! settings included, so a replay after a restore writes it again under
+//! its original entry ([`replay`]). [`readiness`] reads whether an
 //! artefact may be deployed: approved for exactly the OPT hashes it names,
 //! not retired, and halted neither globally nor itself. No specification
 //! governs this: our own design.
@@ -85,6 +87,12 @@ pub enum DeploymentError {
     /// The journal entry could not be framed.
     #[error("the deployment's journal entry could not be framed")]
     Frame(#[source] serde_json::Error),
+    /// A replayed journal entry does not read as a deployment version.
+    #[error("the deployment's journal entry does not read")]
+    Entry(#[source] serde_json::Error),
+    /// A replayed journal entry names no 32-byte artefact hash.
+    #[error("the deployment's journal entry names no artefact hash")]
+    ArtefactHash,
     /// The halts in force could not be read.
     #[error("the halts in force could not be read")]
     Halt(#[source] HaltError),
@@ -170,13 +178,15 @@ pub struct Written {
 }
 
 /// The journal entry of a deployment version.
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Entry<'a> {
     #[serde(rename = "type")]
-    kind: &'static str,
+    kind: &'a str,
     deployment_id: &'a str,
     version: i32,
     artefact_hash: String,
+    #[serde(borrow)]
+    settings: &'a RawValue,
     set_by: &'a str,
 }
 
@@ -239,10 +249,28 @@ pub async fn write(
         deployment_id: deployment.as_str(),
         version,
         artefact_hash: hex::encode(new.artefact_hash),
+        settings: new.settings,
         set_by: new.set_by,
     })
     .map_err(DeploymentError::Frame)?;
     let appended = append(tx, signer, &entry, view).await?;
+    insert(tx, &deployment, version, new, &appended.entry_hash).await?;
+    Ok(Written {
+        deployment,
+        version,
+        journal_seq: appended.seq,
+    })
+}
+
+/// Inserts the row of `new` as `version` of `deployment`, written under the
+/// journal entry `entry_hash`.
+async fn insert(
+    conn: &mut PgConnection,
+    deployment: &DeploymentId,
+    version: i32,
+    new: &NewVersion<'_>,
+    entry_hash: &[u8; 32],
+) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO deployment (deployment_id, version, artefact_hash, settings, set_by, \
          journal_entry) VALUES ($1::uuid, $2, $3, $4::jsonb, $5, $6)",
@@ -252,14 +280,57 @@ pub async fn write(
     .bind(new.artefact_hash.as_slice())
     .bind(new.settings.get())
     .bind(new.set_by)
-    .bind(appended.entry_hash.as_slice())
-    .execute(&mut **tx)
+    .bind(entry_hash.as_slice())
+    .execute(conn)
     .await?;
-    Ok(Written {
-        deployment,
-        version,
-        journal_seq: appended.seq,
-    })
+    Ok(())
+}
+
+/// Writes again, under its original entry `entry_hash`, the deployment
+/// version a replayed `deployment` entry carries, and returns whether it
+/// was written (`docs/architecture.md` section 25.1, step 2).
+///
+/// A version naming an artefact the restored store does not hold, one
+/// whose upload the replay refused as `changed_opt`, is not written, so
+/// the deployment serves nothing.
+///
+/// # Errors
+///
+/// Returns [`DeploymentError::Entry`] or [`DeploymentError::ArtefactHash`]
+/// for an entry that does not read, and [`DeploymentError::Store`] when a
+/// statement fails.
+pub async fn replay(
+    conn: &mut PgConnection,
+    entry: &RawValue,
+    entry_hash: &[u8; 32],
+) -> Result<bool, DeploymentError> {
+    let read: Entry<'_> = serde_json::from_str(entry.get()).map_err(DeploymentError::Entry)?;
+    let artefact_hash: [u8; 32] = hex::decode(&read.artefact_hash)
+        .ok()
+        .and_then(|bytes| bytes.try_into().ok())
+        .ok_or(DeploymentError::ArtefactHash)?;
+    let held: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT FROM artefact WHERE content_hash = $1)")
+            .bind(artefact_hash.as_slice())
+            .fetch_one(&mut *conn)
+            .await?;
+    if !held {
+        return Ok(false);
+    }
+    insert(
+        conn,
+        &DeploymentId::new(read.deployment_id),
+        read.version,
+        &NewVersion {
+            deployment: None,
+            artefact_hash: &artefact_hash,
+            settings: read.settings,
+            set_by: read.set_by,
+        },
+        entry_hash,
+    )
+    .await?;
+    Ok(true)
 }
 
 /// The current version of a deployment.

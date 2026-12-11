@@ -233,7 +233,14 @@ async fn two_replicas_halting_and_releasing_at_once_leave_the_journal_in_commit_
     enter_safe_mode(restored.pool(), application(), highest(&sink).await)
         .await
         .unwrap();
-    let report = replay(restored.pool(), &sink, &keyring()).await.unwrap();
+    let report = replay(
+        restored.pool(),
+        &sink,
+        &keyring(),
+        &crate::support::Served::default(),
+    )
+    .await
+    .unwrap();
     assert!(
         report
             .entries

@@ -24,13 +24,12 @@
 //! names the status and the request id, and the next round waits with the
 //! bounded backoff of section 25.8, reading on from the lane's own
 //! position (section 11.3). The commits go to
-//! the watch index of section 9.3, and until it lands to [`Unwatched`],
-//! which records that an event arrived and re-evaluates nothing. No
-//! specification governs this: our own design.
+//! the watch index of section 9.3 ([`Watches`]). No specification governs
+//! this: our own design.
 
 use std::collections::BTreeSet;
+use std::num::NonZeroU64;
 use std::sync::{Arc, PoisonError};
-use std::time::Duration;
 
 use ferrohealth_smart::client::ClientCredentials;
 use ferrohealth_smart::scope::{ScopeError, ScopeSet};
@@ -38,17 +37,18 @@ use ferrotask_cdr::adapter::{Config as CdrConfig, ItsRestCdr};
 use ferrotask_cdr::credentials::{ServiceCdr, ServiceToken};
 use ferrotask_cdr::error::CdrError;
 use ferrotask_cdr::feed::{ItsRestFeed, Reader};
+use ferrotask_engine::backoff::Backoff;
 use ferrotask_engine::cdr::CdrPort;
-use ferrotask_engine::change::{ChangeEvent, ChangeFeed, FeedDomain, FeedRead, poll};
+use ferrotask_engine::change::{ChangeFeed, FeedDomain, FeedRead, poll};
 use ferrotask_store::feed::{self, ChangeSink, Erasures, FeedError};
 use ferrotask_store::seal::LookupKeys;
 use ferrotask_store::store::Store;
-use sqlx::PgConnection;
 use tokio::sync::{Mutex, watch};
 
 use crate::config::credentials::PrivacyCdr;
 use crate::journal::Lane;
 use crate::settings::snapshot::SettingsCache;
+use crate::watch::Watches;
 
 /// What the reference CDR needs for the change lane to read its feed, as
 /// `config check` states it (section 9.3).
@@ -197,31 +197,6 @@ impl FeedGaps {
     }
 }
 
-/// The longest a lane waits between rounds after failures.
-pub const MAX_BACKOFF: Duration = Duration::from_secs(3600);
-
-/// Returns the wait before the next round after `failures` failed rounds.
-///
-/// It is `interval` doubled per failure in a row, up to 64 times and
-/// [`MAX_BACKOFF`], plus up to a tenth of that drawn from `random`, so
-/// replicas do not retry in step (section 25.8).
-#[must_use]
-pub fn backoff(interval: Duration, failures: u32, random: u64) -> Duration {
-    let doubled = interval.saturating_mul(1 << failures.min(6));
-    let delay = if failures == 0 {
-        interval
-    } else {
-        doubled.min(MAX_BACKOFF.max(interval))
-    };
-    let spread = u64::try_from((delay / 10).as_millis()).unwrap_or(u64::MAX);
-    let jitter = if failures == 0 || spread == 0 {
-        0
-    } else {
-        random % spread
-    };
-    delay.saturating_add(Duration::from_millis(jitter))
-}
-
 /// What the change lane reports to the health document: the templates its
 /// grant narrowed away and its last `cdr_assurance_refused` answer.
 #[derive(Debug, Clone, Default)]
@@ -232,28 +207,6 @@ pub struct LaneHealth {
     pub refusal: AssuranceRefusal,
     /// The feed gaps a `410` reported.
     pub gaps: FeedGaps,
-}
-
-/// The sink until the watch index of section 9.3 implements
-/// [`ChangeSink`]: it records that a commit arrived, by domain, `seq` and
-/// the number of objects it changed, and re-evaluates nothing.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Unwatched;
-
-impl ChangeSink for Unwatched {
-    fn apply(
-        &self,
-        _tx: &mut PgConnection,
-        event: &ChangeEvent,
-    ) -> impl Future<Output = Result<(), FeedError>> + Send {
-        tracing::debug!(
-            domain = %event.domain,
-            seq = ?event.seq,
-            versions = event.versions.len(),
-            "a change event arrived; no watch index re-evaluates it"
-        );
-        std::future::ready(Ok(()))
-    }
 }
 
 /// What one round did on one domain.
@@ -302,7 +255,7 @@ pub struct ChangeLane<S> {
     lane: Arc<Lane>,
     cdr: ItsRestCdr,
     poller: Poller,
-    lookup: LookupKeys,
+    lookup: Arc<LookupKeys>,
     sink: S,
     narrowed: NarrowedScope,
     refusal: AssuranceRefusal,
@@ -381,7 +334,7 @@ impl<S: ChangeSink> ChangeLane<S> {
         settings: Arc<SettingsCache>,
         lane: Arc<Lane>,
         identity: PrivacyCdr,
-        lookup: LookupKeys,
+        lookup: Arc<LookupKeys>,
         sink: S,
         narrowed: NarrowedScope,
     ) -> Result<Self, LaneBuildError> {
@@ -439,7 +392,7 @@ impl<S: ChangeSink> ChangeLane<S> {
         settings: Arc<SettingsCache>,
         lane: Arc<Lane>,
         cdr: ItsRestCdr,
-        lookup: LookupKeys,
+        lookup: Arc<LookupKeys>,
         sink: S,
     ) -> Self {
         let poller = Poller::Fixed {
@@ -566,12 +519,14 @@ impl<S: ChangeSink> ChangeLane<S> {
     }
 
     /// The round interval the current settings name.
-    fn interval(&self) -> Duration {
+    /// The backoff of the `poll_interval_seconds` in force, at least one
+    /// second.
+    fn rounds(&self) -> Backoff {
         let seconds = self
             .settings
             .current()
             .map_or(60, |snapshot| snapshot.groups().cdr.poll_interval_seconds);
-        Duration::from_secs(u64::from(seconds.max(1)))
+        Backoff::rounds(NonZeroU64::new(u64::from(seconds)).unwrap_or(NonZeroU64::MIN))
     }
 
     fn erasures(&self) -> Erasures<'_> {
@@ -786,11 +741,11 @@ impl<S: ChangeSink> ChangeLane<S> {
     }
 
     /// Runs a round every `poll_interval_seconds` until `stop` is set,
-    /// waiting longer after failed rounds ([`backoff`]).
+    /// waiting longer after failed rounds ([`Backoff::round_wait`]).
     pub async fn run(self, mut stop: watch::Receiver<bool>) {
         let mut failures = 0u32;
         loop {
-            let wait = backoff(self.interval(), failures, rand::random());
+            let wait = self.rounds().round_wait(failures, rand::random());
             tokio::select! {
                 () = tokio::time::sleep(wait) => {}
                 changed = stop.changed() => {
@@ -849,13 +804,14 @@ pub fn start(
     stop: watch::Receiver<bool>,
 ) -> Option<tokio::task::JoinHandle<()>> {
     let identity = identity?;
+    let lookup = Arc::new(lookup);
     match ChangeLane::new(
         store.clone(),
         Arc::clone(settings),
         Arc::clone(lane),
         identity,
-        lookup,
-        Unwatched,
+        Arc::clone(&lookup),
+        Watches::new(lookup),
         health.narrowed,
     ) {
         Ok(changes) => Some(tokio::spawn(

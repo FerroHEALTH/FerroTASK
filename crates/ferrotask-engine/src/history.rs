@@ -462,7 +462,7 @@ pub fn sources(cause: &Cause) -> &'static [EventSource] {
             EventSource::StateTrigger,
             EventSource::Notification,
         ],
-        Cause::Engine(_) => &[EventSource::System],
+        Cause::Engine(_) | Cause::Recovered => &[EventSource::System],
     }
 }
 

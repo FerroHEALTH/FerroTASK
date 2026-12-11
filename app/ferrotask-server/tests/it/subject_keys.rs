@@ -43,7 +43,7 @@ fn the_lookup_keys_and_the_key_encryption_key_resolve_from_their_files() {
     .unwrap();
     assert_eq!(
         Some("kek-1"),
-        keys.kek.as_ref().map(ferrotask_store::seal::Kek::id)
+        keys.kek.as_deref().map(ferrotask_store::seal::Kek::id)
     );
     assert_eq!(
         2,

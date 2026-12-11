@@ -117,6 +117,7 @@ fn engine_moves() -> Vec<EngineMove> {
         EngineMove::DecisionEnded(EvaluationStatus::Failed),
         EngineMove::CallbackWaitEnded,
         EngineMove::FocusUnresolved,
+        EngineMove::JoinUnreachable,
     ];
     moves.extend(statuses().into_iter().map(EngineMove::StartedPlanEnded));
     moves.extend(statuses().into_iter().map(EngineMove::ExecutionEnded));
@@ -144,7 +145,13 @@ fn every_cause() -> Vec<Cause> {
     causes.extend(callback_outcomes().into_iter().map(Cause::Callback));
     causes.extend(engine_moves().into_iter().map(Cause::Engine));
     causes.extend(engine_moves().into_iter().map(Cause::Confirmed));
+    causes.push(Cause::Recovered);
     causes
+}
+
+/// A completion the CDR holds, recorded after a restore.
+fn recovered() -> Vec<Cause> {
+    vec![Cause::Recovered]
 }
 
 fn performer() -> Vec<Cause> {
@@ -238,7 +245,8 @@ mod rows {
         e(EngineMove::Timeout(TimeoutOutcome::Abandon)));
     row!(planned_fail: Planned, Fail => Failed;
         e(EngineMove::Timeout(TimeoutOutcome::Fail)),
-        e(EngineMove::FocusUnresolved));
+        e(EngineMove::FocusUnresolved),
+        e(EngineMove::JoinUnreachable));
     row!(available_commence: Available, Commence => Underway;
         performer(),
         e(EngineMove::BlockingDispatch),
@@ -246,7 +254,8 @@ mod rows {
         e(EngineMove::SubPlanStart));
     row!(available_complete: Available, Complete => Completed;
         performer(),
-        e(EngineMove::NonBlockingDispatch));
+        e(EngineMove::NonBlockingDispatch),
+        recovered());
     row!(available_cancel: Available, Cancel => Cancelled;
         performer(),
         e(EngineMove::Exit(ExitOutcome::Cancelled)),
@@ -267,7 +276,8 @@ mod rows {
         cb(CallbackOutcome::Completed),
         e(EngineMove::DecisionEnded(EvaluationStatus::Completed)),
         e(EngineMove::DecisionEnded(EvaluationStatus::NotApplicable)),
-        e(EngineMove::StartedPlanEnded(ExecutionStatus::Completed)));
+        e(EngineMove::StartedPlanEnded(ExecutionStatus::Completed)),
+        recovered());
     row!(underway_suspend: Underway, Suspend => Suspended;
         performer(),
         cb(CallbackOutcome::Suspended));
@@ -606,6 +616,33 @@ fn the_engine_never_completes_a_task_that_commits_to_an_ehr() {
             "{got:?}"
         );
     }
+}
+
+#[test]
+fn a_completion_the_cdr_holds_completes_an_ehr_task_after_a_restore() {
+    for (from, verb) in [
+        (TaskState::Available, TaskTransition::Complete),
+        (TaskState::Underway, TaskTransition::Finish),
+    ] {
+        assert_eq!(
+            Ok(TaskState::Completed),
+            transition(SYSTEM_EHR, &from, &verb, &Cause::Recovered)
+        );
+        assert_eq!(
+            Ok(TaskState::Completed),
+            transition(PERSON, &from, &verb, &Cause::Recovered)
+        );
+    }
+    assert!(
+        transition(
+            PERSON,
+            &TaskState::Available,
+            &TaskTransition::Cancel,
+            &Cause::Recovered
+        )
+        .is_err(),
+        "a recovered completion only completes"
+    );
 }
 
 #[test]

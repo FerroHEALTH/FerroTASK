@@ -27,6 +27,7 @@ pub mod commit;
 pub mod config;
 pub mod declaration;
 pub mod deploy;
+pub mod done;
 pub mod evaluation;
 pub mod halt;
 pub mod indicator;
@@ -39,6 +40,7 @@ pub mod serve;
 pub mod settings;
 pub mod terminology;
 pub mod usage_report;
+pub mod watch;
 
 use std::process::ExitCode;
 use std::sync::Arc;
