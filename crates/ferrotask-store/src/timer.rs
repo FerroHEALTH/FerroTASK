@@ -241,16 +241,29 @@ async fn claim_one(
     at: ClaimInstant,
     halted: &[Vec<u8>],
 ) -> Result<Option<DueTimer>, TimerError> {
-    let row: Option<StoredTimer> = sqlx::query_as(
+    Ok(claim_up_to(tx, claimant, at, halted, 1).await?.pop())
+}
+
+/// Claims up to `limit` of the earliest due timers no other transaction
+/// holds and no halt in `halted` holds, for `claimant`, in `tx`, in one
+/// statement, and returns them in due order.
+async fn claim_up_to(
+    tx: &mut PgConnection,
+    claimant: &str,
+    at: ClaimInstant,
+    halted: &[Vec<u8>],
+    limit: i64,
+) -> Result<Vec<DueTimer>, TimerError> {
+    let rows: Vec<StoredTimer> = sqlx::query_as(
         "UPDATE timer SET claimed_by = $1, claimed_at = clock_timestamp() \
-         WHERE timer_id = ( \
+         WHERE timer_id IN ( \
            SELECT t.timer_id FROM timer t \
            WHERE t.fired_at IS NULL AND t.claimed_at IS NULL AND t.disarmed_at IS NULL \
              AND t.due_at <= coalesce(timestamptz 'epoch' + $2 * interval '1 microsecond', clock_timestamp()) \
              AND NOT EXISTS ( \
                SELECT 1 FROM work_plan_execution p \
                WHERE p.execution_id = t.execution_id AND p.artefact_hash = ANY($3)) \
-           ORDER BY t.due_at, t.timer_id LIMIT 1 FOR UPDATE OF t SKIP LOCKED) \
+           ORDER BY t.due_at, t.timer_id LIMIT $4 FOR UPDATE OF t SKIP LOCKED) \
          RETURNING timer_id, execution_id, scope_id, kind, \
            (extract(epoch FROM due_at) * 1000000)::bigint, zone, \
            to_char(local_time, 'YYYY-MM-DD\"T\"HH24:MI:SS.US'), recurrence, idempotency_key",
@@ -258,10 +271,31 @@ async fn claim_one(
     .bind(claimant)
     .bind(at.micros())
     .bind(halted.to_vec())
-    .fetch_optional(&mut *tx)
+    .bind(limit)
+    .fetch_all(&mut *tx)
     .await
     .map_err(TimerError::Store)?;
-    row.map(due_timer).transpose()
+    let mut claimed = rows
+        .into_iter()
+        .map(due_timer)
+        .collect::<Result<Vec<_>, _>>()?;
+    claimed.sort_by_key(|timer| (timer.due_at, timer.id));
+    Ok(claimed)
+}
+
+/// Releases the claims `tx` holds on `timers`, so they stay for the next
+/// loop.
+async fn unclaim(tx: &mut PgConnection, timers: &[DueTimer]) -> Result<(), TimerError> {
+    let ids: Vec<Uuid> = timers.iter().map(|timer| timer.id.0).collect();
+    sqlx::query(
+        "UPDATE timer SET claimed_by = NULL, claimed_at = NULL \
+         WHERE timer_id = ANY($1) AND fired_at IS NULL",
+    )
+    .bind(&ids)
+    .execute(&mut *tx)
+    .await
+    .map_err(TimerError::Store)?;
+    Ok(())
 }
 
 /// Writes the firing record `firing` and the `fired_at` mark of `timer`,
@@ -362,13 +396,14 @@ pub struct Batch<E: std::error::Error + 'static> {
     pub stopped: Option<FireError<E>>,
 }
 
-/// Claims and fires up to `limit` due timers for `claimant` in one
-/// transaction, each claim with its effect and firing record under a
+/// Claims up to `limit` due timers for `claimant` in one statement of one
+/// transaction, writes each one's effect and firing record under a
 /// savepoint of its own, and commits them together.
 ///
 /// The halts are read once, at the batch's start. A timer whose effect or
-/// mark fails is rolled back to its savepoint, which frees its claim, and
-/// ends the batch; the timers fired before it commit. Every claim is held
+/// mark fails is rolled back to its savepoint and ends the batch: its claim
+/// and the claims of the timers after it are released, and the timers fired
+/// before it commit. Every claim is held
 /// under `FOR UPDATE SKIP LOCKED` until the commit, so replicas firing
 /// batches side by side never claim one timer twice, and a replica that
 /// dies mid-batch leaves the whole batch unclaimed for the next loop.
@@ -398,15 +433,13 @@ where
     let Some(halted) = halted(&mut tx).await.map_err(FireError::Timer)? else {
         return Ok(batch);
     };
-    while batch.fired.len() < limit {
+    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    let mut claimed = claim_up_to(&mut tx, claimant, at, &halted, limit)
+        .await
+        .map_err(FireError::Timer)?
+        .into_iter();
+    while let Some(timer) = claimed.next() {
         let mut savepoint = sqlx::Acquire::begin(&mut *tx).await.map_err(store)?;
-        let Some(timer) = claim_one(&mut savepoint, claimant, at, &halted)
-            .await
-            .map_err(FireError::Timer)?
-        else {
-            savepoint.rollback().await.map_err(store)?;
-            break;
-        };
         let marked = match effect(&mut savepoint, &timer).await {
             Ok(firing) => mark_fired(&mut savepoint, &timer, &firing)
                 .await
@@ -415,6 +448,8 @@ where
         };
         if let Err(error) = marked {
             savepoint.rollback().await.map_err(store)?;
+            let left: Vec<DueTimer> = std::iter::once(timer).chain(claimed).collect();
+            unclaim(&mut tx, &left).await.map_err(FireError::Timer)?;
             batch.stopped = Some(error);
             break;
         }
