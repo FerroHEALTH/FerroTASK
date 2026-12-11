@@ -5004,9 +5004,12 @@ a JSON object with `schema_version` and every group under `settings`, a
 missing group at its default. It takes the OPTs the artefact's paths
 resolve against as files (`--template`, once per template, each keyed by
 the `template_id` it states), so it reads no CDR, prints the load report
-and exits 1 when the artefact or the settings document is refused. It
-loads Task Planning definitions and CDS modules with #552; until then it
-refuses every artefact as having no reader. FerroTASK's own design.
+and exits 1 when an artefact or the settings document is refused. It
+loads the artefact files in the order given into one set, so a file may
+depend on one before it: a PROC 2.0.0 `WORK_PLAN` or `TASK_DEFINITION`
+through `ferrotask-tp`, each refusal printed with its rule (D1 to D8) and
+JSON pointer. CDS 3.0.0 decision modules join with #497. FerroTASK's own
+design.
 
 **Schema changes are migrations from v0.1.0 on.** Until then a group's
 schema changes in place and a database is recreated, as the store's schema

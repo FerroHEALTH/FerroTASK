@@ -191,8 +191,10 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `terminology` is the terminology port's adapter over FerroBRIDGE's
   `ferrobridge-term`. `artefact` is `ferrotask artefact check`: the OPT
   files `--template` names read with no CDR, under a `--settings` document
-  or the store's settings, and every artefact refused until a reader for
-  one of the two drafts lands.
+  or the store's settings, then each artefact file loaded in the order
+  given into one set: a PROC 2.0.0 definition through `ferrotask-tp` and
+  the engine's expression check, each refusal printed with its rule and
+  JSON pointer, exiting 1 when a file is refused.
   `cdr` reads the CDR's base URL from the `cdr` runtime setting, and the
   `cdr` readiness indicator is degraded while none is set.
   `deploy` deploys an approved artefact: it runs every deployment step
