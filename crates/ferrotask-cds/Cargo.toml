@@ -1,13 +1,15 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
 # SPDX-License-Identifier: BUSL-1.1
 
-# The CDS 3.0.0 decision module loader (docs/drafts/cds/openehr_cds.adoc): the
-# serialised form read onto openehr-cds's generated draft model and every load
-# check of the Conformance chapter, with no I/O. Never published.
+# The CDS 3.0.0 decision module loader and evaluator
+# (docs/drafts/cds/openehr_cds.adoc): the serialised form read onto
+# openehr-cds's generated draft model, every load check of the Conformance
+# chapter, and the evaluation of a loaded module at an injected instant, with
+# no I/O. Never published.
 [package]
 name = "ferrotask-cds"
 version = "0.0.0"
-description = "The FerroTASK CDS 3.0.0 decision module loader: the JSON form, the digest, the signatures and every load check."
+description = "The FerroTASK CDS 3.0.0 decision module loader and evaluator: the JSON form, the digest, the signatures, every load check and the evaluation."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -23,18 +25,23 @@ ferrohealth-openpgp-pq.workspace = true
 ferrotask-engine = { path = "../ferrotask-engine" }
 ferrotask-tp = { path = "../ferrotask-tp" }
 hex.workspace = true
+jiff.workspace = true
+libm.workspace = true
 openehr-base.workspace = true
 openehr-cds.workspace = true
 openehr-its.workspace = true
 openehr-lang.workspace = true
 openehr-proc.workspace = true
 openehr-rm.workspace = true
+rust_decimal.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_path_to_error.workspace = true
 sha2.workspace = true
 sha3.workspace = true
 thiserror.workspace = true
+# The version 5 UUID of an emitted action or card (master10, EMITTED_ITEM).
+uuid = { workspace = true, features = ["v5"] }
 
 [dev-dependencies]
 aws-lc-rs.workspace = true
@@ -45,7 +52,11 @@ hex.workspace = true
 openehr-cds.workspace = true
 openehr-proc.workspace = true
 pgp.workspace = true
+uuid.workspace = true
 serde_json.workspace = true
+# The test suites name their evaluation zone by IANA name.
+jiff = { workspace = true, features = ["tzdb-bundle-always"] }
+tokio = { workspace = true, features = ["rt", "macros"] }
 
 [lints]
 workspace = true

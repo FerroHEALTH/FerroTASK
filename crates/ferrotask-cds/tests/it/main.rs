@@ -13,6 +13,8 @@
 #[cfg(test)]
 mod deployment;
 #[cfg(test)]
+mod evaluation;
+#[cfg(test)]
 mod fixture;
 #[cfg(test)]
 mod imports;
@@ -20,5 +22,7 @@ mod imports;
 mod loaded;
 #[cfg(test)]
 mod refusals;
+#[cfg(test)]
+mod semantics;
 #[cfg(test)]
 mod signatures;

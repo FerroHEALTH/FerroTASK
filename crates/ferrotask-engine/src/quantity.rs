@@ -50,6 +50,34 @@ pub fn compare(left: &DvQuantity, right: &DvQuantity) -> Option<Ordering> {
         .partial_cmp(&converted)
 }
 
+/// Returns the magnitude of `quantity` converted into the UCUM unit `unit`.
+///
+/// CDS 3.0.0 draft, master04, "Quantities": `convert` and `magnitude_in`.
+/// Returns `None`, unknown, when the units do not convert by the rules of
+/// [`compare`] or the result is outside the binary64 range.
+#[must_use]
+pub fn convert(quantity: &DvQuantity, unit: &str) -> Option<f64> {
+    if quantity.units == unit {
+        return Some(quantity.magnitude);
+    }
+    if !is_ucum(quantity) {
+        return None;
+    }
+    let from = Canonical::parse(&quantity.units).ok()?;
+    let to = Canonical::parse(unit).ok()?;
+    if !from.is_commensurable(&to) {
+        return None;
+    }
+    // NOTE: FerroTASK #129, docs/architecture.md section 6.6: a failed conversion is
+    // the unknown answer, never a defect of the input, so its error is dropped.
+    let converted = from
+        .convert(Decimal::try_from(quantity.magnitude).ok()?, &to)
+        .ok()?;
+    f64::try_from(converted)
+        .ok()
+        .filter(|value| value.is_finite())
+}
+
 /// Returns whether the quantity's units are UCUM: an absent units system,
 /// which the RM reads as UCUM, or the UCUM URI.
 fn is_ucum(quantity: &DvQuantity) -> bool {
@@ -108,6 +136,20 @@ mod tests {
             None,
             compare(&quantity(1.2, "mg/dL"), &quantity(106.0, "umol/L")),
             "mg/dL against umol/L does not convert"
+        );
+    }
+
+    #[test]
+    fn a_quantity_converts_into_a_commensurable_unit_only() {
+        assert_eq!(
+            Some(1500.0),
+            super::convert(&quantity(1.5, "g"), "mg"),
+            "1.5 g in mg"
+        );
+        assert_eq!(
+            None,
+            super::convert(&quantity(1.5, "g"), "mmol"),
+            "mass into substance"
         );
     }
 

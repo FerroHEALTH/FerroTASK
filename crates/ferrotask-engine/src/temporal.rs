@@ -12,7 +12,7 @@
 //! moving forward and an overlap taking the earlier instant, then the
 //! elapsed seconds on the UTC time line.
 
-use jiff::civil::Date;
+use jiff::civil::{Date, DateTime};
 use jiff::{SignedDuration, Span, ZonedDateTime};
 use openehr_base::v1_3::foundation_types::time::iso8601_duration::Iso8601Duration;
 use openehr_base::v1_3::foundation_types::time::iso8601_duration_impl::DurationDesignator;
@@ -170,6 +170,42 @@ pub fn minus(t: &ZonedDateTime, d: &Duration) -> Result<ZonedDateTime, OutOfRang
     plus(t, &d.negated())
 }
 
+/// Moves the date `t` by `d`: its months, then its calendar days.
+///
+/// `None` when `d` has an elapsed component, which a date is never moved
+/// by (master05, "Moving a point: plus and minus").
+///
+/// # Errors
+///
+/// Returns [`OutOfRange`] when a step leaves the range of a date.
+pub fn plus_date(t: Date, d: &Duration) -> Result<Option<Date>, OutOfRange> {
+    if !d.exact.is_zero() {
+        return Ok(None);
+    }
+    let sign = if d.negative { -1 } else { 1 };
+    let date = add_months(t, sign * d.months)?;
+    Ok(Some(
+        date.checked_add(Span::new().try_days(sign * d.days)?)?,
+    ))
+}
+
+/// Moves the civil date-time `t`, one with no offset, by `d`.
+///
+/// Its months and calendar days move the civil date, then its elapsed time
+/// moves the civil time, with no zone resolution (master05, "Moving a
+/// point: plus and minus", step 3).
+///
+/// # Errors
+///
+/// Returns [`OutOfRange`] when a step leaves the range of a date-time.
+pub fn plus_civil(t: DateTime, d: &Duration) -> Result<DateTime, OutOfRange> {
+    let sign = if d.negative { -1 } else { 1 };
+    let date = add_months(t.date(), sign * d.months)?;
+    let date = date.checked_add(Span::new().try_days(sign * d.days)?)?;
+    let exact = if d.negative { -d.exact } else { d.exact };
+    Ok(date.to_datetime(t.time()).checked_add(exact)?)
+}
+
 /// Adds `months` to the year and month of `date`, keeping its day or the
 /// last day of a shorter target month.
 fn add_months(date: Date, months: i64) -> Result<Date, OutOfRange> {
@@ -247,6 +283,40 @@ mod tests {
     fn a_negative_duration_moves_back() {
         let moved = plus(&amsterdam("2026-03-31T10:00:00+02:00"), &duration("-P90D")).unwrap();
         assert_eq!(amsterdam("2025-12-31T10:00:00+01:00"), moved);
+    }
+
+    #[test]
+    fn a_date_moves_by_its_calendar_components_only() {
+        let date = |text: &str| text.parse::<jiff::civil::Date>().unwrap();
+        assert_eq!(
+            Some(date("2025-02-28")),
+            super::plus_date(date("2024-02-29"), &duration("P1Y")).unwrap(),
+            "no 29 February in 2025"
+        );
+        assert_eq!(
+            Some(date("2024-02-29")),
+            super::plus_date(date("2024-01-31"), &duration("P1M")).unwrap(),
+            "a leap year"
+        );
+        assert_eq!(
+            None,
+            super::plus_date(date("2024-01-31"), &duration("PT1H")).unwrap(),
+            "a date is never moved by hours"
+        );
+    }
+
+    #[test]
+    fn a_civil_date_time_moves_with_no_zone() {
+        let civil = "2026-03-28T02:30:00"
+            .parse::<jiff::civil::DateTime>()
+            .unwrap();
+        assert_eq!(
+            "2026-03-29T02:30:00",
+            super::plus_civil(civil, &duration("P1D"))
+                .unwrap()
+                .to_string(),
+            "a civil time stays civil, gap or not"
+        );
     }
 
     #[test]

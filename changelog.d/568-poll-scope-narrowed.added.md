@@ -1,0 +1,1 @@
+- The AQL poller compares the scope its CDR token was granted with the scope it asked for. Each watched template whose read scope the grant narrowed away is logged as a warning by name, and the `cdr_poll_scope` health indicator stays degraded, naming those templates, until a grant covers them again.

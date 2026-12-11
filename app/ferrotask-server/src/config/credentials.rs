@@ -21,6 +21,7 @@ use std::path::PathBuf;
 
 use ferrohealth_smart::client::assertion::AssertionKey;
 use ferrohealth_smart::client::{ClientCredentials, Endpoint};
+use ferrohealth_smart::scope::ScopeSet;
 use rustls::pki_types::CertificateDer;
 use rustls::pki_types::pem::PemObject;
 use serde::{Deserialize, Serialize};
@@ -167,9 +168,18 @@ fn client(section: &CdrClientSection, table: &str, scope: &str) -> Result<Privac
     )?;
     let mut grant =
         ClientCredentials::with_private_key_jwt(endpoint, section.client_id.clone(), key);
-    grant.scope = Some(scope.to_owned());
+    grant.scope = Some(fixed_scope(scope));
     let roots = roots(table, &section.cdr_trust_roots_file)?;
     Ok(PrivacyCdr { grant, roots })
+}
+
+/// Returns the scope set of the one fixed scope token `token`.
+#[expect(
+    clippy::expect_used,
+    reason = "callers pass EXISTENCE_SCOPE or OUTBOX_SCOPE, each one token of the RFC 6749 §3.3 character set"
+)]
+fn fixed_scope(token: &str) -> ScopeSet {
+    ScopeSet::parse(token).expect("a fixed scope should be one RFC 6749 §3.3 token")
 }
 
 /// Reads the PEM roots at `path`.

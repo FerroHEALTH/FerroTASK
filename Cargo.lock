@@ -1873,9 +1873,9 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-smart"
-version = "0.41.4"
+version = "0.42.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "93b3a98ed0142e26a3772e3ff3a6438ada1d5a2fce63e5b28db3ec90f1afbe48"
+checksum = "ff4d36c5b99b2c9d4e45a5a07ae46778a72945fcef7ffaf1e2be1c02f576e641"
 dependencies = [
  "argon2 0.6.0",
  "aws-lc-rs",
@@ -2015,6 +2015,8 @@ dependencies = [
  "ferrotask-engine",
  "ferrotask-tp",
  "hex",
+ "jiff 1.1.1",
+ "libm",
  "openehr-base",
  "openehr-cds",
  "openehr-its",
@@ -2022,12 +2024,15 @@ dependencies = [
  "openehr-proc",
  "openehr-rm",
  "pgp",
+ "rust_decimal",
  "serde",
  "serde_json",
  "serde_path_to_error",
  "sha2 0.11.3",
  "sha3 0.12.0",
  "thiserror",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -2093,6 +2098,7 @@ dependencies = [
  "openehr-cds",
  "openehr-its",
  "openehr-proc",
+ "openehr-rm",
  "oxilangtag",
  "pgp",
  "rand 0.8.8",
@@ -5364,6 +5370,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "sha1_smol"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bbfa15b3dddfee50a0fff136974b3e1bde555604ba463834a7eb7deb6417705d"
+
+[[package]]
 name = "sha2"
 version = "0.10.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6490,6 +6502,7 @@ dependencies = [
  "js-sys",
  "rand 0.10.5",
  "serde_core",
+ "sha1_smol",
  "wasm-bindgen",
 ]
 

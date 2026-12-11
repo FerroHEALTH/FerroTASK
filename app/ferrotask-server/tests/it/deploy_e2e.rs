@@ -37,8 +37,19 @@ async fn run(store: &Store, statement: String) {
 
 /// Uploads the artefact and approves it for `TEMPLATE` as `state`.
 async fn approved(stores: &Stores, state: &str) {
-    let artefact = hex::encode(ARTEFACT);
-    let template = hex::encode(TEMPLATE);
+    approve(stores, &ARTEFACT, &TEMPLATE, state).await;
+}
+
+/// Uploads the artefact `artefact` and approves it for the template
+/// `template` as `state`.
+pub(crate) async fn approve(
+    stores: &Stores,
+    artefact: &[u8; 32],
+    template: &[u8; 32],
+    state: &str,
+) {
+    let artefact = hex::encode(artefact);
+    let template = hex::encode(template);
     run(
         &stores.owner,
         format!(
