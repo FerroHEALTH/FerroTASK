@@ -468,3 +468,78 @@ async fn a_decision_id_of_the_lost_window_is_lost_in_the_restore() {
         "a record the store holds is not lost"
     );
 }
+
+#[tokio::test]
+async fn the_recovery_records_only_the_lost_executions_and_reports_the_restore() {
+    if !admitted("the_recovery_records_only_the_lost_executions_and_reports_the_restore") {
+        return;
+    }
+    let roles = roles().await;
+    let directory = tempfile::tempdir().unwrap();
+    let sink = sink(directory.path()).await;
+    let key = TestKey::new();
+    let held = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0d01);
+    let lost = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0d02);
+    crate::records::seed(&roles.owner, held, None, "available").await;
+    assert_eq!(
+        None,
+        ferrotask_store::recovery::since(roles.application.pool())
+            .await
+            .unwrap(),
+        "outside safe mode there is nothing to recover"
+    );
+    assert_eq!(
+        None,
+        ferrotask_store::recovery::report(roles.application.pool())
+            .await
+            .unwrap()
+    );
+
+    let restored = restore_anchor(roles.signer.pool(), &sink, &key, signer(), POLICY)
+        .await
+        .unwrap();
+    let (mode, since) = ferrotask_store::recovery::since(roles.application.pool())
+        .await
+        .unwrap()
+        .expect("the epoch names the restore point");
+    assert_eq!(restored.restore_point, since);
+    let recorded =
+        ferrotask_store::recovery::record_lost(roles.application.pool(), mode, &[held, lost])
+            .await
+            .unwrap();
+    assert_eq!(
+        vec![lost],
+        recorded,
+        "an execution the store holds is not lost"
+    );
+    assert!(
+        ferrotask_store::recovery::record_lost(roles.application.pool(), mode, &[lost])
+            .await
+            .unwrap()
+            .is_empty(),
+        "each is recorded once"
+    );
+
+    let report = ferrotask_store::recovery::report(roles.application.pool())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        Some(restored.epoch_id),
+        report.epoch.as_ref().map(|epoch| epoch.id)
+    );
+    assert_eq!(vec![lost], report.lost_executions);
+    assert!(!report.lost_record_signed);
+    assert!(report.replayed, "nothing lies above the store's head");
+    assert!(!report.erasure_replay_complete);
+    assert_eq!(mode.window_sink_seq, report.last_published_seq);
+
+    lost_instances(roles.signer.pool(), &sink, &key, signer(), POLICY)
+        .await
+        .unwrap();
+    let report = ferrotask_store::recovery::report(roles.application.pool())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(report.lost_record_signed, "the signed record lists them");
+}

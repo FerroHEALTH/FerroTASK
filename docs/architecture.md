@@ -4716,11 +4716,15 @@ recorded:
    instants, their runtime windows and their live scopes (sections 7.5
    and 8.3), instead of the restored `timer` rows, so no timer of a left
    scope is armed again. They fire only after the lift.
-6. **Lost work.** An event read in step 3 whose composition carries a
-   `ferrotask` `workflow_id` naming an instance the store does not hold
-   shows work done in the lost window. Such instances cannot be
-   reconstructed. Their entries stay in the CDR, and FerroTASK never
-   restarts them by itself. The signer role runs `ferrotask restore-anchor
+6. **Lost work.** A composition committed since the restore point whose
+   entries carry a `ferrotask` commit key in `workflow_id` naming a work
+   plan execution the store does not hold shows work done in the lost
+   window. Once the restore epoch is written, the server's recovery lane
+   asks the CDR for every such key once per safe mode, by a stored AQL
+   query under the service identity whose token reads the templates of the
+   store's commit points, and records each such execution in
+   `lost_instance`. Such executions cannot be reconstructed. Their entries
+   stay in the CDR, and FerroTASK never restarts them by itself. The signer role runs `ferrotask restore-anchor
    --lost-instances`, which signs the lost-instance record of the restore
    epoch (section 8.5). The console shows them as lost, with their
    artefacts and the CDR entries that name them, and the operator decides
@@ -4737,7 +4741,8 @@ The operator re-applies any superseded change still wanted through the
 normal API, and the privacy role makes each superseded erasure request
 again. The publisher then resumes, and the lift can be published.
 
-**Leaving safe mode.** The server writes a restore report: the epoch, the
+**Leaving safe mode.** `ferrotask restore-report`, run as the application
+role, prints the restore report (the procedure is `docs/backup-and-restore.md`): the epoch, the
 replayed journal entries and any it refused, the unpublished window whose
 changes are lost (section 8.5), the erasures run, the held
 commit points, the artefacts refused for a changed OPT, the lost

@@ -57,6 +57,7 @@ pub mod moves;
 pub mod poll;
 pub mod privacy;
 pub mod reconcile;
+pub mod recovery;
 pub mod restore;
 pub mod retention;
 pub mod scope;
