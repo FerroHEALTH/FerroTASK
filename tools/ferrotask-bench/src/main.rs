@@ -19,6 +19,13 @@
 //! from commit to applied event at a fixed commit rate, and the AQL
 //! poller's time per poll and rows per page (#431). It writes the results
 //! as JSON; the trigger fan-out measures are named pending on their issues.
+//!
+//! `ferrotask-bench core --out <file>` measures the execution core at
+//! hospital scale (#429): two scheduler replicas over one store holding
+//! 50,000 executions and 500,000 armed timers fire a burst of 5,000 timers
+//! due in one second, then a second burst with one replica killed halfway,
+//! and scopes holding 1, 100 and 1,000 armed timers are left. It fails when
+//! a timer of the killed burst fires twice or never.
 #![expect(
     clippy::print_stdout,
     clippy::print_stderr,
@@ -26,6 +33,7 @@
 )]
 
 mod change;
+mod core;
 mod history;
 mod jobs;
 
@@ -55,6 +63,9 @@ enum Command {
     /// Change detection: the change feed's lag and the AQL poller's cost
     /// against the seeded reference CDR.
     Change(change::Options),
+    /// The execution core: timer bursts on two replicas, a replica killed
+    /// mid-burst, and scope leaves.
+    Core(core::Options),
 }
 
 /// The results file a run writes.
@@ -80,6 +91,7 @@ fn main() -> ExitCode {
     let result = match cli.command {
         Command::History(options) => runtime.block_on(history::run(&options)).map_err(report),
         Command::Change(options) => runtime.block_on(change::run(&options)).map_err(report),
+        Command::Core(options) => runtime.block_on(core::run(&options)).map_err(report),
     };
     match result {
         Ok(true) => ExitCode::SUCCESS,

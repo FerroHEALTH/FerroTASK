@@ -355,7 +355,14 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   time per poll and rows per page. `bench-change.yml` runs it weekly, and
   `conformance/bench/change.json` holds its committed results; the trigger
   fan-out measures are listed as pending on the watch index (#503) and the
-  execution records (#57) (#431).
+  execution records (#57) (#431). `ferrotask-bench core` runs `serve`'s
+  scheduler as two replicas over one store of 50,000 executions and 500,000
+  armed timers: a burst of 5,000 timers due in one second (claim rate and
+  lag), a second burst with one replica killed halfway that fails the run
+  unless each timer fired exactly once, and leaves of scopes holding 1, 100
+  and 1,000 armed timers. `bench-core.yml` runs it weekly and
+  `conformance/bench/core.json` holds its results; the transition, callback
+  and worklist measures are listed as pending on #57, #83 and #80 (#429).
 - `README.md` and the community set: `CONTRIBUTING.md`, `SECURITY.md`,
   `SUPPORT.md`, `CODE_OF_CONDUCT.md`, `GOVERNANCE.md`, `MAINTAINERS.md`,
   with `LICENSE` and `NOTICE`.

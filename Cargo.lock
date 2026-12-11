@@ -1971,6 +1971,7 @@ dependencies = [
  "ferrotask-server",
  "ferrotask-store",
  "ferrotask-testkit",
+ "jiff 1.1.1",
  "openehr-base",
  "openehr-its",
  "openehr-proc",
