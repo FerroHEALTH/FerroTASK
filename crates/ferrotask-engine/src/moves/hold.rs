@@ -62,6 +62,18 @@ pub enum ExecutionEnd {
     Abandon,
 }
 
+impl ExecutionEnd {
+    /// Returns the outcome verb of the hold an execution's end opens: `cancel`
+    /// for a cancellation or a replacement, `abandon` for an abandonment.
+    #[must_use]
+    pub fn outcome(self) -> TaskTransition {
+        match self {
+            Self::Replace | Self::Cancel => TaskTransition::Cancel,
+            Self::Abandon => TaskTransition::Abandon,
+        }
+    }
+}
+
 /// Who answers a hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Answerer {
@@ -150,6 +162,30 @@ pub struct Subject {
     pub task_execution: HierObjectId,
 }
 
+/// Returns the open `HOLD` on `subject` with its cause, outcome verb,
+/// `hold_until` and opening time, as [`open`] and the end of an execution
+/// write it.
+#[must_use]
+pub fn record(
+    subject: Subject,
+    cause: HoldCause,
+    outcome: TaskTransition,
+    hold_until: Option<Iso8601DateTime>,
+    created_time: Iso8601DateTime,
+) -> Hold {
+    Hold {
+        uid: subject.uid,
+        work_plan_execution: subject.work_plan_execution,
+        task_execution: subject.task_execution,
+        cause,
+        outcome,
+        hold_until: hold_until.map(Box::new),
+        state: HoldState::Open,
+        created_time,
+        ended_time: None,
+    }
+}
+
 /// Returns the `HOLD_CAUSE` and outcome verb of `interruption`
 /// ("Interruption of underway work").
 ///
@@ -174,12 +210,7 @@ pub fn outcome(interruption: &Interruption) -> Result<(HoldCause, TaskTransition
             (HoldCause::Timeout, TaskTransition::Abandon)
         }
         Interruption::Timeout(TimeoutOutcome::Fail) => (HoldCause::Timeout, TaskTransition::Fail),
-        Interruption::ExecutionEnd(ExecutionEnd::Replace | ExecutionEnd::Cancel) => {
-            (HoldCause::ExecutionEnd, TaskTransition::Cancel)
-        }
-        Interruption::ExecutionEnd(ExecutionEnd::Abandon) => {
-            (HoldCause::ExecutionEnd, TaskTransition::Abandon)
-        }
+        Interruption::ExecutionEnd(end) => (HoldCause::ExecutionEnd, end.outcome()),
         Interruption::Exit {
             outcome: ExitOutcome::Other(_),
             ..
@@ -228,17 +259,13 @@ pub fn open(
     } else {
         EventSource::System
     };
-    let hold = Hold {
-        uid: subject.uid,
-        work_plan_execution: subject.work_plan_execution,
-        task_execution: subject.task_execution,
+    let hold = record(
+        subject,
         cause,
-        outcome: verb,
-        hold_until,
-        state: HoldState::Open,
-        created_time: stamp.time(),
-        ended_time: None,
-    };
+        verb,
+        hold_until.map(|until| *until),
+        stamp.time(),
+    );
     let event = event(&hold, StructureEventKind::HoldOpened, source, None, stamp);
     Ok(Opened { hold, event })
 }
