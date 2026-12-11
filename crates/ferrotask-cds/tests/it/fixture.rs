@@ -36,7 +36,7 @@ pub(crate) const PLAN_ID: &str =
     "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0";
 
 /// Returns the example module's JSON form.
-fn example() -> Value {
+pub(crate) fn example() -> Value {
     serde_json::from_str(EXAMPLE).expect("the example is JSON")
 }
 
@@ -115,25 +115,9 @@ pub(crate) fn refusals(module: &Value) -> Vec<Refusal> {
     }
 }
 
-/// Returns the valid base of the refusal cases: the example with the
-/// definitions that call `DECISION_CONTEXT` functions with parameters
-/// written without them, since the EL check types those only with #524.
-pub(crate) fn base() -> Value {
-    let mut module = example();
-    for definition in module["definitions"].as_array_mut().expect("definitions") {
-        let expression = definition["expression"].as_str().expect("text").to_owned();
-        if expression.starts_with("age_in_years") {
-            definition["expression"] = Value::from("70");
-        } else if expression.contains("in_value_set") {
-            definition["expression"] = Value::from("there_exists d : diagnoses ¦ True");
-        }
-    }
-    module
-}
-
-/// Returns a variant of the base with `change` applied.
+/// Returns a variant of the example with `change` applied.
 pub(crate) fn variant(change: impl FnOnce(&mut Value)) -> Value {
-    let mut module = base();
+    let mut module = example();
     change(&mut module);
     module
 }

@@ -18,7 +18,7 @@ use ferrotask_cds::set::{LoadFailure, ModuleSet};
 use ferrotask_cds::trust::Keyring;
 use serde_json::{Value, json};
 
-use crate::fixture::{base, load_into, push};
+use crate::fixture::{example, load_into, push};
 use crate::refusals::{definition, published};
 
 /// The library's identifier.
@@ -59,10 +59,10 @@ fn library() -> Value {
     })
 }
 
-/// The base importing the library as `lib`, binding `age_years` to
+/// The example importing the library as `lib`, binding `age_years` to
 /// `expression`, with a manifest pin carrying `digest`.
 fn importer(expression: &str, digest: Option<&str>) -> Value {
-    let mut module = base();
+    let mut module = example();
     push(
         &mut module,
         "imports",
@@ -153,7 +153,7 @@ fn an_import_the_manifest_does_not_pin_is_refused() {
 
 #[test]
 fn a_module_that_imports_itself_closes_a_cycle() {
-    let mut module = base();
+    let mut module = example();
     let id = module["id"].clone();
     push(
         &mut module,

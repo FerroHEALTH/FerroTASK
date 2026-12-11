@@ -23,13 +23,13 @@ use ferrotask_cds::set::{LoadFailure, ModuleSet};
 use ferrotask_cds::trust::{Keyring, MlDsa, TrustedKey};
 use serde_json::{Value, json};
 
-use crate::fixture::{base, load_into};
+use crate::fixture::{example, load_into};
 use crate::refusals::published;
 
-/// The base as a published module, its template pinned with the digest of
+/// The example as a published module, its template pinned with the digest of
 /// the bytes the fixture CDR serves.
 fn publishable() -> Value {
-    let mut module = base();
+    let mut module = example();
     published(&mut module);
     let template = std::fs::read(format!(
         "{}/tests/fixtures/templates/stroke_risk_score.opt",

@@ -4,7 +4,7 @@
 //! One case per load refusal code of the CDS 3.0.0 draft (master13, Load
 //! refusals; The conformance suite: "invalid modules, at least one per load
 //! refusal code, each with the code and JSON pointer it is expected to be
-//! refused with"), each a variant of the valid base. The import codes are in
+//! refused with"), each a variant of the draft example. The import codes are in
 //! `imports`, the signature in `signatures` and the deployment codes in
 //! `deployment`.
 
@@ -16,7 +16,7 @@
 use ferrotask_cds::refusal::LoadCode;
 use serde_json::{Value, json};
 
-use crate::fixture::{add_term, assert_refused, base, push, refusals, variant};
+use crate::fixture::{add_term, assert_refused, push, refusals, variant};
 
 fn case(change: impl FnOnce(&mut Value), code: LoadCode, pointer: &str) {
     assert_refused(&variant(change), code, pointer);
@@ -49,11 +49,6 @@ pub(crate) fn published(module: &mut Value) {
     module["description"]["lifecycle_state"] = "published".into();
     module["id"]["value"] = "org.example::cha2ds2_vasc.v1.0.0".into();
     module["lifecycle"]["approval_date"] = json!({"_type": "Iso8601_date", "value": "2027-01-01"});
-}
-
-#[test]
-fn the_base_loads() {
-    assert_eq!(refusals(&base()), Vec::new());
 }
 
 #[test]

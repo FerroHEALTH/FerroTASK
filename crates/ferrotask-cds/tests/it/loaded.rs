@@ -6,15 +6,19 @@ use ferrotask_cds::set::ModuleSet;
 use ferrotask_cds::trust::Keyring;
 use ferrotask_tp::source::ModuleSource;
 
-use crate::fixture::{base, load_into};
+use crate::fixture::{example, load_into, refusals};
 
-// TODO(#524): the unmodified draft example loads, once the EL check types the
-// DECISION_CONTEXT functions with parameters.
+// NOTE: CDS 3.0.0 draft master13, The conformance suite: the example module
+// of master12 is part of the valid set.
+#[test]
+fn the_unmodified_draft_example_loads() {
+    assert_eq!(refusals(&example()), Vec::new());
+}
 
 #[test]
 fn a_loaded_module_keeps_its_signature_requirements_and_expressions() {
     let mut set = ModuleSet::new();
-    load_into(&mut set, &base(), &Keyring::new()).expect("loads");
+    load_into(&mut set, &example(), &Keyring::new()).expect("loads");
     let id = "org.example::cha2ds2_vasc.v1.0.0-rc.1";
     let loaded = set.get(id).expect("loaded");
     assert!(set.module(id).is_some());
@@ -70,9 +74,9 @@ fn a_loaded_module_keeps_its_signature_requirements_and_expressions() {
 #[test]
 fn loading_the_same_content_again_returns_the_loaded_module() {
     let mut set = ModuleSet::new();
-    load_into(&mut set, &base(), &Keyring::new()).expect("loads");
-    load_into(&mut set, &base(), &Keyring::new()).expect("the same content loads again");
-    let mut changed = base();
+    load_into(&mut set, &example(), &Keyring::new()).expect("loads");
+    load_into(&mut set, &example(), &Keyring::new()).expect("the same content loads again");
+    let mut changed = example();
     changed["description"]["details"][0]["purpose"] = "Another purpose.".into();
     assert!(matches!(
         load_into(&mut set, &changed, &Keyring::new()),

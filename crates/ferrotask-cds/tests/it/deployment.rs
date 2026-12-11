@@ -21,7 +21,7 @@ use ferrotask_cds::trust::Keyring;
 use openehr_cds::draft::cds_3_0::module::automation_ceiling::AutomationCeiling;
 use serde_json::{Value, json};
 
-use crate::fixture::{add_term, artefacts, base, load_into, plans, push};
+use crate::fixture::{add_term, artefacts, example, load_into, plans, push};
 
 /// Loads `module` and checks `deployment` against it, returning the codes.
 fn deploy(module: &Value, deployment: &Deployment) -> Vec<(LoadCode, String)> {
@@ -47,10 +47,10 @@ fn deploy(module: &Value, deployment: &Deployment) -> Vec<(LoadCode, String)> {
     }
 }
 
-/// The base with an `Integer` parameter `cut_off` the age row reads, and a
+/// The example with an `Integer` parameter `cut_off` the age row reads, and a
 /// constraint that it lies between 60 and 80.
 fn with_parameter() -> Value {
-    let mut module = base();
+    let mut module = example();
     push(
         &mut module,
         "parameters",
@@ -126,7 +126,7 @@ fn a_ceiling_above_the_modules() {
         ceiling: AutomationCeiling::UnattendedDerived,
         ..Deployment::default()
     };
-    let found = deploy(&base(), &deployment);
+    let found = deploy(&example(), &deployment);
     assert_eq!(
         found,
         [(
@@ -138,7 +138,7 @@ fn a_ceiling_above_the_modules() {
 
 #[test]
 fn a_new_deployment_of_a_deprecated_module() {
-    let mut module = base();
+    let mut module = example();
     module["lifecycle_state"] = "deprecated".into();
     module["description"]["lifecycle_state"] = "deprecated".into();
     module["id"]["value"] = "org.example::cha2ds2_vasc.v1.0.0".into();
