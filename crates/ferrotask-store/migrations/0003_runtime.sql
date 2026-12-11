@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: BUSL-1.1
 --
 -- The per-EHR keys, the current lookup key and the runtime state of plan
--- instances (docs/architecture.md sections 7.7, 8.1, 8.3, 8.5, 9.3, 9.4,
+-- instances (docs/architecture.md sections 7.3, 7.7, 8.1, 8.3, 8.5, 9.3, 9.4,
 -- 10.1 and 25.9).
 --
 -- Every column that resolves to the subject is sealed: AES-256-GCM under the
@@ -326,6 +326,67 @@ CREATE TABLE worklist_priority (
 );
 CREATE INDEX worklist_priority_by_item ON worklist_priority (instance_id, task_definition_id, priority_id);
 
+-- The PROPOSAL and HOLD records of the PROC 2.0.0 draft ("Engine moves,
+-- confirmation and the never-list", "Interruption of underway work"), each
+-- kept as its canonical JSON beside the columns the store reads. A target
+-- has at most one pending proposal per move and a task at most one open
+-- hold; a state leaves pending or open once.
+CREATE TABLE proposal (
+  proposal_id text PRIMARY KEY CHECK (proposal_id <> ''),
+  instance_id uuid NOT NULL REFERENCES plan_instance (instance_id),
+  target text NOT NULL CHECK (target <> ''),
+  move text NOT NULL CHECK (move <> ''),
+  proposal_state text NOT NULL
+    CHECK (proposal_state IN ('pending', 'confirmed', 'rejected', 'withdrawn')),
+  record jsonb NOT NULL,
+  row_version bigint NOT NULL DEFAULT 0 CHECK (row_version >= 0)
+);
+CREATE UNIQUE INDEX proposal_one_pending ON proposal (instance_id, target, move)
+  WHERE proposal_state = 'pending';
+
+CREATE TABLE hold (
+  hold_id text PRIMARY KEY CHECK (hold_id <> ''),
+  instance_id uuid NOT NULL REFERENCES plan_instance (instance_id),
+  task_execution text NOT NULL CHECK (task_execution <> ''),
+  hold_state text NOT NULL CHECK (hold_state IN ('open', 'acknowledged', 'expired', 'released')),
+  hold_until timestamptz,
+  record jsonb NOT NULL,
+  row_version bigint NOT NULL DEFAULT 0 CHECK (row_version >= 0)
+);
+CREATE UNIQUE INDEX hold_one_open ON hold (instance_id, task_execution) WHERE hold_state = 'open';
+CREATE INDEX hold_due ON hold (hold_until, hold_id) WHERE hold_state = 'open' AND hold_until IS NOT NULL;
+
+CREATE FUNCTION refuse_proposal_reopen() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.proposal_state <> 'pending'
+    OR (NEW.instance_id, NEW.target, NEW.move) IS DISTINCT FROM (OLD.instance_id, OLD.target, OLD.move)
+  THEN
+    RAISE EXCEPTION 'proposal % is decided once and keeps its move', OLD.proposal_id
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'proposal_decided_once';
+  END IF;
+  RETURN NEW;
+END
+$$;
+CREATE TRIGGER proposal_decided_once BEFORE UPDATE ON proposal
+  FOR EACH ROW EXECUTE FUNCTION refuse_proposal_reopen();
+
+CREATE FUNCTION refuse_hold_reopen() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.hold_state <> 'open'
+    OR (NEW.instance_id, NEW.task_execution, NEW.hold_until)
+      IS DISTINCT FROM (OLD.instance_id, OLD.task_execution, OLD.hold_until)
+  THEN
+    RAISE EXCEPTION 'hold % ends once and keeps its task', OLD.hold_id
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'hold_ended_once';
+  END IF;
+  RETURN NEW;
+END
+$$;
+CREATE TRIGGER hold_ended_once BEFORE UPDATE ON hold
+  FOR EACH ROW EXECUTE FUNCTION refuse_hold_reopen();
+
 -- The subject being erased: the erasure sets ferrotask.erasing_key to the
 -- key id of the subject_key row it destroys, for its own transaction
 -- (SET LOCAL), and the privacy role's deletes reach only that subject's
@@ -342,7 +403,8 @@ DECLARE
   table_name text;
 BEGIN
   FOREACH table_name IN ARRAY ARRAY[
-    'task_state', 'scope', 'timer', 'commit_point', 'subscription', 'worklist_item', 'worklist_priority'
+    'task_state', 'scope', 'timer', 'commit_point', 'subscription', 'worklist_item', 'worklist_priority',
+    'proposal', 'hold'
   ] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', table_name);
     EXECUTE format(
