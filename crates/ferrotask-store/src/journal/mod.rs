@@ -255,13 +255,14 @@ impl EntryType {
     }
 
     /// Returns whether the type is taken in safe mode once the journal
-    /// replay is complete: the privacy role's erasure steps of the recovery
-    /// and the lift (section 25.1, step 3).
+    /// replay is complete: the erasure steps of the recovery, the feed's
+    /// `erase` events among them, and the lift (section 25.1, step 3).
     #[must_use]
     pub const fn after_replay(self) -> bool {
         matches!(
             self,
             Self::ErasureRequest
+                | Self::ErasureRequestFromEvent
                 | Self::CandidateConfirmed
                 | Self::CandidateDismissed
                 | Self::ErasureReplayComplete

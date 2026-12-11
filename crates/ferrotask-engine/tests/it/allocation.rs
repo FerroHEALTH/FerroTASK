@@ -8,6 +8,7 @@
 use ferrotask_engine::allocation::{
     Allocation, Caller, Match, Operation, Refusal, Rights, Target, allocate,
 };
+use ferrotask_engine::history::Pending;
 use ferrotask_engine::lifecycle::{self, Commits, Item, STATES, Task, WorkedBy};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
@@ -571,4 +572,45 @@ fn the_event_names_its_task_execution_and_source() {
     assert_eq!("8f1b6e0a-4c1d-4e8a-9a51-1d2c3b4a5f60", event.target.value());
     assert_eq!("2026-12-11T09:00:00Z", event.time.value);
     assert_eq!(EventSource::Performer, event.source);
+}
+
+#[test]
+fn the_event_names_the_previous_owner_as_its_kind_requires() {
+    let coordinator = person("coordinator", COORDINATOR);
+    let reassigned = allocate(
+        &coordinator,
+        target(&TaskState::Available, Some(&party("nurse-a"))),
+        reassign("nurse-b"),
+    )
+    .unwrap();
+    let event = event_of(&reassigned);
+    assert_eq!(
+        (Some(party("nurse-b")), Some(party("nurse-a"))),
+        (
+            event.owner.map(|owner| *owner),
+            event.previous_owner.map(|owner| *owner)
+        ),
+        "a reassignment names the owner before it (Inv_previous_owner_by_kind)"
+    );
+    let released = allocate(
+        &person("nurse-a", NO_RIGHTS),
+        target(&TaskState::Available, Some(&party("nurse-a"))),
+        Operation::Release,
+    )
+    .unwrap();
+    assert_eq!(
+        Some(party("nurse-a")),
+        event_of(&released).previous_owner.map(|owner| *owner),
+        "a release of an owned task names its owner"
+    );
+    let claimed = allocate(
+        &person("nurse-c", NO_RIGHTS),
+        target(&TaskState::Available, None),
+        Operation::Claim(Match::Matches),
+    )
+    .unwrap();
+    assert_eq!(None, event_of(&claimed).previous_owner);
+    for made in [reassigned, released, claimed] {
+        Pending::new(event_of(&made)).unwrap();
+    }
 }

@@ -119,9 +119,11 @@ cases/E22/data-required.case.json
 cases/E22/failed.case.json
 cases/E22/not-applicable.case.json
 cases/E22/refused.case.json
+cases/E28/update-before-activation.case.json
+cases/E3/closed-table.case.json
 cases/E5/retry-failed.case.json
 cases/L/worked-example-loads.case.json
-pending E10: group-subject executions (#57)
+pending E10: commits and callback entries per patient in a group-subject execution (#71)
 pending E11: callbacks (#61)
 pending E12: timers and triggers (#500)
 pending E13: relative timing (#500)
@@ -137,8 +139,6 @@ pending E24: required members cancelled (#59)
 pending E25: relative timing across daylight saving (#500)
 pending E26: sequential repeat slots (#500)
 pending E27: item events (#500)
-pending E28: update_execution (#57)
-pending E3: task executions to move by the transition table (#57)
 pending E4: group and plan aggregate state (#59)
 pending E6: entered in error in an open group (#59)
 pending E7: engine moves and the never-list (#502)

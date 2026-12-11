@@ -26,8 +26,9 @@
 #               per measure, the append p99 at the longest length, the head
 #               checkpoint time, the segment delete time, the change feed's
 #               lag p99 and the empty change poll p99 at the largest seeded
-#               CDR, and the timer burst's lag p99 and claim rate on two
-#               replicas. A benchmark
+#               CDR, the timer burst's lag p99 and claim rate on two
+#               replicas, and the bytes per execution and activation p99 at
+#               the reference load. A benchmark
 #               with no committed results has no badge.
 #   post-quantum
 #               conformance/post-quantum.tsv, through the shared helper's
@@ -85,8 +86,8 @@ readonly CORPORA=(
 
 # One benchmark measure per line: results name under conformance/bench/,
 # badge file, label, logo, measure. The history benchmark is #430 and its
-# job measures #453; the change benchmark is #431 and the core benchmark
-# is #429.
+# job measures #453; the change benchmark is #431, the core benchmark #429
+# and the definition benchmark #428.
 readonly BENCHES=(
   "history|bench-history|History append p99|database|append"
   "history|bench-checkpoint|Head checkpoint|database|checkpoint"
@@ -95,6 +96,8 @@ readonly BENCHES=(
   "change|bench-change-poll|Change poll p99|exchange|change_poll"
   "core|bench-timer-lag|Timer burst lag p99|scale|timer_lag"
   "core|bench-timer-claims|Timer claims|scale|timer_claims"
+  "definition|bench-execution-bytes|Bytes per execution|database|execution_bytes"
+  "definition|bench-activation|Activation p99|scale|activation"
 )
 
 # One lane per line: workflow file, label. The perf gate is #97.
@@ -222,7 +225,8 @@ pq_locations() {
 # for its records (`2.31 s at 100k`), the change feed's lag p99 or the
 # empty change poll p99 at the largest seeded CDR (`41 ms at 50k`), or the
 # timer burst's lag p99 or claim rate among the armed timers (`1.42 s at
-# 500k`, `3518/s at 500k`).
+# 500k`, `3518/s at 500k`), or the bytes per execution or activation p99 of
+# the reference executions (`4.2 kB at 50k`, `12.3 ms at 50k`).
 bench_message() {
   case "$2" in
     append)
@@ -238,6 +242,10 @@ bench_message() {
       jq -er '.steps | select(length > 0) | max_by(.compositions) | "\(.poll.empty_p99_millis) ms at \(if .compositions >= 1000 then "\(.compositions / 1000 | floor)k" else .compositions end)"' "$1" ;;
     timer_lag)
       jq -er 'select(.burst != null) | .burst.lag_p99_millis as $m | "\(if $m >= 1000 then "\(($m / 10 | round) / 100) s" else "\($m) ms" end) at \(if .armed_timers >= 1000 then "\(.armed_timers / 1000 | floor)k" else .armed_timers end)"' "$1" ;;
+    execution_bytes)
+      jq -er '.reference.executions | select(. != null) | "\((.bytes_per_execution / 100 | round) / 10) kB at \(if .count >= 1000 then "\(.count / 1000 | floor)k" else .count end)"' "$1" ;;
+    activation)
+      jq -er '.reference.executions | select(. != null) | "\(.activate_p99_millis) ms at \(if .count >= 1000 then "\(.count / 1000 | floor)k" else .count end)"' "$1" ;;
     timer_claims)
       jq -er 'select(.burst != null) | "\(.burst.claims_per_second)/s at \(if .armed_timers >= 1000 then "\(.armed_timers / 1000 | floor)k" else .armed_timers end)"' "$1" ;;
     *) return 1 ;;
@@ -557,6 +565,22 @@ self_test() {
   rm "$d/conformance/bench/change.json"
   expect 1 "$d" check "a badge whose change benchmark results are gone" || failed=1
   expect 0 "$d" update "the update after the change benchmark results are gone" || failed=1
+  printf '%s\n' '{"reference":{"executions":{"count":50000,"bytes_per_execution":4210,"activate_p99_millis":12.3}}}' > "$d/conformance/bench/definition.json"
+  expect 1 "$d" check "new definition benchmark results" || failed=1
+  expect 0 "$d" update "the update after the definition benchmark results" || failed=1
+  grep -q '"label":"Bytes per execution","message":"4.2 kB at 50k","color":"blue"' "$d/conformance/badges/bench-execution-bytes.json" || {
+    echo "conformance: self-test FAILED: the execution bytes badge does not read 4.2 kB at 50k" >&2
+    failed=1
+  }
+  grep -q '"label":"Activation p99","message":"12.3 ms at 50k","color":"blue"' "$d/conformance/badges/bench-activation.json" || {
+    echo "conformance: self-test FAILED: the activation badge does not read 12.3 ms at 50k" >&2
+    failed=1
+  }
+  printf '%s\n' '{"reference":{"refused":"too deep"}}' > "$d/conformance/bench/definition.json"
+  expect 1 "$d" update "definition benchmark results with no executions" || failed=1
+  rm "$d/conformance/bench/definition.json"
+  expect 1 "$d" check "a badge whose definition benchmark results are gone" || failed=1
+  expect 0 "$d" update "the update after the definition benchmark results are gone" || failed=1
   printf '%s\n' '{"armed_timers":500000,"burst":{"claims_per_second":3518,"lag_p99_millis":1421}}' > "$d/conformance/bench/core.json"
   expect 1 "$d" check "new core benchmark results" || failed=1
   expect 0 "$d" update "the update after the core benchmark results" || failed=1

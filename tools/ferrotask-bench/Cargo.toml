@@ -22,16 +22,24 @@ ferrohealth-secret.workspace = true
 # The change benchmark reads the reference CDR through the production
 # adapter and feed reader, and the lane serve runs.
 ferrotask-cdr = { path = "../../crates/ferrotask-cdr" }
+# The definition benchmark loads through the TP library with the decision
+# module set as its module port.
+ferrotask-cds = { path = "../../crates/ferrotask-cds" }
+ferrotask-tp = { path = "../../crates/ferrotask-tp" }
 ferrotask-engine = { path = "../../crates/ferrotask-engine" }
 # The run's anchor and journal keys, as the server reads them.
 ferrotask-server = { path = "../../app/ferrotask-server" }
 ferrotask-store = { path = "../../crates/ferrotask-store" }
 ferrotask-testkit = { path = "../ferrotask-testkit" }
+# The definition benchmark's content hashes.
+hex.workspace = true
 # The core benchmark's due instants.
 jiff.workspace = true
 openehr-base.workspace = true
 openehr-its = { workspace = true, features = ["rest", "rest-client"] }
 openehr-proc.workspace = true
+# The definition benchmark's subject and caller.
+openehr-rm.workspace = true
 rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true

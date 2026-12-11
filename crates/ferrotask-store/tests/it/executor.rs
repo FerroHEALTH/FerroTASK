@@ -17,7 +17,7 @@ use ferrotask_engine::group::discretionary::{AdditionRefusal, Performs, Requeste
 use ferrotask_engine::lifecycle::Commits;
 use ferrotask_engine::phase::{ActivateError, Create, CreateError, HandOffs, Supplied};
 use ferrotask_store::execution::{self, Change, Write};
-use ferrotask_store::executor::{self, Addition, ExecutorError, Replacing};
+use ferrotask_store::executor::{self, Addition, ExecutorError, Replacing, Updating};
 use ferrotask_store::halt::{self, Scope};
 use ferrotask_store::history;
 use ferrotask_store::scope::{self, NewScope, ScopeKind};
@@ -971,4 +971,87 @@ async fn replace_execution_abandons_the_old_execution_for_one_on_the_newer_versi
     for id in [EXECUTION, new] {
         history::verify(store.pool(), id).await.unwrap();
     }
+}
+
+#[tokio::test]
+async fn update_execution_changes_a_planned_execution_and_is_refused_once_active() {
+    if !admitted("update_execution_changes_a_planned_execution_and_is_refused_once_active") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    records::definition(&store).await;
+    let key = SubjectKey::generate();
+    let plan = sequential();
+    create(&store, &plan, &key).await.unwrap();
+    let (caller, at) = (nurse(), at());
+    let origin = Iso8601DateTime {
+        value: "2027-01-05T08:00:00Z".to_owned(),
+    };
+    let parameters = [Supplied {
+        name: "target_volume".to_owned(),
+        r#type: "Integer".to_owned(),
+        value: json!(750),
+    }];
+    let updating = |timeline_origin: Iso8601DateTime| Updating {
+        execution: EXECUTION,
+        definition: &plan,
+        parameters: &parameters,
+        based_on: None,
+        encounter: None,
+        timeline_origin: Some(timeline_origin),
+        act: Act {
+            caller: &caller,
+            at: &at,
+            reason: None,
+        },
+    };
+    executor::update(store.pool(), updating(origin.clone()), recording(&key))
+        .await
+        .unwrap();
+    assert_eq!(
+        vec![
+            "WORK_PLAN_EXECUTION_CREATED_EVENT",
+            "CONTEXT_EVENT",
+            "CONTEXT_EVENT",
+            "EXECUTION_UPDATED_EVENT"
+        ],
+        kinds(&store).await,
+        "the parameter as a CONTEXT_EVENT, the origin in one EXECUTION_UPDATED_EVENT (rule E28)"
+    );
+    assert_eq!(
+        Some(Box::new(origin.clone())),
+        read_plan(&store, &key).await.record.timeline_origin
+    );
+    let values = {
+        let mut conn = store.pool().acquire().await.unwrap();
+        execution::values(&mut conn, EXECUTION, Some(&key))
+            .await
+            .unwrap()
+    };
+    assert_eq!(Some(&json!(750)), values[0].value.as_deref());
+
+    activate(&store, &plan, &key).await.unwrap();
+    assert_eq!(
+        Some(Box::new(origin.clone())),
+        read_plan(&store, &key).await.record.timeline_origin,
+        "activation keeps the origin set before it"
+    );
+    let before = kinds(&store).await.len();
+    let later = Iso8601DateTime {
+        value: "2027-01-06T08:00:00Z".to_owned(),
+    };
+    assert!(matches!(
+        executor::update(store.pool(), updating(later), recording(&key)).await,
+        Err(ExecutorError::Update(_))
+    ));
+    assert_eq!(
+        before,
+        kinds(&store).await.len(),
+        "a refused update records nothing"
+    );
+    assert_eq!(
+        Some(Box::new(origin)),
+        read_plan(&store, &key).await.record.timeline_origin
+    );
 }

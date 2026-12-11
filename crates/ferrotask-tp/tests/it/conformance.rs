@@ -16,11 +16,13 @@
 //! example with JSON Patch edits (RFC 6902 `add`, `replace`, `remove`) or a
 //! document of its own, each with the outcome it expects: `accepted`, the
 //! refusals by rule, invariant and JSON pointer, or the member the reader
-//! refuses. The execution steps `create`, `activate`, `transition`, `retry`
-//! and `replace` run the definition through `ferrotask_engine` and expect
+//! refuses. The execution steps `create`, `update`, `activate`,
+//! `transition`, `retry` and `replace` run the definition through `ferrotask_engine` and expect
 //! the records they make: the `WORK_PLAN_EXECUTION` at JSON pointers, the
 //! number of records of each class, the task executions, that no record
-//! holds content of the definition, and a replacement's links. A rule whose engine part has not landed is a `pending` line of
+//! holds content of the definition, a replacement's links and the events
+//! of an update. `transition_table` holds the lifecycle to the
+//! transition table the draft's text gives. A rule whose engine part has not landed is a `pending` line of
 //! the pass list naming the issue that builds it.
 //!
 //! The run is held to the committed list: a case that passes and is not
@@ -48,9 +50,9 @@ use ferrotask_engine::execution::{
 };
 use ferrotask_engine::halt::Halts;
 use ferrotask_engine::lifecycle::{
-    self, Cause, Commits, Enclosing, EngineMove, Item as LifecycleItem, Task, WorkedBy,
+    self, Cause, Commits, Enclosing, EngineMove, Item as LifecycleItem, STATES, Task, WorkedBy,
 };
-use ferrotask_engine::phase::{Activate, Create, activate, create};
+use ferrotask_engine::phase::{Activate, Create, Supplied, Update, activate, create, update};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
@@ -59,6 +61,7 @@ use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
+use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
@@ -230,6 +233,7 @@ struct Run {
     groups: Vec<GroupExecution>,
     tasks: Vec<TaskExecution>,
     replacement: Option<Value>,
+    events: Vec<Value>,
     next_uid: u32,
 }
 
@@ -326,6 +330,9 @@ fn records_outcome(run: &Run, expect: &Value) -> Value {
         tasks.sort_by_key(ToString::to_string);
         got.insert("tasks".to_owned(), Value::Array(tasks));
     }
+    if expect.get("events").is_some() {
+        got.insert("events".to_owned(), Value::Array(run.events.clone()));
+    }
     if expect.get("replacement").is_some() {
         got.insert(
             "replacement".to_owned(),
@@ -355,6 +362,8 @@ fn execute(run: &mut Run, step: &Value, action: &str) -> Result<Value, String> {
         "transition" => transition_step(run, step),
         "retry" => retry_step(run, step, act),
         "replace" => replace_step(run, step, act),
+        "update" => update_step(run, step, act),
+        "transition_table" => transition_table_step(),
         other => Err(format!("no action {other}")),
     }
 }
@@ -523,6 +532,137 @@ fn replace_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<Value, Stri
     Ok(records_outcome(run, &step["expect"]))
 }
 
+/// The verbs of the `TASK_TRANSITION` set.
+const VERBS: [&str; 12] = [
+    "enable",
+    "start_early",
+    "commence",
+    "complete",
+    "finish",
+    "suspend",
+    "resume",
+    "release",
+    "cancel",
+    "abandon",
+    "fail",
+    "mark_in_error",
+];
+
+/// The rows of the draft's transition table, read from its text: each
+/// (from, verb) pair it names.
+fn draft_rows() -> Result<BTreeSet<(String, String)>, String> {
+    let text = std::fs::read_to_string(root().join("docs/drafts/proc/openehr_proc.adoc"))
+        .map_err(|e| e.to_string())?;
+    let start = text
+        .find("==== Transitions")
+        .ok_or("the draft has no Transitions section")?;
+    let section = text
+        .get(start..)
+        .and_then(|rest| rest.split("==== State machine").next())
+        .ok_or("the Transitions section does not end")?;
+    let mut rows = BTreeSet::new();
+    for line in section.lines() {
+        let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+        let (Some(from), Some(verb)) = (cells.get(1), cells.get(2)) else {
+            continue;
+        };
+        let verb = verb.trim_matches('`');
+        if !VERBS.contains(&verb) {
+            continue;
+        }
+        if from.starts_with("any state but") {
+            for state in STATES.iter().filter(|s| **s != TaskState::EnteredInError) {
+                rows.insert((state.as_str().to_owned(), verb.to_owned()));
+            }
+        } else {
+            rows.insert((from.trim_matches('`').to_owned(), verb.to_owned()));
+        }
+    }
+    Ok(rows)
+}
+
+/// Runs a `transition_table` step: every (state, verb) pair outside the
+/// draft's table is refused for every cause, and the step reports how many
+/// rows the table has and whether every pair outside it was refused.
+fn transition_table_step() -> Result<Value, String> {
+    let rows = draft_rows()?;
+    let causes = [Cause::Performer, Cause::Engine(EngineMove::Availability)];
+    let mut refused_all = true;
+    for state in &STATES {
+        for verb in VERBS {
+            if rows.contains(&(state.as_str().to_owned(), verb.to_owned())) {
+                continue;
+            }
+            let verb: TaskTransition =
+                serde_json::from_value(Value::from(verb)).map_err(|e| e.to_string())?;
+            for item in [
+                LifecycleItem::Task(Task {
+                    worked_by: WorkedBy::Person,
+                    commits: Commits::NotToEhr,
+                }),
+                LifecycleItem::Group,
+            ] {
+                for cause in &causes {
+                    if lifecycle::transition(item, state, &verb, cause).is_ok() {
+                        refused_all = false;
+                    }
+                }
+            }
+        }
+    }
+    Ok(serde_json::json!({
+        "rows": rows.len(),
+        "outside_refused": refused_all
+    }))
+}
+
+/// Runs an `update` step: `update_execution` with the step's parameters
+/// and `timeline_origin`, reporting the classes of the events it records.
+fn update_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<Value, String> {
+    let (Some(plan), Some(execution)) = (run.plan.clone(), run.execution.clone()) else {
+        return Err("update before create".to_owned());
+    };
+    let parameters: Vec<Supplied> = step
+        .get("parameters")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|parameter| Supplied {
+            name: parameter["name"].as_str().unwrap_or_default().to_owned(),
+            r#type: parameter["type"].as_str().unwrap_or_default().to_owned(),
+            value: parameter["value"].clone(),
+        })
+        .collect();
+    let timeline_origin = step
+        .get("timeline_origin")
+        .and_then(Value::as_str)
+        .map(|value| Iso8601DateTime {
+            value: value.to_owned(),
+        });
+    match update(&Update {
+        execution: &execution,
+        definition: &plan,
+        parameters: &parameters,
+        based_on: None,
+        encounter: None,
+        timeline_origin,
+        act,
+    }) {
+        Ok(updated) => {
+            run.events = updated
+                .events
+                .iter()
+                .map(|event| {
+                    serde_json::to_value(event).expect("an event serialises")["_type"].clone()
+                })
+                .collect();
+            run.execution = Some(updated.execution);
+            Ok(records_outcome(run, &step["expect"]))
+        }
+        Err(error) => Ok(serde_json::json!({ "error": error.to_string() })),
+    }
+}
+
 /// Runs a `create` step: `create_execution` over the step's definition.
 fn create_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<Value, String> {
     let plan: WorkPlan =
@@ -666,10 +806,9 @@ fn run(case: &Value) -> Result<(), String> {
                 step["id"].as_str().ok_or("no id")?,
                 step["state"].as_str().ok_or("no state")?,
             )),
-            action @ ("create" | "activate" | "transition" | "retry" | "replace") => {
-                execute(&mut execution, step, action)
-                    .map_err(|error| format!("step {index}: {error}"))?
-            }
+            action @ ("create" | "activate" | "transition" | "retry" | "replace" | "update"
+            | "transition_table") => execute(&mut execution, step, action)
+                .map_err(|error| format!("step {index}: {error}"))?,
             other => return Err(format!("step {index}: no action {other}")),
         };
         if got != step["expect"] {
