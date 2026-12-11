@@ -1,0 +1,278 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The engine's commit points against the store and the reference CDR
+//! (`docs/architecture.md` section 9.4): the intent is written before any
+//! CDR call, an attempt adopts what the CDR holds under the key or writes
+//! once, a commit whose answer was lost is reconciled to exactly one
+//! composition, and a refusal keeps the status, the class and the request
+//! id. Each case says it skipped and returns at once without
+//! `FERROTASK_E2E=1`.
+
+use std::time::Duration;
+
+use ferrotask_cdr::adapter::{Config, ItsRestCdr, client_tls};
+use ferrotask_cdr::commit::compose::{CommitTemplate, FlatDocument, Origin};
+use ferrotask_cdr::commit::key::CommitKey;
+use ferrotask_cdr::commit::point::{self, Outcome};
+use ferrotask_engine::cdr::{CdrPort, Commit, EhrId, Template, TemplateId};
+use ferrotask_server::commit::{Committer, Intent, intend};
+use ferrotask_store::commit::{self as store, State};
+use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
+use ferrotask_store::subject;
+use ferrotask_testkit::containers::{Cdr, cdr};
+use ferrotask_testkit::seed::{Plan, Seeded, Seeder, TEMPLATE_ID};
+use openehr_its::rest::client::{Credentials, RetryPolicy};
+use openehr_rm::v1_2::composition::composition::Composition;
+use openehr_sdt::flat::convert::composition_to_flat;
+use openehr_sdt::flat::example::{DetailLevel, example_composition};
+use openehr_sdt::flat::webtemplate::builder::build_web_template;
+use uuid::Uuid;
+
+use crate::deploy_e2e::{approve, run};
+use crate::settings_e2e::{Stores, admitted, stores};
+
+const ARTEFACT: [u8; 32] = [0xc7; 32];
+const TEMPLATE_HASH: [u8; 32] = [0xd7; 32];
+const EXECUTION: Uuid = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_c071);
+
+fn adapter(cdr: &Cdr) -> ItsRestCdr {
+    let config = Config::new(client_tls(rustls::RootCertStore::empty()).unwrap())
+        .with_timeout(Duration::from_secs(30))
+        .with_retry(RetryPolicy {
+            max_attempts: 1,
+            initial_backoff: Duration::from_millis(1),
+            max_backoff: Duration::from_millis(1),
+        });
+    let url = url::Url::parse(cdr.base_url()).unwrap();
+    ItsRestCdr::new(
+        &config,
+        move || Some(url.clone()),
+        Credentials::bearer("unchecked"),
+    )
+    .unwrap()
+}
+
+fn kek() -> Kek {
+    Kek::new("kek-a", &[0x4b; 32]).unwrap()
+}
+
+fn lookup() -> LookupKeys {
+    LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
+}
+
+async fn seeded(cdr: &Cdr) -> Seeded {
+    Seeder::new(cdr.base_url())
+        .unwrap()
+        .seed(&Plan {
+            ehrs: 1,
+            compositions_per_ehr: 0,
+            concurrency: 1,
+        })
+        .await
+        .unwrap()
+}
+
+/// The commit template the CDR serves, and a FLAT document of it.
+async fn template(adapter: &ItsRestCdr) -> (CommitTemplate, FlatDocument) {
+    let Template::Adl14(xml) = adapter
+        .template(&TemplateId::Adl14(TEMPLATE_ID.to_owned()))
+        .await
+        .unwrap()
+    else {
+        panic!("an ADL 1.4 template");
+    };
+    let web = build_web_template(&openehr_its::opt14::from_xml(&xml).unwrap()).unwrap();
+    let example = example_composition(&web, DetailLevel::from_query(None).unwrap()).unwrap();
+    let flat = composition_to_flat(&example, &web).unwrap();
+    (CommitTemplate::new(web).unwrap(), flat)
+}
+
+/// An execution the points belong to.
+async fn execution(stores: &Stores) {
+    approve(stores, &ARTEFACT, &TEMPLATE_HASH, "approved").await;
+    let artefact = hex::encode(ARTEFACT);
+    run(
+        &stores.owner,
+        format!(
+            "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record) \
+             VALUES ('{EXECUTION}', decode('{artefact}', 'hex'), 'group', 'planned', '{{}}'::jsonb)"
+        ),
+    )
+    .await;
+}
+
+struct Case {
+    stores: Stores,
+    adapter: ItsRestCdr,
+    ehr: EhrId,
+    subject: SubjectKey,
+    template: CommitTemplate,
+    flat: FlatDocument,
+    _cdr: Cdr,
+}
+
+async fn case() -> Case {
+    let cdr = cdr().await.unwrap();
+    let seed = seeded(&cdr).await;
+    let adapter = adapter(&cdr);
+    let (template, flat) = template(&adapter).await;
+    let stores = stores().await;
+    execution(&stores).await;
+    let ehr = seed.ehrs[0].ehr_id.clone();
+    let subject = subject::key_for(stores.application.pool(), ehr.as_str(), &lookup(), &kek())
+        .await
+        .unwrap();
+    Case {
+        stores,
+        adapter,
+        ehr,
+        subject,
+        template,
+        flat,
+        _cdr: cdr,
+    }
+}
+
+impl Case {
+    async fn intend(&self, key: &CommitKey) -> Uuid {
+        intend(
+            &self.stores.application,
+            &self.subject,
+            &Intent {
+                execution: EXECUTION,
+                key,
+                origin: &Origin::Module {
+                    id: "follow_up".to_owned(),
+                    hash: ARTEFACT,
+                },
+                ehr: &self.ehr,
+                template: &self.template,
+                flat: &self.flat,
+                description: Some("decision record dr-1"),
+            },
+            "2026-12-11T09:30:00Z".parse().unwrap(),
+        )
+        .await
+        .unwrap()
+    }
+
+    fn committer(&self) -> Committer<ItsRestCdr> {
+        Committer::new(self.stores.application.clone(), self.adapter.clone(), kek())
+    }
+}
+
+fn key(point: &str) -> CommitKey {
+    CommitKey::new(EXECUTION, "/definition/tasks/1", point, 0).unwrap()
+}
+
+#[tokio::test]
+async fn an_intent_is_committed_once_and_reads_back_by_its_key() {
+    if !admitted("an_intent_is_committed_once_and_reads_back_by_its_key") {
+        return;
+    }
+    let case = case().await;
+    let key = key("follow-up");
+    let id = case.intend(&key).await;
+    assert_eq!(id, case.intend(&key).await, "one key holds one point");
+    let committer = case.committer();
+    let pass = committer.pass().await.unwrap();
+    assert_eq!(1, pass.len());
+    assert!(matches!(pass[0].result, Ok(Outcome::Committed { .. })));
+    assert!(
+        committer.pass().await.unwrap().is_empty(),
+        "nothing is left"
+    );
+    let stored = store::point(case.stores.application.pool(), id)
+        .await
+        .unwrap();
+    assert_eq!(State::Committed, stored.state);
+    assert!(stored.has_version);
+    let version = store::version(case.stores.application.pool(), &case.subject, id)
+        .await
+        .unwrap();
+    let held = point::lookup(&case.adapter, &case.ehr, &key)
+        .await
+        .unwrap()
+        .expect("the CDR holds the key");
+    assert_eq!(held.as_str().as_bytes(), version.as_slice());
+}
+
+#[tokio::test]
+async fn a_killed_commit_is_reconciled_to_exactly_one_composition() {
+    if !admitted("a_killed_commit_is_reconciled_to_exactly_one_composition") {
+        return;
+    }
+    let case = case().await;
+    let key = key("killed");
+    let id = case.intend(&key).await;
+    // The killed attempt: its write reached the CDR, and its transaction,
+    // which held the claim, rolled back with nothing recorded.
+    let mut tx = case.stores.application.pool().begin().await.unwrap();
+    let claimed = store::claim(&mut tx).await.unwrap().unwrap();
+    let opened = claimed.open(&mut tx, &kek()).await.unwrap();
+    let composition: Composition = serde_json::from_slice(&opened.composition).unwrap();
+    case.adapter
+        .commit(
+            &case.ehr,
+            &Commit {
+                compositions: vec![composition],
+                committer: serde_json::from_str(r#"{"_type":"PARTY_SELF"}"#).unwrap(),
+                description: None,
+            },
+        )
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+
+    let pass = case.committer().pass().await.unwrap();
+    assert_eq!(1, pass.len());
+    assert!(
+        matches!(pass[0].result, Ok(Outcome::Adopted(_))),
+        "the next attempt adopts what the killed one wrote: {:?}",
+        pass[0].result
+    );
+    assert_eq!(
+        State::Committed,
+        store::point(case.stores.application.pool(), id)
+            .await
+            .unwrap()
+            .state
+    );
+    point::lookup(&case.adapter, &case.ehr, &key)
+        .await
+        .expect("the key reads back on exactly one composition")
+        .expect("the CDR holds the key");
+}
+
+#[tokio::test]
+async fn a_refused_attempt_keeps_the_status_class_and_request_id_and_stays_for_the_next() {
+    if !admitted("a_refused_attempt_keeps_the_status_class_and_request_id_and_stays_for_the_next") {
+        return;
+    }
+    let mut case = case().await;
+    // An EHR the CDR does not hold: the key query reads nothing and the
+    // commit is refused.
+    case.ehr = EhrId::new("00000000-0000-4000-8000-0000000000e7");
+    case.subject = subject::key_for(
+        case.stores.application.pool(),
+        case.ehr.as_str(),
+        &lookup(),
+        &kek(),
+    )
+    .await
+    .unwrap();
+    let id = case.intend(&key("refused")).await;
+    let pass = case.committer().pass().await.unwrap();
+    assert_eq!(1, pass.len());
+    assert!(pass[0].result.is_err(), "{:?}", pass[0].result);
+    let stored = store::point(case.stores.application.pool(), id)
+        .await
+        .unwrap();
+    assert_eq!(State::Intent, stored.state, "the point is kept");
+    assert_eq!(1, stored.attempts);
+    assert!(stored.cdr_status.is_some(), "{stored:?}");
+    assert!(stored.refusal_class.is_some(), "{stored:?}");
+    assert!(stored.request_id.is_some(), "{stored:?}");
+    assert!(!stored.has_version);
+}

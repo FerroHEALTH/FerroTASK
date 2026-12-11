@@ -243,14 +243,15 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
     }
 }
 
-
 /// Returns what a failed attempt keeps.
 fn failure(error: &AttemptError) -> Failure<'_> {
     match error {
         AttemptError::Cdr(cdr) => Failure {
             status: cdr.status().map(|status| status.as_u16()),
             class: cdr.class().map(ferrotask_cdr::error::Refusal::as_str),
-            request_id: cdr.request_id().map(ferrotask_cdr::error::RequestId::as_str),
+            request_id: cdr
+                .request_id()
+                .map(ferrotask_cdr::error::RequestId::as_str),
         },
         _ => Failure::default(),
     }
