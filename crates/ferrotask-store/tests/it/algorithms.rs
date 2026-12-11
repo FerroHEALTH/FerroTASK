@@ -359,9 +359,9 @@ async fn an_index_or_a_sealed_value_under_an_unknown_algorithm_is_refused() {
     run(&owner, instance("aes-256-gcm")).await.unwrap();
     let commit = |key: &str, state: &str, version: &str, seal: &str| {
         format!(
-            "INSERT INTO commit_point (commit_id, execution_id, commit_key, key_id, ehr_id_sealed, \
-             composition_sealed, commit_state, composition_uid_sealed, seal_algorithm) \
-             VALUES (gen_random_uuid(), '00000000-0000-4000-8000-0000000000a1', '{key}', {KEY}, \
+            "INSERT INTO commit_point (commit_id, execution_id, commit_key, template_id, key_id, \
+             ehr_id_sealed, composition_sealed, commit_state, composition_uid_sealed, seal_algorithm) \
+             VALUES (gen_random_uuid(), '00000000-0000-4000-8000-0000000000a1', '{key}', 't.v1', {KEY}, \
              decode(repeat('cc', 40), 'hex'), decode(repeat('cc', 40), 'hex'), '{state}', {version}, '{seal}')"
         )
     };

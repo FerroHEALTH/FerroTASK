@@ -528,3 +528,24 @@ pub fn start(
     let lane = CommitLane::new(store.clone(), Arc::clone(settings), identity, Arc::new(kek));
     Some(tokio::spawn(lane.run(stop)))
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use ferrotask_cdr::commit::point;
+
+    use super::CommitLane;
+
+    #[test]
+    fn a_commit_token_asks_for_the_key_query_and_each_template_s_create_scope() {
+        let templates: BTreeSet<String> = ["b.v1", "a.v1"].map(str::to_owned).into();
+        assert_eq!(
+            format!(
+                "system/aql-{}.s system/composition-a.v1.cr system/composition-b.v1.cr",
+                point::key_query().query().name()
+            ),
+            CommitLane::scopes(&templates)
+        );
+    }
+}

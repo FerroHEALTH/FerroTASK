@@ -4787,19 +4787,31 @@ carries a clinical value, an EHR id or a token.
 ### 25.8 When the CDR or the terminology server is down
 
 - Calls are retried with bounded exponential backoff and jitter, and every
-  attempt is in the history.
-- An engine commit point whose retries run out moves to a visible
-  `commit pending` state. The operator console shows it with the last CDR
-  status, typed refusal class and request id, never the error body
-  (section 9.1). It is never dropped. It is retried on the next schedule or
-  by an operator action, with reconciliation (section 9.4) before each new
-  attempt.
+  attempt is in the history. An engine commit point waits after its `n`th
+  failed attempt a uniform draw below `commit_retry_initial_seconds`
+  doubled `n - 1` times, at most `commit_retry_cap_seconds` (the `cdr`
+  runtime setting; 2 seconds, 10 minutes), so replicas that failed together
+  do not retry together (`ferrotask_engine::backoff`). Each attempt is one
+  row of the point's own history chain, keyed by its id as a decision
+  record is, sealed under the EHR's key: the attempt number, the outcome
+  (`adopted`, `committed`, `failed`) and for a failure the CDR status, the
+  typed refusal class and the request id. The change lane waits by its own
+  bounded backoff between failed rounds (section 9.3).
+- An engine commit point whose `commit_attempts` (5 by default) run out
+  moves to a visible `commit pending` state. The operator console shows it
+  with the last CDR status, typed refusal class and request id, never the
+  error body (section 9.1). It is never dropped. It is retried every
+  `commit_retry_cap_seconds` by the commit lane of `serve`, or at once by
+  an operator action (`ferrotask_store::commit::retry_now`), with
+  reconciliation (section 9.4) before each new attempt.
 - A CDS Hooks call answers `503` with `Retry-After` and logs the reason,
-  never an empty card list (section 11.2); a timer-driven evaluation is
-  retried as a timer.
+  never an empty card list (section 11.2), built with the CDS Hooks service
+  (#78); a timer-driven evaluation is retried as a timer.
 - Change events missed during an outage are recovered from FerroTASK's own
   feed position (section 9.3), or from the AQL poll watermark, each of
-  which only moves forward once the events behind it are processed.
+  which only moves forward once the events behind it are processed. A
+  failed read moves neither, so the first round after the outage reads
+  every event committed during it.
 
 ### 25.9 Keys
 
