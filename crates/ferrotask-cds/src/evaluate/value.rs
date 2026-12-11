@@ -1,0 +1,280 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The values an evaluation produces, each present, absent or unknown
+//! (CDS 3.0.0 draft, master04, "Absent and unknown values"), the RM values
+//! read by attribute from their canonical JSON, the records of data
+//! requirement rows, and the written form of an output value.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use openehr_lang::v1_1::el::value::{ElObject, ElValue};
+use openehr_rm::v1_2::model::Container;
+use openehr_rm::v1_2::typing::{RmType, attribute_type};
+#[expect(
+    clippy::disallowed_types,
+    reason = "an RM value is read by attribute name from its canonical ITS-JSON, the seam to openehr-rm"
+)]
+use serde_json::Value as Json;
+
+/// The model type name of a row or table record, which no RM class name can
+/// be.
+pub(crate) const RECORD: &str = "#record";
+
+/// A value in one of the three states of master04.
+#[derive(Clone, PartialEq)]
+pub(crate) enum State {
+    /// A value of the expression's type.
+    Present(ElValue),
+    /// Known to be missing.
+    Absent,
+    /// Not determinable.
+    Unknown,
+}
+
+impl State {
+    /// Returns the value of a present state.
+    pub(crate) fn present(&self) -> Option<&ElValue> {
+        match self {
+            Self::Present(value) => Some(value),
+            Self::Absent | Self::Unknown => None,
+        }
+    }
+
+    /// Returns a present `Boolean`.
+    pub(crate) fn boolean(value: bool) -> Self {
+        Self::Present(ElValue::Boolean(value))
+    }
+
+    /// Returns the state of `value`, absent when it is `None`.
+    pub(crate) fn or_absent(value: Option<ElValue>) -> Self {
+        value.map_or(Self::Absent, Self::Present)
+    }
+
+    /// Returns the state of `value`, unknown when it is `None`.
+    pub(crate) fn or_unknown(value: Option<ElValue>) -> Self {
+        value.map_or(Self::Unknown, Self::Present)
+    }
+}
+
+/// A record of named fields, each in its own state: a data requirement row
+/// or a decision table's outputs.
+#[derive(Clone, Default)]
+pub(crate) struct Record {
+    fields: BTreeMap<String, State>,
+    flavours: BTreeMap<String, ElValue>,
+}
+
+impl Record {
+    /// Returns a row's record of `fields`, with the `null_flavour` of each
+    /// absent element that records one.
+    pub(crate) fn with_flavours(
+        fields: BTreeMap<String, State>,
+        flavours: BTreeMap<String, ElValue>,
+    ) -> Self {
+        Self { fields, flavours }
+    }
+
+    /// Returns the `null_flavour` the absent field `name` records.
+    pub(crate) fn null_flavour(&self, name: &str) -> Option<ElValue> {
+        self.flavours.get(name).cloned()
+    }
+
+    /// Returns the record as an EL value.
+    pub(crate) fn into_value(self) -> ElValue {
+        ElValue::Object(ElObject::new(RECORD, Arc::new(self)))
+    }
+
+    /// Returns the state of the field `name`, absent when the record has no
+    /// such field.
+    pub(crate) fn field(&self, name: &str) -> State {
+        self.fields.get(name).cloned().unwrap_or(State::Absent)
+    }
+}
+
+/// An RM value: its canonical JSON.
+#[derive(Clone)]
+pub(crate) struct Rm(
+    #[expect(
+        clippy::disallowed_types,
+        reason = "an RM value is read by attribute name from its canonical ITS-JSON, the seam to openehr-rm"
+    )]
+    pub(crate) Json,
+);
+
+/// Returns the EL value of an RM value's canonical JSON, an object of the
+/// class its `_type` names, or `None` when it names none.
+#[expect(
+    clippy::disallowed_types,
+    reason = "an RM value is read by attribute name from its canonical ITS-JSON, the seam to openehr-rm"
+)]
+pub(crate) fn rm_object(json: &Json) -> Option<ElValue> {
+    let class = json.get("_type")?.as_str()?.to_owned();
+    Some(ElValue::Object(ElObject::new(
+        class,
+        Arc::new(Rm(json.clone())),
+    )))
+}
+
+/// Returns the canonical JSON of an RM object value.
+#[expect(
+    clippy::disallowed_types,
+    reason = "an RM value is read by attribute name from its canonical ITS-JSON, the seam to openehr-rm"
+)]
+pub(crate) fn rm_json(value: &ElValue) -> Option<&Json> {
+    match value {
+        ElValue::Object(object) => object.downcast::<Rm>().map(|rm| &rm.0),
+        _ => None,
+    }
+}
+
+/// Reads the feature `name` of an object: a record's field, or an RM
+/// value's attribute by `openehr-rm`'s table of RM 1.2. `None` when the
+/// object has no such feature, which the type check at load rules out.
+pub(crate) fn feature(object: &ElObject, name: &str) -> Option<State> {
+    if let Some(record) = object.downcast::<Record>() {
+        return Some(record.field(name));
+    }
+    let json = &object.downcast::<Rm>()?.0;
+    let found = attribute_type(&RmType::simple(object.type_name()), name).ok()?;
+    let Some(member) = json.get(name) else {
+        return Some(State::Absent);
+    };
+    let item = found.item.name().to_owned();
+    let read = match found.attribute.container {
+        Container::None => single(member, &item),
+        Container::List => member
+            .as_array()
+            .and_then(|items| items.iter().map(|v| single(v, &item)).collect())
+            .map(ElValue::List),
+        Container::Set => member
+            .as_array()
+            .and_then(|items| items.iter().map(|v| single(v, &item)).collect())
+            .map(ElValue::Set),
+        Container::Hash => member.as_object().and_then(|entries| {
+            entries
+                .iter()
+                .map(|(key, value)| Some((ElValue::String(key.clone()), single(value, &item)?)))
+                .collect::<Option<Vec<_>>>()
+                .map(ElValue::Map)
+        }),
+    };
+    // NOTE: CDS master04 rule 1: a member that does not read as its declared
+    // type gives no value the expression could rely on, so it is unknown.
+    Some(State::or_unknown(read))
+}
+
+/// One RM value of the type `item`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "an RM value is read by attribute name from its canonical ITS-JSON, the seam to openehr-rm"
+)]
+fn single(json: &Json, item: &str) -> Option<ElValue> {
+    let text = || json.as_str().map(str::to_owned);
+    Some(match item {
+        "Boolean" => ElValue::Boolean(json.as_bool()?),
+        "Integer" => ElValue::Integer(i32::try_from(json.as_i64()?).ok()?),
+        "Integer64" => ElValue::Integer64(json.as_i64()?),
+        "Real" | "Double" => ElValue::Double(json.as_f64()?),
+        "String" => ElValue::String(text()?),
+        "Iso8601_date" => ElValue::Date(text()?),
+        "Iso8601_date_time" => ElValue::DateTime(text()?),
+        "Iso8601_time" => ElValue::Time(text()?),
+        "Iso8601_duration" => ElValue::Duration(text()?),
+        _ => {
+            if !json.is_object() {
+                return None;
+            }
+            let class = json.get("_type").and_then(Json::as_str).unwrap_or(item);
+            ElValue::Object(ElObject::new(class, Arc::new(Rm(json.clone()))))
+        }
+    })
+}
+
+/// Returns the string member `name` of an RM object's JSON.
+pub(crate) fn rm_text<'v>(value: &'v ElValue, name: &str) -> Option<&'v str> {
+    rm_json(value)?.get(name)?.as_str()
+}
+
+/// Returns the model type name of an object value.
+pub(crate) fn rm_class(value: &ElValue) -> Option<&str> {
+    match value {
+        ElValue::Object(object) => Some(object.type_name()),
+        _ => None,
+    }
+}
+
+/// Returns the `defining_code` of a `DV_CODED_TEXT`, or the value itself
+/// for a `CODE_PHRASE`: its terminology identifier and code string.
+pub(crate) fn code_phrase(value: &ElValue) -> Option<(&str, &str)> {
+    let json = rm_json(value)?;
+    let phrase = match rm_class(value)? {
+        "CODE_PHRASE" => json,
+        _ => json.get("defining_code")?,
+    };
+    Some((
+        phrase.get("terminology_id")?.get("value")?.as_str()?,
+        phrase.get("code_string")?.as_str()?,
+    ))
+}
+
+/// Returns the written form of a present output value (master10,
+/// `OUTPUT_VALUE.value`): an EL literal of a primitive, the canonical JSON
+/// of an RM value, `None` for a value with neither.
+#[expect(
+    clippy::disallowed_types,
+    reason = "an RM value is written as its canonical ITS-JSON, the seam to openehr-rm"
+)]
+pub(crate) fn written(value: &ElValue, precision: Option<u32>) -> Option<String> {
+    Some(match value {
+        ElValue::Boolean(true) => "True".to_owned(),
+        ElValue::Boolean(false) => "False".to_owned(),
+        ElValue::Integer(n) => n.to_string(),
+        ElValue::Integer64(n) => n.to_string(),
+        ElValue::Real(x) => decimal(f64::from(*x), precision)?,
+        ElValue::Double(x) => decimal(*x, precision)?,
+        ElValue::String(text) => format!("{text:?}"),
+        ElValue::Character(c) => format!("'{c}'"),
+        ElValue::Date(text)
+        | ElValue::Time(text)
+        | ElValue::DateTime(text)
+        | ElValue::Duration(text)
+        | ElValue::TerminologyCode(text) => text.clone(),
+        ElValue::Object(_) => {
+            let mut json = rm_json(value)?.clone();
+            if let (Some(places), Some(magnitude)) =
+                (precision, json.get("magnitude").and_then(Json::as_f64))
+            {
+                let rounded = crate::evaluate::number::round(magnitude, places)?;
+                *json.get_mut("magnitude")? = Json::from(rounded);
+            }
+            String::from_utf8(crate::canonical::jcs_data(&json).ok()?).ok()?
+        }
+        ElValue::List(_)
+        | ElValue::Set(_)
+        | ElValue::Array(_)
+        | ElValue::Map(_)
+        | ElValue::Interval(_)
+        | ElValue::Tuple(_) => return None,
+    })
+}
+
+/// The decimal form of `x`, rounded to `precision` places when one is
+/// given, else the shortest form that reads back to the same value
+/// (master07, "Placeholders in card texts").
+fn decimal(x: f64, precision: Option<u32>) -> Option<String> {
+    let x = match precision {
+        Some(places) => crate::evaluate::number::round(x, places)?,
+        None => x,
+    };
+    let text = x.to_string();
+    Some(match precision {
+        Some(places) if places > 0 => {
+            let (whole, fraction) = text.split_once('.').unwrap_or((&text, ""));
+            let width = usize::try_from(places).ok()?;
+            format!("{whole}.{fraction:0<width$}")
+        }
+        _ => text,
+    })
+}

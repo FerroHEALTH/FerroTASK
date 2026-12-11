@@ -85,6 +85,23 @@ pub fn module_bytes(form: &serde_json::Value) -> Result<Vec<u8>, NotCanonicalisa
     Ok(text.into_bytes())
 }
 
+/// Returns the RFC 8785 bytes of an RM value's canonical JSON, such as an
+/// entry an evaluation records by digest (master10, `INPUT_RECORD.digest`).
+///
+/// # Errors
+///
+/// Returns [`NotCanonicalisable`] for a number with no finite IEEE 754 double
+/// form.
+#[expect(
+    clippy::disallowed_types,
+    reason = "an RM value's canonical JSON is the wire seam its digest is taken over (master10)"
+)]
+pub fn jcs_data(value: &serde_json::Value) -> Result<Vec<u8>, NotCanonicalisable> {
+    Ok(canonical_json(value)
+        .map_err(NotCanonicalisable)?
+        .into_bytes())
+}
+
 /// A JSON number with no finite IEEE 754 double form, which RFC 8785 cannot
 /// write.
 #[derive(Debug, thiserror::Error)]
@@ -116,6 +133,16 @@ mod tests {
         assert_eq!(
             String::from_utf8(bytes).expect("utf-8"),
             "{\"a\":1.5,\"b\":22,\"c\":1e+21,\"d\":-0.000001}"
+        );
+    }
+
+    #[test]
+    fn rm_data_numbers_take_the_ecmascript_form() {
+        let bytes = super::jcs_data(&json!([1.5, 100.0, 1e21, 1e-7, 0.000_001, -0.0, 123.456]))
+            .expect("finite");
+        assert_eq!(
+            String::from_utf8(bytes).expect("utf-8"),
+            "[1.5,100,1e+21,1e-7,0.000001,0,123.456]"
         );
     }
 

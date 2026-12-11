@@ -219,3 +219,16 @@ fn its_signature_fits_the_worked_plans_decision_call() {
         variable(&plan, result)
     );
 }
+
+// NOTE: CDS 3.0.0 draft master11, How a case runs: a module reaches `published` only when
+// every case of its suites passes on the engine that evaluates it.
+#[tokio::test]
+async fn the_published_module_passes_its_own_test_suite() {
+    let loaded = load(&module(), vec![TEMPLATE.to_vec()], &trusting("org.example"))
+        .expect("the worked module loads");
+    let reports = ferrotask_cds::suite::run(&loaded, &crate::evaluation::engine()).await;
+    assert_eq!(5, reports.len(), "the module has five cases");
+    for report in &reports {
+        assert!(report.passed(), "{}: {:?}", report.case, report.failures);
+    }
+}
