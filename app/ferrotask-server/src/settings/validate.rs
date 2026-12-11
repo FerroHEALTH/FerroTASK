@@ -42,9 +42,10 @@ pub struct Invalid {
 pub struct Context<'a> {
     /// The bootstrap administrator claim, which no runtime role may share.
     pub administrator_claim: &'a str,
-    /// Whether the CDR declares that it binds a system caller by every
-    /// restriction (section 11.3), which `unattended_clinical` needs.
-    pub cdr_binds_system_caller: bool,
+    /// What is known of the CDR's declaration that it binds a system caller
+    /// by every restriction (section 11.3): `unattended_clinical` is refused
+    /// against a CDR that answered without it.
+    pub cdr_declaration: crate::declaration::Declaration,
 }
 
 /// Reads `json` as the value of `group` and validates it.
@@ -130,7 +131,9 @@ pub fn validate(value: &GroupValue, context: &Context<'_>) -> Result<(), Invalid
         GroupValue::Terminology(v) => terminology(v, &mut fail),
         GroupValue::DecisionRecord(_) => {}
         GroupValue::Automation(v) => {
-            if v.unattended_clinical && !context.cdr_binds_system_caller {
+            if v.unattended_clinical
+                && context.cdr_declaration == crate::declaration::Declaration::Undeclared
+            {
                 fail(
                     "unattended_clinical".to_owned(),
                     "the CDR does not declare that it binds a system caller by every restriction",
