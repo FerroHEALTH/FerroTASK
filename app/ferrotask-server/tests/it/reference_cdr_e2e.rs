@@ -353,7 +353,7 @@ async fn without_a_granted_feed_the_lane_polls_with_aql_and_sees_every_commit() 
 
 /// A change lane over `adapter` whose `cdr` setting names [`READER`] as its
 /// change feed reader, approved by two administrators.
-pub(crate) async fn reading(stores: &Stores, adapter: ItsRestCdr) -> ChangeLane<Unwatched> {
+pub(crate) async fn reading(stores: &Stores, adapter: ItsRestCdr) -> ChangeLane<Watches> {
     run(&stores.owner, &stores.lane(&stores.owner))
         .await
         .unwrap();
@@ -375,7 +375,7 @@ pub(crate) async fn reading(stores: &Stores, adapter: ItsRestCdr) -> ChangeLane<
         cache,
         stores.lane(&stores.application),
         adapter,
-        lookup(),
-        Unwatched,
+        Arc::new(lookup()),
+        Watches::new(Arc::new(lookup())),
     )
 }

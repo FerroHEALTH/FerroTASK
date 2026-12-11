@@ -2,15 +2,18 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The recovery lane of `serve` after a restore (`docs/architecture.md`
-//! section 25.1, step 6), and the restore report's lines.
+//! section 25.1, steps 4 and 6), and the restore report's lines.
 //!
 //! In a safe mode whose restore epoch is written, the lane asks the CDR
 //! once, under the service identity, for every commit key committed since
 //! the epoch's restore point, and records each execution the store does
-//! not hold as lost, for `restore-anchor --lost-instances` to sign. Its
-//! token asks for the lost-execution query and for read on each template a
-//! commit point of the store names, since a query returns only the
-//! compositions a read scope covers. The engine commit points themselves
+//! not hold as lost, for `restore-anchor --lost-instances` to sign. It then
+//! records as completed, once per safe mode, each open task of a held
+//! execution that a key names, so no performer is offered work done in the
+//! lost window. Its token asks for the lost-execution query and for read on
+//! each template a commit point of the store names and each template a
+//! deployment watches, since a query returns only the compositions a read
+//! scope covers. The engine commit points themselves
 //! are reconciled by the commit lane, which in safe mode only asks the CDR
 //! for each key and holds what it does not find (section 9.4). No
 //! specification governs this: our own design.
@@ -23,12 +26,16 @@ use ferrohealth_smart::scope::{ScopeError, ScopeSet};
 use ferrotask_cdr::adapter::{Config as CdrConfig, ItsRestCdr};
 use ferrotask_cdr::commit::lost::{self, LostError};
 use ferrotask_cdr::credentials::ServiceToken;
+use ferrotask_store::done::Done;
+use ferrotask_store::feed::FeedError;
 use ferrotask_store::recovery::{self, RecoveryError, Report};
+use ferrotask_store::seal::Kek;
 use ferrotask_store::store::Store;
 use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::config::credentials::CredentialsSettings;
+use crate::done::{RecordDoneError, record_done};
 use crate::settings::snapshot::SettingsCache;
 
 /// A recovery step that failed; the next tick tries again.
@@ -41,6 +48,9 @@ pub enum RecoveryLaneError {
     /// The templates of the commit points could not be read.
     #[error("the commit point templates could not be read")]
     Templates(#[source] sqlx::Error),
+    /// The templates the deployments watch could not be read.
+    #[error("the watched templates could not be read")]
+    Watched(#[source] FeedError),
     /// A template id is no scope token.
     #[error("a commit template id is no scope token")]
     Scope(#[source] ScopeError),
@@ -56,10 +66,13 @@ pub enum RecoveryLaneError {
     /// The CDR's answer did not read.
     #[error(transparent)]
     Lost(#[from] LostError),
+    /// The tasks done in the lost window were not recorded.
+    #[error(transparent)]
+    Done(#[from] RecordDoneError),
 }
 
 /// Returns the scopes the lost-execution read asks for: its query and read
-/// on each of `templates`.
+/// on each of `templates`, the commit point templates and the watched ones.
 #[must_use]
 pub fn scopes(templates: &BTreeSet<String>) -> String {
     let mut scopes = vec![format!("system/aql-{}.s", lost::query().query().name())];
@@ -104,12 +117,45 @@ where
     Ok(Some(recorded))
 }
 
+/// Records as completed and returns each open task of a held execution
+/// that the CDR shows done since the restore point of the safe mode in
+/// effect, its keys' subjects opened under `kek`.
+///
+/// `None` outside safe mode, before the epoch, or once `done` names this
+/// safe mode. The query is the one [`find_lost`] registers.
+///
+/// # Errors
+///
+/// Returns [`RecoveryLaneError`] when the store or the CDR refuses; `done`
+/// is left as it was, so the next call tries again, and a task recorded
+/// before the failure is no longer open.
+pub async fn find_done<P>(
+    store: &Store,
+    cdr: &P,
+    kek: &Kek,
+    done: &mut Option<i64>,
+) -> Result<Option<Vec<Done>>, RecoveryLaneError>
+where
+    P: ferrotask_engine::cdr::CdrPort<Error = ferrotask_cdr::error::CdrError> + Sync,
+{
+    let Some((mode, since)) = recovery::since(store.pool()).await? else {
+        return Ok(None);
+    };
+    if *done == Some(mode.id) {
+        return Ok(None);
+    }
+    let recorded = record_done(store, cdr, kek, since).await?;
+    *done = Some(mode.id);
+    Ok(Some(recorded))
+}
+
 /// The recovery lane under the service identity.
 pub struct RecoveryLane {
     store: Store,
     settings: Arc<SettingsCache>,
     grant: ClientCredentials,
     config: CdrConfig,
+    kek: Arc<Kek>,
 }
 
 impl std::fmt::Debug for RecoveryLane {
@@ -120,15 +166,18 @@ impl std::fmt::Debug for RecoveryLane {
 
 impl RecoveryLane {
     /// The client under a token for the lost-execution read over the
-    /// templates of the store's commit points.
+    /// templates of the store's commit points and of its deployments.
     async fn client(&self) -> Result<ItsRestCdr, RecoveryLaneError> {
-        let templates: Vec<String> =
+        let committed: Vec<String> =
             sqlx::query_scalar("SELECT DISTINCT template_id FROM commit_point ORDER BY 1")
                 .fetch_all(self.store.pool())
                 .await
                 .map_err(RecoveryLaneError::Templates)?;
-        let scopes = ScopeSet::parse(&scopes(&templates.into_iter().collect()))
-            .map_err(RecoveryLaneError::Scope)?;
+        let mut templates = ferrotask_store::poll::watched_templates(self.store.pool())
+            .await
+            .map_err(RecoveryLaneError::Watched)?;
+        templates.extend(committed);
+        let scopes = ScopeSet::parse(&scopes(&templates)).map_err(RecoveryLaneError::Scope)?;
         let mut grant = self.grant.clone();
         grant.scope = Some(scopes);
         let token =
@@ -141,9 +190,33 @@ impl RecoveryLane {
         .map_err(RecoveryLaneError::Client)
     }
 
+    /// Reads the lost executions, then the tasks done in the lost window,
+    /// each once per safe mode.
+    async fn step(
+        &self,
+        read: &mut Option<i64>,
+        done: &mut Option<i64>,
+    ) -> Result<(), RecoveryLaneError> {
+        let cdr = self.client().await?;
+        if let Some(lost) = find_lost(&self.store, &cdr, read).await? {
+            tracing::warn!(
+                lost = lost.len(),
+                "the restore lost executions; restore-anchor --lost-instances signs them"
+            );
+        }
+        if let Some(recorded) = find_done(&self.store, &cdr, &self.kek, done).await? {
+            tracing::info!(
+                done = recorded.len(),
+                "tasks the CDR shows done in the lost window are recorded as completed"
+            );
+        }
+        Ok(())
+    }
+
     /// Runs a step every [`crate::scheduler::TICK`] until `stop` is set.
     pub async fn run(self, mut stop: watch::Receiver<bool>) {
         let mut read = None;
+        let mut done = None;
         loop {
             tokio::select! {
                 () = tokio::time::sleep(crate::scheduler::TICK) => {}
@@ -156,44 +229,39 @@ impl RecoveryLane {
             if *stop.borrow() {
                 return;
             }
-            let due = recovery::since(self.store.pool())
-                .await
-                .map(|since| since.is_some_and(|(mode, _)| read != Some(mode.id)));
+            let due = recovery::since(self.store.pool()).await.map(|since| {
+                since.is_some_and(|(mode, _)| read != Some(mode.id) || done != Some(mode.id))
+            });
             let outcome = match due {
                 Ok(false) => continue,
-                Ok(true) => match self.client().await {
-                    Ok(cdr) => find_lost(&self.store, &cdr, &mut read).await,
-                    Err(error) => Err(error),
-                },
+                Ok(true) => self.step(&mut read, &mut done).await,
                 Err(error) => Err(error.into()),
             };
-            match outcome {
-                Ok(Some(lost)) => tracing::warn!(
-                    lost = lost.len(),
-                    "the restore lost executions; restore-anchor --lost-instances signs them"
-                ),
-                Ok(None) => {}
-                Err(error) => tracing::warn!(error = %error, "the lost-execution read failed"),
+            if let Err(error) = outcome {
+                tracing::warn!(error = %error, "the recovery read failed");
             }
         }
     }
 }
 
 /// Starts the recovery lane under the service identity, when `serve` has
-/// one.
+/// one and the key-encryption key that opens the subjects of the tasks it
+/// records.
 #[must_use]
 pub fn start(
     store: &Store,
     settings: &Arc<SettingsCache>,
     credentials: &CredentialsSettings,
+    kek: Option<Arc<Kek>>,
     stop: watch::Receiver<bool>,
 ) -> Option<tokio::task::JoinHandle<()>> {
-    let identity = credentials.service_cdr.clone()?;
+    let (identity, kek) = (credentials.service_cdr.clone()?, kek?);
     let lane = RecoveryLane {
         store: store.clone(),
         settings: Arc::clone(settings),
         grant: identity.grant,
         config: CdrConfig::new(*identity.tls),
+        kek,
     };
     Some(tokio::spawn(lane.run(stop)))
 }
