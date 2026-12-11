@@ -35,6 +35,8 @@ mod exit;
 #[cfg(test)]
 mod expression;
 #[cfg(test)]
+mod focus;
+#[cfg(test)]
 mod group;
 #[cfg(test)]
 mod history;

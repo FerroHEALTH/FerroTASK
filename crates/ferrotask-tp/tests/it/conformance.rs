@@ -22,11 +22,12 @@
 //! number of records of each class, the task executions, that no record
 //! holds content of the definition, a replacement's links and the events
 //! of an update. `transition_table` holds the lifecycle to the
-//! transition table the draft's text gives. In a group-subject execution,
-//! `focus` gives the newest execution of a task the EHR its patient focus
-//! resolved to, and `commit` applies a performer's verb with the entries it
-//! committed, each placed against the testkit's fixture CDR, which holds
-//! one composition in one EHR. `exit` applies the exit the definition arms
+//! transition table the draft's text gives. A `create` step may supply
+//! parameter values, and `activate` resolves the focus of each task it
+//! reaches against the testkit's fixture CDR, which resolves two synthetic
+//! subjects and holds one composition in one EHR. `commit` applies a
+//! performer's verb with the entries it committed, each placed against
+//! that CDR. `exit` applies the exit the definition arms
 //! on a group to the open tasks within it, and `acknowledge_hold` and
 //! `expire_hold` end the hold an interrupting exit opened on a person's
 //! started task; a person's own end of a held task releases its hold, and
@@ -57,6 +58,7 @@ use ferrotask_engine::execution::{
     Act, Attempt, Caller, Concept, Loaded, OpenTask, Replace, Retry, Source, Work, replace, retry,
 };
 use ferrotask_engine::exit::{self, Exit, Exited, Settled, SettledItem};
+use ferrotask_engine::focus;
 use ferrotask_engine::halt::Halts;
 use ferrotask_engine::history::Attribution;
 use ferrotask_engine::lifecycle::{
@@ -258,6 +260,7 @@ struct Run {
     events: Vec<Value>,
     holds: Vec<Hold>,
     exits: Vec<PendingExit>,
+    values: Vec<Supplied>,
     next_uid: u32,
 }
 
@@ -361,6 +364,22 @@ fn records_outcome(run: &Run, expect: &Value) -> Value {
         tasks.sort_by_key(ToString::to_string);
         got.insert("tasks".to_owned(), Value::Array(tasks));
     }
+    lists(run, expect, &mut got);
+    if expect.get("events").is_some() {
+        got.insert("events".to_owned(), Value::Array(run.events.clone()));
+    }
+    if expect.get("replacement").is_some() {
+        got.insert(
+            "replacement".to_owned(),
+            run.replacement.clone().unwrap_or(Value::Null),
+        );
+    }
+    Value::Object(got)
+}
+
+/// The per-record lists an execution step's `expect` asks to see: the
+/// holds, the groups, the tasks' EHRs and their committed entries.
+fn lists(run: &Run, expect: &Value, got: &mut serde_json::Map<String, Value>) {
     if expect.get("holds").is_some() {
         let holds = run
             .holds
@@ -385,6 +404,17 @@ fn records_outcome(run: &Run, expect: &Value) -> Value {
         groups.sort_by_key(ToString::to_string);
         got.insert("groups".to_owned(), Value::Array(groups));
     }
+    if expect.get("ehrs").is_some() {
+        let mut ehrs: Vec<Value> = run
+            .tasks
+            .iter()
+            .map(|task| {
+                serde_json::json!([task.item_id, task.ehr_id.as_ref().map(HierObjectId::value)])
+            })
+            .collect();
+        ehrs.sort_by_key(ToString::to_string);
+        got.insert("ehrs".to_owned(), Value::Array(ehrs));
+    }
     if expect.get("entries").is_some() {
         let mut entries: Vec<Value> = run
             .tasks
@@ -397,16 +427,6 @@ fn records_outcome(run: &Run, expect: &Value) -> Value {
         entries.sort_by_key(ToString::to_string);
         got.insert("entries".to_owned(), Value::Array(entries));
     }
-    if expect.get("events").is_some() {
-        got.insert("events".to_owned(), Value::Array(run.events.clone()));
-    }
-    if expect.get("replacement").is_some() {
-        got.insert(
-            "replacement".to_owned(),
-            run.replacement.clone().unwrap_or(Value::Null),
-        );
-    }
-    Value::Object(got)
 }
 
 /// Runs the execution step `step` of a case.
@@ -434,7 +454,6 @@ fn execute(run: &mut Run, step: &Value, action: &str) -> Result<Value, String> {
         "exit" => exit_step(run, step),
         "acknowledge_hold" => hold_step(run, step, true),
         "expire_hold" => hold_step(run, step, false),
-        "focus" => focus_step(run, step),
         "commit" => commit_step(run, step),
         other => Err(format!("no action {other}")),
     }
@@ -699,16 +718,6 @@ fn hold_step(run: &mut Run, step: &Value, acknowledge: bool) -> Result<Value, St
         latest(run, item)?.state = applied.to;
         ended(run, &task.uid)?;
     }
-    Ok(records_outcome(run, &step["expect"]))
-}
-
-/// Runs a `focus` step: the EHR the newest execution of `item`'s patient
-/// focus resolved to.
-fn focus_step(run: &mut Run, step: &Value) -> Result<Value, String> {
-    // TODO(#631): resolve the focus when the execution is created and drop this step.
-    let item = step["item"].as_str().ok_or("a focus names its item")?;
-    let ehr = step["ehr"].as_str().ok_or("a focus names its EHR")?;
-    latest(run, item)?.ehr_id = Some(HierObjectId::new(ehr).map_err(|e| e.to_string())?);
     Ok(records_outcome(run, &step["expect"]))
 }
 
@@ -1045,6 +1054,25 @@ fn create_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<Value, Strin
             .collect()
     });
     let subject = PartyProxy::PartySelf(PartySelf { external_ref: None });
+    let parameters = step
+        .get("parameters")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|parameter| {
+            Ok(Supplied {
+                name: parameter["name"]
+                    .as_str()
+                    .ok_or("a parameter has a name")?
+                    .to_owned(),
+                r#type: parameter["type"]
+                    .as_str()
+                    .ok_or("a parameter has a type")?
+                    .to_owned(),
+                value: parameter["value"].clone(),
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
     let uid = run.mint();
     let head = run.mint();
     let created = create(
@@ -1061,7 +1089,7 @@ fn create_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<Value, Strin
             encounter: None,
             based_on: None,
             part_of: None,
-            parameters: &[],
+            parameters: &parameters,
             uid,
             history_head: head,
             act,
@@ -1072,6 +1100,7 @@ fn create_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<Value, Strin
         Ok(created) => {
             run.execution = Some(created.execution);
             run.plan = Some(plan);
+            run.values = created.values;
             Ok(records_outcome(run, &step["expect"]))
         }
         Err(error) => Ok(serde_json::json!({ "error": error.to_string() })),
@@ -1101,7 +1130,22 @@ fn activate_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<Value, Str
     );
     run.next_uid = next;
     match activated {
-        Ok(activated) => {
+        Ok(mut activated) => {
+            let cdr = fixture_cdr()?;
+            let now = now(step)?;
+            let resolved = tokio::runtime::Builder::new_current_thread()
+                .build()
+                .map_err(|e| e.to_string())?
+                .block_on(focus::reached(
+                    &cdr,
+                    &plan,
+                    &run.values,
+                    &mut activated.reached,
+                    &now,
+                ));
+            if let Err(error) = resolved {
+                return Ok(serde_json::json!({ "error": error.to_string() }));
+            }
             run.plans.extend(activated.plans);
             run.groups.extend(activated.reached.groups);
             run.tasks.extend(activated.reached.tasks);
@@ -1172,7 +1216,7 @@ fn run(case: &Value) -> Result<(), String> {
                 step["state"].as_str().ok_or("no state")?,
             )),
             action @ ("create" | "activate" | "transition" | "retry" | "replace" | "update"
-            | "transition_table" | "focus" | "commit" | "exit" | "acknowledge_hold"
+            | "transition_table" | "commit" | "exit" | "acknowledge_hold"
             | "expire_hold") => execute(&mut execution, step, action)
                 .map_err(|error| format!("step {index}: {error}"))?,
             other => return Err(format!("step {index}: no action {other}")),
