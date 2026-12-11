@@ -144,8 +144,8 @@ rustls = { version = "0.23.48", default-features = false, features = ["std", "aw
 # mode (docs/architecture.md section 8.5): AWS Signature Version 4 through
 # OpenDAL's own signer, the request types it signs, the base64 checksum S3
 # asks of a locked upload and the XML of an object listing. Verified against
-# crates.io on 2026-12-10.
-base64 = "0.22.1"
+# crates.io on 2026-12-11.
+base64 = "0.23.1"
 http = "1.6.0"
 quick-xml = { version = "0.42.0", features = ["serialize"] }
 reqsign-aws-v4 = "4.0.0"
