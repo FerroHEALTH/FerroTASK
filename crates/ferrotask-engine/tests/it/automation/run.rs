@@ -3,12 +3,12 @@
 
 //! The run-time checks of `docs/architecture.md` section 10.3: an A2b action
 //! with and without each of its conditions, the read-time priority check,
-//! engine moves and cancellations (section 10.4 items 6 and 7).
+//! and cancellations by the PROC 2.0.0 draft's rules (section 10.4 items 6
+//! and 7).
 
 use std::collections::BTreeMap;
 
 use ferrotask_engine::automation::class::{A2bAction, Never};
-use ferrotask_engine::automation::load::{Handling, Move, move_handling};
 use ferrotask_engine::automation::run::{
     A2bCheck, A2bVerdict, CancelVerdict, Cancellation, Deployment, HeldGrant, InputState,
     PriorityRead, Unmet, authorise, cancellation, priority_applies,
@@ -23,7 +23,7 @@ const ON: Deployment = Deployment {
 };
 
 fn present() -> BTreeMap<String, InputState> {
-    BTreeMap::from([("gt0001".to_owned(), InputState::Present)])
+    BTreeMap::from([("notes".to_owned(), InputState::Present)])
 }
 
 fn held(actions: &[A2bAction]) -> HeldGrant {
@@ -145,12 +145,12 @@ fn a_grant_on_another_action_or_a_changed_hash_does_not_cover_it() {
 }
 
 #[test]
-fn an_absent_or_unknown_bound_input_withholds_the_action_and_names_it() {
+fn an_absent_or_unknown_input_withholds_the_action_and_names_it() {
     let grant = held(&[A2bAction::Score]);
     for state in [InputState::Absent, InputState::Unknown] {
         let inputs = BTreeMap::from([
-            ("gt0001".to_owned(), InputState::Present),
-            ("gt0003".to_owned(), state),
+            ("notes".to_owned(), InputState::Present),
+            ("birth_date".to_owned(), state),
         ]);
         let key = key("artefact-1", "opt-1");
         let verdict = authorise(&A2bCheck {
@@ -163,7 +163,7 @@ fn an_absent_or_unknown_bound_input_withholds_the_action_and_names_it() {
         assert_eq!(
             verdict,
             A2bVerdict::Withhold {
-                bindings: vec!["gt0003".to_owned()]
+                inputs: vec!["birth_date".to_owned()]
             },
             "{state:?}"
         );
@@ -220,16 +220,6 @@ fn a_stored_priority_orders_a_list_only_while_all_five_conditions_hold() {
 }
 
 #[test]
-fn a_notification_or_enable_on_patient_data_is_posted_as_a_proposal_at_run_time() {
-    assert_eq!(
-        move_handling(Move::Enable {
-            trigger: Trigger::PatientData
-        }),
-        Handling::Proposal
-    );
-}
-
-#[test]
 fn an_unattended_direct_cancellation_is_refused() {
     assert_eq!(
         cancellation(Cancellation::Direct {
@@ -245,66 +235,39 @@ fn an_unattended_direct_cancellation_is_refused() {
     );
 }
 
-#[test]
-fn a_branch_decision_on_patient_values_removes_no_task_unattended() {
-    assert_eq!(
-        cancellation(Cancellation::Decision {
-            firing: Firing::NonHuman,
-            trigger: Trigger::PatientData
-        }),
-        CancelVerdict::Propose
-    );
-    assert_eq!(
-        cancellation(Cancellation::Decision {
-            firing: Firing::NonHuman,
-            trigger: Trigger::Workflow
-        }),
-        CancelVerdict::Cancel
-    );
-    assert_eq!(
-        cancellation(Cancellation::Decision {
-            firing: Firing::Human,
-            trigger: Trigger::PatientData
-        }),
-        CancelVerdict::Cancel
-    );
-}
-
-fn resume(firing: Firing, steered_by: Trigger, confirmed: bool, commenced: bool) -> CancelVerdict {
-    cancellation(Cancellation::Resume {
-        firing,
-        steered_by,
+fn scope_exit(trigger: Trigger, confirmed: bool, started: bool) -> CancelVerdict {
+    cancellation(Cancellation::ScopeExit {
+        trigger,
         confirmed,
-        commenced,
+        started,
     })
 }
 
+// NOTE: PROC 2.0.0 draft, "Engine moves, confirmation and the never-list": an exit on patient data is a proposal.
 #[test]
-fn a_resume_patient_data_can_steer_cancels_only_once_confirmed() {
-    for firing in [Firing::Human, Firing::NonHuman] {
-        assert_eq!(
-            resume(firing, Trigger::PatientData, false, false),
-            CancelVerdict::Propose
-        );
-    }
+fn a_scope_exit_on_patient_data_cancels_only_once_confirmed() {
     assert_eq!(
-        resume(Firing::Human, Trigger::PatientData, true, true),
+        scope_exit(Trigger::PatientData, false, false),
+        CancelVerdict::Propose
+    );
+    assert_eq!(
+        scope_exit(Trigger::PatientData, true, false),
         CancelVerdict::Cancel
     );
 }
 
+// NOTE: PROC 2.0.0 draft, "Interruption of underway work": a person's started task is held, never cancelled.
 #[test]
-fn a_workflow_resume_cancels_a_commenced_task_only_on_a_human_action() {
+fn a_scope_exit_holds_a_persons_started_task_and_cancels_the_rest() {
     assert_eq!(
-        resume(Firing::NonHuman, Trigger::Workflow, false, false),
+        scope_exit(Trigger::Workflow, false, false),
         CancelVerdict::Cancel
     );
-    assert_eq!(
-        resume(Firing::NonHuman, Trigger::Workflow, false, true),
-        CancelVerdict::Hold
-    );
-    assert_eq!(
-        resume(Firing::Human, Trigger::Workflow, false, true),
-        CancelVerdict::Cancel
-    );
+    for (trigger, confirmed) in [(Trigger::Workflow, false), (Trigger::PatientData, true)] {
+        assert_eq!(
+            scope_exit(trigger, confirmed, true),
+            CancelVerdict::Hold,
+            "{trigger:?}"
+        );
+    }
 }

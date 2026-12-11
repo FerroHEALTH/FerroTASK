@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use ferrotask_engine::automation::class::{A2bAction, ActionClass, Never, RmClass};
+use ferrotask_engine::automation::class::{A2bAction, Never, RmClass};
 use ferrotask_engine::automation::commit::{
     Change, Commit, CommitRefusal, Committer, Entry, Mode, check,
 };
@@ -14,18 +14,19 @@ use ferrotask_engine::automation::run::{
     A2bCheck, A2bVerdict, Authorised, Deployment, HeldGrant, InputState, authorise,
 };
 use ferrotask_engine::automation::trigger::Trigger;
+use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
 
-use crate::automation::{grant_on, key};
+use crate::automation::{ALL, NEVER_UNATTENDED, grant_on, key};
 
 fn entry(rm: RmClass) -> Vec<Entry> {
     vec![Entry {
-        output: "gt0002".to_owned(),
+        output: "risk_score".to_owned(),
         rm_class: Some(rm),
     }]
 }
 
 fn approved(class: ActionClass) -> BTreeMap<String, ActionClass> {
-    BTreeMap::from([("gt0002".to_owned(), class)])
+    BTreeMap::from([("risk_score".to_owned(), class)])
 }
 
 fn logistics() -> Mode {
@@ -59,7 +60,7 @@ fn authorised(action: A2bAction) -> Authorised {
         id: "grant-7".to_owned(),
         grant: grant_on(key.clone(), &[action]),
     };
-    let inputs = BTreeMap::from([("gt0001".to_owned(), InputState::Present)]);
+    let inputs = BTreeMap::from([("notes".to_owned(), InputState::Present)]);
     match authorise(&A2bCheck {
         action,
         key: &key,
@@ -89,8 +90,9 @@ fn an_unattended_logistics_admin_entry_commits() {
 }
 
 #[test]
-fn every_deny_listed_class_is_refused_for_an_unattended_commit() {
-    for class in ActionClass::ALL.into_iter().filter(|c| c.is_denied()) {
+fn every_never_unattended_class_is_refused_for_an_unattended_commit() {
+    for class in NEVER_UNATTENDED {
+        let name = class.as_str().to_owned();
         let found = refusals(
             logistics(),
             Committer::Service,
@@ -100,10 +102,10 @@ fn every_deny_listed_class_is_refused_for_an_unattended_commit() {
         assert_eq!(
             found,
             [CommitRefusal::Denied {
-                output: "gt0002".to_owned(),
-                class
+                output: "risk_score".to_owned(),
+                class: name.clone()
             }],
-            "{class}"
+            "{name}"
         );
         assert_eq!(found[0].never(), Some(Never::UnattendedOrder));
     }
@@ -119,8 +121,8 @@ fn an_unattended_discharge_written_as_an_admin_entry_is_refused_at_commit() {
             &approved(ActionClass::DischargeTransfer)
         ),
         [CommitRefusal::Denied {
-            output: "gt0002".to_owned(),
-            class: ActionClass::DischargeTransfer
+            output: "risk_score".to_owned(),
+            class: "discharge_transfer".to_owned()
         }]
     );
 }
@@ -133,7 +135,10 @@ fn an_unclassified_output_is_never_committed_unattended() {
         &entry(RmClass::AdminEntry),
         &BTreeMap::new(),
     );
-    assert_eq!(found, [CommitRefusal::Unclassified("gt0002".to_owned())]);
+    assert_eq!(
+        found,
+        [CommitRefusal::Unclassified("risk_score".to_owned())]
+    );
     assert_eq!(found[0].never(), Some(Never::UnattendedOrder));
 }
 
@@ -150,12 +155,12 @@ fn a_template_that_now_carries_an_instruction_is_refused_at_commit() {
             found,
             [
                 CommitRefusal::OrderOrCare {
-                    output: "gt0002".to_owned(),
+                    output: "risk_score".to_owned(),
                     rm
                 },
                 CommitRefusal::NotPermitted {
-                    output: "gt0002".to_owned(),
-                    class: ActionClass::Logistics
+                    output: "risk_score".to_owned(),
+                    class: "logistics".to_owned()
                 },
             ],
             "{rm:?}"
@@ -175,8 +180,8 @@ fn a_logistics_commit_fired_by_patient_data_is_not_committed_unattended() {
             &approved(ActionClass::Logistics)
         ),
         [CommitRefusal::NotPermitted {
-            output: "gt0002".to_owned(),
-            class: ActionClass::Logistics
+            output: "risk_score".to_owned(),
+            class: "logistics".to_owned()
         }]
     );
 }
@@ -203,8 +208,8 @@ fn an_authorised_score_commits_as_an_observation_or_evaluation_only() {
             &approved(ActionClass::Score)
         ),
         [CommitRefusal::NotPermitted {
-            output: "gt0002".to_owned(),
-            class: ActionClass::Score
+            output: "risk_score".to_owned(),
+            class: "score".to_owned()
         }]
     );
 }
@@ -219,28 +224,28 @@ fn a_worklist_priority_authorisation_commits_nothing_to_the_cdr() {
             &approved(ActionClass::Score)
         ),
         [CommitRefusal::NotPermitted {
-            output: "gt0002".to_owned(),
-            class: ActionClass::Score
+            output: "risk_score".to_owned(),
+            class: "score".to_owned()
         }]
     );
 }
 
 #[test]
 fn every_class_but_logistics_and_score_is_refused_for_an_unattended_commit() {
-    for class in ActionClass::ALL
-        .into_iter()
-        .filter(|c| !c.is_denied() && !matches!(c, ActionClass::Logistics | ActionClass::Score))
-    {
+    for class in ALL.into_iter().filter(|c| {
+        !NEVER_UNATTENDED.contains(c) && !matches!(c, ActionClass::Logistics | ActionClass::Score)
+    }) {
         for mode in [logistics(), Mode::Score(authorised(A2bAction::Score))] {
             assert!(
                 !refusals(
                     mode,
                     Committer::Service,
                     &entry(RmClass::Observation),
-                    &approved(class)
+                    &approved(class.clone())
                 )
                 .is_empty(),
-                "{class}"
+                "{}",
+                class.as_str()
             );
         }
     }

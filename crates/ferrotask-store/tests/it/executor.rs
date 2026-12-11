@@ -935,10 +935,10 @@ async fn armed_scope(store: &Store) {
         &NewTimer {
             execution_id: EXECUTION,
             scope: work_plan,
-            kind: "global_timeout",
+            kind: "timeout",
             due_at: "2027-01-05T12:00:00Z".parse().unwrap(),
             rule: None,
-            idempotency_key: "global",
+            idempotency_key: "timeout",
         },
     )
     .await

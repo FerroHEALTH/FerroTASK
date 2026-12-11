@@ -4,14 +4,14 @@
 //! The check at dispatch (`docs/architecture.md` sections 7.6 and 10.3) and
 //! never-list item 8.
 
-use ferrotask_engine::automation::class::ActionClass;
 use ferrotask_engine::automation::dispatch::{
     Call, DispatchVerdict, Held, external_request, system_call,
 };
 use ferrotask_engine::automation::load::{CDR_AQL, Operation};
 use ferrotask_engine::automation::trigger::{Firing, Trigger};
+use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
 
-use crate::automation::SYSTEM;
+use crate::automation::{ALL, SYSTEM};
 
 fn operation(class: ActionClass) -> Operation {
     Operation {
@@ -27,7 +27,7 @@ fn verdict(
     trigger: Trigger,
 ) -> DispatchVerdict {
     system_call(&Call {
-        system_id: SYSTEM,
+        service: SYSTEM,
         approved,
         current,
         firing,
@@ -43,7 +43,7 @@ fn same(class: ActionClass, firing: Firing, trigger: Trigger) -> DispatchVerdict
 #[test]
 fn a_built_in_internal_read_runs_on_a_patient_data_trigger() {
     let verdict = system_call(&Call {
-        system_id: CDR_AQL,
+        service: CDR_AQL,
         approved: None,
         current: None,
         firing: Firing::NonHuman,
@@ -82,33 +82,28 @@ fn an_unattended_score_operation_makes_no_call() {
 
 #[test]
 fn no_class_but_logistics_is_called_unattended() {
-    for class in ActionClass::ALL
-        .into_iter()
-        .filter(|c| *c != ActionClass::Logistics)
-    {
+    for class in ALL.into_iter().filter(|c| *c != ActionClass::Logistics) {
         for trigger in [Trigger::Workflow, Trigger::PatientData] {
             assert_eq!(
-                same(class, Firing::NonHuman, trigger),
+                same(class.clone(), Firing::NonHuman, trigger),
                 DispatchVerdict::Propose,
-                "{class}"
+                "{}",
+                class.as_str()
             );
         }
     }
 }
 
 #[test]
-fn a_deny_listed_call_a_performer_fires_waits_for_their_confirmation() {
-    for class in ActionClass::ALL.into_iter().filter(|c| c.is_denied()) {
+fn a_call_a_performer_dispatches_runs_as_that_performer() {
+    for class in ALL {
+        let label = class.as_str().to_owned();
         assert_eq!(
-            same(class, Firing::Human, Trigger::Workflow),
-            DispatchVerdict::ConfirmFirst,
-            "{class}"
+            same(class, Firing::Human, Trigger::PatientData),
+            DispatchVerdict::AsPerformer,
+            "{label}"
         );
     }
-    assert_eq!(
-        same(ActionClass::Logistics, Firing::Human, Trigger::PatientData),
-        DispatchVerdict::AsPerformer
-    );
 }
 
 #[test]
@@ -136,8 +131,8 @@ fn an_operation_whose_class_changed_after_approval_makes_no_unattended_call() {
             Trigger::Workflow
         ),
         DispatchVerdict::Hold(Held::ClassChanged {
-            approved: ActionClass::Logistics,
-            current: ActionClass::Order,
+            approved: "logistics".to_owned(),
+            current: "order".to_owned(),
         })
     );
 }

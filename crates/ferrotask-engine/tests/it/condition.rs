@@ -94,18 +94,20 @@ fn a_boolean_condition_resolves_each_name_and_classifies_it() {
 #[test]
 fn a_condition_on_workflow_data_only_is_workflow() {
     let context = context();
-    let condition = Condition::compile_boolean(r#"$consent_given and $task_id = "t1""#, &context)
+    let condition = Condition::compile_boolean("$consent_given and $dose_limit = 500", &context)
         .expect("the condition should compile");
     assert_eq!(Origin::Workflow, condition.origin());
 }
 
 #[test]
-fn a_camel_case_reference_names_the_snake_case_variable() {
-    // NOTE: TP §5.4: `$var_name` and `$varName` refer to the same variable.
+fn a_camel_case_reference_names_no_variable() {
+    // NOTE: PROC 2.0.0 draft, CONTEXT_VARIABLE: a name matches `[a-z][a-z0-9_]*`, one spelling only.
     let context = context();
-    let condition = Condition::compile_boolean("$heartRate > 100.0", &context)
-        .expect("the camel-case spelling should resolve");
-    assert!(condition.free_variables().contains_key(&name("heart_rate")));
+    let refused = Condition::compile_boolean("$heartRate > 100.0", &context);
+    let Err(ConditionError::Type(error)) = refused else {
+        panic!("expected a type error, got {refused:?}");
+    };
+    assert!(matches!(error.kind, ElTypeErrorKind::Unresolved { .. }));
 }
 
 #[test]
@@ -210,7 +212,7 @@ fn an_unknown_operand_does_not_hide_a_disjunction_that_holds() {
 #[test]
 fn a_context_expression_is_read_through_its_variables() {
     let context = context();
-    let condition = Condition::compile_boolean("$pulsePressure > 60.0", &context)
+    let condition = Condition::compile_boolean("$pulse_pressure > 60.0", &context)
         .expect("the condition should compile");
     assert_eq!(
         Some(&Origin::Patient),

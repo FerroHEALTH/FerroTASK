@@ -3,13 +3,13 @@
 
 //! Comparing two `DV_QUANTITY` values, across units by UCUM.
 //!
-//! GDL2 does not say how two quantities in different units compare
-//! (FerroTASK #129). FerroTASK converts one magnitude into the other's
-//! unit with the `ucum` module of FerroBRIDGE's `ferrobridge-fhirpath`, and
-//! answers unknown when the units do not convert: not commensurable, no
-//! UCUM expression, a special or arbitrary unit the module refuses, a units
-//! system other than UCUM, or a magnitude outside the decimal range. Our own
-//! design (`docs/architecture.md` section 6.6).
+//! Two quantities compare after the second converts into the first's unit
+//! by UCUM 2.2 (CDS 3.0.0 draft master04, "Quantities"; `docs/architecture.md`
+//! section 6.6). FerroTASK converts one magnitude into the other's unit with
+//! the `ucum` module of FerroBRIDGE's `ferrobridge-fhirpath`, and answers
+//! unknown when the units do not convert: not commensurable, no UCUM
+//! expression, a special or arbitrary unit the module refuses, a units
+//! system other than UCUM, or a magnitude outside the decimal range.
 
 use std::cmp::Ordering;
 

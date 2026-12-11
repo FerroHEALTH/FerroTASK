@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The run-time checks of `docs/architecture.md` section 10.3: whether an
-//! A2b action applies, whether a stored priority orders a list, and how an
-//! engine move or a cancellation on patient data is handled.
+//! A2b action applies, whether a stored priority orders a list, and how a
+//! cancellation is handled.
 //!
-//! An A2b action applies only when every input the artefact binds was read
-//! present and none unknown, the grant covers the action on the current
+//! An A2b action applies only when every input and data requirement was
+//! read present and none unknown, the grant covers the action on the current
 //! program key, the deployment switch read in the action's own transaction
 //! is on, and the CDR declared on its last check that it binds a system
 //! caller by every restriction (section 11.3). Absent inputs withhold the
@@ -19,10 +19,10 @@ use crate::automation::approval::Grant;
 use crate::automation::class::{A2bAction, Never};
 use crate::automation::trigger::{Firing, Trigger};
 
-/// Whether an evaluation read a bound input present.
+/// Whether an evaluation read an input or data requirement present.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputState {
-    /// Every element the binding names was read with a value.
+    /// Every element the input or requirement names was read with a value.
     Present,
     /// The read returned no entry, or an element with no value.
     Absent,
@@ -60,7 +60,8 @@ pub struct A2bCheck<'a> {
     pub grant: Option<&'a HeldGrant>,
     /// The deployment facts.
     pub deployment: Deployment,
-    /// Whether each bound input was read present, by binding.
+    /// Whether each input and data requirement was read present, by name
+    /// (CDS 3.0.0 draft master13, `A-INPUTS`).
     pub inputs: &'a BTreeMap<String, InputState>,
 }
 
@@ -124,26 +125,26 @@ pub enum A2bVerdict {
         /// Every condition that does not hold.
         unmet: Vec<Unmet>,
     },
-    /// Nothing is committed and no priority set: these bound inputs were
-    /// read absent or unknown.
+    /// Nothing is committed and no priority set: these inputs were read
+    /// absent or unknown.
     Withhold {
-        /// The bindings, in order.
-        bindings: Vec<String>,
+        /// The inputs, in order.
+        inputs: Vec<String>,
     },
 }
 
 /// Checks one A2b action at run time: it applies under its grant, becomes a
-/// proposal, or is withheld by the bindings read absent or unknown.
+/// proposal, or is withheld by the inputs read absent or unknown.
 #[must_use]
 pub fn authorise(check: &A2bCheck<'_>) -> A2bVerdict {
     let withheld: Vec<String> = check
         .inputs
         .iter()
         .filter(|(_, state)| **state != InputState::Present)
-        .map(|(binding, _)| binding.clone())
+        .map(|(input, _)| input.clone())
         .collect();
     if !withheld.is_empty() {
-        return A2bVerdict::Withhold { bindings: withheld };
+        return A2bVerdict::Withhold { inputs: withheld };
     }
     let grant = check
         .grant
@@ -196,29 +197,20 @@ pub fn priority_applies(read: &PriorityRead<'_>) -> bool {
 /// A cancellation the engine is asked to make (section 10.4 item 7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cancellation {
-    /// A task cancelled by itself: a handler, a callback, a notification.
+    /// A `cancel` of the task itself.
     Direct {
         /// Who fires it.
         firing: Firing,
     },
-    /// The XOR cancellation of the branches a group decision leaves
-    /// unchosen, none of whose tasks a performer commenced (section 7.4).
-    Decision {
-        /// Who decides.
-        firing: Firing,
-        /// What the deciding event or condition reads.
+    /// The end of the task's scope by an exit, a timeout, a join or the end
+    /// of its execution (section 7.5, the scope-exit table).
+    ScopeExit {
+        /// What the cause reads.
         trigger: Trigger,
-    },
-    /// A resume's cancellation of a task it passes or departs (section 7.8).
-    Resume {
-        /// Who fires the resume.
-        firing: Firing,
-        /// Whether patient data can steer the resume.
-        steered_by: Trigger,
-        /// Whether a performer confirmed the resume's proposal.
+        /// Whether a performer confirmed the cause's `PROPOSAL`.
         confirmed: bool,
-        /// Whether a performer commenced the task.
-        commenced: bool,
+        /// Whether the task is a person's `underway` or `suspended` task.
+        started: bool,
     },
 }
 
@@ -227,47 +219,36 @@ pub enum Cancellation {
 pub enum CancelVerdict {
     /// The task is cancelled in the move's transaction.
     Cancel,
-    /// The move is posted to a performer as a proposal and changes nothing.
+    /// The cause is posted to a performer as a proposal and changes nothing.
     Propose,
-    /// The move holds until the task is terminal through its performer or
-    /// its callback.
+    /// The task is held through a `HOLD` until its owner acknowledges it or
+    /// `hold_until` passes.
     Hold,
     /// The engine refuses it.
     Refuse(Never),
 }
 
-/// Decides one cancellation: a task is cancelled unattended only as part of
-/// a decision or a resume on workflow facts, and a commenced task only by a
-/// resume a human action fires or a performer confirms.
+/// Decides one cancellation by the PROC 2.0.0 draft's rules.
+///
+/// A person cancels a task, and the engine never does by itself; a scope's
+/// end derived from patient data is a proposal until a performer confirms
+/// it; and a person's started task is only ever held ("Engine moves,
+/// confirmation and the never-list", "Interruption of underway work").
 #[must_use]
 pub fn cancellation(cancel: Cancellation) -> CancelVerdict {
     match cancel {
         Cancellation::Direct {
-            firing: Firing::Human,
-        }
-        | Cancellation::Decision {
-            firing: Firing::Human,
-            ..
-        }
-        | Cancellation::Decision {
-            trigger: Trigger::Workflow,
-            ..
-        } => CancelVerdict::Cancel,
-        Cancellation::Direct {
             firing: Firing::NonHuman,
         } => CancelVerdict::Refuse(Never::UnattendedCancel),
-        Cancellation::Decision { .. }
-        | Cancellation::Resume {
-            steered_by: Trigger::PatientData,
+        Cancellation::ScopeExit {
+            trigger: Trigger::PatientData,
             confirmed: false,
             ..
         } => CancelVerdict::Propose,
-        Cancellation::Resume {
-            firing: Firing::NonHuman,
-            confirmed: false,
-            commenced: true,
-            ..
-        } => CancelVerdict::Hold,
-        Cancellation::Resume { .. } => CancelVerdict::Cancel,
+        Cancellation::ScopeExit { started: true, .. } => CancelVerdict::Hold,
+        Cancellation::Direct {
+            firing: Firing::Human,
+        }
+        | Cancellation::ScopeExit { .. } => CancelVerdict::Cancel,
     }
 }

@@ -1,121 +1,42 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The facts an action is classified by besides its trigger: the closed
-//! action class of each output and operation, and the RM class an output
-//! commits (`docs/architecture.md` section 10.1).
+//! The facts an action is classified by besides its trigger.
+//!
+//! They are the action class each output, action and card of a decision
+//! module carries (CDS 3.0.0 draft master03, "Automation ceiling and action
+//! classes"; master09, `ACTION_CLASS`), which every external operation
+//! carries too, and the RM class an output commits (`docs/architecture.md`
+//! section 10.1).
 
-use std::fmt;
-use std::str::FromStr;
+use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
 
-/// The closed action class every output and every external operation
-/// carries, declared at upload and confirmed at approval. A new class is a
-/// FerroTASK release, never a configuration value.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum ActionClass {
-    /// An order.
-    Order,
-    /// The cancellation of an order.
-    OrderCancel,
-    /// An admission, discharge or transfer event.
-    DischargeTransfer,
-    /// A change of dose.
-    DoseChange,
-    /// A computed score.
-    Score,
-    /// FerroTASK's own worklist ordering, never written to the CDR.
-    WorklistPriority,
-    /// An observation or a note.
-    ObservationNote,
-    /// Logistics.
-    Logistics,
-    /// The cancellation of a task.
-    TaskCancel,
-    /// Any other clinical action.
-    OtherClinical,
+/// Returns whether `class` is never unattended: refused for every
+/// unattended commit and every unattended external call whatever the RM
+/// class (CDS 3.0.0 draft master03, "Load-time rules").
+#[must_use]
+pub fn never_unattended(class: &ActionClass) -> bool {
+    // NOTE: CDS 3.0.0 draft master09, ACTION_CLASS: the list is closed, so a value outside it fails closed.
+    matches!(
+        class,
+        ActionClass::Order
+            | ActionClass::OrderCancel
+            | ActionClass::DischargeTransfer
+            | ActionClass::DoseChange
+            | ActionClass::TaskCancel
+            | ActionClass::Other(_)
+    )
 }
 
-impl ActionClass {
-    /// Every class, in declaration order.
-    pub const ALL: [Self; 10] = [
-        Self::Order,
-        Self::OrderCancel,
-        Self::DischargeTransfer,
-        Self::DoseChange,
-        Self::Score,
-        Self::WorklistPriority,
-        Self::ObservationNote,
-        Self::Logistics,
-        Self::TaskCancel,
-        Self::OtherClinical,
-    ];
-
-    /// Returns whether the class is on the built-in deny-list, refused for
-    /// every unattended commit and every unattended external call whatever
-    /// the RM class (section 10.1).
-    #[must_use]
-    pub const fn is_denied(self) -> bool {
-        matches!(
-            self,
-            Self::Order
-                | Self::OrderCancel
-                | Self::DischargeTransfer
-                | Self::DoseChange
-                | Self::TaskCancel
-        )
-    }
-
-    /// Returns the A2b action the class names, for `score` and
-    /// `worklist_priority`, the only two classes A2b admits.
-    #[must_use]
-    pub const fn a2b(self) -> Option<A2bAction> {
-        match self {
-            Self::Score => Some(A2bAction::Score),
-            Self::WorklistPriority => Some(A2bAction::WorklistPriority),
-            _ => None,
-        }
-    }
-
-    /// Returns the class's name as the manifest and the approval spell it.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Order => "order",
-            Self::OrderCancel => "order_cancel",
-            Self::DischargeTransfer => "discharge_transfer",
-            Self::DoseChange => "dose_change",
-            Self::Score => "score",
-            Self::WorklistPriority => "worklist_priority",
-            Self::ObservationNote => "observation_note",
-            Self::Logistics => "logistics",
-            Self::TaskCancel => "task_cancel",
-            Self::OtherClinical => "other_clinical",
-        }
-    }
-}
-
-impl fmt::Display for ActionClass {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-/// A name outside the closed list of action classes.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("{0:?} is not an action class")]
-pub struct UnknownActionClass(pub String);
-
-impl FromStr for ActionClass {
-    type Err = UnknownActionClass;
-
-    fn from_str(name: &str) -> Result<Self, Self::Err> {
-        Self::ALL
-            .into_iter()
-            .find(|class| class.as_str() == name)
-            .ok_or_else(|| UnknownActionClass(name.to_owned()))
+/// Returns the A2b action `class` names, for `score` and
+/// `worklist_priority`, the only two classes that may act without a person
+/// (CDS 3.0.0 draft master03, "What may run without a person").
+#[must_use]
+pub fn a2b(class: &ActionClass) -> Option<A2bAction> {
+    match class {
+        ActionClass::Score => Some(A2bAction::Score),
+        ActionClass::WorklistPriority => Some(A2bAction::WorklistPriority),
+        _ => None,
     }
 }
 
@@ -136,7 +57,7 @@ pub enum A2bAction {
 impl A2bAction {
     /// Returns the action class the action is.
     #[must_use]
-    pub const fn class(self) -> ActionClass {
+    pub fn class(self) -> ActionClass {
         match self {
             Self::Score => ActionClass::Score,
             Self::WorklistPriority => ActionClass::WorklistPriority,
@@ -189,7 +110,7 @@ impl RmClass {
     /// unattended action may carry: `ADMIN_ENTRY` for `logistics`,
     /// `OBSERVATION` or `EVALUATION` for `score`.
     #[must_use]
-    pub const fn carries_unattended(self, class: ActionClass) -> bool {
+    pub fn carries_unattended(self, class: &ActionClass) -> bool {
         matches!(
             (class, self),
             (ActionClass::Logistics, Self::AdminEntry)
@@ -209,15 +130,17 @@ pub enum Never {
     /// Item 2: a commit under another person's identity, or under an
     /// anonymous or shared account where a person triggered it.
     ForeignIdentity,
-    /// Item 3: completing a task by timeout.
-    CompletionByTimeout,
+    /// Item 3: completing a task that commits to an EHR by an engine move, a
+    /// timeout included.
+    EngineCompletion,
     /// Item 4: overwriting, amending or deleting a human-authored entry.
     HumanEntryChanged,
     /// Item 5: a pre-approved grant.
     PreApprovedGrant,
     /// Item 6: hiding an automated output, or defaulting a missing input.
     HiddenOrDefaulted,
-    /// Item 7: cancelling a task, or removing tasks by branching, unattended.
+    /// Item 7: cancelling a task unattended on patient values, or moving a
+    /// person's started task other than through a `HOLD`.
     UnattendedCancel,
     /// Item 8: an unattended call of a class other than `logistics`, or of
     /// an undeclared operation.
@@ -231,7 +154,7 @@ impl Never {
         match self {
             Self::UnattendedOrder => 1,
             Self::ForeignIdentity => 2,
-            Self::CompletionByTimeout => 3,
+            Self::EngineCompletion => 3,
             Self::HumanEntryChanged => 4,
             Self::PreApprovedGrant => 5,
             Self::HiddenOrDefaulted => 6,
@@ -245,48 +168,48 @@ impl Never {
 mod tests {
     use super::*;
 
-    #[test]
-    fn every_class_reads_back_from_its_name() {
-        for class in ActionClass::ALL {
-            assert_eq!(class.as_str().parse::<ActionClass>(), Ok(class));
-            assert_eq!(
-                serde_json::to_value(class).unwrap(),
-                serde_json::Value::String(class.as_str().to_owned())
-            );
-        }
-    }
+    const ALL: [ActionClass; 10] = [
+        ActionClass::Order,
+        ActionClass::OrderCancel,
+        ActionClass::DischargeTransfer,
+        ActionClass::DoseChange,
+        ActionClass::TaskCancel,
+        ActionClass::Score,
+        ActionClass::WorklistPriority,
+        ActionClass::ObservationNote,
+        ActionClass::Logistics,
+        ActionClass::OtherClinical,
+    ];
 
     #[test]
-    fn a_name_outside_the_list_is_refused() {
+    fn the_never_unattended_classes_are_the_five_of_master03() {
+        let never: Vec<_> = ALL.iter().filter(|c| never_unattended(c)).collect();
         assert_eq!(
-            "Order".parse::<ActionClass>(),
-            Err(UnknownActionClass("Order".to_owned()))
-        );
-    }
-
-    #[test]
-    fn the_deny_list_is_the_five_classes_of_section_10_1() {
-        let denied: Vec<_> = ActionClass::ALL
-            .into_iter()
-            .filter(|c| c.is_denied())
-            .collect();
-        assert_eq!(
-            denied,
+            never,
             [
-                ActionClass::Order,
-                ActionClass::OrderCancel,
-                ActionClass::DischargeTransfer,
-                ActionClass::DoseChange,
-                ActionClass::TaskCancel,
+                &ActionClass::Order,
+                &ActionClass::OrderCancel,
+                &ActionClass::DischargeTransfer,
+                &ActionClass::DoseChange,
+                &ActionClass::TaskCancel,
             ]
         );
     }
 
     #[test]
+    fn a_class_outside_the_closed_list_is_never_unattended() {
+        assert!(never_unattended(&ActionClass::from_wire("Order")));
+        assert_eq!(None, a2b(&ActionClass::from_wire("score ")));
+    }
+
+    #[test]
     fn a2b_admits_exactly_score_and_worklist_priority() {
-        for class in ActionClass::ALL {
+        for class in ALL {
             let expected = matches!(class, ActionClass::Score | ActionClass::WorklistPriority);
-            assert_eq!(class.a2b().is_some(), expected, "{class}");
+            assert_eq!(a2b(&class).is_some(), expected, "{}", class.as_str());
+            if let Some(action) = a2b(&class) {
+                assert_eq!(class, action.class());
+            }
         }
     }
 }
