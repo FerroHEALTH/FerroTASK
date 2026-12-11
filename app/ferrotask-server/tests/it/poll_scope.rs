@@ -175,7 +175,11 @@ fn a_feed_gap_is_reported_degraded_naming_its_domain() {
     assert_eq!(Outcome::up(), feed_gap_outcome(&gaps.gaps()));
     gaps.clone().report(FeedDomain::Clinical, Some(120));
     let outcome = feed_gap_outcome(&gaps.gaps());
-    assert_ne!(Outcome::up(), outcome, "a clone reports into the one record");
+    assert_ne!(
+        Outcome::up(),
+        outcome,
+        "a clone reports into the one record"
+    );
     let text = format!("{outcome:?}");
     assert!(text.contains("clinical (oldest held 120)"), "{text}");
     assert!(text.contains("retention"), "{text}");
