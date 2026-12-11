@@ -1,0 +1,1 @@
+- `ferrotask artefact check` loads PROC 2.0.0 work plans and task definitions through the Task Planning loader, in the order given into one set, and prints each refusal with its definition rule and JSON pointer; it exits 0 when every file loads.

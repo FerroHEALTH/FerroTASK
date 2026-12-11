@@ -6,7 +6,11 @@
 //! sink holds, checked against each other.
 //!
 //! Each remaining chain starts at the signed anchor whose range ends just
-//! below its oldest row, or at sequence 0. Each checkpoint's root is
+//! below its oldest row, or at its origin. A work plan execution's
+//! `HISTORY_SEGMENT` records must cover its remaining rows contiguously,
+//! each naming the one before it and holding at most 10,000 events, and
+//! each clear event's `sequence` must be its row's (the PROC 2.0.0 draft's
+//! rules H2 and H3). Each checkpoint's root is
 //! recomputed from its stored leaves and its previous root compared with
 //! the checkpoint before it. Each head the sink holds must verify and match
 //! a stored checkpoint, and the leaves of the newest one must each still be
@@ -18,6 +22,7 @@
 
 use std::collections::BTreeMap;
 
+use openehr_proc::draft::proc_2_0::history::history_segment::HistorySegment;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -129,11 +134,111 @@ pub enum Finding {
         /// The leaf's sequence number.
         seq: i64,
     },
+    /// A work plan execution's segments do not cover its remaining rows
+    /// as the PROC 2.0.0 draft's rule H3 asks.
+    Segments {
+        /// The instance.
+        instance_id: Uuid,
+        /// What the segment check found.
+        fault: SegmentFault,
+    },
+    /// A clear event's body is no event of its kind, or its `sequence` is
+    /// not its row's (rule H2).
+    Event {
+        /// The instance.
+        instance_id: Uuid,
+        /// The row's sequence number.
+        seq: i64,
+    },
     /// The sink holds lines that are no record.
     TornLines {
         /// How many.
         count: usize,
     },
+}
+
+/// How a work plan execution's segments fail rule H3.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum SegmentFault {
+    /// No segment starts at the oldest remaining row.
+    #[error("no segment starts at the oldest remaining row")]
+    Start,
+    /// A segment does not start right after the one before it, or does not
+    /// name it.
+    #[error("the segment at {first_sequence} does not follow the one before it")]
+    Link {
+        /// The segment's first sequence number.
+        first_sequence: i64,
+    },
+    /// A segment holds more than 10,000 events.
+    #[error("the segment at {first_sequence} holds more than 10,000 events")]
+    Size {
+        /// The segment's first sequence number.
+        first_sequence: i64,
+    },
+    /// A segment other than the newest is open.
+    #[error("the segment at {first_sequence} is open and not the newest")]
+    Open {
+        /// The segment's first sequence number.
+        first_sequence: i64,
+    },
+    /// The newest segment does not end at the chain's head.
+    #[error("the newest segment does not end at the head")]
+    Head,
+}
+
+/// Checks `segments`, in sequence order, against a chain whose remaining
+/// rows run from `oldest` to `head`.
+///
+/// # Errors
+///
+/// Returns the first [`SegmentFault`] found.
+pub fn check_segments(
+    segments: &[HistorySegment],
+    oldest: i64,
+    head: i64,
+) -> Result<(), SegmentFault> {
+    let first = segments
+        .iter()
+        .position(|segment| segment.first_sequence == oldest)
+        .ok_or(SegmentFault::Start)?;
+    let kept = segments.get(first..).unwrap_or_default();
+    let mut previous: Option<&HistorySegment> = None;
+    for segment in kept {
+        let first_sequence = segment.first_sequence;
+        if let Some(before) = previous {
+            let follows = before.last_sequence.and_then(|last| last.checked_add(1))
+                == Some(first_sequence)
+                && segment.previous_segment.as_ref() == Some(&before.uid);
+            if !follows {
+                return Err(SegmentFault::Link { first_sequence });
+            }
+        }
+        let end = segment.last_sequence.unwrap_or(head);
+        if end
+            .checked_sub(first_sequence)
+            .is_none_or(|span| span >= history::SEGMENT_EVENTS)
+        {
+            return Err(SegmentFault::Size { first_sequence });
+        }
+        previous = Some(segment);
+    }
+    let Some(newest) = previous else {
+        return Err(SegmentFault::Start);
+    };
+    if let Some(open) = kept
+        .iter()
+        .find(|segment| segment.last_sequence.is_none() && segment.uid != newest.uid)
+    {
+        return Err(SegmentFault::Open {
+            first_sequence: open.first_sequence,
+        });
+    }
+    if newest.last_sequence.is_some_and(|last| last != head) {
+        return Err(SegmentFault::Head);
+    }
+    Ok(())
 }
 
 /// What a verify run checked and found.
@@ -264,6 +369,8 @@ pub async fn verify(
         let rows = history::rows(pool, instance_id).await?;
         report.chains += 1;
         check_chain(instance_id, &rows, &anchors, &mut report.findings);
+        let segments = history::segments(pool, instance_id).await?;
+        check_events(instance_id, &rows, &segments, &mut report.findings);
         remaining.insert(instance_id, rows);
     }
     let stored = checkpoints(pool).await?;
@@ -297,7 +404,7 @@ fn check_chain(
     let Some(oldest) = rows.first().map(|row| row.seq) else {
         return;
     };
-    let start = if oldest == 0 {
+    let start = if oldest == chain::ORIGIN {
         Start::Origin
     } else {
         let below = anchors.iter().find(|anchor| {
@@ -323,6 +430,41 @@ fn check_chain(
             instance_id,
             reason: error.to_string(),
         });
+    }
+}
+
+/// Checks a work plan execution's segments and clear events; a chain with
+/// no segment and no event is no work plan execution's.
+fn check_events(
+    instance_id: Uuid,
+    rows: &[history::Row],
+    segments: &[HistorySegment],
+    findings: &mut Vec<Finding>,
+) {
+    let events: Vec<&history::Row> = rows
+        .iter()
+        .filter(|row| history::EVENT_KINDS.contains(&row.event_kind.as_str()))
+        .collect();
+    if segments.is_empty() && events.is_empty() {
+        return;
+    }
+    if let (Some(oldest), Some(head)) = (rows.first(), rows.last())
+        && let Err(fault) = check_segments(segments, oldest.seq, head.seq)
+    {
+        findings.push(Finding::Segments { instance_id, fault });
+    }
+    for row in events.iter().filter(|row| row.key_id.is_none()) {
+        // NOTE: PROC 2.0.0 draft, rule H2; a body that does not decode is the finding, not an error of the run.
+        let sequence = history::decode(&row.event_kind, &row.body)
+            .ok()
+            .flatten()
+            .map(|event| history::sequence(&event));
+        if sequence != Some(row.seq) {
+            findings.push(Finding::Event {
+                instance_id,
+                seq: row.seq,
+            });
+        }
     }
 }
 

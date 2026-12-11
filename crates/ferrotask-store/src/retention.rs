@@ -34,7 +34,8 @@ pub enum TableGroup {
 /// how many went.
 ///
 /// Each pass deletes the oldest anchored segment of each instance, so an
-/// instance with several anchored segments loses them in turn.
+/// instance with several anchored segments loses them in turn. The
+/// `history_segment` records whose rows all went are deleted after.
 ///
 /// # Errors
 ///
@@ -48,6 +49,9 @@ pub async fn purge(pool: &PgPool) -> Result<u64, sqlx::Error> {
             .await?
             .rows_affected();
         if pass == 0 {
+            sqlx::query("DELETE FROM history_segment WHERE last_seq IS NOT NULL")
+                .execute(pool)
+                .await?;
             return Ok(deleted);
         }
         deleted = deleted.saturating_add(pass);

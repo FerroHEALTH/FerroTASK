@@ -94,13 +94,13 @@ async fn expired_chain(owner: &Store, instance: Uuid, records: usize) -> Result<
     .await?;
     let recorded = now - AGE_DAYS * 86_400_000_000;
     let mut prev: Option<[u8; 32]> = None;
-    let mut seq: i64 = 0;
+    let mut seq: i64 = chain::ORIGIN;
     let total = i64::try_from(records)?;
-    while seq < total {
+    while seq <= total {
         let mut seqs = Vec::with_capacity(BATCH);
         let mut prevs: Vec<Option<Vec<u8>>> = Vec::with_capacity(BATCH);
         let mut hashes: Vec<Vec<u8>> = Vec::with_capacity(BATCH);
-        while seq < total && seqs.len() < BATCH {
+        while seq <= total && seqs.len() < BATCH {
             let hash = chain::hash(&Link {
                 hash_algorithm: "sha-256",
                 instance_id: *instance.as_bytes(),

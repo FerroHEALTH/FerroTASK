@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use ferrotask_engine::cdr::{
     CdrPort, Column, Commit, CommitVersion, CompositionVersion, ContributionUid, EhrId, Parameter,
-    Query, QueryRequest, Rows, Subject, Template, TemplateId, VersionUid,
+    Query, QueryRequest, Rows, StoredQuery, Subject, Template, TemplateId, VersionUid,
 };
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
@@ -31,9 +31,11 @@ use openehr_its::rest::client::{
 };
 use openehr_its::rest::generated::common::{UpdateAudit, UpdateAuditData};
 use openehr_its::rest::generated::definition::client::{
-    DefinitionClient, DefinitionTemplateAdl2GetOutcome, DefinitionTemplateAdl14GetOutcome,
+    DefinitionClient, DefinitionQueryVersionGetOutcome, DefinitionQueryVersionStoreYamlOutcome,
+    DefinitionTemplateAdl2GetOutcome, DefinitionTemplateAdl14GetOutcome,
 };
 use openehr_its::rest::generated::definition::{
+    DefinitionQueryVersionGetParams, DefinitionQueryVersionStoreYamlParams,
     DefinitionTemplateAdl2GetParams, DefinitionTemplateAdl14GetParams,
 };
 use openehr_its::rest::generated::ehr::client::{
@@ -44,13 +46,12 @@ use openehr_its::rest::generated::ehr::{
     UpdateVersion, Versionable,
 };
 use openehr_its::rest::generated::query::client::{
-    QueryClient, QueryExecuteAdhocQueryBodyOutcome, QueryExecuteStoredQueryBodyOutcome,
+    QueryClient, QueryExecuteStoredQueryVersionBodyOutcome,
 };
 use openehr_its::rest::generated::query::{
-    AdhocQueryExecute, Query as StoredQueryBody, QueryExecuteAdhocQueryBodyParams,
-    QueryExecuteStoredQueryBodyParams, ResultSet,
+    Query as StoredQueryBody, QueryExecuteStoredQueryVersionBodyParams, ResultSet,
 };
-use openehr_its::rest::stored_query::QualifiedQueryName;
+use openehr_its::rest::stored_query::{QualifiedQueryName, VersionPattern};
 use openehr_rm::v1_2::data_types::text::code_phrase::CodePhrase;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use openehr_rm::v1_2::data_types::text::dv_text::{DvText, DvTextData};
@@ -71,6 +72,10 @@ const OPT_XML: &str = "application/xml";
 
 /// The media type of an ADL2 OPT (ITS-REST 1.1.0 definition API).
 const ADL2_TEXT: &str = "text/plain";
+
+/// The query type a stored query is registered with (ITS-REST 1.1.0
+/// definition API, `query_type`).
+const AQL_TYPE: &str = "AQL";
 
 /// Asks for no representation of a commit; the uid comes from the `ETag`.
 const PREFER_MINIMAL: &str = "return=minimal";
@@ -551,75 +556,48 @@ fn contribution_uid(etag: Option<&str>, location: Option<&str>) -> Option<Contri
     from_etag.or_else(from_location).map(ContributionUid::new)
 }
 
-impl ItsRestCdr {
-    /// Runs `text` as an ad hoc query (`POST /query/aql`).
-    async fn adhoc(&self, request: &QueryRequest, text: &str) -> Result<Rows, CdrError> {
-        let scoped = |options: CallOptions| match request.ehr.as_ref() {
-            Some(ehr) => options.with_header(EHR_ID_HEADER, ehr.as_str()),
-            None => Ok(options),
-        };
-        let operation = Operation::AdHocQuery;
-        let body = AdhocQueryExecute {
-            q: text.to_owned(),
-            offset: paging(request.offset),
-            fetch: paging(request.fetch),
-            query_parameters: parameters(request),
-            additional_properties: BTreeMap::default(),
-        };
-        let params = QueryExecuteAdhocQueryBodyParams {
-            accept: None,
-            content_type: None,
-        };
-        let call = self.prepare(operation)?;
-        let outcome = renewing!(call, options => match scoped(options) {
-            Ok(options) => {
-                QueryClient::new(&call.client)
-                    .with_options(options)
-                    .query_execute_adhoc_query_body(&params, &body)
-                    .await
-            }
-            Err(refused) => Err(refused),
+/// Reads a stored query's name and version at the wire, refusing what the
+/// ITS-REST grammars do not admit.
+fn stored_query_id(
+    operation: Operation,
+    query: &Query,
+) -> Result<(QualifiedQueryName, VersionPattern), CdrError> {
+    let name = query
+        .name()
+        .parse()
+        .map_err(|_unqualified| CdrError::Request {
+            operation,
+            reason: "the stored query name is not a qualified query name",
         })?;
-        let request_id = call.request_id;
-        match outcome {
-            QueryExecuteAdhocQueryBodyOutcome::Ok { body, .. } => {
-                rows(operation, &request_id, body)
-            }
-            QueryExecuteAdhocQueryBodyOutcome::BadRequest { .. } => Err(refusal(
-                operation,
-                request_id,
-                StatusCode::BAD_REQUEST,
-                Refusal::Malformed,
-            )),
-            QueryExecuteAdhocQueryBodyOutcome::RequestTimeout { .. } => Err(refusal(
-                operation,
-                request_id,
-                StatusCode::REQUEST_TIMEOUT,
-                Refusal::QueryTimeout,
-            )),
-        }
-    }
+    let version = query
+        .version()
+        .parse()
+        .map_err(|_unversioned| CdrError::Request {
+            operation,
+            reason: "the stored query version is not a version",
+        })?;
+    Ok((name, version))
+}
 
-    /// Runs the stored query `name` (`POST /query/{qualified_query_name}`).
-    async fn stored(&self, request: &QueryRequest, name: &str) -> Result<Rows, CdrError> {
+impl ItsRestCdr {
+    /// Runs the stored query `request` names at its exact version (`POST
+    /// /query/{qualified_query_name}/{version}`).
+    async fn stored(&self, request: &QueryRequest) -> Result<Rows, CdrError> {
         let scoped = |options: CallOptions| match request.ehr.as_ref() {
             Some(ehr) => options.with_header(EHR_ID_HEADER, ehr.as_str()),
             None => Ok(options),
         };
         let operation = Operation::StoredQuery;
-        let qualified: QualifiedQueryName =
-            name.parse().map_err(|_unqualified| CdrError::Request {
-                operation,
-                reason: "the stored query name is not a qualified query name",
-            })?;
+        let (qualified_query_name, version) = stored_query_id(operation, &request.query)?;
         let body = StoredQueryBody {
             offset: paging(request.offset),
             fetch: paging(request.fetch),
             query_parameters: parameters(request),
             additional_properties: BTreeMap::default(),
         };
-        let params = QueryExecuteStoredQueryBodyParams {
-            qualified_query_name: qualified,
+        let params = QueryExecuteStoredQueryVersionBodyParams {
+            qualified_query_name,
+            version,
             accept: None,
             content_type: None,
         };
@@ -628,35 +606,50 @@ impl ItsRestCdr {
             Ok(options) => {
                 QueryClient::new(&call.client)
                     .with_options(options)
-                    .query_execute_stored_query_body(&params, &body)
+                    .query_execute_stored_query_version_body(&params, &body)
                     .await
             }
             Err(refused) => Err(refused),
         })?;
         let request_id = call.request_id;
-        match outcome {
-            QueryExecuteStoredQueryBodyOutcome::Ok { body, .. } => {
-                rows(operation, &request_id, body)
+        let (status, class) = match outcome {
+            QueryExecuteStoredQueryVersionBodyOutcome::Ok { body, .. } => {
+                return rows(operation, &request_id, body);
             }
-            QueryExecuteStoredQueryBodyOutcome::BadRequest { .. } => Err(refusal(
-                operation,
-                request_id,
-                StatusCode::BAD_REQUEST,
-                Refusal::Malformed,
-            )),
-            QueryExecuteStoredQueryBodyOutcome::NotFound { .. } => Err(refusal(
-                operation,
-                request_id,
-                StatusCode::NOT_FOUND,
-                Refusal::NotFound,
-            )),
-            QueryExecuteStoredQueryBodyOutcome::RequestTimeout { .. } => Err(refusal(
-                operation,
-                request_id,
-                StatusCode::REQUEST_TIMEOUT,
-                Refusal::QueryTimeout,
-            )),
-        }
+            QueryExecuteStoredQueryVersionBodyOutcome::BadRequest { .. } => {
+                (StatusCode::BAD_REQUEST, Refusal::Malformed)
+            }
+            QueryExecuteStoredQueryVersionBodyOutcome::NotFound { .. } => {
+                (StatusCode::NOT_FOUND, Refusal::NotFound)
+            }
+            QueryExecuteStoredQueryVersionBodyOutcome::RequestTimeout { .. } => {
+                (StatusCode::REQUEST_TIMEOUT, Refusal::QueryTimeout)
+            }
+        };
+        Err(refusal(operation, request_id, status, class))
+    }
+
+    /// Reads the stored query `query` names back after a `409`, and answers
+    /// whether it holds `aql` (`GET /definition/query/{qualified_query_name}/{version}`).
+    async fn holds(&self, query: &Query, aql: &str) -> Result<bool, CdrError> {
+        let operation = Operation::RegisterQuery;
+        let (qualified_query_name, version) = stored_query_id(operation, query)?;
+        let params = DefinitionQueryVersionGetParams {
+            qualified_query_name,
+            version,
+            accept: None,
+        };
+        let call = self.prepare(operation)?;
+        let outcome = renewing!(call, options => {
+            DefinitionClient::new(&call.client)
+                .with_options(options)
+                .definition_query_version_get(&params)
+                .await
+        })?;
+        Ok(match outcome {
+            DefinitionQueryVersionGetOutcome::Ok { body, .. } => body.q == aql,
+            DefinitionQueryVersionGetOutcome::NotFound { .. } => false,
+        })
     }
 }
 
@@ -683,11 +676,49 @@ impl CdrPort for ItsRestCdr {
         })
     }
 
-    async fn query(&self, request: &QueryRequest) -> Result<Rows, CdrError> {
-        match &request.query {
-            Query::AdHoc(text) => self.adhoc(request, text).await,
-            Query::Stored(name) => self.stored(request, name).await,
+    async fn register_query(&self, query: &StoredQuery) -> Result<(), CdrError> {
+        let operation = Operation::RegisterQuery;
+        let (qualified_query_name, version) = stored_query_id(operation, query.query())?;
+        let params = DefinitionQueryVersionStoreYamlParams {
+            qualified_query_name,
+            version,
+            query_type: Some(AQL_TYPE.to_owned()),
+            accept: None,
+        };
+        let call = self.prepare(operation)?;
+        let outcome = renewing!(call, options => {
+            DefinitionClient::new(&call.client)
+                .with_options(options)
+                .definition_query_version_store_yaml(&params, query.aql())
+                .await
+        })?;
+        let request_id = call.request_id;
+        match outcome {
+            DefinitionQueryVersionStoreYamlOutcome::Ok { .. } => Ok(()),
+            DefinitionQueryVersionStoreYamlOutcome::BadRequest { .. } => Err(refusal(
+                operation,
+                request_id,
+                StatusCode::BAD_REQUEST,
+                Refusal::Malformed,
+            )),
+            // NOTE: ITS-REST 1.1.0 definition_query_version_store: a stored version is never replaced, so a 409 is registered only when it holds the same text.
+            DefinitionQueryVersionStoreYamlOutcome::Conflict { .. } => {
+                if self.holds(query.query(), query.aql()).await? {
+                    Ok(())
+                } else {
+                    Err(refusal(
+                        operation,
+                        request_id,
+                        StatusCode::CONFLICT,
+                        Refusal::Conflict,
+                    ))
+                }
+            }
         }
+    }
+
+    async fn query(&self, request: &QueryRequest) -> Result<Rows, CdrError> {
+        self.stored(request).await
     }
 
     async fn composition(

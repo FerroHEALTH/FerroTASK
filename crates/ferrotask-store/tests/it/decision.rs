@@ -5,7 +5,8 @@
 //! 8.5): one sealed row in a chain of its own, opened only under the
 //! subject's key.
 
-use ferrotask_store::decision::{BODY_COLUMN, DecisionError, NewRecord, read, write};
+use ferrotask_store::decision::{DecisionError, NewRecord, read, write};
+use ferrotask_store::history::BODY_COLUMN;
 use ferrotask_store::history::{self, ArtefactKind, DECISION_RECORD};
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;

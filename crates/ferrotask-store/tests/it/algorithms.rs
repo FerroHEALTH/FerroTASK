@@ -37,7 +37,7 @@ fn signed_row(
     let (columns, values) = match table {
         "history_anchor" => (
             "instance_id, first_seq, last_seq, head_hash",
-            format!("'00000000-0000-4000-8000-000000000001', 0, 1, {hash}"),
+            format!("'00000000-0000-4000-8000-000000000001', 1, 2, {hash}"),
         ),
         "head_checkpoint" => (
             "leaf_count, leaves, merkle_root",
@@ -273,7 +273,7 @@ async fn a_chain_or_a_seal_under_an_unknown_algorithm_is_refused() {
     let history = |hash: &str, key: &str, seal: &str| {
         format!(
             "INSERT INTO history (instance_id, seq, event_kind, artefact_kind, data_category, body, chain_hash, hash_algorithm, key_id, seal_algorithm) \
-             VALUES (gen_random_uuid(), 0, 'transition', 'tp', 'default', '\\x00', decode(repeat('00', 32), 'hex'), '{hash}', {key}, {seal})"
+             VALUES (gen_random_uuid(), 1, 'transition', 'tp', 'default', '\\x00', decode(repeat('00', 32), 'hex'), '{hash}', {key}, {seal})"
         )
     };
     let key = KEY;
