@@ -154,7 +154,7 @@ pub async fn arm(tx: &mut PgConnection, timer: &NewTimer<'_>) -> Result<TimerId,
     let inserted: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO timer (timer_id, execution_id, scope_id, kind, due_at, zone, local_time, recurrence, idempotency_key) \
          VALUES (gen_random_uuid(), $1, $2, $3, timestamptz 'epoch' + $4 * interval '1 microsecond', $5, $6::timestamp, $7, $8) \
-         ON CONFLICT (idempotency_key) DO NOTHING RETURNING timer_id",
+         ON CONFLICT (idempotency_key) WHERE disarmed_at IS NULL DO NOTHING RETURNING timer_id",
     )
     .bind(timer.execution_id)
     .bind(timer.scope.0)
@@ -177,7 +177,8 @@ pub async fn arm(tx: &mut PgConnection, timer: &NewTimer<'_>) -> Result<TimerId,
         return Ok(TimerId(id));
     }
     let same: Option<Uuid> = sqlx::query_scalar(
-        "SELECT timer_id FROM timer WHERE idempotency_key = $1 AND execution_id = $2 AND scope_id = $3 \
+        "SELECT timer_id FROM timer WHERE idempotency_key = $1 AND disarmed_at IS NULL \
+         AND execution_id = $2 AND scope_id = $3 \
          AND kind = $4 AND due_at = timestamptz 'epoch' + $5 * interval '1 microsecond' \
          AND zone IS NOT DISTINCT FROM $6 AND local_time IS NOT DISTINCT FROM $7::timestamp \
          AND recurrence IS NOT DISTINCT FROM $8",
@@ -194,6 +195,41 @@ pub async fn arm(tx: &mut PgConnection, timer: &NewTimer<'_>) -> Result<TimerId,
     .await
     .map_err(TimerError::Store)?;
     same.map(TimerId).ok_or(TimerError::KeyTaken)
+}
+
+/// Disarms every timer of `execution_id` that has neither fired nor been
+/// claimed, then arms `armed` in their place, in `tx`, and returns the new
+/// timers' ids in the order given.
+///
+/// A recovery that recomputes an execution's due instants (section 8.5,
+/// restore) calls it with the set it recomputed: each idempotency key a
+/// disarmed timer held is free again, so the recomputed timer of the same
+/// key arms anew. A claimed timer stays: its claim fires it.
+///
+/// # Errors
+///
+/// Returns [`TimerError::ScopeLeft`] for a timer whose scope is left,
+/// [`TimerError::KeyTaken`] for a key that a fired or claimed timer of
+/// another due instant holds, and [`TimerError::Store`] when a statement
+/// fails.
+pub async fn rearm(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    armed: &[NewTimer<'_>],
+) -> Result<Vec<TimerId>, TimerError> {
+    sqlx::query(
+        "UPDATE timer SET disarmed_at = clock_timestamp() \
+         WHERE execution_id = $1 AND fired_at IS NULL AND claimed_at IS NULL AND disarmed_at IS NULL",
+    )
+    .bind(execution_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(TimerError::Store)?;
+    let mut ids = Vec::with_capacity(armed.len());
+    for timer in armed {
+        ids.push(arm(tx, timer).await?);
+    }
+    Ok(ids)
 }
 
 /// Claims the earliest due timer that no other transaction holds, for

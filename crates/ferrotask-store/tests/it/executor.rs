@@ -20,7 +20,7 @@ use ferrotask_store::execution::{self, Change, Write};
 use ferrotask_store::executor::{self, Addition, ExecutorError, Replacing, Updating};
 use ferrotask_store::halt::{self, Scope};
 use ferrotask_store::history;
-use ferrotask_store::scope::{self, NewScope, ScopeKind};
+use ferrotask_store::scope;
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
 use ferrotask_store::timer::{self, NewTimer};
@@ -733,21 +733,15 @@ async fn task_uuid(store: &Store, key: &SubjectKey, item: &str, number: i32) -> 
         .unwrap()
 }
 
-/// Opens the work plan scope of [`EXECUTION`] with a timer armed in it.
+/// Arms a timer in the work plan scope of [`EXECUTION`], which its
+/// creation opened.
 async fn armed_scope(store: &Store) {
     let mut tx = store.pool().begin().await.unwrap();
-    let work_plan = scope::open(
-        &mut tx,
-        &NewScope {
-            execution_id: EXECUTION,
-            kind: ScopeKind::WorkPlan,
-            path: "/",
-            execution: 1,
-            enclosing: None,
-        },
-    )
-    .await
-    .unwrap();
+    let work_plan = scope::live_of(&mut tx, EXECUTION, EXECUTION)
+        .await
+        .unwrap()
+        .expect("the work plan scope is open")
+        .id;
     timer::arm(
         &mut tx,
         &NewTimer {
@@ -789,7 +783,9 @@ async fn cancel_execution_ends_its_tasks_and_leaves_every_open_scope() {
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
     armed_scope(&store).await;
-    assert_eq!((1, 1), armed(&owner).await);
+    // NOTE: docs/architecture.md section 7.5: a scope per record: the work plan, its plan,
+    // the plan's body group and the first task the sequential group reaches.
+    assert_eq!((4, 1), armed(&owner).await);
     let (caller, at) = (nurse(), at());
     executor::end(
         store.pool(),
