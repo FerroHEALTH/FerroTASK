@@ -1549,7 +1549,7 @@ journal key of the role allowed to make it:
 
 | Role and key | Entry types |
 |---|---|
-| application | each artefact upload, with its canonical bytes and the hashes of the OPTs it compiled against; each approval and retirement; each grant enabled or withdrawn; each halt and its release, the global halt included; each operator's release or discard of a commit point a halt held (25.10); safe mode entered and its lift; each `deployment` change; each `user_mapping` proposal and approval; each runtime setting's proposal, approval, refusal and withdrawal, and each settings migration (25.11); each erasure request from a CDR `erase` event; each `worklist_priority` reset, pin clear, contest and reviewer's outcome, and each reviewer's outcome on a contested score |
+| application | each artefact upload, with its canonical bytes and the hashes of the OPTs it compiled against; each approval and retirement; each grant enabled or withdrawn; each halt and its release, the global halt included; each operator's release or discard of a commit point a halt held (25.10); safe mode entered and its lift; each `deployment` change, with the version's settings whole; each `user_mapping` proposal and approval; each runtime setting's proposal, approval, refusal and withdrawal, and each settings migration (25.11); each erasure request from a CDR `erase` event; each `worklist_priority` reset, pin clear, contest and reviewer's outcome, and each reviewer's outcome on a contested score |
 | privacy | each privacy-role erasure request; each confirmation and dismissal of a candidate; the completion of `erasure replay` |
 | signer | each restore epoch, which enters safe mode when it is not yet set, and its lost-instance record (below); each fork record of `journal resolve-fork` (below); each segment anchor and the state checkpoint after it (below) |
 
@@ -4731,7 +4731,10 @@ recorded:
    applies the upload, its templates stored again from the CDR's bytes,
    only when every hash matches. Otherwise the entry is refused with the
    reason `changed_opt`, naming the artefact, and the restore report lists
-   it.
+   it. A retirement is written again under its original entry when the
+   restored store holds the artefact approved, and a deployment version,
+   with the settings its entry carries, when the store holds the artefact,
+   so a deployment of a refused upload serves nothing.
 3. **Erasures.** The erasures of the lost window come from the journal and
    the CDR's feed, never from the audit record repository. The server
    queues the journal's erasure requests and the feed's `erase` events from
