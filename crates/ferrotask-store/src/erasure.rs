@@ -195,6 +195,7 @@ async fn erase_key(connection: &mut PgConnection, key_id: Uuid) -> Result<Erasur
         "proposal",
         "hold",
         "scope",
+        "context_value",
         "item_execution",
         "task_plan_execution",
     ] {

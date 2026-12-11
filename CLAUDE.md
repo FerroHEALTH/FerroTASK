@@ -92,7 +92,7 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   re-checks every entry at the commit point and every call at dispatch, and
   holds the proposal a person confirms (its `boundary` test holds the core
   to no runtime, database or HTTP crate), and the CDR port (`cdr`): resolve
-  a subject to its EHR id, register a stored AQL query and run one at its
+  a subject to its EHR id, answer whether its reader may read an EHR, register a stored AQL query and run one at its
   version (never ad hoc AQL), read a composition at a version, fetch an OPT and commit a contribution, with
   the `404` for the EHR answered as absent and no subject identifier or
   value in a `Debug` rendering, and the task lifecycle (`lifecycle`): the
@@ -175,7 +175,9 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `X-Request-Id`, renews a credential the CDR refuses with `401` once, and
   speaks TLS 1.3 over the family provider (`client_tls`); `credentials` is
   the service identity's client credentials token through
-  `ferrohealth-smart`; `error` is the typed failure with the operation, the
+  `ferrohealth-smart`; `onward` is a person's identity on every call, the
+  token exchange through its onward client under the `cdr` setting's scope
+  ceiling, never falling back to the service identity; `error` is the typed failure with the operation, the
   status, the refusal class and the request id, which keeps no error body,
   URL or engine message; `feed` is the reference CDR's change feed, an
   extension of that CDR (the engine's `change::ChangeFeed` port): a read
@@ -230,12 +232,17 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   token for that query and exactly the watched templates; `config check`
   states what the CDR needs.
   `terminology` is the terminology port's adapter over FerroBRIDGE's
-  `ferrobridge-term`. `artefact` is `ferrotask artefact check`: the OPT
+  `ferrobridge-term`, which also answers a CDS evaluation's questions.
+  `evaluation` is the CDS 3.0.0 evaluation service: `evaluate` with the
+  draft's request refusals, the EHR read through the caller's CDR port and
+  the result kept as a sealed decision record, and `get_result` with the
+  one `R-RESULT-UNKNOWN` for an unknown or unreadable `uid`. `artefact` is `ferrotask artefact check`: the OPT
   files `--template` names read with no CDR, under a `--settings` document
   or the store's settings, then each artefact file loaded in the order
   given: a PROC 2.0.0 definition through `ferrotask-tp` and the engine's
   expression check, a CDS 3.0.0 decision module through `ferrotask-cds`'s
-  module set with the OPT files as its templates, each refusal printed
+  module set with the OPT files as its templates and the ML-DSA keys
+  `--trust NAMESPACE=FILE` names as the trusted keys, each refusal printed
   with its rule or load code and JSON pointer, exiting 1 when a file is
   refused.
   `cdr` reads the CDR's base URL from the `cdr` runtime setting, and the
@@ -341,7 +348,21 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   testkit's PostgreSQL with synthetic data. It fails when append p99 grows
   more than 10 percent with length. The scheduled `bench-history.yml` runs
   it, and `conformance/bench/history.json` holds the committed results the
-  README badge is generated from (#430).
+  README badge is generated from (#430). `ferrotask-bench change` seeds the
+  testkit's reference CDR to 1,000, 10,000 and 50,000 compositions and, at
+  each size, measures the change feed's lag from commit to applied event at
+  100 commits a second through `serve`'s change lane, and the AQL poller's
+  time per poll and rows per page. `bench-change.yml` runs it weekly, and
+  `conformance/bench/change.json` holds its committed results; the trigger
+  fan-out measures are listed as pending on the watch index (#503) and the
+  execution records (#57) (#431). `ferrotask-bench core` runs `serve`'s
+  scheduler as two replicas over one store of 50,000 executions and 500,000
+  armed timers: a burst of 5,000 timers due in one second (claim rate and
+  lag), a second burst with one replica killed halfway that fails the run
+  unless each timer fired exactly once, and leaves of scopes holding 1, 100
+  and 1,000 armed timers. `bench-core.yml` runs it weekly and
+  `conformance/bench/core.json` holds its results; the transition, callback
+  and worklist measures are listed as pending on #57, #83 and #80 (#429).
 - `README.md` and the community set: `CONTRIBUTING.md`, `SECURITY.md`,
   `SUPPORT.md`, `CODE_OF_CONDUCT.md`, `GOVERNANCE.md`, `MAINTAINERS.md`,
   with `LICENSE` and `NOTICE`.

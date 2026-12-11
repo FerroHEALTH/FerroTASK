@@ -15,6 +15,7 @@ Each rule below is FerroHEALTH's own design within the ITS-JSON shape.
 * *Lists* are JSON arrays in the order of the list.
 * *Enumerations* are the literal name as a JSON string, such as `"collect"`.
 * *Booleans and integers* are JSON `true`, `false` and numbers with no fraction or exponent.
+* *Reals*, a `Real` or `Double` such as `DV_QUANTITY.magnitude`, are JSON numbers with a fraction or an exponent that read back as the same IEEE 754 binary64 value, such as `22.0`, as FerroEHR's generated codec writes them. The canonical form writes each one as RFC 8785 does (§3.2.2.3), so `22.0` digests as `22`.
 * *Strings* hold expressions, paths, names and term codes as written.
 * *`MODULE_ID`* is an object with `_type` and `value`, as ITS-JSON writes `ARCHETYPE_ID`: `{"_type": "MODULE_ID", "value": "org.example::cha2ds2_vasc.v1.0.0"}`.
 * *Foundation types* are objects, as FerroEHR's generated BASE codec writes them. An `Iso8601_date`, `Iso8601_date_time`, `Iso8601_time` or `Iso8601_duration` is `{"_type": "Iso8601_date", "value": "2027-12-01"}`, the value in the ISO 8601 extended form. An `Interval<T>` is an object with the BASE attributes `lower`, `upper`, `lower_included`, `upper_included`, `lower_unbounded` and `upper_unbounded`, the bound members omitted on an unbounded side. A `Terminology_code` is written as ITS-JSON writes a `CODE_PHRASE`: `_type` `CODE_PHRASE`, a `TERMINOLOGY_ID` object in `terminology_id`, and `code_string`.
@@ -49,3 +50,5 @@ The module below reads and writes back unchanged through the canonical JSON code
 ----
 include::examples/cha2ds2_vasc.module.json[]
 ----
+
+A second worked module, `examples/sepsis_screen.module.json`, is the module the Task Planning 2.0.0 draft's worked work plan calls through its `DECISION_CALL`. It is `published`: it pins its operational template with a SHA-256 digest, carries an approval date and a test suite, and is signed with a detached, unencoded JWS under an ML-DSA-65 example key whose public key is `examples/sepsis_screen.public.jwk.json`. Its inputs are filled by a data requirement, its output `sepsis_likely` is the `Boolean` the plan maps, and its test compositions hold `DV_QUANTITY` values, whose magnitudes are reals. It is example material, synthetic and not for clinical use.

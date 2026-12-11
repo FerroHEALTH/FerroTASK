@@ -162,6 +162,52 @@ pub async fn evaluate<T: TerminologyServer + Sync>(
     }
 }
 
+/// Returns the result of an evaluation of `module` that failed before it
+/// ran, with the failure message `code` of master10's table and its
+/// `detail`, such as `cdr_failure` when a compiled query was not answered.
+#[must_use]
+pub fn failed(
+    module: &LoadedModule,
+    admitted: &Admitted,
+    engine: &Engine,
+    code: Failure,
+    detail: String,
+) -> EvaluationResult {
+    build(
+        module,
+        admitted,
+        engine,
+        Err(Fault {
+            code: code.code(),
+            detail,
+        }),
+        Collected::default(),
+        Vec::new(),
+        &BTreeSet::new(),
+        &Answers::default(),
+    )
+}
+
+/// A failure message of master10 that ends an evaluation before it runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Failure {
+    /// `cdr_failure`: the CDR failed to answer a compiled query.
+    Cdr,
+    /// `engine_fault`: the engine could not finish for a reason of its own.
+    Engine,
+}
+
+impl Failure {
+    /// Returns the message code of master10.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Cdr => "cdr_failure",
+            Self::Engine => "engine_fault",
+        }
+    }
+}
+
 /// The FHIR operation a question is asked with.
 fn operation(question: &terminology::Question) -> &'static str {
     match question.function {
