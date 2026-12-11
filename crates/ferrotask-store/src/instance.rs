@@ -8,24 +8,26 @@
 //! An instance keeps the artefact it was materialised from for its whole
 //! life: the store refuses any change to `plan_instance.artefact_hash`. A
 //! new version of an artefact applies to new instances. Moving a patient to
-//! it abandons the running instance, "in favour of a newer version" (TP
-//! §8.1.4), and materialises a new one on the new version for the same
-//! subject, in one transaction. No specification governs the mechanics:
-//! FerroTASK's own design.
+//! it abandons the running instance and materialises a new one on the new
+//! version for the same subject, in one transaction, the replacement of the
+//! PROC 2.0.0 draft's rule E16: the old execution's status event names the
+//! new one, and the new one's creation event names the old. No
+//! specification governs the mechanics: FerroTASK's own design.
 
-use std::collections::BTreeMap;
-
-use openehr_base::v1_2::foundation_types::time::iso8601_date_time::Iso8601DateTime;
-use openehr_proc::v1_7::task_planning::history::task_plan_event_record::TaskPlanEventRecord;
+use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
+use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
+use openehr_proc::draft::proc_2_0::history::execution_status_event::ExecutionStatusEvent;
 use serde_json::value::RawValue;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::artefact::{ArtefactError, Use, admit};
-use crate::history::{self, ArtefactKind, Body, Event, HistoryError, Record};
+use crate::history::{self, EventTarget, HistoryError};
+use crate::seal::SubjectKey;
 
-/// The state of an instance materialised and not yet activated.
-pub const MATERIALISED: &str = "materialised";
+/// The state of an instance materialised and not yet activated, the
+/// `EXECUTION_STATUS` `planned`.
+pub const PLANNED: &str = "planned";
 /// The state of an instance abandoned by a terminate or a version move.
 pub const ABANDONED: &str = "abandoned";
 /// The state of an instance whose work plan has ended.
@@ -81,9 +83,10 @@ pub enum InstanceError {
     /// A history record of the restart could not be written.
     #[error("the restart's history record")]
     History(#[from] HistoryError),
-    /// A history record of the restart could not be encoded.
-    #[error("the restart's history record could not be encoded")]
-    Encode(#[source] serde_json::Error),
+    /// The restart's events are not the replacement the draft's rule E16
+    /// asks for, or the subject key is not the instance's.
+    #[error("the restart's events do not record the replacement")]
+    Replacement,
     /// The store refused a statement.
     #[error("the instance statement failed")]
     Store(#[from] sqlx::Error),
@@ -110,7 +113,7 @@ pub async fn materialise(
     .bind(instance.key_id)
     .bind(instance.ehr_id_sealed)
     .bind(instance.seal_algorithm)
-    .bind(MATERIALISED)
+    .bind(PLANNED)
     .bind(instance.materialised.get())
     .execute(tx)
     .await?;
@@ -119,7 +122,7 @@ pub async fn materialise(
 
 /// A terminate-and-restart: the running instance `old` abandoned in favour
 /// of a new instance on a newer version of its artefact.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct Restart<'a> {
     /// The instance to abandon.
     pub old: Uuid,
@@ -129,10 +132,26 @@ pub struct Restart<'a> {
     pub artefact: &'a [u8; 32],
     /// The new instance's materialised plan.
     pub materialised: &'a RawValue,
-    /// The instant of the restart, an ISO 8601 date and time.
-    pub at: &'a str,
-    /// The data category the two history records' retention follows.
+    /// The data category the two histories' retention follows.
     pub data_category: &'a str,
+    /// The subject's key, which seals the new execution's creation event.
+    pub subject: &'a SubjectKey,
+    /// Builds the old execution's `EXECUTION_STATUS_EVENT` into `abandoned`
+    /// naming the new one, for its sequence number.
+    pub ended: &'a (dyn Fn(i64) -> ExecutionEvent + Sync),
+    /// Builds the new execution's `WORK_PLAN_EXECUTION_CREATED_EVENT`
+    /// naming the old one in `replaces`, for its sequence number.
+    pub created: &'a (dyn Fn(i64) -> ExecutionEvent + Sync),
+}
+
+impl std::fmt::Debug for Restart<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Restart")
+            .field("old", &self.old)
+            .field("new", &self.new)
+            .field("artefact", &hex::encode(self.artefact))
+            .finish_non_exhaustive()
+    }
 }
 
 /// The running instance a restart reads.
@@ -148,9 +167,11 @@ struct Running {
 
 /// Moves the subject of `restart.old` to a newer version of its artefact.
 ///
-/// Inside `tx`, the old instance ends abandoned, the new one is materialised for the same subject, and each history names the other,
-/// the old one's last plan event `replaced_by` the new instance and the new
-/// one's first `replaces` the old (section 25.10).
+/// Inside `tx`, the old instance ends abandoned, the new one is
+/// materialised for the same subject, and each history names the other:
+/// the old one's status event into `abandoned` names the new one in
+/// `related_execution`, and the new one's creation event names the old in
+/// `replaces` (section 25.10, the PROC 2.0.0 draft's rule E16).
 ///
 /// # Errors
 ///
@@ -158,7 +179,9 @@ struct Running {
 /// [`InstanceError::Ended`] for one that has ended,
 /// [`InstanceError::NotANewVersion`] when the artefact is not another
 /// version of the instance's own, [`InstanceError::Artefact`] when the new
-/// version is not admitted, and [`InstanceError::Conflict`] when another
+/// version is not admitted, [`InstanceError::Replacement`] when the
+/// events do not record the replacement or the key is not the subject's,
+/// and [`InstanceError::Conflict`] when another
 /// transaction changed the old instance first. On an error the caller rolls
 /// the transaction back.
 pub async fn restart(tx: &mut PgConnection, restart: &Restart<'_>) -> Result<(), InstanceError> {
@@ -172,8 +195,11 @@ pub async fn restart(tx: &mut PgConnection, restart: &Restart<'_>) -> Result<(),
     let Some(old) = old else {
         return Err(InstanceError::Unknown);
     };
-    if old.plan_state == ABANDONED || old.plan_state == COMPLETED {
+    if crate::erasure::ENDED.contains(&old.plan_state.as_str()) {
         return Err(InstanceError::Ended(old.plan_state));
+    }
+    if restart.subject.key_id() != old.key_id {
+        return Err(InstanceError::Replacement);
     }
     let new_version: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT FROM artefact old, artefact new \
@@ -211,49 +237,63 @@ pub async fn restart(tx: &mut PgConnection, restart: &Restart<'_>) -> Result<(),
     if abandoned.rows_affected() != 1 {
         return Err(InstanceError::Conflict);
     }
-    link(
+    let ended = history::append_event(
         tx,
-        restart.old,
-        restart,
-        "abandoned in favour of a newer version",
-        "replaced_by",
-        restart.new,
+        EventTarget {
+            instance_id: restart.old,
+            data_category: restart.data_category,
+            subject: Some(restart.subject),
+        },
+        restart.ended,
     )
-    .await?;
-    link(
+    .await?
+    .1;
+    if !replaces(&ended, restart.old, restart.new, &old.plan_state) {
+        return Err(InstanceError::Replacement);
+    }
+    let created = history::append_event(
         tx,
-        restart.new,
-        restart,
-        "materialised in place of an abandoned instance",
-        "replaces",
-        restart.old,
+        EventTarget {
+            instance_id: restart.new,
+            data_category: restart.data_category,
+            subject: Some(restart.subject),
+        },
+        restart.created,
     )
-    .await
+    .await?
+    .1;
+    if !created_in_place_of(&created, restart.new, restart.old) {
+        return Err(InstanceError::Replacement);
+    }
+    Ok(())
 }
 
-/// Appends to the history of `instance` the plan event that names the other
-/// instance of a restart under `role`.
-async fn link(
-    tx: &mut PgConnection,
-    instance: Uuid,
-    restart: &Restart<'_>,
-    description: &str,
-    role: &str,
-    other: Uuid,
-) -> Result<(), InstanceError> {
-    let event = Event::Plan(TaskPlanEventRecord {
-        time: Iso8601DateTime {
-            value: restart.at.to_owned(),
-        },
-        description: Some(description.to_owned()),
-        details: BTreeMap::from([(role.to_owned(), other.to_string())]),
-    });
-    let record = Record {
-        event_kind: event.kind().to_owned(),
-        artefact_kind: ArtefactKind::Tp,
-        data_category: restart.data_category.to_owned(),
-        body: Body::Clear(event.encode().map_err(InstanceError::Encode)?),
+/// Whether `event` abandons `old` from `state`, naming `new` (rule E16).
+fn replaces(event: &ExecutionEvent, old: Uuid, new: Uuid, state: &str) -> bool {
+    let ExecutionEvent::ExecutionStatusEvent(status) = event else {
+        return false;
     };
-    history::append(tx, instance, &record).await?;
-    Ok(())
+    let ExecutionStatusEvent::ExecutionStatusEvent(data) = status.as_ref() else {
+        return false;
+    };
+    data.target.value() == old.to_string()
+        && data.from_status.as_ref().map(ExecutionStatus::as_str) == Some(state)
+        && data.to_status == ExecutionStatus::Abandoned
+        && data
+            .related_execution
+            .as_ref()
+            .map(|id| id.value().to_owned())
+            == Some(new.to_string())
+}
+
+/// Whether `event` creates `new` in place of `old` (rule E16).
+fn created_in_place_of(event: &ExecutionEvent, new: Uuid, old: Uuid) -> bool {
+    let ExecutionEvent::ExecutionStatusEvent(status) = event else {
+        return false;
+    };
+    let ExecutionStatusEvent::WorkPlanExecutionCreatedEvent(created) = status.as_ref() else {
+        return false;
+    };
+    created.target.value() == new.to_string()
+        && created.replaces.as_ref().map(|id| id.value().to_owned()) == Some(old.to_string())
 }

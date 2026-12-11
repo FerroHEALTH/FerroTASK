@@ -1263,6 +1263,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `hold` | each `HOLD` of section 7.3: its uid, instance, task execution, state, `hold_until`, the record as canonical JSON, row version | inserted `open`, at most one per task execution; ended once under its row version, never reopened |
 | `timer` | timer id, instance, the scope it is armed in, kind, due instant, the local rule of a clock time (section 25.3), idempotency key, claim, firing record, disarmed mark | section 8.3 |
 | `history` | every event: transitions, evaluations, commits, overrides, feedback; ids and HMAC digests only, with every subject identifier pseudonymised (8.5) | insert only for the application role; whole segments deleted only by the retention role (8.5) |
+| `history_segment` | the `HISTORY_SEGMENT` records of each work plan execution: the range of sequence numbers, the segment before it, and whether its close ended the execution (8.4) | insert and close once, by the application and privacy roles; deleted by the retention role once its rows are gone (8.5) |
 | `history_anchor` | one signed checkpoint per deleted segment: instance, the range of deleted sequence numbers, the chain head hash at the cut with its hash algorithm, the signing key's fingerprint, the signature with its algorithm id (section 26) | insert only, by the signer role (8.5) |
 | `head_checkpoint` | each signed aggregate head of 8.5: the time, every active chain's head as a leaf, the Merkle root, the previous root, the hash algorithm, the signing key's fingerprint, the signature with its algorithm id (section 26) | insert only, by the signer role (8.5) |
 | `restore_epoch` | each signed restore epoch of 8.5: the restore point, the root of the restored heads, the checkpoint it falls behind, the checkpoints it supersedes, the previous published head it chains to, the lost window, the lost instances, the hash algorithm, the signing key's fingerprint, the signature with its algorithm id (section 26) | insert only, by the signer role (8.5) |
@@ -1397,7 +1398,7 @@ so an altered row, or a row removed from inside
 the chain, breaks the chain. A row's chain hash is the hash, under the
 algorithm it names, of one frame: the algorithm id, the instance id's 16
 bytes, the sequence number, the previous row's chain hash (32 zero bytes at
-sequence 0), the event kind, the recording instant in microseconds since the
+sequence 1, where every chain starts), the event kind, the recording instant in microseconds since the
 Unix epoch, the artefact kind, the data category, the key id and seal
 algorithm of a sealed body, and the body as stored, its ciphertext when
 sealed. Integers are big-endian, strings carry a 32-bit length, the two seal
@@ -1410,11 +1411,26 @@ published head is detected. A point-in-time restore is the one legitimate
 way a chain falls behind or forks, and verification accepts it only at a
 signed restore epoch (8.5). The
 history holds no clinical value: only ids, references and HMAC digests, with
-every subject identifier pseudonymised (8.5). The history's task rows
-carry the fields of TP's `TASK_EVENT_RECORD` (§10.2: `task_id`,
-`lifecycle_state`, `notifications_sent`, `entry_instances`,
-`preconditions_satisfied`, `wait_conditions_satisfied`,
-`lifecycle_transition_reason`) and its plan rows `TASK_PLAN_EVENT_RECORD`'s.
+every subject identifier pseudonymised (8.5).
+
+A work plan execution's chain is the PROC 2.0.0 draft's history ("History
+model"): each row is one `EXECUTION_EVENT` of the generated
+`openehr_proc::draft::proc_2_0` classes as canonical JSON, the row's
+event kind its class name and its sequence number the event's `sequence`,
+so the sequence starts at 1 with no gap (rule H2). The engine builds each
+event from the move that causes it (`ferrotask_engine::history`, the
+lifecycle move through the transition table), and the store fills the
+sequence number under the append lock. An event that names an EHR or the
+subject (a work plan execution's creation, an item execution's creation
+with an `ehr_id`, a `focus` or `entries`, a move with `entries`, a context
+change with a `source_entry`) is sealed under the subject's key, so an
+erasure shreds exactly those (8.5); every other event is stored in the
+clear and names records by id only. The `history_segment` table holds the
+draft's `HISTORY_SEGMENT` records: the first opens at sequence 1, each
+closes when the next opens at 10,000 events or when the execution's
+terminal status event is appended, each names the one before it, and a
+closed segment never changes (rule H3). The verify step checks the
+segments and each clear event's sequence beside the chain.
 TP §10.1 lists, for "the Task Plan application persistence", the option to
 "persist the full history, delete or archive once the Task Plan is fully
 completed". FerroTASK takes it: it keeps the full history after the plan
@@ -1465,10 +1481,10 @@ cannot do another's work:
 
 | Role | Runs as | Holds |
 |---|---|---|
-| application | `ferrotask serve` and `ferrotask keys rotate-lookup` | exactly: `SELECT` and `INSERT` on `artefact`, `template`, `compiled_program`, `approval`, `automation_grant`, `deployment`, `user_mapping`, `setting`, `halt`, `safe_mode`, `history`, `subject_key` and `worklist_priority`; `UPDATE` of the index and lookup key id columns of `subject_key`, for a lookup-key rotation; `SELECT` and `UPDATE` on `journal_head` and `lookup_key`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published mark; `SELECT` and `INSERT` on `journal_refused`; `EXECUTE` on `pg_control_system()` and `journal_entry_superseded()`; `SELECT`, `INSERT` and `UPDATE` on `plan_instance`, `task_state`, `commit_point` and `feed_position`; `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `timer`, `subscription` and `worklist_item`; `SELECT`, `INSERT` and `DELETE` on `erase_event_pending`; `SELECT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; `INSERT` on `erasure_request`; nothing on `erasure_candidate`; the key-encryption key, the lookup keys, the digest keys of section 8.4, the user-assertion key of section 11.3 and the application journal key; append and read access to the published-head sink, and no delete |
-| signer | `ferrotask anchor sign` (a scheduled job), `ferrotask restore-anchor`, `restore-anchor --lost-instances` and `journal resolve-fork` | the anchor signing key, outside the store; `SELECT` on `history`; `SELECT` on `approval`, `automation_grant`, `deployment`, `halt`, `setting` and `user_mapping`, for the state checkpoint; `SELECT` and `INSERT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; `SELECT` and `INSERT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published and superseded marks; `SELECT` on `journal_refused`; `EXECUTE` on `pg_control_system()` and `journal_entry_superseded()`; the signer journal key; append and read access to the published-head sink, and no delete; nothing else |
-| retention | `ferrotask retention run`, a scheduled job | `SELECT` on `history_anchor` and `setting`, for the periods of section 8.1, and `EXECUTE` on `journal_entry_superseded()`, which tells a setting row a fork record superseded; `SELECT` and `DELETE` on `history` under the row-level policy below; no key and no `INSERT` on any anchor table |
-| privacy | `ferrotask erasure run` (`--ehr <id>` and `--pending`), `erasure reconcile`, `erasure confirm`, `erasure dismiss` and `erasure replay`, run by the customer's privacy role | exactly: `SELECT` on `subject_key`, `plan_instance`, `history` and `setting` (the CDR's URL for `erasure reconcile`); `DELETE` on `subject_key`; `UPDATE` of the state column of `plan_instance`, to abandon instances; `DELETE` on `task_state`, `timer`, `commit_point`, `subscription`, `worklist_item` and `worklist_priority`, each limited by a row-level policy to the instances of the subject being erased; `SELECT`, `INSERT` and `DELETE` on `erasure_request`; `SELECT`, `INSERT` and `UPDATE` of the decision on `erasure_candidate`; `INSERT` on `history`; `SELECT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published mark; `SELECT` on `journal_refused`; `EXECUTE` on `pg_control_system()` and `journal_entry_superseded()`; the lookup keys; the key-encryption key, used only by `erasure reconcile`; the privacy journal key; append and read access to the published-head sink, and no delete; and its own CDR client credentials holding only the CDR's existence-check scope |
+| application | `ferrotask serve` and `ferrotask keys rotate-lookup` | exactly: `SELECT` and `INSERT` on `artefact`, `template`, `compiled_program`, `approval`, `automation_grant`, `deployment`, `user_mapping`, `setting`, `halt`, `safe_mode`, `history`, `subject_key` and `worklist_priority`; `UPDATE` of the index and lookup key id columns of `subject_key`, for a lookup-key rotation; `SELECT` and `UPDATE` on `journal_head` and `lookup_key`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published mark; `SELECT` and `INSERT` on `journal_refused`; `EXECUTE` on `pg_control_system()` and `journal_entry_superseded()`; `SELECT`, `INSERT` and `UPDATE` on `plan_instance`, `task_state`, `commit_point` and `feed_position`; `SELECT` and `INSERT` on `history_segment`, and `UPDATE` of its `last_seq` and `ends_execution`; `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `timer`, `subscription` and `worklist_item`; `SELECT`, `INSERT` and `DELETE` on `erase_event_pending`; `SELECT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; `INSERT` on `erasure_request`; nothing on `erasure_candidate`; the key-encryption key, the lookup keys, the digest keys of section 8.4, the user-assertion key of section 11.3 and the application journal key; append and read access to the published-head sink, and no delete |
+| signer | `ferrotask anchor sign` (a scheduled job), `ferrotask restore-anchor`, `restore-anchor --lost-instances` and `journal resolve-fork` | the anchor signing key, outside the store; `SELECT` on `history` and `history_segment`; `SELECT` on `approval`, `automation_grant`, `deployment`, `halt`, `setting` and `user_mapping`, for the state checkpoint; `SELECT` and `INSERT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; `SELECT` and `INSERT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published and superseded marks; `SELECT` on `journal_refused`; `EXECUTE` on `pg_control_system()` and `journal_entry_superseded()`; the signer journal key; append and read access to the published-head sink, and no delete; nothing else |
+| retention | `ferrotask retention run`, a scheduled job | `SELECT` on `history_anchor` and `setting`, for the periods of section 8.1, and `EXECUTE` on `journal_entry_superseded()`, which tells a setting row a fork record superseded; `SELECT` and `DELETE` on `history` and `history_segment` under the row-level policies below; no key and no `INSERT` on any anchor table |
+| privacy | `ferrotask erasure run` (`--ehr <id>` and `--pending`), `erasure reconcile`, `erasure confirm`, `erasure dismiss` and `erasure replay`, run by the customer's privacy role | exactly: `SELECT` on `subject_key`, `plan_instance`, `history` and `setting` (the CDR's URL for `erasure reconcile`); `DELETE` on `subject_key`; `UPDATE` of the state column of `plan_instance`, to abandon instances; `DELETE` on `task_state`, `timer`, `commit_point`, `subscription`, `worklist_item` and `worklist_priority`, each limited by a row-level policy to the instances of the subject being erased; `SELECT`, `INSERT` and `DELETE` on `erasure_request`; `SELECT`, `INSERT` and `UPDATE` of the decision on `erasure_candidate`; `INSERT` on `history`; `SELECT` and `INSERT` on `history_segment`, and `UPDATE` of its `last_seq` and `ends_execution`; `SELECT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published mark; `SELECT` on `journal_refused`; `EXECUTE` on `pg_control_system()` and `journal_entry_superseded()`; the lookup keys; the key-encryption key, used only by `erasure reconcile`; the privacy journal key; append and read access to the published-head sink, and no delete; and its own CDR client credentials holding only the CDR's existence-check scope |
 
 `ferrotask migrate` runs under the schema owner's credential, which owns
 every table, and takes the application journal key for the settings
@@ -1491,7 +1507,11 @@ policy tests each row against an anchor.
 
 **Segments and signed anchors.** History is deleted in whole segments only.
 A segment is, for one instance, the contiguous run of its oldest rows whose
-events are all past their retention period. The signer writes one
+events are all past their retention period. For a work plan execution it
+ends where a closed `HISTORY_SEGMENT` ends, and only once the execution has
+ended: the PROC 2.0.0 draft's rule 2 deletes a terminated execution's
+history as a prefix of whole segments, and the signer's insert policy
+holds it to that. The signer writes one
 `history_anchor` row per segment before it goes. The row holds the
 instance, the range of sequence numbers, the chain hash of the last row in
 the range (the chain head at the cut) and the time. It also holds an
@@ -2177,8 +2197,8 @@ commits are stored as commit points (below).
   `ENTRY.workflow_id` (an `OBJECT_REF` to the FerroTASK task, namespace
   `ferrotask`) for TP work, which TP §12.2 names for exactly this, and
   `CARE_ENTRY.guideline_id` (an `OBJECT_REF` to the artefact by id and hash)
-  for GDL2 outputs. `TASK_EVENT_RECORD.entry_instances` records the
-  committed versions forward (TP §12.2).
+  for GDL2 outputs. `TASK_TRANSITION_EVENT.entries` records the
+  committed entries forward (PROC 2.0.0 draft, "History model").
 - **The artefact reference on an `ADMIN_ENTRY`.** In RM 1.1.0
   `guideline_id` is an attribute of `CARE_ENTRY` only; `ADMIN_ENTRY`
   inherits `ENTRY.workflow_id`, which carries the commit key below, and has

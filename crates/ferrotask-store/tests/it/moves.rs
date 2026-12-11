@@ -6,9 +6,10 @@
 //! task, each decided or ended once under its row version, and a due hold
 //! found by its `hold_until`.
 
-use ferrotask_store::history::{self, ArtefactKind, Body, Record};
+use ferrotask_store::history;
 use ferrotask_store::moves::{self, MoveError};
 use ferrotask_store::store::Store;
+use ferrotask_store::transition::{Build, Recording};
 use jiff::Timestamp;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
@@ -79,13 +80,23 @@ fn hold(uid: &str, until: Option<&str>) -> Hold {
     }
 }
 
-fn event(kind: &str) -> Record {
-    Record {
-        event_kind: "structure_event".to_owned(),
-        artefact_kind: ArtefactKind::Tp,
-        data_category: "default".to_owned(),
-        body: Body::Clear(format!("{{\"kind\":\"{kind}\"}}").into_bytes()),
-    }
+const RECORDING: Recording<'static> = Recording {
+    data_category: "default",
+    subject: None,
+};
+
+/// The step's `STRUCTURE_EVENT` of `kind`, naming the proposal or hold.
+fn event(kind: &'static str) -> Vec<Build> {
+    vec![Box::new(move |sequence| {
+        crate::events::event(
+            "STRUCTURE_EVENT",
+            sequence,
+            &serde_json::json!({
+                "kind": kind,
+                "record": {"_type": "HIER_OBJECT_ID", "value": "7d1e0f3a-8c52-4b8e-9a7d-1f2e3c4b5a60"}
+            }),
+        )
+    })]
 }
 
 #[tokio::test]
@@ -98,7 +109,7 @@ async fn a_proposal_is_stored_pending_once_per_move_and_decided_once() {
     let application = login_as(&postgres, &owner, "ferrotask_application").await;
     let mut tx = application.pool().begin().await.unwrap();
     let made = proposal("7d1e0f3a-8c52-4b8e-9a7d-1f2e3c4b5a60");
-    moves::propose(&mut tx, INSTANCE, &made, &[event("proposal_made")])
+    moves::propose(&mut tx, INSTANCE, &made, RECORDING, event("proposal_made"))
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -108,7 +119,8 @@ async fn a_proposal_is_stored_pending_once_per_move_and_decided_once() {
         &mut tx,
         INSTANCE,
         &proposal("0c4e5a6b-7d8e-4f9a-8b1c-2d3e4f5a6b7c"),
-        &[event("proposal_made")],
+        RECORDING,
+        event("proposal_made"),
     )
     .await;
     assert!(matches!(second, Err(MoveError::Duplicate(_))), "{second:?}");
@@ -133,13 +145,26 @@ async fn a_proposal_is_stored_pending_once_per_move_and_decided_once() {
         decided_time: Some(Box::new(time("2027-01-04T12:05:00Z"))),
         ..made.clone()
     };
-    moves::decide(&mut tx, &confirmed, 0, &[event("proposal_confirmed")])
-        .await
-        .unwrap();
+    moves::decide(
+        &mut tx,
+        &confirmed,
+        0,
+        RECORDING,
+        event("proposal_confirmed"),
+    )
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
 
     let mut tx = application.pool().begin().await.unwrap();
-    let again = moves::decide(&mut tx, &confirmed, 1, &[event("proposal_confirmed")]).await;
+    let again = moves::decide(
+        &mut tx,
+        &confirmed,
+        1,
+        RECORDING,
+        event("proposal_confirmed"),
+    )
+    .await;
     assert!(
         matches!(again, Err(MoveError::Conflict { expected: 1 })),
         "{again:?}"
@@ -158,7 +183,8 @@ async fn a_proposal_is_stored_pending_once_per_move_and_decided_once() {
         &mut tx,
         INSTANCE,
         &proposal("0c4e5a6b-7d8e-4f9a-8b1c-2d3e4f5a6b7c"),
-        &[event("proposal_made")],
+        RECORDING,
+        event("proposal_made"),
     )
     .await;
     assert!(
@@ -190,7 +216,8 @@ async fn a_proposal_that_does_not_exist_is_not_decided() {
         &mut tx,
         &proposal("7d1e0f3a-8c52-4b8e-9a7d-1f2e3c4b5a60"),
         0,
-        &[event("proposal_withdrawn")],
+        RECORDING,
+        event("proposal_withdrawn"),
     )
     .await;
     assert!(matches!(missing, Err(MoveError::NotFound)), "{missing:?}");
@@ -209,7 +236,7 @@ async fn a_hold_is_open_once_per_task_found_when_due_and_ended_once() {
         Some("2027-01-04T12:05:00Z"),
     );
     let mut tx = application.pool().begin().await.unwrap();
-    moves::open_hold(&mut tx, INSTANCE, &opened, &[event("hold_opened")])
+    moves::open_hold(&mut tx, INSTANCE, &opened, RECORDING, event("hold_opened"))
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -219,7 +246,8 @@ async fn a_hold_is_open_once_per_task_found_when_due_and_ended_once() {
         &mut tx,
         INSTANCE,
         &hold("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", None),
-        &[event("hold_opened")],
+        RECORDING,
+        event("hold_opened"),
     )
     .await;
     assert!(matches!(second, Err(MoveError::Duplicate(_))), "{second:?}");
@@ -242,13 +270,13 @@ async fn a_hold_is_open_once_per_task_found_when_due_and_ended_once() {
         ended_time: Some(Box::new(time("2027-01-04T12:05:00Z"))),
         ..opened.clone()
     };
-    moves::end_hold(&mut tx, &expired, 0, &[event("hold_expired")])
+    moves::end_hold(&mut tx, &expired, 0, RECORDING, event("hold_expired"))
         .await
         .unwrap();
     tx.commit().await.unwrap();
 
     let mut tx = application.pool().begin().await.unwrap();
-    let again = moves::end_hold(&mut tx, &expired, 1, &[event("hold_released")]).await;
+    let again = moves::end_hold(&mut tx, &expired, 1, RECORDING, event("hold_released")).await;
     assert!(
         matches!(again, Err(MoveError::Conflict { expected: 1 })),
         "{again:?}"
@@ -289,7 +317,8 @@ async fn a_step_with_no_event_is_refused() {
         &mut tx,
         INSTANCE,
         &proposal("7d1e0f3a-8c52-4b8e-9a7d-1f2e3c4b5a60"),
-        &[],
+        RECORDING,
+        Vec::new(),
     )
     .await;
     assert!(matches!(refused, Err(MoveError::Invalid)), "{refused:?}");

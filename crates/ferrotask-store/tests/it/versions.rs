@@ -10,15 +10,20 @@
 use ferrotask_store::artefact::{
     ApprovalState, ArtefactError, Retirement, Use, admit, grant, retire, state,
 };
-use ferrotask_store::history::{self, Event};
+use std::sync::LazyLock;
+
+use ferrotask_store::history;
 use ferrotask_store::instance::{
-    ABANDONED, InstanceError, MATERIALISED, NewInstance, Restart, materialise, restart,
+    ABANDONED, InstanceError, NewInstance, PLANNED, Restart, materialise, restart,
 };
 use ferrotask_store::journal::SinkView;
+use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
+use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use serde_json::value::RawValue;
 use uuid::Uuid;
 
+use crate::events;
 use crate::support::{admitted, constraint, login_as, migrated, run, signer};
 
 const V1: [u8; 32] = [0xa1; 32];
@@ -26,8 +31,11 @@ const V2: [u8; 32] = [0xa2; 32];
 const OTHER: [u8; 32] = [0xb1; 32];
 const DRAFT: [u8; 32] = [0xd1; 32];
 const OPT: [u8; 32] = [0xcc; 32];
-const KEY: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_00f1);
 const SEALED: [u8; 40] = [0x5e; 40];
+const EHR: &str = "8f6e3b4c-1a2d-4e5f-9a0b-0c1d2e3f4a5b";
+
+/// The one subject every instance of the suite belongs to.
+static SUBJECT: LazyLock<SubjectKey> = LazyLock::new(SubjectKey::generate);
 
 /// Uploads a Task Planning artefact under `declared_id`.
 async fn upload(store: &Store, hash: &[u8; 32], declared_id: &str) {
@@ -72,7 +80,7 @@ async fn new_instance(store: &Store, id: Uuid, artefact: &[u8; 32]) -> Result<()
         &NewInstance {
             instance_id: id,
             artefact,
-            key_id: KEY,
+            key_id: SUBJECT.key_id(),
             ehr_id_sealed: &SEALED,
             seal_algorithm: "aes-256-gcm",
             materialised: &materialised,
@@ -105,16 +113,20 @@ async fn retire_now(store: &Store, artefact: &[u8; 32]) -> Result<i64, ArtefactE
     Ok(seq)
 }
 
-/// The detail the last plan event of `id`'s history names, with the history
-/// holding that one event.
-async fn last_link(store: &Store, id: Uuid) -> Option<(String, String)> {
+/// The one event of `id`'s history, opened under the subject's key when
+/// sealed.
+async fn only_event(store: &Store, id: Uuid) -> ExecutionEvent {
     let rows = history::rows(store.pool(), id).await.unwrap();
-    assert_eq!(1, rows.len(), "one plan event in the history of {id}");
-    let row = rows.last()?;
-    match Event::decode(&row.event_kind, &row.body).unwrap()? {
-        Event::Plan(plan) => plan.details.into_iter().next(),
-        Event::Task(_) | Event::Allocation(_) => None,
-    }
+    assert_eq!(1, rows.len(), "one event in the history of {id}");
+    let row = &rows[0];
+    let body = match row.seal_algorithm.as_deref() {
+        Some(algorithm) => SUBJECT
+            .open(history::BODY_COLUMN, algorithm, &row.body)
+            .unwrap()
+            .to_vec(),
+        None => row.body.clone(),
+    };
+    history::decode(&row.event_kind, &body).unwrap().unwrap()
 }
 
 async fn instance_row(store: &Store, id: Uuid) -> (Vec<u8>, String, Uuid, Vec<u8>) {
@@ -133,7 +145,19 @@ async fn restart_once(
     new: Uuid,
     artefact: &[u8; 32],
 ) -> Result<(), InstanceError> {
+    let ended = move |sequence| events::status(sequence, old, PLANNED, ABANDONED, Some(new));
+    restart_with(store, old, new, artefact, &ended).await
+}
+
+async fn restart_with(
+    store: &Store,
+    old: Uuid,
+    new: Uuid,
+    artefact: &[u8; 32],
+    ended: &(dyn Fn(i64) -> ExecutionEvent + Sync),
+) -> Result<(), InstanceError> {
     let materialised = plan();
+    let created = move |sequence| events::created(sequence, new, EHR, Some(old));
     let mut tx = store.pool().begin().await.unwrap();
     restart(
         &mut tx,
@@ -142,8 +166,10 @@ async fn restart_once(
             new,
             artefact,
             materialised: &materialised,
-            at: "2026-12-10T10:00:00Z",
             data_category: "default",
+            subject: &SUBJECT,
+            ended,
+            created: &created,
         },
     )
     .await?;
@@ -286,6 +312,14 @@ async fn terminate_and_restart_abandons_the_old_instance_for_the_new_version() {
         ),
         "the same version is no new version"
     );
+    let unnamed = move |sequence| events::status(sequence, old, PLANNED, ABANDONED, None);
+    assert!(
+        matches!(
+            restart_with(&application, old, new, &V2, &unnamed).await,
+            Err(InstanceError::Replacement)
+        ),
+        "the old execution's end names its replacement (rule E16)"
+    );
     restart_to(&V2, new).await.unwrap();
 
     let (artefact, plan_state, _, _) = instance_row(&application, old).await;
@@ -295,19 +329,24 @@ async fn terminate_and_restart_abandons_the_old_instance_for_the_new_version() {
         "the old instance ends abandoned on its own version"
     );
     assert_eq!(
-        (V2.to_vec(), MATERIALISED.to_owned(), KEY, SEALED.to_vec()),
+        (
+            V2.to_vec(),
+            PLANNED.to_owned(),
+            SUBJECT.key_id(),
+            SEALED.to_vec()
+        ),
         instance_row(&application, new).await,
         "the new instance runs the new version for the same subject"
     );
     assert_eq!(
-        Some(("replaced_by".to_owned(), new.to_string())),
-        last_link(&application, old).await,
-        "the old history names the new instance"
+        events::status(1, old, PLANNED, ABANDONED, Some(new)),
+        only_event(&application, old).await,
+        "the old history names the new execution"
     );
     assert_eq!(
-        Some(("replaces".to_owned(), old.to_string())),
-        last_link(&application, new).await,
-        "the new history's root names the old instance"
+        events::created(1, new, EHR, Some(old)),
+        only_event(&application, new).await,
+        "the new history's creation names the old execution"
     );
     for id in [old, new] {
         assert!(
@@ -341,20 +380,7 @@ async fn a_restart_onto_a_retired_version_is_refused() {
     let old = Uuid::from_u128(20);
     new_instance(&application, old, &V1).await.unwrap();
     retire_now(&application, &V2).await.unwrap();
-    let materialised = plan();
-    let mut tx = application.pool().begin().await.unwrap();
-    let refused = restart(
-        &mut tx,
-        &Restart {
-            old,
-            new: Uuid::from_u128(21),
-            artefact: &V2,
-            materialised: &materialised,
-            at: "2026-12-10T10:00:00Z",
-            data_category: "default",
-        },
-    )
-    .await;
+    let refused = restart_once(&application, old, Uuid::from_u128(21), &V2).await;
     assert!(
         matches!(
             refused,
@@ -362,9 +388,8 @@ async fn a_restart_onto_a_retired_version_is_refused() {
         ),
         "a retired version takes no new instance: {refused:?}"
     );
-    tx.rollback().await.unwrap();
     assert_eq!(
-        "materialised",
+        PLANNED,
         instance_row(&application, old).await.1,
         "a refused restart leaves the old instance running"
     );

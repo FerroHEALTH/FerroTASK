@@ -18,11 +18,13 @@
 //! and commit goes through, [`halt`] the halt switches every evaluation
 //! is refused under, [`lifecycle`] the PROC 2.0.0 task lifecycle as one
 //! closed transition table, [`allocation`] the claim, release, assign and
-//! reassign operations beside it, [`group`] its task groups, choices and
-//! discretionary items, [`execution`] the operations that retry a task
-//! execution and end or replace a work plan execution, [`moves`] the
+//! reassign operations beside it, [`group`] its task groups, choices
+//! and discretionary items, [`execution`] the operations that retry a
+//! task execution and end or replace a work plan execution, [`moves`] the
 //! proposals and holds of the engine moves that wait for a person, and
-//! [`phase`] the creation, activation and termination of an execution.
+//! [`history`] the events of the draft's history model, built from the
+//! moves that cause them, and [`phase`] the creation, activation and
+//! termination of an execution.
 //!
 //! This crate is planned to hold the Task Planning materialiser and
 //! executor; each joins with the issue that builds
@@ -40,6 +42,7 @@ pub mod execution;
 pub mod expression;
 pub mod group;
 pub mod halt;
+pub mod history;
 pub mod lifecycle;
 pub mod moves;
 pub mod phase;
