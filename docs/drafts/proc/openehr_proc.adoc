@@ -739,6 +739,8 @@ h|Attribute h|Type h|Card. h|Meaning
 |`event` |`PLAN_EVENT` |0..1 |Guard for `choice_kind = event`.
 |`is_default` |`Boolean` |1..1 |True for the branch taken when no guard of another branch holds (an else branch). Default False.
 |`body` |`PLAN_ITEM` |1..1 |The work of the branch.
+4+h|Invariants
+4+|`Inv_id_valid`: `id` matches `[A-Za-z][A-Za-z0-9_-]*`.
 |===
 
 === Tasks

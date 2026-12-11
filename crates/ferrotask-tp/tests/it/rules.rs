@@ -623,3 +623,14 @@ fn d1_a_day_against_twenty_six_hours_is_ordered_for_every_instant() {
     });
     validate(&document).expect("P1D <= PT26H from every instant");
 }
+
+#[test]
+fn d1_a_branch_id_outside_its_pattern_is_refused() {
+    let document = edited(|d| at(d, BRANCH)["id"] = "likely branch".into());
+    assert_refused(
+        &document,
+        Rule::D1,
+        &format!("{BRANCH}/id"),
+        Some("Inv_id_valid"),
+    );
+}
