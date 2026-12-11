@@ -53,10 +53,6 @@ use uuid::Uuid;
 /// The most points one pass attempts, so a backlog never starves the tick.
 pub const ATTEMPTS_PER_PASS: usize = 64;
 
-/// The name the contribution's audit gives the committer; the CDR names
-/// the service identity's own party in its place (section 9.5).
-const SERVICE_NAME: &str = "FerroTASK";
-
 /// A commit point that could not be written or attempted.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -177,6 +173,7 @@ pub enum Ended {
 pub struct Committer<P> {
     store: Store,
     cdr: P,
+    audit_party: PartyProxy,
     kek: Arc<Kek>,
     backoff: Backoff,
     draw: fn() -> f64,
@@ -191,13 +188,15 @@ impl<P> std::fmt::Debug for Committer<P> {
 
 impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
     /// Takes the store, the CDR adapter acting for the service identity,
-    /// the key-encryption key the points' keys are wrapped under and the
-    /// backoff a failed attempt waits by.
+    /// that identity's OAuth 2.0 `client_id`, the key-encryption key the
+    /// points' keys are wrapped under and the backoff a failed attempt waits
+    /// by.
     #[must_use]
-    pub fn new(store: Store, cdr: P, kek: Arc<Kek>, backoff: Backoff) -> Self {
+    pub fn new(store: Store, cdr: P, client_id: &str, kek: Arc<Kek>, backoff: Backoff) -> Self {
         Self {
             store,
             cdr,
+            audit_party: service(client_id),
             kek,
             backoff,
             draw: jitter,
@@ -346,7 +345,7 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
                 ehr,
                 key,
                 composition,
-                committer: &service(),
+                committer: &self.audit_party,
                 description,
             },
         )
@@ -421,11 +420,14 @@ fn jitter() -> f64 {
     rand::random::<f64>()
 }
 
-/// Returns the committer an engine commit's audit names.
-fn service() -> PartyProxy {
+/// Returns the committer an engine commit's audit names: the service
+/// identity's `client_id` as its name, which is all the CDR's own committer
+/// for that client states beside its identifier and its `AGENT` (section 9.5).
+// NOTE: FerroEHR book, "Who is the committer": a stated committer is refused 403 unless it states nothing the server's does not.
+fn service(client_id: &str) -> PartyProxy {
     PartyProxy::from(PartyIdentified::from(PartyIdentifiedData {
         external_ref: None,
-        name: Some(SERVICE_NAME.to_owned()),
+        name: Some(client_id.to_owned()),
         identifiers: None,
     }))
 }
@@ -558,6 +560,7 @@ impl CommitLane {
                     let committer = Arc::new(Committer::new(
                         self.store.clone(),
                         cdr,
+                        &self.grant.client_id,
                         Arc::clone(&self.kek),
                         backoff,
                     ));
