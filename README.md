@@ -220,6 +220,21 @@ background work within Art 8. The identity asks for the least it needs:
 `system/aql-eu.ferrotask::changes_since.s` and one
 `system/composition-<template>.r` per watched template for the AQL poll.
 
+Every engine commit runs under the service identity too, and on the
+reference CDR it needs two grants beside the change feed's, each admitted
+by `[authz.grants] allowed`:
+
+- `commit_composition`, with the origin `relay` and a `facility` for each
+  facility its plans commit for, since the CDR admits a system client's
+  commit only under such a grant;
+- `query_system_wide`, since the CDR counts a system client's `system/aql-*`
+  scopes only under it, and FerroTASK registers and runs stored queries
+  alone: the AQL poll, each data requirement's query and the commit key's
+  lookup.
+
+The CDR names the identity's `AGENT` as the committer of each engine
+commit.
+
 A2b, unattended clinical writes, runs only against a CDR that declares
 `ferroehr-restriction-binds-system` in its SMART discovery document,
 `{rest_root}/.well-known/smart-configuration`. The server starts without
