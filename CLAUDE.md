@@ -51,13 +51,16 @@ language has a reader yet: the readers for the two drafts are planned.
   recommended for new implementations"), and the normative text is
   unchanged since Release-1.6.0. They are CC BY-ND 3.0 like every openEHR
   specification: implementing them is permitted, publishing a modified copy
-  of the text is not. The README's Specification status section tracks the
+  of the text is not. FerroTASK implements FerroHEALTH's PROC 2.0.0 and
+  CDS 3.0.0 drafts under `docs/drafts/` instead (`docs/architecture.md`
+  section 2). The README's Specification status section tracks the
   licensing decision (`.claude/rules/spec-adherence.md`).
 
 The build order is the milestones (`docs/architecture.md` section 18):
-v0.0.1 the foundation, v0.0.2 GDL2 evaluation, v0.0.3 Task Planning
-execution, v0.0.4 the CDR round trip, v0.0.5 CDS Hooks and the worklist,
-v0.0.6 the operator console and v0.1.0 the first stable release.
+v0.0.1 the foundation, v0.0.2 the store and evaluation core, v0.0.3 the
+execution store and journal, v0.0.4 the PROC 2.0.0 and CDS 3.0.0 engines
+with the CDR round trip, v0.0.5 CDS Hooks and the worklist, v0.0.6 the
+operator console and v0.1.0 the first stable release.
 
 ## Repo map
 
@@ -544,8 +547,9 @@ project; never pass them to `Agent` or `Workflow`.
 
 - **Orchestrator (Fable 5, high):** owns the issue loop, the architecture
   research and its decisions, spec-conformance judgement, and the hard
-  bespoke logic (the task lifecycle, the evaluation semantics of the
-  Decision Language and GDL2, the commit of results to the CDR).
+  bespoke logic (the task lifecycle, the execution and evaluation
+  semantics of the PROC 2.0.0 and CDS 3.0.0 drafts, the commit of results
+  to the CDR).
 - **Delegate to Opus 5 subagents:** bulk implementation on a clear spec,
   file-heavy investigation and codebase analysis. Up to 10 implementation
   workers at once across the family (owner cap since 2026-11-03). Prefer one
@@ -571,9 +575,9 @@ Discipline is unchanged for subagents: they obey the hard rules below.
   Regulation wins (owner 2026-11-09, `ehds-above-openehr.md`). A family-wide
   rule lands in every family repository, this one included
   (`family-memories-every-repo.md`).
-- **The specification text is the oracle**: openEHR PROC (Task Planning,
-  the Task Planning Visual Modelling Language, the Decision Language), CDS
-  (GDL2), ITS-REST and AQL, and the openEHR reference and archetype models.
+- **The specification text is the oracle**: FerroHEALTH's PROC 2.0.0 and
+  CDS 3.0.0 drafts (`docs/drafts/`), the openEHR Expression Language,
+  ITS-REST and AQL, and the openEHR reference and archetype models.
   Read the governing section before implementing or reviewing, and cite it
   in every `// NOTE:`; never resolve a question from memory or from another
   implementation. Where none governs a decision, say so: "no specification
@@ -680,12 +684,10 @@ pull request under their own `CLAUDE.md`
 
 ## References
 
-- openEHR Task Planning:
-  <https://specifications.openehr.org/releases/PROC/development/task_planning.html>
-- openEHR Decision Language:
-  <https://specifications.openehr.org/releases/PROC/development/decision_language.html>
-- openEHR GDL2:
-  <https://specifications.openehr.org/releases/CDS/development/GDL2.html>
+- FerroHEALTH's Task Planning 2.0.0 draft: `docs/drafts/proc/openehr_proc.adoc`
+- FerroHEALTH's CDS 3.0.0 draft: `docs/drafts/cds/openehr_cds.adoc`
+- openEHR Expression Language:
+  <https://specifications.openehr.org/releases/LANG/development>
 - openEHR ITS-REST 1.1.0:
   <https://specifications.openehr.org/releases/ITS-REST/Release-1.1.0/>
 - The tracker: `gh issue list --state open`.

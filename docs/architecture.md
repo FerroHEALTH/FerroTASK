@@ -3,13 +3,18 @@
 
 # Architecture
 
-FerroTASK is a generic engine that runs openEHR Task Planning work plans and
-GDL2 guidelines that the deploying organisation authors, against an openEHR
-CDR it reaches over the openEHR ITS-REST API, with a server and an operator
-console. This document is the design of record. It is the output of the
-research pass of 2026-12-09 over the primary sources (issue #16):
+FerroTASK is a generic engine that runs the work plans and decision modules
+the deploying organisation authors, against an openEHR CDR it reaches over
+the openEHR ITS-REST API, with a server and an operator console. The work
+plans follow FerroHEALTH's Task Planning 2.0.0 draft
+(`docs/drafts/proc/openehr_proc.adoc`) and the decision modules its CDS
+3.0.0 draft (`docs/drafts/cds/openehr_cds.adoc`): the two drafts are the
+design FerroTASK executes (owner decision of 2026-12-10). This document is
+the design of record. It started as the research pass of 2026-12-09 over
+the primary sources (issue #16) and was rebased on the drafts with #68:
 
-- the openEHR PROC, CDS, LANG, BASE, RM and ITS-REST specifications;
+- the PROC 2.0.0 and CDS 3.0.0 drafts, and the openEHR LANG, BASE, RM, AQL
+  and ITS-REST specifications they build on;
 - HL7 CDS Hooks 2.0.1;
 - the EU texts that frame a health product (MDR, AI Act, EHDS, GDPR, CRA),
   with the Commission's guidance on them;
@@ -22,11 +27,10 @@ named and listed in section 21 as an upstream report. The official sources
 lead: where this document adds what no source asks for, or disagrees with
 one, the source wins and this document changes.
 
-Almost nothing here is built yet. The repository holds the licence, the
-brand, the tracker, the working discipline, the CI tiers, the vendored
-corpora and the Cargo workspace with one empty crate (section 15). Every
-crate, lane and page below lands through its own issue, in the order of
-section 18.
+v0.0.1 to v0.0.3 are released, and v0.0.4 builds the drafts' engines and
+the CDR round trip (section 18). Every crate, lane and page below lands
+through its own issue, in the order of section 18, and a section whose code
+has not landed names the issue that lands it.
 
 ## 0. Contents
 
@@ -35,7 +39,7 @@ section 18.
 3. Pinned versions
 4. The models
 5. Expressions
-6. Guideline evaluation
+6. Decision module evaluation
 7. Task Planning execution
 8. The execution store
 9. The CDR
@@ -136,10 +140,9 @@ and its development line carries PAUSED. By the owner decision of
 2026-12-10 FerroTASK never implements it and keeps no compatibility with
 it: FerroHEALTH writes its own Task Planning 2.0.0 draft
 (`docs/drafts/proc/`), which FerroTASK implements, beside the CDS 3.0.0
-draft (`docs/drafts/cds/`). The store's history and execution records
-move from the generated `openehr-proc` `v1_7` types to the draft model with
-#505 and #57, and the vendored Release-1.7.0 text and its patches are
-removed (#471).
+draft (`docs/drafts/cds/`). The store's history and execution records are
+the draft model's (#505, #57), and the Release-1.7.0 text, its patches and
+the code that read it were removed with #471.
 
 ### 2.2 The two specification licences
 
@@ -163,13 +166,13 @@ tag or `latest` URL is used.
 |---|---|---|
 | Task Planning | FerroHEALTH's PROC 2.0.0 draft at the commit of `docs/drafts/proc/`, with its computable form `openehr_proc_2.0.0-draft.bmm.json`; it pins the BASE, RM, LANG and CDS versions it builds on in its "Base versions" | the design of record for execution; section 2.1 |
 | Decision support | FerroHEALTH's CDS 3.0.0 draft at the commit of `docs/drafts/cds/`, with its computable form | the design of record for decision modules; GDL2 Release-2.0.1 is not implemented |
-| Expression Language (LANG) | development, `openEHR/specifications-LANG` at `46406fe57c606aba7c0c7a9fd60a31bc7749c175`; EL DEVELOPMENT | TP conditions are EL strings (TP §5.2); no released EL text exists (LANG Release-1.0.0 predates EL) |
+| Expression Language (LANG) | development, `openEHR/specifications-LANG` at `46406fe57c606aba7c0c7a9fd60a31bc7749c175`; EL DEVELOPMENT | Task Planning conditions are EL text (the PROC draft's "The expression profile"); no released EL text exists (LANG Release-1.0.0 predates EL) |
 | EL grammar | the grammar `openehr-lang` vendors and parses: `openEHR/openEHR-antlr4` `reader_common/src/main/antlr/{ElParser,ElLexer}.g4` with their imports, at `767ce2137eef5fbf4e74251280244a831c2c874c` (2026-10-09) in `openehr-lang` 0.12.0, which vendors it, parsed by `openehr-lang` `0.13.0`, the version FerroTASK pins; FerroTASK records the pin and keeps no second copy (the family reuse rule); Apache-2.0 | the grammar EL Appendix A names; its published include path is wrong (upstream report 1); FerroTASK takes the pin of the crate that parses it, section 24 |
-| BASE | Release-1.2.0 (STABLE), `openEHR/specifications-BASE` tag `Release-1.2.0` at `fba868df1fad9fe15ae0483f3e3ac1c3fa94d735` | the foundation types TP and GDL2 use (`Iso8601_*`, `Hash`, `List`, `Interval`, `AUTHORED_RESOURCE`) |
-| RM | 1.1.0, the released generation, through the `v1_1` module of the published `openehr-rm` crate | the RM TP's examples and GDL2's bindings name; the reference CDR emits RM 1.1.0 and 1.2.0 side by side and defaults to 1.2.0 (open question Q15) |
-| AQL (QUERY) | Release-1.1.0 (STABLE), `openEHR/specifications-QUERY` tag `Release-1.1.0` at `b03c48000d17eeae1e4f8868bfba3dfb59df8b3f` | the query language of input bindings and stored queries |
+| BASE | Release-1.2.0 (STABLE), `openEHR/specifications-BASE` tag `Release-1.2.0` at `fba868df1fad9fe15ae0483f3e3ac1c3fa94d735` | the foundation types both drafts use (`Iso8601_*`, `Hash`, `List`, `Interval`, `AUTHORED_RESOURCE`); the drafts' "Base versions" name what they take from the development line |
+| RM | 1.1.0, the released generation, through the `v1_1` module of the published `openehr-rm` crate | the generation FerroTASK commits and reads; the drafts build on RM 1.2.0, and the reference CDR emits RM 1.1.0 and 1.2.0 side by side and defaults to 1.2.0 (Q15, answered for RM 1.1.0 in section 20) |
+| AQL (QUERY) | Release-1.1.0 (STABLE), `openEHR/specifications-QUERY` tag `Release-1.1.0` at `b03c48000d17eeae1e4f8868bfba3dfb59df8b3f` | the query language data requirements compile to, and of stored queries |
 | ITS-REST | Release-1.1.0, `openEHR/specifications-ITS-REST` at `24058992d5fa96e8dfbd855d9c133f328387fc09` | the family's CDR wire; the published `openehr-its` `rest-client` is generated from it |
-| HL7 CDS Hooks | 2.0.1 (STU 2 Release 2), <https://cds-hooks.hl7.org/2.0.1/> | the standard decision-time integration an EPD already speaks; GDL2 §4.4 output templates target it |
+| HL7 CDS Hooks | 2.0.1 (STU 2 Release 2), <https://cds-hooks.hl7.org/2.0.1/> | the standard decision-time integration an EPD already speaks; the CDS draft renders its cards to it (master09, "Card rendering to CDS Hooks") |
 | SMART App Launch | 2.x, through `ferrohealth-smart` | the family's resource-server crate |
 | PostgreSQL | 18 and 19 | the family's database lines: 19 the default, 18 the oldest the store runs on, refused below at connect and migrate |
 | Rust toolchain | as `docs/VERSIONS.md` pins it (1.99.1, MSRV 1.98, edition 2024) | the family toolchain rule |
@@ -196,9 +199,7 @@ and the `draft::cds_3_0` module of `openehr-cds`, each behind its crate's
 byte-determinism. FerroTASK takes both from crates.io at the pins of
 `docs/VERSIONS.md`. A generated type that is wrong or missing is fixed in
 the draft's table or in FerroEHR's emitter, never by a type of FerroTASK's
-own. The store's history and execution records still use the generated
-`v1_7` module of PROC Release-1.7.0 until #505 and #57 move them to the
-draft model.
+own.
 
 **The execution records are the draft's.** The draft defines the execution
 model (`WORK_PLAN_EXECUTION`, `TASK_PLAN_EXECUTION`, `ITEM_EXECUTION` and
@@ -334,7 +335,7 @@ does not type-check refuses the definition or the module, and FerroTASK
 never runs an expression it has not type-checked. The type environment is
 FerroTASK's own design.
 
-### 5.2 Guideline expressions
+### 5.2 Decision module expressions
 
 Decision module expressions follow the CDS 3.0.0 draft's expression chapter
 (`docs/drafts/cds/master04-expressions.adoc`) and go through the same
@@ -420,9 +421,9 @@ server; this is FerroTASK's own design.
 Every answer the final run used is a `TERMINOLOGY_ANSWER` of the result,
 with the system or value set and the version that answered (master10).
 
-## 6. Guideline evaluation
+## 6. Decision module evaluation
 
-Guideline evaluation follows FerroHEALTH's CDS 3.0.0 draft
+Decision module evaluation follows FerroHEALTH's CDS 3.0.0 draft
 (`docs/drafts/cds/`). `ferrotask-cds` loads a decision module (#497) and
 evaluates it for one subject at one instant and zone into its
 `EVALUATION_RESULT` (#498). FerroTASK evaluates no GDL2 2.0.1 guideline
@@ -595,36 +596,54 @@ as FerroTASK's own design:
 
 ### 6.8 Compile at load
 
-A guideline is parsed, validated and compiled once, when it is uploaded:
+A decision module is read, checked and compiled once, when it is loaded,
+by every check of the CDS draft's load refusals (master13, "Load
+refusals"); a Task Planning definition is loaded the same way by the PROC
+draft's definition rules (section 4.3). `ferrotask_cds::set::ModuleSet::load`
+does it with no I/O, from the sources a `LoadContext` hands it:
 
-- every expression parsed;
-- every variable resolved to a binding or an internal variable;
-- every variable attribute checked against the RM type of the bound
-  element, from the closed table of VARIABLE (5.2, #321), and every
-  `VARIABLE.path` held to an operand of its binding's `predicates`;
-- every binding path resolved against the archetype or the OPT, fetched
-  through the CDR's definition API;
-- every type checked;
-- every `use_template` target checked against `templates`, and every
-  gt-code against the `ontology`;
-- every output template's `object` checked to parse as a JSON object, and
-  kept as the JSON text the source writes (#335).
+- the JSON form read onto the generated `draft::cds_3_0` model, an unknown
+  member, a wrong shape or an unknown language version refused (master12,
+  "JSON form");
+- the identifier, lifecycle state and version modifier checked, and a
+  `published` module's digest and signature verified under a key the
+  deployment trusts for the signer's namespace (master12, "Digests and
+  signatures");
+- every import resolved by its pin and digest, with no cycle, and its
+  inputs bound (master03, "Imports and visibility");
+- the dependency manifest checked against the templates the CDR serves:
+  every operational template pin's digest equal to the OPT the CDR returns
+  for its template id (`L-MANIFEST`);
+- every expression parsed, held to the profile and type-checked through
+  the shared check of section 5.1;
+- every data requirement's archetype, element, anchor and target paths
+  resolved against the archetype or operational template, ending at a data
+  value of a conforming RM type (master06);
+- every term code given text in the original language and every language
+  the module claims, and every code system and value set reference held to
+  master07;
+- every table, rule set, output, action and card held to its invariants
+  (master08, master09), a card summary under the CDS Hooks limit of 140
+  characters, and the automation rules of master03 (section 10.3).
 
-The compiled program is immutable and keyed by the artefact's content hash
-and the SHA-256 content hash of every OPT it compiled against. The store
-keeps those OPTs and the compiled program by hash (section 8.1), so a
-restart or a new replica loads them without the CDR. An approval covers
-the artefact hash and those OPT hashes together, and so does an A2b grant
-(section 10.2). The
-engine reads the CDR's OPT for each template id at load and at recompile.
-If its hash differs from the stored one, the artefact is refused like a
-retired one until it is compiled against the new OPT and approved again. FerroTASK's own
-design: a changed template is a changed program, so it needs its own
-approval. Evaluation never parses. A guideline that fails any check is refused with
-every diagnostic and its JSON path; nothing loads with a warning. Ground: the
-prior art (Better validates plan templates at deploy; the CQF engine caches
-its compiled form keyed by artefact version), and the rule that a silent
-partial load is worse than a refusal.
+The loaded module keeps its canonical bytes, its resolved imports and every
+expression as typed, so an evaluation never parses. The compiled program is
+immutable and keyed by the artefact's content hash and the SHA-256 content
+hash of every OPT it compiled against. The store keeps those OPTs and the
+compiled program by hash (section 8.1), so a restart or a new replica loads
+them without the CDR. An approval covers the artefact hash and those OPT
+hashes together, and so does an A2b grant (section 10.2), as the CDS draft
+binds a grant to the module's digest and the digest of every operational
+template pin (master03). The engine reads the CDR's OPT for each template id
+at load and at recompile. If its hash differs from the stored one, the
+artefact is refused like a retired one until it is compiled against the new
+OPT and approved again. FerroTASK's own design: a changed template is a
+changed program, so it needs its own approval. An artefact that fails any
+check is refused with every failing check, its code and its JSON pointer
+(master13); nothing loads with a warning. Ground: the drafts' load rules,
+the prior art (Better validates plan templates at deploy; the CQF engine
+caches its compiled form keyed by artefact version), and the rule that a
+silent partial load is worse than a refusal.
 
 ## 7. Task Planning execution
 
@@ -687,6 +706,14 @@ key for an individual. A discretionary item a performer adds is recorded
 by its `STRUCTURE_EVENT` `discretionary_added` naming that performer, and
 its execution is created when the group reaches it: at once in a
 parallel group, after the members before it in a sequential one.
+
+**Focus.** Each task execution a reach creates gets its focus and its
+patient's EHR when it is created (the draft's "Group subjects", "Patient
+focus"): `ferrotask_engine::focus` evaluates `TASK.focus` over the plan
+context, asks the CDR for the EHR of a focus that names a person, and
+writes both into the item execution and its creation event. A focus whose
+EHR the CDR does not resolve creates the task in `planned` and fails it at
+once with the coded reason `focus_unresolved`.
 
 A running execution keeps its definition version to its end. Moving the
 subject to a newer version is `replace_execution`: the old execution ends
@@ -952,6 +979,18 @@ sets `earliest_start` and `due_time` from another item's start or end. Each
 of these is an engine move under the confirmation rule and the never-list
 when it reads patient data (section 7.3).
 
+`ferrotask_engine::exit` applies an exit that triggered, or that a person
+confirmed through its `PROPOSAL`, to the open tasks of the exited item's
+scope by the scope-exit table below, and settles the exited item with its
+`STRUCTURE_EVENT` of kind `exited` once nothing in its scope is open; an
+exit armed on a task plan ends the whole plan.
+`ferrotask_engine::repeat::instances` creates the instances of a parallel
+repeat when it is reached, and a parallel repeat with fewer instances than
+its `join_count` ends `failed` with the coded reason `join_unreachable`
+(#668). Timeouts, timer events and relative timing are armed with their
+item by #627, repeat periods and schedules by #628, and item, notification
+and appointment events by #629.
+
 **Scopes and arms.** Every timer, trigger, watch, callback expectation,
 pending proposal, hold and offered work item of an execution is an *arm*,
 and each arm belongs to exactly one live scope. A scope belongs to one
@@ -1183,12 +1222,12 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `compiled_program` | the compiled program of section 6.8, keyed by the artefact hash and its OPT hashes, with the engine version that compiled it | insert only |
 | `approval` | artefact hash and the OPT hashes it covers, state (`draft`, `approved`, `retired`), approver, role, time, reason, the customer's risk assessment reference, the action class of every output (section 10.1) | append only; the current state is the latest row |
 | `automation_grant` | artefact hash and the set of OPT hashes the grant was approved against, the A2b actions granted, approver, time, reason, risk reference, the controller's GDPR Art 22(2) and Art 9(2) grounds, the suitable-measures reference and the reference to the controller's Art 35 assessment | append only; lapses when the artefact hash or any OPT hash changes, and never revives (section 10.2) |
-| `deployment` | which approved artefacts serve which hooks, guideline sets, triggers, timeouts and runtime windows | versioned rows |
+| `deployment` | the approved artefact a deployment serves and its settings: the hooks it answers, its parameter values, its automation ceiling (CDS master03, never above the module's) and the stored queries its data requirements registered (9.2) | versioned rows |
 | `work_plan_execution` | each `WORK_PLAN_EXECUTION` (section 7.2): its uid, the definition version's artefact hash, subject kind, status, `replaces` and `replaced_by`, and the record as canonical JSON, sealed under the subject key with the seal's algorithm for an individual (8.5, 26), in the clear for a group; never any content of the definition (rule E1) | optimistic concurrency by row version; keeps its definition, subject and key for life |
 | `task_plan_execution` | each `TASK_PLAN_EXECUTION`: its uid, execution, plan id, execution number, `started_by`, status, the record as canonical JSON | created when its plan starts; optimistic concurrency by row version |
 | `context_value` | each `CONTEXT_VALUE`: execution, variable, the item execution it belongs to, value state, and the record as canonical JSON, sealed under the subject key for an individual's execution | one row per variable and scope, replaced in place; never in the history (the draft's rule 4) |
 | `item_execution` | each `GROUP_EXECUTION` and `TASK_EXECUTION`: its uid, execution, task plan execution, item id, execution number, parent and `retry_of` in the same plan execution, state, and the record as canonical JSON, sealed under the subject key when it names a patient (a focus, an EHR, entries) | created only when execution reaches its item (rule E2); changed only through the transition table, the aggregate state and the allocation operations; a terminal one never changes state but by `mark_in_error` (rule E5) |
-| `scope` | each execution scope of section 7.5: scope id, execution, kind (task execution, branch, group, task plan, work plan), the uid of the record it belongs to and, for a branch, the branch's id, the enclosing scope, the decided branch of a group with XOR logic, live or left with the history sequence of the transaction that left it, row version | a scope is opened live with its record and left once with its record's end, never reopened; a retry's new record opens a new scope |
+| `scope` | each execution scope of section 7.5: scope id, execution, kind (task execution, branch, group, task plan, work plan), the uid of the record it belongs to and, for a branch, the branch's id, the enclosing scope, the chosen branch of a choice group, live or left with the history sequence of the transaction that left it, row version | a scope is opened live with its record and left once with its record's end, never reopened; a retry's new record opens a new scope |
 | `proposal` | each `PROPOSAL` of section 7.3: its uid, execution, target, the move it stands for (kind, verb, branch), state, the record as canonical JSON, row version | inserted `pending`, at most one per move of a target; decided or withdrawn once under its row version, never reopened |
 | `hold` | each `HOLD` of section 7.3: its uid, execution, task execution, state, `hold_until`, the record as canonical JSON, row version | inserted `open`, at most one per task execution; ended once under its row version, never reopened |
 | `timer` | timer id, execution, the scope it is armed in, kind, due instant, the local rule of a clock time (section 25.3), idempotency key, claim, firing record, disarmed mark | section 8.3 |
@@ -1212,8 +1251,8 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `journal_outbox` | one row per control-plane journal entry (8.5): the gap-free sequence number, the previous entry's hash, the cluster identity, the entry signed by the acting role with the signing key's fingerprint, the signature's algorithm id and the hash algorithm (section 26), when the publisher appended it to the sink, and the superseded mark: the id of the fork record of the `journal resolve-fork` that superseded it, empty for a live row. A live row is unique by sequence and a superseded row by (sequence, fork record id), so a superseded row and the sink's entry replayed at the same sequence (8.5) are two rows, a second fork can supersede a row at a sequence that already holds a superseded row, and at most one row per sequence is live | insert by the role making the change, in the change's own transaction; the published mark set only by a publisher: the server's, or the one a CLI runs before it exits (8.5); the superseded mark set only by the signer's `journal resolve-fork` (8.5) |
 | `journal_refused` | each sink entry of a safe mode's replay window that the replay refused (25.1): the safe mode it belongs to, the sequence, the entry hash and the reason (a signature under another role's key or of another algorithm, a broken chain, an entry type its role may not write, a frame that does not read, an artefact upload whose OPT the CDR now serves with another hash, which names the artefact); the restore report lists them, and the window is replayed once every sequence in it holds a live outbox row or a refusal | insert only, by the application role's replay |
 | `commit_point` | the intent and outcome of each engine commit (section 9.4), one row per commit key: the EHR and the composition sealed under the EHR's key, the committed version sealed the same way, its state (`intent`, `committed`, `commit pending`, `held`, `discarded`), the attempts made and, for the last failed one, the CDR status, the typed refusal class and the request id, never the CDR's error body | sections 9.4, 25.8 and 25.10 |
-| `worklist_item` | the worklist index of section 7.7: the item key (work plan execution, task definition id), task path or decision record, role, state | rebuilt from runtime state, with each priority re-attached from `worklist_priority` |
-| `worklist_priority` | each `worklist_priority` value of section 10.1: the item key, the value (none for a reset or a contest), whether the row pins the item (section 10.2), the artefact hash, the decision record id, `computed_at` | append only, by the application role: a value only under an A2b grant, and a reset, a contest, a reviewer's outcome or a pin clear with or without one; the current value is the latest row per item key |
+| `worklist_item` | the worklist index of section 7.7: the task execution or the proposal it offers, its role, state and `priority` | rebuilt from runtime state, with each A2b priority re-attached from `worklist_priority` |
+| `worklist_priority` | each `worklist_priority` act of section 10.1: the task execution, the `task priority` code (none for a reset or a contest), whether the row pins the task (section 10.2), the artefact hash, the decision record id, `computed_at` | append only, by the application role: a value only under an A2b grant, and a reset, a contest, a reviewer's outcome or a pin clear with or without one; the current value is the latest row per task execution |
 | `subscription` | the AQL poll watermarks and the expressions each change re-evaluates, each with the scope it is armed in and its disarmed mark | moved by the scheduler; disarmed with its scope (8.3) |
 | `watch` | the watch index: per requirement of an `on_change` external variable, the EHR's `subject_key` id, the archetype id, the optional template id and the variable, with the scope it is armed in and its disarmed mark | armed with the item that needs it; disarmed with its scope (9.3) |
 | `watch_reread` | a change a live watch matched, once per watch and contribution: the variable to read again | written by the change lane's sink (9.3) |
@@ -1242,7 +1281,7 @@ names its journal entry.
 
 **Retention.** Retention is configured per table group, and within the
 history and decision records per artefact kind (`cds` or `tp`) and per data
-category the artefact's bindings read. That granularity follows EHDS Annex
+category the artefact's data requirements read. That granularity follows EHDS Annex
 II 3.4, which asks the harmonised components of an EHR system that store
 health data to "support different retention periods and access rights that
 take into account the origins and categories of electronic health data".
@@ -1294,13 +1333,16 @@ event naming a record or move the write does not hold (rule H1).
 
 ### 8.3 Durable timers
 
-**Pending rewrite against the drafts.** The timer kinds named here are PROC 1.7.0's waits; the draft's timers and their scopes (section 7.5) replace them with #500.
-
 A timer's due instant is computed once, when the timer is armed, and
-stored. A timer is armed at activation (the global timeout of section
-7.5), at window advance, or at the event a relative timer counts from (a
-dispatch for a callback timeout, the moment a task is reached for its
-`TASK_WAIT` timeout). Several server replicas share the store, and each scheduler loop
+stored. A timer is armed when the item that holds it is reached, by the
+draft's arming rule (section 7.5): the `TIMELINE_EVENT`, `CLOCK_EVENT` and
+`DURATION_EVENT`s of a start, an exit or a choice branch, a
+`TIMEOUT_SPEC`, a blocking dispatch's `callback_timeout`, a `HOLD`'s
+`hold_until`, and a repeat's next iteration (PROC 2.0.0 draft, "Timing and
+events"). The engine arms timeouts, timer events and relative timing with
+#627, repeat schedules with #628 and item, notification and appointment
+events with #629; the store mechanics below hold every kind. Several
+server replicas share the store, and each scheduler loop
 claims due timers with `SELECT ... FOR UPDATE SKIP LOCKED`, in batches of up
 to 64 per transaction. The timer's
 effect (the transition, the evaluation, the history record, any commit-point
@@ -1332,9 +1374,11 @@ mark, so a disarmed timer never fires. Leaving a scope and claiming one of
 its timers both write the timer row, so they serialise on its row lock:
 either the timer fires first and the leaving transaction finds it fired,
 or the scope is left first and the timer is never claimed. An event or a
-callback that reaches a disarmed arm is recorded and changes nothing. Ground in prior art: none of the FHIR reasoning engines
-schedules anything after `$apply`; TP §8.1.2 asks for exactly this
-conversion of plan time to clock time.
+callback that reaches a disarmed arm is recorded and changes nothing. Ground:
+the PROC 2.0.0 draft's "Timing and events" computes every instant in the
+execution's zone and compares instants on the UTC time line, and none of
+the FHIR reasoning engines schedules anything after `$apply`, so the
+durable timer is FerroTASK's own design.
 
 ### 8.4 The history is the audit trail and the decision record
 
@@ -1380,11 +1424,12 @@ closes when the next opens at 10,000 events or when the execution's
 terminal status event is appended, each names the one before it, and a
 closed segment never changes (rule H3). The verify step checks the
 segments and each clear event's sequence beside the chain.
-TP §10.1 lists, for "the Task Plan application persistence", the option to
-"persist the full history, delete or archive once the Task Plan is fully
-completed". FerroTASK takes it: it keeps the full history after the plan
-completes, as its archive, and deletes it past the retention period of
-8.1.
+The draft lets an engine archive or sign a closed segment as one unit and
+delete history only under its retention rules, once the execution has
+terminated, and only the whole history or a prefix of whole segments
+("History model", rule on segments). FerroTASK keeps the full history after
+the execution ends, as its archive, and deletes it past the retention
+period of 8.1, oldest segment first (8.5).
 
 Each evaluation of a decision module writes one **decision record**: the
 CDS 3.0.0 draft's `EVALUATION_RESULT` (master10, "The evaluation result"),
@@ -2039,7 +2084,7 @@ core:
 
 The production adapter is the generated ITS-REST 1.1.0 client of
 `openehr-its` (`rest-client`). The testkit's adapter answers from fixture
-files with no server, so the GDL2 and TP corpora run in unit-test time. The
+files with no server, so the PROC and CDS conformance cases run in unit-test time. The
 shape follows the CQF clinical-reasoning engine's single repository port,
 which tests domain logic with in-memory repositories.
 
@@ -2100,7 +2145,8 @@ a `read_change_feed` grant names a reader whose cursor moves over the CDR's
 event outbox. FerroTASK's adapter is labelled as an extension. AQL polling
 over `commit_audit/time_committed` is the portable baseline every ITS-REST
 CDR supports. A change event names an EHR and a composition; the
-scheduler re-evaluates the subscriptions whose bindings it can affect. Our
+change lane matches it against the watch index below, and the engine
+reads again each watched variable it can affect. Our
 own design, the same split FerroBRIDGE's ETL makes between its batch path
 and its change-feed adapter.
 
@@ -2116,8 +2162,11 @@ lane's sink names the archetypes the deployed operational template of each
 changed composition roots, looks up the live watches of the event's EHR on
 them, by its index under every retained lookup key, and records each match
 once per contribution in `watch_reread`, the variable to read again. A
-change of an archetype no watch names records nothing and reads nothing.
-The storage is our own design.
+change of an archetype no watch names records nothing and reads nothing
+(`ferrotask_server::watch`, #503). Reading the variable again, recording its
+`CONTEXT_EVENT` and evaluating the conditions that read it is #638, and
+populating an `EXTERNAL_VARIABLE` through its call is #637. The storage is
+our own design.
 
 **A grant narrower than the poll asks.** The poller's token asks for its
 change query and for the read scope of each watched template. The
@@ -2150,8 +2199,8 @@ CDR binds FerroTASK's service identity by every restriction on the EHR
 (section 11.3), so the restricted data stays absent to it on the feed and
 on every read, and a replay from a position is judged as any read, so a
 withheld event stays withheld. The evaluation runs with those inputs
-absent. A binding reads the EHR's whole state, so the EHR's next event or
-timer re-evaluates over everything FerroTASK may then see. FerroTASK is
+absent. A data requirement reads the EHR's whole state, so the EHR's next
+event or timer re-evaluates over everything FerroTASK may then see. FerroTASK is
 never told that a restriction was lifted.
 
 **Deletions.** An EHR the CDR deleted reaches FerroTASK by the feed's
@@ -2347,13 +2396,18 @@ record sees that a rule wrote it (section 10.5).
 
 ## 10. The automation policy
 
-**Pending rewrite against the drafts.** Sections 10.1 to 10.4 classify GDL2 outputs and PROC 1.7.0 moves; the CDS 3.0.0 draft's action classes and automation ceiling, the PROC 2.0.0 confirmation rule (#502), decision calls (#507) and the renamed artefact kind (#493) restate them.
+This section is the owner decision of 2026-12-09 (decision 9) as built,
+over the two drafts that carry it. Its ground has four parts:
 
-This section is the owner decision of 2026-12-09 (decision 9) as built. Its
-ground has three parts:
-
-- the TP text: "Tasks posted to be done by the system are always advisory"
-  (§4.6.5);
+- the CDS 3.0.0 draft's "Automation ceiling and action classes" (master03):
+  every output, action and card carries an action class from a closed
+  list, a module declares its automation ceiling, and exactly two acts may
+  run without a person, under a grant, with the automation refusals of
+  master13;
+- the PROC 2.0.0 draft's "Engine moves, confirmation and the never-list": a
+  move the engine derives from patient data is a `PROPOSAL` a person
+  confirms, and the never-list holds every engine move whatever the
+  definition says;
 - GDPR Art 22: a decision "based solely on automated processing" with legal
   or similarly significant effect is allowed only under Art 22(2). Under
   Art 22(4) it may not rest on health data unless Art 9(2)(a) or (g)
@@ -2370,186 +2424,176 @@ outcome". That example concerns a closed therapeutic loop. An unattended
 commit of a derived score is no such loop. What the example shows is that
 taking the clinician out of the path can change the class. That is why A2b
 needs the grant and the never-list keeps the therapeutic actions out of
-every unattended path. How the engine
-enforces it is FerroTASK's own design.
+every unattended path. The drafts state the rules, and how the engine
+enforces them is FerroTASK's own design.
 
 ### 10.1 The classes
 
 | Class | What | Default |
 |---|---|---|
-| **A0 bookkeeping** | materialising and activating plans on a person's request, transitions caused by performer input, timers, history, the worklist index | on |
-| **A1 logistics** | notifications, reminders, worklist items, scheduling proposals, allocation, branching that only changes which advisory tasks are offered, a resume on a workflow trigger whose every path to its location reads no patient data, which cancels only tasks nobody commenced (section 7.8), `ADMIN_ENTRY` commits of an approved artefact whose output is classified `logistics`, and unattended `SYSTEM_REQUEST` and `EVENT_ACTION.system_call` dispatches of an operation classified `logistics` (section 7.6); triggered by time or a workflow event only, except the built-in internal reads `cdr.aql` and `gdl2.evaluate`, which run on any trigger (below) | on |
-| **A2a proposals** | GDL2 outputs as cards and suggestions, proposed orders as drafts awaiting a clinician, proposed task cancellations and branch selections awaiting a performer, tasks made available and plans proposed for activation from patient data, every resume patient data can steer, through its trigger, a condition it traverses or a wait it passes, whatever fires it and of any kind (section 7.8), notifications and reminders triggered by patient data, proposals in the store | on |
-| **A2b unattended derived scores and reprioritisation** | exactly the two actions owner decision 9 names: an unattended commit of a computed score (an output classified `score`, committed as `OBSERVATION` or `EVALUATION`), and reprioritising the worklist from patient values (an output classified `worklist_priority`, written to FerroTASK's own worklist and never to the CDR) | off; on only with a grant, the controller's recorded basis and the deployment switch (10.2) |
-| **Never** | the list in 10.4, which includes cancelling tasks and branching that removes tasks unattended | refused in the engine |
+| **A0 bookkeeping** | creating and activating executions on a person's request, transitions caused by performer input, timers, history, the worklist index | on |
+| **A1 logistics** | notifications, reminders, worklist items, scheduling proposals, assignment by a deployment's rule (section 7.7), the engine's moves on workflow data alone (a timer, a transition, plan state), and unattended `SYSTEM_CALL`s of a `SYSTEM_REQUEST_TASK` to an operation classified `logistics` (section 7.6); triggered by time or a workflow event only, except the built-in internal read `cdr.aql` and a `DECISION_CALL`, which run on any trigger (below) | on |
+| **A2a proposals** | every action and card of a decision module (a `draft_entry`, a `plan_activation`, a card and its suggestions), every output a person must act on, and every engine move derived from patient data: an enable, a choice, an exit or a state trigger whose condition reads a patient-derived variable, and any move that follows from a decision task's output, each a `PROPOSAL` (section 7.3); notifications and reminders triggered by patient data | on |
+| **A2b unattended derived scores and reprioritisation** | exactly the two acts of CDS master03 and owner decision 9: committing a present value of an output classified `score` as the `OBSERVATION` or `EVALUATION` its target names, and applying a present value of an output classified `worklist_priority` to the subject's open task executions through `set_priority`, which writes nothing to the CDR | off; on only with the ceilings, a grant, the controller's recorded basis and the deployment switch (10.2) |
+| **Never** | the list in 10.4, which includes cancelling tasks and a choice on patient values unattended | refused in the engine |
 
 An action is classified by three facts the engine checks without knowing any
 clinical meaning:
 
-- **The action class of each output, declared at upload and confirmed at
-  approval.** Neither GDL2 nor TP carries an action class, so the uploader
-  declares one per output in the artefact's upload manifest, and the
-  non-author clinical approver (10.2) confirms or corrects it. Every output
-  archetype or template an artefact can commit or write falls in one closed
-  action class: `order`, `order_cancel`, `discharge_transfer` (admission,
-  discharge and transfer events), `dose_change`, `score`, `worklist_priority`,
-  `observation_note`, `logistics`, `task_cancel` or `other_clinical`. The list
-  is closed: a new class is a FerroTASK release, not a configuration value.
-  The classification is part of the approval row and lapses with the hash.
-  Every external operation an artefact can call carries one of the same
-  classes, declared in the `systems` runtime setting and confirmed at
-  approval (section 7.6).
+- **The action class of each output, action and card.** The module carries
+  it (CDS master03; master09, `ACTION_CLASS`), from a closed list: `order`,
+  `order_cancel`, `discharge_transfer`, `dose_change`, `task_cancel`,
+  `score`, `worklist_priority`, `observation_note`, `logistics` and
+  `other_clinical`. A new class is a new version of the CDS draft, never a
+  configuration value. The non-author clinical approver (10.2) confirms the
+  classes at approval, and the approval row records them, so they lapse
+  with the hash. Every external operation a plan can call carries one of
+  the same classes, declared in the `systems` runtime setting and confirmed
+  at approval (section 7.6).
 - **The RM class it commits.** `INSTRUCTION` and `ACTION` are orders and
   performed care; `OBSERVATION` and `EVALUATION` are derived clinical data;
-  `ADMIN_ENTRY` is administrative. The class is read from the artefact's
-  output (a GDL2 `OUTPUT` binding's `model_id`, a TP `DEFINED_ACTION.prototype`,
-  a capture data set's template) and from the composition at commit. It is
-  the second check, run beside the action class and never instead of it.
+  `ADMIN_ENTRY` is administrative. The class is read from the output's
+  `rm_class` and target template (CDS master09, `OUTPUT_DEFINITION`), from
+  a task's `ENTRY_ACTION` and its data set's template (PROC 2.0.0 draft),
+  and from the composition at commit. It is the second check, run beside
+  the action class and never instead of it.
 - **Its trigger.** Every expression's free variables are classified at
-  load as patient-derived (populated from the CDR: a GDL2 `INPUT`
-  binding, an `EXTERNAL_VARIABLE` with a `QUERY_CALL`, a context
-  variable a built-in call binds) or workflow (a timer, a transition,
-  plan state). An action that would be A1 but whose trigger reads
-  patient data is A2a: it reaches a person as a proposal (a worklist
-  item, a notification or a card) and changes nothing until that person
-  acts. The same holds for the engine's own moves on patient data.
-  Making a task available (`enable` on a precondition or a
-  `STATE_TRIGGER` that reads patient data), a resume whose trigger, a
-  condition it traverses or a wait it passes reads patient data,
-  whatever fires it and whatever its kind and location, since it makes
-  tasks available and may cancel some (section 7.8), or activating a
-  plan from patient data is a proposal to a human. TP holds that "Tasks
-  posted to be done by the system are always advisory" (§4.6.5), and the
-  performer still decides whether the work is done. The one exception is
-  reprioritising the worklist from patient values, which is A2b, as
-  owner decision 9 names it. MDCG 2019-11 rev.1 Annex I f.1 qualifies
-  "automatic reprioritisation of the order based on patient data" as
-  medical device software. That example is from the laboratory
-  information system context of Annex I f.1, and FerroTASK reads it as
-  the closest guidance on reprioritising from patient values. A2b
-  therefore stays exactly the two actions of the table.
+  load as patient-derived (an `EXTERNAL_VARIABLE` populated from the CDR
+  through its data requirements or a `QUERY_CALL`, a variable a
+  `DECISION_CALL` output binds, a context variable a built-in call binds)
+  or workflow (a timer, a transition, plan state). An action that would be
+  A1 but whose trigger reads patient data is A2a: it reaches a person as a
+  proposal (a worklist item, a notification or a card) and changes nothing
+  until that person acts. The PROC draft's confirmation rule applies this
+  to the engine's own moves: a move derived from patient data is a
+  `PROPOSAL` unless its `START_SPEC`, `EXIT_SPEC` or `CHOICE_GROUP` sets
+  `confirmation = none`, which the load refuses unless the deployment
+  allows it (section 7.3). The one exception is the worklist priority,
+  which is A2b, as owner decision 9 names it and CDS master03 states it.
+  MDCG 2019-11 rev.1 Annex I f.1 qualifies "automatic reprioritisation of
+  the order based on patient data" as medical device software. That
+  example is from the laboratory information system context of Annex I
+  f.1, and FerroTASK reads it as the closest guidance on reprioritising
+  from patient values. A2b therefore stays exactly the two acts of the
+  table.
 
-**The built-in internal read.** The built-in system `cdr.aql` (section 7.6)
-is an internal read: a call to it runs a stored query on the CDR. A decision
-module is evaluated through a `DECISION_CALL` and the evaluation service,
-with no built-in system (PROC 2.0.0 draft, "Decision calls"). It has no external
-effect and never commits, and its result only binds the plan's context
-variables. The engine calls it automatically on any trigger, patient
-data included, and never makes a proposal for it: within A1 it is the
-only exception to the trigger rule above. Every context variable a built-in
-call binds is patient-derived, so what follows from the result goes
-through the normal check where it happens. A task enabled on such a
-variable, or a configured operation it fires, is a proposal (A2a), and an
-entry committed from it is checked by its action class and RM class at
-the commit point (10.3). FerroTASK's own design under owner decision 9.
+**The internal reads.** The built-in system `cdr.aql` (section 7.6) runs a
+stored query on the CDR, and a `DECISION_CALL` evaluates a decision module
+through the evaluation service (PROC 2.0.0 draft, "Decision calls"). Neither
+has an external effect or commits, and each result only binds the plan's
+context variables. The engine calls them automatically on any trigger,
+patient data included, and never makes a proposal for the call itself:
+within A1 they are the only exception to the trigger rule above. Every
+context variable they bind is patient-derived, so what follows from the
+result goes through the normal check where it happens. A move that follows
+from a decision task's output is a proposal (section 7.3), a configured
+operation the result fires is a proposal (A2a), and an entry committed from
+it is checked by its action class and RM class at the commit point (10.3).
+FerroTASK's own design under owner decision 9.
 
-**Reprioritisation is FerroTASK's own worklist ordering.** TP has no task
-priority: PROC Release-1.7.0 defines no priority attribute on any TP class.
-**Decision:** reprioritising means setting `worklist_priority`, an integer
-FerroTASK attaches to a worklist item (section 7.7). It is on no TP class,
-never appears in a TP history record and is never written to the CDR. It
-is built from these parts, all FerroTASK's own design:
+**Reprioritisation sets the Task Planning priority.** The PROC 2.0.0 draft
+gives every task execution a `priority`, a `DV_CODED_TEXT` of the openEHR
+terminology group `task priority` (`routine`, `urgent`, `asap`, `stat`) the
+draft proposes, and `query_worklist` orders by it (section 7.7). A
+`worklist_priority` output has that type, no `rm_class` and no target (CDS
+master09, `Priority_class`), and its value is applied through `set_priority`
+on each open task execution of the evaluated subject, with `source`
+`service` (PROC 2.0.0 draft, "Service model"). It is never committed to the
+CDR. The parts that are FerroTASK's own design:
 
-- **What it attaches to.** A worklist item's key is (plan instance, task
-  definition id). An approved GDL2 artefact with an output classified
-  `worklist_priority` declares in its upload manifest the items that output
-  targets, as one or more (TP plan artefact id, task definition id) pairs.
-  The approver confirms the targets with the classes (10.3). A GDL2 `OUTPUT`
-  binding names an archetype element (GDL2 §5.2.2.4), so the target
-  declaration is what binds the output to the worklist, and the output is
-  never committed.
-- **Which items get a value.** One evaluation runs for one EHR. Its value
-  goes to every open worklist item of that EHR whose plan instance runs a
-  targeted plan artefact and whose task definition id is a targeted one.
-  No other item gets it.
-- **The value.** The output's value must be a `DV_COUNT`, and its
-  `magnitude` is the priority. The load refuses any other type, and a
-  magnitude outside a signed 32-bit integer is a typed failure of the
-  evaluation.
-- **Storage.** Each value is a row of its own table, `worklist_priority`
-  (section 8.1): the item key, the value, the artefact hash, the decision
-  record id and `computed_at`. The table is append only, and the latest row
-  per item key is the current value. A clinician's reset and a data
-  subject's contest each append a row with no value that pins the item
-  (10.2). Those rows, the pin clear and the reviewer's outcome are
-  control-plane changes, written to the journal (8.5), so a restore keeps
-  them.
+- **Recording.** Each application is a `STRUCTURE_EVENT` of kind
+  `priority_set` in the execution's history, and a row of
+  `worklist_priority` (section 8.1) naming the task execution, the code,
+  the artefact hash, the decision record and `computed_at`. A clinician's
+  reset and a data subject's contest each append a row with no value that
+  pins the task (10.2). Those rows, the pin clear and the reviewer's
+  outcome are control-plane changes, written to the journal (8.5), so a
+  restore keeps them.
 - **Rebuilds.** `worklist_item` is rebuilt from runtime state, and a
-  rebuild re-attaches to each item the current value from
-  `worklist_priority` by item key. A rebuild never recomputes.
-- **Recomputation.** The artefact is evaluated again for an EHR only on new
-  inputs. One is a change event or a poll that touches one of its bindings
-  for that EHR (section 9.3). The other is a new targeted item, whose
-  creation is the input that gives it a value. A pinned item is never
-  recomputed.
+  rebuild re-attaches to each task the current value from
+  `worklist_priority`. A rebuild never recomputes.
+- **Recomputation.** The module is evaluated again for an EHR only on new
+  inputs: a change event or a poll that touches one of its data
+  requirements for that EHR (section 9.3), or a new open task execution of
+  that EHR. A pinned task is never recomputed.
 - **Applied at read time only while allowed.** A stored value orders a list
-  only while its grant names `worklist_priority` and is enabled, its
-  artefact is active and not halted, the deployment switch is on, and the
-  CDR declares `ferroehr-restriction-binds-system` (section 11.3). Otherwise the list ignores
-  the value and uses the default order below. The check runs on every
-  read, so a withdrawal, a halt, a retirement or a lost declaration stops
-  the ordering at once.
-- **Ordering.** Within one caller's list, items with a value come first,
-  higher values first. Items with no value follow them. Ties in either group
-  are broken by due time, then creation time, then item key, so the order is
+  only while its grant names the output and is not withdrawn, its artefact
+  is active and not halted, both ceilings stay `unattended_derived`, the
+  deployment switch is on, and the CDR declares
+  `ferroehr-restriction-binds-system` (section 11.3). Otherwise the list
+  ignores the value and uses the priority the task or its definition gives.
+  The check runs on every read, so a withdrawal, a halt, a retirement or a
+  lost declaration stops the ordering at once.
+- **Ordering.** The draft's order (section 7.7): `stat`, `asap`, `urgent`,
+  `routine`, then any other code and none, then `due_time`, then
+  `available_time`, then the task execution's uid, so the order is
   deterministic.
 
-The value is A2b: off by default, set only under a grant that names
-`worklist_priority`, with the controller's basis and the deployment switch
-(10.2). Each use writes a decision record and a history record naming the
-grant and the item. Without the grant the derived value is shown to the
-performer as a proposal (A2a) and the order is left as it was. A performer
-may always reorder their own view, and the priority moves no task between
-states and assigns no work. The tests of section 16 cover it with and
-without each of the five conditions of the read-time check above.
+The value is A2b: off by default, set only under a grant that names the
+output, with the controller's basis and the deployment switch (10.2). Each
+use writes an `UNATTENDED_ACT_RECORD` in the decision record (CDS master10)
+and the history event naming the grant and the task. Without every check
+the derived value is shown to the performer as a proposal (A2a) and the
+order is left as it was. A performer may always reorder their own view, and
+the priority moves no task between states and assigns no work. The tests of
+section 16 cover it with and without each condition of the read-time check
+above.
 
-**The never-list fails closed.** An unattended action is allowed only when
-every check passes:
+**The never-list fails closed.** An unattended act of a module is exactly
+one of the two acts of the table and passes every automation refusal of
+CDS master13 (`A-KIND`, `A-CEILING`, `A-NO-GRANT`, `A-GRANT-BINDING`,
+`A-GRANT-WITHDRAWN`, `A-GRANT-BASIS`, `A-VALUE`, `A-INPUTS`);
+`ferrotask_engine::automation::unattended` judges each output against them,
+and a failed check sends the output to a person with its code recorded.
+Every action and card fails `A-KIND`, so a `draft_entry` is committed only
+by a clinician under their own identity and a `plan_activation` only by a
+person's act. For the engine's own work the checks are:
 
-- the action class is one the action's automation class permits
-  (`logistics` for A1; exactly `score` and `worklist_priority` for A2b,
-  neither of which is an external call, so an unattended external call is
-  `logistics` or nothing);
+- the action class is one the automation class permits (`logistics` for
+  A1, so an unattended external call is `logistics` or nothing);
 - the RM class matches it (`OBSERVATION` or `EVALUATION` for `score`; no RM
   class for `worklist_priority`, which commits nothing);
-- the trigger fits the class; a call to a built-in internal read fits
-  every trigger (above).
+- the trigger fits the class; an internal read fits every trigger (above).
 
-A built-in deny-list of action classes is refused for every unattended
-commit whatever the RM class, and for every unattended external call:
-`order`, `order_cancel`, `discharge_transfer`, `dose_change` and
-`task_cancel`. An output with no classification is treated as
-never-allowed for every unattended commit: it can still be proposed (A2a)
-or committed by a clinician in one action under their own identity. An
-external operation with no declaration cannot be called at all, and an
-artefact that names one is refused at load (section 7.6). So an unattended discharge
-written as an `ADMIN_ENTRY` is refused by its action class even though its
-RM class alone would have passed as A1. FerroTASK's own design.
+The never-unattended classes of CDS master03 (`order`, `order_cancel`,
+`discharge_transfer`, `dose_change` and `task_cancel`), and every
+`INSTRUCTION` or `ACTION`, are refused for every unattended commit and every
+unattended external call. An external operation with no declaration cannot
+be called at all, and a definition that names one is refused at load
+(section 7.6). So an output of class `discharge_transfer` committed as an
+`ADMIN_ENTRY` is never committed unattended, although its RM class alone
+would pass. FerroTASK's own design, on the drafts' rules.
 
 ### 10.2 Turning A2b on
 
-A2b runs only when all three hold:
+A2b runs only when all of these hold (CDS master03, "What authorises an
+unattended act"):
 
-1. **A grant on the artefact.** An `automation_grant` row keyed on the
-   artefact's content hash and the set of OPT hashes it was approved
-   against (section 6.8) names the A2b actions it covers. A person
-   holding the customer's clinical-approver role who is not the artefact's
-   author approves it, with the time, the reason and the customer's risk
-   assessment reference. A new key has no grant: any change to the
-   artefact, or to an OPT it compiled against, lapses it. A re-approval of
-   the artefact after an OPT change never revives the old grant; A2b needs
-   a new grant on the new key, decided afresh. FerroTASK's own design. **The author is whoever the artefact names as its author.**
-   For GDL2 that is the `description` metadata of `AUTHORED_RESOURCE` (its
-   original author and other contributors, GDL2 §2.3 example; `GUIDELINE`
-   inherits it, §5.2.2.1). For TP it is the same `AUTHORED_RESOURCE`
-   metadata, which `WORK_PLAN` inherits (TP §6.2.5.1). The store refuses an approver whose
-   identity matches any of them, as recorded in the artefact as uploaded;
-   an artefact that names no author cannot be granted. The
-   uploader is recorded too and may be a different person from both; an
-   approver equal to the uploader is refused as well, so one person never
-   uploads and grants alone. Matching a token subject to an author named in
-   free text uses a deployment table of author identities, FerroTASK's own design.
-2. **The controller's recorded basis.** GDPR Art 22 allows a solely
+1. **The ceilings.** The module's `automation_ceiling` is
+   `unattended_derived`, and so is the deployment's ceiling for it. A
+   deployment ceiling only limits: it defaults to `proposal`, it never
+   exceeds the module's (`L-CEILING`), and it authorises nothing by itself.
+2. **A grant on the artefact.** An `automation_grant` row, the CDS draft's
+   `AUTOMATION_GRANT`, names the outputs it covers and is keyed on the
+   module's complete identifier, its content hash and the set of OPT hashes
+   it was approved against (section 6.8), so any change to the module or a
+   template lapses it. A person holding the customer's clinical-approver
+   role approves it, with the time, the reason and the customer's risk
+   assessment reference. A re-approval of the artefact after an OPT change
+   never revives the old grant; A2b needs a new grant on the new key,
+   decided afresh. **The approver is neither an author nor the deployer.**
+   The authors are those the module's `description` names, the inherited
+   BASE `AUTHORED_RESOURCE` metadata (CDS master03, `DECISION_MODULE`); a
+   Task Planning definition carries the same metadata (PROC 2.0.0 draft,
+   `PROC_DEFINITION`). The store refuses an approver whose identity matches
+   any of them, as recorded in the artefact as uploaded, or the person who
+   deployed it; an artefact that names no author cannot be granted. The
+   uploader is recorded too and may be a different person; an approver
+   equal to the uploader is refused as well, so one person never uploads
+   and grants alone. Matching a token subject to an author named in free
+   text uses a deployment table of author identities, FerroTASK's own
+   design.
+3. **The controller's recorded basis.** GDPR Art 22 allows a solely
    automated decision with legal or similarly significant effect only under
    Art 22(2), and Art 22(4) adds that one resting on health data needs "point
    (a) or (g) of Article 9(2)" and "suitable measures". A clinical grant is a
@@ -2570,7 +2614,7 @@ A2b runs only when all three hold:
    them. FerroTASK checks that the basis is
    recorded and keeps it with every use; it does not judge whether the basis
    holds, which is the controller's responsibility.
-3. **The deployment switch.** `unattended_clinical` is `true` in the
+4. **The deployment switch.** `unattended_clinical` is `true` in the
    `automation` runtime setting (section 25.11); the default is `false`.
    Turning it on is a clinical-safety change that a clinical approver who
    is not its proposer approves, and turning it off takes effect on one
@@ -2590,7 +2634,7 @@ and offers the same hooks under a ground (b):
   committed score is superseded by an entry the clinician commits under
   their own identity, which FerroTASK never overwrites (10.4). A
   `worklist_priority` is reset by a clinician through the worklist API. The
-  reset pins the item: no recomputation sets a value again until a
+  reset pins the task: no recomputation sets a value again until a
   clinician clears the pin through the same API. Setting and clearing a pin
   each write a history record. The approver can withdraw the grant, and the halt of section 25.10 stops the
   artefact at once.
@@ -2614,48 +2658,50 @@ controller. FerroTASK's own design under GDPR Art 22(3).
 
 ### 10.3 Where the engine checks
 
-- **At artefact load:** each output must have a declared action class
-  from the closed list of 10.1 that its path allows, and the load refuses
-  any output that fails, with the output and its path. The load refuses an
-  output with no declared class, a class outside the list, a deny-listed
-  class on an unattended path, or an `INSTRUCTION` or `ACTION` on an
-  unattended path. It refuses a `worklist_priority` output that declares
-  no target, names a task definition id its plan artefact lacks, or is not
-  a `DV_COUNT` (10.1). Load proves only what the declared class and the RM class show,
-  and the commit check below catches the rest. An artefact that can produce
-  A2b actions loads, and its load report lists them.
-- **At artefact load, for dispatches:** every `SYSTEM_REQUEST` and
-  `EVENT_ACTION.system_call` must name a built-in system or an operation
-  the `systems` setting declares, and every `EXTERNAL_REQUEST` an
-  organisation endpoint it configures; the load refuses one that does
-  not, with the element's path. The load classifies each dispatch's
-  trigger by the free variables of what fires it (10.1) and lists in its
-  load report every manual dispatch, every attended `system_call`, every
-  dispatch that runs unattended and every one that becomes a proposal
-  (section 7.6).
-- **At deployment and approval:** the approver confirms or corrects the
-  declared action class of every output (10.1) and confirms the declared
-  class of every external operation the artefact calls (7.6), and the
-  approval records the confirmed classes and shows the A2b actions the
-  grant would cover. Enabling
-  a grant is refused without the controller's recorded basis and the reference
-  to its Art 35 assessment (10.2).
-- **At run time:** before an A2b action, the engine checks the grant for the
-  current artefact hash and the current OPT hashes of its compiled program,
-  its recorded basis and the deployment switch. Without all
-  three, the action becomes an A2a proposal (a worklist item or a card for a
-  clinician to confirm). The engine also checks that the CDR declared, on
-  its last check, that it binds a system caller by every restriction
-  (section 11.3).
-- **Every bound input present.** An A2b output is committed or applied only
-  when every input the artefact binds was read present, and none unknown
-  (6.3), in that evaluation.
-  The check runs on the evaluation's inputs, before and apart from the
-  rules. If any bound input is absent, for whatever reason (no data, a
-  restriction, a `404`), nothing is committed and no priority is set. The
-  decision record names the absent binding. A rule's own logic can
-  never satisfy it, so a derivation that tests `== null` (section 6.3) can
-  never lead to an A2b commit. FerroTASK's own design.
+- **At artefact load:** the module is held to the load rules of CDS
+  master03 (`L-AUTOMATION`): an output or action of a never-unattended
+  class, or with `rm_class` `INSTRUCTION` or `ACTION`, marked unattended
+  is refused; a `score` output needs `rm_class` `OBSERVATION` or
+  `EVALUATION` and a target; a `worklist_priority` output needs no
+  `rm_class`, no target and the type `DV_CODED_TEXT` with codes of the
+  `task priority` group; and a ceiling of `unattended_derived` needs at
+  least one such output. A deployment ceiling above the module's is refused
+  (`L-CEILING`). Load proves only what the class and the RM class show, and
+  the commit check below catches the rest. A module that can produce A2b
+  acts loads, and its load report lists them.
+- **At definition load, for dispatches:** every `SYSTEM_CALL` of a
+  `SYSTEM_REQUEST_TASK` names a built-in system or an operation the
+  `systems` setting declares, with parameters that match the operation's
+  signature, and every `EXTERNAL_REQUEST_TASK` an organisation endpoint it
+  configures; the load refuses one that does not, with the element's path.
+  The load classifies each dispatch's trigger by the free variables of what
+  fires it (10.1) and lists in its load report every dispatch a performer
+  makes, every one that runs unattended and every one that becomes a
+  proposal (section 7.6).
+- **At deployment and approval:** the approver confirms the action class
+  every output, action and card carries (10.1) and the declared class of
+  every external operation a definition calls (7.6), and the approval
+  records the confirmed classes and shows the A2b acts the grant would
+  cover. Enabling a grant is refused without the controller's recorded
+  basis and the reference to its Art 35 assessment (10.2).
+- **At run time:** before an A2b act, the engine runs the automation
+  refusals of CDS master13 at the moment of the act: both ceilings, the
+  grant for the current module identifier, content hash and OPT hashes of
+  its compiled program, its approver and basis, its withdrawal, and the
+  deployment switch. A failed check makes the act an A2a proposal (a
+  worklist item or a card for a clinician to confirm) with its code
+  recorded. The engine also checks that the CDR declared, on its last
+  check, that it binds a system caller by every restriction (section
+  11.3).
+- **Every input present.** An A2b output is committed or applied only when
+  its value is present (`A-VALUE`) and every input and data requirement of
+  the module was read present, and none unknown (6.3), in that evaluation
+  (`A-INPUTS`). The check runs on the evaluation's inputs, apart from the
+  module's logic. If any is absent, for whatever reason (no data, a
+  restriction, a `404`), nothing is committed and no priority is set, and
+  the decision record names the absent input. A module's own logic can
+  never satisfy it, so a derivation that tests `is_absent` (section 6.3)
+  can never lead to an A2b commit.
 - **At commit:** the commit point re-checks every entry in the composition
   against the policy, by its approved action class and by its RM class. So
   a template that differs from what the load saw cannot carry an
@@ -2665,106 +2711,113 @@ controller. FerroTASK's own design under GDPR Art 22(3).
   class or signature that differs from what the approval confirmed,
   refuses the dispatch and holds the task (section 7.6). An unattended
   call of a class other than `logistics`, or on a trigger that reads
-  patient data, becomes a proposal to a performer, and a deny-listed class
-  is never called unattended. A call to the built-in `cdr.aql` is an internal read and runs on any trigger with no
-  proposal (10.1); an entry committed from its result is checked at
-  commit. A deny-listed `system_call` that a
-  performer's own action fires runs only after that performer confirms it
-  (section 7.6).
+  patient data, becomes a proposal to a performer, and a never-unattended
+  class is never called unattended. A call to the built-in `cdr.aql` is an
+  internal read and runs on any trigger with no proposal (10.1); an entry
+  committed from its result is checked at commit.
 
 ### 10.4 Never allowed
 
 The engine refuses each of these with a typed refusal, whatever the
-configuration:
+configuration. Items 3, 4 and 7 are the PROC 2.0.0 draft's never-list
+("Engine moves, confirmation and the never-list") and items 1, 5 and 6 the
+CDS draft's automation rules (master03, master09):
 
-1. an unattended order, cancellation, discharge or dose change. That is an
-   unattended commit of an output whose action class is on the deny-list
+1. an unattended order, cancellation, discharge or dose change: an
+   unattended commit of an output whose action class is never-unattended
    (`order`, `order_cancel`, `discharge_transfer`, `dose_change`,
-   `task_cancel`) or that has no classification, whatever its RM class. The
-   second check refuses any unattended commit of an `INSTRUCTION` or an
-   `ACTION`;
+   `task_cancel`), whatever its RM class, and any unattended commit of an
+   `INSTRUCTION` or an `ACTION`;
 2. a commit under another person's identity, or under an anonymous or shared
    account where a person triggered it;
-3. completing a task by timeout;
-4. overwriting, amending or deleting a human-authored entry;
-5. a pre-approved grant: a grant set by anyone other than a non-author
-   clinical approver of the customer, or shipped with an artefact, or a
-   grant enabled without the controller's recorded basis (10.2);
+3. completing a task that commits to an EHR by any engine move, a timeout
+   included; only a callback `completed` from the party that did the work,
+   or a performer, completes one;
+4. overwriting, amending or deleting a human-authored entry, or moving any
+   record to `entered_in_error`;
+5. a pre-approved grant: a grant set by anyone other than a clinical
+   approver who is neither an author nor the deployer, or shipped with an
+   artefact, or a grant enabled without the controller's recorded basis
+   (10.2);
 6. hiding an automated output from the explanation endpoint, or defaulting a
-   missing input to a value;
-7. cancelling a task unattended, or branching on patient values in a way
-   that removes tasks unattended (sections 7.3, 7.4 and 7.8); a performer
-   confirms each such selection as a proposal. The XOR cancellation a
-   group decision makes of the branches it leaves unchosen, none of whose
-   tasks a performer has commenced, is part of that decision (§6.3.2,
-   "effectively cancelling the non-chosen branches"; section 7.4), so it is
-   unattended only when the decision is, on workflow facts, a decision
-   that matches no branch included. A resume's
-   cancellation of the tasks it passes or departs that no performer has
-   commenced is part of the resume (§7.2.4, "the above algorithm of
-   cancellation"; section 7.8), and is unattended only when the resume
-   is: when neither its trigger nor any condition it can traverse or
-   wait it can pass on any path to its location reads patient data
-   (section 7.8, section 10.1 A1); a commenced task is cancelled only by
-   a resume a human action fires. A task whose
-   scope any other exit leaves is closed, never cancelled (section 7.5,
-   the scope-exit table of section 7.5);
-8. an unattended call to an external operation whose declared class is on
-   the deny-list (`order`, `order_cancel`, `discharge_transfer`,
-   `dose_change`, `task_cancel`), or of any class other than `logistics`
-   (section 7.6). Such a dispatch reaches a performer as a proposal, and
-   the performer carries it out under their own identity. A call to an
-   operation the `systems` setting does not declare is never made: the
-   artefact is refused at load, or the dispatch is refused and the task
-   held when the setting changed after load (section 7.6).
-
+   missing input to a value (CDS master04: nothing defaults);
+7. cancelling a task unattended on patient values, or moving a person's
+   `underway` or `suspended` task other than through a `HOLD` (section
+   7.3). A choice derived from patient data is a `PROPOSAL` a performer
+   confirms (sections 7.3 and 7.4), and an unchosen branch's body is never
+   reached, so a choice cancels nothing. A task whose scope an exit, a
+   timeout, a join or the end of its execution leaves ends by the
+   scope-exit table of section 7.5, and each of those causes that reads
+   patient data is itself a proposal first;
+8. an unattended call to an external operation whose declared class is
+   never-unattended, or of any class other than `logistics` (section 7.6).
+   Such a dispatch reaches a performer as a proposal, and the performer
+   carries it out under their own identity. A call to an operation the
+   `systems` setting does not declare is never made: the definition is
+   refused at load, or the dispatch is refused and the task held when the
+   setting changed after load (section 7.6).
 
 A clinician may still commit an `INSTRUCTION` through FerroTASK in one action
-under their own identity; what is refused is the unattended commit.
+under their own identity, as a `draft_entry` action invites; what is refused
+is the unattended commit.
 
-Each item has engine-level negative tests at load, at run time, at
-commit and at dispatch (section 16), including an unattended discharge
-written as an `ADMIN_ENTRY`, which the action class refuses although its RM
-class alone would pass.
+Each item has engine-level negative tests at load, at run time, at commit
+and at dispatch (section 16), including an output of class
+`discharge_transfer` committed as an `ADMIN_ENTRY`, which its action class
+refuses although its RM class alone would pass.
 
 ### 10.5 Recording
 
-Every evaluation and transition writes its decision record with its
-automation class (section 8.4). CDS Hooks feedback (accepted, overridden, the
-override reason) joins the record of the card it answers. The console
+Every evaluation writes its decision record (section 8.4), with each act
+run without a person as an `UNATTENDED_ACT_RECORD` and each act sent to a
+person with its automation refusal code (CDS master10, master13), and every
+transition writes its history event. CDS Hooks feedback (accepted,
+overridden, the override reason and the accepted suggestions) joins the
+record of the card it answers by the card's and suggestions' version 5
+UUIDs (CDS master09). The console
 shows acceptance and override rates per artefact. A rate near 100 % is the
 rubber-stamping signal the EDPB-endorsed guidelines on automated
 decision-making (WP251rev.01) warn about, for the customer to review.
 
 ## 11. The API surface
 
-**Pending rewrite against the drafts.** The routes and the CDS Hooks service still name PROC 1.7.0 verbs and GDL2 guidelines; the REST API (#77), CDS Hooks (#78) and the worklist (#80) restate them against the drafts' service models.
-
-No openEHR specification publishes an API for a TP or GDL2 engine: ITS-REST
-1.1.0 has no Task Planning, guideline or CDS endpoint, and TP §11's service
-model is abstract with its interfaces "TBC". FerroTASK's REST API is its own
-design; CDS Hooks is the one standard surface.
+No openEHR specification publishes an API for a Task Planning or decision
+support engine: ITS-REST 1.1.0 has no Task Planning, guideline or CDS
+endpoint. The two drafts define the operations: the PROC 2.0.0 draft's
+"Service model" names each definition, execution, task, worklist,
+population and subscription operation with its inputs, effect and
+refusals, and gives an informative resource layout in the style of
+ITS-REST; the CDS 3.0.0 draft's evaluation service (master10, "The
+evaluation service") defines `evaluate` and `get_result`. FerroTASK's REST
+API binds those operations to HTTP, which is its own design, and CDS Hooks
+is the one standard surface. The REST API lands with #77, the worklist
+with #80 and CDS Hooks with #78; the evaluation service and the execution
+operations they call are in place.
 
 ### 11.1 The REST API
 
 Under `/api/v1`, JSON, described by an OpenAPI 3.1 document that CI checks
-against the handlers:
+against the handlers. The draft operations take the draft's resource
+layout:
 
 | Resource | Operations |
 |---|---|
-| Artefacts | upload with its manifest of declared action classes (parse, validate, compile, report), read, list, the load report, retire (section 25.10) |
-| Approvals and grants | approve, retire, grant A2b, list; each a separate person from the uploader where section 10.2 says so |
-| Deployments | bind approved artefacts to hooks, guideline sets, triggers, timeouts and windows |
-| Plan instances | materialise for an EHR, change before activation, activate, terminate, read state and history |
-| Tasks | the Figure 13 verbs of section 7.3 that a performer may cause, with `If-Match` on the task's row version, a commencement on a branch of an undecided group with XOR logic also checking the group's scope row version; on a closed task only the outcome edges of section 7.5, never a dispatch; the choice of a branch of an undecided group with XOR logic, whose available task is an automatic dispatch the engine holds, or which a patient-data proposal or an `override_type` that allows override leaves to the performer, or which a condition or decision group held after an unknown evaluation leaves to the performer whatever its `override_type` says, since no evaluation result exists to override, with `If-Match` on the group's scope row version and a justification, required where `override_type` is `allowed_with_reason` and the choice overrides a proposed branch or no-match, and optional on a group held after an unknown evaluation (section 7.4, the choice rules); on a patient-data proposal under an `override_type` of `prohibited` or unset, only the confirmation of the proposed branch or no-match, the choice of another refused (section 7.4); release resume hold on a task or group a live resume stops at (section 7.8), with `If-Match` on the task's row version or the group's scope row version, recorded in the history, distinct from `override` so that `override_type` does not apply to it, and refused on any other node, a commenced task a resume holds included; claim and release |
-| Worklist | the caller's open items, filtered by role and re-checked under the caller's own token at list time (11.3), ordered by `worklist_priority` where an A2b value applies at read time (10.1); claim, release, a clinician's reset of a priority and the clearing of its pin |
+| Artefacts | upload a work plan definition or a decision module (parse, check, compile, report: the PROC draft's `load_definition` and `validate_definition`, and the CDS load of section 6.8), read, list, the load report, `set_lifecycle_state`, retire (section 25.10) |
+| Approvals and grants | approve with the confirmed action classes, retire, grant A2b, withdraw, list; each a separate person from the uploader, the authors and the deployer where section 10.2 says so |
+| Deployments | bind an approved artefact to the hooks it answers, its parameter values and its automation ceiling (CDS master03; section 8.1) |
+| Executions | the PROC draft's execution operations: `create_execution`, `update_execution`, `activate`, `get_execution`, `suspend_execution`, `resume_execution`, `cancel_execution`, `abandon_execution`, `replace_execution`, `mark_execution_in_error`, `read_history` and `notify` (sections 7.2, 7.5 and 7.8) |
+| Groups | `choose_branch` and `add_discretionary_item`, with `If-Match` on the group's scope row version (section 7.4) |
+| Tasks | `transition` by a verb of the table of section 7.3 that a performer may cause, `retry`, `claim`, `release`, `assign`, `reassign`, `set_business_status` and `set_priority`, each with `If-Match` on the task's row version and refused as the draft refuses it |
+| Proposals and holds | `confirm_move` and `reject_move` on a pending `PROPOSAL`, `acknowledge_hold` on an open `HOLD` (section 7.3) |
+| Worklist | `query_worklist`: the caller's open task executions and proposals, filtered by role and re-checked under the caller's own token at list time (11.3), in the draft's order with an A2b priority applied only while section 10.1 allows it; `bulk_transition` and `bulk_assign` on coordination tasks; a clinician's reset of an A2b priority and the clearing of its pin |
 | Explanations | one decision record by reference (11.4) |
 | Contests | record a data subject's point of view on an A2b output, mark it contested, record the reviewer's outcome (section 10.2, GDPR Art 22(3)); by the controller's staff under their roles |
 | User mapping | the CDS Hooks `user_mapping` rows of section 11.3: propose, approve, retire, list. A change takes effect only when a second administrator, who is not its proposer, approves it, and every step is audited |
 | Settings | the runtime settings of section 25.11: read each group with its version, propose a change with `If-Match` on that version, approve, refuse or withdraw a proposal, list the pending ones. An invalid value is refused with `422` and every failing field path before it is stored; who may approve which group is section 25.11's table, and every step is audited |
 | Halts | set and release the per-artefact and global halts of section 25.10, and release or discard the commit points a halt holds, and lift safe mode after a restore (section 25.1); by the clinical approver or administrator role |
-| Callbacks | `SYSTEM_NOTIFICATION` and `CALLBACK_NOTIFICATION` from configured systems, each authenticated as that system; a `CALLBACK_NOTIFICATION` arrives at the callback address its dispatch sent, which names the dispatch's correlation id (7.6) |
-| Evaluations | evaluate a deployed guideline or set for an EHR, returning outputs and the decision record id |
+| Callbacks | `CALLBACK_NOTIFICATION` from configured systems, each authenticated as that system and matched to its task execution by `correlation_id` alone (7.6) |
+| Evaluations | the CDS draft's `evaluate` of a deployed module for one subject, answering its `EVALUATION_RESULT`, and `get_result` by `uid` for a caller who reads that EHR (master10) |
+| Subscriptions | `subscribe` to history events by a `SUBSCRIPTION_FILTER`, delivered at least once in sequence order per execution (PROC draft, "Event subscription") |
 
 The operator API, which the console reads, is a separate route group that
 returns no EHR id, no clinical value and no CDR or terminology error body.
@@ -2773,42 +2826,45 @@ and the request id only (sections 9.1 and 12).
 
 ### 11.2 CDS Hooks 2.0.1
 
-FerroTASK is a CDS Service (CDS Hooks 2.0.1):
+FerroTASK is a CDS Service (CDS Hooks 2.0.1), an engine of the CDS draft's
+CDS Hooks conformance class (master13):
 
 - **Discovery** (`GET {base}/cds-services`) lists one service per deployment
   binding of a hook (`patient-view`, `order-select`, `order-sign`,
   `encounter-start`, `encounter-discharge`, or any hook a deployment names)
-  to a GDL2 guideline or guideline set with a card output template.
+  to a decision module that defines cards.
 - **A service call** resolves the hook's `context.patientId` to an EHR id
   through `GET /ehr?subject_id&subject_namespace` with a configured namespace,
-  evaluates, and answers cards. FerroTASK reads the CDR directly and asks for
-  no FHIR `prefetch`: GDL2 bindings are archetype paths, and no specification
-  maps a hook's FHIR context to them.
-- **Cards** come from the artefact's output templates (GDL2 §4.4, whose own
-  example fills `card.summary`). `summary` and `detail` are as the artefact
-  wrote them, `uuid` equals the decision record id, and `overrideReasons`
-  come from the artefact. `suggestions` are only proposals a user accepts,
-  and a `links` entry leads to the explanation (a SMART launch where the
-  EPD supports one).
-- **No `systemActions`.** CDS Hooks 2.0.1 defines them as "Actions that the
-  CDS Service proposes to auto-apply", each following "the schema of a
-  card-based suggestion.action", which can create, update or delete a FHIR
-  resource with no user in the path. The checks of section 10.1 see only
-  openEHR outputs, so FerroTASK returns no `systemActions` array at all, and
-  an artefact whose output template would need one is refused at load.
-  Every suggestion stays one a user accepts. FerroTASK's own design.
-- **`source.label`.** CDS Hooks 2.0.1 makes it "A short, human-readable label
-  to display for the source of the information displayed on this card".
-  Where the artefact's template sets `source` (the GDL2 §4.4 example names a
-  NICE guideline and its URL), the template's `label` and `url` win, since
-  the artefact's author knows the source of the content. Where it sets none,
-  FerroTASK fills `label` with the customer's artefact id and version label.
-  Neither path ever names FerroTASK as the source. FerroTASK's own design.
-- **Language.** CDS Hooks 2.0.1 carries no locale in a request, and GDL2
-  requires translations (§3.2). The card text comes from the guideline's
-  term definitions in the language configured for the calling CDS client
-  (its `iss`), falling back to the deployment's default language and then
-  to the guideline's `original_language`. FerroTASK's own design (section 25.5).
+  evaluates through the evaluation service, and answers cards. FerroTASK
+  reads the CDR directly and asks for no FHIR `prefetch`: a module's data
+  requirements are archetype and template paths (master06), and no
+  specification maps a hook's FHIR context to them.
+- **Cards** are the module's emitted cards rendered by the CDS draft's
+  table (master09, "Card rendering to CDS Hooks"): `uuid` a version 5 UUID
+  in the namespace of the result's `uid` named by the card, `summary` the
+  summary term's text (under 140 characters, checked at load), `detail` the
+  detail text with its placeholders rendered and Markdown escaped,
+  `indicator`, `source` from the card's `CARD_SOURCE`, `suggestions` with
+  their own version 5 UUIDs, `selectionBehavior`, `overrideReasons` from
+  their code references and `links`. A suggestion carries no `actions`
+  unless the deployment renders its openEHR draft as a FHIR resource
+  through a mapping outside the draft; FerroTASK acts on an accepted
+  suggestion's actions as proposals a person completes (section 10.1).
+- **No `systemActions`.** The draft's rendering never produces them, since
+  CDS Hooks 2.0.1 defines them as "Actions that the CDS Service proposes to
+  auto-apply", with no user in the path. FerroTASK returns no
+  `systemActions` array at all, and every suggestion stays one a user
+  accepts.
+- **`source.label`.** It is the source's term text in the rendering
+  language (master09, `CARD_SOURCE`), which every card carries, so the
+  module's author names the source of the content and FerroTASK never
+  names itself as the source.
+- **Language.** CDS Hooks 2.0.1 carries no locale in a request. The card
+  text comes from the module's term texts, which the CDS draft requires in
+  the original language and every language the module claims (`L-TERM-TEXT`),
+  in the language configured for the calling CDS client (its `iss`),
+  falling back to the deployment's default language and then to the
+  module's original language. FerroTASK's own design (section 25.5).
 - **Feedback** (`POST {base}/cds-services/{id}/feedback`) records accepted
   and overridden outcomes, with the override reason, into the card's
   decision record.
@@ -3125,10 +3181,10 @@ paragraph), so this design is checked per jurisdiction (owner call OC3).
 `GET /api/v1/explanations/{decision_id}` returns the decision record of
 section 8.4 under the caller's access. It holds the artefact and its hash,
 the engine version, the instant, and each input as EHR id, composition
-version uid, path and digest. It holds each rule with its outcome and
-reason, and the outputs. It names each entry a data-binding predicate
-dropped as uncoded or absent, counted per binding (for example "1 uncoded
-entry excluded", section 6.4). It returns
+version uid, path and digest. It holds each rule and table with its outcome and
+reason, and the outputs, actions and cards. It names the entries each data
+requirement left out, counted by reason in its `EXCLUSION_RECORD` (for
+example "1 uncoded entry excluded", master10; section 6.4). It returns
 references and no values: the EPD resolves the values under its own access
 control. A decision id from the lost window of a point-in-time restore answers
 "record lost in restore at T", with T the restore point the signed restore
@@ -3188,8 +3244,8 @@ instance writes an operator audit record. It shows:
   switch;
 - the plan definition graph, drawn with TP-VML's iconography where its
   palette's terms allow (open question Q12);
-- running instances by FerroTASK instance id, with the materialised graph,
-  task states, timers and the history;
+- running executions by their uid, with their plan, group and task
+  execution records, task states, timers and the history;
 - queues, commit points in the `commit pending` and `held` states
   (sections 25.8 and 25.10) with the CDR status, the typed refusal class
   and the request id only, timers overdue and scheduler health. The console
@@ -3510,11 +3566,10 @@ own design.
 ## 15. Workspace layout
 
 `[workspace] resolver = "3"` with the family's lint tables and release
-profile copied from FerroPIX. The members today are `crates/*`, which
-matches one crate, `crates/ferrotask-engine`. Cargo refuses a member glob
-that matches no folder, so `app/*` and `tools/*` join the member list with
-the first crate in each folder, and each crate in the table below joins
-through its own issue. The table is the layout the workspace grows into.
+profile copied from FerroPIX. The members are `crates/*`, `app/*` and
+`tools/*`; the fuzz crate stays outside the workspace, since cargo-fuzz
+needs a nightly toolchain. The table is the layout, and a row whose crate
+has not landed names the milestone that brings it (section 18).
 **Decision:** the reusable library crates are published on crates.io as the
 family publishes its crates, through Trusted Publishing from the release
 lane, each holding its crates.io name at 0.0.0 until its first publish:
@@ -3524,34 +3579,44 @@ the testkit are not published. FerroTASK's own design, the family's practice.
 
 | Path | Role | Layer |
 |---|---|---|
-| `crates/ferrotask-tp` | the PROC 2.0.0 draft's definitions read onto `openehr-proc`'s generated model and held to the draft's definition rules, the loaded set keyed by content hash, and the materialised runtime model (section 4.1) | hand-written over a generated model |
-| `crates/ferrotask-engine` | the core with no I/O: the TP materialiser and executor, the EL type and value environments FerroTASK gives `openehr-lang` and the free-variable walk over its `ast::Expr`, the transition table, the automation policy, decision records as values, and the port traits (CDR, terminology, clock); its GDL2 `is_a` terminology module and port leave with #596 | hand-written |
-| `crates/ferrotask-store` | the PostgreSQL store (18 or 19): migrations, artefacts, approvals, grants, instances, transitions, durable timers, history with its hash chain, commit points | hand-written |
+| `crates/ferrotask-tp` | the PROC 2.0.0 draft's definitions read onto `openehr-proc`'s generated model and held to the draft's definition rules, the definition library with its ADL2 templates, and the loaded set keyed by content hash (section 4.3) | hand-written over a generated model |
+| `crates/ferrotask-cds` | the CDS 3.0.0 draft's decision modules read onto `openehr-cds`'s generated model and held to every load check of master13, the evaluator that gives one `EVALUATION_RESULT` per subject and instant, and the module's own test suites (sections 4.3, 5.4, 6) | hand-written over a generated model |
+| `crates/ferrotask-engine` | the core with no I/O: the phases, the transition table, groups and choices, exits, repeats and focus, dispatch and decision calls, proposals and holds, allocation and the history events over the PROC 2.0.0 draft's execution records; the expression check both drafts share and the EL type and value environments FerroTASK gives `openehr-lang`; the retrieve; the automation policy; and the port traits (CDR, terminology, clock, decision service) | hand-written |
+| `crates/ferrotask-store` | the PostgreSQL store (18 or 19): the schema files, artefacts, approvals, grants, deployments, the execution records with their scopes, proposals and holds, transitions, durable timers, the watch index, history and decision records with their hash chain, the journal, commit points, retention, erasure and restore | hand-written |
 | `crates/ferrotask-cdr` | the CDR port's ITS-REST adapter over `openehr-its` `rest-client`, the AQL compilation of bindings into `openehr-query` trees, composition building through `openehr-sdt`, the change-feed reader and the AQL poller, commit points with reconciliation | hand-written |
-| `crates/ferrotask-cds-hooks` | CDS Hooks 2.0.1 discovery, request, response, card and feedback types and the service surface | hand-written |
-| `crates/ferrotask-operator-api` | the operator documents as serde types, shared by the server and the console | hand-written |
+| `crates/ferrotask-cds-hooks` | CDS Hooks 2.0.1 discovery, request, response, card and feedback types and the service surface (v0.0.5) | hand-written |
+| `crates/ferrotask-operator-api` | the operator documents as serde types, shared by the server and the console (v0.0.6) | hand-written |
 | `app/ferrotask-server` | the binary `ferrotask`: `serve`, `config check`, `healthcheck`, `artefact check`, `migrate` (the store schema, then the runtime settings of section 25.11), and the separately credentialled jobs of section 8.5: `retention run` (retention role), `anchor sign`, `restore-anchor`, `restore-anchor --lost-instances` and `journal resolve-fork` (signer role), and `erasure run --ehr <id>`, `erasure run --pending`, `erasure reconcile`, `erasure confirm`, `erasure dismiss` and `erasure replay` (privacy role); the REST API, CDS Hooks, the scheduler, the SMART resource server, the audit lane, the terminology port's adapter over `ferrobridge-term`, on the family crates of section 24 | hand-written |
-| `app/ferrotask-console` | the operator console of section 12 | hand-written |
-| `tools/ferrotask-testkit` | the fixture CDR adapter, the fixture terminology adapter, the corpus runners, the clock sidecars, containers (PostgreSQL 19 or 18 and the reference CDR, each image by digest) behind an end-to-end gate | test support |
+| `app/ferrotask-console` | the operator console of section 12 (v0.0.6) | hand-written |
+| `tools/ferrotask-testkit` | the fixture CDR adapter, the fixture terminology adapter, the corpus runners, the clock sidecars, containers (PostgreSQL 19 or 18 and the reference CDR, each image by digest) behind an end-to-end gate, and the seeding of the reference CDR from FerroTASK's own template | test support |
+| `tools/ferrotask-draft-bmm` | generates each draft's P_BMM 2.4 schema from its class and enumeration tables, held by `scripts/checks/draft-bmm.sh` (section 4.1) | tool |
+| `tools/ferrotask-bench` | the benchmarks behind the `bench` badges | tool |
+| `docs/drafts/` | the PROC 2.0.0 and CDS 3.0.0 drafts with their computable forms and examples | FerroHEALTH's own text |
 | `docs/specs/` | the vendored corpora of section 14, and FerroTASK's own patches beside each (section 14.1) | vendored; patches hand-written |
 
-No FerroTASK crate is generated: the generated TP model comes from
-FerroEHR's `openehr-proc` (section 4.1). The engine core
+No FerroTASK crate is generated: the drafts' generated models come from
+FerroEHR's `openehr-proc` and `openehr-cds` (section 4.1). The engine core
 depends on no async runtime, database
 client or HTTP crate; a boundary test holds that. The family crates FerroTASK
 takes are listed in section 24.
 
 ## 16. Verification
 
-**Pending rewrite against the drafts.** Many cases below test PROC 1.7.0 or GDL2 2.0.1 behaviour; the draft conformance cases (#66) and each implementing issue replace them.
+Every rule of the two drafts is tested through a case a test can decide
+with a given artefact, a given sequence of operations and inputs, and a
+fixed clock: the PROC draft's Conformance chapter states each rule that
+way, and the CDS draft's evaluation rules are tested through test cases of
+its own form (master11, master13).
 
-- **Unit and property tests** per crate. The transition table is tested
-  exhaustively: every state and verb pair, allowed or refused. GDL2 evaluation
-  is property-tested for determinism (the same inputs in any read order give
-  the same trace).
-- **The model diff tests** of section 4.1, with the exceptions they declare,
-  each citing its `errata` issue (section 14.1), as their only exception
-  table.
+- **Unit and property tests** per crate. The transition table of section
+  7.3 is tested exhaustively, one case per cell of the state and verb
+  grid, each row against its "caused by" column
+  (`ferrotask-engine`, `tests/it/lifecycle.rs`). Evaluation is tested for
+  determinism: two evaluations over the same request, data and terminology
+  answers give equal results apart from the result's `uid` and the UUIDs
+  derived from it (6.6).
+- **The draft schemas**: `scripts/checks/draft-bmm.sh` refuses a computable
+  form that drifts from its draft's tables (section 4.1).
 - **The patch guard**, `scripts/checks/errata.sh` in CI:
   - every patch file name starts with the number of an existing FerroTASK
     issue labelled `errata`, and its header names that same issue;
@@ -3560,40 +3625,18 @@ takes are listed in section 24.
   - each patch applies cleanly to the pinned verbatim text. A patch that no
     longer applies, or is already present, fails with "drop or rebase this
     patch", so an upstream fix is noticed.
-- **The GDL2 load refusals** each have an asserted negative test:
-  - a `when` that reads a variable nothing earlier assigns
-    (`WhenReadsUnassigned`), and a `then` or `default_actions` statement
-    that assigns an input variable (`ThenAssignsInput`) (6.2.1);
-  - a `fired()` operand that names no rule of the guideline (6.7);
-  - a `FOR_ALL` over two bindings, and a group with `execution_rules`;
-  - a next state Figure 13 cannot reach, on a callback, a `TASK_WAIT`
-    timeout or a `REMINDER`, and a timeout handler that names completed;
-  - a `CHOICE_GROUP.timeout` whose `success_action` names a
-    `receiver_thread_next_state` other than abandoned, available,
-    cancelled and suspended each refused (7.3);
-  - a callback handler or a `SYSTEM_NOTIFICATION` handler that names
-    cancelled (7.3);
-  - a `wait = True` `HAND_OFF` that sets `order_tags` or
-    `callback.custom_actions` (7.6);
-  - an output that would need a CDS Hooks `systemActions` entry (11.2).
-- **GDL2 evaluation points:** a real literal, the exponent form
-  `2.72399E-4` included, evaluates as the nearest binary64 to its exact
-  decimal and prints back as written; a rule with no
-  `when` fires; a false assertion fires nothing and raises nothing;
-  `fired` of the rule itself or of a later rule gives false and `!fired`
-  of it true, and the five files of 6.7 that write them load; two
-  `use_template` statements of one template give two renderings in
-  execution order. With an unknown member, `count`, `sum`, `max` and
-  `min` give unknown. Over a binding that selected no entry, `count` and
-  `sum` give 0, so a `when` of `count($gt0010) == 0` fires, and `max`
-  and `min` give absent, so a comparison on them is unknown. An empty
-  `sum` over a `DV_QUANTITY` binding compares in the binding's declared
-  unit, and as unknown when the binding declares none. `1 g` against
-  `500 mg` compares by UCUM conversion, and `mg/dL` against `umol/L`,
-  which are not commensurable, compares as unknown with no error.
-  Arithmetic on unknown gives unknown, `FOR_ALL` takes it under Kleene
-  logic, and a `then` that assigns from it leaves an unknown output that
-  is never committed.
+- **The PROC 2.0.0 conformance cases** (`conformance/tp-cases/`, #66): one
+  case per rule of the draft's Conformance chapter, the definition rules
+  (D, L) each with a definition that breaks it and is refused with the
+  rule named, the execution rules (E) each driving a definition through its
+  operations under a fixed clock, and the history, worklist and service
+  rules (H, W, S), held by the pass list of section 14.
+- **The CDS 3.0.0 conformance cases** (`conformance/cds-cases/`, #584): the
+  four sets of master13, "The conformance suite": an invalid module per
+  load refusal code with its JSON pointer, valid modules whose own test
+  cases cover each evaluation status and hit policy, a refused request per
+  request refusal code, and an automation case per automation refusal code
+  and one where an act is allowed, each with its `expected_unattended`.
 - **The CDS terminology functions** (5.4, master07): each has a test case
   answered by `TERMINOLOGY_FIXTURE`s (master11). A value under a
   terminology id no code system reference names gives unknown with no
@@ -3601,447 +3644,55 @@ takes are listed in section 24.
   systems give unknown with no call; an uncoded or absent value gives
   absent with no call; and a failing server ends the evaluation with
   status `failed`, never `False`.
-- **The corpus pass lists** of section 14: GDL2 guidelines, the GDL2
-  interpreter's language cases, the EL examples, and FerroTASK's own TP and
-  CDS cases.
+- **The corpus pass lists** of section 14: the EL examples and FerroTASK's
+  own TP and CDS cases.
 - **The automation policy** has engine-level negative tests per
-  never-list item, at load, at run time and at commit. Among them are an
-  unattended discharge through an `ADMIN_ENTRY`, an unclassified output,
-  each deny-listed action class, and a grant without a recorded basis or
-  Art 35 assessment reference. Further tests run A2b with and without
-  the grant, the basis and the switch. For dispatches (never-list item
-  8), each deny-listed class on a `SYSTEM_REQUEST` fired by a timer, by
-  a state trigger and by a callback, and on an
-  `EVENT_ACTION.system_call` of a timeout, becomes a proposal and makes
-  no call; a `score` operation run unattended becomes a proposal, with
-  or without an A2b grant; a `logistics` operation fired by patient data
-  becomes a proposal; an `EXTERNAL_REQUEST` is always a worklist item
-  and posts only inside the performer's dispatch; a `system_call` fired
-  by a `MANUAL_NOTIFICATION` calls inside that performer's request; an
-  artefact that names an operation `systems` does not declare, or an
-  organisation with no endpoint, is refused at load; an operation
+  never-list item, at load, at run time, at commit and at dispatch. Among
+  them are each never-unattended action class, an output of class
+  `discharge_transfer` committed as an `ADMIN_ENTRY`, each automation
+  refusal code of CDS master13, and a grant without a recorded basis or Art
+  35 assessment reference, or approved by an author or the deployer.
+  Further tests run A2b with and without each ceiling, the grant, the basis
+  and the switch. For dispatches (never-list item 8), a `SYSTEM_CALL` of a
+  never-unattended class fired by a timer, by a state trigger and by a
+  callback becomes a proposal and makes no call; a `score` operation run
+  unattended becomes a proposal, with or without an A2b grant; a
+  `logistics` operation fired by patient data becomes a proposal; an
+  `EXTERNAL_REQUEST_TASK` posts only inside its performer's own request; a
+  definition that names an operation `systems` does not declare, or an
+  organisation with no endpoint, is refused at load; and an operation
   removed, or its class changed, after approval refuses the dispatch and
-  holds the task available; a task whose dispatch is a proposal stays
-  available, a `wait = False` task completes only on the performer's
-  dispatch and a `wait = True` task leaves underway only on the matching
-  callback; and a proposal taken by a performer calls only inside that
-  performer's request under their identity. An unattended `logistics`
-  `SYSTEM_REQUEST` moves its task to underway with `wait = True` and to
-  completed with `wait = False` through the engine's edges of section
-  7.3, and a `HAND_OFF` the same, while an `EXTERNAL_REQUEST` takes
-  neither edge until the performer dispatches; a deny-listed
-  `system_call` fired by a performer's transition makes no call until
-  that performer confirms it; a `system_call` refused at dispatch holds
-  its event action and leaves the task's state unchanged; and a `wait =
-  True` hand-off receives `success` when its linked task plan completes
-  and `fail` when it is abandoned. A `SYSTEM_REQUEST` to `cdr.aql`, fired by a timer and by a `STATE_TRIGGER`
-  on patient data, is called with no proposal; with `wait = True` it
-  moves its task to underway, and the engine's callback takes it to
-  completed with the result bound on success and to abandoned with the
-  typed reason recorded on failure; with `wait = False` it moves its
-  task to completed. A context variable a built-in call binds is
-  patient-derived: a task whose precondition reads it is enabled only as
-  a proposal, and a `logistics` operation it fires becomes a proposal.
-  For correlation, two instances of one artefact dispatching the same
-  `EXTERNAL_REQUEST` get distinct correlation ids and each callback
-  reaches its own task; a callback with the right `request_id` but
-  another instance's correlation id or `task_id` is refused; a repeated
-  status under one correlation id applies once while a new status
-  applies; a status that maps to the task's current state, ISM
-  `scheduled` then `active` on an underway task, is recorded, leaves the
-  task underway and posts no worklist item; and a callback for a
-  dispatch superseded by a retry changes nothing. For cancellation
-  (never-list item 7), a callback whose status maps to cancelled leaves
-  the task where it is and posts a proposal, and a `SYSTEM_NOTIFICATION`
-  cancels nothing. For resumes, every `resume_action` loads on a
-  timeout, a `STATE_TRIGGER`, a `SYSTEM_NOTIFICATION`, a
-  `CALLBACK_NOTIFICATION` and a `MANUAL_NOTIFICATION`; a current-path, a
-  forward and an alternate-path resume on a `STATE_TRIGGER` or an
-  `EVENT_VARIABLE` over a CDR-populated variable each load as a
-  proposal, and when fired post a worklist item naming every task the
-  resume would cancel and make available, moving nothing until a
-  performer confirms it; so does a timer-fired forward resume whose path
-  traverses a `CONDITION_GROUP` with a condition on a CDR-populated
-  variable, one whose path passes an intermediate with a `STATE_TRIGGER`
-  on patient data, and a `MANUAL_NOTIFICATION`-fired resume of each
-  shape; a confirmation whose resume would move other tasks than its
-  item showed is refused with the new set; a resume fired by non-human
-  input cancels the planned and available tasks it departs and the
-  intermediates it passes, cancels no underway or suspended task, and
-  stops at an intermediate it cannot traverse until its event arrives or
-  the stop ends by section 7.8 ("The stop ends with its node"), an `override` there
-  releasing nothing. The global timeout fires at activation plus its duration and
-  abandons only what it unblocks: a reached task whose `TASK_WAIT` is
-  armed and not exited, a `wait = True` task in underway and in
-  suspended awaiting its callback, and the first tasks of an undecided
-  `EVENT_GROUP` and `ADHOC_GROUP` and of a condition or decision group
-  with a pending proposal, an `override_type` wait or a hold after an
-  unknown evaluation, a task a resume stops at and the first tasks of a
-  group a resume stops at, each by its state, an overridden one through
-  `cant_complete`; in the same instance an available task with no wait, the
-  first tasks of an undecided `xor_one_path` group, a task a performer
-  commenced with no callback awaited, and a decided group's disarmed
-  branches stay where they are, and the plan's state follows by
-  aggregation. After the due instant, a `TASK_WAIT` reached is abandoned
-  as it is reached, and a resume stop at a task or group abandons the
-  stopped task, or the stopped group's first tasks, as it begins; an automatic `wait = True` dispatch is not made and
-  a performer's `wait = True` dispatch, an `EXTERNAL_REQUEST` included,
-  is refused, each task going to abandoned through `cant_complete` with
-  no request sent and no call made; and a `wait = False` dispatch is
-  sent.
-- **The engine's own moves** (section 7.3) each have a test, one per move
-  the patched §4.6.3 names:
-  - `enable` at activation for the initial tasks, on control flow after a
-    completed and after a cancelled predecessor, for the first task of
-    every branch of a parallel group, and on a `TASK_WAIT` event; `enable`
-    on a precondition or a `STATE_TRIGGER` that reads patient data posts a
-    proposal and leaves the task planned;
-  - a `TASK_WAIT.next_state` of abandoned fired by a timer, and of
-    cancelled fired by a `MANUAL_NOTIFICATION`;
-  - `done` on an automatic `wait = False` dispatch and on a performer's
-    `wait = False` dispatch, each recording the dispatch only and
-    committing nothing;
-  - `commenced` on an automatic `wait = True` dispatch;
-  - a timeout with no handler abandoning a planned task (a `TASK_WAIT`
-    timeout) and an underway and a suspended task (a callback timeout); a
-    callback timeout whose handler names suspended suspending an underway
-    task; the global timeout abandoning the items it unblocks whatever
-    handlers say;
-  - a `REMINDER` fired by time whose handler names abandoned, on a planned
-    and on an available task; a `REMINDER` fired by a
-    `MANUAL_NOTIFICATION` whose handler names cancelled, on each; another
-    `TIMER_WAIT` fired by time whose handler names abandoned;
-  - the group decision and the XOR cancellation: in an `xor_one_path`
-    group and an `ADHOC_GROUP`, a performer's `commenced` and a
-    performer's `done` on a task of one branch, its first task and a later
-    one an override made available, each deciding the group and, in the same transaction, cancelling every open task of every
-    other branch and disarming its arms, the second task of a cancelled
-    branch never becoming available; two performers commencing two
-    branches at once, one decision committing and the other refused with
-    a conflict and then by the table; in an `EVENT_GROUP`, the first
-    branch event deciding the group, a second branch's event and a second
-    branch's `TASK_WAIT` timeout arriving after it, and a timer claimed
-    after the decision committed, each recorded with no effect, the plan
-    neither enabling a task nor abandoning; a group's own `timeout` after
-    the group is decided never firing; a patient-data branch event, and a
-    `CONDITION_GROUP` on patient data, posting a proposal and deciding the
-    group only on the performer's confirmation, a proposal of another
-    branch withdrawn at the decision; a `CONDITION_GROUP` on workflow
-    facts deciding at once, its unfollowed branches arming nothing;
-  - no automatic dispatch before the decision: an `ADHOC_GROUP` whose
-    branches open with `HAND_OFF`s and an `xor_one_path` group whose
-    branches open with unattended `logistics` `SYSTEM_REQUEST`s make every
-    first task available and dispatch none of them until a performer
-    chooses a branch, then dispatch only the chosen branch's; the global
-    timeout after such a choice abandoning only the chosen task awaiting
-    its callback;
-  - a forward and an alternate-path resume fired by a
-    `MANUAL_NOTIFICATION` cancelling each intermediate task with no
-    `wait_spec`, a planned, an available and an underway one; the same
-    resumes fired by a timer cancelling the planned and available ones
-    in the resume's transaction and holding on the underway one with a
-    worklist item; a forward resume fired by a timer traversing an
-    intermediate with a `wait_spec` whose event was received, and every
-    member of a condition group whose condition is true, each cancelled
-    through `not_needed` in the resume's transaction with its arms
-    disarmed, its group reaching a terminal state and the task plan
-    completing; the same resume traversing an intermediate whose event a
-    transaction committed before it recorded and stopping at one whose
-    event its own transaction records; a traversed intermediate whose
-    `TASK_WAIT.next_state` names abandoned going to cancelled; a
-    current-path resume fired by a timer taking `retry` on a cancelled
-    task and `redo` on a completed one, the redone dispatch carrying a
-    new correlation id;
-  - the current-path re-run: a resume fired by a `MANUAL_NOTIFICATION`
-    cancelling the open current task first, then taking `redo` on each
-    completed and `retry` on each cancelled successor control flow reaches
-    again, and running the plan to completion; the same resume fired by a
-    timer cancelling the departed planned and available tasks in its
-    transaction and no underway one, holding with a worklist item on the
-    underway current task, a performer's `override` on it refused, until
-    the performer ends it through `not_needed` and, in a second run,
-    through `finished`, then running to completion each time; a
-    suspended task on the path holding the resume on any trigger; a group
-    at the resume location re-run from its start, a choice group decided
-    again; a first-run `TASK_WAIT` timeout on a planned task the first run
-    reached, and a first-run callback timeout of a dispatch the resume
-    replaced, each due while the re-run holds or runs, disarmed when the
-    resume takes effect and never firing; on every test plan, no task the
-    re-run reaches is left without an edge to available;
-  - no other move: every transition the engine makes records its cause,
-    and a test over every engine path asserts the cause is one of the
-    moves above or a callback.
-- **Scope exits** (section 7.5, the scope-exit table): one test per row, each driving
-  a plan with a task in each of planned (reached and not), available
-  (claimed and not), underway with a callback awaited and suspended in
-  the scope that ends, and asserting every column of the row:
-  1. a task completing by `done`, by `finished`, by a `wait = False`
-     completion and by a callback disarms its own arms only, a callback
-     after a performer's `finished` being recorded with no effect, and a
-     `wait = True` hand-off finished by its performer leaving its linked
-     task plan;
-  2. a task cancelled by a performer, by a human-fired `TASK_WAIT` next
-     state, by a human-fired `REMINDER`, by a timer-fired resume on a
-     task nobody commenced and by a human-fired resume on an underway
-     one disarms its arms, its successor
-     enabled outside an XOR group and held inside an undecided one, and
-     an underway cancellation raising the order-still-out notice;
-  3. a task abandoned by each cause, a `TASK_WAIT.next_state` of
-     abandoned and a `REMINDER` and another `TIMER_WAIT` naming abandoned
-     included, abandons its task plan, then row 9;
-  4. a group decision of each kind cancels every planned and available
-     task of the unchosen branches and disarms their arms and the group's
-     `timeout`, and no unchosen branch ever holds an underway or
-     suspended task;
-  5. an `or_first_completed` group's first completion closes the other
-     branches' planned, available, underway and suspended tasks without
-     cancelling any, raises notices for the underway and suspended ones
-     and the order-still-out notice for a dispatched one, refuses a
-     performer's dispatch and `commenced` on a closed task, records a
-     later `finished` on one with no change, and abandons the task plan on
-     a later `cant_complete`;
-  6. an `or_all_started` group completing closes the first tasks of the
-     branches never commenced;
-  7. a sequential and an `and_all_paths` group ending leave no open task,
-     and a `wait = False` callback of a task in it that arrives after the
-     group ended, its handler naming abandoned, still abandons the task
-     plan (row 19);
-  8. a task plan completing sends `success` to its `wait = True` hand-off
-     and disarms a `wait = False` callback, a later one recorded with no
-     effect;
-  9. a task plan abandoned closes its tasks in every state, withdraws
-     every work item, held call and confirmation proposal, leaves a
-     `wait = True` hand-off's linked task plan, sends `fail` to the
-     hand-off waiting on it, and refuses a performer's `EXTERNAL_REQUEST`
-     dispatch on a closed available task, so no order is posted and no
-     callback is awaited;
-  10. terminate closes every task of the instance as in row 9, cancels
-     and completes none, and disarms the global timeout;
-  11. a version move does the same, its history naming the new instance;
-  12. the work plan ending disarms the global timeout and any `wait =
-     False` hand-off fork;
-  13. a current-path resume, fired by a `MANUAL_NOTIFICATION` and by a
-      timer, cancels the reached planned and the available tasks it
-      departs in its transaction, the claimant notified, and the re-run
-      takes `retry` on each; fired by a timer it holds on an underway
-      task until the performer ends it, as below, and in another run
-      until the task's callback finishes it; fired by a `STATE_TRIGGER`
-      on patient data it posts a proposal and moves nothing until a
-      performer confirms it;
-  14. a forward resume fired by a `MANUAL_NOTIFICATION` departs an
-      underway current task with its callback awaited, cancelling it
-      with the order-still-out notice, disarms a planned successor's
-      armed `TASK_WAIT` timeout so that it never fires, cancels its
-      intermediates with no `wait_spec`, stops at one with an
-      unsatisfied `wait_spec` until its event arrives or a performer
-      releases the resume hold, the release recorded and the task
-      cancelled in the release's transaction, a performer's `override`
-      of the stopped task releasing nothing, and enables the resume
-      location; the same resume fired by a timer cancels the departed
-      planned and available tasks and the intermediates nobody
-      commenced, and holds on the underway task until the performer
-      cancels it; fired by a timer over an intermediate with a
-      `wait_spec` whose event was received, it traverses that task and
-      cancels it in its transaction, so no task the resume passes stays
-      planned, the enclosing sequential group reaches a terminal state
-      and the task plan completes; fired by a `STATE_TRIGGER` on patient
-      data it posts a proposal and moves nothing until a performer
-      confirms it; fired by a timer over a `CONDITION_GROUP` whose
-      condition reads patient data, or over an intermediate whose
-      `STATE_TRIGGER` reads patient data, it posts a proposal, and once
-      confirmed the patient-data event at its stop releases nothing
-      until the performer releases the hold;
-  15. an alternate-path resume onto a branch an `xor_one_path`, an
-      `EVENT_GROUP` and a `CONDITION_GROUP` decision cancelled departs
-      the chosen branch: fired by a `MANUAL_NOTIFICATION`, it cancels an
-      underway task there in the same transaction with the
-      order-still-out notice; fired by a timer, it cancels the departed
-      branch's planned and available tasks in its transaction and holds
-      while the underway task is underway, with a worklist item, until
-      the performer cancels it or the task's callback finishes it;
-      either way it then enters the group again as a new scope, cancels
-      the departed branch's planned tasks, records a release of the
-      resume hold on a cancelled intermediate with a `wait_spec`, takes
-      `retry` at the resume location with a new correlation id and on
-      each later task of the branch, and runs the plan to completion;
-      onto an undecided `EVENT_GROUP` it decides the group and enables
-      the resume location; fired by a `STATE_TRIGGER` on patient data,
-      onto an undecided and a decided group, it posts a proposal, moves
-      and cancels nothing, and decides the group only on a performer's
-      confirmation, a dismissed proposal leaving the plan as it was;
-  16. a `wait = True` hand-off cancelled by its performer, by a
-     human-fired resume and by a re-run, before and after its work item is
-     claimed, withdraws the item, refuses a later claim, leaves the
-     started linked task plan with its tasks closed, and produces no
-     callback; a `wait = False` hand-off's linked task plan runs on through
-     a re-run that redoes the hand-off;
-  17. the global timeout abandons a reached task with an armed wait, a
-     task awaiting its callback with the order-still-out notice, and the
-     first tasks of an undecided `EVENT_GROUP`, `ADHOC_GROUP`, proposed
-     condition group, condition and decision group held after an unknown
-     evaluation and `override_type` wait, a planned task a resume stops
-     at, the first tasks of a group a resume stops at and a stopped task a performer's `override` made available, each by its state, withdraws a held call and a
-     pending confirmation, and leaves an available task with no wait, an
-     undecided `xor_one_path` group's first tasks and a performer's
-     underway task with no callback;
-  18. after the due instant a reached `TASK_WAIT` is abandoned as reached,
-     a resume stop at a task or a group abandons the stopped task or the
-     group's first tasks as it begins, a `wait = True` dispatch, automatic and a performer's, is withheld
-     with its task abandoned and nothing sent, and a `wait = False`
-     dispatch is sent;
-  19. a `wait = False` dispatch's callback whose handler names abandoned,
-     arriving while the current point is in the source task's group, in a
-     later group and in the top-level group, abandons the task plan and
-     closes its tasks in every state as in row 9, cancelling and
-     completing none, the source task staying completed; its timeout
-     fired by time does the same; with no next state set the callback is
-     recorded and nothing moves; after the task plan has ended it is
-     recorded with no effect; and a handler naming cancelled is refused at
-     load.
-- **Group decisions** (section 7.4, the choice rules): one test per row, each
-  asserting every column of it:
-  - `EVENT_GROUP`: the first event deciding; a patient-data event
-    proposing and deciding on confirmation; a commencement after an
-    `override` deciding where `override_type` is `allowed` and
-    `allowed_with_reason` (with and without a reason, the second refused)
-    and the `override` refused where it is `prohibited` and unset; a
-    cancelled first task deciding nothing and holding its branch; with
-    `override_type` `allowed`, the first event proposing and the
-    performer's choice of another branch deciding; a branch's `TASK_WAIT`
-    timeout before any event abandoning the task plan with no decision,
-    and one after the decision recorded with no effect; the global timeout
-    on the undecided group; an event racing an event, an event racing a
-    commencement and two commencements, each committing one decision with
-    a losing event recorded and a losing performer refused before the
-    task commences; a resume onto a branch fired by a
-    `MANUAL_NOTIFICATION` and by a timer deciding the group, one fired by
-    a `STATE_TRIGGER` on patient data proposing and deciding only on the
-    performer's confirmation, and with `override_type` `allowed` one
-    fired by a timer proposing; the group's own `timeout` before any
-    event deciding nothing, abandoning each branch's first task and the
-    task plan, and after the decision never firing; its handler naming
-    available refused at load;
-  - `ADHOC_GROUP`: a commencement of a first task, a commencement of a
-    later task after an override, and the choice of a branch whose first
-    task is a held automatic dispatch each deciding; a cancellation
-    deciding nothing and holding its branch; an `override_type` of
-    `prohibited` changing nothing; a first task's `TASK_WAIT` timeout
-    abandoning the task plan; the global timeout on the undecided group
-    with no held dispatch sent; two concurrent commencements; a resume
-    onto a branch fired by a timer deciding and one fired by patient data
-    proposing; the group's own `timeout` deciding nothing, abandoning the
-    available first tasks and the task plan, with no held dispatch sent;
-    the undecided group shown as available while it waits, never
-    `Initial`, and a group whose single-task branches a performer all
-    cancels taking cancelled with no decision, control flow going on
-    after it;
-  - `xor_one_path`: the same as `ADHOC_GROUP`, except that the global
-    timeout leaves the undecided group's available first tasks and the
-    group has no own `timeout`;
-  - `CONDITION_GROUP` and `DECISION_GROUP`: evaluation on workflow facts
-    with `override_type` unset and `prohibited` deciding at once with no
-    branch armed; evaluation on patient data proposing; with
-    `override_type` `allowed`, the evaluated branch proposed, the
-    performer's choice of another branch deciding, and `allowed_with_reason`
-    refusing it without a reason; an override then commencement on the
-    proposed branch deciding and on another branch refused unless
-    `override_type` allows it; a cancellation on a pending decision
-    deciding nothing; the global timeout on a pending decision; two
-    concurrent choices; a resume onto a branch on a pending decision
-    deciding it, and one fired by patient data proposing; the group's own
-    `timeout` on a pending decision deciding nothing and abandoning the
-    task plan, and on workflow facts never armed past the evaluation;
-    an evaluation matching no branch, with no else branch, on workflow
-    facts deciding at once with no branch chosen, every task of every
-    branch cancelled through `not_needed` in the decision's transaction
-    and no dispatch sent, the group shown as cancelled and the next
-    member of its parent enabled; on patient data with `override_type`
-    `prohibited` and unset proposing no branch, the performer's
-    confirmation deciding and a choice of a branch, and an override of
-    a task on a branch, refused; with `override_type` `allowed`
-    proposing no branch, the performer's confirmation and, in another
-    run, choice of a branch deciding, and `allowed_with_reason` refusing
-    the choice without a reason; a
-    condition evaluating unknown before the first true one, and an
-    unknown `DECISION_GROUP.value`, holding the group undecided with
-    nothing enabled and an item asking the performer to choose a branch
-    with none preselected, the API's choice of a branch deciding where
-    `override_type` is `prohibited`, unset and `allowed`, with no reason
-    required under `allowed_with_reason`, an override then commencement
-    on a branch accepted and deciding under `prohibited`, the XOR
-    cancellation of the other branches following in the decision's
-    transaction, a later change of the data
-    deciding nothing, and the group's own `timeout` and the global
-    timeout each abandoning its first tasks and the task plan; on a
-    group held after an unknown evaluation, an override on one
-    branch's first task and then the group's own `timeout`, that task
-    abandoned through `cant_complete` from available, the other
-    branches' first tasks through `cant_do`, and the task plan
-    abandoned; a
-    condition false, then one true, then one unknown deciding for the
-    true one;
-  - `or_first_completed`: commencements and cancellations deciding
-    nothing; two branches completing at once, one completing the group and
-    the other recorded on its closed task; a branch timeout abandoning the
-    task plan and the group; a resume onto a branch deciding nothing,
-    and one fired by patient data proposing; the group at arrival, no
-    branch commenced, shown as available, never `Initial`;
-  - `and_all_paths` and `or_all_started`: nothing deciding, a resume
-    onto a branch included, one fired by patient data proposing; an
-    `or_all_started` group completing when its commenced branches have,
-    with an uncommenced branch's first task closed;
-  - every kind passed as an intermediate by a forward resume fired by a
-    timer and by a `MANUAL_NOTIFICATION`: the group left and never
-    decided, each task nobody commenced cancelled in the resume's
-    transaction, a commenced task cancelled on the human-fired resume
-    and holding the timer-fired one, every arm disarmed, and the group,
-    once its tasks are terminal, shown as cancelled where no branch was
-    chosen or commenced, never `Initial`, the next member of its parent
-    enabled; an `or_first_completed` group passed with a held underway
-    task that its performer finishes ending completed; an undecided
-    `ADHOC_GROUP` a timer-fired resume departs ending cancelled; a
-    `CONDITION_GROUP` whose known evaluation matches no branch
-    traversed; an `EVENT_GROUP` with a branch event recorded
-    before the resume traversed, and one with none stopping the resume
-    until a branch event releases it with no decision or a performer
-    releases the hold, an `override` of its first task refused where
-    `override_type` is `prohibited` while the release is accepted; a
-    `CONDITION_GROUP` with a condition evaluating unknown stopping the
-    resume until the release, and the global timeout abandoning the
-    stopped group's first tasks; a one-branch `and_all_paths` group
-    a resume stops at whose first task a performer overrode, then the
-    global timeout: that task abandoned through `cant_complete` from
-    available, the task plan abandoned and the stop and the resume
-    ended with it; the same group whose overridden first task a
-    performer then commences: the commencement releases the stop, the
-    group's own wait and timeout disarmed in its transaction, the
-    group's other uncommenced tasks cancelled, then the global timeout
-    leaving the underway task alone with no live stop, and its
-    `finished` letting the resume run on; a timer-fired forward resume
-    stopped at a one-task sequential group whose own `wait_spec` event is
-    not known, whose only task a performer cancels through `not_needed`:
-    the group goes to cancelled and the resume passes it and runs on in
-    that transaction, the global timeout later finding no live stop; a
-    stopped task a performer overrides: its later event is recorded and
-    releases nothing, and the stop ends by the release, by the task's
-    commencement or by its end; an `EVENT_GROUP` whose `override_type` is
-    `allowed` and a branch's first task a performer overrides: a later
-    event on that branch is recorded and decides nothing; a task a
-    performer overrode whose own `TASK_WAIT` timeout instant then passes:
-    the timeout reaches a disarmed arm and does nothing; the release refused on a node no resume
-    stops at and on a held underway task.
-- **No arm outlives its scope** (section 7.5): a property test generates
-  plans with nested sequential, parallel and choice groups of every kind,
-  waits, reminders, timeouts and blocking and non-blocking dispatches,
-  drives each through random interleavings of events, performer actions,
-  callbacks, resumes, group decisions and moves of the injected clock past
-  every due instant, and after every transaction asserts that every armed
-  timer, open subscription, open callback expectation and pending proposal
-  names a live scope, that every scope inside a left scope is left, that
-  no closed task took an engine move or a dispatch, that no task of an
-  unchosen branch of a group with XOR logic is underway or suspended, and
-  that no event, timer or callback that reached a left scope changed a
-  task.
+  holds the task available. A call to `cdr.aql` and a `DECISION_CALL`,
+  fired by a timer and by a `STATE_TRIGGER` on patient data, run with no
+  proposal, and a variable either binds is patient-derived: a task whose
+  precondition reads it is enabled only through a proposal.
+- **The engine's own moves** (section 7.3): every row of the transition
+  table whose last column names the engine has a test of each cause it
+  admits, every move derived from patient data posts a `PROPOSAL` and moves
+  nothing until a performer confirms it, `confirmation = none` on such a
+  move is refused at load unless the deployment allows it, and a test over
+  every engine path asserts that each transition records a cause the table
+  admits.
+- **Scope exits** (section 7.5, the scope-exit table): one test per row and
+  column, each driving a plan with a task in each of planned, available,
+  a person's underway and suspended, and a dispatch waiting for its
+  callback in the scope that ends, and asserting the move or the `HOLD`
+  with its cause and outcome, the cancellation sent to a dispatch's target,
+  and that a hold applies its outcome on `acknowledge_hold` or when
+  `hold_until` passes.
+- **Choices** (section 7.4): a choice by `condition`, `value`, `event` and
+  `performer`; an unknown condition before the first true one, which waits;
+  every condition false or absent-driven, which takes the default branch or
+  none; a choice on patient data, which is a proposal; an override under
+  each `override` value; and two concurrent choices, one committed and the
+  other refused under the scope's row version.
+- **No arm outlives its scope** (section 7.5): tests over many executions
+  drive every kind of record through its scope's creation and end, and
+  after every transaction assert that every armed timer, subscription,
+  watch, callback expectation, pending proposal and open hold names a live
+  scope, that every scope inside a left scope is left, and that no event,
+  timer or callback that reached a left scope changed a task
+  (`ferrotask-store`, `tests/it/scopes.rs`).
 - **Sink retention:** a sink segment past the period expires whole, oldest
   first, and the journal chain and the head chain still verify from the
   anchor that opens the oldest remaining segment; a segment missing out of
@@ -4166,8 +3817,7 @@ takes are listed in section 24.
   `exp` minus the skew. A user who calls through two clients gets two
   tokens, and the access record of each call names the client that called. A `user_mapping` change takes
   effect only on a second administrator's approval and drops the subject's
-  cached tokens. No response carries
-  `systemActions`, and an artefact that would need them is refused at load.
+  cached tokens. No response carries `systemActions` (CDS master09).
 - **Background reads and the worklist:** a worklist item from a background
   evaluation is listed only after the re-check under the user's token, and
   an item that fails changes no count, page or order. The CDR here binds a
@@ -4187,19 +3837,21 @@ takes are listed in section 24.
 - **Error bodies:** a CDR or terminology error body is never stored, logged
   or returned by the operator API or the console; a refusal carries the
   status, the typed class and the request id only.
-- **A2b worklist ordering and contests:** `worklist_priority` is set only
-  with the grant, the basis and the switch, and is a proposal without them;
-  it is never written to the CDR. A value reaches exactly the targeted
-  items of the evaluated EHR, a rebuild of `worklist_item` re-attaches every
-  current value without evaluating, and the order with and without values
-  follows section 10.1. An output with no target, an unknown task
-  definition id or a type other than `DV_COUNT` is refused at load. A
-  stored value orders no list once its grant is withdrawn, its artefact is
-  halted or retired, the switch is off or the CDR stops declaring
-  `ferroehr-restriction-binds-system`. A contest reverts a priority at once and sends a score to review,
-  and each step is recorded. A reset or a contest pins the item, a
-  recomputation leaves a pinned item without a value, and only a
-  clinician's clear ends the pin.
+- **A2b worklist ordering and contests:** a `worklist_priority` output is
+  applied only with both ceilings, the grant, the basis and the switch, and
+  is a proposal without any of them; it is never written to the CDR. A
+  value reaches every open task execution of the evaluated subject through
+  `set_priority` with a `priority_set` event, a rebuild of `worklist_item`
+  re-attaches every current value without evaluating, and the order with
+  and without values follows the draft's order (section 7.7). An output
+  with an RM class, a target, or a type other than a `DV_CODED_TEXT` of the
+  `task priority` group is refused at load (`L-AUTOMATION`). A stored value
+  orders no list once its grant is withdrawn, its artefact is halted or
+  retired, a ceiling is lowered, the switch is off or the CDR stops
+  declaring `ferroehr-restriction-binds-system`. A contest reverts a
+  priority at once and sends a score to review, and each step is recorded.
+  A reset or a contest pins the task, a recomputation leaves a pinned task
+  without a value, and only a clinician's clear ends the pin.
 - **The halt switches** of section 25.10 stop evaluations and new instances
   at once, with no redeploy, and are logged. A halt holds every pending
   `engine` commit point of the halted artefact, none of them reaches the
@@ -4216,13 +3868,15 @@ takes are listed in section 24.
   after the re-approval A2b stays off until a new grant is made on the new
   OPT hashes. An upload over 1 MiB is refused.
 - **Timers** are tested for exactly-once effect across two schedulers on one
-  store and across a kill and restart.
-- **End to end**, behind the gate, against the reference CDR: a GDL2
-  evaluation over committed compositions, a plan through to its commit points,
-  reconciliation after a killed commit, the change feed and the poller.
-- **Fuzzing** of the GDL2 JSON reader, the GDL2 expression parser and the TP
-  JSON reader once each exists; the EL parser is fuzzed where it lives, in
-  `openehr-lang`.
+  store and across a kill and restart, and a disarmed timer never fires.
+- **End to end**, behind the gate, against the reference CDR container
+  (FerroEHR by digest, seeded through the testkit): a decision module
+  evaluated over committed compositions, a PROC 2.0.0 plan through to its
+  commit points, reconciliation after a killed commit, the change feed and
+  the poller (#74).
+- **Fuzzing** of the PROC 2.0.0 definition reader, the CDS 3.0.0 module
+  reader and the EL expression check (`fuzz/`); the EL parser itself is
+  fuzzed where it lives, in `openehr-lang`.
 - **Performance** is measured against the previous release before v0.1.0
   and every stable release after it (the family's perf gate), and the gate
   holds the CDS Hooks latency budget of section 11.2 (p99 400 ms at the
@@ -4338,7 +3992,7 @@ flowchart LR
 | Restore | every control-plane change committed with its signed journal entry in a `journal_outbox` row, its gap-free sequence allocated by one advisory lock, and published to the sink in sequence order by the server's publisher, so the sink holds only committed changes and lags the store by at most the publish interval; a new timeline, a new cluster or a store behind the sink is a restore, found at start, on every tick and in every acting request; safe mode at once on a restore, as a stored row every replica honours (global halt, A2b suspended, no timers), an automatic failover included; one journal key per role, each entry type accepted only under its role's key; the signed restore epoch, then every sink entry above the store's head replayed by sequence, then erasures from the journal and the feed, then engine commit points reconciled and missing ones held; safe mode lifted by the clinical approver or administrator role after the restore report | FerroTASK's own design (8.5, 25.1) | serving straight after a restore; erasures read back from the audit record repository; appending each entry to the sink before its commit, which leaves orphan entries to void |
 | Commit idempotence | intent with a deterministic key in `workflow_id`, reconciled by AQL | ITS-REST has no idempotency key (9.4) | blind retry |
 | Identity | token exchange (RFC 8693) of the API caller's token from the CDR's authorisation server; for CDS Hooks the verified client's (`iss`, `context.userId`) mapped through an audited table to a CDR subject, a mapping change approved by a second administrator, a single-use FerroTASK user assertion of at most 5 minutes (`typ` `user-assertion+jwt`, `aud` the token endpoint URL, `cds_client` its one extra claim, no `acr`) as the `subject_token` (type `jwt`) with no `actor_token`, an issued token with `act` naming FerroTASK, scopes within the user's grant and FerroTASK's ceiling and `acr` only from the clinician's live FerroSMART grant, so no live grant means no cards and a login below the CDR's minimum means a logged `403`; the exchanged token cached per (client `iss`, subject, scope set); the service identity for background work and every engine commit, by `private_key_jwt` with mTLS where configured, outside the person-assurance minimum (listed in the reference CDR's `[[authz.strong_clients]]`), its `AGENT` the committer of every engine commit | RFC 8693 §2.1, §3, §4.1; RFC 7523 §3; RFC 8725 §3.11; RFC 9068 §2.2.1; EHDS Annex II 3.1; RFC 7519 §4.1.3; CDS Hooks 2.0.1 §Trusting CDS Clients; EHDS Art 8 and Annex II §3.2; never-list: FerroTASK's own design (9.5, 11.3) | a shared service account; `fhirAuthorization` as a user token; the client's JWT as `actor_token` |
-| Automation | owner decision 9; A2b exactly the action classes `score` and `worklist_priority` (FerroTASK's own worklist ordering on declared (plan, task definition) targets, stored in its own table, never written to the CDR); every bound input present for any A2b output; a stored priority applied at read time only while its grant, artefact, switch and the CDR's declaration allow; a reset or contest pins the item until a clinician clears it; classified by an action class declared at upload and confirmed by the approver, RM class and trigger, failing closed; every external operation classified the same way in `systems` (7.6); every resume patient data can steer, through its trigger, a traversed condition or a passed wait, a proposal (7.8); the built-in internal reads `cdr.aql` and `gdl2.evaluate` run on any trigger with no proposal, their bound variables patient-derived, and a commit from their result checked where it is committed (10.1); the Art 22(3) hooks of override, point of view and contest; A2b enabled only with the controller's recorded basis and the reference to its Art 35 assessment; checked at load, run time and commit | GDPR Art 22(2), 22(4), 35(3); MDR Rules 11 and 22; TP "always advisory" (10) | configuration flags without engine checks; classification by RM class alone |
+| Automation | owner decision 9 as the CDS 3.0.0 draft states it (master03, master13): A2b exactly committing a `score` output and applying a `worklist_priority` output, a `task priority` code set through the PROC draft's `set_priority` and never written to the CDR; both ceilings `unattended_derived`, a grant bound to the module's identifier, digest and template digests, approved by neither an author nor the deployer, with the controller's recorded basis and the reference to its Art 35 assessment; the output and every input present; a stored priority applied at read time only while its grant, artefact, ceilings, switch and the CDR's declaration allow; a reset or contest pins the task until a clinician clears it; classified by the action class the module carries and the approver confirms, the RM class and the trigger, failing closed; every external operation classified the same way in `systems` (7.6); every engine move derived from patient data a `PROPOSAL` (PROC draft, confirmation); the internal reads `cdr.aql` and `DECISION_CALL` run on any trigger with no proposal, their bound variables patient-derived, and a commit from their result checked where it is committed (10.1); the Art 22(3) hooks of override, point of view and contest; checked at load, run time and commit | the drafts' automation rules and never-list; GDPR Art 22(2), 22(4), 35(3); MDR Rules 11 and 22 (10) | configuration flags without engine checks; classification by RM class alone |
 | Settings | a small TOML bootstrap file (listen address and TLS, store URLs, the journal sink, key and credential sources, the authorisation server and administrator claim, telemetry, the usage report) with `deny_unknown_fields`; every operational setting a typed, versioned runtime setting in the store, validated on write, journalled through the outbox, effective without a restart, approved by a second person by class, migrated by `ferrotask migrate`; safe defaults at first start | owner decision 16; FerroTASK's own design (25.11) | operational settings in the TOML file, renamed with each release; secrets in the store |
 | `ADMIN_ENTRY` artefact reference | `LOCATABLE.feeder_audit` | RM 1.1.0 has `guideline_id` on `CARE_ENTRY` only: FerroTASK's own design (9.4) | `links`; `other_participations` |
 | The engine's own moves | exactly the rows whose cause names the engine, the aggregate rules and the creation and arming rules; a move derived from patient data proposed unless the definition says `none`; the never-list over every engine move | the draft's "Engine moves, confirmation and the never-list" (7.3) | engine moves outside the table |
@@ -4535,7 +4189,7 @@ that adds each dependency.
 | `openehr-am` | the AOM 1.4 and AOM2 models the OPT reader of `openehr-its` builds on |
 | `openehr-term` | the openEHR terminology and its code sets (composition category, setting, ISM states) used in committed compositions |
 | `openehr-lang` | the EL parser, type checker and evaluator over `ast::Expr` (section 5.1) |
-| `openehr-proc` | the PROC 2.0.0 draft's generated model (`draft::proc_2_0`, the `draft` feature), and the PROC 1.7.0 `v1_7` model the store's records use until #505 and #57 (section 4.1) |
+| `openehr-proc` | the PROC 2.0.0 draft's generated model (`draft::proc_2_0`, the `draft` feature): definitions, execution records and history events (section 4.1) |
 | `openehr-cds` | the CDS 3.0.0 draft's generated model (`draft::cds_3_0`, the `draft` feature) (section 4.1) |
 
 ### 24.2 From FerroSYS, FerroSMART and FerroUI: the `ferrohealth-*` crates
@@ -4759,10 +4413,11 @@ recorded:
    still `available` or `underway`, shows the task done in the lost
    window: the lane records it as completed, a `SYSTEM` event that names
    the entry and the version found, so no performer is offered work
-   already done. Who worked it the CDR's commit audit names.
-5. **Plans.** Timers are recomputed from state: every due instant is
-   derived again from the restored plan instances, their activation
-   instants, their runtime windows and their live scopes (sections 7.5
+   already done (`ferrotask_server::recovery`, `ferrotask_server::done`).
+   Who worked it the CDR's commit audit names.
+5. **Plans.** Timers are recomputed from state (#619): every due instant is
+   derived again from the restored executions, their timelines, their
+   reached items and their live scopes (sections 7.5
    and 8.3), instead of the restored `timer` rows, so no timer of a left
    scope is armed again. They fire only after the lift.
 6. **Lost work.** A composition committed since the restore point whose
@@ -5043,14 +4698,14 @@ names every change.
 | `[credentials]` | bootstrap | the service identity's client key and mTLS certificate for the CDR (9.5), the privacy role's own CDR client credentials under `[credentials.privacy_cdr]` (8.5: `issuer` or `token_endpoint`, `client_id`, `assertion_key_file`, `assertion_key_id`, `cdr_trust_roots_file`), and the client credentials of the terminology server and of each external system, as `_file` secrets |
 | `[auth]` | bootstrap | the authorisation server issuer and audience the resource server trusts (11.5) its `post_quantum_only` switch (26), and the role claim that names the administrator: without them no operator can sign in to make the first change |
 | `[usage_report]` | bootstrap | the FerroPULSE switch of `ferrohealth-usage-report`, read at start and off in every test lane |
-| `terminology` | runtime | the terminology server URL and FHIR version (5.4); its credentials are under `[credentials]`. The GDL2-era `version`, `systems` and `translate` members the code still accepts leave with #596 |
+| `terminology` | runtime | the terminology server URL and FHIR version (5.4); its credentials are under `[credentials]` |
 | `decision_record` | runtime | `value_snapshots` (8.4), a privacy choice of the controller |
 | `automation` | runtime | `unattended_clinical`, the A2b deployment switch (10.2), beside the grants and approvals already in the control plane |
 | `retention` | runtime | the periods per table group, artefact kind and data category, the floor with its Art 5(1)(e) assessment reference (8.1), the backup horizon the operator keeps (8.5, 25.1), which decides when a retired key may be destroyed (25.9), and through the default history period the sink's retention (8.5) |
 | `journal` | runtime | `publish_interval`, how often the publisher runs besides after each commit, and `segment_interval`, how often a new sink segment opens (8.5) |
 | `cds_clients` | runtime | each trusted client: its `iss`, its `jku` allow-list or key set, the clock tolerance and its card language (11.2, 25.5); the user mapping stays its own control-plane table (11.3) |
 | `cdr` | runtime | the ITS-REST base URL, the `subject_namespace`, the scope ceiling of the token exchange, the interval at which the declared capability is read again, the AQL poll interval with its bound on queries in flight, and the change feed reader, none by default (9.3, 9.5, 11.3) |
-| `systems` | runtime | the endpoint of each organisation an `EXTERNAL_REQUEST` names, keyed by its `external_ref`, and the systems a `SYSTEM_REQUEST` or an `EVENT_ACTION.system_call` reaches, each with every operation FerroTASK may call: its endpoint, its signature and its one action class; every one of them may send callbacks (7.6, 10.1, 11.1) |
+| `systems` | runtime | the endpoint of each organisation an `EXTERNAL_REQUEST_TASK` posts to, and the systems a `SYSTEM_REQUEST_TASK`'s `SYSTEM_CALL` reaches, each with every operation FerroTASK may call: its endpoint, its signature and its one action class; every one of them may send callbacks (7.6, 10.1, 11.1) |
 
 | `limits` | runtime | the evaluation concurrency per CDS client and per API client (25.6); the HTTP request limits stay under `[server]` |
 | `locale` | runtime | the deployment's default card and worklist language (25.5) and its IANA time zone (25.3) |
@@ -5167,7 +4822,7 @@ is down while a replica cannot serve its settings):
   and value snapshots off;
 - a 2-second publish interval and a one-month sink segment;
 - no time zone, so a plan with a timer in local time is refused at
-  materialisation until one is set;
+  creation until one is set;
 - no default language, so text falls back to the module's or the
   definition's original language;
 - no role claim besides the bootstrap administrator's, so no clinical,
