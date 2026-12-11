@@ -108,7 +108,11 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   the result's `uid` kept, the execution operations (`execution`): `retry`
   of a terminal task and the end of a work plan execution by
   `cancel_execution`, `abandon_execution` or `replace_execution`,
-  returning the changed records and their history events, the engine
+  returning the changed records and their history events, the exits
+  (`exit`): an exit's end of the unstarted work in its item's scope, the
+  hold on a person's started task under `interrupting`, and the exited
+  group or task plan settled in its outcome once its scope has no open
+  task, the engine
   moves that wait for a person (`moves`): the confirmation rule at load,
   the `PROPOSAL` made, confirmed, rejected and withdrawn, and the `HOLD`
   opened on a person's started task and ended by acknowledgement, expiry
@@ -258,6 +262,9 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   refused.
   `cdr` reads the CDR's base URL from the `cdr` runtime setting, and the
   `cdr` readiness indicator is degraded while none is set.
+  `recovery` is the recovery lane that, in a safe mode whose restore epoch
+  is written, reads the executions the restore lost from the CDR's commit
+  keys, and the lines `ferrotask restore-report` prints.
   `deploy` deploys an approved artefact: it runs every deployment step
   against the CDR through the CDR port, then writes the deployment version
   with its journal entry, so a failed step leaves no current deployment.
@@ -329,7 +336,8 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `restore-anchor`, the signed restore epoch that supersedes the heads a
   restore lost and enters safe mode, and its lost-instance record, and
   `decision::lost_in_restore` answers a decision id of the lost window;
-  `verify` checks the chains,
+  `recovery` records the executions a restore lost and builds the restore
+  report; `verify` checks the chains,
   the anchors and the published heads; `seal` holds the per-EHR
   AES-256-GCM keys, their wrapping under the key-encryption key and the
   lookup keys' HMAC index; `subject` makes an EHR's key once under the

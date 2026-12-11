@@ -726,6 +726,23 @@ async fn a_fork_stops_the_publisher_until_the_signer_resolves_it() {
         "a row naming a superseded entry no longer takes effect"
     );
 
+    let restore_report = ferrotask_store::recovery::report(store.pool())
+        .await
+        .unwrap()
+        .expect("the fork record entered safe mode");
+    assert_eq!(
+        vec![
+            (4, "application".to_owned(), 5),
+            (5, "application".to_owned(), 5)
+        ],
+        restore_report
+            .superseded
+            .iter()
+            .map(|row| (row.seq, row.role.clone(), row.fork_record))
+            .collect::<Vec<_>>(),
+        "the restore report lists every entry the fork record superseded"
+    );
+
     let report = replay(store.pool(), &sink, &keyring()).await.unwrap();
     assert_eq!(vec![(4, Replayed::Applied)], report.entries, "the sink's 4");
     assert_eq!(
@@ -914,7 +931,7 @@ async fn segments_expire_oldest_first_and_the_chain_verifies_from_the_oldest_anc
         .unwrap();
     sqlx::query(
         "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, \
-         uploader, journal_entry) VALUES (decode(repeat('aa', 32), 'hex'), 'gdl2', 'g', '1', '\\x7b7d', \
+         uploader, journal_entry) VALUES (decode(repeat('aa', 32), 'hex'), 'cds', 'g', '1', '\\x7b7d', \
          ARRAY['author'], 'uploader', $1)",
     )
     .bind(upload.entry_hash.as_slice())

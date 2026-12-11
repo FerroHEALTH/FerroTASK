@@ -321,8 +321,7 @@ impl Results for StoreResults {
             &subject,
             &NewRecord {
                 uid,
-                // TODO(#493): the artefact kind of a CDS 3.0.0 module.
-                artefact_kind: ArtefactKind::Gdl2,
+                artefact_kind: ArtefactKind::Cds,
                 data_category,
                 body: &body,
             },

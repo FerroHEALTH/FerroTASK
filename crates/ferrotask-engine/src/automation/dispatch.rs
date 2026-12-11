@@ -12,7 +12,7 @@
 //! (section 10.4 item 8). A built-in internal read runs on any trigger.
 
 use crate::automation::class::ActionClass;
-use crate::automation::load::{CDR_AQL, GDL2_EVALUATE, Handling, Operation, dispatch_handling};
+use crate::automation::load::{CDR_AQL, Handling, Operation, dispatch_handling};
 use crate::automation::trigger::{Firing, Trigger};
 
 /// One `SYSTEM_REQUEST` or `EVENT_ACTION.system_call` about to be made.
@@ -72,7 +72,7 @@ pub enum DispatchVerdict {
 /// Decides one system call at dispatch.
 #[must_use]
 pub fn system_call(call: &Call<'_>) -> DispatchVerdict {
-    if call.system_id == CDR_AQL || call.system_id == GDL2_EVALUATE {
+    if call.system_id == CDR_AQL {
         return match call.firing {
             Firing::Human => DispatchVerdict::AsPerformer,
             Firing::NonHuman => DispatchVerdict::Unattended,
