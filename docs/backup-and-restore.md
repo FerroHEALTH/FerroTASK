@@ -57,8 +57,12 @@ FerroTASK's own design.
    the CDR shows committed since the restore point that the store does not
    hold, and records them as lost.
 4. **Replay the erasures.** As the privacy role, run `ferrotask erasure
-   replay`, which is planned (#397). It re-applies the lost window's
-   candidate decisions and drains the erasure queue.
+   replay` once the journal replay is complete. It queues again each
+   erasure request and confirmation of the lost window, applies each
+   candidate decision, drains the erasure queue and journals its
+   completion, once per safe mode. An entry whose subject key the restored
+   store does not hold is named, and the restore report lists it: make
+   that request again by EHR id with `ferrotask erasure run --ehr`.
 5. **Sign the lost executions.** As the signer role, run `ferrotask
    restore-anchor --lost-instances`. It signs the lost-instance record of the
    epoch.

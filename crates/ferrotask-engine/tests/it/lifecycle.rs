@@ -116,6 +116,7 @@ fn engine_moves() -> Vec<EngineMove> {
         EngineMove::DecisionEnded(EvaluationStatus::DataRequired),
         EngineMove::DecisionEnded(EvaluationStatus::Failed),
         EngineMove::CallbackWaitEnded,
+        EngineMove::FocusUnresolved,
     ];
     moves.extend(statuses().into_iter().map(EngineMove::StartedPlanEnded));
     moves.extend(statuses().into_iter().map(EngineMove::ExecutionEnded));
@@ -235,7 +236,9 @@ mod rows {
         performer(),
         e(EngineMove::Exit(ExitOutcome::Abandoned)),
         e(EngineMove::Timeout(TimeoutOutcome::Abandon)));
-    row!(planned_fail: Planned, Fail => Failed; e(EngineMove::Timeout(TimeoutOutcome::Fail)));
+    row!(planned_fail: Planned, Fail => Failed;
+        e(EngineMove::Timeout(TimeoutOutcome::Fail)),
+        e(EngineMove::FocusUnresolved));
     row!(available_commence: Available, Commence => Underway;
         performer(),
         e(EngineMove::BlockingDispatch),

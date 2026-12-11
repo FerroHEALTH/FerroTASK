@@ -7,6 +7,11 @@ subject_id = "synthetic-subject-1"
 namespace = "ferrotask.test"
 ehr_id = "7d44b88c-4199-4bad-97dc-d78268e01398"
 
+[[ehr]]
+subject_id = "synthetic-subject-2"
+namespace = "ferrotask.test"
+ehr_id = "0b5c1e2d-3f4a-4b6c-8d7e-9f0a1b2c3d4e"
+
 [[query]]
 stored = "eu.ferrotask::systolic"
 version = "1.0.0"

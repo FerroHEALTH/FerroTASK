@@ -121,7 +121,10 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   source its cause can have, and every other `EXECUTION_EVENT` admitted
   once its class invariants hold, and the phases (`phase`): the creation,
   activation and termination of a work plan execution, with item
-  executions created only when reached, and the patient (`patient`): the
+  executions created only when reached, the focus (`focus`): a task's
+  `focus` evaluated when its execution is created and a person's EHR
+  resolved through the CDR port into `ehr_id`, failing the execution when
+  it does not resolve, and the patient (`patient`): the
   one EHR a task's entries belong to, its own or its nearest focused
   item's in a group-subject execution, with a commit or a callback's
   entries for another EHR refused; `crates/ferrotask-tp`,
@@ -337,7 +340,9 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   restore lost and enters safe mode, and its lost-instance record, and
   `decision::lost_in_restore` answers a decision id of the lost window;
   `recovery` records the executions a restore lost and builds the restore
-  report; `verify` checks the chains,
+  report; `erasure_replay` is the privacy role's `erasure replay`, which
+  re-applies a replay window's erasures, drains the queue and journals its
+  completion; `verify` checks the chains,
   the anchors and the published heads; `seal` holds the per-EHR
   AES-256-GCM keys, their wrapping under the key-encryption key and the
   lookup keys' HMAC index; `subject` makes an EHR's key once under the
