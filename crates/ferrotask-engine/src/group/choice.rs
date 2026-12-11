@@ -15,13 +15,13 @@
 use openehr_proc::draft::proc_2_0::definition::choice_branch::ChoiceBranch;
 use openehr_proc::draft::proc_2_0::definition::choice_group::ChoiceGroup;
 use openehr_proc::draft::proc_2_0::definition::choice_kind::ChoiceKind;
-use openehr_proc::draft::proc_2_0::definition::confirmation_policy::ConfirmationPolicy;
 use openehr_proc::draft::proc_2_0::definition::override_policy::OverridePolicy;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 
 use crate::condition::context::Origin;
 use crate::group::Classification;
 use crate::group::aggregate::Progress;
+use crate::moves::confirmation::{self, Effect, PolicyRefusal};
 
 /// The outcomes a choice reads, one form per `choice_kind`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,9 +83,12 @@ pub enum ChoiceError {
     /// No branch of the group has this id.
     #[error("the group has no branch {0:?}")]
     UnknownBranch(String),
-    /// `override` or `confirmation` is outside its set.
+    /// `override` is outside its set.
     #[error("{0:?} is not a policy value")]
     Policy(String),
+    /// The confirmation rule refuses the group's `confirmation`.
+    #[error(transparent)]
+    Confirmation(#[from] PolicyRefusal),
 }
 
 fn guarded(group: &ChoiceGroup) -> impl Iterator<Item = &ChoiceBranch> {
@@ -155,32 +158,22 @@ pub fn choose(group: &ChoiceGroup, guards: &Guards) -> Result<Choice, ChoiceErro
     }
 }
 
-/// Whether the engine's choice takes effect at once.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Effect {
-    /// The choice takes effect when it is made.
-    AtOnce,
-    /// The choice is a `PROPOSAL` of kind `choice` a performer confirms.
-    Propose,
-}
-
 /// Returns whether the engine's choice of `group`, whose guards or selector
 /// read data of `origin`, takes effect at once.
 ///
-/// A choice derived from patient data is proposed unless the group's
-/// `confirmation` is `none`; a performer's choice is that performer's act.
+/// A performer's choice is that performer's act; every other choice follows
+/// the confirmation rule of [`confirmation::effect`].
 ///
 /// # Errors
 ///
-/// Returns [`ChoiceError::Policy`] for a `confirmation` outside its set.
+/// Returns [`ChoiceError::Confirmation`] for a `confirmation` outside its
+/// set.
 pub fn effect(group: &ChoiceGroup, origin: Origin) -> Result<Effect, ChoiceError> {
-    match (&group.choice_kind, origin, &group.confirmation) {
-        (_, _, ConfirmationPolicy::Other(value)) => Err(ChoiceError::Policy(value.clone())),
-        (ChoiceKind::Performer, _, _)
-        | (_, Origin::Workflow, _)
-        | (_, Origin::Patient, ConfirmationPolicy::None) => Ok(Effect::AtOnce),
-        (_, Origin::Patient, ConfirmationPolicy::Required) => Ok(Effect::Propose),
-    }
+    let effect = confirmation::effect(&group.confirmation, origin)?;
+    Ok(match group.choice_kind {
+        ChoiceKind::Performer => Effect::AtOnce,
+        _ => effect,
+    })
 }
 
 /// A performer's choice of another branch that `override` refuses.

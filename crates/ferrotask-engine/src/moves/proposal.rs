@@ -1,0 +1,532 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The `PROPOSAL` of the PROC 2.0.0 draft (`PROPOSAL` class, and the
+//! operations `confirm_move` and `reject_move`).
+//!
+//! [`propose`] makes a pending proposal for an engine move derived from
+//! patient data, refusing a second one while one is pending and a rejected
+//! one again until a variable of its basis changes. [`confirm`] applies the
+//! move as the deciding person's act: the task move it gives is checked
+//! against the lifecycle table with [`Cause::Confirmed`], and the
+//! [`Attribution`] names the person and the proposal for the move's own
+//! `TASK_TRANSITION_EVENT`. [`reject`] leaves the target as it is, except
+//! that a `data_absent` proposal settles its task by `cancel`, or `abandon`
+//! for a required task ("Availability"). [`withdraw`] is the engine's end
+//! of a proposal whose basis no longer gives the move or whose target ended.
+
+use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_proc::draft::proc_2_0::execution::proposal::Proposal;
+use openehr_proc::draft::proc_2_0::execution::proposal_kind::ProposalKind;
+use openehr_proc::draft::proc_2_0::execution::proposal_state::ProposalState;
+use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
+use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
+use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
+use openehr_proc::draft::proc_2_0::history::structure_event::StructureEvent;
+use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
+use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
+use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
+
+use crate::lifecycle::{self, Cause, EngineMove, Item, Necessity, Refusal};
+use crate::moves::{Move, Stamp};
+
+/// The target of a proposal as it stands when a step is asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    /// A task execution.
+    Task {
+        /// The facts of the task the never-list reads.
+        item: Item,
+        /// Its current state.
+        state: TaskState,
+        /// The engine move the proposal stands for; absent for `data_absent`.
+        engine: Option<EngineMove>,
+        /// Whether the task is required, which a `data_absent` rejection reads.
+        necessity: Necessity,
+    },
+    /// A group, choice group or task plan execution, whose move the
+    /// executor applies.
+    Scope,
+}
+
+/// What the engine asks to propose.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Candidate {
+    /// The new proposal's identifier.
+    pub uid: HierObjectId,
+    /// The work plan execution.
+    pub work_plan_execution: HierObjectId,
+    /// The item execution or task plan execution the move applies to.
+    pub target: HierObjectId,
+    /// The kind of move.
+    pub kind: ProposalKind,
+    /// For a move of a task, the verb it would apply.
+    pub transition: Option<TaskTransition>,
+    /// For a choice, the branch it would choose.
+    pub branch_id: Option<String>,
+    /// The names of the patient-derived variables the move rests on.
+    pub basis: Vec<String>,
+}
+
+/// The latest earlier proposal for the same move of the same target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Prior {
+    /// There is none, or it was confirmed or withdrawn.
+    None,
+    /// It is pending.
+    Pending,
+    /// It was rejected, and a variable of its basis has changed since.
+    RejectedBasisChanged,
+    /// It was rejected, and no variable of its basis has changed since.
+    RejectedBasisUnchanged,
+}
+
+/// Who asks to decide a proposal ("Who may decide a proposal").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decider {
+    /// A party that matches the `PERFORMER_SPEC` of the target task, or of
+    /// the task plan of a group, choice or plan.
+    Performer,
+    /// A party that holds the deployment's role for confirming automated
+    /// moves.
+    ConfirmingRole,
+    /// Any other party.
+    Unentitled,
+}
+
+/// Why the engine withdraws a pending proposal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Withdrawal {
+    /// The basis no longer gives the move: the condition no longer holds,
+    /// or for `data_absent` the data was recorded and the condition became
+    /// true.
+    BasisGone,
+    /// The target ended.
+    TargetEnded,
+}
+
+impl Withdrawal {
+    /// Returns the fixed, non-clinical comment the withdrawal event carries.
+    #[must_use]
+    pub const fn comment(self) -> &'static str {
+        match self {
+            Self::BasisGone => "the basis no longer gives the move",
+            Self::TargetEnded => "the target ended",
+        }
+    }
+}
+
+/// What the person's decision applies.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Act {
+    /// A move of the target task.
+    Task(Move),
+    /// The choice of a branch of the target choice group.
+    Choose(String),
+    /// The move of a group, choice or plan the executor applies.
+    Scope,
+}
+
+/// The attribution of the move a confirmation applies, for its own event:
+/// `source` `performer`, the person as `actor` and the proposal's `uid`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Attribution {
+    /// The confirming person.
+    pub actor: PartyProxy,
+    /// The proposal whose confirmation the move is.
+    pub proposal: HierObjectId,
+}
+
+impl Attribution {
+    /// The source a confirmed move is recorded with.
+    pub const SOURCE: EventSource = EventSource::Performer;
+}
+
+/// A proposal made, with its `proposal_made` event.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Made {
+    /// The pending proposal.
+    pub proposal: Proposal,
+    /// The `STRUCTURE_EVENT` of kind `proposal_made`.
+    pub event: StructureEvent,
+}
+
+/// A proposal decided or withdrawn.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Decided {
+    /// The proposal in its new state.
+    pub proposal: Proposal,
+    /// Its `STRUCTURE_EVENT`.
+    pub event: StructureEvent,
+    /// What the step applies; `None` when it leaves the target unchanged.
+    pub act: Option<Act>,
+    /// For a confirmation, the attribution of the move.
+    pub attribution: Option<Attribution>,
+}
+
+/// A step on a proposal that is refused.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum ProposalRefusal {
+    /// The kind is outside the `PROPOSAL_KIND` set.
+    #[error("{0:?} is not a PROPOSAL_KIND")]
+    NotAKind(String),
+    /// The state is outside the `PROPOSAL_STATE` set.
+    #[error("{0:?} is not a PROPOSAL_STATE")]
+    NotAState(String),
+    /// `branch_id` is present on a kind other than `choice`, or absent on a
+    /// `choice` (`Inv_choice_branch`).
+    #[error("a branch_id is given if and only if the kind is choice")]
+    BranchMismatch,
+    /// The verb does not fit the kind: `enable` asks for `enable`,
+    /// `data_absent` and `choice` for none.
+    #[error("the transition does not fit the proposal's kind")]
+    TransitionMismatch,
+    /// A task move needs a task target and the engine move it stands for.
+    #[error("the proposal's target does not fit its move")]
+    TargetMismatch,
+    /// A proposal for the same move of the target is pending.
+    #[error("a proposal for the same move is pending")]
+    AlreadyPending,
+    /// The same move was rejected and no variable of its basis changed.
+    #[error("the same move was rejected and its basis has not changed")]
+    RejectedUnchanged,
+    /// The proposal is no longer `pending`.
+    #[error("the proposal is {}, not pending", .0.as_str())]
+    NotPending(ProposalState),
+    /// The caller may not decide the proposal.
+    #[error("the caller may not decide the proposal")]
+    NotEntitled,
+    /// The lifecycle table refuses the move in the target's state.
+    #[error("the move is not allowed in the target's state")]
+    Lifecycle(#[source] Refusal),
+}
+
+/// Makes a pending proposal for `candidate` on `target`, given the latest
+/// earlier proposal for the same move.
+///
+/// # Errors
+///
+/// Returns a [`ProposalRefusal`] for a kind outside its set, a branch or
+/// verb that does not fit the kind, a target that does not fit the move, a
+/// move the lifecycle table would refuse once confirmed, a pending proposal
+/// for the same move, or a rejected one whose basis has not changed.
+pub fn propose(
+    candidate: Candidate,
+    target: &Target,
+    prior: Prior,
+    stamp: Stamp<'_>,
+) -> Result<Made, ProposalRefusal> {
+    if let ProposalKind::Other(kind) = &candidate.kind {
+        return Err(ProposalRefusal::NotAKind(kind.clone()));
+    }
+    if (candidate.kind == ProposalKind::Choice) != candidate.branch_id.is_some() {
+        return Err(ProposalRefusal::BranchMismatch);
+    }
+    act(
+        &candidate.kind,
+        candidate.transition.as_ref(),
+        candidate.branch_id.as_deref(),
+        target,
+    )?;
+    match prior {
+        Prior::Pending => return Err(ProposalRefusal::AlreadyPending),
+        Prior::RejectedBasisUnchanged => return Err(ProposalRefusal::RejectedUnchanged),
+        Prior::None | Prior::RejectedBasisChanged => {}
+    }
+    let source = if candidate.kind == ProposalKind::Trigger {
+        EventSource::StateTrigger
+    } else {
+        EventSource::System
+    };
+    let proposal = Proposal {
+        uid: candidate.uid,
+        work_plan_execution: candidate.work_plan_execution,
+        target: candidate.target,
+        kind: candidate.kind,
+        transition: candidate.transition,
+        branch_id: candidate.branch_id,
+        basis: (!candidate.basis.is_empty()).then_some(candidate.basis),
+        state: ProposalState::Pending,
+        created_time: stamp.time(),
+        decided_time: None,
+        decided_by: None,
+    };
+    let event = event(
+        &proposal,
+        StructureEventKind::ProposalMade,
+        source,
+        None,
+        None,
+        stamp,
+    );
+    Ok(Made { proposal, event })
+}
+
+/// Confirms `proposal` by `actor`, who asks as `decider`, with its target
+/// as it now stands (`confirm_move`).
+///
+/// # Errors
+///
+/// Returns [`ProposalRefusal::NotPending`] for a proposal that is no longer
+/// pending, [`ProposalRefusal::NotEntitled`] for a caller who may not
+/// decide it, and [`ProposalRefusal::Lifecycle`] when the move is no longer
+/// allowed in the target's state.
+pub fn confirm(
+    proposal: &Proposal,
+    decider: Decider,
+    actor: PartyProxy,
+    target: &Target,
+    stamp: Stamp<'_>,
+) -> Result<Decided, ProposalRefusal> {
+    entitled(proposal, decider)?;
+    let act = act(
+        &proposal.kind,
+        proposal.transition.as_ref(),
+        proposal.branch_id.as_deref(),
+        target,
+    )?;
+    let confirmed = decide(
+        proposal,
+        ProposalState::Confirmed,
+        Some(actor.clone()),
+        stamp,
+    );
+    let event = event(
+        &confirmed,
+        StructureEventKind::ProposalConfirmed,
+        EventSource::Performer,
+        Some(actor.clone()),
+        None,
+        stamp,
+    );
+    Ok(Decided {
+        attribution: Some(Attribution {
+            actor,
+            proposal: confirmed.uid.clone(),
+        }),
+        proposal: confirmed,
+        event,
+        act: Some(act),
+    })
+}
+
+/// Rejects `proposal` by `actor`, who asks as `decider`, with an optional
+/// coded `reason` (`reject_move`).
+///
+/// # Errors
+///
+/// Returns [`ProposalRefusal::NotPending`], [`ProposalRefusal::NotEntitled`]
+/// as [`confirm`] does, [`ProposalRefusal::TargetMismatch`] for a
+/// `data_absent` proposal whose target is no task, and
+/// [`ProposalRefusal::Lifecycle`] when its settlement is not allowed in the
+/// task's state.
+pub fn reject(
+    proposal: &Proposal,
+    decider: Decider,
+    actor: PartyProxy,
+    reason: Option<DvCodedText>,
+    target: &Target,
+    stamp: Stamp<'_>,
+) -> Result<Decided, ProposalRefusal> {
+    entitled(proposal, decider)?;
+    let act = if proposal.kind == ProposalKind::DataAbsent {
+        let Target::Task {
+            item,
+            state,
+            necessity,
+            ..
+        } = target
+        else {
+            return Err(ProposalRefusal::TargetMismatch);
+        };
+        // NOTE: PROC 2.0.0 draft, "Availability": rejecting a data_absent proposal applies cancel,
+        // or abandon for a required task.
+        let verb = match necessity {
+            Necessity::Required => TaskTransition::Abandon,
+            Necessity::Optional => TaskTransition::Cancel,
+        };
+        Some(Act::Task(task_move(*item, state, verb, Cause::Performer)?))
+    } else {
+        None
+    };
+    let rejected = decide(
+        proposal,
+        ProposalState::Rejected,
+        Some(actor.clone()),
+        stamp,
+    );
+    let event = event(
+        &rejected,
+        StructureEventKind::ProposalRejected,
+        EventSource::Performer,
+        Some(actor),
+        reason,
+        stamp,
+    );
+    Ok(Decided {
+        proposal: rejected,
+        event,
+        act,
+        attribution: None,
+    })
+}
+
+/// Withdraws a pending `proposal` for `why`.
+///
+/// # Errors
+///
+/// Returns [`ProposalRefusal::NotPending`] for a proposal that is no longer
+/// pending.
+pub fn withdraw(
+    proposal: &Proposal,
+    why: Withdrawal,
+    stamp: Stamp<'_>,
+) -> Result<Decided, ProposalRefusal> {
+    pending(proposal)?;
+    let decided = decide(proposal, ProposalState::Withdrawn, None, stamp);
+    let mut event = event(
+        &decided,
+        StructureEventKind::ProposalWithdrawn,
+        EventSource::System,
+        None,
+        None,
+        stamp,
+    );
+    event.comment = Some(why.comment().to_owned());
+    Ok(Decided {
+        proposal: decided,
+        event,
+        act: None,
+        attribution: None,
+    })
+}
+
+/// Checks the move a proposal of `kind` stands for against `target`, and
+/// returns what confirming it applies.
+fn act(
+    kind: &ProposalKind,
+    transition: Option<&TaskTransition>,
+    branch_id: Option<&str>,
+    target: &Target,
+) -> Result<Act, ProposalRefusal> {
+    match (kind, transition) {
+        (ProposalKind::Other(kind), _) => Err(ProposalRefusal::NotAKind(kind.clone())),
+        (ProposalKind::Choice, None) => branch_id
+            .map(|branch| Act::Choose(branch.to_owned()))
+            .ok_or(ProposalRefusal::BranchMismatch),
+        // NOTE: PROC 2.0.0 draft, "Availability": confirming a data_absent proposal applies
+        // start_early whatever start.override says, as the performer's act.
+        (ProposalKind::DataAbsent, None) => {
+            let Target::Task { item, state, .. } = target else {
+                return Err(ProposalRefusal::TargetMismatch);
+            };
+            Ok(Act::Task(task_move(
+                *item,
+                state,
+                TaskTransition::StartEarly,
+                Cause::Performer,
+            )?))
+        }
+        (ProposalKind::Exit | ProposalKind::Trigger | ProposalKind::DecisionMove, None) => {
+            match target {
+                Target::Scope => Ok(Act::Scope),
+                Target::Task { .. } => Err(ProposalRefusal::TargetMismatch),
+            }
+        }
+        (
+            ProposalKind::Enable
+            | ProposalKind::Exit
+            | ProposalKind::Trigger
+            | ProposalKind::DecisionMove,
+            Some(verb),
+        ) => {
+            if (*kind == ProposalKind::Enable) != (*verb == TaskTransition::Enable) {
+                return Err(ProposalRefusal::TransitionMismatch);
+            }
+            let Target::Task {
+                item,
+                state,
+                engine: Some(engine),
+                ..
+            } = target
+            else {
+                return Err(ProposalRefusal::TargetMismatch);
+            };
+            Ok(Act::Task(task_move(
+                *item,
+                state,
+                verb.clone(),
+                Cause::Confirmed(engine.clone()),
+            )?))
+        }
+        (ProposalKind::Enable | ProposalKind::Choice | ProposalKind::DataAbsent, _) => {
+            Err(ProposalRefusal::TransitionMismatch)
+        }
+    }
+}
+
+fn task_move(
+    item: Item,
+    state: &TaskState,
+    verb: TaskTransition,
+    cause: Cause,
+) -> Result<Move, ProposalRefusal> {
+    let to =
+        lifecycle::transition(item, state, &verb, &cause).map_err(ProposalRefusal::Lifecycle)?;
+    Ok(Move { verb, to, cause })
+}
+
+fn pending(proposal: &Proposal) -> Result<(), ProposalRefusal> {
+    match &proposal.state {
+        ProposalState::Pending => Ok(()),
+        ProposalState::Other(state) => Err(ProposalRefusal::NotAState(state.clone())),
+        state => Err(ProposalRefusal::NotPending(state.clone())),
+    }
+}
+
+fn entitled(proposal: &Proposal, decider: Decider) -> Result<(), ProposalRefusal> {
+    pending(proposal)?;
+    if decider == Decider::Unentitled {
+        return Err(ProposalRefusal::NotEntitled);
+    }
+    Ok(())
+}
+
+fn decide(
+    proposal: &Proposal,
+    state: ProposalState,
+    by: Option<PartyProxy>,
+    stamp: Stamp<'_>,
+) -> Proposal {
+    Proposal {
+        state,
+        decided_time: Some(Box::new(stamp.time())),
+        decided_by: by.map(Box::new),
+        ..proposal.clone()
+    }
+}
+
+fn event(
+    proposal: &Proposal,
+    kind: StructureEventKind,
+    source: EventSource,
+    actor: Option<PartyProxy>,
+    reason: Option<DvCodedText>,
+    stamp: Stamp<'_>,
+) -> StructureEvent {
+    StructureEvent {
+        sequence: stamp.sequence,
+        time: stamp.time(),
+        source,
+        actor: actor.map(Box::new),
+        reason: reason.map(Box::new),
+        comment: None,
+        kind,
+        item_execution: Some(proposal.target.clone()),
+        item_id: None,
+        record: Some(proposal.uid.clone()),
+        code: None,
+        instant: None,
+    }
+}
