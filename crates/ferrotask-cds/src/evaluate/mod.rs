@@ -81,6 +81,7 @@ struct Outcome {
     rules: Vec<RuleOutcome>,
     actions: Vec<Emitted>,
     cards: Vec<Emitted>,
+    inputs_present: bool,
 }
 
 /// An emitted action or card: its name, the rules that emitted it, and for
@@ -112,6 +113,22 @@ pub async fn evaluate<T: TerminologyServer + Sync>(
     terminology: &T,
     engine: &Engine,
 ) -> EvaluationResult {
+    evaluate_reading(module, admitted, ehr, terminology, engine)
+        .await
+        .0
+}
+
+/// Evaluates as [`evaluate`] does, and also returns whether every input and
+/// every data requirement was read present and none unknown, which an
+/// unattended act needs (master03, "Automation ceiling and action
+/// classes").
+pub(crate) async fn evaluate_reading<T: TerminologyServer + Sync>(
+    module: &LoadedModule,
+    admitted: &Admitted,
+    ehr: &Ehr,
+    terminology: &T,
+    engine: &Engine,
+) -> (EvaluationResult, bool) {
     let mut answers = Answers::default();
     loop {
         let shared = Shared {
@@ -130,9 +147,11 @@ pub async fn evaluate<T: TerminologyServer + Sync>(
             let collected = shared.collected.take();
             let messages = shared.messages.take();
             let used = shared.used.take();
-            return build(
+            let present = outcome.as_ref().is_ok_and(|outcome| outcome.inputs_present);
+            let result = build(
                 module, admitted, engine, outcome, collected, messages, &used, &answers,
             );
+            return (result, present);
         }
         for question in pending {
             match terminology.ask(&question).await {
@@ -146,7 +165,7 @@ pub async fn evaluate<T: TerminologyServer + Sync>(
                             question.reference()
                         ),
                     };
-                    return build(
+                    let result = build(
                         module,
                         admitted,
                         engine,
@@ -156,6 +175,7 @@ pub async fn evaluate<T: TerminologyServer + Sync>(
                         &BTreeSet::new(),
                         &answers,
                     );
+                    return (result, false);
                 }
             }
         }
@@ -282,7 +302,14 @@ fn run(
         &admitted.inputs,
         Some(admitted.parameters.clone()),
     )?;
-    let mut outcome = Outcome::default();
+    let mut outcome = Outcome {
+        inputs_present: run
+            .inputs
+            .values()
+            .chain(run.requirements.values())
+            .all(|state| matches!(state, State::Present(_))),
+        ..Outcome::default()
+    };
     for input in items(&module.module().inputs) {
         let state = run.inputs.get(&input.name).unwrap_or(&State::Absent);
         let unmet = match state {

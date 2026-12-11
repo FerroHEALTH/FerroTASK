@@ -26,3 +26,5 @@ mod refusals;
 mod semantics;
 #[cfg(test)]
 mod signatures;
+#[cfg(test)]
+mod unattended;

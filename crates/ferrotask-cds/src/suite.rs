@@ -9,22 +9,27 @@
 
 use std::collections::BTreeMap;
 
+use ferrotask_engine::automation::unattended;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_cds::draft::cds_3_0::module::artefact_kind::ArtefactKind;
 use openehr_cds::draft::cds_3_0::module::automation_ceiling::AutomationCeiling;
+use openehr_cds::draft::cds_3_0::module::content_digest::ContentDigest;
 use openehr_cds::draft::cds_3_0::result::evaluation_request::EvaluationRequest;
 use openehr_cds::draft::cds_3_0::result::evaluation_result::EvaluationResult;
 use openehr_cds::draft::cds_3_0::result::output_value::OutputValue;
+use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
 use openehr_cds::draft::cds_3_0::test::fixture_answer::FixtureAnswer;
 use openehr_cds::draft::cds_3_0::test::terminology_fixture::TerminologyFixture;
 use openehr_cds::draft::cds_3_0::test::terminology_function::TerminologyFunction;
 use openehr_cds::draft::cds_3_0::test::test_case::TestCase;
 use uuid::Uuid;
 
+use crate::canonical::{DigestAlgorithm, jcs};
 use crate::check::items;
 use crate::evaluate::request::admit;
 use crate::evaluate::retrieve::Ehr;
 use crate::evaluate::terminology::{Answer, Function, Question, TerminologyServer};
-use crate::evaluate::{Engine, evaluate};
+use crate::evaluate::{Engine, evaluate_reading};
 use crate::set::LoadedModule;
 
 /// The outcome of one test case.
@@ -97,8 +102,121 @@ pub async fn run_case(module: &LoadedModule, case: &TestCase, engine: &Engine) -
         }
     }
     let fixtures = Fixtures::of(case);
-    let result = evaluate(module, &admitted, &ehr, &fixtures, engine).await;
-    compare(case, &result)
+    let (result, inputs_present) =
+        evaluate_reading(module, &admitted, &ehr, &fixtures, engine).await;
+    let mut failures = compare(case, &result);
+    failures.extend(unattended(module, case, &result, inputs_present));
+    failures
+}
+
+/// The content digests a case's grant is bound to: the module's, computed
+/// with that case's `grant` member removed (master11, "Comparison rules",
+/// Unattended acts), under each algorithm master12 admits.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the module's JSON form is the seam its canonical form is taken over (master12)"
+)]
+fn granted_digests(module: &LoadedModule, case: &TestCase) -> Option<[ContentDigest; 2]> {
+    let mut form: serde_json::Value = serde_json::from_slice(module.canonical()).ok()?;
+    if case.grant.is_some() {
+        let cases = form
+            .get_mut("test_suites")?
+            .as_array_mut()?
+            .iter_mut()
+            .filter_map(|suite| suite.get_mut("cases")?.as_array_mut())
+            .flatten();
+        for found in cases {
+            if found.get("name").and_then(serde_json::Value::as_str) == Some(case.name.as_str())
+                && let Some(members) = found.as_object_mut()
+                && members.remove("grant").is_some()
+            {
+                break;
+            }
+        }
+    }
+    let bytes = jcs(&form).ok()?;
+    Some(
+        [DigestAlgorithm::Sha256, DigestAlgorithm::Sha3_512].map(|algorithm| ContentDigest {
+            algorithm: algorithm.name().to_owned(),
+            value: algorithm.hex(&bytes),
+        }),
+    )
+}
+
+/// Compares the outputs the engine would act on without a person with the
+/// case's `expected_unattended` (master11, "Comparison rules", Unattended
+/// acts), judged by master03's checks against the case's ceiling and grant
+/// without acting.
+fn unattended(
+    module: &LoadedModule,
+    case: &TestCase,
+    result: &EvaluationResult,
+    inputs_present: bool,
+) -> Vec<String> {
+    let definition = module.module();
+    let Some(digests) = granted_digests(module, case) else {
+        return vec![
+            "the module's form with the case's grant removed has no canonical form".to_owned(),
+        ];
+    };
+    let template_pins: Vec<_> = items(&definition.dependencies.artefacts)
+        .iter()
+        .filter(|pin| pin.kind == ArtefactKind::OperationalTemplate)
+        .map(|pin| pin.digest.clone())
+        .collect();
+    let authors: Vec<String> = definition
+        .description
+        .iter()
+        .flat_map(|description| {
+            description
+                .original_author
+                .values()
+                .chain(items(&description.other_contributors))
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let facts = unattended::Module {
+        id: &definition.id,
+        digests: &digests,
+        template_pins: &template_pins,
+        ceiling: &definition.intended_use.automation_ceiling,
+        authors: &authors,
+    };
+    let ceiling = case
+        .deployment_ceiling
+        .clone()
+        .unwrap_or(AutomationCeiling::Proposal);
+    let grants: Vec<_> = case.grant.iter().map(|grant| (**grant).clone()).collect();
+    let deployment = unattended::Deployment {
+        ceiling: &ceiling,
+        deployer: None,
+        grants: &grants,
+    };
+    let mut acting = Vec::new();
+    for output in items(&definition.outputs) {
+        let value = items(&result.outputs)
+            .iter()
+            .find(|found| found.name == output.name)
+            .map_or(ValueState::Unknown, |found| found.state.clone());
+        let act = unattended::Act {
+            output: &output.name,
+            class: &output.action_class,
+            value: &value,
+            inputs_present,
+        };
+        if unattended::judge(&facts, &deployment, &act).is_ok() {
+            acting.push(output.name.clone());
+        }
+    }
+    let mut expected = items(&case.expected_unattended).to_vec();
+    expected.sort();
+    acting.sort();
+    if acting == expected {
+        Vec::new()
+    } else {
+        vec![format!("unattended {acting:?}, expected {expected:?}")]
+    }
 }
 
 /// The subject of every case: its compositions are synthetic.
@@ -266,16 +384,6 @@ fn compare(case: &TestCase, result: &EvaluationResult) -> Vec<String> {
             "cards {:?}, expected {expected:?}",
             names(&result.cards)
         ));
-    }
-    let ceiling = case
-        .deployment_ceiling
-        .clone()
-        .unwrap_or(AutomationCeiling::Proposal);
-    if (ceiling != AutomationCeiling::Proposal || case.grant.is_some())
-        && !items(&case.expected_unattended).is_empty()
-    {
-        // TODO(#578): judge the case's unattended acts by the automation policy.
-        failures.push("the unattended acts are not judged".to_owned());
     }
     failures
 }
