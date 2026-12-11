@@ -394,8 +394,8 @@ fn outcome_status(outcome: &ExitOutcome) -> Result<ExecutionStatus, ExitError> {
 /// Whether the exited item has ended.
 fn is_ended(item: Exited<'_>) -> Result<bool, ExitError> {
     match item {
-        Exited::Task(task) => ended(&task.state),
-        Exited::Group(group) => ended(&group.state),
+        Exited::Task(task) => Ok(ended(&task.state)?),
+        Exited::Group(group) => Ok(ended(&group.state)?),
         Exited::Plan(plan) => Ok(!matches!(
             plan.status,
             ExecutionStatus::Planned | ExecutionStatus::Active | ExecutionStatus::Suspended
@@ -403,13 +403,13 @@ fn is_ended(item: Exited<'_>) -> Result<bool, ExitError> {
     }
 }
 
-fn ended(state: &TaskState) -> Result<bool, ExitError> {
+pub(crate) fn ended(state: &TaskState) -> Result<bool, EventRefusal> {
     lifecycle::outcome(state)
         .map(lifecycle::Outcome::is_terminal)
-        .map_err(|refusal| ExitError::Event(EventRefusal::Move(refusal)))
+        .map_err(EventRefusal::Move)
 }
 
-fn task_facts(open: &OpenTask<'_>) -> Task {
+pub(crate) fn task_facts(open: &OpenTask<'_>) -> Task {
     Task {
         worked_by: match open.work {
             Work::Person => WorkedBy::Person,
@@ -419,20 +419,20 @@ fn task_facts(open: &OpenTask<'_>) -> Task {
     }
 }
 
-fn item(open: &OpenTask<'_>) -> Item {
+pub(crate) fn item(open: &OpenTask<'_>) -> Item {
     Item::Task(task_facts(open))
 }
 
 /// Applies `verb` for `cause` to `task`, returning the task as it becomes
 /// and its `TASK_TRANSITION_EVENT`.
-fn moved(
+pub(crate) fn moved(
     task: &TaskExecution,
     item: Item,
     verb: &TaskTransition,
     cause: &Cause,
     header: &Header,
     proposal: Option<HierObjectId>,
-) -> Result<(TaskExecution, Pending), ExitError> {
+) -> Result<(TaskExecution, Pending), EventRefusal> {
     let (to, event) = history::transition(
         &ItemExecution {
             uid: task.uid.clone(),
@@ -455,6 +455,6 @@ fn moved(
     Ok((task, event))
 }
 
-fn header_time(now: &ZonedDateTime) -> Iso8601DateTime {
+pub(crate) fn header_time(now: &ZonedDateTime) -> Iso8601DateTime {
     Header::new(now, Attribution::system()).time().clone()
 }

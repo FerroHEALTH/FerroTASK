@@ -1,0 +1,1 @@
+- The quickstart `compose.yaml` pulls its PostgreSQL from FerroTASK's GHCR mirror, `ghcr.io/ferrohealth/ferrotask-mirror/postgres:19.0`, at the same digest it pinned on Docker Hub, so starting it no longer depends on Docker Hub.

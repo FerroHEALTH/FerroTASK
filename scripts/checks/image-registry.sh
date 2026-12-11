@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # SPDX-FileCopyrightText: Cadasto B.V.
 # SPDX-License-Identifier: BUSL-1.1
-# Image-registry guard: no container image the testkit or CI pulls names
-# Docker Hub, and every image of the GHCR mirror they name is one the mirror
-# holds (#558). Docker Hub pulls failed CI twice on 2026-12-11, so each such
+# Image-registry guard: no container image the testkit, CI or the quickstart
+# pulls names Docker Hub, and every image of the GHCR mirror they name is one
+# the mirror holds (#558, #685). Docker Hub pulls failed CI twice on 2026-12-11, so each such
 # image is mirrored by digest from docker/mirror/ (scripts/mirror/images.sh).
 # No specification governs this: our own design.
 #
-# It reads the tracked workflows and composite actions under .github/ and the
-# tracked Rust under tools/, crates/ and app/:
+# It reads the tracked workflows and composite actions under .github/, every
+# tracked compose file, and the tracked Rust under tools/, crates/ and app/:
 #
 #   workflows  an `image:` value, a `uses: docker://` step, a `docker pull`
-#              argument and every reference pinned by `@sha256:`
+#   compose    argument and every reference pinned by `@sha256:`
 #   Rust       a `repository: "..."` field and a `GenericImage::new("...")`
 #
 # A reference names Docker Hub when its first path component is no registry
@@ -103,7 +103,9 @@ scan() {
   }
   {
     git -C "$root" ls-files -- '.github/workflows/*.yml' '.github/workflows/*.yaml' \
-      '.github/actions/*.yml' '.github/actions/*.yaml' |
+      '.github/actions/*.yml' '.github/actions/*.yaml' \
+      ':(glob)**/compose*.yml' ':(glob)**/compose*.yaml' \
+      ':(glob)**/docker-compose*.yml' ':(glob)**/docker-compose*.yaml' |
       while IFS= read -r file; do workflow_refs "$root" "$file"; done
     git -C "$root" ls-files -- 'tools/*.rs' 'crates/*.rs' 'app/*.rs' |
       while IFS= read -r file; do rust_refs "$root" "$file"; done
@@ -120,13 +122,13 @@ check() {
   local root="$1" found
   found="$(scan "$root")"
   if [[ -n "$found" ]]; then
-    echo "image-registry: a container image the testkit or CI pulls is not on the GHCR mirror:" >&2
+    echo "image-registry: a container image the testkit, CI or the quickstart pulls is not on the GHCR mirror:" >&2
     printf '%s\n' "$found" | tr '\t' ' ' | sed 's/^/  /' >&2
     echo "add its source to docker/mirror/<name>/Dockerfile, let mirror-images.yml copy it on main," >&2
     echo "and pull ghcr.io/ferrohealth/ferrotask-mirror/<path>:<tag>@<digest> (docs/VERSIONS.md)." >&2
     return 1
   fi
-  echo "image-registry: OK, no testkit or workflow image names Docker Hub, and every mirror image is mirrored."
+  echo "image-registry: OK, no testkit, workflow or compose image names Docker Hub, and every mirror image is mirrored."
 }
 
 self_test() {
@@ -199,13 +201,19 @@ self_test() {
   printf '      - run: docker run %spostgres:18.7@%s\n' "$MIRROR" "$d1" >>"$tree/.github/workflows/ci.yml"
   expect 1 "a workflow mirror image whose tag the mirror does not hold" "is no mirror docker/mirror/ holds"
   reset
+  printf 'services:\n  db:\n    image: postgres:19.0@%s\n' "$d1" >"$tree/compose.yaml"
+  expect 1 "a Docker Hub image in a compose file" "compose.yaml:3 names Docker Hub: postgres:19.0@"
+  reset
+  printf 'services:\n  db:\n    image: %spostgres:19.0@%s\n' "$MIRROR" "$d1" >"$tree/compose.yaml"
+  expect 0 "a compose file on the mirror"
+  reset
   printf 'FROM postgres:19.0\n' >"$tree/docker/mirror/pg/Dockerfile"
   expect 1 "a mirror source the helper refuses" "the mirror sources do not list"
 
   if [[ "$failed" -ne 0 ]]; then
     exit 1
   fi
-  echo "image-registry: self-test OK ($n cases: GHCR, other registries, localhost, expressions and a constructor named in a string passed; Docker Hub refused under image:, docker://, docker run, docker pull, a testkit repository and a GenericImage; a mirror image the mirror does not hold refused by digest and by tag; a broken mirror source refused)."
+  echo "image-registry: self-test OK ($n cases: GHCR, other registries, localhost, expressions and a constructor named in a string passed; Docker Hub refused under image:, docker://, docker run, docker pull, a compose file, a testkit repository and a GenericImage; a mirror image the mirror does not hold refused by digest and by tag; a broken mirror source refused)."
 }
 
 root="$(cd "$(dirname "$self")/../.." && pwd)"

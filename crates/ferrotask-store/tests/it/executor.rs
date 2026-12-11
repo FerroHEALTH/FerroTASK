@@ -801,6 +801,104 @@ async fn a_retry_creates_a_new_execution_beside_the_terminal_one() {
     );
 }
 
+/// The timers of [`EXECUTION`]: kind, due instant and the uid of the
+/// record whose scope holds them, by due instant.
+async fn timers(owner: &Store) -> Vec<(String, jiff::Timestamp, Uuid)> {
+    let rows: Vec<(String, i64, Uuid)> = sqlx::query_as(
+        "SELECT t.kind, (extract(epoch FROM t.due_at) * 1000000)::bigint, s.record_uid \
+         FROM timer t JOIN scope s ON s.scope_id = t.scope_id \
+         WHERE t.execution_id = $1 ORDER BY t.due_at",
+    )
+    .bind(EXECUTION)
+    .fetch_all(owner.pool())
+    .await
+    .unwrap();
+    rows.into_iter()
+        .map(|(kind, micros, record)| {
+            (
+                kind,
+                jiff::Timestamp::from_microsecond(micros).unwrap(),
+                record,
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn activation_arms_each_reached_items_timers_and_an_overdue_one_fires_once() {
+    if !admitted("activation_arms_each_reached_items_timers_and_an_overdue_one_fires_once") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    records::definition(&store).await;
+    let key = SubjectKey::generate().unwrap();
+    let mut dose = task("dose");
+    dose["start"] = json!({
+        "_type": "START_SPEC",
+        "events": [{"_type": "DURATION_EVENT", "duration": {"_type": "Iso8601_duration", "value": "PT30M"}}],
+        "override": "prohibited",
+        "confirmation": "none"
+    });
+    let mut review = task("review");
+    review["timeout"] = json!({
+        "_type": "TIMEOUT_SPEC",
+        "after": {"_type": "Iso8601_duration", "value": "PT2H"},
+        "outcome": "fail"
+    });
+    let plan = work_plan(&group("body", "parallel", &[dose, review]));
+    create(&store, &plan, &key).await.unwrap();
+    activate(&store, &plan, &key).await.unwrap();
+
+    let (dose, review) = (
+        task_uuid(&store, &key, "dose", 1).await,
+        task_uuid(&store, &key, "review", 1).await,
+    );
+    let half_past: jiff::Timestamp = "2027-01-04T12:30:00Z".parse().unwrap();
+    let two: jiff::Timestamp = "2027-01-04T14:00:00Z".parse().unwrap();
+    assert_eq!(
+        vec![
+            ("start/0".to_owned(), half_past, dose),
+            ("timeout".to_owned(), two, review),
+        ],
+        timers(&owner).await,
+        "each timer is armed in the scope of the task that holds it"
+    );
+    let mut conn = store.pool().acquire().await.unwrap();
+    let due_time = execution::items(&mut conn, EXECUTION, Some(&key))
+        .await
+        .unwrap()
+        .into_iter()
+        .find_map(|stored| match stored.record {
+            ItemExecution::TaskExecution(task) if task.item_id == "review" => task.due_time,
+            _ => None,
+        })
+        .expect("the timeout sets the due time");
+    assert_eq!(two, due_time.value.parse::<jiff::Timestamp>().unwrap());
+    drop(conn);
+
+    // A restart at 18:00 finds both timers overdue: each fires once, in due order.
+    let restart = timer::ClaimInstant::At("2027-01-04T18:00:00Z".parse().unwrap());
+    let mut fired = Vec::new();
+    for _ in 0..3 {
+        let mut tx = store.pool().begin().await.unwrap();
+        let Some(due) = timer::claim_due(&mut tx, "replica", restart).await.unwrap() else {
+            break;
+        };
+        let firing = serde_json::value::to_raw_value(&json!({"kind": due.kind})).unwrap();
+        timer::mark_fired(&mut tx, &due, &firing).await.unwrap();
+        tx.commit().await.unwrap();
+        fired.push((due.kind, due.due_at));
+    }
+    assert_eq!(
+        vec![
+            ("start/0".to_owned(), half_past),
+            ("timeout".to_owned(), two)
+        ],
+        fired
+    );
+}
+
 /// The task execution of item `item` with number `number`.
 async fn task_uuid(store: &Store, key: &SubjectKey, item: &str, number: i32) -> Uuid {
     let mut conn = store.pool().acquire().await.unwrap();

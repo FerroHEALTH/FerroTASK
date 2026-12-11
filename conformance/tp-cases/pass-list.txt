@@ -114,12 +114,20 @@ cases/E10/commit-no-focus.case.json
 cases/E10/commit-other-ehr.case.json
 cases/E10/commit-patient-ehr.case.json
 cases/E10/focus-unresolved.case.json
+cases/E12/disarmed-timer-never-fires.case.json
+cases/E12/duration-event-fires-once.case.json
+cases/E12/overdue-timers-fire-on-restart.case.json
+cases/E12/timeline-time-of-day-in-a-gap.case.json
+cases/E13/after-end-window.case.json
 cases/E14/instance-focus.case.json
 cases/E14/instances-bound.case.json
 cases/E14/join-count.case.json
 cases/E14/join-unreachable-none.case.json
 cases/E14/join-unreachable-one.case.json
 cases/E16/replace-names-both.case.json
+cases/E18/notify-leaves-the-task-open.case.json
+cases/E18/planned-task-fails.case.json
+cases/E18/underway-task-is-held.case.json
 cases/E2/repeat-reaches-one-iteration.case.json
 cases/E2/sequential-reaches-one.case.json
 cases/E22/completed-unknown-output.case.json
@@ -128,6 +136,12 @@ cases/E22/data-required.case.json
 cases/E22/failed.case.json
 cases/E22/not-applicable.case.json
 cases/E22/refused.case.json
+cases/E25/after-end.case.json
+cases/E25/after-start.case.json
+cases/E25/before-end.case.json
+cases/E25/before-start.case.json
+cases/E25/concurrent-with-end.case.json
+cases/E25/concurrent-with-start.case.json
 cases/E28/update-before-activation.case.json
 cases/E3/closed-table.case.json
 cases/E5/retry-failed.case.json
@@ -136,17 +150,13 @@ cases/E9/exit-hold-expired.case.json
 cases/E9/exit-hold-released.case.json
 cases/L/worked-example-loads.case.json
 pending E11: callbacks (#61)
-pending E12: timers and triggers (#500)
-pending E13: relative timing (#500)
 pending E15: change detection (#503)
 pending E17: discretionary items (#59)
-pending E18: timeouts (#627)
 pending E19: start_early and choice overrides (#59)
 pending E20: notification events (#500)
 pending E21: appointment events (#500)
 pending E23: condition classification and data_absent proposals (#502)
 pending E24: required members cancelled (#59)
-pending E25: relative timing across daylight saving (#500)
 pending E26: sequential repeat slots (#500)
 pending E27: item events (#500)
 pending E4: group and plan aggregate state (#59)
@@ -164,4 +174,4 @@ pending W2: allocation on task executions (#140)
 pending W3: bulk operations (#80)
 pending W4: population counts (#80)
 pending W5: confirm, reject and acknowledge (#502)
-total 164
+total 174

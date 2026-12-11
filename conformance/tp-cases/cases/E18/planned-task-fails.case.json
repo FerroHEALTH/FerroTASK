@@ -1,0 +1,120 @@
+{
+  "rule": "E18",
+  "title": "A planned task with a timeout of outcome fail has its due time at plus(reached, after) and ends failed when it passes",
+  "modules": [],
+  "steps": [
+    {
+      "action": "create",
+      "definition": {
+        "document": {
+          "_type": "WORK_PLAN",
+          "definition_id": {
+            "_type": "DEFINITION_ID",
+            "value": "org.example.ward::openEHR-PROC-WORK_PLAN.timing.v1.0.0"
+          },
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "Timing"
+          },
+          "archetype_node_id": "id1",
+          "original_language": {
+            "_type": "Terminology_code",
+            "terminology_id": "ISO_639-1",
+            "code_string": "en"
+          },
+          "subject_kind": "individual",
+          "plans": [
+            {
+              "_type": "TASK_PLAN",
+              "id": "p1",
+              "archetype_node_id": "id2",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "plan"
+              },
+              "body": {
+                "_type": "TASK_GROUP",
+                "id": "body",
+                "archetype_node_id": "id8",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "body"
+                },
+                "required": true,
+                "ordering": "parallel",
+                "join": "all",
+                "members": [
+                  {
+                    "_type": "PERFORMABLE_TASK",
+                    "id": "consent",
+                    "archetype_node_id": "id9",
+                    "name": {
+                      "_type": "DV_TEXT",
+                      "value": "consent"
+                    },
+                    "required": true,
+                    "timeout": {
+                      "_type": "TIMEOUT_SPEC",
+                      "after": {
+                        "_type": "Iso8601_duration",
+                        "value": "PT1H"
+                      },
+                      "outcome": "fail"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "execution": {
+          "/status": "planned"
+        }
+      }
+    },
+    {
+      "action": "activate",
+      "at": "2027-01-04T12:00:00Z",
+      "expect": {
+        "tasks": [
+          [
+            "consent",
+            1,
+            "planned",
+            false
+          ]
+        ],
+        "timing": [
+          [
+            "consent",
+            null,
+            "2027-01-04T13:00:00Z"
+          ]
+        ]
+      }
+    },
+    {
+      "action": "tick",
+      "at": "2027-01-04T13:00:00Z",
+      "expect": {
+        "tasks": [
+          [
+            "consent",
+            1,
+            "failed",
+            false
+          ]
+        ],
+        "fired": [
+          [
+            "consent",
+            "timeout",
+            "2027-01-04T13:00:00Z"
+          ]
+        ]
+      }
+    }
+  ]
+}
