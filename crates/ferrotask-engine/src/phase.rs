@@ -15,6 +15,8 @@
 //! records it creates or changes with their history events in order, as
 //! [`crate::execution`] does.
 
+use std::collections::BTreeSet;
+
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
 use openehr_base::v1_3::base_types::identification::object_ref::ObjectRef;
@@ -29,6 +31,7 @@ use openehr_proc::draft::proc_2_0::definition::repeat_spec::RepeatSpec;
 use openehr_proc::draft::proc_2_0::definition::start_spec::StartSpec;
 use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
 use openehr_proc::draft::proc_2_0::definition::task_group::TaskGroup;
+use openehr_proc::draft::proc_2_0::definition::task_plan::TaskPlan;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
@@ -724,7 +727,7 @@ pub fn activate(
     ))];
     let mut plans = Vec::new();
     let mut reached = Reached::default();
-    for plan in &activate.definition.plans {
+    for plan in top_level_plans(activate.definition) {
         let starts = plan.start.is_none();
         let status = if starts {
             ExecutionStatus::Active
@@ -785,6 +788,51 @@ pub fn activate(
         reached,
         events,
     })
+}
+
+/// Returns the members of `plan.plans` that no `SUB_PLAN_TASK` or
+/// `HAND_OFF_TASK` of the work plan names in `target_plan`, in order: the
+/// plans started at activation (PROC 2.0.0 draft, `WORK_PLAN.top_level_plans`).
+#[must_use]
+pub fn top_level_plans(plan: &WorkPlan) -> Vec<&TaskPlan> {
+    let mut targeted = BTreeSet::new();
+    let mut pending: Vec<&PlanItem> = Vec::new();
+    for task_plan in &plan.plans {
+        push_members(&task_plan.body, &mut pending);
+    }
+    while let Some(item) = pending.pop() {
+        match item {
+            PlanItem::SubPlanTask(task) => {
+                targeted.insert(task.target_plan.as_str());
+            }
+            PlanItem::HandOffTask(task) => {
+                if let Some(target) = &task.target_plan {
+                    targeted.insert(target.as_str());
+                }
+            }
+            PlanItem::TaskGroup(inner) => push_members(inner, &mut pending),
+            PlanItem::ChoiceGroup(choice) => {
+                pending.extend(choice.branches.iter().map(|branch| &*branch.body));
+            }
+            _ => {}
+        }
+    }
+    plan.plans
+        .iter()
+        .filter(|task_plan| !targeted.contains(task_plan.id.as_str()))
+        .collect()
+}
+
+/// Pushes the members and discretionary items of `group` onto `pending`.
+fn push_members<'a>(group: &'a TaskGroup, pending: &mut Vec<&'a PlanItem>) {
+    pending.extend(group.members.iter());
+    pending.extend(
+        group
+            .discretionary_items
+            .iter()
+            .flatten()
+            .map(|discretionary| &*discretionary.item),
+    );
 }
 
 /// Whether a hand-off the execution started is still open.

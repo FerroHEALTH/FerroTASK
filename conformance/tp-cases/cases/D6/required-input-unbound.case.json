@@ -1,0 +1,44 @@
+{
+  "rule": "D6",
+  "title": "A required input bound neither by the call nor by a data requirement (check 3)",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision",
+      "source": "cha2ds2_vasc",
+      "edits": [
+        {
+          "op": "replace",
+          "path": "/outputs/0/name",
+          "value": "sepsis_likely"
+        },
+        {
+          "op": "replace",
+          "path": "/outputs/0/type",
+          "value": "Boolean"
+        }
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": []
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D6",
+            "path": "/plans/0/body/members/0/call"
+          },
+          {
+            "rule": "D6",
+            "path": "/plans/0/body/members/0/call"
+          }
+        ]
+      }
+    }
+  ]
+}

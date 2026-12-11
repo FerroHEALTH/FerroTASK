@@ -16,6 +16,8 @@ mod allocation;
 #[cfg(test)]
 mod anchor;
 #[cfg(test)]
+mod commit;
+#[cfg(test)]
 mod constraints;
 #[cfg(test)]
 mod decision;
@@ -53,6 +55,8 @@ mod proc_history;
 mod reconcile;
 #[cfg(test)]
 mod records;
+#[cfg(test)]
+mod restore;
 #[cfg(test)]
 mod retention;
 #[cfg(test)]

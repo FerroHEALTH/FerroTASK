@@ -4,9 +4,8 @@
 //! The FerroTASK engine core.
 //!
 //! The core does no I/O and reads no clock of its own: every source of time
-//! and data is a port the caller injects. [`clock`] is the clock port and
-//! [`terminology`] the terminology port with the rules that turn a
-//! subsumption test into a terminology call. [`condition`] compiles and evaluates
+//! and data is a port the caller injects. [`clock`] is the clock port.
+//! [`condition`] compiles and evaluates
 //! Task Planning conditions through `openehr-lang`'s EL. [`decision`] is the decision record an
 //! evaluation returns, with its keyed input digests, and [`expression`] is
 //! the EL check of the CDS 3.0.0 and PROC 2.0.0 drafts, and [`quantity`]
@@ -16,7 +15,8 @@
 //! disagrees with it. [`automation`] is the automation policy every
 //! artefact path calls, [`change`] is what changed on the CDR with the
 //! port of its change feed, [`cdr`] is the CDR port every read
-//! and commit goes through, [`halt`] the halt switches every evaluation
+//! and commit goes through, [`backoff`] the bounded backoff with jitter of
+//! a retried call, [`halt`] the halt switches every evaluation
 //! is refused under, [`lifecycle`] the PROC 2.0.0 task lifecycle as one
 //! closed transition table, [`allocation`] the claim, release, assign and
 //! reassign operations beside it, [`group`] its task groups, choices
@@ -34,6 +34,7 @@
 pub mod allocation;
 pub mod artefact;
 pub mod automation;
+pub mod backoff;
 pub mod cdr;
 pub mod change;
 pub mod clock;
@@ -52,5 +53,4 @@ pub mod quantity;
 pub mod retrieve;
 pub mod system_call;
 pub mod temporal;
-pub mod terminology;
 pub mod timing;

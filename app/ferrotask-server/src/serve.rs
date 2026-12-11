@@ -26,10 +26,11 @@ use ferrotask_store::store::Store;
 use tokio::net::TcpListener;
 
 use crate::METER;
-use crate::change::NarrowedScope;
+use crate::change::LaneHealth;
 use crate::config::Settings;
 use crate::indicator::{
-    CdrIndicator, PollScopeIndicator, SettingsIndicator, SnapshotIndicator, StoreIndicator, facts,
+    AssuranceIndicator, CdrIndicator, PollScopeIndicator, SettingsIndicator, SnapshotIndicator,
+    StoreIndicator, facts,
 };
 use crate::journal::Lane;
 use crate::scheduler::{Scheduler, TICK};
@@ -50,13 +51,27 @@ pub enum ServeError {
 
 /// The readiness indicators of `serve`: the store, the settings in `cache`,
 /// the value snapshots, the CDR's location and the poller's granted scope.
-fn indicators(store: &Store, cache: &Arc<SettingsCache>, narrowed: NarrowedScope) -> Registry {
+fn indicators(store: &Store, cache: &Arc<SettingsCache>, health: LaneHealth) -> Registry {
     Registry::default()
         .and(Arc::new(StoreIndicator::new(store.clone())))
         .and(Arc::new(SettingsIndicator::new(Arc::clone(cache))))
         .and(Arc::new(SnapshotIndicator::new(Arc::clone(cache))))
         .and(Arc::new(CdrIndicator::new(Arc::clone(cache))))
-        .and(Arc::new(PollScopeIndicator::new(narrowed)))
+        .and(Arc::new(PollScopeIndicator::new(health.narrowed)))
+        .and(Arc::new(AssuranceIndicator::new(health.refusal)))
+}
+
+/// Waits for `task`, named `what`, to finish its work in hand within
+/// `bound`, and aborts it with a warning past the bound.
+async fn finish(task: tokio::task::JoinHandle<()>, bound: std::time::Duration, what: &str) {
+    let abort = task.abort_handle();
+    if tokio::time::timeout(bound, task).await.is_err() {
+        tracing::warn!(
+            task = what,
+            "a task did not finish its work within the shutdown bound"
+        );
+        abort.abort();
+    }
 }
 
 /// Serves `settings` until `SIGTERM` or `SIGINT`, then withdraws readiness
@@ -68,7 +83,8 @@ fn indicators(store: &Store, cache: &Arc<SettingsCache>, narrowed: NarrowedScope
 /// fires due timers, and on shutdown finishes the firing in hand within
 /// `server.shutdown_timeout`. With `[credentials.service_cdr]` the change
 /// lane reads the CDR's change feed as the reader the `cdr` runtime setting
-/// names (section 9.3).
+/// names (section 9.3), and with a key-encryption key beside it the commit
+/// lane attempts the engine's due commit points (sections 9.4 and 25.8).
 ///
 /// The store's pool opens no session until readiness asks, so the server
 /// starts while its database is down and reports it not ready.
@@ -104,17 +120,18 @@ pub async fn serve(
     let scheduler = tokio::spawn(
         Scheduler::recording(store.clone(), Arc::clone(&cache), Arc::clone(&lane)).run(stopping),
     );
-    let narrowed = NarrowedScope::default();
+    let health = LaneHealth::default();
+    let commits = crate::commit::start(&store, &cache, &credentials, keys.kek, stop.subscribe());
     let changes = crate::change::start(
         &store,
         &cache,
         &lane,
         credentials.service_cdr,
         keys.lookup,
-        narrowed.clone(),
+        health.clone(),
         stop.subscribe(),
     );
-    let registry = indicators(&store, &cache, narrowed);
+    let registry = indicators(&store, &cache, health);
     let lifecycle = Lifecycle::default();
     let meter = telemetry.meter(METER);
     let policy = StackPolicy {
@@ -161,13 +178,10 @@ pub async fn serve(
         .await
         .map(|_drained| ())
         .map_err(ServeError::Serve);
-    let scheduler_abort = scheduler.abort_handle();
-    if tokio::time::timeout(shutdown_timeout, scheduler)
-        .await
-        .is_err()
-    {
-        tracing::warn!("the scheduler did not finish its firing within the shutdown bound");
-        scheduler_abort.abort();
+    finish(scheduler, shutdown_timeout, "the scheduler").await;
+    // NOTE: docs/architecture.md section 9.4: an attempt cut off rolls its claim back, and the next claim asks the CDR for the key first.
+    if let Some(commits) = commits {
+        finish(commits, shutdown_timeout, "the commit lane").await;
     }
     follower.abort();
     publisher.abort();

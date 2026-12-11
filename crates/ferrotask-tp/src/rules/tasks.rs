@@ -19,8 +19,12 @@ use openehr_proc::draft::proc_2_0::definition::task_action::TaskAction;
 use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
 use openehr_proc::draft::proc_2_0::definition::timeout_spec::TimeoutSpec;
 
+use std::collections::BTreeSet;
+
+use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
+
 use crate::id::DefinitionClass;
-use crate::refusal::Fault;
+use crate::refusal::{DecisionCallFault, Fault};
 use crate::rules::Checker;
 use crate::rules::items::expression_type;
 
@@ -362,6 +366,104 @@ impl Checker<'_> {
         }
         self.at("module", |checker| checker.module_ref(&call.module, false));
         self.call_maps(call.input_map.as_ref(), call.output_map.as_ref());
+        let modules = self.ports.modules;
+        if let Some(module) = modules.module(&call.module.value) {
+            self.decision_signature(call, module);
+        }
+    }
+
+    /// The load-time checks 2 to 5 of "Decision calls": the call's maps and
+    /// `result_variable` against the module's signature (D6).
+    fn decision_signature(&mut self, call: &DecisionCall, module: &DecisionModule) {
+        let inputs = module.inputs.as_deref().unwrap_or_default();
+        let outputs = module.outputs.as_deref().unwrap_or_default();
+        let conforms = |sub: &str, sup: &str| self.ports.expressions.conforms(sub, sup);
+        let mut faults: Vec<(Vec<String>, DecisionCallFault)> = Vec::new();
+        let mut bound = BTreeSet::new();
+        for (index, mapping) in call.input_map.iter().flatten().enumerate() {
+            let at =
+                |member: &str| vec!["input_map".to_owned(), index.to_string(), member.to_owned()];
+            bound.insert(mapping.parameter.as_str());
+            match inputs.iter().find(|input| input.name == mapping.parameter) {
+                None => faults.push((
+                    at("parameter"),
+                    DecisionCallFault::UnknownInput(mapping.parameter.clone()),
+                )),
+                Some(input) => {
+                    if let Some(expression) = &mapping.expression {
+                        let found = expression_type(expression);
+                        if !conforms(found, &input.r#type) {
+                            faults.push((
+                                at("expression"),
+                                DecisionCallFault::InputType {
+                                    found: found.to_owned(),
+                                    declared: input.r#type.clone(),
+                                },
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        for input in inputs {
+            if input.min >= 1
+                && input.data_requirement.is_none()
+                && !bound.contains(input.name.as_str())
+            {
+                faults.push((Vec::new(), DecisionCallFault::Unbound(input.name.clone())));
+            }
+        }
+        for (index, mapping) in call.output_map.iter().flatten().enumerate() {
+            let at = |member: &str| {
+                vec![
+                    "output_map".to_owned(),
+                    index.to_string(),
+                    member.to_owned(),
+                ]
+            };
+            match outputs
+                .iter()
+                .find(|output| output.name == mapping.parameter)
+            {
+                None => faults.push((
+                    at("parameter"),
+                    DecisionCallFault::UnknownOutput(mapping.parameter.clone()),
+                )),
+                Some(output) => {
+                    let found = mapping
+                        .variable
+                        .as_ref()
+                        .and_then(|name| self.variables.get(name))
+                        .map(|variable| variable.ty.as_str());
+                    if let Some(found) = found
+                        && !conforms(found, &output.r#type)
+                    {
+                        faults.push((
+                            at("variable"),
+                            DecisionCallFault::OutputType {
+                                found: found.to_owned(),
+                                declared: output.r#type.clone(),
+                            },
+                        ));
+                    }
+                }
+            }
+        }
+        if let Some(name) = &call.result_variable {
+            let held = self
+                .variables
+                .get(name)
+                .is_some_and(|variable| variable.local && variable.ty == "HIER_OBJECT_ID");
+            if !held {
+                faults.push((
+                    vec!["result_variable".to_owned()],
+                    DecisionCallFault::ResultVariable(name.clone()),
+                ));
+            }
+        }
+        for (path, fault) in faults {
+            self.refuse_under(&path, Fault::DecisionCall(fault));
+        }
     }
 
     /// The `TASK_DEFINITION` invariants and its expressions.

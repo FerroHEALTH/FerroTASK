@@ -237,17 +237,12 @@ fn a_plan_loads_after_the_module_it_calls() {
         .replace(
             r#""lifecycle_state": "published""#,
             r#""lifecycle_state": "release_candidate""#,
-        )
-        .replace(
-            "org.example::sepsis_screen.v1.2.0",
-            "org.example::cha2ds2_vasc.v1.0.0-rc.1",
         );
     let plan = file(&plan);
-    let settings = file(DEFAULTS);
-    let output = check(&with_module_templates(
-        &settings,
-        &[WORKED_MODULE.as_ref(), plan.path().as_os_str()],
-    ));
+    let trust = format!("org.example={SEPSIS_KEY}");
+    // NOTE: PROC 2.0.0 draft, Decision calls, Load-time checks: the call must match the
+    // signature of the module it names, so the plan calls its paired module.
+    let output = with_sepsis_template(&[&trust], &[SEPSIS_MODULE, plan.path().to_str().unwrap()]);
     let report = stdout(&output);
     assert_eq!(Some(0), output.status.code(), "{report}");
     assert!(

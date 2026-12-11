@@ -26,12 +26,21 @@ ferrohealth-server.workspace = true
 # The service identity's client credentials token, fetched, cached and
 # renewed (docs/architecture.md section 9.5).
 ferrohealth-smart = { workspace = true, features = ["fetch"] }
+# The commit key's name of the key query (docs/architecture.md section 9.4).
+hex.workspace = true
 http.workspace = true
+# The default of a composition's ctx/time.
+jiff.workspace = true
 openehr-base.workspace = true
 openehr-its = { workspace = true, features = ["rest", "rest-client"] }
+openehr-query.workspace = true
 openehr-rm.workspace = true
+# An engine commit's composition, built through the Web Template and
+# checked as an RM instance before it is sent (section 9.4).
+openehr-sdt.workspace = true
 # The audit change type and version lifecycle state codes of a commit.
 openehr-term.workspace = true
+sha2.workspace = true
 reqwest = { workspace = true, features = ["rustls"] }
 rustls.workspace = true
 # A person's token on the onward exchange (docs/architecture.md section 9.5).

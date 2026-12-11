@@ -165,7 +165,7 @@ crate of this table with another version. `ferrohealth-ui` and `ferrohealth-open
 | `openehr-rm` | `0.13.0` | FerroEHR |
 | `openehr-its` | `0.13.0` | FerroEHR |
 | `openehr-query` | `0.13.0` | FerroEHR |
-| `openehr-sdt` | `0.8.1` | FerroEHR |
+| `openehr-sdt` | `0.13.0` | FerroEHR |
 | `openehr-adl` | `0.13.0` | FerroEHR |
 | `openehr-am` | `0.13.0` | FerroEHR |
 | `openehr-term` | `0.13.0` | FerroEHR |

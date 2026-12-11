@@ -14,20 +14,13 @@ use ferrotask_store::history::ArtefactKind;
 use ferrotask_store::retention::TableGroup;
 use serde::{Deserialize, Serialize};
 
-/// `terminology`: the terminology server and the versioned id-to-URI
-/// mapping (section 5.4); its credentials are bootstrap.
+/// `terminology`: the FHIR terminology server every CDS terminology
+/// function asks (CDS 3.0.0 draft master07); its credentials are bootstrap.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Terminology {
-    /// The FHIR terminology server; none by default, so an artefact whose
-    /// `is_a` needs a call is refused at load.
+    /// The FHIR terminology server; none by default.
     pub server: Option<TerminologyServer>,
-    /// The version of a mapping that adds or replaces an entry.
-    pub version: Option<String>,
-    /// The entries beside the shipped defaults, each id spelled once.
-    pub systems: Vec<SystemEntry>,
-    /// Whether a value in another terminology is translated; off by default.
-    pub translate: bool,
 }
 
 /// The terminology server a deployment calls.
@@ -38,19 +31,6 @@ pub struct TerminologyServer {
     pub url: String,
     /// The FHIR release it answers in; FerroTASK speaks `R4`.
     pub fhir_version: String,
-}
-
-/// One terminology id's FHIR system.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct SystemEntry {
-    /// The openEHR terminology id.
-    pub id: String,
-    /// The FHIR system URI.
-    pub uri: String,
-    /// The code URI prefixes under the system.
-    #[serde(default)]
-    pub code_prefixes: Vec<String>,
 }
 
 /// `decision_record`: the controller's privacy choice (section 8.4).
@@ -181,6 +161,15 @@ pub struct Cdr {
     pub poll_interval_seconds: u32,
     /// The most AQL polls in flight.
     pub poll_in_flight: u32,
+    /// Seconds a failed engine commit waits before its second attempt;
+    /// each further wait doubles, with jitter (section 25.8).
+    pub commit_retry_initial_seconds: u32,
+    /// The longest wait between two attempts of an engine commit, and the
+    /// interval a commit point in `commit pending` is attempted again.
+    pub commit_retry_cap_seconds: u32,
+    /// The attempts of an engine commit, the first included, before it
+    /// moves to `commit pending`.
+    pub commit_attempts: u32,
     /// The reader FerroTASK reads the reference CDR's change feed as, the
     /// `reader` of the service identity's `read_change_feed` grant; none by
     /// default, so FerroTASK polls with AQL.
@@ -196,6 +185,9 @@ impl Default for Cdr {
             capability_interval_seconds: 3600,
             poll_interval_seconds: 60,
             poll_in_flight: 4,
+            commit_retry_initial_seconds: 2,
+            commit_retry_cap_seconds: 600,
+            commit_attempts: 5,
             change_feed_reader: None,
         }
     }

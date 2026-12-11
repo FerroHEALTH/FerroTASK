@@ -23,9 +23,13 @@ use serde_json::Value;
 pub(crate) const EXAMPLE: &[u8] =
     include_bytes!("../../../../docs/drafts/proc/examples/sepsis_screening.work_plan.json");
 
-/// The CDS 3.0.0 draft's worked module, read once and loaded under the ids
-/// a case names.
-const MODULE: &[u8] =
+/// The CDS 3.0.0 draft's worked module the worked example calls.
+const SCREEN_MODULE: &[u8] =
+    include_bytes!("../../../../docs/drafts/cds/examples/sepsis_screen.module.json");
+
+/// The CDS 3.0.0 draft's other worked module, whose required inputs no data
+/// requirement fills.
+const CHA2DS2_MODULE: &[u8] =
     include_bytes!("../../../../docs/drafts/cds/examples/cha2ds2_vasc.module.json");
 
 /// The id the worked example's decision call names.
@@ -43,10 +47,24 @@ impl Modules {
         modules
     }
 
-    /// Loads the worked module under `id` with `kind`.
+    /// Loads the screening module under `id` with `kind`.
     pub(crate) fn add(&mut self, id: &str, kind: ModuleKind) {
+        self.add_json(id, kind, Self::source("sepsis_screen"));
+    }
+
+    /// Returns the JSON form of the worked module `name`.
+    pub(crate) fn source(name: &str) -> Value {
+        let bytes = match name {
+            "cha2ds2_vasc" => CHA2DS2_MODULE,
+            _ => SCREEN_MODULE,
+        };
+        serde_json::from_slice(bytes).expect("the CDS example reads")
+    }
+
+    /// Loads `module` under `id` with `kind`.
+    pub(crate) fn add_json(&mut self, id: &str, kind: ModuleKind, module: Value) {
         let mut module: DecisionModule =
-            serde_json::from_slice(MODULE).expect("the CDS example reads");
+            serde_json::from_value(module).expect("the CDS module reads");
         module.kind = kind;
         self.0.insert(id.to_owned(), module);
     }

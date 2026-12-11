@@ -505,6 +505,64 @@ mod activation {
     }
 
     #[test]
+    fn a_plan_a_sub_plan_or_hand_off_task_names_is_not_started_at_activation() {
+        // NOTE: PROC 2.0.0 draft, WORK_PLAN.top_level_plans: the plans no SUB_PLAN_TASK
+        // or HAND_OFF_TASK names in target_plan are the plans started at activation.
+        let sub_plan = json!({
+            "_type": "SUB_PLAN_TASK",
+            "id": "go_sub",
+            "archetype_node_id": "id10",
+            "name": {"_type": "DV_TEXT", "value": "go_sub"},
+            "required": true,
+            "target_plan": "plan1"
+        });
+        let hand_off = json!({
+            "_type": "HAND_OFF_TASK",
+            "id": "go_on",
+            "archetype_node_id": "id11",
+            "name": {"_type": "DV_TEXT", "value": "go_on"},
+            "required": true,
+            "blocking": false,
+            "target_plan": "plan2"
+        });
+        let plan = work_plan(vec![
+            json!({"body": group("first", "parallel", &[task("a"), sub_plan])}),
+            json!({"body": group("second", "sequential", &[group("inner", "sequential", &[task("b"), hand_off])])}),
+            json!({"body": group("third", "sequential", &[task("c")])}),
+            json!({"body": group("fourth", "sequential", &[task("d")])}),
+        ]);
+        assert_eq!(
+            vec!["plan0", "plan3"],
+            ferrotask_engine::phase::top_level_plans(&plan)
+                .iter()
+                .map(|plan| plan.id.as_str())
+                .collect::<Vec<_>>()
+        );
+        let activated = activated(&plan, &planned(), None).unwrap();
+        assert_eq!(
+            vec!["plan0", "plan3"],
+            activated
+                .plans
+                .iter()
+                .map(|plan| plan.plan_id.as_str())
+                .collect::<Vec<_>>(),
+            "only the top-level plans get a plan execution"
+        );
+        let mut tasks: Vec<_> = activated
+            .reached
+            .tasks
+            .iter()
+            .map(|task| task.item_id.as_str())
+            .collect();
+        tasks.sort_unstable();
+        assert_eq!(
+            vec!["a", "d", "go_sub"],
+            tasks,
+            "a named plan's body is not reached at activation"
+        );
+    }
+
+    #[test]
     fn a_sequential_group_reaches_its_first_member_only() {
         let activated = activated(&plain(), &planned(), None).unwrap();
         let tasks: Vec<_> = activated

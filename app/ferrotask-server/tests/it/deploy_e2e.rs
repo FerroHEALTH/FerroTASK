@@ -28,7 +28,7 @@ use crate::settings_e2e::{Stores, admitted, stores};
 const ARTEFACT: [u8; 32] = [0xaa; 32];
 const TEMPLATE: [u8; 32] = [0xbb; 32];
 
-async fn run(store: &Store, statement: String) {
+pub(crate) async fn run(store: &Store, statement: String) {
     sqlx::raw_sql(AssertSqlSafe(statement))
         .execute(store.pool())
         .await

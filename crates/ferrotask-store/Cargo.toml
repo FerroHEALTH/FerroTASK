@@ -47,7 +47,8 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util"] }
 tracing.workspace = true
 zeroize.workspace = true
-uuid.workspace = true
+# A commit point's id is a random UUID (docs/architecture.md section 9.4).
+uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
 openehr-rm.workspace = true

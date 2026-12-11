@@ -9,9 +9,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ferrotask_engine::system_call::{BuiltIn, Operation, SystemCatalogue};
-use ferrotask_engine::terminology::mapping::{
-    MappingError, PrefixFault, SystemEntry, SystemMapping,
-};
 
 use crate::settings::schema::{
     Cdr, CdsClient, Groups, Journal, Limits, Locale, Retention, Roles, System, THREE_YEARS_DAYS,
@@ -204,28 +201,6 @@ pub fn validate_all(groups: &Groups, context: &Context<'_>) -> Result<(), Vec<In
     }
 }
 
-/// Returns the engine mapping a `terminology` value resolves to.
-///
-/// # Errors
-///
-/// Returns the engine's [`MappingError`].
-pub fn mapping(value: &Terminology) -> Result<SystemMapping, MappingError> {
-    let entries: BTreeMap<String, SystemEntry> = value
-        .systems
-        .iter()
-        .map(|entry| {
-            let system = entry
-                .code_prefixes
-                .iter()
-                .fold(SystemEntry::new(entry.uri.clone()), |system, prefix| {
-                    system.with_code_prefix(prefix.clone())
-                });
-            (entry.id.clone(), system)
-        })
-        .collect();
-    SystemMapping::deployed(value.version.as_deref(), entries)
-}
-
 /// Returns the catalogue of the operations a validated `systems` value
 /// declares, which a `SYSTEM_CALL` is checked against at load.
 #[must_use]
@@ -248,64 +223,6 @@ fn terminology(value: &Terminology, fail: &mut impl FnMut(String, &'static str))
                 "R4, the release FerroTASK speaks",
             );
         }
-    }
-    let mut seen = BTreeSet::new();
-    for (index, entry) in value.systems.iter().enumerate() {
-        if entry.id.is_empty() {
-            fail(format!("systems[{index}].id"), "a terminology id");
-        } else if !seen.insert(entry.id.as_str()) {
-            fail(
-                format!("systems[{index}].id"),
-                "a terminology id spelled once",
-            );
-        }
-        if entry.uri.is_empty() {
-            fail(format!("systems[{index}].uri"), "a system URI");
-        }
-    }
-    let Err(error) = mapping(value) else {
-        return;
-    };
-    let prefix_path = |id: &str, index: usize| {
-        value
-            .systems
-            .iter()
-            .position(|entry| entry.id == id)
-            .map_or_else(
-                || "systems".to_owned(),
-                |entry| format!("systems[{entry}].code_prefixes[{index}]"),
-            )
-    };
-    match error {
-        MappingError::Unversioned => fail(
-            "version".to_owned(),
-            "a mapping with entries names its own version, and a version needs an entry",
-        ),
-        MappingError::ShippedVersion => {
-            fail(
-                "version".to_owned(),
-                "a changed mapping cannot carry the shipped version",
-            );
-        }
-        MappingError::Local => fail(
-            "systems".to_owned(),
-            "local names the artefact's own terminology and is not mapped",
-        ),
-        MappingError::CodePrefix { id, index, fault } => fail(
-            prefix_path(&id, index),
-            match fault {
-                PrefixFault::Empty => "a non-empty code URI prefix",
-                PrefixFault::NotUri => "an absolute http, https or urn URI",
-                PrefixFault::CoversSystem => "a code URI prefix the system URI does not start with",
-                PrefixFault::ValueSetForm => "a code URI prefix that is not a value set URI form",
-            },
-        ),
-        MappingError::CodePrefixOverlap { id, index, .. } => fail(
-            prefix_path(&id, index),
-            "a code URI prefix that overlaps no prefix of another system",
-        ),
-        // The `systems[i].uri` check above names this field.
-        MappingError::EmptyUri { .. } => {}
     }
 }
 
@@ -399,10 +316,22 @@ fn cdr(value: &Cdr, fail: &mut impl FnMut(String, &'static str)) {
         ),
         ("poll_interval_seconds", value.poll_interval_seconds),
         ("poll_in_flight", value.poll_in_flight),
+        (
+            "commit_retry_initial_seconds",
+            value.commit_retry_initial_seconds,
+        ),
+        ("commit_retry_cap_seconds", value.commit_retry_cap_seconds),
+        ("commit_attempts", value.commit_attempts),
     ] {
         if n == 0 {
             fail(path.to_owned(), "at least 1");
         }
+    }
+    if value.commit_retry_cap_seconds < value.commit_retry_initial_seconds {
+        fail(
+            "commit_retry_cap_seconds".to_owned(),
+            "at least commit_retry_initial_seconds",
+        );
     }
     // NOTE: RFC 6749 §3.3; an onward grant never asks for offline_access (RFC 8693 §2.2.1, no refresh token).
     for (index, scope) in value.scope_ceiling.iter().enumerate() {
