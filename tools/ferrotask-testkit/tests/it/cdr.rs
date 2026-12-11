@@ -8,8 +8,8 @@
 use std::path::Path;
 
 use ferrotask_engine::cdr::{
-    CdrPort, Commit, CommitVersion, EhrId, Query, QueryRequest, StoredQuery, Subject, Template,
-    TemplateId, VersionUid,
+    CdrPort, Commit, EhrId, Query, QueryRequest, StoredQuery, Subject, Template, TemplateId,
+    VersionUid,
 };
 use ferrotask_testkit::cdr::{Call, FixtureCdr, FixtureError};
 
@@ -57,9 +57,7 @@ async fn through_the_port<P: CdrPort>(cdr: &P) -> Result<(), P::Error> {
         .commit(
             &ehr,
             &Commit {
-                versions: vec![CommitVersion::Delete {
-                    preceding: VersionUid::new(VERSION),
-                }],
+                compositions: Vec::new(),
                 committer: serde_json::from_str(r#"{"_type":"PARTY_SELF"}"#).unwrap(),
                 description: None,
             },

@@ -1,0 +1,33 @@
+{
+  "rule": "D6",
+  "title": "A result variable that is no local variable of type HIER_OBJECT_ID (check 5)",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "replace",
+            "path": "/plans/0/body/members/0/call/result_variable",
+            "value": "sepsis_likely"
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D6",
+            "path": "/plans/0/body/members/0/call/result_variable"
+          }
+        ]
+      }
+    }
+  ]
+}

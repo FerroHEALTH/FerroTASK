@@ -1971,6 +1971,7 @@ dependencies = [
  "ferrotask-server",
  "ferrotask-store",
  "ferrotask-testkit",
+ "jiff 1.1.1",
  "openehr-base",
  "openehr-its",
  "openehr-proc",
@@ -1995,10 +1996,14 @@ dependencies = [
  "ferrohealth-smart",
  "ferrotask-engine",
  "ferrotask-testkit",
+ "hex",
  "http",
+ "jiff 1.1.1",
  "openehr-base",
  "openehr-its",
+ "openehr-query",
  "openehr-rm",
+ "openehr-sdt",
  "openehr-term",
  "rcgen",
  "reqwest",
@@ -2006,6 +2011,7 @@ dependencies = [
  "secrecy",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "thiserror",
  "tokio",
  "url",
@@ -2108,6 +2114,7 @@ dependencies = [
  "openehr-its",
  "openehr-proc",
  "openehr-rm",
+ "openehr-sdt",
  "oxilangtag",
  "pgp",
  "rand 0.8.8",
@@ -2195,6 +2202,7 @@ version = "0.0.0"
 dependencies = [
  "ferrotask-engine",
  "hex",
+ "jiff 1.1.1",
  "openehr-adl",
  "openehr-am",
  "openehr-base",
@@ -2206,6 +2214,7 @@ dependencies = [
  "serde_path_to_error",
  "sha2 0.11.3",
  "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -3868,6 +3877,26 @@ dependencies = [
  "serde_path_to_error",
  "thiserror",
  "uuid",
+]
+
+[[package]]
+name = "openehr-sdt"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "afaf2ff553f3aad38e1b471e7a9a5afd48fedc7dca17b91c7965e19b8618b203"
+dependencies = [
+ "fancy-regex",
+ "indexmap 2.14.2",
+ "openehr-am",
+ "openehr-base",
+ "openehr-its",
+ "openehr-lang",
+ "openehr-rm",
+ "openehr-term",
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]

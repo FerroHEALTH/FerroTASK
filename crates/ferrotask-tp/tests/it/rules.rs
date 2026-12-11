@@ -323,13 +323,20 @@ fn d1_an_identifier_that_disagrees_with_its_state_is_refused() {
 #[test]
 fn d1_two_variables_with_one_name_are_refused() {
     let document = edited(|d| {
-        at(d, "/context/1")["name"] = "sepsis_likely".into();
-        at(d, "/context/1")["type"] = "Boolean".into();
+        at(d, "/context")
+            .as_array_mut()
+            .expect("a context")
+            .push(json!({
+                "_type": "LOCAL_VARIABLE",
+                "name": "sepsis_likely",
+                "type": "Boolean",
+                "patient_derived": true
+            }));
     });
     assert_refused(
         &document,
         Rule::D1,
-        "/context/1",
+        "/context/2",
         Some("Inv_variable_names_unique"),
     );
 }

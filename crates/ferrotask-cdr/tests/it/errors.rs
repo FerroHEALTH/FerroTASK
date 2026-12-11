@@ -14,14 +14,14 @@ use std::time::Duration;
 use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cdr::error::{CdrError, Operation, Refusal};
 use ferrotask_engine::cdr::{
-    CdrPort, Commit, CommitVersion, EhrId, Query, QueryRequest, StoredQuery, Subject, TemplateId,
-    VersionUid,
+    CdrPort, Commit, EhrId, Query, QueryRequest, StoredQuery, Subject, TemplateId, VersionUid,
 };
 use http::StatusCode;
 use openehr_its::rest::client::{Credentials, CredentialsError, CredentialsProvider};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
+use crate::contract::COMPOSITION;
 use crate::support::{EHR, Moving, VERSION, adapter, config};
 
 /// An error body naming the EHR and quoting a value, as a CDR may send.
@@ -65,11 +65,9 @@ async fn received_request_id(server: &MockServer) -> String {
         .to_owned()
 }
 
-fn deletion() -> Commit {
+fn creation() -> Commit {
     Commit {
-        versions: vec![CommitVersion::Delete {
-            preceding: VersionUid::new(VERSION),
-        }],
+        compositions: vec![serde_json::from_str(COMPOSITION).unwrap()],
         committer: serde_json::from_str(r#"{"_type":"PARTY_SELF"}"#).unwrap(),
         description: None,
     }
@@ -123,7 +121,7 @@ async fn a_commit_refusal_reads_the_body_only_for_its_class() {
         .mount(&server)
         .await;
     let error = adapter(&server.uri())
-        .commit(&EhrId::new(EHR), &deletion())
+        .commit(&EhrId::new(EHR), &creation())
         .await
         .unwrap_err();
     assert_eq!(
@@ -143,7 +141,7 @@ async fn a_commit_refusal_reads_the_body_only_for_its_class() {
         .mount(&server)
         .await;
     let error = adapter(&server.uri())
-        .commit(&EhrId::new(EHR), &deletion())
+        .commit(&EhrId::new(EHR), &creation())
         .await
         .unwrap_err();
     assert_eq!(
@@ -163,7 +161,7 @@ async fn a_conflict_and_an_unknown_ehr_on_commit_are_typed() {
             .mount(&server)
             .await;
         let error = adapter(&server.uri())
-            .commit(&EhrId::new(EHR), &deletion())
+            .commit(&EhrId::new(EHR), &creation())
             .await
             .unwrap_err();
         assert_eq!(Some(class), error.class(), "{status}");
@@ -399,4 +397,39 @@ async fn a_refused_credential_is_renewed_once() {
         server.received_requests().await.unwrap().len(),
         "two for the renewal, two for the stale token, never a loop"
     );
+}
+
+#[tokio::test]
+async fn a_401_below_the_assurance_minimum_is_cdr_assurance_refused() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/openehr/v1/ehr"))
+        .respond_with(ResponseTemplate::new(401).insert_header(
+            "www-authenticate",
+            r#"Bearer realm="ferroehr", error="insufficient_user_authentication", acr_values="loa-high""#,
+        ))
+        .mount(&server)
+        .await;
+    let refused = adapter(&server.uri())
+        .ehr_of(&Subject::new("synthetic-subject-1", "ferrotask.test"))
+        .await
+        .unwrap_err();
+    assert!(refused.assurance_refused(), "{refused:?}");
+    assert_eq!(Some(StatusCode::UNAUTHORIZED), refused.status());
+    assert!(refused.request_id().is_some(), "the request id is kept");
+    assert!(refused.to_string().contains("cdr_assurance_refused"));
+    let plain = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/openehr/v1/ehr"))
+        .respond_with(
+            ResponseTemplate::new(401)
+                .insert_header("www-authenticate", r#"Bearer error="invalid_token""#),
+        )
+        .mount(&plain)
+        .await;
+    let refused = adapter(&plain.uri())
+        .ehr_of(&Subject::new("synthetic-subject-1", "ferrotask.test"))
+        .await
+        .unwrap_err();
+    assert_eq!(Some(Refusal::Unauthorized), refused.class());
 }

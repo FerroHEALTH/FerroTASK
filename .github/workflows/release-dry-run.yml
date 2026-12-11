@@ -63,7 +63,7 @@ jobs:
         if: ${{ contains(matrix.target, 'musl') }}
         run: bash scripts/lib/apt-install.sh musl-tools
       - name: Install the build and SBOM tools
-        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
         with:
           tool: cargo-auditable@0.7.8,cargo-cyclonedx@0.5.10,syft@1.57.2
       # The commit being built, which the server reads at compile time as

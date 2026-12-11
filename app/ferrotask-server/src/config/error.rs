@@ -110,4 +110,14 @@ pub enum Error {
         #[source]
         source: Box<ferrohealth_smart::config::ConfigError>,
     },
+    /// A CDR client's TLS that does not build from its roots, certificate
+    /// and key.
+    #[error("{key} is refused: the TLS client does not build")]
+    Tls {
+        /// The key.
+        key: String,
+        /// Why.
+        #[source]
+        source: rustls::Error,
+    },
 }

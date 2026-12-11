@@ -18,7 +18,12 @@
 //! deployments watch. It compares the scope the token was granted with
 //! the scope it asked for (RFC 6749 §5.1) and reports each watched
 //! template whose read scope the grant narrowed away, in the log and the
-//! health document. The commits go to
+//! health document. A CDR whose assurance minimum does not exempt the
+//! service identity answers its reads `401` (RFC 9470 §3): the round fails
+//! as `cdr_assurance_refused` with nothing applied, the health document
+//! names the status and the request id, and the next round waits with the
+//! bounded backoff of section 25.8, reading on from the lane's own
+//! position (section 11.3). The commits go to
 //! the watch index of section 9.3, and until it lands to [`Unwatched`],
 //! which records that an event arrived and re-evaluates nothing. No
 //! specification governs this: our own design.
@@ -29,8 +34,8 @@ use std::time::Duration;
 
 use ferrohealth_smart::client::ClientCredentials;
 use ferrohealth_smart::scope::{ScopeError, ScopeSet};
-use ferrotask_cdr::adapter::{Config as CdrConfig, ItsRestCdr, client_tls};
-use ferrotask_cdr::credentials::ServiceToken;
+use ferrotask_cdr::adapter::{Config as CdrConfig, ItsRestCdr};
+use ferrotask_cdr::credentials::{ServiceCdr, ServiceToken};
 use ferrotask_cdr::error::{CdrError, Refusal};
 use ferrotask_cdr::feed::{ItsRestFeed, Reader};
 use ferrotask_engine::cdr::CdrPort;
@@ -56,7 +61,11 @@ __ferroehr.outbox, with [authz.rbac] on the identity needs the CDR's admin role,
 (the CDR's default 42d covers a 35-day horizon). Where it polls with AQL instead, the token \
 asks for system/aql-eu.ferrotask::changes_since.s and system/composition-<template>.r for \
 each template the deployments watch, never composition-*, so the client's registered \
-ceiling must cover those templates.";
+ceiling must cover those templates. The identity authenticates by private_key_jwt with an \
+ML-DSA-65 key, and over mutual TLS with a certificate-bound token where client_certificate_file \
+is set; on a CDR with an assurance minimum, list it in [[authz.strong_clients]] with its issuer, \
+client_id, authentication = \"private_key_jwt\" and certificate_bound = true under mutual TLS, \
+or every background read answers 401 cdr_assurance_refused.";
 
 /// The most events one feed read asks for.
 pub const PAGE: u32 = 500;
@@ -121,6 +130,74 @@ impl NarrowedScope {
     }
 }
 
+/// The last `cdr_assurance_refused` answer to a background read, which the
+/// health document reads; cheap to clone, clones share one record.
+#[derive(Debug, Clone, Default)]
+pub struct AssuranceRefusal {
+    last: Arc<std::sync::Mutex<Option<Refused>>>,
+}
+
+/// A CDR refusal as the health document names it: the status and the
+/// request id, never a body.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refused {
+    /// The status the CDR answered.
+    pub status: http::StatusCode,
+    /// The request id FerroTASK sent.
+    pub request_id: String,
+}
+
+impl AssuranceRefusal {
+    /// Returns the last refusal, `None` once a round passed without one.
+    #[must_use]
+    pub fn last(&self) -> Option<Refused> {
+        self.last
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Records `refused` as the last refusal, or clears it with `None`.
+    pub fn set(&self, refused: Option<Refused>) {
+        *self.last.lock().unwrap_or_else(PoisonError::into_inner) = refused;
+    }
+}
+
+/// The longest a lane waits between rounds after failures.
+pub const MAX_BACKOFF: Duration = Duration::from_secs(3600);
+
+/// Returns the wait before the next round after `failures` failed rounds.
+///
+/// It is `interval` doubled per failure in a row, up to 64 times and
+/// [`MAX_BACKOFF`], plus up to a tenth of that drawn from `random`, so
+/// replicas do not retry in step (section 25.8).
+#[must_use]
+pub fn backoff(interval: Duration, failures: u32, random: u64) -> Duration {
+    let doubled = interval.saturating_mul(1 << failures.min(6));
+    let delay = if failures == 0 {
+        interval
+    } else {
+        doubled.min(MAX_BACKOFF.max(interval))
+    };
+    let spread = u64::try_from((delay / 10).as_millis()).unwrap_or(u64::MAX);
+    let jitter = if failures == 0 || spread == 0 {
+        0
+    } else {
+        random % spread
+    };
+    delay.saturating_add(Duration::from_millis(jitter))
+}
+
+/// What the change lane reports to the health document: the templates its
+/// grant narrowed away and its last `cdr_assurance_refused` answer.
+#[derive(Debug, Clone, Default)]
+pub struct LaneHealth {
+    /// The watched templates the poller's grant narrowed away.
+    pub narrowed: NarrowedScope,
+    /// The last `cdr_assurance_refused` answer.
+    pub refusal: AssuranceRefusal,
+}
+
 /// The sink until the watch index of section 9.3 implements
 /// [`ChangeSink`]: it records that a commit arrived, by domain, `seq` and
 /// the number of objects it changed, and re-evaluates nothing.
@@ -176,6 +253,17 @@ pub struct ChangeLane<S> {
     lookup: LookupKeys,
     sink: S,
     narrowed: NarrowedScope,
+    refusal: AssuranceRefusal,
+}
+
+/// What one tick did, which sets the wait before the next.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Ticked {
+    /// Whether a read or the poll failed.
+    pub failed: bool,
+    /// Whether the CDR refused the service identity as below its assurance
+    /// minimum.
+    pub assurance_refused: bool,
 }
 
 /// The service identity's grant and the poller's client and token per
@@ -207,9 +295,6 @@ impl<S> std::fmt::Debug for ChangeLane<S> {
 /// A change lane that could not be built.
 #[derive(Debug, thiserror::Error)]
 pub enum LaneBuildError {
-    /// The CDR's TLS does not build.
-    #[error("the CDR's TLS does not build")]
-    Tls(#[source] rustls::Error),
     /// The service identity's token source does not build.
     #[error("the service identity's CDR client does not build")]
     Token(#[source] Box<dyn std::error::Error + Send + Sync>),
@@ -234,8 +319,8 @@ impl<S: ChangeSink> ChangeLane<S> {
     ///
     /// # Errors
     ///
-    /// Returns [`LaneBuildError`] when the TLS, the token source or the
-    /// client does not build.
+    /// Returns [`LaneBuildError`] when the token source or the client does
+    /// not build.
     pub fn new(
         store: Store,
         settings: Arc<SettingsCache>,
@@ -245,12 +330,12 @@ impl<S: ChangeSink> ChangeLane<S> {
         sink: S,
         narrowed: NarrowedScope,
     ) -> Result<Self, LaneBuildError> {
-        let tls = client_tls(identity.roots).map_err(LaneBuildError::Tls)?;
-        let config = CdrConfig::new(tls);
+        let config = CdrConfig::new(*identity.tls);
         let token = ServiceToken::new(identity.grant.clone())
             .map_err(|error| LaneBuildError::Token(Box::new(error)))?;
-        let cdr = ItsRestCdr::new(&config, crate::cdr::location(Arc::clone(&settings)), token)
-            .map_err(LaneBuildError::Client)?;
+        let cdr = ServiceCdr::new(&config, crate::cdr::location(Arc::clone(&settings)), token)
+            .map_err(LaneBuildError::Client)?
+            .into_cdr();
         let poller = Poller::Identity(Box::new(Identity {
             grant: identity.grant,
             config,
@@ -265,11 +350,23 @@ impl<S: ChangeSink> ChangeLane<S> {
             lookup,
             sink,
             narrowed,
+            refusal: AssuranceRefusal::default(),
         })
     }
 
+    /// Returns this lane recording its `cdr_assurance_refused` answers in
+    /// `refusal`.
+    #[must_use]
+    pub fn reporting(mut self, refusal: AssuranceRefusal) -> Self {
+        self.refusal = refusal;
+        self
+    }
+
     /// The lane over `cdr`, a client that acts for the service identity;
-    /// its grant is not this lane's, so nothing is compared with it.
+    /// its grant is not this lane's, so nothing is compared with it. It is
+    /// the seam of a harness whose CDR runs with authentication off;
+    /// `serve` builds its lane with [`ChangeLane::new`] from the service
+    /// identity alone.
     #[must_use]
     pub fn with_cdr(
         store: Store,
@@ -292,6 +389,7 @@ impl<S: ChangeSink> ChangeLane<S> {
             lookup,
             sink,
             narrowed: NarrowedScope::default(),
+            refusal: AssuranceRefusal::default(),
         }
     }
 
@@ -327,12 +425,13 @@ impl<S: ChangeSink> ChangeLane<S> {
                 grant.scope = Some(scopes.clone());
                 let token =
                     ServiceToken::new(grant).map_err(|error| RoundError::Token(Box::new(error)))?;
-                let cdr = ItsRestCdr::new(
+                let cdr = ServiceCdr::new(
                     config,
                     crate::cdr::location(Arc::clone(&self.settings)),
                     token.clone(),
                 )
-                .map_err(RoundError::Client)?;
+                .map_err(RoundError::Client)?
+                .into_cdr();
                 cdr.register_query(&poll::stored()).await?;
                 *cached = Some((scopes.clone(), cdr.clone(), token.clone()));
                 Ok((cdr, Some(token)))
@@ -472,8 +571,11 @@ impl<S: ChangeSink> ChangeLane<S> {
     /// the reader, or when it lost events, after moving the feed position
     /// past them and the poll position back to when the feed last moved;
     /// then journals the pending erasures while the sink can be written.
-    /// Each failure is logged and left for the next round.
-    pub async fn tick(&self) {
+    /// Each failure is logged and left for the next round; a
+    /// `cdr_assurance_refused` answer is recorded for the health document
+    /// and cleared by a tick without one.
+    pub async fn tick(&self) -> Ticked {
+        let mut ticked = Ticked::default();
         if self.lane.view().writable
             && let Err(error) = feed::journal_pending(self.store.pool(), self.erasures()).await
         {
@@ -512,12 +614,39 @@ impl<S: ChangeSink> ChangeLane<S> {
                     Ok(_) => {}
                     Err(error) => {
                         tracing::warn!(domain = %domain, error = %error, "a change feed round failed");
+                        self.failed(&error, &mut ticked);
                     }
                 }
             }
         }
         if poll && let Err(error) = self.poll().await {
             tracing::warn!(error = %error, "an AQL poll failed");
+            self.failed(&error, &mut ticked);
+        }
+        if !ticked.assurance_refused {
+            self.refusal.set(None);
+        }
+        ticked
+    }
+
+    /// Records the failed round `error` in `ticked`, and a
+    /// `cdr_assurance_refused` answer for the health document.
+    fn failed(&self, error: &RoundError, ticked: &mut Ticked) {
+        ticked.failed = true;
+        if let RoundError::Cdr(cdr) = error
+            && cdr.assurance_refused()
+            && let (Some(status), Some(request_id)) = (cdr.status(), cdr.request_id())
+        {
+            ticked.assurance_refused = true;
+            tracing::error!(
+                status = %status,
+                request_id = %request_id,
+                "cdr_assurance_refused: the CDR's assurance minimum refuses the service identity; list it in the CDR's strong clients"
+            );
+            self.refusal.set(Some(Refused {
+                status,
+                request_id: request_id.to_string(),
+            }));
         }
     }
 
@@ -535,11 +664,14 @@ impl<S: ChangeSink> ChangeLane<S> {
         Ok(())
     }
 
-    /// Runs a round every `poll_interval_seconds` until `stop` is set.
+    /// Runs a round every `poll_interval_seconds` until `stop` is set,
+    /// waiting longer after failed rounds ([`backoff`]).
     pub async fn run(self, mut stop: watch::Receiver<bool>) {
+        let mut failures = 0u32;
         loop {
+            let wait = backoff(self.interval(), failures, rand::random());
             tokio::select! {
-                () = tokio::time::sleep(self.interval()) => {}
+                () = tokio::time::sleep(wait) => {}
                 changed = stop.changed() => {
                     if changed.is_err() || *stop.borrow() {
                         return;
@@ -549,7 +681,11 @@ impl<S: ChangeSink> ChangeLane<S> {
             if *stop.borrow() {
                 return;
             }
-            self.tick().await;
+            failures = if self.tick().await.failed {
+                failures.saturating_add(1)
+            } else {
+                0
+            };
         }
     }
 }
@@ -578,8 +714,9 @@ pub enum RoundError {
 }
 
 /// Starts the change lane of `serve` under `identity`, when one is
-/// configured, recording in `narrowed` the watched templates its grant
-/// narrows away; a lane that does not build is logged and not started.
+/// configured, reporting to `health`.
+///
+/// A lane that does not build is logged and not started.
 #[must_use]
 pub fn start(
     store: &Store,
@@ -587,7 +724,7 @@ pub fn start(
     lane: &Arc<Lane>,
     identity: Option<PrivacyCdr>,
     lookup: LookupKeys,
-    narrowed: NarrowedScope,
+    health: LaneHealth,
     stop: watch::Receiver<bool>,
 ) -> Option<tokio::task::JoinHandle<()>> {
     let identity = identity?;
@@ -598,9 +735,9 @@ pub fn start(
         identity,
         lookup,
         Unwatched,
-        narrowed,
+        health.narrowed,
     ) {
-        Ok(changes) => Some(tokio::spawn(changes.run(stop))),
+        Ok(changes) => Some(tokio::spawn(changes.reporting(health.refusal).run(stop))),
         Err(error) => {
             tracing::error!(error = %error, "the change lane does not start");
             None

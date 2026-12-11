@@ -88,6 +88,19 @@ cases/D5/module-not-loaded.case.json
 cases/D5/task-definition-not-loaded.case.json
 cases/D5/task-kind.case.json
 cases/D5/task-refines-definition.case.json
+cases/D6/call-matches-signature.case.json
+cases/D6/input-type.case.json
+cases/D6/library-definition-type.case.json
+cases/D6/library-definition-unknown.case.json
+cases/D6/library-expression-matches.case.json
+cases/D6/library-input-unfilled.case.json
+cases/D6/module-not-loaded.case.json
+cases/D6/output-type.case.json
+cases/D6/published-modified-module.case.json
+cases/D6/required-input-unbound.case.json
+cases/D6/result-variable.case.json
+cases/D6/unknown-input.case.json
+cases/D6/unknown-output.case.json
 cases/D7/conforms.case.json
 cases/D7/definition-id-pattern.case.json
 cases/D7/node-not-in-template.case.json
@@ -100,9 +113,14 @@ cases/E1/names-no-copy.case.json
 cases/E16/replace-names-both.case.json
 cases/E2/repeat-reaches-one-iteration.case.json
 cases/E2/sequential-reaches-one.case.json
+cases/E22/completed-unknown-output.case.json
+cases/E22/completed.case.json
+cases/E22/data-required.case.json
+cases/E22/failed.case.json
+cases/E22/not-applicable.case.json
+cases/E22/refused.case.json
 cases/E5/retry-failed.case.json
 cases/L/worked-example-loads.case.json
-pending D6: the decision call checks of "Decision calls" (#507)
 pending E10: group-subject executions (#57)
 pending E11: callbacks (#61)
 pending E12: timers and triggers (#500)
@@ -114,7 +132,6 @@ pending E18: timeouts (#501)
 pending E19: start_early and choice overrides (#59)
 pending E20: notification events (#500)
 pending E21: appointment events (#500)
-pending E22: decision tasks (#507)
 pending E23: condition classification and data_absent proposals (#502)
 pending E24: required members cancelled (#59)
 pending E25: relative timing across daylight saving (#500)
@@ -138,4 +155,4 @@ pending W2: allocation on task executions (#140)
 pending W3: bulk operations (#80)
 pending W4: population counts (#80)
 pending W5: confirm, reject and acknowledge (#502)
-total 138
+total 155

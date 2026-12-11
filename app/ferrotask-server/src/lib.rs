@@ -13,7 +13,8 @@
 //! the retention role's, [`journal`] is each process's journal lane,
 //! [`halt`] holds the halt switches of a recall and the lift of safe mode,
 //! [`artefact`] checks an artefact file with no CDR, [`cdr`] reads where
-//! the CDR is from the runtime settings, and [`deploy`] deploys an approved
+//! the CDR is from the runtime settings, [`commit`] makes the engine's commit
+//! points, and [`deploy`] deploys an approved
 //! artefact. `main.rs` only hands in the
 //! arguments and returns the exit code. No specification governs the run
 //! path: our own design, the family's shape.
@@ -22,6 +23,7 @@ pub mod artefact;
 pub mod cdr;
 pub mod change;
 pub mod cli;
+pub mod commit;
 pub mod config;
 pub mod deploy;
 pub mod evaluation;
@@ -211,7 +213,8 @@ async fn artefact_check(loaded: &Loaded<Config>, args: CheckArgs) -> Result<Exit
         })?;
         keyring = keyring.with_key(trust.namespace.clone(), key);
     }
-    let groups = match &args.settings {
+    // NOTE: docs/architecture.md section 25.11: the check runs under valid settings, the document's or the store's.
+    match &args.settings {
         Some(path) => {
             let claim = loaded.settings().auth.administrator_claim.as_deref();
             let context = settings::validate::Context {
@@ -219,7 +222,7 @@ async fn artefact_check(loaded: &Loaded<Config>, args: CheckArgs) -> Result<Exit
                 cdr_binds_system_caller: false,
             };
             match settings::document::read(&read(path)?, &context) {
-                Ok(snapshot) => snapshot.groups().clone(),
+                Ok(_snapshot) => {}
                 Err(error) => {
                     println!("ferrotask: {}: refused: {error}", path.display());
                     if let settings::document::DocumentError::Invalid(groups) = &error {
@@ -236,8 +239,10 @@ async fn artefact_check(loaded: &Loaded<Config>, args: CheckArgs) -> Result<Exit
                 }
             }
         }
-        None => stored_settings(loaded).await?,
-    };
+        None => {
+            stored_settings(loaded).await?;
+        }
+    }
     for template_id in templates.ids() {
         println!("ferrotask: template {template_id} reads");
     }
@@ -248,9 +253,8 @@ async fn artefact_check(loaded: &Loaded<Config>, args: CheckArgs) -> Result<Exit
             trust.namespace
         );
     }
-    let report = artefact::check(&groups.terminology, &templates, &keyring, &artefacts);
+    let report = artefact::check(&templates, &keyring, &artefacts);
     match &report {
-        Report::Mapping(error) => println!("ferrotask: refused: the terminology mapping: {error}"),
         Report::Artefacts(error) => println!("ferrotask: refused: the templates: {error}"),
         Report::Files(files) => {
             for (name, finding) in files {

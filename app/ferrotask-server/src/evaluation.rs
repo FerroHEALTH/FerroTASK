@@ -12,7 +12,8 @@
 //! only to a caller whose CDR port reads the subject's EHR, and refuses an
 //! unknown `uid` and one the caller may not read with the one code
 //! `R-RESULT-UNKNOWN`. The transport is the engine's (master10), so this is
-//! the service the REST API and Task Planning call.
+//! the service the REST API calls, and [`Decisions`] is the same service as
+//! the engine's `DecisionService` port a plan's decision calls go through.
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -25,6 +26,7 @@ use ferrotask_cds::evaluate::terminology::TerminologyServer;
 use ferrotask_cds::evaluate::{Engine, Failure, evaluate, failed};
 use ferrotask_cds::set::LoadedModule;
 use ferrotask_engine::cdr::{CdrPort, EhrId};
+use ferrotask_engine::dispatch::decision::{DecisionService, Evaluated};
 use ferrotask_store::decision::{self, DecisionError, NewRecord};
 use ferrotask_store::history::ArtefactKind;
 use ferrotask_store::seal::{Kek, LookupKeys};
@@ -335,5 +337,63 @@ impl Results for StoreResults {
             Some(body) => Ok(Some(serde_json::from_slice(&body)?)),
             None => Ok(None),
         }
+    }
+}
+
+/// The evaluation service as the `DECISION_SERVICE` a running plan's
+/// decision calls go through.
+///
+/// PROC 2.0.0 draft, "Decision calls", "Evaluation": each request is
+/// evaluated through `cdr`, the engine's own reading identity, asking
+/// `terminology`.
+pub struct Decisions<'a, R, C, T> {
+    service: &'a Service<R>,
+    cdr: &'a C,
+    terminology: &'a T,
+}
+
+impl<R, C, T> std::fmt::Debug for Decisions<'_, R, C, T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Decisions").finish_non_exhaustive()
+    }
+}
+
+impl<'a, R, C, T> Decisions<'a, R, C, T> {
+    /// Returns the port over `service`, reading through `cdr` and asking
+    /// `terminology`.
+    #[must_use]
+    pub fn new(service: &'a Service<R>, cdr: &'a C, terminology: &'a T) -> Self {
+        Self {
+            service,
+            cdr,
+            terminology,
+        }
+    }
+}
+
+impl<R, C, T> DecisionService for Decisions<'_, R, C, T>
+where
+    R: Results + Sync,
+    C: CdrPort + Sync,
+    T: TerminologyServer + Sync,
+{
+    type Error = ServiceError<C::Error, R::Error>;
+
+    async fn evaluate(&self, request: &EvaluationRequest) -> Result<Evaluated, Self::Error> {
+        match self
+            .service
+            .evaluate(request.clone(), self.cdr, self.terminology)
+            .await
+        {
+            Ok(uid) => Ok(Evaluated::Created(uid)),
+            Err(ServiceError::Refused(refusal)) => {
+                Ok(Evaluated::Refused(refusal.code().to_owned()))
+            }
+            Err(failure) => Err(failure),
+        }
+    }
+
+    async fn get_result(&self, uid: &HierObjectId) -> Result<EvaluationResult, Self::Error> {
+        self.service.get_result(uid, self.cdr).await
     }
 }
