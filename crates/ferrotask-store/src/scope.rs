@@ -35,7 +35,7 @@ pub enum ScopeKind {
     /// A task's execution, from its arrival or a `retry` or `redo` until it
     /// is terminal, replaced or enclosed in a left scope.
     TaskExecution,
-    /// A branch of a parallel group.
+    /// A branch of a parallel group or of a choice group.
     Branch,
     /// A group, until it ends or, with XOR logic, until its decision.
     Group,
@@ -339,6 +339,53 @@ pub async fn leave(
     left.disarmed_subscriptions = subscriptions.into_iter().map(SubscriptionId).collect();
     left.disarmed_subscriptions.sort();
     Ok(left)
+}
+
+/// A scope the caller read, with the row version it read it at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Read {
+    /// The scope.
+    pub scope: ScopeId,
+    /// The row version the caller read.
+    pub expected: i64,
+}
+
+/// What [`choose`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Chosen {
+    /// The group's new row version.
+    pub row_version: i64,
+    /// What leaving each unchosen branch's scope did, in the order given.
+    pub left: Vec<Left>,
+}
+
+/// Records `branch` as the choice of the live choice group `group` and
+/// leaves the scopes of its `unchosen` branches, in `tx`.
+///
+/// A choice decides once: the group's row lock and row version refuse a
+/// second or concurrent choice, and the unchosen branches' armed events are
+/// disarmed in the choice's transaction (PROC 2.0.0 draft, "Aggregate
+/// state"). `history_seq` is the sequence of the transaction's history
+/// record.
+///
+/// # Errors
+///
+/// Returns the [`ScopeError`] of [`decide`] for the group and of [`leave`]
+/// for a branch scope; the caller's transaction then fails and nothing is
+/// stored.
+pub async fn choose(
+    tx: &mut PgConnection,
+    group: Read,
+    branch: &str,
+    unchosen: &[Read],
+    history_seq: i64,
+) -> Result<Chosen, ScopeError> {
+    let row_version = decide(tx, group.scope, group.expected, branch).await?;
+    let mut left = Vec::with_capacity(unchosen.len());
+    for branch in unchosen {
+        left.push(leave(tx, branch.scope, branch.expected, history_seq).await?);
+    }
+    Ok(Chosen { row_version, left })
 }
 
 /// Reads the scopes of `instance_id`, live and left, in path order.

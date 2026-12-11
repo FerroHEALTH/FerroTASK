@@ -17,8 +17,9 @@
 //! artefact path calls, [`cdr`] is the CDR port every read
 //! and commit goes through, [`halt`] the halt switches every evaluation
 //! is refused under, [`lifecycle`] the PROC 2.0.0 task lifecycle as one
-//! closed transition table, and [`allocation`] the claim, release, assign
-//! and reassign operations beside it.
+//! closed transition table, [`allocation`] the claim, release, assign and
+//! reassign operations beside it, and [`group`] its task groups, choices
+//! and discretionary items.
 //!
 //! This crate is planned to hold the Task Planning materialiser and
 //! executor; each joins with the issue that builds
@@ -33,6 +34,7 @@ pub mod condition;
 pub mod decision;
 pub mod dispatch;
 pub mod expression;
+pub mod group;
 pub mod halt;
 pub mod lifecycle;
 pub mod quantity;
