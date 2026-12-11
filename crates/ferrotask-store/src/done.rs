@@ -6,7 +6,7 @@
 //!
 //! Every commit FerroTASK makes stamps its entries with a commit key in
 //! `ENTRY.workflow_id` whose task path is the item id and whose iteration is
-//! the item execution's execution number ([`ferrotask_cdr::commit::key`]).
+//! the item execution's execution number (the commit key of `ferrotask-cdr`).
 //! The recovery reads every key committed since the restore point and hands
 //! them here as [`Recovered`] commits. A key
 //! that names a task of an execution the restored store holds, still
