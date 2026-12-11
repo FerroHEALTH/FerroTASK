@@ -11,7 +11,7 @@ flags; nothing built here ships.
 | Target | Entry point | Seeds |
 |---|---|---|
 | `proc_definition` | `ferrotask_tp::read::read`, then `ferrotask_tp::rules::check` with no other definition or module loaded | `seeds/proc_definition/`: the PROC 2.0.0 draft's examples |
-| `cds_module` | `openehr-cds`'s `DECISION_MODULE` reader, then `CompiledRequirement::compile_all` over its data requirements against no template | `seeds/cds_module/`: the CDS 3.0.0 draft's examples |
+| `cds_module` | `ferrotask_cds::set::ModuleSet::load` with an empty load context (no trusted key, no served template, no loaded definition), so every load check runs | `seeds/cds_module/`: the CDS 3.0.0 draft's examples |
 | `el_expression` | the engine's EL check (`ProcExpressions`) in a scope of context variables, against four declared types | `seeds/el_expression/`: every expression of the drafts' examples, and expressions over the target's scope |
 
 A finding is a panic, an abort or a hang. A refusal is the reader doing its
