@@ -28,6 +28,8 @@ pub enum Rule {
     /// D5: every dependency and module resolves to a loaded artefact of the
     /// right class.
     D5,
+    /// D6: the decision call checks of "Decision calls" hold.
+    D6,
     /// D7: a definition naming a template conforms to it.
     D7,
     /// D8: a loaded definition never changes but by `set_lifecycle_state`.
@@ -42,6 +44,7 @@ impl fmt::Display for Rule {
             Self::D3 => "D3",
             Self::D4 => "D4",
             Self::D5 => "D5",
+            Self::D6 => "D6",
             Self::D7 => "D7",
             Self::D8 => "D8",
         })
@@ -116,6 +119,10 @@ pub enum Fault {
         /// The task's class.
         found: &'static str,
     },
+    /// A decision call or library expression that does not match the
+    /// module it names (D6, "Decision calls", "Load-time checks").
+    #[error("{0}")]
+    DecisionCall(DecisionCallFault),
     /// The template `archetype_details` names is not loaded (D7).
     #[error("the template `{template_id}` is not loaded")]
     TemplateNotLoaded {
@@ -151,10 +158,68 @@ impl Fault {
             Self::ModuleIdentifier(_) | Self::ModifiedReference { .. } => Rule::D3,
             Self::Expression(_) => Rule::D4,
             Self::NotLoaded { .. } | Self::WrongClass { .. } | Self::TaskKind { .. } => Rule::D5,
+            Self::DecisionCall(_) => Rule::D6,
             Self::TemplateNotLoaded { .. } | Self::Template(_) => Rule::D7,
             Self::Changed { .. } | Self::LifecycleMove { .. } => Rule::D8,
         }
     }
+}
+
+/// A load-time check of the PROC 2.0.0 draft's "Decision calls" that a call
+/// or a library expression fails, one variant per check after the first,
+/// which D3 and D5 decide.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum DecisionCallFault {
+    /// An `input_map` member names an input the signature lacks (check 2).
+    #[error("the module's signature has no input `{0}`")]
+    UnknownInput(String),
+    /// An `input_map` expression's type does not conform to the input's
+    /// type (check 2).
+    #[error("the expression's type `{found}` does not conform to the input's `{declared}`")]
+    InputType {
+        /// The expression's declared type.
+        found: String,
+        /// The input's type.
+        declared: String,
+    },
+    /// A signature input with `min >= 1` that no `input_map` member and no
+    /// `data_requirement` binds (check 3).
+    #[error("the required input `{0}` is bound neither by the call nor by a data requirement")]
+    Unbound(String),
+    /// An `output_map` member names an output the signature lacks
+    /// (check 4).
+    #[error("the module's signature has no output `{0}`")]
+    UnknownOutput(String),
+    /// An `output_map` variable's type does not conform to the output's
+    /// type (check 4).
+    #[error("the variable's type `{found}` does not conform to the output's `{declared}`")]
+    OutputType {
+        /// The variable's type.
+        found: String,
+        /// The output's type.
+        declared: String,
+    },
+    /// `result_variable` names no `LOCAL_VARIABLE` of type `HIER_OBJECT_ID`
+    /// (check 5).
+    #[error("`{0}` is no local variable of type HIER_OBJECT_ID")]
+    ResultVariable(String),
+    /// A `library_ref` library has no public definition `expression_name`
+    /// (check 6).
+    #[error("the library has no public definition `{0}`")]
+    UnknownDefinition(String),
+    /// The library definition's type does not conform to the expression's
+    /// type (check 6).
+    #[error("the definition's type `{found}` does not conform to the expression's `{declared}`")]
+    DefinitionType {
+        /// The definition's type.
+        found: String,
+        /// The expression's type.
+        declared: String,
+    },
+    /// A `library_ref` library's signature has a required input no
+    /// `data_requirement` fills (check 7).
+    #[error("the library's required input `{0}` is filled by no data requirement")]
+    LibraryInput(String),
 }
 
 /// One refusal: the rule, what breaks it and where.

@@ -1,0 +1,43 @@
+{
+  "rule": "D6",
+  "title": "An input map member naming an input the signature lacks (check 2)",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/plans/0/body/members/0/call/input_map",
+            "value": [
+              {
+                "_type": "PARAMETER_MAPPING",
+                "parameter": "heart_rate",
+                "expression": {
+                  "_type": "CONTEXT_EXPRESSION",
+                  "expression": "sepsis_likely",
+                  "type": "Boolean"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D6",
+            "path": "/plans/0/body/members/0/call/input_map/0/parameter"
+          }
+        ]
+      }
+    }
+  ]
+}

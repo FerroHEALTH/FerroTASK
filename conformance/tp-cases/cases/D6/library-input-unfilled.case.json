@@ -1,0 +1,57 @@
+{
+  "rule": "D6",
+  "title": "A library whose required input no data requirement fills (check 7)",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    },
+    {
+      "id": "org.example::cha2ds2_vasc.v1.0.0",
+      "kind": "library",
+      "source": "cha2ds2_vasc",
+      "edits": [
+        {
+          "op": "replace",
+          "path": "/definitions/1/visibility",
+          "value": "public"
+        }
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "replace",
+            "path": "/plans/0/body/members/1/branches/0/condition",
+            "value": {
+              "_type": "BOOLEAN_CONTEXT_EXPRESSION",
+              "library_ref": {
+                "_type": "MODULE_ID",
+                "value": "org.example::cha2ds2_vasc.v1.0.0"
+              },
+              "expression_name": "has_af",
+              "type": "Boolean"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D6",
+            "path": "/plans/0/body/members/1/branches/0/condition/library_ref"
+          },
+          {
+            "rule": "D6",
+            "path": "/plans/0/body/members/1/branches/0/condition/library_ref"
+          }
+        ]
+      }
+    }
+  ]
+}

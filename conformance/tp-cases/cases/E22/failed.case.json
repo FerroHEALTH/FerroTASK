@@ -1,0 +1,38 @@
+{
+  "rule": "E22",
+  "title": "A failed evaluation fails the task with the reason the result gives and changes no mapped variable",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "decide",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": []
+      },
+      "call": "/plans/0/body/members/0/call",
+      "result": {
+        "status": "failed",
+        "failure": "cdr_failure"
+      },
+      "expect": {
+        "task": "failed",
+        "reason": "cdr_failure",
+        "variables": {
+          "screen_result": "present"
+        },
+        "events": [
+          "task_transition",
+          {
+            "decision": "0c9d1e7f-5a2b-4d68-8f41-3b7e6a2c9d55"
+          },
+          "context screen_result set"
+        ]
+      }
+    }
+  ]
+}

@@ -74,6 +74,18 @@ impl Checked {
     }
 }
 
+/// Returns whether the BMM type `sub` conforms to the BMM type `sup` in the
+/// CDS type environment (master04, "The type environment"); `false` when
+/// either does not read as a type.
+#[must_use]
+pub fn type_conforms(sub: &str, sup: &str) -> bool {
+    let (Ok(sub), Ok(sup)) = (types::parse_type(sub), types::parse_type(sup)) else {
+        return false;
+    };
+    let scope = Scope::new();
+    conforms(&sub, &sup, &Env::new(&scope))
+}
+
 /// Checks `source` in `scope` and holds its type to `declared`.
 ///
 /// # Errors

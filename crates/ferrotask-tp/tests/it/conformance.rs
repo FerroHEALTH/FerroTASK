@@ -6,9 +6,13 @@
 //! list `scripts/checks/conformance.sh` renders as the "TP cases" badge.
 //!
 //! A case is our own format, no specification governs it: a rule, a title,
-//! the decision modules it loads, the ADL2 archetypes and templates it
+//! the decision modules it loads (a CDS worked module by `source`, the
+//! paired `sepsis_screen` unless it names another, with JSON Patch
+//! `edits`), the ADL2 archetypes and templates it
 //! loads from `conformance/tp-cases/templates/`, and steps (`load`, `validate`,
-//! `set_lifecycle_state`) over a definition that is the draft's worked
+//! `set_lifecycle_state`, and `decide`, the decision call at a pointer
+//! evaluated against a stubbed service, in the `decide` module) over a
+//! definition that is the draft's worked
 //! example with JSON Patch edits (RFC 6902 `add`, `replace`, `remove`) or a
 //! document of its own, each with the outcome it expects: `accepted`, the
 //! refusals by rule, invariant and JSON pointer, or the member the reader
@@ -197,9 +201,14 @@ fn run(case: &Value) -> Result<(), String> {
     let mut modules = Modules::default();
     for module in case["modules"].as_array().ok_or("modules is no list")? {
         let id = module["id"].as_str().ok_or("a module has no id")?;
-        modules.add(
+        let mut source = Modules::source(module["source"].as_str().unwrap_or("sepsis_screen"));
+        if let Some(edits) = module.get("edits") {
+            patch(&mut source, edits.as_array().ok_or("edits is no list")?)?;
+        }
+        modules.add_json(
             id,
             module_kind(module["kind"].as_str().unwrap_or_default())?,
+            source,
         );
     }
     let sources = case.get("templates").map_or(Ok(Vec::new()), |names| {
@@ -236,6 +245,11 @@ fn run(case: &Value) -> Result<(), String> {
                 &ProcExpressions,
                 &templates,
             )),
+            "decide" => {
+                let bytes = definition(&step["definition"])?;
+                let document: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                crate::decide::step(&document, step)?
+            }
             "set_lifecycle_state" => outcome(library.set_lifecycle_state(
                 step["id"].as_str().ok_or("no id")?,
                 step["state"].as_str().ok_or("no state")?,
