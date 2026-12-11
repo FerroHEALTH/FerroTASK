@@ -32,6 +32,8 @@ mod erasure_e2e;
 #[cfg(test)]
 mod halt_e2e;
 #[cfg(test)]
+mod poll_scope;
+#[cfg(test)]
 mod post_quantum;
 #[cfg(test)]
 mod reconcile;

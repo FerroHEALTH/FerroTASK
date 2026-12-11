@@ -167,7 +167,7 @@ tokio = { version = "1.54.1", default-features = false }
 # takes the status type from `http` and the request id from `uuid` above.
 # Verified against crates.io on 2026-12-10.
 async-trait = "0.1.92"
-ferrohealth-smart = { version = "0.41.4", default-features = false }
+ferrohealth-smart = { version = "0.42.0", default-features = false }
 openehr-term = "0.12.1"
 
 # The reliability bar (no specification governs it: our own design), the
