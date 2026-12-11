@@ -12,6 +12,7 @@ use openehr_cds::draft::cds_3_0::data::data_requirement::DataRequirement;
 use openehr_cds::draft::cds_3_0::data::order_direction::OrderDirection;
 use openehr_rm::Generation;
 
+use super::definition::rm_is_a;
 use super::{ANCHOR_TIME, Element, Fault, OrderKey, OrderTerm, RequirementError, Window};
 use crate::temporal::Duration;
 
@@ -106,7 +107,6 @@ pub(super) fn elements(
                     Fault::ElementName(element.name.clone()),
                 ));
             }
-            // TODO(#525): check the path and the RM type against the archetype or OPT.
             entry_path(&element.path, &at("path"))?;
             if !rm_is_a(rm, &element.rm_type, "DATA_VALUE") {
                 return Err(RequirementError::new(
@@ -171,14 +171,6 @@ pub(super) fn order(
             Ok(OrderKey { term, descending })
         })
         .collect()
-}
-
-/// Whether `sub` is `sup` or one of its descendants in the RM release `rm`.
-fn rm_is_a(rm: Generation, sub: &str, sup: &str) -> bool {
-    match rm {
-        Generation::V1_1 => openehr_rm::v1_1::model::is_a(sub, sup),
-        Generation::V1_2 => openehr_rm::v1_2::model::is_a(sub, sup),
-    }
 }
 
 /// Checks `path` against the `entry-path` rule of master A, "Paths".

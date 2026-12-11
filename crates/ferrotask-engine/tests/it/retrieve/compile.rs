@@ -19,8 +19,14 @@ const EXAMPLE: &str =
     include_str!("../../../../../docs/drafts/cds/examples/cha2ds2_vasc.module.json");
 
 fn refusal(json: &str, reader: Reader) -> (String, Fault) {
-    let error = CompiledRequirement::compile(&requirement(json), reader, Generation::V1_2, "/r")
-        .expect_err("the requirement is refused");
+    let error = CompiledRequirement::compile(
+        &requirement(json),
+        reader,
+        Generation::V1_2,
+        &super::templates::deployed(),
+        "/r",
+    )
+    .expect_err("the requirement is refused");
     (error.path().to_owned(), error.fault().clone())
 }
 
@@ -32,13 +38,13 @@ fn refused(json: &str) -> (String, Fault) {
 fn with(extra: &str) -> String {
     format!(
         r#"{{"_type": "DATA_REQUIREMENT", "name": "readings",
-            "archetype_id": "openEHR-EHR-OBSERVATION.blood_pressure.v2",
+            "archetype_id": "openEHR-EHR-OBSERVATION.ferrotask_reading.v1",
             "elements": [
               {{"_type": "ELEMENT_BINDING", "name": "systolic",
-                "path": "/data[at0001]/events[at0006]/data[at0003]/items[at0004]/value",
+                "path": "/data[at0001]/events[at0002]/data[at0003]/items[at0004]/value",
                 "rm_type": "DV_QUANTITY"}},
               {{"_type": "ELEMENT_BINDING", "name": "position",
-                "path": "/data[at0001]/events[at0006]/state[at0007]/items[at0008]/value",
+                "path": "/data[at0001]/events[at0002]/data[at0003]/items[at0008]/value",
                 "rm_type": "DV_CODED_TEXT"}}
             ]{extra}}}"#
     )
@@ -52,6 +58,7 @@ fn the_draft_example_compiles_to_the_draft_query_shape() {
         &requirements,
         Reader::Retrieve,
         Generation::V1_2,
+        &super::templates::deployed(),
         "/data_requirements",
     )
     .unwrap();
@@ -69,13 +76,13 @@ fn the_draft_example_compiles_to_the_draft_query_shape() {
 #[test]
 fn a_named_template_adds_the_where_clause_with_an_escaped_literal() {
     let compiled = compiled(&with(
-        r#", "template_id": "BP o'clock.v1", "cardinality": "many""#,
+        r#", "template_id": "ferrotask.o'clock.v1", "cardinality": "many""#,
     ));
     assert_eq!(
         "SELECT c/uid/value, c/context/start_time, e \
          FROM EHR h[ehr_id/value=$ehr_id] CONTAINS COMPOSITION c \
-         CONTAINS OBSERVATION e[openEHR-EHR-OBSERVATION.blood_pressure.v2] \
-         WHERE c/archetype_details/template_id/value = 'BP o\\'clock.v1'",
+         CONTAINS OBSERVATION e[openEHR-EHR-OBSERVATION.ferrotask_reading.v1] \
+         WHERE c/archetype_details/template_id/value = 'ferrotask.o\\'clock.v1'",
         compiled.aql()
     );
 }
@@ -84,7 +91,7 @@ fn a_named_template_adds_the_where_clause_with_an_escaped_literal() {
 fn the_printed_query_reads_back_to_the_compiled_tree() {
     for json in [
         with(r#", "cardinality": "many""#),
-        with(r#", "template_id": "vital_signs.v1", "cardinality": "many""#),
+        with(r#", "template_id": "ferrotask.readings.v1", "cardinality": "many""#),
     ] {
         let compiled = compiled(&json);
         let read = openehr_query::parser::parse_str(compiled.aql()).unwrap();
@@ -185,7 +192,7 @@ fn the_readout_names_the_query_and_the_window_bounds_at_the_instant() {
 #[test]
 fn an_unreadable_archetype_id_is_refused() {
     let json = with(r#", "cardinality": "many""#).replace(
-        "openEHR-EHR-OBSERVATION.blood_pressure.v2",
+        "openEHR-EHR-OBSERVATION.ferrotask_reading.v1",
         "blood pressure",
     );
     let (path, fault) = refused(&json);
@@ -200,7 +207,7 @@ fn an_archetype_of_no_entry_class_is_refused() {
         "openEHR-EHR-CLUSTER.device.v1",
     ] {
         let json = with(r#", "cardinality": "many""#)
-            .replace("openEHR-EHR-OBSERVATION.blood_pressure.v2", archetype);
+            .replace("openEHR-EHR-OBSERVATION.ferrotask_reading.v1", archetype);
         let (path, fault) = refused(&json);
         assert_eq!("/r/archetype_id", path);
         assert!(
@@ -244,7 +251,7 @@ fn a_path_outside_the_entry_path_rule_is_refused() {
         "/data[at0001]//value",
     ] {
         let json = with(r#", "cardinality": "many""#).replace(
-            "/data[at0001]/events[at0006]/data[at0003]/items[at0004]/value",
+            "/data[at0001]/events[at0002]/data[at0003]/items[at0004]/value",
             path,
         );
         assert_eq!(
@@ -389,6 +396,7 @@ fn a_name_an_earlier_requirement_took_is_refused() {
         &[first.clone(), first],
         Reader::Retrieve,
         Generation::V1_2,
+        &super::templates::deployed(),
         "/data_requirements",
     )
     .unwrap_err();
@@ -426,6 +434,7 @@ fn a_watched_requirement_refuses_what_only_the_retrieve_reads() {
             &requirement(&json),
             Reader::Retrieve,
             Generation::V1_2,
+            &super::templates::deployed(),
             "/r",
         )
         .unwrap_or_else(|error| panic!("{member}: the retrieve admits it: {error}"));
@@ -445,9 +454,14 @@ fn a_watched_requirement_keeps_its_currency() {
     let json = with(
         r#", "currency": {"_type": "Iso8601_duration", "value": "PT6H"}, "cardinality": "many""#,
     );
-    let compiled =
-        CompiledRequirement::compile(&requirement(&json), Reader::Watch, Generation::V1_2, "/r")
-            .unwrap();
+    let compiled = CompiledRequirement::compile(
+        &requirement(&json),
+        Reader::Watch,
+        Generation::V1_2,
+        &super::templates::deployed(),
+        "/r",
+    )
+    .unwrap();
     assert!(compiled.currency().is_some());
     assert_eq!(Reader::Watch, compiled.reader());
 }

@@ -1,0 +1,342 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The definition rules of the PROC 2.0.0 draft (Conformance, "Definition
+//! rules (D, L)"), D1 to D5, over a definition read onto the generated
+//! model.
+//!
+//! [`check`] walks a `WORK_PLAN` or `TASK_DEFINITION` once and returns every
+//! refusal, each naming its rule and the JSON pointer of the member at
+//! fault: D1 every invariant of the definition package and every
+//! enumeration value outside its set; D2 the `DEFINITION_ID` grammar; D3
+//! complete references, none with a version modifier from a `published`
+//! definition; D4 every inline expression through the [`ExpressionCheck`]
+//! port; D5 every dependency and module resolved through the
+//! [`DefinitionSource`] and [`ModuleSource`] ports. The decision call checks
+//! of D6 are FerroTASK #507's, and the template conformance of D7 is #375's.
+
+mod expressions;
+mod items;
+mod tasks;
+mod timing;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Display;
+
+use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
+use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
+use openehr_proc::draft::proc_2_0::definition::refresh_policy::RefreshPolicy;
+use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
+use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
+
+use crate::id::{self, DefinitionClass, DefinitionIdParts};
+use crate::refusal::{Fault, Refusal};
+use crate::source::{DefinitionSource, ExpressionCheck, ModuleSource};
+
+/// What the check reaches beyond the definition.
+#[derive(Clone, Copy)]
+pub struct Ports<'a> {
+    /// The loaded definitions.
+    pub definitions: &'a dyn DefinitionSource,
+    /// The loaded decision modules.
+    pub modules: &'a dyn ModuleSource,
+    /// The EL expression check.
+    pub expressions: &'a dyn ExpressionCheck,
+}
+
+impl std::fmt::Debug for Ports<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Ports")
+    }
+}
+
+/// Returns every refusal of `definition` under the definition rules, in
+/// document order; empty when it satisfies them all.
+#[must_use]
+pub fn check(definition: &ProcDefinition, ports: Ports<'_>) -> Vec<Refusal> {
+    let mut checker = Checker::new(ports);
+    match definition {
+        ProcDefinition::WorkPlan(plan) => checker.work_plan(plan),
+        ProcDefinition::TaskDefinition(task) => checker.task_definition(task),
+    }
+    checker.refusals
+}
+
+/// A context variable as the rules read it.
+#[derive(Debug, Clone)]
+struct Variable {
+    ty: String,
+    patient_derived: bool,
+    writable: bool,
+    external_not_on_change: Option<usize>,
+}
+
+pub(super) struct Checker<'a> {
+    ports: Ports<'a>,
+    refusals: Vec<Refusal>,
+    path: Vec<String>,
+    own_id: String,
+    published: bool,
+    variables: BTreeMap<String, Variable>,
+    bound: Vec<(String, String)>,
+    group_subject: bool,
+    focused: usize,
+    trigger_reads: BTreeSet<String>,
+    plan_ids: BTreeSet<String>,
+    item_plan: BTreeMap<String, String>,
+}
+
+macro_rules! closed {
+    ($checker:expr, $segment:expr, $enumeration:literal, $value:expr, $ty:ident) => {
+        if let $ty::Other(value) = &$value {
+            $checker.refuse_at(
+                $segment,
+                $crate::refusal::Fault::Enumeration {
+                    enumeration: $enumeration,
+                    value: value.clone(),
+                },
+            );
+        }
+    };
+}
+pub(super) use closed;
+
+impl<'a> Checker<'a> {
+    fn new(ports: Ports<'a>) -> Self {
+        Self {
+            ports,
+            refusals: Vec::new(),
+            path: Vec::new(),
+            own_id: String::new(),
+            published: false,
+            variables: BTreeMap::new(),
+            bound: Vec::new(),
+            group_subject: false,
+            focused: 0,
+            trigger_reads: BTreeSet::new(),
+            plan_ids: BTreeSet::new(),
+            item_plan: BTreeMap::new(),
+        }
+    }
+
+    /// Runs `f` with `segment` appended to the path.
+    pub(super) fn at<R>(&mut self, segment: impl Display, f: impl FnOnce(&mut Self) -> R) -> R {
+        self.path.push(segment.to_string());
+        let result = f(self);
+        self.path.pop();
+        result
+    }
+
+    pub(super) fn pointer(&self) -> String {
+        let mut pointer = String::new();
+        for segment in &self.path {
+            pointer.push('/');
+            pointer.push_str(&segment.replace('~', "~0").replace('/', "~1"));
+        }
+        pointer
+    }
+
+    pub(super) fn refuse(&mut self, fault: Fault) {
+        let path = self.pointer();
+        self.refusals.push(Refusal { path, fault });
+    }
+
+    pub(super) fn refuse_at(&mut self, segment: impl Display, fault: Fault) {
+        self.at(segment, |checker| checker.refuse(fault));
+    }
+
+    pub(super) fn invariant(&mut self, class: &'static str, invariant: &'static str) {
+        self.refuse(Fault::Invariant { class, invariant });
+    }
+
+    pub(super) fn invariant_at(
+        &mut self,
+        segment: impl Display,
+        class: &'static str,
+        invariant: &'static str,
+    ) {
+        self.refuse_at(segment, Fault::Invariant { class, invariant });
+    }
+
+    /// The common part of both roots: identifier, lifecycle, context.
+    fn root(
+        &mut self,
+        class: DefinitionClass,
+        definition_id: &str,
+        lifecycle_state: Option<&str>,
+        context: Option<&Vec<ContextVariable>>,
+    ) {
+        definition_id.clone_into(&mut self.own_id);
+        let parts = self.at("definition_id", |checker| {
+            checker.at("value", |checker| match id::definition_id(definition_id) {
+                Ok(parts) => {
+                    if parts.class != class {
+                        checker.refuse(Fault::IdentifierClass {
+                            expected: class,
+                            found: parts.class,
+                        });
+                    }
+                    Some(parts)
+                }
+                Err(error) => {
+                    checker.refuse(Fault::Identifier(error));
+                    None
+                }
+            })
+        });
+        if let Some(state) = lifecycle_state {
+            self.lifecycle(state, parts.as_ref());
+        }
+        if let Some(context) = context {
+            self.at("context", |checker| checker.context(context));
+        }
+    }
+
+    fn lifecycle(&mut self, state: &str, parts: Option<&DefinitionIdParts>) {
+        let modifier = parts.and_then(|parts| parts.version.modifier.as_deref());
+        // NOTE: PROC 2.0.0 draft, PROC_DEFINITION.Inv_identifier_matches_state,
+        // over the lifecycle states of BASE Artefact Identification.
+        let matches = match state {
+            "published" | "deprecated" => modifier.is_none(),
+            "release_candidate" => modifier.is_some_and(|m| m.starts_with("rc")),
+            "development" => {
+                modifier.is_some_and(|m| m.starts_with("alpha") || m.starts_with("beta"))
+            }
+            "rejected" => true,
+            other => {
+                let value = other.to_owned();
+                self.at("description", |checker| {
+                    checker.refuse_at(
+                        "lifecycle_state",
+                        Fault::Enumeration {
+                            enumeration: "lifecycle state",
+                            value,
+                        },
+                    );
+                });
+                return;
+            }
+        };
+        self.published = state == "published";
+        if parts.is_some() && !matches {
+            self.invariant_at(
+                "definition_id",
+                "PROC_DEFINITION",
+                "Inv_identifier_matches_state",
+            );
+        }
+    }
+
+    fn context(&mut self, context: &[ContextVariable]) {
+        for (index, variable) in context.iter().enumerate() {
+            let (name, ty, patient_derived, writable) = match variable {
+                ContextVariable::ConstantVariable(v) => {
+                    (&v.name, &v.r#type, v.patient_derived, false)
+                }
+                ContextVariable::ParameterVariable(v) => {
+                    (&v.name, &v.r#type, v.patient_derived, false)
+                }
+                ContextVariable::LocalVariable(v) => (&v.name, &v.r#type, v.patient_derived, true),
+                ContextVariable::ExternalVariable(v) => {
+                    (&v.name, &v.r#type, v.patient_derived, true)
+                }
+            };
+            let external_not_on_change = match variable {
+                ContextVariable::ExternalVariable(v) if v.refresh != RefreshPolicy::OnChange => {
+                    Some(index)
+                }
+                _ => None,
+            };
+            if self.variables.contains_key(name) {
+                self.invariant_at(index, "PROC_DEFINITION", "Inv_variable_names_unique");
+                continue;
+            }
+            self.variables.insert(
+                name.clone(),
+                Variable {
+                    ty: ty.clone(),
+                    patient_derived,
+                    writable,
+                    external_not_on_change,
+                },
+            );
+        }
+        for (index, variable) in context.iter().enumerate() {
+            self.at(index, |checker| checker.variable(variable));
+        }
+    }
+
+    /// `EXTERNAL_VARIABLE.Inv_trigger_needs_requirements`, once every state
+    /// trigger has been read.
+    fn trigger_requirements(&mut self) {
+        let offending: BTreeSet<usize> = self
+            .trigger_reads
+            .iter()
+            .filter_map(|name| self.variables.get(name)?.external_not_on_change)
+            .collect();
+        for index in offending {
+            self.at("context", |checker| {
+                checker.invariant_at(index, "EXTERNAL_VARIABLE", "Inv_trigger_needs_requirements");
+            });
+        }
+    }
+
+    fn work_plan(&mut self, plan: &WorkPlan) {
+        self.group_subject = matches!(
+            plan.subject_kind,
+            openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind::Group
+        );
+        self.root(
+            DefinitionClass::WorkPlan,
+            &plan.definition_id.value,
+            plan.description
+                .as_deref()
+                .map(|d| d.lifecycle_state.as_str()),
+            plan.context.as_ref(),
+        );
+        self.plan_structure(plan);
+        if let Some(origin) = &plan.timeline_origin {
+            self.at("timeline_origin", |checker| {
+                checker.context_expression(origin, false);
+            });
+        }
+        self.at("plans", |checker| {
+            for (index, task_plan) in plan.plans.iter().enumerate() {
+                checker.at(index, |checker| checker.task_plan(task_plan));
+            }
+        });
+        self.trigger_requirements();
+    }
+
+    fn task_definition(&mut self, task: &TaskDefinition) {
+        self.root(
+            DefinitionClass::TaskDefinition,
+            &task.definition_id.value,
+            task.description
+                .as_deref()
+                .map(|d| d.lifecycle_state.as_str()),
+            task.context.as_ref(),
+        );
+        self.task_definition_body(task);
+        self.trigger_requirements();
+    }
+
+    /// The scope an expression is checked in: the context variables and
+    /// the names the place binds, innermost last.
+    pub(super) fn scope(&self) -> crate::source::ExpressionScope {
+        let mut variables: BTreeMap<&str, &str> = self
+            .variables
+            .iter()
+            .map(|(name, variable)| (name.as_str(), variable.ty.as_str()))
+            .collect();
+        for (name, ty) in &self.bound {
+            variables.insert(name, ty);
+        }
+        crate::source::ExpressionScope {
+            variables: variables
+                .into_iter()
+                .map(|(name, ty)| (name.to_owned(), ty.to_owned()))
+                .collect(),
+        }
+    }
+}
