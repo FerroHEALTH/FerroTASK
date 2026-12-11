@@ -60,6 +60,8 @@ mod reference_cdr_auth_e2e;
 #[cfg(test)]
 mod reference_cdr_e2e;
 #[cfg(test)]
+mod restore_drill_e2e;
+#[cfg(test)]
 mod run;
 #[cfg(test)]
 mod scheduler_e2e;

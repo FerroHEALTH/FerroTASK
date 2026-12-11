@@ -70,7 +70,7 @@ fn lookup() -> LookupKeys {
     LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
 }
 
-async fn seeded(cdr: &Cdr) -> Seeded {
+pub(crate) async fn seeded(cdr: &Cdr) -> Seeded {
     Seeder::new(cdr.base_url())
         .unwrap()
         .seed(&Plan {
@@ -83,7 +83,7 @@ async fn seeded(cdr: &Cdr) -> Seeded {
 }
 
 /// The commit template the CDR serves, and a FLAT document of it.
-async fn template(adapter: &ItsRestCdr) -> (CommitTemplate, FlatDocument) {
+pub(crate) async fn template(adapter: &ItsRestCdr) -> (CommitTemplate, FlatDocument) {
     let Template::Adl14(xml) = adapter
         .template(&TemplateId::Adl14(TEMPLATE_ID.to_owned()))
         .await
