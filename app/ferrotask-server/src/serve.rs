@@ -29,8 +29,8 @@ use crate::METER;
 use crate::change::LaneHealth;
 use crate::config::Settings;
 use crate::indicator::{
-    AssuranceIndicator, CdrIndicator, PollScopeIndicator, SettingsIndicator, SnapshotIndicator,
-    StoreIndicator, facts,
+    AssuranceIndicator, CdrIndicator, FeedGapIndicator, PollScopeIndicator, SettingsIndicator,
+    SnapshotIndicator, StoreIndicator, facts,
 };
 use crate::journal::Lane;
 use crate::scheduler::{Scheduler, TICK};
@@ -59,6 +59,7 @@ fn indicators(store: &Store, cache: &Arc<SettingsCache>, health: LaneHealth) -> 
         .and(Arc::new(CdrIndicator::new(Arc::clone(cache))))
         .and(Arc::new(PollScopeIndicator::new(health.narrowed)))
         .and(Arc::new(AssuranceIndicator::new(health.refusal)))
+        .and(Arc::new(FeedGapIndicator::new(health.gaps)))
 }
 
 /// Waits for `task`, named `what`, to finish its work in hand within

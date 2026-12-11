@@ -419,12 +419,21 @@ CREATE CONSTRAINT TRIGGER timer_claim_fires AFTER UPDATE OF claimed_at ON timer
   FOR EACH ROW WHEN (NEW.claimed_at IS NOT NULL) EXECUTE FUNCTION refuse_outliving_arm();
 
 -- FerroTASK's own position on the CDR's change feed, per feed domain,
--- moved only after the events up to it are processed (section 9.3).
+-- moved only after the events up to it are processed (section 9.3); empty
+-- before the first processed page. In safe mode the reader moves no
+-- position: it scans for `erase` events up to scanned_seq. After a
+-- restore it acknowledges nothing below ack_floor, the first seq a read
+-- after the CDR's cursor served, and floor_pending holds while that read
+-- has served nothing yet (sections 9.3 and 25.1).
 CREATE TABLE feed_position (
   feed_domain text PRIMARY KEY CHECK (feed_domain <> ''),
-  processed_seq bigint NOT NULL CHECK (processed_seq >= 0),
+  processed_seq bigint CHECK (processed_seq >= 0),
   acknowledged_seq bigint CHECK (acknowledged_seq >= 0),
   CONSTRAINT feed_position_acknowledges_processed CHECK (acknowledged_seq <= processed_seq),
+  scanned_seq bigint CHECK (scanned_seq >= 0),
+  ack_floor bigint CHECK (ack_floor > 0),
+  floor_pending boolean NOT NULL DEFAULT false,
+  CONSTRAINT feed_position_floor_once CHECK (NOT (floor_pending AND ack_floor IS NOT NULL)),
   moved_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 

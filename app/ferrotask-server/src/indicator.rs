@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use ferrotask_store::store::{Schema, Store};
 
-use crate::change::{AssuranceRefusal, NarrowedScope, Refused};
+use crate::change::{AssuranceRefusal, FeedGaps, NarrowedScope, Refused};
 use crate::settings::SCHEMA_VERSION;
 use crate::settings::snapshot::SettingsCache;
 
@@ -288,6 +288,60 @@ impl HealthIndicator for AssuranceIndicator {
 
     fn check(&self) -> Check<'_> {
         Box::pin(async move { assurance_outcome(self.refusal.last().as_ref()) })
+    }
+}
+
+/// The name the feed gap indicator answers under in the readiness document.
+pub const FEED_GAP: &str = "cdr_feed_gap";
+
+/// Returns the feed gap indicator's outcome over `gaps`: degraded naming
+/// each domain and the oldest `seq` the CDR held, up for none.
+#[must_use]
+pub fn feed_gap_outcome(gaps: &std::collections::BTreeSet<crate::change::FeedGap>) -> Outcome {
+    if gaps.is_empty() {
+        return Outcome::up();
+    }
+    let named = gaps
+        .iter()
+        .map(|(domain, oldest)| match oldest {
+            Some(oldest) => format!("{domain} (oldest held {oldest})"),
+            None => format!("{domain} (none held)"),
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    Outcome::degraded(format!(
+        "the CDR pruned change events FerroTASK had not read on {named}; the AQL reconciliation \
+         read the gap again. Set the CDR's [record.change_feed] retention to at least the backup \
+         horizon plus a week"
+    ))
+}
+
+/// Degraded once the CDR answered `410` to a feed read: the change-feed
+/// retention is shorter than the deployment needs (`docs/architecture.md`
+/// section 9.3).
+///
+/// Degraded keeps the replica ready, since the AQL reconciliation covered
+/// the gap. No specification governs this: our own design.
+#[derive(Debug, Clone)]
+pub struct FeedGapIndicator {
+    gaps: FeedGaps,
+}
+
+impl FeedGapIndicator {
+    /// Returns the indicator over `gaps`.
+    #[must_use]
+    pub fn new(gaps: FeedGaps) -> Self {
+        Self { gaps }
+    }
+}
+
+impl HealthIndicator for FeedGapIndicator {
+    fn name(&self) -> &'static str {
+        FEED_GAP
+    }
+
+    fn check(&self) -> Check<'_> {
+        Box::pin(async move { feed_gap_outcome(&self.gaps.gaps()) })
     }
 }
 

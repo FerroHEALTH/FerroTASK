@@ -1214,7 +1214,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `worklist_item` | the worklist index of section 7.7: the item key (work plan execution, task definition id), task path or decision record, role, state | rebuilt from runtime state, with each priority re-attached from `worklist_priority` |
 | `worklist_priority` | each `worklist_priority` value of section 10.1: the item key, the value (none for a reset or a contest), whether the row pins the item (section 10.2), the artefact hash, the decision record id, `computed_at` | append only, by the application role: a value only under an A2b grant, and a reset, a contest, a reviewer's outcome or a pin clear with or without one; the current value is the latest row per item key |
 | `subscription` | the AQL poll watermarks and the expressions each change re-evaluates, each with the scope it is armed in and its disarmed mark | moved by the scheduler; disarmed with its scope (8.3) |
-| `feed_position` | FerroTASK's own position on the CDR's change feed, per feed domain: the last `seq` processed, the last `seq` acknowledged and, after a restore, the acknowledgement floor (section 9.3) | moved by the feed reader only after the events up to it are processed |
+| `feed_position` | FerroTASK's own position on the CDR's change feed, per feed domain: the last `seq` processed, the last `seq` acknowledged, the last `seq` a safe mode scanned for `erase` events and, after a safe mode, the acknowledgement floor or that it is still to be read (section 9.3) | moved by the feed reader only after the events up to it are processed |
 | `poll_position` | FerroTASK's own position on the AQL poll over `commit_audit/time_committed`: the commit instant the next poll reads from, one row (section 9.3) | moved by the poller only after the versions up to it are processed |
 
 Every column in any table that resolves to the subject (the EHR id, a
@@ -2147,7 +2147,21 @@ answers to an acknowledgement below its cursor never occurs. A position
 below the pruned horizon answers `410`, naming the highest pruned `seq` and
 the oldest retained one. FerroTASK then runs the full AQL reconciliation of
 section 25.1 from its position's time, and reports the gap in the health
-document and to the operator. FerroTASK's own design.
+document (the `cdr_feed_gap` indicator, degraded naming the domain and the
+oldest retained `seq` until the process restarts) and in its log.
+
+**In safe mode** the reader moves no position. It scans each domain from
+the higher of its position and the last `seq` it scanned, takes only the
+`erase` events and records how far it scanned. An `erase` event waits as an
+`erase_event_pending` row until the journal replay of step 2 of section
+25.1 is complete, and is then journalled under the application key, which
+safe mode takes from that point like the privacy role's erasure steps.
+After the lift the reader reads from its position again, the lost window
+included, so its commits re-trigger the plans; an `erase` event already
+pending or requested queues nothing more, and one for a key the erasure
+replay shredded finds no key. Every safe mode marks the floor of each
+domain it scanned to be read, so the reader reads the floor once after the
+lift, before its first acknowledgement. FerroTASK's own design.
 
 ### 9.4 Commit points
 
@@ -4672,7 +4686,8 @@ recorded:
    the CDR's feed, never from the audit record repository. The server
    queues the journal's erasure requests and the feed's `erase` events from
    the restored `feed_position` (section 9.3); in safe mode the feed reader
-   moves no position. The privacy role then runs `ferrotask erasure
+   moves no position and journals an `erase` event once step 2 is complete.
+   The privacy role then runs `ferrotask erasure
    replay`. It re-applies the journal's candidate confirmations and
    dismissals, drains the queue as `erasure run --pending` does, and
    commits a journal entry that the replay is complete.

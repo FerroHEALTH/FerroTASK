@@ -6,7 +6,10 @@
 //! one transaction, a refused sink moves nothing, an acknowledgement never
 //! passes the processed position, and an `erase` event becomes a journalled
 //! erasure request, or a pending row during a sink outage, which the reader
-//! moves past. The AQL poll keeps its own commit instant, and the templates
+//! moves past. In safe mode the reader takes only the `erase` events,
+//! journalled once the journal replay is complete, and moves no position;
+//! after it nothing is acknowledged below the floor read above the CDR's
+//! cursor. The AQL poll keeps its own commit instant, and the templates
 //! it reads are those the current deployments compiled against.
 
 use std::sync::Mutex;
@@ -14,14 +17,14 @@ use std::sync::Mutex;
 use ferrotask_engine::cdr::{ContributionUid, EhrId};
 use ferrotask_engine::change::{ChangeEvent, ChangedVersion, EventKind, FeedDomain};
 use ferrotask_store::feed::{self, ChangeSink, Erasures, FeedError, Position};
-use ferrotask_store::journal::SinkView;
+use ferrotask_store::journal::{SinkHead, SinkView, enter_safe_mode};
 use ferrotask_store::poll;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_store::subject;
 use sqlx::PgConnection;
 
 use crate::journal_sink::{UNREAD, application};
-use crate::support::{admitted, login_as, migrated};
+use crate::support::{admitted, login_as, migrated, run};
 
 const EHR: &str = "8f6e3b4c-1a2d-4e5f-9a0b-0c1d2e3f4a5b";
 
@@ -139,7 +142,8 @@ async fn a_page_moves_the_position_with_its_effects_and_an_acknowledgement_never
         feed::position(pool, FeedDomain::Clinical).await.unwrap(),
         Position {
             processed: Some(42),
-            acknowledged: Some(42)
+            acknowledged: Some(42),
+            ..Position::default()
         }
     );
     assert!(matches!(
@@ -465,5 +469,178 @@ async fn a_pruned_gap_moves_the_feed_position_past_it_and_names_when_it_last_mov
             .unwrap()
             .processed,
         Some(99)
+    );
+}
+
+async fn count(store: &ferrotask_store::store::Store, table: &str) -> i64 {
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
+        .fetch_one(store.pool())
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn in_safe_mode_before_the_replay_the_reader_pends_erasures_and_moves_no_position() {
+    if !admitted("in_safe_mode_before_the_replay_the_reader_pends_erasures_and_moves_no_position") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let pool = store.pool();
+    let lookup = lookup();
+    let key = subject::key_for(pool, EHR, &lookup, &kek()).await.unwrap();
+    let sink = Recording::default();
+    feed::apply(
+        pool,
+        FeedDomain::Clinical,
+        &[commit(40)],
+        &sink,
+        erasures(&lookup, true),
+    )
+    .await
+    .unwrap();
+    // The sink holds entries the restored store lacks: a replay window.
+    let behind = SinkHead {
+        seq: 5,
+        entry_hash: [0x11; 32],
+    };
+    enter_safe_mode(pool, application(), Some(behind))
+        .await
+        .unwrap();
+
+    let scanned = feed::apply(
+        pool,
+        FeedDomain::Clinical,
+        &[commit(41), erase(42), commit(43)],
+        &sink,
+        erasures(&lookup, true),
+    )
+    .await
+    .unwrap();
+    assert_eq!(Some(40), scanned.processed, "safe mode moves no position");
+    assert_eq!(Some(43), scanned.scanned);
+    assert!(scanned.floor_pending, "the floor is read after a safe mode");
+    assert_eq!(Some(43), scanned.read_after(true), "the scan reads on");
+    assert_eq!(Some(40), scanned.read_after(false));
+    assert_eq!(
+        *sink.seqs.lock().unwrap(),
+        vec![40],
+        "no commit of the lost window is applied in safe mode"
+    );
+    let pending: Vec<(i64, uuid::Uuid)> =
+        sqlx::query_as("SELECT feed_seq, key_id FROM erase_event_pending")
+            .fetch_all(pool)
+            .await
+            .unwrap();
+    assert_eq!(pending, vec![(42, key.key_id())], "the erase event waits");
+    assert_eq!(0, count(&owner, "erasure_request").await);
+    assert_eq!(
+        0,
+        feed::journal_pending(pool, erasures(&lookup, true))
+            .await
+            .unwrap(),
+        "before the journal replay nothing is journalled"
+    );
+    assert!(
+        matches!(
+            feed::acknowledged(pool, FeedDomain::Clinical, 40).await,
+            Err(FeedError::AboveProcessed)
+        ),
+        "nothing is acknowledged while the floor is to be read"
+    );
+}
+
+#[tokio::test]
+async fn in_safe_mode_after_the_replay_an_erase_event_is_journalled_and_the_floor_holds() {
+    if !admitted("in_safe_mode_after_the_replay_an_erase_event_is_journalled_and_the_floor_holds") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let pool = store.pool();
+    let lookup = lookup();
+    let key = subject::key_for(pool, EHR, &lookup, &kek()).await.unwrap();
+    let sink = Recording::default();
+    enter_safe_mode(pool, application(), None).await.unwrap();
+    feed::apply(
+        pool,
+        FeedDomain::Clinical,
+        &[erase(7), commit(8)],
+        &sink,
+        erasures(&lookup, true),
+    )
+    .await
+    .unwrap();
+    let requests: Vec<uuid::Uuid> = sqlx::query_scalar("SELECT key_id FROM erasure_request")
+        .fetch_all(owner.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        requests,
+        vec![key.key_id()],
+        "the replayed journal takes the feed's erase event"
+    );
+    assert!(sink.seqs.lock().unwrap().is_empty());
+
+    // The CDR's cursor stood at 9: a read after it serves 10 first.
+    assert!(
+        feed::record_floor(pool, FeedDomain::Clinical, 10)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !feed::record_floor(pool, FeedDomain::Clinical, 11)
+            .await
+            .unwrap(),
+        "the floor is read once"
+    );
+    // The privacy role's erasure replay shreds the key before the lift.
+    run(
+        &owner,
+        "DELETE FROM subject_key; \
+         INSERT INTO safe_mode (state, journal_seq, journal_entry, lifted_by, lifted_at) \
+         VALUES ('lifted', 99, decode(repeat('a2', 32), 'hex'), 'admin', clock_timestamp())",
+    )
+    .await
+    .unwrap();
+
+    // After the lift the reader reads the lost window again from the
+    // restored position; the erasure already requested is not requested again.
+    let applied = feed::apply(
+        pool,
+        FeedDomain::Clinical,
+        &[erase(7), commit(8), commit(10)],
+        &sink,
+        erasures(&lookup, true),
+    )
+    .await
+    .unwrap();
+    assert_eq!(Some(10), applied.processed);
+    assert_eq!(None, applied.scanned);
+    assert_eq!(
+        1,
+        count(&owner, "erasure_request").await,
+        "an erased subject is not requested again"
+    );
+    assert_eq!(*sink.seqs.lock().unwrap(), vec![8, 10]);
+    assert!(
+        !applied.acknowledges(8),
+        "below the floor, under the CDR's cursor"
+    );
+    assert!(matches!(
+        feed::acknowledged(pool, FeedDomain::Clinical, 8).await,
+        Err(FeedError::AboveProcessed)
+    ));
+    assert!(applied.acknowledges(10));
+    feed::acknowledged(pool, FeedDomain::Clinical, 10)
+        .await
+        .unwrap();
+    assert_eq!(
+        None,
+        feed::position(pool, FeedDomain::Clinical)
+            .await
+            .unwrap()
+            .ack_floor,
+        "a floor reached is cleared"
     );
 }
