@@ -32,6 +32,7 @@ pub mod halt;
 pub mod indicator;
 pub mod journal;
 pub mod reconcile;
+pub mod recovery;
 pub mod retention;
 pub mod scheduler;
 pub mod serve;
@@ -106,6 +107,7 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
         Command::Migrate
         | Command::Anchor { .. }
         | Command::RestoreAnchor(_)
+        | Command::RestoreReport
         | Command::Verify
         | Command::Erasure { .. }
         | Command::Journal { .. }
@@ -125,46 +127,8 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
         } => anchor_sign(settings).await,
         Command::RestoreAnchor(args) => Box::pin(restore_anchor(settings, &args)).await,
         Command::Verify => verify(settings).await,
-        Command::Erasure {
-            command: ErasureCommand::Run { ehr, pending },
-        } => Box::pin(erasure_run(settings, ehr.as_deref(), pending)).await,
-        Command::Erasure {
-            command: ErasureCommand::Reconcile,
-        } => Box::pin(reconcile::erasure_reconcile(settings)).await,
-        Command::Erasure {
-            command:
-                ErasureCommand::Confirm {
-                    candidate,
-                    cdr_reference,
-                    by,
-                },
-        } => {
-            Box::pin(reconcile::erasure_decide(
-                settings,
-                candidate,
-                &by,
-                ferrotask_store::privacy::Decision::Confirmed {
-                    cdr_reference: &cdr_reference,
-                },
-            ))
-            .await
-        }
-        Command::Erasure {
-            command:
-                ErasureCommand::Dismiss {
-                    candidate,
-                    reason,
-                    by,
-                },
-        } => {
-            Box::pin(reconcile::erasure_decide(
-                settings,
-                candidate,
-                &by,
-                ferrotask_store::privacy::Decision::Dismissed { reason: &reason },
-            ))
-            .await
-        }
+        Command::RestoreReport => restore_report(settings).await,
+        Command::Erasure { command } => Box::pin(erasure(settings, command)).await,
         Command::Keys {
             command: KeysCommand::RotateLookup { to },
         } => rotate_lookup(settings, &to).await,
@@ -179,6 +143,68 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
             command: ArtefactCommand::Check(args),
         } => artefact_check(&loaded, args).await,
     }
+}
+
+/// Runs the privacy role's erasure job `command`.
+async fn erasure(settings: Settings, command: ErasureCommand) -> Result<ExitCode, Failure> {
+    match command {
+        ErasureCommand::Run { ehr, pending } => {
+            Box::pin(erasure_run(settings, ehr.as_deref(), pending)).await
+        }
+        ErasureCommand::Reconcile => Box::pin(reconcile::erasure_reconcile(settings)).await,
+        ErasureCommand::Confirm {
+            candidate,
+            cdr_reference,
+            by,
+        } => {
+            Box::pin(reconcile::erasure_decide(
+                settings,
+                candidate,
+                &by,
+                ferrotask_store::privacy::Decision::Confirmed {
+                    cdr_reference: &cdr_reference,
+                },
+            ))
+            .await
+        }
+        ErasureCommand::Dismiss {
+            candidate,
+            reason,
+            by,
+        } => {
+            Box::pin(reconcile::erasure_decide(
+                settings,
+                candidate,
+                &by,
+                ferrotask_store::privacy::Decision::Dismissed { reason: &reason },
+            ))
+            .await
+        }
+    }
+}
+
+/// Runs `restore-report` as the application role and prints the restore
+/// report of the safe mode in effect; it exits 1 outside safe mode.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job's report goes to standard output"
+)]
+async fn restore_report(settings: Settings) -> Result<ExitCode, Failure> {
+    let store = ferrotask_store::store::Store::connect(&settings.store.application, 1)
+        .await
+        .map_err(|error| Failure::from(error).with_context("the store does not answer"))?;
+    let report = ferrotask_store::recovery::report(store.pool()).await;
+    store.close().await;
+    let report =
+        report.map_err(|error| Failure::from(error).with_context("the report does not read"))?;
+    let Some(report) = report else {
+        println!("ferrotask: the store is not in safe mode; there is no restore to report");
+        return Ok(ExitCode::FAILURE);
+    };
+    for line in recovery::lines(&report) {
+        println!("{line}");
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 /// Reads the file `path` names, as the context of a failure that names it.
