@@ -931,7 +931,7 @@ async fn segments_expire_oldest_first_and_the_chain_verifies_from_the_oldest_anc
         .unwrap();
     sqlx::query(
         "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, \
-         uploader, journal_entry) VALUES (decode(repeat('aa', 32), 'hex'), 'gdl2', 'g', '1', '\\x7b7d', \
+         uploader, journal_entry) VALUES (decode(repeat('aa', 32), 'hex'), 'cds', 'g', '1', '\\x7b7d', \
          ARRAY['author'], 'uploader', $1)",
     )
     .bind(upload.entry_hash.as_slice())

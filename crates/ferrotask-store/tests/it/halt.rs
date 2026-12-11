@@ -52,7 +52,7 @@ async fn artefact(owner: &Store) {
     run(
         owner,
         "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, \
-         uploader, journal_entry) VALUES (decode(repeat('aa', 32), 'hex'), 'gdl2', 'g', '1', \
+         uploader, journal_entry) VALUES (decode(repeat('aa', 32), 'hex'), 'cds', 'g', '1', \
          '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))",
     )
     .await

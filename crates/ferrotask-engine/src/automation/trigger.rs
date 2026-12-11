@@ -8,12 +8,12 @@
 /// Where a free variable of an expression takes its value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Source {
-    /// An element of a GDL2 `INPUT` binding.
-    Gdl2Input,
+    /// An element of a CDS 3.0.0 `DATA_REQUIREMENT` a decision module reads.
+    RequirementElement,
     /// A TP `EXTERNAL_VARIABLE` populated by a `QUERY_CALL`.
     ExternalQuery,
-    /// A plan context variable a built-in call (`cdr.aql`, `gdl2.evaluate`)
-    /// binds.
+    /// A plan context variable a built-in call (`cdr.aql`) or a decision
+    /// call binds.
     BuiltInResult,
     /// A timer.
     Timer,
@@ -29,7 +29,7 @@ impl Source {
     pub const fn is_patient_derived(self) -> bool {
         matches!(
             self,
-            Self::Gdl2Input | Self::ExternalQuery | Self::BuiltInResult
+            Self::RequirementElement | Self::ExternalQuery | Self::BuiltInResult
         )
     }
 }
@@ -99,7 +99,7 @@ mod tests {
             Trigger::Workflow
         );
         for source in [
-            Source::Gdl2Input,
+            Source::RequirementElement,
             Source::ExternalQuery,
             Source::BuiltInResult,
         ] {
