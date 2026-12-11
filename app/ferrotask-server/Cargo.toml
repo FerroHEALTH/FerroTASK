@@ -79,6 +79,8 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "macros", "signal", "sync", "time"] }
 tracing.workspace = true
 uuid = { workspace = true, features = ["v4"] }
+# The jitter of a commit point's backoff (docs/architecture.md section 25.8).
+rand.workspace = true
 # The lookup and key-encryption keys, read as 64 hexadecimal digits and
 # zeroed once read.
 hex.workspace = true

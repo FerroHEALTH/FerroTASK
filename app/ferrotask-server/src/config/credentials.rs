@@ -86,6 +86,7 @@ pub struct CdrClientSection {
 /// A CDR client identity, resolved: the privacy role's, asking for
 /// [`EXISTENCE_SCOPE`] only, or the service identity's, asking for
 /// [`OUTBOX_SCOPE`].
+#[derive(Clone)]
 pub struct PrivacyCdr {
     /// The client credentials grant, asking for its one scope.
     pub grant: ClientCredentials,

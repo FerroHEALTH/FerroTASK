@@ -181,6 +181,15 @@ pub struct Cdr {
     pub poll_interval_seconds: u32,
     /// The most AQL polls in flight.
     pub poll_in_flight: u32,
+    /// Seconds a failed engine commit waits before its second attempt;
+    /// each further wait doubles, with jitter (section 25.8).
+    pub commit_retry_initial_seconds: u32,
+    /// The longest wait between two attempts of an engine commit, and the
+    /// interval a commit point in `commit pending` is attempted again.
+    pub commit_retry_cap_seconds: u32,
+    /// The attempts of an engine commit, the first included, before it
+    /// moves to `commit pending`.
+    pub commit_attempts: u32,
     /// The reader FerroTASK reads the reference CDR's change feed as, the
     /// `reader` of the service identity's `read_change_feed` grant; none by
     /// default, so FerroTASK polls with AQL.
@@ -196,6 +205,9 @@ impl Default for Cdr {
             capability_interval_seconds: 3600,
             poll_interval_seconds: 60,
             poll_in_flight: 4,
+            commit_retry_initial_seconds: 2,
+            commit_retry_cap_seconds: 600,
+            commit_attempts: 5,
             change_feed_reader: None,
         }
     }

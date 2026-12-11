@@ -399,10 +399,22 @@ fn cdr(value: &Cdr, fail: &mut impl FnMut(String, &'static str)) {
         ),
         ("poll_interval_seconds", value.poll_interval_seconds),
         ("poll_in_flight", value.poll_in_flight),
+        (
+            "commit_retry_initial_seconds",
+            value.commit_retry_initial_seconds,
+        ),
+        ("commit_retry_cap_seconds", value.commit_retry_cap_seconds),
+        ("commit_attempts", value.commit_attempts),
     ] {
         if n == 0 {
             fail(path.to_owned(), "at least 1");
         }
+    }
+    if value.commit_retry_cap_seconds < value.commit_retry_initial_seconds {
+        fail(
+            "commit_retry_cap_seconds".to_owned(),
+            "at least commit_retry_initial_seconds",
+        );
     }
     // NOTE: RFC 6749 §3.3; an onward grant never asks for offline_access (RFC 8693 §2.2.1, no refresh token).
     for (index, scope) in value.scope_ceiling.iter().enumerate() {

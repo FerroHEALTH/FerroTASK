@@ -15,14 +15,27 @@
 //! service identity (section 9.5). No specification governs this: our own
 //! design.
 
+use std::collections::BTreeSet;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use ferrohealth_smart::client::ClientCredentials;
+use ferrohealth_smart::scope::{ScopeError, ScopeSet};
+use ferrotask_cdr::adapter::{Config as CdrConfig, ItsRestCdr, client_tls};
+use ferrotask_cdr::credentials::ServiceToken;
+use tokio::sync::watch;
+
+use crate::config::credentials::{CredentialsSettings, PrivacyCdr};
+use crate::settings::snapshot::SettingsCache;
 
 use ferrotask_cdr::commit::compose::{CommitTemplate, ComposeError, FlatDocument, Origin};
 use ferrotask_cdr::commit::key::{CommitKey, KeyError};
 use ferrotask_cdr::commit::point::{self, Attempt, AttemptError, Outcome};
 use ferrotask_cdr::error::CdrError;
+use ferrotask_engine::backoff::Backoff;
 use ferrotask_engine::cdr::{CdrPort, EhrId, EngineAudit};
-use ferrotask_store::commit::{self as store, CommitPointError, Failure, NewPoint};
+use ferrotask_store::commit::{self as store, CommitPointError, Failure, NewPoint, Next, State};
 use ferrotask_store::seal::{Kek, SubjectKey};
 use ferrotask_store::store::Store;
 use jiff::Timestamp;
@@ -60,9 +73,6 @@ pub enum CommitError {
     /// A sealed EHR id is no text.
     #[error("a commit point's EHR id is no text")]
     EhrId,
-    /// The key query could not be registered on the CDR.
-    #[error("the commit key query could not be registered")]
-    Register(#[source] CdrError),
 }
 
 /// An engine commit to make.
@@ -118,6 +128,7 @@ pub async fn intend(
         &NewPoint {
             execution: intent.execution,
             key: &intent.key.value(),
+            template_id: intent.template.template_id(),
             ehr_id: intent.ehr.as_str(),
             composition: &json,
             description: Some(&intent.audit.description()),
@@ -142,7 +153,9 @@ pub struct Attempted {
 pub struct Committer<P> {
     store: Store,
     cdr: P,
-    kek: Kek,
+    kek: Arc<Kek>,
+    backoff: Backoff,
+    draw: fn() -> f64,
     registered: AtomicBool,
 }
 
@@ -153,30 +166,45 @@ impl<P> std::fmt::Debug for Committer<P> {
 }
 
 impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
-    /// Takes the store, the CDR adapter acting for the service identity and
-    /// the key-encryption key the points' keys are wrapped under.
+    /// Takes the store, the CDR adapter acting for the service identity,
+    /// the key-encryption key the points' keys are wrapped under and the
+    /// backoff a failed attempt waits by.
     #[must_use]
-    pub fn new(store: Store, cdr: P, kek: Kek) -> Self {
+    pub fn new(store: Store, cdr: P, kek: Arc<Kek>, backoff: Backoff) -> Self {
         Self {
             store,
             cdr,
             kek,
+            backoff,
+            draw: jitter,
             registered: AtomicBool::new(false),
         }
     }
 
-    /// Attempts every point in `intent` once, oldest first, at most
-    /// [`ATTEMPTS_PER_PASS`], each in a transaction of its own, and returns
-    /// what each attempt ended in.
+    /// Returns this committer with `draw` as the source of the backoff's
+    /// uniform draw, for a test that fixes it.
+    #[must_use]
+    pub fn with_draw(mut self, draw: fn() -> f64) -> Self {
+        self.draw = draw;
+        self
+    }
+
+    /// Attempts every due point in `intent` or `commit pending` once, at
+    /// most [`ATTEMPTS_PER_PASS`], each in a transaction of its own, and
+    /// returns what each attempt ended in.
+    ///
+    /// Each attempt asks the CDR for the key before it writes, so a point
+    /// is reconciled before every new attempt. A failed point waits by the
+    /// backoff; once its budget runs out it moves to `commit pending` and is
+    /// attempted again after the backoff's cap, never dropped
+    /// (`docs/architecture.md` section 25.8).
     ///
     /// # Errors
     ///
-    /// Returns [`CommitError::Register`] when the key query cannot be
-    /// registered, and [`CommitError`] when a point cannot be claimed,
+    /// Returns [`CommitError`] when a point cannot be claimed,
     /// opened or recorded; that point's transaction rolls back and it stays
     /// for the next pass.
     pub async fn pass(&self) -> Result<Vec<Attempted>, CommitError> {
-        self.register().await?;
         let mut attempted: Vec<Attempted> = Vec::new();
         let mut ids: Vec<Uuid> = Vec::new();
         while attempted.len() < ATTEMPTS_PER_PASS {
@@ -189,15 +217,13 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
         Ok(attempted)
     }
 
-    /// Registers the key query once per process.
-    async fn register(&self) -> Result<(), CommitError> {
+    /// Registers the key query once per committer; a failed registration
+    /// fails the attempt that needed it.
+    async fn register(&self) -> Result<(), CdrError> {
         if self.registered.load(Ordering::Acquire) {
             return Ok(());
         }
-        self.cdr
-            .register_query(&point::key_query())
-            .await
-            .map_err(CommitError::Register)?;
+        self.cdr.register_query(&point::key_query()).await?;
         self.registered.store(true, Ordering::Release);
         Ok(())
     }
@@ -214,28 +240,63 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
         );
         let composition: Composition = serde_json::from_slice(&opened.composition)?;
         let key = claimed.key.clone();
-        let result = point::attempt(
-            &self.cdr,
-            Attempt {
-                ehr: &ehr,
-                key: &CommitKey::parse(&key).map_err(CommitError::Key)?,
-                composition: &composition,
-                committer: &service(),
-                description: claimed.description.as_deref(),
-            },
-        )
-        .await;
-        match &result {
-            Ok(outcome) => {
-                store::committed(
-                    &mut tx,
-                    &opened.subject,
-                    claimed.commit_id,
-                    outcome.version().as_str(),
+        let key = CommitKey::parse(&key).map_err(CommitError::Key)?;
+        let result = match self.register().await {
+            Ok(()) => {
+                point::attempt(
+                    &self.cdr,
+                    Attempt {
+                        ehr: &ehr,
+                        key: &key,
+                        composition: &composition,
+                        committer: &service(),
+                        description: claimed.description.as_deref(),
+                    },
                 )
-                .await?;
+                .await
             }
-            Err(error) => store::failed(&mut tx, claimed.commit_id, &failure(error)).await?,
+            Err(error) => Err(AttemptError::Cdr(error)),
+        };
+        let made = u32::try_from(claimed.attempts)
+            .unwrap_or(u32::MAX)
+            .saturating_add(1);
+        let kept = match &result {
+            Ok(_) => Failure::default(),
+            Err(error) => failure(error),
+        };
+        let record = AttemptRecord {
+            attempt: made,
+            outcome: match &result {
+                Ok(Outcome::Adopted(_)) => "adopted",
+                Ok(Outcome::Committed { .. }) => "committed",
+                Err(_) => "failed",
+            },
+            status: kept.status,
+            class: kept.class,
+            request_id: kept.request_id,
+        };
+        store::record_attempt(
+            &mut tx,
+            &opened.subject,
+            claimed.commit_id,
+            &serde_json::to_vec(&record)?,
+        )
+        .await?;
+        if let Ok(outcome) = &result {
+            store::committed(
+                &mut tx,
+                &opened.subject,
+                claimed.commit_id,
+                outcome.version().as_str(),
+            )
+            .await?;
+        } else {
+            let next = if claimed.state == State::CommitPending || self.backoff.exhausted(made) {
+                Next::Pending(self.backoff.cap())
+            } else {
+                Next::Retry(self.backoff.delay(made, (self.draw)()))
+            };
+            store::failed(&mut tx, claimed.commit_id, &kept, next).await?;
         }
         tx.commit().await?;
         Ok(Some(Attempted {
@@ -243,6 +304,24 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
             result,
         }))
     }
+}
+
+/// One attempt as the point's history keeps it: no value and no error body.
+#[derive(serde::Serialize)]
+struct AttemptRecord<'a> {
+    attempt: u32,
+    outcome: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    status: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    class: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    request_id: Option<&'a str>,
+}
+
+/// Returns a uniform draw in `[0, 1)` for the backoff's jitter.
+fn jitter() -> f64 {
+    rand::random::<f64>()
 }
 
 /// Returns what a failed attempt keeps.
@@ -266,4 +345,194 @@ fn service() -> PartyProxy {
         name: Some(SERVICE_NAME.to_owned()),
         identifiers: None,
     }))
+}
+
+/// The engine's commit lane of `serve`.
+///
+/// Every tick it attempts the due commit points under the service identity, whose token asks for the key
+/// query and the create scope of each waiting point's template, renewed
+/// whenever that set changes (`docs/architecture.md` sections 9.4, 9.5 and
+/// 25.8). No specification governs this: our own design.
+pub struct CommitLane {
+    store: Store,
+    settings: Arc<SettingsCache>,
+    grant: ClientCredentials,
+    config: CdrConfig,
+    kek: Arc<Kek>,
+    cached: tokio::sync::Mutex<Option<(ScopeSet, Arc<Committer<ItsRestCdr>>)>>,
+}
+
+impl std::fmt::Debug for CommitLane {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CommitLane").finish_non_exhaustive()
+    }
+}
+
+/// A commit lane tick that failed; the points stay for the next one.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum LaneError {
+    /// The waiting templates could not be read.
+    #[error(transparent)]
+    Store(#[from] CommitPointError),
+    /// A template id is no scope token.
+    #[error("a waiting template id is no scope token")]
+    Scope(#[source] ScopeError),
+    /// The service identity's token source does not build.
+    #[error("the service identity's token source does not build")]
+    Token(#[source] Box<dyn std::error::Error + Send + Sync>),
+    /// The CDR client does not build.
+    #[error("the CDR client does not build")]
+    Client(#[source] ferrotask_cdr::adapter::BuildError),
+    /// A pass failed.
+    #[error(transparent)]
+    Pass(#[from] CommitError),
+}
+
+impl CommitLane {
+    /// The lane over `store` under the service identity `identity`, the
+    /// points' keys unwrapped under `kek`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the TLS error when the client TLS does not build.
+    pub fn new(
+        store: Store,
+        settings: Arc<SettingsCache>,
+        identity: PrivacyCdr,
+        kek: Arc<Kek>,
+    ) -> Result<Self, rustls::Error> {
+        Ok(Self {
+            store,
+            settings,
+            grant: identity.grant,
+            config: CdrConfig::new(client_tls(identity.roots)?),
+            kek,
+            cached: tokio::sync::Mutex::new(None),
+        })
+    }
+
+    /// Returns the scopes a commit of `templates` asks for: the key query
+    /// and the create scope of each template, with read for the key's
+    /// answer.
+    #[must_use]
+    pub fn scopes(templates: &BTreeSet<String>) -> String {
+        let mut scopes = vec![format!(
+            "system/aql-{}.s",
+            point::key_query().query().name()
+        )];
+        scopes.extend(
+            templates
+                .iter()
+                .map(|template| format!("system/composition-{template}.cr")),
+        );
+        scopes.join(" ")
+    }
+
+    /// The backoff the current `cdr` runtime setting names; the defaults
+    /// while no snapshot is read.
+    fn backoff(&self) -> Backoff {
+        let Ok(snapshot) = self.settings.current() else {
+            return Backoff::default();
+        };
+        let cdr = &snapshot.groups().cdr;
+        // NOTE: settings::validate refuses a zero and a cap below the initial delay, so a stored setting always forms a backoff.
+        Backoff::new(
+            Duration::from_secs(u64::from(cdr.commit_retry_initial_seconds)),
+            Duration::from_secs(u64::from(cdr.commit_retry_cap_seconds)),
+            cdr.commit_attempts,
+        )
+        .unwrap_or_default()
+    }
+
+    /// Attempts the due points once.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LaneError`] when the waiting templates do not read, the
+    /// token or client does not build, or the pass fails.
+    pub async fn tick(&self) -> Result<Vec<Attempted>, LaneError> {
+        let templates = store::waiting_templates(self.store.pool()).await?;
+        if templates.is_empty() {
+            return Ok(Vec::new());
+        }
+        let scopes = ScopeSet::parse(&Self::scopes(&templates)).map_err(LaneError::Scope)?;
+        let backoff = self.backoff();
+        let committer = {
+            let mut cached = self.cached.lock().await;
+            match cached.as_ref() {
+                Some((held, committer)) if *held == scopes && committer.backoff == backoff => {
+                    Arc::clone(committer)
+                }
+                _ => {
+                    let mut grant = self.grant.clone();
+                    grant.scope = Some(scopes.clone());
+                    let token = ServiceToken::new(grant)
+                        .map_err(|error| LaneError::Token(Box::new(error)))?;
+                    let cdr = ItsRestCdr::new(
+                        &self.config,
+                        crate::cdr::location(Arc::clone(&self.settings)),
+                        token,
+                    )
+                    .map_err(LaneError::Client)?;
+                    let committer = Arc::new(Committer::new(
+                        self.store.clone(),
+                        cdr,
+                        Arc::clone(&self.kek),
+                        backoff,
+                    ));
+                    *cached = Some((scopes, Arc::clone(&committer)));
+                    committer
+                }
+            }
+        };
+        Ok(committer.pass().await?)
+    }
+
+    /// Runs a tick every [`crate::scheduler::TICK`] until `stop` is set.
+    pub async fn run(self, mut stop: watch::Receiver<bool>) {
+        loop {
+            tokio::select! {
+                () = tokio::time::sleep(crate::scheduler::TICK) => {}
+                changed = stop.changed() => {
+                    if changed.is_err() || *stop.borrow() {
+                        return;
+                    }
+                }
+            }
+            if *stop.borrow() {
+                return;
+            }
+            match self.tick().await {
+                Ok(attempted) => {
+                    for one in &attempted {
+                        if let Err(error) = &one.result {
+                            tracing::warn!(commit_id = %one.commit_id, error = %error, "a commit attempt failed");
+                        }
+                    }
+                }
+                Err(error) => tracing::warn!(error = %error, "the commit lane's tick failed"),
+            }
+        }
+    }
+}
+
+/// Starts the commit lane under the service identity, when `serve` has one
+/// and a key-encryption key.
+#[must_use]
+pub fn start(
+    store: &Store,
+    settings: &Arc<SettingsCache>,
+    credentials: &CredentialsSettings,
+    kek: Option<Kek>,
+    stop: watch::Receiver<bool>,
+) -> Option<tokio::task::JoinHandle<()>> {
+    let (identity, kek) = (credentials.service_cdr.clone()?, kek?);
+    match CommitLane::new(store.clone(), Arc::clone(settings), identity, Arc::new(kek)) {
+        Ok(lane) => Some(tokio::spawn(lane.run(stop))),
+        Err(error) => {
+            tracing::error!(error = %error, "the commit lane does not start");
+            None
+        }
+    }
 }
