@@ -35,7 +35,7 @@ use std::time::Duration;
 use ferrohealth_smart::client::ClientCredentials;
 use ferrohealth_smart::scope::{ScopeError, ScopeSet};
 use ferrotask_cdr::adapter::{Config as CdrConfig, ItsRestCdr};
-use ferrotask_cdr::credentials::ServiceToken;
+use ferrotask_cdr::credentials::{ServiceCdr, ServiceToken};
 use ferrotask_cdr::error::{CdrError, Refusal};
 use ferrotask_cdr::feed::{ItsRestFeed, Reader};
 use ferrotask_engine::cdr::CdrPort;
@@ -333,8 +333,9 @@ impl<S: ChangeSink> ChangeLane<S> {
         let config = CdrConfig::new(*identity.tls);
         let token = ServiceToken::new(identity.grant.clone())
             .map_err(|error| LaneBuildError::Token(Box::new(error)))?;
-        let cdr = ItsRestCdr::new(&config, crate::cdr::location(Arc::clone(&settings)), token)
-            .map_err(LaneBuildError::Client)?;
+        let cdr = ServiceCdr::new(&config, crate::cdr::location(Arc::clone(&settings)), token)
+            .map_err(LaneBuildError::Client)?
+            .into_cdr();
         let poller = Poller::Identity(Box::new(Identity {
             grant: identity.grant,
             config,
@@ -362,7 +363,10 @@ impl<S: ChangeSink> ChangeLane<S> {
     }
 
     /// The lane over `cdr`, a client that acts for the service identity;
-    /// its grant is not this lane's, so nothing is compared with it.
+    /// its grant is not this lane's, so nothing is compared with it. It is
+    /// the seam of a harness whose CDR runs with authentication off;
+    /// `serve` builds its lane with [`ChangeLane::new`] from the service
+    /// identity alone.
     #[must_use]
     pub fn with_cdr(
         store: Store,
@@ -421,12 +425,13 @@ impl<S: ChangeSink> ChangeLane<S> {
                 grant.scope = Some(scopes.clone());
                 let token =
                     ServiceToken::new(grant).map_err(|error| RoundError::Token(Box::new(error)))?;
-                let cdr = ItsRestCdr::new(
+                let cdr = ServiceCdr::new(
                     config,
                     crate::cdr::location(Arc::clone(&self.settings)),
                     token.clone(),
                 )
-                .map_err(RoundError::Client)?;
+                .map_err(RoundError::Client)?
+                .into_cdr();
                 cdr.register_query(&poll::stored()).await?;
                 *cached = Some((scopes.clone(), cdr.clone(), token.clone()));
                 Ok((cdr, Some(token)))
