@@ -38,11 +38,12 @@ use openehr_its::rest::generated::definition::{
     DefinitionTemplateAdl2GetParams, DefinitionTemplateAdl14GetParams,
 };
 use openehr_its::rest::generated::ehr::client::{
-    CompositionGetOutcome, ContributionCreateOutcome, EhrClient, EhrGetBySubjectOutcome,
+    CompositionGetOutcome, ContributionCreateOutcome, EhrClient, EhrGetByIdOutcome,
+    EhrGetBySubjectOutcome,
 };
 use openehr_its::rest::generated::ehr::{
-    CompositionGetParams, ContributionCreateParams, EhrGetBySubjectParams, NewContribution,
-    UpdateVersion, Versionable,
+    CompositionGetParams, ContributionCreateParams, EhrGetByIdParams, EhrGetBySubjectParams,
+    NewContribution, UpdateVersion, Versionable,
 };
 use openehr_its::rest::generated::query::client::{
     QueryClient, QueryExecuteStoredQueryVersionBodyOutcome,
@@ -635,6 +636,25 @@ impl CdrPort for ItsRestCdr {
             EhrGetBySubjectOutcome::Ok { body, .. } => Some(EhrId::new(body.ehr_id.value())),
             // NOTE: docs/architecture.md section 9.1: no EHR and an EHDS Art 8 restriction answer the same 404, and both mean the inputs are absent.
             EhrGetBySubjectOutcome::NotFound { .. } => None,
+        })
+    }
+
+    async fn reads_ehr(&self, ehr: &EhrId) -> Result<bool, CdrError> {
+        let params = EhrGetByIdParams {
+            ehr_id: ehr.as_str().to_owned(),
+            accept: None,
+        };
+        let call = self.prepare(Operation::ReadEhr)?;
+        let outcome = renewing!(call, options => {
+            EhrClient::new(&call.client)
+                .with_options(options)
+                .ehr_get_by_id(&params)
+                .await
+        })?;
+        Ok(match outcome {
+            EhrGetByIdOutcome::Ok { .. } => true,
+            // NOTE: docs/architecture.md section 11.3: an unknown EHR and one the reader's restrictions hide answer the same 404.
+            EhrGetByIdOutcome::NotFound { .. } => false,
         })
     }
 

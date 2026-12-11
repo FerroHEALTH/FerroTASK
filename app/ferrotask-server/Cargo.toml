@@ -46,6 +46,7 @@ ferrotask-engine = { path = "../../crates/ferrotask-engine" }
 # read and checked through `ferrotask-tp` and `ferrotask-cds`.
 ferrotask-tp = { path = "../../crates/ferrotask-tp" }
 ferrotask-cds = { path = "../../crates/ferrotask-cds" }
+openehr-base.workspace = true
 openehr-cds.workspace = true
 openehr-proc.workspace = true
 openehr-its.workspace = true
@@ -77,6 +78,7 @@ serde.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "macros", "signal", "sync", "time"] }
 tracing.workspace = true
+uuid = { workspace = true, features = ["v4"] }
 # The lookup and key-encryption keys, read as 64 hexadecimal digits and
 # zeroed once read.
 hex.workspace = true

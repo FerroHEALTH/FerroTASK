@@ -107,6 +107,54 @@ async fn a_404_for_the_subject_is_an_absent_ehr() {
 }
 
 #[tokio::test]
+async fn an_ehr_the_reader_reads_answers_true() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(format!("/openehr/v1/ehr/{EHR}")))
+        .and(header("authorization", format!("Bearer {TOKEN}").as_str()))
+        .and(header_exists("x-request-id"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(ehr_body()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let reads = adapter(&server.uri())
+        .reads_ehr(&EhrId::new(EHR))
+        .await
+        .unwrap();
+    assert!(reads);
+}
+
+#[tokio::test]
+async fn a_404_for_the_ehr_is_an_ehr_the_reader_may_not_read() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(format!("/openehr/v1/ehr/{EHR}")))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    let reads = adapter(&server.uri())
+        .reads_ehr(&EhrId::new(EHR))
+        .await
+        .unwrap();
+    assert!(!reads, "no EHR and a restricted one read the same");
+}
+
+#[tokio::test]
+async fn a_403_for_the_ehr_is_a_typed_refusal() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(format!("/openehr/v1/ehr/{EHR}")))
+        .respond_with(ResponseTemplate::new(403))
+        .mount(&server)
+        .await;
+    let error = adapter(&server.uri())
+        .reads_ehr(&EhrId::new(EHR))
+        .await
+        .unwrap_err();
+    assert_eq!(Some(StatusCode::FORBIDDEN), error.status());
+}
+
+#[tokio::test]
 async fn a_stored_query_posts_to_its_name_and_version_with_parameters_and_ehr_scope() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))

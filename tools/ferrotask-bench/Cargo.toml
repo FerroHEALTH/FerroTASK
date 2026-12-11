@@ -19,17 +19,24 @@ publish = false
 clap.workspace = true
 ferrohealth-openpgp-pq.workspace = true
 ferrohealth-secret.workspace = true
+# The change benchmark reads the reference CDR through the production
+# adapter and feed reader, and the lane serve runs.
+ferrotask-cdr = { path = "../../crates/ferrotask-cdr" }
+ferrotask-engine = { path = "../../crates/ferrotask-engine" }
 # The run's anchor and journal keys, as the server reads them.
 ferrotask-server = { path = "../../app/ferrotask-server" }
 ferrotask-store = { path = "../../crates/ferrotask-store" }
 ferrotask-testkit = { path = "../ferrotask-testkit" }
 openehr-base.workspace = true
+openehr-its = { workspace = true, features = ["rest", "rest-client"] }
 openehr-proc.workspace = true
+rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx = { workspace = true, features = ["uuid"] }
 thiserror.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time"] }
+url.workspace = true
 uuid.workspace = true
 
 [lints]

@@ -42,3 +42,15 @@ fn an_unset_cdr_is_reported_degraded_and_a_set_one_up() {
     );
     assert_eq!(Outcome::degraded(CDR_UNKNOWN), cdr_outcome(None));
 }
+
+#[test]
+fn the_scope_ceiling_is_the_cdr_setting_and_none_while_empty() {
+    use ferrotask_server::cdr::scope_ceiling;
+
+    assert_eq!(None, scope_ceiling(&snapshot(None)), "nothing is asked for");
+    let mut groups = Groups::default();
+    groups.cdr.scope_ceiling = vec!["user/composition-*.r".to_owned(), "user/aql-*.s".to_owned()];
+    let ceiling = scope_ceiling(&Snapshot::new(2, groups)).unwrap();
+    assert!(ceiling.contains("user/composition-*.r"));
+    assert!(ceiling.contains("user/aql-*.s"));
+}
