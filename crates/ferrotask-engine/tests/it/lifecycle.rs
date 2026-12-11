@@ -117,22 +117,24 @@ fn engine_moves() -> Vec<EngineMove> {
         EngineMove::DecisionEnded(EvaluationStatus::Failed),
         EngineMove::CallbackWaitEnded,
     ];
-    moves.extend(
-        [
-            ExecutionStatus::Planned,
-            ExecutionStatus::Active,
-            ExecutionStatus::Suspended,
-            ExecutionStatus::Completed,
-            ExecutionStatus::Cancelled,
-            ExecutionStatus::Abandoned,
-            ExecutionStatus::Failed,
-            ExecutionStatus::EnteredInError,
-        ]
-        .into_iter()
-        .map(EngineMove::StartedPlanEnded),
-    );
+    moves.extend(statuses().into_iter().map(EngineMove::StartedPlanEnded));
+    moves.extend(statuses().into_iter().map(EngineMove::ExecutionEnded));
     moves.extend(VERBS.iter().cloned().map(EngineMove::HoldEnded));
     moves
+}
+
+/// The eight `EXECUTION_STATUS` values.
+fn statuses() -> Vec<ExecutionStatus> {
+    vec![
+        ExecutionStatus::Planned,
+        ExecutionStatus::Active,
+        ExecutionStatus::Suspended,
+        ExecutionStatus::Completed,
+        ExecutionStatus::Cancelled,
+        ExecutionStatus::Abandoned,
+        ExecutionStatus::Failed,
+        ExecutionStatus::EnteredInError,
+    ]
 }
 
 /// Every cause the table can be asked about.
@@ -225,7 +227,9 @@ mod rows {
         performer(),
         e(EngineMove::Exit(ExitOutcome::Cancelled)),
         e(EngineMove::JoinCompleted),
-        e(EngineMove::ScopeEnded));
+        e(EngineMove::ScopeEnded),
+        e(EngineMove::ExecutionEnded(ExecutionStatus::Cancelled)),
+        e(EngineMove::ExecutionEnded(ExecutionStatus::Abandoned)));
     row!(planned_abandon: Planned, Abandon => Abandoned;
         performer(),
         e(EngineMove::Exit(ExitOutcome::Abandoned)),
@@ -243,7 +247,9 @@ mod rows {
         performer(),
         e(EngineMove::Exit(ExitOutcome::Cancelled)),
         e(EngineMove::JoinCompleted),
-        e(EngineMove::ScopeEnded));
+        e(EngineMove::ScopeEnded),
+        e(EngineMove::ExecutionEnded(ExecutionStatus::Cancelled)),
+        e(EngineMove::ExecutionEnded(ExecutionStatus::Abandoned)));
     row!(available_abandon: Available, Abandon => Abandoned;
         performer(),
         e(EngineMove::Exit(ExitOutcome::Abandoned)),
@@ -265,7 +271,9 @@ mod rows {
         performer(),
         e(EngineMove::HoldEnded(TaskTransition::Cancel)),
         e(EngineMove::CallbackWaitEnded),
-        e(EngineMove::StartedPlanEnded(ExecutionStatus::Cancelled)));
+        e(EngineMove::StartedPlanEnded(ExecutionStatus::Cancelled)),
+        e(EngineMove::ExecutionEnded(ExecutionStatus::Cancelled)),
+        e(EngineMove::ExecutionEnded(ExecutionStatus::Abandoned)));
     row!(underway_abandon: Underway, Abandon => Abandoned;
         performer(),
         e(EngineMove::Timeout(TimeoutOutcome::Abandon)),
@@ -289,7 +297,9 @@ mod rows {
         performer(),
         e(EngineMove::HoldEnded(TaskTransition::Cancel)),
         e(EngineMove::CallbackWaitEnded),
-        e(EngineMove::StartedPlanEnded(ExecutionStatus::Cancelled)));
+        e(EngineMove::StartedPlanEnded(ExecutionStatus::Cancelled)),
+        e(EngineMove::ExecutionEnded(ExecutionStatus::Cancelled)),
+        e(EngineMove::ExecutionEnded(ExecutionStatus::Abandoned)));
     row!(suspended_abandon: Suspended, Abandon => Abandoned;
         performer(),
         e(EngineMove::Timeout(TimeoutOutcome::Abandon)),
@@ -640,6 +650,10 @@ fn the_engine_ends_a_persons_started_task_only_through_a_hold() {
         }
         for (verb, engine) in [
             (TaskTransition::Cancel, EngineMove::CallbackWaitEnded),
+            (
+                TaskTransition::Cancel,
+                EngineMove::ExecutionEnded(ExecutionStatus::Abandoned),
+            ),
             (TaskTransition::Fail, EngineMove::CallFailed),
             (
                 TaskTransition::Fail,
@@ -658,6 +672,57 @@ fn the_engine_ends_a_persons_started_task_only_through_a_hold() {
                 "{from:?} {got:?}"
             );
         }
+    }
+}
+
+#[test]
+fn an_ended_execution_cancels_its_open_tasks_and_abandons_none() {
+    for status in [ExecutionStatus::Cancelled, ExecutionStatus::Abandoned] {
+        let ended = Cause::Engine(EngineMove::ExecutionEnded(status));
+        for from in [TaskState::Planned, TaskState::Available] {
+            for item in [PERSON, SYSTEM] {
+                assert_eq!(
+                    Ok(TaskState::Cancelled),
+                    transition(item, &from, &TaskTransition::Cancel, &ended),
+                    "{from:?}"
+                );
+            }
+        }
+        for from in [TaskState::Underway, TaskState::Suspended] {
+            assert_eq!(
+                Ok(TaskState::Cancelled),
+                transition(SYSTEM, &from, &TaskTransition::Cancel, &ended),
+                "a started decision task, {from:?}"
+            );
+        }
+        for from in &STATES {
+            assert!(
+                transition(SYSTEM, from, &TaskTransition::Abandon, &ended).is_err(),
+                "{from:?}"
+            );
+        }
+        assert!(!sends_cancellation(&TaskState::Underway, &ended));
+    }
+}
+
+#[test]
+fn only_a_cancel_or_abandon_ends_an_execution() {
+    for status in statuses() {
+        let admitted = transition(
+            SYSTEM,
+            &TaskState::Planned,
+            &TaskTransition::Cancel,
+            &Cause::Engine(EngineMove::ExecutionEnded(status.clone())),
+        )
+        .is_ok();
+        assert_eq!(
+            matches!(
+                status,
+                ExecutionStatus::Cancelled | ExecutionStatus::Abandoned
+            ),
+            admitted,
+            "{status:?}"
+        );
     }
 }
 

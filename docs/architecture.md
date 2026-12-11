@@ -830,7 +830,7 @@ a typed refusal that names the state, the verb and the cause.
 |---|---|---|---|
 | planned | `enable` | available | the engine, when "Availability" holds; a performer only by confirming the engine's `enable` proposal |
 | planned | `start_early` | available | a performer, when the item's `start.override` allows it, or by confirming a `data_absent` proposal, whatever `start.override` says |
-| planned, available | `cancel` | cancelled | a performer, for a task that is not required; the engine on an exit with outcome `cancelled`, a join that completed without the task, or the end of its enclosing scope |
+| planned, available | `cancel` | cancelled | a performer, for a task that is not required; the engine on an exit with outcome `cancelled`, a join that completed without the task, the end of its enclosing scope, or the end of its execution |
 | planned, available | `abandon` | abandoned | a performer; the engine on an exit with outcome `abandoned` or a timeout with outcome `abandon` |
 | planned | `fail` | failed | the engine on a timeout with outcome `fail` |
 | available | `commence` | underway | a performer; the engine when it dispatches a blocking dispatch task or starts a decision task or a sub-plan task |
@@ -840,7 +840,7 @@ a typed refusal that names the state, the verb and the cause.
 | underway | `suspend` | suspended | a performer; a callback `suspended` |
 | suspended | `resume` | underway | a performer; a callback `in_progress` |
 | underway, suspended | `release` | available | the owner, or a performer with the right to reassign |
-| underway, suspended | `cancel` | cancelled | a performer, for a task that is not required; the engine when a `HOLD` with outcome `cancel` ends, at once for a dispatch task that waits for a callback, or when a sub-plan or hand-off it started ended `cancelled` |
+| underway, suspended | `cancel` | cancelled | a performer, for a task that is not required; the engine when a `HOLD` with outcome `cancel` ends, at once for a dispatch task that waits for a callback, when a sub-plan or hand-off it started ended `cancelled`, or for a decision task when its execution ends |
 | underway, suspended | `abandon` | abandoned | a performer; the engine when a `HOLD` with outcome `abandon` ends, on a timeout with outcome `abandon` of a dispatch task that waits for a callback, or when a sub-plan or hand-off it started ended `abandoned` |
 | underway, suspended | `fail` | failed | a performer; a callback `failed` or `rejected`; the engine when a call fails, a decision task's evaluation ends `failed` or `data_required`, a `HOLD` with outcome `fail` ends, on a timeout with outcome `fail` of a dispatch task that waits for a callback, or when a sub-plan or hand-off it started ended `failed` |
 | any but entered_in_error | `mark_in_error` | entered_in_error | a performer with the right to correct records; never the engine |
@@ -916,6 +916,16 @@ is open, the engine creates a new execution of the item in `planned`, as for
 a retry. Entries the task committed stay as they are; correcting them is an
 EHR operation (section 9.4). The cascade of `mark_execution_in_error` is the
 calling performer's act, and each of its events names that performer.
+
+**Ending an execution.** `cancel_execution`, `abandon_execution` and
+`replace_execution` end the execution at once (the draft's "Ending an
+execution"). Under every one of them the engine cancels each task nobody
+started, each dispatch task that waits for a callback (sending its target a
+cancellation) and each started decision task, whose evaluation's outputs it
+binds nowhere. A sub-plan task takes its started plan's status. A person's
+started task is held, with the outcome `abandon` under `abandon_execution`
+and `cancel` otherwise. The table's engine move is `ExecutionEnded`, which
+only cancels.
 
 **A started plan's outcome.** A sub-plan or hand-off task takes the terminal
 status of the plan execution it started: `completed`, `cancelled`,
