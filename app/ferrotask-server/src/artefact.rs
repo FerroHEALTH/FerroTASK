@@ -196,13 +196,21 @@ fn load(library: &mut Library, text: &[u8]) -> Finding {
         Err(error) => return Finding::NoClass(Some(error)),
     };
     match class.as_str() {
-        "WORK_PLAN" | "TASK_DEFINITION" => match library.load(text, &NoModules, &ProcExpressions) {
-            Ok(loaded) => Finding::Definition {
-                id: definition_id(loaded),
-                sha256: hex::encode(loaded.hash().as_bytes()),
-            },
-            Err(error) => Finding::Refused(error),
-        },
+        // NOTE: PROC 2.0.0 draft rule D7: the check loads no template, so a definition naming one is refused as not loaded.
+        "WORK_PLAN" | "TASK_DEFINITION" => {
+            match library.load(
+                text,
+                &NoModules,
+                &ProcExpressions,
+                &ferrotask_tp::template::Templates::default(),
+            ) {
+                Ok(loaded) => Finding::Definition {
+                    id: definition_id(loaded),
+                    sha256: hex::encode(loaded.hash().as_bytes()),
+                },
+                Err(error) => Finding::Refused(error),
+            }
+        }
         "DECISION_MODULE" => Finding::ModuleUnread,
         _ => Finding::UnknownClass(class),
     }
