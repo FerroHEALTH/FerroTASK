@@ -2119,6 +2119,16 @@ scheduler re-evaluates the subscriptions whose bindings it can affect. Our
 own design, the same split FerroBRIDGE's ETL makes between its batch path
 and its change-feed adapter.
 
+**A grant narrower than the poll asks.** The poller's token asks for its
+change query and for the read scope of each watched template. The
+authorization server may grant less (RFC 6749 §3.3), and a template whose
+read scope it narrowed away answers no rows and no error. The poller
+compares the scope the token response names, or the requested scope when
+it names none (RFC 6749 §5.1), with its request. It logs a warning naming
+each template the grant dropped, and the `cdr_poll_scope` readiness
+indicator stays degraded, naming them, until a grant covers them. Our own
+design.
+
 **What the feed needs on the CDR.** The feed reader reads under FerroTASK's
 service identity. On the reference CDR that identity's `AGENT`, which the
 CDR finds by its issuer and client id, holds a `read_change_feed` grant

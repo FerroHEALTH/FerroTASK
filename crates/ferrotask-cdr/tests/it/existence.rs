@@ -134,6 +134,7 @@ async fn a_check_names_one_to_a_hundred_ids() {
 async fn the_privacy_identity_asks_only_for_the_existence_scope_with_a_client_assertion() {
     use ferrohealth_smart::client::assertion::AssertionKey;
     use ferrohealth_smart::client::{ClientCredentials, Endpoint};
+    use ferrohealth_smart::scope::ScopeSet;
     use ferrotask_cdr::adapter::ItsRestCdr;
     use ferrotask_cdr::credentials::ServiceToken;
     use wiremock::matchers::body_string_contains;
@@ -170,7 +171,7 @@ async fn the_privacy_identity_asks_only_for_the_existence_scope_with_a_client_as
     let endpoint = Endpoint::Token(url::Url::parse(&format!("{}/token", server.uri())).unwrap());
     let mut grant =
         ClientCredentials::with_private_key_jwt(endpoint, "ferrotask-privacy".to_owned(), key);
-    grant.scope = Some("__ferroehr.ehr_existence".to_owned());
+    grant.scope = Some(ScopeSet::parse("__ferroehr.ehr_existence").unwrap());
     let moving = Moving::default();
     moving.set(Some(&format!("{}/openehr/v1", server.uri())));
     let cdr = ItsRestCdr::new(

@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 
 use ferrohealth_smart::client::ClientAuth;
+use ferrohealth_smart::scope::ScopeSet;
 use ferrotask_server::config::Config;
 use ferrotask_server::config::credentials::EXISTENCE_SCOPE;
 use ferrotask_server::config::error::Error;
@@ -49,7 +50,10 @@ fn the_privacy_identity_asks_for_the_existence_scope_only_with_a_client_assertio
         .resolve()
         .unwrap();
     let identity = settings.credentials.privacy_cdr.expect("configured");
-    assert_eq!(identity.grant.scope.as_deref(), Some(EXISTENCE_SCOPE));
+    assert_eq!(
+        identity.grant.scope,
+        Some(ScopeSet::parse(EXISTENCE_SCOPE).unwrap())
+    );
     assert_eq!(EXISTENCE_SCOPE, "__ferroehr.ehr_existence");
     assert!(matches!(
         identity.grant.client_auth,

@@ -15,15 +15,20 @@
 //! the AQL poll, which also runs when no reader is set: FerroTASK's one
 //! registered change query from its own poll position, under a token that
 //! asks to run that query and to read exactly the templates the
-//! deployments watch. The commits go to
+//! deployments watch. It compares the scope the token was granted with
+//! the scope it asked for (RFC 6749 §5.1) and reports each watched
+//! template whose read scope the grant narrowed away, in the log and the
+//! health document. The commits go to
 //! the watch index of section 9.3, and until it lands to [`Unwatched`],
 //! which records that an event arrived and re-evaluates nothing. No
 //! specification governs this: our own design.
 
-use std::sync::Arc;
+use std::collections::BTreeSet;
+use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use ferrohealth_smart::client::ClientCredentials;
+use ferrohealth_smart::scope::{ScopeError, ScopeSet};
 use ferrotask_cdr::adapter::{Config as CdrConfig, ItsRestCdr, client_tls};
 use ferrotask_cdr::credentials::ServiceToken;
 use ferrotask_cdr::error::{CdrError, Refusal};
@@ -59,6 +64,62 @@ pub const PAGE: u32 = 500;
 /// The most pages one round reads of a domain, so a backlog never starves
 /// the other domain.
 pub const PAGES_PER_ROUND: usize = 20;
+
+/// The prefix and suffix of the read scope of one template, between which
+/// the template id stands.
+const TEMPLATE_READ: (&str, &str) = ("system/composition-", ".r");
+
+/// Returns the templates whose read scope `requested` names and `granted`
+/// lacks, in byte order.
+#[must_use]
+pub fn narrowed(requested: &ScopeSet, granted: &ScopeSet) -> BTreeSet<String> {
+    let (prefix, suffix) = TEMPLATE_READ;
+    requested
+        .difference(granted)
+        .filter_map(|token| token.strip_prefix(prefix)?.strip_suffix(suffix))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The watched templates the poller's last grant narrowed away, which the
+/// health document reads; cheap to clone, clones share one record.
+#[derive(Debug, Clone, Default)]
+pub struct NarrowedScope {
+    templates: Arc<std::sync::Mutex<BTreeSet<String>>>,
+}
+
+impl NarrowedScope {
+    /// Returns the templates the last grant narrowed away.
+    #[must_use]
+    pub fn templates(&self) -> BTreeSet<String> {
+        self.templates
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Records the templates `granted` narrowed away of `requested`, warns
+    /// once for each that the previous grant covered, and returns those.
+    pub fn observe(&self, requested: &ScopeSet, granted: &ScopeSet) -> BTreeSet<String> {
+        let now = narrowed(requested, granted);
+        let mut held = self
+            .templates
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let fresh: BTreeSet<String> = now.difference(&held).cloned().collect();
+        for template in &fresh {
+            tracing::warn!(
+                template = %template,
+                "the poller's granted scope does not read this watched template; its changes are missed until the client's registered ceiling covers it"
+            );
+        }
+        for template in held.difference(&now) {
+            tracing::info!(template = %template, "the poller's granted scope reads this watched template again");
+        }
+        *held = now;
+        fresh
+    }
+}
 
 /// The sink until the watch index of section 9.3 implements
 /// [`ChangeSink`]: it records that a commit arrived, by domain, `seq` and
@@ -114,13 +175,15 @@ pub struct ChangeLane<S> {
     poller: Poller,
     lookup: LookupKeys,
     sink: S,
+    narrowed: NarrowedScope,
 }
 
-/// The service identity's grant and the poller's client per scope set.
+/// The service identity's grant and the poller's client and token per
+/// scope set.
 struct Identity {
     grant: ClientCredentials,
     config: CdrConfig,
-    cached: Mutex<Option<(String, ItsRestCdr)>>,
+    cached: Mutex<Option<(ScopeSet, ItsRestCdr, ServiceToken)>>,
 }
 
 /// Where the poller's client comes from: the service identity, asking for
@@ -166,7 +229,8 @@ pub struct Polled {
 
 impl<S: ChangeSink> ChangeLane<S> {
     /// The lane that reads the feed of the CDR the settings name under
-    /// `identity`, and applies its commits to `sink`.
+    /// `identity`, applies its commits to `sink`, and records in `narrowed`
+    /// the watched templates the poller's grant narrows away.
     ///
     /// # Errors
     ///
@@ -179,6 +243,7 @@ impl<S: ChangeSink> ChangeLane<S> {
         identity: PrivacyCdr,
         lookup: LookupKeys,
         sink: S,
+        narrowed: NarrowedScope,
     ) -> Result<Self, LaneBuildError> {
         let tls = client_tls(identity.roots).map_err(LaneBuildError::Tls)?;
         let config = CdrConfig::new(tls);
@@ -199,10 +264,12 @@ impl<S: ChangeSink> ChangeLane<S> {
             poller,
             lookup,
             sink,
+            narrowed,
         })
     }
 
-    /// The lane over `cdr`, a client that acts for the service identity.
+    /// The lane over `cdr`, a client that acts for the service identity;
+    /// its grant is not this lane's, so nothing is compared with it.
     #[must_use]
     pub fn with_cdr(
         store: Store,
@@ -224,13 +291,17 @@ impl<S: ChangeSink> ChangeLane<S> {
             poller,
             lookup,
             sink,
+            narrowed: NarrowedScope::default(),
         }
     }
 
     /// The poller's client for `scopes`, with the change query registered
     /// on it: under the service identity a new token whenever the watched
-    /// templates change.
-    async fn poll_client(&self, scopes: &str) -> Result<ItsRestCdr, RoundError> {
+    /// templates change, returned beside the client.
+    async fn poll_client(
+        &self,
+        scopes: &ScopeSet,
+    ) -> Result<(ItsRestCdr, Option<ServiceToken>), RoundError> {
         match &self.poller {
             Poller::Fixed { cdr, registered } => {
                 let mut registered = registered.lock().await;
@@ -238,7 +309,7 @@ impl<S: ChangeSink> ChangeLane<S> {
                     cdr.register_query(&poll::stored()).await?;
                     *registered = true;
                 }
-                Ok(cdr.clone())
+                Ok((cdr.clone(), None))
             }
             Poller::Identity(identity) => {
                 let Identity {
@@ -247,24 +318,24 @@ impl<S: ChangeSink> ChangeLane<S> {
                     cached,
                 } = identity.as_ref();
                 let mut cached = cached.lock().await;
-                if let Some((held, cdr)) = cached.as_ref()
+                if let Some((held, cdr, token)) = cached.as_ref()
                     && held == scopes
                 {
-                    return Ok(cdr.clone());
+                    return Ok((cdr.clone(), Some(token.clone())));
                 }
                 let mut grant = grant.clone();
-                grant.scope = Some(scopes.to_owned());
+                grant.scope = Some(scopes.clone());
                 let token =
                     ServiceToken::new(grant).map_err(|error| RoundError::Token(Box::new(error)))?;
                 let cdr = ItsRestCdr::new(
                     config,
                     crate::cdr::location(Arc::clone(&self.settings)),
-                    token,
+                    token.clone(),
                 )
                 .map_err(RoundError::Client)?;
                 cdr.register_query(&poll::stored()).await?;
-                *cached = Some((scopes.to_owned(), cdr.clone()));
-                Ok(cdr)
+                *cached = Some((scopes.clone(), cdr.clone(), token.clone()));
+                Ok((cdr, Some(token)))
             }
         }
     }
@@ -273,16 +344,19 @@ impl<S: ChangeSink> ChangeLane<S> {
     /// time, until a page comes back short or [`PAGES_PER_ROUND`] pages are
     /// read, applying each page with the position.
     ///
+    /// Under the service identity, each watched template the token's
+    /// granted scope narrowed away is then reported.
+    ///
     /// # Errors
     ///
-    /// Returns [`RoundError`] when the client does not build, the query is
-    /// not registered or does not run, a page does not read, or the store
-    /// refuses it; what was applied before it stays applied.
+    /// Returns [`RoundError`] when a watched template id is no scope token,
+    /// the client does not build, the query is not registered or does not
+    /// run, a page does not read, or the store refuses it; what was applied
+    /// before it stays applied.
     pub async fn poll(&self) -> Result<Polled, RoundError> {
         let templates = ferrotask_store::poll::watched_templates(self.store.pool()).await?;
-        // TODO(#568): report each watched template the granted scope narrowed
-        // away, once ferrohealth-smart exposes it (FerroHEALTH/FerroSMART#1217).
-        let cdr = self.poll_client(&poll::scopes(&templates)).await?;
+        let requested = ScopeSet::parse(&poll::scopes(&templates)).map_err(RoundError::Scope)?;
+        let (cdr, token) = self.poll_client(&requested).await?;
         let mut polled = Polled::default();
         let mut offset = 0;
         for _page in 0..PAGES_PER_ROUND {
@@ -308,6 +382,11 @@ impl<S: ChangeSink> ChangeLane<S> {
             } else {
                 offset.saturating_add(PAGE)
             };
+        }
+        // NOTE: RFC 6749 §5.1, a grant narrower than the request names its
+        // scope; read after the queries, the token is the one they ran under.
+        if let Some(granted) = token.as_ref().and_then(ServiceToken::granted_scope) {
+            self.narrowed.observe(&requested, &granted);
         }
         Ok(polled)
     }
@@ -493,10 +572,14 @@ pub enum RoundError {
     /// The poller's client does not build.
     #[error("the poller's CDR client does not build")]
     Client(#[source] ferrotask_cdr::adapter::BuildError),
+    /// A watched template id is no RFC 6749 §3.3 scope token.
+    #[error("a watched template id is no OAuth 2.0 scope token")]
+    Scope(#[source] ScopeError),
 }
 
 /// Starts the change lane of `serve` under `identity`, when one is
-/// configured; a lane that does not build is logged and not started.
+/// configured, recording in `narrowed` the watched templates its grant
+/// narrows away; a lane that does not build is logged and not started.
 #[must_use]
 pub fn start(
     store: &Store,
@@ -504,6 +587,7 @@ pub fn start(
     lane: &Arc<Lane>,
     identity: Option<PrivacyCdr>,
     lookup: LookupKeys,
+    narrowed: NarrowedScope,
     stop: watch::Receiver<bool>,
 ) -> Option<tokio::task::JoinHandle<()>> {
     let identity = identity?;
@@ -514,6 +598,7 @@ pub fn start(
         identity,
         lookup,
         Unwatched,
+        narrowed,
     ) {
         Ok(changes) => Some(tokio::spawn(changes.run(stop))),
         Err(error) => {
