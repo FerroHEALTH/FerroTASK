@@ -11,8 +11,8 @@ use std::collections::BTreeSet;
 
 use openehr_lang::v1_1::el::ast::{Expr, ExprKind};
 use openehr_lang::v1_1::el::check::check as el_check;
-use openehr_lang::v1_1::el::types::{ElType, Scope as ElScope, TypeEnv};
-use openehr_lang::v1_1::el::{ElInterval, ElLiteral, ElPrimitive};
+use openehr_lang::v1_1::el::types::{ElType, Operands, Scope as ElScope, TypeEnv};
+use openehr_lang::v1_1::el::{ElInterval, ElLiteral, ElOperator, ElPrimitive};
 
 use crate::expression::scope::{Env, Scope, is_alias_type, is_context_feature};
 use crate::expression::{ExpressionError, ExpressionErrorKind};
@@ -272,6 +272,14 @@ impl TypeEnv for Locals<'_> {
 
     fn model_conforms(&self, sub: &str, sup: &str) -> bool {
         self.env.model_conforms(sub, sup)
+    }
+
+    fn operator(&self, operator: ElOperator, operands: Operands<'_>) -> Option<ElType> {
+        self.env.operator(operator, operands)
+    }
+
+    fn conversion(&self, from: &ElType) -> Option<ElType> {
+        self.env.conversion(from)
     }
 }
 

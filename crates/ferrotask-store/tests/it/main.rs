@@ -12,6 +12,8 @@
 #[cfg(test)]
 mod algorithms;
 #[cfg(test)]
+mod allocation;
+#[cfg(test)]
 mod anchor;
 #[cfg(test)]
 mod constraints;

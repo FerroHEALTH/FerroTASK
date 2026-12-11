@@ -297,6 +297,14 @@ pub enum EngineMove {
     HoldEnded(TaskTransition),
     /// The end, at once, of a dispatch task that waits for a callback.
     CallbackWaitEnded,
+    /// The end of the task's execution by `cancel_execution`,
+    /// `abandon_execution` or `replace_execution`, with the status it took
+    /// ("Ending an execution"): it cancels a task nobody started and a
+    /// started decision task. A started sub-plan task ends through
+    /// [`EngineMove::StartedPlanEnded`] and a callback wait through
+    /// [`EngineMove::CallbackWaitEnded`], which alone sends the target a
+    /// cancellation.
+    ExecutionEnded(ExecutionStatus),
 }
 
 /// The item execution a move applies to, with the facts the never-list reads.
@@ -571,6 +579,12 @@ fn engine_admits(from: &TaskState, verb: &TaskTransition, engine: &EngineMove) -
         )
         | (TaskTransition::Abandon, EngineMove::Exit(ExitOutcome::Abandoned)) => unstarted,
         (TaskTransition::Fail, EngineMove::NotMade) => *from == TaskState::Available,
+        // NOTE: PROC 2.0.0 draft, "Ending an execution": an ended execution cancels its open tasks
+        // under every operation, a person's started one only through a hold (the never-list).
+        (
+            TaskTransition::Cancel,
+            EngineMove::ExecutionEnded(ExecutionStatus::Cancelled | ExecutionStatus::Abandoned),
+        ) => unstarted || started,
         // NOTE: PROC 2.0.0 draft, "Plan status and the task state of the sub-plan or hand-off
         // that started it": a started plan's terminal status moves its task by the same name.
         (

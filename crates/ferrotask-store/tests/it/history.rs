@@ -10,7 +10,6 @@ use ferrotask_store::history::{self, EventTarget, HistoryError};
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
 use ferrotask_store::transition::{self, Recording, Step, TaskKey, TransitionError};
-use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use uuid::Uuid;
 
 use crate::events::{self, moved};
@@ -37,29 +36,25 @@ async fn instance(owner: &Store) {
 /// The task execution `/t1` names in its events.
 const ITEM: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_00d1);
 
-/// An event builder the refusing decisions name and never call.
-type Built = fn(i64) -> ExecutionEvent;
-
 const RECORDING: Recording<'static> = Recording {
     data_category: "default",
     subject: None,
 };
 
 /// A step from `from` by `verb` to `to`, with its event.
-fn step(
-    from: &'static str,
-    verb: &'static str,
-    to: &'static str,
-) -> Step<impl FnOnce(i64) -> ExecutionEvent> {
+fn step(from: &'static str, verb: &'static str, to: &'static str) -> Step {
     Step {
         lifecycle_state: to.to_owned(),
-        event: move |sequence| moved(sequence, ITEM, from, verb, to),
+        owner: None,
+        events: vec![Box::new(move |sequence| {
+            moved(sequence, ITEM, from, verb, to)
+        })],
     }
 }
 
 /// Returns once `count` application sessions wait on a row lock, as the
 /// database reports it; no clock is read.
-async fn waiting_on_the_row(owner: &Store, count: i64) {
+pub(crate) async fn waiting_on_the_row(owner: &Store, count: i64) {
     loop {
         let waiting: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM pg_stat_activity \
@@ -173,7 +168,7 @@ async fn concurrent_transitions_on_one_task_give_one_success_and_one_conflict() 
         task,
         0,
         RECORDING,
-        |_| -> Result<Step<Built>, std::io::Error> { panic!("a stale transition decides nothing") },
+        |_| -> Result<Step, std::io::Error> { panic!("a stale transition decides nothing") },
     )
     .await;
     assert!(matches!(
@@ -199,9 +194,7 @@ async fn a_refused_or_failed_transition_stores_nothing() {
         task,
         0,
         RECORDING,
-        |_| -> Result<Step<Built>, _> {
-            Err(std::io::Error::other("the verb is not in the table"))
-        },
+        |_| -> Result<Step, _> { Err(std::io::Error::other("the verb is not in the table")) },
     )
     .await;
     assert!(matches!(refused, Err(TransitionError::Refused(_))));
@@ -222,7 +215,10 @@ async fn a_refused_or_failed_transition_stores_nothing() {
     let mismatch = transition::apply(application.pool(), task, 0, RECORDING, |_| {
         Ok::<_, std::io::Error>(Step {
             lifecycle_state: "underway".to_owned(),
-            event: |sequence| moved(sequence, ITEM, "planned", "enable", "available"),
+            owner: None,
+            events: vec![Box::new(|sequence| {
+                moved(sequence, ITEM, "planned", "enable", "available")
+            })],
         })
     })
     .await;
@@ -231,7 +227,10 @@ async fn a_refused_or_failed_transition_stores_nothing() {
     let renumbered = transition::apply(application.pool(), task, 0, RECORDING, |_| {
         Ok::<_, std::io::Error>(Step {
             lifecycle_state: "underway".to_owned(),
-            event: |sequence| moved(sequence + 1, ITEM, "available", "commence", "underway"),
+            owner: None,
+            events: vec![Box::new(|sequence| {
+                moved(sequence + 1, ITEM, "available", "commence", "underway")
+            })],
         })
     })
     .await;
@@ -242,6 +241,26 @@ async fn a_refused_or_failed_transition_stores_nothing() {
             found: 2
         }))
     ));
+    // A state change with no event, or with no event of its move, is
+    // refused.
+    let silent = transition::apply(application.pool(), task, 0, RECORDING, |_| {
+        Ok::<_, std::io::Error>(Step {
+            lifecycle_state: "underway".to_owned(),
+            owner: None,
+            events: Vec::new(),
+        })
+    })
+    .await;
+    assert!(matches!(silent, Err(TransitionError::Unrecorded)));
+    let unmoved = transition::apply(application.pool(), task, 0, RECORDING, |_| {
+        Ok::<_, std::io::Error>(Step {
+            lifecycle_state: "underway".to_owned(),
+            owner: None,
+            events: vec![Box::new(|sequence| events::context(sequence, "lactate"))],
+        })
+    })
+    .await;
+    assert!(matches!(unmoved, Err(TransitionError::Mismatch)));
     let missing = transition::apply(
         application.pool(),
         TaskKey {

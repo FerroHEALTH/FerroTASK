@@ -78,12 +78,14 @@ $refuse$;
 CREATE TRIGGER plan_instance_keeps_artefact BEFORE UPDATE ON plan_instance
   FOR EACH ROW EXECUTE FUNCTION refuse_artefact_change();
 
--- Changed only through the transition table (section 7.3).
+-- Changed only through the transition table and the allocation
+-- operations (section 7.3). owner is the canonical JSON of the PARTY_PROXY
+-- that claimed or was assigned the task (PROC 2.0.0 draft, TASK_EXECUTION).
 CREATE TABLE task_state (
   instance_id uuid NOT NULL REFERENCES plan_instance (instance_id),
   task_path text NOT NULL CHECK (task_path <> ''),
   lifecycle_state text NOT NULL CHECK (lifecycle_state <> ''),
-  claim text,
+  owner jsonb CHECK (jsonb_typeof(owner) = 'object'),
   row_version bigint NOT NULL DEFAULT 0 CHECK (row_version >= 0),
   PRIMARY KEY (instance_id, task_path)
 );
