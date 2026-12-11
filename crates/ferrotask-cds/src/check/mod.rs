@@ -16,6 +16,7 @@ mod names;
 mod outputs;
 mod terminology;
 
+use ferrotask_engine::retrieve::compile::CompiledRequirement;
 use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 
 use crate::id::ModuleIdParts;
@@ -145,19 +146,19 @@ pub(crate) fn items<T>(list: &Option<Vec<T>>) -> &[T] {
     list.as_deref().unwrap_or_default()
 }
 
-/// Runs every load check of the module, and the expression checks, whose
-/// typed trees the loaded module keeps.
-pub(crate) fn run(ctx: &mut Ctx<'_>) -> expr::Expressions {
+/// Runs every load check of the module, returning the typed expressions and
+/// the compiled data requirements the loaded module keeps.
+pub(crate) fn run(ctx: &mut Ctx<'_>) -> (expr::Expressions, Vec<CompiledRequirement>) {
     enums::check(ctx);
     header::check(ctx);
     names::check(ctx);
     kind(ctx);
     imports::check(ctx);
     terminology::check(ctx);
-    data::check(ctx);
+    let requirements = data::check(ctx);
     logic::check(ctx);
     outputs::check(ctx);
-    expr::check(ctx)
+    (expr::check(ctx), requirements)
 }
 
 /// `L-KIND`: the shape invariants of master03, `DECISION_MODULE`.

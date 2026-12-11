@@ -273,9 +273,8 @@ fn artefacts_manifest(ctx: &mut Ctx<'_>) {
         match &pin.kind {
             ArtefactKind::OperationalTemplate => {
                 let Some(digest) = &pin.digest else { continue };
-                match ctx.context.artefacts.template(&pin.id) {
-                    Some(template)
-                        if digest_matches(&digest.algorithm, &digest.value, template.bytes()) => {}
+                match ctx.context.artefacts.bytes(&pin.id) {
+                    Some(bytes) if digest_matches(&digest.algorithm, &digest.value, bytes) => {}
                     Some(_) => ctx.refuse(
                         LoadCode::Manifest,
                         format!("{at}/digest"),

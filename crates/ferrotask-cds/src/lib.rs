@@ -18,7 +18,6 @@ pub mod artefact;
 pub mod canonical;
 pub mod cell;
 mod check;
-pub mod duration;
 pub mod id;
 pub mod load;
 mod read;

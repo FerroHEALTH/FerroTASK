@@ -379,7 +379,7 @@ fn paths_through_two_events_nodes() {
             }
         },
         LoadCode::DataEvents,
-        "/data_requirements/1/elements",
+        "/data_requirements/1/elements/1/path",
     );
 }
 

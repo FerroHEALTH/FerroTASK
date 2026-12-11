@@ -2,262 +2,75 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! Data requirements and inputs (CDS 3.0.0 draft, master06; master03,
-//! Inputs, parameters and the signature): `L-DATA-ARCHETYPE`, `L-DATA-PATH`,
-//! `L-DATA-RMTYPE`, `L-DATA-EVENTS`, `L-DATA-SHAPE` and `L-INPUT`. The
-//! selection expressions are typed with the expressions.
+//! Inputs, parameters and the signature).
+//!
+//! Each requirement is checked and compiled by `ferrotask_engine::retrieve`,
+//! whose refusals map onto `L-DATA-ARCHETYPE`, `L-DATA-PATH`,
+//! `L-DATA-RMTYPE`, `L-DATA-EVENTS` and `L-DATA-SHAPE`; `L-INPUT` is
+//! checked here. The selection expressions are typed with the expressions.
 
-use std::collections::BTreeSet;
-
+use ferrotask_engine::retrieve::compile::{CompiledRequirement, Fault, Reader};
 use openehr_cds::draft::cds_3_0::data::cardinality_kind::CardinalityKind;
-use openehr_cds::draft::cds_3_0::data::data_requirement::DataRequirement;
-use openehr_cds::draft::cds_3_0::data::reduction_kind::ReductionKind;
-use openehr_cds::draft::cds_3_0::data::time_window::TimeWindow;
-use openehr_its::opt14::types::CArchetypeRoot;
 use openehr_lang::v1_1::el::types::ElType;
+use openehr_rm::Generation;
 use openehr_rm::v1_2::model::is_a;
 
-use crate::artefact::{Resolved, find_root, resolve};
 use crate::check::{Ctx, items};
-use crate::duration::Duration;
 use crate::refusal::LoadCode;
 
-/// The RM entry classes a requirement reads (master06, `Entry_class`).
-pub(crate) const ENTRY_CLASSES: [&str; 5] = [
-    "OBSERVATION",
-    "EVALUATION",
-    "INSTRUCTION",
-    "ACTION",
-    "ADMIN_ENTRY",
-];
-
-/// Returns the RM class an archetype identifier names, such as
-/// `OBSERVATION` for `openEHR-EHR-OBSERVATION.blood_pressure.v2`.
-pub(crate) fn archetype_class(archetype_id: &str) -> Option<&str> {
-    let (qualified, _) = archetype_id.split_once('.')?;
-    let mut parts = qualified.splitn(3, '-');
-    let (_, _, class) = (parts.next()?, parts.next()?, parts.next()?);
-    Some(class)
+/// The RM release a module's `rm_release` names, among those the engine
+/// types against.
+pub(crate) fn generation(rm_release: &str) -> Option<Generation> {
+    [Generation::V1_1, Generation::V1_2]
+        .into_iter()
+        .find(|generation| generation.spec_version() == rm_release)
 }
 
-/// Runs the data requirement and input checks.
-pub(crate) fn check(ctx: &mut Ctx<'_>) {
-    for (index, requirement) in items(&ctx.module.data_requirements).iter().enumerate() {
-        requirement_checks(ctx, index, requirement);
-    }
+/// Checks and compiles every data requirement, and checks the inputs.
+pub(crate) fn check(ctx: &mut Ctx<'_>) -> Vec<CompiledRequirement> {
     inputs(ctx);
-}
-
-/// The archetype root a requirement's paths resolve in: its template's
-/// root of the archetype when it names a template, else the archetype.
-fn root<'a>(ctx: &Ctx<'a>, requirement: &DataRequirement) -> Option<&'a CArchetypeRoot> {
-    match &requirement.template_id {
-        Some(template) => {
-            let template = ctx.context.artefacts.template(template)?;
-            find_root(&template.template().definition, &requirement.archetype_id)
-        }
-        None => ctx.context.artefacts.archetype(&requirement.archetype_id),
-    }
-}
-
-fn requirement_checks(ctx: &mut Ctx<'_>, index: usize, requirement: &DataRequirement) {
-    let at = format!("/data_requirements/{index}");
-    let class = archetype_class(&requirement.archetype_id);
-    if !class.is_some_and(|class| ENTRY_CLASSES.contains(&class)) {
+    let Some(rm) = generation(&ctx.module.rm_release) else {
+        // NOTE: master13 names no code for an RM release the engine does not
+        // hold; the release types every data path, so the path code refuses it.
         ctx.refuse(
-            LoadCode::DataArchetype,
-            format!("{at}/archetype_id"),
+            LoadCode::DataRmType,
+            "/rm_release",
             format!(
-                "`{}` names no archetype of an RM entry class",
-                requirement.archetype_id
+                "`{}` is no RM release the engine types against",
+                ctx.module.rm_release
             ),
         );
-    }
-    shape(ctx, &at, requirement);
-    let Some(root) = root(ctx, requirement) else {
-        ctx.refuse(
-            LoadCode::DataPath,
-            format!("{at}/archetype_id"),
-            format!(
-                "no archetype or template definition of `{}` to resolve the paths in",
-                requirement.archetype_id
-            ),
-        );
-        return;
+        return Vec::new();
     };
-    let mut events: BTreeSet<Option<String>> = BTreeSet::new();
-    let mut through_events = false;
-    for (element_index, element) in requirement.elements.iter().enumerate() {
-        let element_at = format!("{at}/elements/{element_index}");
-        let Some(resolved) = element_path(ctx, root, &element.path, &format!("{element_at}/path"))
-        else {
-            continue;
-        };
-        if element.path.contains("/events") {
-            through_events = true;
-            events.insert(resolved.events.clone());
-        }
-        let conforms = resolved
-            .rm_types
-            .iter()
-            .all(|found| is_a(found, &element.rm_type));
-        if !conforms {
-            ctx.refuse(
-                LoadCode::DataRmType,
-                format!("{element_at}/rm_type"),
-                format!(
-                    "`{}` is not {} or an ancestor of it",
-                    element.rm_type,
-                    resolved.rm_types.join(", ")
-                ),
-            );
-        }
-    }
-    if let Some(window) = &requirement.window {
-        window_checks(ctx, &at, root, window, &mut events, &mut through_events);
-    }
-    if class == Some("OBSERVATION") && through_events && events.len() > 1 {
-        ctx.refuse(
-            LoadCode::DataEvents,
-            format!("{at}/elements"),
-            "the paths name different events nodes",
-        );
-    }
-}
-
-/// Resolves one element path, refusing it when it does not resolve once to
-/// a data value.
-fn element_path(
-    ctx: &mut Ctx<'_>,
-    root: &CArchetypeRoot,
-    path: &str,
-    at: &str,
-) -> Option<Resolved> {
-    match resolve(root, path) {
-        Err(fault) => {
-            ctx.refuse(LoadCode::DataPath, at, fault.to_string());
-            None
-        }
-        Ok(resolved) if resolved.repeats => {
-            ctx.refuse(
-                LoadCode::DataPath,
-                at,
-                "the path can match more than one node within a row",
-            );
-            None
-        }
-        Ok(resolved)
-            if resolved.rm_types.is_empty()
-                || !resolved.rm_types.iter().all(|t| is_a(t, "DATA_VALUE")) =>
-        {
-            ctx.refuse(
-                LoadCode::DataPath,
-                at,
-                "the path does not end at a data value",
-            );
-            None
-        }
-        Ok(resolved) => Some(resolved),
-    }
-}
-
-/// The anchor path and the window's order (`TIME_WINDOW`).
-fn window_checks(
-    ctx: &mut Ctx<'_>,
-    at: &str,
-    root: &CArchetypeRoot,
-    window: &TimeWindow,
-    events: &mut BTreeSet<Option<String>>,
-    through_events: &mut bool,
-) {
-    if let Some(anchor) = &window.anchor_path {
-        let anchor_at = format!("{at}/window/anchor_path");
-        if let Some(resolved) = element_path(ctx, root, anchor, &anchor_at) {
-            if anchor.contains("/events") {
-                *through_events = true;
-                events.insert(resolved.events.clone());
-            }
-            if !resolved
-                .rm_types
-                .iter()
-                .all(|t| t == "DV_DATE_TIME" || t == "DV_DATE")
-            {
-                ctx.refuse(
-                    LoadCode::DataShape,
-                    anchor_at,
-                    "the anchor path ends at no DV_DATE_TIME or DV_DATE",
-                );
+    let templates = ctx.context.artefacts.templates();
+    let mut compiled = Vec::new();
+    for (index, requirement) in items(&ctx.module.data_requirements).iter().enumerate() {
+        let at = format!("/data_requirements/{index}");
+        match CompiledRequirement::compile(requirement, Reader::Retrieve, rm, templates, &at) {
+            Ok(requirement) => compiled.push(requirement),
+            Err(error) => {
+                let code = code(error.fault());
+                ctx.refuse(code, error.path(), error.to_string());
             }
         }
     }
-    if let (Some(start), Some(end)) = (&window.start_offset, &window.end_offset) {
-        let ordered = Duration::parse(&start.value)
-            .zip(Duration::parse(&end.value))
-            .is_some_and(|(start, end)| end.least_length_minus(&start) >= 0.0);
-        if !ordered {
-            ctx.refuse(
-                LoadCode::DataShape,
-                format!("{at}/window"),
-                "the window can be empty",
-            );
-        }
-    }
+    compiled
 }
 
-/// The `DATA_REQUIREMENT` and `ORDER_KEY` invariants: unique element names
-/// with no `anchor_time`, a `first` reduction with an order, a currency that
-/// is not negative and order keys of an ordered element type.
-fn shape(ctx: &mut Ctx<'_>, at: &str, requirement: &DataRequirement) {
-    let mut names = BTreeSet::new();
-    for (index, element) in requirement.elements.iter().enumerate() {
-        if element.name == "anchor_time" || !names.insert(element.name.as_str()) {
-            ctx.refuse(
-                LoadCode::DataShape,
-                format!("{at}/elements/{index}/name"),
-                format!("the element name `{}` repeats or is reserved", element.name),
-            );
-        }
-    }
-    let order = items(&requirement.order);
-    if requirement.reduction == Some(ReductionKind::First) && order.is_empty() {
-        ctx.refuse(
-            LoadCode::DataShape,
-            format!("{at}/reduction"),
-            "a `first` reduction needs an order",
-        );
-    }
-    if let Some(currency) = &requirement.currency
-        && (currency.value.starts_with('-') || Duration::parse(&currency.value).is_none())
-    {
-        ctx.refuse(
-            LoadCode::DataShape,
-            format!("{at}/currency"),
-            "the currency is negative or no duration",
-        );
-    }
-    for (index, key) in order.iter().enumerate() {
-        let key_at = format!("{at}/order/{index}/element");
-        if key.element == "anchor_time" {
-            continue;
-        }
-        match requirement
-            .elements
-            .iter()
-            .find(|element| element.name == key.element)
-        {
-            None => ctx.refuse(
-                LoadCode::DataShape,
-                key_at,
-                format!("`{}` names no element", key.element),
-            ),
-            Some(element) if !openehr_rm::v1_2::model::conforms_to_ordered(&element.rm_type) => {
-                ctx.refuse(
-                    LoadCode::DataShape,
-                    key_at,
-                    format!("`{}` is of no ordered type", key.element),
-                );
-            }
-            Some(_) => {}
-        }
+/// The load code of a requirement's refusal (master13, Load refusals).
+fn code(fault: &Fault) -> LoadCode {
+    match fault {
+        Fault::ArchetypeId(_) | Fault::EntryClass(_) => LoadCode::DataArchetype,
+        Fault::DuplicateRequirement(_) => LoadCode::NameDuplicate,
+        Fault::Path(_)
+        | Fault::TemplateUnknown(_)
+        | Fault::ArchetypeUnknown(_)
+        | Fault::PathUnresolved(_)
+        | Fault::PathRepeats(_) => LoadCode::DataPath,
+        Fault::ElementType(_) | Fault::TypeMismatch { .. } => LoadCode::DataRmType,
+        Fault::EventsNodes(_) => LoadCode::DataEvents,
+        Fault::Enumeration(_) => LoadCode::JsonShape,
+        _ => LoadCode::DataShape,
     }
 }
 

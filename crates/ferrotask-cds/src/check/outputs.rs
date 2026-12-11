@@ -8,6 +8,11 @@
 //! with the expressions.
 
 use std::collections::BTreeSet;
+use std::str::FromStr;
+
+use ferrotask_engine::retrieve::compile::ENTRY_CLASSES;
+use ferrotask_engine::retrieve::compile::definition::composition_types;
+use openehr_base::v1_3::base_types::identification::archetype_id::ArchetypeId;
 
 use openehr_cds::draft::cds_3_0::module::artefact_kind::ArtefactKind;
 use openehr_cds::draft::cds_3_0::module::automation_ceiling::AutomationCeiling;
@@ -17,8 +22,7 @@ use openehr_cds::draft::cds_3_0::output::action_kind::ActionKind;
 use openehr_cds::draft::cds_3_0::output::output_definition::OutputDefinition;
 use openehr_cds::draft::cds_3_0::output::rm_entry_class::RmEntryClass;
 
-use crate::artefact::{resolve, steps};
-use crate::check::data::{ENTRY_CLASSES, archetype_class};
+use crate::check::data::generation;
 use crate::check::{Ctx, items};
 use crate::id::{is_name, work_plan_version};
 use crate::refusal::LoadCode;
@@ -45,18 +49,16 @@ pub(crate) fn target_types(
     ctx: &Ctx<'_>,
     template_id: &str,
     path: &str,
-) -> Result<Vec<String>, String> {
+) -> Result<BTreeSet<String>, String> {
     let template = ctx
         .context
         .artefacts
-        .template(template_id)
+        .templates()
+        .get(template_id)
         .ok_or_else(|| format!("the CDR serves no template `{template_id}`"))?;
-    let resolved =
-        resolve(&template.template().definition, path).map_err(|fault| fault.to_string())?;
-    if resolved.repeats {
-        return Err("the path can match more than one node".to_owned());
-    }
-    Ok(resolved.rm_types)
+    let rm = generation(&ctx.module.rm_release)
+        .ok_or_else(|| "no RM release types the path".to_owned())?;
+    composition_types(template, path, rm, "").map_err(|error| error.fault().to_string())
 }
 
 /// Whether a value of the output type `output_type` can be written at a node
@@ -73,11 +75,11 @@ fn writable(output_type: &str, rm_type: &str) -> bool {
 /// The RM entry class the last archetype predicate of an entry class names
 /// along a composition path.
 fn entry_class_of(path: &str) -> Option<String> {
-    steps(path)?
-        .iter()
-        .filter_map(|step| step.predicate.as_deref().and_then(archetype_class))
-        .rfind(|class| ENTRY_CLASSES.contains(class))
-        .map(str::to_owned)
+    path.split('/')
+        .filter_map(|segment| segment.split_once('[')?.1.strip_suffix(']'))
+        .filter_map(|predicate| ArchetypeId::from_str(predicate).ok())
+        .map(|archetype| archetype.rm_entity().to_owned())
+        .rfind(|class| ENTRY_CLASSES.contains(&class.as_str()))
 }
 
 fn output_checks(ctx: &mut Ctx<'_>, index: usize, output: &OutputDefinition) {
@@ -124,7 +126,11 @@ fn output_checks(ctx: &mut Ctx<'_>, index: usize, output: &OutputDefinition) {
                     format!(
                         "an output of type `{}` cannot be written at {}",
                         output.r#type,
-                        types.join(", ")
+                        types
+                            .iter()
+                            .map(String::as_str)
+                            .collect::<Vec<_>>()
+                            .join(", ")
                     ),
                 );
             }

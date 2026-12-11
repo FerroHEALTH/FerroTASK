@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use ferrotask_tp::source::DefinitionSource;
 use openehr_cds::draft::cds_3_0::module::automation_ceiling::AutomationCeiling;
 
-use crate::artefact::ArtefactSource;
+use crate::artefact::Artefacts;
 use crate::trust::Keyring;
 
 /// The sources one load reads.
@@ -22,7 +22,7 @@ pub struct LoadContext<'a> {
     /// The keys the deployment trusts, by signer namespace.
     pub keyring: &'a Keyring,
     /// The templates the CDR serves, and the archetypes they hold.
-    pub artefacts: &'a dyn ArtefactSource,
+    pub artefacts: &'a Artefacts,
     /// The loaded Task Planning definitions a `plan_activation` names.
     pub definitions: &'a dyn DefinitionSource,
 }

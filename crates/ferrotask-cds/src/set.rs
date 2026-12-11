@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use ferrotask_engine::retrieve::compile::CompiledRequirement;
 use ferrotask_tp::source::ModuleSource;
 use openehr_cds::draft::cds_3_0::data::data_requirement::DataRequirement;
 use openehr_cds::draft::cds_3_0::module::automation_ceiling::AutomationCeiling;
@@ -32,6 +33,7 @@ pub struct LoadedModule {
     id: ModuleIdParts,
     canonical: Vec<u8>,
     expressions: Expressions,
+    requirements: Vec<CompiledRequirement>,
     imports: BTreeMap<String, Arc<LoadedModule>>,
 }
 
@@ -68,6 +70,13 @@ impl LoadedModule {
     #[must_use]
     pub fn expressions(&self) -> &Expressions {
         &self.expressions
+    }
+
+    /// Returns the module's data requirements, each checked and compiled to
+    /// its AQL query at load, in the order the module lists them.
+    #[must_use]
+    pub fn requirements(&self) -> &[CompiledRequirement] {
+        &self.requirements
     }
 
     /// Returns the loaded module each import alias names.
@@ -201,7 +210,7 @@ impl ModuleSet {
         }
         let none = BTreeMap::new();
         let mut ctx = Ctx::new(&read.module, &canonical, context, self, &none);
-        let expressions = run(&mut ctx);
+        let (expressions, requirements) = run(&mut ctx);
         let parts = ctx.id.clone();
         let findings = ctx.into_findings();
         let Some(parts) = parts.filter(|_| findings.is_clean()) else {
@@ -221,6 +230,7 @@ impl ModuleSet {
             id: parts,
             canonical,
             expressions,
+            requirements,
             imports,
         });
         self.modules.insert(id, Arc::clone(&loaded));
@@ -279,7 +289,7 @@ impl ModuleSet {
                 "a deprecated module is never deployed anew",
             );
         }
-        let _expressions = run(&mut ctx);
+        let _checked = run(&mut ctx);
         ctx.into_findings()
             .keep(&[
                 LoadCode::Param,

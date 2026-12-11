@@ -406,3 +406,21 @@ fn the_draft_example_requirement_resolves_in_the_wide_template() {
         &template(WIDE),
     ));
 }
+
+#[test]
+fn a_composition_path_resolves_from_the_template_root() {
+    use ferrotask_engine::retrieve::compile::definition::composition_types;
+    let templates = deployed();
+    let wide = templates.get(WIDE).expect("deployed");
+    let path = format!("/content[{DIAGNOSIS}]/data[at0001]/items[at0002]/value");
+    let types = composition_types(wide, &path, Generation::V1_2, "/target").expect("resolves");
+    assert_eq!(types.into_iter().collect::<Vec<_>>(), ["DV_CODED_TEXT"]);
+    let missing = format!("/content[{DIAGNOSIS}]/data[at0001]/items[at0009]/value");
+    let error =
+        composition_types(wide, &missing, Generation::V1_2, "/target").expect_err("refused");
+    assert_eq!(error.path(), "/target/path");
+    assert!(matches!(error.fault(), Fault::PathUnresolved(_)));
+    let error =
+        composition_types(wide, "content", Generation::V1_2, "/target").expect_err("refused");
+    assert!(matches!(error.fault(), Fault::Path(_)));
+}

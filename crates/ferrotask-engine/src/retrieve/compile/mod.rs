@@ -5,7 +5,7 @@
 //! (CDS 3.0.0 draft, master06 "The compiled query" and "Classes").
 
 mod check;
-mod definition;
+pub mod definition;
 mod query;
 
 use std::collections::BTreeSet;
@@ -34,7 +34,7 @@ pub const EHR_PARAMETER: &str = "ehr_id";
 const ANCHOR_TIME: &str = "anchor_time";
 
 /// The RM entry classes a requirement may read (master06, `Entry_class`).
-const ENTRY_CLASSES: [&str; 5] = [
+pub const ENTRY_CLASSES: [&str; 5] = [
     "OBSERVATION",
     "EVALUATION",
     "INSTRUCTION",

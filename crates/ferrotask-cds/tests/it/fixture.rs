@@ -13,7 +13,7 @@
 
 use std::collections::BTreeMap;
 
-use ferrotask_cds::artefact::{Artefacts, TemplateArtefact};
+use ferrotask_cds::artefact::Artefacts;
 use ferrotask_cds::load::LoadContext;
 use ferrotask_cds::refusal::{LoadCode, Refusal};
 use ferrotask_cds::set::{LoadFailure, ModuleSet};
@@ -43,16 +43,17 @@ fn example() -> Value {
 /// Returns the templates the example's paths resolve in.
 pub(crate) fn artefacts() -> Artefacts {
     let template = |name: &str| {
-        let path = format!(
+        std::fs::read(format!(
             "{}/tests/fixtures/templates/{name}",
             env!("CARGO_MANIFEST_DIR")
-        );
-        TemplateArtefact::from_bytes(std::fs::read(path).expect("fixture"))
-            .expect("an OPT 1.4 document")
+        ))
+        .expect("fixture")
     };
-    Artefacts::new()
-        .with_template("Problem list", template("problem_list.opt"))
-        .with_template("Stroke risk score", template("stroke_risk_score.opt"))
+    Artefacts::new([
+        template("problem_list.opt"),
+        template("stroke_risk_score.opt"),
+    ])
+    .expect("OPT 1.4 documents")
 }
 
 /// The loaded Task Planning definitions of the suite.
