@@ -121,6 +121,76 @@ pub async fn rewind(pool: &PgPool, to: Timestamp) -> Result<(), FeedError> {
     Ok(())
 }
 
+/// Rewinds the position to the restore point of the newest restore epoch,
+/// once per epoch, and returns that point when it rewound.
+///
+/// On a CDR without a positioned feed a restore cannot read the lost window
+/// from the feed, so the AQL poll reads it again from the restore point
+/// (`docs/architecture.md` section 25.1, "On a CDR without a positioned
+/// feed"). The position never moves forward, and the epoch it was rewound
+/// for is recorded, so a later call for the same epoch rewinds nothing.
+///
+/// # Errors
+///
+/// Returns [`FeedError::Store`] when a statement fails.
+pub async fn rewind_for_restore(pool: &PgPool) -> Result<Option<Timestamp>, FeedError> {
+    let mut tx = pool.begin().await?;
+    let Some((epoch, point)) = newest_epoch(&mut tx).await? else {
+        return Ok(None);
+    };
+    let held: Option<(i64, Option<i64>)> = sqlx::query_as(
+        "SELECT (extract(epoch FROM since) * 1000000)::bigint, rewound_epoch \
+         FROM poll_position FOR UPDATE",
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    if held.is_some_and(|(_, rewound)| rewound == Some(epoch)) {
+        return Ok(None);
+    }
+    let since = held.map_or(point, |(since, _)| since.min(point));
+    sqlx::query(
+        "INSERT INTO poll_position (since, rewound_epoch) \
+         VALUES (timestamptz 'epoch' + $1 * interval '1 microsecond', $2) \
+         ON CONFLICT (only_row) DO UPDATE SET since = EXCLUDED.since, \
+         rewound_epoch = EXCLUDED.rewound_epoch, moved_at = clock_timestamp()",
+    )
+    .bind(since)
+    .bind(epoch)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    instant(point).map(Some)
+}
+
+/// Returns whether the poll still reads a restore's lost window: the
+/// position was rewound for the newest restore epoch and lies before the
+/// time of that restore.
+///
+/// # Errors
+///
+/// Returns [`FeedError::Store`] when the read fails.
+pub async fn catching_up(pool: &PgPool) -> Result<bool, FeedError> {
+    let pending: Option<bool> = sqlx::query_scalar(
+        "SELECT p.since < e.restored_at FROM poll_position p \
+         JOIN restore_epoch e ON e.epoch_id = p.rewound_epoch \
+         WHERE e.epoch_id = (SELECT max(epoch_id) FROM restore_epoch WHERE record_kind = 'epoch')",
+    )
+    .fetch_optional(pool)
+    .await?;
+    Ok(pending.unwrap_or(false))
+}
+
+/// Returns the newest restore epoch's id and restore point, in
+/// microseconds since the Unix epoch.
+async fn newest_epoch(tx: &mut PgConnection) -> Result<Option<(i64, i64)>, FeedError> {
+    Ok(sqlx::query_as(
+        "SELECT epoch_id, (extract(epoch FROM restore_point) * 1000000)::bigint \
+         FROM restore_epoch WHERE record_kind = 'epoch' ORDER BY epoch_id DESC LIMIT 1",
+    )
+    .fetch_optional(&mut *tx)
+    .await?)
+}
+
 /// Returns the templates the current deployments' artefacts compiled
 /// against, the latest version of each deployment counting.
 ///
