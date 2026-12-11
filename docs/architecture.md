@@ -357,169 +357,77 @@ the decision is reopened.
 
 ### 5.4 Terminology
 
-**Pending rewrite against the drafts.** This section reads subsumption through GDL2 term bindings; the CDS 3.0.0 draft's terminology rules replace it with the module evaluation (#498).
+The CDS 3.0.0 draft governs the terminology functions (master07, "The
+terminology functions"), and `ferrotask-cds` evaluates them through a port
+of its own (#498). FerroTASK reads no GDL2 term binding.
 
-GDL2 `is_a` and `!is_a` test a value against what a guideline binds in
-`term_bindings`, a two-level table keyed first by terminology id and then
-by gt-code (GDL2 §5.4.2, `TERMINOLOGY.term_bindings`). Its entries
-reference "either terms, ontology concepts, or terminology subsets /
-ref-sets", and each `TERM_BINDING` holds a list of external codes,
-"typically parsed in either URI form or openEHR standard form namespace
-'::' code" (§5.4.2, `TERM_BINDING.bindings`). GDL2 §3.3 asks that a term
-bind to a concept "in one or several external reference terminologies",
-to multiple concepts, and to ref-sets. `OPERATOR_KIND` defines `IS_A` only
-as the "Subsumption operator" (§5.3.2.5). Nothing says how a binding
-becomes a terminology query, which bindings apply to a value, or what a
-value in another terminology gives (errata issue #47). The rules
-below are FerroTASK's own design. The deployment's FHIR terminology server
-answers every query through the FHIR R4 terminology module, with no code
-system embedded (the family's terminology rule).
+**The functions and their questions.** A module names each code system by
+a `CODE_SYSTEM_REF` with its canonical URI, its version and the
+`openehr_ids` openEHR data uses for it, and each value set by a
+`VALUE_SET_REF` with its canonical or implicit URL and version (master07,
+"Terminology references"). A coded value read from the EHR matches a code
+system reference by its `defining_code.terminology_id` among those
+`openehr_ids`, so the module states its own matching. Each call is one
+`Question` to the `TerminologyServer` port: the function, the codes with
+their system and pinned version, and for `in_value_set` the value set with
+its pinned version.
 
-**Terminology ids.** An openEHR terminology id maps to a FHIR code system
-URI through a versioned mapping, the `systems` of the `terminology` runtime
-setting (section 25.11). The
-shipped defaults come from the FHIR R4 code system registry
-(terminologies-systems.html, and icd.html for ICD-10):
+| Function | Operation (FHIR R4) | `True` for |
+|---|---|---|
+| `in_value_set(c, vs)` | `ValueSet/$validate-code` | `result` true |
+| `subsumes(a, b)` | `CodeSystem/$subsumes`, `codeA` = `a`, `codeB` = `b` | `equivalent`, `subsumes` |
+| `subsumed_by(a, b)` | `CodeSystem/$subsumes`, `codeA` = `a`, `codeB` = `b` | `equivalent`, `subsumed-by` |
+| `equivalent(a, b)` | `CodeSystem/$subsumes`, both codes in one system | `equivalent` |
 
-| openEHR terminology id | FHIR system URI |
-|---|---|
-| `SNOMED-CT` (the corpus archetypes and templates, the GDL2 QRISK2 example), `SNOMED CT` (a corpus guideline), `SNOMED_CT` (the GDL2 §5.4.2 example) | `http://snomed.info/sct` |
-| `LOINC` | `http://loinc.org` |
-| `ICD10` (the GDL2 §2 example), `ICD-10` (the GDL2 QRISK2 example) | `http://hl7.org/fhir/sid/icd-10` |
-| `ATC` | `http://www.whocc.no/atc` |
+**The port.** `TerminologyServer::ask` takes a `Question` and returns an
+`Answer`, the truth and the version that answered, or the server's typed
+error. It is a CDS port beside the engine's `TerminologyPort`, since
+master07 pins a version on every call and the engine port carries none.
+A module's own test suites answer it from their `TERMINOLOGY_FIXTURE`s
+(master11) through `suite::Fixtures`, and the adapter over the family's
+`ferrobridge-term` client lands with the evaluation service (#499). That
+adapter reads a `$validate-code` `result` of `false` by master07's "Not a
+member" rule, its issues included, and turns every other response into the
+server's error.
 
-The R4 registry names no URI for NPU, which ten corpus guidelines bind, so
-a deployment that runs them configures NPU's URI itself. The same holds for
-the other ids the R4 registry does not name, such as the `DBP`, `READ2`,
-`ICD-10-UK`, `ICD-10-SE` and `CIE-10-CM-ES` bindings of the GDL2 QRISK2
-example, whose `SNOMED-CT` and `ICD-10` bindings the defaults resolve. A
-national ICD-10 edition is never aliased to the WHO edition. The compiler
-resolves each terminology id that holds a binding an `is_a` reaches, and
-refuses at load an id the mapping does not name, with the id and its JSON
-path. A terminology id whose bindings no `is_a` reads makes no query and
-needs no mapping. The compiled program and every decision record carry the
-mapping version. A new mapping version that changes a URI an artefact
-resolves is a changed program, refused until it is compiled and approved
-again, as a changed OPT is (6.8).
+**Repeat until answered.** An evaluation is a pure function of the module,
+the request, the data and the terminology answers (master02, "Execution
+model"), so a run of the module never awaits a call. A run that reaches a
+question it holds no answer for gives unknown for that call and records
+the question. When the run ends, the driver asks every recorded question,
+keeps the answers, and runs the module again from the start with them. The
+first run that records no question gives the result, and no earlier run's
+outcome reaches it. Every round adds at least one answer, and a module
+over one subject's data can ask only finitely many questions, so the loop
+ends. No specification governs how an evaluation meets an asynchronous
+server; this is FerroTASK's own design.
 
-**Each code by its form.** The compiler classifies each code of a binding
-at load:
+**Outcomes the functions share** (master07):
 
-- **A code** in the `namespace::code` form (`LOINC::6301-6`), its system
-  the mapped URI of the namespace; or a code URI, one that starts with a
-  code URI prefix the mapping configures for the binding's terminology,
-  such as the `http://who.int/icd10/id/` of the GDL2 §2 example, the code
-  being the rest. A code URI prefix is a non-empty absolute `http`,
-  `https` or `urn` URI that the system URI does not start with, that is no
-  implicit value set form, and that overlaps no prefix of another system;
-  the mapping refuses any other, with its field path. A code is a code binding: `CodeSystem/$subsumes` with
-  the bound code as `codeA` and the value as `codeB`, both in the code's
-  system. `subsumes` and `equivalent` are true, `subsumed-by` and
-  `not-subsumed` false.
-- **An implicit value set** of the system, such as a SNOMED CT ref-set
-  (`http://snomed.info/sct?fhir_vs=refset/<id>`) or an ECL expression
-  (`http://snomed.info/sct?fhir_vs=ecl/<expression>`, FHIR R4 "Using SNOMED
-  CT with HL7 Standards", implicit value sets): `ValueSet/$validate-code`
-  of the value against it, its `result` the answer.
-- **Any other URI**, taken as the canonical URL of a `ValueSet`: checked at
-  load with `ValueSet/$expand` and `count` 0, refused when the server knows
-  no such value set, and answered by `ValueSet/$validate-code` as above.
-- **Anything else** is refused at load with the binding and its JSON path.
+- a value whose `terminology_id` matches no code system reference gives
+  unknown with no call, and the result carries a `terminology_unmatched`
+  message naming the identifier;
+- `subsumes`, `subsumed_by` and `equivalent` of two codes in different
+  systems give unknown with no call;
+- a `DV_TEXT` with no `defining_code`, or an absent value, gives absent
+  with no call, so a condition over it is not satisfied and a selection
+  leaves its row out under the absent element rule (master06);
+- a failed call ends the evaluation at once with status `failed` and a
+  `terminology_failure` message naming the operation and the reference
+  (master10, "Evaluation message codes"). A failure is never read as
+  `False`.
 
-**Which bindings apply.** A value is tested only against the bindings of
-the gt-code whose terminology maps to the value's own system, the mapped
-URI of the value's `defining_code.terminology_id`. Within those, `is_a` is
-true when any code answers true, and false when every code answers false.
-A failed call, with no code answering true, is a typed evaluation failure.
-
-**A value whose terminology id the mapping does not name.** A CDR value
-whose `defining_code.terminology_id` the mapping does not name has no
-system. Its `is_a` and `!is_a` give unknown (6.3), as for a value in
-another terminology, with no terminology call. The evaluation counts it in
-the unmapped terminology metric of section 25.7, labelled with the id, and
-the decision record names the id, so an operator sees it and can extend
-the mapping. It is never false, never an error and never silent.
-
-**A value in another terminology.** A value whose system has no binding
-under the gt-code, such as a LOINC-coded analyte against the NPU-only
-`CKID_U25_EGFR.v0.1.0`, gives unknown (6.3), never false and never an
-error. `!is_a` of unknown is unknown, so the rule does not fire and the
-trace names the terminology that had no binding. Translating such a value
-through `ConceptMap/$translate` is a stated option a deployment may turn on
-(the `translate` of the `terminology` setting); it is off by default, and
-FerroTASK does not translate unless it is set.
-
-**An uncoded or absent tested element.** GDL2 reads `is_a` over coded
-terms: it is the "Subsumption operator" (§5.3.2.5), a binding ties a term
-to concepts of external terminologies (§3.3, §5.4.2), and the §2 example
-reads its predicate as "the diagnosis is gt0105". A plain `DV_TEXT` with no
-`defining_code` names no concept, and an absent element names nothing, so
-neither can be subsumed by a binding. Free text can still name the bound
-concept, so neither can be shown outside it either. GDL2 does not say this
-outright (errata issue #47). FerroTASK makes no terminology call
-for such an element, and `is_a` and `!is_a` answer alike:
-
-- in a data-binding predicate, the entry is dropped (below);
-- in a `when` or a pre-condition, both give unknown (6.3), as for a value
-  in another terminology, so the rule does not fire and the guideline
-  does not apply. An author tests absence with `== null`.
-
-The evaluation counts each case in the uncoded `is_a` metric of section
-25.7, labelled by artefact and binding, and the decision record names the
-entry and whether its element was uncoded or absent.
-
-**`is_a` in a data-binding predicate.** A data binding's `predicates` may
-test an element with `is_a`. The corpus writes 21 such predicates, in 9
-guidelines, such as
-`.../items[at0024] is_a local::gt0052|Creatinine code|` in
-`CKID_U25_EGFR.v0.1.0`, which selects the creatinine analyte entry. An
-`is_a` predicate is never compiled into AQL (9.2). The binding's AQL fetches
-the candidate entries without it, and the engine then tests each entry
-through the calls above:
-
-- true keeps the entry;
-- false drops it;
-- an entry whose tested element is uncoded or absent is dropped under
-  `is_a` and `!is_a` alike (above), so it is not selected and never makes
-  the variable unknown. A free-text "Creatinine" entry is therefore dropped, but it is
-  named in the decision record and counted in the metric, so the operator
-  sees it and it is never lost silently;
-- unknown, from a value in another terminology or under an unmapped
-  terminology id, keeps no entry as a match and makes the bound variable
-  unknown (6.3) for this evaluation, `== null` and `!= null` of it
-  included, so it never reads as absent. The decision record names the
-  entry and its terminology id;
-- a failed call fails the evaluation with a typed error (section 11.2),
-  never a guess.
-
-GDL2 does not say where a predicate is evaluated; this is FerroTASK's own
-design.
-
-`local::` codes resolve inside the artefact's own terminology. A server
-that does not support the operation or the value set, and a call that
-fails, give a typed evaluation failure carrying the server's status and
-`OperationOutcome`, never a "not subsumed" or "not a member" answer. A
-`$validate-code` `result` of `false` is "not a member" only when its
-`issues` hold no `fatal` issue and no `error` issue whose `tx-issue-type`
-is other than `not-in-vs`, `invalid-code` or `code-rule`, and it names no
-unknown code system; an unknown value set or code system, a value set the
-server cannot expand, or any other error is the typed failure. The
-client is the family's `ferrobridge-term` crate, which carries
-`CodeSystem/$subsumes`, answered as a typed `SubsumesOutcome`, and
-`ValueSet/$validate-code` with a value set named by canonical URL
-(`Client::validate_code`), `ValueSet/$expand` with `count`
-(`Client::expand`), `$lookup` and `$translate` (Q5, settled).
+Every answer the final run used is a `TERMINOLOGY_ANSWER` of the result,
+with the system or value set and the version that answered (master10).
 
 ## 6. Guideline evaluation
 
-**Pending rewrite against the drafts.** Sections 6.3 to 6.7 state their choices in GDL2 terms; each is restated against the CDS 3.0.0 draft, or removed where the draft governs it, with the module evaluation (#498) and its decision record (#488).
-
 Guideline evaluation follows FerroHEALTH's CDS 3.0.0 draft
-(`docs/drafts/cds/`), whose reader and evaluator land together. FerroTASK
-evaluates no GDL2 2.0.1 guideline (owner decision of 2026-12-10). The
-choices below that no specification governs, absent and repeated values,
-numbers and time, and compile at load, hold for every artefact the engine
-evaluates.
+(`docs/drafts/cds/`). `ferrotask-cds` loads a decision module (#497) and
+evaluates it for one subject at one instant and zone into its
+`EVALUATION_RESULT` (#498). FerroTASK evaluates no GDL2 2.0.1 guideline
+(owner decision of 2026-12-10). The sections below record how the
+evaluator meets the draft, and the few choices the draft leaves open.
 
 ### 6.1 One evaluation
 
@@ -533,157 +441,163 @@ The CDS 3.0.0 draft governs this (`docs/drafts/cds/`).
 
 The CDS 3.0.0 draft governs this (`docs/drafts/cds/`).
 
-### 6.3 Absent values and three-valued assertions
+### 6.3 Absent and unknown values
 
-An element with no value read is **absent**. `== null` is true for an absent
-operand, false for a present one and unknown for an unknown one; `!= null`
-the reverse (the patched `NULL_CONSTANT`, #321). `is_a` and `!is_a` on an absent element drop
-the entry in a data-binding predicate and give unknown elsewhere (section
-5.4). Every other operator with an absent operand, a function or an
-arithmetic operator included, gives **unknown**, except `count` and `sum`
-over a binding that selected no entry, which give 0 (6.4). `&&`, `||` and `!` follow Kleene's three-valued logic (`false &&
-unknown` is false, `true || unknown` is true, `!unknown` is unknown). At a
-rule boundary or a pre-condition, unknown counts as not satisfied: the rule
-does not fire, and the trace records the assertion and the absent input. An
-absent input is never defaulted to a value (the never-list of section 10).
-A false assertion likewise means a rule that does not fire or a guideline
-that does not apply, as `RULE.when` (§5.2.2.3) and §4.3.2 say, and never an
-exception. The published `ASSERTION` (§5.3.2) raised one at runtime, against
-both (errata issue #48); `48-assertion-no-exception.patch` makes it say "An
-assertion that is not `True` generates no exception: in a rule's when the
-rule is not fired, in pre_conditions the guideline does not apply, and in a
-data binding's predicates the entry is not bound".
+Every value an evaluation produces is in one of three states, kept apart
+from the retrieve to the result (master04, "Absent and unknown values"):
+**present**, **absent** (known to be missing: an element the CDR does not
+hold, an input not supplied with `min` 0, a reduction over no entries, an
+item index outside its list) and **unknown** (not determinable: an
+unmatched terminology, a partial date compared inside its uncertainty,
+units that do not convert, an operation on an absent or unknown operand).
+The draft separates the two because a clinician acts differently on "not
+recorded" than on "could not be decided". The evaluator holds each value
+as `State::Present`, `State::Absent` or `State::Unknown`, and applies the
+draft's rules:
 
-**An unknown value.** A bound variable that section 5.4 makes unknown, and
-every value computed from it, carries unknown through the rest of the
-evaluation:
+- feature and item access keep the state of their target, so a requirement
+  that found no row makes every element read from it absent;
+- every other operator and function gives unknown when an operand is
+  absent or unknown, apart from the logical operators, the presence
+  functions, conditional choices, quantifiers, aggregates, `null_flavour`
+  and the terminology functions (5.4);
+- `is_present`, `is_absent` and `is_known` never give unknown from
+  absence, and they and `count` are the only constructs that turn a
+  missing value into a present one. Nothing defaults: a fallback is written
+  in the module with `is_present`;
+- equality gives unknown when either side is absent or unknown;
+- a conditional choice with an unknown condition is unknown, and only the
+  chosen branch is evaluated;
+- `null_flavour(x)` gives the `ELEMENT.null_flavour` the CDR holds for an
+  absent element, and absent otherwise.
 
-- `count`, `sum`, `max` and `min` over a list with any unknown member give
-  unknown;
-- a function or arithmetic operator with an unknown operand gives unknown,
-  and so does a comparison on it;
-- `FOR_ALL` (6.6) takes an unknown entry under Kleene logic;
-- a `then` that assigns from an unknown expression assigns unknown;
-- an output whose value is unknown is never committed, applied or sent,
-  and the decision record names it and the binding that made it unknown;
-- an unknown input counts as not present for the check of section 10.3.
+**Kleene's logic.** `and`, `or`, `not`, `implies` and `xor` follow Kleene's
+strong three-valued logic, absent counting as unknown: `False and x` is
+`False` and `True or x` is `True` whatever `x` is, `not unknown` is
+unknown, `x implies y` is `(not x) or y`, and `xor` is unknown when either
+side is. The evaluator decides the left operand first and reads the right
+one only when the left leaves the answer open.
 
-GDL2 has no unknown value; this is FerroTASK's own design, the reading of
-6.3's three-valued logic carried through values.
+**Where a value meets a decision.** A condition, whether applicability, a
+rule's condition or a table cell, is satisfied only by `True`; `False`,
+absent and unknown leave it unsatisfied, and the result records which of
+the three it was:
 
-The trace says "not available" for an absent input and does not distinguish
-data the CDR does not hold from data the caller may not see, so an EHDS Art 8
-restriction is never revealed through an output (section 11.3).
+- an applicability condition that is not `True` ends the evaluation with
+  status `not_applicable`, its `CONDITION_OUTCOME` naming the condition and
+  its state (master02, step 4);
+- a table cell other than `-` against an absent or unknown input is
+  unknown, and so is its row. Under `unique`, `any`, `priority` and
+  `collect` any unknown row makes every output unknown, and under `first`
+  an unknown row before the first match does, so an unknown row is never
+  passed over (master08, "Matching and hit policies"). The `TABLE_OUTCOME`
+  lists it in `unknown_rows`;
+- a rule whose condition is unknown has the outcome `unknown`, with the
+  inputs, data requirements and terminology calls whose absent or unknown
+  values it read as its reasons, and emits nothing (master08, "Rule sets";
+  master10, `RULE_OUTCOME`);
+- an output carries its state, and an absent or unknown output is never
+  acted on without a person (`A-VALUE`, master13, "Automation
+  refusals", the automation judgement of #578).
 
-### 6.4 Repeated values
+A list input or a `collect` output that would hold an absent or unknown
+item is unknown as a whole, never a shorter list: an item left out would
+change a count or a sum with no trace (master04 rules 2 and 8; the
+decision of #498).
 
-A binding whose predicates leave more than one entry binds each element to a
-list. The aggregate functions `count`, `sum`, `max` and `min` take the list.
-Any other use of a multi-valued element gives an **ambiguous input** outcome
-for the rule or pre-condition that uses it, which does not fire, recorded with
-the binding and the count. GDL2 data bindings commonly select one entry with a
-`max(/data/events/time)` predicate, whose operand is a `VARIABLE` holding
-the path in `VARIABLE.path` (5.2); FerroTASK evaluates that predicate form as
-"the entry with the greatest value at the path", ties broken by the
-composition version uid, so the selection is deterministic. FerroTASK's own design.
-Quantities in different units compare by UCUM conversion (section 6.6). The
-universal quantifier `∀(...)` (6.6) is the one other construct that takes a
-multi-valued element whole; it is written in that form only (5.2).
+A value the CDR withholds from the caller reads as absent, as one it does
+not hold, so a result never reveals an EHDS Art 8 restriction (section
+11.3).
 
-**Aggregates over no entries.** GDL2 defines `count` as "Count of
-instances of an element" and `sum` as "Total sum of N element values"
-(§5.3.2.7) and says nothing of a binding that selected no entry after
-its predicates (errata issue #48). FerroTASK decides:
+### 6.4 Lists, quantifiers and aggregates
 
-- `count` gives 0 and `sum` gives 0, the empty sum. An empty `sum` over a
-  `DV_QUANTITY` element gives 0 in the binding's declared unit, or unknown
-  when the binding declares no unit;
-- `max` and `min` give absent, so any use of the result is unknown (6.3);
-- an entry a data-binding predicate dropped as uncoded or absent (5.4) is
-  not counted. Each drop is recorded in the decision record and shown by
-  the explanation endpoint (11.4), for example "1 uncoded entry excluded",
-  so a clinician can check a proposal that rests on `count == 0`;
-- an unknown entry, from a value in another terminology or under an
-  unmapped terminology id, still makes `count` and `sum` unknown (6.3).
+A data requirement of cardinality `many` gives a list of rows in the order
+its order keys set, and one of cardinality `one` gives the row its
+reduction picks (master06). The retrieve steps 3 to 8 run through
+`ferrotask_engine::retrieve::rows`, and every row left out is counted by
+reason in an `EXCLUSION_RECORD`. Over a present list:
 
-FerroTASK's own design where GDL2 is silent.
+- `for_all` is `False` if any item gives `False`, otherwise unknown if any
+  gives unknown, otherwise `True`; `there_exists` is `True` if any gives
+  `True`, otherwise unknown if any gives unknown, otherwise `False`. Over an
+  empty list `for_all` is `True` and `there_exists` is `False`, as
+  first-order logic reads them, and a module that needs an item states
+  `count(x) > 0` beside the quantifier (master04 rule 7);
+- `count` gives the number of items whatever their state;
+- `sum` over an empty list gives `0` for an `Integer` or `Real` item type
+  and absent for `DV_QUANTITY`, which has no unit to give; `min`, `max` and
+  `mean` over an empty list give absent;
+- any absent or unknown item makes `sum`, `min`, `max` and `mean` unknown
+  (master04 rule 8).
 
-### 6.5 Chaining across guidelines
+A `collect` table with an aggregation applies the same rules to the
+matching rows' output entries (master08).
 
-The CDS 3.0.0 draft governs this (`docs/drafts/cds/`).
+### 6.5 Chaining across modules
+
+The CDS 3.0.0 draft governs this (`docs/drafts/cds/`): a module reads
+another through an import pinned by version and digest, binding the
+imported inputs, and reads only its `public` definitions and functions
+(master03). The imported module runs inside the same evaluation, over the
+same instant, data and terminology answers.
 
 ### 6.6 Numbers, time and determinism
 
-Magnitudes are IEEE 754 binary64. The transcendental functions (`exp`, `log`,
-`log10`, `log1p`, `sqrt`, `sin`, `cos`) are computed with a pure-Rust `libm`
-implementation, so a result is the same bit pattern on every target a release
-builds for; the platform's maths library is never called.
+**Numbers** (master04, "Numbers"). `Integer` and `Integer64` are checked
+32-bit and 64-bit two's-complement integers, and `Real` is IEEE 754
+binary64. `/` on two integers gives a `Real`. A result that would overflow
+its integer type, be infinite or not a number, or divide by zero gives
+unknown, and the result carries an `arithmetic_undefined` message naming
+the operation: such a result comes from the data, so it is never a value
+and never an engine fault. `exp`, `ln`, `log10`, `power`, `sqrt`, `sin`
+and `cos` are computed with the pure-Rust `libm`, so a result is the same
+bit pattern on every target a release builds for. `round(x, places)`
+rounds half away from zero to 0 to 15 places on the shortest decimal
+string that reads back as the same binary64 value, and `floor`, `ceiling`
+and `truncate` take the same `places`. Output precision uses the same
+rule (master09).
 
-The functions GDL2 §5.3.2.7 defines follow its text:
+**Quantities** (master04, "Quantities"). Two `DV_QUANTITY` values compare
+and add after the second converts into the first's unit by UCUM 2.2,
+through the engine's `quantity::convert` over the `ucum` module of
+FerroBRIDGE's `ferrobridge-fhirpath`. Units that are not commensurable, a
+unit that is no UCUM expression, a `units_system` other than UCUM and a
+conversion that overflows give unknown with a `unit_not_convertible`
+message. Multiplying or dividing two quantities is refused at load
+(`L-EXPR-QUANTITY`).
 
-- **`round`** "Returns the closest long to the argument, with ties rounding
-  to positive infinity": 2.5 gives 3 and -2.5 gives -2. The result is a
-  64-bit integer. An operand whose result does not fit, or a NaN or an
-  infinite operand, is a typed evaluation failure, never a saturated or
-  zero value (FerroTASK's own design for the cases the text leaves open).
-- **`ceil`** returns "the smallest double value that is greater than or
-  equal to the argument and is equal to a mathematical integer".
-  **`floor`** returns "the largest double value that is less than or equal to the
-  argument and is equal to a mathematical integer". Both stay binary64.
-- **`abs`** "Returns the absolute value of a double value".
-- An absent or unknown operand follows section 6.3: the result is
-  unknown.
+**Time** (master05). The request's instant and IANA zone are admitted into
+a `jiff` zoned date-time, the one clock the evaluation reads; the core has
+no other source of time. Partial dates and date-times read as the interval
+of complete values they cover, and a comparison inside that uncertainty is
+unknown. `plus` and `minus` move dates by the calendar and date-times on
+the civil time line, the `*_between` functions count the greatest whole
+number of units `plus` allows, and calendar age follows the draft's
+birthday rule. The result records the engine's IANA time zone database
+version (`tzdb_version`).
 
-**Quantities in different units.** GDL2 does not say how two `DV_QUANTITY`
-values in different units compare (errata issue #129).
-**Decision:** a comparison converts by UCUM through the family's
-implementation, the `ucum` module of FerroBRIDGE's published
-`ferrobridge-fhirpath` crate, which reads the vendored UCUM 2.2 essence
-(`Canonical::parse` and `is_commensurable`). The value comparison
-converts one magnitude into the other's unit with `Canonical::convert`, a
-`rust_decimal::Decimal` in and out; `compare_size` orders only the units
-and never compares two values. Units that do not convert, because they are
-not commensurable, are no UCUM expression, or are a special or arbitrary
-unit the module refuses, and a `convert` that returns `Overflow` for a
-magnitude outside the decimal range, give unknown (6.3), never an error
-and never false. So does a `units_system` other than UCUM, which the RM
-reads an absent one as; two values whose units and units system are
-written alike compare directly. Many corpus literals use spellings that
-are no UCUM expression (`gm/dl`, `mEq/l`, `lb`, and `u/l` for enzyme
-units, which UCUM reads as the atomic mass unit), so each compares as
-unknown against a value in another unit; the engine's suite pins these
-spellings. FerroTASK's own design, implemented by #129.
-
-Two constructs the text names without semantics are FerroTASK's own design:
-
-- **`.precision`.** An assignment such as `$gt0003|BMI|.precision = 1` (the
-  GDL2 §4.3.3 example) sets the RM `DV_QUANTITY.precision` attribute. GDL2
-  states no rounding. FerroTASK keeps every intermediate value at full
-  binary64. It rounds the magnitude to that number of decimal places only
-  when the value leaves the evaluation (output collection, 6.1 step 5). It
-  rounds the shortest round-trip decimal form of the binary64 value, with
-  the tie rule of `round` (ties toward positive infinity), so one tie rule
-  governs the language.
-- **`FOR_ALL`** ('∀', §5.3.2.5). FerroTASK reads it as a unary operator over
-  one assertion, written `∀(...)`, the one form the patched text gives it;
-  `for_all(...)` is refused at load (5.2). The assertion must mention at
-  least one multi-valued element (6.4), all from one data binding; a mention of elements from two
-  bindings is refused at load, since the text gives no way to pair their
-  entries. The operator iterates the binding's entries and evaluates the
-  assertion per entry under Kleene logic: false if any entry gives false,
-  otherwise unknown if any gives unknown, otherwise true. A binding that
-  selected no entry gives unknown, never a vacuous true, so "every reading
-  below a limit" is never satisfied by having no readings. No corpus
-  guideline uses it.
-
-`$currentDateTime` is the evaluation instant the caller passed in,
-as a `jiff` timestamp with its offset; the core has no other source of time.
-Same program, same inputs, same instant: same outputs and same trace, byte
-for byte.
+**Determinism.** Two evaluations of the same module over the same request,
+data and terminology answers give equal results, apart from the result's
+`uid` and the version 5 UUIDs of its emitted items derived from it
+(master02, "Execution model"); the suite holds this.
 
 ### 6.7 Constructs beyond the text
 
-The CDS 3.0.0 draft governs this (`docs/drafts/cds/`).
+The CDS 3.0.0 draft leaves three things to the engine, which #498 decided
+as FerroTASK's own design:
+
+- how an evaluation meets an asynchronous terminology server: the run is
+  repeated until it asks nothing new (5.4);
+- the terminology port, a CDS port that carries the pinned versions,
+  separate from the engine's `TerminologyPort` (5.4);
+- a list that would hold an absent or unknown item is unknown, the reading
+  of master04 rules 2 and 8 given in 6.3.
+
+One limit comes from the expression reader: `openehr-lang` 0.12.1 reads a
+date-time literal with a numeric offset, such as
+`2026-03-28T12:00:00+01:00`, as a date-time followed by a time, so the
+loader refuses it with `L-EXPR-TEMPORAL`. A literal in `Z` reads. The fix
+belongs in `openehr-lang`, FerroEHR's crate.
 
 ### 6.8 Compile at load
 
