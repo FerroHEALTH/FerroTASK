@@ -31,6 +31,8 @@ mod dispatch;
 #[cfg(test)]
 mod execution;
 #[cfg(test)]
+mod exit;
+#[cfg(test)]
 mod expression;
 #[cfg(test)]
 mod group;
