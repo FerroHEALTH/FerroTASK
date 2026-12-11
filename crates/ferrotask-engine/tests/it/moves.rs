@@ -8,6 +8,7 @@
 //! never-list rules a proposal or a hold meets.
 
 use ferrotask_engine::condition::context::Origin;
+use ferrotask_engine::execution::{Caller, Source};
 use ferrotask_engine::lifecycle::{
     Cause, Commits, EngineMove, Item, Necessity, NeverRule, Refusal, Task, WorkedBy, transition,
 };
@@ -51,6 +52,16 @@ const SYSTEM_EHR: Task = Task {
 
 fn id(value: &str) -> HierObjectId {
     serde_json::from_value(json!({"_type": "HIER_OBJECT_ID", "value": value})).unwrap()
+}
+
+fn ended_by(end: ExecutionEnd, source: Source) -> Interruption {
+    Interruption::ExecutionEnd {
+        end,
+        by: Caller {
+            source,
+            actor: person(),
+        },
+    }
 }
 
 fn person() -> PartyProxy {
@@ -841,17 +852,17 @@ fn each_interruption_gives_its_cause_and_outcome() {
             TaskTransition::Fail,
         ),
         (
-            Interruption::ExecutionEnd(ExecutionEnd::Replace),
+            ended_by(ExecutionEnd::Replace, Source::Performer),
             HoldCause::ExecutionEnd,
             TaskTransition::Cancel,
         ),
         (
-            Interruption::ExecutionEnd(ExecutionEnd::Cancel),
+            ended_by(ExecutionEnd::Cancel, Source::Performer),
             HoldCause::ExecutionEnd,
             TaskTransition::Cancel,
         ),
         (
-            Interruption::ExecutionEnd(ExecutionEnd::Abandon),
+            ended_by(ExecutionEnd::Abandon, Source::Performer),
             HoldCause::ExecutionEnd,
             TaskTransition::Abandon,
         ),
@@ -1026,7 +1037,7 @@ fn a_hold_on_a_suspended_task_applies_its_outcome_from_suspended() {
         subject(),
         PERSON,
         &TaskState::Suspended,
-        &Interruption::ExecutionEnd(ExecutionEnd::Abandon),
+        &ended_by(ExecutionEnd::Abandon, Source::Performer),
         stamp(1, &now),
     )
     .unwrap()
@@ -1107,5 +1118,62 @@ fn a_hold_is_released_when_the_performer_ends_the_task_first() {
     assert!(
         matches!(refused, Err(HoldRefusal::NotOpen(HoldState::Released))),
         "{refused:?}"
+    );
+}
+
+// The source and actor of a hold's `hold_opened` event (history rule
+// "Attribution").
+
+fn opened_by(interruption: &Interruption) -> (EventSource, Option<Box<PartyProxy>>) {
+    let now = at("2027-01-04T12:00:00Z");
+    let event = hold::open(
+        subject(),
+        PERSON,
+        &TaskState::Underway,
+        interruption,
+        stamp(1, &now),
+    )
+    .unwrap()
+    .event;
+    (event.source, event.actor)
+}
+
+#[test]
+fn an_exit_hold_is_the_engines_and_names_no_actor() {
+    assert_eq!(
+        (EventSource::System, None),
+        opened_by(&Interruption::Exit {
+            outcome: ExitOutcome::Cancelled,
+            hold: None,
+        })
+    );
+}
+
+#[test]
+fn a_join_hold_is_the_engines_and_names_no_actor() {
+    assert_eq!((EventSource::System, None), opened_by(&Interruption::Join));
+}
+
+#[test]
+fn a_timeout_hold_is_its_timers_and_names_no_actor() {
+    assert_eq!(
+        (EventSource::Timer, None),
+        opened_by(&Interruption::Timeout(TimeoutOutcome::Abandon))
+    );
+}
+
+#[test]
+fn a_hold_a_person_s_execution_end_opens_names_that_person() {
+    assert_eq!(
+        (EventSource::Performer, Some(Box::new(person()))),
+        opened_by(&ended_by(ExecutionEnd::Cancel, Source::Performer))
+    );
+}
+
+#[test]
+fn a_hold_a_service_s_execution_end_opens_names_that_service() {
+    assert_eq!(
+        (EventSource::Service, Some(Box::new(person()))),
+        opened_by(&ended_by(ExecutionEnd::Replace, Source::Service))
     );
 }
