@@ -1234,7 +1234,8 @@ other direct identifier (section 8.4 for the one opt-in exception).
 
 The control-plane tables are `artefact`, `approval`, `automation_grant`,
 `deployment`, `user_mapping`, `setting`, `halt`, `safe_mode`,
-`erasure_request`, the decisions on `erasure_candidate`, and the `worklist_priority` rows that are
+`erasure_request`, the decisions on `erasure_candidate`, an operator's
+decision on a held `commit_point`, and the `worklist_priority` rows that are
 no computed value (a reset, a contest, a reviewer's outcome, a pin clear).
 Every change to them writes its entry of the control-plane journal of
 section 8.5 into `journal_outbox` in the same transaction, and each row
@@ -1522,7 +1523,7 @@ journal key of the role allowed to make it:
 
 | Role and key | Entry types |
 |---|---|
-| application | each artefact upload, with its canonical bytes and the hashes of the OPTs it compiled against; each approval and retirement; each grant enabled or withdrawn; each halt and its release, the global halt included; safe mode entered and its lift; each `deployment` change; each `user_mapping` proposal and approval; each runtime setting's proposal, approval, refusal and withdrawal, and each settings migration (25.11); each erasure request from a CDR `erase` event; each `worklist_priority` reset, pin clear, contest and reviewer's outcome, and each reviewer's outcome on a contested score |
+| application | each artefact upload, with its canonical bytes and the hashes of the OPTs it compiled against; each approval and retirement; each grant enabled or withdrawn; each halt and its release, the global halt included; each operator's release or discard of a commit point a halt held (25.10); safe mode entered and its lift; each `deployment` change; each `user_mapping` proposal and approval; each runtime setting's proposal, approval, refusal and withdrawal, and each settings migration (25.11); each erasure request from a CDR `erase` event; each `worklist_priority` reset, pin clear, contest and reviewer's outcome, and each reviewer's outcome on a contested score |
 | privacy | each privacy-role erasure request; each confirmation and dismissal of a candidate; the completion of `erasure replay` |
 | signer | each restore epoch, which enters safe mode when it is not yet set, and its lost-instance record (below); each fork record of `journal resolve-fork` (below); each segment anchor and the state checkpoint after it (below) |
 
@@ -4906,11 +4907,18 @@ An `intent` point may already be at the CDR when the halt reaches it,
 since its call may be in flight. Before holding it, FerroTASK reconciles it
 by its key (section 9.4). A composition found is recorded as committed,
 with its version, and the point is never held or discarded. Only a point
-the CDR does not hold moves to `held`, shown in the console. After lifting
+the CDR does not hold moves to `held`, shown in the console; a point the
+CDR could not be asked about is held too, keeping the failure. Every
+commit point names the artefact that generated it, and the commit lane
+reaches a point at once when a halt names that artefact, whatever its next
+attempt time. After lifting
 the halt, and only then, an operator decides each held point: release it,
 which commits it after the same reconciliation, or discard it with a
-recorded reason. Lifting a halt never commits a held point by itself. Each
-decision is a history record and an audit record.
+recorded reason. A discard asks the CDR for the key first, so a point the
+CDR holds is recorded as committed and never discarded. Lifting a halt never commits a held point by itself. Each
+decision is a history record of the point and a signed journal entry
+(`commit_point_decision`, section 8.5) naming who decided and why
+(`ferrotask_server::commit::HeldPoints`).
 
 Each halt and each release is a history record and an audit record naming
 who set it and why. Releasing a halt fires the held timers in due order.
