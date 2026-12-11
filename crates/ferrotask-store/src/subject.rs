@@ -137,7 +137,7 @@ pub async fn key_for(
         }
         kek.unwrap_key(key_id, &algorithm, &wrapped)?
     } else {
-        let key = SubjectKey::generate();
+        let key = SubjectKey::generate()?;
         sqlx::query(
             "INSERT INTO subject_key (key_id, ehr_index, ehr_index_algorithm, lookup_key_id, \
              ehr_id_sealed, seal_algorithm, wrapped_key, wrap_algorithm, kek_id) \

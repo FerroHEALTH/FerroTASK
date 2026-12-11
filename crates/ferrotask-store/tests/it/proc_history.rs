@@ -103,7 +103,7 @@ async fn each_event_class_is_appended_at_its_sequence_and_sealed_where_it_names_
     }
     let (postgres, owner) = migrated().await;
     let application = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate();
+    let key = SubjectKey::generate().unwrap();
     let mut tx = application.pool().begin().await.unwrap();
     for _ in 0..11 {
         history::append_event(&mut tx, target(Some(&key)), every_class)
@@ -272,7 +272,7 @@ async fn no_event_holds_a_clinical_value() {
     }
     let (postgres, owner) = migrated().await;
     let application = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate();
+    let key = SubjectKey::generate().unwrap();
     // The run's context values are these test values; the events name the
     // variables that hold them and never the values (H5).
     let values = ["4.2 mmol/l", "38.9 Cel"];

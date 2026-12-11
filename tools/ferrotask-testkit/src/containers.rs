@@ -307,6 +307,12 @@ pub enum HarnessError {
         /// The status it answered.
         status: reqwest::StatusCode,
     },
+    /// The reference CDR did not delete an EHR.
+    #[error("the reference CDR answered {status} to the EHR delete")]
+    DeleteRefused {
+        /// The status it answered.
+        status: reqwest::StatusCode,
+    },
     /// The service did not answer its readiness probe inside the budget.
     #[error("{url} did not become ready within {}s", budget.as_secs())]
     NotReady {
@@ -447,6 +453,35 @@ impl Cdr {
         &self.server
     }
 
+    /// Deletes the EHR `ehr_id` through the ITS-REST admin group, which a
+    /// CDR started with [`CdrOptions::admin`] serves; the CDR writes the
+    /// EHR's `erase` tombstone in the deleting transaction.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HarnessError::Probe`] when the request cannot be sent and
+    /// [`HarnessError::DeleteRefused`] for any answer but `204`.
+    pub async fn delete_ehr(&self, ehr_id: &str) -> Result<(), HarnessError> {
+        let url = format!("{}/admin/ehr/{ehr_id}", self.base_url);
+        let probe = |source| HarnessError::Probe {
+            url: url.clone(),
+            source,
+        };
+        let response = reqwest::Client::builder()
+            .build()
+            .map_err(probe)?
+            .delete(&url)
+            .send()
+            .await
+            .map_err(probe)?;
+        let status = response.status();
+        if status == reqwest::StatusCode::NO_CONTENT {
+            Ok(())
+        } else {
+            Err(HarnessError::DeleteRefused { status })
+        }
+    }
+
     /// Grants `reader` the CDR's change feed and returns once the CDR
     /// serves it, so every later commit writes its outbox row for `reader`.
     ///
@@ -533,8 +568,26 @@ impl Cdr {
     }
 }
 
-/// Starts the reference CDR against its own PostgreSQL and returns it once
-/// its readiness endpoint answers.
+/// What a case changes in the reference CDR's configuration.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CdrOptions {
+    /// Turns the ITS-REST admin group on, whose `DELETE /admin/ehr/{ehr_id}`
+    /// deletes an EHR and writes its `erase` tombstone.
+    pub admin: bool,
+}
+
+/// Starts the reference CDR with its default configuration, as
+/// [`cdr_with`] does.
+///
+/// # Errors
+///
+/// As [`cdr_with`].
+pub async fn cdr() -> Result<Cdr, HarnessError> {
+    cdr_with(CdrOptions::default()).await
+}
+
+/// Starts the reference CDR against its own PostgreSQL, configured by
+/// `options`, and returns it once its readiness endpoint answers.
 ///
 /// The CDR reaches its database by container name on a network this
 /// function creates, over TLS with the server verified. It runs under the
@@ -549,7 +602,7 @@ impl Cdr {
 /// container, [`HarnessError::Probe`] when the readiness probe cannot be
 /// built, and [`HarnessError::NotReady`] when the CDR does not answer it in
 /// time.
-pub async fn cdr() -> Result<Cdr, HarnessError> {
+pub async fn cdr_with(options: CdrOptions) -> Result<Cdr, HarnessError> {
     let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
     let process = std::process::id();
     let network = format!("ferrotask-e2e-{process}-{sequence}");
@@ -570,7 +623,7 @@ pub async fn cdr() -> Result<Cdr, HarnessError> {
     let database = start(CDR_POSTGRES, database_request, vec![WaitFor::healthcheck()]).await?;
     let server = start(
         CDR,
-        cdr_request(&database_name, &network, &material),
+        cdr_request(&database_name, &network, &material, options),
         Vec::new(),
     )
     .await?;
@@ -612,6 +665,7 @@ fn cdr_request(
     database_name: &str,
     network: &str,
     material: &TlsMaterial,
+    options: CdrOptions,
 ) -> ContainerRequest<GenericImage> {
     CDR.image()
         .with_exposed_port(CDR_PORT.tcp())
@@ -623,6 +677,7 @@ fn cdr_request(
         .with_env_var("FERROEHR__RECORD__SUBJECT_INDEX", "local")
         .with_env_var("FERROEHR__USAGE_REPORT__ENABLED", "false")
         .with_env_var("FERROEHR__AUTHZ__GRANTS__ALLOWED", CDR_GRANTS_ALLOWED)
+        .with_env_var("FERROEHR__API__ADMIN", options.admin.to_string())
 }
 
 /// The shell line a TLS-only PostgreSQL starts with.
@@ -796,8 +851,8 @@ pub(crate) fn container_error(
 #[cfg(test)]
 mod tests {
     use super::{
-        CDR, HarnessError, IMAGES, POSTGRES, POSTGRES_18, POSTGRES_DB, POSTGRES_ROLE, PinnedImage,
-        cdr_request, postgres_release, take_start_lock, tls_postgres_request,
+        CDR, CdrOptions, HarnessError, IMAGES, POSTGRES, POSTGRES_18, POSTGRES_DB, POSTGRES_ROLE,
+        PinnedImage, cdr_request, postgres_release, take_start_lock, tls_postgres_request,
     };
     use crate::tls::TlsMaterial;
     use std::time::Duration;
@@ -900,7 +955,7 @@ mod tests {
     #[test]
     fn the_cdr_verifies_its_database_and_sends_no_usage_report() {
         let material = TlsMaterial::generate(&["db"]).unwrap();
-        let request = cdr_request("db", "net", &material);
+        let request = cdr_request("db", "net", &material, CdrOptions::default());
         assert_eq!(
             format!("{}@{}", CDR.tag, CDR.digest),
             request.image().tag(),
@@ -921,5 +976,12 @@ mod tests {
             env(&request, "FERROEHR__AUTHZ__GRANTS__ALLOWED"),
             "the party store may grant a reader the change feed"
         );
+        assert_eq!(
+            Some("false".to_owned()),
+            env(&request, "FERROEHR__API__ADMIN"),
+            "the admin group is off unless a case asks for it"
+        );
+        let admin = cdr_request("db", "net", &material, CdrOptions { admin: true });
+        assert_eq!(Some("true".to_owned()), env(&admin, "FERROEHR__API__ADMIN"));
     }
 }

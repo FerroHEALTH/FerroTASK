@@ -22,7 +22,6 @@ authors.workspace = true
 ferrotask-tp = { path = "../ferrotask-tp", version = "0.0.0" }
 ferrobridge-fhirpath.workspace = true
 hex.workspace = true
-hmac.workspace = true
 jiff = { workspace = true, features = ["serde"] }
 libm.workspace = true
 openehr-base.workspace = true
@@ -37,8 +36,6 @@ serde.workspace = true
 # A result set cell is kept as the canonical JSON the CDR returned.
 serde_json = { workspace = true, features = ["raw_value"] }
 sha2.workspace = true
-subtle.workspace = true
-zeroize.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

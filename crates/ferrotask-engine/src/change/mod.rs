@@ -67,8 +67,9 @@ pub enum EventKind {
 /// One versioned object an event changed.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ChangedVersion {
-    /// The versioned object's id.
-    pub vo_id: String,
+    /// The versioned object's id; `None` for an EHR's erasure tombstone,
+    /// which names the EHR and no versioned object.
+    pub vo_id: Option<String>,
     /// The RM type name, such as `COMPOSITION` or `EHR_STATUS`.
     pub kind: String,
     /// The composition's operational template, if any.

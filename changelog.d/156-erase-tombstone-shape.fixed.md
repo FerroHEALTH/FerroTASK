@@ -1,0 +1,1 @@
+- The change-feed reader reads the reference CDR's erasure tombstones as the CDR writes them: an EHR's tombstone names the EHR and no versioned object, and a party's names the party. Before, the reader refused every real tombstone, so a deletion on the CDR never queued its erasure.

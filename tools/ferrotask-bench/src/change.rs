@@ -207,8 +207,12 @@ impl ChangeSink for Arrivals {
         if event.seq.is_some() {
             let now = Instant::now();
             let mut arrived = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-            for version in &event.versions {
-                arrived.entry(version.vo_id.clone()).or_insert(now);
+            for vo_id in event
+                .versions
+                .iter()
+                .filter_map(|version| version.vo_id.clone())
+            {
+                arrived.entry(vo_id).or_insert(now);
             }
         }
         std::future::ready(Ok(()))

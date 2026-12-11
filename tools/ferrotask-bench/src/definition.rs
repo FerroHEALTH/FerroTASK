@@ -28,7 +28,7 @@ use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::expression::proc::ProcExpressions;
 use ferrotask_engine::phase::Create;
 use ferrotask_store::executor::{self, ExecutorError};
-use ferrotask_store::seal::SubjectKey;
+use ferrotask_store::seal::{SealError, SubjectKey};
 use ferrotask_store::store::{Store, migrate};
 use ferrotask_store::transition::Recording;
 use ferrotask_testkit::containers::postgres;
@@ -94,6 +94,10 @@ pub(crate) enum DefinitionBenchError {
     /// The executor refused or failed a step.
     #[error("the executor refused or failed a step")]
     Executor(#[from] ExecutorError),
+    /// No subject key could be drawn from the operating system's random
+    /// source.
+    #[error("no subject key could be drawn")]
+    Seal(#[from] SealError),
     /// A worker task failed.
     #[error("a worker task failed")]
     Join(#[from] tokio::task::JoinError),
@@ -312,7 +316,7 @@ async fn execute(
     plan: &WorkPlan,
     hash: &str,
 ) -> Result<(Duration, Duration, Uuid), DefinitionBenchError> {
-    let key = SubjectKey::generate();
+    let key = SubjectKey::generate()?;
     let recording = Recording {
         data_category: "default",
         subject: Some(&key),

@@ -26,9 +26,6 @@ use ferrotask_engine::automation::load::{
     WorklistTarget,
 };
 use ferrotask_engine::automation::trigger::{Attendance, Trigger};
-use ferrotask_engine::decision::{Actor, ArtefactRef, Automation, AutomationClass, DecisionRecord};
-use jiff::Timestamp;
-use jiff::tz::TimeZone;
 
 /// The invented system every configured operation lives on.
 pub(crate) const SYSTEM: &str = "lab.test";
@@ -178,26 +175,4 @@ pub(crate) fn grant_on(key: ProgramKey, actions: &[A2bAction]) -> Grant {
     )
     .expect("the approval holds");
     Grant::enable(grant_request(key, actions), &approved).expect("the grant is enabled")
-}
-
-/// A decision record of an evaluation for an invented subject.
-pub(crate) fn record() -> DecisionRecord {
-    DecisionRecord::new(
-        ArtefactRef {
-            id: "ferrotask_test".to_owned(),
-            version_label: "v1".to_owned(),
-            content_hash: "0".repeat(64),
-        },
-        Timestamp::from_second(1_765_324_800)
-            .unwrap()
-            .to_zoned_datetime(TimeZone::UTC),
-        Automation {
-            class: AutomationClass::A2a,
-            grant: None,
-        },
-        Actor::Process {
-            process: "deployment-trigger".to_owned(),
-            approver: "approver-test-1".to_owned(),
-        },
-    )
 }

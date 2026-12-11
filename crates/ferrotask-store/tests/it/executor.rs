@@ -307,7 +307,7 @@ async fn create_activate_and_terminate_each_store_their_records_and_events() {
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     records::definition(&store).await;
-    let key = SubjectKey::generate();
+    let key = SubjectKey::generate().unwrap();
     let plan = sequential();
 
     create(&store, &plan, &key).await.unwrap();
@@ -401,7 +401,7 @@ async fn a_repeat_is_reached_one_iteration_at_a_time() {
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     records::definition(&store).await;
-    let key = SubjectKey::generate();
+    let key = SubjectKey::generate().unwrap();
     let plan = work_plan(&group("body", "parallel", &[repeated(task("obs"))]));
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
@@ -423,7 +423,7 @@ async fn a_halted_definition_is_neither_created_nor_activated() {
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     records::definition(&store).await;
-    let key = SubjectKey::generate();
+    let key = SubjectKey::generate().unwrap();
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
     let mut tx = store.pool().begin().await.unwrap();
@@ -525,7 +525,7 @@ async fn a_discretionary_addition_is_stored_with_its_actor() {
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     records::definition(&store).await;
-    let key = SubjectKey::generate();
+    let key = SubjectKey::generate().unwrap();
     let plan = work_plan(&group("body", "parallel", &[task("a")]));
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
@@ -587,7 +587,7 @@ async fn a_sequential_group_reaches_an_added_item_after_its_open_members() {
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     records::definition(&store).await;
-    let key = SubjectKey::generate();
+    let key = SubjectKey::generate().unwrap();
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
@@ -678,7 +678,7 @@ async fn a_retry_creates_a_new_execution_beside_the_terminal_one() {
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     records::definition(&store).await;
-    let key = SubjectKey::generate();
+    let key = SubjectKey::generate().unwrap();
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
@@ -778,7 +778,7 @@ async fn cancel_execution_ends_its_tasks_and_leaves_every_open_scope() {
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     records::definition(&store).await;
-    let key = SubjectKey::generate();
+    let key = SubjectKey::generate().unwrap();
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
@@ -826,7 +826,7 @@ async fn abandon_execution_holds_a_persons_started_task() {
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     records::definition(&store).await;
-    let key = SubjectKey::generate();
+    let key = SubjectKey::generate().unwrap();
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
@@ -907,7 +907,7 @@ async fn replace_execution_abandons_the_old_execution_for_one_on_the_newer_versi
     )
     .await
     .unwrap();
-    let key = SubjectKey::generate();
+    let key = SubjectKey::generate().unwrap();
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
@@ -977,7 +977,7 @@ async fn update_execution_changes_a_planned_execution_and_is_refused_once_active
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     records::definition(&store).await;
-    let key = SubjectKey::generate();
+    let key = SubjectKey::generate().unwrap();
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
     let (caller, at) = (nurse(), at());
