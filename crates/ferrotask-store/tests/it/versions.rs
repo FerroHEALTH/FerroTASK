@@ -35,7 +35,7 @@ const SEALED: [u8; 40] = [0x5e; 40];
 const EHR: &str = "8f6e3b4c-1a2d-4e5f-9a0b-0c1d2e3f4a5b";
 
 /// The one subject every instance of the suite belongs to.
-static SUBJECT: LazyLock<SubjectKey> = LazyLock::new(SubjectKey::generate);
+static SUBJECT: LazyLock<SubjectKey> = LazyLock::new(|| SubjectKey::generate().unwrap());
 
 /// Uploads a Task Planning artefact under `declared_id`.
 async fn upload(store: &Store, hash: &[u8; 32], declared_id: &str) {

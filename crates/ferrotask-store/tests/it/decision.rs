@@ -41,7 +41,7 @@ async fn a_decision_record_is_one_sealed_row_in_its_own_chain() {
     }
     let (postgres, owner) = migrated().await;
     let application = login_as(&postgres, &owner, "ferrotask_application").await;
-    let subject = SubjectKey::generate();
+    let subject = SubjectKey::generate().unwrap();
     let uid = Uuid::from_u128(0x0de0);
     write_one(&application, &subject, uid).await.unwrap();
 
@@ -85,7 +85,7 @@ async fn a_record_id_is_written_once_and_read_only_under_its_key() {
     }
     let (postgres, owner) = migrated().await;
     let application = login_as(&postgres, &owner, "ferrotask_application").await;
-    let subject = SubjectKey::generate();
+    let subject = SubjectKey::generate().unwrap();
     let uid = Uuid::from_u128(0x0de1);
     write_one(&application, &subject, uid).await.unwrap();
     assert!(
@@ -102,7 +102,7 @@ async fn a_record_id_is_written_once_and_read_only_under_its_key() {
     );
     assert!(
         matches!(
-            read(application.pool(), &SubjectKey::generate(), uid).await,
+            read(application.pool(), &SubjectKey::generate().unwrap(), uid).await,
             Err(DecisionError::OtherKey)
         ),
         "another subject's key does not read it"
