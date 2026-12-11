@@ -21,7 +21,8 @@
 //! closed transition table, [`allocation`] the claim, release, assign and
 //! reassign operations beside it, [`group`] its task groups, choices
 //! and discretionary items, [`execution`] the operations that retry a
-//! task execution and end or replace a work plan execution, [`moves`] the
+//! task execution and end or replace a work plan execution, [`exit`] the
+//! exits that end an item's scope, [`moves`] the
 //! proposals and holds of the engine moves that wait for a person, and
 //! [`history`] the events of the draft's history model, built from the
 //! moves that cause them, and [`phase`] the creation, activation and
@@ -42,6 +43,7 @@ pub mod condition;
 pub mod decision;
 pub mod dispatch;
 pub mod execution;
+pub mod exit;
 pub mod expression;
 pub mod group;
 pub mod halt;

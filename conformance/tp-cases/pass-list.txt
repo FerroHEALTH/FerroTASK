@@ -122,6 +122,9 @@ cases/E22/refused.case.json
 cases/E28/update-before-activation.case.json
 cases/E3/closed-table.case.json
 cases/E5/retry-failed.case.json
+cases/E9/exit-hold-acknowledged.case.json
+cases/E9/exit-hold-expired.case.json
+cases/E9/exit-hold-released.case.json
 cases/L/worked-example-loads.case.json
 pending E10: commits and callback entries per patient in a group-subject execution (#71)
 pending E11: callbacks (#61)
@@ -130,7 +133,7 @@ pending E13: relative timing (#500)
 pending E14: repeats (#59)
 pending E15: change detection (#503)
 pending E17: discretionary items (#59)
-pending E18: timeouts (#501)
+pending E18: timeouts (#627)
 pending E19: start_early and choice overrides (#59)
 pending E20: notification events (#500)
 pending E21: appointment events (#500)
@@ -143,7 +146,6 @@ pending E4: group and plan aggregate state (#59)
 pending E6: entered in error in an open group (#59)
 pending E7: engine moves and the never-list (#502)
 pending E8: proposals (#502)
-pending E9: holds (#501)
 pending H1: the history model (#505)
 pending H2: the history model (#505)
 pending H3: the history model (#505)
@@ -155,4 +157,4 @@ pending W2: allocation on task executions (#140)
 pending W3: bulk operations (#80)
 pending W4: population counts (#80)
 pending W5: confirm, reject and acknowledge (#502)
-total 155
+total 157

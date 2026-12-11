@@ -226,6 +226,7 @@ mod rows {
     row!(planned_cancel: Planned, Cancel => Cancelled;
         performer(),
         e(EngineMove::Exit(ExitOutcome::Cancelled)),
+        e(EngineMove::Exit(ExitOutcome::Completed)),
         e(EngineMove::JoinCompleted),
         e(EngineMove::ScopeEnded),
         e(EngineMove::ExecutionEnded(ExecutionStatus::Cancelled)),
@@ -246,6 +247,7 @@ mod rows {
     row!(available_cancel: Available, Cancel => Cancelled;
         performer(),
         e(EngineMove::Exit(ExitOutcome::Cancelled)),
+        e(EngineMove::Exit(ExitOutcome::Completed)),
         e(EngineMove::JoinCompleted),
         e(EngineMove::ScopeEnded),
         e(EngineMove::ExecutionEnded(ExecutionStatus::Cancelled)),
