@@ -5,10 +5,12 @@
 //! 11.1 and 25.10).
 //!
 //! A deployment first checks that the artefact may be deployed: approved
-//! for the OPT hashes it names, not retired, and not halted. It then runs
-//! its deployment steps against the CDR through the CDR port, in order, and
-//! writes the deployment version with its journal entry only when every
-//! step succeeded, so a failed step leaves no current deployment. The
+//! for the OPT hashes it names, not retired, and not halted. It then
+//! registers the artefact's stored queries on the CDR, the AQL each of its
+//! data requirements compiles to (FerroTASK #314), and runs its deployment
+//! steps against the CDR through the CDR port, in order. It writes the
+//! deployment version with its journal entry only when every registration
+//! and step succeeded, so a failure leaves no current deployment. The
 //! readiness is read again under the deployment lock in the writing
 //! transaction, so an approval retired or a halt set while the steps ran
 //! refuses the write. No specification governs deployment: our own design.
@@ -17,7 +19,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use ferrotask_engine::cdr::CdrPort;
+use ferrotask_engine::cdr::{CdrPort, Query, StoredQuery};
 use ferrotask_store::deployment::{
     DeploymentError, DeploymentId, NewVersion, Unready, Written, lock, readiness, write,
 };
@@ -27,8 +29,7 @@ use crate::journal::Lane;
 use serde_json::value::RawValue;
 
 /// One thing a deployment does against the CDR before the artefact serves,
-/// such as registering a `QUERY_CALL`'s query text as a stored query
-/// (FerroTASK #314).
+/// after its stored queries are registered.
 pub trait Step<C: CdrPort>: Send + Sync {
     /// Returns the step's name, as a failure names it.
     fn name(&self) -> &'static str;
@@ -49,6 +50,10 @@ pub struct Request<'a> {
     pub artefact_hash: [u8; 32],
     /// The OPT hashes the artefact compiled against, in its compile order.
     pub template_hashes: Vec<[u8; 32]>,
+    /// The stored queries the artefact runs, each the AQL a data
+    /// requirement of it compiles to under its derived name
+    /// (`CompiledRequirement::stored_query`).
+    pub stored_queries: &'a [StoredQuery],
     /// What it serves, as a JSON object.
     pub settings: &'a RawValue,
     /// The subject of the person deploying.
@@ -63,6 +68,15 @@ pub enum DeployError<E: std::error::Error + 'static> {
     /// The artefact may not be deployed.
     #[error("the artefact cannot be deployed: {0}")]
     Unready(Unready),
+    /// A stored query was not registered, so nothing was written.
+    #[error("the stored query {} {} was not registered", .query.name(), .query.version())]
+    Register {
+        /// The stored query.
+        query: Query,
+        /// The CDR's failure.
+        #[source]
+        source: E,
+    },
     /// A deployment step failed, so nothing was written.
     #[error("the deployment step {step} failed")]
     Step {
@@ -108,15 +122,17 @@ impl<C: CdrPort + Sync> Deployer<C> {
         Self { store, lane, steps }
     }
 
-    /// Makes `request`: checks readiness, runs every step against `cdr`,
-    /// then writes the version with its journal entry.
+    /// Makes `request`: checks readiness, registers its stored queries and
+    /// runs every step against `cdr`, then writes the version with its
+    /// journal entry.
     ///
     /// # Errors
     ///
     /// Returns [`DeployError::Unready`] when the artefact may not be
-    /// deployed, before or after the steps, [`DeployError::Step`] when a
-    /// step fails, with nothing written, and [`DeployError::Store`] when the
-    /// store refuses a read or the write.
+    /// deployed, before or after the CDR calls, [`DeployError::Register`]
+    /// when a stored query is not registered and [`DeployError::Step`] when
+    /// a step fails, each with nothing written, and [`DeployError::Store`]
+    /// when the store refuses a read or the write.
     pub async fn deploy(
         &self,
         cdr: &C,
@@ -132,6 +148,14 @@ impl<C: CdrPort + Sync> Deployer<C> {
             .await?
             .map_err(DeployError::Unready)?;
         drop(conn);
+        for stored in request.stored_queries {
+            cdr.register_query(stored)
+                .await
+                .map_err(|source| DeployError::Register {
+                    query: stored.query().clone(),
+                    source,
+                })?;
+        }
         for step in &self.steps {
             step.run(cdr).await.map_err(|source| DeployError::Step {
                 step: step.name(),

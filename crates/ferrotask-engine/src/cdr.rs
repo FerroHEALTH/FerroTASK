@@ -4,9 +4,10 @@
 //! The CDR port: every read and every commit FerroTASK makes against the
 //! openEHR CDR (`docs/architecture.md` section 9.1).
 //!
-//! Five operations: resolve a subject to its EHR id, run an AQL query, ad
-//! hoc or stored, read a composition at a version, fetch an operational
-//! template, and commit a contribution. The production adapter speaks
+//! Six operations: resolve a subject to its EHR id, register a stored AQL
+//! query, run a stored query, read a composition at a version, fetch an
+//! operational template, and commit a contribution. FerroTASK sends no ad
+//! hoc AQL: every query it runs is one it registered. The production adapter speaks
 //! ITS-REST 1.1.0 (`ferrotask-cdr`); the testkit's adapter answers from
 //! files. An adapter instance acts for one identity, which every call it
 //! makes carries (section 9.5).
@@ -24,6 +25,7 @@ use std::future::Future;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::composition::composition::Composition;
 use serde_json::value::RawValue;
+use sha2::{Digest, Sha256};
 
 /// Implements a redacted `Debug` for a newtype over a subject identifier.
 macro_rules! redacted {
@@ -133,21 +135,98 @@ impl Subject {
     }
 }
 
-/// Which AQL query runs.
-#[derive(Clone, PartialEq, Eq)]
-pub enum Query {
-    /// An ad hoc query, its AQL text (`POST /query/aql`).
-    AdHoc(String),
-    /// A stored query, by its qualified name (`POST /query/{qualified_query_name}`).
-    Stored(String),
+/// The namespace of every stored query FerroTASK registers.
+pub const QUERY_NAMESPACE: &str = "eu.ferrotask";
+
+/// The version every stored query FerroTASK registers carries: its name is
+/// derived from its content's place, so one name never holds two texts.
+pub const QUERY_VERSION: &str = "1.0.0";
+
+/// A stored AQL query, by its qualified name and its exact version
+/// (`POST /query/{qualified_query_name}/{version}`). FerroTASK runs no ad
+/// hoc AQL (`docs/architecture.md` section 9.2).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Query {
+    name: String,
+    version: String,
 }
 
-impl fmt::Debug for Query {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::AdHoc(text) => write!(f, "AdHoc({} bytes)", text.len()),
-            Self::Stored(name) => write!(f, "Stored({name})"),
+impl Query {
+    /// Takes the stored query `name`, a qualified query name, at `version`.
+    #[must_use]
+    pub fn new(name: impl Into<String>, version: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            version: version.into(),
         }
+    }
+
+    /// Returns the stored query FerroTASK registers for the element at the
+    /// JSON pointer `path` of the artefact whose content hash is
+    /// `artefact_hash`: in [`QUERY_NAMESPACE`], named by the hex SHA-256 of
+    /// the hash, a zero byte and the path, at [`QUERY_VERSION`].
+    #[must_use]
+    pub fn derived(artefact_hash: &[u8; 32], path: &str) -> Self {
+        let mut digest = Sha256::new();
+        digest.update(artefact_hash);
+        digest.update([0]);
+        digest.update(path.as_bytes());
+        Self::new(
+            format!("{QUERY_NAMESPACE}::{}", hex::encode(digest.finalize())),
+            QUERY_VERSION,
+        )
+    }
+
+    /// Returns the qualified query name.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Returns the exact version.
+    #[must_use]
+    pub fn version(&self) -> &str {
+        &self.version
+    }
+}
+
+/// A stored query to register on the CDR: its name and version, and its
+/// AQL text.
+#[derive(Clone, PartialEq, Eq)]
+pub struct StoredQuery {
+    query: Query,
+    aql: String,
+}
+
+impl StoredQuery {
+    /// Takes `aql` to register as `query`.
+    #[must_use]
+    pub fn new(query: Query, aql: impl Into<String>) -> Self {
+        Self {
+            query,
+            aql: aql.into(),
+        }
+    }
+
+    /// Returns the name and version it is registered under.
+    #[must_use]
+    pub fn query(&self) -> &Query {
+        &self.query
+    }
+
+    /// Returns its AQL text.
+    #[must_use]
+    pub fn aql(&self) -> &str {
+        &self.aql
+    }
+}
+
+impl fmt::Debug for StoredQuery {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StoredQuery")
+            .field("query", &self.query)
+            .field("aql", &format_args!("{} bytes", self.aql.len()))
+            .finish()
     }
 }
 
@@ -369,6 +448,13 @@ pub trait CdrPort {
         &self,
         subject: &Subject,
     ) -> impl Future<Output = Result<Option<EhrId>, Self::Error>> + Send;
+
+    /// Registers `query` as a stored query. A query already stored under
+    /// the same name and version with the same AQL text is registered.
+    fn register_query(
+        &self,
+        query: &StoredQuery,
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send;
 
     /// Runs `request` and returns its result set.
     fn query(

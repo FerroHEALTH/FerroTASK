@@ -6,13 +6,17 @@
 
 use std::collections::BTreeMap;
 
+use ferrotask_cdr::error::Refusal;
 use ferrotask_engine::cdr::{
-    CdrPort, Column, Commit, CommitVersion, EhrId, Parameter, Query, QueryRequest, Subject,
-    Template, TemplateId, VersionUid,
+    CdrPort, Column, Commit, CommitVersion, EhrId, Parameter, Query, QueryRequest, StoredQuery,
+    Subject, Template, TemplateId, VersionUid,
 };
+use http::StatusCode;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::composition::composition::Composition;
-use wiremock::matchers::{body_partial_json, header, header_exists, method, path, query_param};
+use wiremock::matchers::{
+    body_partial_json, body_string, header, header_exists, method, path, query_param,
+};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::support::{EHR, TOKEN, VERSION, adapter};
@@ -103,16 +107,13 @@ async fn a_404_for_the_subject_is_an_absent_ehr() {
 }
 
 #[tokio::test]
-async fn an_ad_hoc_query_posts_its_text_parameters_and_ehr_scope() {
+async fn a_stored_query_posts_to_its_name_and_version_with_parameters_and_ehr_scope() {
     let server = MockServer::start().await;
-    let aql =
-        "SELECT c/uid/value AS uid FROM EHR e CONTAINS COMPOSITION c WHERE c/name/value = $name";
     Mock::given(method("POST"))
-        .and(path("/openehr/v1/query/aql"))
+        .and(path("/openehr/v1/query/eu.ferrotask::systolic/1.0.0"))
         .and(header("openehr-ehr-id", EHR))
         .and(header("content-type", "application/json"))
         .and(body_partial_json(serde_json::json!({
-            "q": aql,
             "offset": 0,
             "fetch": 10,
             "query_parameters": { "name": "Synthetic report", "limit": 3, "high": true, "ratio": 0.5 }
@@ -121,7 +122,7 @@ async fn an_ad_hoc_query_posts_its_text_parameters_and_ehr_scope() {
         .expect(1)
         .mount(&server)
         .await;
-    let mut request = QueryRequest::new(Query::AdHoc(aql.to_owned()));
+    let mut request = QueryRequest::new(Query::new("eu.ferrotask::systolic", "1.0.0"));
     request.ehr = Some(EhrId::new(EHR));
     request.offset = Some(0);
     request.fetch = Some(10);
@@ -170,37 +171,81 @@ async fn an_ad_hoc_query_posts_its_text_parameters_and_ehr_scope() {
 async fn a_population_query_sends_no_ehr_scope() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/openehr/v1/query/aql"))
+        .and(path("/openehr/v1/query/eu.ferrotask::population/1.0.0"))
         .and(header_exists("openehr-ehr-id"))
         .respond_with(ResponseTemplate::new(500))
         .mount(&server)
         .await;
     Mock::given(method("POST"))
-        .and(path("/openehr/v1/query/aql"))
+        .and(path("/openehr/v1/query/eu.ferrotask::population/1.0.0"))
         .respond_with(ResponseTemplate::new(200).set_body_json(result_set()))
         .mount(&server)
         .await;
-    let request = QueryRequest::new(Query::AdHoc("SELECT e/ehr_id/value FROM EHR e".to_owned()));
+    let request = QueryRequest::new(Query::new("eu.ferrotask::population", "1.0.0"));
     let rows = adapter(&server.uri()).query(&request).await.unwrap();
     assert_eq!(2, rows.rows.len());
 }
 
+const AQL: &str = "SELECT c/uid/value FROM EHR h[ehr_id/value = $ehr_id] CONTAINS COMPOSITION c";
+
+fn stored() -> StoredQuery {
+    StoredQuery::new(Query::new("eu.ferrotask::systolic", "1.0.0"), AQL)
+}
+
 #[tokio::test]
-async fn a_stored_query_posts_to_its_qualified_name() {
+async fn a_registration_puts_the_aql_under_its_name_and_version() {
     let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path("/openehr/v1/query/org.ferrotask::systolic"))
-        .and(header("openehr-ehr-id", EHR))
-        .and(body_partial_json(serde_json::json!({ "fetch": 1 })))
-        .respond_with(ResponseTemplate::new(200).set_body_json(result_set()))
+    Mock::given(method("PUT"))
+        .and(path(
+            "/openehr/v1/definition/query/eu.ferrotask::systolic/1.0.0",
+        ))
+        .and(query_param("query_type", "AQL"))
+        .and(header("content-type", "text/plain"))
+        .and(body_string(AQL))
+        .respond_with(ResponseTemplate::new(200))
         .expect(1)
         .mount(&server)
         .await;
-    let mut request = QueryRequest::new(Query::Stored("org.ferrotask::systolic".to_owned()));
-    request.ehr = Some(EhrId::new(EHR));
-    request.fetch = Some(1);
-    let rows = adapter(&server.uri()).query(&request).await.unwrap();
-    assert_eq!(2, rows.columns.len());
+    adapter(&server.uri())
+        .register_query(&stored())
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_409_registers_only_when_the_stored_version_holds_the_same_text() {
+    for (held, registered) in [(AQL, true), ("SELECT e FROM EHR e", false)] {
+        let server = MockServer::start().await;
+        Mock::given(method("PUT"))
+            .and(path(
+                "/openehr/v1/definition/query/eu.ferrotask::systolic/1.0.0",
+            ))
+            .respond_with(ResponseTemplate::new(409))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(
+                "/openehr/v1/definition/query/eu.ferrotask::systolic/1.0.0",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "name": "eu.ferrotask::systolic",
+                "type": "AQL",
+                "version": "1.0.0",
+                "saved": "2026-12-11T09:00:00Z",
+                "q": held
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let outcome = adapter(&server.uri()).register_query(&stored()).await;
+        if registered {
+            outcome.unwrap();
+        } else {
+            let error = outcome.unwrap_err();
+            assert_eq!(Some(Refusal::Conflict), error.class(), "{error:?}");
+            assert_eq!(Some(StatusCode::CONFLICT), error.status());
+        }
+    }
 }
 
 #[tokio::test]
