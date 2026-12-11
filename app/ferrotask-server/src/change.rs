@@ -279,7 +279,9 @@ struct Identity {
 enum Poller {
     /// A client per scope set, built from the service identity's grant.
     Identity(Box<Identity>),
-    /// One client that acts for the service identity already.
+    /// One client that acts for the service identity already: the
+    /// harness seam [`ChangeLane::with_cdr`].
+    #[cfg(feature = "harness")]
     Fixed {
         cdr: ItsRestCdr,
         registered: Mutex<bool>,
@@ -363,10 +365,13 @@ impl<S: ChangeSink> ChangeLane<S> {
     }
 
     /// The lane over `cdr`, a client that acts for the service identity;
-    /// its grant is not this lane's, so nothing is compared with it. It is
-    /// the seam of a harness whose CDR runs with authentication off;
-    /// `serve` builds its lane with [`ChangeLane::new`] from the service
-    /// identity alone.
+    /// its grant is not this lane's, so nothing is compared with it.
+    ///
+    /// It is the seam of a harness whose CDR runs with authentication off,
+    /// compiled only under the `harness` feature, which no release build
+    /// enables; `serve` builds its lane with [`ChangeLane::new`] from the
+    /// service identity alone.
+    #[cfg(feature = "harness")]
     #[must_use]
     pub fn with_cdr(
         store: Store,
@@ -401,6 +406,7 @@ impl<S: ChangeSink> ChangeLane<S> {
         scopes: &ScopeSet,
     ) -> Result<(ItsRestCdr, Option<ServiceToken>), RoundError> {
         match &self.poller {
+            #[cfg(feature = "harness")]
             Poller::Fixed { cdr, registered } => {
                 let mut registered = registered.lock().await;
                 if !*registered {
