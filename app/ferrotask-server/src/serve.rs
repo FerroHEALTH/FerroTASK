@@ -121,6 +121,19 @@ impl Background {
     }
 }
 
+/// Waits for `task`, named `what`, to finish its work in hand within
+/// `bound`, and aborts it with a warning past the bound.
+async fn finish(task: tokio::task::JoinHandle<()>, bound: std::time::Duration, what: &str) {
+    let abort = task.abort_handle();
+    if tokio::time::timeout(bound, task).await.is_err() {
+        tracing::warn!(
+            task = what,
+            "a task did not finish its work within the shutdown bound"
+        );
+        abort.abort();
+    }
+}
+
 /// Serves `settings` until `SIGTERM` or `SIGINT`, then withdraws readiness
 /// and finishes the requests in flight within `server.shutdown_timeout`.
 ///
@@ -130,7 +143,8 @@ impl Background {
 /// fires due timers, and on shutdown finishes the firing in hand within
 /// `server.shutdown_timeout`. With `[credentials.service_cdr]` the change
 /// lane reads the CDR's change feed as the reader the `cdr` runtime setting
-/// names (section 9.3).
+/// names (section 9.3), and with a key-encryption key beside it the commit
+/// lane attempts the engine's due commit points (sections 9.4 and 25.8).
 ///
 /// The store's pool opens no session until readiness asks, so the server
 /// starts while its database is down and reports it not ready.
@@ -166,6 +180,7 @@ pub async fn serve(
     let scheduler = tokio::spawn(
         Scheduler::recording(store.clone(), Arc::clone(&cache), Arc::clone(&lane)).run(stopping),
     );
+    let commits = crate::commit::start(&store, &cache, &credentials, keys.kek, stop.subscribe());
     let background = Background::start(
         &store,
         &cache,
@@ -226,13 +241,10 @@ pub async fn serve(
         .await
         .map(|_drained| ())
         .map_err(ServeError::Serve);
-    let scheduler_abort = scheduler.abort_handle();
-    if tokio::time::timeout(shutdown_timeout, scheduler)
-        .await
-        .is_err()
-    {
-        tracing::warn!("the scheduler did not finish its firing within the shutdown bound");
-        scheduler_abort.abort();
+    finish(scheduler, shutdown_timeout, "the scheduler").await;
+    // NOTE: docs/architecture.md section 9.4: an attempt cut off rolls its claim back, and the next claim asks the CDR for the key first.
+    if let Some(commits) = commits {
+        finish(commits, shutdown_timeout, "the commit lane").await;
     }
     follower.abort();
     publisher.abort();

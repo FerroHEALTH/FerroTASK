@@ -38,6 +38,8 @@ mod evaluation;
 #[cfg(test)]
 mod halt_e2e;
 #[cfg(test)]
+mod outage_e2e;
+#[cfg(test)]
 mod poll_scope;
 #[cfg(test)]
 mod post_quantum;

@@ -4587,7 +4587,7 @@
                 "version": {
                     "_type": "P_BMM_SINGLE_PROPERTY",
                     "name": "version",
-                    "documentation": "`TERMINOLOGY_ANSWER.version`: The version the server reported answering with.",
+                    "documentation": "`TERMINOLOGY_ANSWER.version`: The version the server reported answering with. Where the server's answer names none, as FHIR R4 `CodeSystem/$subsumes` does not, and as `ValueSet/$validate-code` does not for the value set, it is the version the module pins, since a server that does not hold that version fails the call (<<_the_terminology_functions>>); empty when the module pins none.",
                     "type": "String",
                     "is_mandatory": true
                 },

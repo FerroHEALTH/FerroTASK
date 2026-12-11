@@ -15,7 +15,8 @@
 //! disagrees with it. [`automation`] is the automation policy every
 //! artefact path calls, [`change`] is what changed on the CDR with the
 //! port of its change feed, [`cdr`] is the CDR port every read
-//! and commit goes through, [`halt`] the halt switches every evaluation
+//! and commit goes through, [`backoff`] the bounded backoff with jitter of
+//! a retried call, [`halt`] the halt switches every evaluation
 //! is refused under, [`lifecycle`] the PROC 2.0.0 task lifecycle as one
 //! closed transition table, [`allocation`] the claim, release, assign and
 //! reassign operations beside it, [`group`] its task groups, choices
@@ -33,6 +34,7 @@
 pub mod allocation;
 pub mod artefact;
 pub mod automation;
+pub mod backoff;
 pub mod cdr;
 pub mod change;
 pub mod clock;

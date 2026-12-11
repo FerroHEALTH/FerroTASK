@@ -641,7 +641,7 @@ a|The name of the code system or value set reference.
 
 h|*1..1*
 |*version*: `String`
-a|The version the server reported answering with.
+a|The version the server reported answering with. Where the server's answer names none, as FHIR R4 `CodeSystem/$subsumes` does not, and as `ValueSet/$validate-code` does not for the value set, it is the version the module pins, since a server that does not hold that version fails the call (<<_the_terminology_functions>>); empty when the module pins none.
 
 h|*1..1*
 |*calls*: `Integer`
@@ -924,3 +924,8 @@ a|A `worklist_priority` output applied to worklist items.
 |`cdr_failure` |failure |The CDR failed to answer a compiled query; status `failed`.
 |`engine_fault` |failure |The engine could not finish for a reason of its own; status `failed`.
 |===
+
+== Reason codes
+
+[[cds-reason-codes]]
+The codes this specification defines form the terminology `openehr_cds`: the `EVALUATION_STATUS` values, the evaluation message codes above, and the request and automation refusal codes of <<_conformance>>. A coded value that carries one of them, such as the reason a Task Planning decision task failed, is a `DV_CODED_TEXT` whose `defining_code` has `terminology_id` `openehr_cds` and the code as `code_string`, and whose `value` is the code.

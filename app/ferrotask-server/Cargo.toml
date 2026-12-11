@@ -84,7 +84,7 @@ uuid = { workspace = true, features = ["v4"] }
 hex.workspace = true
 zeroize.workspace = true
 # The status a background refusal names, and the jitter of the change lane's
-# backoff (docs/architecture.md section 25.8).
+# and the commit lane's backoff (docs/architecture.md section 25.8).
 http.workspace = true
 rand.workspace = true
 
