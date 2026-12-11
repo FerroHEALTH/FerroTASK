@@ -46,10 +46,10 @@ fn each_subject_is_its_own_in_the_seed_namespace() {
 }
 
 #[tokio::test]
-async fn the_seeder_commits_a_thousand_compositions_to_the_reference_cdr() {
+async fn the_seeder_commits_a_thousand_compositions_to_the_selected_cdr() {
     if !e2e_enabled() {
         eprintln!(
-            "skipped the_seeder_commits_a_thousand_compositions_to_the_reference_cdr: set {E2E_GATE}={E2E_GATE_VALUE} to start the containers"
+            "skipped the_seeder_commits_a_thousand_compositions_to_the_selected_cdr: set {E2E_GATE}={E2E_GATE_VALUE} to start the containers"
         );
         return;
     }

@@ -33,7 +33,7 @@ use ferrotask_server::declaration::{CdrDeclaration, Declaration};
 use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_store::subject;
-use ferrotask_testkit::containers::{Cdr, CdrOptions, cdr_with};
+use ferrotask_testkit::containers::{Cdr, CdrKind, CdrOptions, cdr_with};
 use ferrotask_testkit::issuer::{ISSUER, TestIssuer};
 use ferrotask_testkit::seed::{Plan, Seeder};
 use openehr_its::rest::client::RetryPolicy;
@@ -41,7 +41,7 @@ use serde_json::{Value, json};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::settings_e2e::{admitted, stores};
+use crate::settings_e2e::{admitted, runs_against, stores};
 
 /// FerroTASK's service identity, and the change feed reader it is granted.
 const SERVICE: &str = "ferrotask";
@@ -93,6 +93,9 @@ fn kek() -> Kek {
 async fn under_a_restricted_default_the_service_identity_reads_the_feed_and_a_tombstone_queues_the_erasure()
  {
     if !admitted(
+        "under_a_restricted_default_the_service_identity_reads_the_feed_and_a_tombstone_queues_the_erasure",
+    ) || !runs_against(
+        CdrKind::Reference,
         "under_a_restricted_default_the_service_identity_reads_the_feed_and_a_tombstone_queues_the_erasure",
     ) {
         return;

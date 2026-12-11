@@ -360,7 +360,8 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
 - `tools/ferrotask-testkit`: the test support, a path-only dev-dependency
   no shipped crate links (its `boundary` test holds that). `containers`
   starts PostgreSQL 19 (18 under `FERROTASK_E2E_POSTGRES=18`) and the
-  reference CDR behind `FERROTASK_E2E=1`,
+  reference CDR, or EHRbase under `FERROTASK_E2E_CDR=ehrbase`, behind
+  `FERROTASK_E2E=1`,
   every image pinned by digest in `docs/VERSIONS.md` (the `pins` test) and
   every database reached over TLS 1.3 with the server verified under a
   certificate authority made per run (`tls`) and offering X25519MLKEM768
@@ -497,8 +498,9 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `main`; `pr-guards.yml` re-runs the changelog guard when its escape label
   changes; `codeql.yml` analyses the `actions` and `rust` languages;
   `sonar.yml` runs the SonarQube Cloud analysis with the coverage of an
-  instrumented run; `scorecard.yml` runs OpenSSF Scorecard
-  (`.claude/rules/ci-cd.md`).
+  instrumented run; `scorecard.yml` runs OpenSSF Scorecard; and
+  `e2e-ehrbase.yml` runs the container suites against EHRbase, an
+  informational lane outside `conclusion` (`.claude/rules/ci-cd.md`).
 - `.claude/`: the working discipline (below).
 
 ## Issue workflow (the loop)
