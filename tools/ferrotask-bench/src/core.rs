@@ -57,7 +57,7 @@ const WATCH_INTERVAL: Duration = Duration::from_millis(20);
 pub(crate) struct Options {
     #[command(flatten)]
     output: Output,
-    /// The executions, one plan instance and work plan scope each.
+    /// The work plan executions, one work plan scope each.
     #[arg(long, default_value_t = 50_000)]
     executions: usize,
     /// The timers armed in each execution's scope.
@@ -230,7 +230,7 @@ async fn drain(scheduler: Arc<Scheduler>, at: Timestamp, stop: watch::Receiver<b
     }
 }
 
-/// The 50,000 executions with one work plan scope each, and their timers:
+/// The 50,000 work plan executions with one work plan scope each, and their timers:
 /// the first burst at [`FIRST_BURST`], the second a second later, and the
 /// rest spread over the next [`SPREAD`]. Written in bulk by the owner, as
 /// setup; the measures run the store's own code.
@@ -241,8 +241,8 @@ async fn arm_all(
 ) -> Result<i64, CoreBenchError> {
     instances(owner, options.executions).await?;
     sqlx::query(
-        "INSERT INTO scope (scope_id, instance_id, kind, path, execution) \
-         SELECT gen_random_uuid(), instance_id, 'work_plan', '/', 1 FROM plan_instance",
+        "INSERT INTO scope (scope_id, execution_id, kind, path, execution) \
+         SELECT gen_random_uuid(), execution_id, 'work_plan', '/', 1 FROM work_plan_execution",
     )
     .execute(owner.pool())
     .await?;
@@ -255,15 +255,15 @@ async fn arm_all(
     let rest = (total - 2 * burst).max(1);
     let spread_micros = i64::try_from(SPREAD.as_micros())?;
     sqlx::query(
-        "INSERT INTO timer (timer_id, instance_id, scope_id, kind, due_at, idempotency_key) \
-         SELECT id, instance_id, scope_id, 'bench', \
+        "INSERT INTO timer (timer_id, execution_id, scope_id, kind, due_at, idempotency_key) \
+         SELECT id, execution_id, scope_id, 'bench', \
            timestamptz 'epoch' + ($1::bigint + CASE \
              WHEN n <= $3 THEN 0 \
              WHEN n <= 2 * $3 THEN 1000000 \
              ELSE 60000000 + ((n - 2 * $3) * ($4::numeric / $5))::bigint END) * interval '1 microsecond', \
            id::text \
          FROM ( \
-           SELECT gen_random_uuid() AS id, s.instance_id, s.scope_id, \
+           SELECT gen_random_uuid() AS id, s.execution_id, s.scope_id, \
              row_number() OVER (ORDER BY s.scope_id, k) AS n \
            FROM scope s CROSS JOIN generate_series(1, $2) AS k \
          ) t",
@@ -396,10 +396,11 @@ async fn kill(
 
 /// Times `samples` leaves of a fresh scope holding `arms` armed timers.
 async fn leave(store: &Store, arms: usize, samples: usize) -> Result<Leave, CoreBenchError> {
-    let ids = sqlx::query_scalar::<_, Uuid>("SELECT instance_id FROM plan_instance LIMIT $1")
-        .bind(i64::try_from(samples)?)
-        .fetch_all(store.pool())
-        .await?;
+    let ids =
+        sqlx::query_scalar::<_, Uuid>("SELECT execution_id FROM work_plan_execution LIMIT $1")
+            .bind(i64::try_from(samples)?)
+            .fetch_all(store.pool())
+            .await?;
     let mut times = Vec::with_capacity(samples);
     for instance in ids {
         let mut tx = store.pool().begin().await?;
@@ -412,7 +413,7 @@ async fn leave(store: &Store, arms: usize, samples: usize) -> Result<Leave, Core
         let opened = scope::open(
             &mut tx,
             &NewScope {
-                instance_id: instance,
+                execution_id: instance,
                 kind: ScopeKind::TaskPlan,
                 path: &path,
                 execution: 1,
@@ -425,7 +426,7 @@ async fn leave(store: &Store, arms: usize, samples: usize) -> Result<Leave, Core
             timer::arm(
                 &mut tx,
                 &NewTimer {
-                    instance_id: instance,
+                    execution_id: instance,
                     scope: opened,
                     kind: "leave",
                     due_at: due + SPREAD,
