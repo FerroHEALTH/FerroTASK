@@ -250,6 +250,7 @@ impl Allocation {
             target,
             kind: self.kind.clone(),
             owner: self.owner.clone().map(Box::new),
+            previous_owner: self.previous.clone().map(Box::new),
         }
     }
 }

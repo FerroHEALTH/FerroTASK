@@ -1,0 +1,121 @@
+{
+  "rule": "E28",
+  "title": "update_execution changes a planned execution with its events, is refused once active, and activation keeps the origin",
+  "modules": [],
+  "steps": [
+    {
+      "action": "create",
+      "definition": {
+        "document": {
+          "_type": "WORK_PLAN",
+          "definition_id": {
+            "_type": "DEFINITION_ID",
+            "value": "org.example.ward::openEHR-PROC-WORK_PLAN.fluids.v1.0.0"
+          },
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "Fluids"
+          },
+          "archetype_node_id": "id1",
+          "original_language": {
+            "_type": "Terminology_code",
+            "terminology_id": "ISO_639-1",
+            "code_string": "en"
+          },
+          "subject_kind": "individual",
+          "context": [
+            {
+              "_type": "PARAMETER_VARIABLE",
+              "name": "target_volume",
+              "type": "Integer",
+              "patient_derived": false,
+              "is_mandatory": false
+            }
+          ],
+          "plans": [
+            {
+              "_type": "TASK_PLAN",
+              "id": "p1",
+              "archetype_node_id": "id2",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "plan"
+              },
+              "body": {
+                "_type": "TASK_GROUP",
+                "id": "body",
+                "archetype_node_id": "id8",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "body"
+                },
+                "required": true,
+                "ordering": "sequential",
+                "join": "all",
+                "members": [
+                  {
+                    "_type": "PERFORMABLE_TASK",
+                    "id": "a",
+                    "archetype_node_id": "id9",
+                    "name": {
+                      "_type": "DV_TEXT",
+                      "value": "a"
+                    },
+                    "required": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "execution": {
+          "/status": "planned"
+        }
+      }
+    },
+    {
+      "action": "update",
+      "parameters": [
+        {
+          "name": "target_volume",
+          "type": "Integer",
+          "value": 500
+        }
+      ],
+      "timeline_origin": "2027-01-05T08:00:00Z",
+      "expect": {
+        "execution": {
+          "/timeline_origin/value": "2027-01-05T08:00:00Z"
+        },
+        "events": [
+          "CONTEXT_EVENT",
+          "EXECUTION_UPDATED_EVENT"
+        ]
+      }
+    },
+    {
+      "action": "activate",
+      "expect": {
+        "execution": {
+          "/status": "active",
+          "/timeline_origin/value": "2027-01-05T08:00:00Z"
+        }
+      }
+    },
+    {
+      "action": "update",
+      "timeline_origin": "2027-01-06T08:00:00Z",
+      "expect": {
+        "error": "the execution is active, not planned"
+      }
+    },
+    {
+      "action": "activate",
+      "expect": {
+        "error": "the execution is active, not planned"
+      }
+    }
+  ]
+}
