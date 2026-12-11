@@ -300,15 +300,15 @@ pub async fn record(
     Ok(raised)
 }
 
-/// One instance linked to a candidate's key.
+/// One work plan execution linked to a candidate's key.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LinkedInstance {
-    /// The instance.
-    pub instance_id: Uuid,
-    /// The SHA-256 of the artefact it runs, in hex.
+pub struct LinkedExecution {
+    /// The execution.
+    pub execution_id: Uuid,
+    /// The SHA-256 of the definition version it runs, in hex.
     pub artefact: String,
-    /// The plan state.
-    pub plan_state: String,
+    /// Its `EXECUTION_STATUS`.
+    pub status: String,
 }
 
 /// An undecided candidate as the privacy role sees it before deciding: no
@@ -331,17 +331,17 @@ pub struct CandidateView {
     pub checked_at: Option<String>,
     /// Whether a CDR `erase` event for the EHR was received and is queued.
     pub erase_event: bool,
-    /// The instances linked to the key, running and finished.
-    pub instances: Vec<LinkedInstance>,
+    /// The executions linked to the key, running and finished.
+    pub executions: Vec<LinkedExecution>,
 }
 
 impl CandidateView {
-    /// Returns the number of linked instances still running.
+    /// Returns the number of linked executions still running.
     #[must_use]
     pub fn running(&self) -> usize {
-        self.instances
+        self.executions
             .iter()
-            .filter(|instance| !crate::erasure::ENDED.contains(&instance.plan_state.as_str()))
+            .filter(|execution| !crate::erasure::ENDED.contains(&execution.status.as_str()))
             .count()
     }
 }
@@ -390,9 +390,9 @@ pub async fn open_candidates(pool: &PgPool) -> Result<Vec<CandidateView>, Reconc
         erase_event,
     ) in rows
     {
-        let instances: Vec<(Uuid, String, String)> = sqlx::query_as(
-            "SELECT instance_id, encode(artefact_hash, 'hex'), plan_state FROM plan_instance \
-             WHERE key_id = $1 ORDER BY created_at, instance_id",
+        let executions: Vec<(Uuid, String, String)> = sqlx::query_as(
+            "SELECT execution_id, encode(artefact_hash, 'hex'), status FROM work_plan_execution \
+             WHERE key_id = $1 ORDER BY created_at, execution_id",
         )
         .bind(key_id)
         .fetch_all(pool)
@@ -406,12 +406,12 @@ pub async fn open_candidates(pool: &PgPool) -> Result<Vec<CandidateView>, Reconc
             raised_at,
             checked_at,
             erase_event,
-            instances: instances
+            executions: executions
                 .into_iter()
-                .map(|(instance_id, artefact, plan_state)| LinkedInstance {
-                    instance_id,
+                .map(|(execution_id, artefact, status)| LinkedExecution {
+                    execution_id,
                     artefact,
-                    plan_state,
+                    status,
                 })
                 .collect(),
         });

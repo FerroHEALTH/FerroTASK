@@ -19,9 +19,9 @@
 //! [`scope`] keeps the execution scopes and disarms what a left scope
 //! holds, and [`timer`] arms and fires durable timers exactly once.
 //! [`artefact`] admits a new use of an artefact by its approval state,
-//! retires it and finds the A2b grant that may act on it, and [`instance`]
-//! materialises a plan instance and moves a patient to a new artefact
-//! version. [`deployment`] reads whether an artefact may be deployed and
+//! retires it and finds the A2b grant that may act on it, and [`execution`]
+//! keeps the execution records of a work plan execution and moves a
+//! patient to a new definition version. [`deployment`] reads whether an artefact may be deployed and
 //! writes each deployment version. [`feed`] keeps FerroTASK's own position
 //! on the CDR's change feed and applies the events up to it, and [`poll`]
 //! its position on the AQL poll with the templates the poll reads. [`retention`] purges the history rows past the periods of the
@@ -42,10 +42,10 @@ pub mod chain;
 pub mod decision;
 pub mod deployment;
 pub mod erasure;
+pub mod execution;
 pub mod feed;
 pub mod halt;
 pub mod history;
-pub mod instance;
 pub mod journal;
 pub mod merkle;
 pub mod moves;

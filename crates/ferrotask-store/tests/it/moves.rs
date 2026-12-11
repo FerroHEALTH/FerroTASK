@@ -6,10 +6,11 @@
 //! task, each decided or ended once under its row version, and a due hold
 //! found by its `hold_until`.
 
+use ferrotask_engine::history::Pending;
 use ferrotask_store::history;
 use ferrotask_store::moves::{self, MoveError};
 use ferrotask_store::store::Store;
-use ferrotask_store::transition::{Build, Recording};
+use ferrotask_store::transition::Recording;
 use jiff::Timestamp;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
@@ -22,22 +23,13 @@ use openehr_proc::draft::proc_2_0::execution::proposal_state::ProposalState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use uuid::Uuid;
 
-use crate::support::{admitted, login_as, migrated, run};
+use crate::records::seed;
+use crate::support::{admitted, login_as, migrated};
 
 const INSTANCE: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_00d1);
 
 async fn instance(owner: &Store) {
-    run(
-        owner,
-        format!(
-            "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-             VALUES (decode(repeat('aa', 32), 'hex'), 'tp', 'plan', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')); \
-             INSERT INTO plan_instance (instance_id, artefact_hash, key_id, ehr_id_sealed, seal_algorithm, plan_state, materialised) \
-             VALUES ('{INSTANCE}', decode(repeat('aa', 32), 'hex'), gen_random_uuid(), decode(repeat('cc', 40), 'hex'), 'aes-256-gcm', 'active', '{{}}')"
-        ),
-    )
-    .await
-    .unwrap();
+    seed(owner, INSTANCE, None, "underway").await;
 }
 
 fn id(value: &str) -> HierObjectId {
@@ -86,17 +78,18 @@ const RECORDING: Recording<'static> = Recording {
 };
 
 /// The step's `STRUCTURE_EVENT` of `kind`, naming the proposal or hold.
-fn event(kind: &'static str) -> Vec<Build> {
-    vec![Box::new(move |sequence| {
-        crate::events::event(
+fn event(kind: &'static str) -> Vec<Pending> {
+    vec![
+        Pending::new(crate::events::event(
             "STRUCTURE_EVENT",
-            sequence,
+            0,
             &serde_json::json!({
                 "kind": kind,
                 "record": {"_type": "HIER_OBJECT_ID", "value": "7d1e0f3a-8c52-4b8e-9a7d-1f2e3c4b5a60"}
             }),
-        )
-    })]
+        ))
+        .unwrap(),
+    ]
 }
 
 #[tokio::test]
@@ -194,7 +187,11 @@ async fn a_proposal_is_stored_pending_once_per_move_and_decided_once() {
     tx.commit().await.unwrap();
 
     let rows = history::rows(owner.pool(), INSTANCE).await.unwrap();
-    assert_eq!(3, rows.len(), "each committed step appended its event");
+    assert_eq!(
+        3 + 4,
+        rows.len(),
+        "each committed step appended its event after the seeded four"
+    );
     assert!(
         history::verify(owner.pool(), INSTANCE)
             .await
@@ -256,7 +253,7 @@ async fn a_hold_is_open_once_per_task_found_when_due_and_ended_once() {
     let mut tx = application.pool().begin().await.unwrap();
     let early: Timestamp = "2027-01-04T12:04:59Z".parse().unwrap();
     assert_eq!(
-        Vec::<moves::Stored<Hold>>::new(),
+        Vec::<ferrotask_store::execution::Stored<Hold>>::new(),
         moves::due_holds(&mut tx, early, 10).await.unwrap(),
         "a hold is not due before its hold_until"
     );
@@ -264,7 +261,7 @@ async fn a_hold_is_open_once_per_task_found_when_due_and_ended_once() {
     let found = moves::due_holds(&mut tx, due, 10).await.unwrap();
     assert_eq!(1, found.len());
     assert_eq!(opened, found[0].record);
-    assert_eq!(INSTANCE, found[0].instance_id);
+    assert_eq!(INSTANCE, found[0].execution_id);
     let expired = Hold {
         state: HoldState::Expired,
         ended_time: Some(Box::new(time("2027-01-04T12:05:00Z"))),
