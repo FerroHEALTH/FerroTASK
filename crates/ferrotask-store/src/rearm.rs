@@ -5,7 +5,7 @@
 //! restore (`docs/architecture.md` section 25.1, step 5, with sections 7.5
 //! and 8.3).
 //!
-//! The restored `timer` rows are not trusted. [`execution`] reads the
+//! The restored `timer` rows are not trusted. [`execution()`] reads the
 //! execution's definition, its live scopes, the task plan and item
 //! executions they belong to, and the instant each item was reached from
 //! its `ITEM_EXECUTION_CREATED_EVENT`, derives their timers with

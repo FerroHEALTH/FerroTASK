@@ -8,7 +8,7 @@
 //! [`since`] names the restore point the lost-execution read starts from,
 //! the one the current safe mode's restore epoch signed. [`record_lost`]
 //! keeps each execution the CDR names that the restored store does not
-//! hold, for `restore-anchor --lost-instances` to sign. [`rearm`]
+//! hold, for `restore-anchor --lost-instances` to sign. [`rearm()`]
 //! recomputes the timers of every execution not ended from its state, once
 //! per safe mode, and records that it ran. [`report`] states
 //! the epoch, the replay window and its refusals, the window of changes the
