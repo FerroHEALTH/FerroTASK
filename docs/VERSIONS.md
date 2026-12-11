@@ -84,8 +84,8 @@ directory, for the published-head sink's suite.
 |---|---|---|
 | PostgreSQL test image | `postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e` | `tools/ferrotask-testkit/src/containers.rs` |
 | PostgreSQL 18 test image | `postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328` | `tools/ferrotask-testkit/src/containers.rs` |
-| Reference CDR image | `ghcr.io/ferrohealth/ferroehr:6.0.0-rc7@sha256:f4933808c82d76dd6a5d2d7a1c52059735a3ba4f24511704ba734175f892186f` | `tools/ferrotask-testkit/src/containers.rs` |
-| Reference CDR database image | `ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc7@sha256:a95646fdb4f9f39e12617918793be71fb98dfe43ae1105402a99e6700c6458cd` | `tools/ferrotask-testkit/src/containers.rs` |
+| Reference CDR image | `ghcr.io/ferrohealth/ferroehr:6.0.0-rc9@sha256:b532ef0de815c5a4b67ff0a9b37b75b9b9e0988437dbbde569569a6dd4e1c97d` | `tools/ferrotask-testkit/src/containers.rs` |
+| Reference CDR database image | `ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc9@sha256:a90e3160dca8427da407f45144626314d087809a2ca6663de782beda1451101b` | `tools/ferrotask-testkit/src/containers.rs` |
 | Object store test image | `versity/versitygw:v1.11.0@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5` | `tools/ferrotask-testkit/src/containers.rs` |
 
 ## Specification corpora

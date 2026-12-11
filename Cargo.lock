@@ -2067,6 +2067,7 @@ dependencies = [
  "openehr-cds",
  "openehr-its",
  "openehr-proc",
+ "openehr-rm",
  "oxilangtag",
  "pgp",
  "rand 0.8.8",

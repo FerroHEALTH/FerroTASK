@@ -23,7 +23,7 @@ use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
-use testcontainers::core::{ExecCommand, Healthcheck, IntoContainerPort, WaitFor};
+use testcontainers::core::{CmdWaitFor, ExecCommand, Healthcheck, IntoContainerPort, WaitFor};
 use testcontainers::runners::AsyncRunner;
 use testcontainers::{ContainerAsync, ContainerRequest, GenericImage, ImageExt};
 
@@ -57,6 +57,25 @@ const CDR_DATABASE_CA: &str = "/etc/ferroehr-db-ca/ca.crt";
 
 /// The path of the openEHR REST API on the reference CDR.
 const CDR_API_PATH: &str = "/ferroehr/rest/openehr/v1";
+
+/// The path of the reference CDR's own extensions, its change feed among
+/// them.
+const CDR_EXTENSIONS_PATH: &str = "/ferroehr/rest/extensions/v1";
+
+/// The operations the reference CDR's party store may grant: the change
+/// feed of a reader (`[authz.grants] allowed`).
+const CDR_GRANTS_ALLOWED: &str = "read_change_feed";
+
+/// The issuer a reader's grant names; the harness runs the CDR with
+/// authentication off, so no token of it is ever checked.
+const CDR_READER_ISSUER: &str = "urn:ferrotask:e2e";
+
+/// How many times a reader's feed is read while the CDR has not yet taken
+/// up its grant.
+const FEED_ATTEMPTS: u32 = 20;
+
+/// How long the harness waits between two reads of a reader's feed.
+const FEED_INTERVAL: Duration = Duration::from_millis(500);
 
 /// How long the readiness poll waits before it gives up.
 const READINESS_BUDGET: Duration = Duration::from_secs(180);
@@ -163,8 +182,8 @@ pub const POSTGRES_RELEASE: &str = "FERROTASK_E2E_POSTGRES";
 pub const CDR: PinnedImage = PinnedImage {
     item: "Reference CDR image",
     repository: "ghcr.io/ferrohealth/ferroehr",
-    tag: "6.0.0-rc7",
-    digest: "sha256:f4933808c82d76dd6a5d2d7a1c52059735a3ba4f24511704ba734175f892186f",
+    tag: "6.0.0-rc9",
+    digest: "sha256:b532ef0de815c5a4b67ff0a9b37b75b9b9e0988437dbbde569569a6dd4e1c97d",
 };
 
 /// The PostgreSQL 19 image the reference CDR documents as its database,
@@ -172,8 +191,8 @@ pub const CDR: PinnedImage = PinnedImage {
 pub const CDR_POSTGRES: PinnedImage = PinnedImage {
     item: "Reference CDR database image",
     repository: "ghcr.io/ferrohealth/ferroehr-postgres",
-    tag: "6.0.0-rc7",
-    digest: "sha256:a95646fdb4f9f39e12617918793be71fb98dfe43ae1105402a99e6700c6458cd",
+    tag: "6.0.0-rc9",
+    digest: "sha256:a90e3160dca8427da407f45144626314d087809a2ca6663de782beda1451101b",
 };
 
 /// The Versity S3 gateway, an S3 API with object lock over a POSIX
@@ -263,6 +282,22 @@ pub enum HarnessError {
     PostgresRelease {
         /// What the variable held.
         value: String,
+    },
+    /// The reference CDR refused a grant the harness commits.
+    #[error("the reference CDR refused the grant of {what}: {stderr}")]
+    GrantRefused {
+        /// What the grant was for.
+        what: String,
+        /// What `ferroehr party-binding grant` printed on stderr.
+        stderr: String,
+    },
+    /// The reference CDR did not serve a granted reader's change feed.
+    #[error("the reference CDR answered {status} to the change feed {url}")]
+    FeedRefused {
+        /// The feed URL.
+        url: String,
+        /// The status it answered.
+        status: reqwest::StatusCode,
     },
     /// The service did not answer its readiness probe inside the budget.
     #[error("{url} did not become ready within {}s", budget.as_secs())]
@@ -380,6 +415,8 @@ pub struct Cdr {
     database: ContainerAsync<GenericImage>,
     /// The openEHR REST API root, the path `/ehr` and `/query` live under.
     base_url: String,
+    /// The root of the CDR's own extensions.
+    extensions_url: String,
 }
 
 impl Cdr {
@@ -389,10 +426,96 @@ impl Cdr {
         &self.base_url
     }
 
+    /// Returns the root of the CDR's own extensions, the path its change
+    /// feed (`/admin/outbox/{reader}`) lives under.
+    #[must_use]
+    pub fn extensions_url(&self) -> &str {
+        &self.extensions_url
+    }
+
     /// Returns the CDR container.
     #[must_use]
     pub fn container(&self) -> &ContainerAsync<GenericImage> {
         &self.server
+    }
+
+    /// Grants `reader` the CDR's change feed and returns once the CDR
+    /// serves it, so every later commit writes its outbox row for `reader`.
+    ///
+    /// The grant is committed in the CDR's party store on the operator's
+    /// authority, as its documentation states for a deployment's first
+    /// grant (`ferroehr party-binding grant`), and the CDR takes it up on a
+    /// later request: until then it answers the feed `404`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HarnessError::Container`] when the command cannot be run,
+    /// [`HarnessError::GrantRefused`] when it fails, [`HarnessError::Probe`]
+    /// when a feed read cannot be sent, and [`HarnessError::FeedRefused`]
+    /// when the CDR does not serve the feed within [`FEED_ATTEMPTS`] reads.
+    pub async fn grant_change_feed(&self, reader: &str) -> Result<(), HarnessError> {
+        let element = format!("reader={reader}");
+        self.grant(
+            reader,
+            &[
+                "--issuer",
+                CDR_READER_ISSUER,
+                "--client-id",
+                reader,
+                "--operation",
+                "read_change_feed",
+                "--element",
+                &element,
+            ],
+        )
+        .await?;
+        let url = format!(
+            "{}/admin/outbox/{reader}?limit=1&domain=clinical",
+            self.extensions_url
+        );
+        let http = reqwest::Client::new();
+        let mut attempt = 1;
+        loop {
+            let response = http
+                .get(&url)
+                .send()
+                .await
+                .map_err(|source| HarnessError::Probe {
+                    url: url.clone(),
+                    source,
+                })?;
+            let status = response.status();
+            if status == reqwest::StatusCode::OK {
+                return Ok(());
+            }
+            if status != reqwest::StatusCode::NOT_FOUND || attempt >= FEED_ATTEMPTS {
+                return Err(HarnessError::FeedRefused { url, status });
+            }
+            attempt += 1;
+            tokio::time::sleep(FEED_INTERVAL).await;
+        }
+    }
+
+    /// Commits a grant in the CDR's party store on the operator's authority,
+    /// running `ferroehr party-binding grant` with `arguments` in its
+    /// container.
+    async fn grant(&self, what: &str, arguments: &[&str]) -> Result<(), HarnessError> {
+        let failed = |source| container_error(CDR, source);
+        let mut command = vec!["/usr/local/bin/ferroehr", "party-binding", "grant"];
+        command.extend_from_slice(arguments);
+        let mut exec = self
+            .server
+            .exec(ExecCommand::new(command).with_cmd_ready_condition(CmdWaitFor::exit()))
+            .await
+            .map_err(failed)?;
+        if exec.exit_code().await.map_err(failed)? != Some(0) {
+            let stderr = exec.stderr_to_vec().await.map_err(failed)?;
+            return Err(HarnessError::GrantRefused {
+                what: what.to_owned(),
+                stderr: String::from_utf8_lossy(&stderr).into_owned(),
+            });
+        }
+        Ok(())
     }
 
     /// Returns the database container the CDR was started against.
@@ -457,6 +580,7 @@ pub async fn cdr() -> Result<Cdr, HarnessError> {
         server,
         database,
         base_url: format!("{origin}{CDR_API_PATH}"),
+        extensions_url: format!("{origin}{CDR_EXTENSIONS_PATH}"),
     })
 }
 
@@ -490,6 +614,7 @@ fn cdr_request(
         .with_env_var("FERROEHR__AUTH__ENABLED", "false")
         .with_env_var("FERROEHR__RECORD__SUBJECT_INDEX", "local")
         .with_env_var("FERROEHR__USAGE_REPORT__ENABLED", "false")
+        .with_env_var("FERROEHR__AUTHZ__GRANTS__ALLOWED", CDR_GRANTS_ALLOWED)
 }
 
 /// The shell line a TLS-only PostgreSQL starts with.
@@ -771,6 +896,11 @@ mod tests {
             Some("false".to_owned()),
             env(&request, "FERROEHR__USAGE_REPORT__ENABLED"),
             "a test CDR must not send a usage report"
+        );
+        assert_eq!(
+            Some("read_change_feed".to_owned()),
+            env(&request, "FERROEHR__AUTHZ__GRANTS__ALLOWED"),
+            "the party store may grant a reader the change feed"
         );
     }
 }

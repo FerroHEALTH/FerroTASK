@@ -38,6 +38,8 @@ mod reconcile;
 #[cfg(test)]
 mod reconcile_e2e;
 #[cfg(test)]
+mod reference_cdr_e2e;
+#[cfg(test)]
 mod run;
 #[cfg(test)]
 mod scheduler_e2e;
