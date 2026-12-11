@@ -320,7 +320,11 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   database, a directory on an append-only file system or an S3 bucket
   with object lock in compliance mode; `anchor` is the signer role's
   segment anchors and head checkpoints over the `merkle` tree hash of
-  RFC 6962, published under the sink lock; `verify` checks the chains,
+  RFC 6962, published under the sink lock; `restore` is the signer's
+  `restore-anchor`, the signed restore epoch that supersedes the heads a
+  restore lost and enters safe mode, and its lost-instance record, and
+  `decision::lost_in_restore` answers a decision id of the lost window;
+  `verify` checks the chains,
   the anchors and the published heads; `seal` holds the per-EHR
   AES-256-GCM keys, their wrapping under the key-encryption key and the
   lookup keys' HMAC index; `subject` makes an EHR's key once under the

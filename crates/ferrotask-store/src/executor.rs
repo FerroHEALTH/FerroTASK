@@ -13,33 +13,43 @@
 //! [`crate::execution`], so a change and its history commit together. No
 //! specification governs the transaction boundaries: our own design.
 
-use ferrotask_engine::execution::Act;
+use ferrotask_engine::execution::{
+    self as execution_ops, Act, Attempt, Concept, EndError, Ended, Ending, Loaded, OpenTask,
+    Replace as ExecutionReplace, ReplaceError, Retry as ExecutionRetry, RetryError, Work,
+};
 use ferrotask_engine::group::Classification;
 use ferrotask_engine::group::discretionary::{self, AdditionRefusal, Requester};
 use ferrotask_engine::halt::Halts as EngineHalts;
 use ferrotask_engine::history::{EventRefusal, Pending};
-use ferrotask_engine::lifecycle::{self, Enclosing};
+use ferrotask_engine::lifecycle::{self, Commits, Enclosing};
 use ferrotask_engine::phase::{
     self, Activate, ActivateError, Create, CreateError, HandOffs, Place, Reached,
 };
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
+use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
 use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
+use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
 use openehr_proc::draft::proc_2_0::definition::discretionary_item::DiscretionaryItem;
 use openehr_proc::draft::proc_2_0::definition::group_ordering::GroupOrdering;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
+use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
+use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
+use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
+use openehr_proc::draft::proc_2_0::history::execution_status_event::ExecutionStatusEvent;
 use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::execution::{self, Change, ExecutionError, Write};
+use crate::execution::{self, Change, ExecutionError, Replacement, Write};
 use crate::halt::{self, HaltError};
 use crate::history::Head;
-use crate::seal::{IdSource, SealError, SubjectKey};
+use crate::scope::{self, ScopeError};
+use crate::seal::{IdSource, SealError, SubjectKey, random_id};
 use crate::transition::Recording;
 
 /// An executor step that was not taken; its transaction commits nothing.
@@ -64,6 +74,24 @@ pub enum ExecutorError {
     /// The item execution named is no group execution.
     #[error("the item execution is no group execution")]
     NotAGroup,
+    /// The item execution named is no task execution.
+    #[error("the item execution is no task execution")]
+    NotATask,
+    /// `replace_execution` was asked of [`end`], which [`replace`] runs.
+    #[error("a replacement is run by replace")]
+    NotAnEnd,
+    /// `retry` refused the task execution.
+    #[error("the task execution was not retried")]
+    Retry(#[source] Box<RetryError>),
+    /// `cancel_execution` or `abandon_execution` refused the execution.
+    #[error("the execution was not ended")]
+    End(#[source] Box<EndError>),
+    /// `replace_execution` refused the replacement.
+    #[error("the execution was not replaced")]
+    Replace(#[source] Box<ReplaceError>),
+    /// A scope of the ended execution could not be left.
+    #[error("a scope of the execution could not be left")]
+    Scope(#[from] ScopeError),
     /// A state of an item execution is outside the `TASK_STATE` set.
     #[error("an item execution's state is outside TASK_STATE")]
     State(#[source] lifecycle::Refusal),
@@ -79,6 +107,24 @@ pub enum ExecutorError {
     /// A statement failed.
     #[error("an executor statement failed")]
     Store(#[from] sqlx::Error),
+}
+
+impl From<RetryError> for ExecutorError {
+    fn from(error: RetryError) -> Self {
+        Self::Retry(Box::new(error))
+    }
+}
+
+impl From<EndError> for ExecutorError {
+    fn from(error: EndError) -> Self {
+        Self::End(Box::new(error))
+    }
+}
+
+impl From<ReplaceError> for ExecutorError {
+    fn from(error: ReplaceError) -> Self {
+        Self::Replace(Box::new(error))
+    }
 }
 
 /// Returns the engine's view of the halts in force.
@@ -446,4 +492,416 @@ fn mark_discretionary(reached: &mut Reached) {
             task.discretionary = true;
         }
     }
+}
+
+/// The task executions of a work plan execution, each with its row
+/// version.
+type Tasks = Vec<(TaskExecution, i64)>;
+
+/// Reads the item executions of `execution_id`, splitting off its task
+/// executions.
+async fn tasks_of(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    key: Option<&SubjectKey>,
+) -> Result<(Tasks, Vec<execution::Stored<ItemExecution>>), ExecutorError> {
+    let items = execution::items(tx, execution_id, key).await?;
+    let tasks = items
+        .iter()
+        .filter_map(|stored| match &stored.record {
+            ItemExecution::TaskExecution(task) => Some((task.as_ref().clone(), stored.row_version)),
+            ItemExecution::GroupExecution(_) => None,
+        })
+        .collect();
+    Ok((tasks, items))
+}
+
+/// Retries the terminal task execution `task` as a new execution of its
+/// item (PROC 2.0.0 draft, "Retry"; rule E5).
+///
+/// The old execution keeps its state, and the new one takes the next execution number of the item in
+/// its plan execution, with `retry_of` naming the old one. Both stay in
+/// the history.
+///
+/// # Errors
+///
+/// Returns [`ExecutorError::NotATask`] for an item execution that is no
+/// task, [`ExecutorError::Retry`] for a retry the draft refuses, and
+/// another [`ExecutorError`] when a read or write fails.
+pub async fn retry(
+    pool: &PgPool,
+    task: Uuid,
+    act: Act<'_>,
+    recording: Recording<'_>,
+) -> Result<Head, ExecutorError> {
+    let key = recording.subject;
+    let mut tx = pool.begin().await?;
+    let stored = execution::item(&mut tx, task, key).await?;
+    let ItemExecution::TaskExecution(old) = &stored.record else {
+        return Err(ExecutorError::NotATask);
+    };
+    let work_plan = execution::work_plan(&mut tx, stored.execution_id, key).await?;
+    let items = execution::items(&mut tx, stored.execution_id, key).await?;
+    let heads: Vec<_> = items.iter().map(|item| item_parts(&item.record)).collect();
+    let enclosing = if let Some(parent) = &old.parent {
+        let state = heads
+            .iter()
+            .find(|head| head.0 == parent)
+            .map(|head| head.3)
+            .ok_or(ExecutionError::Inconsistent)?;
+        open_or_ended(state)?
+    } else {
+        let plans = execution::plans(&mut tx, stored.execution_id).await?;
+        let plan = plans
+            .iter()
+            .find(|plan| plan.record.uid == old.plan_execution)
+            .ok_or(ExecutionError::Inconsistent)?;
+        if matches!(
+            plan.record.status,
+            ExecutionStatus::Planned | ExecutionStatus::Active | ExecutionStatus::Suspended
+        ) {
+            Enclosing::Open
+        } else {
+            Enclosing::Ended
+        }
+    };
+    let attempt = if heads.iter().any(|head| head.4 == Some(&old.uid)) {
+        Attempt::Retried
+    } else {
+        Attempt::Latest
+    };
+    let number = heads
+        .iter()
+        .filter(|head| head.1 == &old.plan_execution && head.2 == old.item_id)
+        .map(|head| head.5)
+        .max()
+        .unwrap_or(old.execution_number)
+        .checked_add(1)
+        .ok_or(ExecutionError::Inconsistent)?;
+    let retried = execution_ops::retry(&ExecutionRetry {
+        old,
+        execution: &work_plan.record.status,
+        enclosing,
+        attempt,
+        number,
+        uid: random_id().map_err(ExecutorError::Mint)?.into(),
+        act,
+    })?;
+    let record = ItemExecution::from(retried.execution);
+    let head = execution::write(
+        &mut tx,
+        stored.execution_id,
+        &Change {
+            items: vec![Write::New(&record)],
+            ..Change::default()
+        },
+        vec![Pending::new(ExecutionEvent::from(
+            TaskTransitionEvent::from(retried.event),
+        ))?],
+        recording,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(head)
+}
+
+/// The uid, plan execution, item id, state, `retry_of` and number of an
+/// item execution.
+type ItemParts<'a> = (
+    &'a HierObjectId,
+    &'a HierObjectId,
+    &'a str,
+    &'a TaskState,
+    Option<&'a HierObjectId>,
+    i32,
+);
+
+fn item_parts(item: &ItemExecution) -> ItemParts<'_> {
+    match item {
+        ItemExecution::GroupExecution(group) => (
+            &group.uid,
+            &group.plan_execution,
+            &group.item_id,
+            &group.state,
+            group.retry_of.as_ref(),
+            group.execution_number,
+        ),
+        ItemExecution::TaskExecution(task) => (
+            &task.uid,
+            &task.plan_execution,
+            &task.item_id,
+            &task.state,
+            task.retry_of.as_ref(),
+            task.execution_number,
+        ),
+    }
+}
+
+fn open_or_ended(state: &TaskState) -> Result<Enclosing, ExecutorError> {
+    Ok(
+        if lifecycle::outcome(state)
+            .map_err(ExecutorError::State)?
+            .is_terminal()
+        {
+            Enclosing::Ended
+        } else {
+            Enclosing::Open
+        },
+    )
+}
+
+/// How the end of an execution reads an open task's work: who does it and
+/// whether it commits to an EHR, from the task's definition.
+pub type Classify<'a> = &'a (dyn Fn(&TaskExecution) -> (Work, Commits) + Sync);
+
+/// The records an end changes, read for [`end`] and [`replace`].
+struct EndRead {
+    work_plan: execution::Stored<
+        openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution,
+    >,
+    plans: Vec<execution::Stored<TaskPlanExecution>>,
+    tasks: Tasks,
+}
+
+async fn read_for_end(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    key: Option<&SubjectKey>,
+) -> Result<EndRead, ExecutorError> {
+    let work_plan = execution::work_plan(tx, execution_id, key).await?;
+    let plans = execution::plans(tx, execution_id).await?;
+    let (tasks, _) = tasks_of(tx, execution_id, key).await?;
+    Ok(EndRead {
+        work_plan,
+        plans,
+        tasks,
+    })
+}
+
+/// The change an engine end makes, with each record under the row version
+/// it was read at.
+fn end_change<'a>(read: &'a EndRead, ended: &'a Ended, tasks: &'a [ItemExecution]) -> Change<'a> {
+    let plans = ended
+        .plans
+        .iter()
+        .filter_map(|plan| {
+            read.plans
+                .iter()
+                .find(|stored| stored.record.uid == plan.uid)
+                .map(|stored| Write::Changed {
+                    record: plan,
+                    row_version: stored.row_version,
+                })
+        })
+        .collect();
+    let items = tasks
+        .iter()
+        .filter_map(|task| {
+            let (uid, ..) = item_parts(task);
+            read.tasks
+                .iter()
+                .find(|(stored, _)| &stored.uid == uid)
+                .map(|(_, row_version)| Write::Changed {
+                    record: task,
+                    row_version: *row_version,
+                })
+        })
+        .collect();
+    Change {
+        work_plan: Some((&ended.execution, read.work_plan.row_version)),
+        plans,
+        items,
+        values: Vec::new(),
+    }
+}
+
+/// The open tasks of `read`, classified for an end.
+fn open_tasks<'a>(
+    read: &'a EndRead,
+    classify: Classify<'_>,
+) -> Result<Vec<OpenTask<'a>>, ExecutorError> {
+    let mut open = Vec::new();
+    for (task, _) in &read.tasks {
+        if matches!(open_or_ended(&task.state)?, Enclosing::Open) {
+            let (work, commits) = classify(task);
+            open.push(OpenTask {
+                execution: task,
+                work,
+                commits,
+            });
+        }
+    }
+    Ok(open)
+}
+
+/// Leaves every live scope of `execution_id` that no other encloses, with
+/// what it holds, at history sequence `seq`.
+async fn leave_scopes(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    seq: i64,
+) -> Result<(), ExecutorError> {
+    for row in scope::scopes(tx, execution_id).await? {
+        if row.left_at_seq.is_none() && row.enclosing.is_none() {
+            scope::leave(tx, row.id, row.row_version, seq).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Ends the running execution `execution_id` by `cancel_execution` or
+/// `abandon_execution` (PROC 2.0.0 draft, "Ending an execution").
+///
+/// The execution and its open plans take `cancelled` or `abandoned`, each
+/// open task ends as the draft gives (a person's started task under a
+/// `HOLD`), and every open scope of the execution is left with the timers
+/// and subscriptions armed in it.
+///
+/// # Errors
+///
+/// Returns [`ExecutorError::NotAnEnd`] for `replace_execution`, which
+/// [`replace`] runs, [`ExecutorError::End`] for an execution that has
+/// ended, and another [`ExecutorError`] when a read or write fails.
+pub async fn end(
+    pool: &PgPool,
+    execution_id: Uuid,
+    ending: &Ending,
+    classify: Classify<'_>,
+    act: Act<'_>,
+    recording: Recording<'_>,
+) -> Result<Head, ExecutorError> {
+    if matches!(ending, Ending::Replace(_)) {
+        return Err(ExecutorError::NotAnEnd);
+    }
+    let key = recording.subject;
+    let mut tx = pool.begin().await?;
+    let read = read_for_end(&mut tx, execution_id, key).await?;
+    let open = open_tasks(&read, classify)?;
+    let mut mint = minter()?;
+    let ended = execution_ops::end(
+        &read.work_plan.record,
+        &read
+            .plans
+            .iter()
+            .map(|plan| plan.record.clone())
+            .collect::<Vec<_>>(),
+        &open,
+        ending,
+        &act,
+        &mut mint,
+    )?;
+    let tasks: Vec<ItemExecution> = ended
+        .tasks
+        .iter()
+        .cloned()
+        .map(ItemExecution::from)
+        .collect();
+    for hold in &ended.holds {
+        crate::moves::insert_hold(&mut tx, execution_id, hold)
+            .await
+            .map_err(|error| ExecutionError::Hold(Box::new(error)))?;
+    }
+    let head = execution::write(
+        &mut tx,
+        execution_id,
+        &end_change(&read, &ended, &tasks),
+        pending(ended.events.clone())?,
+        recording,
+    )
+    .await?;
+    leave_scopes(&mut tx, execution_id, head.seq).await?;
+    tx.commit().await?;
+    Ok(head)
+}
+
+/// A `replace_execution` of a running execution by one of a newer version
+/// of its definition.
+#[derive(Debug, Clone)]
+pub struct Replacing<'a> {
+    /// The running execution.
+    pub execution: Uuid,
+    /// The newer definition version.
+    pub definition: &'a DefinitionId,
+    /// Its content hash.
+    pub artefact: &'a [u8; 32],
+    /// Whether it is of the old definition's concept.
+    pub concept: Concept,
+    /// The definition versions it resolved.
+    pub manifest: Option<Vec<DefinitionId>>,
+    /// The decision module versions it resolved.
+    pub modules: Option<Vec<ModuleId>>,
+    /// Who replaces it, when and why.
+    pub act: Act<'a>,
+}
+
+/// Replaces a running execution with a new one for a newer version of its
+/// definition (PROC 2.0.0 draft, "Running executions and new definition
+/// versions"; rule E16), and returns the new execution's id.
+///
+/// The old execution ends abandoned as [`end`] ends it, naming the new one
+/// in `replaced_by`, and every open scope of it is left. The new one is
+/// created `planned` for the same subject, naming the old one in
+/// `replaces`; each history names the other. A definition the store holds
+/// is loaded; [`crate::execution::replace`] refuses one that is no newer
+/// version of the old one's.
+///
+/// # Errors
+///
+/// Returns [`ExecutorError::Replace`] for a replacement the draft refuses,
+/// and another [`ExecutorError`] when a read or write fails, among them
+/// an artefact that is not approved or is no newer version.
+pub async fn replace(
+    pool: &PgPool,
+    replacing: Replacing<'_>,
+    classify: Classify<'_>,
+    recording: Recording<'_>,
+) -> Result<Uuid, ExecutorError> {
+    let key = recording.subject;
+    let mut tx = pool.begin().await?;
+    let read = read_for_end(&mut tx, replacing.execution, key).await?;
+    let open = open_tasks(&read, classify)?;
+    let new_id = random_id().map_err(ExecutorError::Mint)?;
+    let plans: Vec<TaskPlanExecution> = read.plans.iter().map(|plan| plan.record.clone()).collect();
+    let mut mint = minter()?;
+    let replaced = execution_ops::replace(
+        &ExecutionReplace {
+            old: &read.work_plan.record,
+            plans: &plans,
+            tasks: &open,
+            definition: replacing.definition,
+            loaded: Loaded::Usable,
+            concept: replacing.concept,
+            manifest: replacing.manifest,
+            modules: replacing.modules,
+            uid: new_id.into(),
+            history_head: new_id.into(),
+            act: replacing.act,
+        },
+        &mut mint,
+    )?;
+    let tasks: Vec<ItemExecution> = replaced
+        .old
+        .tasks
+        .iter()
+        .cloned()
+        .map(ItemExecution::from)
+        .collect();
+    let head = execution::replace(
+        &mut tx,
+        Replacement {
+            artefact: replacing.artefact,
+            old: end_change(&read, &replaced.old, &tasks),
+            holds: &replaced.old.holds,
+            old_events: pending(replaced.old.events.clone())?,
+            new: &replaced.new,
+            new_events: vec![Pending::new(ExecutionEvent::from(
+                ExecutionStatusEvent::from(replaced.created),
+            ))?],
+        },
+        recording,
+    )
+    .await?;
+    leave_scopes(&mut tx, replacing.execution, head.seq).await?;
+    tx.commit().await?;
+    Ok(new_id)
 }

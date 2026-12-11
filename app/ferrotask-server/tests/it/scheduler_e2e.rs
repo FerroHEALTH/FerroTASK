@@ -207,8 +207,8 @@ async fn no_timer_fires_on_a_tick_in_safe_mode_or_under_a_halt() {
         &stores.owner,
         "INSERT INTO halt (scope, artefact_hash, halted, set_by, reason, journal_entry) \
          VALUES ('global', NULL, false, 'approver', 'released', decode(repeat('b2', 32), 'hex')); \
-         INSERT INTO safe_mode (state, journal_seq, journal_entry, window_store_seq, window_sink_seq) \
-         VALUES ('entered', 1, decode(repeat('a1', 32), 'hex'), 0, 0)"
+         INSERT INTO safe_mode (state, journal_seq, journal_entry, window_store_seq, window_sink_seq, \
+         entered_by) VALUES ('entered', 1, decode(repeat('a1', 32), 'hex'), 0, 0, 'replica')"
             .to_owned(),
     )
     .await;

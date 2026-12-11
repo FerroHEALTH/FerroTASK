@@ -56,6 +56,8 @@ mod reconcile;
 #[cfg(test)]
 mod records;
 #[cfg(test)]
+mod restore;
+#[cfg(test)]
 mod retention;
 #[cfg(test)]
 mod roles;

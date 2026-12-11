@@ -3,7 +3,8 @@
 
 //! The halt service against the store: only a clinical approver or an
 //! administrator sets, releases or lifts, each step takes effect at once,
-//! and safe mode lifts only once its journal replay is complete.
+//! and safe mode lifts only once its journal replay is complete and, after
+//! a restore, its restore epoch is written.
 
 use ferrotask_server::halt::{HaltService, Refusal};
 use ferrotask_server::settings::migrate::run;
@@ -13,6 +14,48 @@ use ferrotask_store::journal::SinkHead;
 use ferrotask_store::journal::enter_safe_mode;
 
 use crate::settings_e2e::{admin, admitted, stores};
+
+/// A signer key that signs both the anchor records and the signer's
+/// journal entries.
+struct SignerKey(ferrohealth_openpgp_pq::key::Key);
+
+impl SignerKey {
+    fn sign_frame(
+        &self,
+        frame: &[u8],
+    ) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
+        use ferrohealth_openpgp_pq::encoding::{Encoding, encode};
+        let signature = self
+            .0
+            .unlock(&pgp::types::Password::empty())?
+            .sign(frame, ferrohealth_openpgp_pq::mode::Mode::Binary)?;
+        Ok(encode(&[signature], Encoding::Binary)?)
+    }
+}
+
+impl ferrotask_store::journal::JournalSigner for SignerKey {
+    fn role(&self) -> ferrotask_store::journal::SigningRole {
+        ferrotask_store::journal::SigningRole::Signer
+    }
+
+    fn fingerprint(&self) -> [u8; 32] {
+        self.0.fingerprint().as_bytes().try_into().unwrap()
+    }
+
+    fn sign(&self, entry: &[u8]) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
+        self.sign_frame(entry)
+    }
+}
+
+impl ferrotask_store::anchor::RecordSigner for SignerKey {
+    fn fingerprint(&self) -> [u8; 32] {
+        self.0.fingerprint().as_bytes().try_into().unwrap()
+    }
+
+    fn sign(&self, frame: &[u8]) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
+        self.sign_frame(frame)
+    }
+}
 
 fn service(stores: &crate::settings_e2e::Stores) -> HaltService {
     HaltService::new(stores.application.clone(), stores.lane(&stores.application))
@@ -98,4 +141,48 @@ async fn safe_mode_lifts_through_the_halt_service_once_its_replay_is_complete() 
         .await
         .unwrap_err();
     assert!(matches!(refused, Refusal::Forbidden), "{refused:?}");
+}
+
+#[tokio::test]
+async fn safe_mode_after_a_restore_lifts_only_once_the_restore_epoch_is_written() {
+    if !admitted("safe_mode_after_a_restore_lifts_only_once_the_restore_epoch_is_written") {
+        return;
+    }
+    let stores = stores().await;
+    run(&stores.owner, &stores.lane(&stores.owner))
+        .await
+        .unwrap();
+    let halts = service(&stores);
+    let lane = stores.lane(&stores.application);
+    enter_safe_mode(
+        stores.application.pool(),
+        lane.signer(),
+        lane.view().highest,
+    )
+    .await
+    .unwrap();
+    let refused = halts.lift_safe_mode(&admin("admin-1")).await.unwrap_err();
+    assert!(matches!(refused, Refusal::EpochPending), "{refused:?}");
+
+    let key = SignerKey(
+        ferrohealth_openpgp_pq::key::Key::generate(&[
+            "FerroTASK signer <signer@ferrotask.invalid>",
+        ])
+        .unwrap(),
+    );
+    let sink = ferrotask_store::sink::Sink::File(ferrotask_store::sink::file::FileSink::new(
+        stores.sink.path(),
+    ));
+    let policy = ferrotask_store::journal::publish::SegmentPolicy {
+        interval_months: 1,
+        period_days: 1095,
+    };
+    ferrotask_store::restore::restore_anchor(stores.owner.pool(), &sink, &key, &key, policy)
+        .await
+        .unwrap();
+    halts.lift_safe_mode(&admin("admin-1")).await.unwrap();
+    assert!(
+        !halts.in_force().await.unwrap().safe_mode,
+        "the lift releases safe mode's global halt"
+    );
 }

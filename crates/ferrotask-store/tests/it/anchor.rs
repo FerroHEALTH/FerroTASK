@@ -30,13 +30,13 @@ const FIRST: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0a01);
 const SECOND: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0a02);
 
 /// An anchor key for the suite.
-struct TestKey {
+pub(crate) struct TestKey {
     signer: Signer,
     fingerprint: [u8; 32],
 }
 
 impl TestKey {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let key = Key::generate(&["FerroTASK anchor key <anchor@ferrotask.invalid>"]).unwrap();
         Self {
             fingerprint: key.fingerprint().as_bytes().try_into().unwrap(),
@@ -44,7 +44,7 @@ impl TestKey {
         }
     }
 
-    fn certificate(&self) -> Certificate {
+    pub(crate) fn certificate(&self) -> Certificate {
         self.signer.certificate().clone()
     }
 }
@@ -63,7 +63,7 @@ impl RecordSigner for TestKey {
 }
 
 /// The certificates the suite's verifier holds.
-struct Certificates(Vec<Certificate>);
+pub(crate) struct Certificates(pub(crate) Vec<Certificate>);
 
 impl RecordVerifier for Certificates {
     fn verifies(&self, key_id: &[u8], frame: &[u8], signature: &[u8]) -> bool {
@@ -81,7 +81,7 @@ impl RecordVerifier for Certificates {
 }
 
 /// Appends `count` rows to `instance`'s chain as `store`.
-async fn append(store: &Store, instance: Uuid, count: usize) {
+pub(crate) async fn append(store: &Store, instance: Uuid, count: usize) {
     for index in 0..count {
         let mut tx = store.pool().begin().await.unwrap();
         history::append(
@@ -101,7 +101,7 @@ async fn append(store: &Store, instance: Uuid, count: usize) {
 }
 
 /// A file sink with one open segment.
-async fn sink(directory: &std::path::Path) -> Sink {
+pub(crate) async fn sink(directory: &std::path::Path) -> Sink {
     let sink = Sink::File(FileSink::new(directory));
     sink.open_segment(SegmentRecord {
         opened_at: Timestamp::from_second(1_000).unwrap(),
@@ -483,11 +483,13 @@ async fn the_journal_check_finds_a_chain_cut_behind_the_newest_published_checkpo
     run(
         &owner,
         format!(
-            "INSERT INTO restore_epoch (record_kind, restore_point, restored_at, restored_root, \
-             superseded_checkpoints, previous_head, key_id, signature, signature_algorithm, \
-             hash_algorithm) VALUES ('epoch', now() - interval '1 hour', now(), \
-             decode(repeat('ab', 32), 'hex'), ARRAY[{checkpoint}]::bigint[], \
-             decode(repeat('cd', 32), 'hex'), {}, {}, 'openpgp-v6-id30', 'sha-256')",
+            "INSERT INTO restore_epoch (record_kind, restore_point, restored_at, restored_leaves, \
+             superseded_roots, merkle_root, previous_head, journal_entry, key_id, signature, \
+             signed_at, signature_algorithm, hash_algorithm) VALUES ('epoch', \
+             now() - interval '1 hour', now(), '[]', ARRAY[{}], \
+             decode(repeat('ab', 32), 'hex'), decode(repeat('cd', 32), 'hex'), \
+             decode(repeat('ef', 32), 'hex'), {}, {}, now(), 'openpgp-v6-id30', 'sha-256')",
+            crate::support::bytea(&newest.merkle_root),
             epoch_signature.key_id(),
             epoch_signature.signature()
         ),

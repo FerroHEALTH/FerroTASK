@@ -44,8 +44,8 @@ fn signed_row(
             format!("0, '[]', {hash}"),
         ),
         "restore_epoch" => (
-            "record_kind, lost_instances, previous_head",
-            format!("'lost_instances', ARRAY[]::uuid[], {hash}"),
+            "record_kind, lost_instances, merkle_root, previous_head, journal_entry, signed_at",
+            format!("'lost_instances', ARRAY[]::uuid[], {hash}, {hash}, {hash}, now()"),
         ),
         _ => (
             "seq, cluster_system_identifier, cluster_timeline, signing_role, entry, entry_hash",

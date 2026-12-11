@@ -96,7 +96,7 @@ pub(crate) fn privacy() -> &'static RoleKey {
     &keys()[1]
 }
 
-fn signer() -> &'static RoleKey {
+pub(crate) fn signer() -> &'static RoleKey {
     &keys()[2]
 }
 
@@ -509,6 +509,20 @@ async fn a_replay_applies_the_window_refuses_another_roles_key_and_a_classical_s
         proposers,
         "the lost settings hold again"
     );
+    // NOTE: docs/architecture.md section 25.1 step 1; a safe mode a restore entered lifts only after its epoch.
+    ferrotask_store::restore::restore_anchor(
+        owner.pool(),
+        &sink,
+        &crate::anchor::TestKey::new(),
+        signer(),
+        POLICY,
+    )
+    .await
+    .unwrap();
+    let view = SinkView {
+        highest: highest(&sink).await,
+        writable: true,
+    };
     let lifted = lift_safe_mode(store.pool(), application(), view, "operator", None)
         .await
         .unwrap();
