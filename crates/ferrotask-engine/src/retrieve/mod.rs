@@ -14,7 +14,9 @@
 //! compares neither by the draft's temporal rules. [`rows`] runs the steps
 //! that follow on the rows the caller expanded from the returned entries:
 //! the window, the currency, the selection verdicts, the uncertain-row
-//! rule, the order, the reduction and the cardinality.
+//! rule, the order, the reduction and the cardinality. [`templates`] holds the
+//! deployment's operational templates every path is checked against.
 
 pub mod compile;
 pub mod rows;
+pub mod templates;

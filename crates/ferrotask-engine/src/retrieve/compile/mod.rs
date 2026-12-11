@@ -5,6 +5,7 @@
 //! (CDS 3.0.0 draft, master06 "The compiled query" and "Classes").
 
 mod check;
+mod definition;
 mod query;
 
 use std::collections::BTreeSet;
@@ -23,6 +24,7 @@ use openehr_query::ast::SelectQuery;
 use openehr_rm::Generation;
 
 use crate::cdr::{EhrId, Parameter, Query, QueryRequest};
+use crate::retrieve::templates::Templates;
 use crate::temporal::{self, Duration, DurationFault, OutOfRange};
 
 /// The name of the query's one parameter, the EHR it reads.
@@ -104,6 +106,32 @@ pub enum Fault {
     /// A watched requirement is not of cardinality `many`.
     #[error("a requirement of a query or system call is of cardinality many")]
     WatchCardinality,
+    /// The named template is not among the deployment's templates.
+    #[error("the template {0} is not deployed")]
+    TemplateUnknown(String),
+    /// No template the requirement is judged by holds the archetype.
+    #[error("no deployed template holds the archetype {0}")]
+    ArchetypeUnknown(String),
+    /// A path names no node of the archetype or template.
+    #[error("{0:?} names no node")]
+    PathUnresolved(String),
+    /// A path can match more than one node within a row.
+    #[error("{0:?} can match more than one node within a row")]
+    PathRepeats(String),
+    /// An element's RM type is neither the constrained type nor its ancestor.
+    #[error("{rm_type} does not admit the constrained type {constrained}")]
+    TypeMismatch {
+        /// The element's RM type.
+        rm_type: String,
+        /// A type the archetype or template constrains at the path.
+        constrained: String,
+    },
+    /// The anchor path ends at a type other than `DV_DATE_TIME` or `DV_DATE`.
+    #[error("the anchor path ends at {0}")]
+    AnchorType(String),
+    /// The bound paths of an `OBSERVATION` do not all name one events node.
+    #[error("{0:?} does not name the events node the other paths name")]
+    EventsNodes(String),
 }
 
 /// A requirement refused at load, with the JSON pointer of what refused it.
@@ -255,14 +283,15 @@ pub struct CompiledRequirement {
     order: Vec<OrderKey>,
     cardinality: Cardinality,
     reduction: Option<Reduction>,
+    events: Option<String>,
     query: SelectQuery,
     aql: String,
 }
 
 impl CompiledRequirement {
     /// Checks `requirement`, found at the JSON pointer `path` of its
-    /// artefact, as `reader` reads it against the RM release `rm`, and
-    /// compiles its query.
+    /// artefact, as `reader` reads it against the RM release `rm` and the
+    /// deployment's `templates`, and compiles its query.
     ///
     /// # Errors
     ///
@@ -273,6 +302,7 @@ impl CompiledRequirement {
         requirement: &DataRequirement,
         reader: Reader,
         rm: Generation,
+        templates: &Templates,
         path: &str,
     ) -> Result<Self, RequirementError> {
         let at = |member: &str| format!("{path}/{member}");
@@ -320,6 +350,7 @@ impl CompiledRequirement {
                 )),
             })
             .transpose()?;
+        let events = definition::check(requirement, &rm_class, &elements, templates, rm, path)?;
         let query = query::build(
             &rm_class,
             &requirement.archetype_id,
@@ -339,6 +370,7 @@ impl CompiledRequirement {
             order,
             cardinality,
             reduction,
+            events,
             query,
             aql,
         })
@@ -355,6 +387,7 @@ impl CompiledRequirement {
         requirements: &[DataRequirement],
         reader: Reader,
         rm: Generation,
+        templates: &Templates,
         path: &str,
     ) -> Result<Vec<Self>, RequirementError> {
         let mut names = BTreeSet::new();
@@ -369,7 +402,7 @@ impl CompiledRequirement {
                         Fault::DuplicateRequirement(requirement.name.clone()),
                     ));
                 }
-                Self::compile(requirement, reader, rm, &at)
+                Self::compile(requirement, reader, rm, templates, &at)
             })
             .collect()
     }
@@ -444,6 +477,14 @@ impl CompiledRequirement {
     #[must_use]
     pub fn reduction(&self) -> Option<Reduction> {
         self.reduction
+    }
+
+    /// Returns the events node of an `OBSERVATION` requirement that gives one
+    /// row per event, as the path from the entry root, such as
+    /// `/data[at0001]/events[at0002]`; `None` for one row per entry.
+    #[must_use]
+    pub fn events(&self) -> Option<&str> {
+        self.events.as_deref()
     }
 
     /// Returns the compiled query as an `openehr-query` tree.
