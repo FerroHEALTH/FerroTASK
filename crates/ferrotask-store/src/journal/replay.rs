@@ -188,8 +188,9 @@ pub enum Replayed {
     /// Its change was applied.
     Applied,
     /// It was recorded with no change of its own: a safe mode entry or
-    /// lift of a lost episode, or a signer record already in the sink as a
-    /// published head.
+    /// lift of a lost episode, a signer record already in the sink as a
+    /// published head, or a retirement or deployment of an artefact the
+    /// restored store does not hold or approve.
     Recorded,
     /// A privacy entry, recorded for `erasure replay` to apply (step 3).
     LeftToPrivacy,
@@ -246,6 +247,24 @@ pub enum ReplayError {
         /// The failure.
         #[source]
         source: upload::UploadError,
+    },
+    /// The entry's retirement does not apply.
+    #[error("entry {seq} does not apply as its retirement")]
+    Retirement {
+        /// The sequence.
+        seq: i64,
+        /// The failure.
+        #[source]
+        source: crate::artefact::ArtefactError,
+    },
+    /// The entry's deployment version does not apply.
+    #[error("entry {seq} does not apply as its deployment version")]
+    Deployment {
+        /// The sequence.
+        seq: i64,
+        /// The failure.
+        #[source]
+        source: crate::deployment::DeploymentError,
     },
     /// The entry's commit point decision does not apply.
     #[error("entry {seq} does not apply as its commit point decision")]
@@ -458,15 +477,23 @@ async fn apply(
                 .map_err(|source| ReplayError::Halt { seq, source })?;
             Ok(Replayed::Applied)
         }
+        EntryType::Retirement => {
+            let applied = crate::artefact::replay(tx, &verified.entry, &record.entry_hash)
+                .await
+                .map_err(|source| ReplayError::Retirement { seq, source })?;
+            Ok(applied_or_recorded(applied))
+        }
+        EntryType::Deployment => {
+            let applied = crate::deployment::replay(tx, &verified.entry, &record.entry_hash)
+                .await
+                .map_err(|source| ReplayError::Deployment { seq, source })?;
+            Ok(applied_or_recorded(applied))
+        }
         EntryType::CommitPointDecision => {
             let applied = crate::commit::replay(tx, &verified.entry, &record.entry_hash)
                 .await
                 .map_err(|source| ReplayError::CommitPoint { seq, source })?;
-            Ok(if applied {
-                Replayed::Applied
-            } else {
-                Replayed::Recorded
-            })
+            Ok(applied_or_recorded(applied))
         }
         EntryType::ErasureRequestFromEvent => {
             let appended = Appended {
@@ -479,5 +506,14 @@ async fn apply(
             Ok(Replayed::Applied)
         }
         kind => Err(ReplayError::Unapplied { seq, kind }),
+    }
+}
+
+/// Names an entry whose change was applied, or found nothing to change.
+const fn applied_or_recorded(applied: bool) -> Replayed {
+    if applied {
+        Replayed::Applied
+    } else {
+        Replayed::Recorded
     }
 }

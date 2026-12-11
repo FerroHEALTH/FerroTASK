@@ -76,9 +76,13 @@ pub enum ArtefactError {
     /// An approval row names a state this build does not know.
     #[error("an approval row names the unknown state {0:?}")]
     State(String),
-    /// The retirement's journal entry could not be encoded.
-    #[error("the retirement's journal entry could not be encoded")]
+    /// The retirement's journal entry could not be encoded, or a replayed
+    /// one does not read.
+    #[error("the retirement's journal entry could not be encoded or read")]
     Entry(#[source] serde_json::Error),
+    /// A replayed retirement entry names no 32-byte artefact hash.
+    #[error("the retirement's journal entry names no artefact hash")]
+    ArtefactHash,
     /// The journal outbox write failed.
     #[error("the retirement's journal entry")]
     Journal(#[from] JournalError),
@@ -171,10 +175,10 @@ pub struct Retirement<'a> {
 }
 
 /// The retirement entry of the control-plane journal.
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, serde::Deserialize)]
 struct RetiredEntry<'a> {
     #[serde(rename = "type")]
-    kind: &'static str,
+    kind: &'a str,
     artefact: String,
     retirer: &'a str,
     role: &'a str,
@@ -217,6 +221,17 @@ pub async fn retire(
     .and_then(RawValue::from_string)
     .map_err(ArtefactError::Entry)?;
     let appended = append(tx, signer, &entry, view).await?;
+    insert_retired(tx, retirement, &appended.entry_hash).await?;
+    Ok(appended.seq)
+}
+
+/// Appends the `retired` approval row of `retirement`, covering the classes
+/// and OPT hashes of the approval it ends, under the entry `entry_hash`.
+async fn insert_retired(
+    conn: &mut PgConnection,
+    retirement: &Retirement<'_>,
+    entry_hash: &[u8; 32],
+) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, \
          risk_reference, action_classes, template_hashes, journal_entry) \
@@ -228,10 +243,57 @@ pub async fn retire(
     .bind(retirement.role)
     .bind(retirement.reason)
     .bind(retirement.risk_reference)
-    .bind(appended.entry_hash.as_slice())
-    .execute(&mut **tx)
+    .bind(entry_hash.as_slice())
+    .execute(conn)
     .await?;
-    Ok(appended.seq)
+    Ok(())
+}
+
+/// Retires again, under its original entry `entry_hash`, the artefact a
+/// replayed `artefact_retired` entry names, and returns whether it was
+/// retired (`docs/architecture.md` section 25.1, step 2).
+///
+/// Only an approved artefact is retired. One the restored store does not
+/// hold, as when the replay refused its upload, holds no approval or is
+/// retired already starts nothing, so the entry applies no change.
+///
+/// # Errors
+///
+/// Returns [`ArtefactError::Entry`] or [`ArtefactError::ArtefactHash`] for
+/// an entry that does not read, [`ArtefactError::State`] for an approval
+/// state this build does not know, and [`ArtefactError::Store`] when a
+/// statement fails.
+pub async fn replay(
+    conn: &mut PgConnection,
+    entry: &RawValue,
+    entry_hash: &[u8; 32],
+) -> Result<bool, ArtefactError> {
+    let read: RetiredEntry<'_> = serde_json::from_str(entry.get()).map_err(ArtefactError::Entry)?;
+    let artefact: [u8; 32] = hex::decode(&read.artefact)
+        .ok()
+        .and_then(|bytes| bytes.try_into().ok())
+        .ok_or(ArtefactError::ArtefactHash)?;
+    lock(conn, &artefact, true).await?;
+    match state(conn, &artefact).await {
+        Ok(ApprovalState::Approved) => {}
+        Ok(ApprovalState::Draft | ApprovalState::Retired) | Err(ArtefactError::Unknown) => {
+            return Ok(false);
+        }
+        Err(other) => return Err(other),
+    }
+    insert_retired(
+        conn,
+        &Retirement {
+            artefact: &artefact,
+            retirer: read.retirer,
+            role: read.role,
+            reason: read.reason,
+            risk_reference: read.risk_reference,
+        },
+        entry_hash,
+    )
+    .await?;
+    Ok(true)
 }
 
 /// An A2b grant as the store holds it.

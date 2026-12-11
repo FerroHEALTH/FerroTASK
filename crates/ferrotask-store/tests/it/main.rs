@@ -56,6 +56,8 @@ mod reconcile;
 #[cfg(test)]
 mod records;
 #[cfg(test)]
+mod replay_control;
+#[cfg(test)]
 mod restore;
 #[cfg(test)]
 mod retention;
