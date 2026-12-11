@@ -22,11 +22,11 @@ FerroTASK is in its design phase. The repository holds the licence, the
 brand, the tracker, this working discipline, the CI tier that needs no
 Rust, the vendored specification texts and example corpora, and the Cargo
 workspace with the family lint set, a `ferrotask-engine` that holds its
-clock, terminology and CDR ports, the CDR port's ITS-REST adapter in
+clock and CDR ports, the CDR port's ITS-REST adapter in
 `ferrotask-cdr`, the execution store's schema in
 `ferrotask-store`, the `ferrotask` binary's shape in `ferrotask-server` with
-the terminology adapter, and the `ferrotask-testkit` with its container
-gate, clock sidecars and fixture terminology and CDR adapters. No artefact
+the CDS terminology adapter, and the `ferrotask-testkit` with its container
+gate, clock sidecars and fixture CDR adapter. No artefact
 language has a reader yet: the readers for the two drafts are planned.
 
 - **`docs/architecture.md` is the design of record. Read it first.** It is
@@ -79,11 +79,7 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   master04 and master05, each with its byte offset, the one check both
   loaders call, the quantity comparison across units by UCUM through
   `ferrobridge-fhirpath`'s `ucum` module (`quantity`), the key an approval
-  and a grant cover (`artefact`), the terminology port (`terminology`): the versioned mapping from openEHR
-  terminology ids to FHIR systems with the shipped defaults, the load-time
-  classification of every reached binding with the value set check, and
-  the `is_a` answers with unknown for another terminology or an unmapped
-  id and a typed failure for a failed call, the automation policy
+  and a grant cover (`artefact`), the automation policy
   (`automation`) that classifies an artefact at load by each output's
   declared action class, RM class and trigger, refuses what the never-list
   forbids, records the approver's confirmed classes, enables an A2b grant
@@ -231,8 +227,11 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   change query (`change::poll`) from the store's `poll` position, under a
   token for that query and exactly the watched templates; `config check`
   states what the CDR needs.
-  `terminology` is the terminology port's adapter over FerroBRIDGE's
-  `ferrobridge-term`, which also answers a CDS evaluation's questions.
+  `terminology` is the adapter of `ferrotask-cds`'s `TerminologyServer`
+  port over FerroBRIDGE's `ferrobridge-term`: each CDS terminology function
+  asked at the versions the module pins, with master07's not-a-member and
+  failure readings; the `terminology` runtime setting holds the server
+  alone.
   `evaluation` is the CDS 3.0.0 evaluation service: `evaluate` with the
   draft's request refusals, the EHR read through the caller's CDR port and
   the result kept as a sealed decision record, and `get_result` with the
@@ -335,9 +334,7 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   first (`ssl_groups`). `clock` reads the clock
   sidecar of each corpus case under `conformance/<corpus>/clock/`, the
   instant and IANA zone the case runs at, with a fixed default and never
-  the wall clock. `terminology` is the fixture terminology adapter, the
-  engine's terminology port over tables a test states, logging every call,
-  so an evaluation test needs no server. `cdr` is the fixture CDR adapter,
+  the wall clock. `cdr` is the fixture CDR adapter,
   the CDR port answered from a directory of synthetic files (`cdr.toml`,
   compositions, templates and result sets) with every call logged. The
   corpus runners join it with their issues.
