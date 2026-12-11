@@ -4380,6 +4380,11 @@ Each becomes a tracker issue, settled by the work of its milestone.
 - **Q15. RM generations.** The reference CDR defaults to RM 1.2.0 and emits
   1.1.0 beside it, and the drafts build on RM 1.2.0; whether FerroTASK's
   compositions and AQL results round-trip unchanged against either.
+  Answered for RM 1.1.0 against FerroEHR 6.0.0-rc9 by the reference CDR
+  suite (`reference_cdr_e2e`): a composition committed as RM 1.1.0 reads
+  back through the RM 1.2.0 model with its `rm_version` and template id
+  unchanged, and a compiled data requirement's stored query reads every
+  seeded note back.
 
 ## 21. Upstream reports
 
