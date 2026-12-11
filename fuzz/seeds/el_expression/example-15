@@ -1,0 +1,1 @@
+there_exists d in diagnoses | in_value_set(d.diagnosis, "diabetes")

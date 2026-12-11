@@ -8,3 +8,10 @@
 
 # Agent worktrees, one per task.
 .claude/worktrees/
+
+# The fuzz crate builds outside the workspace; its build tree, corpora and
+# findings stay local (fuzz/README.md).
+fuzz/target/
+fuzz/corpus/
+fuzz/artifacts/
+fuzz/coverage/

@@ -23,9 +23,10 @@
 #      `SPDX-FileCopyrightText` line within its first 25 lines, and no
 #      header there claims a licence other than BUSL-1.1. LICENSE, NOTICE,
 #      the lockfiles, JSON (which has no comment syntax), the raster images
-#      (PNG and ICO, which have none either), test fixtures and the
-#      changelog fragments (text the release cut moves into
-#      CHANGELOG.md, which carries the header) carry no header.
+#      (PNG and ICO, which have none either), test fixtures, the fuzz seeds
+#      (inputs a target reads whole) and the changelog fragments (text the
+#      release cut moves into CHANGELOG.md, which carries the header) carry no
+#      header.
 #
 # Usage:
 #   scripts/checks/versions.sh [--root DIR]   check this repository, or DIR
@@ -63,6 +64,7 @@ readonly REPEATED_ROWS=(
   "cargo-nextest"
   "cargo-deny"
   "cargo-llvm-cov"
+  "cargo-fuzz"
   "Trivy"
   "syft"
   "cargo-auditable"
@@ -208,6 +210,12 @@ self_test() {
   expect 0 "a changelog fragment without the header"
   printf 'The fragment format.\n' > "$d/changelog.d/README.md"
   expect 1 "the fragment README without the header"
+  case_dir
+  mkdir -p "$d/fuzz/seeds/el_expression"
+  printf 'flag and count > 2' > "$d/fuzz/seeds/el_expression/scope-boolean"
+  expect 0 "a fuzz seed without the header"
+  printf 'echo hi\n' > "$d/fuzz/run.sh"
+  expect 1 "a fuzz crate file without the header"
   rm -r "$work"
   if [[ "$failed" -ne 0 ]]; then
     exit 1
@@ -318,7 +326,7 @@ fi
 # 5. Licence.
 while IFS= read -r file; do
   case "$file" in
-    LICENSE | */LICENSE | NOTICE | Cargo.lock | */Cargo.lock | *.json | *.png | *.ico | docs/specs/* | */testdata/* | */fixtures/* | changelog.d/[0-9]*.md) continue ;;
+    LICENSE | */LICENSE | NOTICE | Cargo.lock | */Cargo.lock | *.json | *.png | *.ico | docs/specs/* | */testdata/* | */fixtures/* | fuzz/seeds/* | changelog.d/[0-9]*.md) continue ;;
     *) ;;
   esac
   [[ -f "$file" ]] || continue

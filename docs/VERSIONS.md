@@ -44,6 +44,7 @@ commit digest in each workflow and moved by Dependabot.
 | cargo-nextest | `0.9.152` | `.github/workflows/ci.yml`, `.github/workflows/sonar.yml` |
 | cargo-deny | `0.22.2` | `.github/workflows/ci.yml` |
 | cargo-llvm-cov | `0.9.2` | `.github/workflows/sonar.yml` |
+| cargo-fuzz | `0.13.2` | `.github/workflows/fuzz.yml` |
 
 ## The release lane
 
