@@ -62,6 +62,8 @@ mod retention;
 #[cfg(test)]
 mod roles;
 #[cfg(test)]
+mod scopes;
+#[cfg(test)]
 mod sink;
 #[cfg(test)]
 mod support;

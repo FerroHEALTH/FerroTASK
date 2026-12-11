@@ -954,7 +954,11 @@ when it reads patient data (section 7.3).
 
 **Scopes and arms.** Every timer, trigger, watch, callback expectation,
 pending proposal, hold and offered work item of an execution is an *arm*,
-and each arm belongs to exactly one live scope:
+and each arm belongs to exactly one live scope. A scope belongs to one
+execution record, named by its uid, or to one branch of a choice group's
+record: the write that creates the record opens its scope inside the scope
+of the record that encloses it, and the write that ends the record leaves
+it, disarming what is armed in it in the same transaction:
 
 - **a task execution**, from its creation until it is terminal or a scope
   enclosing it is left;
@@ -1172,8 +1176,6 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 
 ### 8.1 What it holds
 
-**Pending rewrite against the drafts.** The tables still carry scopes keyed by plan path; scopes and arms on the execution records (#500) replace them.
-
 | Table | Holds | Mutability |
 |---|---|---|
 | `artefact` | kind (`cds` for a CDS 3.0.0 decision module, `tp` for a Task Planning definition), declared id and version label, SHA-256 content hash, canonical bytes (at most 1 MiB; a larger upload is refused), uploader, upload time | insert only; the hash is the key |
@@ -1186,7 +1188,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `task_plan_execution` | each `TASK_PLAN_EXECUTION`: its uid, execution, plan id, execution number, `started_by`, status, the record as canonical JSON | created when its plan starts; optimistic concurrency by row version |
 | `context_value` | each `CONTEXT_VALUE`: execution, variable, the item execution it belongs to, value state, and the record as canonical JSON, sealed under the subject key for an individual's execution | one row per variable and scope, replaced in place; never in the history (the draft's rule 4) |
 | `item_execution` | each `GROUP_EXECUTION` and `TASK_EXECUTION`: its uid, execution, task plan execution, item id, execution number, parent and `retry_of` in the same plan execution, state, and the record as canonical JSON, sealed under the subject key when it names a patient (a focus, an EHR, entries) | created only when execution reaches its item (rule E2); changed only through the transition table, the aggregate state and the allocation operations; a terminal one never changes state but by `mark_in_error` (rule E5) |
-| `scope` | each execution scope of section 7.5: scope id, execution, kind (task execution, branch, group, task plan, work plan), path, execution number, the enclosing scope, the decided branch of a group with XOR logic, live or left with the history sequence of the transaction that left it, row version | a scope is opened live and left once, never reopened; a re-run opens new scopes |
+| `scope` | each execution scope of section 7.5: scope id, execution, kind (task execution, branch, group, task plan, work plan), the uid of the record it belongs to and, for a branch, the branch's id, the enclosing scope, the decided branch of a group with XOR logic, live or left with the history sequence of the transaction that left it, row version | a scope is opened live with its record and left once with its record's end, never reopened; a retry's new record opens a new scope |
 | `proposal` | each `PROPOSAL` of section 7.3: its uid, execution, target, the move it stands for (kind, verb, branch), state, the record as canonical JSON, row version | inserted `pending`, at most one per move of a target; decided or withdrawn once under its row version, never reopened |
 | `hold` | each `HOLD` of section 7.3: its uid, execution, task execution, state, `hold_until`, the record as canonical JSON, row version | inserted `open`, at most one per task execution; ended once under its row version, never reopened |
 | `timer` | timer id, execution, the scope it is armed in, kind, due instant, the local rule of a clock time (section 25.3), idempotency key, claim, firing record, disarmed mark | section 8.3 |

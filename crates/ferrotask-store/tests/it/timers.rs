@@ -6,6 +6,7 @@
 //! disarmed timer never fires, and no arm outlives its scope.
 
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use ferrotask_store::scope::{self, Left, NewScope, ScopeError, ScopeId, ScopeKind};
 use ferrotask_store::store::Store;
@@ -49,11 +50,16 @@ async fn instance(store: &Store) -> Uuid {
     id
 }
 
+/// The next record id `open` gives a scope; each test has its own database.
+static NEXT_RECORD: AtomicU64 = AtomicU64::new(0x7100);
+
+/// Opens a scope of `kind` for a record of its own; `label` names a branch
+/// scope's branch.
 async fn open(
     tx: &mut PgConnection,
     execution_id: Uuid,
     kind: ScopeKind,
-    path: &str,
+    label: &str,
     enclosing: Option<ScopeId>,
 ) -> Result<ScopeId, ScopeError> {
     scope::open(
@@ -61,8 +67,8 @@ async fn open(
         &NewScope {
             execution_id,
             kind,
-            path,
-            execution: 1,
+            record: Uuid::from_u128(u128::from(NEXT_RECORD.fetch_add(1, Ordering::Relaxed))),
+            branch: (kind == ScopeKind::Branch).then_some(label),
             enclosing,
         },
     )
@@ -482,12 +488,13 @@ async fn leaving_a_scope_leaves_every_scope_inside_and_disarms_their_arms() {
     .await
     .unwrap();
     assert_eq!(None, none, "a disarmed timer never fires");
-    let seqs: Vec<Option<i64>> =
-        sqlx::query_scalar("SELECT left_at_seq FROM scope WHERE execution_id = $1 ORDER BY path")
-            .bind(id)
-            .fetch_all(&pool)
-            .await
-            .unwrap();
+    let seqs: Vec<Option<i64>> = sqlx::query_scalar(
+        "SELECT left_at_seq FROM scope WHERE execution_id = $1 ORDER BY opened_at, scope_id",
+    )
+    .bind(id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
     assert_eq!(vec![None, Some(7), Some(7), Some(7)], seqs);
 }
 
