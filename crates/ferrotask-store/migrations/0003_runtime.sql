@@ -457,7 +457,11 @@ CREATE TABLE feed_position (
 CREATE TABLE poll_position (
   only_row boolean PRIMARY KEY DEFAULT true CHECK (only_row),
   since timestamptz NOT NULL,
-  moved_at timestamptz NOT NULL DEFAULT clock_timestamp()
+  moved_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  -- The restore epoch whose restore point the position was rewound to
+  -- after a restore on a CDR without a positioned feed (section 25.1), so
+  -- each restore rewinds it once.
+  rewound_epoch bigint
 );
 
 -- The worklist index of section 7.7, keyed by work plan execution and task
