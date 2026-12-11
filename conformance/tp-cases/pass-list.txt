@@ -110,6 +110,9 @@ cases/D8/modifier-move.case.json
 cases/D8/other-content.case.json
 cases/D8/same-content.case.json
 cases/E1/names-no-copy.case.json
+cases/E10/commit-no-focus.case.json
+cases/E10/commit-other-ehr.case.json
+cases/E10/commit-patient-ehr.case.json
 cases/E16/replace-names-both.case.json
 cases/E2/repeat-reaches-one-iteration.case.json
 cases/E2/sequential-reaches-one.case.json
@@ -123,7 +126,6 @@ cases/E28/update-before-activation.case.json
 cases/E3/closed-table.case.json
 cases/E5/retry-failed.case.json
 cases/L/worked-example-loads.case.json
-pending E10: commits and callback entries per patient in a group-subject execution (#624)
 pending E11: callbacks (#61)
 pending E12: timers and triggers (#500)
 pending E13: relative timing (#500)
@@ -155,4 +157,4 @@ pending W2: allocation on task executions (#140)
 pending W3: bulk operations (#80)
 pending W4: population counts (#80)
 pending W5: confirm, reject and acknowledge (#502)
-total 155
+total 157
