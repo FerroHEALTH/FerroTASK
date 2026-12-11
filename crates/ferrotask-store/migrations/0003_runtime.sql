@@ -375,6 +375,22 @@ CREATE TABLE subscription (
 CREATE INDEX subscription_by_execution ON subscription (execution_id);
 CREATE INDEX subscription_armed_by_scope ON subscription (scope_id) WHERE disarmed_at IS NULL;
 
+-- What has occurred in a live scope since its record was reached, which a
+-- later timer or move reads (PROC 2.0.0 draft, "Timing and events"): an
+-- event of its start (start/<n>), an exit that fired while work in the
+-- scope was still open (exit/<n>), and a before_* relative timing that was
+-- checked once (related/<n>).
+CREATE TABLE occurrence (
+  scope_id uuid NOT NULL,
+  execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
+  mark text NOT NULL CHECK (mark ~ '^(start|exit|related)/(0|[1-9][0-9]*)$'),
+  occurred_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (scope_id, mark),
+  CONSTRAINT occurrence_in_its_execution FOREIGN KEY (scope_id, execution_id)
+    REFERENCES scope (scope_id, execution_id)
+);
+CREATE INDEX occurrence_by_execution ON occurrence (execution_id);
+
 -- Section 9.3: the watch index of the PROC 2.0.0 draft ("Data requirements
 -- and change detection"), one row per requirement of an on_change external
 -- variable: the subject_key id of the EHR it is read against, the
@@ -649,7 +665,8 @@ DECLARE
 BEGIN
   FOREACH table_name IN ARRAY ARRAY[
     'task_plan_execution', 'item_execution', 'context_value', 'scope', 'timer', 'commit_point',
-    'subscription', 'watch', 'watch_reread', 'worklist_item', 'worklist_priority', 'proposal', 'hold'
+    'subscription', 'occurrence', 'watch', 'watch_reread', 'worklist_item', 'worklist_priority',
+    'proposal', 'hold'
   ] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', table_name);
     EXECUTE format(

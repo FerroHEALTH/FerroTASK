@@ -200,9 +200,13 @@ pub async fn serve(
     let lane = Lane::new(store.clone(), sink, journal);
     let publisher = tokio::spawn(Arc::clone(&lane).follow(Arc::clone(&cache)));
     let (stop, stopping) = tokio::sync::watch::channel(false);
-    let scheduler = tokio::spawn(
-        Scheduler::recording(store.clone(), Arc::clone(&cache), Arc::clone(&lane)).run(stopping),
+    let scheduler = Scheduler::applying(
+        store.clone(),
+        Arc::clone(&cache),
+        Arc::clone(&lane),
+        keys.kek.clone(),
     );
+    let scheduler = tokio::spawn(scheduler.run(stopping));
     let cdr_lanes = cdr_lanes(&store, &cache, &credentials, keys.kek, &stop);
     let background = Background::start(
         &store,

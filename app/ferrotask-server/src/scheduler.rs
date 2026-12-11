@@ -10,7 +10,8 @@
 //! transaction under `FOR UPDATE SKIP LOCKED`, so replicas sharing the store
 //! fire each timer once. The claim holds every timer while the store is in safe mode and
 //! the timers of a halted artefact. A timer's effect is a [`TimerEffect`],
-//! written in the claim's transaction. On shutdown the loop finishes the
+//! written in the claim's transaction; `serve` applies it through the store
+//! with [`Applied`]. On shutdown the loop finishes the
 //! firing in hand and claims nothing more. No specification governs this:
 //! our own design.
 
@@ -20,8 +21,13 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ferrotask_store::executor::ExecutorError;
+use ferrotask_store::seal::Kek;
 use ferrotask_store::store::Store;
+use ferrotask_store::subject::{self, SubjectError};
 use ferrotask_store::timer::{self, ClaimInstant, DueTimer, FireError};
+use ferrotask_store::timing::{self, Fired};
+use ferrotask_store::transition::Recording;
 use serde_json::value::RawValue;
 use sqlx::PgConnection;
 use tokio::sync::watch;
@@ -54,8 +60,14 @@ pub type EffectFuture<'a> =
 /// What a timer does when it fires, written in the claim's transaction;
 /// the firing record it returns is stored with the timer.
 pub trait TimerEffect: Send + Sync {
-    /// Writes the effect of `due` in `tx` and returns its firing record.
-    fn fire<'a>(&'a self, tx: &'a mut PgConnection, due: &'a DueTimer) -> EffectFuture<'a>;
+    /// Writes the effect of `due`, claimed as due at `at`, in `tx` and
+    /// returns its firing record.
+    fn fire<'a>(
+        &'a self,
+        tx: &'a mut PgConnection,
+        due: &'a DueTimer,
+        at: ClaimInstant,
+    ) -> EffectFuture<'a>;
 }
 
 /// The effect that records the firing (the claimant, the timer's kind and
@@ -76,7 +88,12 @@ impl Recorded {
 }
 
 impl TimerEffect for Recorded {
-    fn fire<'a>(&'a self, _tx: &'a mut PgConnection, due: &'a DueTimer) -> EffectFuture<'a> {
+    fn fire<'a>(
+        &'a self,
+        _tx: &'a mut PgConnection,
+        due: &'a DueTimer,
+        _at: ClaimInstant,
+    ) -> EffectFuture<'a> {
         Box::pin(async move {
             let record = FiringRecord {
                 claimant: &self.claimant,
@@ -86,6 +103,145 @@ impl TimerEffect for Recorded {
             serde_json::value::to_raw_value(&record).map_err(|error| EffectError(Box::new(error)))
         })
     }
+}
+
+/// The effect `serve` fires timers with: the timer's effect applied
+/// through the store (PROC 2.0.0 draft, "Timing and events"), its records
+/// opened with the subject's key under the key-encryption key.
+pub struct Applied {
+    claimant: String,
+    kek: Option<Arc<Kek>>,
+}
+
+impl std::fmt::Debug for Applied {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Applied")
+            .field("claimant", &self.claimant)
+            .field("kek", &self.kek.is_some())
+            .finish()
+    }
+}
+
+impl Applied {
+    /// The effect that applies each timer as `claimant`, opening sealed
+    /// records with subject keys wrapped under `kek`.
+    #[must_use]
+    pub fn new(claimant: &str, kek: Option<Arc<Kek>>) -> Self {
+        Self {
+            claimant: claimant.to_owned(),
+            kek,
+        }
+    }
+}
+
+/// A timer effect the store refused.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum AppliedError {
+    /// The execution's subject key could not be read.
+    #[error("the execution's subject key could not be read")]
+    Key(#[from] SubjectError),
+    /// The execution is sealed and the server holds no key-encryption key.
+    #[error("the execution is sealed and no key-encryption key is configured")]
+    NoKek,
+    /// The execution's subject key was erased.
+    #[error("the execution's subject key was erased")]
+    Erased,
+    /// A statement failed.
+    #[error("a timer effect statement failed")]
+    Store(#[from] sqlx::Error),
+    /// The database clock read no instant.
+    #[error("the database clock read no instant")]
+    Clock,
+    /// The store refused the effect.
+    #[error(transparent)]
+    Executor(#[from] ExecutorError),
+    /// The firing record does not serialise.
+    #[error("the firing record does not serialise")]
+    Record(#[from] serde_json::Error),
+}
+
+/// The data category an engine move's events follow.
+const DATA_CATEGORY: &str = "default";
+
+impl Applied {
+    async fn apply(
+        &self,
+        tx: &mut PgConnection,
+        due: &DueTimer,
+        at: ClaimInstant,
+    ) -> Result<Box<RawValue>, AppliedError> {
+        let key_id: Option<uuid::Uuid> =
+            sqlx::query_scalar("SELECT key_id FROM work_plan_execution WHERE execution_id = $1")
+                .bind(due.execution_id)
+                .fetch_one(&mut *tx)
+                .await?;
+        let key = match key_id {
+            Some(key_id) => {
+                let kek = self.kek.as_deref().ok_or(AppliedError::NoKek)?;
+                Some(
+                    subject::key_by_id(&mut *tx, key_id, kek)
+                        .await?
+                        .ok_or(AppliedError::Erased)?,
+                )
+            }
+            None => None,
+        };
+        let now = match at {
+            ClaimInstant::At(instant) => instant,
+            ClaimInstant::Database => {
+                let micros: i64 = sqlx::query_scalar(
+                    "SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint",
+                )
+                .fetch_one(&mut *tx)
+                .await?;
+                jiff::Timestamp::from_microsecond(micros).map_err(|_range| AppliedError::Clock)?
+            }
+        };
+        // NOTE: docs/architecture.md section 25.4: an engine move's time is the database clock's.
+        let now = now.to_zoned_datetime(jiff::tz::TimeZone::UTC);
+        let fired = timing::fire(
+            tx,
+            due,
+            Recording {
+                data_category: DATA_CATEGORY,
+                subject: key.as_ref(),
+            },
+            &now,
+        )
+        .await?;
+        let record = AppliedRecord {
+            claimant: &self.claimant,
+            kind: &due.kind,
+            due_at: due.due_at,
+            fired: &fired,
+        };
+        Ok(serde_json::value::to_raw_value(&record)?)
+    }
+}
+
+impl TimerEffect for Applied {
+    fn fire<'a>(
+        &'a self,
+        tx: &'a mut PgConnection,
+        due: &'a DueTimer,
+        at: ClaimInstant,
+    ) -> EffectFuture<'a> {
+        Box::pin(async move {
+            self.apply(tx, due, at)
+                .await
+                .map_err(|error| EffectError(Box::new(error)))
+        })
+    }
+}
+
+/// The firing record [`Applied`] stores.
+#[derive(serde::Serialize)]
+struct AppliedRecord<'a> {
+    claimant: &'a str,
+    kind: &'a str,
+    due_at: jiff::Timestamp,
+    fired: &'a Fired,
 }
 
 /// The firing record [`Recorded`] stores.
@@ -155,11 +311,17 @@ impl Scheduler {
         }
     }
 
-    /// A scheduler whose timers record their firing, as `serve` runs it.
+    /// A scheduler whose timers apply their effect through the store, as
+    /// `serve` runs it, opening sealed records under `kek`.
     #[must_use]
-    pub fn recording(store: Store, settings: Arc<SettingsCache>, lane: Arc<Lane>) -> Self {
+    pub fn applying(
+        store: Store,
+        settings: Arc<SettingsCache>,
+        lane: Arc<Lane>,
+        kek: Option<Arc<Kek>>,
+    ) -> Self {
         let claimant = claimant();
-        let effect = Arc::new(Recorded::new(&claimant));
+        let effect = Arc::new(Applied::new(&claimant, kek));
         Self::new(store, settings, lane, claimant, effect)
     }
 
@@ -186,7 +348,7 @@ impl Scheduler {
             let limit = BATCH.min(FIRINGS_PER_TICK - fired.len());
             match timer::fire_batch(self.store.pool(), &self.claimant, at, limit, |tx, due| {
                 let effect = Arc::clone(&effect);
-                Box::pin(async move { effect.fire(tx, due).await })
+                Box::pin(async move { effect.fire(tx, due, at).await })
             })
             .await
             {

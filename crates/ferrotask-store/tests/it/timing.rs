@@ -1,0 +1,551 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! A fired timer's effect and the step after a move, applied through the
+//! store (PROC 2.0.0 draft, "Timing and events"): a timeout fails and holds
+//! the item's open tasks, an iteration that overran its period records its
+//! skipped slots and gates the next one, an exit by timer cancels what was
+//! not started and settles its group once the underway work ends, and a
+//! timer takes effect once across two claimants and never in safe mode.
+//! Each case says it skipped and returns at once without `FERROTASK_E2E=1`.
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "a test fixture built as canonical JSON, the wire seam of the generated model"
+)]
+
+use std::sync::Arc;
+
+use ferrotask_store::execution::{self, Change, Write};
+use ferrotask_store::executor::{self, ExecutorError, Moved};
+use ferrotask_store::history;
+use ferrotask_store::seal::SubjectKey;
+use ferrotask_store::store::Store;
+use ferrotask_store::timer::{self, BatchEffect, ClaimInstant, DueTimer};
+use ferrotask_store::timing;
+use ferrotask_store::transition::Recording;
+use ferrotask_testkit::containers::Postgres;
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
+use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
+use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
+use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
+use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
+use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
+use serde_json::{Value, json};
+use sqlx::PgConnection;
+
+use crate::executor::{EXECUTION, activate, create, group, task, work_plan};
+use crate::support::{admitted, bytea, login_as, migrated, run};
+
+fn recording(key: &SubjectKey) -> Recording<'_> {
+    Recording {
+        data_category: "default",
+        subject: Some(key),
+    }
+}
+
+fn instant(text: &str) -> Timestamp {
+    text.parse().unwrap()
+}
+
+/// A migrated store, its application role, the subject's key, and
+/// [`EXECUTION`] of `plan` created and activated at 12:00, with `plan`
+/// stored as its artefact's canonical bytes.
+async fn activated(plan: &WorkPlan) -> (Store, Store, SubjectKey, Postgres) {
+    let (postgres, owner) = migrated().await;
+    run(
+        &owner,
+        format!(
+            "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
+             VALUES (decode(repeat('aa', 32), 'hex'), 'tp', 'plan', '1.0.0', {}, ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))",
+            bytea(&serde_json::to_vec(plan).unwrap())
+        ),
+    )
+    .await
+    .unwrap();
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    crate::records::definition(&application).await;
+    let key = SubjectKey::generate().unwrap();
+    create(&application, plan, &key).await.unwrap();
+    activate(&application, plan, &key).await.unwrap();
+    (owner, application, key, postgres)
+}
+
+/// The effect the scheduler applies: [`timing::fire`] at `at`.
+fn effect(
+    key: Arc<SubjectKey>,
+    at: Timestamp,
+) -> impl for<'a> Fn(&'a mut PgConnection, &'a DueTimer) -> BatchEffect<'a, ExecutorError> {
+    move |tx, due| {
+        let key = Arc::clone(&key);
+        Box::pin(async move {
+            let now = at.to_zoned_datetime(TimeZone::UTC);
+            let fired = timing::fire(tx, due, recording(&key), &now).await?;
+            Ok(serde_json::value::to_raw_value(&fired).unwrap())
+        })
+    }
+}
+
+/// Fires every timer due at `at` as `claimant`, and returns each fired
+/// timer's kind in firing order.
+async fn fire(store: &Store, key: &Arc<SubjectKey>, claimant: &str, at: &str) -> Vec<String> {
+    let at = instant(at);
+    let mut fired = Vec::new();
+    loop {
+        let batch = timer::fire_batch(
+            store.pool(),
+            claimant,
+            ClaimInstant::At(at),
+            8,
+            effect(Arc::clone(key), at),
+        )
+        .await
+        .unwrap();
+        if let Some(stopped) = batch.stopped {
+            panic!("a timer's effect failed: {stopped:?}");
+        }
+        if batch.fired.is_empty() {
+            return fired;
+        }
+        fired.extend(batch.fired.into_iter().map(|due| due.kind));
+    }
+}
+
+/// The task executions of [`EXECUTION`] of `item`, by execution number.
+async fn tasks(store: &Store, key: &SubjectKey, item: &str) -> Vec<(TaskExecution, i64)> {
+    let mut conn = store.pool().acquire().await.unwrap();
+    let mut found: Vec<_> = execution::items(&mut conn, EXECUTION, Some(key))
+        .await
+        .unwrap()
+        .into_iter()
+        .filter_map(|stored| match stored.record {
+            ItemExecution::TaskExecution(task) if task.item_id == item => {
+                Some((*task, stored.row_version))
+            }
+            _ => None,
+        })
+        .collect();
+    found.sort_by_key(|(task, _)| task.execution_number);
+    found
+}
+
+/// The state of each execution of `item`, by execution number.
+async fn states(store: &Store, key: &SubjectKey, item: &str) -> Vec<String> {
+    tasks(store, key, item)
+        .await
+        .into_iter()
+        .map(|(task, _)| task.state.as_str().to_owned())
+        .collect()
+}
+
+/// The state of the group execution of `item`.
+async fn group_state(store: &Store, key: &SubjectKey, item: &str) -> String {
+    let mut conn = store.pool().acquire().await.unwrap();
+    execution::items(&mut conn, EXECUTION, Some(key))
+        .await
+        .unwrap()
+        .into_iter()
+        .find_map(|stored| match stored.record {
+            ItemExecution::GroupExecution(group) if group.item_id == item => {
+                Some(group.state.as_str().to_owned())
+            }
+            _ => None,
+        })
+        .unwrap()
+}
+
+/// The kinds of the structure events of [`EXECUTION`]'s history, in order.
+async fn structure(store: &Store, key: &SubjectKey) -> Vec<StructureEventKind> {
+    let mut kinds = Vec::new();
+    for row in history::rows(store.pool(), EXECUTION).await.unwrap() {
+        if row.event_kind != "STRUCTURE_EVENT" {
+            continue;
+        }
+        let body = match &row.seal_algorithm {
+            Some(algorithm) => key
+                .open(history::BODY_COLUMN, algorithm, &row.body)
+                .unwrap()
+                .to_vec(),
+            None => row.body.clone(),
+        };
+        if let Some(ExecutionEvent::StructureEvent(event)) =
+            history::decode(&row.event_kind, &body).unwrap()
+        {
+            kinds.push(event.kind);
+        }
+    }
+    kinds
+}
+
+/// Moves the task execution of `item` numbered `number` by `verb` into
+/// `to` at `at`, as a performer's move, and runs the step after it in the
+/// same transaction.
+async fn moved(
+    store: &Store,
+    key: &SubjectKey,
+    (item, number): (&str, i32),
+    (verb, to, at): (&str, &str, &str),
+) {
+    let (mut task, row_version) = tasks(store, key, item)
+        .await
+        .into_iter()
+        .find(|(task, _)| task.execution_number == number)
+        .unwrap();
+    let from = task.state.as_str().to_owned();
+    let time = json!({"_type": "Iso8601_date_time", "value": at});
+    task.state = serde_json::from_value(json!(to)).unwrap();
+    if verb == "commence" {
+        task.start_time = Some(Box::new(serde_json::from_value(time.clone()).unwrap()));
+    }
+    if matches!(to, "completed" | "failed" | "abandoned" | "cancelled") {
+        task.end_time = Some(Box::new(serde_json::from_value(time.clone()).unwrap()));
+    }
+    let event = crate::events::event(
+        "TASK_TRANSITION_EVENT",
+        0,
+        &json!({
+            "item_execution": crate::events::id(execution::uuid(&task.uid).unwrap()),
+            "item_id": item, "execution_number": number,
+            "transition": verb, "from_state": from, "to_state": to,
+            "time": time
+        }),
+    );
+    let record = ItemExecution::TaskExecution(Box::new(task.clone()));
+    let mut tx = store.pool().begin().await.unwrap();
+    execution::write(
+        &mut tx,
+        EXECUTION,
+        &Change {
+            items: vec![Write::Changed {
+                record: &record,
+                row_version,
+            }],
+            ..Change::default()
+        },
+        crate::records::pending([event]),
+        recording(key),
+    )
+    .await
+    .unwrap();
+    let now = instant(at).to_zoned_datetime(TimeZone::UTC);
+    executor::after_move(
+        &mut tx,
+        &Moved {
+            execution_id: EXECUTION,
+            task: &task,
+            now: &now,
+        },
+        recording(key),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+fn earliest(task: &TaskExecution) -> Option<Timestamp> {
+    task.earliest_start
+        .as_deref()
+        .map(|at| at.value.parse().unwrap())
+}
+
+/// A plan of one task `dose` repeated four times, a period of six hours
+/// apart.
+fn every_six_hours() -> WorkPlan {
+    let mut dose = task("dose");
+    dose["repeat"] = json!({
+        "_type": "REPEAT_SPEC",
+        "max_count": 4,
+        "period": {"_type": "Iso8601_duration", "value": "PT6H"},
+        "parallel": false,
+        "instance_is_focus": false
+    });
+    work_plan(&group("body", "parallel", &[dose]))
+}
+
+fn timeout(after: &str, outcome: &str) -> Value {
+    json!({
+        "_type": "TIMEOUT_SPEC",
+        "after": {"_type": "Iso8601_duration", "value": after},
+        "outcome": outcome
+    })
+}
+
+#[tokio::test]
+async fn a_fired_timeout_fails_the_tasks_nobody_started_and_holds_a_started_one() {
+    if !admitted("a_fired_timeout_fails_the_tasks_nobody_started_and_holds_a_started_one") {
+        return;
+    }
+    let mut body = group("body", "parallel", &[task("check"), task("dose")]);
+    body["timeout"] = timeout("PT1H", "fail");
+    let plan = work_plan(&body);
+    let (_owner, application, key, _postgres) = activated(&plan).await;
+    let key = Arc::new(key);
+    moved(
+        &application,
+        &key,
+        ("dose", 1),
+        ("enable", "available", "2027-01-04T12:10:00Z"),
+    )
+    .await;
+    moved(
+        &application,
+        &key,
+        ("dose", 1),
+        ("commence", "underway", "2027-01-04T12:20:00Z"),
+    )
+    .await;
+
+    assert!(
+        fire(&application, &key, "replica", "2027-01-04T12:59:00Z")
+            .await
+            .is_empty(),
+        "nothing is due before the bound"
+    );
+    assert_eq!(
+        vec!["timeout".to_owned()],
+        fire(&application, &key, "replica", "2027-01-04T13:00:00Z").await
+    );
+    assert_eq!(vec!["failed"], states(&application, &key, "check").await);
+    assert_eq!(
+        vec!["underway"],
+        states(&application, &key, "dose").await,
+        "a person's started task is held, never ended at once"
+    );
+    let holds: Vec<String> = sqlx::query_scalar(
+        "SELECT record ->> 'outcome' FROM hold WHERE execution_id = $1 AND hold_state = 'open'",
+    )
+    .bind(EXECUTION)
+    .fetch_all(application.pool())
+    .await
+    .unwrap();
+    assert_eq!(vec!["fail".to_owned()], holds);
+    assert_eq!(
+        vec![
+            StructureEventKind::TimerFired,
+            StructureEventKind::HoldOpened
+        ],
+        structure(&application, &key).await
+    );
+    history::verify(application.pool(), EXECUTION)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn an_overrun_iteration_skips_its_slots_and_gates_the_next_one() {
+    if !admitted("an_overrun_iteration_skips_its_slots_and_gates_the_next_one") {
+        return;
+    }
+    let (_owner, application, key, _postgres) = activated(&every_six_hours()).await;
+    let key = Arc::new(key);
+    moved(
+        &application,
+        &key,
+        ("dose", 1),
+        ("enable", "available", "2027-01-04T12:00:00Z"),
+    )
+    .await;
+    moved(
+        &application,
+        &key,
+        ("dose", 1),
+        ("commence", "underway", "2027-01-04T12:30:00Z"),
+    )
+    .await;
+    moved(
+        &application,
+        &key,
+        ("dose", 1),
+        ("finish", "completed", "2027-01-05T01:00:00Z"),
+    )
+    .await;
+
+    let created = tasks(&application, &key, "dose").await;
+    assert_eq!(
+        2,
+        created.len(),
+        "the end of iteration 1 creates iteration 2"
+    );
+    let next = &created[1].0;
+    assert_eq!(Some(2), next.iteration);
+    assert_eq!(
+        Some(instant("2027-01-05T01:00:00Z")),
+        earliest(next),
+        "an overrun delays the next iteration to the end of the last"
+    );
+    assert_eq!(
+        "available",
+        next.state.as_str(),
+        "a gate already passed opens at once"
+    );
+    assert_eq!(
+        vec![
+            StructureEventKind::SlotSkipped,
+            StructureEventKind::SlotSkipped,
+            StructureEventKind::IterationCreated,
+            StructureEventKind::EarliestStartSet,
+        ],
+        structure(&application, &key).await,
+        "the 18:00 and 00:00 slots iteration 1 overran are skipped, never made up"
+    );
+
+    moved(
+        &application,
+        &key,
+        ("dose", 2),
+        ("commence", "underway", "2027-01-05T01:10:00Z"),
+    )
+    .await;
+    moved(
+        &application,
+        &key,
+        ("dose", 2),
+        ("finish", "completed", "2027-01-05T01:30:00Z"),
+    )
+    .await;
+    let third = tasks(&application, &key, "dose").await[2].0.clone();
+    assert_eq!("planned", third.state.as_str());
+    assert_eq!(
+        Some(instant("2027-01-05T07:10:00Z")),
+        earliest(&third),
+        "an iteration that ends in time gates the next one a period after its start"
+    );
+    assert!(
+        fire(&application, &key, "replica", "2027-01-05T07:00:00Z")
+            .await
+            .is_empty(),
+        "the gate holds before its instant"
+    );
+    assert_eq!(
+        vec!["earliest_start".to_owned()],
+        fire(&application, &key, "replica", "2027-01-05T07:10:00Z").await
+    );
+    assert_eq!(
+        vec!["completed", "completed", "available"],
+        states(&application, &key, "dose").await,
+        "the gate's timer makes iteration 3 available"
+    );
+    history::verify(application.pool(), EXECUTION)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn an_exit_by_timer_cancels_what_was_not_started_and_settles_with_the_underway_work() {
+    if !admitted("an_exit_by_timer_cancels_what_was_not_started_and_settles_with_the_underway_work")
+    {
+        return;
+    }
+    let mut inner = group("ward", "parallel", &[task("a"), task("b")]);
+    inner["exit"] = json!({
+        "_type": "EXIT_SPEC",
+        "events": [{"_type": "DURATION_EVENT", "duration": {"_type": "Iso8601_duration", "value": "PT2H"}}],
+        "interrupting": false,
+        "outcome": "cancelled",
+        "confirmation": "none"
+    });
+    let plan = work_plan(&group("body", "parallel", &[inner]));
+    let (_owner, application, key, _postgres) = activated(&plan).await;
+    let key = Arc::new(key);
+    moved(
+        &application,
+        &key,
+        ("b", 1),
+        ("enable", "available", "2027-01-04T12:00:00Z"),
+    )
+    .await;
+    moved(
+        &application,
+        &key,
+        ("b", 1),
+        ("commence", "underway", "2027-01-04T12:30:00Z"),
+    )
+    .await;
+
+    assert_eq!(
+        vec!["exit/0".to_owned()],
+        fire(&application, &key, "replica", "2027-01-04T14:00:00Z").await
+    );
+    assert_eq!(vec!["cancelled"], states(&application, &key, "a").await);
+    assert_eq!(
+        vec!["underway"],
+        states(&application, &key, "b").await,
+        "a non-interrupting exit leaves underway work to finish"
+    );
+    assert_ne!(
+        "cancelled",
+        group_state(&application, &key, "ward").await,
+        "the group waits on its underway work"
+    );
+
+    moved(
+        &application,
+        &key,
+        ("b", 1),
+        ("finish", "completed", "2027-01-04T14:30:00Z"),
+    )
+    .await;
+    assert_eq!("cancelled", group_state(&application, &key, "ward").await);
+    assert_eq!(
+        vec![StructureEventKind::TimerFired, StructureEventKind::Exited],
+        structure(&application, &key).await
+    );
+    let waiting: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM occurrence WHERE mark LIKE 'exit/%'")
+            .fetch_one(application.pool())
+            .await
+            .unwrap();
+    assert_eq!(0, waiting, "a settled exit waits no more");
+    history::verify(application.pool(), EXECUTION)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_fired_timer_takes_effect_once_across_claimants_and_never_in_safe_mode() {
+    if !admitted("a_fired_timer_takes_effect_once_across_claimants_and_never_in_safe_mode") {
+        return;
+    }
+    let mut check = task("check");
+    check["timeout"] = timeout("PT1H", "abandon");
+    let plan = work_plan(&group("body", "parallel", &[check]));
+    let (owner, application, key, _postgres) = activated(&plan).await;
+    let key = Arc::new(key);
+    run(
+        &owner,
+        "INSERT INTO safe_mode (state, journal_seq, journal_entry, window_store_seq, window_sink_seq, \
+         entered_by) VALUES ('entered', 1, decode(repeat('a1', 32), 'hex'), 0, 0, 'replica')",
+    )
+    .await
+    .unwrap();
+    assert!(
+        fire(&application, &key, "replica-1", "2027-01-04T13:00:00Z")
+            .await
+            .is_empty(),
+        "no timer fires in safe mode"
+    );
+    assert_eq!(vec!["planned"], states(&application, &key, "check").await);
+    run(
+        &owner,
+        "INSERT INTO safe_mode (state, journal_seq, journal_entry, lifted_by, lifted_at) \
+         VALUES ('lifted', 2, decode(repeat('a2', 32), 'hex'), 'approver', clock_timestamp())",
+    )
+    .await
+    .unwrap();
+
+    let (one, other) = tokio::join!(
+        fire(&application, &key, "replica-1", "2027-01-04T13:00:00Z"),
+        fire(&application, &key, "replica-2", "2027-01-04T13:00:00Z")
+    );
+    assert_eq!(1, one.len() + other.len(), "one claimant fires the timeout");
+    assert_eq!(vec!["abandoned"], states(&application, &key, "check").await);
+    assert_eq!(
+        vec![StructureEventKind::TimerFired],
+        structure(&application, &key).await,
+        "the effect is written once"
+    );
+    history::verify(application.pool(), EXECUTION)
+        .await
+        .unwrap();
+}

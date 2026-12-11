@@ -157,6 +157,36 @@ pub enum ExecutorError {
     /// The open hold on the task could not be released.
     #[error("the hold on the task was not released")]
     Hold(#[source] Box<MoveError>),
+    /// The execution's definition or the instants its items were reached
+    /// could not be read.
+    #[error("the execution's definition could not be read")]
+    Read(#[source] Box<crate::rearm::RearmError>),
+    /// A task definition the definition's tasks refine is no
+    /// `TASK_DEFINITION`.
+    #[error("a task definition does not read")]
+    TaskDefinition(#[source] serde_json::Error),
+    /// A timer's kind names no timer of an item.
+    #[error("a timer's kind names no timer of an item")]
+    Slot(#[source] arm::UnknownSlot),
+    /// A stored instant is out of range.
+    #[error("a stored instant is out of range")]
+    Clock,
+    /// A timeout the engine refuses to apply.
+    #[error("the timeout was not applied")]
+    Timeout(#[source] Box<arm::timeout::TimeoutError>),
+    /// An exit the engine refuses.
+    #[error("the exit was not applied")]
+    Exit(#[source] Box<ferrotask_engine::exit::ExitError>),
+    /// A sequential repeat's next iteration cannot be computed.
+    #[error("the next iteration was not created")]
+    Sequential(#[source] Box<ferrotask_engine::repeat::sequential::SequentialError>),
+    /// A reach after a move would create a record whose focus or parallel
+    /// instances only the CDR resolves.
+    #[error("a reach after a move needs the CDR to resolve a focus or instances")]
+    NeedsCdr,
+    /// The steps after one move did not come to rest.
+    #[error("the moves after a move did not come to rest")]
+    Unsettled,
 }
 
 impl From<RetryError> for ExecutorError {
@@ -192,13 +222,13 @@ async fn halts(tx: &mut PgConnection) -> Result<EngineHalts, HaltError> {
 }
 
 /// Returns a minter of new record uids for one step.
-fn minter() -> Result<impl FnMut() -> HierObjectId, ExecutorError> {
+pub(crate) fn minter() -> Result<impl FnMut() -> HierObjectId, ExecutorError> {
     let mut ids = IdSource::new().map_err(ExecutorError::Mint)?;
     Ok(move || ids.next_id().into())
 }
 
 /// Admits each built event into the history model.
-fn pending(events: Vec<ExecutionEvent>) -> Result<Vec<Pending>, EventRefusal> {
+pub(crate) fn pending(events: Vec<ExecutionEvent>) -> Result<Vec<Pending>, EventRefusal> {
     events.into_iter().map(Pending::new).collect()
 }
 
@@ -436,7 +466,7 @@ pub async fn activate<C: CdrPort + Sync>(
 
 /// Arms the timers of each record a reach created in that record's scope,
 /// in the transaction that created it ("Timing and events", Arming).
-async fn arm_timers(
+pub(crate) async fn arm_timers(
     tx: &mut PgConnection,
     execution_id: Uuid,
     armed: &[RecordTimers],
@@ -1337,13 +1367,67 @@ pub async fn after_move(
     moved: &Moved<'_>,
     recording: Recording<'_>,
 ) -> Result<Option<Head>, ExecutorError> {
-    let ended = lifecycle::outcome(&moved.task.state)
-        .map_err(ExecutorError::State)?
-        .is_terminal();
-    if !ended {
-        return Ok(None);
+    let mut head = None;
+    let mut queue = vec![moved.task.clone()];
+    let mut steps = 0_usize;
+    while let Some(task) = queue.pop() {
+        steps = steps.saturating_add(1);
+        if steps > MOVES_PER_STEP {
+            return Err(ExecutorError::Unsettled);
+        }
+        let ended = lifecycle::outcome(&task.state)
+            .map_err(ExecutorError::State)?
+            .is_terminal();
+        if ended
+            && let Some(released) =
+                release_hold(tx, moved.execution_id, &task, moved.now, recording).await?
+        {
+            head = Some(released);
+        }
+        queue.extend(
+            crate::timing::after(tx, moved.execution_id, &task, moved.now, recording).await?,
+        );
     }
-    release_hold(tx, moved.execution_id, moved.task, moved.now, recording).await
+    if steps > 1 {
+        return Ok(crate::history::last(tx, moved.execution_id)
+            .await
+            .map_err(ExecutionError::from)?
+            .or(head));
+    }
+    Ok(head)
+}
+
+/// The most task moves one step may lead to before it is refused as one
+/// that does not come to rest.
+const MOVES_PER_STEP: usize = 4096;
+
+/// Runs [`after_move`] for each of `moved`, the tasks an engine step moved
+/// in `tx`, and returns how many tasks moved in all.
+///
+/// # Errors
+///
+/// As [`after_move`].
+pub(crate) async fn after_moves(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    moved: Vec<TaskExecution>,
+    now: &jiff::ZonedDateTime,
+    recording: Recording<'_>,
+) -> Result<usize, ExecutorError> {
+    let count = moved.len();
+    for task in &moved {
+        after_move(
+            tx,
+            &Moved {
+                execution_id,
+                task,
+                now,
+            },
+            recording,
+        )
+        .await?;
+    }
+    Ok(count)
 }
 
 /// Releases the open hold on `task`, if any, with its `hold_released`

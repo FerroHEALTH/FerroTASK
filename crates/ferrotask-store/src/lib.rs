@@ -74,6 +74,7 @@ pub mod sink;
 pub mod store;
 pub mod subject;
 pub mod timer;
+pub mod timing;
 pub mod transition;
 pub mod transport;
 pub mod upload;
