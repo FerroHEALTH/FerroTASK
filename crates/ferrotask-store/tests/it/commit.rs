@@ -6,9 +6,12 @@
 //! time, and kept with the CDR's status, class and request id after a
 //! failed attempt.
 
+use std::time::Duration;
+
 use ferrotask_store::commit::{
-    self, COMPOSITION_COLUMN, CommitPointError, Failure, NewPoint, State,
+    self, COMPOSITION_COLUMN, CommitPointError, Failure, NewPoint, Next, State,
 };
+use ferrotask_store::history;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_store::store::Store;
 use ferrotask_store::subject;
@@ -54,6 +57,7 @@ fn point(execution: Uuid, key: &str) -> NewPoint<'_> {
     NewPoint {
         execution,
         key,
+        template_id: "ferrotask.follow_up.v1",
         ehr_id: EHR,
         composition: COMPOSITION,
         description: Some("decision record dr-1"),
@@ -123,6 +127,7 @@ async fn a_commit_point_is_one_sealed_row_per_key_claimed_by_one_transaction() {
             class: None,
             request_id: Some("req-1"),
         },
+        Next::Retry(Duration::ZERO),
     )
     .await
     .unwrap();
@@ -166,4 +171,58 @@ async fn a_commit_point_is_one_sealed_row_per_key_claimed_by_one_transaction() {
         "a point attempted in this pass is not claimed again"
     );
     assert_eq!("commit_point.composition_sealed", COMPOSITION_COLUMN);
+}
+
+#[tokio::test]
+async fn a_point_whose_budget_ran_out_waits_in_commit_pending_and_keeps_every_attempt() {
+    if !admitted("a_point_whose_budget_ran_out_waits_in_commit_pending_and_keeps_every_attempt") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    executions(&owner).await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    let pool = application.pool();
+    let subject = subject::key_for(pool, EHR, &lookup(), &kek())
+        .await
+        .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    let id = commit::record(&mut tx, &subject, &point(EXECUTION, "k::p"))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let mut tx = pool.begin().await.unwrap();
+    let claimed = commit::claim(&mut tx, &[]).await.unwrap().unwrap();
+    let opened = claimed.open(&mut tx, &kek()).await.unwrap();
+    commit::record_attempt(&mut tx, &opened.subject, id, br#"{"attempt":2}"#)
+        .await
+        .unwrap();
+    commit::failed(
+        &mut tx,
+        id,
+        &Failure::default(),
+        Next::Pending(Duration::from_secs(600)),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        State::CommitPending,
+        commit::point(pool, id).await.unwrap().state
+    );
+    let mut tx = pool.begin().await.unwrap();
+    assert!(
+        commit::claim(&mut tx, &[]).await.unwrap().is_none(),
+        "a pending point waits its delay"
+    );
+    tx.rollback().await.unwrap();
+    assert!(commit::retry_now(pool, id).await.unwrap());
+    let rows = history::rows(pool, id).await.unwrap();
+    assert_eq!(1, rows.len());
+    assert_eq!(commit::COMMIT_ATTEMPT, rows[0].event_kind);
+    assert_eq!(
+        Some(subject.key_id()),
+        rows[0].key_id,
+        "the attempt is sealed"
+    );
 }

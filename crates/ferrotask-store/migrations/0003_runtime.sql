@@ -278,14 +278,18 @@ CREATE INDEX timer_armed_by_scope ON timer (scope_id)
 
 -- Engine commits alone (section 9.4), one row per commit key. The intent
 -- is written before any CDR call: the EHR it goes to and the composition,
--- each sealed under the EHR's key from subject_key, which key_id names. A
+-- each sealed under the EHR's key from subject_key, which key_id names, and
+-- the template it is built from, whose create scope its commit asks for. A
 -- committed point names the version the CDR holds under the key. A failed
 -- attempt keeps the CDR status, the typed refusal class and the request id,
--- never the CDR's error body (section 25.8).
+-- never the CDR's error body, and the instant of the next attempt; a point
+-- whose budget runs out is in commit pending and is never dropped (section
+-- 25.8).
 CREATE TABLE commit_point (
   commit_id uuid PRIMARY KEY,
   execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
   commit_key text NOT NULL UNIQUE CHECK (commit_key <> ''),
+  template_id text NOT NULL CHECK (template_id <> ''),
   key_id uuid NOT NULL,
   ehr_id_sealed bytea NOT NULL CHECK (octet_length(ehr_id_sealed) > 28),
   composition_sealed bytea NOT NULL CHECK (octet_length(composition_sealed) > 28),
@@ -295,6 +299,7 @@ CREATE TABLE commit_point (
   ),
   composition_uid_sealed bytea CHECK (octet_length(composition_uid_sealed) > 28),
   attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  next_attempt_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   cdr_status smallint CHECK (cdr_status BETWEEN 100 AND 599),
   refusal_class text CHECK (refusal_class <> ''),
   request_id text CHECK (request_id <> ''),
@@ -307,8 +312,8 @@ CREATE TABLE commit_point (
   )
 );
 CREATE INDEX commit_point_by_execution ON commit_point (execution_id);
-CREATE INDEX commit_point_waiting ON commit_point (created_at, commit_id)
-  WHERE commit_state = 'intent';
+CREATE INDEX commit_point_waiting ON commit_point (next_attempt_at, commit_id)
+  WHERE commit_state IN ('intent', 'commit pending');
 
 -- The AQL poll watermarks of an execution and the expressions each change
 -- re-evaluates, moved by the scheduler, each armed in a live scope and
