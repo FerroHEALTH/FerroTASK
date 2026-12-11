@@ -16,7 +16,7 @@
 //! registered name and version is refused as the CDR's `409` is, and every
 //! call is logged. The fixtures are synthetic: no patient data.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::{Future, ready};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -34,6 +34,8 @@ use serde_json::value::RawValue;
 pub enum Call {
     /// A subject resolution.
     EhrOf(Subject),
+    /// An EHR read, which answers whether the reader may read it.
+    ReadsEhr(EhrId),
     /// A stored query registration.
     RegisterQuery(StoredQuery),
     /// A query.
@@ -136,6 +138,7 @@ pub struct FixtureCdr {
     registered: Mutex<BTreeMap<Query, String>>,
     compositions: BTreeMap<(EhrId, VersionUid), CompositionVersion>,
     templates: BTreeMap<TemplateId, Template>,
+    hidden: BTreeSet<EhrId>,
     failing: bool,
     calls: Mutex<Vec<Call>>,
     commits: Mutex<Vec<(EhrId, Commit)>>,
@@ -301,6 +304,14 @@ impl FixtureCdr {
         self
     }
 
+    /// Returns the fixture answering `404` for `ehr`, as the CDR does for
+    /// an EHR the reader's restrictions hide.
+    #[must_use]
+    pub fn hiding(mut self, ehr: EhrId) -> Self {
+        self.hidden.insert(ehr);
+        self
+    }
+
     /// Returns the fixture refusing every call, as a CDR that is down.
     #[must_use]
     pub fn failing(mut self) -> Self {
@@ -360,6 +371,14 @@ impl CdrPort for FixtureCdr {
             self.ehrs
                 .get(&(subject.id().to_owned(), subject.namespace().to_owned()))
                 .cloned()
+        }))
+    }
+
+    fn reads_ehr(&self, ehr: &EhrId) -> impl Future<Output = Result<bool, FixtureError>> + Send {
+        ready(self.log(Call::ReadsEhr(ehr.clone())).map(|()| {
+            !self.hidden.contains(ehr)
+                && (self.ehrs.values().any(|held| held == ehr)
+                    || self.compositions.keys().any(|(held, _)| held == ehr))
         }))
     }
 

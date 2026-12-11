@@ -484,3 +484,138 @@ async fn translate_keeps_the_equivalent_matches_in_the_target_system() {
         "only the equivalent match"
     );
 }
+
+mod cds {
+    //! The same adapter as the CDS 3.0.0 evaluation's terminology server
+    //! (draft master07, "The terminology functions").
+
+    use ferrotask_cds::evaluate::terminology::{
+        Coding, Function, Question, TerminologyServer, ValueSet,
+    };
+    use wiremock::matchers::{body_string_contains, method, path};
+    use wiremock::{Mock, MockServer};
+
+    use super::{SCT, adapter, json, mount, outcome, parameters};
+
+    fn coding(code: &str) -> Coding {
+        Coding {
+            reference: "sct".to_owned(),
+            system: SCT.to_owned(),
+            version: Some("http://snomed.info/sct/900000000000207008/version/20260101".to_owned()),
+            code: code.to_owned(),
+        }
+    }
+
+    fn pair(function: Function) -> Question {
+        Question {
+            function,
+            code_a: coding("372862008"),
+            code_b: Some(coding("372756006")),
+            value_set: None,
+        }
+    }
+
+    fn membership() -> Question {
+        Question {
+            function: Function::InValueSet,
+            code_a: coding("49436004"),
+            code_b: None,
+            value_set: Some(ValueSet {
+                name: "af".to_owned(),
+                url: "http://example.org/fhir/ValueSet/af".to_owned(),
+                version: Some("2.1.0".to_owned()),
+            }),
+        }
+    }
+
+    // NOTE: CDS 3.0.0 draft master07: `in_value_set` sends the value set's URL and
+    // version, `system`, `systemVersion` and `code`.
+    #[tokio::test]
+    async fn in_value_set_sends_both_versions_and_reads_the_result() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/fhir/ValueSet/$validate-code"))
+            .and(body_string_contains("valueSetVersion"))
+            .and(body_string_contains("2.1.0"))
+            .and(body_string_contains("systemVersion"))
+            .and(body_string_contains("version/20260101"))
+            .and(body_string_contains("49436004"))
+            .respond_with(json(200, &parameters("result", r#""valueBoolean":true"#)))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let answer = adapter(&server).ask(&membership()).await.unwrap();
+        assert!(answer.holds);
+        assert_eq!(
+            "2.1.0", answer.version,
+            "the pinned value set version answered"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_false_membership_with_only_membership_issues_is_not_a_member() {
+        let server = MockServer::start().await;
+        let body = format!(
+            r#"{{"resourceType":"Parameters","parameter":[{{"name":"result","valueBoolean":false}},{{"name":"issues","resource":{}}}]}}"#,
+            outcome("code-invalid", Some("not-in-vs"))
+        );
+        mount(&server, "ValueSet/$validate-code", json(200, &body)).await;
+        assert!(!adapter(&server).ask(&membership()).await.unwrap().holds);
+    }
+
+    // NOTE: CDS 3.0.0 draft master07, Failure: a failure is never read as `False`, and
+    // the result records the server's status.
+    #[tokio::test]
+    async fn a_failed_membership_is_an_error_naming_the_status() {
+        let server = MockServer::start().await;
+        mount(
+            &server,
+            "ValueSet/$validate-code",
+            json(503, &outcome("transient", None)),
+        )
+        .await;
+        let error = adapter(&server).ask(&membership()).await.unwrap_err();
+        assert!(error.to_string().contains("status 503"), "{error}");
+    }
+
+    // NOTE: CDS 3.0.0 draft master07: each function reads `$subsumes`'s outcome by its
+    // own row, with `system` and `version` sent.
+    #[tokio::test]
+    async fn each_subsumption_function_reads_the_outcome_by_its_row() {
+        let rows = [
+            ("equivalent", [true, true, true]),
+            ("subsumes", [true, false, false]),
+            ("subsumed-by", [false, true, false]),
+            ("not-subsumed", [false, false, false]),
+        ];
+        for (code, expected) in rows {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/fhir/CodeSystem/$subsumes"))
+                .and(body_string_contains("version/20260101"))
+                .and(body_string_contains("372862008"))
+                .and(body_string_contains("372756006"))
+                .respond_with(json(
+                    200,
+                    &parameters("outcome", &format!(r#""valueCode":"{code}""#)),
+                ))
+                .mount(&server)
+                .await;
+            let port = adapter(&server);
+            let mut found = [false; 3];
+            for (slot, function) in found.iter_mut().zip([
+                Function::Subsumes,
+                Function::SubsumedBy,
+                Function::Equivalent,
+            ]) {
+                let answer = port.ask(&pair(function)).await.unwrap();
+                assert_eq!(
+                    "http://snomed.info/sct/900000000000207008/version/20260101",
+                    answer.version
+                );
+                *slot = answer.holds;
+            }
+            assert_eq!(expected, found, "{code}");
+        }
+    }
+}

@@ -1,0 +1,23 @@
+{
+  "suite": "invalid",
+  "rule": "L-DATA-RMTYPE",
+  "title": "An rm_type that is no ancestor",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/data_requirements/0/elements/0/rm_type",
+        "value": "DV_COUNT"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-DATA-RMTYPE",
+        "pointer": "/data_requirements/0/elements/0/rm_type"
+      }
+    ]
+  }
+}

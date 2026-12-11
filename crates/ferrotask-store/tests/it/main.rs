@@ -26,6 +26,10 @@ mod erasure;
 #[cfg(test)]
 mod events;
 #[cfg(test)]
+mod execution;
+#[cfg(test)]
+mod executor;
+#[cfg(test)]
 mod feed;
 #[cfg(test)]
 mod grants;
@@ -47,6 +51,8 @@ mod privacy;
 mod proc_history;
 #[cfg(test)]
 mod reconcile;
+#[cfg(test)]
+mod records;
 #[cfg(test)]
 mod retention;
 #[cfg(test)]

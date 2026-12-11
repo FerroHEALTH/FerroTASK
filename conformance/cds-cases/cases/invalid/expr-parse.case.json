@@ -1,0 +1,23 @@
+{
+  "suite": "invalid",
+  "rule": "L-EXPR-PARSE",
+  "title": "An expression that does not parse",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/rule_sets/0/rules/0/condition",
+        "value": "cha2ds2_vasc >="
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-EXPR-PARSE",
+        "pointer": "/rule_sets/0/rules/0/condition"
+      }
+    ]
+  }
+}

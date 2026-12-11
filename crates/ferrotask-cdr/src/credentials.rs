@@ -139,4 +139,10 @@ impl ServiceCdr {
     pub fn cdr(&self) -> &ItsRestCdr {
         &self.0
     }
+
+    /// Returns the adapter itself, acting for the service identity.
+    #[must_use]
+    pub fn into_cdr(self) -> ItsRestCdr {
+        self.0
+    }
 }

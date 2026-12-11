@@ -181,7 +181,6 @@ fn volume() -> Supplied {
 
 fn creating<'a>(
     plan: &'a WorkPlan,
-    halts: &'a Halts,
     parameters: &'a [Supplied],
     caller: &'a Caller,
     at: &'a Iso8601DateTime,
@@ -191,7 +190,6 @@ fn creating<'a>(
         definition: plan,
         content_hash: HASH,
         loaded: Loaded::Usable,
-        halts,
         manifest: None,
         modules: None,
         subject_kind: &SubjectKind::Individual,
@@ -229,9 +227,9 @@ fn create_under(
     change: impl FnOnce(&mut Create<'_>),
 ) -> Result<ferrotask_engine::phase::Created, CreateError> {
     let (caller, at, subject) = (caller(), at(), subject());
-    let mut request = creating(plan, halts, parameters, &caller, &at, &subject);
+    let mut request = creating(plan, parameters, &caller, &at, &subject);
     change(&mut request);
-    create(&request)
+    create(&request, halts)
 }
 
 fn planned() -> WorkPlanExecution {
@@ -254,7 +252,6 @@ fn activated(
             execution,
             definition: plan,
             content_hash: HASH,
-            halts: &halts,
             origin,
             act: Act {
                 caller: &caller,
@@ -262,6 +259,7 @@ fn activated(
                 reason: None,
             },
         },
+        &halts,
         &mut || {
             next += 1;
             uid(next)
@@ -601,7 +599,6 @@ mod activation {
                 execution: &planned(),
                 definition: &plain(),
                 content_hash: HASH,
-                halts: &halts,
                 origin: None,
                 act: Act {
                     caller: &caller,
@@ -609,6 +606,7 @@ mod activation {
                     reason: None,
                 },
             },
+            &halts,
             &mut || uid(1),
         );
         assert_eq!(Err(ActivateError::Halted(Halted::Global)), got);

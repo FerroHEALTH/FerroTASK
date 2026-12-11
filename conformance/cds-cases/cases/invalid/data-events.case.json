@@ -1,0 +1,70 @@
+{
+  "suite": "invalid",
+  "rule": "L-DATA-EVENTS",
+  "title": "Paths of one requirement through two events nodes",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "add",
+        "path": "/data_requirements/-",
+        "value": {
+          "_type": "DATA_REQUIREMENT",
+          "name": "scores",
+          "archetype_id": "openEHR-EHR-OBSERVATION.chadsvas_score.v1",
+          "template_id": "Stroke risk score",
+          "elements": [
+            {
+              "_type": "ELEMENT_BINDING",
+              "name": "first",
+              "path": "/data[at0001]/events[at0002]/data[at0003]/items[at0099]/value",
+              "rm_type": "DV_COUNT"
+            },
+            {
+              "_type": "ELEMENT_BINDING",
+              "name": "second",
+              "path": "/data[at0001]/events[at0005]/data[at0003]/items[at0099]/value",
+              "rm_type": "DV_COUNT"
+            }
+          ],
+          "cardinality": "many"
+        }
+      },
+      {
+        "op": "add",
+        "path": "/terminology/term_definitions/0/terms/-",
+        "value": {
+          "_type": "TERM",
+          "code": "scores",
+          "text": "scores"
+        }
+      },
+      {
+        "op": "add",
+        "path": "/terminology/term_definitions/0/terms/-",
+        "value": {
+          "_type": "TERM",
+          "code": "first",
+          "text": "first"
+        }
+      },
+      {
+        "op": "add",
+        "path": "/terminology/term_definitions/0/terms/-",
+        "value": {
+          "_type": "TERM",
+          "code": "second",
+          "text": "second"
+        }
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-DATA-EVENTS",
+        "pointer": "/data_requirements/1/elements/1/path"
+      }
+    ]
+  }
+}

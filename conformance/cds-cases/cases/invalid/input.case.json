@@ -1,0 +1,28 @@
+{
+  "suite": "invalid",
+  "rule": "L-INPUT",
+  "title": "An input filled by no requirement",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "add",
+        "path": "/inputs/1/data_requirement",
+        "value": "absent"
+      },
+      {
+        "op": "add",
+        "path": "/inputs/1/element",
+        "value": "diagnosis"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-INPUT",
+        "pointer": "/inputs/1/data_requirement"
+      }
+    ]
+  }
+}

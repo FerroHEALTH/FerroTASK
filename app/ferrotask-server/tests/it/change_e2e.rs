@@ -73,7 +73,7 @@ async fn lane(stores: &Stores, server: &MockServer) -> (ChangeLane<Unwatched>, I
         stores.application.clone(),
         SettingsCache::new(stores.application.clone()),
         stores.lane(&stores.application),
-        cdr,
+        cdr.into_cdr(),
         lookup(),
         Unwatched,
     );

@@ -1,0 +1,23 @@
+{
+  "suite": "invalid",
+  "rule": "L-ID-STATE",
+  "title": "A beta modifier on a release candidate",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/id/value",
+        "value": "org.example::cha2ds2_vasc.v1.0.0-beta.1"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-ID-STATE",
+        "pointer": "/id/value"
+      }
+    ]
+  }
+}

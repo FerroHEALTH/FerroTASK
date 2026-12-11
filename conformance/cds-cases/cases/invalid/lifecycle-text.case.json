@@ -1,0 +1,23 @@
+{
+  "suite": "invalid",
+  "rule": "L-LIFECYCLE-TEXT",
+  "title": "A description state that differs",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/description/lifecycle_state",
+        "value": "draft"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-LIFECYCLE-TEXT",
+        "pointer": "/description/lifecycle_state"
+      }
+    ]
+  }
+}
