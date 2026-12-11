@@ -1,0 +1,49 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# The definition benchmark (#428): generated PROC 2.0.0 work plans of link
+# depth 1 to 64 and fan-out 1 and 8, each linked by reference (flat task plans
+# and SUB_PLAN_TASK) and by nesting (TASK_GROUPs inside each other), loaded
+# through ferrotask-tp and created and activated through the store's
+# executor, then 50,000 executions of a reference definition activated with
+# their rows and bytes, against the testkit's PostgreSQL with synthetic data
+# only. The results it uploads are what a maintainer commits as
+# conformance/bench/definition.json, from which scripts/checks/conformance.sh
+# generates the README badges. No specification governs the benchmark:
+# FerroTASK's own design.
+name: Definition benchmark
+
+on:
+  schedule:
+    - cron: "47 4 * * 0" # Sunday 04:47 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: bench-definition
+  cancel-in-progress: false
+
+jobs:
+  definition:
+    name: definition
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Run the definition benchmark
+        run: cargo run --release --locked -p ferrotask-bench -- definition --out bench-results/definition.json
+      - name: Upload the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: definition-benchmark
+          path: bench-results/definition.json
+          if-no-files-found: error

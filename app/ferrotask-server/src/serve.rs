@@ -32,8 +32,8 @@ use crate::config::Settings;
 use crate::config::credentials::PrivacyCdr;
 use crate::declaration::{CdrDeclaration, DeclarationIndicator};
 use crate::indicator::{
-    AssuranceIndicator, CdrIndicator, PollScopeIndicator, SettingsIndicator, SnapshotIndicator,
-    StoreIndicator, facts,
+    AssuranceIndicator, CdrIndicator, FeedGapIndicator, PollScopeIndicator, SettingsIndicator,
+    SnapshotIndicator, StoreIndicator, facts,
 };
 use crate::journal::Lane;
 use crate::scheduler::{Scheduler, TICK};
@@ -68,6 +68,7 @@ fn indicators(
         .and(Arc::new(CdrIndicator::new(Arc::clone(cache))))
         .and(Arc::new(PollScopeIndicator::new(health.narrowed)))
         .and(Arc::new(AssuranceIndicator::new(health.refusal)))
+        .and(Arc::new(FeedGapIndicator::new(health.gaps)))
         .and(Arc::new(DeclarationIndicator::new(
             declaration,
             Arc::clone(cache),

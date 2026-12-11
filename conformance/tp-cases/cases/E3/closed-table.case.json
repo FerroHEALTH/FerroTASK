@@ -1,0 +1,14 @@
+{
+  "rule": "E3",
+  "title": "Every verb outside the draft's transition table is refused from every state",
+  "modules": [],
+  "steps": [
+    {
+      "action": "transition_table",
+      "expect": {
+        "rows": 29,
+        "outside_refused": true
+      }
+    }
+  ]
+}

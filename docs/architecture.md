@@ -164,7 +164,7 @@ tag or `latest` URL is used.
 | Task Planning | FerroHEALTH's PROC 2.0.0 draft at the commit of `docs/drafts/proc/`, with its computable form `openehr_proc_2.0.0-draft.bmm.json`; it pins the BASE, RM, LANG and CDS versions it builds on in its "Base versions" | the design of record for execution; section 2.1 |
 | Decision support | FerroHEALTH's CDS 3.0.0 draft at the commit of `docs/drafts/cds/`, with its computable form | the design of record for decision modules; GDL2 Release-2.0.1 is not implemented |
 | Expression Language (LANG) | development, `openEHR/specifications-LANG` at `46406fe57c606aba7c0c7a9fd60a31bc7749c175`; EL DEVELOPMENT | TP conditions are EL strings (TP §5.2); no released EL text exists (LANG Release-1.0.0 predates EL) |
-| EL grammar | the grammar `openehr-lang` vendors and parses: `openEHR/openEHR-antlr4` `reader_common/src/main/antlr/{ElParser,ElLexer}.g4` with their imports, at `767ce2137eef5fbf4e74251280244a831c2c874c` (2026-10-09) in `openehr-lang` 0.12.0, which vendors it; FerroTASK records the pin and keeps no second copy (the family reuse rule); Apache-2.0 | the grammar EL Appendix A names; its published include path is wrong (upstream report 1); FerroTASK takes the pin of the crate that parses it, section 24 |
+| EL grammar | the grammar `openehr-lang` vendors and parses: `openEHR/openEHR-antlr4` `reader_common/src/main/antlr/{ElParser,ElLexer}.g4` with their imports, at `767ce2137eef5fbf4e74251280244a831c2c874c` (2026-10-09) in `openehr-lang` 0.12.0, which vendors it, parsed by `openehr-lang` `0.13.0`, the version FerroTASK pins; FerroTASK records the pin and keeps no second copy (the family reuse rule); Apache-2.0 | the grammar EL Appendix A names; its published include path is wrong (upstream report 1); FerroTASK takes the pin of the crate that parses it, section 24 |
 | BASE | Release-1.2.0 (STABLE), `openEHR/specifications-BASE` tag `Release-1.2.0` at `fba868df1fad9fe15ae0483f3e3ac1c3fa94d735` | the foundation types TP and GDL2 use (`Iso8601_*`, `Hash`, `List`, `Interval`, `AUTHORED_RESOURCE`) |
 | RM | 1.1.0, the released generation, through the `v1_1` module of the published `openehr-rm` crate | the RM TP's examples and GDL2's bindings name; the reference CDR emits RM 1.1.0 and 1.2.0 side by side and defaults to 1.2.0 (open question Q15) |
 | AQL (QUERY) | Release-1.1.0 (STABLE), `openEHR/specifications-QUERY` tag `Release-1.1.0` at `b03c48000d17eeae1e4f8868bfba3dfb59df8b3f` | the query language of input bindings and stored queries |
@@ -592,12 +592,6 @@ as FerroTASK's own design:
   separate from the engine's `TerminologyPort` (5.4);
 - a list that would hold an absent or unknown item is unknown, the reading
   of master04 rules 2 and 8 given in 6.3.
-
-One limit comes from the expression reader: `openehr-lang` 0.12.1 reads a
-date-time literal with a numeric offset, such as
-`2026-03-28T12:00:00+01:00`, as a date-time followed by a time, so the
-loader refuses it with `L-EXPR-TEMPORAL`. A literal in `Z` reads. The fix
-belongs in `openehr-lang`, FerroEHR's crate.
 
 ### 6.8 Compile at load
 
@@ -1218,7 +1212,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `worklist_item` | the worklist index of section 7.7: the item key (work plan execution, task definition id), task path or decision record, role, state | rebuilt from runtime state, with each priority re-attached from `worklist_priority` |
 | `worklist_priority` | each `worklist_priority` value of section 10.1: the item key, the value (none for a reset or a contest), whether the row pins the item (section 10.2), the artefact hash, the decision record id, `computed_at` | append only, by the application role: a value only under an A2b grant, and a reset, a contest, a reviewer's outcome or a pin clear with or without one; the current value is the latest row per item key |
 | `subscription` | the AQL poll watermarks and the expressions each change re-evaluates, each with the scope it is armed in and its disarmed mark | moved by the scheduler; disarmed with its scope (8.3) |
-| `feed_position` | FerroTASK's own position on the CDR's change feed, per feed domain: the last `seq` processed, the last `seq` acknowledged and, after a restore, the acknowledgement floor (section 9.3) | moved by the feed reader only after the events up to it are processed |
+| `feed_position` | FerroTASK's own position on the CDR's change feed, per feed domain: the last `seq` processed, the last `seq` acknowledged, the last `seq` a safe mode scanned for `erase` events and, after a safe mode, the acknowledgement floor or that it is still to be read (section 9.3) | moved by the feed reader only after the events up to it are processed |
 | `poll_position` | FerroTASK's own position on the AQL poll over `commit_audit/time_committed`: the commit instant the next poll reads from, one row (section 9.3) | moved by the poller only after the versions up to it are processed |
 
 Every column in any table that resolves to the subject (the EHR id, a
@@ -1234,7 +1228,8 @@ other direct identifier (section 8.4 for the one opt-in exception).
 
 The control-plane tables are `artefact`, `approval`, `automation_grant`,
 `deployment`, `user_mapping`, `setting`, `halt`, `safe_mode`,
-`erasure_request`, the decisions on `erasure_candidate`, and the `worklist_priority` rows that are
+`erasure_request`, the decisions on `erasure_candidate`, an operator's
+decision on a held `commit_point`, and the `worklist_priority` rows that are
 no computed value (a reset, a contest, a reviewer's outcome, a pin clear).
 Every change to them writes its entry of the control-plane journal of
 section 8.5 into `journal_outbox` in the same transaction, and each row
@@ -1522,7 +1517,7 @@ journal key of the role allowed to make it:
 
 | Role and key | Entry types |
 |---|---|
-| application | each artefact upload, with its canonical bytes and the hashes of the OPTs it compiled against; each approval and retirement; each grant enabled or withdrawn; each halt and its release, the global halt included; safe mode entered and its lift; each `deployment` change; each `user_mapping` proposal and approval; each runtime setting's proposal, approval, refusal and withdrawal, and each settings migration (25.11); each erasure request from a CDR `erase` event; each `worklist_priority` reset, pin clear, contest and reviewer's outcome, and each reviewer's outcome on a contested score |
+| application | each artefact upload, with its canonical bytes and the hashes of the OPTs it compiled against; each approval and retirement; each grant enabled or withdrawn; each halt and its release, the global halt included; each operator's release or discard of a commit point a halt held (25.10); safe mode entered and its lift; each `deployment` change; each `user_mapping` proposal and approval; each runtime setting's proposal, approval, refusal and withdrawal, and each settings migration (25.11); each erasure request from a CDR `erase` event; each `worklist_priority` reset, pin clear, contest and reviewer's outcome, and each reviewer's outcome on a contested score |
 | privacy | each privacy-role erasure request; each confirmation and dismissal of a candidate; the completion of `erasure replay` |
 | signer | each restore epoch, which enters safe mode when it is not yet set, and its lost-instance record (below); each fork record of `journal resolve-fork` (below); each segment anchor and the state checkpoint after it (below) |
 
@@ -2151,7 +2146,21 @@ answers to an acknowledgement below its cursor never occurs. A position
 below the pruned horizon answers `410`, naming the highest pruned `seq` and
 the oldest retained one. FerroTASK then runs the full AQL reconciliation of
 section 25.1 from its position's time, and reports the gap in the health
-document and to the operator. FerroTASK's own design.
+document (the `cdr_feed_gap` indicator, degraded naming the domain and the
+oldest retained `seq` until the process restarts) and in its log.
+
+**In safe mode** the reader moves no position. It scans each domain from
+the higher of its position and the last `seq` it scanned, takes only the
+`erase` events and records how far it scanned. An `erase` event waits as an
+`erase_event_pending` row until the journal replay of step 2 of section
+25.1 is complete, and is then journalled under the application key, which
+safe mode takes from that point like the privacy role's erasure steps.
+After the lift the reader reads from its position again, the lost window
+included, so its commits re-trigger the plans; an `erase` event already
+pending or requested queues nothing more, and one for a key the erasure
+replay shredded finds no key. Every safe mode marks the floor of each
+domain it scanned to be read, so the reader reads the floor once after the
+lift, before its first acknowledgement. FerroTASK's own design.
 
 ### 9.4 Commit points
 
@@ -4676,7 +4685,8 @@ recorded:
    the CDR's feed, never from the audit record repository. The server
    queues the journal's erasure requests and the feed's `erase` events from
    the restored `feed_position` (section 9.3); in safe mode the feed reader
-   moves no position. The privacy role then runs `ferrotask erasure
+   moves no position and journals an `erase` event once step 2 is complete.
+   The privacy role then runs `ferrotask erasure
    replay`. It re-applies the journal's candidate confirmations and
    dismissals, drains the queue as `erasure run --pending` does, and
    commits a journal entry that the replay is complete.
@@ -4906,11 +4916,18 @@ An `intent` point may already be at the CDR when the halt reaches it,
 since its call may be in flight. Before holding it, FerroTASK reconciles it
 by its key (section 9.4). A composition found is recorded as committed,
 with its version, and the point is never held or discarded. Only a point
-the CDR does not hold moves to `held`, shown in the console. After lifting
+the CDR does not hold moves to `held`, shown in the console; a point the
+CDR could not be asked about is held too, keeping the failure. Every
+commit point names the artefact that generated it, and the commit lane
+reaches a point at once when a halt names that artefact, whatever its next
+attempt time. After lifting
 the halt, and only then, an operator decides each held point: release it,
 which commits it after the same reconciliation, or discard it with a
-recorded reason. Lifting a halt never commits a held point by itself. Each
-decision is a history record and an audit record.
+recorded reason. A discard asks the CDR for the key first, so a point the
+CDR holds is recorded as committed and never discarded. Lifting a halt never commits a held point by itself. Each
+decision is a history record of the point and a signed journal entry
+(`commit_point_decision`, section 8.5) naming who decided and why
+(`ferrotask_server::commit::HeldPoints`).
 
 Each halt and each release is a history record and an audit record naming
 who set it and why. Releasing a halt fires the held timers in due order.

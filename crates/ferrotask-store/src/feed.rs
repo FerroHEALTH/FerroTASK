@@ -9,11 +9,17 @@
 //! erasure request journalled under the application key (or, while the
 //! sink cannot be written, into an `erase_event_pending` row, which is no
 //! control-plane change), and moves `feed_position` to the page's last
-//! `seq` in the same transaction. [`acknowledged`] records the `seq` the
-//! CDR's cursor was moved to, never above the processed one, and
-//! [`journal_pending`] journals the pending erasures in feed order once the
-//! sink can be written. FerroTASK never treats the CDR's cursor as its
-//! position. No specification governs this: our own design.
+//! `seq` in the same transaction. In safe mode it moves no position: it
+//! takes only the `erase` events, journalled once the journal replay is
+//! complete and pending before, and records how far it scanned, so the
+//! events of the lost window re-trigger the plans after the lift
+//! (section 25.1, step 3). [`acknowledged`] records the `seq` the CDR's
+//! cursor was moved to, never above the processed one; after a safe mode
+//! nothing is acknowledged below the floor [`record_floor`] keeps, the
+//! first `seq` above the CDR's cursor, so no acknowledgement falls below
+//! that cursor. [`journal_pending`] journals the pending erasures in feed
+//! order once the journal takes them. FerroTASK never treats the CDR's
+//! cursor as its position. No specification governs this: our own design.
 
 use std::future::Future;
 
@@ -23,7 +29,7 @@ use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::journal::{
-    Appended, EntryType, JournalError, JournalSigner, SinkView, append, safe_mode,
+    Appended, EntryType, JournalError, JournalSigner, SinkView, append, replayed, safe_mode,
 };
 use crate::seal::LookupKeys;
 
@@ -50,8 +56,8 @@ pub enum FeedError {
     /// the position.
     #[error("a feed page event is out of order or of another domain")]
     OutOfOrder,
-    /// An acknowledgement above the processed position.
-    #[error("an acknowledgement lies above the processed position")]
+    /// An acknowledgement above the processed position or below the floor.
+    #[error("an acknowledgement lies above the processed position or below the floor")]
     AboveProcessed,
     /// A `seq` past what the store holds.
     #[error("a feed seq is past what the store holds")]
@@ -66,6 +72,34 @@ pub struct Position {
     pub processed: Option<u64>,
     /// The last `seq` the CDR's cursor was moved to.
     pub acknowledged: Option<u64>,
+    /// The last `seq` a safe mode scanned for `erase` events.
+    pub scanned: Option<u64>,
+    /// The lowest `seq` an acknowledgement may name after a restore.
+    pub ack_floor: Option<u64>,
+    /// Whether the floor is still to be read.
+    pub floor_pending: bool,
+}
+
+impl Position {
+    /// Returns the `seq` the next read starts after: the processed position,
+    /// or in safe mode the higher of it and the scanned one.
+    #[must_use]
+    pub fn read_after(self, safe_mode: bool) -> Option<u64> {
+        if safe_mode {
+            self.processed.max(self.scanned)
+        } else {
+            self.processed
+        }
+    }
+
+    /// Returns whether `seq` may be acknowledged: processed, at or above
+    /// the floor, and with no floor still to be read.
+    #[must_use]
+    pub fn acknowledges(self, seq: u64) -> bool {
+        !self.floor_pending
+            && self.processed.is_some_and(|processed| seq <= processed)
+            && self.ack_floor.is_none_or(|floor| seq >= floor)
+    }
 }
 
 /// What the commits of the feed reach: the watch index of section 9.3,
@@ -116,19 +150,35 @@ fn to_u64(seq: Option<i64>) -> Result<Option<u64>, FeedError> {
 ///
 /// Returns [`FeedError::Store`] when the read fails.
 pub async fn position(pool: &PgPool, domain: FeedDomain) -> Result<Position, FeedError> {
-    let row: Option<(i64, Option<i64>)> = sqlx::query_as(
-        "SELECT processed_seq, acknowledged_seq FROM feed_position WHERE feed_domain = $1",
+    type Row = (Option<i64>, Option<i64>, Option<i64>, Option<i64>, bool);
+    let row: Option<Row> = sqlx::query_as(
+        "SELECT processed_seq, acknowledged_seq, scanned_seq, ack_floor, floor_pending \
+         FROM feed_position WHERE feed_domain = $1",
     )
     .bind(domain.as_str())
     .fetch_optional(pool)
     .await?;
     Ok(match row {
         None => Position::default(),
-        Some((processed, acknowledged)) => Position {
-            processed: to_u64(Some(processed))?,
+        Some((processed, acknowledged, scanned, floor, floor_pending)) => Position {
+            processed: to_u64(processed)?,
             acknowledged: to_u64(acknowledged)?,
+            scanned: to_u64(scanned)?,
+            ack_floor: to_u64(floor)?,
+            floor_pending,
         },
     })
+}
+
+/// Returns whether the store is in safe mode, so the reader scans rather
+/// than applies.
+///
+/// # Errors
+///
+/// Returns [`FeedError::Journal`] when the read fails.
+pub async fn in_safe_mode(pool: &PgPool) -> Result<bool, FeedError> {
+    let mut connection = pool.acquire().await?;
+    Ok(safe_mode(&mut connection).await?.is_some())
 }
 
 /// The erasure request entry of a feed `erase` event.
@@ -196,10 +246,14 @@ async fn queue(tx: &mut PgConnection, key_id: Uuid, appended: &Appended) -> Resu
 ///
 /// Party events are taken without action. A clinical commit goes to
 /// `sink`. An `erase` event for an EHR FerroTASK holds a key for becomes an
-/// erasure request journalled under the application key while the sink can
-/// be written, and an `erase_event_pending` row while it cannot, so a sink
+/// erasure request journalled under the application key while the journal
+/// takes it, and an `erase_event_pending` row while it does not, so a sink
 /// outage never holds the feed back; one for an EHR with no key queues
-/// nothing.
+/// nothing, and one already pending is left to its pending row. In safe
+/// mode the page is scanned instead: only its `erase` events are taken,
+/// journalled once the journal replay is complete, the scanned position
+/// moves and the processed one does not, and the floor is marked to be
+/// read (`docs/architecture.md` sections 9.3 and 25.1).
 ///
 /// # Errors
 ///
@@ -216,60 +270,97 @@ pub async fn apply(
     erasures: Erasures<'_>,
 ) -> Result<Position, FeedError> {
     let mut tx = pool.begin().await?;
-    let row: Option<(i64, Option<i64>)> = sqlx::query_as(
-        "SELECT processed_seq, acknowledged_seq FROM feed_position \
-         WHERE feed_domain = $1 FOR UPDATE",
+    sqlx::query(
+        "INSERT INTO feed_position (feed_domain) VALUES ($1) ON CONFLICT (feed_domain) DO NOTHING",
     )
     .bind(domain.as_str())
-    .fetch_optional(&mut *tx)
+    .execute(&mut *tx)
     .await?;
-    // NOTE: docs/architecture.md section 8.5: an erase event read while the
-    // journal takes no entry waits as a pending row and holds nothing back.
-    let journal_open = erasures.view.writable && safe_mode(&mut tx).await?.is_none();
-    let (mut processed, acknowledged) = match row {
-        None => (None, None),
-        Some((processed, acknowledged)) => (Some(processed), acknowledged),
+    let (processed, scanned): (Option<i64>, Option<i64>) = sqlx::query_as(
+        "SELECT processed_seq, scanned_seq FROM feed_position WHERE feed_domain = $1 FOR UPDATE",
+    )
+    .bind(domain.as_str())
+    .fetch_one(&mut *tx)
+    .await?;
+    let mode = safe_mode(&mut tx).await?;
+    let scanning = mode.is_some();
+    // NOTE: docs/architecture.md sections 8.5 and 25.1: an erase event waits as a pending row while the journal takes no erasure entry.
+    let journal_open = erasures.view.writable
+        && match mode {
+            None => true,
+            Some(mode) => replayed(&mut tx, mode).await?,
+        };
+    let mut last = if scanning {
+        processed.max(scanned)
+    } else {
+        processed
     };
     for event in events {
         let seq = to_i64(event.seq.ok_or(FeedError::OutOfOrder)?)?;
-        if event.domain != domain || processed.is_some_and(|p| seq <= p) {
+        if event.domain != domain || last.is_some_and(|p| seq <= p) {
             return Err(FeedError::OutOfOrder);
         }
         match (domain, event.kind) {
             (FeedDomain::Party, _) => {}
+            (FeedDomain::Clinical, EventKind::Commit) if scanning => {}
             (FeedDomain::Clinical, EventKind::Commit) => sink.apply(&mut tx, event).await?,
             (FeedDomain::Clinical, EventKind::Erase) => {
-                let key = match &event.ehr_id {
-                    Some(ehr) => key_of(&mut tx, ehr.as_str(), erasures.lookup).await?,
-                    None => None,
-                };
-                if let Some(key_id) = key {
-                    if journal_open {
-                        request(&mut tx, erasures, key_id, domain.as_str(), seq).await?;
-                    } else {
-                        pend(&mut tx, key_id, domain.as_str(), seq).await?;
-                    }
-                }
+                erase(&mut tx, event, erasures, journal_open, domain.as_str(), seq).await?;
             }
         }
-        processed = Some(seq);
+        last = Some(seq);
     }
-    if let Some(seq) = processed {
-        sqlx::query(
-            "INSERT INTO feed_position (feed_domain, processed_seq) VALUES ($1, $2) \
-             ON CONFLICT (feed_domain) DO UPDATE SET processed_seq = EXCLUDED.processed_seq, \
-             moved_at = clock_timestamp()",
-        )
-        .bind(domain.as_str())
-        .bind(seq)
-        .execute(&mut *tx)
-        .await?;
+    let moved = if scanning {
+        "UPDATE feed_position SET scanned_seq = $2, floor_pending = (ack_floor IS NULL) \
+         WHERE feed_domain = $1"
+    } else {
+        "UPDATE feed_position SET processed_seq = $2, scanned_seq = NULL, \
+         moved_at = clock_timestamp() WHERE feed_domain = $1"
+    };
+    if let Some(seq) = last {
+        sqlx::query(moved)
+            .bind(domain.as_str())
+            .bind(seq)
+            .execute(&mut *tx)
+            .await?;
     }
     tx.commit().await?;
-    Ok(Position {
-        processed: to_u64(processed)?,
-        acknowledged: to_u64(acknowledged)?,
-    })
+    position(pool, domain).await
+}
+
+/// Takes the `erase` event at `seq`: journals its erasure request when
+/// `journal_open`, pends it otherwise, and leaves one already pending.
+async fn erase(
+    tx: &mut Transaction<'_, Postgres>,
+    event: &ChangeEvent,
+    erasures: Erasures<'_>,
+    journal_open: bool,
+    domain: &str,
+    seq: i64,
+) -> Result<(), FeedError> {
+    let key = match &event.ehr_id {
+        Some(ehr) => key_of(tx, ehr.as_str(), erasures.lookup).await?,
+        None => None,
+    };
+    let Some(key_id) = key else {
+        return Ok(());
+    };
+    let pending: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM erase_event_pending WHERE feed_domain = $1 AND feed_seq = $2)",
+    )
+    .bind(domain)
+    .bind(seq)
+    .fetch_one(&mut **tx)
+    .await?;
+    if pending {
+        return Ok(());
+    }
+    if journal_open {
+        request(tx, erasures, key_id, domain, seq).await?;
+    } else {
+        pend(tx, key_id, domain, seq).await?;
+    }
+    Ok(())
 }
 
 async fn pend(
@@ -329,17 +420,20 @@ pub async fn skip_pruned(
         .map_err(|_range| FeedError::Seq)
 }
 
-/// Records that the CDR's cursor on `domain` was moved to `seq`.
+/// Records that the CDR's cursor on `domain` was moved to `seq`, which
+/// clears the floor once it is reached.
 ///
 /// # Errors
 ///
 /// Returns [`FeedError::AboveProcessed`] for a `seq` above the processed
-/// position, which the store's own check also refuses, and
-/// [`FeedError::Store`] when the write fails.
+/// position, which the store's own check also refuses, or below the floor
+/// or while it is still to be read, and [`FeedError::Store`] when the
+/// write fails.
 pub async fn acknowledged(pool: &PgPool, domain: FeedDomain, seq: u64) -> Result<(), FeedError> {
     let updated = sqlx::query(
-        "UPDATE feed_position SET acknowledged_seq = $2 \
-         WHERE feed_domain = $1 AND processed_seq >= $2",
+        "UPDATE feed_position SET acknowledged_seq = $2, ack_floor = NULL \
+         WHERE feed_domain = $1 AND processed_seq >= $2 AND NOT floor_pending \
+           AND (ack_floor IS NULL OR $2 >= ack_floor)",
     )
     .bind(domain.as_str())
     .bind(to_i64(seq)?)
@@ -352,6 +446,29 @@ pub async fn acknowledged(pool: &PgPool, domain: FeedDomain, seq: u64) -> Result
     }
 }
 
+/// Records `first`, the first `seq` a read after the CDR's cursor served,
+/// as the floor of `domain`'s acknowledgements while one is to be read;
+/// returns whether it was recorded.
+///
+/// # Errors
+///
+/// Returns [`FeedError::Store`] when the write fails.
+pub async fn record_floor(
+    pool: &PgPool,
+    domain: FeedDomain,
+    first: u64,
+) -> Result<bool, FeedError> {
+    let updated = sqlx::query(
+        "UPDATE feed_position SET ack_floor = $2, floor_pending = false \
+         WHERE feed_domain = $1 AND floor_pending",
+    )
+    .bind(domain.as_str())
+    .bind(to_i64(first)?)
+    .execute(pool)
+    .await?;
+    Ok(updated.rows_affected() == 1)
+}
+
 /// Journals each pending erasure in feed order, each with its request in
 /// one transaction that deletes its pending row, and returns how many it
 /// journalled; stops at the first the journal refuses.
@@ -360,7 +477,8 @@ pub async fn acknowledged(pool: &PgPool, domain: FeedDomain, seq: u64) -> Result
 ///
 /// Returns [`FeedError::Journal`] when the journal refuses an entry, the
 /// sink being unavailable again among them, and [`FeedError::Store`] when
-/// a statement fails; the entries before it stay journalled.
+/// a statement fails; the entries before it stay journalled. In safe mode
+/// before the journal replay it journals nothing and returns 0.
 pub async fn journal_pending(pool: &PgPool, erasures: Erasures<'_>) -> Result<usize, FeedError> {
     let pending: Vec<(String, i64, Uuid)> = sqlx::query_as(
         "SELECT feed_domain, feed_seq, key_id FROM erase_event_pending \
@@ -371,7 +489,12 @@ pub async fn journal_pending(pool: &PgPool, erasures: Erasures<'_>) -> Result<us
     let mut journalled = 0;
     for (domain, seq, key_id) in pending {
         let mut tx = pool.begin().await?;
-        request(&mut tx, erasures, key_id, &domain, seq).await?;
+        match request(&mut tx, erasures, key_id, &domain, seq).await {
+            Ok(_) => {}
+            // NOTE: docs/architecture.md section 25.1 step 3; before the journal replay a pending erasure waits.
+            Err(FeedError::Journal(JournalError::SafeMode)) => return Ok(journalled),
+            Err(error) => return Err(error),
+        }
         sqlx::query("DELETE FROM erase_event_pending WHERE feed_domain = $1 AND feed_seq = $2")
             .bind(&domain)
             .bind(seq)

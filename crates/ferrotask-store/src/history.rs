@@ -67,8 +67,9 @@ pub const DECISION_RECORD: &str = "decision_record";
 
 /// The event kinds of a work plan execution's history: the class name of
 /// each concrete `EXECUTION_EVENT` of the PROC 2.0.0 draft.
-pub const EVENT_KINDS: [&str; 10] = [
+pub const EVENT_KINDS: [&str; 11] = [
     "EXECUTION_STATUS_EVENT",
+    "EXECUTION_UPDATED_EVENT",
     "WORK_PLAN_EXECUTION_CREATED_EVENT",
     "TASK_PLAN_EXECUTION_CREATED_EVENT",
     "TASK_TRANSITION_EVENT",
@@ -97,6 +98,7 @@ pub fn event_kind(event: &ExecutionEvent) -> &'static str {
             TaskTransitionEvent::TaskTransitionEvent(_) => "TASK_TRANSITION_EVENT",
             TaskTransitionEvent::ItemExecutionCreatedEvent(_) => "ITEM_EXECUTION_CREATED_EVENT",
         },
+        ExecutionEvent::ExecutionUpdatedEvent(_) => "EXECUTION_UPDATED_EVENT",
         ExecutionEvent::AllocationEvent(_) => "ALLOCATION_EVENT",
         ExecutionEvent::DispatchEvent(_) => "DISPATCH_EVENT",
         ExecutionEvent::DecisionEvent(_) => "DECISION_EVENT",
@@ -118,6 +120,7 @@ pub fn sequence(event: &ExecutionEvent) -> i64 {
             TaskTransitionEvent::TaskTransitionEvent(data) => data.sequence,
             TaskTransitionEvent::ItemExecutionCreatedEvent(created) => created.sequence,
         },
+        ExecutionEvent::ExecutionUpdatedEvent(event) => event.sequence,
         ExecutionEvent::AllocationEvent(event) => event.sequence,
         ExecutionEvent::DispatchEvent(event) => event.sequence,
         ExecutionEvent::DecisionEvent(event) => event.sequence,
@@ -132,7 +135,8 @@ pub fn sequence(event: &ExecutionEvent) -> i64 {
 /// individual's work plan execution's creation (its `subject` and
 /// `ehr_id`), an item execution's creation with an `ehr_id`,
 /// a `focus` or `entries`, a transition with `entries` and a context change
-/// with a `source_entry`.
+/// with a `source_entry`, and an update of an execution's `based_on` or
+/// `encounter`.
 #[must_use]
 pub fn names_a_subject(event: &ExecutionEvent) -> bool {
     match event {
@@ -147,6 +151,9 @@ pub fn names_a_subject(event: &ExecutionEvent) -> bool {
             }
         },
         ExecutionEvent::ContextEvent(event) => event.source_entry.is_some(),
+        ExecutionEvent::ExecutionUpdatedEvent(event) => {
+            event.based_on.is_some() || event.encounter.is_some()
+        }
         ExecutionEvent::AllocationEvent(_)
         | ExecutionEvent::DispatchEvent(_)
         | ExecutionEvent::DecisionEvent(_)

@@ -4,8 +4,8 @@
 //! The three phases of a PROC 2.0.0 work plan execution: creation,
 //! activation and termination.
 //!
-//! [`create`] is `create_execution` for one subject, [`activate`] is
-//! `activate`, and [`terminate`] reads whether the execution has ended by
+//! [`create`] is `create_execution` for one subject, [`update`] is
+//! `update_execution` before activation, [`activate`] is `activate`, and [`terminate`] reads whether the execution has ended by
 //! the aggregate of its top-level plans (PROC 2.0.0 draft, "Phases",
 //! "Aggregate state", "Execution operations"). [`reach`] creates the item
 //! executions of an item execution reaches, and nothing beyond it: a group
@@ -25,6 +25,7 @@ use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
 use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
 use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
 use openehr_proc::draft::proc_2_0::definition::group_ordering::GroupOrdering;
+use openehr_proc::draft::proc_2_0::definition::parameter_variable::ParameterVariable;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::repeat_spec::RepeatSpec;
 use openehr_proc::draft::proc_2_0::definition::start_spec::StartSpec;
@@ -44,6 +45,7 @@ use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_proc::draft::proc_2_0::history::execution_status_event::{
     ExecutionStatusEvent, ExecutionStatusEventData,
 };
+use openehr_proc::draft::proc_2_0::history::execution_updated_event::ExecutionUpdatedEvent;
 use openehr_proc::draft::proc_2_0::history::item_execution_created_event::ItemExecutionCreatedEvent;
 use openehr_proc::draft::proc_2_0::history::task_plan_execution_created_event::TaskPlanExecutionCreatedEvent;
 use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
@@ -272,15 +274,41 @@ pub fn create(create: &Create<'_>, halts: &Halts) -> Result<Created, CreateError
 /// Checks `supplied` against the definition's parameters and returns the
 /// optional ones left to their `default`.
 fn parameters(plan: &WorkPlan, supplied: &[Supplied]) -> Result<Vec<String>, CreateError> {
-    let declared: Vec<_> = plan
-        .context
+    let declared = declared(plan);
+    check_supplied(&declared, supplied)?;
+    let mut defaults = Vec::new();
+    for parameter in declared {
+        if supplied.iter().any(|given| given.name == parameter.name) {
+            continue;
+        }
+        if parameter.is_mandatory {
+            return Err(CreateError::Missing(parameter.name.clone()));
+        }
+        if parameter.default.is_some() {
+            defaults.push(parameter.name.clone());
+        }
+    }
+    Ok(defaults)
+}
+
+/// The parameters a definition declares.
+fn declared(plan: &WorkPlan) -> Vec<&ParameterVariable> {
+    plan.context
         .iter()
         .flatten()
         .filter_map(|variable| match variable {
             ContextVariable::ParameterVariable(parameter) => Some(parameter),
             _ => None,
         })
-        .collect();
+        .collect()
+}
+
+/// Checks that each supplied value names a declared parameter once, with
+/// its type.
+fn check_supplied(
+    declared: &[&ParameterVariable],
+    supplied: &[Supplied],
+) -> Result<(), CreateError> {
     for (index, given) in supplied.iter().enumerate() {
         if supplied
             .iter()
@@ -301,19 +329,129 @@ fn parameters(plan: &WorkPlan, supplied: &[Supplied]) -> Result<Vec<String>, Cre
             });
         }
     }
-    let mut defaults = Vec::new();
-    for parameter in declared {
-        if supplied.iter().any(|given| given.name == parameter.name) {
-            continue;
-        }
-        if parameter.is_mandatory {
-            return Err(CreateError::Missing(parameter.name.clone()));
-        }
-        if parameter.default.is_some() {
-            defaults.push(parameter.name.clone());
-        }
+    Ok(())
+}
+
+/// An `update_execution` of a `planned` execution: the parameters, and the
+/// `based_on`, `encounter` and `timeline_origin` it sets.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Update<'a> {
+    /// The execution.
+    pub execution: &'a WorkPlanExecution,
+    /// Its definition.
+    pub definition: &'a WorkPlan,
+    /// The parameter values it sets.
+    pub parameters: &'a [Supplied],
+    /// The new `based_on`.
+    pub based_on: Option<Vec<LocatableRef>>,
+    /// The new `encounter`.
+    pub encounter: Option<ObjectRef>,
+    /// The new `timeline_origin`.
+    pub timeline_origin: Option<Iso8601DateTime>,
+    /// Who updates it, when and why.
+    pub act: Act<'a>,
+}
+
+/// An update the operation refuses.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+#[non_exhaustive]
+pub enum UpdateError {
+    /// The execution is not `planned`: after activation none of the four
+    /// changes (rule E28).
+    #[error("the execution is {}, not planned", .0.as_str())]
+    NotPlanned(ExecutionStatus),
+    /// A parameter value is unknown, supplied twice or ill-typed.
+    #[error("a parameter is refused: {0}")]
+    Parameter(#[source] CreateError),
+    /// The update changes nothing.
+    #[error("the update changes nothing")]
+    Nothing,
+}
+
+/// An updated execution, its events and the values it sets.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Updated {
+    /// The execution as it becomes.
+    pub execution: WorkPlanExecution,
+    /// One `CONTEXT_EVENT` of kind `set` per parameter, then one
+    /// `EXECUTION_UPDATED_EVENT` with the other fields it changes.
+    pub events: Vec<ExecutionEvent>,
+    /// The parameter values, each a `CONTEXT_VALUE` to store.
+    pub values: Vec<Supplied>,
+}
+
+/// Changes a `planned` execution's parameters, `based_on`, `encounter` and
+/// `timeline_origin` ("Phases", Creation; rule E28).
+///
+/// Each parameter set is recorded as a `CONTEXT_EVENT` of kind `set`, never
+/// its value, and the other fields in one `EXECUTION_UPDATED_EVENT` holding
+/// each field changed. A `timeline_origin` set so is kept at activation.
+///
+/// # Errors
+///
+/// Returns [`UpdateError::NotPlanned`] for an execution that is not
+/// `planned`, [`UpdateError::Parameter`] for a parameter value the
+/// definition refuses, and [`UpdateError::Nothing`] for an update with no
+/// change.
+pub fn update(update: &Update<'_>) -> Result<Updated, UpdateError> {
+    let old = update.execution;
+    if old.status != ExecutionStatus::Planned {
+        return Err(UpdateError::NotPlanned(old.status.clone()));
     }
-    Ok(defaults)
+    check_supplied(&declared(update.definition), update.parameters)
+        .map_err(UpdateError::Parameter)?;
+    let fields =
+        update.based_on.is_some() || update.encounter.is_some() || update.timeline_origin.is_some();
+    if update.parameters.is_empty() && !fields {
+        return Err(UpdateError::Nothing);
+    }
+    let mut execution = old.clone();
+    let mut events = Vec::new();
+    for supplied in update.parameters {
+        let header = update.act.header();
+        events.push(ExecutionEvent::ContextEvent(ContextEvent {
+            sequence: 0,
+            time: header.time,
+            source: header.source,
+            actor: header.actor,
+            reason: None,
+            comment: None,
+            variable: supplied.name.clone(),
+            kind: ContextEventKind::Set,
+            source_entry: None,
+        }));
+    }
+    if fields {
+        if let Some(based_on) = &update.based_on {
+            execution.based_on = Some(based_on.clone());
+        }
+        if let Some(encounter) = &update.encounter {
+            execution.encounter = Some(Box::new(encounter.clone()));
+        }
+        if let Some(origin) = &update.timeline_origin {
+            execution.timeline_origin = Some(Box::new(origin.clone()));
+        }
+        let header = update.act.header();
+        events.push(ExecutionEvent::ExecutionUpdatedEvent(
+            ExecutionUpdatedEvent {
+                sequence: 0,
+                time: header.time,
+                source: header.source,
+                actor: header.actor,
+                reason: header.reason,
+                comment: None,
+                target: execution.uid.clone(),
+                based_on: update.based_on.clone(),
+                encounter: update.encounter.clone().map(Box::new),
+                timeline_origin: update.timeline_origin.clone().map(Box::new),
+            },
+        ));
+    }
+    Ok(Updated {
+        execution,
+        events,
+        values: update.parameters.to_vec(),
+    })
 }
 
 /// The item executions one reach creates, with their creation events.

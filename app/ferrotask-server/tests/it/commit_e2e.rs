@@ -18,8 +18,13 @@ use ferrotask_cdr::commit::key::CommitKey;
 use ferrotask_cdr::commit::point::{self, AttemptError, Outcome};
 use ferrotask_engine::backoff::Backoff;
 use ferrotask_engine::cdr::{CdrPort, Commit, EhrId, EngineAudit, Template, TemplateId};
-use ferrotask_server::commit::{Committer, Intent, intend};
+use ferrotask_server::commit::{
+    Committer, DecisionRefusal, Discarded, Ended, HeldPoints, Intent, intend,
+};
+use ferrotask_server::halt::HaltService;
+use ferrotask_server::settings::rights::{Person, Role};
 use ferrotask_store::commit::{self as store, State};
+use ferrotask_store::halt::Scope;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
 use ferrotask_store::subject;
 use ferrotask_testkit::containers::{Cdr, cdr};
@@ -32,7 +37,7 @@ use openehr_sdt::flat::webtemplate::builder::build_web_template;
 use uuid::Uuid;
 
 use crate::deploy_e2e::{approve, run};
-use crate::settings_e2e::{Stores, admitted, stores};
+use crate::settings_e2e::{Stores, admin, admitted, stores};
 
 const ARTEFACT: [u8; 32] = [0xc7; 32];
 const TEMPLATE_HASH: [u8; 32] = [0xd7; 32];
@@ -143,6 +148,7 @@ impl Case {
             &self.subject,
             &Intent {
                 execution: EXECUTION,
+                artefact_hash: &ARTEFACT,
                 key,
                 origin: &Origin::Module {
                     id: "follow_up".to_owned(),
@@ -185,7 +191,10 @@ async fn an_intent_is_committed_once_and_reads_back_by_its_key() {
     let committer = case.committer();
     let pass = committer.pass().await.unwrap();
     assert_eq!(1, pass.len());
-    assert!(matches!(pass[0].result, Ok(Outcome::Committed { .. })));
+    assert!(matches!(
+        pass[0].result,
+        Ok(Ended::Commit(Outcome::Committed { .. }))
+    ));
     assert!(
         committer.pass().await.unwrap().is_empty(),
         "nothing is left"
@@ -216,7 +225,10 @@ async fn a_killed_commit_is_reconciled_to_exactly_one_composition() {
     // The killed attempt: its write reached the CDR, and its transaction,
     // which held the claim, rolled back with nothing recorded.
     let mut tx = case.stores.application.pool().begin().await.unwrap();
-    let claimed = store::claim(&mut tx, &[]).await.unwrap().unwrap();
+    let claimed = store::claim(&mut tx, &[], &ferrotask_store::halt::Halts::default())
+        .await
+        .unwrap()
+        .unwrap();
     let opened = claimed.open(&mut tx, &kek()).await.unwrap();
     let composition: Composition = serde_json::from_slice(&opened.composition).unwrap();
     case.adapter
@@ -235,7 +247,7 @@ async fn a_killed_commit_is_reconciled_to_exactly_one_composition() {
     let pass = case.committer().pass().await.unwrap();
     assert_eq!(1, pass.len());
     assert!(
-        matches!(pass[0].result, Ok(Outcome::Adopted(_))),
+        matches!(pass[0].result, Ok(Ended::Commit(Outcome::Adopted(_)))),
         "the next attempt adopts what the killed one wrote: {:?}",
         pass[0].result
     );
@@ -378,7 +390,7 @@ async fn an_outage_backs_off_moves_the_point_to_commit_pending_and_loses_nothing
     let pass = case.committer().pass().await.unwrap();
     assert_eq!(1, pass.len());
     assert!(
-        matches!(pass[0].result, Ok(Outcome::Committed { .. })),
+        matches!(pass[0].result, Ok(Ended::Commit(Outcome::Committed { .. }))),
         "{:?}",
         pass[0].result
     );
@@ -395,4 +407,217 @@ async fn an_outage_backs_off_moves_the_point_to_commit_pending_and_loses_nothing
         .await
         .expect("the key reads back on exactly one composition")
         .expect("the CDR holds the key");
+}
+
+impl Case {
+    fn halts(&self) -> HaltService {
+        HaltService::new(
+            self.stores.application.clone(),
+            self.stores.lane(&self.stores.application),
+        )
+    }
+
+    fn held(&self) -> HeldPoints<ItsRestCdr> {
+        HeldPoints::new(
+            self.stores.application.clone(),
+            self.stores.lane(&self.stores.application),
+            self.adapter.clone(),
+            Arc::new(kek()),
+        )
+    }
+
+    async fn state(&self, id: Uuid) -> State {
+        store::point(self.stores.application.pool(), id)
+            .await
+            .unwrap()
+            .state
+    }
+
+    async fn held_by_the_cdr(&self, key: &CommitKey) -> bool {
+        point::lookup(&self.adapter, &self.ehr, key)
+            .await
+            .unwrap()
+            .is_some()
+    }
+}
+
+#[tokio::test]
+async fn a_halt_holds_the_artefacts_points_and_only_an_operator_decides_them_after_the_lift() {
+    if !admitted(
+        "a_halt_holds_the_artefacts_points_and_only_an_operator_decides_them_after_the_lift",
+    ) {
+        return;
+    }
+    let case = case().await;
+    let operator = admin("approver-1");
+    let (first, second) = (key("halted-1"), key("halted-2"));
+    let first_id = case.intend(&first).await;
+    case.halts()
+        .halt(&operator, Scope::Artefact(ARTEFACT), "recall")
+        .await
+        .unwrap();
+    // A point made while the artefact is halted is held as well.
+    let second_id = case.intend(&second).await;
+    let pass = case.committer().pass().await.unwrap();
+    assert_eq!(2, pass.len());
+    assert!(pass.iter().all(|one| matches!(one.result, Ok(Ended::Held))));
+    for (id, key) in [(first_id, &first), (second_id, &second)] {
+        assert_eq!(State::Held, case.state(id).await);
+        assert!(!case.held_by_the_cdr(key).await, "nothing reaches the CDR");
+    }
+    assert!(
+        case.committer().pass().await.unwrap().is_empty(),
+        "a held point is not attempted"
+    );
+    assert!(matches!(
+        case.held().release(&operator, first_id, "checked").await,
+        Err(DecisionRefusal::Halted)
+    ));
+    assert!(matches!(
+        case.held().discard(&operator, second_id, "recalled").await,
+        Err(DecisionRefusal::Halted)
+    ));
+
+    case.halts()
+        .release(&operator, Scope::Artefact(ARTEFACT), "fixed")
+        .await
+        .unwrap();
+    assert!(
+        case.committer().pass().await.unwrap().is_empty(),
+        "lifting a halt commits nothing by itself"
+    );
+    assert_eq!(State::Held, case.state(first_id).await);
+    assert!(!case.held_by_the_cdr(&first).await);
+    assert!(matches!(
+        case.held()
+            .release(
+                &Person::new("o1", [Role::PrivacyOfficer]),
+                first_id,
+                "checked"
+            )
+            .await,
+        Err(DecisionRefusal::Forbidden)
+    ));
+    assert!(matches!(
+        case.held().release(&operator, first_id, " ").await,
+        Err(DecisionRefusal::NoReason)
+    ));
+
+    case.held()
+        .release(&operator, first_id, "checked")
+        .await
+        .unwrap();
+    let pass = case.committer().pass().await.unwrap();
+    assert_eq!(1, pass.len());
+    assert!(matches!(
+        pass[0].result,
+        Ok(Ended::Commit(Outcome::Committed { .. }))
+    ));
+    assert_eq!(State::Committed, case.state(first_id).await);
+    assert!(case.held_by_the_cdr(&first).await);
+
+    assert!(matches!(
+        case.held().discard(&operator, second_id, "recalled").await,
+        Ok(Discarded::Discarded(_))
+    ));
+    assert_eq!(State::Discarded, case.state(second_id).await);
+    assert!(!case.held_by_the_cdr(&second).await);
+    let decisions = ferrotask_store::history::rows(case.stores.application.pool(), second_id)
+        .await
+        .unwrap()
+        .iter()
+        .filter(|row| row.event_kind == store::COMMIT_DECISION)
+        .count();
+    assert_eq!(1, decisions, "the decision is in the point's history");
+    assert!(matches!(
+        case.held().release(&operator, second_id, "again").await,
+        Err(DecisionRefusal::NotHeld)
+    ));
+}
+
+#[tokio::test]
+async fn an_intent_point_the_cdr_already_holds_is_recorded_committed_when_the_halt_reaches_it() {
+    if !admitted(
+        "an_intent_point_the_cdr_already_holds_is_recorded_committed_when_the_halt_reaches_it",
+    ) {
+        return;
+    }
+    let case = case().await;
+    let key = key("in-flight");
+    let id = case.intend(&key).await;
+    let mut tx = case.stores.application.pool().begin().await.unwrap();
+    let claimed = store::lock(&mut tx, id).await.unwrap().unwrap();
+    let opened = claimed.open(&mut tx, &kek()).await.unwrap();
+    let composition: Composition = serde_json::from_slice(&opened.composition).unwrap();
+    tx.rollback().await.unwrap();
+    // The call in flight when the halt is set reaches the CDR.
+    case.adapter
+        .commit(
+            &case.ehr,
+            &Commit {
+                compositions: vec![composition],
+                committer: serde_json::from_str(r#"{"_type":"PARTY_SELF"}"#).unwrap(),
+                description: None,
+            },
+        )
+        .await
+        .unwrap();
+    case.halts()
+        .halt(&admin("approver-1"), Scope::Global, "recall")
+        .await
+        .unwrap();
+    let pass = case.committer().pass().await.unwrap();
+    assert_eq!(1, pass.len());
+    assert!(
+        matches!(pass[0].result, Ok(Ended::Commit(Outcome::Adopted(_)))),
+        "{:?}",
+        pass[0].result
+    );
+    assert_eq!(State::Committed, case.state(id).await, "never held");
+}
+
+#[tokio::test]
+async fn a_performers_commit_during_a_halt_reaches_the_cdr_and_is_never_a_commit_point() {
+    if !admitted("a_performers_commit_during_a_halt_reaches_the_cdr_and_is_never_a_commit_point") {
+        return;
+    }
+    let case = case().await;
+    case.halts()
+        .halt(&admin("approver-1"), Scope::Global, "recall")
+        .await
+        .unwrap();
+    let key = key("performer");
+    let composition = case
+        .template
+        .compose(
+            &case.flat,
+            &key,
+            &Origin::Task,
+            "2026-12-11T09:30:00Z".parse().unwrap(),
+        )
+        .unwrap();
+    case.adapter
+        .register_query(&point::key_query())
+        .await
+        .unwrap();
+    // A performer's commit is made in the performer's own request, through
+    // the attempt with no store, under the performer's identity.
+    let outcome = point::attempt(
+        &case.adapter,
+        point::Attempt {
+            ehr: &case.ehr,
+            key: &key,
+            composition: &composition,
+            committer: &serde_json::from_str(r#"{"_type":"PARTY_SELF"}"#).unwrap(),
+            description: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(matches!(outcome, Outcome::Committed { .. }));
+    let points: i64 = sqlx::query_scalar("SELECT count(*) FROM commit_point")
+        .fetch_one(case.stores.application.pool())
+        .await
+        .unwrap();
+    assert_eq!(0, points, "a performer's commit is never stored");
 }

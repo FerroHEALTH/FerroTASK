@@ -92,6 +92,8 @@ pub enum EntryType {
     Halt,
     /// A halt released.
     HaltRelease,
+    /// An operator's release or discard of a commit point a halt held.
+    CommitPointDecision,
     /// Safe mode entered.
     SafeModeEntered,
     /// Safe mode lifted.
@@ -142,7 +144,7 @@ pub enum EntryType {
 
 impl EntryType {
     /// Every entry type.
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 31] = [
         Self::ArtefactUpload,
         Self::Approval,
         Self::Retirement,
@@ -150,6 +152,7 @@ impl EntryType {
         Self::GrantWithdrawn,
         Self::Halt,
         Self::HaltRelease,
+        Self::CommitPointDecision,
         Self::SafeModeEntered,
         Self::SafeModeLifted,
         Self::Deployment,
@@ -186,6 +189,7 @@ impl EntryType {
             Self::GrantWithdrawn => "grant_withdrawn",
             Self::Halt => "halt",
             Self::HaltRelease => "halt_release",
+            Self::CommitPointDecision => "commit_point_decision",
             Self::SafeModeEntered => "safe_mode_entered",
             Self::SafeModeLifted => "safe_mode_lifted",
             Self::Deployment => "deployment",
@@ -251,13 +255,14 @@ impl EntryType {
     }
 
     /// Returns whether the type is taken in safe mode once the journal
-    /// replay is complete: the privacy role's erasure steps of the recovery
-    /// and the lift (section 25.1, step 3).
+    /// replay is complete: the erasure steps of the recovery, the feed's
+    /// `erase` events among them, and the lift (section 25.1, step 3).
     #[must_use]
     pub const fn after_replay(self) -> bool {
         matches!(
             self,
             Self::ErasureRequest
+                | Self::ErasureRequestFromEvent
                 | Self::CandidateConfirmed
                 | Self::CandidateDismissed
                 | Self::ErasureReplayComplete
