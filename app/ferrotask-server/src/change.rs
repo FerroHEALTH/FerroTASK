@@ -28,8 +28,8 @@
 //! this: our own design.
 
 use std::collections::BTreeSet;
+use std::num::NonZeroU64;
 use std::sync::{Arc, PoisonError};
-use std::time::Duration;
 
 use ferrohealth_smart::client::ClientCredentials;
 use ferrohealth_smart::scope::{ScopeError, ScopeSet};
@@ -37,6 +37,7 @@ use ferrotask_cdr::adapter::{Config as CdrConfig, ItsRestCdr};
 use ferrotask_cdr::credentials::{ServiceCdr, ServiceToken};
 use ferrotask_cdr::error::CdrError;
 use ferrotask_cdr::feed::{ItsRestFeed, Reader};
+use ferrotask_engine::backoff::Backoff;
 use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::change::{ChangeFeed, FeedDomain, FeedRead, poll};
 use ferrotask_store::feed::{self, ChangeSink, Erasures, FeedError};
@@ -194,31 +195,6 @@ impl FeedGaps {
             .unwrap_or_else(PoisonError::into_inner)
             .insert((domain.as_str().to_owned(), oldest_seq));
     }
-}
-
-/// The longest a lane waits between rounds after failures.
-pub const MAX_BACKOFF: Duration = Duration::from_secs(3600);
-
-/// Returns the wait before the next round after `failures` failed rounds.
-///
-/// It is `interval` doubled per failure in a row, up to 64 times and
-/// [`MAX_BACKOFF`], plus up to a tenth of that drawn from `random`, so
-/// replicas do not retry in step (section 25.8).
-#[must_use]
-pub fn backoff(interval: Duration, failures: u32, random: u64) -> Duration {
-    let doubled = interval.saturating_mul(1 << failures.min(6));
-    let delay = if failures == 0 {
-        interval
-    } else {
-        doubled.min(MAX_BACKOFF.max(interval))
-    };
-    let spread = u64::try_from((delay / 10).as_millis()).unwrap_or(u64::MAX);
-    let jitter = if failures == 0 || spread == 0 {
-        0
-    } else {
-        random % spread
-    };
-    delay.saturating_add(Duration::from_millis(jitter))
 }
 
 /// What the change lane reports to the health document: the templates its
@@ -543,12 +519,14 @@ impl<S: ChangeSink> ChangeLane<S> {
     }
 
     /// The round interval the current settings name.
-    fn interval(&self) -> Duration {
+    /// The backoff of the `poll_interval_seconds` in force, at least one
+    /// second.
+    fn rounds(&self) -> Backoff {
         let seconds = self
             .settings
             .current()
             .map_or(60, |snapshot| snapshot.groups().cdr.poll_interval_seconds);
-        Duration::from_secs(u64::from(seconds.max(1)))
+        Backoff::rounds(NonZeroU64::new(u64::from(seconds)).unwrap_or(NonZeroU64::MIN))
     }
 
     fn erasures(&self) -> Erasures<'_> {
@@ -763,11 +741,11 @@ impl<S: ChangeSink> ChangeLane<S> {
     }
 
     /// Runs a round every `poll_interval_seconds` until `stop` is set,
-    /// waiting longer after failed rounds ([`backoff`]).
+    /// waiting longer after failed rounds ([`Backoff::round_wait`]).
     pub async fn run(self, mut stop: watch::Receiver<bool>) {
         let mut failures = 0u32;
         loop {
-            let wait = backoff(self.interval(), failures, rand::random());
+            let wait = self.rounds().round_wait(failures, rand::random());
             tokio::select! {
                 () = tokio::time::sleep(wait) => {}
                 changed = stop.changed() => {

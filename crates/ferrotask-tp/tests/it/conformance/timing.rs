@@ -19,10 +19,12 @@ use ferrotask_engine::arm::related::Window;
 use ferrotask_engine::arm::retime::{self, Target, Waiting};
 use ferrotask_engine::arm::timeout::{self, Notified, Timeout};
 use ferrotask_engine::arm::{self, Gate, NoAppointments, Slot, Specs, Timeline, Timer, instant};
-use ferrotask_engine::execution::{OpenTask, Work};
+use ferrotask_engine::execution::{Act, Caller, OpenTask, Source, Work};
 use ferrotask_engine::history::{Attribution, Header, Pending};
 use ferrotask_engine::lifecycle::{self, Commits, Task, WorkedBy};
 use ferrotask_engine::phase::Reached;
+use ferrotask_engine::phase::{Place, plan_item, repeat_of};
+use ferrotask_engine::repeat::sequential::{self, Bounds, Ended, Iteration, Next, UntilCondition};
 use jiff::{Timestamp, ZonedDateTime};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
@@ -33,6 +35,8 @@ use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
+use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
+use openehr_rm::v1_2::common::generic::party_self::PartySelf;
 use serde_json::Value;
 
 use super::{Run, ended, exit_group, now, records_outcome, within};
@@ -414,8 +418,21 @@ fn gate(
     let Some(task) = run.tasks.iter().find(|task| &task.uid == uid).cloned() else {
         return Ok(());
     };
-    let Some(window) = retimed(run, &task, now)? else {
-        return Ok(());
+    let earliest = task
+        .earliest_start
+        .as_deref()
+        .map(instant)
+        .transpose()
+        .map_err(|e| e.to_string())?;
+    let window = match (retimed(run, &task, now)?, earliest) {
+        (Some(Window::Checked) | None, Some(earliest)) if task.state == TaskState::Planned => {
+            Window::Bounds {
+                earliest_start: Some(earliest),
+                due_time: None,
+            }
+        }
+        (Some(window), _) => window,
+        (None, _) => return Ok(()),
     };
     let plan = run.plan.clone().ok_or("no plan")?;
     let plan_id = plan_id(run, &task.plan_execution).ok_or("no plan execution")?;
@@ -446,6 +463,93 @@ fn gate(
     record_events(run, &[event]);
     if let Some(record) = run.tasks.iter_mut().find(|other| other.uid == *uid) {
         *record = enabled;
+    }
+    Ok(())
+}
+
+/// Creates the next iteration of the sequential repeat whose iteration
+/// `uid` just ended, as `repeat::sequential::next` gives.
+pub(super) fn iterate(
+    run: &mut Run,
+    uid: &HierObjectId,
+    now: &ZonedDateTime,
+) -> Result<(), String> {
+    let Some(task) = run.tasks.iter().find(|task| &task.uid == uid).cloned() else {
+        return Ok(());
+    };
+    let (Some(number), true) = (
+        task.iteration,
+        lifecycle::outcome(&task.state).is_ok_and(lifecycle::Outcome::is_terminal),
+    ) else {
+        return Ok(());
+    };
+    let plan = run.plan.clone().ok_or("no plan")?;
+    let Some(item) = plan_item(&plan, &task.item_id) else {
+        return Ok(());
+    };
+    if repeat_of(item).is_none_or(|repeat| repeat.parallel) {
+        return Ok(());
+    }
+    let execution = run.execution.clone().ok_or("no execution")?;
+    let timeline = Timeline::of(&execution).map_err(|e| e.to_string())?;
+    let read = |value: Option<&Iso8601DateTime>| value.map(instant).transpose();
+    let end = read(task.end_time.as_deref())
+        .map_err(|e| e.to_string())?
+        .unwrap_or(now.timestamp());
+    let start = read(task.start_time.as_deref())
+        .map_err(|e| e.to_string())?
+        .unwrap_or(end);
+    let reached = read(execution.activation_time.as_deref())
+        .map_err(|e| e.to_string())?
+        .ok_or("not activated")?;
+    let caller = Caller {
+        source: Source::Performer,
+        actor: PartyProxy::PartySelf(PartySelf { external_ref: None }),
+    };
+    let at = Header::new(now, Attribution::system()).time().clone();
+    let act = Act {
+        caller: &caller,
+        at: &at,
+        reason: None,
+    };
+    let mut next_uid = run.next_uid;
+    let next = sequential::next(
+        &Ended {
+            item,
+            place: Place {
+                plan_execution: &task.plan_execution,
+                parent: task.parent.as_ref(),
+            },
+            last: Iteration { number, start, end },
+            reached,
+            bounds: Bounds {
+                until_occurred: false,
+                until_condition: UntilCondition::NotSet,
+            },
+            timeline: &timeline,
+            appointments: &NoAppointments,
+            act: &act,
+            now,
+        },
+        &mut || {
+            next_uid += 1;
+            HierObjectId::new(format!("6f1d2a3b-0000-4000-8000-{next_uid:012}"))
+                .expect("a UUID is a HIER_OBJECT_ID")
+        },
+    )
+    .map_err(|e| e.to_string())?;
+    run.next_uid = next_uid;
+    if let Next::Iteration(next) = next {
+        record_events(run, &next.events);
+        let (record, timer) = next.wake;
+        run.timing.armed.push(Armed {
+            record,
+            item: task.item_id.clone(),
+            timer,
+            fired: false,
+        });
+        run.groups.extend(next.reached.groups);
+        run.tasks.extend(next.reached.tasks);
     }
     Ok(())
 }

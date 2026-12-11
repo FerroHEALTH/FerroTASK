@@ -4911,8 +4911,11 @@ carries a clinical value, an EHR id or a token.
   row of the point's own history chain, keyed by its id as a decision
   record is, sealed under the EHR's key: the attempt number, the outcome
   (`adopted`, `committed`, `failed`) and for a failure the CDR status, the
-  typed refusal class and the request id. The change lane waits by its own
-  bounded backoff between failed rounds (section 9.3).
+  typed refusal class and the request id. The change lane waits between
+  failed rounds by the same backoff, from its `poll_interval_seconds`
+  doubled per failed round in a row, up to 64 times and one hour (or the
+  interval, if longer), plus up to a tenth of that drawn at random, never
+  less than the interval (`Backoff::rounds`, section 9.3).
 - An engine commit point whose `commit_attempts` (5 by default) run out
   moves to a visible `commit pending` state. The operator console shows it
   with the last CDR status, typed refusal class and request id, never the
