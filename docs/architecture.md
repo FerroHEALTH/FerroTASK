@@ -1050,6 +1050,9 @@ the draft's plan status table (section 7.3). `ferrotask_engine::dispatch` (#61)
 resolves a dispatch task with its task definition, makes each dispatch
 through the deployment's channel, applies its callbacks and ends a task
 that waits for one, each step returning the `DISPATCH_EVENT`s it records.
+`dispatch::decision` makes a `DECISION_CALL` through the CDS
+`DECISION_SERVICE` port, which the server's evaluation service implements,
+and maps the result's status onto the decision task by the draft's table.
 
 **Callbacks.** Each dispatch carries a correlation id that FerroTASK
 generates and no other dispatch shares, a retry's included. A

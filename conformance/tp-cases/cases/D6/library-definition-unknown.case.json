@@ -1,0 +1,49 @@
+{
+  "rule": "D6",
+  "title": "A library expression naming no public definition (check 6)",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "library",
+      "source": "sepsis_screen",
+      "edits": [
+        {
+          "op": "replace",
+          "path": "/definitions/0/visibility",
+          "value": "public"
+        }
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "replace",
+            "path": "/plans/0/body/members/1/branches/0/condition",
+            "value": {
+              "_type": "BOOLEAN_CONTEXT_EXPRESSION",
+              "library_ref": {
+                "_type": "MODULE_ID",
+                "value": "org.example::sepsis_screen.v1.2.0"
+              },
+              "expression_name": "low_systolic",
+              "type": "Boolean"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D6",
+            "path": "/plans/0/body/members/1/branches/0/condition/expression_name"
+          }
+        ]
+      }
+    }
+  ]
+}

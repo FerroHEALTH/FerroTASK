@@ -2202,6 +2202,7 @@ version = "0.0.0"
 dependencies = [
  "ferrotask-engine",
  "hex",
+ "jiff 1.1.1",
  "openehr-adl",
  "openehr-am",
  "openehr-base",
@@ -2213,6 +2214,7 @@ dependencies = [
  "serde_path_to_error",
  "sha2 0.11.3",
  "thiserror",
+ "tokio",
 ]
 
 [[package]]

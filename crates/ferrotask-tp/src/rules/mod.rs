@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The definition rules of the PROC 2.0.0 draft (Conformance, "Definition
-//! rules (D, L)"), D1 to D5, over a definition read onto the generated
-//! model.
+//! rules (D, L)"), D1 to D6, over a definition read onto the generated
+//! model, and D6.
 //!
 //! [`check`] walks a `WORK_PLAN` or `TASK_DEFINITION` once and returns every
 //! refusal, each naming its rule and the JSON pointer of the member at
@@ -12,8 +12,9 @@
 //! complete references, none with a version modifier from a `published`
 //! definition; D4 every inline expression through the [`ExpressionCheck`]
 //! port; D5 every dependency and module resolved through the
-//! [`DefinitionSource`] and [`ModuleSource`] ports. The decision call checks
-//! of D6 are FerroTASK #507's. [`template`] is D7, the conformance of a
+//! [`DefinitionSource`] and [`ModuleSource`] ports; D6 every decision call
+//! and library expression against the signature of the module it names.
+//! [`template`] is D7, the conformance of a
 //! definition to the template it names, which the library runs beside
 //! [`check`] through the [`TemplateCheck`](crate::source::TemplateCheck)
 //! port.
@@ -72,6 +73,7 @@ struct Variable {
     ty: String,
     patient_derived: bool,
     writable: bool,
+    local: bool,
     external_not_on_change: Option<usize>,
 }
 
@@ -147,6 +149,14 @@ impl<'a> Checker<'a> {
 
     pub(super) fn refuse_at(&mut self, segment: impl Display, fault: Fault) {
         self.at(segment, |checker| checker.refuse(fault));
+    }
+
+    /// Refuses `fault` at the member `path` below the current one.
+    pub(super) fn refuse_under(&mut self, path: &[String], fault: Fault) {
+        let depth = self.path.len();
+        self.path.extend(path.iter().cloned());
+        self.refuse(fault);
+        self.path.truncate(depth);
     }
 
     pub(super) fn invariant(&mut self, class: &'static str, invariant: &'static str) {
@@ -261,6 +271,7 @@ impl<'a> Checker<'a> {
                     ty: ty.clone(),
                     patient_derived,
                     writable,
+                    local: matches!(variable, ContextVariable::LocalVariable(_)),
                     external_not_on_change,
                 },
             );

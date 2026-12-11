@@ -19,7 +19,7 @@
             "value": [
               {
                 "_type": "PARAMETER_MAPPING",
-                "parameter": "age",
+                "parameter": "respiratory_rate",
                 "variable": "sepsis_likely"
               }
             ]

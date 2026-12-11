@@ -14,8 +14,8 @@
         "base": "sepsis_screening",
         "edits": [
           {
-            "op": "replace",
-            "path": "/context/1",
+            "op": "add",
+            "path": "/context/-",
             "value": {
               "_type": "LOCAL_VARIABLE",
               "name": "sepsis_likely",
@@ -29,7 +29,7 @@
         "refused": [
           {
             "rule": "D1",
-            "path": "/context/1",
+            "path": "/context/2",
             "invariant": "Inv_variable_names_unique"
           }
         ]

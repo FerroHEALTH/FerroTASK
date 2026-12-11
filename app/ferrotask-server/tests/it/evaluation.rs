@@ -403,3 +403,112 @@ async fn the_store_keeps_each_result_as_a_sealed_decision_record() {
         "the EHR id is never stored in the clear"
     );
 }
+
+/// A decision call of the example module: its score into `score` and the
+/// result's uid into `result`, with the case's supplied inputs.
+fn decision_call(
+    module: &LoadedModule,
+) -> openehr_proc::draft::proc_2_0::definition::decision_call::DecisionCall {
+    serde_json::from_value(serde_json::json!({
+        "_type": "DECISION_CALL",
+        "service": {"_type": "DV_URI", "value": "urn:ferrotask:evaluation"},
+        "operation": "evaluate",
+        "module": {"_type": "MODULE_ID", "value": module.module().id.value},
+        "output_map": [{"_type": "PARAMETER_MAPPING", "parameter": "cha2ds2_vasc", "variable": "score"}],
+        "result_variable": "result"
+    }))
+    .unwrap()
+}
+
+/// Makes the decision call through the service as a plan's decision task
+/// would, clinical or not.
+async fn decide_through_service(
+    clinical: bool,
+) -> (
+    ferrotask_engine::dispatch::decision::Decided<
+        ferrotask_server::evaluation::ServiceError<
+            ferrotask_testkit::cdr::FixtureError,
+            Infallible,
+        >,
+    >,
+    Service<Memory>,
+    FixtureCdr,
+) {
+    use ferrotask_engine::dispatch::decision::{Call, DecisionTask, decide};
+    use ferrotask_engine::history::{Attribution, Header, ItemExecution};
+    use ferrotask_server::evaluation::Decisions;
+    let module = load(&example());
+    let case = case(&module);
+    let cdr = cdr(&module, &case);
+    let service = service(&module);
+    let fixtures = Fixtures::of(&case);
+    let call = decision_call(&module);
+    let made = Call {
+        definition: &call,
+        subject: HierObjectId::new(EHR).unwrap(),
+        instant: case.instant.clone(),
+        time_zone: case.time_zone.clone(),
+        inputs: case.inputs.clone().unwrap_or_default(),
+        clinical_use: clinical,
+        requested_by: "ferrotask".to_owned(),
+        request_id: "6b1f0a52-4c8e-4a39-9a42-2f6f1d6c1a10".to_owned(),
+    };
+    let execution = ItemExecution {
+        uid: HierObjectId::new("6b1f0a52-4c8e-4a39-9a42-2f6f1d6c1a10").unwrap(),
+        item_id: "score".to_owned(),
+        execution_number: 1,
+    };
+    let now: jiff::ZonedDateTime = "2026-03-31T10:00:00+02:00[Europe/Amsterdam]"
+        .parse()
+        .unwrap();
+    let decided = decide(
+        &Decisions::new(&service, &cdr, &fixtures),
+        &made,
+        Some(DecisionTask {
+            execution: &execution,
+            state: &openehr_proc::draft::proc_2_0::execution::task_state::TaskState::Underway,
+        }),
+        &Header::new(&now, Attribution::system()),
+    )
+    .await
+    .unwrap();
+    (decided, service, cdr)
+}
+
+// NOTE: PROC 2.0.0 draft, Decision calls, Evaluation: the call becomes one request,
+// its result is kept and read with get_result, and its uid kept in result_variable.
+#[tokio::test]
+async fn a_decision_call_evaluates_once_through_the_service_and_keeps_the_uid() {
+    let (decided, service, cdr) = decide_through_service(false).await;
+    assert_eq!(1, service.results().len(), "one evaluation per call");
+    let uid = decided.result.clone().expect("a result");
+    assert_eq!(
+        Some(EvaluationStatus::Completed),
+        decided.status,
+        "the task finishes"
+    );
+    let score = decided
+        .bindings
+        .iter()
+        .find(|binding| binding.variable == "score")
+        .expect("the score is mapped");
+    assert_eq!(Some("4"), score.value.as_deref());
+    let kept = decided
+        .bindings
+        .iter()
+        .find(|binding| binding.variable == "result")
+        .expect("the uid is kept");
+    assert_eq!(Some(uid.value()), kept.value.as_deref());
+    assert_eq!(uid, service.get_result(&uid, &cdr).await.unwrap().uid);
+}
+
+#[tokio::test]
+async fn a_refused_decision_call_fails_its_task_and_keeps_no_result() {
+    let (decided, service, _cdr) = decide_through_service(true).await;
+    assert_eq!(Some("R-NOT-CLINICAL"), decided.refused.as_deref());
+    assert_eq!(
+        Some(openehr_proc::draft::proc_2_0::execution::task_state::TaskState::Failed),
+        decided.moved.map(|(_, state)| state)
+    );
+    assert_eq!(0, service.results().len(), "a refusal creates no result");
+}
