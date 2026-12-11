@@ -1,0 +1,44 @@
+{
+  "rule": "D1",
+  "title": "A sub-plan task naming no task plan",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/plans/0/body/members/-",
+            "value": {
+              "_type": "SUB_PLAN_TASK",
+              "id": "follow",
+              "archetype_node_id": "id30",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "follow"
+              },
+              "required": true,
+              "target_plan": "nowhere"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/plans/0/body/members/2/target_plan",
+            "invariant": "Inv_targets_resolve"
+          }
+        ]
+      }
+    }
+  ]
+}

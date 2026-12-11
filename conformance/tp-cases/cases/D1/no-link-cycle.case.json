@@ -1,0 +1,92 @@
+{
+  "rule": "D1",
+  "title": "Two task plans that link to each other",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/plans/0/body/members/-",
+            "value": {
+              "_type": "SUB_PLAN_TASK",
+              "id": "follow",
+              "archetype_node_id": "id30",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "follow"
+              },
+              "required": true,
+              "target_plan": "followup"
+            }
+          },
+          {
+            "op": "add",
+            "path": "/plans/-",
+            "value": {
+              "_type": "TASK_PLAN",
+              "id": "followup",
+              "archetype_node_id": "id20",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "followup"
+              },
+              "body": {
+                "_type": "TASK_GROUP",
+                "id": "followup_body",
+                "archetype_node_id": "id21",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "followup"
+                },
+                "required": true,
+                "ordering": "sequential",
+                "join": "all",
+                "members": [
+                  {
+                    "_type": "SUB_PLAN_TASK",
+                    "id": "back",
+                    "archetype_node_id": "id31",
+                    "name": {
+                      "_type": "DV_TEXT",
+                      "value": "back"
+                    },
+                    "required": true,
+                    "target_plan": "screening"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "",
+            "invariant": "Inv_top_level_exists"
+          },
+          {
+            "rule": "D1",
+            "path": "/plans/0",
+            "invariant": "Inv_no_link_cycle"
+          },
+          {
+            "rule": "D1",
+            "path": "/plans/1",
+            "invariant": "Inv_no_link_cycle"
+          }
+        ]
+      }
+    }
+  ]
+}

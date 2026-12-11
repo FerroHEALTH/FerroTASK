@@ -1,0 +1,42 @@
+{
+  "rule": "D1",
+  "title": "A patient-derived read of a group subject without a patient focus",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "replace",
+            "path": "/subject_kind",
+            "value": "group"
+          },
+          {
+            "op": "remove",
+            "path": "/plans/0/body/members/1/branches/0/body/members/0/action"
+          },
+          {
+            "op": "remove",
+            "path": "/plans/0/body/members/1/branches/0/body/members/1/action"
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/plans/0/body/members/1/branches/0/condition",
+            "invariant": "Inv_group_reads_per_patient"
+          }
+        ]
+      }
+    }
+  ]
+}

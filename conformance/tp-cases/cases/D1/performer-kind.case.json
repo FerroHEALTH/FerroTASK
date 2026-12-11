@@ -1,0 +1,34 @@
+{
+  "rule": "D1",
+  "title": "A performer choice whose branch has a guard",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "replace",
+            "path": "/plans/0/body/members/1/choice_kind",
+            "value": "performer"
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/plans/0/body/members/1/branches/0",
+            "invariant": "Inv_performer_kind"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "rule": "D1",
+  "title": "A choice of one default branch",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "replace",
+            "path": "/plans/0/body/members/1/branches/0/is_default",
+            "value": true
+          },
+          {
+            "op": "remove",
+            "path": "/plans/0/body/members/1/branches/0/condition"
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/plans/0/body/members/1/branches",
+            "invariant": "Inv_branch_count"
+          }
+        ]
+      }
+    }
+  ]
+}

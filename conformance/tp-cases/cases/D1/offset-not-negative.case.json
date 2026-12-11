@@ -1,0 +1,34 @@
+{
+  "rule": "D1",
+  "title": "A negative offset",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "replace",
+            "path": "/plans/0/body/members/1/branches/0/body/members/1/start/related/0/offset_min/value",
+            "value": "-PT30M"
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/plans/0/body/members/1/branches/0/body/members/1/start/related/0",
+            "invariant": "Inv_offset_not_negative"
+          }
+        ]
+      }
+    }
+  ]
+}
