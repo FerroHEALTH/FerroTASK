@@ -830,7 +830,7 @@ a typed refusal that names the state, the verb and the cause.
 |---|---|---|---|
 | planned | `enable` | available | the engine, when "Availability" holds; a performer only by confirming the engine's `enable` proposal |
 | planned | `start_early` | available | a performer, when the item's `start.override` allows it, or by confirming a `data_absent` proposal, whatever `start.override` says |
-| planned, available | `cancel` | cancelled | a performer, for a task that is not required; the engine on an exit with outcome `cancelled`, a join that completed without the task, or the end of its enclosing scope |
+| planned, available | `cancel` | cancelled | a performer, for a task that is not required; the engine on an exit with outcome `cancelled`, a join that completed without the task, the end of its enclosing scope, or the end of its execution |
 | planned, available | `abandon` | abandoned | a performer; the engine on an exit with outcome `abandoned` or a timeout with outcome `abandon` |
 | planned | `fail` | failed | the engine on a timeout with outcome `fail` |
 | available | `commence` | underway | a performer; the engine when it dispatches a blocking dispatch task or starts a decision task or a sub-plan task |
@@ -840,7 +840,7 @@ a typed refusal that names the state, the verb and the cause.
 | underway | `suspend` | suspended | a performer; a callback `suspended` |
 | suspended | `resume` | underway | a performer; a callback `in_progress` |
 | underway, suspended | `release` | available | the owner, or a performer with the right to reassign |
-| underway, suspended | `cancel` | cancelled | a performer, for a task that is not required; the engine when a `HOLD` with outcome `cancel` ends, at once for a dispatch task that waits for a callback, or when a sub-plan or hand-off it started ended `cancelled` |
+| underway, suspended | `cancel` | cancelled | a performer, for a task that is not required; the engine when a `HOLD` with outcome `cancel` ends, at once for a dispatch task that waits for a callback, when a sub-plan or hand-off it started ended `cancelled`, or for a decision task when its execution ends |
 | underway, suspended | `abandon` | abandoned | a performer; the engine when a `HOLD` with outcome `abandon` ends, on a timeout with outcome `abandon` of a dispatch task that waits for a callback, or when a sub-plan or hand-off it started ended `abandoned` |
 | underway, suspended | `fail` | failed | a performer; a callback `failed` or `rejected`; the engine when a call fails, a decision task's evaluation ends `failed` or `data_required`, a `HOLD` with outcome `fail` ends, on a timeout with outcome `fail` of a dispatch task that waits for a callback, or when a sub-plan or hand-off it started ended `failed` |
 | any but entered_in_error | `mark_in_error` | entered_in_error | a performer with the right to correct records; never the engine |
@@ -916,6 +916,16 @@ is open, the engine creates a new execution of the item in `planned`, as for
 a retry. Entries the task committed stay as they are; correcting them is an
 EHR operation (section 9.4). The cascade of `mark_execution_in_error` is the
 calling performer's act, and each of its events names that performer.
+
+**Ending an execution.** `cancel_execution`, `abandon_execution` and
+`replace_execution` end the execution at once (the draft's "Ending an
+execution"). Under every one of them the engine cancels each task nobody
+started, each dispatch task that waits for a callback (sending its target a
+cancellation) and each started decision task, whose evaluation's outputs it
+binds nowhere. A sub-plan task takes its started plan's status. A person's
+started task is held, with the outcome `abandon` under `abandon_execution`
+and `cancel` otherwise. The table's engine move is `ExecutionEnded`, which
+only cancels.
 
 **A started plan's outcome.** A sub-plan or hand-off task takes the terminal
 status of the plan execution it started: `completed`, `cancelled`,
@@ -2040,7 +2050,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `automation_grant` | artefact hash and the set of OPT hashes the grant was approved against, the A2b actions granted, approver, time, reason, risk reference, the controller's GDPR Art 22(2) and Art 9(2) grounds, the suitable-measures reference and the reference to the controller's Art 35 assessment | append only; lapses when the artefact hash or any OPT hash changes, and never revives (section 10.2) |
 | `deployment` | which approved artefacts serve which hooks, guideline sets, triggers, timeouts and runtime windows | versioned rows |
 | `plan_instance` | instance id (a FerroTASK UUID), artefact hash, the subject key id, the EHR id encrypted under that key with the seal's algorithm (8.5, 26), plan state, materialised plan | optimistic concurrency by row version |
-| `task_state` | instance, task path, the instance-level task id (a FerroTASK UUID), lifecycle state, the correlation id of its open dispatch (section 7.6), claim, row version | changed only through the transition table |
+| `task_state` | instance, task path, the instance-level task id (a FerroTASK UUID), lifecycle state, the correlation id of its open dispatch (section 7.6), owner, row version | changed only through the transition table and the allocation operations |
 | `scope` | each execution scope of section 7.5: scope id, instance, kind (task execution, branch, group, task plan, work plan), path, execution number, the enclosing scope, the decided branch of a group with XOR logic, live or left with the history sequence of the transaction that left it, row version | a scope is opened live and left once, never reopened; a re-run opens new scopes |
 | `timer` | timer id, instance, the scope it is armed in, kind, due instant, the local rule of a clock time (section 25.3), idempotency key, claim, firing record, disarmed mark | section 8.3 |
 | `history` | every event: transitions, evaluations, commits, overrides, feedback; ids and HMAC digests only, with every subject identifier pseudonymised (8.5) | insert only for the application role; whole segments deleted only by the retention role (8.5) |
