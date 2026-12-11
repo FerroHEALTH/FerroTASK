@@ -12,7 +12,7 @@
 //! 1. the hash algorithm id, a string;
 //! 2. the instance id, its 16 bytes in RFC 9562 order;
 //! 3. the sequence number, an `i64`;
-//! 4. the previous row's chain hash, 32 bytes, all zero at sequence 0;
+//! 4. the previous row's chain hash, 32 bytes, all zero at [`ORIGIN`];
 //! 5. the event kind, a string;
 //! 6. the recording instant, an `i64` of microseconds since the Unix epoch;
 //! 7. the artefact kind, a string;
@@ -30,6 +30,11 @@ use sha2::{Digest as _, Sha256};
 
 /// The length of a chain hash in bytes.
 pub const HASH_LEN: usize = 32;
+
+/// The sequence number of a chain's first row, which is the `sequence` of
+/// the first event of a PROC 2.0.0 history.
+// NOTE: PROC 2.0.0 draft, "History model, Rules" rule 1: the sequence starts at 1 with no gap.
+pub const ORIGIN: i64 = 1;
 
 /// A hash algorithm a chain row may name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,9 +69,9 @@ pub struct Link<'a> {
     pub hash_algorithm: &'a str,
     /// The instance whose chain the row belongs to.
     pub instance_id: [u8; 16],
-    /// The row's sequence number, 0 for the first row.
+    /// The row's sequence number, [`ORIGIN`] for the first row.
     pub seq: i64,
-    /// The previous row's chain hash, none at sequence 0.
+    /// The previous row's chain hash, none at [`ORIGIN`].
     pub prev_hash: Option<[u8; HASH_LEN]>,
     /// The event kind.
     pub event_kind: &'a str,
@@ -200,11 +205,11 @@ pub fn hash(link: &Link<'_>) -> Result<[u8; HASH_LEN], ChainError> {
     })
 }
 
-/// Where a chain starts: at sequence 0, or after the signed anchor of a
+/// Where a chain starts: at [`ORIGIN`], or after the signed anchor of a
 /// deleted segment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Start {
-    /// The chain is whole and starts at sequence 0.
+    /// The chain is whole and starts at [`ORIGIN`].
     Origin,
     /// The chain starts right after an anchor's range.
     After {
@@ -239,7 +244,7 @@ pub fn verify(
     start: Start,
 ) -> Result<Option<(i64, [u8; HASH_LEN])>, ChainError> {
     let (mut expected, mut prev) = match start {
-        Start::Origin => (0, None),
+        Start::Origin => (ORIGIN, None),
         Start::After {
             last_seq,
             head_hash,
@@ -303,7 +308,7 @@ mod tests {
         let mut rows: Vec<StoredLink<'static>> = Vec::new();
         for (seq, body) in bodies.iter().enumerate() {
             let prev = rows.last().map(|row| row.chain_hash);
-            let link = link(i64::try_from(seq).unwrap(), prev, body);
+            let link = link(i64::try_from(seq).unwrap() + ORIGIN, prev, body);
             rows.push(StoredLink {
                 link,
                 chain_hash: hash(&link).unwrap(),
@@ -317,17 +322,17 @@ mod tests {
         let link = Link {
             key_id: Some([9; 16]),
             seal_algorithm: Some("aes-256-gcm"),
-            ..link(0, None, b"{}")
+            ..link(1, None, b"{}")
         };
         let mut expected = Vec::new();
         expected.extend_from_slice(&7u32.to_be_bytes());
         expected.extend_from_slice(b"sha-256");
         expected.extend_from_slice(&[7; 16]);
-        expected.extend_from_slice(&0i64.to_be_bytes());
+        expected.extend_from_slice(&1i64.to_be_bytes());
         expected.extend_from_slice(&[0; 32]);
         expected.extend_from_slice(&4u32.to_be_bytes());
         expected.extend_from_slice(b"task");
-        expected.extend_from_slice(&1_765_000_000_000_000i64.to_be_bytes());
+        expected.extend_from_slice(&1_765_000_000_000_001i64.to_be_bytes());
         expected.extend_from_slice(&2u32.to_be_bytes());
         expected.extend_from_slice(b"tp");
         expected.extend_from_slice(&7u32.to_be_bytes());
@@ -348,7 +353,7 @@ mod tests {
     fn a_whole_chain_verifies_to_its_head() {
         let rows = chain(&[b"a", b"b", b"c"]);
         let head = verify(&rows, Start::Origin).unwrap();
-        assert_eq!(Some((2, rows[2].chain_hash)), head);
+        assert_eq!(Some((3, rows[2].chain_hash)), head);
         assert_eq!(None, verify(&[], Start::Origin).unwrap());
     }
 
@@ -357,13 +362,13 @@ mod tests {
         let mut rows = chain(&[b"a", b"b", b"c"]);
         rows[1].link.body = b"B";
         assert_eq!(
-            Err(ChainError::Altered { seq: 1 }),
+            Err(ChainError::Altered { seq: 2 }),
             verify(&rows, Start::Origin)
         );
         let mut rows = chain(&[b"a", b"b"]);
         rows[0].link.recorded_at_micros += 1;
         assert_eq!(
-            Err(ChainError::Altered { seq: 0 }),
+            Err(ChainError::Altered { seq: 1 }),
             verify(&rows, Start::Origin)
         );
     }
@@ -374,8 +379,8 @@ mod tests {
         rows.remove(1);
         assert_eq!(
             Err(ChainError::Gap {
-                expected: 1,
-                found: 2
+                expected: 2,
+                found: 3
             }),
             verify(&rows, Start::Origin)
         );
@@ -383,8 +388,8 @@ mod tests {
         rows.remove(0);
         assert_eq!(
             Err(ChainError::Gap {
-                expected: 0,
-                found: 1
+                expected: 1,
+                found: 2
             }),
             verify(&rows, Start::Origin)
         );
@@ -396,7 +401,7 @@ mod tests {
         let other = chain(&[b"x", b"y"]);
         rows[1] = other[1];
         assert_eq!(
-            Err(ChainError::Broken { seq: 1 }),
+            Err(ChainError::Broken { seq: 2 }),
             verify(&rows, Start::Origin)
         );
     }
@@ -406,23 +411,23 @@ mod tests {
         let rows = chain(&[b"a", b"b", b"c", b"d"]);
         let kept = &rows[2..];
         let start = Start::After {
-            last_seq: 1,
+            last_seq: 2,
             head_hash: rows[1].chain_hash,
         };
-        assert_eq!(Some((3, rows[3].chain_hash)), verify(kept, start).unwrap());
+        assert_eq!(Some((4, rows[3].chain_hash)), verify(kept, start).unwrap());
         let wrong = Start::After {
-            last_seq: 1,
+            last_seq: 2,
             head_hash: rows[0].chain_hash,
         };
-        assert_eq!(Err(ChainError::Broken { seq: 2 }), verify(kept, wrong));
+        assert_eq!(Err(ChainError::Broken { seq: 3 }), verify(kept, wrong));
         let short = Start::After {
-            last_seq: 0,
+            last_seq: 1,
             head_hash: rows[0].chain_hash,
         };
         assert_eq!(
             Err(ChainError::Gap {
-                expected: 1,
-                found: 2
+                expected: 2,
+                found: 3
             }),
             verify(kept, short)
         );
@@ -434,14 +439,14 @@ mod tests {
         let mut rows = chain(&[b"a", b"b"]);
         rows[1].link.hash_algorithm = "sha-384";
         assert_eq!(
-            Err(ChainError::UnknownAlgorithm { seq: 1 }),
+            Err(ChainError::UnknownAlgorithm { seq: 2 }),
             verify(&rows, Start::Origin)
         );
         assert_eq!(
-            Err(ChainError::UnknownAlgorithm { seq: 0 }),
+            Err(ChainError::UnknownAlgorithm { seq: 1 }),
             hash(&Link {
                 hash_algorithm: "sha-1",
-                ..link(0, None, b"a")
+                ..link(1, None, b"a")
             })
         );
     }
