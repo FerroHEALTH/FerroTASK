@@ -22,10 +22,10 @@ libfuzzer-sys = "0.4.13"
 ferrotask-engine = { path = "../crates/ferrotask-engine" }
 ferrotask-tp = { path = "../crates/ferrotask-tp" }
 # The same pins as the workspace (docs/VERSIONS.md).
-openehr-cds = { version = "0.12.0", features = ["draft"] }
-openehr-lang = "0.12.0"
-openehr-proc = { version = "0.12.0", features = ["draft"] }
-openehr-rm = "0.12.0"
+openehr-cds = { version = "0.12.1", features = ["draft"] }
+openehr-lang = "0.12.1"
+openehr-proc = { version = "0.12.1", features = ["draft"] }
+openehr-rm = "0.12.1"
 serde_json = "1.0.157"
 
 [[bin]]

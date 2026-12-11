@@ -7,16 +7,19 @@
 //! [`Templates::load`] reads a set of ADL2 archetypes and templates through
 //! `openehr-adl`, validates each one against [`PROC_RM`], the openEHR RM
 //! extended by the draft's class table (AOM2 `master11-rm_adaptation`), and
-//! compiles every template to its OPT2. Parsing, validation and compilation
-//! are `openehr-adl`'s; this module only orders them and names each
-//! refusal's artefact.
+//! compiles every template to its OPT2. [`Templates`] answers
+//! [`TemplateCheck`] through `openehr-adl`'s instance check, so a
+//! definition naming a template is held to it (rule D7). Parsing,
+//! validation, compilation and the instance check are `openehr-adl`'s; this
+//! module only orders them and names each refusal's artefact.
 
 use std::collections::BTreeMap;
 
 use openehr_adl::artefact::ArchetypeRepository;
 use openehr_adl::assemble::parse_artefact;
 use openehr_adl::error::SyntaxError;
-use openehr_adl::opt::{OptError, create_opt};
+use openehr_adl::instance::{InstanceChecker, InstanceFinding};
+use openehr_adl::opt::{OptError, RawOpt, create_opt};
 use openehr_adl::parse::Dialect;
 use openehr_adl::validate::bindings::NoTerminologyResolver;
 use openehr_adl::validate::catalogue::Severity;
@@ -25,7 +28,10 @@ use openehr_adl::validate::{ValidationIssue, validate};
 use openehr_am::v2_4::aom2::archetype::archetype::Archetype;
 use openehr_am::v2_4::aom2::archetype::authored_archetype::AuthoredArchetype;
 use openehr_am::v2_4::aom2::archetype::operational_template::OperationalTemplate;
+use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use openehr_rm::v1_2::model::ClassTable;
+
+use crate::source::TemplateCheck;
 
 /// The openEHR RM 1.2.0 extended by the PROC 2.0.0 draft's class table, the
 /// model a template of a definition is validated against.
@@ -37,10 +43,10 @@ static TABLES: [&ClassTable; 1] = [&openehr_proc::draft::proc_2_0::model::TABLE]
 
 /// A loaded set of archetypes and templates, each template compiled to its
 /// OPT2.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Templates {
     repository: ArchetypeRepository,
-    operational: BTreeMap<String, OperationalTemplate>,
+    operational: BTreeMap<String, RawOpt>,
 }
 
 /// A set `openehr-adl` refuses to load.
@@ -122,7 +128,7 @@ impl Templates {
                     archetype_id: archetype_id.clone(),
                     source,
                 })?;
-            operational.insert(archetype_id, raw.template);
+            operational.insert(archetype_id, raw);
         }
         Ok(Self {
             repository,
@@ -134,7 +140,7 @@ impl Templates {
     /// `ARCHETYPED.template_id` names.
     #[must_use]
     pub fn operational(&self, archetype_id: &str) -> Option<&OperationalTemplate> {
-        self.operational.get(archetype_id)
+        self.operational.get(archetype_id).map(|raw| &raw.template)
     }
 
     /// Returns the identifiers of the loaded templates, in order.
@@ -146,6 +152,26 @@ impl Templates {
     #[must_use]
     pub fn repository(&self) -> &ArchetypeRepository {
         &self.repository
+    }
+}
+
+impl TemplateCheck for Templates {
+    #[expect(
+        clippy::disallowed_types,
+        reason = "openehr-adl checks an instance as canonical JSON, the definition's wire form"
+    )]
+    fn check(
+        &self,
+        template_id: &str,
+        definition: &ProcDefinition,
+    ) -> Result<Option<Vec<InstanceFinding>>, serde_json::Error> {
+        let Some(raw) = self.operational.get(template_id) else {
+            return Ok(None);
+        };
+        let instance: serde_json::Value = serde_json::to_value(definition)?;
+        Ok(Some(
+            InstanceChecker::from_raw(raw, &PROC_RM).check(&instance),
+        ))
     }
 }
 
