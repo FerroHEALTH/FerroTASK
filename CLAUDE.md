@@ -278,7 +278,9 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `cdr` readiness indicator is degraded while none is set.
   `recovery` is the recovery lane that, in a safe mode whose restore epoch
   is written, reads the executions the restore lost from the CDR's commit
-  keys, and the lines `ferrotask restore-report` prints.
+  keys, records the tasks done in the lost window, recomputes the timers
+  from state once per safe mode, and the lines `ferrotask restore-report`
+  prints.
   `deploy` deploys an approved artefact: it runs every deployment step
   against the CDR through the CDR port, then writes the deployment version
   with its journal entry, so a failed step leaves no current deployment.
@@ -350,8 +352,11 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `restore-anchor`, the signed restore epoch that supersedes the heads a
   restore lost and enters safe mode, and its lost-instance record, and
   `decision::lost_in_restore` answers a decision id of the lost window;
-  `recovery` records the executions a restore lost and builds the restore
-  report; `erasure_replay` is the privacy role's `erasure replay`, which
+  `recovery` records the executions a restore lost, recomputes the timers
+  once per safe mode, and builds the restore report; `rearm` derives one
+  execution's timers again from its live scopes and records through
+  `ferrotask_engine::arm::rederive` and arms them in place of the restored
+  rows; `erasure_replay` is the privacy role's `erasure replay`, which
   re-applies a replay window's erasures, drains the queue and journals its
   completion; `verify` checks the chains,
   the anchors and the published heads; `seal` holds the per-EHR

@@ -8,7 +8,9 @@
 //! [`since`] names the restore point the lost-execution read starts from,
 //! the one the current safe mode's restore epoch signed. [`record_lost`]
 //! keeps each execution the CDR names that the restored store does not
-//! hold, for `restore-anchor --lost-instances` to sign. [`report`] states
+//! hold, for `restore-anchor --lost-instances` to sign. [`rearm`]
+//! recomputes the timers of every execution not ended from its state, once
+//! per safe mode, and records that it ran. [`report`] states
 //! the epoch, the replay window and its refusals, the window of changes the
 //! restore lost, the erasure replay and the erasure entries whose key is
 //! gone, the held commit points, the lost
@@ -20,6 +22,9 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::journal::{JournalError, SafeMode, safe_mode};
+use crate::rearm::{self, RearmError};
+use crate::seal::Kek;
+use crate::subject::{self, SubjectError};
 
 /// A recovery read or write that failed.
 #[derive(Debug, thiserror::Error)]
@@ -34,6 +39,15 @@ pub enum RecoveryError {
     /// A stored instant is out of range.
     #[error("a stored instant is out of range")]
     Instant(#[source] jiff::Error),
+    /// The subject key of an execution could not be opened.
+    #[error(transparent)]
+    Subject(#[from] SubjectError),
+    /// The timers of an execution could not be recomputed.
+    #[error(transparent)]
+    Rearm(#[from] RearmError),
+    /// A count is out of range.
+    #[error("a count is out of range")]
+    Count(#[source] std::num::TryFromIntError),
 }
 
 fn instant(micros: i64) -> Result<Timestamp, RecoveryError> {
@@ -106,6 +120,87 @@ pub async fn record_lost(
     .await?)
 }
 
+/// What the recomputation of the timers of a safe mode did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rearmed {
+    /// The executions not ended whose timers it recomputed.
+    pub executions: i64,
+    /// The timers it armed.
+    pub timers: i64,
+}
+
+/// Recomputes the timers of every work plan execution not ended from its
+/// state, once per safe mode, and records and returns what it did.
+///
+/// Each execution runs in its own transaction, its records opened with the
+/// subject keys `kek` unwraps (`docs/architecture.md` section 25.1, step
+/// 5). `None` outside safe mode, before the epoch, or once it ran for this
+/// safe mode. An execution whose subject key an erasure deleted holds no
+/// record to derive from, so every unfired timer of it is disarmed. The
+/// claim holds every timer until the lift.
+///
+/// # Errors
+///
+/// Returns [`RecoveryError`] when a read or write fails, a subject key does
+/// not open, or the timers of an execution cannot be recomputed; nothing
+/// is recorded, so the next call runs again.
+pub async fn rearm(pool: &PgPool, kek: &Kek) -> Result<Option<Rearmed>, RecoveryError> {
+    let mut connection = pool.acquire().await?;
+    let Some(mode) = safe_mode(&mut connection).await? else {
+        return Ok(None);
+    };
+    if epoch_of(&mut connection, mode).await?.is_none() {
+        return Ok(None);
+    }
+    let ran: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT FROM timer_rearm WHERE safe_mode_id = $1)")
+            .bind(mode.id)
+            .fetch_one(&mut *connection)
+            .await?;
+    if ran {
+        return Ok(None);
+    }
+    let executions: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
+        "SELECT execution_id, key_id FROM work_plan_execution \
+         WHERE status IN ('planned', 'active', 'suspended') ORDER BY execution_id",
+    )
+    .fetch_all(&mut *connection)
+    .await?;
+    drop(connection);
+    let mut timers = 0_usize;
+    for (execution_id, key_id) in &executions {
+        let key = match key_id {
+            Some(key_id) => Some(subject::key_by_id(pool, *key_id, kek).await?),
+            None => None,
+        };
+        let mut tx = pool.begin().await?;
+        let armed = match &key {
+            Some(None) => crate::timer::rearm(&mut tx, *execution_id, &[])
+                .await
+                .map_err(RearmError::from)?
+                .len(),
+            Some(Some(key)) => rearm::execution(&mut tx, *execution_id, Some(key)).await?,
+            None => rearm::execution(&mut tx, *execution_id, None).await?,
+        };
+        tx.commit().await?;
+        timers = timers.saturating_add(armed);
+    }
+    let rearmed = Rearmed {
+        executions: i64::try_from(executions.len()).map_err(RecoveryError::Count)?,
+        timers: i64::try_from(timers).map_err(RecoveryError::Count)?,
+    };
+    sqlx::query(
+        "INSERT INTO timer_rearm (safe_mode_id, executions, timers) VALUES ($1, $2, $3) \
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(mode.id)
+    .bind(rearmed.executions)
+    .bind(rearmed.timers)
+    .execute(pool)
+    .await?;
+    Ok(Some(rearmed))
+}
+
 /// The restore epoch a report names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Epoch {
@@ -168,6 +263,8 @@ pub struct Report {
     pub erase_events_pending: i64,
     /// The engine commit points held, by id.
     pub held_commit_points: Vec<Uuid>,
+    /// What the recomputation of the timers did, `None` before it ran.
+    pub rearmed: Option<Rearmed>,
     /// The artefact uploads the replay refused because the CDR now serves
     /// one of their templates with another hash, by content hash: a
     /// deployment that names one serves nothing (section 25.1, step 2).
@@ -198,6 +295,21 @@ async fn changed_opt(
                 .map_err(|_not_32| sqlx::Error::Decode("an artefact hash is 32 bytes".into()))
         })
         .collect::<Result<Vec<_>, _>>()?)
+}
+
+/// Returns what the recomputation of the timers of the safe mode
+/// `safe_mode_id` did, `None` before it ran.
+async fn rearmed(
+    connection: &mut PgConnection,
+    safe_mode_id: i64,
+) -> Result<Option<Rearmed>, RecoveryError> {
+    Ok(sqlx::query_as::<_, (i64, i64)>(
+        "SELECT executions, timers FROM timer_rearm WHERE safe_mode_id = $1",
+    )
+    .bind(safe_mode_id)
+    .fetch_optional(&mut *connection)
+    .await?
+    .map(|(executions, timers)| Rearmed { executions, timers }))
 }
 
 /// Returns the restore report of the safe mode in effect, or `None`
@@ -263,6 +375,7 @@ pub async fn report(pool: &PgPool) -> Result<Option<Report>, RecoveryError> {
     )
     .fetch_all(&mut *connection)
     .await?;
+    let rearmed = rearmed(&mut connection, mode.id).await?;
     let changed_opt_artefacts = changed_opt(&mut connection, mode.id).await?;
     let lost_executions: Vec<Uuid> = sqlx::query_scalar(
         "SELECT execution_id FROM lost_instance WHERE safe_mode_id = $1 ORDER BY execution_id",
@@ -295,6 +408,7 @@ pub async fn report(pool: &PgPool) -> Result<Option<Report>, RecoveryError> {
         erasure_missing,
         erase_events_pending,
         held_commit_points,
+        rearmed,
         changed_opt_artefacts,
         lost_executions,
         superseded,

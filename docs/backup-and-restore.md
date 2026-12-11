@@ -55,7 +55,12 @@ FerroTASK's own design.
    replay is complete. It checks each engine commit point against the CDR
    by its key and holds a point it does not find. It reads the executions
    the CDR shows committed since the restore point that the store does not
-   hold, and records them as lost.
+   hold, and records them as lost. It records as completed each open task
+   the CDR shows done in the lost window. It then recomputes the timers of
+   every execution not ended from its state, once per safe mode: each due
+   instant is derived again from the definition, the live scopes and the
+   instant each record was reached, so no timer of a scope left in the lost
+   window is armed again. The recomputed timers fire only after the lift.
 4. **Replay the erasures.** As the privacy role, run `ferrotask erasure
    replay` once the journal replay is complete. It queues again each
    erasure request and confirmation of the lost window, applies each
@@ -69,8 +74,8 @@ FerroTASK's own design.
 6. **Read the restore report.** As the application role, run `ferrotask
    restore-report`. It states the epoch and the lost window, the journal
    replay and any entry it refused, the changes lost with the store, the
-   erasure replay, the held commit points, the lost executions and any entry
-   a fork record superseded. It names no EHR id and no clinical value.
+   erasure replay, the held commit points, the timers recomputed, the lost
+   executions and any entry a fork record superseded. It names no EHR id and no clinical value.
 7. **Lift safe mode.** A clinical approver or an administrator lifts safe
    mode through the halt API. The lift is refused before the journal replay
    is complete and before the restore epoch is written. A halt the replay

@@ -12,7 +12,9 @@
 //! [`stamp`] writes that `due_time` into each record a reach created and
 //! its creation event, and [`related`] gives the `earliest_start` and
 //! `due_time` of a `RELATED_TIMING`, with the [`Slot::EarliestStart`]
-//! timer that wakes the item once that instant passes. When a timer
+//! timer that wakes the item once that instant passes. [`rederive`]
+//! derives the timers of an execution's live records again after a
+//! restore. When a timer
 //! fires, [`fired`] is its `timer_fired` event, a start timer counts as
 //! its event having occurred, [`Gate`] decides whether the waiting task
 //! becomes available and [`enable`] makes it so, an exit timer triggers
@@ -44,6 +46,7 @@ use openehr_proc::draft::proc_2_0::definition::task_plan::TaskPlan;
 use openehr_proc::draft::proc_2_0::definition::timeout_spec::TimeoutSpec;
 use openehr_proc::draft::proc_2_0::definition::timer_event::TimerEvent;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
+use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution as ItemRecord;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
@@ -514,31 +517,9 @@ pub fn stamp(
 ) -> Result<Vec<RecordTimers>, ArmError> {
     let mut armed = Vec::new();
     for plan in plans {
-        let (Some(start), Some(spec)) = (
-            plan.start_time.as_deref(),
-            definition.plans.iter().find(|spec| spec.id == plan.plan_id),
-        ) else {
-            continue;
-        };
-        let timers = arm(
-            &Specs::of_plan(spec),
-            instant(start)?,
-            timeline,
-            appointments,
-        )?;
-        if !timers.timers.is_empty() {
-            armed.push(RecordTimers {
-                record: plan.uid.clone(),
-                timers: timers.timers,
-            });
-        }
+        armed.extend(plan_timers(plan, definition, timeline, appointments)?);
     }
-    let plan_id = |plan_execution: &HierObjectId| {
-        plans
-            .iter()
-            .find(|plan| &plan.uid == plan_execution)
-            .map(|plan| plan.plan_id.clone())
-    };
+    let plan_id = |plan_execution: &HierObjectId| plan_id(plans, plan_execution);
     let mut due_times = Vec::new();
     for (uid, plan_execution, item_id, due_slot) in reached
         .groups
@@ -586,6 +567,111 @@ pub fn stamp(
                 .find(|(uid, _)| *uid == created.item_execution)
         {
             created.due_time = Some(Box::new(due.clone()));
+        }
+    }
+    Ok(armed)
+}
+
+/// The timers of the task plan execution `plan`, armed at its
+/// `start_time`; `None` before it started, for a plan `definition` does
+/// not hold, or for one that arms none.
+fn plan_timers(
+    plan: &TaskPlanExecution,
+    definition: &WorkPlan,
+    timeline: &Timeline,
+    appointments: &dyn Appointments,
+) -> Result<Option<RecordTimers>, ArmError> {
+    let (Some(start), Some(spec)) = (
+        plan.start_time.as_deref(),
+        definition.plans.iter().find(|spec| spec.id == plan.plan_id),
+    ) else {
+        return Ok(None);
+    };
+    let timers = arm(
+        &Specs::of_plan(spec),
+        instant(start)?,
+        timeline,
+        appointments,
+    )?;
+    Ok((!timers.timers.is_empty()).then(|| RecordTimers {
+        record: plan.uid.clone(),
+        timers: timers.timers,
+    }))
+}
+
+/// The plan id of the task plan execution `plan_execution` among `plans`.
+fn plan_id(plans: &[TaskPlanExecution], plan_execution: &HierObjectId) -> Option<String> {
+    plans
+        .iter()
+        .find(|plan| &plan.uid == plan_execution)
+        .map(|plan| plan.plan_id.clone())
+}
+
+/// A live item execution and the instant it was reached, the `time` of
+/// its `ITEM_EXECUTION_CREATED_EVENT`.
+#[derive(Debug, Clone, Copy)]
+pub struct LiveItem<'a> {
+    /// The group or task execution.
+    pub record: &'a ItemRecord,
+    /// When it was reached.
+    pub reached: Timestamp,
+}
+
+/// The timers the live records of an execution hold, derived again from
+/// the records, as a recovery after a restore arms them in place of the
+/// restored ones (`docs/architecture.md` section 25.1, step 5).
+///
+/// `plans` are the live task plan executions and `items` the live item
+/// executions. Each arms what [`stamp`] armed when it was reached: a plan
+/// at its `start_time`, an item at the instant it was reached. A `planned`
+/// task whose relative timing set its `earliest_start` holds the
+/// [`Slot::EarliestStart`] timer that reads its gate again then. A timer
+/// due in the past is armed as well, so it fires once the scheduler claims
+/// again.
+///
+/// # Errors
+///
+/// Returns an [`ArmError`] for a timing member of the definition that
+/// does not compute and for a record instant that is no instant.
+pub fn rederive(
+    definition: &WorkPlan,
+    plans: &[TaskPlanExecution],
+    items: &[LiveItem<'_>],
+    timeline: &Timeline,
+    appointments: &dyn Appointments,
+) -> Result<Vec<RecordTimers>, ArmError> {
+    let mut armed = Vec::new();
+    for plan in plans {
+        armed.extend(plan_timers(plan, definition, timeline, appointments)?);
+    }
+    for item in items {
+        let (uid, plan_execution, item_id) = match item.record {
+            ItemRecord::GroupExecution(group) => {
+                (&group.uid, &group.plan_execution, &group.item_id)
+            }
+            ItemRecord::TaskExecution(task) => (&task.uid, &task.plan_execution, &task.item_id),
+        };
+        let Some(specs) = plan_id(plans, plan_execution)
+            .as_deref()
+            .and_then(|plan_id| Specs::find(definition, plan_id, item_id))
+        else {
+            continue;
+        };
+        let mut timers = arm(&specs, item.reached, timeline, appointments)?.timers;
+        if let ItemRecord::TaskExecution(task) = item.record
+            && task.state == TaskState::Planned
+            && let Some(earliest) = task.earliest_start.as_deref()
+        {
+            timers.push(Timer {
+                slot: Slot::EarliestStart,
+                due: instant(earliest)?,
+            });
+        }
+        if !timers.is_empty() {
+            armed.push(RecordTimers {
+                record: uid.clone(),
+                timers,
+            });
         }
     }
     Ok(armed)
