@@ -60,6 +60,7 @@ pub mod moves;
 pub mod poll;
 pub mod populate;
 pub mod privacy;
+pub mod rearm;
 pub mod reconcile;
 pub mod recovery;
 pub mod restore;

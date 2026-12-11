@@ -55,7 +55,7 @@ use crate::journal_sink::{UNREAD, application};
 use crate::records::{self, DEFINITION, EHR};
 use crate::support::{admitted, approve_retention, login_as, migrated, run, signed};
 
-const EXECUTION: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0f01);
+pub(crate) const EXECUTION: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0f01);
 
 fn at() -> Iso8601DateTime {
     Iso8601DateTime {
@@ -77,7 +77,7 @@ fn nurse() -> Caller {
     }
 }
 
-fn task(id: &str) -> Value {
+pub(crate) fn task(id: &str) -> Value {
     json!({
         "_type": "PERFORMABLE_TASK",
         "id": id,
@@ -87,7 +87,7 @@ fn task(id: &str) -> Value {
     })
 }
 
-fn group(id: &str, ordering: &str, members: &[Value]) -> Value {
+pub(crate) fn group(id: &str, ordering: &str, members: &[Value]) -> Value {
     json!({
         "_type": "TASK_GROUP",
         "id": id,
@@ -113,7 +113,7 @@ fn repeated(mut item: Value) -> Value {
 }
 
 /// A work plan of one plan with `body`, with a mandatory parameter.
-fn work_plan(body: &Value) -> WorkPlan {
+pub(crate) fn work_plan(body: &Value) -> WorkPlan {
     serde_json::from_value(json!({
         "_type": "WORK_PLAN",
         "definition_id": {
@@ -178,7 +178,7 @@ fn recording(key: &SubjectKey) -> Recording<'_> {
 }
 
 /// Creates [`EXECUTION`] of `plan` for the subject of `key`.
-async fn create(
+pub(crate) async fn create(
     store: &Store,
     plan: &WorkPlan,
     key: &SubjectKey,
@@ -225,7 +225,11 @@ async fn create_with(
     .await
 }
 
-async fn activate(store: &Store, plan: &WorkPlan, key: &SubjectKey) -> Result<(), ExecutorError> {
+pub(crate) async fn activate(
+    store: &Store,
+    plan: &WorkPlan,
+    key: &SubjectKey,
+) -> Result<(), ExecutorError> {
     let (caller, at) = (nurse(), at());
     executor::activate(
         store.pool(),
@@ -694,7 +698,7 @@ async fn a_sequential_group_reaches_an_added_item_after_its_open_members() {
 
 /// Moves the task execution of item `item` from `from` by `verb` to `to`,
 /// as the transition table would.
-async fn move_task(store: &Store, key: &SubjectKey, item: &str, verb: &str, to: &str) {
+pub(crate) async fn move_task(store: &Store, key: &SubjectKey, item: &str, verb: &str, to: &str) {
     let mut tx = store.pool().begin().await.unwrap();
     let stored = execution::items(&mut tx, EXECUTION, Some(key))
         .await
@@ -900,7 +904,7 @@ async fn activation_arms_each_reached_items_timers_and_an_overdue_one_fires_once
 }
 
 /// The task execution of item `item` with number `number`.
-async fn task_uuid(store: &Store, key: &SubjectKey, item: &str, number: i32) -> Uuid {
+pub(crate) async fn task_uuid(store: &Store, key: &SubjectKey, item: &str, number: i32) -> Uuid {
     let mut conn = store.pool().acquire().await.unwrap();
     execution::items(&mut conn, EXECUTION, Some(key))
         .await

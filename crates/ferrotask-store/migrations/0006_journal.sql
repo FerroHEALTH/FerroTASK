@@ -131,6 +131,16 @@ CREATE TABLE lost_instance (
   PRIMARY KEY (safe_mode_id, execution_id)
 );
 
+-- Once per safe mode, the recovery that recomputed the timers of every
+-- execution not ended from its state (section 25.1, step 5): how many
+-- executions it read and how many timers it armed. Insert only.
+CREATE TABLE timer_rearm (
+  safe_mode_id bigint PRIMARY KEY REFERENCES safe_mode (safe_mode_id),
+  executions bigint NOT NULL CHECK (executions >= 0),
+  timers bigint NOT NULL CHECK (timers >= 0),
+  rearmed_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+
 -- Each erasure entry of a safe mode's replay window whose subject key the
 -- restored store does not hold, which `erasure replay` could not apply
 -- (section 25.1, step 3). The restore report lists them, so the privacy
