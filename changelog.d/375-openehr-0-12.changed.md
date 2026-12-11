@@ -1,1 +1,1 @@
-- The openEHR crates move to 0.12.0, and `openehr-adl` and `openehr-am` join at 0.12.0.
+- `openehr-adl` and `openehr-am` join the workspace at 0.12.0, the ADL2 engine and AOM2 model the definition templates load through.
