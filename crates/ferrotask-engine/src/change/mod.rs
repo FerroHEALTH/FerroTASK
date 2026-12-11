@@ -67,8 +67,8 @@ pub enum EventKind {
 /// One versioned object an event changed.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ChangedVersion {
-    /// The versioned object's id; absent on the entry of an EHR's erasure
-    /// tombstone, which names the EHR by the event's `ehr_id` alone.
+    /// The versioned object's id; `None` for an EHR's erasure tombstone,
+    /// which names the EHR and no versioned object.
     pub vo_id: Option<String>,
     /// The RM type name, such as `COMPOSITION` or `EHR_STATUS`.
     pub kind: String,

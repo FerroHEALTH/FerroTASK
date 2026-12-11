@@ -22,7 +22,11 @@
 //! number of records of each class, the task executions, that no record
 //! holds content of the definition, a replacement's links and the events
 //! of an update. `transition_table` holds the lifecycle to the
-//! transition table the draft's text gives. A rule whose engine part has not landed is a `pending` line of
+//! transition table the draft's text gives. In a group-subject execution,
+//! `focus` gives the newest execution of a task the EHR its patient focus
+//! resolved to, and `commit` applies a performer's verb with the entries it
+//! committed, each placed against the testkit's fixture CDR, which holds
+//! one composition in one EHR. A rule whose engine part has not landed is a `pending` line of
 //! the pass list naming the issue that builds it.
 //!
 //! The run is held to the committed list: a case that passes and is not
@@ -52,11 +56,15 @@ use ferrotask_engine::halt::Halts;
 use ferrotask_engine::lifecycle::{
     self, Cause, Commits, Enclosing, EngineMove, Item as LifecycleItem, STATES, Task, WorkedBy,
 };
+use ferrotask_engine::patient;
 use ferrotask_engine::phase::{Activate, Create, Supplied, Update, activate, create, update};
+use ferrotask_testkit::cdr::FixtureCdr;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
 use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
+use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
@@ -330,6 +338,18 @@ fn records_outcome(run: &Run, expect: &Value) -> Value {
         tasks.sort_by_key(ToString::to_string);
         got.insert("tasks".to_owned(), Value::Array(tasks));
     }
+    if expect.get("entries").is_some() {
+        let mut entries: Vec<Value> = run
+            .tasks
+            .iter()
+            .filter_map(|task| {
+                let entries = task.entries.as_ref()?;
+                Some(serde_json::json!([task.item_id, entries.len()]))
+            })
+            .collect();
+        entries.sort_by_key(ToString::to_string);
+        got.insert("entries".to_owned(), Value::Array(entries));
+    }
     if expect.get("events").is_some() {
         got.insert("events".to_owned(), Value::Array(run.events.clone()));
     }
@@ -364,6 +384,8 @@ fn execute(run: &mut Run, step: &Value, action: &str) -> Result<Value, String> {
         "replace" => replace_step(run, step, act),
         "update" => update_step(run, step, act),
         "transition_table" => transition_table_step(),
+        "focus" => focus_step(run, step),
+        "commit" => commit_step(run, step),
         other => Err(format!("no action {other}")),
     }
 }
@@ -396,6 +418,71 @@ fn transition_step(run: &mut Run, step: &Value) -> Result<Value, String> {
     match lifecycle::transition(person, &task.state, &verb, &cause) {
         Ok(to) => {
             task.state = to;
+            Ok(records_outcome(run, &step["expect"]))
+        }
+        Err(refusal) => Ok(serde_json::json!({ "error": refusal.to_string() })),
+    }
+}
+
+/// Runs a `focus` step: the EHR the newest execution of `item`'s patient
+/// focus resolved to.
+fn focus_step(run: &mut Run, step: &Value) -> Result<Value, String> {
+    // TODO(#631): resolve the focus when the execution is created and drop this step.
+    let item = step["item"].as_str().ok_or("a focus names its item")?;
+    let ehr = step["ehr"].as_str().ok_or("a focus names its EHR")?;
+    latest(run, item)?.ehr_id = Some(HierObjectId::new(ehr).map_err(|e| e.to_string())?);
+    Ok(records_outcome(run, &step["expect"]))
+}
+
+/// The testkit's fixture CDR.
+fn fixture_cdr() -> Result<FixtureCdr, String> {
+    FixtureCdr::from_dir(&root().join("tools/ferrotask-testkit/fixtures/cdr"))
+        .map_err(|e| e.to_string())
+}
+
+/// Runs a `commit` step: a performer's verb on the newest execution of
+/// `item` with the entries it committed, by version uid, refused when one
+/// is not held in the EHR of the task's patient.
+fn commit_step(run: &mut Run, step: &Value) -> Result<Value, String> {
+    let item = step["item"].as_str().ok_or("a commit names its item")?;
+    let verb: TaskTransition =
+        serde_json::from_value(step["verb"].clone()).map_err(|e| e.to_string())?;
+    let entries = step["entries"]
+        .as_array()
+        .ok_or("a commit lists its entries")?
+        .iter()
+        .map(|version| {
+            serde_json::from_value::<LocatableRef>(serde_json::json!({
+                "_type": "LOCATABLE_REF",
+                "namespace": "local",
+                "type": "OBSERVATION",
+                "id": {"_type": "OBJECT_VERSION_ID", "value": version},
+            }))
+            .map_err(|e| e.to_string())
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let execution = run.execution.clone().ok_or("commit before create")?;
+    let groups = run.groups.clone();
+    let task = latest(run, item)?;
+    let home = patient::home(&execution, task, &groups).cloned();
+    let cdr = fixture_cdr()?;
+    let placement = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .map_err(|e| e.to_string())?
+        .block_on(patient::place(&cdr, home.as_ref(), entries))
+        .map_err(|e| e.to_string())?;
+    let entries = match placement.into_entries() {
+        Ok(entries) => entries,
+        Err(refusal) => return Ok(serde_json::json!({ "error": refusal.to_string() })),
+    };
+    let person = LifecycleItem::Task(Task {
+        worked_by: WorkedBy::Person,
+        commits: Commits::ToEhr,
+    });
+    match lifecycle::transition(person, &task.state, &verb, &Cause::Performer) {
+        Ok(to) => {
+            task.state = to;
+            task.entries = Some(entries);
             Ok(records_outcome(run, &step["expect"]))
         }
         Err(refusal) => Ok(serde_json::json!({ "error": refusal.to_string() })),
@@ -691,7 +778,7 @@ fn create_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<Value, Strin
             modules,
             subject_kind: &plan.subject_kind,
             subject: &subject,
-            ehr_id: Some(run.mint()),
+            ehr_id: (plan.subject_kind == SubjectKind::Individual).then(|| run.mint()),
             time_zone: "Europe/Amsterdam",
             encounter: None,
             based_on: None,
@@ -807,7 +894,7 @@ fn run(case: &Value) -> Result<(), String> {
                 step["state"].as_str().ok_or("no state")?,
             )),
             action @ ("create" | "activate" | "transition" | "retry" | "replace" | "update"
-            | "transition_table") => execute(&mut execution, step, action)
+            | "transition_table" | "focus" | "commit") => execute(&mut execution, step, action)
                 .map_err(|error| format!("step {index}: {error}"))?,
             other => return Err(format!("step {index}: no action {other}")),
         };

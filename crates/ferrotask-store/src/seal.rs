@@ -12,13 +12,15 @@
 //! wrapped the same way under the key-encryption key, which is never in the
 //! database. The `subject_key` row is found by an HMAC-SHA-256 of the EHR
 //! id under a lookup key. Every key is 256 bits, a shorter one is refused,
-//! and key material is zeroed when it is dropped. AES-256 is Category 5 and
+//! and key material is zeroed when it is dropped. Every key, key id and
+//! nonce comes from the operating system's random source, and a failure of
+//! that source is an error. AES-256 is Category 5 and
 //! HMAC-SHA-256 with a 256-bit key Category 1 or above (NIST IR 8547
 //! section 4.1.3), so these stay post-quantum safe. No specification
 //! governs this: our own design.
 
-use aes_gcm::aead::rand_core::RngCore as _;
-use aes_gcm::aead::{Aead as _, AeadCore as _, KeyInit as _, OsRng, Payload};
+use aes_gcm::aead::common::getrandom;
+use aes_gcm::aead::{Aead as _, Generate as _, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
 use hmac::{Hmac, KeyInit, Mac as _};
 use sha2::Sha256;
@@ -81,6 +83,10 @@ pub enum SealError {
     /// AES-GCM refused to seal.
     #[error("a value could not be sealed")]
     Seal,
+    /// The operating system's random source failed, so no key, key id or
+    /// nonce could be drawn.
+    #[error("the operating system's random source failed")]
+    Random(#[source] getrandom::Error),
 }
 
 /// A secret of [`KEY_BYTES`], zeroed on drop.
@@ -101,11 +107,12 @@ fn key_bytes(id: &str, bytes: &[u8]) -> Result<KeyBytes, SealError> {
     Ok(Zeroizing::new(array))
 }
 
-/// Seals `plaintext` under `key` with the additional data `aad`.
+/// Seals `plaintext` under `key` with the additional data `aad`, under a
+/// fresh random nonce.
 fn seal_with(key: &KeyBytes, aad: &[u8], plaintext: &[u8]) -> Result<Vec<u8>, SealError> {
     let cipher =
         Aes256Gcm::new_from_slice(key.as_slice()).map_err(|_bad_length| SealError::Seal)?;
-    let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
+    let nonce = Nonce::try_generate().map_err(SealError::Random)?;
     let sealed = cipher
         .encrypt(
             &nonce,
@@ -127,10 +134,11 @@ fn open_with(key: &KeyBytes, aad: &[u8], stored: &[u8]) -> Result<Zeroizing<Vec<
         return Err(SealError::Open);
     }
     let (nonce, sealed) = stored.split_at(NONCE_BYTES);
+    let nonce = Nonce::try_from(nonce).map_err(|_bad_length| SealError::Open)?;
     let cipher =
         Aes256Gcm::new_from_slice(key.as_slice()).map_err(|_bad_length| SealError::Open)?;
     cipher
-        .decrypt(Nonce::from_slice(nonce), Payload { msg: sealed, aad })
+        .decrypt(&nonce, Payload { msg: sealed, aad })
         .map(Zeroizing::new)
         .map_err(|_does_not_open| SealError::Open)
 }
@@ -154,13 +162,69 @@ fn aad(key_id: Uuid, column: &str) -> Vec<u8> {
     aad
 }
 
-/// Returns a random version 4 UUID from the operating system's generator,
-/// the form of every id the store mints.
-#[must_use]
-pub fn random_id() -> Uuid {
-    let mut id = [0_u8; 16];
-    OsRng.fill_bytes(&mut id);
-    uuid::Builder::from_random_bytes(id).into_uuid()
+/// Returns a random version 4 UUID from the operating system's random
+/// source, the form of every id the store mints.
+///
+/// # Errors
+///
+/// Returns [`SealError::Random`] when the operating system's random source
+/// fails.
+pub fn random_id() -> Result<Uuid, SealError> {
+    let id = <[u8; 16]>::try_generate().map_err(SealError::Random)?;
+    Ok(uuid::Builder::from_random_bytes(id).into_uuid())
+}
+
+/// Mints the random version 4 UUIDs of one step from one 256-bit seed drawn
+/// from the operating system's random source, so only that draw can fail.
+pub struct IdSource {
+    seed: KeyBytes,
+    counter: u64,
+}
+
+impl std::fmt::Debug for IdSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IdSource")
+            .field("counter", &self.counter)
+            .finish_non_exhaustive()
+    }
+}
+
+impl IdSource {
+    /// Returns a source over a fresh random seed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SealError::Random`] when the operating system's random
+    /// source fails.
+    pub fn new() -> Result<Self, SealError> {
+        Ok(Self {
+            seed: Zeroizing::new(<[u8; KEY_BYTES]>::try_generate().map_err(SealError::Random)?),
+            counter: 0,
+        })
+    }
+
+    /// Returns the next id, the HMAC-SHA-256 of the next counter value under
+    /// the seed.
+    ///
+    /// # Panics
+    ///
+    /// Never: HMAC takes a key of any length.
+    // NOTE: NIST SP 800-108r1 section 4.1, HMAC-SHA-256 as the PRF in counter mode.
+    #[expect(
+        clippy::expect_used,
+        reason = "HMAC takes a key of any length (RFC 2104 section 2), so new_from_slice never fails"
+    )]
+    pub fn next_id(&mut self) -> Uuid {
+        self.counter = self.counter.wrapping_add(1);
+        let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(self.seed.as_slice())
+            .expect("an HMAC key of any length should be accepted");
+        mac.update(&self.counter.to_be_bytes());
+        let mut id = [0_u8; 16];
+        for (byte, drawn) in id.iter_mut().zip(mac.finalize().into_bytes()) {
+            *byte = drawn;
+        }
+        uuid::Builder::from_random_bytes(id).into_uuid()
+    }
 }
 
 /// One EHR's key, which seals every identifier that resolves to it.
@@ -179,14 +243,17 @@ impl std::fmt::Debug for SubjectKey {
 
 impl SubjectKey {
     /// Returns a fresh random key with a fresh random key id.
-    #[must_use]
-    pub fn generate() -> Self {
-        let mut key = Zeroizing::new([0_u8; KEY_BYTES]);
-        OsRng.fill_bytes(key.as_mut_slice());
-        Self {
-            key_id: random_id(),
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SealError::Random`] when the operating system's random
+    /// source fails.
+    pub fn generate() -> Result<Self, SealError> {
+        let key = Zeroizing::new(<[u8; KEY_BYTES]>::try_generate().map_err(SealError::Random)?);
+        Ok(Self {
+            key_id: random_id()?,
             key,
-        }
+        })
     }
 
     /// Returns the key's random id, which every row it seals names.
@@ -199,7 +266,8 @@ impl SubjectKey {
     ///
     /// # Errors
     ///
-    /// Returns [`SealError::Seal`] when AES-GCM refuses.
+    /// Returns [`SealError::Seal`] when AES-GCM refuses and
+    /// [`SealError::Random`] when no nonce can be drawn.
     pub fn seal(&self, column: &str, plaintext: &[u8]) -> Result<Vec<u8>, SealError> {
         seal_with(&self.key, &aad(self.key_id, column), plaintext)
     }
@@ -261,7 +329,8 @@ impl Kek {
     ///
     /// # Errors
     ///
-    /// Returns [`SealError::Seal`] when AES-GCM refuses.
+    /// Returns [`SealError::Seal`] when AES-GCM refuses and
+    /// [`SealError::Random`] when no nonce can be drawn.
     pub fn wrap(&self, subject: &SubjectKey) -> Result<Vec<u8>, SealError> {
         seal_with(
             &self.key,
@@ -404,11 +473,11 @@ impl LookupKeys {
 
 #[cfg(test)]
 mod tests {
-    use super::{Kek, LookupKey, LookupKeys, SealError, SubjectKey};
+    use super::{IdSource, Kek, LookupKey, LookupKeys, SealError, SubjectKey};
 
     #[test]
     fn a_sealed_value_opens_under_its_key_and_column_only() {
-        let key = SubjectKey::generate();
+        let key = SubjectKey::generate().unwrap();
         let sealed = key
             .seal("work_plan_execution.record_sealed", b"ehr-1")
             .unwrap();
@@ -428,7 +497,7 @@ mod tests {
             Err(SealError::Open)
         ));
         assert!(matches!(
-            SubjectKey::generate().open(
+            SubjectKey::generate().unwrap().open(
                 "work_plan_execution.record_sealed",
                 "aes-256-gcm",
                 &sealed
@@ -444,7 +513,7 @@ mod tests {
     #[test]
     fn a_wrapped_key_unwraps_under_its_key_id_only() {
         let kek = Kek::new("kek-1", &[7; 32]).unwrap();
-        let subject = SubjectKey::generate();
+        let subject = SubjectKey::generate().unwrap();
         let wrapped = kek.wrap(&subject).unwrap();
         let sealed = subject.seal("subject_key.ehr_id_sealed", b"ehr-2").unwrap();
         let unwrapped = kek
@@ -457,7 +526,7 @@ mod tests {
                 .unwrap()
                 .as_slice()
         );
-        let other = SubjectKey::generate();
+        let other = SubjectKey::generate().unwrap();
         assert!(matches!(
             kek.unwrap_key(other.key_id(), "aes-256-gcm", &wrapped),
             Err(SealError::Open)
@@ -470,6 +539,61 @@ mod tests {
             ),
             Err(SealError::Open)
         ));
+    }
+
+    // The value and the wrapped key were written by the aes-gcm 0.10.3 build.
+    #[test]
+    fn a_value_and_a_key_sealed_by_the_aes_gcm_0_10_build_still_open() {
+        let subject = SubjectKey {
+            key_id: uuid::Uuid::from_bytes([0x22; 16]),
+            key: zeroize::Zeroizing::new([0x11; 32]),
+        };
+        let sealed =
+            hex::decode("235fc98c2aebc11f310d3f138ef9811677a1c11942f6b1bb984082cd16c4af32edef88")
+                .unwrap();
+        assert_eq!(
+            b"ehr-kat".as_slice(),
+            subject
+                .open("plan_instance.ehr_id_sealed", "aes-256-gcm", &sealed)
+                .unwrap()
+                .as_slice()
+        );
+        let wrapped = hex::decode(
+            "db77261bf44c5016977f7a969b8aef7b9c6996321f563bd0075c3521fd1885b9\
+             a4873aa917768966adcc35514f279fe79e2567655031bb3d28e9fd96",
+        )
+        .unwrap();
+        let unwrapped = Kek::new("kek-1", &[7; 32])
+            .unwrap()
+            .unwrap_key(subject.key_id(), "aes-256-gcm", &wrapped)
+            .unwrap();
+        assert_eq!([0x11; 32], *unwrapped.key);
+    }
+
+    #[test]
+    fn every_seal_draws_a_fresh_nonce_and_every_key_a_fresh_id() {
+        let key = SubjectKey::generate().unwrap();
+        let first = key
+            .seal("work_plan_execution.record_sealed", b"ehr-1")
+            .unwrap();
+        let second = key
+            .seal("work_plan_execution.record_sealed", b"ehr-1")
+            .unwrap();
+        assert_ne!(first[..12], second[..12], "a nonce is never reused");
+        let other = SubjectKey::generate().unwrap();
+        assert_ne!(key.key_id(), other.key_id());
+        assert_ne!(*key.key, *other.key);
+    }
+
+    #[test]
+    fn an_id_source_mints_distinct_version_4_ids_and_another_seed_others() {
+        let mut ids = IdSource::new().unwrap();
+        let first = ids.next_id();
+        let second = ids.next_id();
+        assert_ne!(first, second);
+        assert_eq!(Some(uuid::Version::Random), first.get_version());
+        assert_eq!(uuid::Variant::RFC4122, first.get_variant());
+        assert_ne!(first, IdSource::new().unwrap().next_id());
     }
 
     #[test]

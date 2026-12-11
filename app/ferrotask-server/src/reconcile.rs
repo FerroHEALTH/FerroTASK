@@ -46,11 +46,15 @@ pub const DISMISSED_EVENT: &str = "candidate_dismissed";
 
 /// What one reconciliation run did.
 #[derive(Debug, Default)]
-struct Tally {
-    checked: usize,
-    raised: Vec<i64>,
-    failed: usize,
-    unsupported: bool,
+pub struct Tally {
+    /// The EHRs the check answered for.
+    pub checked: usize,
+    /// The candidates raised, by id.
+    pub raised: Vec<i64>,
+    /// The EHRs whose check failed, which raise nothing.
+    pub failed: usize,
+    /// Whether the CDR has no existence check.
+    pub unsupported: bool,
 }
 
 /// Returns the store-side status of the CDR's answer.
@@ -107,7 +111,16 @@ fn client(identity: PrivacyCdr, base: url::Url) -> Result<ItsRestCdr, Failure> {
 
 /// Asks the existence check about every subject, 100 a call, and records
 /// each answer; a failed call raises nothing for its ids.
-async fn check(cdr: &ItsRestCdr, store: &Store, subjects: &[Subject]) -> Result<Tally, Failure> {
+///
+/// # Errors
+///
+/// Returns a [`Failure`] when an answer does not record in the store; a
+/// failed check is counted in [`Tally::failed`], never an error.
+pub async fn check(
+    cdr: &ItsRestCdr,
+    store: &Store,
+    subjects: &[Subject],
+) -> Result<Tally, Failure> {
     let mut tally = Tally::default();
     for batch in subjects.chunks(MAX_IDS) {
         let ids: Vec<EhrId> = batch
