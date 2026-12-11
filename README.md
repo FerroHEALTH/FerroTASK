@@ -188,6 +188,16 @@ FerroTASK's backup horizon plus a week; the default `42d` covers the
 default 35 days. `ferrotask config check` repeats these requirements when
 `[credentials.service_cdr]` is set.
 
+A call made for a person reaches the CDR under a token exchanged for that
+person (RFC 8693) at the CDR's authorization server. Set
+`[credentials.onward]`, `ferrohealth-smart`'s onward table naming that
+server and the CDR's audience; FerroTASK authenticates to it as the
+`[credentials.service_cdr]` client with `private_key_jwt`. The scope it asks
+for is the `cdr` runtime setting's `scope_ceiling`, and with no ceiling a
+person's call reads nothing. A caller's token must come from that
+authorization server, and a refused exchange is never retried under the
+service identity.
+
 Where the CDR has no feed, or no reader is set, FerroTASK polls with AQL
 over `commit_audit/time_committed` through one stored query it registers,
 `eu.ferrotask::changes_since`. The service identity's token then asks for

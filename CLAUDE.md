@@ -175,7 +175,9 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `X-Request-Id`, renews a credential the CDR refuses with `401` once, and
   speaks TLS 1.3 over the family provider (`client_tls`); `credentials` is
   the service identity's client credentials token through
-  `ferrohealth-smart`; `error` is the typed failure with the operation, the
+  `ferrohealth-smart`; `onward` is a person's identity on every call, the
+  token exchange through its onward client under the `cdr` setting's scope
+  ceiling, never falling back to the service identity; `error` is the typed failure with the operation, the
   status, the refusal class and the request id, which keeps no error body,
   URL or engine message; `feed` is the reference CDR's change feed, an
   extension of that CDR (the engine's `change::ChangeFeed` port): a read
