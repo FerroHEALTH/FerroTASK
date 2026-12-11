@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! `ferrotask artefact check`: the OPT files and the settings document it is
-//! given are read with no store and no CDR, and every artefact is refused
-//! until a reader for the Task Planning 2.0.0 or CDS 3.0.0 draft lands.
+//! `ferrotask artefact check`: the OPT files, the settings document and the
+//! artefact files it is given are read with no store and no CDR, each
+//! Task Planning 2.0.0 definition loaded or refused with its rule and JSON
+//! pointer, in the order given.
 
 use std::process::Output;
 
@@ -31,8 +32,23 @@ fn template() -> NamedTempFile {
     file(OPT)
 }
 
-/// An artefact in no language this build reads.
+/// An artefact file with no `_type`.
 const ARTEFACT: &str = r#"{"id":"synthetic"}"#;
+
+/// A synthetic `TASK_DEFINITION` with the fewest members the model requires.
+const DEFINITION: &str = r#"{"_type":"TASK_DEFINITION","definition_id":{"_type":"DEFINITION_ID","value":"org.example::openEHR-PROC-TASK_DEFINITION.blood_cultures.v1.0.0"},"archetype_node_id":"id1","name":{"_type":"DV_TEXT","value":"Take blood cultures"},"original_language":{"_type":"Terminology_code","terminology_id":"ISO_639-1","code_string":"en"},"description":{"_type":"RESOURCE_DESCRIPTION","original_author":{"name":"FerroTASK test author"},"lifecycle_state":"published","details":[{"_type":"RESOURCE_DESCRIPTION_ITEM","language":{"_type":"Terminology_code","terminology_id":"ISO_639-1","code_string":"en"},"purpose":"Synthetic test definition."}]},"task_kind":"PERFORMABLE_TASK"}"#;
+
+/// The PROC 2.0.0 draft's worked work plan, which calls a decision module.
+const WORKED_PLAN: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../docs/drafts/proc/examples/sepsis_screening.work_plan.json"
+);
+
+/// The CDS 3.0.0 draft's worked decision module.
+const WORKED_MODULE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../docs/drafts/cds/examples/cha2ds2_vasc.module.json"
+);
 
 /// An empty settings document at the schema version of this build.
 const DEFAULTS: &str = r#"{"schema_version":1,"settings":{}}"#;
@@ -53,8 +69,8 @@ fn stdout(output: &Output) -> String {
 }
 
 #[test]
-fn every_artefact_is_refused_after_its_templates_read() {
-    let artefact = file(ARTEFACT);
+fn a_definition_loads_after_its_templates_read() {
+    let artefact = file(DEFINITION);
     let settings = file(DEFAULTS);
     let opt = template();
     let output = check(&[
@@ -65,13 +81,103 @@ fn every_artefact_is_refused_after_its_templates_read() {
         artefact.path().as_os_str(),
     ]);
     let report = stdout(&output);
-    assert_eq!(Some(1), output.status.code(), "{report}");
+    assert_eq!(Some(0), output.status.code(), "{report}");
     assert!(
         report.contains("template ferrotask.synthetic.v1 reads"),
         "{report}"
     );
     assert!(
-        report.contains("refused: this build reads no artefact language"),
+        report.contains(
+            "loaded the definition org.example::openEHR-PROC-TASK_DEFINITION.blood_cultures.v1.0.0 (sha256 "
+        ),
+        "{report}"
+    );
+}
+
+#[test]
+fn a_file_with_no_class_is_refused() {
+    let artefact = file(ARTEFACT);
+    let settings = file(DEFAULTS);
+    let output = check(&[
+        "--settings".as_ref(),
+        settings.path().as_os_str(),
+        artefact.path().as_os_str(),
+    ]);
+    let report = stdout(&output);
+    assert_eq!(Some(1), output.status.code(), "{report}");
+    assert!(
+        report.contains("refused: no JSON object with a `_type`"),
+        "{report}"
+    );
+}
+
+#[test]
+fn a_member_the_model_does_not_define_is_refused_with_its_pointer() {
+    let artefact = file(&DEFINITION.replace(r#""task_kind""#, r#""bogus":1,"task_kind""#));
+    let settings = file(DEFAULTS);
+    let output = check(&[
+        "--settings".as_ref(),
+        settings.path().as_os_str(),
+        artefact.path().as_os_str(),
+    ]);
+    let report = stdout(&output);
+    assert_eq!(Some(1), output.status.code(), "{report}");
+    assert!(
+        report.contains(r#"refused: the Task Planning model refuses the member at "/bogus""#),
+        "{report}"
+    );
+}
+
+#[test]
+fn a_rule_refusal_names_its_rule_and_pointer() {
+    let settings = file(DEFAULTS);
+    let output = check(&[
+        "--settings".as_ref(),
+        settings.path().as_os_str(),
+        WORKED_PLAN.as_ref(),
+    ]);
+    let report = stdout(&output);
+    assert_eq!(Some(1), output.status.code(), "{report}");
+    assert!(
+        report.contains(
+            r#"refused: D5 at "/plans/0/body/members/0/call/module": `org.example::sepsis_screen.v1.2.0` is not loaded"#
+        ),
+        "{report}"
+    );
+}
+
+#[test]
+fn the_files_load_into_one_set_in_the_order_given() {
+    let first = file(DEFINITION);
+    let changed = file(&DEFINITION.replace("Take blood cultures", "Take cultures"));
+    let settings = file(DEFAULTS);
+    let output = check(&[
+        "--settings".as_ref(),
+        settings.path().as_os_str(),
+        first.path().as_os_str(),
+        changed.path().as_os_str(),
+    ]);
+    let report = stdout(&output);
+    assert_eq!(Some(1), output.status.code(), "{report}");
+    assert!(report.contains("loaded the definition"), "{report}");
+    assert!(
+        report.contains(r#"refused: D8 at "/definition_id/value""#),
+        "the second content under one id is refused: {report}"
+    );
+}
+
+#[test]
+fn a_decision_module_is_refused_while_no_module_reader_is_built_in() {
+    let settings = file(DEFAULTS);
+    let output = check(&[
+        "--settings".as_ref(),
+        settings.path().as_os_str(),
+        WORKED_MODULE.as_ref(),
+    ]);
+    let report = stdout(&output);
+    assert_eq!(Some(1), output.status.code(), "{report}");
+    assert!(
+        report.contains("refused: this build reads no CDS 3.0.0 decision module"),
         "{report}"
     );
 }
