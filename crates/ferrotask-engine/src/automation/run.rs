@@ -18,7 +18,17 @@ use crate::artefact::ProgramKey;
 use crate::automation::approval::Grant;
 use crate::automation::class::{A2bAction, Never};
 use crate::automation::trigger::{Firing, Trigger};
-use crate::decision::{AutomationClass, DecisionRecord, InputState};
+
+/// Whether an evaluation read a bound input present.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InputState {
+    /// Every element the binding names was read with a value.
+    Present,
+    /// The read returned no entry, or an element with no value.
+    Absent,
+    /// The read could not be known.
+    Unknown,
+}
 
 /// A grant as the store holds it, with its row id.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -122,10 +132,10 @@ pub enum A2bVerdict {
     },
 }
 
-/// Checks one A2b action at run time and writes the outcome into its
-/// decision record: the automation class with the grant, or the bindings
-/// that withheld it.
-pub fn authorise(check: &A2bCheck<'_>, record: &mut DecisionRecord) -> A2bVerdict {
+/// Checks one A2b action at run time: it applies under its grant, becomes a
+/// proposal, or is withheld by the bindings read absent or unknown.
+#[must_use]
+pub fn authorise(check: &A2bCheck<'_>) -> A2bVerdict {
     let withheld: Vec<String> = check
         .inputs
         .iter()
@@ -133,9 +143,6 @@ pub fn authorise(check: &A2bCheck<'_>, record: &mut DecisionRecord) -> A2bVerdic
         .map(|(binding, _)| binding.clone())
         .collect();
     if !withheld.is_empty() {
-        record.automation.class = AutomationClass::A2a;
-        record.automation.grant = None;
-        record.withheld_by.clone_from(&withheld);
         return A2bVerdict::Withhold { bindings: withheld };
     }
     let grant = check
@@ -152,20 +159,12 @@ pub fn authorise(check: &A2bCheck<'_>, record: &mut DecisionRecord) -> A2bVerdic
         unmet.push(Unmet::CdrDeclaration);
     }
     match grant {
-        Some(held) if unmet.is_empty() => {
-            record.automation.class = AutomationClass::A2b;
-            record.automation.grant = Some(held.id.clone());
-            A2bVerdict::Apply(Authorised {
-                action: check.action,
-                grant: held.id.clone(),
-                approver: held.grant.approver().to_owned(),
-            })
-        }
-        _ => {
-            record.automation.class = AutomationClass::A2a;
-            record.automation.grant = None;
-            A2bVerdict::Propose { unmet }
-        }
+        Some(held) if unmet.is_empty() => A2bVerdict::Apply(Authorised {
+            action: check.action,
+            grant: held.id.clone(),
+            approver: held.grant.approver().to_owned(),
+        }),
+        _ => A2bVerdict::Propose { unmet },
     }
 }
 

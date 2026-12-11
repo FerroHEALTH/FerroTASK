@@ -11,12 +11,11 @@ use ferrotask_engine::automation::commit::{
     Change, Commit, CommitRefusal, Committer, Entry, Mode, check,
 };
 use ferrotask_engine::automation::run::{
-    A2bCheck, A2bVerdict, Authorised, Deployment, HeldGrant, authorise,
+    A2bCheck, A2bVerdict, Authorised, Deployment, HeldGrant, InputState, authorise,
 };
 use ferrotask_engine::automation::trigger::Trigger;
-use ferrotask_engine::decision::InputState;
 
-use crate::automation::{grant_on, key, record};
+use crate::automation::{grant_on, key};
 
 fn entry(rm: RmClass) -> Vec<Entry> {
     vec![Entry {
@@ -61,19 +60,16 @@ fn authorised(action: A2bAction) -> Authorised {
         grant: grant_on(key.clone(), &[action]),
     };
     let inputs = BTreeMap::from([("gt0001".to_owned(), InputState::Present)]);
-    match authorise(
-        &A2bCheck {
-            action,
-            key: &key,
-            grant: Some(&grant),
-            deployment: Deployment {
-                unattended_clinical: true,
-                cdr_binds_system_caller: true,
-            },
-            inputs: &inputs,
+    match authorise(&A2bCheck {
+        action,
+        key: &key,
+        grant: Some(&grant),
+        deployment: Deployment {
+            unattended_clinical: true,
+            cdr_binds_system_caller: true,
         },
-        &mut record(),
-    ) {
+        inputs: &inputs,
+    }) {
         A2bVerdict::Apply(authorised) => authorised,
         other => panic!("expected the action to apply, got {other:?}"),
     }

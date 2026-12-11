@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+# The benchmark measures a stable release is compared on with its previous
+# release (scripts/release/bench-compare.sh, #428): results file under
+# conformance/bench/, measure name, jq expression over the results, and which
+# direction is better.
+bench	measure	expression	better
+history	append_p99_micros	.append | max_by(.length) | .p99_micros	lower
+history	concurrent_records_per_second	.concurrent.records_per_second	higher
+history	verify_millis	.verify.millis	lower
+history	checkpoint_millis	.checkpoint.millis	lower
+history	segment_delete_millis	.segment_delete.millis	lower
+change	feed_lag_p99_millis	.steps | max_by(.compositions) | .feed.lag_p99_millis	lower
+change	poll_empty_p99_millis	.steps | max_by(.compositions) | .poll.empty_p99_millis	lower
+core	burst_claims_per_second	.burst.claims_per_second	higher
+core	burst_lag_p99_millis	.burst.lag_p99_millis	lower
+core	scope_leave_p50_millis	.scope_leave | max_by(.arms) | .p50_millis	lower
+definition	create_p50_millis	.reference.executions.create_p50_millis	lower
+definition	activate_p99_millis	.reference.executions.activate_p99_millis	lower
+definition	bytes_per_execution	.reference.executions.bytes_per_execution	lower

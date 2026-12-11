@@ -1994,7 +1994,7 @@ name = "ferrotask-cdr"
 version = "0.0.0"
 dependencies = [
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "ferrohealth-config",
  "ferrohealth-server",
  "ferrohealth-smart",
@@ -2028,7 +2028,7 @@ name = "ferrotask-cds"
 version = "0.0.0"
 dependencies = [
  "aws-lc-rs",
- "base64 0.22.1",
+ "base64 0.23.1",
  "ferrohealth-openpgp-pq",
  "ferrotask-engine",
  "ferrotask-tp",
@@ -2068,7 +2068,6 @@ dependencies = [
  "ferrotask-testkit",
  "ferrotask-tp",
  "hex",
- "hmac 0.13.0",
  "jiff 1.1.1",
  "libm",
  "openehr-base",
@@ -2082,10 +2081,8 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.3",
- "subtle",
  "thiserror",
  "tokio",
- "zeroize",
 ]
 
 [[package]]
@@ -2106,6 +2103,7 @@ dependencies = [
  "ferrotask-cdr",
  "ferrotask-cds",
  "ferrotask-engine",
+ "ferrotask-server",
  "ferrotask-store",
  "ferrotask-testkit",
  "ferrotask-tp",
@@ -2144,7 +2142,7 @@ name = "ferrotask-store"
 version = "0.0.0"
 dependencies = [
  "aes-gcm 0.10.3",
- "base64 0.22.1",
+ "base64 0.23.1",
  "ferrohealth-config",
  "ferrohealth-openpgp-pq",
  "ferrohealth-secret",

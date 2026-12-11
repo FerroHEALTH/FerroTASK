@@ -40,16 +40,6 @@ pub enum Error {
         /// The rule the value breaks.
         rule: &'static str,
     },
-    /// A digest key that is refused: no id, too short, or an id used twice.
-    #[error("{key} is refused")]
-    DigestKey {
-        /// The key.
-        key: String,
-        /// Why the engine refuses it; it names the key id, never the
-        /// material.
-        #[source]
-        source: ferrotask_engine::decision::digest::KeyError,
-    },
     /// A journal key that does not read or does not unlock.
     #[error("{key} is refused: {rule}")]
     JournalKey {

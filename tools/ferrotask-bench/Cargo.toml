@@ -28,7 +28,7 @@ ferrotask-cds = { path = "../../crates/ferrotask-cds" }
 ferrotask-tp = { path = "../../crates/ferrotask-tp" }
 ferrotask-engine = { path = "../../crates/ferrotask-engine" }
 # The run's anchor and journal keys, as the server reads them.
-ferrotask-server = { path = "../../app/ferrotask-server" }
+ferrotask-server = { path = "../../app/ferrotask-server", features = ["harness"] }
 ferrotask-store = { path = "../../crates/ferrotask-store" }
 ferrotask-testkit = { path = "../ferrotask-testkit" }
 # The definition benchmark's content hashes.

@@ -225,6 +225,28 @@ check_prev_tag() {
   echo "the previous release of $TAG is ${prev:-none (the first release)}"
 }
 
+# A stable release's committed benchmark results against its previous
+# release's (scripts/release/bench-compare.sh): a release candidate and the
+# first release are not compared, as the family rule that benchmarks never
+# block a candidate has it. The previous release's tag is fetched when the
+# checkout is shallow.
+check_bench() {
+  local prev
+  if [[ "$TAG" == *-* ]]; then
+    echo "$TAG is a pre-release: its benchmarks are not compared"
+    return 0
+  fi
+  prev="$(prev_tag "$TAG")"
+  if [[ -z "$prev" ]]; then
+    echo "$TAG is the first release: no previous benchmark to compare"
+    return 0
+  fi
+  if ! git cat-file -e "$prev^{commit}" 2>/dev/null; then
+    git fetch --quiet --no-tags --depth=1 origin "refs/tags/$prev:refs/tags/$prev"
+  fi
+  bash scripts/release/bench-compare.sh compare "$TAG" "$prev"
+}
+
 check_notes() {
   notes "$TAG" "$NOTES"
   echo "Release notes for $VERSION:"
@@ -240,6 +262,7 @@ check_changelog_structure Changelog structure (no duplicate subsections, canonic
 check_changelog_security The Security section of the cut names its advisories and its reason
 check_changelog_fragments No changelog fragment is left unassembled
 check_prev_tag The previous release resolves from the pushed tags
+check_bench A stable release holds every benchmark measure of its previous release
 check_notes The changelog section for this tag becomes the release notes, with the support period
 LIST
 }
