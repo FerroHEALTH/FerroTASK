@@ -452,7 +452,7 @@ impl Cdr {
     /// Returns [`HarnessError::Container`] when the command cannot be run,
     /// [`HarnessError::GrantRefused`] when it fails, [`HarnessError::Probe`]
     /// when a feed read cannot be sent, and [`HarnessError::FeedRefused`]
-    /// when the CDR does not serve the feed within [`FEED_ATTEMPTS`] reads.
+    /// when the CDR does not serve the feed within twenty reads.
     pub async fn grant_change_feed(&self, reader: &str) -> Result<(), HarnessError> {
         let element = format!("reader={reader}");
         self.grant(
