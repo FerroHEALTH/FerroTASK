@@ -24,6 +24,15 @@ path = "src/lib.rs"
 name = "ferrotask"
 path = "src/main.rs"
 
+# `harness` compiles `change::ChangeLane::with_cdr`, the seam that runs the
+# change lane over a CDR client a harness built, for a CDR whose
+# authentication is off. Only the server's own tests and the benchmark tool
+# enable it; the release build (`-p ferrotask-server`) never does, so every
+# production lane reads under the service identity (docs/architecture.md
+# section 11.3).
+[features]
+harness = []
+
 [dependencies]
 axum.workspace = true
 clap.workspace = true
@@ -89,6 +98,8 @@ http.workspace = true
 rand.workspace = true
 
 [dev-dependencies]
+# The suite's change lane over stubbed and authentication-off CDRs.
+ferrotask-server = { path = ".", features = ["harness"] }
 hex.workspace = true
 jsonschema.workspace = true
 # The family's key exchange test peer and probe, and the listener's certificate.
