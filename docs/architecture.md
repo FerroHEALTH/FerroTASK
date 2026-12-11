@@ -4752,9 +4752,14 @@ recorded:
    erasure in step 3. A commit made in the lost window has no point in the
    restored store. When re-processing derives its key again, the check
    before every write of section 9.4 finds and adopts it. For performers,
-   before the worklist offers a task of a restored instance, it asks the
-   CDR by AQL for compositions whose `workflow_id` names that task, and
-   records a task the CDR shows done as completed with the found version.
+   once per safe mode and before the lift lets the worklist offer a task
+   of a restored instance, the recovery lane of step 6 reads from the same
+   AQL answer each commit key with the composition version it was
+   committed in. A key that names a task of an execution the store holds,
+   still `available` or `underway`, shows the task done in the lost
+   window: the lane records it as completed, a `SYSTEM` event that names
+   the entry and the version found, so no performer is offered work
+   already done. Who worked it the CDR's commit audit names.
 5. **Plans.** Timers are recomputed from state: every due instant is
    derived again from the restored plan instances, their activation
    instants, their runtime windows and their live scopes (sections 7.5
@@ -4766,7 +4771,8 @@ recorded:
    window. Once the restore epoch is written, the server's recovery lane
    asks the CDR for every such key once per safe mode, by a stored AQL
    query under the service identity whose token reads the templates of the
-   store's commit points, and records each such execution in
+   store's commit points and the templates its deployments watch, and
+   records each such execution in
    `lost_instance`. Such executions cannot be reconstructed. Their entries
    stay in the CDR, and FerroTASK never restarts them by itself. The signer role runs `ferrotask restore-anchor
    --lost-instances`, which signs the lost-instance record of the restore
