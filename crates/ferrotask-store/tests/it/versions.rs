@@ -113,7 +113,7 @@ async fn last_link(store: &Store, id: Uuid) -> Option<(String, String)> {
     let row = rows.last()?;
     match Event::decode(&row.event_kind, &row.body).unwrap()? {
         Event::Plan(plan) => plan.details.into_iter().next(),
-        Event::Task(_) => None,
+        Event::Task(_) | Event::Allocation(_) => None,
     }
 }
 

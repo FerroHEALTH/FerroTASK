@@ -186,9 +186,7 @@ impl Checker<'_> {
         if let PlanItem::ChoiceGroup(choice) = item {
             for (i, branch) in choice.branches.iter().enumerate() {
                 self.at_all(&["branches".to_owned(), i.to_string()], |checker| {
-                    if !seen.insert(branch.id.clone()) {
-                        checker.invariant_at("id", "WORK_PLAN", "Inv_ids_unique");
-                    }
+                    checker.id("CHOICE_BRANCH", &branch.id, seen);
                 });
             }
         }
