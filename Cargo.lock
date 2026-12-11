@@ -1990,7 +1990,7 @@ name = "ferrotask-cdr"
 version = "0.0.0"
 dependencies = [
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "ferrohealth-config",
  "ferrohealth-server",
  "ferrohealth-smart",
@@ -2024,7 +2024,7 @@ name = "ferrotask-cds"
 version = "0.0.0"
 dependencies = [
  "aws-lc-rs",
- "base64 0.22.1",
+ "base64 0.23.1",
  "ferrohealth-openpgp-pq",
  "ferrotask-engine",
  "ferrotask-tp",
