@@ -34,6 +34,7 @@ use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_proc::draft::proc_2_0::history::structure_event::StructureEvent;
 use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
+use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use serde_json::{Value, json};
 use sqlx::PgConnection;
@@ -164,15 +165,32 @@ async fn structure(store: &Store, key: &SubjectKey) -> Vec<StructureEventKind> {
         .collect()
 }
 
-/// The actor of the first structure event of `kind` in [`EXECUTION`]'s
-/// history.
-async fn actor(store: &Store, key: &SubjectKey, kind: StructureEventKind) -> Option<PartyProxy> {
-    structure_events(store, key)
-        .await
-        .into_iter()
-        .find(|event| event.kind == kind)
-        .and_then(|event| event.actor)
-        .map(|actor| *actor)
+/// The actor of the `ITEM_EXECUTION_CREATED_EVENT` that created the
+/// execution of `item` numbered `number` in [`EXECUTION`]'s history.
+async fn created_by(
+    store: &Store,
+    key: &SubjectKey,
+    item: &str,
+    number: i32,
+) -> Option<PartyProxy> {
+    for row in history::rows(store.pool(), EXECUTION).await.unwrap() {
+        let body = match &row.seal_algorithm {
+            Some(algorithm) => key
+                .open(history::BODY_COLUMN, algorithm, &row.body)
+                .unwrap()
+                .to_vec(),
+            None => row.body.clone(),
+        };
+        if let Some(ExecutionEvent::TaskTransitionEvent(event)) =
+            history::decode(&row.event_kind, &body).unwrap()
+            && let TaskTransitionEvent::ItemExecutionCreatedEvent(created) = *event
+            && created.item_id == item
+            && created.execution_number == number
+        {
+            return created.actor.map(|actor| *actor);
+        }
+    }
+    None
 }
 
 /// The structure events of [`EXECUTION`]'s history, in order.
@@ -425,7 +443,7 @@ async fn an_overrun_iteration_skips_its_slots_and_gates_the_next_one() {
     );
     assert_eq!(
         Some(service_party()),
-        actor(&application, &key, StructureEventKind::IterationCreated).await,
+        created_by(&application, &key, "dose", 2).await,
         "the engine creates the next iteration as the service identity, named by its client_id"
     );
 
