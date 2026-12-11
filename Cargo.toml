@@ -79,7 +79,7 @@ hmac = "0.13.0"
 # The per-EHR keys sealing every subject identifier, and their wrapping
 # under the key-encryption key (docs/architecture.md section 8.5, 26.5).
 # Verified against crates.io on 2026-12-10.
-aes-gcm = "0.10.3"
+aes-gcm = "0.11.1"
 sha2 = "0.11.3"
 zeroize = "1.9.2"
 # The digests compare in constant time, and the digests and journal hashes
