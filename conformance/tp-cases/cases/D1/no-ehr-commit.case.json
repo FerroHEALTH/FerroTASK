@@ -1,0 +1,40 @@
+{
+  "rule": "D1",
+  "title": "A decision task that captures a data set",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/plans/0/body/members/0/capture",
+            "value": {
+              "_type": "DATA_SET_SPEC",
+              "template_id": {
+                "_type": "TEMPLATE_ID",
+                "value": "org.example.hospital::openEHR-EHR-COMPOSITION.screening.v1.0.0"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/plans/0/body/members/0",
+            "invariant": "Inv_no_ehr_commit"
+          }
+        ]
+      }
+    }
+  ]
+}

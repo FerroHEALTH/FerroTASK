@@ -1,0 +1,33 @@
+{
+  "rule": "D4",
+  "title": "A Boolean condition of type Integer",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "replace",
+            "path": "/plans/0/body/members/1/branches/0/condition/expression",
+            "value": "1 + 1"
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D4",
+            "path": "/plans/0/body/members/1/branches/0/condition/expression"
+          }
+        ]
+      }
+    }
+  ]
+}

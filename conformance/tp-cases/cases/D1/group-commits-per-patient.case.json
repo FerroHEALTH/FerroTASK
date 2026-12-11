@@ -1,0 +1,48 @@
+{
+  "rule": "D1",
+  "title": "A committing task of a group subject without a patient focus",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "replace",
+            "path": "/subject_kind",
+            "value": "group"
+          },
+          {
+            "op": "replace",
+            "path": "/plans/0/body/members/1/branches/0/condition",
+            "value": {
+              "_type": "BOOLEAN_CONTEXT_EXPRESSION",
+              "expression": "True",
+              "type": "Boolean"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/plans/0/body/members/1/branches/0/body/members/0",
+            "invariant": "Inv_group_commits_per_patient"
+          },
+          {
+            "rule": "D1",
+            "path": "/plans/0/body/members/1/branches/0/body/members/1",
+            "invariant": "Inv_group_commits_per_patient"
+          }
+        ]
+      }
+    }
+  ]
+}

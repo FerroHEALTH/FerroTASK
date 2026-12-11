@@ -1,0 +1,39 @@
+{
+  "rule": "D1",
+  "title": "Two context variables with one name",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "replace",
+            "path": "/context/1",
+            "value": {
+              "_type": "LOCAL_VARIABLE",
+              "name": "sepsis_likely",
+              "type": "Boolean",
+              "patient_derived": true
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/context/1",
+            "invariant": "Inv_variable_names_unique"
+          }
+        ]
+      }
+    }
+  ]
+}

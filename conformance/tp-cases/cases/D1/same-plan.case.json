@@ -1,0 +1,86 @@
+{
+  "rule": "D1",
+  "title": "A relative timing to an item of another task plan",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/plans/0/body/members/-",
+            "value": {
+              "_type": "SUB_PLAN_TASK",
+              "id": "follow",
+              "archetype_node_id": "id30",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "follow"
+              },
+              "required": true,
+              "target_plan": "followup"
+            }
+          },
+          {
+            "op": "add",
+            "path": "/plans/-",
+            "value": {
+              "_type": "TASK_PLAN",
+              "id": "followup",
+              "archetype_node_id": "id20",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "followup"
+              },
+              "body": {
+                "_type": "TASK_GROUP",
+                "id": "followup_body",
+                "archetype_node_id": "id21",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "followup"
+                },
+                "required": true,
+                "ordering": "sequential",
+                "join": "all",
+                "members": [
+                  {
+                    "_type": "PERFORMABLE_TASK",
+                    "id": "recheck",
+                    "archetype_node_id": "id32",
+                    "name": {
+                      "_type": "DV_TEXT",
+                      "value": "recheck"
+                    },
+                    "required": true
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "op": "replace",
+            "path": "/plans/0/body/members/1/branches/0/body/members/1/start/related/0/target_id",
+            "value": "recheck"
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/plans/0/body/members/1/branches/0/body/members/1/start/related/0/target_id",
+            "invariant": "Inv_same_plan"
+          }
+        ]
+      }
+    }
+  ]
+}

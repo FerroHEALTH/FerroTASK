@@ -1,0 +1,41 @@
+{
+  "rule": "D8",
+  "title": "Other content under a loaded identifier is refused",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "load",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": []
+      },
+      "expect": "accepted"
+    },
+    {
+      "action": "load",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "replace",
+            "path": "/name/value",
+            "value": "Sepsis screening, edited"
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D8",
+            "path": "/definition_id/value"
+          }
+        ]
+      }
+    }
+  ]
+}

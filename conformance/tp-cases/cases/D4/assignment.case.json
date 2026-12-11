@@ -1,0 +1,33 @@
+{
+  "rule": "D4",
+  "title": "An assignment",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "replace",
+            "path": "/plans/0/body/members/1/branches/0/condition/expression",
+            "value": "sepsis_likely := True"
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D4",
+            "path": "/plans/0/body/members/1/branches/0/condition/expression"
+          }
+        ]
+      }
+    }
+  ]
+}

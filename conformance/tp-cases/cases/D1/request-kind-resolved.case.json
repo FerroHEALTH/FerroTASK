@@ -1,0 +1,44 @@
+{
+  "rule": "D1",
+  "title": "An external request without its kind",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/plans/0/body/members/1/branches/0/body/members/-",
+            "value": {
+              "_type": "EXTERNAL_REQUEST_TASK",
+              "id": "imaging",
+              "archetype_node_id": "id72",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "imaging"
+              },
+              "required": true,
+              "blocking": false
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/plans/0/body/members/1/branches/0/body/members/2/request_kind",
+            "invariant": "Inv_request_kind_resolved"
+          }
+        ]
+      }
+    }
+  ]
+}
