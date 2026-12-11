@@ -23,6 +23,8 @@ ferrohealth-secret.workspace = true
 ferrotask-server = { path = "../../app/ferrotask-server" }
 ferrotask-store = { path = "../../crates/ferrotask-store" }
 ferrotask-testkit = { path = "../ferrotask-testkit" }
+# The core benchmark's due instants.
+jiff.workspace = true
 openehr-base.workspace = true
 openehr-proc.workspace = true
 serde.workspace = true

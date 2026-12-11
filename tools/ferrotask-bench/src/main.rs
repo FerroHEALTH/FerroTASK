@@ -13,12 +13,20 @@
 //! results as JSON and exits non-zero when append p99 at the longest length
 //! exceeds append p99 at the shortest by more than [`APPEND_GROWTH_LIMIT`].
 //! No specification governs the benchmark: FerroTASK's own design (#430).
+//!
+//! `ferrotask-bench core --out <file>` measures the execution core at
+//! hospital scale (#429): two scheduler replicas over one store holding
+//! 50,000 executions and 500,000 armed timers fire a burst of 5,000 timers
+//! due in one second, then a second burst with one replica killed halfway,
+//! and scopes holding 1, 100 and 1,000 armed timers are left. It fails when
+//! a timer of the killed burst fires twice or never.
 #![expect(
     clippy::print_stdout,
     clippy::print_stderr,
     reason = "a tool crate reports its measures on stdio"
 )]
 
+mod core;
 mod history;
 mod jobs;
 
@@ -45,6 +53,9 @@ struct Cli {
 enum Command {
     /// The execution history: append, concurrent append and verification.
     History(history::Options),
+    /// The execution core: timer bursts on two replicas, a replica killed
+    /// mid-burst, and scope leaves.
+    Core(core::Options),
 }
 
 /// The results file a run writes.
@@ -68,19 +79,21 @@ fn main() -> ExitCode {
         }
     };
     let result = match cli.command {
-        Command::History(options) => runtime.block_on(history::run(&options)),
+        Command::History(options) => runtime.block_on(history::run(&options)).map_err(report),
+        Command::Core(options) => runtime.block_on(core::run(&options)).map_err(report),
     };
     match result {
         Ok(true) => ExitCode::SUCCESS,
-        Ok(false) => ExitCode::FAILURE,
-        Err(e) => {
-            eprintln!("ferrotask-bench: {e}");
-            let mut source = std::error::Error::source(&e);
-            while let Some(cause) = source {
-                eprintln!("  caused by: {cause}");
-                source = cause.source();
-            }
-            ExitCode::FAILURE
-        }
+        Ok(false) | Err(()) => ExitCode::FAILURE,
+    }
+}
+
+/// Prints `e` with its causes.
+fn report(e: impl std::error::Error) {
+    eprintln!("ferrotask-bench: {e}");
+    let mut source = e.source();
+    while let Some(cause) = source {
+        eprintln!("  caused by: {cause}");
+        source = cause.source();
     }
 }
