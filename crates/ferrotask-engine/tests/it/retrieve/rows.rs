@@ -20,7 +20,7 @@ const NOW: &str = "2026-03-31T10:00:00+02:00";
 fn hba1c(extra: &str) -> CompiledRequirement {
     compiled(&format!(
         r#"{{"_type": "DATA_REQUIREMENT", "name": "hba1c",
-            "archetype_id": "openEHR-EHR-OBSERVATION.laboratory_test_result.v1",
+            "archetype_id": "openEHR-EHR-OBSERVATION.ferrotask_reading.v1",
             "elements": [
               {{"_type": "ELEMENT_BINDING", "name": "result",
                 "path": "/data[at0001]/events[at0002]/data[at0003]/items[at0004]/value",
