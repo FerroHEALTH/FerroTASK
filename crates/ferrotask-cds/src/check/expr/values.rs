@@ -9,6 +9,7 @@ use ferrotask_engine::expression::check as check_expression;
 use ferrotask_engine::expression::check_boolean;
 use ferrotask_engine::expression::scope::Scope;
 use ferrotask_engine::expression::types::parse_type;
+use openehr_cds::draft::cds_3_0::module::parameter_definition::ParameterDefinition;
 use openehr_cds::draft::cds_3_0::output::action_definition::ActionDefinition;
 use openehr_cds::draft::cds_3_0::output::action_kind::ActionKind;
 use openehr_lang::v1_1::el::ast::{Expr, ExprKind, parse_expression};
@@ -59,32 +60,53 @@ pub(crate) fn parameter_value(ctx: &mut Ctx<'_>, index: usize, value: &str, at: 
     let Some(parameter) = items(&ctx.module.parameters).get(index) else {
         return;
     };
-    let Some(t) = declared(&parameter.r#type) else {
-        return;
-    };
-    let empty = Scope::new();
-    let typed = literal(value).is_some() && check_expression(value, &empty, &t).is_ok();
-    if !typed {
-        ctx.refuse(
+    match accepts(parameter, value) {
+        Accepted::Yes => {}
+        Accepted::NotALiteral => ctx.refuse(
             LoadCode::Param,
             at,
             format!("`{value}` is no literal of `{}`", parameter.r#type),
-        );
-        return;
+        ),
+        Accepted::FailsConstraint => ctx.refuse(
+            LoadCode::Param,
+            at,
+            format!("the value fails the constraint of `{}`", parameter.name),
+        ),
+    }
+}
+
+/// Whether a parameter takes a value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Accepted {
+    /// A literal of the parameter's type that meets its constraint.
+    Yes,
+    /// No literal of the parameter's type.
+    NotALiteral,
+    /// A literal for which the constraint is not `True`.
+    FailsConstraint,
+}
+
+/// Judges `value` for `parameter`: a literal of its type for which its
+/// constraint is `True` (master03, `PARAMETER_DEFINITION`).
+pub(crate) fn accepts(parameter: &ParameterDefinition, value: &str) -> Accepted {
+    let Some(t) = declared(&parameter.r#type) else {
+        return Accepted::NotALiteral;
+    };
+    let empty = Scope::new();
+    if literal(value).is_none() || check_expression(value, &empty, &t).is_err() {
+        return Accepted::NotALiteral;
     }
     let Some(constraint) = &parameter.constraint else {
-        return;
+        return Accepted::Yes;
     };
     let value = literal(value).and_then(|expr| evaluate(&expr, &ParameterEnv(None)).ok().flatten());
     let held = parse_expression(constraint)
         .ok()
         .and_then(|expr| evaluate(&expr, &ParameterEnv(value)).ok().flatten());
-    if held != Some(ElValue::Boolean(true)) {
-        ctx.refuse(
-            LoadCode::Param,
-            at,
-            format!("the value fails the constraint of `{}`", parameter.name),
-        );
+    if held == Some(ElValue::Boolean(true)) {
+        Accepted::Yes
+    } else {
+        Accepted::FailsConstraint
     }
 }
 
