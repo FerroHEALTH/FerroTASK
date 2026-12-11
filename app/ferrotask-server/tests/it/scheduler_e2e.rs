@@ -259,7 +259,11 @@ async fn a_scheduler_without_a_service_identity_applies_no_timer() {
     );
     let (_stop, running) = watch::channel(false);
     let tick = scheduler.tick(ClaimInstant::At(noon()), &running).await;
-    assert!(tick.fired.is_empty());
+    assert_eq!(
+        0,
+        tick.fired.len(),
+        "the refused timer is not reported fired"
+    );
     let Some(FireError::Effect(refused)) = tick.stopped else {
         panic!("the effect is refused: {:?}", tick.stopped);
     };

@@ -39,7 +39,7 @@ use serde_json::{Value, json};
 use sqlx::PgConnection;
 
 use crate::executor::{EXECUTION, activate, create, group, task, work_plan};
-use crate::support::{SERVICE, admitted, bytea, login_as, migrated, run};
+use crate::support::{SERVICE, admitted, login_as, migrated, run};
 
 fn recording(key: &SubjectKey) -> Recording<'_> {
     Recording {
@@ -63,16 +63,7 @@ fn instant(text: &str) -> Timestamp {
 /// stored as its artefact's canonical bytes.
 async fn activated(plan: &WorkPlan) -> (Store, Store, SubjectKey, Postgres) {
     let (postgres, owner) = migrated().await;
-    run(
-        &owner,
-        format!(
-            "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-             VALUES (decode(repeat('aa', 32), 'hex'), 'tp', 'plan', '1.0.0', {}, ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))",
-            bytea(&serde_json::to_vec(plan).unwrap())
-        ),
-    )
-    .await
-    .unwrap();
+    crate::records::artefact(&owner, plan).await;
     let application = login_as(&postgres, &owner, "ferrotask_application").await;
     crate::records::definition(&application).await;
     let key = SubjectKey::generate().unwrap();
