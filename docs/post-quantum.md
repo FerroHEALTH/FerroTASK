@@ -66,10 +66,7 @@ running binary's listener, and
 and `the_otlp_export_prefers_x25519mlkem768_and_falls_back_to_x25519` point
 each client at a peer that offers both groups and at a classical-only one.
 
-The decision record's input digests are HMAC-SHA-256 under keys of at least
-256 bits (`MIN_KEY_BYTES` in `ferrotask-engine`), and each names its
-algorithm, `hmac-sha-256`, beside its key id; a digest naming another
-algorithm or none does not read. The execution store's
+The execution store's
 signed records, the user and client assertions, the access tokens and the
 CDS client JWTs of section 26.4 join this table with the code that makes
 or verifies them.
@@ -116,7 +113,6 @@ classical-only client on X25519.
 | TLS record protection | AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305 | yes | NIST IR 8547 4.1.3 | `ferrohealth-server tls` |
 | Control-plane journal entries, fork records, segment anchors and state checkpoints, signed by each role and verified on replay | ML-DSA-65+Ed25519 composite (RFC 9980 algorithm ID 30), OpenPGP v6 | yes | RFC 9980 | `crates/ferrotask-store/src/journal/mod.rs, crates/ferrotask-store/src/journal/replay.rs, app/ferrotask-server/src/config/keys.rs, crates/ferrotask-store/tests/it/journal_sink.rs (a_replay_applies_the_window_refuses_another_roles_key_and_a_classical_signature)` |
 | Signatures of the history anchors, head checkpoints, restore epochs and lost-instance records, and their verification | OpenPGP v6 detached signatures by ML-DSA-65+Ed25519 (RFC 9980 algorithm ID 30) over SHA-256; a classical key, certificate or signature refused | yes | RFC 9980 | `crates/ferrotask-store/src/anchor.rs, crates/ferrotask-store/src/restore.rs, crates/ferrotask-store/src/verify.rs, app/ferrotask-server/src/config/keys.rs, app/ferrotask-server/tests/it/anchor_keys.rs (a_classical_anchor_key_is_refused, a_classical_signature_does_not_verify), crates/ferrotask-store/tests/it/restore.rs (a_fork_at_an_epoch_whose_signature_does_not_verify_is_refused)` |
-| Decision record input digests | HMAC-SHA-256 under keys of at least 256 bits | yes | NIST IR 8547 4.1.3 | `crates/ferrotask-engine/src/decision/digest.rs (its tests)` |
 | Per-EHR keys sealing every subject identifier, value snapshot and contest statement, and their wrapping under the key-encryption key | AES-256-GCM under 256-bit keys, each key, key id and 96-bit nonce drawn from the operating system's random source | yes | NIST IR 8547 4.1.3 | `crates/ferrotask-store/src/seal.rs (a_sealed_value_opens_under_its_key_and_column_only, a_wrapped_key_unwraps_under_its_key_id_only, a_value_and_a_key_sealed_by_the_aes_gcm_0_10_build_still_open, every_seal_draws_a_fresh_nonce_and_every_key_a_fresh_id)` |
 | EHR index that finds an EHR's key | HMAC-SHA-256 under lookup keys of 256 bits | yes | NIST IR 8547 4.1.3 | `crates/ferrotask-store/src/seal.rs (an_ehr_is_indexed_under_every_retained_lookup_key, a_key_shorter_than_256_bits_is_refused)` |
 | Record uids each executor step mints | HMAC-SHA-256 in counter mode (NIST SP 800-108r1) under a 256-bit seed drawn from the operating system's random source | yes | NIST IR 8547 4.1.3 | `crates/ferrotask-store/src/seal.rs (an_id_source_mints_distinct_version_4_ids_and_another_seed_others), crates/ferrotask-store/src/executor.rs` |
