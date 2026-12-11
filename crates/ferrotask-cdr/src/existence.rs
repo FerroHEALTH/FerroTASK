@@ -98,7 +98,7 @@ struct Body {
 
 /// Returns the extensions base of `base`, the ITS-REST base URL: its path
 /// without the two last segments, then `extensions/v1`.
-fn extensions_base(base: &Url) -> Result<Url, CdrError> {
+pub(crate) fn extensions_base(base: &Url) -> Result<Url, CdrError> {
     let mut segments: Vec<&str> = base
         .path_segments()
         .ok_or(CdrError::BaseUrl)?

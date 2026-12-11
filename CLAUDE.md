@@ -146,8 +146,12 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   the service identity's client credentials token through
   `ferrohealth-smart`; `error` is the typed failure with the operation, the
   status, the refusal class and the request id, which keeps no error body,
-  URL or engine message. Its suite is `wiremock` contract tests per
-  operation.
+  URL or engine message; `feed` is the reference CDR's change feed, an
+  extension of that CDR (the engine's `change::ChangeFeed` port): a read
+  after a position that moves nothing, read strictly into
+  `change::ChangeEvent`s, a `404` as no grant naming the reader and a `410`
+  with the oldest retained `seq`, and the acknowledgement. Its suite is
+  `wiremock` contract tests per operation.
 - `app/ferrotask-server`: the one binary, `ferrotask`, a thin `main.rs`
   over the library's run path on the FerroSYS crates: `ferrohealth-config`
   reads the tree (file, `FERROTASK__` environment, `--set`, `_file`
@@ -184,6 +188,12 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `halt` is the halt service: the per-artefact and global switches of a
   recall, set and released by a clinical approver or an administrator,
   and the lift of safe mode.
+  `change` is the change lane: with `[credentials.service_cdr]` it reads
+  both feed domains every `poll_interval_seconds` as the `cdr` setting's
+  `change_feed_reader`, applies each page with the position, then
+  acknowledges it, journals the erasures a sink outage left pending, and
+  hands each commit to `Unwatched` until the watch index (#503) implements
+  the store's `ChangeSink`; `config check` states what the CDR needs.
   `terminology` is the terminology port's adapter over FerroBRIDGE's
   `ferrobridge-term`. `artefact` is `ferrotask artefact check`: the OPT
   files `--template` names read with no CDR, under a `--settings` document
@@ -238,6 +248,11 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   verifies the chain from the oldest remaining segment; `halt` writes and
   reads the halt switches, with safe mode holding the global halt;
   `settings` reads and appends the settings rows and notifies on commit;
+  `feed` is FerroTASK's own position on the CDR's change feed: a page
+  applied with its position in one transaction, its commits through the
+  `ChangeSink` port and its `erase` events as erasure requests journalled
+  under the application key, or `erase_event_pending` rows during a sink
+  outage or in safe mode, which `journal_pending` journals later;
   `artefact` admits a new instance or evaluation only of an approved
   artefact, retires one with its signed journal entry and finds the A2b
   grant that may act, none once retired; `instance` materialises a plan

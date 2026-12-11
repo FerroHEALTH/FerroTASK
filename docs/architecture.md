@@ -5107,7 +5107,7 @@ names every change.
 | `retention` | runtime | the periods per table group, artefact kind and data category, the floor with its Art 5(1)(e) assessment reference (8.1), the backup horizon the operator keeps (8.5, 25.1), which decides when a retired key may be destroyed (25.9), and through the default history period the sink's retention (8.5) |
 | `journal` | runtime | `publish_interval`, how often the publisher runs besides after each commit, and `segment_interval`, how often a new sink segment opens (8.5) |
 | `cds_clients` | runtime | each trusted client: its `iss`, its `jku` allow-list or key set, the clock tolerance and its card language (11.2, 25.5); the user mapping stays its own control-plane table (11.3) |
-| `cdr` | runtime | the ITS-REST base URL, the `subject_namespace`, the scope ceiling of the token exchange, the interval at which the declared capability is read again, and the AQL poll interval with its bound on queries in flight (9.3, 9.5, 11.3) |
+| `cdr` | runtime | the ITS-REST base URL, the `subject_namespace`, the scope ceiling of the token exchange, the interval at which the declared capability is read again, the AQL poll interval with its bound on queries in flight, and the change feed reader, none by default (9.3, 9.5, 11.3) |
 | `systems` | runtime | the endpoint of each organisation an `EXTERNAL_REQUEST` names, keyed by its `external_ref`, and the systems a `SYSTEM_REQUEST` or an `EVENT_ACTION.system_call` reaches, each with every operation FerroTASK may call: its endpoint, its signature and its one action class; every one of them may send callbacks (7.6, 10.1, 11.1) |
 
 | `limits` | runtime | the evaluation concurrency per CDS client and per API client (25.6); the HTTP request limits stay under `[server]` |

@@ -24,6 +24,8 @@ mod deployment;
 #[cfg(test)]
 mod erasure;
 #[cfg(test)]
+mod feed;
+#[cfg(test)]
 mod grants;
 #[cfg(test)]
 mod halt;

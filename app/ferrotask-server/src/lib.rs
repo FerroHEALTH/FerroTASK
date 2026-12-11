@@ -20,6 +20,7 @@
 
 pub mod artefact;
 pub mod cdr;
+pub mod change;
 pub mod cli;
 pub mod config;
 pub mod deploy;
@@ -112,7 +113,7 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
         }) => config_check(&loaded, &settings),
         Command::Common(Common::Healthcheck) => Ok(healthcheck(&settings.server).await),
         Command::Common(Common::Serve) => Box::pin(serve(settings)).await,
-        Command::Migrate => migrate(settings).await,
+        Command::Migrate => Box::pin(migrate(settings)).await,
         Command::Anchor {
             command: AnchorCommand::Sign,
         } => anchor_sign(settings).await,
@@ -301,6 +302,9 @@ fn config_check(loaded: &Loaded<Config>, settings: &Settings) -> Result<ExitCode
             config::Profile::Development => "development",
         }
     );
+    if settings.credentials.service_cdr.is_some() {
+        println!("{}", change::REQUIREMENTS);
+    }
     Ok(ExitCode::SUCCESS)
 }
 
@@ -339,12 +343,12 @@ pub async fn probe(section: &ServerSection) -> Outcome {
 async fn serve(mut settings: Settings) -> Result<ExitCode, Failure> {
     let (key, sink) = journal_parts(settings.keys.journal.take(), settings.journal.sink.take())?;
     let installed = telemetry(&settings.telemetry).map_err(Failure::refused_configuration)?;
-    let code = match serve::serve(
+    let code = match Box::pin(serve::serve(
         settings,
         Arc::new(key),
         sink,
         Arc::clone(installed.telemetry()),
-    )
+    ))
     .await
     {
         Ok(()) => {
