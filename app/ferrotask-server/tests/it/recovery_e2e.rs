@@ -30,7 +30,7 @@ use crate::settings_e2e::{admitted, stores};
 const LOST: Uuid = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_1a2b);
 const VERSION: &str = "8849182c-82ad-4088-a07f-48ead4180515::ferroehr.test::1";
 
-fn adapter(server: &MockServer) -> ItsRestCdr {
+pub(crate) fn adapter(server: &MockServer) -> ItsRestCdr {
     let config = Config::new(client_tls(rustls::RootCertStore::empty()).unwrap())
         .with_timeout(Duration::from_secs(5))
         .with_retry(RetryPolicy {

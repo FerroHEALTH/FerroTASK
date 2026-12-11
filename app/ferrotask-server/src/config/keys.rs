@@ -12,7 +12,12 @@
 //! same algorithm, with `anchor_password_file`, and
 //! `anchor_certificate_files` the retired anchor keys' certificates, which
 //! verify and never sign. A classical key or certificate in any of them is
-//! refused, so it stops `config check` and the start. `[[keys.lookup]]`
+//! refused, so it stops `config check` and the start.
+//! `journal_certificates_file` names one file holding the journal
+//! certificates of the three roles, each naming its role in a user ID
+//! (`FerroTASK <role> journal key`), which the replay of a restore's window
+//! verifies every entry against (section 25.1, step 2); they are public
+//! halves, so the file is no secret. `[[keys.lookup]]`
 //! lists the retained lookup keys and `[keys.kek]` names the
 //! key-encryption key, each 256 bits written as 64 hexadecimal digits. No specification
 //! governs this: our own design.
@@ -27,6 +32,7 @@ use ferrohealth_openpgp_pq::mode::Mode;
 use ferrohealth_secret::file::{read_secret_file, require_secret};
 use ferrohealth_secret::secret::Secret;
 use ferrotask_store::anchor::RecordSigner;
+use ferrotask_store::journal::replay::Keyring;
 use ferrotask_store::journal::{JournalSigner, SigningRole};
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_store::verify::RecordVerifier;
@@ -47,6 +53,10 @@ pub struct KeysSection {
     /// The file holding the journal key's password, when it is locked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub journal_password_file: Option<PathBuf>,
+    /// The file holding the journal certificates of the application, the
+    /// privacy and the signer role, one each.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub journal_certificates_file: Option<PathBuf>,
     /// The file holding the anchor key, which signs the signer role's
     /// anchors and head checkpoints.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -87,6 +97,9 @@ pub struct KeySettings {
     /// The journal key of the process's role, signing as the application
     /// until [`JournalKey::into_role`] names another role.
     pub journal: Option<JournalKey>,
+    /// The journal certificates of the three roles, when they are
+    /// configured.
+    pub journal_certificates: Option<Box<Keyring>>,
     /// The anchor key, when it is configured.
     pub anchor: Option<Arc<AnchorKey>>,
     /// The certificates the anchor records verify under: the anchor key's
@@ -105,7 +118,9 @@ impl KeysSection {
     /// # Errors
     ///
     /// Returns [`Error::JournalKey`] for a journal key that is no
-    /// ML-DSA-65+Ed25519 key or does not unlock; [`Error::InlineSecret`]
+    /// ML-DSA-65+Ed25519 key or does not unlock;
+    /// [`Error::JournalCertificates`] for a certificate file that does not
+    /// read or does not hold one certificate of each role; [`Error::InlineSecret`]
     /// for a lookup key or the key-encryption key set inline under
     /// production; [`Error::SymmetricKey`] or [`Error::Value`] for one that
     /// is refused; and [`Error::Secret`] for a secret file that does not
@@ -115,6 +130,15 @@ impl KeysSection {
             .journal_file
             .as_deref()
             .map(|path| JournalKey::read(path, self.journal_password_file.as_deref()))
+            .transpose()?;
+        let journal_certificates = self
+            .journal_certificates_file
+            .as_deref()
+            .map(|path| {
+                journal_certificates(path)
+                    .map(Box::new)
+                    .map_err(Error::JournalCertificates)
+            })
             .transpose()?;
         let anchor = self
             .anchor_file
@@ -172,12 +196,133 @@ impl KeysSection {
             .transpose()?;
         Ok(KeySettings {
             journal,
+            journal_certificates,
             anchor,
             anchor_certificates: AnchorCertificates(certificates),
             lookup,
             kek,
         })
     }
+}
+
+/// The user ID a role's journal key carries, which `keys journal-key
+/// --role` writes and the certificate file is read by.
+#[must_use]
+pub fn journal_user_id(role: SigningRole) -> String {
+    format!("FerroTASK {} journal key", role.name())
+}
+
+/// Why `keys.journal_certificates_file` is refused.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum CertificatesError {
+    /// The file does not read.
+    #[error("the file does not read")]
+    Unreadable(#[source] std::io::Error),
+    /// The file holds something other than ML-DSA-65+Ed25519 certificates.
+    #[error("the file must hold ML-DSA-65+Ed25519 OpenPGP certificates")]
+    Certificates(#[source] Box<ferrohealth_openpgp_pq::error::Error>),
+    /// A certificate names no role in a `FerroTASK <role> journal key`
+    /// user ID, or more than one.
+    #[error("certificate {index} of the file names no one journal role")]
+    NoRole {
+        /// Its place in the file, from 0.
+        index: usize,
+    },
+    /// No certificate names the role.
+    #[error("no certificate names the {} role", .0.name())]
+    Missing(SigningRole),
+    /// Two certificates name the role.
+    #[error("two certificates name the {} role", .0.name())]
+    Duplicate(SigningRole),
+}
+
+/// The one role the user IDs of `certificate` name, if exactly one.
+fn role_of(certificate: &Certificate) -> Option<SigningRole> {
+    let mut roles = certificate
+        .signed()
+        .details
+        .users
+        .iter()
+        .filter_map(|user| {
+            [
+                SigningRole::Application,
+                SigningRole::Privacy,
+                SigningRole::Signer,
+            ]
+            .into_iter()
+            .find(|role| {
+                let id = journal_user_id(*role);
+                let named = user.id.id();
+                named == id.as_bytes()
+                    || named
+                        .strip_prefix(id.as_bytes())
+                        .is_some_and(|rest| rest.starts_with(b" <") && rest.ends_with(b">"))
+            })
+        })
+        .collect::<Vec<_>>();
+    roles.dedup();
+    match roles.as_slice() {
+        [role] => Some(*role),
+        _ => None,
+    }
+}
+
+/// The ASCII-armored blocks of `input`, each from its `-----BEGIN PGP`
+/// line to the next, so files written one after another read whole; input
+/// with no armor is one binary block.
+#[must_use]
+pub fn armored_blocks(input: &[u8]) -> Vec<&[u8]> {
+    const BEGIN: &[u8] = b"-----BEGIN PGP ";
+    let starts: Vec<usize> = input
+        .windows(BEGIN.len())
+        .enumerate()
+        .filter(|(at, window)| *window == BEGIN && (*at == 0 || input.get(at - 1) == Some(&b'\n')))
+        .map(|(at, _)| at)
+        .collect();
+    if starts.is_empty() {
+        return vec![input];
+    }
+    starts
+        .iter()
+        .zip(starts.iter().skip(1).copied().chain([input.len()]))
+        .filter_map(|(start, end)| input.get(*start..end))
+        .collect()
+}
+
+/// Reads the journal certificates of the three roles from `path`.
+///
+/// # Errors
+///
+/// Returns a [`CertificatesError`] for a file that does not read, holds no
+/// certificates of the algorithm, holds one that names no one role, or
+/// lacks a role or names one twice.
+pub fn journal_certificates(path: &Path) -> Result<Keyring, CertificatesError> {
+    let text = std::fs::read(path).map_err(CertificatesError::Unreadable)?;
+    let mut certificates = Vec::new();
+    for block in armored_blocks(&text) {
+        certificates.extend(
+            Certificate::read_all(block)
+                .map_err(|source| CertificatesError::Certificates(Box::new(source)))?,
+        );
+    }
+    let (mut application, mut privacy, mut signer) = (None, None, None);
+    for (index, certificate) in certificates.into_iter().enumerate() {
+        let role = role_of(&certificate).ok_or(CertificatesError::NoRole { index })?;
+        let slot = match role {
+            SigningRole::Application => &mut application,
+            SigningRole::Privacy => &mut privacy,
+            SigningRole::Signer => &mut signer,
+        };
+        if slot.replace(certificate).is_some() {
+            return Err(CertificatesError::Duplicate(role));
+        }
+    }
+    Ok(Keyring::new(
+        application.ok_or(CertificatesError::Missing(SigningRole::Application))?,
+        privacy.ok_or(CertificatesError::Missing(SigningRole::Privacy))?,
+        signer.ok_or(CertificatesError::Missing(SigningRole::Signer))?,
+    ))
 }
 
 /// A role's journal key, unlocked.

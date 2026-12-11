@@ -229,7 +229,10 @@ operator console and v0.1.0 the first stable release.
   (`retention`). The bootstrap file holds only what a
   process needs before it reaches its store (section 25.11): `[keys]` (the
   application journal key
-  `journal_file`, which `ferrotask keys journal-key` makes) and `[auth]
+  `journal_file`, which `ferrotask keys journal-key --role` makes, and
+  `journal_certificates_file`, the three roles' certificates a restore's
+  replay verifies against, which `ferrotask keys journal-certificates`
+  writes) and `[auth]
   administrator_claim` beside the sections above. `settings` is every
   operational setting as a runtime setting in the store: the typed schema
   of the eleven groups with their safe defaults, validation with every
@@ -286,7 +289,8 @@ operator console and v0.1.0 the first stable release.
   `cdr` reads the CDR's base URL from the `cdr` runtime setting, and the
   `cdr` readiness indicator is degraded while none is set.
   `recovery` is the recovery lane that, in a safe mode whose restore epoch
-  is written, reads the executions the restore lost from the CDR's commit
+  is written, replays the journal window from the sink against the three
+  roles' journal certificates, reads the executions the restore lost from the CDR's commit
   keys, records the tasks done in the lost window, recomputes the timers
   from state once per safe mode, and the lines `ferrotask restore-report`
   prints.

@@ -51,6 +51,8 @@ mod moves;
 #[cfg(test)]
 mod patient;
 #[cfg(test)]
+mod perform;
+#[cfg(test)]
 mod phase;
 #[cfg(test)]
 mod populate;

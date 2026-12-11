@@ -6,9 +6,8 @@
 //! A variable the caller has not set is absent, and an expression that reads
 //! it is unknown rather than a default (`docs/architecture.md` section 6.3).
 //! A context expression is evaluated where it is read, over the same values,
-//! so its value always follows the variables it depends on (TP §5.2: "Context
-//! Expressions are updated when changes to their dependent variables are
-//! detected").
+//! so its value always follows the variables it depends on: an expression
+//! names no stored value of its own (PROC 2.0.0 draft, "Plan data context").
 
 use std::collections::BTreeMap;
 

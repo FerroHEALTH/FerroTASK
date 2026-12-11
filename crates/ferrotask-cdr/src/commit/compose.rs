@@ -19,8 +19,11 @@ use std::fmt;
 use jiff::Timestamp;
 use openehr_base::containers::NonEmptyVec;
 use openehr_base::v1_3::base_types::identification::generic_id::GenericId;
+use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
 use openehr_base::v1_3::base_types::identification::object_id::ObjectId;
 use openehr_base::v1_3::base_types::identification::object_ref::{ObjectRef, ObjectRefData};
+use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
+use openehr_base::v1_3::base_types::identification::uid_based_id::UidBasedId;
 use openehr_rm::v1_2::common::archetyped::feeder_audit::FeederAudit;
 use openehr_rm::v1_2::common::archetyped::feeder_audit_details::FeederAuditDetails;
 use openehr_rm::v1_2::composition::composition::Composition;
@@ -31,6 +34,8 @@ use openehr_sdt::flat::error::FlatError;
 use openehr_sdt::flat::webtemplate::builder::build_web_template;
 use openehr_sdt::flat::webtemplate::model::{WebTemplate, WebTemplateNode};
 use openehr_sdt::rm_instance::{ValidationKind, validate_composition_typed};
+
+use ferrotask_engine::cdr::VersionUid;
 
 use crate::commit::key::{CommitKey, NAMESPACE};
 
@@ -217,6 +222,70 @@ impl CommitTemplate {
             return Err(ComposeError::NoEntry);
         }
         Ok(composition)
+    }
+}
+
+/// Why the entries of a committed composition cannot be named.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("the composition's version uid is no OBJECT_VERSION_ID")]
+pub struct VersionError;
+
+/// Returns a `LOCATABLE_REF` to each entry of `composition`, committed as
+/// `version`, in document order.
+///
+/// Each names namespace `local`, the entry's RM class as its type and its
+/// archetype path within the composition, the form
+/// `TASK_TRANSITION_EVENT.entries` records them in.
+///
+/// # Errors
+///
+/// Returns [`VersionError`] when `version` is no `OBJECT_VERSION_ID`.
+pub fn entries(
+    composition: &Composition,
+    version: &VersionUid,
+) -> Result<Vec<LocatableRef>, VersionError> {
+    let id = ObjectVersionId::try_from(version.as_str()).map_err(|_unread| VersionError)?;
+    let mut found = Vec::new();
+    if let Some(content) = &composition.content {
+        entry_paths(content, "/content", &mut found);
+    }
+    Ok(found
+        .into_iter()
+        .map(|(class, path)| LocatableRef {
+            namespace: LOCAL.to_owned(),
+            r#type: class.to_owned(),
+            id: UidBasedId::ObjectVersionId(id.clone()),
+            path: Some(path),
+        })
+        .collect())
+}
+
+/// The `OBJECT_REF.namespace` of an entry in the CDR's own EHR.
+const LOCAL: &str = "local";
+
+/// Collects the RM class and path of each entry under `items`, at `at`.
+fn entry_paths(
+    items: &NonEmptyVec<ContentItem>,
+    at: &str,
+    found: &mut Vec<(&'static str, String)>,
+) {
+    for item in items {
+        let (class, node) = match item {
+            ContentItem::Section(section) => {
+                let path = format!("{at}[{}]", section.archetype_node_id);
+                if let Some(items) = &section.items {
+                    entry_paths(items, &format!("{path}/items"), found);
+                }
+                continue;
+            }
+            ContentItem::GenericEntry(entry) => ("GENERIC_ENTRY", &entry.archetype_node_id),
+            ContentItem::Observation(entry) => ("OBSERVATION", &entry.archetype_node_id),
+            ContentItem::Evaluation(entry) => ("EVALUATION", &entry.archetype_node_id),
+            ContentItem::Instruction(entry) => ("INSTRUCTION", &entry.archetype_node_id),
+            ContentItem::Action(entry) => ("ACTION", &entry.archetype_node_id),
+            ContentItem::AdminEntry(entry) => ("ADMIN_ENTRY", &entry.archetype_node_id),
+        };
+        found.push((class, format!("{at}[{node}]")));
     }
 }
 

@@ -1254,7 +1254,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `journal_outbox` | one row per control-plane journal entry (8.5): the gap-free sequence number, the previous entry's hash, the cluster identity, the entry signed by the acting role with the signing key's fingerprint, the signature's algorithm id and the hash algorithm (section 26), when the publisher appended it to the sink, and the superseded mark: the id of the fork record of the `journal resolve-fork` that superseded it, empty for a live row. A live row is unique by sequence and a superseded row by (sequence, fork record id), so a superseded row and the sink's entry replayed at the same sequence (8.5) are two rows, a second fork can supersede a row at a sequence that already holds a superseded row, and at most one row per sequence is live | insert by the role making the change, in the change's own transaction; the published mark set only by a publisher: the server's, or the one a CLI runs before it exits (8.5); the superseded mark set only by the signer's `journal resolve-fork` (8.5) |
 | `journal_refused` | each sink entry of a safe mode's replay window that the replay refused (25.1): the safe mode it belongs to, the sequence, the entry hash and the reason (a signature under another role's key or of another algorithm, a broken chain, an entry type its role may not write, a frame that does not read, an artefact upload whose OPT the CDR now serves with another hash, which names the artefact); the restore report lists them, and the window is replayed once every sequence in it holds a live outbox row or a refusal | insert only, by the application role's replay |
 | `commit_point` | the intent and outcome of each engine commit (section 9.4), one row per commit key: the EHR and the composition sealed under the EHR's key, the committed version sealed the same way, its state (`intent`, `committed`, `commit pending`, `held`, `discarded`), the attempts made and, for the last failed one, the CDR status, the typed refusal class and the request id, never the CDR's error body | sections 9.4, 25.8 and 25.10 |
-| `worklist_item` | the worklist index of section 7.7: the task execution or the proposal it offers, its role, state and `priority` | rebuilt from runtime state, with each A2b priority re-attached from `worklist_priority` |
+| `worklist_item` | the worklist index of section 7.7: the uid of the open task execution or pending proposal it offers and which of the two, its role and state | rebuilt from runtime state, with each A2b priority re-attached from `worklist_priority` |
 | `worklist_priority` | each `worklist_priority` act of section 10.1: the task execution, the `task priority` code (none for a reset or a contest), whether the row pins the task (section 10.2), the artefact hash, the decision record id, `computed_at` | append only, by the application role: a value only under an A2b grant, and a reset, a contest, a reviewer's outcome or a pin clear with or without one; the current value is the latest row per task execution |
 | `subscription` | the AQL poll watermarks and the expressions each change re-evaluates, each with the scope it is armed in and its disarmed mark | moved by the scheduler; disarmed with its scope (8.3) |
 | `watch` | the watch index: per requirement of an `on_change` external variable, the EHR's `subject_key` id, the archetype id, the optional template id and the variable, with the scope it is armed in and its disarmed mark | armed with the item that needs it; disarmed with its scope (9.3) |
@@ -1325,6 +1325,16 @@ check the verb against the table of section 7.3, check the automation
 policy, write the record as it becomes with the row version compared, and
 append its history events. A concurrent transition on the same task loses
 the version check and is refused with a conflict, so it is applied once.
+`ferrotask_store::executor::transition` is the draft's `transition` for a
+performer's verb: `ferrotask_engine::perform` checks the verb against the
+table and the checks its "caused by" column leaves to the caller
+(`start.override` with a reason for `start_early`, `required` for a
+performer's `cancel`, the owner or the right to reassign for `release`,
+the right to correct records for `mark_in_error`) and
+`Inv_entries_need_commit`, and a move that ends a held task releases its
+`HOLD` in the same transaction. `ferrotask_server::task::transition`
+commits a performer's entries first (section 9.4) and places every entry
+in the task's patient's EHR (`Inv_entries_per_patient`).
 
 Every operation of `ferrotask_engine::phase` and
 `ferrotask_engine::execution` is stored the same way, through
@@ -1601,7 +1611,14 @@ journal key of the role allowed to make it:
 | signer | each restore epoch, which enters safe mode when it is not yet set, and its lost-instance record (below); each fork record of `journal resolve-fork` (below); each segment anchor and the state checkpoint after it (below) |
 
 The three journal keys are ML-DSA-65+Ed25519 keys (RFC 9980 algorithm ID
-30, section 26) distinct from each other and from the anchor key. A replay refuses an entry signed under any other role's
+30, section 26) distinct from each other and from the anchor key. Each
+names its role in its user ID, `FerroTASK <role> journal key`, which
+`ferrotask keys journal-key --role <role>` writes. `serve` verifies a
+replay against the three roles' certificates, which `ferrotask keys
+journal-certificates` writes from the keys into one file the bootstrap
+`[keys] journal_certificates_file` names; they are public halves, and the
+start is refused when the file does not read, a certificate does not parse
+or names no one role, or a role is missing or named twice. A replay refuses an entry signed under any other role's
 key, applies nothing from it and lists it in the restore report, so a
 compromised privacy credential cannot inject a grant, an approval or a
 halt release. An entry carries no EHR-derived value: no EHR id, no HMAC or
@@ -2331,7 +2348,10 @@ commits are stored as commit points (below). The mechanism is
 - **Idempotence:** ITS-REST 1.1.0 defines no idempotency key. Every commit
   puts a deterministic key (work plan execution, task path, commit point
   name, iteration), rendered `<execution>::<path>::<point>::<iteration>`,
-  in the `workflow_id` it commits. For an engine commit, FerroTASK writes the commit
+  in the `workflow_id` it commits. For a task's commit the path is the
+  task's item id and the iteration its execution number, so the key names
+  the task execution (`ferrotask_server::task::key`): point `entries` for
+  a performer's entries, `output` for a system task's output. For an engine commit, FerroTASK writes the commit
   point's intent with that key and then, before every write, the first
   included, asks the CDR by AQL whether a composition with that key exists.
   The question is one stored query, registered like a data requirement's
@@ -4377,9 +4397,10 @@ recorded:
    an epoch. The decision records of the lost window are gone, and the
    explanation endpoint answers "record lost in restore at T" for them
    (section 11.4).
-2. **The journal.** The server, as the application role, replays from the
-   sink the entries of the replay window the `safe_mode` row records, by
-   sequence: every entry above the store's `journal_head` at the restore,
+2. **The journal.** The server's recovery lane, as the application role,
+   replays from the sink the entries of the replay window the `safe_mode`
+   row records once the epoch is written, each verified against the
+   certificate of its role's journal key, by sequence: every entry above the store's `journal_head` at the restore,
    up to the sink's highest when safe mode was entered. Each is a change
    that committed on the lost store (section 8.5). Each is applied under
    its original sequence, with its outbox row written already marked
@@ -4728,7 +4749,7 @@ names every change.
 | `[telemetry]` | bootstrap | the console filter and the OTLP export, needed to report a start that fails |
 | `[store]` | bootstrap | the application, owner and retention store URLs with their `_file` secrets, and the pool size: how the process reaches the settings at all |
 | `[journal] sink` | bootstrap | the location of the published-head sink (8.5); a restore checks the store against it, so it cannot live in the store it checks |
-| `[keys]` | bootstrap | every key source: the lookup keys, the key-encryption key, the process role's journal key, the anchor signing key and the user-assertion key (8.5, 11.3), each of the algorithm section 26 requires; keys never enter the store |
+| `[keys]` | bootstrap | every key source: the lookup keys, the key-encryption key, the process role's journal key, the three roles' journal certificates a replay verifies against (`journal_certificates_file`), the anchor signing key and the user-assertion key (8.5, 11.3), each of the algorithm section 26 requires; keys never enter the store |
 | `[credentials]` | bootstrap | the service identity's client key and mTLS certificate for the CDR (9.5), the privacy role's own CDR client credentials under `[credentials.privacy_cdr]` (8.5: `issuer` or `token_endpoint`, `client_id`, `assertion_key_file`, `assertion_key_id`, `cdr_trust_roots_file`), and the client credentials of the terminology server and of each external system, as `_file` secrets |
 | `[auth]` | bootstrap | the authorisation server issuer and audience the resource server trusts (11.5) its `post_quantum_only` switch (26), and the role claim that names the administrator: without them no operator can sign in to make the first change |
 | `[usage_report]` | bootstrap | the FerroPULSE switch of `ferrohealth-usage-report`, read at start and off in every test lane |
@@ -4839,7 +4860,7 @@ before it can map a user.
 **Safe defaults at first start.** `ferrotask migrate` seeds every group at
 its first schema version as one journalled change, signed under the
 application journal key the bootstrap file names (`[keys] journal_file`,
-made by `ferrotask keys journal-key`), and the health document names each
+made by `ferrotask keys journal-key --role application`), and the health document names each
 group that still holds its default (the `settings_at_default` fact of
 `/health/info`, beside `settings_version`; a `settings` readiness indicator
 is down while a replica cannot serve its settings):

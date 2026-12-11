@@ -2,9 +2,13 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The recovery lane of `serve` after a restore (`docs/architecture.md`
-//! section 25.1, steps 4 and 6), and the restore report's lines.
+//! section 25.1, steps 2, 4 and 6), and the restore report's lines.
 //!
-//! In a safe mode whose restore epoch is written, the lane asks the CDR
+//! In a safe mode whose restore epoch is written, the lane first replays
+//! the journal window from the sink, as the application role, each entry
+//! verified against the three roles' journal certificates and each
+//! artefact upload against the templates the CDR serves, so the window is
+//! replayed before the lift. It then asks the CDR
 //! once, under the service identity, for every commit key committed since
 //! the epoch's restore point, and records each execution the store does
 //! not hold as lost, for `restore-anchor --lost-instances` to sign. It then
@@ -31,14 +35,19 @@ use ferrotask_cdr::commit::lost::{self, LostError};
 use ferrotask_cdr::credentials::ServiceToken;
 use ferrotask_store::done::Done;
 use ferrotask_store::feed::FeedError;
+use ferrotask_store::journal::replay::{self, Keyring, ReplayError};
+use ferrotask_store::journal::{JournalError, replayed};
 use ferrotask_store::recovery::{self, Rearmed, RecoveryError, Report};
 use ferrotask_store::seal::Kek;
+use ferrotask_store::sink::Sink;
 use ferrotask_store::store::Store;
 use tokio::sync::watch;
 use uuid::Uuid;
 
+use crate::cdr::Served;
 use crate::config::credentials::CredentialsSettings;
 use crate::done::{RecordDoneError, record_done};
+use crate::journal::Lane;
 use crate::settings::snapshot::SettingsCache;
 
 /// A recovery step that failed; the next tick tries again.
@@ -72,6 +81,13 @@ pub enum RecoveryLaneError {
     /// The tasks done in the lost window were not recorded.
     #[error(transparent)]
     Done(#[from] RecordDoneError),
+    /// The journal window was not replayed; the entries replayed before
+    /// the failure stay committed.
+    #[error(transparent)]
+    Replay(#[from] ReplayError),
+    /// Whether the window is replayed could not be read.
+    #[error(transparent)]
+    Journal(#[from] JournalError),
 }
 
 /// Returns the scopes the lost-execution read asks for: its query and read
@@ -85,6 +101,46 @@ pub fn scopes(templates: &BTreeSet<String>) -> String {
             .map(|template| format!("system/composition-{template}.r")),
     );
     scopes.join(" ")
+}
+
+/// Replays the journal window of the safe mode in effect from `sink`,
+/// each entry verified against `keyring` and each artefact upload against
+/// the templates `cdr` serves, and returns what each entry became.
+///
+/// `None` outside safe mode, before the epoch, once `done` names this safe
+/// mode, or once every window entry is held or refused.
+///
+/// # Errors
+///
+/// Returns [`RecoveryLaneError`] when the store, the sink or the CDR
+/// refuses or an entry's change cannot be applied; `done` is left as it
+/// was, so the next call goes on from the first entry not held.
+pub async fn replay_window<P>(
+    store: &Store,
+    sink: &Sink,
+    keyring: &Keyring,
+    cdr: &P,
+    done: &mut Option<i64>,
+) -> Result<Option<replay::Report>, RecoveryLaneError>
+where
+    P: ferrotask_engine::cdr::CdrPort<Error = ferrotask_cdr::error::CdrError> + Sync,
+{
+    let Some((mode, _)) = recovery::since(store.pool()).await? else {
+        return Ok(None);
+    };
+    if *done == Some(mode.id) {
+        return Ok(None);
+    }
+    let mut connection = store.pool().acquire().await.map_err(JournalError::from)?;
+    let complete = replayed(&mut connection, mode).await?;
+    drop(connection);
+    let report = if complete {
+        None
+    } else {
+        Some(replay::replay(store.pool(), sink, keyring, &Served(cdr)).await?)
+    };
+    *done = Some(mode.id);
+    Ok(report)
 }
 
 /// Records and returns the executions the restore lost.
@@ -181,6 +237,7 @@ pub async fn rearm_timers(
 /// The safe mode each step of the lane last ran for.
 #[derive(Debug, Default)]
 struct Marks {
+    replayed: Option<i64>,
     read: Option<i64>,
     done: Option<i64>,
     rearmed: Option<i64>,
@@ -189,7 +246,7 @@ struct Marks {
 impl Marks {
     /// Whether every step ran for the safe mode `id`.
     fn all(&self, id: i64) -> bool {
-        [self.read, self.done, self.rearmed]
+        [self.replayed, self.read, self.done, self.rearmed]
             .iter()
             .all(|mark| *mark == Some(id))
     }
@@ -198,6 +255,8 @@ impl Marks {
 /// The recovery lane under the service identity.
 pub struct RecoveryLane {
     store: Store,
+    lane: Arc<Lane>,
+    keyring: Arc<Keyring>,
     settings: Arc<SettingsCache>,
     grant: ClientCredentials,
     config: CdrConfig,
@@ -236,10 +295,25 @@ impl RecoveryLane {
         .map_err(RecoveryLaneError::Client)
     }
 
-    /// Reads the lost executions, then the tasks done in the lost window,
-    /// then recomputes the timers, each once per safe mode.
+    /// Replays the journal window, reads the lost executions, then the
+    /// tasks done in the lost window, then recomputes the timers, each once
+    /// per safe mode.
     async fn step(&self, marks: &mut Marks) -> Result<(), RecoveryLaneError> {
         let cdr = self.client().await?;
+        if let Some(report) = replay_window(
+            &self.store,
+            self.lane.sink(),
+            &self.keyring,
+            &cdr,
+            &mut marks.replayed,
+        )
+        .await?
+        {
+            tracing::info!(
+                entries = report.entries.len(),
+                "the journal window is replayed from the sink"
+            );
+        }
         if let Some(lost) = find_lost(&self.store, &cdr, &mut marks.read).await? {
             tracing::warn!(
                 lost = lost.len(),
@@ -292,26 +366,33 @@ impl RecoveryLane {
     }
 }
 
-/// Starts the recovery lane under the service identity, when `serve` has
-/// one and the key-encryption key that opens the subjects of the tasks it
-/// records.
+/// Starts the recovery lane under the service identity and the
+/// key-encryption key, when `serve` has both.
+///
+/// The lane opens the subjects of the tasks it records with the key, and
+/// replays the journal window from the sink of the journal lane against
+/// the keyring `journal` pairs it with.
 #[must_use]
 pub fn start(
     store: &Store,
     settings: &Arc<SettingsCache>,
     credentials: &CredentialsSettings,
     kek: Option<Arc<Kek>>,
+    journal: (Arc<Lane>, Arc<Keyring>),
     stop: watch::Receiver<bool>,
 ) -> Option<tokio::task::JoinHandle<()>> {
     let (identity, kek) = (credentials.service_cdr.clone()?, kek?);
-    let lane = RecoveryLane {
+    let (lane, keyring) = journal;
+    let recovery = RecoveryLane {
         store: store.clone(),
+        lane,
+        keyring,
         settings: Arc::clone(settings),
         grant: identity.grant,
         config: CdrConfig::new(*identity.tls),
         kek,
     };
-    Some(tokio::spawn(lane.run(stop)))
+    Some(tokio::spawn(recovery.run(stop)))
 }
 
 /// Returns the lines `ferrotask restore-report` prints for `report`; they

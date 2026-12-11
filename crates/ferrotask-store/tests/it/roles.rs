@@ -202,8 +202,8 @@ async fn two_subjects(application: &Store) {
                  INSERT INTO timer (timer_id, execution_id, scope_id, kind, due_at, idempotency_key) \
                  SELECT gen_random_uuid(), '{instance}', scope_id, 'wait', now(), '{instance}-t1' \
                  FROM scope WHERE execution_id = '{instance}'; \
-                 INSERT INTO worklist_priority (execution_id, task_definition_id, priority, artefact_hash, decision_record) \
-                 VALUES ('{instance}', 't1', 5, decode(repeat('aa', 32), 'hex'), 'd1')"
+                 INSERT INTO worklist_priority (execution_id, task_execution_id, priority, artefact_hash, decision_record) \
+                 VALUES ('{instance}', '{instance}', 'urgent', decode(repeat('aa', 32), 'hex'), 'd1')"
             ),
         )
         .await
@@ -435,19 +435,23 @@ async fn the_application_role_holds_no_candidate_and_no_priority_change() {
     run(&application, "DELETE FROM timer; DELETE FROM subscription")
         .await
         .unwrap();
-    refused(&application, "UPDATE worklist_priority SET priority = 1").await;
+    refused(
+        &application,
+        "UPDATE worklist_priority SET priority = 'stat'",
+    )
+    .await;
     let error = run(
         &application,
-        "INSERT INTO worklist_priority (execution_id, task_definition_id, artefact_hash, decision_record, kind) \
-         VALUES ('00000000-0000-4000-8000-0000000000a1', 't1', decode(repeat('aa', 32), 'hex'), 'd2', 'reset')",
+        "INSERT INTO worklist_priority (execution_id, task_execution_id, artefact_hash, decision_record, kind) \
+         VALUES ('00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000a1', decode(repeat('aa', 32), 'hex'), 'd2', 'reset')",
     )
     .await
     .unwrap_err();
     assert_eq!("23514", sqlstate(&error), "a reset names its journal entry");
     run(
         &application,
-        "INSERT INTO worklist_priority (execution_id, task_definition_id, artefact_hash, decision_record, kind, journal_entry) \
-         VALUES ('00000000-0000-4000-8000-0000000000a1', 't1', decode(repeat('aa', 32), 'hex'), 'd2', 'reset', \
+        "INSERT INTO worklist_priority (execution_id, task_execution_id, artefact_hash, decision_record, kind, journal_entry) \
+         VALUES ('00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000a1', decode(repeat('aa', 32), 'hex'), 'd2', 'reset', \
          decode(repeat('ee', 32), 'hex'))",
     )
     .await

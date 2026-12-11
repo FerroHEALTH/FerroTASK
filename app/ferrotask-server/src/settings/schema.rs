@@ -193,11 +193,11 @@ impl Default for Cdr {
     }
 }
 
-/// One external system an `EXTERNAL_REQUEST` or `SYSTEM_REQUEST` reaches
+/// One external system a `SYSTEM_REQUEST_TASK`'s `SYSTEM_CALL` reaches
 /// (sections 7.6, 11.1); none by default.
 ///
-/// A `SYSTEM_CALL` takes its signature from the operation of this system it
-/// names (PROC TP §5.3.3.1, patched by FerroTASK #103).
+/// A `SYSTEM_CALL` names its service and operation (PROC 2.0.0 draft,
+/// `SYSTEM_CALL`) and takes its signature from the operation declared here.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct System {

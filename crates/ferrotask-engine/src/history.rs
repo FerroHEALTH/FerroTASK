@@ -131,6 +131,14 @@ impl Header {
         }
     }
 
+    /// Sets the comment a caller wrote, which holds no clinical value and
+    /// no person's name (rule 4); the history keeps it as given.
+    #[must_use]
+    pub fn with_caller_comment(mut self, comment: String) -> Self {
+        self.comment = Some(comment);
+        self
+    }
+
     /// Returns the instant the event took effect.
     #[must_use]
     pub fn time(&self) -> &Iso8601DateTime {
