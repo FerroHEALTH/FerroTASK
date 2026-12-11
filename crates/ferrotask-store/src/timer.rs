@@ -397,13 +397,14 @@ pub struct Batch<E: std::error::Error + 'static> {
 }
 
 /// Claims up to `limit` due timers for `claimant` in one statement of one
-/// transaction, writes each one's effect and firing record under a
-/// savepoint of its own, and commits them together.
+/// transaction, writes each one's effect, marks them all fired with their
+/// firing records in one statement, and commits them together.
 ///
-/// The halts are read once, at the batch's start. A timer whose effect or
-/// mark fails is rolled back to its savepoint and ends the batch: its claim
-/// and the claims of the timers after it are released, and the timers fired
-/// before it commit. Every claim is held
+/// The halts are read once, at the batch's start. When an effect fails,
+/// the whole batch is rolled back and fired again with each timer's effect
+/// and mark under a savepoint of its own: the failing timer is rolled back
+/// to its savepoint and ends the batch, its claim and the claims of the
+/// timers after it are released, and the timers fired before it commit. Every claim is held
 /// under `FOR UPDATE SKIP LOCKED` until the commit, so replicas firing
 /// batches side by side never claim one timer twice, and a replica that
 /// dies mid-batch leaves the whole batch unclaimed for the next loop.
@@ -424,6 +425,97 @@ where
     E: std::error::Error + 'static,
     F: for<'a> Fn(&'a mut PgConnection, &'a DueTimer) -> BatchEffect<'a, E>,
 {
+    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    if let Some(fired) = fire_whole(pool, claimant, at, limit, &effect).await? {
+        return Ok(Batch {
+            fired,
+            stopped: None,
+        });
+    }
+    fire_guarded(pool, claimant, at, limit, &effect).await
+}
+
+/// Fires a batch with no savepoints and one mark for all its timers, and
+/// commits it; `None` when an effect failed, after rolling the whole batch
+/// back, so the caller fires it again timer by timer.
+async fn fire_whole<E, F>(
+    pool: &PgPool,
+    claimant: &str,
+    at: ClaimInstant,
+    limit: i64,
+    effect: &F,
+) -> Result<Option<Vec<DueTimer>>, FireError<E>>
+where
+    E: std::error::Error + 'static,
+    F: for<'a> Fn(&'a mut PgConnection, &'a DueTimer) -> BatchEffect<'a, E>,
+{
+    let store = |error| FireError::Timer(TimerError::Store(error));
+    let mut tx = pool.begin().await.map_err(store)?;
+    let Some(halted) = halted(&mut tx).await.map_err(FireError::Timer)? else {
+        return Ok(Some(Vec::new()));
+    };
+    let claimed = claim_up_to(&mut tx, claimant, at, &halted, limit)
+        .await
+        .map_err(FireError::Timer)?;
+    let mut records = Vec::with_capacity(claimed.len());
+    for timer in &claimed {
+        let Ok(firing) = effect(&mut tx, timer).await else {
+            // NOTE: no specification governs this: our own design; the
+            // guarded pass names the failing timer and fires the others.
+            tx.rollback().await.map_err(store)?;
+            return Ok(None);
+        };
+        records.push(firing);
+    }
+    if let Err(error) = mark_all(&mut tx, &claimed, &records).await {
+        // A dropped transaction rolls back only when its connection is next
+        // used, so the claims are rolled back here to free the timers at once.
+        tx.rollback().await.map_err(store)?;
+        return Err(FireError::Timer(error));
+    }
+    tx.commit().await.map_err(store)?;
+    Ok(Some(claimed))
+}
+
+/// Writes the firing record and the `fired_at` mark of every timer of
+/// `timers`, which `tx` claimed, in one statement.
+async fn mark_all(
+    tx: &mut PgConnection,
+    timers: &[DueTimer],
+    records: &[Box<RawValue>],
+) -> Result<(), TimerError> {
+    let ids: Vec<Uuid> = timers.iter().map(|timer| timer.id.0).collect();
+    let firings: Vec<&str> = records.iter().map(|record| record.get()).collect();
+    let updated = sqlx::query(
+        "UPDATE timer SET fired_at = clock_timestamp(), firing = f.firing::jsonb \
+         FROM unnest($1::uuid[], $2::text[]) AS f(id, firing) \
+         WHERE timer.timer_id = f.id AND timer.claimed_at IS NOT NULL AND timer.fired_at IS NULL",
+    )
+    .bind(&ids)
+    .bind(&firings)
+    .execute(&mut *tx)
+    .await
+    .map_err(TimerError::Store)?;
+    if updated.rows_affected() == u64::try_from(ids.len()).unwrap_or(u64::MAX) {
+        Ok(())
+    } else {
+        Err(TimerError::NotClaimed)
+    }
+}
+
+/// Fires a batch with each timer's effect and mark under a savepoint of
+/// its own, stopping at the first that fails.
+async fn fire_guarded<E, F>(
+    pool: &PgPool,
+    claimant: &str,
+    at: ClaimInstant,
+    limit: i64,
+    effect: &F,
+) -> Result<Batch<E>, FireError<E>>
+where
+    E: std::error::Error + 'static,
+    F: for<'a> Fn(&'a mut PgConnection, &'a DueTimer) -> BatchEffect<'a, E>,
+{
     let store = |error| FireError::Timer(TimerError::Store(error));
     let mut tx = pool.begin().await.map_err(store)?;
     let mut batch = Batch {
@@ -433,7 +525,6 @@ where
     let Some(halted) = halted(&mut tx).await.map_err(FireError::Timer)? else {
         return Ok(batch);
     };
-    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
     let mut claimed = claim_up_to(&mut tx, claimant, at, &halted, limit)
         .await
         .map_err(FireError::Timer)?
