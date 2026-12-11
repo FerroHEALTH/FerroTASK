@@ -114,6 +114,9 @@ cases/E10/commit-no-focus.case.json
 cases/E10/commit-other-ehr.case.json
 cases/E10/commit-patient-ehr.case.json
 cases/E10/focus-unresolved.case.json
+cases/E14/instance-focus.case.json
+cases/E14/instances-bound.case.json
+cases/E14/join-count.case.json
 cases/E16/replace-names-both.case.json
 cases/E2/repeat-reaches-one-iteration.case.json
 cases/E2/sequential-reaches-one.case.json
@@ -133,7 +136,6 @@ cases/L/worked-example-loads.case.json
 pending E11: callbacks (#61)
 pending E12: timers and triggers (#500)
 pending E13: relative timing (#500)
-pending E14: repeats (#660)
 pending E15: change detection (#503)
 pending E17: discretionary items (#59)
 pending E18: timeouts (#627)
@@ -160,4 +162,4 @@ pending W2: allocation on task executions (#140)
 pending W3: bulk operations (#80)
 pending W4: population counts (#80)
 pending W5: confirm, reject and acknowledge (#502)
-total 160
+total 162

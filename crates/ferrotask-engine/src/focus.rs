@@ -21,12 +21,14 @@ use openehr_base::v1_3::base_types::identification::lexical::IdError;
 use openehr_base::v1_3::base_types::identification::object_id::ObjectId;
 use openehr_base::v1_3::base_types::identification::object_ref::ObjectRef;
 use openehr_base::v1_3::base_types::identification::terminology_id::TerminologyId;
+use openehr_lang::v1_1::el::value::ElValue;
 use openehr_proc::draft::proc_2_0::definition::context_expression::{
     ContextExpression, ContextExpressionData,
 };
 use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
+use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
@@ -42,7 +44,7 @@ use crate::condition::values::{ContextValues, ValueError};
 use crate::expression::types::{TypeNameError, parse_type};
 use crate::history::{self, Attribution, EventRefusal, Header, ItemExecution, Move};
 use crate::lifecycle::{Cause, Commits, EngineMove, Item, Task, WorkedBy};
-use crate::phase::{Reached, Supplied};
+use crate::phase::{Reached, Supplied, plan_item};
 
 /// The RM class a `PARTY_REF` names for a person.
 const PERSON: &str = "PERSON";
@@ -127,11 +129,42 @@ pub fn evaluate(
     focus: &ContextExpression,
     values: &[Supplied],
 ) -> Result<Option<ObjectRef>, FocusError> {
+    value(plan, focus, values)?
+        .as_ref()
+        .map(reference)
+        .transpose()
+}
+
+/// Returns the `OBJECT_REF` a model object `value` holds.
+///
+/// # Errors
+///
+/// Returns [`FocusError::NotAReference`] for a value that is no model
+/// object and [`FocusError::Reference`] for one that is no `OBJECT_REF`.
+pub fn reference(value: &ElValue) -> Result<ObjectRef, FocusError> {
+    let json = ContextValues::object_json(value).ok_or(FocusError::NotAReference)?;
+    serde_json::from_value(json.clone()).map_err(FocusError::Reference)
+}
+
+/// Evaluates the inline context expression `expression` over the context
+/// of `plan` with the parameter values `values`; `None` when the value is
+/// absent or unknown.
+///
+/// # Errors
+///
+/// Returns a [`FocusError`] for a context the engine cannot build, a
+/// library expression, an expression that does not compile or evaluate,
+/// and a value it cannot hold.
+pub fn value(
+    plan: &WorkPlan,
+    expression: &ContextExpression,
+    values: &[Supplied],
+) -> Result<Option<ElValue>, FocusError> {
     let ContextExpression::ContextExpression(ContextExpressionData {
         expression: Some(source),
         library_ref: None,
         ..
-    }) = focus
+    }) = expression
     else {
         return Err(FocusError::Library);
     };
@@ -143,19 +176,11 @@ pub fn evaluate(
             .set_json(&supplied.name, &supplied.value)
             .map_err(FocusError::Value)?;
     }
-    match condition.evaluate(&bound).map_err(FocusError::Evaluation)? {
-        None => Ok(None),
-        Some(value) => {
-            let json = ContextValues::object_json(&value).ok_or(FocusError::NotAReference)?;
-            serde_json::from_value(json.clone())
-                .map(Some)
-                .map_err(FocusError::Reference)
-        }
-    }
+    condition.evaluate(&bound).map_err(FocusError::Evaluation)
 }
 
 /// The plan context of `plan`'s context variables.
-fn context(plan: &WorkPlan) -> Result<PlanContext, FocusError> {
+pub(crate) fn context(plan: &WorkPlan) -> Result<PlanContext, FocusError> {
     let mut builder = PlanContext::builder();
     for variable in plan.context.iter().flatten() {
         let (name, ty, patient) = match variable {
@@ -234,6 +259,10 @@ fn id_value(id: &ObjectId) -> String {
 ///
 /// Returns [`FocusError::NotReached`] for a uid `reached` does not hold
 /// and [`FocusError::Event`] for a move the history model refuses.
+///
+/// A group execution, an instance of a repeat with `instance_is_focus`,
+/// takes the focus the same way; one whose patient's EHR is unresolved
+/// takes the state `failed` with the same reason.
 pub fn apply(
     reached: &mut Reached,
     uid: &HierObjectId,
@@ -246,13 +275,6 @@ pub fn apply(
         Resolution::Patient { focus, ehr } => (focus, Some(ehr), false),
         Resolution::Unresolved(focus) => (focus, None, true),
     };
-    let task = reached
-        .tasks
-        .iter_mut()
-        .find(|task| &task.uid == uid)
-        .ok_or_else(|| FocusError::NotReached(uid.clone()))?;
-    task.focus = Some(Box::new(focus.clone()));
-    task.ehr_id.clone_from(&ehr);
     for event in &mut reached.events {
         if let ExecutionEvent::TaskTransitionEvent(transition) = event
             && let TaskTransitionEvent::ItemExecutionCreatedEvent(created) = transition.as_mut()
@@ -262,11 +284,79 @@ pub fn apply(
             created.ehr_id.clone_from(&ehr);
         }
     }
+    if let Some(group) = reached.groups.iter_mut().find(|group| &group.uid == uid) {
+        group.focus = Some(Box::new(focus));
+        group.ehr_id = ehr;
+        if unresolved {
+            let event = fail_group(group, now)?;
+            reached.events.push(event);
+        }
+        return Ok(());
+    }
+    let task = reached
+        .tasks
+        .iter_mut()
+        .find(|task| &task.uid == uid)
+        .ok_or_else(|| FocusError::NotReached(uid.clone()))?;
+    task.focus = Some(Box::new(focus));
+    task.ehr_id = ehr;
     if unresolved {
         let event = fail(task, now)?;
         reached.events.push(event);
     }
     Ok(())
+}
+
+/// Copies the focus and `ehr_id` of each execution `reached` holds into its
+/// `ITEM_EXECUTION_CREATED_EVENT` among `events`, for creation events a
+/// caller keeps apart from `reached`, as [`crate::phase::Activated`] does.
+pub fn stamp(events: &mut [ExecutionEvent], reached: &Reached) {
+    for event in events {
+        let ExecutionEvent::TaskTransitionEvent(transition) = event else {
+            continue;
+        };
+        let TaskTransitionEvent::ItemExecutionCreatedEvent(created) = transition.as_mut() else {
+            continue;
+        };
+        let found = reached
+            .tasks
+            .iter()
+            .find(|task| task.uid == created.item_execution)
+            .map(|task| (&task.focus, &task.ehr_id))
+            .or_else(|| {
+                reached
+                    .groups
+                    .iter()
+                    .find(|group| group.uid == created.item_execution)
+                    .map(|group| (&group.focus, &group.ehr_id))
+            });
+        if let Some((focus, ehr)) = found {
+            created.focus.clone_from(focus);
+            created.ehr_id.clone_from(ehr);
+        }
+    }
+}
+
+/// Gives the group execution `group` the state `failed` for an unresolved
+/// EHR, as its aggregate state change.
+fn fail_group(
+    group: &mut GroupExecution,
+    now: &ZonedDateTime,
+) -> Result<ExecutionEvent, FocusError> {
+    let header = Header::new(now, Attribution::system()).with_reason(reason());
+    let event = history::aggregate(
+        &ItemExecution {
+            uid: group.uid.clone(),
+            item_id: group.item_id.clone(),
+            execution_number: group.execution_number,
+        },
+        &group.state,
+        &TaskState::Failed,
+        header.clone(),
+    )?;
+    group.state = TaskState::Failed;
+    group.end_time = Some(Box::new(header.time().clone()));
+    Ok(event.at(0))
 }
 
 /// Moves `task` from `planned` to `failed` for an unresolved EHR.
@@ -362,39 +452,14 @@ pub enum ReachedError<E: std::error::Error + 'static> {
 
 /// The `focus` of the task `item_id` of `plan`.
 fn task_focus<'a>(plan: &'a WorkPlan, item_id: &str) -> Option<&'a ContextExpression> {
-    plan.plans
-        .iter()
-        .find_map(|task_plan| in_members(task_plan.body.members.iter(), item_id))
-}
-
-fn in_members<'a>(
-    mut members: impl Iterator<Item = &'a PlanItem>,
-    item_id: &str,
-) -> Option<&'a ContextExpression> {
-    members.find_map(|item| in_item(item, item_id))
-}
-
-fn in_item<'a>(item: &'a PlanItem, item_id: &str) -> Option<&'a ContextExpression> {
-    let own = |id: &str, focus: &'a Option<Box<ContextExpression>>| {
-        (id == item_id).then_some(focus.as_deref()).flatten()
+    let focus = match plan_item(plan, item_id)? {
+        PlanItem::DecisionTask(task) => &task.focus,
+        PlanItem::ExternalRequestTask(task) => &task.focus,
+        PlanItem::HandOffTask(task) => &task.focus,
+        PlanItem::PerformableTask(task) => &task.focus,
+        PlanItem::SubPlanTask(task) => &task.focus,
+        PlanItem::SystemRequestTask(task) => &task.focus,
+        PlanItem::TaskGroup(_) | PlanItem::ChoiceGroup(_) => return None,
     };
-    match item {
-        PlanItem::DecisionTask(task) => own(&task.id, &task.focus),
-        PlanItem::ExternalRequestTask(task) => own(&task.id, &task.focus),
-        PlanItem::HandOffTask(task) => own(&task.id, &task.focus),
-        PlanItem::PerformableTask(task) => own(&task.id, &task.focus),
-        PlanItem::SubPlanTask(task) => own(&task.id, &task.focus),
-        PlanItem::SystemRequestTask(task) => own(&task.id, &task.focus),
-        PlanItem::TaskGroup(group) => in_members(group.members.iter(), item_id).or_else(|| {
-            group
-                .discretionary_items
-                .iter()
-                .flatten()
-                .find_map(|discretionary| in_item(&discretionary.item, item_id))
-        }),
-        PlanItem::ChoiceGroup(group) => group
-            .branches
-            .iter()
-            .find_map(|branch| in_item(&branch.body, item_id)),
-    }
+    focus.as_deref()
 }

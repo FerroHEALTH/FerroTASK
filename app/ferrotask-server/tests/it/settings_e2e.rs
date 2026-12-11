@@ -31,7 +31,9 @@ use ferrotask_store::sink::Sink;
 use ferrotask_store::sink::file::FileSink;
 use ferrotask_store::store::{Store, migrate};
 use ferrotask_store::transport::StoreOptions;
-use ferrotask_testkit::containers::{E2E_GATE, E2E_GATE_VALUE, Postgres, e2e_enabled, postgres};
+use ferrotask_testkit::containers::{
+    CDR_SELECTION, CdrKind, E2E_GATE, E2E_GATE_VALUE, Postgres, e2e_enabled, postgres, selected_cdr,
+};
 use sqlx::AssertSqlSafe;
 use tempfile::TempDir;
 
@@ -43,6 +45,67 @@ pub(crate) fn admitted(case: &str) -> bool {
         eprintln!("skipped {case}: set {E2E_GATE}={E2E_GATE_VALUE} to start the containers");
     }
     admitted
+}
+
+/// Returns whether `case`, which needs the CDR `kind`, runs against the
+/// CDR `FERROTASK_E2E_CDR` selects, saying on standard error why not.
+pub(crate) fn runs_against(kind: CdrKind, case: &str) -> bool {
+    let selected = selected_cdr().unwrap();
+    let runs = selected == kind;
+    if !runs {
+        eprintln!(
+            "skipped {case}: it runs against {}, and {CDR_SELECTION} selects {}",
+            kind.name(),
+            selected.name()
+        );
+    }
+    runs
+}
+
+/// Runs `body`, the case `case`, against the selected CDR. On EHRbase the
+/// case meets the deviations from ITS-REST 1.1.0 or the RM that the
+/// upstream reports `issues` record, so there it must fail: its failure is
+/// reported as expected, and a pass fails the case with "now passes,
+/// remove the marker". Against the reference CDR it runs as any case does.
+pub(crate) async fn deviates_on_ehrbase<F>(issues: &[u32], case: &str, body: F)
+where
+    F: Future<Output = ()>,
+{
+    let reports = issues
+        .iter()
+        .map(|issue| format!("#{issue}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let ran = CatchUnwind(Box::pin(body)).await;
+    match (selected_cdr().unwrap(), ran) {
+        (CdrKind::Reference, Ok(())) => {}
+        (CdrKind::Reference, Err(failed)) => std::panic::resume_unwind(failed),
+        (CdrKind::Ehrbase, Err(_failed)) => eprintln!(
+            "expected failure of {case} against EHRbase: the deviation upstream reports {reports} record"
+        ),
+        (CdrKind::Ehrbase, Ok(())) => panic!(
+            "{case} now passes against EHRbase: remove the expected-failure marker of {reports} and check whether those reports are fixed"
+        ),
+    }
+}
+
+/// A future that answers the panic of the one it wraps as an `Err`.
+struct CatchUnwind<F>(std::pin::Pin<Box<F>>);
+
+impl<F: Future> Future for CatchUnwind<F> {
+    type Output = std::thread::Result<F::Output>;
+
+    fn poll(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Self::Output> {
+        let inner = self.get_mut().0.as_mut();
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| inner.poll(cx))) {
+            Ok(std::task::Poll::Pending) => std::task::Poll::Pending,
+            Ok(std::task::Poll::Ready(output)) => std::task::Poll::Ready(Ok(output)),
+            Err(failed) => std::task::Poll::Ready(Err(failed)),
+        }
+    }
 }
 
 /// The journal key every case signs with, made once per test binary.

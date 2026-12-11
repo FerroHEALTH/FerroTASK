@@ -124,7 +124,11 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   executions created only when reached, the focus (`focus`): a task's
   `focus` evaluated when its execution is created and a person's EHR
   resolved through the CDR port into `ehr_id`, failing the execution when
-  it does not resolve, and the patient (`patient`): the
+  it does not resolve, the parallel repeats (`repeat::instances`): every
+  instance created when the repeat is reached, from `instances` or
+  `max_count`, each list element bound to `instance_variable` and, with
+  `instance_is_focus`, made the instance's focus, with the repeat's join
+  by `join_count`, and the patient (`patient`): the
   one EHR a task's entries belong to, its own or its nearest focused
   item's in a group-subject execution, with a commit or a callback's
   entries for another EHR refused; `crates/ferrotask-tp`,
@@ -359,7 +363,8 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
 - `tools/ferrotask-testkit`: the test support, a path-only dev-dependency
   no shipped crate links (its `boundary` test holds that). `containers`
   starts PostgreSQL 19 (18 under `FERROTASK_E2E_POSTGRES=18`) and the
-  reference CDR behind `FERROTASK_E2E=1`,
+  reference CDR, or EHRbase under `FERROTASK_E2E_CDR=ehrbase`, behind
+  `FERROTASK_E2E=1`,
   every image pinned by digest in `docs/VERSIONS.md` (the `pins` test) and
   every database reached over TLS 1.3 with the server verified under a
   certificate authority made per run (`tls`) and offering X25519MLKEM768
@@ -496,8 +501,9 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `main`; `pr-guards.yml` re-runs the changelog guard when its escape label
   changes; `codeql.yml` analyses the `actions` and `rust` languages;
   `sonar.yml` runs the SonarQube Cloud analysis with the coverage of an
-  instrumented run; `scorecard.yml` runs OpenSSF Scorecard
-  (`.claude/rules/ci-cd.md`).
+  instrumented run; `scorecard.yml` runs OpenSSF Scorecard; and
+  `e2e-ehrbase.yml` runs the container suites against EHRbase, an
+  informational lane outside `conclusion` (`.claude/rules/ci-cd.md`).
 - `.claude/`: the working discipline (below).
 
 ## Issue workflow (the loop)

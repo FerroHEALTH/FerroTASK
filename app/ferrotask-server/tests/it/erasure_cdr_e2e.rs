@@ -14,13 +14,13 @@ use ferrotask_engine::change::FeedDomain;
 use ferrotask_server::reconcile;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_store::subject;
-use ferrotask_testkit::containers::{CdrOptions, cdr_with};
+use ferrotask_testkit::containers::{CdrKind, CdrOptions, cdr_with};
 use uuid::Uuid;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::reference_cdr_e2e::{READER, adapter, lane, seeded};
-use crate::settings_e2e::{Stores, admitted, stores};
+use crate::settings_e2e::{Stores, admitted, runs_against, stores};
 
 /// An EHR id the CDR never held.
 const NEVER_HELD: &str = "0b7e5c3a-9d1f-4e2b-8a6c-5f4e3d2c1b0a";
@@ -54,7 +54,12 @@ async fn requested(stores: &Stores) -> Vec<Uuid> {
 
 #[tokio::test]
 async fn a_deletion_reaches_the_feed_and_the_existence_check_tells_each_status() {
-    if !admitted("a_deletion_reaches_the_feed_and_the_existence_check_tells_each_status") {
+    if !admitted("a_deletion_reaches_the_feed_and_the_existence_check_tells_each_status")
+        || !runs_against(
+            CdrKind::Reference,
+            "a_deletion_reaches_the_feed_and_the_existence_check_tells_each_status",
+        )
+    {
         return;
     }
     let cdr = cdr_with(CdrOptions { admin: true }).await.unwrap();
