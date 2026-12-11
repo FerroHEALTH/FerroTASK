@@ -95,7 +95,10 @@ classify() {
     scripts/checks/test-timing.sh | scripts/checks/one-form.sh) echo inert ;;
     scripts/checks/generated-files.sh | scripts/checks/generated.list) echo inert ;;
     scripts/checks/design-record.sh | scripts/checks/ci-gates.sh) echo inert ;;
-    scripts/checks/draft-bmm.sh) echo inert ;;
+    scripts/checks/draft-bmm.sh | scripts/checks/image-registry.sh) echo inert ;;
+    # The GHCR mirror helper, run by mirror-images.yml and the image-registry
+    # guard, which no cargo result reads.
+    scripts/mirror/*) echo inert ;;
     scripts/checks/usage-report-off.sh | scripts/vendor/ferropulse-schemas.sh) echo inert ;;
     # The badge gate and the badges and pass lists it holds; a corpus test
     # that reads a pass list names it here when it lands.

@@ -103,7 +103,8 @@ pub fn e2e_enabled() -> bool {
 pub struct PinnedImage {
     /// The row of `docs/VERSIONS.md` that repeats this pin.
     pub item: &'static str,
-    /// The repository, registry included for anything but Docker Hub.
+    /// The repository, registry included: GHCR, never Docker Hub, which
+    /// `scripts/checks/image-registry.sh` refuses.
     pub repository: &'static str,
     /// The tag the digest was published under.
     pub tag: &'static str,
@@ -118,7 +119,7 @@ impl PinnedImage {
     ///
     /// ```
     /// let reference = ferrotask_testkit::containers::POSTGRES.reference();
-    /// assert!(reference.starts_with("postgres:19."));
+    /// assert!(reference.starts_with("ghcr.io/ferrohealth/ferrotask-mirror/postgres:19."));
     /// assert!(reference.contains("@sha256:"));
     /// ```
     #[must_use]
@@ -137,19 +138,24 @@ impl PinnedImage {
 }
 
 /// PostgreSQL 19, the execution store's default database
-/// (`docs/architecture.md` section 8), as the official image publishes it.
+/// (`docs/architecture.md` section 8).
+///
+/// The official image, digest for digest from the GHCR mirror of
+/// `docker/mirror/postgres-19`.
 pub const POSTGRES: PinnedImage = PinnedImage {
     item: "PostgreSQL test image",
-    repository: "postgres",
+    repository: "ghcr.io/ferrohealth/ferrotask-mirror/postgres",
     tag: "19.0",
     digest: "sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e",
 };
 
 /// PostgreSQL 18, the oldest release the execution store runs on, which
 /// [`POSTGRES_RELEASE`] set to `18` starts in place of [`POSTGRES`].
+///
+/// From the GHCR mirror of `docker/mirror/postgres-18`.
 pub const POSTGRES_18: PinnedImage = PinnedImage {
     item: "PostgreSQL 18 test image",
-    repository: "postgres",
+    repository: "ghcr.io/ferrohealth/ferrotask-mirror/postgres",
     tag: "18.7",
     digest: "sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328",
 };
@@ -179,9 +185,11 @@ pub const CDR_POSTGRES: PinnedImage = PinnedImage {
 /// The Versity S3 gateway, an S3 API with object lock over a POSIX
 /// directory: the object store the published-head sink's suite writes to
 /// (`docs/architecture.md` section 8.5).
+///
+/// From the GHCR mirror of `docker/mirror/versitygw`.
 pub const OBJECT_STORE: PinnedImage = PinnedImage {
     item: "Object store test image",
-    repository: "versity/versitygw",
+    repository: "ghcr.io/ferrohealth/ferrotask-mirror/versity/versitygw",
     tag: "v1.11.0",
     digest: "sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5",
 };
@@ -694,15 +702,26 @@ mod tests {
     }
 
     #[test]
+    fn every_image_is_pulled_from_ghcr() {
+        for image in IMAGES {
+            assert!(
+                image.repository.starts_with("ghcr.io/ferrohealth/"),
+                "{} is not pulled from GHCR",
+                image.repository
+            );
+        }
+    }
+
+    #[test]
     fn a_reference_is_the_repository_tag_and_digest() {
         let image = PinnedImage {
             item: "x",
-            repository: "postgres",
+            repository: "ghcr.io/example/postgres",
             tag: "19.0",
             digest: "sha256:0000",
         };
         assert_eq!(
-            "postgres:19.0@sha256:0000",
+            "ghcr.io/example/postgres:19.0@sha256:0000",
             image.reference(),
             "the reference joins the three parts"
         );
