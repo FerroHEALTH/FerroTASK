@@ -11,6 +11,7 @@
 //! Every other move returns a typed [`Refusal`].
 //!
 //! Beside the table: [`callback`] reads a `CALLBACK_OUTCOME` onto it,
+//! [`sends_cancellation`] says when a move ends a dispatch at once,
 //! [`retry`] is the rule of "Retry", [`after_entered_in_error`] the rule of
 //! "Entered in error", and [`outcome`] classifies a state for the enclosing
 //! group. Claiming and assigning are allocation and stay out of the table.
@@ -270,7 +271,8 @@ pub enum EngineMove {
     JoinCompleted,
     /// The end of the task's enclosing scope.
     ScopeEnded,
-    /// A timeout with this outcome.
+    /// A timeout with this outcome; on a started task, only a dispatch task
+    /// that waits for a callback, which it ends at once.
     Timeout(TimeoutOutcome),
     /// The dispatch of a blocking dispatch task.
     BlockingDispatch,
@@ -544,7 +546,11 @@ fn engine_admits(from: &TaskState, verb: &TaskTransition, engine: &EngineMove) -
     let unstarted = matches!(from, TaskState::Planned | TaskState::Available);
     let started = matches!(from, TaskState::Underway | TaskState::Suspended);
     match (verb, engine) {
+        // NOTE: PROC 2.0.0 draft, "Task lifecycle, Transitions" and TIMEOUT_SPEC: a timeout ends
+        // an open task by its outcome, a person's started one only through a hold (the never-list).
         (TaskTransition::Enable, EngineMove::Availability)
+        | (TaskTransition::Abandon, EngineMove::Timeout(TimeoutOutcome::Abandon))
+        | (TaskTransition::Fail, EngineMove::Timeout(TimeoutOutcome::Fail))
         | (
             TaskTransition::Commence,
             EngineMove::BlockingDispatch | EngineMove::DecisionStart | EngineMove::SubPlanStart,
@@ -563,11 +569,7 @@ fn engine_admits(from: &TaskState, verb: &TaskTransition, engine: &EngineMove) -
             | EngineMove::JoinCompleted
             | EngineMove::ScopeEnded,
         )
-        | (
-            TaskTransition::Abandon,
-            EngineMove::Exit(ExitOutcome::Abandoned) | EngineMove::Timeout(TimeoutOutcome::Abandon),
-        )
-        | (TaskTransition::Fail, EngineMove::Timeout(TimeoutOutcome::Fail)) => unstarted,
+        | (TaskTransition::Abandon, EngineMove::Exit(ExitOutcome::Abandoned)) => unstarted,
         (TaskTransition::Fail, EngineMove::NotMade) => *from == TaskState::Available,
         // NOTE: PROC 2.0.0 draft, "Plan status and the task state of the sub-plan or hand-off
         // that started it": a started plan's terminal status moves its task by the same name.
@@ -623,6 +625,22 @@ pub fn callback(
     };
     let to = transition(item, from, &verb, &Cause::Callback(outcome.clone()))?;
     Ok(Some((verb, to)))
+}
+
+/// Returns whether a move from `from` by `cause` ends a dispatch at once,
+/// so the engine sends its target a cancellation through the dispatch
+/// channel ("Interruption of underway work", `TIMEOUT_SPEC`).
+///
+/// True for an engine move that ends a started task without a hold: the
+/// end of a callback wait and a timeout.
+#[must_use]
+pub fn sends_cancellation(from: &TaskState, cause: &Cause) -> bool {
+    let started = matches!(from, TaskState::Underway | TaskState::Suspended);
+    started
+        && matches!(
+            cause,
+            Cause::Engine(EngineMove::CallbackWaitEnded | EngineMove::Timeout(_))
+        )
 }
 
 /// What a state counts as for the enclosing group ("Task lifecycle, States").

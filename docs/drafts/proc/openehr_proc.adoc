@@ -1522,9 +1522,9 @@ these verbs, except `mark_in_error`.
 |`underway` |`finish` |`completed` |A performer; a callback with outcome `completed`; or the engine when a decision task's evaluation ended `completed` or `not_applicable`, or a sub-plan or hand-off it started completed.
 |`underway` |`suspend` |`suspended` |A performer; or a callback with outcome `suspended`.
 |`underway` |`release` |`available` |The owner, or a performer with the right to reassign; the owner is cleared and the task returns to the worklist (FHIR R5 §12.1.2.2).
-|`underway` |`cancel` |`cancelled` |A performer, for a task that is not required; or the engine when a `HOLD` with outcome `cancel` ends by acknowledgement or expiry (<<_interruption_of_underway_work>>), or at once for a dispatch task that waits for a callback.
-|`underway` |`abandon` |`abandoned` |A performer; or the engine when a `HOLD` with outcome `abandon` ends.
-|`underway` |`fail` |`failed` |A performer reporting a failure; a callback with outcome `failed` or `rejected`; the engine when a call fails or the evaluation of a decision task ends `failed` or `data_required`; or the engine when a `HOLD` with outcome `fail` ends.
+|`underway` |`cancel` |`cancelled` |A performer, for a task that is not required; the engine when a `HOLD` with outcome `cancel` ends by acknowledgement or expiry (<<_interruption_of_underway_work>>), or at once for a dispatch task that waits for a callback; or the engine when a sub-plan or hand-off it started ended `cancelled` (<<_plan_outcome_to_task_state>>).
+|`underway` |`abandon` |`abandoned` |A performer; the engine when a `HOLD` with outcome `abandon` ends; the engine on a timeout with outcome `abandon` of a dispatch task that waits for a callback, at once (<<_timeout_spec_class>>); or the engine when a sub-plan or hand-off it started ended `abandoned` (<<_plan_outcome_to_task_state>>).
+|`underway` |`fail` |`failed` |A performer reporting a failure; a callback with outcome `failed` or `rejected`; the engine when a call fails or the evaluation of a decision task ends `failed` or `data_required`; the engine when a `HOLD` with outcome `fail` ends; the engine on a timeout with outcome `fail` of a dispatch task that waits for a callback, at once (<<_timeout_spec_class>>); or the engine when a sub-plan or hand-off it started ended `failed` (<<_plan_outcome_to_task_state>>).
 |`suspended` |`resume` |`underway` |A performer; or a callback with outcome `in_progress`.
 |`suspended` |`release` |`available` |As from `underway`, for a task of a person: paused work is handed back to the worklist without first resuming it.
 |`suspended` |`cancel` |`cancelled` |As from `underway`.
@@ -2222,7 +2222,8 @@ h|Attribute h|Type h|Card. h|Meaning
 `outcome` is one of `abandon` (open tasks of the item that are `planned` or
 `available` move to `abandoned` by `abandon`; underway and suspended tasks of
 a person get a `HOLD` with outcome `abandon` and no `hold_until`; a task
-waiting for a callback is abandoned at once), `fail` (the same with `fail`
+waiting for a callback is abandoned at once, and the engine sends its
+target a cancellation through the dispatch channel), `fail` (the same with `fail`
 and `failed`), and `notify` (the item stays open, its due time has passed,
 and the engine notifies). The item's `due_time` is the instant the bound
 gives, `plus(reached, after)` for `after`.

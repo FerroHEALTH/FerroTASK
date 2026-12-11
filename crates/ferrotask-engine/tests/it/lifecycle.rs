@@ -11,7 +11,7 @@ use std::collections::{BTreeSet, VecDeque};
 use ferrotask_engine::lifecycle::{
     Cause, Commits, Enclosing, EngineMove, Item, Necessity, NeverRule, Outcome, Refusal,
     RetryRefusal, START, STATES, TABLE, Task, VERBS, WorkedBy, after_entered_in_error, callback,
-    never, outcome, retry, transition,
+    never, outcome, retry, sends_cancellation, transition,
 };
 use openehr_cds::draft::cds_3_0::result::evaluation_status::EvaluationStatus;
 use openehr_proc::draft::proc_2_0::definition::exit_outcome::ExitOutcome;
@@ -268,10 +268,12 @@ mod rows {
         e(EngineMove::StartedPlanEnded(ExecutionStatus::Cancelled)));
     row!(underway_abandon: Underway, Abandon => Abandoned;
         performer(),
+        e(EngineMove::Timeout(TimeoutOutcome::Abandon)),
         e(EngineMove::HoldEnded(TaskTransition::Abandon)),
         e(EngineMove::StartedPlanEnded(ExecutionStatus::Abandoned)));
     row!(underway_fail: Underway, Fail => Failed;
         performer(),
+        e(EngineMove::Timeout(TimeoutOutcome::Fail)),
         cb(CallbackOutcome::Failed),
         cb(CallbackOutcome::Rejected),
         e(EngineMove::CallFailed),
@@ -290,10 +292,12 @@ mod rows {
         e(EngineMove::StartedPlanEnded(ExecutionStatus::Cancelled)));
     row!(suspended_abandon: Suspended, Abandon => Abandoned;
         performer(),
+        e(EngineMove::Timeout(TimeoutOutcome::Abandon)),
         e(EngineMove::HoldEnded(TaskTransition::Abandon)),
         e(EngineMove::StartedPlanEnded(ExecutionStatus::Abandoned)));
     row!(suspended_fail: Suspended, Fail => Failed;
         performer(),
+        e(EngineMove::Timeout(TimeoutOutcome::Fail)),
         cb(CallbackOutcome::Failed),
         cb(CallbackOutcome::Rejected),
         e(EngineMove::CallFailed),
@@ -909,5 +913,121 @@ fn each_state_counts_for_the_group_as_the_draft_says() {
     ];
     for (state, want) in STATES.iter().zip(expected) {
         assert_eq!(Ok(want), outcome(state), "{state:?}");
+    }
+}
+
+#[test]
+fn a_timeout_ends_a_dispatch_waiting_for_its_callback_at_once_by_its_outcome() {
+    for from in [TaskState::Underway, TaskState::Suspended] {
+        for (verb, timeout, to) in [
+            (
+                TaskTransition::Abandon,
+                TimeoutOutcome::Abandon,
+                TaskState::Abandoned,
+            ),
+            (
+                TaskTransition::Fail,
+                TimeoutOutcome::Fail,
+                TaskState::Failed,
+            ),
+        ] {
+            let cause = Cause::Engine(EngineMove::Timeout(timeout));
+            assert_eq!(Ok(to), transition(SYSTEM, &from, &verb, &cause), "{from:?}");
+            assert!(sends_cancellation(&from, &cause), "{from:?}");
+        }
+    }
+}
+
+#[test]
+fn a_timeout_ends_only_by_its_own_outcome() {
+    let got = transition(
+        SYSTEM,
+        &TaskState::Underway,
+        &TaskTransition::Fail,
+        &Cause::Engine(EngineMove::Timeout(TimeoutOutcome::Abandon)),
+    );
+    assert!(matches!(got, Err(Refusal::NotAdmitted { .. })), "{got:?}");
+    let notify = Cause::Engine(EngineMove::Timeout(TimeoutOutcome::Notify));
+    for verb in &VERBS {
+        assert!(
+            transition(SYSTEM, &TaskState::Underway, verb, &notify).is_err(),
+            "{verb:?}"
+        );
+    }
+}
+
+#[test]
+fn a_timeout_ends_a_persons_started_task_only_through_a_hold() {
+    for from in [TaskState::Underway, TaskState::Suspended] {
+        let got = transition(
+            PERSON,
+            &from,
+            &TaskTransition::Abandon,
+            &Cause::Engine(EngineMove::Timeout(TimeoutOutcome::Abandon)),
+        );
+        assert!(
+            matches!(
+                got,
+                Err(Refusal::Never {
+                    rule: NeverRule::MovesStartedWork,
+                    ..
+                })
+            ),
+            "{from:?} {got:?}"
+        );
+    }
+}
+
+#[test]
+fn only_an_engine_end_of_a_started_dispatch_sends_a_cancellation() {
+    let wait = Cause::Engine(EngineMove::CallbackWaitEnded);
+    assert!(sends_cancellation(&TaskState::Underway, &wait));
+    assert!(sends_cancellation(&TaskState::Suspended, &wait));
+    let timeout = Cause::Engine(EngineMove::Timeout(TimeoutOutcome::Abandon));
+    assert!(!sends_cancellation(&TaskState::Available, &timeout));
+    assert!(!sends_cancellation(&TaskState::Planned, &timeout));
+    for cause in [
+        Cause::Performer,
+        Cause::Callback(CallbackOutcome::Failed),
+        Cause::Engine(EngineMove::HoldEnded(TaskTransition::Cancel)),
+        Cause::Engine(EngineMove::CallFailed),
+        Cause::Confirmed(EngineMove::CallbackWaitEnded),
+    ] {
+        assert!(
+            !sends_cancellation(&TaskState::Underway, &cause),
+            "{cause:?}"
+        );
+    }
+}
+
+#[test]
+fn a_started_plan_moves_its_task_by_its_terminal_status() {
+    for (status, verb, to) in [
+        (
+            ExecutionStatus::Completed,
+            TaskTransition::Finish,
+            TaskState::Completed,
+        ),
+        (
+            ExecutionStatus::Cancelled,
+            TaskTransition::Cancel,
+            TaskState::Cancelled,
+        ),
+        (
+            ExecutionStatus::Abandoned,
+            TaskTransition::Abandon,
+            TaskState::Abandoned,
+        ),
+        (
+            ExecutionStatus::Failed,
+            TaskTransition::Fail,
+            TaskState::Failed,
+        ),
+    ] {
+        let cause = Cause::Engine(EngineMove::StartedPlanEnded(status));
+        assert_eq!(
+            Ok(to),
+            transition(SYSTEM, &TaskState::Underway, &verb, &cause)
+        );
     }
 }
