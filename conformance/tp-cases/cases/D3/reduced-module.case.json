@@ -1,0 +1,33 @@
+{
+  "rule": "D3",
+  "title": "A module reference of reduced precision",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "replace",
+            "path": "/plans/0/body/members/0/call/module/value",
+            "value": "org.example::sepsis_screen.v1"
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D3",
+            "path": "/plans/0/body/members/0/call/module/value"
+          }
+        ]
+      }
+    }
+  ]
+}

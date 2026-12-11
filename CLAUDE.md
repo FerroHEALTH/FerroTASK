@@ -103,15 +103,19 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   every other move, allocation (`allocation`) beside it: `claim`,
   `release`, `assign` and `reassign`, each changing only the owner (and
   the state for the release of a started task) with its
-  `ALLOCATION_EVENT` and the draft's refusals typed, and the groups
+  `ALLOCATION_EVENT` and the draft's refusals typed, the groups
   (`group`): the aggregate state of
   sequential, parallel and choice groups with the members a group's end
   closes, the choice of a branch by each `choice_kind` with its
   confirmation and override, and the admission and `STRUCTURE_EVENT` of a
-  discretionary item, and the execution operations (`execution`): `retry`
+  discretionary item, the execution operations (`execution`): `retry`
   of a terminal task and the end of a work plan execution by
   `cancel_execution`, `abandon_execution` or `replace_execution`,
-  returning the changed records and their history events;
+  returning the changed records and their history events, and the engine
+  moves that wait for a person (`moves`): the confirmation rule at load,
+  the `PROPOSAL` made, confirmed, rejected and withdrawn, and the `HOLD`
+  opened on a person's started task and ended by acknowledgement, expiry
+  or release;
   `crates/ferrotask-tp`, `crates/ferrotask-cdr`,
   `crates/ferrotask-store`, `app/ferrotask-server`
   and `tools/ferrotask-testkit`. Every other crate of section 15 joins through
@@ -129,8 +133,14 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   content hash, with the lifecycle moves of D8; `template` loads the ADL2
   archetypes and templates of definitions through `openehr-adl`, validated
   against the RM extended by the draft's class table (`PROC_RM`) and each
-  template compiled to its OPT2. The decision call checks of D6 join with
-  #507, and the instance check of D7 with #375 once FerroEHR #7476 ships.
+  template compiled to its OPT2. Its `conformance` test runs FerroTASK's
+  PROC 2.0.0 cases under `conformance/tp-cases/cases/` (one or more per
+  rule of the draft's Conformance chapter, our own JSON format over the
+  worked example) and holds them to `conformance/tp-cases/pass-list.txt`,
+  where a rule whose engine part has not landed is a `pending` line naming
+  its issue; `FERROTASK_PASS_LIST=write` rewrites the list. The decision
+  call checks of D6 join with #507, and the instance check of D7 with #375
+  once FerroEHR #7476 ships.
 - `crates/ferrotask-cdr`: the CDR port's ITS-REST 1.1.0 adapter over the
   generated `openehr-its` `rest-client`, never published. `adapter` reads
   the base URL from a `Location` on every call (the server's
@@ -218,7 +228,8 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   its newest anchor, the TP event records as canonical JSON through
   `openehr-proc`; `transition` applies a task transition or allocation,
   the state and owner with their version compare and history records, in
-  one transaction; `retention` purges the
+  one transaction; `moves` stores each proposal and hold step with its
+  history records in the caller's transaction; `retention` purges the
   history rows `history_expired` finds past the `retention` setting.
   `journal` writes a control-plane
   change's signed outbox entry and moves `journal_head` in the change's own

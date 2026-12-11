@@ -1,0 +1,62 @@
+{
+  "rule": "D1",
+  "title": "Data requirements on a variable not marked patient-derived",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/context/-",
+            "value": {
+              "_type": "EXTERNAL_VARIABLE",
+              "name": "lactate",
+              "type": "DV_QUANTITY",
+              "patient_derived": false,
+              "populating_call": {
+                "_type": "QUERY_CALL",
+                "query_name": "org.example::latest_lactate",
+                "query_version": "1.0.0"
+              },
+              "output": "lactate",
+              "refresh": "on_change",
+              "data_requirements": [
+                {
+                  "_type": "DATA_REQUIREMENT",
+                  "name": "diagnoses",
+                  "archetype_id": "openEHR-EHR-EVALUATION.problem_diagnosis.v1",
+                  "elements": [
+                    {
+                      "_type": "ELEMENT_BINDING",
+                      "name": "diagnosis",
+                      "path": "/data[at0001]/items[at0002]/value",
+                      "rm_type": "DV_CODED_TEXT"
+                    }
+                  ],
+                  "cardinality": "many"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/context/2/patient_derived",
+            "invariant": "Inv_patient_derived"
+          }
+        ]
+      }
+    }
+  ]
+}

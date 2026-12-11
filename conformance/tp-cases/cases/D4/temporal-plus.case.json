@@ -1,0 +1,43 @@
+{
+  "rule": "D4",
+  "title": "A duration added to a point with `+`",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/context/-",
+            "value": {
+              "_type": "LOCAL_VARIABLE",
+              "name": "onset",
+              "type": "Iso8601_date_time",
+              "patient_derived": true
+            }
+          },
+          {
+            "op": "replace",
+            "path": "/plans/0/body/members/1/branches/0/condition/expression",
+            "value": "onset + PT1H > onset"
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D4",
+            "path": "/plans/0/body/members/1/branches/0/condition/expression"
+          }
+        ]
+      }
+    }
+  ]
+}

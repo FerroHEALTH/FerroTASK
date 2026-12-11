@@ -1,0 +1,40 @@
+{
+  "rule": "D1",
+  "title": "A call input bound to a variable",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/plans/0/body/members/0/call/input_map",
+            "value": [
+              {
+                "_type": "PARAMETER_MAPPING",
+                "parameter": "age",
+                "variable": "sepsis_likely"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/plans/0/body/members/0/call/input_map/0/variable",
+            "invariant": "Inv_inputs_are_expressions"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "rule": "D1",
+  "title": "A definition that references itself",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/plans/0/body/members/-",
+            "value": {
+              "_type": "HAND_OFF_TASK",
+              "id": "again",
+              "archetype_node_id": "id40",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "again"
+              },
+              "required": true,
+              "blocking": false,
+              "target_definition": {
+                "_type": "DEFINITION_ID",
+                "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/plans/0/body/members/2/target_definition/value",
+            "invariant": "Inv_no_self_dependency"
+          }
+        ]
+      }
+    }
+  ]
+}

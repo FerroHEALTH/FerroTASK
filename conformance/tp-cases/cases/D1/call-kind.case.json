@@ -1,0 +1,45 @@
+{
+  "rule": "D1",
+  "title": "A query call on a task definition",
+  "modules": [],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "document": {
+          "_type": "TASK_DEFINITION",
+          "definition_id": {
+            "_type": "DEFINITION_ID",
+            "value": "org.example.hospital::openEHR-PROC-TASK_DEFINITION.take_bloods.v1.0.0"
+          },
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "Take bloods"
+          },
+          "archetype_node_id": "id1",
+          "original_language": {
+            "_type": "Terminology_code",
+            "terminology_id": "ISO_639-1",
+            "code_string": "en"
+          },
+          "task_kind": "SYSTEM_REQUEST_TASK",
+          "blocking": true,
+          "call": {
+            "_type": "QUERY_CALL",
+            "query_name": "org.example::latest_lactate",
+            "query_version": "1.0.0"
+          }
+        }
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/call",
+            "invariant": "Inv_call_kind"
+          }
+        ]
+      }
+    }
+  ]
+}

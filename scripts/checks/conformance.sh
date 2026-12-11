@@ -15,8 +15,10 @@
 #               so a pull request that adds a patch rewrites no badge.
 #   corpora     the pass list conformance/<corpus>/pass-list.txt of each
 #               measured corpus, once its runner commits one: a passing case
-#               is its path, a failing one `fail <path>: <reason>`, and the
-#               last line `total <n>`. A corpus with no pass list has no badge.
+#               is its path, a failing one `fail <path>: <reason>`, a rule
+#               whose case waits on an engine part `pending <rule>: <reason>`,
+#               and the last line `total <n>`, which counts all three. A
+#               corpus with no pass list has no badge.
 #   lanes       a workflow status badge for each lane once its workflow
 #               exists (the perf gate).
 #   benchmarks  the results conformance/bench/<name>.json of each benchmark
@@ -71,7 +73,7 @@ readonly STANDARDS=(
 )
 
 # One measured corpus per line: directory under conformance/, label, logo.
-# The TP cases are #66.
+# The TP cases are #66; their runner is ferrotask-tp's `conformance` test.
 readonly CORPORA=(
   "tp-cases|TP cases|award"
 )
@@ -138,7 +140,7 @@ endpoint() {
 
 # The passing cases of the pass list $1.
 passes_of() {
-  grep -cvE '^(#|fail |total |$)' "$1" || true
+  grep -cvE '^(#|fail |pending |total |$)' "$1" || true
 }
 
 # The total the pass list $1 records, or nothing.
@@ -472,6 +474,12 @@ self_test() {
   }
   grep -qxF "$badge_caption<br>" "$d/README.md" || {
     echo "conformance: self-test FAILED: the caption is missing beside the conformance badges" >&2
+    failed=1
+  }
+  printf 'a.yml\npending E1: reason\ntotal 2\n' > "$d/conformance/tp-cases/pass-list.txt"
+  expect 0 "$d" update "a pass list with a pending rule" || failed=1
+  grep -q '"message":"1 / 2","color":"yellow"' "$d/conformance/badges/tp-cases.json" || {
+    echo "conformance: self-test FAILED: a pending rule counts as a pass" >&2
     failed=1
   }
   printf 'total 2\n' > "$d/conformance/tp-cases/pass-list.txt"

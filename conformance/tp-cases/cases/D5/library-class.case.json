@@ -1,0 +1,41 @@
+{
+  "rule": "D5",
+  "title": "A library expression naming a module that is no library",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "replace",
+            "path": "/plans/0/body/members/1/branches/0/condition",
+            "value": {
+              "_type": "BOOLEAN_CONTEXT_EXPRESSION",
+              "library_ref": {
+                "_type": "MODULE_ID",
+                "value": "org.example::sepsis_screen.v1.2.0"
+              },
+              "expression_name": "sepsis_likely",
+              "type": "Boolean"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D5",
+            "path": "/plans/0/body/members/1/branches/0/condition/library_ref"
+          }
+        ]
+      }
+    }
+  ]
+}

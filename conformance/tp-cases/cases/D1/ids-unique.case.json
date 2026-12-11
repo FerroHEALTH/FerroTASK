@@ -1,0 +1,34 @@
+{
+  "rule": "D1",
+  "title": "Two plan items with one id",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "replace",
+            "path": "/plans/0/body/members/1/id",
+            "value": "screen"
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D1",
+            "path": "/plans/0/body/members/1/id",
+            "invariant": "Inv_ids_unique"
+          }
+        ]
+      }
+    }
+  ]
+}

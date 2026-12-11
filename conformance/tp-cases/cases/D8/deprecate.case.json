@@ -1,0 +1,26 @@
+{
+  "rule": "D8",
+  "title": "A published definition moves to deprecated",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "steps": [
+    {
+      "action": "load",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": []
+      },
+      "expect": "accepted"
+    },
+    {
+      "action": "set_lifecycle_state",
+      "id": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0",
+      "state": "deprecated",
+      "expect": "accepted"
+    }
+  ]
+}
