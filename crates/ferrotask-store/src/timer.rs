@@ -214,11 +214,33 @@ pub async fn claim_due(
     claimant: &str,
     at: ClaimInstant,
 ) -> Result<Option<DueTimer>, TimerError> {
+    let Some(halted) = halted(tx).await? else {
+        return Ok(None);
+    };
+    claim_one(tx, claimant, at, &halted).await
+}
+
+/// The artefacts whose timers are held, or `None` while every timer is
+/// held (safe mode or the global halt), as `halt::in_force` reads them in
+/// `tx`.
+async fn halted(tx: &mut PgConnection) -> Result<Option<Vec<Vec<u8>>>, TimerError> {
     let halts = halt::in_force(&mut *tx).await.map_err(TimerError::Halts)?;
     if halts.all() {
         return Ok(None);
     }
-    let halted: Vec<Vec<u8>> = halts.artefacts.iter().map(|hash| hash.to_vec()).collect();
+    Ok(Some(
+        halts.artefacts.iter().map(|hash| hash.to_vec()).collect(),
+    ))
+}
+
+/// Claims the earliest due timer no other transaction holds and no halt in
+/// `halted` holds, for `claimant`, in `tx`.
+async fn claim_one(
+    tx: &mut PgConnection,
+    claimant: &str,
+    at: ClaimInstant,
+    halted: &[Vec<u8>],
+) -> Result<Option<DueTimer>, TimerError> {
     let row: Option<StoredTimer> = sqlx::query_as(
         "UPDATE timer SET claimed_by = $1, claimed_at = clock_timestamp() \
          WHERE timer_id = ( \
@@ -235,7 +257,7 @@ pub async fn claim_due(
     )
     .bind(claimant)
     .bind(at.micros())
-    .bind(&halted)
+    .bind(halted.to_vec())
     .fetch_optional(&mut *tx)
     .await
     .map_err(TimerError::Store)?;
@@ -323,6 +345,84 @@ where
         .await
         .map_err(|error| FireError::Timer(TimerError::Store(error)))?;
     Ok(Some(timer))
+}
+
+/// The future of one timer's effect in [`fire_batch`], which returns the
+/// firing record.
+pub type BatchEffect<'a, E> =
+    std::pin::Pin<Box<dyn Future<Output = Result<Box<RawValue>, E>> + Send + 'a>>;
+
+/// What [`fire_batch`] committed.
+#[derive(Debug)]
+pub struct Batch<E: std::error::Error + 'static> {
+    /// The timers fired and committed, in firing order.
+    pub fired: Vec<DueTimer>,
+    /// The failure that ended the batch before it ran out of due timers or
+    /// reached its limit, if one did; the timer it names stays unclaimed.
+    pub stopped: Option<FireError<E>>,
+}
+
+/// Claims and fires up to `limit` due timers for `claimant` in one
+/// transaction, each claim with its effect and firing record under a
+/// savepoint of its own, and commits them together.
+///
+/// The halts are read once, at the batch's start. A timer whose effect or
+/// mark fails is rolled back to its savepoint, which frees its claim, and
+/// ends the batch; the timers fired before it commit. Every claim is held
+/// under `FOR UPDATE SKIP LOCKED` until the commit, so replicas firing
+/// batches side by side never claim one timer twice, and a replica that
+/// dies mid-batch leaves the whole batch unclaimed for the next loop.
+///
+/// # Errors
+///
+/// Returns [`FireError::Timer`] when the transaction cannot begin, the
+/// halts cannot be read, a claim or a savepoint fails, or the commit
+/// fails; nothing of the batch is then stored.
+pub async fn fire_batch<E, F>(
+    pool: &PgPool,
+    claimant: &str,
+    at: ClaimInstant,
+    limit: usize,
+    effect: F,
+) -> Result<Batch<E>, FireError<E>>
+where
+    E: std::error::Error + 'static,
+    F: for<'a> Fn(&'a mut PgConnection, &'a DueTimer) -> BatchEffect<'a, E>,
+{
+    let store = |error| FireError::Timer(TimerError::Store(error));
+    let mut tx = pool.begin().await.map_err(store)?;
+    let mut batch = Batch {
+        fired: Vec::new(),
+        stopped: None,
+    };
+    let Some(halted) = halted(&mut tx).await.map_err(FireError::Timer)? else {
+        return Ok(batch);
+    };
+    while batch.fired.len() < limit {
+        let mut savepoint = sqlx::Acquire::begin(&mut *tx).await.map_err(store)?;
+        let Some(timer) = claim_one(&mut savepoint, claimant, at, &halted)
+            .await
+            .map_err(FireError::Timer)?
+        else {
+            savepoint.rollback().await.map_err(store)?;
+            break;
+        };
+        let marked = match effect(&mut savepoint, &timer).await {
+            Ok(firing) => mark_fired(&mut savepoint, &timer, &firing)
+                .await
+                .map_err(FireError::Timer),
+            Err(error) => Err(FireError::Effect(error)),
+        };
+        if let Err(error) = marked {
+            savepoint.rollback().await.map_err(store)?;
+            batch.stopped = Some(error);
+            break;
+        }
+        savepoint.commit().await.map_err(store)?;
+        batch.fired.push(timer);
+    }
+    tx.commit().await.map_err(store)?;
+    Ok(batch)
 }
 
 /// A firing that was not committed.

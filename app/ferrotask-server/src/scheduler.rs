@@ -37,6 +37,10 @@ pub const TICK: Duration = Duration::from_secs(2);
 /// read and the check of the next tick.
 pub const FIRINGS_PER_TICK: usize = 256;
 
+/// The most timers one transaction claims and fires, each under a savepoint
+/// of its own (`timer::fire_batch`).
+pub const BATCH: usize = 64;
+
 /// A timer effect that failed; the claim rolls back and the timer stays for
 /// the next tick.
 #[derive(Debug, thiserror::Error)]
@@ -166,8 +170,9 @@ impl Scheduler {
     }
 
     /// Runs one tick: rereads the settings, runs the journal check, and
-    /// fires timers due at `at` until none is due, [`FIRINGS_PER_TICK`]
-    /// have fired, a firing fails or `stop` is set.
+    /// fires timers due at `at`, a batch of up to [`BATCH`] per
+    /// transaction, until none is due, [`FIRINGS_PER_TICK`] have fired, a
+    /// firing fails or `stop` is set.
     pub async fn tick(&self, at: ClaimInstant, stop: &watch::Receiver<bool>) -> Tick {
         self.settings.refresh().await;
         let check = self.lane.check().await;
@@ -178,18 +183,27 @@ impl Scheduler {
         let mut stopped = None;
         while fired.len() < FIRINGS_PER_TICK && !*stop.borrow() {
             let effect = Arc::clone(&self.effect);
-            match timer::fire_due(
-                self.store.pool(),
-                &self.claimant,
-                at,
-                async move |tx, due| effect.fire(tx, due).await,
-            )
+            let limit = BATCH.min(FIRINGS_PER_TICK - fired.len());
+            match timer::fire_batch(self.store.pool(), &self.claimant, at, limit, |tx, due| {
+                let effect = Arc::clone(&effect);
+                Box::pin(async move { effect.fire(tx, due).await })
+            })
             .await
             {
-                Ok(Some(due)) => fired.push(due),
-                Ok(None) => break,
+                Ok(batch) => {
+                    let drained = batch.fired.len() < limit;
+                    fired.extend(batch.fired);
+                    if let Some(error) = batch.stopped {
+                        tracing::warn!(error = %error, "a timer did not fire; it stays for the next tick");
+                        stopped = Some(error);
+                        break;
+                    }
+                    if drained {
+                        break;
+                    }
+                }
                 Err(error) => {
-                    tracing::warn!(error = %error, "a timer did not fire; it stays for the next tick");
+                    tracing::warn!(error = %error, "a timer batch did not commit; its timers stay for the next tick");
                     stopped = Some(error);
                     break;
                 }
