@@ -1237,14 +1237,42 @@ A running execution keeps the definition version it was created for, to its
 end. To move a subject to a newer version, the `replace_execution` operation
 abandons the running execution and creates a new one for the new version,
 whose `replaces` names the old one; the history of each names the other. The
-new execution starts from its beginning; open task executions of the old one
-are cancelled if not underway and offered to their performers if underway,
-as for an interrupting exit. Ground: carrying the state of one version into
+new execution starts from its beginning; the open task executions of the old
+one end as <<_ending_an_execution>> gives. Ground: carrying the state of one version into
 another needs a mapping per item that can be wrong in clinical ways, and
 both workflow engines and FHIR keep an instance on its definition (Camunda 8:
 running instances stay on the definition they started with unless migrated
 by an explicit element mapping). An item id that is stable across versions
 lets a reader compare the two executions. FerroHEALTH's own design.
+
+[#_ending_an_execution]
+=== Ending an execution
+
+`cancel_execution`, `abandon_execution` and `replace_execution` end an
+execution at once: the work plan execution and each of its open task plan
+executions take the status the operation gives (`cancelled` for
+`cancel_execution`, `abandoned` for the other two), and the engine leaves
+every open scope of the execution. Each open task execution then ends as
+follows, whichever operation ended the execution:
+
+* a task in `planned` or `available` is cancelled;
+* a dispatch task that waits for a callback is cancelled at once, and the
+  engine sends its target a cancellation through the dispatch channel;
+* a sub-plan task takes the status of the plan execution it started, which
+  ends with the execution, as <<_plan_outcome_to_task_state>> gives;
+* a decision task that is `underway` is cancelled, and the engine binds no
+  output of its evaluation; the CDS evaluation service has no operation
+  that withdraws a request, so a result the module engine still creates
+  stays a decision record of its own and is never read by the execution;
+* a person's `underway` or `suspended` task is held
+  (<<_interruption_of_underway_work>>), with the outcome `abandon` under
+  `abandon_execution` and `cancel` under the other two.
+
+Group executions take their state from their members (<<_aggregate_state>>).
+Ground: an ended execution has no one to receive a result or to continue
+work nobody has started, so only work a person has in hand is offered back
+before it ends; `suspend_execution`, which the execution survives, leaves a
+decision task to finish instead. FerroHEALTH's own design.
 
 === Execution records
 
@@ -1511,7 +1539,7 @@ these verbs, except `mark_in_error`.
 
 |`planned` |`enable` |`available` |The engine, when the item's start conditions hold (<<_availability>>).
 |`planned` |`start_early` |`available` |A performer, when the item's `start.override` allows it; recorded with a reason.
-|`planned` |`cancel` |`cancelled` |A performer, for a task that is not required; or the engine for an exit with outcome `cancelled`, a join that completed without it, or the end of its enclosing scope.
+|`planned` |`cancel` |`cancelled` |A performer, for a task that is not required; or the engine for an exit with outcome `cancelled`, a join that completed without it, the end of its enclosing scope, or the end of its execution (<<_ending_an_execution>>).
 |`planned` |`abandon` |`abandoned` |A performer; or the engine for an exit with outcome `abandoned` or a timeout with outcome `abandon`.
 |`planned` |`fail` |`failed` |The engine on a timeout with outcome `fail`.
 |`available` |`commence` |`underway` |A performer; or the engine when it dispatches a blocking dispatch task or starts a decision task or a sub-plan task, each of which it enables and commences at once.
@@ -1522,7 +1550,7 @@ these verbs, except `mark_in_error`.
 |`underway` |`finish` |`completed` |A performer; a callback with outcome `completed`; or the engine when a decision task's evaluation ended `completed` or `not_applicable`, or a sub-plan or hand-off it started completed.
 |`underway` |`suspend` |`suspended` |A performer; or a callback with outcome `suspended`.
 |`underway` |`release` |`available` |The owner, or a performer with the right to reassign; the owner is cleared and the task returns to the worklist (FHIR R5 §12.1.2.2).
-|`underway` |`cancel` |`cancelled` |A performer, for a task that is not required; the engine when a `HOLD` with outcome `cancel` ends by acknowledgement or expiry (<<_interruption_of_underway_work>>), or at once for a dispatch task that waits for a callback; or the engine when a sub-plan or hand-off it started ended `cancelled` (<<_plan_outcome_to_task_state>>).
+|`underway` |`cancel` |`cancelled` |A performer, for a task that is not required; the engine when a `HOLD` with outcome `cancel` ends by acknowledgement or expiry (<<_interruption_of_underway_work>>), or at once for a dispatch task that waits for a callback; the engine when a sub-plan or hand-off it started ended `cancelled` (<<_plan_outcome_to_task_state>>); or the engine for a decision task when its execution ends (<<_ending_an_execution>>).
 |`underway` |`abandon` |`abandoned` |A performer; the engine when a `HOLD` with outcome `abandon` ends; the engine on a timeout with outcome `abandon` of a dispatch task that waits for a callback, at once (<<_timeout_spec_class>>); or the engine when a sub-plan or hand-off it started ended `abandoned` (<<_plan_outcome_to_task_state>>).
 |`underway` |`fail` |`failed` |A performer reporting a failure; a callback with outcome `failed` or `rejected`; the engine when a call fails or the evaluation of a decision task ends `failed` or `data_required`; the engine when a `HOLD` with outcome `fail` ends; the engine on a timeout with outcome `fail` of a dispatch task that waits for a callback, at once (<<_timeout_spec_class>>); or the engine when a sub-plan or hand-off it started ended `failed` (<<_plan_outcome_to_task_state>>).
 |`suspended` |`resume` |`underway` |A performer; or a callback with outcome `in_progress`.
@@ -2708,7 +2736,7 @@ in one atomic step with the change.
 |the execution is not `active` (or not `suspended`).
 
 |`cancel_execution`, `abandon_execution`
-|Ends the execution as `cancelled` or `abandoned`, with the interruption rules for underway work.
+|Ends the execution as `cancelled` or `abandoned` (<<_ending_an_execution>>).
 |the execution is terminal.
 
 |`replace_execution`
