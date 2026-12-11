@@ -29,7 +29,7 @@ use sqlx::{Postgres, Transaction};
 use crate::halt::{HaltError, Halts, in_force};
 use crate::history::{self, ArtefactKind, BODY_COLUMN, Body, HistoryError, Record};
 use crate::journal::{Appended, EntryType, JournalError, JournalSigner, SinkView, append};
-use crate::seal::{Kek, SEAL_ALGORITHM, SealError, SubjectKey};
+use crate::seal::{Kek, SEAL_ALGORITHM, SealError, SubjectKey, random_id};
 
 /// The event kind of a commit attempt in the point's history chain.
 pub const COMMIT_ATTEMPT: &str = "commit_attempt";
@@ -185,7 +185,8 @@ impl std::fmt::Debug for NewPoint<'_> {
 ///
 /// Returns [`CommitPointError::OtherExecution`] when the key is held by a
 /// point of another execution, [`CommitPointError::Seal`] when sealing
-/// fails and [`CommitPointError::Store`] when a statement fails.
+/// fails or no id can be drawn and [`CommitPointError::Store`] when a
+/// statement fails.
 pub async fn record(
     tx: &mut PgConnection,
     subject: &SubjectKey,
@@ -195,9 +196,10 @@ pub async fn record(
         "INSERT INTO commit_point (commit_id, execution_id, commit_key, template_id, key_id, \
          ehr_id_sealed, composition_sealed, description, commit_state, seal_algorithm, \
          artefact_hash) \
-         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, 'intent', $8, $9) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'intent', $9, $10) \
          ON CONFLICT (commit_key) DO NOTHING RETURNING commit_id",
     )
+    .bind(random_id()?)
     .bind(point.execution)
     .bind(point.key)
     .bind(point.template_id)

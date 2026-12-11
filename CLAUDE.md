@@ -69,10 +69,7 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   the banned APIs; `deny.toml`, the advisory, licence, ban and source gate;
   and `Cargo.lock`. Its members are `crates/ferrotask-engine`, the engine
   core with no I/O, holding its crates.io name at 0.0.0, with the clock
-  port (`clock`), the one source of time an evaluation reads, the
-  decision record as a value (`decision`) with its HMAC-SHA-256 input
-  digests under a key ring, each digest naming its algorithm and key id,
-  and retired keys kept to verify, the EL expression check of the CDS 3.0.0 and PROC 2.0.0 drafts
+  port (`clock`), the one source of time an evaluation reads, the EL expression check of the CDS 3.0.0 and PROC 2.0.0 drafts
   (`expression`): `openehr-lang`'s parse and type check in a caller's
   scope with `DECISION_CONTEXT` and the RM 1.2 features behind it, and the
   profile, name, shadow, temporal, quantity and interval refusals of CDS
@@ -124,7 +121,10 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   source its cause can have, and every other `EXECUTION_EVENT` admitted
   once its class invariants hold, and the phases (`phase`): the creation,
   activation and termination of a work plan execution, with item
-  executions created only when reached; `crates/ferrotask-tp`,
+  executions created only when reached, and the patient (`patient`): the
+  one EHR a task's entries belong to, its own or its nearest focused
+  item's in a group-subject execution, with a commit or a callback's
+  entries for another EHR refused; `crates/ferrotask-tp`,
   `crates/ferrotask-cds`,
   `crates/ferrotask-cdr`,
   `crates/ferrotask-store`, `app/ferrotask-server`
@@ -208,7 +208,7 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   setting at each run and purges the anchored history past it
   (`retention`). The bootstrap file holds only what a
   process needs before it reaches its store (section 25.11): `[keys]` (the
-  digest keys and `current_digest`, the application journal key
+  application journal key
   `journal_file`, which `ferrotask keys journal-key` makes) and `[auth]
   administrator_claim` beside the sections above. `settings` is every
   operational setting as a runtime setting in the store: the typed schema

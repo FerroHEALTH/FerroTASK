@@ -1,0 +1,1 @@
+- The `[[keys.digest]]` and `[keys] current_digest` bootstrap settings, which keyed the earlier decision record's input digests. The decision record is sealed whole under the EHR's key, so no keyed digest is kept, and a configuration that still names either key is refused as unknown.

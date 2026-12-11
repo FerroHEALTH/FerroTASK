@@ -147,6 +147,7 @@ jobs:
           bash scripts/release/milestone.sh --self-test
           bash scripts/release/install-trivy.sh --self-test
           bash scripts/release/build.sh --self-test
+          bash scripts/release/bench-compare.sh --self-test
           bash scripts/checks/vex-coverage.sh --self-test
       - name: self-tests / The session hooks
         if: ${{ !cancelled() }}

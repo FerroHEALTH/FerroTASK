@@ -4,9 +4,7 @@
 //! The `[keys]` section: every key source, bootstrap and never in the store
 //! (`docs/architecture.md` sections 25.9 and 25.11).
 //!
-//! `[[keys.digest]]` lists the HMAC keys of the decision record's input
-//! digests, each by id, and `current_digest` names the one that digests;
-//! every other key verifies only. `journal_file` is the journal key of the
+//! `journal_file` is the journal key of the
 //! process's role, an RFC 9980 ML-DSA-65+Ed25519 `OpenPGP` secret key
 //! (section 26.4), with `journal_password_file` when the key is locked: the
 //! application's for `serve` and `migrate`, the signer's for `journal
@@ -28,7 +26,6 @@ use ferrohealth_openpgp_pq::key::{Key, Signer};
 use ferrohealth_openpgp_pq::mode::Mode;
 use ferrohealth_secret::file::{read_secret_file, require_secret};
 use ferrohealth_secret::secret::Secret;
-use ferrotask_engine::decision::digest::{DigestKey, KeyRing};
 use ferrotask_store::anchor::RecordSigner;
 use ferrotask_store::journal::{JournalSigner, SigningRole};
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
@@ -44,11 +41,6 @@ use crate::config::error::Error;
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct KeysSection {
-    /// Every digest key, current and retired.
-    pub digest: Vec<SecretKeySection>,
-    /// The id of the digest key that makes new digests.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub current_digest: Option<String>,
     /// The file holding the journal key of the process's role.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub journal_file: Option<PathBuf>,
@@ -74,12 +66,11 @@ pub struct KeysSection {
     pub kek: Option<SecretKeySection>,
 }
 
-/// One keyed secret: a `[[keys.digest]]` or `[[keys.lookup]]` entry, or
-/// the `[keys.kek]` table.
+/// One keyed secret: a `[[keys.lookup]]` entry or the `[keys.kek]` table.
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct SecretKeySection {
-    /// The key id every digest it makes records.
+    /// The key's id, which every value it keys records.
     pub id: String,
     /// The key material; refused under production, where `secret_file`
     /// names it.
@@ -93,8 +84,6 @@ pub struct SecretKeySection {
 /// The `[keys]` section, resolved.
 #[derive(Debug, Default)]
 pub struct KeySettings {
-    /// The digest keys, when any are configured.
-    pub digest: Option<KeyRing>,
     /// The journal key of the process's role, signing as the application
     /// until [`JournalKey::into_role`] names another role.
     pub journal: Option<JournalKey>,
@@ -114,44 +103,13 @@ impl KeysSection {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Value`] for a `current_digest` that names no key or
-    /// keys without one; [`Error::DigestKey`] for a digest key without an
-    /// id, shorter than 32 bytes or with an id used twice;
-    /// [`Error::JournalKey`] for a journal key that is no
+    /// Returns [`Error::JournalKey`] for a journal key that is no
     /// ML-DSA-65+Ed25519 key or does not unlock; [`Error::InlineSecret`]
-    /// for a digest key set inline under production; and [`Error::Secret`]
-    /// for a secret file that does not read.
+    /// for a lookup key or the key-encryption key set inline under
+    /// production; [`Error::SymmetricKey`] or [`Error::Value`] for one that
+    /// is refused; and [`Error::Secret`] for a secret file that does not
+    /// read.
     pub fn resolve(&self, profile: Profile) -> Result<KeySettings, Error> {
-        let mut keys = Vec::with_capacity(self.digest.len());
-        for (index, entry) in self.digest.iter().enumerate() {
-            let key = format!("keys.digest.{index}.secret");
-            if entry.secret.is_some()
-                && entry.secret_file.is_none()
-                && profile == Profile::Production
-            {
-                return Err(Error::InlineSecret { key });
-            }
-            let secret: Secret =
-                require_secret(&key, entry.secret.clone(), entry.secret_file.as_deref())?;
-            keys.push(
-                DigestKey::new(entry.id.clone(), secret.expose().as_bytes()).map_err(|source| {
-                    Error::DigestKey {
-                        key: format!("keys.digest.{index}"),
-                        source,
-                    }
-                })?,
-            );
-        }
-        let digest = match (&self.current_digest, keys.is_empty()) {
-            (None, true) => None,
-            (None, false) => {
-                return Err(value(
-                    "keys.current_digest",
-                    "digest keys need a current_digest",
-                ));
-            }
-            (Some(current), _) => Some(ring(current, keys)?),
-        };
         let journal = self
             .journal_file
             .as_deref()
@@ -210,7 +168,6 @@ impl KeysSection {
             })
             .transpose()?;
         Ok(KeySettings {
-            digest,
             journal,
             anchor,
             anchor_certificates: AnchorCertificates(certificates),
@@ -453,29 +410,6 @@ fn symmetric(
         rule: "a key is 256 bits written as 64 hexadecimal digits",
     })?;
     Ok((entry.id.clone(), Zeroizing::new(bytes)))
-}
-
-/// Builds the ring whose current key is `current` from `keys`.
-fn ring(current: &str, keys: Vec<DigestKey>) -> Result<KeyRing, Error> {
-    let (mut found, retired): (Vec<_>, Vec<_>) =
-        keys.into_iter().partition(|key| key.id() == current);
-    let Some(current) = found.pop() else {
-        return Err(value(
-            "keys.current_digest",
-            "it names no key of keys.digest",
-        ));
-    };
-    if !found.is_empty() {
-        return Err(value("keys.digest", "every key id is used once"));
-    }
-    retired
-        .into_iter()
-        .try_fold(KeyRing::new(current), |ring, key| {
-            ring.with_retired(key).map_err(|source| Error::DigestKey {
-                key: "keys.digest".to_owned(),
-                source,
-            })
-        })
 }
 
 fn value(key: &str, rule: &'static str) -> Error {

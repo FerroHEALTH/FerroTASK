@@ -8,7 +8,6 @@
 use ferrotask_server::declaration::Declaration;
 use std::collections::BTreeMap;
 
-use ferrotask_engine::decision::digest::KeyError;
 use ferrotask_engine::system_call::{SignatureFault, check};
 use ferrotask_server::config::Config;
 use ferrotask_server::config::error::Error;
@@ -401,36 +400,17 @@ fn an_old_bootstrap_file_is_refused_by_each_unknown_key() {
 }
 
 #[test]
-fn the_digest_keys_moved_to_keys() {
-    let key = "test-key-0123456789abcdef0123456789";
-    let old = file(&format!("old-{key}"));
-    let new = file(&format!("new-{key}"));
-    let config = Config::from_sources(
-        Some(&format!(
-            "profile = \"production\"\n[keys]\ncurrent_digest = \"d2\"\n[[keys.digest]]\nid = \"d1\"\nsecret_file = \"{}\"\n[[keys.digest]]\nid = \"d2\"\nsecret_file = \"{}\"\n",
-            old.path().display(),
-            new.path().display()
-        )),
-        &BTreeMap::new(),
-    )
-    .unwrap();
-    let keys = config.keys.resolve(config.profile).unwrap();
-    let ring = keys.digest.unwrap();
-    assert_eq!("d2", ring.digest(b"x").key_id(), "the current key digests");
-    assert!(
-        !format!("{ring:?}").contains(key),
-        "no key material renders"
-    );
-    let short = Config::from_sources(
-        Some("profile = \"development\"\n[keys]\ncurrent_digest = \"d1\"\n[[keys.digest]]\nid = \"d1\"\nsecret = \"short\"\n"),
-        &BTreeMap::new(),
-    )
-    .unwrap();
-    let refused = short.keys.resolve(short.profile).unwrap_err();
-    assert!(
-        matches!(&refused, Error::DigestKey { key, source: KeyError::Short { .. } } if key == "keys.digest.0"),
-        "{refused:?}"
-    );
+fn the_decision_record_takes_no_digest_key() {
+    for text in [
+        "[keys]\ncurrent_digest = \"d1\"\n",
+        "[[keys.digest]]\nid = \"d1\"\nsecret = \"test-key-0123456789abcdef0123456789\"\n",
+    ] {
+        let refused = Config::from_sources(Some(text), &BTreeMap::new()).unwrap_err();
+        assert!(
+            refused.to_string().contains("digest"),
+            "an unknown key is named: {refused}"
+        );
+    }
 }
 
 #[test]

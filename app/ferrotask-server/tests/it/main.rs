@@ -32,6 +32,8 @@ mod deploy_e2e;
 #[cfg(test)]
 mod e2e;
 #[cfg(test)]
+mod erasure_cdr_e2e;
+#[cfg(test)]
 mod erasure_e2e;
 #[cfg(test)]
 mod evaluation;

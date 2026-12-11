@@ -1,0 +1,179 @@
+{
+  "rule": "E10",
+  "title": "A commit naming an entry of another patient's EHR is refused in a group-subject execution, and nothing is stored",
+  "modules": [],
+  "steps": [
+    {
+      "action": "create",
+      "definition": {
+        "document": {
+          "_type": "WORK_PLAN",
+          "definition_id": {
+            "_type": "DEFINITION_ID",
+            "value": "org.example.ward::openEHR-PROC-WORK_PLAN.phlebotomy_round.v1.0.0"
+          },
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "Phlebotomy round"
+          },
+          "archetype_node_id": "id1",
+          "original_language": {
+            "_type": "Terminology_code",
+            "terminology_id": "ISO_639-1",
+            "code_string": "en"
+          },
+          "subject_kind": "group",
+          "context": [
+            {
+              "_type": "LOCAL_VARIABLE",
+              "name": "patient",
+              "type": "PARTY_REF",
+              "patient_derived": false
+            }
+          ],
+          "plans": [
+            {
+              "_type": "TASK_PLAN",
+              "id": "p1",
+              "archetype_node_id": "id2",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "round"
+              },
+              "body": {
+                "_type": "TASK_GROUP",
+                "id": "body",
+                "archetype_node_id": "id8",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "body"
+                },
+                "required": true,
+                "ordering": "sequential",
+                "join": "all",
+                "members": [
+                  {
+                    "_type": "PERFORMABLE_TASK",
+                    "id": "draw",
+                    "archetype_node_id": "id9",
+                    "name": {
+                      "_type": "DV_TEXT",
+                      "value": "Draw blood"
+                    },
+                    "required": true,
+                    "focus": {
+                      "_type": "CONTEXT_EXPRESSION",
+                      "expression": "patient",
+                      "type": "PARTY_REF"
+                    },
+                    "action": {
+                      "_type": "ENTRY_ACTION",
+                      "template_id": {
+                        "_type": "TEMPLATE_ID",
+                        "value": "org.example.hospital::openEHR-EHR-COMPOSITION.specimen_collection.v1.0.0"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "execution": {
+          "/status": "planned",
+          "/subject_kind": "group",
+          "/ehr_id": null
+        }
+      }
+    },
+    {
+      "action": "activate",
+      "expect": {
+        "tasks": [
+          [
+            "draw",
+            1,
+            "planned",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "action": "transition",
+      "item": "draw",
+      "verb": "enable",
+      "cause": "availability",
+      "expect": {
+        "tasks": [
+          [
+            "draw",
+            1,
+            "available",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "action": "transition",
+      "item": "draw",
+      "verb": "commence",
+      "expect": {
+        "tasks": [
+          [
+            "draw",
+            1,
+            "underway",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "action": "focus",
+      "item": "draw",
+      "ehr": "0b5c1e2d-3f4a-4b6c-8d7e-9f0a1b2c3d4e",
+      "expect": {
+        "tasks": [
+          [
+            "draw",
+            1,
+            "underway",
+            false
+          ]
+        ],
+        "entries": []
+      }
+    },
+    {
+      "action": "commit",
+      "item": "draw",
+      "verb": "finish",
+      "entries": [
+        "8849182c-82ad-4088-a07f-48ead4180515::ferroehr.test::1"
+      ],
+      "expect": {
+        "error": "entry 0 is not held in the task's patient's EHR"
+      }
+    },
+    {
+      "action": "transition",
+      "item": "draw",
+      "verb": "suspend",
+      "expect": {
+        "tasks": [
+          [
+            "draw",
+            1,
+            "suspended",
+            false
+          ]
+        ],
+        "entries": []
+      }
+    }
+  ]
+}

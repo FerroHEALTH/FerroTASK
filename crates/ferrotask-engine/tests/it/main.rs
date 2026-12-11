@@ -4,8 +4,7 @@
 //! The engine's integration suite: the automation policy classifies and
 //! refuses as section 10 sets, the core links no runtime, database or
 //! HTTP crate, TP conditions compile and evaluate through `openehr-lang`
-//! with the grammar's operator precedence,
-//! the decision record keeps keyed digests and ids, the
+//! with the grammar's operator precedence, the
 //! quantity comparisons convert by UCUM, and
 //! a Task Planning system call agrees with the signature its system
 //! publishes, a data requirement compiles to its one AQL query and its
@@ -26,8 +25,6 @@ mod boundary;
 #[cfg(test)]
 mod condition;
 #[cfg(test)]
-mod decision;
-#[cfg(test)]
 mod decision_call;
 #[cfg(test)]
 mod dispatch;
@@ -45,6 +42,8 @@ mod history;
 mod lifecycle;
 #[cfg(test)]
 mod moves;
+#[cfg(test)]
+mod patient;
 #[cfg(test)]
 mod phase;
 #[cfg(test)]

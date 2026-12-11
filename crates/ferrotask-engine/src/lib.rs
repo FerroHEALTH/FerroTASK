@@ -6,8 +6,7 @@
 //! The core does no I/O and reads no clock of its own: every source of time
 //! and data is a port the caller injects. [`clock`] is the clock port.
 //! [`condition`] compiles and evaluates
-//! Task Planning conditions through `openehr-lang`'s EL. [`decision`] is the decision record an
-//! evaluation returns, with its keyed input digests, and [`expression`] is
+//! Task Planning conditions through `openehr-lang`'s EL, and [`expression`] is
 //! the EL check of the CDS 3.0.0 and PROC 2.0.0 drafts, and [`quantity`]
 //! compares two quantities, across units by UCUM. [`artefact`] is the key
 //! an approval and a grant cover. [`system_call`] holds the signature a Task Planning
@@ -25,8 +24,9 @@
 //! exits that end an item's scope, [`moves`] the
 //! proposals and holds of the engine moves that wait for a person, and
 //! [`history`] the events of the draft's history model, built from the
-//! moves that cause them, and [`phase`] the creation, activation and
-//! termination of an execution.
+//! moves that cause them, [`phase`] the creation, activation and
+//! termination of an execution, and [`patient`] the one EHR a task's
+//! entries and commits belong to.
 //!
 //! This crate is planned to hold the Task Planning materialiser and
 //! executor; each joins with the issue that builds
@@ -40,7 +40,6 @@ pub mod cdr;
 pub mod change;
 pub mod clock;
 pub mod condition;
-pub mod decision;
 pub mod dispatch;
 pub mod execution;
 pub mod exit;
@@ -50,6 +49,7 @@ pub mod halt;
 pub mod history;
 pub mod lifecycle;
 pub mod moves;
+pub mod patient;
 pub mod phase;
 pub mod quantity;
 pub mod retrieve;

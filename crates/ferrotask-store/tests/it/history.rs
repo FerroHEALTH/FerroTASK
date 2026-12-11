@@ -349,7 +349,7 @@ async fn history_rows_carry_the_proc_events_and_verify() {
     }
     let (postgres, owner) = migrated().await;
     let application = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate();
+    let key = SubjectKey::generate().unwrap();
     three_rows(&application, &key).await;
     let rows = history::rows(application.pool(), INSTANCE).await.unwrap();
     assert_eq!(
@@ -402,7 +402,7 @@ async fn a_removed_or_altered_history_row_is_detected_by_the_chain_check() {
     }
     let (postgres, owner) = migrated().await;
     let application = login_as(&postgres, &owner, "ferrotask_application").await;
-    three_rows(&application, &SubjectKey::generate()).await;
+    three_rows(&application, &SubjectKey::generate().unwrap()).await;
 
     // A history row is never changed, so an alteration is a removal and a
     // forged insert, done here with the triggers off.
@@ -454,7 +454,7 @@ async fn the_chain_check_refuses_a_row_under_an_algorithm_it_does_not_accept() {
     }
     let (postgres, owner) = migrated().await;
     let application = login_as(&postgres, &owner, "ferrotask_application").await;
-    three_rows(&application, &SubjectKey::generate()).await;
+    three_rows(&application, &SubjectKey::generate().unwrap()).await;
     // A row a later build wrote under SHA-384, which this build refuses.
     run(
         &owner,

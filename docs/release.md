@@ -112,6 +112,7 @@ milestone check reads the tracker.
 | The section being cut opens its `### Security` with the reason when it sits beside other changes, and every Security entry names a GHSA id or an existing `security/vex/` path | `scripts/checks/changelog-security.sh --section X.Y.Z` |
 | No fragment is left under `changelog.d/` | `plan.sh` (`scripts/release/changelog.sh --check`) |
 | The previous release resolves from the pushed tags (none for the first) | `plan.sh prev-tag` |
+| A stable release holds every benchmark measure of its previous release: each row of `conformance/bench/measures.tsv` read from the committed results at both tags, every worsening refused unless `conformance/bench/accepted.tsv` accepts it for this tag with a reason; a release candidate and the first release are not compared | `scripts/release/bench-compare.sh` |
 | The changelog section becomes the notes, with the support period appended: the month five years after the heading's date (Art 13(19)) | `plan.sh notes` |
 
 To add a release fact, add a function and a line to `list()` in

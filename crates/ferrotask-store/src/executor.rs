@@ -52,7 +52,7 @@ use crate::execution::{self, Change, ExecutionError, Replacement, Write};
 use crate::halt::{self, HaltError};
 use crate::history::Head;
 use crate::scope::{self, ScopeError};
-use crate::seal::{SubjectKey, random_id};
+use crate::seal::{IdSource, SealError, SubjectKey, random_id};
 use crate::transition::Recording;
 
 /// An executor step that was not taken; its transaction commits nothing.
@@ -107,6 +107,9 @@ pub enum ExecutorError {
     /// The records could not be read or written.
     #[error("the execution records could not be read or written")]
     Execution(#[from] ExecutionError),
+    /// No seed for the step's record uids could be drawn.
+    #[error("no record uid could be minted")]
+    Mint(#[source] SealError),
     /// A statement failed.
     #[error("an executor statement failed")]
     Store(#[from] sqlx::Error),
@@ -144,9 +147,10 @@ async fn halts(tx: &mut PgConnection) -> Result<EngineHalts, HaltError> {
     Ok(halts)
 }
 
-/// Mints a new record uid.
-fn mint() -> HierObjectId {
-    random_id().into()
+/// Returns a minter of new record uids for one step.
+fn minter() -> Result<impl FnMut() -> HierObjectId, ExecutorError> {
+    let mut ids = IdSource::new().map_err(ExecutorError::Mint)?;
+    Ok(move || ids.next_id().into())
 }
 
 /// Admits each built event into the history model.
@@ -316,6 +320,7 @@ pub async fn activate(
     let stored = execution::work_plan(&mut tx, execution_id, recording.subject).await?;
     let artefact = artefact_of(&mut tx, execution_id).await?;
     let halts = halts(&mut tx).await?;
+    let mut mint = minter()?;
     let activated = phase::activate(
         &Activate {
             execution: &stored.record,
@@ -485,6 +490,7 @@ pub async fn add_discretionary(
         || members_ended(&mut tx, stored.execution_id, addition.group, key).await?;
     let mut reached = Reached::default();
     if reaches_now {
+        let mut mint = minter()?;
         reached = phase::reach(
             &addition.offer.item,
             Place {
@@ -656,7 +662,7 @@ pub async fn retry(
         enclosing,
         attempt,
         number,
-        uid: mint(),
+        uid: random_id().map_err(ExecutorError::Mint)?.into(),
         act,
     })?;
     let record = ItemExecution::from(retried.execution);
@@ -849,6 +855,7 @@ pub async fn end(
     let mut tx = pool.begin().await?;
     let read = read_for_end(&mut tx, execution_id, key).await?;
     let open = open_tasks(&read, classify)?;
+    let mut mint = minter()?;
     let ended = execution_ops::end(
         &read.work_plan.record,
         &read
@@ -931,8 +938,9 @@ pub async fn replace(
     let mut tx = pool.begin().await?;
     let read = read_for_end(&mut tx, replacing.execution, key).await?;
     let open = open_tasks(&read, classify)?;
-    let new_id = random_id();
+    let new_id = random_id().map_err(ExecutorError::Mint)?;
     let plans: Vec<TaskPlanExecution> = read.plans.iter().map(|plan| plan.record.clone()).collect();
+    let mut mint = minter()?;
     let replaced = execution_ops::replace(
         &ExecutionReplace {
             old: &read.work_plan.record,
