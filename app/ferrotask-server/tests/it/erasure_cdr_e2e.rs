@@ -5,7 +5,8 @@
 //! and 9.3): the deletion's `erase` tombstone on the change feed queues one
 //! journalled erasure request, and the CDR's existence check answers `exists`, `deleted` with its time and
 //! audit reference, and `unknown`, which the reconciliation records as
-//! candidates and nothing more. Each case says it skipped and returns at
+//! candidates and nothing more; a `5xx`, a `403` or a timeout raises
+//! nothing. Each case says it skipped and returns at
 //! once without `FERROTASK_E2E=1`.
 
 use ferrotask_cdr::feed::{ItsRestFeed, Reader as FeedReader};
@@ -15,6 +16,8 @@ use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_store::subject;
 use ferrotask_testkit::containers::{CdrOptions, cdr_with};
 use uuid::Uuid;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::reference_cdr_e2e::{READER, adapter, lane, seeded};
 use crate::settings_e2e::{Stores, admitted, stores};
@@ -118,4 +121,66 @@ async fn a_deletion_reaches_the_feed_and_the_existence_check_tells_each_status()
         3, erased,
         "a candidate erases nothing until the privacy role confirms"
     );
+}
+
+/// An adapter at `server`, giving up after `timeout`, trying once.
+fn stub_adapter(
+    server: &MockServer,
+    timeout: std::time::Duration,
+) -> ferrotask_cdr::adapter::ItsRestCdr {
+    let config = ferrotask_cdr::adapter::Config::new(
+        ferrotask_cdr::adapter::client_tls(rustls::RootCertStore::empty()).unwrap(),
+    )
+    .with_timeout(timeout)
+    .with_retry(openehr_its::rest::client::RetryPolicy {
+        max_attempts: 1,
+        initial_backoff: std::time::Duration::from_millis(1),
+        max_backoff: std::time::Duration::from_millis(1),
+    });
+    let url = url::Url::parse(&format!("{}/openehr/v1", server.uri())).unwrap();
+    ferrotask_cdr::adapter::ItsRestCdr::new(
+        &config,
+        move || Some(url.clone()),
+        openehr_its::rest::client::Credentials::bearer("unchecked"),
+    )
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_5xx_a_403_or_a_timeout_from_the_existence_check_raises_nothing() {
+    if !admitted("a_5xx_a_403_or_a_timeout_from_the_existence_check_raises_nothing") {
+        return;
+    }
+    let stores = stores().await;
+    key(&stores, NEVER_HELD).await;
+    let subjects = ferrotask_store::reconcile::subjects(stores.owner.pool(), &kek())
+        .await
+        .unwrap();
+    for answer in [
+        ResponseTemplate::new(503),
+        ResponseTemplate::new(403),
+        ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(5)),
+    ] {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/extensions/v1/admin/ehr-existence"))
+            .respond_with(answer)
+            .mount(&server)
+            .await;
+        let adapter = stub_adapter(&server, std::time::Duration::from_millis(500));
+        let tally = reconcile::check(&adapter, &stores.owner, &subjects)
+            .await
+            .unwrap();
+        assert_eq!(
+            (0, 1),
+            (tally.raised.len(), tally.failed),
+            "a failed check raises nothing"
+        );
+    }
+    let candidates: i64 = sqlx::query_scalar("SELECT count(*) FROM erasure_candidate")
+        .fetch_one(stores.owner.pool())
+        .await
+        .unwrap();
+    assert_eq!(0, candidates);
+    assert!(requested(&stores).await.is_empty(), "and queues no erasure");
 }
