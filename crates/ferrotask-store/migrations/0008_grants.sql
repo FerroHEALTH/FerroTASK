@@ -88,5 +88,8 @@ GRANT SELECT ON journal_refused TO ferrotask_signer, ferrotask_privacy;
 REVOKE ALL ON FUNCTION journal_entry_superseded(bytea) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION journal_entry_superseded(bytea)
   TO ferrotask_application, ferrotask_signer, ferrotask_retention, ferrotask_privacy;
+REVOKE ALL ON FUNCTION result_held(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION result_held(uuid)
+  TO ferrotask_application, ferrotask_signer, ferrotask_retention, ferrotask_privacy;
 GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system()
   TO ferrotask_application, ferrotask_signer, ferrotask_privacy;
