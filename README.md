@@ -98,9 +98,11 @@ with its safe mode, fork resolution and replay, its task transitions in one
 transaction, its hash-chained history of the PROC 2.0.0 draft's
 execution events in segments of 10,000, and its retention by the runtime
 `retention` setting, the signer's anchors and published head checkpoints
-with the step that verifies them, and the `ferrotask` binary's shape (`serve` with its
+with the step that verifies them, the signed restore epoch and its
+lost-instance record after a restore, and the `ferrotask` binary's shape (`serve` with its
 health routes and journal publisher, `config check`, `healthcheck`,
 `migrate`, `retention run`, `journal resolve-fork`, `anchor sign`,
+`restore-anchor`,
 `verify`, `erasure run`, `erasure reconcile`, `erasure confirm`,
 `erasure dismiss` and `keys rotate-lookup`), the engine's clock
 port and the terminology port that answers a subsumption test through a

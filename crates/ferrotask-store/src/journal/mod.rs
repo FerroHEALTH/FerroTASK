@@ -450,6 +450,10 @@ pub enum JournalError {
     /// newest published checkpoint that no restore epoch supersedes.
     #[error("the store lacks a chain head of the newest published checkpoint")]
     HeadsMissing(check::Restore),
+    /// Safe mode entered on a restore cannot be lifted before the signer
+    /// has written its restore epoch with `ferrotask restore-anchor`.
+    #[error("the restore epoch of this safe mode is not written")]
+    EpochPending,
 }
 
 impl JournalError {
@@ -544,16 +548,51 @@ pub(crate) async fn identity(tx: &mut PgConnection) -> Result<ClusterIdentity, J
     })
 }
 
+/// What entered a safe mode (`docs/architecture.md` sections 8.5 and 25.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EnteredBy {
+    /// A replica's check found a restore or a fork.
+    Replica,
+    /// A restore epoch run before the server.
+    RestoreEpoch,
+    /// The fork record of `journal resolve-fork`.
+    ForkRecord,
+}
+
+impl EnteredBy {
+    /// Returns the cause as `safe_mode` names it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Replica => "replica",
+            Self::RestoreEpoch => "restore_epoch",
+            Self::ForkRecord => "fork_record",
+        }
+    }
+
+    /// Returns the cause `name` names.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        [Self::Replica, Self::RestoreEpoch, Self::ForkRecord]
+            .into_iter()
+            .find(|cause| cause.name() == name)
+    }
+}
+
 /// The safe mode in effect: the latest `safe_mode` row whose journal entry
 /// no fork record superseded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SafeMode {
     /// The row's id.
     pub id: i64,
+    /// The sequence of the entry that entered it.
+    pub journal_seq: i64,
     /// The `journal_head` sequence when it was entered.
     pub window_store_seq: i64,
     /// The sink's highest sequence when it was entered.
     pub window_sink_seq: i64,
+    /// What entered it.
+    pub entered_by: EnteredBy,
 }
 
 /// Returns the safe mode in effect, or `None` when the latest row is a
@@ -563,23 +602,38 @@ pub struct SafeMode {
 ///
 /// Returns [`JournalError::Store`] when the read fails.
 pub async fn safe_mode(tx: &mut PgConnection) -> Result<Option<SafeMode>, JournalError> {
-    let row: Option<(i64, String, Option<i64>, Option<i64>)> = sqlx::query_as(
-        "SELECT s.safe_mode_id, s.state, s.window_store_seq, s.window_sink_seq FROM safe_mode s \
+    type Row = (i64, String, i64, Option<i64>, Option<i64>, Option<String>);
+    let row: Option<Row> = sqlx::query_as(
+        "SELECT s.safe_mode_id, s.state, s.journal_seq, s.window_store_seq, s.window_sink_seq, \
+         s.entered_by FROM safe_mode s \
          WHERE NOT journal_entry_superseded(s.journal_entry) \
          ORDER BY s.safe_mode_id DESC LIMIT 1",
     )
     .fetch_optional(&mut *tx)
     .await?;
-    Ok(match row {
-        Some((id, state, Some(window_store_seq), Some(window_sink_seq))) if state == "entered" => {
-            Some(SafeMode {
-                id,
-                window_store_seq,
-                window_sink_seq,
-            })
-        }
-        _ => None,
-    })
+    let Some((id, state, journal_seq, window_store_seq, window_sink_seq, entered_by)) = row else {
+        return Ok(None);
+    };
+    if state != "entered" {
+        return Ok(None);
+    }
+    // NOTE: no specification governs this: our own design; the row's checks make an entered row carry all three, so a missing one is a defect.
+    let (Some(window_store_seq), Some(window_sink_seq), Some(entered_by)) = (
+        window_store_seq,
+        window_sink_seq,
+        entered_by.as_deref().and_then(EnteredBy::named),
+    ) else {
+        return Err(JournalError::Store(sqlx::Error::Decode(
+            "an entered safe mode names its window and its cause".into(),
+        )));
+    };
+    Ok(Some(SafeMode {
+        id,
+        journal_seq,
+        window_store_seq,
+        window_sink_seq,
+        entered_by,
+    }))
 }
 
 /// Returns whether every sequence of `mode`'s replay window holds a live
@@ -842,30 +896,68 @@ pub async fn enter_safe_mode(
     if safe_mode(&mut tx).await?.is_some() {
         return Ok(None);
     }
-    let sink_seq = sink.map_or(0, |sink| sink.seq);
-    let slot = above(&mut tx, &head, sink).await?;
+    let window = Window::of(&head, sink);
     let entry = serde_json::value::to_raw_value(&SafeModeEntry {
         kind: EntryType::SafeModeEntered.name(),
-        window_store_seq: head.seq,
-        window_sink_seq: sink_seq,
+        window_store_seq: window.store_seq,
+        window_sink_seq: window.sink_seq,
     })
     .map_err(JournalError::Frame)?;
-    let entry_hash = write(&mut tx, signer, &slot, head.current, &entry).await?;
+    let entered = enter(&mut tx, signer, &head, sink, &entry, EnteredBy::Replica).await?;
+    tx.commit().await?;
+    Ok(Some(entered.seq))
+}
+
+/// The replay window an entry that enters safe mode records: the store's
+/// `journal_head` and the sink's highest sequence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Window {
+    pub(crate) store_seq: i64,
+    pub(crate) sink_seq: i64,
+}
+
+impl Window {
+    /// Returns the window of `head` and `sink`.
+    pub(crate) fn of(head: &Head, sink: Option<SinkHead>) -> Self {
+        Self {
+            store_seq: head.seq,
+            sink_seq: sink.map_or(0, |sink| sink.seq),
+        }
+    }
+}
+
+/// Writes `entry`, which enters safe mode, allocated above the higher of
+/// `journal_head`, `sink` and the newest live outbox row, with its
+/// `safe_mode` row recording the window of `head` and `sink`.
+pub(crate) async fn enter(
+    tx: &mut PgConnection,
+    signer: &dyn JournalSigner,
+    head: &Head,
+    sink: Option<SinkHead>,
+    entry: &serde_json::value::RawValue,
+    entered_by: EnteredBy,
+) -> Result<Appended, JournalError> {
+    let window = Window::of(head, sink);
+    let slot = above(tx, head, sink).await?;
+    let entry_hash = write(tx, signer, &slot, head.current, entry).await?;
     if slot.advances {
-        advance(&mut tx, slot.seq, &entry_hash, head.current).await?;
+        advance(tx, slot.seq, &entry_hash, head.current).await?;
     }
     sqlx::query(
-        "INSERT INTO safe_mode (state, journal_seq, journal_entry, window_store_seq, window_sink_seq) \
-         VALUES ('entered', $1, $2, $3, $4)",
+        "INSERT INTO safe_mode (state, journal_seq, journal_entry, window_store_seq, window_sink_seq, \
+         entered_by) VALUES ('entered', $1, $2, $3, $4, $5)",
     )
     .bind(slot.seq)
     .bind(entry_hash.as_slice())
-    .bind(head.seq)
-    .bind(sink_seq)
+    .bind(window.store_seq)
+    .bind(window.sink_seq)
+    .bind(entered_by.name())
     .execute(&mut *tx)
     .await?;
-    tx.commit().await?;
-    Ok(Some(slot.seq))
+    Ok(Appended {
+        seq: slot.seq,
+        entry_hash,
+    })
 }
 
 /// The "safe mode lifted" journal entry.
@@ -883,8 +975,9 @@ struct LiftEntry<'a> {
 ///
 /// Returns [`JournalError::ReplayPending`] before the replay window is
 /// replayed, [`JournalError::HeadsMissing`] while the store lacks a chain
-/// head of `newest`, the newest head checkpoint the sink holds,
-/// [`JournalError::SafeMode`] outside safe mode, and another
+/// head of `newest`, the newest head the sink holds,
+/// [`JournalError::EpochPending`] while a safe mode entered on a restore
+/// has no restore epoch, [`JournalError::SafeMode`] outside safe mode, and another
 /// [`JournalError`] as [`append`] does.
 pub async fn lift_safe_mode(
     pool: &PgPool,
@@ -898,6 +991,13 @@ pub async fn lift_safe_mode(
         && let Some(restore) = check::published_heads(&mut tx, newest).await?.restore()
     {
         return Err(JournalError::HeadsMissing(restore));
+    }
+    if let Some(mode) = safe_mode(&mut tx).await?
+        && mode.entered_by != EnteredBy::ForkRecord
+        && replayed(&mut tx, mode).await?
+        && !epoch_written(&mut tx, mode).await?
+    {
+        return Err(JournalError::EpochPending);
     }
     let entry = serde_json::value::to_raw_value(&LiftEntry {
         kind: EntryType::SafeModeLifted.name(),
@@ -916,4 +1016,17 @@ pub async fn lift_safe_mode(
     .await?;
     tx.commit().await?;
     Ok(appended.seq)
+}
+
+/// Returns whether a restore epoch was committed at or after the entry
+/// that entered `mode` (`docs/architecture.md` section 25.1, step 1).
+async fn epoch_written(tx: &mut PgConnection, mode: SafeMode) -> Result<bool, JournalError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM restore_epoch e JOIN journal_outbox o \
+           ON o.entry_hash = e.journal_entry AND o.superseded_by IS NULL \
+         WHERE e.record_kind = 'epoch' AND o.seq >= $1)",
+    )
+    .bind(mode.journal_seq)
+    .fetch_one(&mut *tx)
+    .await?)
 }

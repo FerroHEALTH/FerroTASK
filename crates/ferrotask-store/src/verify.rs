@@ -10,13 +10,19 @@
 //! `HISTORY_SEGMENT` records must cover its remaining rows contiguously,
 //! each naming the one before it and holding at most 10,000 events, and
 //! each clear event's `sequence` must be its row's (the PROC 2.0.0 draft's
-//! rules H2 and H3). Each checkpoint's root is
-//! recomputed from its stored leaves and its previous root compared with
-//! the checkpoint before it. Each head the sink holds must verify and match
-//! a stored checkpoint, and the leaves of the newest one must each still be
-//! in the store: the row at the leaf's sequence with the leaf's chain hash,
-//! or a signed anchor that covers it. A chain cut short from its newest end
-//! therefore fails the leaf check. Every signature must be one the
+//! rules H2 and H3). Each stored head, a checkpoint or a restore epoch
+//! record, is checked in the order it was signed: its root is recomputed
+//! from its stored leaves or lost instance ids, and its previous root
+//! compared with the head before it, or, for an epoch, with the newest head
+//! it supersedes. Each head the sink holds must verify, chain to the one
+//! before it, and match a stored head, unless a restore epoch whose
+//! signature verifies supersedes it: such a head verifies as published and
+//! is no longer compared with the store. The leaves of every restore epoch
+//! and of the newest published checkpoint must each still be in the store:
+//! the row at the leaf's sequence with the leaf's chain hash, or a signed
+//! anchor that covers it. A chain cut short from its newest end therefore
+//! fails the leaf check, and any fork from a published checkpoint without
+//! such an epoch is a finding. Every signature must be one the
 //! [`RecordVerifier`] accepts, an RFC 9980 algorithm ID 30 signature by a
 //! configured anchor key. No specification governs this: our own design.
 
@@ -27,11 +33,13 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::anchor::{
-    AnchorError, AnchorFrame, HASH_ALGORITHM, SIGNATURE_ALGORITHM, StoredCheckpoint, checkpoints,
-    leaves_root,
+    AnchorError, AnchorFrame, CheckpointFrame, HASH_ALGORITHM, Leaf, SIGNATURE_ALGORITHM,
+    StoredCheckpoint, StoredHead, leaves_root, stored_heads,
 };
 use crate::chain::{self, Start};
 use crate::history::{self, HistoryError};
+use crate::merkle;
+use crate::restore::{RestoreFrame, StoredEpoch, instances_root};
 use crate::sink::record::{HeadKind, HeadRecord};
 use crate::sink::{Sink, SinkError};
 
@@ -118,6 +126,34 @@ pub enum Finding {
     PublishedMissing {
         /// The checkpoint.
         checkpoint_id: i64,
+    },
+    /// A head the sink holds does not name the head before it as its
+    /// previous.
+    PublishedPrevious {
+        /// Its root, lower-case hexadecimal.
+        root: String,
+    },
+    /// A restore epoch or lost-instance record's signature does not verify.
+    EpochSignature {
+        /// The record.
+        epoch_id: i64,
+    },
+    /// A restore epoch's root is not the root of its restored heads, or a
+    /// lost-instance record's not the root of its sorted instance ids.
+    EpochRoot {
+        /// The record.
+        epoch_id: i64,
+    },
+    /// A restore epoch does not chain to the newest head it supersedes, or
+    /// a lost-instance record to the head before it.
+    EpochPrevious {
+        /// The record.
+        epoch_id: i64,
+    },
+    /// A restore record marked published is not in the sink.
+    EpochMissing {
+        /// The record.
+        epoch_id: i64,
     },
     /// A leaf of the newest published head is no longer in the store: the
     /// chain was cut short from its newest end.
@@ -250,8 +286,13 @@ pub struct Report {
     pub chains: usize,
     /// The checkpoints checked.
     pub checkpoints: usize,
+    /// The restore epoch records checked.
+    pub epochs: usize,
     /// The published heads checked.
     pub published: usize,
+    /// The published heads a verified restore epoch supersedes, which are
+    /// not compared with the store.
+    pub superseded: usize,
     /// Everything found wrong, empty when all verifies.
     pub findings: Vec<Finding>,
 }
@@ -373,23 +414,35 @@ pub async fn verify(
         check_events(instance_id, &rows, &segments, &mut report.findings);
         remaining.insert(instance_id, rows);
     }
-    let stored = checkpoints(pool).await?;
-    report.checkpoints = stored.len();
-    check_checkpoints(&stored, verifier, &mut report.findings);
+    let mut connection = pool.acquire().await?;
+    let stored = stored_heads(&mut connection).await?;
+    drop(connection);
+    report.checkpoints = stored
+        .iter()
+        .filter(|head| matches!(head, StoredHead::Checkpoint(_)))
+        .count();
+    report.epochs = stored.len().saturating_sub(report.checkpoints);
+    let superseded = check_stored(&stored, verifier, &mut report.findings);
+    for head in &stored {
+        if let StoredHead::Epoch(epoch) = head
+            && epoch.is_epoch()
+        {
+            check_leaves(&epoch.leaves, &remaining, &anchors, &mut report.findings);
+        }
+    }
     let records = sink.records().await?;
     if !records.torn.is_empty() {
         report.findings.push(Finding::TornLines {
             count: records.torn.len(),
         });
     }
-    let heads: Vec<&HeadRecord> = records
-        .heads()
-        .filter(|head| head.head_kind == HeadKind::Checkpoint)
-        .collect();
+    let heads: Vec<&HeadRecord> = records.heads().collect();
     report.published = heads.len();
-    let newest = check_published(&heads, &stored, verifier, &mut report.findings);
-    if let Some(newest) = newest {
-        check_leaves(newest, &remaining, &anchors, &mut report.findings);
+    check_sink_chain(&heads, &mut report.findings);
+    let published = check_published(&heads, &stored, &superseded, verifier, &mut report.findings);
+    report.superseded = published.superseded;
+    if let Some(StoredHead::Checkpoint(newest)) = published.newest {
+        check_leaves(&newest.leaves, &remaining, &anchors, &mut report.findings);
     }
     Ok(report)
 }
@@ -468,51 +521,170 @@ fn check_events(
     }
 }
 
-/// Checks each checkpoint's signature, root, leaf count and previous root.
-fn check_checkpoints(
-    stored: &[StoredCheckpoint],
+/// Checks each stored head's signature, root and previous root in the
+/// order they were signed, and returns the roots the verified restore
+/// epochs supersede.
+fn check_stored(
+    stored: &[StoredHead],
+    verifier: &dyn RecordVerifier,
+    findings: &mut Vec<Finding>,
+) -> Vec<String> {
+    let mut superseded = Vec::new();
+    let mut previous: Option<String> = None;
+    for head in stored {
+        match head {
+            StoredHead::Checkpoint(checkpoint) => {
+                check_checkpoint(checkpoint, previous.as_deref(), verifier, findings);
+                previous = Some(checkpoint.frame.merkle_root.clone());
+            }
+            StoredHead::Epoch(epoch) => {
+                if check_epoch(epoch, previous.as_deref(), verifier, findings)
+                    && let RestoreFrame::RestoreEpoch(fields) = &epoch.frame
+                {
+                    superseded.extend(fields.superseded_roots.iter().cloned());
+                }
+                previous = Some(epoch.frame.root().to_owned());
+            }
+        }
+    }
+    superseded
+}
+
+/// Checks a checkpoint's signature, root, leaf count and previous root.
+fn check_checkpoint(
+    checkpoint: &StoredCheckpoint,
+    previous: Option<&str>,
     verifier: &dyn RecordVerifier,
     findings: &mut Vec<Finding>,
 ) {
-    let mut previous: Option<&str> = None;
-    for checkpoint in stored {
-        let signed = checkpoint.signature_algorithm == SIGNATURE_ALGORITHM
-            && checkpoint.frame.hash_algorithm == HASH_ALGORITHM
-            && checkpoint.frame.bytes().is_ok_and(|bytes| {
-                verifier.verifies(&checkpoint.key_id, &bytes, &checkpoint.signature)
-            });
-        if !signed {
-            findings.push(Finding::CheckpointSignature {
-                checkpoint_id: checkpoint.checkpoint_id,
-            });
-        }
-        let counted =
-            i64::try_from(checkpoint.leaves.len()).ok() == Some(checkpoint.frame.leaf_count);
-        let rooted = leaves_root(&checkpoint.leaves)
-            .is_ok_and(|root| hex::encode(root) == checkpoint.frame.merkle_root);
-        if !counted || !rooted {
-            findings.push(Finding::CheckpointLeaves {
-                checkpoint_id: checkpoint.checkpoint_id,
-            });
-        }
-        if checkpoint.frame.previous_root.as_deref() != previous {
-            findings.push(Finding::CheckpointPrevious {
-                checkpoint_id: checkpoint.checkpoint_id,
-            });
-        }
-        previous = Some(&checkpoint.frame.merkle_root);
+    let signed = checkpoint.signature_algorithm == SIGNATURE_ALGORITHM
+        && checkpoint.frame.hash_algorithm == HASH_ALGORITHM
+        && checkpoint.frame.bytes().is_ok_and(|bytes| {
+            verifier.verifies(&checkpoint.key_id, &bytes, &checkpoint.signature)
+        });
+    if !signed {
+        findings.push(Finding::CheckpointSignature {
+            checkpoint_id: checkpoint.checkpoint_id,
+        });
+    }
+    let counted = i64::try_from(checkpoint.leaves.len()).ok() == Some(checkpoint.frame.leaf_count);
+    let rooted = leaves_root(&checkpoint.leaves)
+        .is_ok_and(|root| hex::encode(root) == checkpoint.frame.merkle_root);
+    if !counted || !rooted {
+        findings.push(Finding::CheckpointLeaves {
+            checkpoint_id: checkpoint.checkpoint_id,
+        });
+    }
+    if checkpoint.frame.previous_root.as_deref() != previous {
+        findings.push(Finding::CheckpointPrevious {
+            checkpoint_id: checkpoint.checkpoint_id,
+        });
     }
 }
 
-/// Checks each published head against its signature and the store, and
-/// returns the stored checkpoint of the newest one.
-fn check_published<'s>(
-    heads: &[&HeadRecord],
-    stored: &'s [StoredCheckpoint],
+/// Checks a restore record's signature, root and previous root, and
+/// returns whether its signature verifies.
+fn check_epoch(
+    epoch: &StoredEpoch,
+    previous: Option<&str>,
     verifier: &dyn RecordVerifier,
     findings: &mut Vec<Finding>,
-) -> Option<&'s StoredCheckpoint> {
-    let mut newest = None;
+) -> bool {
+    let epoch_id = epoch.epoch_id;
+    let signed = epoch.signature_algorithm == SIGNATURE_ALGORITHM
+        && epoch.frame.hash_algorithm() == HASH_ALGORITHM
+        && epoch
+            .frame
+            .bytes()
+            .is_ok_and(|bytes| verifier.verifies(&epoch.key_id, &bytes, &epoch.signature));
+    if !signed {
+        findings.push(Finding::EpochSignature { epoch_id });
+    }
+    let empty = hex::encode(merkle::root::<&[u8]>(&[]));
+    let (rooted, expected) = match &epoch.frame {
+        RestoreFrame::RestoreEpoch(fields) => (
+            leaves_root(&epoch.leaves).is_ok_and(|root| hex::encode(root) == fields.restored_root),
+            fields
+                .superseded_roots
+                .last()
+                .map(String::as_str)
+                .or(previous)
+                .unwrap_or(&empty),
+        ),
+        RestoreFrame::LostInstances(fields) => {
+            let ids: Option<Vec<Uuid>> = fields
+                .lost_instances
+                .iter()
+                .map(|id| id.parse().ok())
+                .collect();
+            let rooted = ids.is_some_and(|ids| {
+                ids.is_sorted() && hex::encode(instances_root(&ids)) == fields.merkle_root
+            });
+            (rooted, previous.unwrap_or(&empty))
+        }
+    };
+    if !rooted {
+        findings.push(Finding::EpochRoot { epoch_id });
+    }
+    if epoch.frame.previous_head() != expected {
+        findings.push(Finding::EpochPrevious { epoch_id });
+    }
+    signed
+}
+
+/// Returns the root `head` names as its previous, `None` for none, or the
+/// failure to read its frame.
+fn head_previous(head: &HeadRecord) -> Result<Option<String>, serde_json::Error> {
+    match head.head_kind {
+        HeadKind::Checkpoint => {
+            Ok(serde_json::from_slice::<CheckpointFrame>(&head.frame)?.previous_root)
+        }
+        HeadKind::RestoreEpoch => Ok(Some(
+            serde_json::from_slice::<RestoreFrame>(&head.frame)?
+                .previous_head()
+                .to_owned(),
+        )),
+    }
+}
+
+/// Checks that each head the sink holds names the head before it as its
+/// previous; the oldest remaining head starts the chain.
+fn check_sink_chain(heads: &[&HeadRecord], findings: &mut Vec<Finding>) {
+    for pair in heads.windows(2) {
+        let [before, head] = pair else {
+            continue;
+        };
+        let expected = hex::encode(before.merkle_root);
+        // NOTE: no specification governs this: our own design; a frame that does not read breaks the chain, never skips it.
+        if head_previous(head).ok().flatten().as_deref() != Some(expected.as_str()) {
+            findings.push(Finding::PublishedPrevious {
+                root: hex::encode(head.merkle_root),
+            });
+        }
+    }
+}
+
+/// What the published heads' check found beside its findings.
+struct Published<'s> {
+    /// The stored head of the newest published head the store holds.
+    newest: Option<&'s StoredHead>,
+    /// How many published heads a verified epoch supersedes.
+    superseded: usize,
+}
+
+/// Checks each published head against its signature and the store, and
+/// returns the stored head of the newest one.
+fn check_published<'s>(
+    heads: &[&HeadRecord],
+    stored: &'s [StoredHead],
+    superseded: &[String],
+    verifier: &dyn RecordVerifier,
+    findings: &mut Vec<Finding>,
+) -> Published<'s> {
+    let mut published = Published {
+        newest: None,
+        superseded: 0,
+    };
     for head in heads {
         let root = hex::encode(head.merkle_root);
         if head.signature_algorithm != SIGNATURE_ALGORITHM
@@ -523,34 +695,42 @@ fn check_published<'s>(
         }
         let matching = stored
             .iter()
-            .find(|checkpoint| checkpoint.record().is_ok_and(|record| record == **head));
+            .find(|stored| stored.record().is_ok_and(|record| record == **head));
         match matching {
-            Some(checkpoint) => newest = Some(checkpoint),
+            Some(stored) => published.newest = Some(stored),
+            None if superseded.contains(&root) => {
+                published.superseded = published.superseded.saturating_add(1);
+            }
             None => findings.push(Finding::PublishedUnknown { root }),
         }
     }
-    for checkpoint in stored.iter().filter(|checkpoint| checkpoint.published) {
-        let held = checkpoint
+    for head in stored.iter().filter(|head| head.published()) {
+        let held = head
             .record()
             .is_ok_and(|record| heads.iter().any(|head| **head == record));
         if !held {
-            findings.push(Finding::PublishedMissing {
-                checkpoint_id: checkpoint.checkpoint_id,
+            findings.push(match head {
+                StoredHead::Checkpoint(checkpoint) => Finding::PublishedMissing {
+                    checkpoint_id: checkpoint.checkpoint_id,
+                },
+                StoredHead::Epoch(epoch) => Finding::EpochMissing {
+                    epoch_id: epoch.epoch_id,
+                },
             });
         }
     }
-    newest
+    published
 }
 
-/// Checks each leaf of `newest` against the row at its sequence, or a
-/// valid anchor that covers it.
+/// Checks each of `leaves` against the row at its sequence, or a valid
+/// anchor that covers it.
 fn check_leaves(
-    newest: &StoredCheckpoint,
+    leaves: &[Leaf],
     remaining: &BTreeMap<Uuid, Vec<history::Row>>,
     anchors: &[StoredAnchor],
     findings: &mut Vec<Finding>,
 ) {
-    for leaf in &newest.leaves {
+    for leaf in leaves {
         let instance = leaf.instance_id.parse::<Uuid>().ok();
         let row = instance
             .and_then(|instance| remaining.get(&instance))
