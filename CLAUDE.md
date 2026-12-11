@@ -336,7 +336,14 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   testkit's PostgreSQL with synthetic data. It fails when append p99 grows
   more than 10 percent with length. The scheduled `bench-history.yml` runs
   it, and `conformance/bench/history.json` holds the committed results the
-  README badge is generated from (#430).
+  README badge is generated from (#430). `ferrotask-bench change` seeds the
+  testkit's reference CDR to 1,000, 10,000 and 50,000 compositions and, at
+  each size, measures the change feed's lag from commit to applied event at
+  100 commits a second through `serve`'s change lane, and the AQL poller's
+  time per poll and rows per page. `bench-change.yml` runs it weekly, and
+  `conformance/bench/change.json` holds its committed results; the trigger
+  fan-out measures are listed as pending on the watch index (#503) and the
+  execution records (#57) (#431).
 - `README.md` and the community set: `CONTRIBUTING.md`, `SECURITY.md`,
   `SUPPORT.md`, `CODE_OF_CONDUCT.md`, `GOVERNANCE.md`, `MAINTAINERS.md`,
   with `LICENSE` and `NOTICE`.

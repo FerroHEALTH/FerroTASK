@@ -24,7 +24,9 @@
 #   benchmarks  the results conformance/bench/<name>.json of each benchmark
 #               a scheduled lane runs, once a run is committed: one badge
 #               per measure, the append p99 at the longest length, the head
-#               checkpoint time and the segment delete time. A benchmark
+#               checkpoint time, the segment delete time, and the change
+#               feed's lag p99 and the empty change poll p99 at the largest
+#               seeded CDR. A benchmark
 #               with no committed results has no badge.
 #   post-quantum
 #               conformance/post-quantum.tsv, through the shared helper's
@@ -80,11 +82,13 @@ readonly CORPORA=(
 
 # One benchmark measure per line: results name under conformance/bench/,
 # badge file, label, logo, measure. The history benchmark is #430 and its
-# job measures #453.
+# job measures #453; the change benchmark is #431.
 readonly BENCHES=(
   "history|bench-history|History append p99|database|append"
   "history|bench-checkpoint|Head checkpoint|database|checkpoint"
   "history|bench-segment-delete|Segment delete|database|segment_delete"
+  "change|bench-feed-lag|Change feed lag p99|exchange|feed_lag"
+  "change|bench-change-poll|Change poll p99|exchange|change_poll"
 )
 
 # One lane per line: workflow file, label. The perf gate is #97.
@@ -208,8 +212,9 @@ pq_locations() {
 
 # The message of the measure $2 of the benchmark results $1: the append
 # p99 at the longest length (`1.24 ms at 100k`), the head checkpoint time
-# over its chains (`812 ms at 50k`), or the segment delete time
-# for its records (`2.31 s at 100k`).
+# over its chains (`812 ms at 50k`), the segment delete time
+# for its records (`2.31 s at 100k`), or the change feed's lag p99 or the
+# empty change poll p99 at the largest seeded CDR (`41 ms at 50k`).
 bench_message() {
   case "$2" in
     append)
@@ -219,6 +224,10 @@ bench_message() {
       jq -er '.checkpoint | select(. != null) | "\(.millis) ms at \(if .chains >= 1000 then "\(.chains / 1000 | floor)k" else .chains end)"' "$1" ;;
     segment_delete)
       jq -er '.segment_delete | select(. != null) | "\(if .millis >= 1000 then "\((.millis / 10 | round) / 100) s" else "\(.millis) ms" end) at \(if .records >= 1000 then "\(.records / 1000 | floor)k" else .records end)"' "$1" ;;
+    feed_lag)
+      jq -er '.steps | select(length > 0) | max_by(.compositions) | "\(.feed.lag_p99_millis) ms at \(if .compositions >= 1000 then "\(.compositions / 1000 | floor)k" else .compositions end)"' "$1" ;;
+    change_poll)
+      jq -er '.steps | select(length > 0) | max_by(.compositions) | "\(.poll.empty_p99_millis) ms at \(if .compositions >= 1000 then "\(.compositions / 1000 | floor)k" else .compositions end)"' "$1" ;;
     *) return 1 ;;
   esac
 }
@@ -520,6 +529,22 @@ self_test() {
     echo "conformance: self-test FAILED: the segment delete badge does not read 2.31 s at 100k" >&2
     failed=1
   }
+  printf '%s\n' '{"steps":[{"compositions":1000,"feed":{"lag_p99_millis":30},"poll":{"empty_p99_millis":4}},{"compositions":50000,"feed":{"lag_p99_millis":41},"poll":{"empty_p99_millis":12}}]}' > "$d/conformance/bench/change.json"
+  expect 1 "$d" check "new change benchmark results" || failed=1
+  expect 0 "$d" update "the update after the change benchmark results" || failed=1
+  grep -q '"label":"Change feed lag p99","message":"41 ms at 50k","color":"blue"' "$d/conformance/badges/bench-feed-lag.json" || {
+    echo "conformance: self-test FAILED: the feed lag badge does not read 41 ms at 50k" >&2
+    failed=1
+  }
+  grep -q '"label":"Change poll p99","message":"12 ms at 50k","color":"blue"' "$d/conformance/badges/bench-change-poll.json" || {
+    echo "conformance: self-test FAILED: the change poll badge does not read 12 ms at 50k" >&2
+    failed=1
+  }
+  printf '%s\n' '{"steps":[]}' > "$d/conformance/bench/change.json"
+  expect 1 "$d" update "change benchmark results with no step" || failed=1
+  rm "$d/conformance/bench/change.json"
+  expect 1 "$d" check "a badge whose change benchmark results are gone" || failed=1
+  expect 0 "$d" update "the update after the change benchmark results are gone" || failed=1
   printf '%s\n' '{"append":[{"length":1,"p50_micros":800,"p99_micros":1180},{"length":100000,"p50_micros":820,"p99_micros":1300}],"checkpoint":{"chains":50001,"millis":812},"segment_delete":{"records":100000,"millis":2314}}' > "$d/conformance/bench/history.json"
   expect 1 "$d" check "benchmark results the badge no longer shows" || failed=1
   printf '%s\n' '{"append":[{"length":1,"p50_micros":800,"p99_micros":1180}],"segment_delete":{"records":100000,"millis":2314}}' > "$d/conformance/bench/history.json"
