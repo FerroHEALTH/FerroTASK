@@ -2388,8 +2388,11 @@ A performer's commit names the performer as the committer in
 `AUDIT_DETAILS`. Every engine commit runs under the service identity, and
 the CDR names that identity's `AGENT` as the committer (FerroEHR
 `app/ferroehr-rest/src/extensions/access/authn/party.rs`,
-`committer_identity`: a system caller commits as its client's party). No
-shared account and no person who did not act is named. A client-credentials
+`committer_identity`: a system caller commits as its client's party). The
+contribution states that committer named by the service identity's
+`client_id` alone, since the CDR refuses a stated committer that names more
+than its own (FerroEHR book, "Who is the committer"). No shared account and
+no person who did not act is named. A client-credentials
 token carries no RFC 8693 `act` claim, so the audit description carries
 that chain instead: the decision record id and the artefact hash, and for
 an A2b commit the grant id and the approving person. Anyone reading the

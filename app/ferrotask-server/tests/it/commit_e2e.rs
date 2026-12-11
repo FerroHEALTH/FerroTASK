@@ -41,11 +41,11 @@ use uuid::Uuid;
 use crate::deploy_e2e::{approve, run};
 use crate::settings_e2e::{Stores, admin, admitted, deviates_on_ehrbase, stores};
 
-const ARTEFACT: [u8; 32] = [0xc7; 32];
+pub(crate) const ARTEFACT: [u8; 32] = [0xc7; 32];
 const TEMPLATE_HASH: [u8; 32] = [0xd7; 32];
-const EXECUTION: Uuid = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_c071);
+pub(crate) const EXECUTION: Uuid = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_c071);
 
-fn adapter(cdr: &Cdr) -> ItsRestCdr {
+pub(crate) fn adapter(cdr: &Cdr) -> ItsRestCdr {
     let config = Config::new(client_tls(rustls::RootCertStore::empty()).unwrap())
         .with_timeout(Duration::from_secs(30))
         .with_retry(RetryPolicy {
@@ -83,7 +83,20 @@ async fn seeded(cdr: &Cdr) -> Seeded {
 }
 
 /// The commit template the CDR serves, and a FLAT document of it.
-async fn template(adapter: &ItsRestCdr) -> (CommitTemplate, FlatDocument) {
+pub(crate) async fn template(adapter: &ItsRestCdr) -> (CommitTemplate, FlatDocument) {
+    template_shaped(adapter, |example| example).await
+}
+
+/// The commit template the CDR serves, and a FLAT document of its example
+/// composition, canonical JSON, as `shape` changes it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the example composition is canonical JSON on the wire"
+)]
+pub(crate) async fn template_shaped(
+    adapter: &ItsRestCdr,
+    shape: impl FnOnce(serde_json::Value) -> serde_json::Value,
+) -> (CommitTemplate, FlatDocument) {
     let Template::Adl14(xml) = adapter
         .template(&TemplateId::Adl14(TEMPLATE_ID.to_owned()))
         .await
@@ -92,13 +105,13 @@ async fn template(adapter: &ItsRestCdr) -> (CommitTemplate, FlatDocument) {
         panic!("an ADL 1.4 template");
     };
     let web = build_web_template(&openehr_its::opt14::from_xml(&xml).unwrap()).unwrap();
-    let example = example_composition(&web, DetailLevel::from_query(None).unwrap()).unwrap();
+    let example = shape(example_composition(&web, DetailLevel::from_query(None).unwrap()).unwrap());
     let flat = composition_to_flat(&example, &web).unwrap();
     (CommitTemplate::new(web).unwrap(), flat)
 }
 
 /// An execution the points belong to.
-async fn execution(stores: &Stores) {
+pub(crate) async fn execution(stores: &Stores) {
     approve(stores, &ARTEFACT, &TEMPLATE_HASH, "approved").await;
     let artefact = hex::encode(ARTEFACT);
     run(
@@ -171,6 +184,7 @@ impl Case {
         Committer::new(
             self.stores.application.clone(),
             self.adapter.clone(),
+            "ferrotask",
             Arc::new(kek()),
             Backoff::default(),
         )
@@ -369,6 +383,7 @@ async fn an_outage_backs_off_moves_the_point_to_commit_pending_and_loses_nothing
             let outage = Committer::new(
                 case.stores.application.clone(),
                 adapter,
+                "ferrotask",
                 Arc::new(kek()),
                 backoff,
             )
