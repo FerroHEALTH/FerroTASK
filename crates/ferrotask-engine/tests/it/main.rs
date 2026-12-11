@@ -33,6 +33,8 @@ mod execution;
 #[cfg(test)]
 mod expression;
 #[cfg(test)]
+mod group;
+#[cfg(test)]
 mod lifecycle;
 #[cfg(test)]
 mod precedence;
