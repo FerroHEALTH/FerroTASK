@@ -103,4 +103,11 @@ pub enum Error {
         #[source]
         source: ferrotask_store::seal::SealError,
     },
+    /// The `[credentials.onward]` table that `ferrohealth-smart` refuses.
+    #[error("credentials.onward is refused")]
+    Onward {
+        /// Why, naming the key and never a secret.
+        #[source]
+        source: Box<ferrohealth_smart::config::ConfigError>,
+    },
 }

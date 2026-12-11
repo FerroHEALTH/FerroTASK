@@ -4,7 +4,8 @@
 //! The privacy role's reconciliation jobs (`docs/architecture.md` section
 //! 8.5): its own CDR client identity asks for the existence-check scope
 //! only, authenticated with a client assertion, and the decisions refuse an
-//! empty CDR reference, reason or decider.
+//! empty CDR reference, reason or decider. Beside it, the token exchange's
+//! table authenticates as the service identity and takes no scope.
 
 use std::collections::BTreeMap;
 
@@ -159,5 +160,60 @@ fn a_decision_refuses_an_empty_reference_reason_or_decider() {
         Some(2),
         missing.status.code(),
         "a confirm needs --cdr-reference"
+    );
+}
+
+/// The `[credentials.service_cdr]` table over `key` and `roots`, and an
+/// `[credentials.onward]` table with `extra` lines.
+fn onward_table(key: &str, roots: &str, service: bool, extra: &str) -> String {
+    let service = if service {
+        format!(
+            "[credentials.service_cdr]\ntoken_endpoint = \"https://auth.example/token\"\n\
+             client_id = \"ferrotask\"\nassertion_key_file = \"{key}\"\ncdr_trust_roots_file = \"{roots}\"\n"
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        "profile = \"development\"\n{STORE}{service}[credentials.onward]\n\
+         issuer = \"https://auth.example\"\ntoken_endpoint = \"https://auth.example/token\"\n\
+         audiences = [\"https://cdr.example\"]\n{extra}[credentials.onward.profile]\n\
+         max_onward_lifetime = \"10min\"\n"
+    )
+}
+
+/// Resolves `text`.
+fn resolved(text: &str) -> Result<ferrotask_server::config::Settings, Error> {
+    Config::from_sources(Some(text), &BTreeMap::new())
+        .unwrap()
+        .resolve()
+}
+
+#[test]
+fn the_token_exchange_authenticates_as_the_service_identity_and_takes_no_scope() {
+    let (key, roots) = material();
+    let (key, roots) = (
+        key.path().display().to_string(),
+        roots.path().display().to_string(),
+    );
+    let settings = resolved(&onward_table(&key, &roots, true, "")).unwrap();
+    let onward = settings.credentials.onward.expect("configured");
+    assert_eq!("https://auth.example", onward.issuer);
+    assert_eq!(
+        None,
+        onward.lane.target.scope(),
+        "the ceiling is a runtime setting"
+    );
+    assert_eq!(["https://cdr.example"], onward.lane.target.audiences());
+    let alone = resolved(&onward_table(&key, &roots, false, "")).unwrap_err();
+    assert!(
+        matches!(&alone, Error::Value { key, .. } if key == "credentials.onward.issuer"),
+        "{alone:?}"
+    );
+    let scoped =
+        resolved(&onward_table(&key, &roots, true, "scope = \"user/*.rs\"\n")).unwrap_err();
+    assert!(
+        matches!(&scoped, Error::Value { key, .. } if key == "credentials.onward.scope"),
+        "{scoped:?}"
     );
 }
