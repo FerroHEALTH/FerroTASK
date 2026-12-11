@@ -4784,7 +4784,16 @@ until a reconciliation or a privacy-role request finds the EHR. A
 positioned feed replays such an event from the restored position, which is
 why a production deployment needs a CDR that serves one. The restore re-runs
 the lost window's subscriptions by the AQL poll over
-`commit_audit/time_committed` from the restore point. It finds lost
+`commit_audit/time_committed` from the restore point. FerroTASK finds such a
+CDR on the first read after the lift: a read after its restored position that
+begins at the floor a read after the cursor serves, past the next event, was
+answered from the cursor. It then rewinds the poll position to the newest
+restore epoch's restore point, once per epoch (`poll::rewind_for_restore`),
+and polls until the position passes the time of the restore, beside the
+feed. A deployment that polls with no feed rewinds the same way. A gap the
+CDR's withheld events leave reads the same as an unpositioned answer; the
+poll it leads to delivers each commit again, at least once, and changes
+nothing else. It finds lost
 instances by an AQL query for `ferrotask` `workflow_id`s committed in the
 window. A `410` from a CDR whose feed retention is shorter than the lost
 window takes the same path, and the restore report says so (section 9.3).
