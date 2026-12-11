@@ -108,7 +108,10 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   sequential, parallel and choice groups with the members a group's end
   closes, the choice of a branch by each `choice_kind` with its
   confirmation and override, and the admission and `STRUCTURE_EVENT` of a
-  discretionary item, the execution operations (`execution`): `retry`
+  discretionary item, the decision call (`dispatch::decision`): one
+  `EVALUATION_REQUEST` through the `DECISION_SERVICE` port, the status
+  mapped onto the decision task, the outputs onto the call's variables and
+  the result's `uid` kept, the execution operations (`execution`): `retry`
   of a terminal task and the end of a work plan execution by
   `cancel_execution`, `abandon_execution` or `replace_execution`,
   returning the changed records and their history events, the engine
@@ -146,8 +149,10 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   rule of the draft's Conformance chapter, our own JSON format over the
   worked example) and holds them to `conformance/tp-cases/pass-list.txt`,
   where a rule whose engine part has not landed is a `pending` line naming
-  its issue; `FERROTASK_PASS_LIST=write` rewrites the list. The decision
-  call checks of D6 join with #507.
+  its issue; `FERROTASK_PASS_LIST=write` rewrites the list. `rules` also
+  checks D6, every decision call and library expression against the
+  signature of the module it names, and a case's `decide` step evaluates a
+  decision call against a stubbed service (E22).
 - `crates/ferrotask-cds`: the CDS 3.0.0 decision module loader, never
   published and with no I/O. `read` reads a module's JSON form onto the
   generated `openehr-cds` draft model and holds it to its one serialised
