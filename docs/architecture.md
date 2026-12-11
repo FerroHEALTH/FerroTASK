@@ -2118,6 +2118,16 @@ scheduler re-evaluates the subscriptions whose bindings it can affect. Our
 own design, the same split FerroBRIDGE's ETL makes between its batch path
 and its change-feed adapter.
 
+**A grant narrower than the poll asks.** The poller's token asks for its
+change query and for the read scope of each watched template. The
+authorization server may grant less (RFC 6749 §3.3), and a template whose
+read scope it narrowed away answers no rows and no error. The poller
+compares the scope the token response names, or the requested scope when
+it names none (RFC 6749 §5.1), with its request. It logs a warning naming
+each template the grant dropped, and the `cdr_poll_scope` readiness
+indicator stays degraded, naming them, until a grant covers them. Our own
+design.
+
 **What the feed needs on the CDR.** The feed reader reads under FerroTASK's
 service identity. On the reference CDR that identity's `AGENT`, which the
 CDR finds by its issuer and client id, holds a `read_change_feed` grant
@@ -4370,6 +4380,11 @@ Each becomes a tracker issue, settled by the work of its milestone.
 - **Q15. RM generations.** The reference CDR defaults to RM 1.2.0 and emits
   1.1.0 beside it, and the drafts build on RM 1.2.0; whether FerroTASK's
   compositions and AQL results round-trip unchanged against either.
+  Answered for RM 1.1.0 against FerroEHR 6.0.0-rc9 by the reference CDR
+  suite (`reference_cdr_e2e`): a composition committed as RM 1.1.0 reads
+  back through the RM 1.2.0 model with its `rm_version` and template id
+  unchanged, and a compiled data requirement's stored query reads every
+  seeded note back.
 
 ## 21. Upstream reports
 
