@@ -230,7 +230,8 @@ async fn a_group_subject_value_is_read_against_the_focused_items_ehr() {
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     // NOTE: PROC 2.0.0 draft, "Group subjects": the focused item execution holds the patient's EHR.
-    records::seed_with(&store, GROUP, None, "underway", true).await;
+    let key = SubjectKey::generate().unwrap();
+    records::seed_with(&store, GROUP, Some(&key), "underway", false, true).await;
     let systems = FixtureSystems::default();
 
     let unscoped = read(
@@ -255,7 +256,7 @@ async fn a_group_subject_value_is_read_against_the_focused_items_ehr() {
         &query_call(),
         &cdr("142"),
         &systems,
-        None,
+        Some(&key),
     )
     .await
     .unwrap();
@@ -268,7 +269,7 @@ async fn a_group_subject_value_is_read_against_the_focused_items_ehr() {
             .map(|scope| scope.value().to_owned()),
         "scoped to the focused item execution"
     );
-    assert_eq!(vec![stored.value], values(&store, GROUP, None).await);
+    assert_eq!(vec![stored.value], values(&store, GROUP, Some(&key)).await);
 }
 
 #[tokio::test]
