@@ -75,7 +75,7 @@ async fn the_service_token_is_sent_and_renewed_once_after_a_401() {
 
 #[tokio::test]
 async fn an_engine_commit_goes_under_the_service_identity_with_its_decision_audit() {
-    use ferrotask_engine::cdr::{CommitVersion, EhrId, EngineAudit};
+    use ferrotask_engine::cdr::{EhrId, EngineAudit};
     use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
     use wiremock::matchers::body_partial_json;
 
@@ -124,7 +124,7 @@ async fn an_engine_commit_goes_under_the_service_identity_with_its_decision_audi
     ))
     .unwrap();
     let commit = ferrotask_engine::cdr::Commit::engine(
-        vec![CommitVersion::Create(Box::new(composition))],
+        vec![composition],
         committer,
         &EngineAudit::new("dr-9", "00ff"),
     );

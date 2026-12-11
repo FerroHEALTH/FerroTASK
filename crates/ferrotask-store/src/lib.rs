@@ -16,6 +16,7 @@
 //! applies a task transition and its history record in one transaction.
 //! [`moves`] keeps the proposals and holds of engine moves that wait for a
 //! person, each step with its history records in the caller's transaction.
+//! [`commit`] keeps the engine's commit points from intent to outcome.
 //! [`scope`] keeps the execution scopes and disarms what a left scope
 //! holds, and [`timer`] arms and fires durable timers exactly once.
 //! [`artefact`] admits a new use of an artefact by its approval state,
@@ -40,6 +41,7 @@
 pub mod anchor;
 pub mod artefact;
 pub mod chain;
+pub mod commit;
 pub mod decision;
 pub mod deployment;
 pub mod erasure;

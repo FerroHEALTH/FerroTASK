@@ -50,6 +50,9 @@ openehr-base.workspace = true
 openehr-cds.workspace = true
 openehr-proc.workspace = true
 openehr-its.workspace = true
+# An engine commit's composition read back from its commit point and the
+# committer its audit names (docs/architecture.md section 9.4).
+openehr-rm.workspace = true
 # The application role's journal key, an RFC 9980 ML-DSA-65+Ed25519 key.
 ferrohealth-openpgp-pq.workspace = true
 pgp.workspace = true
@@ -96,6 +99,8 @@ wiremock.workspace = true
 ferrotask-testkit = { path = "../../tools/ferrotask-testkit" }
 # The RM release a requirement compiles against in the reference CDR suite.
 openehr-rm.workspace = true
+# A FLAT document of the reference CDR's template in the commit point suite.
+openehr-sdt.workspace = true
 rustix.workspace = true
 sqlx.workspace = true
 tempfile.workspace = true

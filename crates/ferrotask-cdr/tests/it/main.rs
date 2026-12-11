@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The CDR adapter's suite: one `wiremock` contract test per port operation
-//! against the ITS-REST 1.1.0 shapes, the typed failures, the base URL read
-//! per call, the service identity's token, a person's exchanged token and the
-//! post-quantum handshake.
+//! against the ITS-REST 1.1.0 shapes, the commit points, the typed failures,
+//! the base URL read per call, the service identity's token, a person's
+//! exchanged token and the post-quantum handshake.
 
+#[cfg(test)]
+mod commit;
 #[cfg(test)]
 mod contract;
 #[cfg(test)]
