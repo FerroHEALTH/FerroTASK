@@ -75,7 +75,7 @@ fn status(existence: Existence) -> Status {
 )]
 fn print_view(view: &CandidateView) {
     println!(
-        "ferrotask: candidate {} key {} status {} raised {} checked {} cdr_deleted_at {} cdr_audit_reference {} feed_erase_event {} instances {} running {}",
+        "ferrotask: candidate {} key {} status {} raised {} checked {} cdr_deleted_at {} cdr_audit_reference {} feed_erase_event {} executions {} running {}",
         view.candidate_id,
         view.key_id,
         view.existence,
@@ -84,13 +84,13 @@ fn print_view(view: &CandidateView) {
         view.cdr_deleted_at.as_deref().unwrap_or("-"),
         view.cdr_audit_reference.as_deref().unwrap_or("-"),
         if view.erase_event { "yes" } else { "no" },
-        view.instances.len(),
+        view.executions.len(),
         view.running(),
     );
-    for instance in &view.instances {
+    for execution in &view.executions {
         println!(
-            "ferrotask:   instance {} artefact {} state {}",
-            instance.instance_id, instance.artefact, instance.plan_state
+            "ferrotask:   execution {} definition {} status {}",
+            execution.execution_id, execution.artefact, execution.status
         );
     }
 }

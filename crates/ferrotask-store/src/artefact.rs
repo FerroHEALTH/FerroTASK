@@ -5,15 +5,15 @@
 //! grant that may act on it (`docs/architecture.md` sections 7.2, 10.2 and
 //! 25.10).
 //!
-//! There is no live migration: a running instance finishes on the artefact
-//! version it was materialised from, and a new version applies to new
-//! instances. Retiring an artefact stops new instances and new evaluations
-//! from hooks and the API; an instance already running continues, a
-//! `gdl2.evaluate` inside one still evaluating the retired guideline, since
-//! a running instance never asks for admission. Every A2b grant on the
-//! retired hash stops with the retirement. A retirement and an admission
-//! take the artefact's lock, so no new instance is admitted once a
-//! retirement has committed. No specification governs this: FerroTASK's own
+//! There is no live migration: a running execution finishes on the
+//! definition version it was created for, and a new version applies to new
+//! executions. Retiring an artefact stops new executions and new
+//! evaluations from hooks and the API; an execution already running
+//! continues, a decision call inside one still evaluating the retired
+//! module, since a running execution never asks for admission. Every A2b
+//! grant on the retired hash stops with the retirement. A retirement and an
+//! admission take the artefact's lock, so no new execution is admitted once
+//! a retirement has committed. No specification governs this: FerroTASK's own
 //! design.
 
 use serde_json::value::RawValue;
@@ -48,12 +48,12 @@ impl ApprovalState {
     }
 }
 
-/// A new use of an artefact that asks for admission. A running instance
-/// never asks: it continues on the artefact it was materialised from.
+/// A new use of an artefact that asks for admission. A running execution
+/// never asks: it continues on the definition version it was created for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Use {
-    /// A new plan instance materialised from it, a restart's included.
-    NewInstance,
+    /// A new work plan execution of it, a replacement's included.
+    NewExecution,
     /// An evaluation a hook or the API asks for.
     Evaluation,
     /// A deployment that binds it to what it serves.
@@ -149,7 +149,7 @@ pub async fn admit(
 ) -> Result<(), ArtefactError> {
     lock(tx, artefact, false).await?;
     match (state(tx, artefact).await?, usage) {
-        (ApprovalState::Approved, Use::NewInstance | Use::Evaluation | Use::Deployment) => Ok(()),
+        (ApprovalState::Approved, Use::NewExecution | Use::Evaluation | Use::Deployment) => Ok(()),
         (ApprovalState::Draft, _) => Err(ArtefactError::NotApproved),
         (ApprovalState::Retired, _) => Err(ArtefactError::Retired),
     }

@@ -201,9 +201,9 @@ async fn instances(owner: &Store, count: usize) -> Result<Vec<Uuid>, BenchError>
     .await?;
     let count = i64::try_from(count)?;
     let ids: Vec<Uuid> = sqlx::query_scalar(
-        "INSERT INTO plan_instance (instance_id, artefact_hash, key_id, ehr_id_sealed, seal_algorithm, plan_state, materialised) \
-         SELECT gen_random_uuid(), decode(repeat('aa', 32), 'hex'), gen_random_uuid(), decode(repeat('cc', 40), 'hex'), 'aes-256-gcm', 'active', '{}' \
-         FROM generate_series(1, $1) RETURNING instance_id",
+        "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, record) \
+         SELECT gen_random_uuid(), decode(repeat('aa', 32), 'hex'), 'group', 'active', '{}' \
+         FROM generate_series(1, $1) RETURNING execution_id",
     )
     .bind(count)
     .fetch_all(owner.pool())

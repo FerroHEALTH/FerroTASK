@@ -1,0 +1,83 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+cases/invalid/action-plan.case.json
+cases/invalid/action.case.json
+cases/invalid/automation.case.json
+cases/invalid/card-text.case.json
+cases/invalid/card.case.json
+cases/invalid/ceiling.case.json
+cases/invalid/data-archetype.case.json
+cases/invalid/data-events.case.json
+cases/invalid/data-path.case.json
+cases/invalid/data-rmtype.case.json
+cases/invalid/data-shape.case.json
+cases/invalid/deprecated.case.json
+cases/invalid/digest.case.json
+cases/invalid/evidence.case.json
+cases/invalid/expr-cycle.case.json
+cases/invalid/expr-interval.case.json
+cases/invalid/expr-name.case.json
+cases/invalid/expr-parse.case.json
+cases/invalid/expr-profile.case.json
+cases/invalid/expr-quantity.case.json
+cases/invalid/expr-temporal.case.json
+cases/invalid/expr-type.case.json
+cases/invalid/id-grammar.case.json
+cases/invalid/id-state.case.json
+cases/invalid/import-binding.case.json
+cases/invalid/import-cycle.case.json
+cases/invalid/import-modifier.case.json
+cases/invalid/import-unresolved.case.json
+cases/invalid/import-visibility.case.json
+cases/invalid/input.case.json
+cases/invalid/json-member-unknown.case.json
+cases/invalid/json-shape.case.json
+cases/invalid/kind.case.json
+cases/invalid/lang-version.case.json
+cases/invalid/lifecycle-rejected.case.json
+cases/invalid/lifecycle-text.case.json
+cases/invalid/manifest.case.json
+cases/invalid/name-duplicate.case.json
+cases/invalid/name-grammar.case.json
+cases/invalid/output.case.json
+cases/invalid/param-deployed.case.json
+cases/invalid/param.case.json
+cases/invalid/published.case.json
+cases/invalid/rule.case.json
+cases/invalid/signature.case.json
+cases/invalid/table-cell.case.json
+cases/invalid/table-incomplete.case.json
+cases/invalid/table-overlap.case.json
+cases/invalid/table-priority.case.json
+cases/invalid/table-shape.case.json
+cases/invalid/term-ids.case.json
+cases/invalid/term-ref.case.json
+cases/invalid/term-text.case.json
+cases/invalid/term-version.case.json
+cases/request/effective.case.json
+cases/request/input.case.json
+cases/request/instant.case.json
+cases/request/not-clinical.case.json
+cases/request/parameter.case.json
+cases/request/zone.case.json
+cases/valid/hit-any.case.json
+cases/valid/hit-collect.case.json
+cases/valid/hit-first.case.json
+cases/valid/hit-priority.case.json
+cases/valid/hit-unique.case.json
+cases/valid/status-completed.case.json
+cases/valid/status-data-required.case.json
+cases/valid/status-failed.case.json
+cases/valid/status-not-applicable.case.json
+pending A-CEILING: the unattended acts judged by the automation policy (#578)
+pending A-GRANT-BASIS: the unattended acts judged by the automation policy (#578)
+pending A-GRANT-BINDING: the unattended acts judged by the automation policy (#578)
+pending A-GRANT-WITHDRAWN: the unattended acts judged by the automation policy (#578)
+pending A-INPUTS: the unattended acts judged by the automation policy (#578)
+pending A-KIND: the unattended acts judged by the automation policy (#578)
+pending A-NO-GRANT: the unattended acts judged by the automation policy (#578)
+pending A-VALUE: the unattended acts judged by the automation policy (#578)
+pending R-MODULE: the evaluation service looks a request's module up (#499)
+pending R-RESULT-UNKNOWN: the evaluation service's get_result (#499)
+pending automation:allowed: the unattended acts judged by the automation policy (#578)
+total 80

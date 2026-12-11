@@ -43,6 +43,9 @@ fn ring(ids: &[&str]) -> LookupKeys {
     .unwrap()
 }
 
+/// The column a work plan execution's sealed record is written for.
+const RECORD_COLUMN: &str = "work_plan_execution.record_sealed";
+
 /// An artefact the instances run.
 async fn artefact(application: &Store) {
     run(
@@ -59,12 +62,13 @@ async fn artefact(application: &Store) {
 /// move in the clear.
 async fn instance(application: &Store, key: &SubjectKey, ehr: &str, state: &str, n: u128) -> Uuid {
     let instance = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0b00 + n);
+    let record = serde_json::to_vec(&crate::records::work_plan(instance, state, true)).unwrap();
     let sealed = key
-        .seal("plan_instance.ehr_id_sealed", ehr.as_bytes())
+        .seal(&format!("{RECORD_COLUMN}/{instance}"), &record)
         .unwrap();
     sqlx::query(
-        "INSERT INTO plan_instance (instance_id, artefact_hash, key_id, ehr_id_sealed, seal_algorithm, plan_state, materialised) \
-         VALUES ($1, decode(repeat('aa', 32), 'hex'), $2, $3, 'aes-256-gcm', $4, '{}')",
+        "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, key_id, record_sealed, seal_algorithm) \
+         VALUES ($1, decode(repeat('aa', 32), 'hex'), 'individual', $4, $2, $3, 'aes-256-gcm')",
     )
     .bind(instance)
     .bind(key.key_id())
@@ -76,13 +80,16 @@ async fn instance(application: &Store, key: &SubjectKey, ehr: &str, state: &str,
     run(
         application,
         format!(
-            "INSERT INTO task_state (instance_id, task_path, lifecycle_state) VALUES ('{instance}', '/t1', 'available'); \
-             INSERT INTO scope (scope_id, instance_id, kind, path, execution) \
+            "INSERT INTO task_plan_execution (plan_execution_id, execution_id, plan_id, execution_number, status, record) \
+             VALUES ('{instance}', '{instance}', 'p1', 1, 'active', '{{}}'); \
+             INSERT INTO item_execution (item_execution_id, execution_id, plan_execution_id, is_group, item_id, execution_number, state, record) \
+             VALUES ('{instance}', '{instance}', '{instance}', false, 't1', 1, 'available', '{{}}'); \
+             INSERT INTO scope (scope_id, execution_id, kind, path, execution) \
              VALUES (gen_random_uuid(), '{instance}', 'work_plan', '/', 1); \
-             INSERT INTO timer (timer_id, instance_id, scope_id, kind, due_at, idempotency_key) \
+             INSERT INTO timer (timer_id, execution_id, scope_id, kind, due_at, idempotency_key) \
              SELECT gen_random_uuid(), '{instance}', scope_id, 'wait', now(), '{instance}-t1' \
-             FROM scope WHERE instance_id = '{instance}'; \
-             INSERT INTO worklist_priority (instance_id, task_definition_id, priority, artefact_hash, decision_record) \
+             FROM scope WHERE execution_id = '{instance}'; \
+             INSERT INTO worklist_priority (execution_id, task_definition_id, priority, artefact_hash, decision_record) \
              VALUES ('{instance}', 't1', 5, decode(repeat('aa', 32), 'hex'), 'd1')"
         ),
     )
@@ -216,14 +223,14 @@ async fn nothing_decrypts(
         .unwrap();
     assert_ne!(key.key_id(), next.key_id(), "the old key is gone for good");
     let (sealed, algorithm): (Vec<u8>, String) = sqlx::query_as(
-        "SELECT ehr_id_sealed, seal_algorithm FROM plan_instance WHERE instance_id = $1",
+        "SELECT record_sealed, seal_algorithm FROM work_plan_execution WHERE execution_id = $1",
     )
     .bind(running)
     .fetch_one(owner.pool())
     .await
     .unwrap();
     assert!(
-        next.open("plan_instance.ehr_id_sealed", &algorithm, &sealed)
+        next.open(&format!("{RECORD_COLUMN}/{running}"), &algorithm, &sealed)
             .is_err()
     );
 }
@@ -314,6 +321,37 @@ async fn abandonment_recorded(
     );
 }
 
+/// Asserts that no operational row of the `erased` executions is left and
+/// that the `kept` execution keeps one in each table.
+async fn operational_rows_gone(owner: &Store, erased: [Uuid; 2], kept: Uuid) {
+    let [running, finished] = erased;
+    for table in [
+        "task_plan_execution",
+        "item_execution",
+        "scope",
+        "timer",
+        "worklist_priority",
+    ] {
+        let left = count(
+            owner,
+            &format!(
+                "SELECT count(*) FROM {table} WHERE execution_id IN ('{running}', '{finished}')"
+            ),
+        )
+        .await;
+        assert_eq!(
+            0, left,
+            "{table} keeps no row of the erased subject's instances"
+        );
+        let other_left = count(
+            owner,
+            &format!("SELECT count(*) FROM {table} WHERE execution_id = '{kept}'"),
+        )
+        .await;
+        assert_eq!(1, other_left, "{table} keeps the other subject's row");
+    }
+}
+
 #[tokio::test]
 async fn an_erasure_shreds_one_subject_and_every_chain_still_verifies() {
     if !admitted("an_erasure_shreds_one_subject_and_every_chain_still_verifies") {
@@ -352,32 +390,14 @@ async fn an_erasure_shreds_one_subject_and_every_chain_still_verifies() {
         Erasure::Erased {
             key_id: key.key_id(),
             abandoned: vec![running],
-            instances,
+            executions: instances,
         },
         outcome
     );
-    for table in ["task_state", "scope", "timer", "worklist_priority"] {
-        let left = count(
-            &owner,
-            &format!(
-                "SELECT count(*) FROM {table} WHERE instance_id IN ('{running}', '{finished}')"
-            ),
-        )
-        .await;
-        assert_eq!(
-            0, left,
-            "{table} keeps no row of the erased subject's instances"
-        );
-        let other_left = count(
-            &owner,
-            &format!("SELECT count(*) FROM {table} WHERE instance_id = '{kept}'"),
-        )
-        .await;
-        assert_eq!(1, other_left, "{table} keeps the other subject's row");
-    }
+    operational_rows_gone(&owner, [running, finished], kept).await;
     let state: (String, String) = sqlx::query_as(
-        "SELECT (SELECT plan_state FROM plan_instance WHERE instance_id = $1), \
-                (SELECT plan_state FROM plan_instance WHERE instance_id = $2)",
+        "SELECT (SELECT status FROM work_plan_execution WHERE execution_id = $1), \
+                (SELECT status FROM work_plan_execution WHERE execution_id = $2)",
     )
     .bind(running)
     .bind(finished)

@@ -10,7 +10,7 @@ use ferrotask_testkit::containers::postgres;
 use crate::support::{admitted, owner};
 
 /// The tables of docs/architecture.md section 8.1.
-const TABLES: [&str; 36] = [
+const TABLES: [&str; 37] = [
     "approval",
     "artefact",
     "automation_grant",
@@ -27,11 +27,11 @@ const TABLES: [&str; 36] = [
     "history_anchor",
     "history_segment",
     "hold",
+    "item_execution",
     "journal_head",
     "journal_outbox",
     "journal_refused",
     "lookup_key",
-    "plan_instance",
     "poll_position",
     "proposal",
     "restore_epoch",
@@ -40,10 +40,11 @@ const TABLES: [&str; 36] = [
     "setting",
     "subject_key",
     "subscription",
-    "task_state",
+    "task_plan_execution",
     "template",
     "timer",
     "user_mapping",
+    "work_plan_execution",
     "worklist_item",
     "worklist_priority",
     "_sqlx_migrations",

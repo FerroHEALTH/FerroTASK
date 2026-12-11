@@ -1,0 +1,23 @@
+{
+  "suite": "invalid",
+  "rule": "L-CARD-TEXT",
+  "title": "A card summary with a placeholder",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/terminology/term_definitions/0/terms/16/text",
+        "value": "Score {cha2ds2_vasc}"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-CARD-TEXT",
+        "pointer": "/cards/0/summary"
+      }
+    ]
+  }
+}

@@ -12,7 +12,8 @@
 //! `result` of `false` is "not a member" only when the server checked the
 //! code: an error issue that says the check could not run is a
 //! [`TerminologyError::Unchecked`]. A translation keeps only the equivalent
-//! matches in the target system.
+//! matches in the target system. The same adapter answers a CDS 3.0.0
+//! evaluation's questions (`TerminologyServer`, master07).
 
 use std::future::Future;
 
@@ -22,7 +23,10 @@ use ferrobridge_term::error::{Error, Outcome, UpstreamError};
 use ferrobridge_term::outcome::{
     ExpandOutcome, SubsumesOutcome, ValidateOutcome, ValidationDetails,
 };
-use ferrobridge_term::request::{Expansion, Subsumption as SubsumptionRequest, Translation};
+use ferrobridge_term::request::{
+    Coded, Expansion, Subsumption as SubsumptionRequest, Translation, Validation,
+};
+use ferrotask_cds::evaluate::terminology::{Answer, Function, Question, TerminologyServer};
 use ferrotask_engine::terminology::{Subsumption, TerminologyPort};
 
 /// A terminology call that did not reach an answer the operation states.
@@ -41,6 +45,10 @@ pub enum TerminologyError {
         /// The operation, as `Resource/$code`.
         operation: &'static str,
     },
+    /// A CDS question lacked the value set or second code its function
+    /// takes, so no call is made.
+    #[error("the terminology question lacks the value set or code its function takes")]
+    Unasked,
     /// No terminology server is configured, so no call is made.
     #[error("no terminology server is configured")]
     NoServer,
@@ -63,7 +71,7 @@ impl TerminologyError {
     pub fn status(&self) -> Option<StatusCode> {
         match self {
             Self::Call(source) => source.upstream_status(),
-            Self::Unread { .. } | Self::Unchecked { .. } | Self::NoServer => None,
+            Self::Unread { .. } | Self::Unchecked { .. } | Self::NoServer | Self::Unasked => None,
         }
     }
 
@@ -78,7 +86,11 @@ impl TerminologyError {
                 | Error::Unauthorized { upstream, .. }
                 | Error::Renewal { upstream, .. },
             ) => Some(upstream),
-            Self::Call(_) | Self::Unread { .. } | Self::Unchecked { .. } | Self::NoServer => None,
+            Self::Call(_)
+            | Self::Unread { .. }
+            | Self::Unchecked { .. }
+            | Self::NoServer
+            | Self::Unasked => None,
         }
     }
 
@@ -88,7 +100,7 @@ impl TerminologyError {
     pub fn unchecked_outcome(&self) -> Option<&Outcome> {
         match self {
             Self::Unchecked { outcome, .. } => outcome.as_deref(),
-            Self::Call(_) | Self::Unread { .. } | Self::NoServer => None,
+            Self::Call(_) | Self::Unread { .. } | Self::NoServer | Self::Unasked => None,
         }
     }
 }
@@ -234,6 +246,98 @@ impl TerminologyPort for ServerTerminology {
                 .filter(|concept| concept.system.as_deref() == Some(target.as_str()))
                 .filter_map(|concept| concept.code.clone())
                 .collect())
+        }
+    }
+}
+
+/// A CDS evaluation's terminology question the server did not answer.
+///
+/// It displays the failure with the status the server answered, which the
+/// result's `terminology_failure` message records (CDS 3.0.0 draft
+/// master07, "Failure").
+#[derive(Debug, thiserror::Error)]
+#[error("{source}{}", .source.status().map(|status| format!(", status {}", status.as_u16())).unwrap_or_default())]
+pub struct AskError {
+    /// The failed call.
+    #[source]
+    pub source: TerminologyError,
+}
+
+impl From<TerminologyError> for AskError {
+    fn from(source: TerminologyError) -> Self {
+        Self { source }
+    }
+}
+
+impl From<Error> for AskError {
+    fn from(source: Error) -> Self {
+        Self {
+            source: TerminologyError::Call(source),
+        }
+    }
+}
+
+/// Returns the version an answer was given at: the version the module pins.
+///
+/// R4's `$subsumes` reports no version, and `$validate-code` reports the
+/// code system's and never the value set's, while a server asked at a
+/// version it does not hold fails (master07, "Failure").
+fn answered_version(pinned: Option<&String>) -> String {
+    // NOTE: CDS 3.0.0 draft master10 TERMINOLOGY_ANSWER.version: the pinned version is the one that answered, and an unpinned module records none.
+    pinned.cloned().unwrap_or_default()
+}
+
+impl TerminologyServer for ServerTerminology {
+    type Error = AskError;
+
+    fn ask(&self, question: &Question) -> impl Future<Output = Result<Answer, AskError>> + Send {
+        let question = question.clone();
+        async move {
+            let a = &question.code_a;
+            match (question.function, &question.value_set, &question.code_b) {
+                (Function::InValueSet, Some(set), _) => {
+                    let mut validation = Validation::new(
+                        set.url.clone(),
+                        Coded::Code {
+                            system: a.system.clone(),
+                            code: a.code.clone(),
+                            version: a.version.clone(),
+                            display: None,
+                        },
+                    );
+                    validation.value_set_version.clone_from(&set.version);
+                    let holds = membership(self.client.validate(&validation).await?)?;
+                    Ok(Answer {
+                        holds,
+                        version: answered_version(set.version.as_ref()),
+                    })
+                }
+                (function, _, Some(b)) if function != Function::InValueSet => {
+                    let mut request = SubsumptionRequest::new(&a.system, &a.code, &b.code);
+                    if let Some(version) = &a.version {
+                        request = request.with_version(version);
+                    }
+                    let outcome = self.client.subsumes(&request).await?;
+                    let holds = match function {
+                        Function::Subsumes => matches!(
+                            outcome,
+                            SubsumesOutcome::Equivalent | SubsumesOutcome::Subsumes
+                        ),
+                        Function::SubsumedBy => matches!(
+                            outcome,
+                            SubsumesOutcome::Equivalent | SubsumesOutcome::SubsumedBy
+                        ),
+                        Function::Equivalent | Function::InValueSet => {
+                            outcome == SubsumesOutcome::Equivalent
+                        }
+                    };
+                    Ok(Answer {
+                        holds,
+                        version: answered_version(a.version.as_ref()),
+                    })
+                }
+                _ => Err(AskError::from(TerminologyError::Unasked)),
+            }
         }
     }
 }

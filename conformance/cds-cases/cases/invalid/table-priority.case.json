@@ -1,0 +1,27 @@
+{
+  "suite": "invalid",
+  "rule": "L-TABLE-PRIORITY",
+  "title": "A priority table without priority values",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/decision_tables/0/hit_policy",
+        "value": "priority"
+      },
+      {
+        "op": "remove",
+        "path": "/decision_tables/0/aggregation"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-TABLE-PRIORITY",
+        "pointer": "/decision_tables/0/outputs/0/priority_values"
+      }
+    ]
+  }
+}

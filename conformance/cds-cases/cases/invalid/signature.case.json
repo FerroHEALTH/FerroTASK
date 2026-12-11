@@ -1,0 +1,63 @@
+{
+  "suite": "invalid",
+  "rule": "L-SIGNATURE",
+  "title": "A published module whose signature no trusted key verifies",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/lifecycle_state",
+        "value": "published"
+      },
+      {
+        "op": "replace",
+        "path": "/description/lifecycle_state",
+        "value": "published"
+      },
+      {
+        "op": "replace",
+        "path": "/id/value",
+        "value": "org.example::cha2ds2_vasc.v1.0.0"
+      },
+      {
+        "op": "add",
+        "path": "/lifecycle/approval_date",
+        "value": {
+          "_type": "Iso8601_date",
+          "value": "2027-01-01"
+        }
+      },
+      {
+        "op": "add",
+        "path": "/dependencies/artefacts/1/digest",
+        "value": {
+          "_type": "CONTENT_DIGEST",
+          "algorithm": "sha3-512",
+          "value": "79762fb39bbbccbc3bd94842a7b417510b862603ebb4e2ed4b4132aeb01c5c8b72d93ed866305c321f68e96dcfea76acad62449b2310c0e486cb70ff1ddaf554"
+        }
+      }
+    ],
+    "authenticate": [
+      {
+        "_type": "ARTEFACT_SIGNATURE",
+        "format": "openpgp",
+        "signer": "org.example",
+        "key_id": "0000000000000000",
+        "created": {
+          "_type": "Iso8601_date_time",
+          "value": "2027-01-01T10:00:00Z"
+        },
+        "value": "AAAA"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-SIGNATURE",
+        "pointer": "/authentication/signatures"
+      }
+    ]
+  }
+}

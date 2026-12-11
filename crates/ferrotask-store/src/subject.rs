@@ -159,6 +159,36 @@ pub async fn key_for(
     Ok(key)
 }
 
+/// Returns the subject key `key_id`, `None` once an erasure deleted it.
+///
+/// # Errors
+///
+/// Returns [`SubjectError::KekMissing`] for a row wrapped under another
+/// key-encryption key, and another [`SubjectError`] when the statement
+/// fails or the key does not open.
+pub async fn key_by_id(
+    pool: &PgPool,
+    key_id: Uuid,
+    kek: &Kek,
+) -> Result<Option<SubjectKey>, SubjectError> {
+    let found: Option<(Vec<u8>, String, String)> = sqlx::query_as(
+        "SELECT wrapped_key, wrap_algorithm, kek_id FROM subject_key WHERE key_id = $1",
+    )
+    .bind(key_id)
+    .fetch_optional(pool)
+    .await?;
+    let Some((wrapped, algorithm, wrapped_under)) = found else {
+        return Ok(None);
+    };
+    if wrapped_under != kek.id() {
+        return Err(SubjectError::KekMissing {
+            key_id,
+            kek_id: wrapped_under,
+        });
+    }
+    Ok(Some(kek.unwrap_key(key_id, &algorithm, &wrapped)?))
+}
+
 /// The columns of a `subject_key` row a rotation reads: the key id, the
 /// wrapped key with its algorithm and key-encryption key, and the sealed
 /// EHR id with its algorithm.
