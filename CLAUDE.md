@@ -375,7 +375,14 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   unless each timer fired exactly once, and leaves of scopes holding 1, 100
   and 1,000 armed timers. `bench-core.yml` runs it weekly and
   `conformance/bench/core.json` holds its results; the transition, callback
-  and worklist measures are listed as pending on #57, #83 and #80 (#429).
+  and worklist measures are listed as pending on #57, #83 and #80 (#429). `ferrotask-bench definition` generates
+  PROC 2.0.0 work plans of link depth 1 to 64 and fan-out 1 and 8, linked by
+  reference (flat task plans and `SUB_PLAN_TASK`) and by nesting
+  (`TASK_GROUP`s), loads each through `ferrotask-tp`, creates and activates
+  its executions through the store's executor with their rows and bytes,
+  and activates 50,000 executions of a reference definition.
+  `bench-definition.yml` runs it weekly and `conformance/bench/definition.json`
+  holds its results (#428).
 - `README.md` and the community set: `CONTRIBUTING.md`, `SECURITY.md`,
   `SUPPORT.md`, `CODE_OF_CONDUCT.md`, `GOVERNANCE.md`, `MAINTAINERS.md`,
   with `LICENSE` and `NOTICE`.

@@ -26,6 +26,12 @@
 //! due in one second, then a second burst with one replica killed halfway,
 //! and scopes holding 1, 100 and 1,000 armed timers are left. It fails when
 //! a timer of the killed burst fires twice or never.
+//!
+//! `ferrotask-bench definition --out <file>` measures what a PROC 2.0.0
+//! work plan's structure costs (#428): generated definitions of link depth 1
+//! to 64 and fan-out 1 and 8, referenced against nested, loaded, created
+//! and activated through the store's executor, and 50,000 executions of a
+//! reference definition activated with their bytes and rows.
 #![expect(
     clippy::print_stdout,
     clippy::print_stderr,
@@ -34,6 +40,7 @@
 
 mod change;
 mod core;
+mod definition;
 mod history;
 mod jobs;
 
@@ -66,6 +73,9 @@ enum Command {
     /// The execution core: timer bursts on two replicas, a replica killed
     /// mid-burst, and scope leaves.
     Core(core::Options),
+    /// Definition load and materialisation: referenced against nested
+    /// plans, and executions created and activated at the reference load.
+    Definition(definition::Options),
 }
 
 /// The results file a run writes.
@@ -92,6 +102,7 @@ fn main() -> ExitCode {
         Command::History(options) => runtime.block_on(history::run(&options)).map_err(report),
         Command::Change(options) => runtime.block_on(change::run(&options)).map_err(report),
         Command::Core(options) => runtime.block_on(core::run(&options)).map_err(report),
+        Command::Definition(options) => runtime.block_on(definition::run(&options)).map_err(report),
     };
     match result {
         Ok(true) => ExitCode::SUCCESS,
