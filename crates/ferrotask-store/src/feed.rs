@@ -1,0 +1,361 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! FerroTASK's own position on the CDR's change feed and the effects of the
+//! events up to it (`docs/architecture.md` sections 8.1, 8.5 and 9.3).
+//!
+//! [`apply`] takes a page of one feed domain in one transaction: it hands
+//! each commit to the [`ChangeSink`], turns each `erase` event into an
+//! erasure request journalled under the application key (or, while the
+//! sink cannot be written, into an `erase_event_pending` row, which is no
+//! control-plane change), and moves `feed_position` to the page's last
+//! `seq` in the same transaction. [`acknowledged`] records the `seq` the
+//! CDR's cursor was moved to, never above the processed one, and
+//! [`journal_pending`] journals the pending erasures in feed order once the
+//! sink can be written. FerroTASK never treats the CDR's cursor as its
+//! position. No specification governs this: our own design.
+
+use std::future::Future;
+
+use ferrotask_engine::change::{ChangeEvent, EventKind, FeedDomain};
+use serde_json::value::RawValue;
+use sqlx::{PgConnection, PgPool, Postgres, Transaction};
+use uuid::Uuid;
+
+use crate::journal::{
+    Appended, EntryType, JournalError, JournalSigner, SinkView, append, safe_mode,
+};
+use crate::seal::LookupKeys;
+
+/// The origin an erasure request from a feed event carries.
+const ORIGIN: &str = "cdr_erase_event";
+
+/// A feed step that failed; its transaction then commits nothing.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum FeedError {
+    /// A statement failed.
+    #[error("a change feed statement failed")]
+    Store(#[from] sqlx::Error),
+    /// The journal refused the erasure request.
+    #[error(transparent)]
+    Journal(#[from] JournalError),
+    /// The erasure request's entry could not be encoded or read.
+    #[error("an erasure request entry could not be encoded or read")]
+    Entry(#[source] serde_json::Error),
+    /// The sink refused an event.
+    #[error("the change sink refused an event")]
+    Sink(#[source] Box<dyn std::error::Error + Send + Sync>),
+    /// A page event names another domain, has no `seq`, or does not follow
+    /// the position.
+    #[error("a feed page event is out of order or of another domain")]
+    OutOfOrder,
+    /// An acknowledgement above the processed position.
+    #[error("an acknowledgement lies above the processed position")]
+    AboveProcessed,
+    /// A `seq` past what the store holds.
+    #[error("a feed seq is past what the store holds")]
+    Seq,
+}
+
+/// Where FerroTASK stands on one feed domain.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Position {
+    /// The last `seq` whose effects are committed; `None` before the first
+    /// page.
+    pub processed: Option<u64>,
+    /// The last `seq` the CDR's cursor was moved to.
+    pub acknowledged: Option<u64>,
+}
+
+/// What the commits of the feed reach: the watch index of section 9.3,
+/// which re-evaluates the subscriptions an event can affect, inside the
+/// transaction that moves the position.
+pub trait ChangeSink: Sync {
+    /// Applies the commit `event` inside `tx`; delivery is at least once, so
+    /// an event applied again has no further effect.
+    fn apply(
+        &self,
+        tx: &mut PgConnection,
+        event: &ChangeEvent,
+    ) -> impl Future<Output = Result<(), FeedError>> + Send;
+}
+
+/// The application journal an erasure request is committed under, and the
+/// lookup keys an event's EHR id is found by.
+#[derive(Clone, Copy)]
+pub struct Erasures<'a> {
+    /// The application journal key.
+    pub signer: &'a dyn JournalSigner,
+    /// What the replica last read of the sink.
+    pub view: SinkView,
+    /// Every retained lookup key.
+    pub lookup: &'a LookupKeys,
+}
+
+impl std::fmt::Debug for Erasures<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Erasures")
+            .field("view", &self.view)
+            .finish_non_exhaustive()
+    }
+}
+
+fn to_i64(seq: u64) -> Result<i64, FeedError> {
+    i64::try_from(seq).map_err(|_past| FeedError::Seq)
+}
+
+fn to_u64(seq: Option<i64>) -> Result<Option<u64>, FeedError> {
+    seq.map(|seq| u64::try_from(seq).map_err(|_negative| FeedError::Seq))
+        .transpose()
+}
+
+/// Returns the position on `domain`.
+///
+/// # Errors
+///
+/// Returns [`FeedError::Store`] when the read fails.
+pub async fn position(pool: &PgPool, domain: FeedDomain) -> Result<Position, FeedError> {
+    let row: Option<(i64, Option<i64>)> = sqlx::query_as(
+        "SELECT processed_seq, acknowledged_seq FROM feed_position WHERE feed_domain = $1",
+    )
+    .bind(domain.as_str())
+    .fetch_optional(pool)
+    .await?;
+    Ok(match row {
+        None => Position::default(),
+        Some((processed, acknowledged)) => Position {
+            processed: to_u64(Some(processed))?,
+            acknowledged: to_u64(acknowledged)?,
+        },
+    })
+}
+
+/// The erasure request entry of a feed `erase` event.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EventEntry {
+    #[serde(rename = "type")]
+    kind: String,
+    key_id: Uuid,
+    feed_domain: String,
+    feed_seq: i64,
+}
+
+/// The random `subject_key` id of `ehr_id`, found by its index under every
+/// retained lookup key; `None` for an EHR FerroTASK holds no key for.
+async fn key_of(
+    tx: &mut PgConnection,
+    ehr_id: &str,
+    lookup: &LookupKeys,
+) -> Result<Option<Uuid>, FeedError> {
+    Ok(
+        sqlx::query_scalar("SELECT key_id FROM subject_key WHERE ehr_index = ANY($1)")
+            .bind(lookup.indexes(ehr_id))
+            .fetch_optional(&mut *tx)
+            .await?,
+    )
+}
+
+/// Journals the erasure request of `key_id` from the event at `seq` and
+/// queues it, inside `tx`.
+async fn request(
+    tx: &mut Transaction<'_, Postgres>,
+    erasures: Erasures<'_>,
+    key_id: Uuid,
+    domain: &str,
+    seq: i64,
+) -> Result<Appended, FeedError> {
+    let entry = EventEntry {
+        kind: EntryType::ErasureRequestFromEvent.name().to_owned(),
+        key_id,
+        feed_domain: domain.to_owned(),
+        feed_seq: seq,
+    };
+    let raw = serde_json::to_string(&entry)
+        .and_then(RawValue::from_string)
+        .map_err(FeedError::Entry)?;
+    let appended = append(tx, erasures.signer, &raw, erasures.view).await?;
+    queue(tx, key_id, &appended).await?;
+    Ok(appended)
+}
+
+async fn queue(tx: &mut PgConnection, key_id: Uuid, appended: &Appended) -> Result<(), FeedError> {
+    sqlx::query("INSERT INTO erasure_request (key_id, origin, journal_entry) VALUES ($1, $2, $3)")
+        .bind(key_id)
+        .bind(ORIGIN)
+        .bind(appended.entry_hash.as_slice())
+        .execute(&mut *tx)
+        .await?;
+    Ok(())
+}
+
+/// Applies `events`, a page of `domain` in `seq` order after the position,
+/// and moves the position to its last `seq`, in one transaction; returns
+/// the new position.
+///
+/// Party events are taken without action. A clinical commit goes to
+/// `sink`. An `erase` event for an EHR FerroTASK holds a key for becomes an
+/// erasure request journalled under the application key while the sink can
+/// be written, and an `erase_event_pending` row while it cannot, so a sink
+/// outage never holds the feed back; one for an EHR with no key queues
+/// nothing.
+///
+/// # Errors
+///
+/// Returns [`FeedError::OutOfOrder`] for an event of another domain, with
+/// no `seq` or not after the position, [`FeedError::Sink`] when the sink
+/// refuses an event, [`FeedError::Journal`] when the journal refuses the
+/// erasure request, and [`FeedError::Store`] when a statement fails;
+/// nothing is then committed.
+pub async fn apply(
+    pool: &PgPool,
+    domain: FeedDomain,
+    events: &[ChangeEvent],
+    sink: &impl ChangeSink,
+    erasures: Erasures<'_>,
+) -> Result<Position, FeedError> {
+    let mut tx = pool.begin().await?;
+    let row: Option<(i64, Option<i64>)> = sqlx::query_as(
+        "SELECT processed_seq, acknowledged_seq FROM feed_position \
+         WHERE feed_domain = $1 FOR UPDATE",
+    )
+    .bind(domain.as_str())
+    .fetch_optional(&mut *tx)
+    .await?;
+    // NOTE: docs/architecture.md section 8.5: an erase event read while the
+    // journal takes no entry waits as a pending row and holds nothing back.
+    let journal_open = erasures.view.writable && safe_mode(&mut tx).await?.is_none();
+    let (mut processed, acknowledged) = match row {
+        None => (None, None),
+        Some((processed, acknowledged)) => (Some(processed), acknowledged),
+    };
+    for event in events {
+        let seq = to_i64(event.seq.ok_or(FeedError::OutOfOrder)?)?;
+        if event.domain != domain || processed.is_some_and(|p| seq <= p) {
+            return Err(FeedError::OutOfOrder);
+        }
+        match (domain, event.kind) {
+            (FeedDomain::Party, _) => {}
+            (FeedDomain::Clinical, EventKind::Commit) => sink.apply(&mut tx, event).await?,
+            (FeedDomain::Clinical, EventKind::Erase) => {
+                let key = match &event.ehr_id {
+                    Some(ehr) => key_of(&mut tx, ehr.as_str(), erasures.lookup).await?,
+                    None => None,
+                };
+                if let Some(key_id) = key {
+                    if journal_open {
+                        request(&mut tx, erasures, key_id, domain.as_str(), seq).await?;
+                    } else {
+                        pend(&mut tx, key_id, domain.as_str(), seq).await?;
+                    }
+                }
+            }
+        }
+        processed = Some(seq);
+    }
+    if let Some(seq) = processed {
+        sqlx::query(
+            "INSERT INTO feed_position (feed_domain, processed_seq) VALUES ($1, $2) \
+             ON CONFLICT (feed_domain) DO UPDATE SET processed_seq = EXCLUDED.processed_seq, \
+             moved_at = clock_timestamp()",
+        )
+        .bind(domain.as_str())
+        .bind(seq)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(Position {
+        processed: to_u64(processed)?,
+        acknowledged: to_u64(acknowledged)?,
+    })
+}
+
+async fn pend(
+    tx: &mut PgConnection,
+    key_id: Uuid,
+    domain: &str,
+    seq: i64,
+) -> Result<(), FeedError> {
+    sqlx::query(
+        "INSERT INTO erase_event_pending (feed_domain, feed_seq, key_id) VALUES ($1, $2, $3) \
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(domain)
+    .bind(seq)
+    .bind(key_id)
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
+}
+
+/// Records that the CDR's cursor on `domain` was moved to `seq`.
+///
+/// # Errors
+///
+/// Returns [`FeedError::AboveProcessed`] for a `seq` above the processed
+/// position, which the store's own check also refuses, and
+/// [`FeedError::Store`] when the write fails.
+pub async fn acknowledged(pool: &PgPool, domain: FeedDomain, seq: u64) -> Result<(), FeedError> {
+    let updated = sqlx::query(
+        "UPDATE feed_position SET acknowledged_seq = $2 \
+         WHERE feed_domain = $1 AND processed_seq >= $2",
+    )
+    .bind(domain.as_str())
+    .bind(to_i64(seq)?)
+    .execute(pool)
+    .await?;
+    if updated.rows_affected() == 1 {
+        Ok(())
+    } else {
+        Err(FeedError::AboveProcessed)
+    }
+}
+
+/// Journals each pending erasure in feed order, each with its request in
+/// one transaction that deletes its pending row, and returns how many it
+/// journalled; stops at the first the journal refuses.
+///
+/// # Errors
+///
+/// Returns [`FeedError::Journal`] when the journal refuses an entry, the
+/// sink being unavailable again among them, and [`FeedError::Store`] when
+/// a statement fails; the entries before it stay journalled.
+pub async fn journal_pending(pool: &PgPool, erasures: Erasures<'_>) -> Result<usize, FeedError> {
+    let pending: Vec<(String, i64, Uuid)> = sqlx::query_as(
+        "SELECT feed_domain, feed_seq, key_id FROM erase_event_pending \
+         ORDER BY feed_domain, feed_seq",
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut journalled = 0;
+    for (domain, seq, key_id) in pending {
+        let mut tx = pool.begin().await?;
+        request(&mut tx, erasures, key_id, &domain, seq).await?;
+        sqlx::query("DELETE FROM erase_event_pending WHERE feed_domain = $1 AND feed_seq = $2")
+            .bind(&domain)
+            .bind(seq)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        journalled += 1;
+    }
+    Ok(journalled)
+}
+
+/// Replays an erasure request entry from a feed event under its original
+/// journal entry (`docs/architecture.md` section 25.1).
+///
+/// # Errors
+///
+/// Returns [`FeedError::Entry`] for an entry of another shape and
+/// [`FeedError::Store`] when the insert fails.
+pub(crate) async fn replay(
+    tx: &mut PgConnection,
+    entry: &RawValue,
+    appended: &Appended,
+) -> Result<(), FeedError> {
+    let entry: EventEntry = serde_json::from_str(entry.get()).map_err(FeedError::Entry)?;
+    queue(tx, entry.key_id, appended).await
+}

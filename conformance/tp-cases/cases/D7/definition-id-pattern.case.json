@@ -1,0 +1,86 @@
+{
+  "rule": "D7",
+  "title": "A hand-off whose target breaks the template's C_STRING pattern on target_definition",
+  "modules": [
+    {
+      "id": "org.example::sepsis_screen.v1.2.0",
+      "kind": "decision"
+    }
+  ],
+  "templates": [
+    "openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0.adls",
+    "openEHR-PROC-WORK_PLAN.sepsis_screening_ward.v1.0.0.adlt"
+  ],
+  "steps": [
+    {
+      "action": "load",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "replace",
+            "path": "/definition_id/value",
+            "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.icu_admission.v1.0.0"
+          }
+        ]
+      },
+      "expect": "accepted"
+    },
+    {
+      "action": "validate",
+      "definition": {
+        "base": "sepsis_screening",
+        "edits": [
+          {
+            "op": "add",
+            "path": "/archetype_details",
+            "value": {
+              "_type": "ARCHETYPED",
+              "archetype_id": {
+                "_type": "ARCHETYPE_ID",
+                "value": "openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0"
+              },
+              "template_id": {
+                "_type": "TEMPLATE_ID",
+                "value": "openEHR-PROC-WORK_PLAN.sepsis_screening_ward.v1.0.0"
+              },
+              "rm_version": "1.2.0"
+            }
+          },
+          {
+            "op": "replace",
+            "path": "/archetype_node_id",
+            "value": "id1.1"
+          },
+          {
+            "op": "add",
+            "path": "/plans/0/body/members/-",
+            "value": {
+              "_type": "HAND_OFF_TASK",
+              "id": "transfer",
+              "archetype_node_id": "id9",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "transfer"
+              },
+              "required": true,
+              "blocking": false,
+              "target_definition": {
+                "_type": "DEFINITION_ID",
+                "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.icu_admission.v1.0.0"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refused": [
+          {
+            "rule": "D7",
+            "path": "/plans/0/body/members/2/target_definition/value"
+          }
+        ]
+      }
+    }
+  ]
+}

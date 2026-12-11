@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! What a definition's check reaches beyond the definition: the loaded
-//! definitions it depends on, the loaded decision modules it calls, and the
-//! EL expression check.
+//! definitions it depends on, the loaded decision modules it calls, the EL
+//! expression check, and the loaded templates.
 //!
 //! Each is a port, so the loader holds no copy of the CDS module loader or
 //! the expression check: the CDS loader's loaded set answers
@@ -13,6 +13,7 @@
 use std::collections::BTreeSet;
 use std::error::Error;
 
+use openehr_adl::instance::InstanceFinding;
 use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 
@@ -52,4 +53,20 @@ pub trait ExpressionCheck {
         declared: &str,
         scope: &ExpressionScope,
     ) -> Result<BTreeSet<String>, Box<dyn Error + Send + Sync>>;
+}
+
+/// The loaded templates a definition's `archetype_details` names (rule D7).
+pub trait TemplateCheck {
+    /// Checks `definition` against the operational template `template_id`,
+    /// and returns every finding in document order; `None` when no such
+    /// template is loaded.
+    ///
+    /// # Errors
+    ///
+    /// The failure to write the definition as canonical JSON.
+    fn check(
+        &self,
+        template_id: &str,
+        definition: &ProcDefinition,
+    ) -> Result<Option<Vec<InstanceFinding>>, serde_json::Error>;
 }

@@ -404,6 +404,18 @@ fn cdr(value: &Cdr, fail: &mut impl FnMut(String, &'static str)) {
             fail(path.to_owned(), "at least 1");
         }
     }
+    // NOTE: FerroEHR book, "Naming the readers": a reader name matches
+    // ^[a-z][a-z0-9-]{0,62}$.
+    if value
+        .change_feed_reader
+        .as_deref()
+        .is_some_and(|reader| ferrotask_cdr::feed::Reader::new(reader).is_err())
+    {
+        fail(
+            "change_feed_reader".to_owned(),
+            "a reader name matching ^[a-z][a-z0-9-]{0,62}$",
+        );
+    }
 }
 
 fn systems(value: &[System], fail: &mut impl FnMut(String, &'static str)) {

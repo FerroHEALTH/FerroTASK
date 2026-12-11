@@ -26,6 +26,8 @@ mod erasure;
 #[cfg(test)]
 mod events;
 #[cfg(test)]
+mod feed;
+#[cfg(test)]
 mod grants;
 #[cfg(test)]
 mod halt;

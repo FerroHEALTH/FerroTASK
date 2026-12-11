@@ -7,6 +7,8 @@
 use std::error::Error;
 use std::fmt;
 
+use openehr_adl::instance::InstanceFinding;
+
 use crate::id::{DefinitionClass, IdError};
 
 /// A definition rule of the PROC 2.0.0 draft's Conformance chapter
@@ -26,6 +28,8 @@ pub enum Rule {
     /// D5: every dependency and module resolves to a loaded artefact of the
     /// right class.
     D5,
+    /// D7: a definition naming a template conforms to it.
+    D7,
     /// D8: a loaded definition never changes but by `set_lifecycle_state`.
     D8,
 }
@@ -38,6 +42,7 @@ impl fmt::Display for Rule {
             Self::D3 => "D3",
             Self::D4 => "D4",
             Self::D5 => "D5",
+            Self::D7 => "D7",
             Self::D8 => "D8",
         })
     }
@@ -111,6 +116,15 @@ pub enum Fault {
         /// The task's class.
         found: &'static str,
     },
+    /// The template `archetype_details` names is not loaded (D7).
+    #[error("the template `{template_id}` is not loaded")]
+    TemplateNotLoaded {
+        /// The template's identifier.
+        template_id: String,
+    },
+    /// A member breaks a constraint of the definition's template (D7).
+    #[error("the definition breaks its template at {}: {}", .0.constraint_path, .0.message)]
+    Template(InstanceFinding),
     /// Other content under an identifier already loaded (D8).
     #[error("`{id}` is loaded with other content")]
     Changed {
@@ -137,6 +151,7 @@ impl Fault {
             Self::ModuleIdentifier(_) | Self::ModifiedReference { .. } => Rule::D3,
             Self::Expression(_) => Rule::D4,
             Self::NotLoaded { .. } | Self::WrongClass { .. } | Self::TaskKind { .. } => Rule::D5,
+            Self::TemplateNotLoaded { .. } | Self::Template(_) => Rule::D7,
             Self::Changed { .. } | Self::LifecycleMove { .. } => Rule::D8,
         }
     }

@@ -88,13 +88,16 @@ cases/D5/module-not-loaded.case.json
 cases/D5/task-definition-not-loaded.case.json
 cases/D5/task-kind.case.json
 cases/D5/task-refines-definition.case.json
+cases/D7/conforms.case.json
+cases/D7/definition-id-pattern.case.json
+cases/D7/node-not-in-template.case.json
+cases/D7/template-not-loaded.case.json
 cases/D8/deprecate.case.json
 cases/D8/modifier-move.case.json
 cases/D8/other-content.case.json
 cases/D8/same-content.case.json
 cases/L/worked-example-loads.case.json
 pending D6: the decision call checks of "Decision calls" (#507)
-pending D7: template conformance (#375)
 pending E1: work plan executions (#57)
 pending E10: group-subject executions (#57)
 pending E11: callbacks (#61)
@@ -134,4 +137,4 @@ pending W2: allocation on task executions (#140)
 pending W3: bulk operations (#80)
 pending W4: population counts (#80)
 pending W5: confirm, reject and acknowledge (#502)
-total 134
+total 137

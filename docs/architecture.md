@@ -229,12 +229,13 @@ owning repository (the family's shared-crate rule).
   definition library, an `openehr-adl` `ArchetypeRepository`, each
   validated against the RM extended by the draft's class table and each
   template compiled to its OPT2 (`ferrotask_tp::template`, #375). The
-  definition itself stays the canonical-JSON instance above. The check of a
-  definition against the template its `archetype_details.template_id`
-  names (the draft's rule D7) joins with #375 on the `openehr-adl` release that
-  carries FerroEHR #7476. FerroTASK writes no ADL parser, validator, flattener or
-  instance checker (section 24.5). FerroTASK's own example archetypes and
-  templates are CC BY-SA 4.0 (section 14).
+  definition itself stays the canonical-JSON instance above. A definition
+  whose `archetype_details.template_id` names a template is checked against
+  that template's OPT2 by `openehr-adl`'s instance check (the draft's rule
+  D7), and every finding refuses it with its JSON pointer; a template that
+  is not loaded refuses it too. FerroTASK writes no ADL parser, validator,
+  flattener or instance checker (section 24.5). FerroTASK's own example
+  archetypes and templates are its own content under BUSL-1.1.
 - **CDS decision modules** are read as canonical JSON onto the generated
   `draft::cds_3_0` model (#497).
 - **Unknown members are refused.** A member the model does not define is a
@@ -4980,7 +4981,7 @@ names every change.
 | `retention` | runtime | the periods per table group, artefact kind and data category, the floor with its Art 5(1)(e) assessment reference (8.1), the backup horizon the operator keeps (8.5, 25.1), which decides when a retired key may be destroyed (25.9), and through the default history period the sink's retention (8.5) |
 | `journal` | runtime | `publish_interval`, how often the publisher runs besides after each commit, and `segment_interval`, how often a new sink segment opens (8.5) |
 | `cds_clients` | runtime | each trusted client: its `iss`, its `jku` allow-list or key set, the clock tolerance and its card language (11.2, 25.5); the user mapping stays its own control-plane table (11.3) |
-| `cdr` | runtime | the ITS-REST base URL, the `subject_namespace`, the scope ceiling of the token exchange, the interval at which the declared capability is read again, and the AQL poll interval with its bound on queries in flight (9.3, 9.5, 11.3) |
+| `cdr` | runtime | the ITS-REST base URL, the `subject_namespace`, the scope ceiling of the token exchange, the interval at which the declared capability is read again, the AQL poll interval with its bound on queries in flight, and the change feed reader, none by default (9.3, 9.5, 11.3) |
 | `systems` | runtime | the endpoint of each organisation an `EXTERNAL_REQUEST` names, keyed by its `external_ref`, and the systems a `SYSTEM_REQUEST` or an `EVENT_ACTION.system_call` reaches, each with every operation FerroTASK may call: its endpoint, its signature and its one action class; every one of them may send callbacks (7.6, 10.1, 11.1) |
 
 | `limits` | runtime | the evaluation concurrency per CDS client and per API client (25.6); the HTTP request limits stay under `[server]` |
