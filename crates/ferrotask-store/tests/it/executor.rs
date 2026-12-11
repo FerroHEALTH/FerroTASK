@@ -981,7 +981,7 @@ async fn update_execution_changes_a_planned_execution_and_is_refused_once_active
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     records::definition(&store).await;
-    let key = SubjectKey::generate();
+    let key = SubjectKey::generate().unwrap();
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
     let (caller, at) = (nurse(), at());
