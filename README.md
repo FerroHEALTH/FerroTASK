@@ -199,6 +199,18 @@ CDR's `[[authz.strong_clients]]` with its issuer, client id,
 position, and the health document's `cdr_assurance` indicator names
 `cdr_assurance_refused` with the status and the request id.
 
+Background work (the change lane, and timer-driven and `STATE_TRIGGER`
+evaluations) reads only under the service identity, never under a person's
+token, and its reads are held to every EHDS Art 8 restriction on the EHR:
+the CDR must bind a system caller by every restriction in force, whoever it
+names, as the reference CDR does and declares with
+`ferroehr-restriction-binds-system` in its SMART discovery document. A CDR
+that exempts service clients from restrictions cannot run FerroTASK's
+background work within Art 8. The identity asks for the least it needs:
+`__ferroehr.outbox` for the change feed, or
+`system/aql-eu.ferrotask::changes_since.s` and one
+`system/composition-<template>.r` per watched template for the AQL poll.
+
 A call made for a person reaches the CDR under a token exchanged for that
 person (RFC 8693) at the CDR's authorization server. Set
 `[credentials.onward]`, `ferrohealth-smart`'s onward table naming that

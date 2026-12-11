@@ -10,6 +10,9 @@
 //! [`ServiceToken`] hands it to the generated ITS-REST client as a bearer
 //! credential (RFC 6750 §2.1). A token the CDR refuses with `401` is dropped,
 //! so the adapter's one renewal asks the authorization server for a new one.
+//! [`ServiceCdr`] is the adapter acting for it, the one a background lane
+//! takes, so no background read can carry a person's exchanged token
+//! (sections 9.5 and 11.3).
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -18,6 +21,8 @@ use ferrohealth_smart::client::{ClientCredentials, TokenError};
 use ferrohealth_smart::scope::ScopeSet;
 use http::HeaderValue;
 use openehr_its::rest::client::{Credentials, CredentialsError, CredentialsProvider};
+
+use crate::adapter::{BuildError, Config, ItsRestCdr, Location};
 
 /// The scheme of an RFC 6750 §2.1 bearer credential, with its separator.
 const BEARER: &str = "Bearer ";
@@ -91,5 +96,47 @@ impl CredentialsProvider for ServiceToken {
         if let Some(stale) = served {
             self.source.invalidate(&stale);
         }
+    }
+}
+
+/// The CDR adapter acting for the service identity.
+///
+/// It is built only from a [`ServiceToken`], and a background read, the
+/// change feed and the AQL poll take it, so none of them can run under a
+/// person's token. Cheap to clone: clones share the pool and the token
+/// cache.
+///
+/// A person's exchanged token never makes one:
+///
+/// ```compile_fail
+/// use ferrotask_cdr::adapter::Config;
+/// use ferrotask_cdr::credentials::ServiceCdr;
+/// use ferrotask_cdr::onward::ActingFor;
+///
+/// fn background(config: &Config, person: ActingFor) -> ServiceCdr {
+///     ServiceCdr::new(config, || None, person).unwrap()
+/// }
+/// ```
+#[derive(Debug, Clone)]
+pub struct ServiceCdr(ItsRestCdr);
+
+impl ServiceCdr {
+    /// Returns the adapter for the CDR `location` names, acting for `token`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BuildError`] when the HTTP engine refuses the configuration.
+    pub fn new(
+        config: &Config,
+        location: impl Location + 'static,
+        token: ServiceToken,
+    ) -> Result<Self, BuildError> {
+        ItsRestCdr::new(config, location, token).map(Self)
+    }
+
+    /// Returns the adapter, for the port calls the service identity makes.
+    #[must_use]
+    pub fn cdr(&self) -> &ItsRestCdr {
+        &self.0
     }
 }
