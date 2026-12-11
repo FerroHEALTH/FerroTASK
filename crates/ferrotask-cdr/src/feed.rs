@@ -137,7 +137,8 @@ fn refused(operation: Operation, status: StatusCode, request_id: RequestId) -> C
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WireVersion {
-    vo_id: String,
+    #[serde(default)]
+    vo_id: Option<String>,
     #[serde(default)]
     kind: Option<String>,
     #[serde(default)]
@@ -206,8 +207,11 @@ fn event(domain: FeedDomain, wire: WireEvent) -> Option<ChangeEvent> {
         .into_iter()
         .map(|v| {
             let erase = v.change_type == "erase";
-            let complete =
-                v.kind.is_some() && v.sys_version.is_some() && v.version_tree_id.is_some();
+            // NOTE: FerroEHR book, "The event envelope": an EHR's tombstone names the EHR by `ehr_id`, so only a commit's entry must carry its `vo_id`.
+            let complete = v.vo_id.is_some()
+                && v.kind.is_some()
+                && v.sys_version.is_some()
+                && v.version_tree_id.is_some();
             ((kind == EventKind::Erase) == erase && (erase || complete)).then(|| ChangedVersion {
                 vo_id: v.vo_id,
                 kind: v.kind.unwrap_or_default(),
@@ -348,7 +352,7 @@ mod tests {
         let body = br#"{"reader":"ferrotask","events":[
           {"seq":42,"contribution_id":"c1","ehr_id":"e1","committed_at":"2026-11-02T09:15:00Z",
            "versions":[{"vo_id":"v1","kind":"COMPOSITION","sys_version":3,"version_tree_id":"3","change_type":"251","template_id":"vital_signs.v1"}]},
-          {"seq":43,"event":"erase","ehr_id":"e2","versions":[{"vo_id":"v2","change_type":"erase"}]}]}"#;
+          {"seq":43,"event":"erase","ehr_id":"e2","versions":[{"kind":"EHR","change_type":"erase"}]}]}"#;
         let events = page(body, FeedDomain::Clinical, &reader()).expect("reads");
         assert_eq!(events.len(), 2);
         assert_eq!(events[0].kind, EventKind::Commit);
@@ -358,6 +362,19 @@ mod tests {
         );
         assert_eq!(events[1].kind, EventKind::Erase);
         assert_eq!(events[1].seq, Some(43));
+        assert_eq!(events[1].ehr_id.as_ref().map(EhrId::as_str), Some("e2"));
+        assert_eq!(
+            events[1].versions[0].vo_id, None,
+            "the EHR's entry names no object"
+        );
+    }
+
+    #[test]
+    fn a_commit_entry_without_its_vo_id_is_unread() {
+        let body = br#"{"reader":"ferrotask","events":[
+          {"seq":1,"contribution_id":"c1","ehr_id":"e1","committed_at":"2026-11-02T09:15:00Z",
+           "versions":[{"kind":"COMPOSITION","sys_version":1,"version_tree_id":"1","change_type":"249"}]}]}"#;
+        assert!(page(body, FeedDomain::Clinical, &reader()).is_none());
     }
 
     #[test]
