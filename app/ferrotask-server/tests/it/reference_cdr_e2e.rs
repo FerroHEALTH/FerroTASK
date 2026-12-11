@@ -28,7 +28,7 @@ use ferrotask_server::settings::service::Committed;
 use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_server::watch::Watches;
 use ferrotask_store::seal::{LookupKey, LookupKeys};
-use ferrotask_testkit::containers::{Cdr, CdrKind, cdr};
+use ferrotask_testkit::containers::{Cdr, cdr};
 use ferrotask_testkit::seed::{
     NOTE_ARCHETYPE, NOTE_TEXT_PATH, Plan, RM_VERSION, Seeded, Seeder, TEMPLATE_ID, subject,
 };
@@ -39,7 +39,7 @@ use serde_json::value::RawValue;
 
 use crate::deploy_e2e::approve;
 use crate::settings_e2e::{
-    Stores, admin, admitted, deviates_on_ehrbase, runs_against, service, stores, version,
+    Stores, admin, admitted, deviates_on_ehrbase, offered, service, stores, version,
 };
 
 const ARTEFACT: [u8; 32] = [0xa7; 32];
@@ -274,16 +274,14 @@ async fn a_seeded_subject_resolves_to_its_ehr_and_an_unknown_one_to_none() {
 
 #[tokio::test]
 async fn the_change_feed_and_the_poller_each_see_every_seeded_commit() {
-    if !admitted("the_change_feed_and_the_poller_each_see_every_seeded_commit")
-        || !runs_against(
-            CdrKind::Reference,
-            "the_change_feed_and_the_poller_each_see_every_seeded_commit",
-        )
-    {
+    const CASE: &str = "the_change_feed_and_the_poller_each_see_every_seeded_commit";
+    if !admitted(CASE) {
         return;
     }
     let cdr = cdr().await.unwrap();
-    cdr.grant_change_feed(READER).await.unwrap();
+    if offered(CASE, cdr.grant_change_feed(READER).await).is_none() {
+        return;
+    }
     let stores = stores().await;
     let adapter = adapter(&cdr);
     let lane = lane(&stores, adapter.clone());
