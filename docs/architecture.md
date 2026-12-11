@@ -1294,13 +1294,13 @@ event naming a record or move the write does not hold (rule H1).
 
 ### 8.3 Durable timers
 
-**Pending rewrite against the drafts.** The timer kinds named here are PROC 1.7.0's waits; the draft's timers and their scopes (section 7.5) replace them with #500.
-
 A timer's due instant is computed once, when the timer is armed, and
-stored. A timer is armed at activation (the global timeout of section
-7.5), at window advance, or at the event a relative timer counts from (a
-dispatch for a callback timeout, the moment a task is reached for its
-`TASK_WAIT` timeout). Several server replicas share the store, and each scheduler loop
+stored. A timer is armed in the scope of the record that holds it, in the
+transaction that reaches the item: one per timer event of the item's
+`start` and `exit` and one for its `timeout`, each kind named by its place
+in the item (`start/<n>`, `exit/<n>`, `timeout`), and the
+`earliest_start` timer a relative timing gives once its related point is
+known (section 7.5). Several server replicas share the store, and each scheduler loop
 claims due timers with `SELECT ... FOR UPDATE SKIP LOCKED`, in batches of up
 to 64 per transaction. The timer's
 effect (the transition, the evaluation, the history record, any commit-point

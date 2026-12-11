@@ -50,6 +50,14 @@ pub struct Duration {
 }
 
 impl Duration {
+    /// The duration `PT0S`.
+    pub const ZERO: Self = Self {
+        negative: false,
+        months: 0,
+        days: 0,
+        exact: SignedDuration::ZERO,
+    };
+
     /// Reads `value`, refusing what master05 refuses at load.
     ///
     /// # Errors
@@ -139,6 +147,37 @@ impl Duration {
             negative: !self.negative,
             ..self
         }
+    }
+
+    /// Returns the duration `count` times over, each component multiplied,
+    /// or `None` when a component overflows.
+    #[must_use]
+    pub fn times(self, count: i32) -> Option<Self> {
+        Some(Self {
+            negative: self.negative,
+            months: self.months.checked_mul(i64::from(count))?,
+            days: self.days.checked_mul(i64::from(count))?,
+            exact: self.exact.checked_mul(count)?,
+        })
+    }
+
+    /// Returns whether every component is zero.
+    #[must_use]
+    pub fn is_zero(&self) -> bool {
+        self.months == 0 && self.days == 0 && self.exact.is_zero()
+    }
+
+    /// Returns the length of the duration on the UTC time line with a month
+    /// of 30 days and a day of 24 hours, for estimating a count only.
+    #[must_use]
+    pub fn rough_seconds(&self) -> i64 {
+        let calendar = self
+            .months
+            .saturating_mul(30)
+            .saturating_add(self.days)
+            .saturating_mul(86_400);
+        let seconds = calendar.saturating_add(self.exact.as_secs());
+        if self.negative { -seconds } else { seconds }
     }
 }
 
