@@ -20,6 +20,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use ferrotask_engine::cdr::{CdrPort, Query, StoredQuery};
+use ferrotask_engine::change::watch::WatchSpec;
 use ferrotask_store::deployment::{
     DeploymentError, DeploymentId, NewVersion, Unready, Written, lock, readiness, write,
 };
@@ -54,6 +55,9 @@ pub struct Request<'a> {
     /// requirement of it compiles to under its derived name
     /// (`CompiledRequirement::stored_query`).
     pub stored_queries: &'a [StoredQuery],
+    /// The watched variables of a Task Planning artefact; the stored query
+    /// of each requirement with a `currency` is among `stored_queries`.
+    pub watches: &'a [WatchSpec],
     /// What it serves, as a JSON object.
     pub settings: &'a RawValue,
     /// The subject of the person deploying.
@@ -77,6 +81,10 @@ pub enum DeployError<E: std::error::Error + 'static> {
         #[source]
         source: E,
     },
+    /// A watched requirement's stored query is not among the deployment's,
+    /// so a re-read could never learn when its newest entry turns stale.
+    #[error(transparent)]
+    Unregistered(#[from] Unregistered),
     /// A deployment step failed, so nothing was written.
     #[error("the deployment step {step} failed")]
     Step {
@@ -89,6 +97,47 @@ pub enum DeployError<E: std::error::Error + 'static> {
     /// The store refused the read or the write.
     #[error(transparent)]
     Store(#[from] DeploymentError),
+}
+
+/// A watched requirement with a `currency` whose stored query the
+/// deployment does not register.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("the watched requirement {path} runs the stored query {} {}, which the deployment does not register", .query.name(), .query.version())]
+pub struct Unregistered {
+    /// The requirement's JSON pointer in its artefact.
+    pub path: String,
+    /// The stored query it runs.
+    pub query: Query,
+}
+
+/// Checks that `stored_queries` registers each watched query a re-read runs.
+///
+/// That is the stored query, with its text, of every requirement of
+/// `watches` that has a `currency` (PROC 2.0.0 draft, "Data requirements
+/// and change detection").
+///
+/// # Errors
+///
+/// Returns the [`Unregistered`] of the first requirement whose query is
+/// missing or registered with another text.
+pub fn check_watched(
+    watches: &[WatchSpec],
+    artefact_hash: &[u8; 32],
+    stored_queries: &[StoredQuery],
+) -> Result<(), Unregistered> {
+    for requirement in watches.iter().flat_map(WatchSpec::requirements) {
+        if requirement.currency().is_none() {
+            continue;
+        }
+        let needed = requirement.stored_query(artefact_hash);
+        if !stored_queries.contains(&needed) {
+            return Err(Unregistered {
+                path: requirement.path().to_owned(),
+                query: needed.query().clone(),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Deploys approved artefacts: the store, the journal lane the application
@@ -128,7 +177,9 @@ impl<C: CdrPort + Sync> Deployer<C> {
     ///
     /// # Errors
     ///
-    /// Returns [`DeployError::Unready`] when the artefact may not be
+    /// Returns [`DeployError::Unregistered`] before anything else when a
+    /// watched requirement's stored query is not registered,
+    /// [`DeployError::Unready`] when the artefact may not be
     /// deployed, before or after the CDR calls, [`DeployError::Register`]
     /// when a stored query is not registered and [`DeployError::Step`] when
     /// a step fails, each with nothing written, and [`DeployError::Store`]
@@ -138,6 +189,11 @@ impl<C: CdrPort + Sync> Deployer<C> {
         cdr: &C,
         request: &Request<'_>,
     ) -> Result<Written, DeployError<C::Error>> {
+        check_watched(
+            request.watches,
+            &request.artefact_hash,
+            request.stored_queries,
+        )?;
         let mut conn = self
             .store
             .pool()
