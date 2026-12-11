@@ -2150,6 +2150,8 @@ version = "0.0.0"
 dependencies = [
  "ferrotask-engine",
  "hex",
+ "openehr-adl",
+ "openehr-am",
  "openehr-base",
  "openehr-cds",
  "openehr-lang",
@@ -3667,6 +3669,26 @@ name = "opaque-debug"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c08d65885ee38876c4f86fa503fb49d7b507c2b62552df7c70b2fce627e06381"
+
+[[package]]
+name = "openehr-adl"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "695ef9f41641e466f7c02c22f3b1346bc1c1047bd0c91fba18adad06a0934511"
+dependencies = [
+ "indexmap 2.14.2",
+ "jiff 1.1.1",
+ "openehr-am",
+ "openehr-base",
+ "openehr-its",
+ "openehr-lang",
+ "openehr-rm",
+ "openehr-term",
+ "regex",
+ "serde_json",
+ "thiserror",
+ "uuid",
+]
 
 [[package]]
 name = "openehr-am"

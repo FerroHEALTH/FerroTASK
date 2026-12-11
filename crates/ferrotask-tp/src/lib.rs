@@ -15,6 +15,9 @@
 //! with the definitions, modules and expression check it needs reached
 //! through the ports of [`source`]. [`library`] is the loaded set, where a
 //! definition version is immutable and keyed by its content hash (D8).
+//! [`template`] loads the ADL2 archetypes and templates that constrain
+//! definitions, validated against the RM extended by the draft's class
+//! table and compiled to OPT2s through `openehr-adl`.
 
 pub mod depth;
 pub mod id;
@@ -23,3 +26,4 @@ pub mod read;
 pub mod refusal;
 pub mod rules;
 pub mod source;
+pub mod template;

@@ -44,6 +44,11 @@ Actions Security Cheat Sheet, SLSA v1.0, OpenSSF Scorecard, and Sigstore.
   group, which the pull request already proved. A push to `main`, a merge group
   and a dispatch run every lane over every package, clippy included (owner
   decision, 2026-12-09). The cargo tools are pinned in `docs/VERSIONS.md`.
+- `.github/workflows/fuzz.yml`: the three fuzz targets of `fuzz/` (the PROC 2.0.0
+  definition reader, the CDS 3.0.0 module reader and the EL check), weekly
+  and on dispatch, each for a bounded time over the drafts' examples. It is
+  the one job on a nightly toolchain, which cargo-fuzz needs, saves no
+  cache, gates no merge, and uploads the input that reproduces a crash.
 - `.github/workflows/codeql.yml`: CodeQL over the `actions` and `rust`
   languages, on a push to `main`, weekly, and on a pull request that
   changes a workflow, an action or a Rust input; never on a merge group.
