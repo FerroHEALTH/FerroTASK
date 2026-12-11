@@ -6,7 +6,8 @@
 //! list `scripts/checks/conformance.sh` renders as the "TP cases" badge.
 //!
 //! A case is our own format, no specification governs it: a rule, a title,
-//! the decision modules it loads, and steps (`load`, `validate`,
+//! the decision modules it loads, the ADL2 archetypes and templates it
+//! loads from `conformance/tp-cases/templates/`, and steps (`load`, `validate`,
 //! `set_lifecycle_state`) over a definition that is the draft's worked
 //! example with JSON Patch edits (RFC 6902 `add`, `replace`, `remove`) or a
 //! document of its own, each with the outcome it expects: `accepted`, the
@@ -30,6 +31,7 @@ use std::path::{Path, PathBuf};
 
 use ferrotask_engine::expression::proc::ProcExpressions;
 use ferrotask_tp::library::{Library, LoadError};
+use ferrotask_tp::template::Templates;
 use openehr_cds::draft::cds_3_0::module::module_kind::ModuleKind;
 use serde_json::Value;
 
@@ -200,6 +202,20 @@ fn run(case: &Value) -> Result<(), String> {
             module_kind(module["kind"].as_str().unwrap_or_default())?,
         );
     }
+    let sources = case.get("templates").map_or(Ok(Vec::new()), |names| {
+        names
+            .as_array()
+            .ok_or("templates is no list")?
+            .iter()
+            .map(|name| {
+                let name = name.as_str().ok_or("a template is no name")?;
+                let path = corpus().join("templates").join(name);
+                std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))
+            })
+            .collect::<Result<Vec<_>, String>>()
+    })?;
+    let templates = Templates::load(sources.iter().map(String::as_str))
+        .map_err(|refusal| format!("the templates do not load: {refusal:?}"))?;
     let mut library = Library::new();
     for (index, step) in case["steps"]
         .as_array()
@@ -212,11 +228,13 @@ fn run(case: &Value) -> Result<(), String> {
                 &definition(&step["definition"])?,
                 &modules,
                 &ProcExpressions,
+                &templates,
             )),
             "validate" => outcome(library.validate(
                 &definition(&step["definition"])?,
                 &modules,
                 &ProcExpressions,
+                &templates,
             )),
             "set_lifecycle_state" => outcome(library.set_lifecycle_state(
                 step["id"].as_str().ok_or("no id")?,

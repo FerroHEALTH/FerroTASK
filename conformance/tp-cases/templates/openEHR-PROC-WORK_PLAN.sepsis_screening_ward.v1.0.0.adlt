@@ -1,8 +1,8 @@
 template (adl_version=2.0.6; rm_release=1.2.0)
-	openEHR-PROC-WORK_PLAN.sepsis_pathway_ward.v1.0.0
+	openEHR-PROC-WORK_PLAN.sepsis_screening_ward.v1.0.0
 
 specialize
-	openEHR-PROC-WORK_PLAN.sepsis_pathway.v1
+	openEHR-PROC-WORK_PLAN.sepsis_screening.v1
 
 language
 	original_language = <[ISO_639-1::en]>
@@ -17,20 +17,20 @@ description
 	details = <
 		["en"] = <
 			language = <[ISO_639-1::en]>
-			purpose = <"The sepsis pathway as one ward runs it.">
+			purpose = <"Sepsis screening as one ward runs it.">
 		>
 	>
 	lifecycle_state = <"unmanaged">
 
 definition
-	WORK_PLAN[id1.1]	-- Sepsis pathway, ward
+	WORK_PLAN[id1.1]	-- Sepsis screening, ward
 
 terminology
 	term_definitions = <
 		["en"] = <
 			["id1.1"] = <
-				text = <"Sepsis pathway, ward">
-				description = <"The sepsis pathway as one ward runs it.">
+				text = <"Sepsis screening, ward">
+				description = <"Sepsis screening as one ward runs it.">
 			>
 		>
 	>

@@ -231,12 +231,13 @@ owning repository (the family's shared-crate rule).
   definition library, an `openehr-adl` `ArchetypeRepository`, each
   validated against the RM extended by the draft's class table and each
   template compiled to its OPT2 (`ferrotask_tp::template`, #375). The
-  definition itself stays the canonical-JSON instance above. The check of a
-  definition against the template its `archetype_details.template_id`
-  names (the draft's rule D7) joins once FerroEHR #7476 ships the instance
-  checker (#375). FerroTASK writes no ADL parser, validator, flattener or
-  instance checker (section 24.5). FerroTASK's own example archetypes and
-  templates are CC BY-SA 4.0 (section 14).
+  definition itself stays the canonical-JSON instance above. A definition
+  whose `archetype_details.template_id` names a template is checked against
+  that template's OPT2 by `openehr-adl`'s instance check (the draft's rule
+  D7), and every finding refuses it with its JSON pointer; a template that
+  is not loaded refuses it too. FerroTASK writes no ADL parser, validator,
+  flattener or instance checker (section 24.5). FerroTASK's own example
+  archetypes and templates are its own content under BUSL-1.1.
 - **CDS decision modules** are read as canonical JSON onto the generated
   `draft::cds_3_0` model (#497).
 - **Unknown members are refused.** A member the model does not define is a

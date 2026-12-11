@@ -14,6 +14,7 @@ use ferrotask_engine::expression::proc::ProcExpressions;
 use ferrotask_tp::library::{Library, LoadError};
 use ferrotask_tp::refusal::{Refusal, Rule};
 use ferrotask_tp::source::ModuleSource;
+use ferrotask_tp::template::Templates;
 use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 use openehr_cds::draft::cds_3_0::module::module_kind::ModuleKind;
 use serde_json::Value;
@@ -77,7 +78,7 @@ pub(crate) fn validate_in(
 ) -> Result<(), LoadError> {
     let bytes = serde_json::to_vec(document).expect("writes");
     library
-        .validate(&bytes, modules, &ProcExpressions)
+        .validate(&bytes, modules, &ProcExpressions, &Templates::default())
         .map(|_| ())
 }
 
