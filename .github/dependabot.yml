@@ -71,3 +71,23 @@ updates:
       default-days: 7
     commit-message:
       prefix: "build"
+
+  # The sources of the GHCR mirror of the testkit's and CI's images, pinned by
+  # digest (docker/mirror/<name>/Dockerfile, scripts/mirror/images.sh). A
+  # merged bump is mirrored by .github/workflows/mirror-images.yml. A major
+  # move of PostgreSQL changes the release under test, so it is a deliberate
+  # change, never a bump.
+  - package-ecosystem: "docker"
+    directories:
+      - "/docker/mirror/*"
+    labels:
+      - "dependencies"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
+    commit-message:
+      prefix: "test"
