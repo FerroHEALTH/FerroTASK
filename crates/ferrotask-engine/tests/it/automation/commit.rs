@@ -340,3 +340,25 @@ fn an_engine_authored_entry_may_be_amended() {
         .is_ok()
     );
 }
+
+#[test]
+fn an_a2b_engine_commit_names_the_decision_record_the_artefact_the_grant_and_its_approver() {
+    use ferrotask_engine::cdr::EngineAudit;
+
+    let authorised = authorised(A2bAction::Score);
+    assert_eq!("approver-test-1", authorised.approver());
+    assert!(
+        !format!("{authorised:?}").contains("approver-test-1"),
+        "the approver never renders through Debug"
+    );
+    let a1 = EngineAudit::new("dr-1", "00ff");
+    assert_eq!(
+        "FerroTASK engine commit: decision record dr-1, artefact sha256 00ff",
+        a1.description()
+    );
+    assert_eq!(
+        "FerroTASK engine commit: decision record dr-1, artefact sha256 00ff, \
+         A2b grant grant-7 approved by approver-test-1",
+        a1.under(&authorised).description()
+    );
+}

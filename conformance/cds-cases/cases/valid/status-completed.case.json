@@ -1,0 +1,8 @@
+{
+  "suite": "valid",
+  "rule": "status:completed",
+  "title": "The draft's example module passes its own test cases",
+  "module": {
+    "base": "cha2ds2_vasc"
+  }
+}

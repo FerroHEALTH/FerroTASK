@@ -3305,8 +3305,11 @@ closed).** The industry standard applies:
 cases, one per rule of the PROC 2.0.0 draft's Conformance chapter (#66),
 with a pass list that `scripts/checks/conformance.sh` holds: a regression
 fails, a new pass asks for the list, and the count is the `tp-cases`
-badge. The CDS draft's conformance cases join with its evaluator (#498). A
-case runs at the instant and zone it states, through the engine's injected
+badge. `conformance/cds-cases/` holds the CDS 3.0.0 draft's four sets of
+master13, The conformance suite, the same way (#584): invalid modules by
+refusal code and JSON pointer, valid modules whose own test cases cover each
+evaluation status and hit policy, refused requests, and automation cases,
+the last pending on the automation judgement (#578). A case runs at the instant and zone it states, through the engine's injected
 clock and never the wall clock (6.6). FerroTASK's own design.
 
 ### 14.1 Errata and patches
@@ -4978,8 +4981,11 @@ loads the artefact files in the order given into one set, so a file may
 depend on one before it: a PROC 2.0.0 `WORK_PLAN` or `TASK_DEFINITION`
 through `ferrotask-tp`, each refusal printed with its rule (D1 to D8) and
 JSON pointer, and a CDS 3.0.0 `DECISION_MODULE` through `ferrotask-cds`'s
-module set, against the OPT files as served templates and with no trusted
-signing key, each refusal printed with its load code. A definition's
+module set, against the OPT files as served templates and with the keys
+`--trust NAMESPACE=FILE` names as the keys the deployment trusts, each an
+ML-DSA public key in a JSON Web Key of key type `AKP` (RFC 9964), so a
+`published` module's signature is checked offline; each refusal is printed
+with its load code. A definition's
 decision calls resolve against the modules loaded before it. FerroTASK's
 own design.
 

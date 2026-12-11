@@ -24,8 +24,10 @@
 #   benchmarks  the results conformance/bench/<name>.json of each benchmark
 #               a scheduled lane runs, once a run is committed: one badge
 #               per measure, the append p99 at the longest length, the head
-#               checkpoint time, the segment delete time, and the timer
-#               burst's lag p99 and claim rate on two replicas. A benchmark
+#               checkpoint time, the segment delete time, the change feed's
+#               lag p99 and the empty change poll p99 at the largest seeded
+#               CDR, and the timer burst's lag p99 and claim rate on two
+#               replicas. A benchmark
 #               with no committed results has no badge.
 #   post-quantum
 #               conformance/post-quantum.tsv, through the shared helper's
@@ -75,17 +77,22 @@ readonly STANDARDS=(
 
 # One measured corpus per line: directory under conformance/, label, logo.
 # The TP cases are #66; their runner is ferrotask-tp's `conformance` test.
+# The CDS cases are #584; their runner is ferrotask-cds's `conformance` test.
 readonly CORPORA=(
   "tp-cases|TP cases|award"
+  "cds-cases|CDS cases|shield-check"
 )
 
 # One benchmark measure per line: results name under conformance/bench/,
 # badge file, label, logo, measure. The history benchmark is #430 and its
-# job measures #453; the core benchmark is #429.
+# job measures #453; the change benchmark is #431 and the core benchmark
+# is #429.
 readonly BENCHES=(
   "history|bench-history|History append p99|database|append"
   "history|bench-checkpoint|Head checkpoint|database|checkpoint"
   "history|bench-segment-delete|Segment delete|database|segment_delete"
+  "change|bench-feed-lag|Change feed lag p99|exchange|feed_lag"
+  "change|bench-change-poll|Change poll p99|exchange|change_poll"
   "core|bench-timer-lag|Timer burst lag p99|scale|timer_lag"
   "core|bench-timer-claims|Timer claims|scale|timer_claims"
 )
@@ -212,8 +219,10 @@ pq_locations() {
 # The message of the measure $2 of the benchmark results $1: the append
 # p99 at the longest length (`1.24 ms at 100k`), the head checkpoint time
 # over its chains (`812 ms at 50k`), the segment delete time
-# for its records (`2.31 s at 100k`), or the timer burst's lag p99 or
-# claim rate among the armed timers (`1.42 s at 500k`, `3518/s at 500k`).
+# for its records (`2.31 s at 100k`), the change feed's lag p99 or the
+# empty change poll p99 at the largest seeded CDR (`41 ms at 50k`), or the
+# timer burst's lag p99 or claim rate among the armed timers (`1.42 s at
+# 500k`, `3518/s at 500k`).
 bench_message() {
   case "$2" in
     append)
@@ -223,6 +232,10 @@ bench_message() {
       jq -er '.checkpoint | select(. != null) | "\(.millis) ms at \(if .chains >= 1000 then "\(.chains / 1000 | floor)k" else .chains end)"' "$1" ;;
     segment_delete)
       jq -er '.segment_delete | select(. != null) | "\(if .millis >= 1000 then "\((.millis / 10 | round) / 100) s" else "\(.millis) ms" end) at \(if .records >= 1000 then "\(.records / 1000 | floor)k" else .records end)"' "$1" ;;
+    feed_lag)
+      jq -er '.steps | select(length > 0) | max_by(.compositions) | "\(.feed.lag_p99_millis) ms at \(if .compositions >= 1000 then "\(.compositions / 1000 | floor)k" else .compositions end)"' "$1" ;;
+    change_poll)
+      jq -er '.steps | select(length > 0) | max_by(.compositions) | "\(.poll.empty_p99_millis) ms at \(if .compositions >= 1000 then "\(.compositions / 1000 | floor)k" else .compositions end)"' "$1" ;;
     timer_lag)
       jq -er 'select(.burst != null) | .burst.lag_p99_millis as $m | "\(if $m >= 1000 then "\(($m / 10 | round) / 100) s" else "\($m) ms" end) at \(if .armed_timers >= 1000 then "\(.armed_timers / 1000 | floor)k" else .armed_timers end)"' "$1" ;;
     timer_claims)
@@ -528,6 +541,22 @@ self_test() {
     echo "conformance: self-test FAILED: the segment delete badge does not read 2.31 s at 100k" >&2
     failed=1
   }
+  printf '%s\n' '{"steps":[{"compositions":1000,"feed":{"lag_p99_millis":30},"poll":{"empty_p99_millis":4}},{"compositions":50000,"feed":{"lag_p99_millis":41},"poll":{"empty_p99_millis":12}}]}' > "$d/conformance/bench/change.json"
+  expect 1 "$d" check "new change benchmark results" || failed=1
+  expect 0 "$d" update "the update after the change benchmark results" || failed=1
+  grep -q '"label":"Change feed lag p99","message":"41 ms at 50k","color":"blue"' "$d/conformance/badges/bench-feed-lag.json" || {
+    echo "conformance: self-test FAILED: the feed lag badge does not read 41 ms at 50k" >&2
+    failed=1
+  }
+  grep -q '"label":"Change poll p99","message":"12 ms at 50k","color":"blue"' "$d/conformance/badges/bench-change-poll.json" || {
+    echo "conformance: self-test FAILED: the change poll badge does not read 12 ms at 50k" >&2
+    failed=1
+  }
+  printf '%s\n' '{"steps":[]}' > "$d/conformance/bench/change.json"
+  expect 1 "$d" update "change benchmark results with no step" || failed=1
+  rm "$d/conformance/bench/change.json"
+  expect 1 "$d" check "a badge whose change benchmark results are gone" || failed=1
+  expect 0 "$d" update "the update after the change benchmark results are gone" || failed=1
   printf '%s\n' '{"armed_timers":500000,"burst":{"claims_per_second":3518,"lag_p99_millis":1421}}' > "$d/conformance/bench/core.json"
   expect 1 "$d" check "new core benchmark results" || failed=1
   expect 0 "$d" update "the update after the core benchmark results" || failed=1

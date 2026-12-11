@@ -1,0 +1,23 @@
+{
+  "suite": "invalid",
+  "rule": "L-TABLE-CELL",
+  "title": "A cell off the cell rule",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/decision_tables/0/rows/0/input_entries/0",
+        "value": "=> 3"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-TABLE-CELL",
+        "pointer": "/decision_tables/0/rows/0/input_entries/0"
+      }
+    ]
+  }
+}

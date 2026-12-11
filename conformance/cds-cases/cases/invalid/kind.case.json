@@ -1,0 +1,23 @@
+{
+  "suite": "invalid",
+  "rule": "L-KIND",
+  "title": "A calculator with rule sets",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/kind",
+        "value": "calculator"
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-KIND",
+        "pointer": "/kind"
+      }
+    ]
+  }
+}

@@ -168,6 +168,10 @@ tokio = { version = "1.54.1", default-features = false }
 # Verified against crates.io on 2026-12-10.
 async-trait = "0.1.92"
 ferrohealth-smart = { version = "0.42.0", default-features = false }
+# The caller's token handed to ferrohealth-smart's onward exchange
+# (docs/architecture.md section 9.5), the type its API takes. Verified
+# against crates.io on 2026-12-11.
+secrecy = "0.10.3"
 openehr-term = "0.12.1"
 
 # The reliability bar (no specification governs it: our own design), the
