@@ -28,12 +28,13 @@ use openehr_proc::draft::proc_2_0::history::structure_event::StructureEvent;
 use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 
+use crate::execution::Caller;
 use crate::lifecycle::{self, Cause, EngineMove, Item, Refusal, Task, WorkedBy};
 use crate::moves::{Move, Stamp};
 use crate::temporal::{self, Duration};
 
 /// What ends the scope a person's started task is in.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Interruption {
     /// An interrupting exit with this outcome, held for `hold` if given.
     Exit {
@@ -47,8 +48,13 @@ pub enum Interruption {
     Join,
     /// A timeout with this outcome.
     Timeout(TimeoutOutcome),
-    /// The end of the execution by this operation.
-    ExecutionEnd(ExecutionEnd),
+    /// The end of the execution by an operation its caller called.
+    ExecutionEnd {
+        /// The operation.
+        end: ExecutionEnd,
+        /// Who called it, the `source` and `actor` of the hold's event.
+        by: Caller,
+    },
 }
 
 /// The operation that ends an execution.
@@ -210,7 +216,7 @@ pub fn outcome(interruption: &Interruption) -> Result<(HoldCause, TaskTransition
             (HoldCause::Timeout, TaskTransition::Abandon)
         }
         Interruption::Timeout(TimeoutOutcome::Fail) => (HoldCause::Timeout, TaskTransition::Fail),
-        Interruption::ExecutionEnd(end) => (HoldCause::ExecutionEnd, end.outcome()),
+        Interruption::ExecutionEnd { end, .. } => (HoldCause::ExecutionEnd, end.outcome()),
         Interruption::Exit {
             outcome: ExitOutcome::Other(_),
             ..
@@ -254,10 +260,12 @@ pub fn open(
         })),
         _ => None,
     };
-    let source = if cause == HoldCause::Timeout {
-        EventSource::Timer
-    } else {
-        EventSource::System
+    // NOTE: PROC 2.0.0 draft, history rule "Attribution": an event a person caused names the
+    // person, so an execution end's hold carries its caller; the engine's own ends name none.
+    let (source, actor) = match interruption {
+        Interruption::ExecutionEnd { by, .. } => (by.source.event_source(), Some(by.actor.clone())),
+        Interruption::Timeout(_) => (EventSource::Timer, None),
+        Interruption::Exit { .. } | Interruption::Join => (EventSource::System, None),
     };
     let hold = record(
         subject,
@@ -266,7 +274,7 @@ pub fn open(
         hold_until.map(|until| *until),
         stamp.time(),
     );
-    let event = event(&hold, StructureEventKind::HoldOpened, source, None, stamp);
+    let event = event(&hold, StructureEventKind::HoldOpened, source, actor, stamp);
     Ok(Opened { hold, event })
 }
 
