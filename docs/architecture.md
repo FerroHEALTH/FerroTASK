@@ -5035,8 +5035,11 @@ and exits 1 when an artefact or the settings document is refused. It
 loads the artefact files in the order given into one set, so a file may
 depend on one before it: a PROC 2.0.0 `WORK_PLAN` or `TASK_DEFINITION`
 through `ferrotask-tp`, each refusal printed with its rule (D1 to D8) and
-JSON pointer. CDS 3.0.0 decision modules join with #497. FerroTASK's own
-design.
+JSON pointer, and a CDS 3.0.0 `DECISION_MODULE` through `ferrotask-cds`'s
+module set, against the OPT files as served templates and with no trusted
+signing key, each refusal printed with its load code. A definition's
+decision calls resolve against the modules loaded before it. FerroTASK's
+own design.
 
 **Schema changes are migrations from v0.1.0 on.** Until then a group's
 schema changes in place and a database is recreated, as the store's schema

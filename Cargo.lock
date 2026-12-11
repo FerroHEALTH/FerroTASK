@@ -2081,6 +2081,7 @@ dependencies = [
  "ferrohealth-telemetry",
  "ferrohealth-usage-report",
  "ferrotask-cdr",
+ "ferrotask-cds",
  "ferrotask-engine",
  "ferrotask-store",
  "ferrotask-testkit",
