@@ -529,6 +529,11 @@ pub trait CdrPort {
         subject: &Subject,
     ) -> impl Future<Output = Result<Option<EhrId>, Self::Error>> + Send;
 
+    /// Returns whether the identity the port reads under may read the EHR
+    /// `ehr`: `false` when the CDR answers `404`, no EHR or one that
+    /// identity's restrictions hide (EHDS Art 8).
+    fn reads_ehr(&self, ehr: &EhrId) -> impl Future<Output = Result<bool, Self::Error>> + Send;
+
     /// Registers `query` as a stored query. A query already stored under
     /// the same name and version with the same AQL text is registered.
     fn register_query(

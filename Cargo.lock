@@ -2103,6 +2103,7 @@ dependencies = [
  "http",
  "jiff 1.1.1",
  "jsonschema",
+ "openehr-base",
  "openehr-cds",
  "openehr-its",
  "openehr-proc",

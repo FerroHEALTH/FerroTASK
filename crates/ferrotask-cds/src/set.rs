@@ -8,6 +8,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use sha2::Digest as _;
+
 use ferrotask_engine::retrieve::compile::CompiledRequirement;
 use ferrotask_tp::source::ModuleSource;
 use openehr_cds::draft::cds_3_0::data::data_requirement::DataRequirement;
@@ -54,6 +56,14 @@ impl LoadedModule {
     #[must_use]
     pub fn canonical(&self) -> &[u8] {
         &self.canonical
+    }
+
+    /// Returns the SHA-256 of the canonical bytes, the content hash the
+    /// store keys the module's artefact by and its stored queries are named
+    /// from (`CompiledRequirement::stored_query`).
+    #[must_use]
+    pub fn content_hash(&self) -> [u8; 32] {
+        sha2::Sha256::digest(&self.canonical).into()
     }
 
     /// Returns the module's content digest under `algorithm`.
