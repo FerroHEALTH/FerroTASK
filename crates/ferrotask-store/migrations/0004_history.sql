@@ -258,37 +258,72 @@ $refuse$;
 CREATE TRIGGER head_checkpoint_immutable BEFORE UPDATE ON head_checkpoint
   FOR EACH ROW EXECUTE FUNCTION refuse_checkpoint_change();
 
--- Each signed restore epoch, and the record that follows it once the replay
--- has found the lost instances. Both chain to the previous published head
--- as a checkpoint chains to its predecessor.
+-- Each signed restore epoch, and the record that follows it once the
+-- recovery has found the lost instances (section 8.5). An epoch holds the
+-- restore point, the restored chain heads as leaves with their RFC 6962
+-- Merkle root, the newest published checkpoint the store still holds and
+-- the roots of every published checkpoint after it, which it supersedes. A
+-- lost-instance record holds the lost instance ids, sorted, with the root
+-- over them. Each chains to the previous published head as a checkpoint
+-- chains to its predecessor, names its journal entry by hash, and is
+-- committed first and then published under the sink lock, which sets its
+-- published mark once.
 CREATE TABLE restore_epoch (
   epoch_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   record_kind text NOT NULL CHECK (record_kind IN ('epoch', 'lost_instances')),
   restore_point timestamptz,
   restored_at timestamptz,
-  restored_root bytea CHECK (octet_length(restored_root) = 32),
+  restored_leaves jsonb CHECK (jsonb_typeof(restored_leaves) = 'array'),
   behind_checkpoint bigint REFERENCES head_checkpoint (checkpoint_id),
-  superseded_checkpoints bigint[],
+  superseded_roots bytea[],
   lost_instances uuid[],
   CONSTRAINT restore_epoch_fields CHECK (
     CASE record_kind
       WHEN 'epoch' THEN restore_point IS NOT NULL AND restored_at IS NOT NULL
-        AND restored_root IS NOT NULL AND superseded_checkpoints IS NOT NULL
+        AND restored_leaves IS NOT NULL AND superseded_roots IS NOT NULL
         AND lost_instances IS NULL AND restore_point <= restored_at
-      ELSE lost_instances IS NOT NULL AND restore_point IS NULL AND restored_root IS NULL
+      ELSE lost_instances IS NOT NULL AND restore_point IS NULL AND restored_at IS NULL
+        AND restored_leaves IS NULL AND superseded_roots IS NULL AND behind_checkpoint IS NULL
     END
   ),
+  merkle_root bytea NOT NULL CHECK (octet_length(merkle_root) = 32),
   previous_head bytea NOT NULL CHECK (octet_length(previous_head) = 32),
+  journal_entry bytea NOT NULL CHECK (octet_length(journal_entry) = 32),
   key_id bytea NOT NULL,
   CONSTRAINT restore_epoch_key_fingerprint CHECK (octet_length(key_id) = 32),
   signature bytea NOT NULL,
   CONSTRAINT restore_epoch_signature_packet CHECK (openpgp_signature_names(signature, 30, key_id)),
-  signed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  signed_at timestamptz NOT NULL,
   signature_algorithm text NOT NULL,
   CONSTRAINT restore_epoch_signature_algorithm CHECK (signature_algorithm IN ('openpgp-v6-id30')),
   hash_algorithm text NOT NULL,
-  CONSTRAINT restore_epoch_hash_algorithm CHECK (hash_algorithm IN ('sha-256'))
+  CONSTRAINT restore_epoch_hash_algorithm CHECK (hash_algorithm IN ('sha-256')),
+  published_at timestamptz
 );
+
+-- A restore epoch is never changed, and its published mark is set once.
+CREATE FUNCTION refuse_epoch_change() RETURNS trigger
+LANGUAGE plpgsql AS $refuse$
+BEGIN
+  IF (NEW.epoch_id, NEW.record_kind, NEW.restore_point, NEW.restored_at, NEW.restored_leaves,
+      NEW.behind_checkpoint, NEW.superseded_roots, NEW.lost_instances, NEW.merkle_root,
+      NEW.previous_head, NEW.journal_entry, NEW.key_id, NEW.signature, NEW.signed_at,
+      NEW.signature_algorithm, NEW.hash_algorithm)
+     IS DISTINCT FROM
+     (OLD.epoch_id, OLD.record_kind, OLD.restore_point, OLD.restored_at, OLD.restored_leaves,
+      OLD.behind_checkpoint, OLD.superseded_roots, OLD.lost_instances, OLD.merkle_root,
+      OLD.previous_head, OLD.journal_entry, OLD.key_id, OLD.signature, OLD.signed_at,
+      OLD.signature_algorithm, OLD.hash_algorithm)
+     OR OLD.published_at IS NOT NULL THEN
+    RAISE EXCEPTION 'a restore epoch is never changed, and is marked published once'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN NEW;
+END
+$refuse$;
+
+CREATE TRIGGER restore_epoch_immutable BEFORE UPDATE ON restore_epoch
+  FOR EACH ROW EXECUTE FUNCTION refuse_epoch_change();
 
 -- Whether `entry` is past its retention under the latest approved
 -- `retention` setting (sections 8.1 and 25.11): its recording instant plus

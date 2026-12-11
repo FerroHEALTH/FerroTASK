@@ -29,7 +29,7 @@ GRANT SELECT, UPDATE ON journal_head, lookup_key TO ferrotask_application;
 GRANT UPDATE (ehr_index, lookup_key_id, ehr_index_algorithm) ON subject_key
   TO ferrotask_application;
 GRANT UPDATE (published_at) ON journal_outbox TO ferrotask_application;
-GRANT SELECT, INSERT ON journal_refused TO ferrotask_application;
+GRANT SELECT, INSERT ON journal_refused, lost_instance TO ferrotask_application;
 -- `serve` never holds the schema owner's credential, so it cannot migrate;
 -- it reads which migrations the owner applied, and their checksums, and
 -- reports the store not ready while one is missing or differs from the one
@@ -49,7 +49,9 @@ GRANT SELECT, UPDATE ON journal_head TO ferrotask_signer;
 GRANT UPDATE (published_at, superseded_by) ON journal_outbox TO ferrotask_signer;
 GRANT SELECT ON approval, automation_grant, deployment, halt, setting, user_mapping
   TO ferrotask_signer;
-GRANT UPDATE (published_at) ON head_checkpoint TO ferrotask_signer;
+GRANT UPDATE (published_at) ON head_checkpoint, restore_epoch TO ferrotask_signer;
+-- `restore-anchor --lost-instances` signs the instances the recovery found.
+GRANT SELECT ON lost_instance TO ferrotask_signer;
 
 -- The retention role: `ferrotask retention run`.
 GRANT SELECT ON history_anchor, setting TO ferrotask_retention;

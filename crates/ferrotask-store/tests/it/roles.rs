@@ -400,15 +400,15 @@ async fn the_outbox_takes_entries_and_each_publisher_marks_them() {
 
     run(
         &signer,
-        "INSERT INTO safe_mode (state, journal_seq, journal_entry, window_store_seq, window_sink_seq) \
-         VALUES ('entered', 2, decode(repeat('ee', 32), 'hex'), 1, 3)",
+        "INSERT INTO safe_mode (state, journal_seq, journal_entry, window_store_seq, window_sink_seq, \
+         entered_by) VALUES ('entered', 2, decode(repeat('ee', 32), 'hex'), 1, 3, 'replica')",
     )
     .await
     .unwrap();
     refused(
         &privacy,
-        "INSERT INTO safe_mode (state, journal_seq, journal_entry, window_store_seq, window_sink_seq) \
-         VALUES ('entered', 3, decode(repeat('ee', 32), 'hex'), 1, 3)",
+        "INSERT INTO safe_mode (state, journal_seq, journal_entry, window_store_seq, window_sink_seq, \
+         entered_by) VALUES ('entered', 3, decode(repeat('ee', 32), 'hex'), 1, 3, 'replica')",
     )
     .await;
 }

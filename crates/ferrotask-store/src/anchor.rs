@@ -10,16 +10,21 @@
 //! hash of the range's last row and the time. A head checkpoint lists every
 //! active chain's head, sorted by instance id, and signs the RFC 6962
 //! Merkle root over them with the time, the leaf count and the previous
-//! checkpoint's root. Every signature is an `OpenPGP` v6 signature by the
+//! head's root, a checkpoint's or a [`restore`](crate::restore) epoch's.
+//! Every signature is an `OpenPGP` v6 signature by the
 //! deployment's ML-DSA-65+Ed25519 anchor key (RFC 9980 algorithm ID 30). A
-//! checkpoint is committed first and then published under the sink lock,
-//! which sets its published mark. No specification governs this: our own
+//! head is committed first and then published under the sink lock, which
+//! sets its published mark; the heads publish in the order they were
+//! signed. A run on a store behind the published heads refuses until the
+//! restore epoch is written. No specification governs this: our own
 //! design.
 
 use serde::{Deserialize, Serialize};
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 
+use crate::journal::check::{Restore, published_heads};
 use crate::merkle;
+use crate::restore::{self, StoredEpoch};
 use crate::sink::record::{HeadKind, HeadRecord, Record};
 use crate::sink::{SINK_LOCK, Sink, SinkError};
 
@@ -65,16 +70,36 @@ pub enum AnchorError {
         /// What.
         what: &'static str,
     },
-    /// The sink did not take a checkpoint; the store holds it unpublished,
-    /// and the next run publishes it.
-    #[error("head checkpoint {checkpoint} could not be published")]
+    /// The sink did not take a head; the store holds it unpublished, and
+    /// the next run publishes it.
+    #[error("{head:?} could not be published")]
     Publish {
-        /// The checkpoint's id.
-        checkpoint: i64,
+        /// The head.
+        head: HeadId,
         /// Why.
         #[source]
         source: SinkError,
     },
+    /// The store is behind the newest published head: a restore, which the
+    /// signer answers with `ferrotask restore-anchor` before anything else
+    /// (`docs/architecture.md` section 8.5).
+    #[error("the store is behind the newest published head; run restore-anchor first")]
+    Restore(Restore),
+    /// The sink could not be read.
+    #[error("the sink could not be read")]
+    Sink(#[source] SinkError),
+    /// The newest published head could not be compared with the store.
+    #[error("the store could not be compared with the published heads")]
+    Check(#[source] crate::journal::JournalError),
+}
+
+/// A stored head: a head checkpoint or a restore epoch record, by its id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeadId {
+    /// A head checkpoint.
+    Checkpoint(i64),
+    /// A restore epoch or its lost-instance record.
+    Epoch(i64),
 }
 
 /// The fields of an anchor as they are signed.
@@ -217,19 +242,31 @@ pub struct SignerRun {
 
 /// Runs the signer once: anchors every segment the retention role may
 /// delete, writes a head checkpoint, then publishes every unpublished
-/// checkpoint to `sink`.
+/// head to `sink`.
 ///
 /// # Errors
 ///
-/// Returns [`AnchorError::Publish`] when the sink does not take a
-/// checkpoint, which stays unpublished for the next run, and another
-/// [`AnchorError`] when a statement fails or the key does not sign; the
-/// step that failed then commits nothing.
+/// Returns [`AnchorError::Restore`] when the store lacks the newest head
+/// the sink holds and no restore epoch supersedes it, before anything is
+/// written, [`AnchorError::Publish`] when the sink does not take a head,
+/// which stays unpublished for the next run, and another [`AnchorError`]
+/// when a statement fails or the key does not sign; the step that failed
+/// then commits nothing.
 pub async fn run(
     pool: &PgPool,
     signer: &dyn RecordSigner,
     sink: &Sink,
 ) -> Result<SignerRun, AnchorError> {
+    if let Some(newest) = sink.latest_head().await.map_err(AnchorError::Sink)? {
+        let mut connection = pool.acquire().await?;
+        if let Some(restore) = published_heads(&mut connection, &newest)
+            .await
+            .map_err(AnchorError::Check)?
+            .restore()
+        {
+            return Err(AnchorError::Restore(restore));
+        }
+    }
     let anchors = anchors(pool, signer).await?;
     let checkpoint = checkpoint(pool, signer).await?;
     let published = publish(pool, sink).await?;
@@ -279,12 +316,30 @@ pub async fn checkpoint(pool: &PgPool, signer: &dyn RecordSigner) -> Result<i64,
     Ok(checkpoint)
 }
 
-/// The instant of the database's clock, which every record of a run takes.
-async fn now(tx: &mut Transaction<'_, Postgres>) -> Result<i64, AnchorError> {
+/// The instant of the database's clock, which every record of a run takes,
+/// moved past the newest signed head so the heads' order is their signing
+/// order.
+pub(crate) async fn now(tx: &mut PgConnection) -> Result<i64, AnchorError> {
     Ok(sqlx::query_scalar(
-        "SELECT (extract(epoch FROM date_trunc('microseconds', clock_timestamp())) * 1000000)::bigint",
+        "SELECT greatest( \
+           (extract(epoch FROM date_trunc('microseconds', clock_timestamp())) * 1000000)::bigint, \
+           (SELECT (extract(epoch FROM max(signed_at)) * 1000000)::bigint + 1 FROM ( \
+              SELECT signed_at FROM head_checkpoint UNION ALL SELECT signed_at FROM restore_epoch) h))",
     )
-    .fetch_one(&mut **tx)
+    .fetch_one(&mut *tx)
+    .await?)
+}
+
+/// Returns the root of the newest signed head, a checkpoint's or a restore
+/// epoch record's, which the next head names as its previous.
+pub(crate) async fn newest_root(tx: &mut PgConnection) -> Result<Option<Vec<u8>>, AnchorError> {
+    Ok(sqlx::query_scalar(
+        "SELECT merkle_root FROM ( \
+           SELECT merkle_root, signed_at, 0 AS kind, checkpoint_id AS id FROM head_checkpoint \
+           UNION ALL SELECT merkle_root, signed_at, 1, epoch_id FROM restore_epoch) h \
+         ORDER BY signed_at DESC, kind DESC, id DESC LIMIT 1",
+    )
+    .fetch_optional(&mut *tx)
     .await?)
 }
 
@@ -333,7 +388,7 @@ async fn anchor_segments(
     .await?;
     let mut anchors = Vec::with_capacity(segments.len());
     for (instance_id, first_seq, last_seq, head_hash) in segments {
-        let anchored_at = now(tx).await?;
+        let anchored_at = now(&mut *tx).await?;
         let frame = AnchorFrame {
             kind: "history_anchor".to_owned(),
             instance_id: instance_id.clone(),
@@ -370,12 +425,12 @@ async fn anchor_segments(
 }
 
 /// Reads every active chain's head, sorted by instance id.
-async fn heads(tx: &mut Transaction<'_, Postgres>) -> Result<Vec<Leaf>, AnchorError> {
+pub(crate) async fn heads(tx: &mut PgConnection) -> Result<Vec<Leaf>, AnchorError> {
     let rows: Vec<(String, i64, Vec<u8>)> = sqlx::query_as(
         "SELECT DISTINCT ON (instance_id) instance_id::text, seq, chain_hash \
          FROM history ORDER BY instance_id, seq DESC",
     )
-    .fetch_all(&mut **tx)
+    .fetch_all(&mut *tx)
     .await?;
     Ok(rows
         .into_iter()
@@ -392,18 +447,14 @@ async fn write_checkpoint(
     tx: &mut Transaction<'_, Postgres>,
     signer: &dyn RecordSigner,
 ) -> Result<i64, AnchorError> {
-    let leaves = heads(tx).await?;
+    let leaves = heads(&mut *tx).await?;
     let root = leaves_root(&leaves)?;
-    let previous: Option<Vec<u8>> = sqlx::query_scalar(
-        "SELECT merkle_root FROM head_checkpoint ORDER BY checkpoint_id DESC LIMIT 1",
-    )
-    .fetch_optional(&mut **tx)
-    .await?;
+    let previous = newest_root(&mut *tx).await?;
     let leaf_count = i64::try_from(leaves.len())
         .map_err(|_too_many| AnchorError::Range { what: "leaf count" })?;
     let frame = CheckpointFrame {
         kind: "head_checkpoint".to_owned(),
-        signed_at: now(tx).await?,
+        signed_at: now(&mut *tx).await?,
         leaf_count,
         merkle_root: hex::encode(root),
         previous_root: previous.as_deref().map(hex::encode),
@@ -552,52 +603,154 @@ where
         .collect()
 }
 
-/// Publishes every unpublished head checkpoint to `sink`, oldest first,
-/// under the sink lock, marking each once the sink holds it, and returns
-/// their ids.
+/// A stored head of either kind, in the order the heads were signed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StoredHead {
+    /// A head checkpoint.
+    Checkpoint(StoredCheckpoint),
+    /// A restore epoch or its lost-instance record.
+    Epoch(StoredEpoch),
+}
+
+impl StoredHead {
+    /// Returns the head's id.
+    #[must_use]
+    pub const fn id(&self) -> HeadId {
+        match self {
+            Self::Checkpoint(checkpoint) => HeadId::Checkpoint(checkpoint.checkpoint_id),
+            Self::Epoch(epoch) => HeadId::Epoch(epoch.epoch_id),
+        }
+    }
+
+    /// Returns when the head was signed, in microseconds since the Unix
+    /// epoch.
+    #[must_use]
+    pub const fn signed_at(&self) -> i64 {
+        match self {
+            Self::Checkpoint(checkpoint) => checkpoint.frame.signed_at,
+            Self::Epoch(epoch) => epoch.frame.signed_at(),
+        }
+    }
+
+    /// Returns whether the sink holds it, as its mark records.
+    #[must_use]
+    pub const fn published(&self) -> bool {
+        match self {
+            Self::Checkpoint(checkpoint) => checkpoint.published,
+            Self::Epoch(epoch) => epoch.published,
+        }
+    }
+
+    /// Returns the head record the sink holds for it.
+    ///
+    /// # Errors
+    ///
+    /// As [`StoredCheckpoint::record`].
+    pub fn record(&self) -> Result<HeadRecord, AnchorError> {
+        match self {
+            Self::Checkpoint(checkpoint) => checkpoint.record(),
+            Self::Epoch(epoch) => epoch.record(),
+        }
+    }
+}
+
+/// Reads every stored head of both kinds, in the order they were signed.
 ///
 /// # Errors
 ///
-/// Returns [`AnchorError::Publish`] naming the first checkpoint the sink
-/// did not take; the ones before it stay published.
+/// Returns [`AnchorError::Store`] when a read fails and
+/// [`AnchorError::Range`] for a stored value out of range.
+pub async fn stored_heads(connection: &mut PgConnection) -> Result<Vec<StoredHead>, AnchorError> {
+    let mut heads: Vec<StoredHead> = checkpoints(&mut *connection)
+        .await?
+        .into_iter()
+        .map(StoredHead::Checkpoint)
+        .chain(
+            restore::epochs(&mut *connection)
+                .await?
+                .into_iter()
+                .map(StoredHead::Epoch),
+        )
+        .collect();
+    heads.sort_by_key(|head| (head.signed_at(), matches!(head, StoredHead::Epoch(_))));
+    Ok(heads)
+}
+
+/// Publishes every unpublished head to `sink` as [`publish_heads`] does.
+///
+/// Restore epoch records publish too, in the order they were signed; it
+/// returns the ids of the checkpoints among them.
+///
+/// # Errors
+///
+/// As [`publish_heads`].
 pub async fn publish(pool: &PgPool, sink: &Sink) -> Result<Vec<i64>, AnchorError> {
+    Ok(publish_heads(pool, sink)
+        .await?
+        .into_iter()
+        .filter_map(|head| match head {
+            HeadId::Checkpoint(id) => Some(id),
+            HeadId::Epoch(_) => None,
+        })
+        .collect())
+}
+
+/// Publishes every unpublished head to `sink`, in the order they were
+/// signed, under the sink lock, marking each once the sink holds it, and
+/// returns their ids.
+///
+/// # Errors
+///
+/// Returns [`AnchorError::Publish`] naming the first head the sink did not
+/// take; the ones before it stay published.
+pub async fn publish_heads(pool: &PgPool, sink: &Sink) -> Result<Vec<HeadId>, AnchorError> {
     let mut tx = pool.begin().await?;
     sqlx::query("SELECT pg_advisory_xact_lock($1)")
         .bind(SINK_LOCK)
         .execute(&mut *tx)
         .await?;
-    let pending: Vec<StoredCheckpoint> = checkpoints(&mut *tx)
+    let pending: Vec<StoredHead> = stored_heads(&mut tx)
         .await?
         .into_iter()
-        .filter(|checkpoint| !checkpoint.published)
+        .filter(|head| !head.published())
         .collect();
+    let Some(first) = pending.first() else {
+        tx.commit().await?;
+        return Ok(Vec::new());
+    };
     let held = sink
         .records()
         .await
         .map_err(|source| AnchorError::Publish {
-            checkpoint: pending.first().map_or(0, |first| first.checkpoint_id),
+            head: first.id(),
             source,
         })?;
     let mut published = Vec::with_capacity(pending.len());
-    for checkpoint in pending {
-        let record = checkpoint.record()?;
+    for head in pending {
+        let record = head.record()?;
         // NOTE: no specification governs this: our own design; a run that ended before its mark finds its head already in the sink.
-        if !held.heads().any(|head| *head == record)
+        if !held.heads().any(|held| *held == record)
             && let Err(source) = sink.append(&Record::Head(record)).await
         {
             tx.commit().await?;
             return Err(AnchorError::Publish {
-                checkpoint: checkpoint.checkpoint_id,
+                head: head.id(),
                 source,
             });
         }
-        sqlx::query(
-            "UPDATE head_checkpoint SET published_at = clock_timestamp() WHERE checkpoint_id = $1",
-        )
-        .bind(checkpoint.checkpoint_id)
+        match head.id() {
+            HeadId::Checkpoint(id) => sqlx::query(
+                "UPDATE head_checkpoint SET published_at = clock_timestamp() WHERE checkpoint_id = $1",
+            )
+            .bind(id),
+            HeadId::Epoch(id) => sqlx::query(
+                "UPDATE restore_epoch SET published_at = clock_timestamp() WHERE epoch_id = $1",
+            )
+            .bind(id),
+        }
         .execute(&mut *tx)
         .await?;
-        published.push(checkpoint.checkpoint_id);
+        published.push(head.id());
     }
     tx.commit().await?;
     Ok(published)

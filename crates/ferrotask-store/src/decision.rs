@@ -9,7 +9,9 @@
 //! id, the composition version uids and any value snapshots in it then open
 //! only while the key exists, and an erasure shreds them with the key. The
 //! body is opaque to the store, so a new record shape changes what the
-//! engine writes and not how it is stored.
+//! engine writes and not how it is stored. A decision id is a `UUIDv7` (RFC
+//! 9562 section 5.7), whose instant tells a record lost in a restore from
+//! an id the store never held ([`lost_in_restore`], section 11.4).
 
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -24,8 +26,8 @@ use crate::seal::{SEAL_ALGORITHM, SealError, SubjectKey};
 /// A decision record to write.
 #[derive(Clone, Copy)]
 pub struct NewRecord<'a> {
-    /// The decision record's id, which the API, the worklist and the
-    /// explanation endpoint name.
+    /// The decision record's id, a `UUIDv7`, which the API, the worklist and
+    /// the explanation endpoint name.
     pub uid: Uuid,
     /// The kind of artefact evaluated.
     pub artefact_kind: ArtefactKind,
@@ -125,4 +127,65 @@ pub async fn read(
         return Err(DecisionError::OtherKey);
     }
     Ok(subject.open(BODY_COLUMN, algorithm, &row.body)?)
+}
+
+/// Returns the restore point of the lost window that holds `uid`.
+///
+/// It answers when the store holds no record under `uid` and its instant
+/// lies in a restore epoch's lost window: the explanation endpoint then
+/// answers "record lost in restore at T" (`docs/architecture.md` sections
+/// 8.5 and 11.4). An id that is no `UUIDv7`, or in no window, answers `None`.
+///
+/// # Errors
+///
+/// Returns [`DecisionError::History`] when a read fails.
+pub async fn lost_in_restore(
+    pool: &PgPool,
+    uid: Uuid,
+) -> Result<Option<jiff::Timestamp>, DecisionError> {
+    let Some(instant) = minted_at(uid) else {
+        return Ok(None);
+    };
+    let held: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT FROM history WHERE instance_id = $1)")
+            .bind(uid)
+            .fetch_one(pool)
+            .await
+            .map_err(HistoryError::from)?;
+    if held {
+        return Ok(None);
+    }
+    let restore_point: Option<i64> = sqlx::query_scalar(
+        "SELECT (extract(epoch FROM restore_point) * 1000000)::bigint FROM restore_epoch \
+         WHERE record_kind = 'epoch' \
+           AND $1 BETWEEN (extract(epoch FROM restore_point) * 1000000)::bigint \
+                      AND (extract(epoch FROM restored_at) * 1000000)::bigint \
+         ORDER BY epoch_id DESC LIMIT 1",
+    )
+    .bind(instant)
+    .fetch_optional(pool)
+    .await
+    .map_err(HistoryError::from)?;
+    // NOTE: no specification governs this: our own design; a stored restore point the timestamp type cannot hold breaks its own check.
+    restore_point
+        .map(jiff::Timestamp::from_microsecond)
+        .transpose()
+        .map_err(|_out_of_range| {
+            DecisionError::History(HistoryError::from(sqlx::Error::Decode(
+                "a restore point is a timestamp".into(),
+            )))
+        })
+}
+
+/// Returns the instant a `UUIDv7` was minted at, in microseconds since the
+/// Unix epoch, or `None` for another version.
+fn minted_at(uid: Uuid) -> Option<i64> {
+    if uid.get_version_num() != 7 {
+        return None;
+    }
+    let (seconds, nanos) = uid.get_timestamp()?.to_unix();
+    i64::try_from(seconds)
+        .ok()?
+        .checked_mul(1_000_000)?
+        .checked_add(i64::from(nanos.div_euclid(1_000)))
 }

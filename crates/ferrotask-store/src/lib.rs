@@ -31,7 +31,8 @@
 //! [`privacy`] the privacy role's journal entries, [`sink`] is the
 //! append-only published-head sink outside the database, [`anchor`] is the
 //! signer role's anchors and head checkpoints over the [`merkle`] tree
-//! hash, and [`verify`] checks the chains, the anchors and the published
+//! hash, [`restore`] its restore epochs and their lost-instance records
+//! after a restore, and [`verify`] checks the chains, the anchors and the published
 //! heads against each other.
 //!
 //! No specification governs the store: our own design.
@@ -52,6 +53,7 @@ pub mod moves;
 pub mod poll;
 pub mod privacy;
 pub mod reconcile;
+pub mod restore;
 pub mod retention;
 pub mod scope;
 pub mod seal;

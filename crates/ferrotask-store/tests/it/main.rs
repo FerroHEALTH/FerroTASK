@@ -48,6 +48,8 @@ mod proc_history;
 #[cfg(test)]
 mod reconcile;
 #[cfg(test)]
+mod restore;
+#[cfg(test)]
 mod retention;
 #[cfg(test)]
 mod roles;

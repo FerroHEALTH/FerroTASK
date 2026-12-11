@@ -8,6 +8,7 @@
 //! credential and seeds the runtime settings; `retention run`, which purges
 //! the history past its retention under the retention role's credential;
 //! `journal resolve-fork`, the signer's resolution of a journal fork;
+//! `restore-anchor`, the signer's restore epoch after every restore;
 //! `erasure run`, the privacy role's erasure, and `erasure reconcile`,
 //! `erasure confirm` and `erasure dismiss`, its reconciliation against the
 //! CDR's existence check; `keys rotate-lookup`;
@@ -49,6 +50,16 @@ pub enum Command {
         /// The job to run.
         #[command(subcommand)]
         command: AnchorCommand,
+    },
+    /// Writes and publishes the signed restore epoch after a restore, as the
+    /// signer role (`store.signer_url`) under the anchor key
+    /// (`keys.anchor_file`) and the signer journal key (`keys.journal_file`);
+    /// run before the server serves, it enters safe mode.
+    RestoreAnchor {
+        /// Signs the lost-instance record of the current safe mode's epoch
+        /// instead, once the recovery has found the lost instances.
+        #[arg(long)]
+        lost_instances: bool,
     },
     /// Checks the history chains against their signed anchors, the head
     /// checkpoints against their leaves and the heads the sink holds
