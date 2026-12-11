@@ -29,6 +29,10 @@ pub struct TimerId(pub Uuid);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SubscriptionId(pub Uuid);
 
+/// The id of a watch (`docs/architecture.md` section 9.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct WatchId(pub Uuid);
+
 /// The kind of an execution scope (section 7.5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ScopeKind {
@@ -77,11 +81,11 @@ pub struct NewScope<'a> {
     pub execution_id: Uuid,
     /// The kind.
     pub kind: ScopeKind,
-    /// The path of the plan node the scope belongs to.
-    pub path: &'a str,
-    /// The execution number of the node: 1 for the first run, one more for
-    /// each re-run that opens it again.
-    pub execution: i32,
+    /// The uid of the work plan, task plan or item execution record the
+    /// scope belongs to; for a branch, its choice group's record.
+    pub record: Uuid,
+    /// The branch's id, for a branch scope alone.
+    pub branch: Option<&'a str>,
     /// The enclosing scope; `None` only for the work plan's scope.
     pub enclosing: Option<ScopeId>,
 }
@@ -93,10 +97,10 @@ pub struct ScopeRow {
     pub id: ScopeId,
     /// The kind.
     pub kind: ScopeKind,
-    /// The plan node's path.
-    pub path: String,
-    /// The execution number.
-    pub execution: i32,
+    /// The uid of the record the scope belongs to.
+    pub record: Uuid,
+    /// The branch's id, for a branch scope.
+    pub branch: Option<String>,
     /// The enclosing scope.
     pub enclosing: Option<ScopeId>,
     /// The decided branch of a group with XOR logic.
@@ -115,10 +119,10 @@ pub struct LeftScope {
     pub id: ScopeId,
     /// The kind.
     pub kind: ScopeKind,
-    /// The plan node's path.
-    pub path: String,
-    /// The execution number.
-    pub execution: i32,
+    /// The uid of the record the scope belongs to.
+    pub record: Uuid,
+    /// The branch's id, for a branch scope.
+    pub branch: Option<String>,
 }
 
 /// What [`leave`] did, for the caller's history record and notices
@@ -131,6 +135,8 @@ pub struct Left {
     pub disarmed_timers: Vec<TimerId>,
     /// The subscriptions disarmed, in id order.
     pub disarmed_subscriptions: Vec<SubscriptionId>,
+    /// The watches disarmed, in id order.
+    pub disarmed_watches: Vec<WatchId>,
 }
 
 /// A scope operation that was not applied.
@@ -180,17 +186,17 @@ pub(crate) fn is_left_scope_refusal(error: &sqlx::Error, name: &str) -> bool {
 ///
 /// Returns [`ScopeError::Left`] when the enclosing scope is left, or a
 /// transaction leaving it commits first, and [`ScopeError::Store`] when a
-/// statement fails, the enclosing scope belongs to another execution, or a
-/// scope of the same node and execution exists.
+/// statement fails, the enclosing scope belongs to another execution, or the
+/// record or branch has a scope already.
 pub async fn open(tx: &mut PgConnection, new: &NewScope<'_>) -> Result<ScopeId, ScopeError> {
     let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO scope (scope_id, execution_id, kind, path, execution, enclosing_scope) \
+        "INSERT INTO scope (scope_id, execution_id, kind, record_uid, branch, enclosing_scope) \
          VALUES (gen_random_uuid(), $1, $2, $3, $4, $5) RETURNING scope_id",
     )
     .bind(new.execution_id)
     .bind(new.kind.name())
-    .bind(new.path)
-    .bind(new.execution)
+    .bind(new.record)
+    .bind(new.branch)
     .bind(new.enclosing.map(|scope| scope.0))
     .fetch_one(&mut *tx)
     .await
@@ -281,10 +287,10 @@ pub async fn leave(
     let mut level = vec![row.id];
     while !level.is_empty() {
         let ids: Vec<Uuid> = level.iter().map(|scope| scope.0).collect();
-        let written: Vec<(Uuid, String, String, i32)> = sqlx::query_as(
+        let written: Vec<(Uuid, String, Uuid, Option<String>)> = sqlx::query_as(
             "UPDATE scope SET left_at_seq = $1, row_version = row_version + 1 \
              WHERE scope_id = ANY($2) AND left_at_seq IS NULL \
-             RETURNING scope_id, kind, path, execution",
+             RETURNING scope_id, kind, record_uid, branch",
         )
         .bind(history_seq)
         .bind(&ids)
@@ -293,18 +299,18 @@ pub async fn leave(
         .map_err(ScopeError::Store)?;
         let mut written = written
             .into_iter()
-            .map(|(id, kind, path, execution)| {
+            .map(|(id, kind, record, branch)| {
                 ScopeKind::from_name(&kind)
                     .map(|kind| LeftScope {
                         id: ScopeId(id),
                         kind,
-                        path,
-                        execution,
+                        record,
+                        branch,
                     })
                     .ok_or(ScopeError::UnknownKind(kind))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        written.sort_by(|a, b| (&a.path, a.execution, a.id).cmp(&(&b.path, b.execution, b.id)));
+        written.sort_by(|a, b| (a.record, &a.branch, a.id).cmp(&(b.record, &b.branch, b.id)));
         left.scopes.extend(written);
         let children: Vec<Uuid> = sqlx::query_scalar(
             "SELECT scope_id FROM scope WHERE enclosing_scope = ANY($1) AND left_at_seq IS NULL \
@@ -336,8 +342,18 @@ pub async fn leave(
     .map_err(ScopeError::Store)?;
     left.disarmed_timers = timers.into_iter().map(TimerId).collect();
     left.disarmed_timers.sort();
+    let watches: Vec<Uuid> = sqlx::query_scalar(
+        "UPDATE watch SET disarmed_at = clock_timestamp() \
+         WHERE scope_id = ANY($1) AND disarmed_at IS NULL RETURNING watch_id",
+    )
+    .bind(&all)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(ScopeError::Store)?;
     left.disarmed_subscriptions = subscriptions.into_iter().map(SubscriptionId).collect();
     left.disarmed_subscriptions.sort();
+    left.disarmed_watches = watches.into_iter().map(WatchId).collect();
+    left.disarmed_watches.sort();
     Ok(left)
 }
 
@@ -388,7 +404,8 @@ pub async fn choose(
     Ok(Chosen { row_version, left })
 }
 
-/// Reads the scopes of `execution_id`, live and left, in path order.
+/// Reads the scopes of `execution_id`, live and left, in the order they
+/// were opened.
 ///
 /// # Errors
 ///
@@ -399,14 +416,39 @@ pub async fn scopes(
     execution_id: Uuid,
 ) -> Result<Vec<ScopeRow>, ScopeError> {
     let rows: Vec<StoredScope> = sqlx::query_as(
-        "SELECT scope_id, kind, path, execution, enclosing_scope, decided_branch, left_at_seq, row_version \
-         FROM scope WHERE execution_id = $1 ORDER BY path, execution, scope_id",
+        "SELECT scope_id, kind, record_uid, branch, enclosing_scope, decided_branch, left_at_seq, row_version \
+         FROM scope WHERE execution_id = $1 ORDER BY opened_at, scope_id",
     )
     .bind(execution_id)
     .fetch_all(&mut *tx)
     .await
     .map_err(ScopeError::Store)?;
     rows.into_iter().map(scope_row).collect()
+}
+
+/// Reads the live scope of the record `record` of `execution_id`, not a
+/// branch's, if it has one.
+///
+/// # Errors
+///
+/// Returns [`ScopeError::UnknownKind`] for a row of a kind this build does
+/// not know and [`ScopeError::Store`] when a statement fails.
+pub async fn live_of(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    record: Uuid,
+) -> Result<Option<ScopeRow>, ScopeError> {
+    let row: Option<StoredScope> = sqlx::query_as(
+        "SELECT scope_id, kind, record_uid, branch, enclosing_scope, decided_branch, left_at_seq, row_version \
+         FROM scope WHERE execution_id = $1 AND record_uid = $2 AND branch IS NULL \
+           AND left_at_seq IS NULL",
+    )
+    .bind(execution_id)
+    .bind(record)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(ScopeError::Store)?;
+    row.map(scope_row).transpose()
 }
 
 /// The scope `scope`, locked for the caller's transaction.
@@ -417,7 +459,7 @@ pub async fn scopes(
 /// scope commits while a leave waits on its timer instead of deadlocking.
 async fn locked(tx: &mut PgConnection, scope: ScopeId) -> Result<ScopeRow, ScopeError> {
     let row: Option<StoredScope> = sqlx::query_as(
-        "SELECT scope_id, kind, path, execution, enclosing_scope, decided_branch, left_at_seq, row_version \
+        "SELECT scope_id, kind, record_uid, branch, enclosing_scope, decided_branch, left_at_seq, row_version \
          FROM scope WHERE scope_id = $1 FOR NO KEY UPDATE",
     )
     .bind(scope.0)
@@ -431,8 +473,8 @@ async fn locked(tx: &mut PgConnection, scope: ScopeId) -> Result<ScopeRow, Scope
 type StoredScope = (
     Uuid,
     String,
-    String,
-    i32,
+    Uuid,
+    Option<String>,
     Option<Uuid>,
     Option<String>,
     Option<i64>,
@@ -441,13 +483,13 @@ type StoredScope = (
 
 /// The [`ScopeRow`] of a stored row.
 fn scope_row(stored: StoredScope) -> Result<ScopeRow, ScopeError> {
-    let (id, kind, path, execution, enclosing, decided_branch, left_at_seq, row_version) = stored;
+    let (id, kind, record, branch, enclosing, decided_branch, left_at_seq, row_version) = stored;
     let kind = ScopeKind::from_name(&kind).ok_or(ScopeError::UnknownKind(kind))?;
     Ok(ScopeRow {
         id: ScopeId(id),
         kind,
-        path,
-        execution,
+        record,
+        branch,
         enclosing: enclosing.map(ScopeId),
         decided_branch,
         left_at_seq,

@@ -61,8 +61,8 @@ async fn armed(stores: &Stores, count: i64) -> Uuid {
         &NewScope {
             execution_id: id,
             kind: ScopeKind::WorkPlan,
-            path: "/",
-            execution: 1,
+            record: id,
+            branch: None,
             enclosing: None,
         },
     )

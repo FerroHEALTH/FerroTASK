@@ -59,8 +59,10 @@ use ferrotask_engine::execution::{
 };
 use ferrotask_engine::exit::{self, Exit, Exited, Settled, SettledItem};
 use ferrotask_engine::focus;
+use ferrotask_engine::group::aggregate::{Member, Progress};
 use ferrotask_engine::halt::Halts;
 use ferrotask_engine::history::Attribution;
+use ferrotask_engine::lifecycle::Necessity;
 use ferrotask_engine::lifecycle::{
     self, Cause, Commits, Enclosing, EngineMove, Item as LifecycleItem, STATES, Task, WorkedBy,
 };
@@ -68,6 +70,8 @@ use ferrotask_engine::moves::Stamp;
 use ferrotask_engine::moves::hold::{self, Answerer};
 use ferrotask_engine::patient;
 use ferrotask_engine::phase::{Activate, Create, Supplied, Update, activate, create, update};
+use ferrotask_engine::phase::{plan_item, repeat_of};
+use ferrotask_engine::repeat::instances;
 use ferrotask_testkit::cdr::FixtureCdr;
 use jiff::ZonedDateTime;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -79,6 +83,7 @@ use openehr_proc::draft::proc_2_0::definition::exit_outcome::ExitOutcome;
 use openehr_proc::draft::proc_2_0::definition::exit_spec::ExitSpec;
 use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
+use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
 use openehr_proc::draft::proc_2_0::execution::hold::Hold;
 use openehr_proc::draft::proc_2_0::execution::hold_state::HoldState;
@@ -261,6 +266,7 @@ struct Run {
     holds: Vec<Hold>,
     exits: Vec<PendingExit>,
     values: Vec<Supplied>,
+    bound: Vec<ContextValue>,
     next_uid: u32,
 }
 
@@ -415,6 +421,28 @@ fn lists(run: &Run, expect: &Value, got: &mut serde_json::Map<String, Value>) {
         ehrs.sort_by_key(ToString::to_string);
         got.insert("ehrs".to_owned(), Value::Array(ehrs));
     }
+    if expect.get("bound").is_some() {
+        let bound = run
+            .bound
+            .iter()
+            .map(|value| {
+                let instance = value.scope.as_ref().and_then(|scope| {
+                    run.tasks
+                        .iter()
+                        .find(|task| &task.uid == scope)
+                        .map(|task| (task.item_id.clone(), task.iteration))
+                        .or_else(|| {
+                            run.groups
+                                .iter()
+                                .find(|group| &group.uid == scope)
+                                .map(|group| (group.item_id.clone(), group.iteration))
+                        })
+                });
+                serde_json::json!([instance, value.variable, value.value])
+            })
+            .collect();
+        got.insert("bound".to_owned(), Value::Array(bound));
+    }
     if expect.get("entries").is_some() {
         let mut entries: Vec<Value> = run
             .tasks
@@ -452,6 +480,7 @@ fn execute(run: &mut Run, step: &Value, action: &str) -> Result<Value, String> {
         "update" => update_step(run, step, act),
         "transition_table" => transition_table_step(),
         "exit" => exit_step(run, step),
+        "join" => join_step(run, step),
         "acknowledge_hold" => hold_step(run, step, true),
         "expire_hold" => hold_step(run, step, false),
         "commit" => commit_step(run, step),
@@ -469,12 +498,19 @@ fn latest<'a>(run: &'a mut Run, item: &str) -> Result<&'a mut TaskExecution, Str
 }
 
 /// Runs a `transition` step: a performer's verb, or the engine's when the
-/// step's `cause` is `availability`, on the newest execution of `item`, held to the transition table of "Task lifecycle".
+/// step's `cause` is `availability`, on execution `number` of `item`, or its newest, held to the transition table of "Task lifecycle".
 fn transition_step(run: &mut Run, step: &Value) -> Result<Value, String> {
     let item = step["item"].as_str().ok_or("a transition names its item")?;
     let verb: TaskTransition =
         serde_json::from_value(step["verb"].clone()).map_err(|e| e.to_string())?;
-    let task = latest(run, item)?;
+    let task = match step.get("number").and_then(Value::as_i64) {
+        Some(number) => run
+            .tasks
+            .iter_mut()
+            .find(|task| task.item_id == item && i64::from(task.execution_number) == number)
+            .ok_or_else(|| format!("no execution {number} of {item}"))?,
+        None => latest(run, item)?,
+    };
     let person = LifecycleItem::Task(Task {
         worked_by: WorkedBy::Person,
         commits: Commits::NotToEhr,
@@ -613,6 +649,62 @@ fn exit_step(run: &mut Run, step: &Value) -> Result<Value, String> {
         }),
     }
     Ok(records_outcome(run, &step["expect"]))
+}
+
+/// Runs a `join` step: the state of the parallel repeat `item` over its
+/// instances, each a person's task, cancelling the open instances its end
+/// closes that nobody started.
+fn join_step(run: &mut Run, step: &Value) -> Result<Value, String> {
+    let item = step["item"].as_str().ok_or("a join names its item")?;
+    let plan = run.plan.clone().ok_or("join before create")?;
+    let repeat = plan_item(&plan, item)
+        .and_then(repeat_of)
+        .cloned()
+        .ok_or_else(|| format!("{item} is no repeat"))?;
+    let mut instances: Vec<usize> = (0..run.tasks.len())
+        .filter(|index| run.tasks[*index].item_id == item)
+        .collect();
+    instances.sort_by_key(|index| run.tasks[*index].execution_number);
+    let members: Vec<Member> = instances
+        .iter()
+        .map(|index| {
+            let task = &run.tasks[*index];
+            Member {
+                state: task.state.clone(),
+                required: Necessity::Required,
+                progress: match task.state {
+                    TaskState::Planned => Progress::NotEnabled,
+                    TaskState::Available => Progress::Enabled,
+                    _ => Progress::Started,
+                },
+                ended_at: Some(i64::from(task.execution_number)),
+            }
+        })
+        .collect();
+    let joined = match instances::join(&repeat, &members) {
+        Ok(joined) => joined,
+        Err(error) => return Ok(serde_json::json!({ "error": error.to_string() })),
+    };
+    let person = LifecycleItem::Task(Task {
+        worked_by: WorkedBy::Person,
+        commits: Commits::NotToEhr,
+    });
+    for closed in joined.close {
+        let index = instances[closed];
+        let task = &mut run.tasks[index];
+        task.state = lifecycle::transition(
+            person,
+            &task.state,
+            &TaskTransition::Cancel,
+            &Cause::Engine(EngineMove::JoinCompleted),
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    let mut got = records_outcome(run, &step["expect"]);
+    if let Value::Object(members) = &mut got {
+        members.insert("repeat".to_owned(), Value::from(joined.state.as_str()));
+    }
+    Ok(got)
 }
 
 /// Writes the group an exit settled.
@@ -1112,6 +1204,7 @@ fn activate_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<Value, Str
     let (Some(plan), Some(execution)) = (run.plan.clone(), run.execution.clone()) else {
         return Err("activate before create".to_owned());
     };
+    let reach_act = act.clone();
     let mut next = run.next_uid;
     let activated = activate(
         &Activate {
@@ -1133,16 +1226,38 @@ fn activate_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<Value, Str
         Ok(mut activated) => {
             let cdr = fixture_cdr()?;
             let now = now(step)?;
-            let resolved = tokio::runtime::Builder::new_current_thread()
+            let runtime = tokio::runtime::Builder::new_current_thread()
                 .build()
-                .map_err(|e| e.to_string())?
-                .block_on(focus::reached(
-                    &cdr,
-                    &plan,
-                    &run.values,
-                    &mut activated.reached,
-                    &now,
-                ));
+                .map_err(|e| e.to_string())?;
+            let mut next = run.next_uid;
+            let instanced = runtime.block_on(instances::reached(
+                &cdr,
+                &plan,
+                &run.values,
+                &mut activated.reached,
+                instances::Reach {
+                    work_plan_execution: &execution.uid,
+                    act: &reach_act,
+                    now: &now,
+                },
+                &mut || {
+                    next += 1;
+                    HierObjectId::new(format!("6f1d2a3b-0000-4000-8000-{next:012}"))
+                        .expect("a UUID is a HIER_OBJECT_ID")
+                },
+            ));
+            run.next_uid = next;
+            match instanced {
+                Ok(bound) => run.bound.extend(bound),
+                Err(error) => return Ok(serde_json::json!({ "error": error.to_string() })),
+            }
+            let resolved = runtime.block_on(focus::reached(
+                &cdr,
+                &plan,
+                &run.values,
+                &mut activated.reached,
+                &now,
+            ));
             if let Err(error) = resolved {
                 return Ok(serde_json::json!({ "error": error.to_string() }));
             }
@@ -1216,7 +1331,7 @@ fn run(case: &Value) -> Result<(), String> {
                 step["state"].as_str().ok_or("no state")?,
             )),
             action @ ("create" | "activate" | "transition" | "retry" | "replace" | "update"
-            | "transition_table" | "commit" | "exit" | "acknowledge_hold"
+            | "transition_table" | "commit" | "exit" | "join" | "acknowledge_hold"
             | "expire_hold") => execute(&mut execution, step, action)
                 .map_err(|error| format!("step {index}: {error}"))?,
             other => return Err(format!("step {index}: no action {other}")),

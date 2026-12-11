@@ -44,6 +44,14 @@ Actions Security Cheat Sheet, SLSA v1.0, OpenSSF Scorecard, and Sigstore.
   group, which the pull request already proved. A push to `main`, a merge group
   and a dispatch run every lane over every package, clippy included (owner
   decision, 2026-12-09). The cargo tools are pinned in `docs/VERSIONS.md`.
+- `.github/workflows/e2e-ehrbase.yml`: the server's and the testkit's
+  container suites once more with `FERROTASK_E2E_CDR=ehrbase`, against
+  EHRbase at its newest release (#649), on a pull request that changes a
+  Rust input, daily and on dispatch. Informational: it is outside `ci.yml`
+  and `conclusion`, and gates no merge. A case that meets an EHRbase
+  deviation filed as an upstream report carries an expected-failure marker
+  naming the report, and fails as "now passes, remove the marker" once
+  EHRbase fixes it.
 - `.github/workflows/fuzz.yml`: the three fuzz targets of `fuzz/` (the PROC 2.0.0
   definition reader, the CDS 3.0.0 module reader and the EL check), weekly
   and on dispatch, each for a bounded time over the drafts' examples. It is

@@ -11,6 +11,7 @@
 //! cursor. Each case says it skipped and returns at once without
 //! `FERROTASK_E2E=1`.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use ferrohealth_smart::client::{ClientCredentials, Endpoint};
@@ -18,8 +19,9 @@ use ferrotask_cdr::adapter::{Config, client_tls};
 use ferrotask_cdr::credentials::{ServiceCdr, ServiceToken};
 use ferrotask_cdr::feed::{ItsRestFeed, Reader};
 use ferrotask_engine::change::FeedDomain;
-use ferrotask_server::change::{ChangeLane, Round, Stopped, Unwatched};
+use ferrotask_server::change::{ChangeLane, Round, Stopped};
 use ferrotask_server::settings::snapshot::SettingsCache;
+use ferrotask_server::watch::Watches;
 use ferrotask_store::feed::{self, Position};
 use ferrotask_store::seal::{LookupKey, LookupKeys};
 use openehr_its::rest::client::RetryPolicy;
@@ -68,7 +70,7 @@ async fn cdr(server: &MockServer) -> ServiceCdr {
     ServiceCdr::new(&config, move || Some(url.clone()), token).unwrap()
 }
 
-async fn lane(stores: &Stores, server: &MockServer) -> (ChangeLane<Unwatched>, ItsRestFeed) {
+async fn lane(stores: &Stores, server: &MockServer) -> (ChangeLane<Watches>, ItsRestFeed) {
     let cdr = cdr(server).await;
     let feed = ItsRestFeed::new(cdr.cdr().clone(), Reader::new("ferrotask").unwrap());
     let lane = ChangeLane::with_cdr(
@@ -76,8 +78,8 @@ async fn lane(stores: &Stores, server: &MockServer) -> (ChangeLane<Unwatched>, I
         SettingsCache::new(stores.application.clone()),
         stores.lane(&stores.application),
         cdr.into_cdr(),
-        lookup(),
-        Unwatched,
+        Arc::new(lookup()),
+        Watches::new(Arc::new(lookup())),
     );
     (lane, feed)
 }

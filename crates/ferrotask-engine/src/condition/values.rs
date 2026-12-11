@@ -116,24 +116,10 @@ impl<'c> ContextValues<'c> {
                 });
             }
         };
-        let unread = || ValueError::Json {
+        let read = json_value(ty, value).ok_or_else(|| ValueError::Json {
             name: name.to_owned(),
             declared: ty.clone(),
-        };
-        let read = match ty {
-            ElType::Model(_) => rm::object_json(value).ok_or_else(unread)?,
-            ElType::Boolean => ElValue::Boolean(value.as_bool().ok_or_else(unread)?),
-            ElType::Integer => ElValue::Integer(
-                value
-                    .as_i64()
-                    .and_then(|n| i32::try_from(n).ok())
-                    .ok_or_else(unread)?,
-            ),
-            ElType::Integer64 => ElValue::Integer64(value.as_i64().ok_or_else(unread)?),
-            ElType::Double => ElValue::Double(value.as_f64().ok_or_else(unread)?),
-            ElType::String => ElValue::String(value.as_str().ok_or_else(unread)?.to_owned()),
-            _ => return Err(unread()),
-        };
+        })?;
         self.set(name, read)
     }
 
@@ -178,6 +164,34 @@ impl ValueEnv for ContextValues<'_> {
             Some(Declared::Expression(condition)) => evaluate(condition.tree(), self),
         }
     }
+}
+
+/// Reads `value` as an EL value of type `ty`: a model object from its
+/// canonical JSON, a primitive from its JSON form, and a list or set item
+/// by item; `None` when it does not read as `ty`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a CONTEXT_VALUE holds its value as JSON, read here by the declared type"
+)]
+fn json_value(ty: &ElType, value: &serde_json::Value) -> Option<ElValue> {
+    let items = |item: &ElType| {
+        value
+            .as_array()?
+            .iter()
+            .map(|member| json_value(item, member))
+            .collect::<Option<Vec<_>>>()
+    };
+    Some(match ty {
+        ElType::Model(_) => rm::object_json(value)?,
+        ElType::Boolean => ElValue::Boolean(value.as_bool()?),
+        ElType::Integer => ElValue::Integer(i32::try_from(value.as_i64()?).ok()?),
+        ElType::Integer64 => ElValue::Integer64(value.as_i64()?),
+        ElType::Double => ElValue::Double(value.as_f64()?),
+        ElType::String => ElValue::String(value.as_str()?.to_owned()),
+        ElType::List(item) => ElValue::List(items(item)?),
+        ElType::Set(item) => ElValue::Set(items(item)?),
+        _ => return None,
+    })
 }
 
 /// A name the environment does not hold.

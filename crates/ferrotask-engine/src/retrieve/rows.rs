@@ -69,8 +69,9 @@ impl Anchor {
         (earliest <= latest).then_some(Self::Covered { earliest, latest })
     }
 
-    /// The interval, `None` when absent.
-    fn interval(self) -> Option<(Timestamp, Timestamp)> {
+    /// Returns the first and last instant covered, `None` when absent.
+    #[must_use]
+    pub fn interval(self) -> Option<(Timestamp, Timestamp)> {
         match self {
             Self::Absent => None,
             Self::Covered { earliest, latest } => Some((earliest, latest)),

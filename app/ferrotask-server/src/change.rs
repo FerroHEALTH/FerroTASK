@@ -24,9 +24,8 @@
 //! names the status and the request id, and the next round waits with the
 //! bounded backoff of section 25.8, reading on from the lane's own
 //! position (section 11.3). The commits go to
-//! the watch index of section 9.3, and until it lands to [`Unwatched`],
-//! which records that an event arrived and re-evaluates nothing. No
-//! specification governs this: our own design.
+//! the watch index of section 9.3 ([`Watches`]). No specification governs
+//! this: our own design.
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, PoisonError};
@@ -39,16 +38,16 @@ use ferrotask_cdr::credentials::{ServiceCdr, ServiceToken};
 use ferrotask_cdr::error::CdrError;
 use ferrotask_cdr::feed::{ItsRestFeed, Reader};
 use ferrotask_engine::cdr::CdrPort;
-use ferrotask_engine::change::{ChangeEvent, ChangeFeed, FeedDomain, FeedRead, poll};
+use ferrotask_engine::change::{ChangeFeed, FeedDomain, FeedRead, poll};
 use ferrotask_store::feed::{self, ChangeSink, Erasures, FeedError};
 use ferrotask_store::seal::LookupKeys;
 use ferrotask_store::store::Store;
-use sqlx::PgConnection;
 use tokio::sync::{Mutex, watch};
 
 use crate::config::credentials::PrivacyCdr;
 use crate::journal::Lane;
 use crate::settings::snapshot::SettingsCache;
+use crate::watch::Watches;
 
 /// What the reference CDR needs for the change lane to read its feed, as
 /// `config check` states it (section 9.3).
@@ -234,28 +233,6 @@ pub struct LaneHealth {
     pub gaps: FeedGaps,
 }
 
-/// The sink until the watch index of section 9.3 implements
-/// [`ChangeSink`]: it records that a commit arrived, by domain, `seq` and
-/// the number of objects it changed, and re-evaluates nothing.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Unwatched;
-
-impl ChangeSink for Unwatched {
-    fn apply(
-        &self,
-        _tx: &mut PgConnection,
-        event: &ChangeEvent,
-    ) -> impl Future<Output = Result<(), FeedError>> + Send {
-        tracing::debug!(
-            domain = %event.domain,
-            seq = ?event.seq,
-            versions = event.versions.len(),
-            "a change event arrived; no watch index re-evaluates it"
-        );
-        std::future::ready(Ok(()))
-    }
-}
-
 /// What one round did on one domain.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Round {
@@ -302,7 +279,7 @@ pub struct ChangeLane<S> {
     lane: Arc<Lane>,
     cdr: ItsRestCdr,
     poller: Poller,
-    lookup: LookupKeys,
+    lookup: Arc<LookupKeys>,
     sink: S,
     narrowed: NarrowedScope,
     refusal: AssuranceRefusal,
@@ -381,7 +358,7 @@ impl<S: ChangeSink> ChangeLane<S> {
         settings: Arc<SettingsCache>,
         lane: Arc<Lane>,
         identity: PrivacyCdr,
-        lookup: LookupKeys,
+        lookup: Arc<LookupKeys>,
         sink: S,
         narrowed: NarrowedScope,
     ) -> Result<Self, LaneBuildError> {
@@ -439,7 +416,7 @@ impl<S: ChangeSink> ChangeLane<S> {
         settings: Arc<SettingsCache>,
         lane: Arc<Lane>,
         cdr: ItsRestCdr,
-        lookup: LookupKeys,
+        lookup: Arc<LookupKeys>,
         sink: S,
     ) -> Self {
         let poller = Poller::Fixed {
@@ -849,13 +826,14 @@ pub fn start(
     stop: watch::Receiver<bool>,
 ) -> Option<tokio::task::JoinHandle<()>> {
     let identity = identity?;
+    let lookup = Arc::new(lookup);
     match ChangeLane::new(
         store.clone(),
         Arc::clone(settings),
         Arc::clone(lane),
         identity,
-        lookup,
-        Unwatched,
+        Arc::clone(&lookup),
+        Watches::new(lookup),
         health.narrowed,
     ) {
         Ok(changes) => Some(tokio::spawn(

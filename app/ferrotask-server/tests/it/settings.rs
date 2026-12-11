@@ -157,52 +157,56 @@ fn a_system_takes_no_built_in_name_and_names_each_operation_and_parameter_once()
         ],
         refused(
             Group::Systems,
-            r#"[{"name":"cdr.aql","endpoint":"https://cdr.example"},{"name":"lab","endpoint":"https://lab.example","operations":[{"name":"order"},{"name":"order","parameters":[{"name":"code","type":"TYPE_DEF_STRING"},{"name":"code","type":"TYPE_DEF_STRING"}]}]}]"#
+            r#"[{"name":"cdr.aql","endpoint":"https://cdr.example"},{"name":"lab","endpoint":"https://lab.example","operations":[{"name":"order"},{"name":"order","parameters":[{"name":"code","type":"String"},{"name":"code","type":"String"}]}]}]"#
         )
     );
 }
 
 #[test]
-fn a_signature_names_its_types_by_el_type_def_class() {
+fn a_signature_names_its_types_by_bmm_type_name() {
     assert_eq!(
-        vec!["[0].operations[0].parameters[0].type"],
+        vec![
+            "[0].operations[0].parameters[0].type",
+            "[0].operations[0].outputs[0].type",
+            "[0].operations[0].outputs[1].name",
+        ],
         refused(
             Group::Systems,
-            r#"[{"name":"lab","endpoint":"https://lab.example","operations":[{"name":"order","parameters":[{"name":"code","type":"EXPR_TYPE_DEF"}]}]}]"#
+            r#"[{"name":"lab","endpoint":"https://lab.example","operations":[{"name":"order","parameters":[{"name":"code","type":"List<String"}],"outputs":[{"name":"id","type":"Map<String>"},{"name":"id","type":"String"}]}]}]"#
         )
     );
 }
 
-// NOTE: PROC TP §5.3.3.1, patched by FerroTASK #103: the call's signature is
-// the one the configured system publishes for its call_name.
+// NOTE: PROC 2.0.0 draft, "SYSTEM_CALL class": the call's service and
+// operation name an operation the configured system declares (section 7.6).
 #[test]
 fn a_system_call_that_disagrees_with_the_configured_system_is_refused() {
     let GroupValue::Systems(systems) = parse(
         Group::Systems,
-        r#"[{"name":"lab","endpoint":"https://lab.example","operations":[{"name":"order","parameters":[{"name":"code","type":"TYPE_DEF_STRING"},{"name":"urgent","type":"TYPE_DEF_BOOLEAN","optional":true}]}]}]"#,
+        r#"[{"name":"urn:example:lab","endpoint":"https://lab.example","operations":[{"name":"order","parameters":[{"name":"code","type":"String"},{"name":"urgent","type":"Boolean","optional":true}]}]}]"#,
         &CONTEXT,
     )
     .unwrap() else {
         panic!("the value should be the systems group");
     };
     let catalogue = catalogue(&systems);
-    let call = |code_type: &str, anchor: &str| {
+    let call = |code_type: &str| {
         serde_json::from_str(&format!(
-            r#"{{"_type":"API_CALL","system_id":"lab","call_name":"order","bound_parameters":[{{"name":"code","type":{{"_type":"{code_type}","type_name":"T","type_anchor":{anchor}}},"value":"LAB-1"}}]}}"#
+            r#"{{"_type":"SYSTEM_CALL","service":{{"_type":"DV_URI","value":"urn:example:lab"}},"operation":"order","input_map":[{{"_type":"PARAMETER_MAPPING","parameter":"code","expression":{{"_type":"CONTEXT_EXPRESSION","expression":"\"LAB-1\"","type":"{code_type}"}}}}]}}"#
         ))
         .unwrap()
     };
     assert!(
-        check(&call("TYPE_DEF_STRING", r#""""#), &catalogue, |_| false).is_ok(),
+        check(&call("String"), &catalogue, |_| None).is_ok(),
         "a call that agrees reaches the operation"
     );
     assert!(
-        check(&call("TYPE_DEF_URI", "0"), &catalogue, |_| false).is_err_and(|faults| {
+        check(&call("Uri"), &catalogue, |_| None).is_err_and(|faults| {
             faults
                 == vec![SignatureFault::TypeMismatch {
-                    at: "bound_parameters[0].type".to_owned(),
-                    expected: "TYPE_DEF_STRING",
-                    found: "TYPE_DEF_URI",
+                    at: "input_map[0].expression".to_owned(),
+                    expected: "String".to_owned(),
+                    found: "Uri".to_owned(),
                 }]
         })
     );
