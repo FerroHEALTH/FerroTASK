@@ -26,6 +26,7 @@ use crate::journal::{
 };
 use crate::sink::record::JournalRecord;
 use crate::sink::{Sink, SinkError};
+use crate::upload::{self, ServedTemplates};
 use crate::{halt, settings};
 
 /// The journal certificates of the three roles, each the public half of
@@ -73,6 +74,10 @@ pub enum Refusal {
     WrongRoleKey,
     /// The signature is not an ML-DSA-65+Ed25519 signature that verifies.
     Signature,
+    /// An artefact upload whose operational template the CDR now serves
+    /// with another hash, or not at all (`docs/architecture.md` section
+    /// 25.1, step 2): it is applied nowhere.
+    ChangedOpt,
 }
 
 impl Refusal {
@@ -85,6 +90,7 @@ impl Refusal {
             Self::EntryType => "entry_type",
             Self::WrongRoleKey => "wrong_role_key",
             Self::Signature => "signature",
+            Self::ChangedOpt => "changed_opt",
         }
     }
 }
@@ -231,6 +237,16 @@ pub enum ReplayError {
         #[source]
         source: halt::HaltError,
     },
+    /// The entry's artefact upload does not read, or the CDR could not be
+    /// asked for its templates.
+    #[error("entry {seq} does not apply as its artefact upload")]
+    Upload {
+        /// The sequence.
+        seq: i64,
+        /// The failure.
+        #[source]
+        source: upload::UploadError,
+    },
     /// The entry's commit point decision does not apply.
     #[error("entry {seq} does not apply as its commit point decision")]
     CommitPoint {
@@ -261,14 +277,20 @@ pub enum ReplayError {
 }
 
 /// Replays the window of the safe mode in effect from `sink` into `pool`,
-/// one transaction per entry.
+/// one transaction per entry, checking each artefact upload against the
+/// templates the CDR serves through `served`.
 ///
 /// # Errors
 ///
 /// Returns [`ReplayError`] when the store is not in safe mode, the sink
-/// lacks a window entry, an accepted entry's change cannot be applied, or
-/// a statement fails.
-pub async fn replay(pool: &PgPool, sink: &Sink, keys: &Keyring) -> Result<Report, ReplayError> {
+/// lacks a window entry, an accepted entry's change cannot be applied, the
+/// CDR cannot be asked for an upload's template, or a statement fails.
+pub async fn replay<S: ServedTemplates + Sync>(
+    pool: &PgPool,
+    sink: &Sink,
+    keys: &Keyring,
+    served: &S,
+) -> Result<Report, ReplayError> {
     let mut connection = pool.acquire().await.map_err(JournalError::from)?;
     let mode = safe_mode(&mut connection)
         .await?
@@ -306,24 +328,34 @@ pub async fn replay(pool: &PgPool, sink: &Sink, keys: &Keyring) -> Result<Report
         };
         let current = head(&mut tx).await?;
         let replayed = match verify(&record, below, keys) {
-            Err(refusal) => {
-                sqlx::query(
-                    "INSERT INTO journal_refused (safe_mode_id, seq, entry_hash, reason) \
-                     VALUES ($1, $2, $3, $4)",
-                )
-                .bind(mode.id)
-                .bind(seq)
-                .bind(record.entry_hash.as_slice())
-                .bind(refusal.name())
-                .execute(&mut *tx)
-                .await
-                .map_err(JournalError::from)?;
-                tracing::warn!(
+            Err(refusal) => refuse(&mut tx, mode.id, &record, refusal, None).await?,
+            Ok(verified)
+                if verified.role == SigningRole::Application
+                    && verified.kind == EntryType::ArtefactUpload =>
+            {
+                let appended = Appended {
                     seq,
-                    reason = refusal.name(),
-                    "replay refused a journal entry"
-                );
-                Replayed::Refused(refusal)
+                    entry_hash: record.entry_hash,
+                };
+                match upload::replay(&mut tx, &verified.entry, &appended, served)
+                    .await
+                    .map_err(|source| ReplayError::Upload { seq, source })?
+                {
+                    upload::Replayed::Applied(_) => {
+                        insert(&mut tx, &record, &verified).await?;
+                        Replayed::Applied
+                    }
+                    upload::Replayed::ChangedOpt(artefact) => {
+                        refuse(
+                            &mut tx,
+                            mode.id,
+                            &record,
+                            Refusal::ChangedOpt,
+                            Some(&artefact),
+                        )
+                        .await?
+                    }
+                }
             }
             Ok(verified) => {
                 insert(&mut tx, &record, &verified).await?;
@@ -337,6 +369,34 @@ pub async fn replay(pool: &PgPool, sink: &Sink, keys: &Keyring) -> Result<Report
         report.entries.push((seq, replayed));
     }
     Ok(report)
+}
+
+/// Records the refusal of the sink entry `record` in `journal_refused`,
+/// with the artefact a changed template refused.
+async fn refuse(
+    tx: &mut PgConnection,
+    safe_mode_id: i64,
+    record: &JournalRecord,
+    refusal: Refusal,
+    artefact: Option<&[u8; 32]>,
+) -> Result<Replayed, JournalError> {
+    sqlx::query(
+        "INSERT INTO journal_refused (safe_mode_id, seq, entry_hash, reason, artefact_hash) \
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(safe_mode_id)
+    .bind(record.seq)
+    .bind(record.entry_hash.as_slice())
+    .bind(refusal.name())
+    .bind(artefact.map(<[u8; 32]>::as_slice))
+    .execute(&mut *tx)
+    .await?;
+    tracing::warn!(
+        seq = record.seq,
+        reason = refusal.name(),
+        "replay refused a journal entry"
+    );
+    Ok(Replayed::Refused(refusal))
 }
 
 /// Writes the outbox row of a verified sink entry, already marked
