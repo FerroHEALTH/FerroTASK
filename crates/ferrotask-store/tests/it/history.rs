@@ -64,13 +64,14 @@ fn record(event: &Event) -> Record {
 fn step(state: TaskLifecycle, name: &str) -> Step {
     Step {
         lifecycle_state: name.to_owned(),
-        record: record(&Event::Task(task_event(state, name))),
+        owner: None,
+        records: vec![record(&Event::Task(task_event(state, name)))],
     }
 }
 
 /// Returns once `count` application sessions wait on a row lock, as the
 /// database reports it; no clock is read.
-async fn waiting_on_the_row(owner: &Store, count: i64) {
+pub(crate) async fn waiting_on_the_row(owner: &Store, count: i64) {
     loop {
         let waiting: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM pg_stat_activity \
@@ -210,7 +211,7 @@ async fn a_refused_or_failed_transition_stores_nothing() {
     assert!(matches!(refused, Err(TransitionError::Refused(_))));
     // A history row the store refuses rolls the state change back.
     let mut bad = step(TaskLifecycle::Underway, "underway");
-    bad.record.data_category = String::new();
+    bad.records[0].data_category = String::new();
     let failed = transition::apply(application.pool(), task, 0, |_| {
         Ok::<_, std::io::Error>(bad)
     })
