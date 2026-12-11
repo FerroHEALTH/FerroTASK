@@ -96,10 +96,11 @@
           "ferrotask-engine",
           "ferrotask-server",
           "ferrotask-store",
-          "ferrotask-testkit"
+          "ferrotask-testkit",
+          "ferrotask-tp"
         ]
       },
-      "impact_statement": "The advisory is informational: Astral ended maintenance of `astral-tokio-tar` on 2026-11-03 and no version is patched. Its one carrier is `testcontainers` 0.28.0, which `ferrotask-testkit`, the test-support crate (`publish = false`), uses to start the containers the integration tests run against. `ferrotask-cdr`, `ferrotask-engine`, `ferrotask-server` and `ferrotask-store` reach it only through a dev-dependency on `ferrotask-testkit`, so the crate is in no product: `cargo tree -p ferrotask-server -e normal,build --target all` finds no `astral-tokio-tar` node, and the image carries that binary alone. `ferrotask-bench`, the store benchmark tool (`publish = false`), links `ferrotask-testkit` to start its PostgreSQL and is never shipped. No release of `testcontainers` leaves the crate (0.28.0 requires ^0.6.1). Re-evaluate when a `testcontainers` release drops the dependency, or if `ferrotask-testkit` ever becomes a normal dependency of a shipped crate.",
+      "impact_statement": "The advisory is informational: Astral ended maintenance of `astral-tokio-tar` on 2026-11-03 and no version is patched. Its one carrier is `testcontainers` 0.28.0, which `ferrotask-testkit`, the test-support crate (`publish = false`), uses to start the containers the integration tests run against. `ferrotask-cdr`, `ferrotask-engine`, `ferrotask-server` and `ferrotask-store` reach it only through a dev-dependency on `ferrotask-testkit`, and `ferrotask-tp` only through its dev-dependency on `ferrotask-engine`, so the crate is in no product: `cargo tree -p ferrotask-server -e normal,build --target all` finds no `astral-tokio-tar` node, and the image carries that binary alone. `ferrotask-bench`, the store benchmark tool (`publish = false`), links `ferrotask-testkit` to start its PostgreSQL and is never shipped. No release of `testcontainers` leaves the crate (0.28.0 requires ^0.6.1). Re-evaluate when a `testcontainers` release drops the dependency, or if `ferrotask-testkit` ever becomes a normal dependency of a shipped crate.",
       "justification": "component_not_present",
       "products": [
         {
