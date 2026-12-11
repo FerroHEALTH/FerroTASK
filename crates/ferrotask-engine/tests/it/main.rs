@@ -19,6 +19,8 @@
 #[cfg(test)]
 mod allocation;
 #[cfg(test)]
+mod arm;
+#[cfg(test)]
 mod automation;
 #[cfg(test)]
 mod boundary;
@@ -56,5 +58,7 @@ mod quantity;
 mod repeat;
 #[cfg(test)]
 mod retrieve;
+#[cfg(test)]
+mod sequential;
 #[cfg(test)]
 mod system_call;

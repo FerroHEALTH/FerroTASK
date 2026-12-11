@@ -98,6 +98,8 @@ use openehr_rm::v1_2::common::generic::party_self::PartySelf;
 
 use crate::support::Modules;
 
+mod timing;
+
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
@@ -266,6 +268,7 @@ struct Run {
     holds: Vec<Hold>,
     exits: Vec<PendingExit>,
     values: Vec<Supplied>,
+    timing: timing::Timing,
     bound: Vec<ContextValue>,
     next_uid: u32,
 }
@@ -371,6 +374,7 @@ fn records_outcome(run: &Run, expect: &Value) -> Value {
         got.insert("tasks".to_owned(), Value::Array(tasks));
     }
     lists(run, expect, &mut got);
+    timing::lists(run, expect, &mut got);
     if expect.get("events").is_some() {
         got.insert("events".to_owned(), Value::Array(run.events.clone()));
     }
@@ -464,7 +468,10 @@ fn execute(run: &mut Run, step: &Value, action: &str) -> Result<Value, String> {
         actor: PartyProxy::PartySelf(PartySelf { external_ref: None }),
     };
     let at = Iso8601DateTime {
-        value: "2027-01-04T12:00:00Z".to_owned(),
+        value: step["at"]
+            .as_str()
+            .unwrap_or("2027-01-04T12:00:00Z")
+            .to_owned(),
     };
     let act = Act {
         caller: &caller,
@@ -484,6 +491,7 @@ fn execute(run: &mut Run, step: &Value, action: &str) -> Result<Value, String> {
         "acknowledge_hold" => hold_step(run, step, true),
         "expire_hold" => hold_step(run, step, false),
         "commit" => commit_step(run, step),
+        "tick" => timing::tick(run, step),
         other => Err(format!("no action {other}")),
     }
 }
@@ -520,11 +528,15 @@ fn transition_step(run: &mut Run, step: &Value) -> Result<Value, String> {
         Some("availability") => Cause::Engine(EngineMove::Availability),
         _ => Cause::Performer,
     };
+    let now = now(step)?;
     match lifecycle::transition(person, &task.state, &verb, &cause) {
         Ok(to) => {
+            timing::stamp_move(task, &verb, &to, &now);
             task.state = to;
             let uid = task.uid.clone();
             ended(run, &uid)?;
+            timing::iterate(run, &uid, &now)?;
+            timing::moved(run, &now)?;
             Ok(records_outcome(run, &step["expect"]))
         }
         Err(refusal) => Ok(serde_json::json!({ "error": refusal.to_string() })),
@@ -584,6 +596,25 @@ fn within(run: &Run, task: &TaskExecution, group: &HierObjectId) -> bool {
 /// person's.
 fn exit_step(run: &mut Run, step: &Value) -> Result<Value, String> {
     let item = step["item"].as_str().ok_or("an exit names its item")?;
+    let attribution = Attribution::new(
+        EventSource::Notification,
+        Some(PartyProxy::PartySelf(PartySelf { external_ref: None })),
+    )
+    .map_err(|e| e.to_string())?;
+    if let Some(error) = exit_group(run, item, attribution, &now(step)?)? {
+        return Ok(serde_json::json!({ "error": error }));
+    }
+    Ok(records_outcome(run, &step["expect"]))
+}
+
+/// Applies the exit the definition arms on the group `item`, caused as
+/// `attribution` says, at `now`; the engine's refusal when it refuses.
+fn exit_group(
+    run: &mut Run,
+    item: &str,
+    attribution: Attribution,
+    now: &ZonedDateTime,
+) -> Result<Option<String>, String> {
     let spec = exit_spec(run, item)?;
     let group = run
         .groups
@@ -607,7 +638,6 @@ fn exit_step(run: &mut Run, step: &Value) -> Result<Value, String> {
             commits: Commits::NotToEhr,
         })
         .collect();
-    let now = now(step)?;
     let mut next = run.next_uid;
     let exited = exit::exit(
         &Exit {
@@ -615,13 +645,9 @@ fn exit_step(run: &mut Run, step: &Value) -> Result<Value, String> {
             item: Exited::Group(&group),
             scope: &scope,
             work_plan_execution: &execution.uid,
-            attribution: Attribution::new(
-                EventSource::Notification,
-                Some(PartyProxy::PartySelf(PartySelf { external_ref: None })),
-            )
-            .map_err(|e| e.to_string())?,
+            attribution,
             proposal: None,
-            now: &now,
+            now,
         },
         &mut || {
             next += 1;
@@ -632,7 +658,7 @@ fn exit_step(run: &mut Run, step: &Value) -> Result<Value, String> {
     run.next_uid = next;
     let exiting = match exited {
         Ok(exiting) => exiting,
-        Err(error) => return Ok(serde_json::json!({ "error": error.to_string() })),
+        Err(error) => return Ok(Some(error.to_string())),
     };
     for moved in exiting.tasks {
         if let Some(task) = run.tasks.iter_mut().find(|task| task.uid == moved.uid) {
@@ -648,7 +674,7 @@ fn exit_step(run: &mut Run, step: &Value) -> Result<Value, String> {
             open: exiting.open,
         }),
     }
-    Ok(records_outcome(run, &step["expect"]))
+    Ok(None)
 }
 
 /// Runs a `join` step: the state of the parallel repeat `item` over its
@@ -1261,10 +1287,19 @@ fn activate_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<Value, Str
             if let Err(error) = resolved {
                 return Ok(serde_json::json!({ "error": error.to_string() }));
             }
+            timing::reached(
+                run,
+                &plan,
+                &activated.execution,
+                &mut activated.reached,
+                &mut activated.events,
+                &activated.plans,
+            )?;
             run.plans.extend(activated.plans);
             run.groups.extend(activated.reached.groups);
             run.tasks.extend(activated.reached.tasks);
             run.execution = Some(activated.execution);
+            timing::moved(run, &now)?;
             Ok(records_outcome(run, &step["expect"]))
         }
         Err(error) => Ok(serde_json::json!({ "error": error.to_string() })),
@@ -1332,7 +1367,7 @@ fn run(case: &Value) -> Result<(), String> {
             )),
             action @ ("create" | "activate" | "transition" | "retry" | "replace" | "update"
             | "transition_table" | "commit" | "exit" | "join" | "acknowledge_hold"
-            | "expire_hold") => execute(&mut execution, step, action)
+            | "expire_hold" | "tick") => execute(&mut execution, step, action)
                 .map_err(|error| format!("step {index}: {error}"))?,
             other => return Err(format!("step {index}: no action {other}")),
         };

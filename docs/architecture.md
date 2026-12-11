@@ -987,9 +987,11 @@ exit armed on a task plan ends the whole plan.
 `ferrotask_engine::repeat::instances` creates the instances of a parallel
 repeat when it is reached, and a parallel repeat with fewer instances than
 its `join_count` ends `failed` with the coded reason `join_unreachable`
-(#668). Timeouts, timer events and relative timing are armed with their
-item by #627, repeat periods and schedules by #628, and item, notification
-and appointment events by #629.
+(#668), and `ferrotask_engine::repeat::sequential` creates a sequential
+repeat's next iteration when the one before it ends, its start gated by the
+repeat's period or schedule, one at a time (#628). Timeouts, timer events and relative timing are armed with
+their item (#627); item, notification and appointment events are armed
+with #629.
 
 **Scopes and arms.** Every timer, trigger, watch, callback expectation,
 pending proposal, hold and offered work item of an execution is an *arm*,
@@ -1334,15 +1336,14 @@ event naming a record or move the write does not hold (rule H1).
 ### 8.3 Durable timers
 
 A timer's due instant is computed once, when the timer is armed, and
-stored. A timer is armed when the item that holds it is reached, by the
-draft's arming rule (section 7.5): the `TIMELINE_EVENT`, `CLOCK_EVENT` and
-`DURATION_EVENT`s of a start, an exit or a choice branch, a
-`TIMEOUT_SPEC`, a blocking dispatch's `callback_timeout`, a `HOLD`'s
-`hold_until`, and a repeat's next iteration (PROC 2.0.0 draft, "Timing and
-events"). The engine arms timeouts, timer events and relative timing with
-#627, repeat schedules with #628 and item, notification and appointment
-events with #629; the store mechanics below hold every kind. Several
-server replicas share the store, and each scheduler loop
+stored. A timer is armed in the scope of the record that holds it, in the
+transaction that reaches the item: one per timer event of the item's
+`start` and `exit` and one for its `timeout`, each kind named by its place
+in the item (`start/<n>`, `exit/<n>`, `timeout`), and the
+`earliest_start` timer a relative timing gives once its related point is
+known (section 7.5), and a repeat's next iteration as the repeat's
+schedule gives it (#628). Item, notification and appointment events are
+armed with #629. Several server replicas share the store, and each scheduler loop
 claims due timers with `SELECT ... FOR UPDATE SKIP LOCKED`, in batches of up
 to 64 per transaction. The timer's
 effect (the transition, the evaluation, the history record, any commit-point
@@ -4555,8 +4556,11 @@ carries a clinical value, an EHR id or a token.
   row of the point's own history chain, keyed by its id as a decision
   record is, sealed under the EHR's key: the attempt number, the outcome
   (`adopted`, `committed`, `failed`) and for a failure the CDR status, the
-  typed refusal class and the request id. The change lane waits by its own
-  bounded backoff between failed rounds (section 9.3).
+  typed refusal class and the request id. The change lane waits between
+  failed rounds by the same backoff, from its `poll_interval_seconds`
+  doubled per failed round in a row, up to 64 times and one hour (or the
+  interval, if longer), plus up to a tenth of that drawn at random, never
+  less than the interval (`Backoff::rounds`, section 9.3).
 - An engine commit point whose `commit_attempts` (5 by default) run out
   moves to a visible `commit pending` state. The operator console shows it
   with the last CDR status, typed refusal class and request id, never the

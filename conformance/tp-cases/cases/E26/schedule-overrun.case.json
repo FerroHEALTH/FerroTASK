@@ -1,0 +1,184 @@
+{
+  "rule": "E26",
+  "title": "A scheduled repeat starts at its first schedule instant, and an iteration that overruns two schedule instants records both as slot_skipped before the next starts at the first instant after its end",
+  "modules": [],
+  "steps": [
+    {
+      "action": "create",
+      "definition": {
+        "document": {
+          "_type": "WORK_PLAN",
+          "definition_id": {
+            "_type": "DEFINITION_ID",
+            "value": "org.example.ward::openEHR-PROC-WORK_PLAN.timing.v1.0.0"
+          },
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "Timing"
+          },
+          "archetype_node_id": "id1",
+          "original_language": {
+            "_type": "Terminology_code",
+            "terminology_id": "ISO_639-1",
+            "code_string": "en"
+          },
+          "subject_kind": "individual",
+          "plans": [
+            {
+              "_type": "TASK_PLAN",
+              "id": "p1",
+              "archetype_node_id": "id2",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "plan"
+              },
+              "body": {
+                "_type": "TASK_GROUP",
+                "id": "body",
+                "archetype_node_id": "id8",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "body"
+                },
+                "required": true,
+                "ordering": "parallel",
+                "join": "all",
+                "members": [
+                  {
+                    "_type": "PERFORMABLE_TASK",
+                    "id": "obs",
+                    "archetype_node_id": "id9",
+                    "name": {
+                      "_type": "DV_TEXT",
+                      "value": "obs"
+                    },
+                    "required": true,
+                    "repeat": {
+                      "_type": "REPEAT_SPEC",
+                      "max_count": 3,
+                      "schedule": {
+                        "_type": "DV_PERIODIC_TIME_SPECIFICATION",
+                        "value": {
+                          "_type": "DV_PARSABLE",
+                          "value": "[20000101T0000]/(4h)",
+                          "formalism": "HL7:PIVL"
+                        }
+                      },
+                      "parallel": false,
+                      "instance_is_focus": false
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "execution": {
+          "/status": "planned"
+        }
+      }
+    },
+    {
+      "action": "activate",
+      "at": "2027-01-04T12:00:00Z",
+      "expect": {
+        "tasks": [
+          [
+            "obs",
+            1,
+            "planned",
+            false
+          ]
+        ],
+        "timers": [
+          [
+            "obs",
+            "earliest_start",
+            "2027-01-04T15:00:00Z"
+          ]
+        ]
+      }
+    },
+    {
+      "action": "tick",
+      "at": "2027-01-04T15:00:00Z",
+      "expect": {
+        "tasks": [
+          [
+            "obs",
+            1,
+            "available",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "action": "transition",
+      "item": "obs",
+      "verb": "commence",
+      "at": "2027-01-04T15:00:00Z",
+      "expect": {
+        "tasks": [
+          [
+            "obs",
+            1,
+            "underway",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "action": "transition",
+      "item": "obs",
+      "verb": "finish",
+      "at": "2027-01-05T00:30:00Z",
+      "expect": {
+        "tasks": [
+          [
+            "obs",
+            1,
+            "completed",
+            false
+          ],
+          [
+            "obs",
+            2,
+            "planned",
+            false
+          ]
+        ],
+        "structure": [
+          [
+            "timer_fired",
+            "obs",
+            null
+          ],
+          [
+            "slot_skipped",
+            "obs",
+            "2027-01-04T19:00:00Z"
+          ],
+          [
+            "slot_skipped",
+            "obs",
+            "2027-01-04T23:00:00Z"
+          ],
+          [
+            "iteration_created",
+            "obs",
+            null
+          ],
+          [
+            "earliest_start_set",
+            "obs",
+            "2027-01-05T03:00:00Z"
+          ]
+        ]
+      }
+    }
+  ]
+}

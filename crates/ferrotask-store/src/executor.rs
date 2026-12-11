@@ -13,6 +13,7 @@
 //! [`crate::execution`], so a change and its history commit together. No
 //! specification governs the transaction boundaries: our own design.
 
+use ferrotask_engine::arm::{self, ArmError, NoAppointments, RecordTimers, Timeline};
 use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::execution::{
     self as execution_ops, Act, Attempt, Concept, EndError, Ended, Ending, Loaded, OpenTask,
@@ -56,6 +57,7 @@ use crate::halt::{self, HaltError};
 use crate::history::Head;
 use crate::scope::{self, ScopeError};
 use crate::seal::{IdSource, SealError, SubjectKey, random_id};
+use crate::timer::{self, NewTimer, TimerError};
 use crate::transition::Recording;
 
 /// An executor step that was not taken; its transaction commits nothing.
@@ -119,6 +121,12 @@ pub enum ExecutorError {
     /// A parallel repeat's instances or a focus could not be resolved.
     #[error("the reached executions could not be resolved")]
     Reach(#[source] Box<dyn std::error::Error + Send + Sync>),
+    /// A timer of a reached item could not be computed.
+    #[error("a timer of a reached item could not be computed")]
+    Arm(#[from] ArmError),
+    /// A timer could not be armed.
+    #[error("a timer could not be armed")]
+    Timer(#[from] TimerError),
     /// The act's instant is no RFC 3339 instant.
     #[error("the act's instant is no instant")]
     Instant(#[source] jiff::Error),
@@ -372,6 +380,16 @@ pub async fn activate<C: CdrPort + Sync>(
         .await
         .map_err(|error| ExecutorError::Reach(Box::new(error)))?;
     focus::stamp(&mut activated.events, &activated.reached);
+    let timeline = Timeline::of(&activated.execution)?;
+    let armed = arm::stamp(
+        &mut activated.reached,
+        &mut activated.events,
+        &activated.plans,
+        definition,
+        now.timestamp(),
+        &timeline,
+        &NoAppointments,
+    )?;
     let items = reached_items(&activated.reached);
     let change = Change {
         work_plan: Some((&activated.execution, stored.row_version)),
@@ -384,8 +402,38 @@ pub async fn activate<C: CdrPort + Sync>(
     let mut tx = pool.begin().await?;
     let head =
         execution::write(&mut tx, execution_id, &change, pending(events)?, recording).await?;
+    arm_timers(&mut tx, execution_id, &armed).await?;
     tx.commit().await?;
     Ok(head)
+}
+
+/// Arms the timers of each record a reach created in that record's scope,
+/// in the transaction that created it ("Timing and events", Arming).
+async fn arm_timers(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    armed: &[RecordTimers],
+) -> Result<(), ExecutorError> {
+    for record in armed {
+        let scope = scope::live_of(tx, execution_id, execution::uuid(&record.record)?)
+            .await?
+            .ok_or(ExecutionError::Inconsistent)?;
+        for timer in &record.timers {
+            timer::arm(
+                tx,
+                &NewTimer {
+                    execution_id,
+                    scope: scope.id,
+                    kind: &timer.slot.to_string(),
+                    due_at: timer.due,
+                    rule: None,
+                    idempotency_key: &timer.key(&record.record),
+                },
+            )
+            .await?;
+        }
+    }
+    Ok(())
 }
 
 /// The stored execution-wide values as the engine reads them.
