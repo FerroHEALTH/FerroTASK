@@ -14,25 +14,16 @@
 //! schema refuses a second one. No specification governs the store: our
 //! own design.
 
+use ferrotask_engine::history::Pending;
 use jiff::Timestamp;
 use openehr_proc::draft::proc_2_0::execution::hold::Hold;
 use openehr_proc::draft::proc_2_0::execution::proposal::Proposal;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::execution::Stored;
 use crate::history::{self, EventTarget, Head, HistoryError};
-use crate::transition::{Build, Recording};
-
-/// A record as stored, with the row version a later write compares.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Stored<T> {
-    /// The plan instance the record belongs to.
-    pub instance_id: Uuid,
-    /// The record.
-    pub record: T,
-    /// The row version.
-    pub row_version: i64,
-}
+use crate::transition::Recording;
 
 /// A proposal or hold write or read that failed.
 #[derive(Debug, thiserror::Error)]
@@ -94,19 +85,19 @@ pub fn move_key(proposal: &Proposal) -> String {
 
 async fn append(
     tx: &mut PgConnection,
-    instance_id: Uuid,
+    execution_id: Uuid,
     recording: Recording<'_>,
-    events: Vec<Build>,
+    events: Vec<Pending>,
 ) -> Result<Head, MoveError> {
     let target = EventTarget {
-        instance_id,
+        instance_id: execution_id,
         data_category: recording.data_category,
         subject: recording.subject,
     };
     let mut head = None;
-    for build in events {
+    for pending in events {
         head = Some(
-            history::append_event(tx, target, build)
+            history::append_event(tx, target, |seq| pending.at(seq))
                 .await
                 .map_err(MoveError::History)?
                 .0,
@@ -119,7 +110,7 @@ fn encode<T: serde::Serialize>(record: &T) -> Result<String, MoveError> {
     serde_json::to_string(record).map_err(MoveError::Json)
 }
 
-/// Stores a new pending `proposal` of `instance_id` with its `events`.
+/// Stores a new pending `proposal` of `execution_id` with its `events`.
 ///
 /// # Errors
 ///
@@ -128,20 +119,20 @@ fn encode<T: serde::Serialize>(record: &T) -> Result<String, MoveError> {
 /// no events, and another [`MoveError`] when a write fails.
 pub async fn propose(
     tx: &mut PgConnection,
-    instance_id: Uuid,
+    execution_id: Uuid,
     proposal: &Proposal,
     recording: Recording<'_>,
-    events: Vec<Build>,
+    events: Vec<Pending>,
 ) -> Result<Head, MoveError> {
     if proposal.state.as_str() != "pending" {
         return Err(MoveError::Invalid);
     }
     sqlx::query(
-        "INSERT INTO proposal (proposal_id, instance_id, target, move, proposal_state, record) \
+        "INSERT INTO proposal (proposal_id, execution_id, target, move, proposal_state, record) \
          VALUES ($1, $2, $3, $4, $5, $6::jsonb)",
     )
     .bind(proposal.uid.value())
-    .bind(instance_id)
+    .bind(execution_id)
     .bind(proposal.target.value())
     .bind(move_key(proposal))
     .bind(proposal.state.as_str())
@@ -149,7 +140,7 @@ pub async fn propose(
     .execute(&mut *tx)
     .await
     .map_err(store_error)?;
-    append(tx, instance_id, recording, events).await
+    append(tx, execution_id, recording, events).await
 }
 
 /// Writes the decided or withdrawn `proposal` over the row at version
@@ -165,15 +156,15 @@ pub async fn decide(
     proposal: &Proposal,
     expected: i64,
     recording: Recording<'_>,
-    events: Vec<Build>,
+    events: Vec<Pending>,
 ) -> Result<Head, MoveError> {
     let next = expected
         .checked_add(1)
         .ok_or(MoveError::Conflict { expected })?;
-    let instance_id: Option<Uuid> = sqlx::query_scalar(
+    let execution_id: Option<Uuid> = sqlx::query_scalar(
         "UPDATE proposal SET proposal_state = $1, record = $2::jsonb, row_version = $3 \
          WHERE proposal_id = $4 AND row_version = $5 AND proposal_state = 'pending' \
-         RETURNING instance_id",
+         RETURNING execution_id",
     )
     .bind(proposal.state.as_str())
     .bind(encode(proposal)?)
@@ -183,10 +174,10 @@ pub async fn decide(
     .fetch_optional(&mut *tx)
     .await
     .map_err(store_error)?;
-    let Some(instance_id) = instance_id else {
+    let Some(execution_id) = execution_id else {
         return Err(missing_or_conflict(tx, "proposal", proposal.uid.value(), expected).await);
     };
-    append(tx, instance_id, recording, events).await
+    append(tx, execution_id, recording, events).await
 }
 
 /// Reads the proposal `proposal_id`.
@@ -202,7 +193,7 @@ pub async fn proposal(
     read(tx, "proposal", proposal_id).await
 }
 
-/// Reads the pending proposals of `target` in `instance_id`, oldest first.
+/// Reads the pending proposals of `target` in `execution_id`, oldest first.
 ///
 /// # Errors
 ///
@@ -210,15 +201,15 @@ pub async fn proposal(
 /// when a stored record does not decode.
 pub async fn pending(
     tx: &mut PgConnection,
-    instance_id: Uuid,
+    execution_id: Uuid,
     target: &str,
 ) -> Result<Vec<Stored<Proposal>>, MoveError> {
     let rows: Vec<(String, i64)> = sqlx::query_as(
         "SELECT record::text, row_version FROM proposal \
-         WHERE instance_id = $1 AND target = $2 AND proposal_state = 'pending' \
+         WHERE execution_id = $1 AND target = $2 AND proposal_state = 'pending' \
          ORDER BY record ->> 'created_time', proposal_id",
     )
-    .bind(instance_id)
+    .bind(execution_id)
     .bind(target)
     .fetch_all(&mut *tx)
     .await
@@ -226,7 +217,7 @@ pub async fn pending(
     rows.into_iter()
         .map(|(record, row_version)| {
             Ok(Stored {
-                instance_id,
+                execution_id,
                 record: serde_json::from_str(&record).map_err(MoveError::Json)?,
                 row_version,
             })
@@ -247,7 +238,40 @@ fn hold_until(hold: &Hold) -> Result<Option<i64>, MoveError> {
         .transpose()
 }
 
-/// Stores a new open `hold` of `instance_id` with its `events`.
+/// Inserts the open `hold` of `execution_id` whose events the caller
+/// appends.
+///
+/// # Errors
+///
+/// Returns [`MoveError::Duplicate`] when the task has an open hold,
+/// [`MoveError::Invalid`] for a hold not open, [`MoveError::Instant`] for a
+/// `hold_until` that is no instant, and another [`MoveError`] when the
+/// insert fails.
+pub(crate) async fn insert_hold(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    hold: &Hold,
+) -> Result<(), MoveError> {
+    if hold.state.as_str() != "open" {
+        return Err(MoveError::Invalid);
+    }
+    sqlx::query(
+        "INSERT INTO hold (hold_id, execution_id, task_execution, hold_state, hold_until, record) \
+         VALUES ($1, $2, $3, $4, timestamptz 'epoch' + $5 * interval '1 microsecond', $6::jsonb)",
+    )
+    .bind(hold.uid.value())
+    .bind(execution_id)
+    .bind(hold.task_execution.value())
+    .bind(hold.state.as_str())
+    .bind(hold_until(hold)?)
+    .bind(encode(hold)?)
+    .execute(&mut *tx)
+    .await
+    .map_err(store_error)?;
+    Ok(())
+}
+
+/// Stores a new open `hold` of `execution_id` with its `events`.
 ///
 /// # Errors
 ///
@@ -257,28 +281,13 @@ fn hold_until(hold: &Hold) -> Result<Option<i64>, MoveError> {
 /// [`MoveError`] when a write fails.
 pub async fn open_hold(
     tx: &mut PgConnection,
-    instance_id: Uuid,
+    execution_id: Uuid,
     hold: &Hold,
     recording: Recording<'_>,
-    events: Vec<Build>,
+    events: Vec<Pending>,
 ) -> Result<Head, MoveError> {
-    if hold.state.as_str() != "open" {
-        return Err(MoveError::Invalid);
-    }
-    sqlx::query(
-        "INSERT INTO hold (hold_id, instance_id, task_execution, hold_state, hold_until, record) \
-         VALUES ($1, $2, $3, $4, timestamptz 'epoch' + $5 * interval '1 microsecond', $6::jsonb)",
-    )
-    .bind(hold.uid.value())
-    .bind(instance_id)
-    .bind(hold.task_execution.value())
-    .bind(hold.state.as_str())
-    .bind(hold_until(hold)?)
-    .bind(encode(hold)?)
-    .execute(&mut *tx)
-    .await
-    .map_err(store_error)?;
-    append(tx, instance_id, recording, events).await
+    insert_hold(tx, execution_id, hold).await?;
+    append(tx, execution_id, recording, events).await
 }
 
 /// Writes the ended `hold` over the row at version `expected`, with its
@@ -294,15 +303,15 @@ pub async fn end_hold(
     hold: &Hold,
     expected: i64,
     recording: Recording<'_>,
-    events: Vec<Build>,
+    events: Vec<Pending>,
 ) -> Result<Head, MoveError> {
     let next = expected
         .checked_add(1)
         .ok_or(MoveError::Conflict { expected })?;
-    let instance_id: Option<Uuid> = sqlx::query_scalar(
+    let execution_id: Option<Uuid> = sqlx::query_scalar(
         "UPDATE hold SET hold_state = $1, record = $2::jsonb, row_version = $3 \
          WHERE hold_id = $4 AND row_version = $5 AND hold_state = 'open' \
-         RETURNING instance_id",
+         RETURNING execution_id",
     )
     .bind(hold.state.as_str())
     .bind(encode(hold)?)
@@ -312,10 +321,10 @@ pub async fn end_hold(
     .fetch_optional(&mut *tx)
     .await
     .map_err(store_error)?;
-    let Some(instance_id) = instance_id else {
+    let Some(execution_id) = execution_id else {
         return Err(missing_or_conflict(tx, "hold", hold.uid.value(), expected).await);
     };
-    append(tx, instance_id, recording, events).await
+    append(tx, execution_id, recording, events).await
 }
 
 /// Reads the hold `hold_id`.
@@ -341,7 +350,7 @@ pub async fn due_holds(
     limit: i64,
 ) -> Result<Vec<Stored<Hold>>, MoveError> {
     let rows: Vec<(Uuid, String, i64)> = sqlx::query_as(
-        "SELECT instance_id, record::text, row_version FROM hold \
+        "SELECT execution_id, record::text, row_version FROM hold \
          WHERE hold_state = 'open' AND hold_until <= timestamptz 'epoch' + $1 * interval '1 microsecond' \
          ORDER BY hold_until, hold_id LIMIT $2 FOR UPDATE SKIP LOCKED",
     )
@@ -351,9 +360,9 @@ pub async fn due_holds(
     .await
     .map_err(MoveError::Store)?;
     rows.into_iter()
-        .map(|(instance_id, record, row_version)| {
+        .map(|(execution_id, record, row_version)| {
             Ok(Stored {
-                instance_id,
+                execution_id,
                 record: serde_json::from_str(&record).map_err(MoveError::Json)?,
                 row_version,
             })
@@ -367,15 +376,15 @@ async fn read<T: serde::de::DeserializeOwned>(
     id: &str,
 ) -> Result<Option<Stored<T>>, MoveError> {
     let row: Option<(Uuid, String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT instance_id, record::text, row_version FROM {table} WHERE {table}_id = $1"
+        "SELECT execution_id, record::text, row_version FROM {table} WHERE {table}_id = $1"
     )))
     .bind(id)
     .fetch_optional(&mut *tx)
     .await
     .map_err(MoveError::Store)?;
-    row.map(|(instance_id, record, row_version)| {
+    row.map(|(execution_id, record, row_version)| {
         Ok(Stored {
-            instance_id,
+            execution_id,
             record: serde_json::from_str(&record).map_err(MoveError::Json)?,
             row_version,
         })

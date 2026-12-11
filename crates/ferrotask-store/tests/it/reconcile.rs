@@ -291,8 +291,8 @@ async fn a_confirm_needs_a_cdr_reference_and_queues_the_erasure() {
 }
 
 #[tokio::test]
-async fn the_view_before_deciding_names_the_instances_and_no_ehr_id() {
-    if !admitted("the_view_before_deciding_names_the_instances_and_no_ehr_id") {
+async fn the_view_before_deciding_names_the_executions_and_no_ehr_id() {
+    if !admitted("the_view_before_deciding_names_the_executions_and_no_ehr_id") {
         return;
     }
     let (postgres, owner) = migrated().await;
@@ -309,15 +309,21 @@ async fn the_view_before_deciding_names_the_instances_and_no_ehr_id() {
     .await
     .unwrap();
     for (n, state) in [(1_u128, "active"), (2, "completed")] {
+        let execution = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0c00 + n);
+        let record =
+            serde_json::to_vec(&crate::records::work_plan(execution, state, true)).unwrap();
         sqlx::query(
-            "INSERT INTO plan_instance (instance_id, artefact_hash, key_id, ehr_id_sealed, seal_algorithm, plan_state, materialised) \
-             VALUES ($1, decode(repeat('aa', 32), 'hex'), $2, $3, 'aes-256-gcm', $4, '{}')",
+            "INSERT INTO work_plan_execution (execution_id, artefact_hash, subject_kind, status, key_id, record_sealed, seal_algorithm) \
+             VALUES ($1, decode(repeat('aa', 32), 'hex'), 'individual', $4, $2, $3, 'aes-256-gcm')",
         )
-        .bind(Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0c00 + n))
+        .bind(execution)
         .bind(key.key_id())
         .bind(
-            key.seal("plan_instance.ehr_id_sealed", EHR.as_bytes())
-                .unwrap(),
+            key.seal(
+                &format!("work_plan_execution.record_sealed/{execution}"),
+                &record,
+            )
+            .unwrap(),
         )
         .bind(state)
         .execute(application.pool())
@@ -344,12 +350,12 @@ async fn the_view_before_deciding_names_the_instances_and_no_ehr_id() {
     assert!(view.cdr_deleted_at.is_some());
     assert!(view.checked_at.is_some(), "when the check ran");
     assert!(!view.erase_event, "no feed erase event was received");
-    assert_eq!(view.instances.len(), 2);
+    assert_eq!(view.executions.len(), 2);
     assert_eq!(view.running(), 1);
     assert!(
-        view.instances
+        view.executions
             .iter()
-            .all(|instance| instance.artefact == "aa".repeat(32))
+            .all(|execution| execution.artefact == "aa".repeat(32))
     );
     assert!(
         !format!("{views:?}").contains(EHR),
