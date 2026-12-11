@@ -335,16 +335,13 @@ pub struct CandidateView {
     pub instances: Vec<LinkedInstance>,
 }
 
-/// The states of a plan that has ended.
-const ENDED: [&str; 3] = ["completed", "cancelled", "abandoned"];
-
 impl CandidateView {
     /// Returns the number of linked instances still running.
     #[must_use]
     pub fn running(&self) -> usize {
         self.instances
             .iter()
-            .filter(|instance| !ENDED.contains(&instance.plan_state.as_str()))
+            .filter(|instance| !crate::erasure::ENDED.contains(&instance.plan_state.as_str()))
             .count()
     }
 }

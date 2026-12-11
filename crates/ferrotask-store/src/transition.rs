@@ -7,17 +7,23 @@
 //! [`apply`] reads the task row, hands it to the caller's decision (the
 //! verb against the transition table and the automation policy, or an
 //! allocation operation, which the engine owns), writes the new state and
-//! owner with the row version compared, and appends the history records,
-//! all in one transaction. A concurrent change of the same task loses the
-//! version comparison and is refused with [`TransitionError::Conflict`], so
-//! a change is applied once and two replicas never both claim one task. No
+//! owner with the row version compared, and appends the change's events to
+//! the work plan execution's history, all in one transaction: a state
+//! change is recorded by its `TASK_TRANSITION_EVENT` (the PROC 2.0.0
+//! draft's rule H1). A concurrent change of the same task loses the version
+//! comparison and is refused with [`TransitionError::Conflict`], so a
+//! change is applied once and two replicas never both claim one task. No
 //! specification governs this: our own design.
 
+use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
+use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
+use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::history::{self, Head, HistoryError, Record};
+use crate::history::{self, EventTarget, Head, HistoryError};
+use crate::seal::SubjectKey;
 
 /// A task of one instance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,16 +45,47 @@ pub struct TaskRow {
     pub row_version: i64,
 }
 
-/// What the caller's decision writes: the new state and owner and their
-/// history records, appended in order.
-#[derive(Debug, Clone, PartialEq)]
+/// Builds one history event for the sequence number the history gives it.
+pub type Build = Box<dyn FnOnce(i64) -> ExecutionEvent + Send>;
+
+/// What the caller's decision writes: the new state and owner and the
+/// builders of their history events, appended in order.
 pub struct Step {
     /// The lifecycle state the change reaches.
     pub lifecycle_state: String,
     /// The task's owner after the change.
     pub owner: Option<PartyProxy>,
-    /// The history records of the change, at least one.
-    pub records: Vec<Record>,
+    /// The change's events, at least one; a state change among them as its
+    /// `TASK_TRANSITION_EVENT`.
+    pub events: Vec<Build>,
+}
+
+impl std::fmt::Debug for Step {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Step")
+            .field("lifecycle_state", &self.lifecycle_state)
+            .field("events", &self.events.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// How the history records a transition: the data category and the
+/// subject's key that seals an event naming an EHR.
+#[derive(Clone, Copy)]
+pub struct Recording<'a> {
+    /// The data category the event's retention follows.
+    pub data_category: &'a str,
+    /// The subject's key.
+    pub subject: Option<&'a SubjectKey>,
+}
+
+impl std::fmt::Debug for Recording<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Recording")
+            .field("data_category", &self.data_category)
+            .field("sealed", &self.subject.is_some())
+            .finish()
+    }
 }
 
 /// A transition that committed.
@@ -56,7 +93,7 @@ pub struct Step {
 pub struct Applied {
     /// The task row's new version.
     pub row_version: i64,
-    /// The history head the last record made.
+    /// The history head the last event made.
     pub head: Head,
 }
 
@@ -77,8 +114,8 @@ pub enum TransitionError<E: std::error::Error + 'static> {
     /// The caller's decision refused the transition.
     #[error("the transition was refused")]
     Refused(#[source] E),
-    /// The decision returned no history record.
-    #[error("the transition has no history record")]
+    /// The decision returned no history event.
+    #[error("the transition has no history event")]
     Unrecorded,
     /// The stored owner is no `PARTY_PROXY`, or the new one cannot be
     /// encoded.
@@ -87,6 +124,10 @@ pub enum TransitionError<E: std::error::Error + 'static> {
     /// The history append failed.
     #[error("the transition's history record was not written")]
     History(#[source] HistoryError),
+    /// A state change has no `TASK_TRANSITION_EVENT` from the row's state to
+    /// the step's, or an unchanged state has one.
+    #[error("the transition's events do not record the move")]
+    Mismatch,
     /// A statement failed.
     #[error("a transition statement failed")]
     Store(#[source] sqlx::Error),
@@ -98,17 +139,19 @@ pub enum TransitionError<E: std::error::Error + 'static> {
 /// # Errors
 ///
 /// Returns [`TransitionError::NotFound`] for no such task,
+/// [`TransitionError::Unrecorded`] for a step with no event,
+/// [`TransitionError::Owner`] for an owner that is no `PARTY_PROXY`,
+/// [`TransitionError::Mismatch`] when the events do not record the move,
 /// [`TransitionError::Conflict`] when the row version is not `expected` or
 /// a concurrent transition commits first, [`TransitionError::Refused`]
-/// with the decision's error, [`TransitionError::Unrecorded`] for a step
-/// with no record, [`TransitionError::Owner`] for an owner that is no
-/// `PARTY_PROXY`, and [`TransitionError::History`] or
+/// with the decision's error, and [`TransitionError::History`] or
 /// [`TransitionError::Store`] when a write fails. Nothing is stored unless
 /// the transition commits.
 pub async fn apply<E, F>(
     pool: &PgPool,
     task: TaskKey<'_>,
     expected: i64,
+    recording: Recording<'_>,
     decide: F,
 ) -> Result<Applied, TransitionError<E>>
 where
@@ -135,12 +178,12 @@ where
         .map(|owner| serde_json::from_str(&owner))
         .transpose()
         .map_err(TransitionError::Owner)?;
-    let step = decide(&TaskRow {
+    let row = TaskRow {
         lifecycle_state,
         owner,
         row_version,
-    })
-    .map_err(TransitionError::Refused)?;
+    };
+    let step = decide(&row).map_err(TransitionError::Refused)?;
     let owner = step
         .owner
         .as_ref()
@@ -166,18 +209,61 @@ where
     if updated.rows_affected() != 1 {
         return Err(TransitionError::Conflict { expected });
     }
+    let target = EventTarget {
+        instance_id: task.instance_id,
+        data_category: recording.data_category,
+        subject: recording.subject,
+    };
     let mut head = None;
-    for record in &step.records {
-        head = Some(
-            history::append(&mut tx, task.instance_id, record)
-                .await
-                .map_err(TransitionError::History)?,
-        );
+    let mut moves = 0usize;
+    for build in step.events {
+        let (appended, event) = history::append_event(&mut tx, target, build)
+            .await
+            .map_err(TransitionError::History)?;
+        match records(&event, &row.lifecycle_state, &step.lifecycle_state) {
+            Recorded::Move => moves = moves.saturating_add(1),
+            Recorded::Other => {}
+            Recorded::OtherMove => return Err(TransitionError::Mismatch),
+        }
+        head = Some(appended);
     }
     let head = head.ok_or(TransitionError::Unrecorded)?;
+    let changed = row.lifecycle_state != step.lifecycle_state;
+    if moves != usize::from(changed) {
+        return Err(TransitionError::Mismatch);
+    }
     tx.commit().await.map_err(TransitionError::Store)?;
     Ok(Applied {
         row_version: next,
         head,
     })
+}
+
+/// What an appended event records of the step's move.
+enum Recorded {
+    /// The `TASK_TRANSITION_EVENT` of the move from the row's state to the
+    /// step's.
+    Move,
+    /// A `TASK_TRANSITION_EVENT` of another move.
+    OtherMove,
+    /// An event of another class.
+    Other,
+}
+
+/// Classifies `event` against the move from `from` to `to`.
+fn records(event: &ExecutionEvent, from: &str, to: &str) -> Recorded {
+    let ExecutionEvent::TaskTransitionEvent(transition) = event else {
+        return Recorded::Other;
+    };
+    let TaskTransitionEvent::TaskTransitionEvent(data) = transition.as_ref() else {
+        return Recorded::OtherMove;
+    };
+    let same = data.from_state.as_ref().map(TaskState::as_str) == Some(from)
+        && data.to_state.as_str() == to
+        && from != to;
+    if same {
+        Recorded::Move
+    } else {
+        Recorded::OtherMove
+    }
 }

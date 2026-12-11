@@ -6,9 +6,9 @@
 //!
 //! Each write runs inside the caller's transaction, so the executor puts a
 //! proposal's confirmation or a hold's end, the task move it applies and
-//! their history records in one commit. A new record and each step of it
-//! append the caller's history records, built from the engine's
-//! `STRUCTURE_EVENT`, in the order given. A target has at most one pending
+//! their history events in one commit. A new record and each step of it
+//! append the caller's events, the engine's `STRUCTURE_EVENT`s, to the work
+//! plan execution's history in the order given. A target has at most one pending
 //! proposal per move ([`MoveError::Duplicate`]); a decision or an end
 //! writes under the row version it read ([`MoveError::Conflict`]), and the
 //! schema refuses a second one. No specification governs the store: our
@@ -20,7 +20,8 @@ use openehr_proc::draft::proc_2_0::execution::proposal::Proposal;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::history::{self, Head, HistoryError, Record};
+use crate::history::{self, EventTarget, Head, HistoryError};
+use crate::transition::{Build, Recording};
 
 /// A record as stored, with the row version a later write compares.
 #[derive(Debug, Clone, PartialEq)]
@@ -94,14 +95,21 @@ pub fn move_key(proposal: &Proposal) -> String {
 async fn append(
     tx: &mut PgConnection,
     instance_id: Uuid,
-    events: &[Record],
+    recording: Recording<'_>,
+    events: Vec<Build>,
 ) -> Result<Head, MoveError> {
+    let target = EventTarget {
+        instance_id,
+        data_category: recording.data_category,
+        subject: recording.subject,
+    };
     let mut head = None;
-    for event in events {
+    for build in events {
         head = Some(
-            history::append(tx, instance_id, event)
+            history::append_event(tx, target, build)
                 .await
-                .map_err(MoveError::History)?,
+                .map_err(MoveError::History)?
+                .0,
         );
     }
     head.ok_or(MoveError::Invalid)
@@ -122,7 +130,8 @@ pub async fn propose(
     tx: &mut PgConnection,
     instance_id: Uuid,
     proposal: &Proposal,
-    events: &[Record],
+    recording: Recording<'_>,
+    events: Vec<Build>,
 ) -> Result<Head, MoveError> {
     if proposal.state.as_str() != "pending" {
         return Err(MoveError::Invalid);
@@ -140,7 +149,7 @@ pub async fn propose(
     .execute(&mut *tx)
     .await
     .map_err(store_error)?;
-    append(tx, instance_id, events).await
+    append(tx, instance_id, recording, events).await
 }
 
 /// Writes the decided or withdrawn `proposal` over the row at version
@@ -155,7 +164,8 @@ pub async fn decide(
     tx: &mut PgConnection,
     proposal: &Proposal,
     expected: i64,
-    events: &[Record],
+    recording: Recording<'_>,
+    events: Vec<Build>,
 ) -> Result<Head, MoveError> {
     let next = expected
         .checked_add(1)
@@ -176,7 +186,7 @@ pub async fn decide(
     let Some(instance_id) = instance_id else {
         return Err(missing_or_conflict(tx, "proposal", proposal.uid.value(), expected).await);
     };
-    append(tx, instance_id, events).await
+    append(tx, instance_id, recording, events).await
 }
 
 /// Reads the proposal `proposal_id`.
@@ -249,7 +259,8 @@ pub async fn open_hold(
     tx: &mut PgConnection,
     instance_id: Uuid,
     hold: &Hold,
-    events: &[Record],
+    recording: Recording<'_>,
+    events: Vec<Build>,
 ) -> Result<Head, MoveError> {
     if hold.state.as_str() != "open" {
         return Err(MoveError::Invalid);
@@ -267,7 +278,7 @@ pub async fn open_hold(
     .execute(&mut *tx)
     .await
     .map_err(store_error)?;
-    append(tx, instance_id, events).await
+    append(tx, instance_id, recording, events).await
 }
 
 /// Writes the ended `hold` over the row at version `expected`, with its
@@ -282,7 +293,8 @@ pub async fn end_hold(
     tx: &mut PgConnection,
     hold: &Hold,
     expected: i64,
-    events: &[Record],
+    recording: Recording<'_>,
+    events: Vec<Build>,
 ) -> Result<Head, MoveError> {
     let next = expected
         .checked_add(1)
@@ -303,7 +315,7 @@ pub async fn end_hold(
     let Some(instance_id) = instance_id else {
         return Err(missing_or_conflict(tx, "hold", hold.uid.value(), expected).await);
     };
-    append(tx, instance_id, events).await
+    append(tx, instance_id, recording, events).await
 }
 
 /// Reads the hold `hold_id`.

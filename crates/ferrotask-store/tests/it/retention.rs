@@ -31,7 +31,7 @@ async fn chain_of(owner: &Store, rows: &[Spec]) -> Vec<[u8; 32]> {
     .unwrap();
     let mut hashes: Vec<[u8; 32]> = Vec::new();
     for (seq, (event_kind, artefact_kind, data_category, age)) in rows.iter().enumerate() {
-        let seq = i64::try_from(seq).unwrap();
+        let seq = i64::try_from(seq).unwrap() + chain::ORIGIN;
         let recorded = now - age * DAY_MICROS;
         let prev = hashes.last().copied();
         let link = Link {
@@ -115,7 +115,7 @@ async fn a_changed_period_applies_to_the_next_purge_and_the_chain_verifies_from_
     approve_retention(&owner, r#"{"default_days":1095}"#).await;
 
     // Under three years no row is past its retention: no anchor, no purge.
-    assert!(anchor(&signer, 0, 1, &hashes[1]).await.is_err());
+    assert!(anchor(&signer, 1, 2, &hashes[1]).await.is_err());
     assert_eq!(0, purge(retention.pool()).await.unwrap());
 
     // A one-year period approved later applies to the next run.
@@ -124,7 +124,7 @@ async fn a_changed_period_applies_to_the_next_purge_and_the_chain_verifies_from_
         r#"{"default_days":365,"floor_days":365,"floor_assessment":"DPIA-2026-14"}"#,
     )
     .await;
-    anchor(&signer, 0, 1, &hashes[1]).await.unwrap();
+    anchor(&signer, 1, 2, &hashes[1]).await.unwrap();
     assert_eq!(
         2,
         purge(retention.pool()).await.unwrap(),
@@ -134,20 +134,20 @@ async fn a_changed_period_applies_to_the_next_purge_and_the_chain_verifies_from_
         .await
         .unwrap()
         .unwrap();
-    assert_eq!((3, hashes[3]), (head.seq, head.chain_hash));
+    assert_eq!((4, hashes[3]), (head.seq, head.chain_hash));
 
     // A row deleted with no anchor covering it breaks the chain.
     run(
         &owner,
-        format!("DELETE FROM history WHERE instance_id = '{INSTANCE}' AND seq = 2"),
+        format!("DELETE FROM history WHERE instance_id = '{INSTANCE}' AND seq = 3"),
     )
     .await
     .unwrap();
     assert!(matches!(
         history::verify(owner.pool(), INSTANCE).await,
         Err(HistoryError::Chain(ChainError::Gap {
-            expected: 2,
-            found: 3
+            expected: 3,
+            found: 4
         }))
     ));
 }

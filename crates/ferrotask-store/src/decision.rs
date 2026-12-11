@@ -15,11 +15,11 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::history::{self, ArtefactKind, Body, DECISION_RECORD, Head, HistoryError, Record};
+use crate::chain::ORIGIN;
+use crate::history::{
+    self, ArtefactKind, BODY_COLUMN, Body, DECISION_RECORD, Head, HistoryError, Record,
+};
 use crate::seal::{SEAL_ALGORITHM, SealError, SubjectKey};
-
-/// The column a decision record's body is sealed for.
-pub const BODY_COLUMN: &str = "history.body";
 
 /// A decision record to write.
 #[derive(Clone, Copy)]
@@ -93,7 +93,7 @@ pub async fn write(
     // NOTE: section 8.4 chains the history per instance; each decision record is its
     // own chain under its uid, so a hook evaluation chains too (FerroTASK's own design).
     let head = history::append(tx, record.uid, &row).await?;
-    if head.seq != 0 {
+    if head.seq != ORIGIN {
         return Err(DecisionError::Taken);
     }
     Ok(head)

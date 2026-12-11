@@ -148,7 +148,7 @@ async fn a_published_head_verifies_and_a_truncated_chain_fails_it() {
         stored[0].leaves[0].instance_id,
         "sorted by instance id"
     );
-    assert_eq!(2, stored[0].leaves[0].seq, "the head of the first chain");
+    assert_eq!(3, stored[0].leaves[0].seq, "the head of the first chain");
     assert_eq!(
         1,
         sink.records().await.unwrap().heads().count(),
@@ -168,7 +168,7 @@ async fn a_published_head_verifies_and_a_truncated_chain_fails_it() {
     // its own, and the published head finds it.
     run(
         &owner,
-        format!("DELETE FROM history WHERE instance_id = '{FIRST}' AND seq = 2"),
+        format!("DELETE FROM history WHERE instance_id = '{FIRST}' AND seq = 3"),
     )
     .await
     .unwrap();
@@ -178,7 +178,7 @@ async fn a_published_head_verifies_and_a_truncated_chain_fails_it() {
     assert_eq!(
         vec![Finding::LeafMissing {
             instance_id: FIRST.to_string(),
-            seq: 2
+            seq: 3
         }],
         report.findings,
         "the truncated chain is found against the published head"
@@ -305,7 +305,7 @@ async fn aged_chain(owner: &Store, instance: Uuid, ages: &[i64]) {
     .unwrap();
     let mut prev: Option<[u8; 32]> = None;
     for (seq, age) in ages.iter().enumerate() {
-        let seq = i64::try_from(seq).unwrap();
+        let seq = i64::try_from(seq).unwrap() + ferrotask_store::chain::ORIGIN;
         let recorded = now - age * DAY_MICROS;
         let hash = ferrotask_store::chain::hash(&ferrotask_store::chain::Link {
             hash_algorithm: "sha-256",
@@ -373,7 +373,7 @@ async fn the_signer_anchors_the_expired_segment_and_the_purged_chain_verifies() 
             .await
             .unwrap();
     assert_eq!(
-        (0, 2),
+        (1, 3),
         range,
         "the oldest run past retention, not the newer row"
     );
@@ -408,7 +408,7 @@ async fn the_signer_anchors_the_expired_segment_and_the_purged_chain_verifies() 
     assert!(
         findings.contains(&Finding::UnanchoredGap {
             instance_id: FIRST,
-            oldest_seq: 3
+            oldest_seq: 4
         }),
         "{findings:?}"
     );
@@ -442,7 +442,7 @@ async fn the_journal_check_finds_a_chain_cut_behind_the_newest_published_checkpo
     // the published checkpoint loses it.
     run(
         &owner,
-        format!("DELETE FROM history WHERE instance_id = '{FIRST}' AND seq = 2"),
+        format!("DELETE FROM history WHERE instance_id = '{FIRST}' AND seq = 3"),
     )
     .await
     .unwrap();

@@ -7,14 +7,15 @@
 //! that decrypts nothing, leaves no row of the EHR that decrypts, deletes
 //! the operational rows of every instance and keeps every chain verifying.
 
-use ferrotask_store::erasure::{self, ABANDONED_EVENT, ERASURE_EVENT, Erasure, ErasureError};
-use ferrotask_store::history::{self, ArtefactKind, Body, Record};
+use ferrotask_store::erasure::{self, ABANDONED_COMMENT, ERASURE_EVENT, Erasure, ErasureError};
+use ferrotask_store::history::{self, EventTarget};
 use ferrotask_store::privacy::Journal;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SealError, SubjectKey};
 use ferrotask_store::store::Store;
 use ferrotask_store::subject::{self, SUBJECT_KEY_LOCK, SubjectError};
 use uuid::Uuid;
 
+use crate::events;
 use crate::journal_sink::{UNREAD, privacy};
 use crate::support::{admitted, login_as, migrated, run};
 
@@ -54,7 +55,8 @@ async fn artefact(application: &Store) {
 }
 
 /// An instance of `key`'s subject in `state`, with a task, a timer, a
-/// priority and one history row whose body is sealed under the key.
+/// priority and a history of its creation, sealed under the key, and one
+/// move in the clear.
 async fn instance(application: &Store, key: &SubjectKey, ehr: &str, state: &str, n: u128) -> Uuid {
     let instance = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0b00 + n);
     let sealed = key
@@ -87,25 +89,25 @@ async fn instance(application: &Store, key: &SubjectKey, ehr: &str, state: &str,
     .await
     .unwrap();
     let mut tx = application.pool().begin().await.unwrap();
-    history::append(
-        &mut tx,
-        instance,
-        &Record {
-            event_kind: "decision_record".to_owned(),
-            artefact_kind: ArtefactKind::Tp,
-            data_category: "default".to_owned(),
-            body: Body::Sealed {
-                key_id: key.key_id(),
-                seal_algorithm: "aes-256-gcm",
-                ciphertext: key
-                    .seal(
-                        "history.body",
-                        format!("{{\"ehr_id\":\"{ehr}\"}}").as_bytes(),
-                    )
-                    .unwrap(),
-            },
-        },
-    )
+    let target = EventTarget {
+        instance_id: instance,
+        data_category: "default",
+        subject: Some(key),
+    };
+    history::append_event(&mut tx, target, |sequence| {
+        events::created(sequence, instance, ehr, None)
+    })
+    .await
+    .unwrap();
+    history::append_event(&mut tx, target, |sequence| {
+        events::moved(
+            sequence,
+            Uuid::from_u128(n),
+            "planned",
+            "enable",
+            "available",
+        )
+    })
     .await
     .unwrap();
     tx.commit().await.unwrap();
@@ -254,6 +256,64 @@ async fn request_journalled(owner: &Store, key_id: Uuid, lookup: &LookupKeys) {
     }
 }
 
+/// Asserts that the erasure recorded `running`'s abandonment as its
+/// status event, closing its segment, and that the sealed creation event
+/// opens under no key while the clear move still reads.
+async fn abandonment_recorded(
+    owner: &Store,
+    application: &Store,
+    running: Uuid,
+    rows: &[history::Row],
+    lookup: &LookupKeys,
+) {
+    let ended = history::decode(&rows[2].event_kind, &rows[2].body)
+        .unwrap()
+        .unwrap();
+    let ended = serde_json::to_value(ended).unwrap();
+    assert_eq!(
+        serde_json::json!([
+            "EXECUTION_STATUS_EVENT",
+            3,
+            "system",
+            running.to_string(),
+            "active",
+            "abandoned",
+            ABANDONED_COMMENT
+        ]),
+        serde_json::json!([
+            ended["_type"],
+            ended["sequence"],
+            ended["source"],
+            ended["target"]["value"],
+            ended["from_status"],
+            ended["to_status"],
+            ended["comment"]
+        ]),
+        "the erasure records the abandonment as the execution's status event"
+    );
+    let segments = history::segments(owner.pool(), running).await.unwrap();
+    assert_eq!(
+        Some(3),
+        segments[0].last_sequence,
+        "the end closes the segment"
+    );
+    // The creation event, the one sealed part, opens under no key now.
+    let next = subject::key_for(application.pool(), EHR, lookup, &kek())
+        .await
+        .unwrap();
+    assert!(
+        next.open(history::BODY_COLUMN, "aes-256-gcm", &rows[0].body)
+            .is_err(),
+        "the sealed creation event is shredded"
+    );
+    assert!(
+        history::decode(&rows[1].event_kind, &rows[1].body)
+            .unwrap()
+            .is_some(),
+        "the clear move still reads"
+    );
+}
+
 #[tokio::test]
 async fn an_erasure_shreds_one_subject_and_every_chain_still_verifies() {
     if !admitted("an_erasure_shreds_one_subject_and_every_chain_still_verifies") {
@@ -344,7 +404,7 @@ async fn an_erasure_shreds_one_subject_and_every_chain_still_verifies() {
         history::verify(owner.pool(), chain).await.unwrap();
     }
     let rows = history::rows(owner.pool(), running).await.unwrap();
-    assert_eq!(ABANDONED_EVENT, rows[1].event_kind);
+    abandonment_recorded(&owner, &application, running, &rows, &lookup).await;
     let record = history::rows(owner.pool(), key.key_id()).await.unwrap();
     assert_eq!(ERASURE_EVENT, record[0].event_kind);
     assert_eq!(

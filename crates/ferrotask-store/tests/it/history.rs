@@ -1,21 +1,18 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! A task transition is one transaction applied once, and the history it
-//! appends is a hash chain that detects a removed or altered row.
-
-use std::collections::BTreeMap;
+//! A task transition is one transaction applied once with its
+//! `TASK_TRANSITION_EVENT`, and the history it appends is a hash chain that
+//! detects a removed or altered row.
 
 use ferrotask_store::chain::ChainError;
-use ferrotask_store::history::{self, ArtefactKind, Body, Event, HistoryError, Record};
+use ferrotask_store::history::{self, EventTarget, HistoryError};
+use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
-use ferrotask_store::transition::{self, Step, TaskKey, TransitionError};
-use openehr_base::v1_2::foundation_types::time::iso8601_date_time::Iso8601DateTime;
-use openehr_proc::v1_7::task_planning::definition::task_lifecycle::TaskLifecycle;
-use openehr_proc::v1_7::task_planning::history::task_event_record::TaskEventRecord;
-use openehr_proc::v1_7::task_planning::history::task_plan_event_record::TaskPlanEventRecord;
+use ferrotask_store::transition::{self, Recording, Step, TaskKey, TransitionError};
 use uuid::Uuid;
 
+use crate::events::{self, moved};
 use crate::support::{admitted, login_as, migrated, run};
 
 const INSTANCE: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_00c1);
@@ -36,36 +33,22 @@ async fn instance(owner: &Store) {
     .unwrap();
 }
 
-fn task_event(state: TaskLifecycle, reason: &str) -> TaskEventRecord {
-    TaskEventRecord {
-        time: Iso8601DateTime {
-            value: "2026-12-10T09:30:00Z".to_owned(),
-        },
-        description: None,
-        task_id: "/t1".to_owned(),
-        lifecycle_state: state,
-        notifications_sent: None,
-        entry_instances: None,
-        preconditions_satisfied: true,
-        wait_conditions_satisfied: false,
-        lifecycle_transition_reason: Some(reason.to_owned()),
-    }
-}
+/// The task execution `/t1` names in its events.
+const ITEM: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_00d1);
 
-fn record(event: &Event) -> Record {
-    Record {
-        event_kind: event.kind().to_owned(),
-        artefact_kind: ArtefactKind::Tp,
-        data_category: "default".to_owned(),
-        body: Body::Clear(event.encode().unwrap()),
-    }
-}
+const RECORDING: Recording<'static> = Recording {
+    data_category: "default",
+    subject: None,
+};
 
-fn step(state: TaskLifecycle, name: &str) -> Step {
+/// A step from `from` by `verb` to `to`, with its event.
+fn step(from: &'static str, verb: &'static str, to: &'static str) -> Step {
     Step {
-        lifecycle_state: name.to_owned(),
+        lifecycle_state: to.to_owned(),
         owner: None,
-        records: vec![record(&Event::Task(task_event(state, name)))],
+        events: vec![Box::new(move |sequence| {
+            moved(sequence, ITEM, from, verb, to)
+        })],
     }
 }
 
@@ -107,18 +90,18 @@ async fn concurrent_transitions_on_one_task_give_one_success_and_one_conflict() 
         .execute(&mut *holder)
         .await
         .unwrap();
-    let racer = |state: TaskLifecycle, name: &'static str| {
+    let racer = |verb: &'static str, to: &'static str| {
         let pool = application.pool().clone();
         tokio::spawn(async move {
-            transition::apply(&pool, task, 0, move |row| {
+            transition::apply(&pool, task, 0, RECORDING, move |row| {
                 assert_eq!(0, row.row_version);
-                Ok::<_, std::io::Error>(step(state, name))
+                Ok::<_, std::io::Error>(step("available", verb, to))
             })
             .await
         })
     };
-    let one = racer(TaskLifecycle::Underway, "underway");
-    let two = racer(TaskLifecycle::Cancelled, "cancelled");
+    let one = racer("commence", "underway");
+    let two = racer("commence", "underway");
     waiting_on_the_row(&owner, 2).await;
     holder.commit().await.unwrap();
     let outcomes = [one.await.unwrap(), two.await.unwrap()];
@@ -134,29 +117,30 @@ async fn concurrent_transitions_on_one_task_give_one_success_and_one_conflict() 
         "the other is refused with a conflict"
     );
     assert_eq!(1, applied[0].row_version);
-    assert_eq!(0, applied[0].head.seq);
+    assert_eq!(1, applied[0].head.seq);
 
     let rows = history::rows(owner.pool(), INSTANCE).await.unwrap();
     assert_eq!(1, rows.len(), "the history records the one transition");
-    let (state, version): (String, i64) =
+    let state: (String, i64) =
         sqlx::query_as("SELECT lifecycle_state, row_version FROM task_state")
             .fetch_one(owner.pool())
             .await
             .unwrap();
-    assert_eq!(1, version);
-    let Some(Event::Task(event)) = Event::decode(&rows[0].event_kind, &rows[0].body).unwrap()
-    else {
-        panic!("a task event");
-    };
-    assert_eq!(Some(state), event.lifecycle_transition_reason);
+    assert_eq!(("underway".to_owned(), 1), state);
+    assert_eq!(
+        Some(moved(1, ITEM, "available", "commence", "underway")),
+        history::decode(&rows[0].event_kind, &rows[0].body).unwrap(),
+        "the event records the move that applied"
+    );
 
     // Two transitions racing from version 1, in whatever order they run.
+    let from = "underway";
     let (one, two) = tokio::join!(
-        transition::apply(application.pool(), task, 1, |_| {
-            Ok::<_, std::io::Error>(step(TaskLifecycle::Suspended, "suspended"))
+        transition::apply(application.pool(), task, 1, RECORDING, |_| {
+            Ok::<_, std::io::Error>(step(from, "suspend", "suspended"))
         }),
-        transition::apply(application.pool(), task, 1, |_| {
-            Ok::<_, std::io::Error>(step(TaskLifecycle::Completed, "completed"))
+        transition::apply(application.pool(), task, 1, RECORDING, |_| {
+            Ok::<_, std::io::Error>(step(from, "finish", "completed"))
         }),
     );
     let outcomes = [one, two];
@@ -183,6 +167,7 @@ async fn concurrent_transitions_on_one_task_give_one_success_and_one_conflict() 
         application.pool(),
         task,
         0,
+        RECORDING,
         |_| -> Result<Step, std::io::Error> { panic!("a stale transition decides nothing") },
     )
     .await;
@@ -204,19 +189,78 @@ async fn a_refused_or_failed_transition_stores_nothing() {
         instance_id: INSTANCE,
         task_path: "/t1",
     };
-    let refused = transition::apply(application.pool(), task, 0, |_| {
-        Err::<Step, _>(std::io::Error::other("the verb is not in the table"))
-    })
+    let refused = transition::apply(
+        application.pool(),
+        task,
+        0,
+        RECORDING,
+        |_| -> Result<Step, _> { Err(std::io::Error::other("the verb is not in the table")) },
+    )
     .await;
     assert!(matches!(refused, Err(TransitionError::Refused(_))));
     // A history row the store refuses rolls the state change back.
-    let mut bad = step(TaskLifecycle::Underway, "underway");
-    bad.records[0].data_category = String::new();
-    let failed = transition::apply(application.pool(), task, 0, |_| {
-        Ok::<_, std::io::Error>(bad)
-    })
+    let failed = transition::apply(
+        application.pool(),
+        task,
+        0,
+        Recording {
+            data_category: "",
+            subject: None,
+        },
+        |_| Ok::<_, std::io::Error>(step("available", "commence", "underway")),
+    )
     .await;
     assert!(matches!(failed, Err(TransitionError::History(_))));
+    // An event that records another move than the one applied is refused.
+    let mismatch = transition::apply(application.pool(), task, 0, RECORDING, |_| {
+        Ok::<_, std::io::Error>(Step {
+            lifecycle_state: "underway".to_owned(),
+            owner: None,
+            events: vec![Box::new(|sequence| {
+                moved(sequence, ITEM, "planned", "enable", "available")
+            })],
+        })
+    })
+    .await;
+    assert!(matches!(mismatch, Err(TransitionError::Mismatch)));
+    // An event built for another sequence number is refused.
+    let renumbered = transition::apply(application.pool(), task, 0, RECORDING, |_| {
+        Ok::<_, std::io::Error>(Step {
+            lifecycle_state: "underway".to_owned(),
+            owner: None,
+            events: vec![Box::new(|sequence| {
+                moved(sequence + 1, ITEM, "available", "commence", "underway")
+            })],
+        })
+    })
+    .await;
+    assert!(matches!(
+        renumbered,
+        Err(TransitionError::History(HistoryError::Sequence {
+            expected: 1,
+            found: 2
+        }))
+    ));
+    // A state change with no event, or with no event of its move, is
+    // refused.
+    let silent = transition::apply(application.pool(), task, 0, RECORDING, |_| {
+        Ok::<_, std::io::Error>(Step {
+            lifecycle_state: "underway".to_owned(),
+            owner: None,
+            events: Vec::new(),
+        })
+    })
+    .await;
+    assert!(matches!(silent, Err(TransitionError::Unrecorded)));
+    let unmoved = transition::apply(application.pool(), task, 0, RECORDING, |_| {
+        Ok::<_, std::io::Error>(Step {
+            lifecycle_state: "underway".to_owned(),
+            owner: None,
+            events: vec![Box::new(|sequence| events::context(sequence, "lactate"))],
+        })
+    })
+    .await;
+    assert!(matches!(unmoved, Err(TransitionError::Mismatch)));
     let missing = transition::apply(
         application.pool(),
         TaskKey {
@@ -224,7 +268,8 @@ async fn a_refused_or_failed_transition_stores_nothing() {
             task_path: "/none",
         },
         0,
-        |_| Ok::<_, std::io::Error>(step(TaskLifecycle::Underway, "underway")),
+        RECORDING,
+        |_| Ok::<_, std::io::Error>(step("available", "commence", "underway")),
     )
     .await;
     assert!(matches!(missing, Err(TransitionError::NotFound)));
@@ -239,77 +284,79 @@ async fn a_refused_or_failed_transition_stores_nothing() {
     );
 }
 
-/// Appends a task event, a plan event and a sealed row to the chain.
-async fn three_rows(application: &Store) {
+const EHR: &str = "8f6e3b4c-1a2d-4e5f-9a0b-0c1d2e3f4a5b";
+
+/// Appends the execution's creation, sealed under `key`, a move and a
+/// context change, both in the clear.
+async fn three_rows(application: &Store, key: &SubjectKey) {
     let mut tx = application.pool().begin().await.unwrap();
-    history::append(
-        &mut tx,
-        INSTANCE,
-        &record(&Event::Task(task_event(
-            TaskLifecycle::Underway,
-            "underway",
-        ))),
-    )
+    let target = EventTarget {
+        instance_id: INSTANCE,
+        data_category: "default",
+        subject: Some(key),
+    };
+    history::append_event(&mut tx, target, |sequence| {
+        events::created(sequence, INSTANCE, EHR, None)
+    })
     .await
     .unwrap();
-    let plan = TaskPlanEventRecord {
-        time: Iso8601DateTime {
-            value: "2026-12-10T09:31:00Z".to_owned(),
-        },
-        description: Some("performer allocated".to_owned()),
-        details: BTreeMap::from([("performer".to_owned(), "role-1".to_owned())]),
-    };
-    history::append(&mut tx, INSTANCE, &record(&Event::Plan(plan)))
-        .await
-        .unwrap();
-    history::append(
-        &mut tx,
-        INSTANCE,
-        &Record {
-            body: Body::Sealed {
-                key_id: Uuid::from_u128(0xaa),
-                seal_algorithm: "aes-256-gcm",
-                ciphertext: vec![0xcd; 40],
-            },
-            ..record(&Event::Task(task_event(
-                TaskLifecycle::Completed,
-                "completed",
-            )))
-        },
-    )
+    history::append_event(&mut tx, target, |sequence| {
+        moved(sequence, ITEM, "planned", "enable", "available")
+    })
+    .await
+    .unwrap();
+    history::append_event(&mut tx, target, |sequence| {
+        events::context(sequence, "risk")
+    })
     .await
     .unwrap();
     tx.commit().await.unwrap();
 }
 
 #[tokio::test]
-async fn history_rows_carry_the_tp_event_record_fields_and_verify() {
-    if !admitted("history_rows_carry_the_tp_event_record_fields_and_verify") {
+async fn history_rows_carry_the_proc_events_and_verify() {
+    if !admitted("history_rows_carry_the_proc_events_and_verify") {
         return;
     }
     let (postgres, owner) = migrated().await;
     let application = login_as(&postgres, &owner, "ferrotask_application").await;
-    three_rows(&application).await;
+    let key = SubjectKey::generate();
+    three_rows(&application, &key).await;
     let rows = history::rows(application.pool(), INSTANCE).await.unwrap();
-    assert_eq!(3, rows.len());
     assert_eq!(
-        Some(Event::Task(task_event(TaskLifecycle::Underway, "underway"))),
-        Event::decode(&rows[0].event_kind, &rows[0].body).unwrap()
+        vec![
+            "WORK_PLAN_EXECUTION_CREATED_EVENT",
+            "TASK_TRANSITION_EVENT",
+            "CONTEXT_EVENT"
+        ],
+        rows.iter()
+            .map(|row| row.event_kind.as_str())
+            .collect::<Vec<_>>()
     );
-    let Some(Event::Plan(plan)) = Event::decode(&rows[1].event_kind, &rows[1].body).unwrap() else {
-        panic!("a plan event");
-    };
     assert_eq!(
-        Some("role-1"),
-        plan.details.get("performer").map(String::as_str)
+        Some(key.key_id()),
+        rows[0].key_id,
+        "the creation names the subject"
     );
-    assert_eq!(Some("aes-256-gcm"), rows[2].seal_algorithm.as_deref());
+    assert_eq!(Some("aes-256-gcm"), rows[0].seal_algorithm.as_deref());
+    let opened = key
+        .open(history::BODY_COLUMN, "aes-256-gcm", &rows[0].body)
+        .unwrap();
+    assert_eq!(
+        Some(events::created(1, INSTANCE, EHR, None)),
+        history::decode(&rows[0].event_kind, &opened).unwrap()
+    );
+    assert_eq!(
+        Some(moved(2, ITEM, "planned", "enable", "available")),
+        history::decode(&rows[1].event_kind, &rows[1].body).unwrap()
+    );
+    assert_eq!(None, rows[2].key_id, "a context change names no subject");
     assert!(rows.iter().all(|row| row.hash_algorithm == "sha-256"));
     let head = history::verify(application.pool(), INSTANCE)
         .await
         .unwrap()
         .unwrap();
-    assert_eq!((2, rows[2].chain_hash), (head.seq, head.chain_hash));
+    assert_eq!((3, rows[2].chain_hash), (head.seq, head.chain_hash));
 }
 
 async fn chain_error(store: &Store) -> ChainError {
@@ -326,7 +373,7 @@ async fn a_removed_or_altered_history_row_is_detected_by_the_chain_check() {
     }
     let (postgres, owner) = migrated().await;
     let application = login_as(&postgres, &owner, "ferrotask_application").await;
-    three_rows(&application).await;
+    three_rows(&application, &SubjectKey::generate()).await;
 
     // A history row is never changed, so an alteration is a removal and a
     // forged insert, done here with the triggers off.
@@ -334,13 +381,27 @@ async fn a_removed_or_altered_history_row_is_detected_by_the_chain_check() {
         &owner,
         format!(
             "ALTER TABLE history DISABLE TRIGGER history_immutable; \
-             UPDATE history SET body = '\\x7b7d' WHERE instance_id = '{INSTANCE}' AND seq = 1; \
+             UPDATE history SET body = '\\x7b7d' WHERE instance_id = '{INSTANCE}' AND seq = 2; \
              ALTER TABLE history ENABLE TRIGGER history_immutable"
         ),
     )
     .await
     .unwrap();
-    assert_eq!(ChainError::Altered { seq: 1 }, chain_error(&owner).await);
+    assert_eq!(ChainError::Altered { seq: 2 }, chain_error(&owner).await);
+
+    run(
+        &owner,
+        format!("DELETE FROM history WHERE instance_id = '{INSTANCE}' AND seq = 2"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        ChainError::Gap {
+            expected: 2,
+            found: 3
+        },
+        chain_error(&owner).await
+    );
 
     run(
         &owner,
@@ -351,21 +412,7 @@ async fn a_removed_or_altered_history_row_is_detected_by_the_chain_check() {
     assert_eq!(
         ChainError::Gap {
             expected: 1,
-            found: 2
-        },
-        chain_error(&owner).await
-    );
-
-    run(
-        &owner,
-        format!("DELETE FROM history WHERE instance_id = '{INSTANCE}' AND seq = 0"),
-    )
-    .await
-    .unwrap();
-    assert_eq!(
-        ChainError::Gap {
-            expected: 0,
-            found: 2
+            found: 3
         },
         chain_error(&owner).await
     );
@@ -378,21 +425,21 @@ async fn the_chain_check_refuses_a_row_under_an_algorithm_it_does_not_accept() {
     }
     let (postgres, owner) = migrated().await;
     let application = login_as(&postgres, &owner, "ferrotask_application").await;
-    three_rows(&application).await;
+    three_rows(&application, &SubjectKey::generate()).await;
     // A row a later build wrote under SHA-384, which this build refuses.
     run(
         &owner,
         format!(
             "ALTER TABLE history DROP CONSTRAINT history_hash_algorithm; \
              ALTER TABLE history DISABLE TRIGGER history_immutable; \
-             UPDATE history SET hash_algorithm = 'sha-384' WHERE instance_id = '{INSTANCE}' AND seq = 2; \
+             UPDATE history SET hash_algorithm = 'sha-384' WHERE instance_id = '{INSTANCE}' AND seq = 3; \
              ALTER TABLE history ENABLE TRIGGER history_immutable"
         ),
     )
     .await
     .unwrap();
     assert_eq!(
-        ChainError::UnknownAlgorithm { seq: 2 },
+        ChainError::UnknownAlgorithm { seq: 3 },
         chain_error(&owner).await
     );
 }
