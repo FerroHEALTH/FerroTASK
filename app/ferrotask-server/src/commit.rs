@@ -27,6 +27,8 @@ use ferrotask_cdr::credentials::ServiceToken;
 use tokio::sync::watch;
 
 use crate::config::credentials::{CredentialsSettings, PrivacyCdr};
+use crate::journal::Lane;
+use crate::settings::rights::{Person, Role};
 use crate::settings::snapshot::SettingsCache;
 
 use ferrotask_cdr::commit::compose::{CommitTemplate, ComposeError, FlatDocument, Origin};
@@ -34,8 +36,12 @@ use ferrotask_cdr::commit::key::{CommitKey, KeyError};
 use ferrotask_cdr::commit::point::{self, Attempt, AttemptError, Outcome};
 use ferrotask_cdr::error::CdrError;
 use ferrotask_engine::backoff::Backoff;
-use ferrotask_engine::cdr::{CdrPort, EhrId, EngineAudit};
-use ferrotask_store::commit::{self as store, CommitPointError, Failure, NewPoint, Next, State};
+use ferrotask_engine::cdr::{CdrPort, EhrId, EngineAudit, VersionUid};
+use ferrotask_store::commit::{
+    self as store, CommitPointError, Decision, Failure, NewPoint, Next, PointDecision, State,
+};
+use ferrotask_store::halt::{HaltError, in_force};
+use ferrotask_store::journal::JournalError;
 use ferrotask_store::seal::{Kek, SubjectKey};
 use ferrotask_store::store::Store;
 use jiff::Timestamp;
@@ -70,6 +76,9 @@ pub enum CommitError {
     /// A stored commit key does not read.
     #[error("a stored commit key does not read")]
     Key(#[source] KeyError),
+    /// The halts in force could not be read.
+    #[error(transparent)]
+    Halt(#[from] HaltError),
     /// A sealed EHR id is no text.
     #[error("a commit point's EHR id is no text")]
     EhrId,
@@ -80,6 +89,9 @@ pub enum CommitError {
 pub struct Intent<'a> {
     /// The work plan execution it belongs to.
     pub execution: Uuid,
+    /// The content hash of the artefact that generates the commit, whose
+    /// halt holds it (section 25.10).
+    pub artefact_hash: &'a [u8; 32],
     /// The key every entry carries.
     pub key: &'a CommitKey,
     /// What produced the content.
@@ -127,6 +139,7 @@ pub async fn intend(
         subject,
         &NewPoint {
             execution: intent.execution,
+            artefact_hash: intent.artefact_hash,
             key: &intent.key.value(),
             template_id: intent.template.template_id(),
             ehr_id: intent.ehr.as_str(),
@@ -145,7 +158,18 @@ pub struct Attempted {
     /// The point.
     pub commit_id: Uuid,
     /// The outcome, or why the attempt failed.
-    pub result: Result<Outcome, AttemptError>,
+    pub result: Result<Ended, AttemptError>,
+}
+
+/// How an attempt that did not fail ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ended {
+    /// The CDR holds the composition under the key: adopted or written.
+    Commit(Outcome),
+    /// A halt holds the point's artefact, and the CDR does not hold its key
+    /// or could not be asked: the point is `held` and nothing was written
+    /// (section 25.10).
+    Held,
 }
 
 /// Makes the attempts of the engine's commit points against the CDR under
@@ -229,51 +253,45 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
     }
 
     /// Claims the next point and attempts it; `None` when none is waiting.
+    ///
+    /// A point whose artefact a halt holds is only reconciled by key: a
+    /// composition the CDR holds is recorded as committed, and otherwise the
+    /// point moves to `held`. Nothing is written while the halt holds.
     async fn attempt_next(&self, attempted: &[Uuid]) -> Result<Option<Attempted>, CommitError> {
         let mut tx = self.store.pool().begin().await?;
-        let Some(claimed) = store::claim(&mut tx, attempted).await? else {
+        let halts = in_force(&mut tx).await?;
+        let Some(claimed) = store::claim(&mut tx, attempted, &halts).await? else {
             return Ok(None);
         };
         let opened = claimed.open(&mut tx, &self.kek).await?;
         let ehr = EhrId::new(
             std::str::from_utf8(&opened.ehr_id).map_err(|_not_text| CommitError::EhrId)?,
         );
-        let composition: Composition = serde_json::from_slice(&opened.composition)?;
-        let key = claimed.key.clone();
-        let key = CommitKey::parse(&key).map_err(CommitError::Key)?;
-        let result = match self.register().await {
-            Ok(()) => {
-                point::attempt(
-                    &self.cdr,
-                    Attempt {
-                        ehr: &ehr,
-                        key: &key,
-                        composition: &composition,
-                        committer: &service(),
-                        description: claimed.description.as_deref(),
-                    },
-                )
-                .await
-            }
-            Err(error) => Err(AttemptError::Cdr(error)),
-        };
+        let key = CommitKey::parse(&claimed.key).map_err(CommitError::Key)?;
         let made = u32::try_from(claimed.attempts)
             .unwrap_or(u32::MAX)
             .saturating_add(1);
-        let kept = match &result {
-            Ok(_) => Failure::default(),
-            Err(error) => failure(error),
+        let (result, kept) = if halts.halts(&claimed.artefact_hash) {
+            self.reconcile(&ehr, &key).await
+        } else {
+            let composition: Composition = serde_json::from_slice(&opened.composition)?;
+            let result = self
+                .write(&ehr, &key, &composition, claimed.description.as_deref())
+                .await;
+            let kept = result.as_ref().err().map(Kept::of).unwrap_or_default();
+            (result.map(Ended::Commit), kept)
         };
         let record = AttemptRecord {
             attempt: made,
             outcome: match &result {
-                Ok(Outcome::Adopted(_)) => "adopted",
-                Ok(Outcome::Committed { .. }) => "committed",
+                Ok(Ended::Commit(Outcome::Adopted(_))) => "adopted",
+                Ok(Ended::Commit(Outcome::Committed { .. })) => "committed",
+                Ok(Ended::Held) => "held",
                 Err(_) => "failed",
             },
             status: kept.status,
             class: kept.class,
-            request_id: kept.request_id,
+            request_id: kept.request_id.as_deref(),
         };
         store::record_attempt(
             &mut tx,
@@ -282,27 +300,106 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
             &serde_json::to_vec(&record)?,
         )
         .await?;
-        if let Ok(outcome) = &result {
-            store::committed(
-                &mut tx,
-                &opened.subject,
-                claimed.commit_id,
-                outcome.version().as_str(),
-            )
-            .await?;
-        } else {
-            let next = if claimed.state == State::CommitPending || self.backoff.exhausted(made) {
-                Next::Pending(self.backoff.cap())
-            } else {
-                Next::Retry(self.backoff.delay(made, (self.draw)()))
-            };
-            store::failed(&mut tx, claimed.commit_id, &kept, next).await?;
+        match &result {
+            Ok(Ended::Commit(outcome)) => {
+                store::committed(
+                    &mut tx,
+                    &opened.subject,
+                    claimed.commit_id,
+                    outcome.version().as_str(),
+                )
+                .await?;
+            }
+            Ok(Ended::Held) => store::hold(&mut tx, claimed.commit_id, &kept.as_failure()).await?,
+            Err(_) => {
+                let next = if claimed.state == State::CommitPending || self.backoff.exhausted(made)
+                {
+                    Next::Pending(self.backoff.cap())
+                } else {
+                    Next::Retry(self.backoff.delay(made, (self.draw)()))
+                };
+                store::failed(&mut tx, claimed.commit_id, &kept.as_failure(), next).await?;
+            }
         }
         tx.commit().await?;
         Ok(Some(Attempted {
             commit_id: claimed.commit_id,
             result,
         }))
+    }
+}
+
+impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
+    /// Asks the CDR for `key` and writes `composition` once when it holds
+    /// none (section 9.4).
+    async fn write(
+        &self,
+        ehr: &EhrId,
+        key: &CommitKey,
+        composition: &Composition,
+        description: Option<&str>,
+    ) -> Result<Outcome, AttemptError> {
+        self.register().await?;
+        point::attempt(
+            &self.cdr,
+            Attempt {
+                ehr,
+                key,
+                composition,
+                committer: &service(),
+                description,
+            },
+        )
+        .await
+    }
+
+    /// Asks the CDR for `key` only, for a point a halt holds: a composition
+    /// found is adopted, and otherwise the point is held, keeping the
+    /// failure when the CDR could not be asked (section 25.10).
+    async fn reconcile(&self, ehr: &EhrId, key: &CommitKey) -> (Result<Ended, AttemptError>, Kept) {
+        let found = match self.register().await {
+            Ok(()) => point::lookup(&self.cdr, ehr, key).await,
+            Err(error) => Err(AttemptError::Cdr(error)),
+        };
+        match found {
+            Ok(Some(version)) => (
+                Ok(Ended::Commit(Outcome::Adopted(version))),
+                Kept::default(),
+            ),
+            Ok(None) => (Ok(Ended::Held), Kept::default()),
+            Err(error) => (Ok(Ended::Held), Kept::of(&error)),
+        }
+    }
+}
+
+/// What a failed call keeps: never an error body.
+#[derive(Debug, Clone, Default)]
+struct Kept {
+    status: Option<u16>,
+    class: Option<&'static str>,
+    request_id: Option<String>,
+}
+
+impl Kept {
+    /// Returns what `error` keeps.
+    fn of(error: &AttemptError) -> Self {
+        match error {
+            AttemptError::Cdr(cdr) => Self {
+                status: cdr.status().map(|status| status.as_u16()),
+                class: cdr.class().map(ferrotask_cdr::error::Refusal::as_str),
+                request_id: cdr.request_id().map(|id| id.as_str().to_owned()),
+            },
+            _ => Self::default(),
+        }
+    }
+
+    /// Returns it as the store keeps it.
+    fn as_failure(&self) -> Failure<'_> {
+        Failure {
+            status: self.status,
+            class: self.class,
+            request_id: self.request_id.as_deref(),
+        }
     }
 }
 
@@ -322,20 +419,6 @@ struct AttemptRecord<'a> {
 /// Returns a uniform draw in `[0, 1)` for the backoff's jitter.
 fn jitter() -> f64 {
     rand::random::<f64>()
-}
-
-/// Returns what a failed attempt keeps.
-fn failure(error: &AttemptError) -> Failure<'_> {
-    match error {
-        AttemptError::Cdr(cdr) => Failure {
-            status: cdr.status().map(|status| status.as_u16()),
-            class: cdr.class().map(ferrotask_cdr::error::Refusal::as_str),
-            request_id: cdr
-                .request_id()
-                .map(ferrotask_cdr::error::RequestId::as_str),
-        },
-        _ => Failure::default(),
-    }
 }
 
 /// Returns the committer an engine commit's audit names.
@@ -547,5 +630,211 @@ mod tests {
             ),
             CommitLane::scopes(&templates)
         );
+    }
+}
+
+/// An operator's decision on a held point that is refused; nothing was
+/// stored.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum DecisionRefusal {
+    /// Only a clinical approver or an administrator decides (`403`).
+    #[error("only a clinical approver or an administrator decides a held commit point")]
+    Forbidden,
+    /// A decision records why it is taken.
+    #[error("a commit point decision records why it is taken")]
+    NoReason,
+    /// No point has that id.
+    #[error("no commit point has that id")]
+    Unknown,
+    /// The point is not held.
+    #[error("the commit point is not held")]
+    NotHeld,
+    /// A halt still holds the point's artefact; decide after the lift.
+    #[error("a halt still holds the commit point's artefact")]
+    Halted,
+    /// The store is in safe mode, which takes no decision (`503`).
+    #[error("the store is in safe mode")]
+    SafeMode,
+    /// The CDR could not be asked for the point's key, which a discard
+    /// needs first.
+    #[error("the CDR could not be asked for the commit point's key")]
+    Cdr(#[source] AttemptError),
+    /// The store did not commit.
+    #[error("the commit point decision could not be committed")]
+    Store(#[source] CommitError),
+}
+
+impl From<CommitPointError> for DecisionRefusal {
+    fn from(error: CommitPointError) -> Self {
+        match error {
+            CommitPointError::NoReason => Self::NoReason,
+            CommitPointError::Unknown => Self::Unknown,
+            CommitPointError::NotHeld => Self::NotHeld,
+            CommitPointError::Halted => Self::Halted,
+            CommitPointError::Journal(JournalError::SafeMode) => Self::SafeMode,
+            other => Self::Store(CommitError::Store(other)),
+        }
+    }
+}
+
+impl From<sqlx::Error> for DecisionRefusal {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Store(CommitError::Transaction(error))
+    }
+}
+
+/// How a discard ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Discarded {
+    /// The point is `discarded`, under the journal entry at this sequence.
+    Discarded(i64),
+    /// The CDR already held the key, so the point is recorded as committed
+    /// at that version and never discarded (section 25.10).
+    Committed(VersionUid),
+}
+
+/// The operator's decisions on the commit points a halt held, taken only
+/// after the lift (`docs/architecture.md` section 25.10).
+///
+/// A release puts the point back in `intent`, and the commit lane commits
+/// it after the reconciliation by key of section 9.4. A discard asks the
+/// CDR for the key first: a composition found is recorded as committed and
+/// never discarded. Each decision is a journal entry and a history record
+/// naming who took it and why. Lifting a halt decides nothing. No
+/// specification governs this: our own design.
+pub struct HeldPoints<P> {
+    store: Store,
+    lane: Arc<Lane>,
+    cdr: P,
+    kek: Arc<Kek>,
+}
+
+impl<P> std::fmt::Debug for HeldPoints<P> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HeldPoints").finish_non_exhaustive()
+    }
+}
+
+impl<P: CdrPort<Error = CdrError> + Sync> HeldPoints<P> {
+    /// Takes the store, the journal lane, the CDR adapter acting for the
+    /// service identity and the key-encryption key.
+    #[must_use]
+    pub fn new(store: Store, lane: Arc<Lane>, cdr: P, kek: Arc<Kek>) -> Self {
+        Self {
+            store,
+            lane,
+            cdr,
+            kek,
+        }
+    }
+
+    /// Releases the held point `commit_id` for `person`, recording
+    /// `reason`, and returns the journal entry's sequence.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DecisionRefusal`]: another role, an empty reason, an
+    /// unknown point, a point that is not held, a halt still in force, safe
+    /// mode, or a failed commit.
+    pub async fn release(
+        &self,
+        person: &Person,
+        commit_id: Uuid,
+        reason: &str,
+    ) -> Result<i64, DecisionRefusal> {
+        Self::admit(person, reason)?;
+        let mut tx = self.store.pool().begin().await?;
+        let appended = store::decide(
+            &mut tx,
+            self.lane.signer(),
+            self.lane.view(),
+            PointDecision {
+                commit_id,
+                decision: Decision::Release,
+                decided_by: person.subject(),
+                reason,
+            },
+        )
+        .await?;
+        tx.commit().await?;
+        self.lane.committed();
+        Ok(appended.seq)
+    }
+
+    /// Discards the held point `commit_id` for `person`, recording
+    /// `reason`, once the CDR answers that it holds no composition with the
+    /// point's key.
+    ///
+    /// # Errors
+    ///
+    /// As [`HeldPoints::release`], and [`DecisionRefusal::Cdr`] when the
+    /// CDR cannot be asked for the key.
+    pub async fn discard(
+        &self,
+        person: &Person,
+        commit_id: Uuid,
+        reason: &str,
+    ) -> Result<Discarded, DecisionRefusal> {
+        Self::admit(person, reason)?;
+        let mut tx = self.store.pool().begin().await?;
+        let point = store::lock(&mut tx, commit_id)
+            .await?
+            .ok_or(DecisionRefusal::Unknown)?;
+        if point.state != State::Held {
+            return Err(DecisionRefusal::NotHeld);
+        }
+        if in_force(&mut tx)
+            .await
+            .map_err(|error| DecisionRefusal::Store(error.into()))?
+            .halts(&point.artefact_hash)
+        {
+            return Err(DecisionRefusal::Halted);
+        }
+        let opened = point.open(&mut tx, &self.kek).await?;
+        let ehr = EhrId::new(
+            std::str::from_utf8(&opened.ehr_id)
+                .map_err(|_not_text| DecisionRefusal::Store(CommitError::EhrId))?,
+        );
+        let key = CommitKey::parse(&point.key)
+            .map_err(|error| DecisionRefusal::Store(CommitError::Key(error)))?;
+        self.cdr
+            .register_query(&point::key_query())
+            .await
+            .map_err(|error| DecisionRefusal::Cdr(AttemptError::Cdr(error)))?;
+        let found = point::lookup(&self.cdr, &ehr, &key)
+            .await
+            .map_err(DecisionRefusal::Cdr)?;
+        if let Some(version) = found {
+            store::committed(&mut tx, &opened.subject, commit_id, version.as_str()).await?;
+            tx.commit().await?;
+            return Ok(Discarded::Committed(version));
+        }
+        let appended = store::decide(
+            &mut tx,
+            self.lane.signer(),
+            self.lane.view(),
+            PointDecision {
+                commit_id,
+                decision: Decision::Discard,
+                decided_by: person.subject(),
+                reason,
+            },
+        )
+        .await?;
+        tx.commit().await?;
+        self.lane.committed();
+        Ok(Discarded::Discarded(appended.seq))
+    }
+
+    /// Refuses another role and an empty reason.
+    fn admit(person: &Person, reason: &str) -> Result<(), DecisionRefusal> {
+        if !(person.holds(Role::ClinicalApprover) || person.holds(Role::Administrator)) {
+            return Err(DecisionRefusal::Forbidden);
+        }
+        if reason.trim().is_empty() {
+            return Err(DecisionRefusal::NoReason);
+        }
+        Ok(())
     }
 }
