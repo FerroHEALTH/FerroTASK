@@ -21,6 +21,7 @@ use ferrohealth_server::stack::{self, StackPolicy};
 use ferrohealth_telemetry::request_log::RequestLog;
 use ferrohealth_telemetry::telemetry::Telemetry;
 use ferrotask_store::journal::JournalSigner;
+use ferrotask_store::seal::LookupKeys;
 use ferrotask_store::sink::Sink;
 use ferrotask_store::store::Store;
 use tokio::net::TcpListener;
@@ -28,6 +29,8 @@ use tokio::net::TcpListener;
 use crate::METER;
 use crate::change::LaneHealth;
 use crate::config::Settings;
+use crate::config::credentials::PrivacyCdr;
+use crate::declaration::{CdrDeclaration, DeclarationIndicator};
 use crate::indicator::{
     AssuranceIndicator, CdrIndicator, PollScopeIndicator, SettingsIndicator, SnapshotIndicator,
     StoreIndicator, facts,
@@ -50,8 +53,14 @@ pub enum ServeError {
 }
 
 /// The readiness indicators of `serve`: the store, the settings in `cache`,
-/// the value snapshots, the CDR's location and the poller's granted scope.
-fn indicators(store: &Store, cache: &Arc<SettingsCache>, health: LaneHealth) -> Registry {
+/// the value snapshots, the CDR's location, the poller's granted scope, the
+/// background reads' assurance and the CDR's declaration A2b needs.
+fn indicators(
+    store: &Store,
+    cache: &Arc<SettingsCache>,
+    health: LaneHealth,
+    declaration: CdrDeclaration,
+) -> Registry {
     Registry::default()
         .and(Arc::new(StoreIndicator::new(store.clone())))
         .and(Arc::new(SettingsIndicator::new(Arc::clone(cache))))
@@ -59,6 +68,57 @@ fn indicators(store: &Store, cache: &Arc<SettingsCache>, health: LaneHealth) -> 
         .and(Arc::new(CdrIndicator::new(Arc::clone(cache))))
         .and(Arc::new(PollScopeIndicator::new(health.narrowed)))
         .and(Arc::new(AssuranceIndicator::new(health.refusal)))
+        .and(Arc::new(DeclarationIndicator::new(
+            declaration,
+            Arc::clone(cache),
+        )))
+}
+
+/// The lanes under the service identity: the change lane and the
+/// declaration reader, with what they report.
+struct Background {
+    health: LaneHealth,
+    declaration: CdrDeclaration,
+    tasks: Vec<tokio::task::JoinHandle<()>>,
+}
+
+impl Background {
+    /// Starts both lanes under `identity`, when one is configured.
+    fn start(
+        store: &Store,
+        cache: &Arc<SettingsCache>,
+        lane: &Arc<Lane>,
+        identity: Option<PrivacyCdr>,
+        lookup: LookupKeys,
+        stop: &tokio::sync::watch::Sender<bool>,
+    ) -> Self {
+        let health = LaneHealth::default();
+        let declaration = CdrDeclaration::default();
+        let declared = identity.as_ref().and_then(|identity| {
+            crate::declaration::start(identity, cache, declaration.clone(), stop.subscribe())
+        });
+        let changes = crate::change::start(
+            store,
+            cache,
+            lane,
+            identity,
+            lookup,
+            health.clone(),
+            stop.subscribe(),
+        );
+        Self {
+            health,
+            declaration,
+            tasks: declared.into_iter().chain(changes).collect(),
+        }
+    }
+
+    /// Stops both lanes.
+    fn abort(&self) {
+        for task in &self.tasks {
+            task.abort();
+        }
+    }
 }
 
 /// Serves `settings` until `SIGTERM` or `SIGINT`, then withdraws readiness
@@ -106,17 +166,20 @@ pub async fn serve(
     let scheduler = tokio::spawn(
         Scheduler::recording(store.clone(), Arc::clone(&cache), Arc::clone(&lane)).run(stopping),
     );
-    let health = LaneHealth::default();
-    let changes = crate::change::start(
+    let background = Background::start(
         &store,
         &cache,
         &lane,
         credentials.service_cdr,
         keys.lookup,
-        health.clone(),
-        stop.subscribe(),
+        &stop,
     );
-    let registry = indicators(&store, &cache, health);
+    let registry = indicators(
+        &store,
+        &cache,
+        background.health.clone(),
+        background.declaration.clone(),
+    );
     let lifecycle = Lifecycle::default();
     let meter = telemetry.meter(METER);
     let policy = StackPolicy {
@@ -173,9 +236,7 @@ pub async fn serve(
     }
     follower.abort();
     publisher.abort();
-    if let Some(changes) = changes {
-        changes.abort();
-    }
+    background.abort();
     if let Some(report) = report {
         report.abort();
     }

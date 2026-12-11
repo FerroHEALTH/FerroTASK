@@ -214,6 +214,11 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   publish interval and `migrate` and `journal resolve-fork` run before they
   exit; `serve` and `migrate` refuse to start without a journal key and a
   sink.
+  `declaration` reads the CDR's declaration that it binds a system caller
+  by every restriction from its discovery document under the service
+  identity, at start and every `capability_interval_seconds`, which A2b
+  and the `unattended_clinical` validation read, with its readiness
+  indicator.
   `halt` is the halt service: the per-artefact and global switches of a
   recall, set and released by a clinical approver or an administrator,
   and the lift of safe mode.

@@ -59,6 +59,9 @@ pub enum Operation {
     /// The reference CDR's existence check,
     /// `GET {rest_root}/extensions/v1/admin/ehr-existence`.
     EhrExistence,
+    /// The CDR's SMART discovery document,
+    /// `GET {rest_root}/.well-known/smart-configuration`.
+    Discovery,
     /// The reference CDR's change feed read,
     /// `GET {rest_root}/extensions/v1/admin/outbox/{reader}`.
     FeedRead,
@@ -77,6 +80,7 @@ impl fmt::Display for Operation {
             Self::FetchTemplate => "the template fetch",
             Self::Commit => "the contribution commit",
             Self::EhrExistence => "the EHR existence check",
+            Self::Discovery => "the discovery document read",
             Self::FeedRead => "the change feed read",
             Self::FeedAcknowledge => "the change feed acknowledgement",
         })

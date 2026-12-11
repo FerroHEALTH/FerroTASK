@@ -7,6 +7,8 @@
 //! post-quantum handshake.
 
 #[cfg(test)]
+mod capability;
+#[cfg(test)]
 mod contract;
 #[cfg(test)]
 mod credentials;
