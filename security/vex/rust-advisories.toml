@@ -59,8 +59,8 @@
 id = "https://github.com/FerroHEALTH/FerroTASK/blob/main/security/vex/rust-advisories.openvex.json"
 author = "Cadasto B.V."
 role = "vendor"
-timestamp = "2026-12-10T09:00:00Z"
-version = 3
+timestamp = "2026-12-11T09:00:00Z"
+version = 4
 
 # What the statements are about: the artefacts a release ships, the
 # `ferrotask` binary of the release tarballs (built from `ferrotask-server`)
@@ -81,6 +81,7 @@ carriers = ["testcontainers"]
 workspace_roots = [
   "ferrotask-bench",
   "ferrotask-cdr",
+  "ferrotask-cds",
   "ferrotask-engine",
   "ferrotask-server",
   "ferrotask-store",
@@ -98,7 +99,9 @@ integration tests run against. `ferrotask-cdr`, `ferrotask-engine`, \
 `ferrotask-server` and `ferrotask-store` reach it only through a \
 dev-dependency on \
 `ferrotask-testkit`, and `ferrotask-tp` only through its \
-dev-dependency on `ferrotask-engine`, so the crate is in no product: `cargo tree -p ferrotask-server -e normal,build \
+dev-dependency on `ferrotask-engine`. `ferrotask-cds` links \
+`ferrotask-engine` and `ferrotask-tp` as normal dependencies, whose \
+dev-dependencies it does not build, so the crate is in no product: `cargo tree -p ferrotask-server -e normal,build \
 --target all` finds no `astral-tokio-tar` node, and the image carries that \
 binary alone. `ferrotask-bench`, the store benchmark tool (`publish = \
 false`), links `ferrotask-testkit` to start its PostgreSQL and is never \
@@ -114,7 +117,7 @@ crate = "rsa"
 version = "0.9.10"
 aliases = ["CVE-2023-49092", "GHSA-c38w-74pg-36hr", "GHSA-4grx-2x9w-596c"]
 carriers = ["pgp"]
-workspace_roots = ["ferrotask-bench", "ferrotask-server", "ferrotask-store"]
+workspace_roots = ["ferrotask-bench", "ferrotask-cds", "ferrotask-server", "ferrotask-store"]
 status = "not_affected"
 justification = "component_not_present"
 impact = """
@@ -130,7 +133,11 @@ tables. `ferrotask-server` appears as a root only because it depends on \
 `cargo tree -p ferrotask-server -e normal,build --target all` finds no \
 `rsa` node, and the image carries that binary alone. `ferrotask-bench` \
 appears as a root the same way, through `ferrotask-store`, and is a \
-benchmark tool that is never shipped (`publish = false`). When the signer \
+benchmark tool that is never shipped (`publish = false`). `ferrotask-cds`, \
+the decision module loader (`publish = false`, linked by no shipped crate \
+yet), depends on `ferrohealth-openpgp-pq` to VERIFY a module's signature \
+under a trusted ML-DSA-65+Ed25519 certificate, a public-key operation that \
+holds no RSA private key. When the signer \
 links the crate, it signs with the composite key alone, whose two halves \
 run in `aws-lc-rs`, and a classical key stops the start \
 (docs/architecture.md section 26.4), so no RSA private-key operation \
@@ -142,7 +149,7 @@ id = "RUSTSEC-2026-0387"
 crate = "crypto-bigint"
 version = "0.5.5"
 carriers = ["cx448", "elliptic-curve"]
-workspace_roots = ["ferrotask-bench", "ferrotask-server", "ferrotask-store"]
+workspace_roots = ["ferrotask-bench", "ferrotask-cds", "ferrotask-server", "ferrotask-store"]
 status = "not_affected"
 justification = "component_not_present"
 impact = """
@@ -158,7 +165,10 @@ appears as a root only because it depends on `ferrotask-store`, whose \
 dev-dependencies it does not build: \
 `cargo tree -p ferrotask-server -e normal,build --target all` finds no \
 `crypto-bigint` node. `ferrotask-bench` appears as a root the same way, \
-through `ferrotask-store`, and is never shipped (`publish = false`). When \
+through `ferrotask-store`, and is never shipped (`publish = false`). \
+`ferrotask-cds` (`publish = false`, linked by no shipped crate yet) \
+depends on `ferrohealth-openpgp-pq` only to verify signatures, over public \
+keys and public signed bytes. When \
 the signer links the crate, no ECDSA or Ed448 \
 key signs (a classical key stops the start, docs/architecture.md section \
 26.4), so the arithmetic would run over public values only; re-evaluate \
@@ -169,7 +179,7 @@ then, and when `pgp` releases on crypto-bigint 0.7.6 or later.\
 id = "RUSTSEC-2026-0620"
 crate = "curve25519-dalek"
 carriers = ["ed25519-dalek", "pgp", "x25519-dalek"]
-workspace_roots = ["ferrotask-bench", "ferrotask-server", "ferrotask-store"]
+workspace_roots = ["ferrotask-bench", "ferrotask-cds", "ferrotask-server", "ferrotask-store"]
 status = "not_affected"
 justification = "vulnerable_code_not_present"
 impact = """
@@ -185,7 +195,9 @@ cfg. FerroTASK reaches the crate today only through the dev-dependency of \
 `ferrotask-store` on `ferrohealth-openpgp-pq` and `pgp`; \
 `ferrotask-server` appears as a root only because it depends on \
 `ferrotask-store`, and `ferrotask-bench`, a benchmark tool that is never \
-shipped, the same way. DELETING EVENT: an rPGP release on `curve25519-dalek` \
+shipped, the same way. `ferrotask-cds`, the decision module loader \
+(`publish = false`), depends on `ferrohealth-openpgp-pq` to verify \
+signatures, built with the same stable toolchain. DELETING EVENT: an rPGP release on `curve25519-dalek` \
 5.1 taken by `ferrohealth-openpgp-pq`.\
 """
 
