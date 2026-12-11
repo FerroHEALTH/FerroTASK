@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+# Regressions a stable release ships with, each accepted by name with its
+# reason (scripts/release/bench-compare.sh, #428): release tag, bench.measure,
+# and why it ships.
+tag	measure	reason
