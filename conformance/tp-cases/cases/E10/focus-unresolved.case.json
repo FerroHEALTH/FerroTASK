@@ -1,0 +1,128 @@
+{
+  "rule": "E10",
+  "title": "A patient focus whose EHR the CDR does not resolve fails the task execution it creates",
+  "modules": [],
+  "steps": [
+    {
+      "action": "create",
+      "definition": {
+        "document": {
+          "_type": "WORK_PLAN",
+          "definition_id": {
+            "_type": "DEFINITION_ID",
+            "value": "org.example.ward::openEHR-PROC-WORK_PLAN.phlebotomy_round.v1.0.0"
+          },
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "Phlebotomy round"
+          },
+          "archetype_node_id": "id1",
+          "original_language": {
+            "_type": "Terminology_code",
+            "terminology_id": "ISO_639-1",
+            "code_string": "en"
+          },
+          "subject_kind": "group",
+          "context": [
+            {
+              "_type": "PARAMETER_VARIABLE",
+              "name": "patient",
+              "type": "PARTY_REF",
+              "patient_derived": false,
+              "is_mandatory": true
+            }
+          ],
+          "plans": [
+            {
+              "_type": "TASK_PLAN",
+              "id": "p1",
+              "archetype_node_id": "id2",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "round"
+              },
+              "body": {
+                "_type": "TASK_GROUP",
+                "id": "body",
+                "archetype_node_id": "id8",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "body"
+                },
+                "required": true,
+                "ordering": "sequential",
+                "join": "all",
+                "members": [
+                  {
+                    "_type": "PERFORMABLE_TASK",
+                    "id": "draw",
+                    "archetype_node_id": "id9",
+                    "name": {
+                      "_type": "DV_TEXT",
+                      "value": "Draw blood"
+                    },
+                    "required": true,
+                    "focus": {
+                      "_type": "CONTEXT_EXPRESSION",
+                      "expression": "patient",
+                      "type": "PARTY_REF"
+                    },
+                    "action": {
+                      "_type": "ENTRY_ACTION",
+                      "template_id": {
+                        "_type": "TEMPLATE_ID",
+                        "value": "org.example.hospital::openEHR-EHR-COMPOSITION.specimen_collection.v1.0.0"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "execution": {
+          "/status": "planned",
+          "/subject_kind": "group",
+          "/ehr_id": null
+        }
+      },
+      "parameters": [
+        {
+          "name": "patient",
+          "type": "PARTY_REF",
+          "value": {
+            "_type": "PARTY_REF",
+            "namespace": "ferrotask.test",
+            "type": "PERSON",
+            "id": {
+              "_type": "GENERIC_ID",
+              "value": "synthetic-subject-9",
+              "scheme": "local"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "action": "activate",
+      "expect": {
+        "tasks": [
+          [
+            "draw",
+            1,
+            "failed",
+            false
+          ]
+        ],
+        "ehrs": [
+          [
+            "draw",
+            null
+          ]
+        ]
+      }
+    }
+  ]
+}
