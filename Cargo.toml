@@ -8,6 +8,9 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "app/*", "tools/*"]
+# The fuzz crate needs a nightly toolchain for cargo-fuzz and stays outside the
+# workspace; .github/workflows/fuzz.yml builds it on its own (#53).
+exclude = ["fuzz"]
 
 [workspace.package]
 version = "0.0.3"
@@ -124,6 +127,11 @@ openehr-its = { version = "0.12.0", default-features = false, features = ["opt14
 openehr-proc = { version = "0.12.0", features = ["draft"] }
 openehr-cds = { version = "0.12.0", features = ["draft"] }
 openehr-lang = "0.12.0"
+# The ADL2 engine and AOM2 model that load, validate and compile the
+# templates of PROC 2.0.0 definitions (draft, "Archetypes and templates of
+# definitions"). Verified against crates.io on 2026-12-11.
+openehr-adl = "0.12.0"
+openehr-am = "0.12.0"
 # The AQL tree and canonical printer a data requirement compiles to (CDS 3.0.0
 # draft, master06). Verified against crates.io on 2026-12-10.
 openehr-query = "0.12.0"

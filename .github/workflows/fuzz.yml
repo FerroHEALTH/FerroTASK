@@ -1,0 +1,87 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# The fuzz targets, run weekly for a bounded time (#53).
+#
+# Three readers take text a deployer or a caller controls before anything
+# else does: the PROC 2.0.0 definition reader with the definition rules, the
+# CDS 3.0.0 module reader with the data requirement compile, and the EL
+# check. Each is fed arbitrary bytes from its seed corpus, the drafts'
+# examples. A panic, an abort or a hang is a defect and the run uploads the
+# input that reproduces it; a refusal is the reader doing its job.
+#
+# This is a time-boxed run, never a pass-or-fail gate, so it is scheduled and
+# dispatched rather than run per pull request (.claude/rules/ci-cd.md). It is
+# also the one place a nightly toolchain appears: cargo-fuzz builds with
+# sanitizer flags that need it (https://rust-fuzz.github.io/book/cargo-fuzz.html).
+# Nothing built here ships.
+name: Fuzz
+
+on:
+  schedule:
+    - cron: "41 3 * * 4"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: How long to run each target.
+        type: string
+        default: "300"
+
+permissions: {}
+
+concurrency:
+  group: fuzz
+  cancel-in-progress: false
+
+jobs:
+  fuzz:
+    name: fuzz (${{ matrix.target }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - proc_definition
+          - cds_module
+          - el_expression
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+        with:
+          toolchain: nightly
+          # A scheduled lane saves no cache another run could read
+          # (.claude/rules/ci-cd.md).
+          cache: false
+          rustflags: ""
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-fuzz@0.13.2
+      - name: Run the target over its seeds
+        env:
+          TARGET: ${{ matrix.target }}
+          SECONDS_PER_TARGET: ${{ inputs.seconds || '300' }}
+        run: |
+          set -euo pipefail
+          mkdir -p "fuzz/corpus/${TARGET}"
+          cp "fuzz/seeds/${TARGET}"/* "fuzz/corpus/${TARGET}/"
+          # The prebuilt cargo-fuzz binary is a musl build and defaults to the
+          # triple it was compiled for; AddressSanitizer refuses a statically
+          # linked libc, so the runner's gnu triple is named explicitly. The
+          # repository's rust-toolchain.toml pins stable, so +nightly names
+          # the toolchain the sanitizer flags need.
+          cargo +nightly fuzz run --target x86_64-unknown-linux-gnu \
+            "${TARGET}" "fuzz/corpus/${TARGET}" \
+            -- -max_total_time="${SECONDS_PER_TARGET}" -rss_limit_mb=4096 -timeout=10
+      - name: Upload what reproduces a crash
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-${{ matrix.target }}
+          path: fuzz/artifacts/${{ matrix.target }}/
+          retention-days: 90
+          if-no-files-found: ignore

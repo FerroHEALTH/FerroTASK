@@ -44,6 +44,7 @@ commit digest in each workflow and moved by Dependabot.
 | cargo-nextest | `0.9.152` | `.github/workflows/ci.yml`, `.github/workflows/sonar.yml` |
 | cargo-deny | `0.22.2` | `.github/workflows/ci.yml` |
 | cargo-llvm-cov | `0.9.2` | `.github/workflows/sonar.yml` |
+| cargo-fuzz | `0.13.2` | `.github/workflows/fuzz.yml` |
 
 ## The release lane
 
@@ -140,8 +141,8 @@ crate of this table with another version. `ferrohealth-ui` and `ferrohealth-open
 | `openehr-its` | `0.12.0` | FerroEHR |
 | `openehr-query` | `0.12.0` | FerroEHR |
 | `openehr-sdt` | `0.8.1` | FerroEHR |
-| `openehr-adl` | `0.8.1` | FerroEHR |
-| `openehr-am` | `0.8.1` | FerroEHR |
+| `openehr-adl` | `0.12.0` | FerroEHR |
+| `openehr-am` | `0.12.0` | FerroEHR |
 | `openehr-term` | `0.12.0` | FerroEHR |
 | `openehr-lang` | `0.12.0` | FerroEHR |
 | `openehr-proc` | `0.12.0` | FerroEHR |

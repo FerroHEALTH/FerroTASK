@@ -1,0 +1,53 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+[package]
+name = "ferrotask-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "BUSL-1.1"
+
+# The crate sits outside the workspace (the root manifest excludes it):
+# cargo-fuzz builds with sanitizer flags that need a nightly toolchain, and
+# the product stays on the pinned stable one (#53).
+[package.metadata]
+cargo-fuzz = true
+
+# Its own workspace root, so cargo never adopts it into an enclosing
+# workspace, such as the main checkout around a worktree under .claude/.
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+ferrotask-engine = { path = "../crates/ferrotask-engine" }
+ferrotask-tp = { path = "../crates/ferrotask-tp" }
+# The same pins as the workspace (docs/VERSIONS.md).
+openehr-cds = { version = "0.12.0", features = ["draft"] }
+openehr-lang = "0.12.0"
+openehr-proc = { version = "0.12.0", features = ["draft"] }
+openehr-rm = "0.12.0"
+serde_json = "1.0.157"
+
+[[bin]]
+name = "proc_definition"
+path = "fuzz_targets/proc_definition.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cds_module"
+path = "fuzz_targets/cds_module.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "el_expression"
+path = "fuzz_targets/el_expression.rs"
+test = false
+doc = false
+bench = false
+
+[profile.release]
+debug = 1

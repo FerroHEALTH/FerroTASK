@@ -1,0 +1,1 @@
+- FerroTASK loads ADL2 archetypes and templates of PROC 2.0.0 definitions through `openehr-adl`. Each one is validated against the openEHR RM extended by the draft's class table, each template is compiled to its OPT2, and every refusal names its artefact with the syntax errors or the validation codes and paths.
