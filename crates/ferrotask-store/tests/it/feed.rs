@@ -56,7 +56,7 @@ fn commit(seq: u64) -> ChangeEvent {
         contribution: Some(ContributionUid::new("0196f1f4-8c3a-7d2e-9b1a-3c5d7e9f1a2b")),
         committed_at: Some("2026-11-02T09:15:00Z".to_owned()),
         versions: vec![ChangedVersion {
-            vo_id: "0196f1f4-8c3b-7a10-8f2e-4d6c8b0a2e4f".to_owned(),
+            vo_id: Some("0196f1f4-8c3b-7a10-8f2e-4d6c8b0a2e4f".to_owned()),
             kind: "COMPOSITION".to_owned(),
             template_id: Some("vital_signs.v1".to_owned()),
             change_type: "251".to_owned(),
@@ -72,9 +72,10 @@ fn erase(seq: u64) -> ChangeEvent {
         ehr_id: Some(EhrId::new(EHR)),
         contribution: None,
         committed_at: None,
+        // NOTE: the shape the reference CDR writes for an EHR's tombstone (FerroEHR `service/admin/delete.rs`).
         versions: vec![ChangedVersion {
-            vo_id: "0196f1f4-8c3b-7a10-8f2e-4d6c8b0a2e4f".to_owned(),
-            kind: String::new(),
+            vo_id: None,
+            kind: "EHR".to_owned(),
             template_id: None,
             change_type: "erase".to_owned(),
         }],

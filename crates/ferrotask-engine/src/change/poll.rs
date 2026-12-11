@@ -155,7 +155,7 @@ pub fn page(rows: &Rows) -> Result<Page, PollError> {
             contribution: Some(ContributionUid::new(text(cell(1), "contribution_id")?)),
             committed_at: Some(committed_at),
             versions: vec![ChangedVersion {
-                vo_id,
+                vo_id: Some(vo_id),
                 kind: "COMPOSITION".to_owned(),
                 template_id: optional(cell(5), "template_id")?,
                 change_type: text(cell(4), "change_type")?,
@@ -238,7 +238,7 @@ mod tests {
         ]))
         .expect("reads");
         assert_eq!(page.events.len(), 2);
-        assert_eq!(page.events[0].versions[0].vo_id, "v1");
+        assert_eq!(page.events[0].versions[0].vo_id.as_deref(), Some("v1"));
         assert_eq!(page.events[1].versions[0].template_id, None);
         assert_eq!(
             page.latest,
