@@ -734,6 +734,12 @@ pub fn item_id(item: &PlanItem) -> &str {
     head(item).0
 }
 
+/// The `start` of a plan item.
+#[must_use]
+pub fn start_of(item: &PlanItem) -> Option<&StartSpec> {
+    head(item).2
+}
+
 /// The `repeat` of a plan item.
 #[must_use]
 pub fn repeat_of(item: &PlanItem) -> Option<&RepeatSpec> {
