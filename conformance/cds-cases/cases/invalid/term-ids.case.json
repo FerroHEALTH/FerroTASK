@@ -1,0 +1,25 @@
+{
+  "suite": "invalid",
+  "rule": "L-TERM-IDS",
+  "title": "An openEHR id in two code systems",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "add",
+        "path": "/terminology/code_systems/1/openehr_ids",
+        "value": [
+          "SNOMED-CT"
+        ]
+      }
+    ]
+  },
+  "expect": {
+    "refused": [
+      {
+        "code": "L-TERM-IDS",
+        "pointer": "/terminology/code_systems/1/openehr_ids/0"
+      }
+    ]
+  }
+}
