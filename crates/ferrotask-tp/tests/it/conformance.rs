@@ -269,7 +269,9 @@ fn write_pass_list(
     results: &BTreeMap<String, Result<(), String>>,
     pending: &BTreeMap<String, String>,
 ) -> String {
-    let mut out = String::new();
+    let mut out = String::from(
+        "# SPDX-FileCopyrightText: Cadasto B.V.\n# SPDX-License-Identifier: BUSL-1.1\n",
+    );
     for (path, result) in results {
         match result {
             Ok(()) => writeln!(out, "{path}"),

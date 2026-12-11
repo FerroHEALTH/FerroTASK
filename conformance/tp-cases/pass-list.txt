@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
 cases/D1/blocking-kind.case.json
 cases/D1/blocking-resolved.case.json
 cases/D1/boolean.case.json
