@@ -449,6 +449,14 @@ jobs:
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      # Each member builds alone, so a feature a crate uses and never enables
+      # cannot hide behind the workspace's feature unification.
+      - name: each member builds alone
+        run: |
+          set -euo pipefail
+          for package in $(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[].name' | sort); do
+            cargo check --locked --all-targets -p "${package}"
+          done
 
   # --no-tests=warn keeps a workspace whose members hold no test yet from
   # failing the run, as FerroPIX runs it; nextest runs no doctest, so the
