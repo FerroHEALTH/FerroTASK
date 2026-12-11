@@ -31,4 +31,4 @@ disallowed-types = [
 
 # Product, specification and organisation names are words, not code, in
 # documentation.
-doc-valid-idents = ["FerroTASK", "FerroHEALTH", "FerroEHR", "FerroFED", "FerroBRIDGE", "FerroTERM", "FerroPIX", "FerroSMART", "FerroAUDIT", "FerroSYS", "FerroUI", "FerroPULSE", "openEHR", "GDL2", "ITS-REST", "AQL", "ADL2", "ODIN", "BMM", "HL7", "FHIR", "SMART", "BALP", "ATNA", "EHDS", "OAuth", "OpenID", ".."]
+doc-valid-idents = ["FerroTASK", "FerroHEALTH", "FerroEHR", "FerroFED", "FerroBRIDGE", "FerroTERM", "FerroPIX", "FerroSMART", "FerroAUDIT", "FerroSYS", "FerroUI", "FerroPULSE", "openEHR", "EHRbase", "GDL2", "ITS-REST", "AQL", "ADL2", "ODIN", "BMM", "HL7", "FHIR", "SMART", "BALP", "ATNA", "EHDS", "OAuth", "OpenID", ".."]

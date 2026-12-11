@@ -247,6 +247,53 @@ over `commit_audit/time_committed` through one stored query it registers,
 watch, never `composition-*`, so register those templates on the client
 at the authorization server.
 
+## CDR compatibility
+
+FerroTASK speaks ITS-REST 1.1.0 to its CDR. CI runs every end-to-end suite
+against the reference CDR, FerroEHR. A second lane,
+`.github/workflows/e2e-ehrbase.yml`, runs the same ITS-REST suites against
+EHRbase at its newest release: 2.40.0 today, on the preconfigured
+PostgreSQL its README names, pinned by digest in
+[`docs/VERSIONS.md`](docs/VERSIONS.md) and moved by Dependabot when EHRbase
+publishes a release. That lane is informational and gates no merge.
+
+FerroTASK runs against EHRbase only once EHRbase resolves the deviations
+below. Each is an upstream report on this tracker, and each test that meets
+one runs under an expected-failure marker naming the report, which fails as
+"now passes" once EHRbase resolves it.
+
+- [#655](https://github.com/FerroHEALTH/FerroTASK/issues/655): a stored query's `ResultSet.name` carries the version, outside the `QueryName` format `[{namespace}::]{query-name}` (ITS-REST 1.1.0 Query API, `ResultSet`), so no stored query answer reads: no data requirement reads and no commit key is looked up.
+- [#656](https://github.com/FerroHEALTH/FerroTASK/issues/656): a contribution whose `audit` is the `UPDATE_AUDIT` clients are asked to send is refused `400` (ITS-REST 1.1.0 EHR API, `contribution_create`), so no engine result is committed.
+- [#657](https://github.com/FerroHEALTH/FerroTASK/issues/657): an `EHR` answer has no `ehr_access` (ITS-REST 1.1.0 EHR API, `Ehr`; RM 1.1.0 `EHR.ehr_access` 1..1), so no subject resolves to its EHR.
+- [#654](https://github.com/FerroHEALTH/FerroTASK/issues/654): `v/commit_audit/time_committed/value` on a `VERSION` is refused in `WHERE` and `ORDER BY` (ITS-REST 1.1.0 Query API; AQL 1.1.0 sections 3.13.3 and 3.13.5), so the AQL change poll does not run.
+- [#651](https://github.com/FerroHEALTH/FerroTASK/issues/651): an operational template without a `description` is refused (ITS-REST 1.1.0 Definition API; BASE 1.2.0 `AUTHORED_RESOURCE.description` 0..1).
+- [#652](https://github.com/FerroHEALTH/FerroTASK/issues/652): a subject namespace with a `.` or `=` is refused (ITS-REST 1.1.0 EHR API, `ehr_create`; BASE 1.2.0 `OBJECT_REF.namespace`).
+- [#653](https://github.com/FerroHEALTH/FerroTASK/issues/653): concurrent first `POST /ehr` calls for distinct subjects answer `409` (ITS-REST 1.1.0 EHR API, `409_EHR`).
+
+What works against EHRbase 2.40.0 today: uploading and fetching an ADL 1.4
+operational template that has a description, compiling a data requirement
+against the template the CDR serves, creating an EHR, and committing a
+composition in canonical JSON and reading it back at its version with its
+RM release unchanged.
+
+What degrades by design on any CDR without the reference CDR's extensions:
+there is no change feed, so the change lane polls with AQL; there is no
+`ferroehr-restriction-binds-system` declaration, so A2b stays suspended and
+the health document's `cdr_declaration` indicator says why; and there is no
+EHR existence check, so `ferrotask erasure reconcile` reports that the CDR
+has none and raises no candidate.
+
+EHDS Art 8: EHRbase's documentation, its
+[Security page](https://docs.ehrbase.org/docs/EHRbase/Explore/Security) and
+the "Authentication Types" section of its
+[README at v2.40.0](https://github.com/ehrbase/ehrbase/blob/v2.40.0/README.md),
+describes authentication (none, HTTP Basic or OAuth 2.0) and a role per API
+group (openEHR, admin, management). It names no per-EHR access restriction
+and is silent on whether a system or service client is bound by one.
+EHRbase therefore declares no binding of a system caller, FerroTASK's
+background reads on it cannot be held to Art 8, and A2b stays suspended
+against it.
+
 ## Security and conformance
 
 Planned, as across the FerroHEALTH family:

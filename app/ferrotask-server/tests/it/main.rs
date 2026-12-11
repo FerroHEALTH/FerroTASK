@@ -8,7 +8,9 @@
 //! terminology server, the post-quantum key exchange, the FerroPULSE
 //! installation report against its vendored schema, and, behind
 //! `FERROTASK_E2E=1`, `migrate`, `serve` and the settings against
-//! PostgreSQL 19, or 18 under `FERROTASK_E2E_POSTGRES=18`.
+//! PostgreSQL 19, or 18 under `FERROTASK_E2E_POSTGRES=18`, and the
+//! ITS-REST cases against the reference CDR, or EHRbase under
+//! `FERROTASK_E2E_CDR=ehrbase`.
 //!
 //! The modules carry `#[cfg(test)]`, which an integration test always has, so
 //! the test-scoped relaxations of `clippy.toml` reach their helpers too.
@@ -31,6 +33,8 @@ mod declaration;
 mod deploy_e2e;
 #[cfg(test)]
 mod e2e;
+#[cfg(test)]
+mod ehrbase_e2e;
 #[cfg(test)]
 mod erasure_cdr_e2e;
 #[cfg(test)]

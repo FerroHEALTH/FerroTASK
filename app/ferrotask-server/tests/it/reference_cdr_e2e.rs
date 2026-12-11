@@ -1,13 +1,14 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! FerroTASK against the reference CDR, seeded with FerroTASK's own
-//! template and synthetic compositions (`docs/architecture.md` section 16):
-//! a data requirement compiles against the template the CDR serves, a
-//! deployment registers its stored query and the query reads the seed back,
-//! the change feed and the poller each see every seeded commit, and a
-//! composition committed as RM 1.1.0 reads back unchanged (open question
-//! Q15). Each case says it skipped and returns at once without
+//! FerroTASK against the selected CDR, the reference CDR or EHRbase
+//! (`FERROTASK_E2E_CDR`), seeded with FerroTASK's own template and synthetic
+//! compositions (`docs/architecture.md` section 16): a data requirement
+//! compiles against the template the CDR serves, a deployment registers its
+//! stored query and the query reads the seed back, a composition committed
+//! as RM 1.1.0 reads back unchanged (open question Q15), and on the
+//! reference CDR the change feed and the poller each see every seeded
+//! commit. Each case says it skipped and returns at once without
 //! `FERROTASK_E2E=1`.
 
 use std::time::Duration;
@@ -20,11 +21,14 @@ use ferrotask_engine::retrieve::compile::{CompiledRequirement, Fault, Reader};
 use ferrotask_engine::retrieve::templates::Templates;
 use ferrotask_server::change::{ChangeLane, Unwatched};
 use ferrotask_server::deploy::{Deployer, Request};
+use ferrotask_server::settings::Group;
+use ferrotask_server::settings::migrate::run;
+use ferrotask_server::settings::service::Committed;
 use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_store::seal::{LookupKey, LookupKeys};
-use ferrotask_testkit::containers::{Cdr, cdr};
+use ferrotask_testkit::containers::{Cdr, CdrKind, cdr};
 use ferrotask_testkit::seed::{
-    NOTE_ARCHETYPE, NOTE_TEXT_PATH, Plan, RM_VERSION, Seeded, Seeder, TEMPLATE_ID,
+    NOTE_ARCHETYPE, NOTE_TEXT_PATH, Plan, RM_VERSION, Seeded, Seeder, TEMPLATE_ID, subject,
 };
 use openehr_cds::draft::cds_3_0::data::data_requirement::DataRequirement;
 use openehr_its::rest::client::{Credentials, RetryPolicy};
@@ -32,7 +36,9 @@ use openehr_rm::Generation;
 use serde_json::value::RawValue;
 
 use crate::deploy_e2e::approve;
-use crate::settings_e2e::{Stores, admitted, stores};
+use crate::settings_e2e::{
+    Stores, admin, admitted, deviates_on_ehrbase, runs_against, service, stores, version,
+};
 
 const ARTEFACT: [u8; 32] = [0xa7; 32];
 const TEMPLATE_HASH: [u8; 32] = [0xb7; 32];
@@ -114,64 +120,97 @@ async fn a_deployed_requirement_compiles_against_the_seeded_cdr_and_reads_its_no
     if !admitted("a_deployed_requirement_compiles_against_the_seeded_cdr_and_reads_its_notes") {
         return;
     }
+    deviates_on_ehrbase(
+        &[655],
+        "a_deployed_requirement_compiles_against_the_seeded_cdr_and_reads_its_notes",
+        async move {
+            let cdr = cdr().await.unwrap();
+            let seed = seeded(&cdr, 3, 4).await;
+            let adapter = adapter(&cdr);
+            let templates = templates(&adapter).await;
+            let compiled = CompiledRequirement::compile(
+                &requirement(NOTE_TEXT_PATH),
+                Reader::Retrieve,
+                Generation::V1_2,
+                &templates,
+                "/data_requirements/0",
+            )
+            .unwrap();
+            let refused = CompiledRequirement::compile(
+                &requirement("/data[at0001]/items[at0009]/value"),
+                Reader::Retrieve,
+                Generation::V1_2,
+                &templates,
+                "/data_requirements/0",
+            )
+            .unwrap_err();
+            assert!(
+                matches!(refused.fault(), Fault::PathUnresolved(_)),
+                "a path the served template does not hold is refused: {refused:?}"
+            );
+            let stores = stores().await;
+            approve(&stores, &ARTEFACT, &TEMPLATE_HASH, "approved").await;
+            let deployer: Deployer<ItsRestCdr> = Deployer::new(
+                stores.application.clone(),
+                stores.lane(&stores.application),
+                Vec::new(),
+            );
+            let queries = [compiled.stored_query(&ARTEFACT)];
+            let settings =
+                RawValue::from_string(r#"{"hooks":["patient-view"]}"#.to_owned()).unwrap();
+            deployer
+                .deploy(
+                    &adapter,
+                    &Request {
+                        deployment: None,
+                        artefact_hash: ARTEFACT,
+                        template_hashes: vec![TEMPLATE_HASH],
+                        stored_queries: &queries,
+                        settings: &settings,
+                        set_by: "deployer",
+                    },
+                )
+                .await
+                .unwrap();
+            for ehr in &seed.ehrs {
+                let rows = adapter
+                    .query(&compiled.request(&ARTEFACT, &ehr.ehr_id))
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    ehr.versions.len(),
+                    rows.rows.len(),
+                    "the stored query reads every note of the EHR and no other's"
+                );
+            }
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_requirement_compiles_against_the_template_the_cdr_serves() {
+    if !admitted("a_requirement_compiles_against_the_template_the_cdr_serves") {
+        return;
+    }
     let cdr = cdr().await.unwrap();
-    let seed = seeded(&cdr, 3, 4).await;
-    let adapter = adapter(&cdr);
-    let templates = templates(&adapter).await;
-    let compiled = CompiledRequirement::compile(
-        &requirement(NOTE_TEXT_PATH),
-        Reader::Retrieve,
-        Generation::V1_2,
-        &templates,
-        "/data_requirements/0",
-    )
-    .unwrap();
-    let refused = CompiledRequirement::compile(
-        &requirement("/data[at0001]/items[at0009]/value"),
-        Reader::Retrieve,
-        Generation::V1_2,
-        &templates,
-        "/data_requirements/0",
-    )
-    .unwrap_err();
+    seeded(&cdr, 1, 0).await;
+    let templates = templates(&adapter(&cdr)).await;
+    let compile = |path: &str| {
+        CompiledRequirement::compile(
+            &requirement(path),
+            Reader::Retrieve,
+            Generation::V1_2,
+            &templates,
+            "/data_requirements/0",
+        )
+    };
+    assert!(compile(NOTE_TEXT_PATH).is_ok(), "the note's text resolves");
+    let refused = compile("/data[at0001]/items[at0009]/value").unwrap_err();
     assert!(
         matches!(refused.fault(), Fault::PathUnresolved(_)),
         "a path the served template does not hold is refused: {refused:?}"
     );
-    let stores = stores().await;
-    approve(&stores, &ARTEFACT, &TEMPLATE_HASH, "approved").await;
-    let deployer: Deployer<ItsRestCdr> = Deployer::new(
-        stores.application.clone(),
-        stores.lane(&stores.application),
-        Vec::new(),
-    );
-    let queries = [compiled.stored_query(&ARTEFACT)];
-    let settings = RawValue::from_string(r#"{"hooks":["patient-view"]}"#.to_owned()).unwrap();
-    deployer
-        .deploy(
-            &adapter,
-            &Request {
-                deployment: None,
-                artefact_hash: ARTEFACT,
-                template_hashes: vec![TEMPLATE_HASH],
-                stored_queries: &queries,
-                settings: &settings,
-                set_by: "deployer",
-            },
-        )
-        .await
-        .unwrap();
-    for ehr in &seed.ehrs {
-        let rows = adapter
-            .query(&compiled.request(&ARTEFACT, &ehr.ehr_id))
-            .await
-            .unwrap();
-        assert_eq!(
-            ehr.versions.len(),
-            rows.rows.len(),
-            "the stored query reads every note of the EHR and no other's"
-        );
-    }
 }
 
 #[tokio::test]
@@ -203,8 +242,42 @@ async fn a_composition_committed_as_rm_1_1_0_reads_back_unchanged() {
 }
 
 #[tokio::test]
+async fn a_seeded_subject_resolves_to_its_ehr_and_an_unknown_one_to_none() {
+    if !admitted("a_seeded_subject_resolves_to_its_ehr_and_an_unknown_one_to_none") {
+        return;
+    }
+    deviates_on_ehrbase(
+        &[657],
+        "a_seeded_subject_resolves_to_its_ehr_and_an_unknown_one_to_none",
+        async move {
+            let cdr = cdr().await.unwrap();
+            let seed = seeded(&cdr, 2, 0).await;
+            let adapter = adapter(&cdr);
+            for ehr in &seed.ehrs {
+                assert_eq!(
+                    Some(&ehr.ehr_id),
+                    adapter.ehr_of(&ehr.subject).await.unwrap().as_ref(),
+                    "the subject resolves to the EHR created for it"
+                );
+            }
+            assert_eq!(
+                None,
+                adapter.ehr_of(&subject(99)).await.unwrap(),
+                "a subject with no EHR resolves to none"
+            );
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
 async fn the_change_feed_and_the_poller_each_see_every_seeded_commit() {
-    if !admitted("the_change_feed_and_the_poller_each_see_every_seeded_commit") {
+    if !admitted("the_change_feed_and_the_poller_each_see_every_seeded_commit")
+        || !runs_against(
+            CdrKind::Reference,
+            "the_change_feed_and_the_poller_each_see_every_seeded_commit",
+        )
+    {
         return;
     }
     let cdr = cdr().await.unwrap();
@@ -235,4 +308,74 @@ async fn the_change_feed_and_the_poller_each_see_every_seeded_commit() {
         "the change query reads every composition commit"
     );
     assert!(polled.since.is_some(), "the poll position moves");
+}
+
+#[tokio::test]
+async fn without_a_granted_feed_the_lane_polls_with_aql_and_sees_every_commit() {
+    if !admitted("without_a_granted_feed_the_lane_polls_with_aql_and_sees_every_commit") {
+        return;
+    }
+    deviates_on_ehrbase(
+        &[654, 655],
+        "without_a_granted_feed_the_lane_polls_with_aql_and_sees_every_commit",
+        async move {
+            let cdr = cdr().await.unwrap();
+            let stores = stores().await;
+            let lane = reading(&stores, adapter(&cdr)).await;
+            // The first tick finds no feed granted to the configured
+            // reader, polls, and records the instant every later poll reads
+            // from.
+            assert!(!lane.tick().await.failed, "the first tick polls");
+            let first = ferrotask_store::poll::since(stores.application.pool())
+                .await
+                .unwrap();
+            let seed = seeded(&cdr, 2, 3).await;
+            assert!(!lane.tick().await.failed, "the tick polls again");
+            let moved = ferrotask_store::poll::since(stores.application.pool())
+                .await
+                .unwrap();
+            assert!(moved > first, "the tick's poll moved the position");
+            // Read the window again from the first position: the change
+            // query sees every composition committed since.
+            ferrotask_store::poll::rewind(stores.application.pool(), first)
+                .await
+                .unwrap();
+            let polled = lane.poll().await.unwrap();
+            assert_eq!(
+                seed.compositions(),
+                polled.applied,
+                "the change query reads every composition commit"
+            );
+        },
+    )
+    .await;
+}
+
+/// A change lane over `adapter` whose `cdr` setting names [`READER`] as its
+/// change feed reader, approved by two administrators.
+pub(crate) async fn reading(stores: &Stores, adapter: ItsRestCdr) -> ChangeLane<Unwatched> {
+    run(&stores.owner, &stores.lane(&stores.owner))
+        .await
+        .unwrap();
+    let settings = service(stores, false);
+    let seeded_version = version(&stores.application, Group::Cdr).await;
+    let value = format!(r#"{{"change_feed_reader":"{READER}"}}"#);
+    let Committed::Proposed { proposal } = settings
+        .propose(&admin("a1"), Group::Cdr, seeded_version, &value)
+        .await
+        .unwrap()
+    else {
+        panic!("a security change is proposed first");
+    };
+    settings.approve(&admin("a2"), proposal).await.unwrap();
+    let cache = SettingsCache::new(stores.application.clone());
+    cache.refresh().await;
+    ChangeLane::with_cdr(
+        stores.application.clone(),
+        cache,
+        stores.lane(&stores.application),
+        adapter,
+        lookup(),
+        Unwatched,
+    )
 }
