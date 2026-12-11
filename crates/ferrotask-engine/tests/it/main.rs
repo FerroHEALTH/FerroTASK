@@ -37,6 +37,8 @@ mod group;
 #[cfg(test)]
 mod lifecycle;
 #[cfg(test)]
+mod phase;
+#[cfg(test)]
 mod precedence;
 #[cfg(test)]
 mod quantity;

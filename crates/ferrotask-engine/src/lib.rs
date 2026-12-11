@@ -20,7 +20,8 @@
 //! closed transition table, [`allocation`] the claim, release, assign and
 //! reassign operations beside it, [`group`] its task groups, choices
 //! and discretionary items, and [`execution`] the operations that retry a
-//! task execution and end or replace a work plan execution.
+//! task execution and end or replace a work plan execution, and [`phase`]
+//! the creation, activation and termination of one.
 //!
 //! This crate is planned to hold the Task Planning materialiser and
 //! executor; each joins with the issue that builds
@@ -39,6 +40,7 @@ pub mod expression;
 pub mod group;
 pub mod halt;
 pub mod lifecycle;
+pub mod phase;
 pub mod quantity;
 pub mod retrieve;
 pub mod system_call;
