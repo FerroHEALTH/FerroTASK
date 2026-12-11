@@ -162,10 +162,10 @@ async fn a_rows_period_is_the_longest_of_the_entries_that_match_it() {
         &owner,
         &[
             ("task_event", "tp", "default", 500),
-            ("decision_record", "gdl2", "default", 500),
-            ("decision_record", "gdl2", "medication", 500),
+            ("decision_record", "cds", "default", 500),
+            ("decision_record", "cds", "medication", 500),
             ("task_event", "tp", "vital_signs", 500),
-            ("task_event", "gdl2", "vital_signs", 900),
+            ("task_event", "cds", "vital_signs", 900),
         ],
     )
     .await;
