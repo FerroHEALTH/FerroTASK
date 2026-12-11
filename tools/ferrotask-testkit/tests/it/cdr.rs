@@ -8,8 +8,8 @@
 use std::path::Path;
 
 use ferrotask_engine::cdr::{
-    CdrPort, Commit, CommitVersion, EhrId, Query, QueryRequest, Subject, Template, TemplateId,
-    VersionUid,
+    CdrPort, Commit, CommitVersion, EhrId, Query, QueryRequest, StoredQuery, Subject, Template,
+    TemplateId, VersionUid,
 };
 use ferrotask_testkit::cdr::{Call, FixtureCdr, FixtureError};
 
@@ -27,7 +27,12 @@ async fn through_the_port<P: CdrPort>(cdr: &P) -> Result<(), P::Error> {
         .await?
         .expect("the subject has an EHR");
     assert_eq!(EhrId::new(EHR), ehr);
-    let mut request = QueryRequest::new(Query::Stored("org.ferrotask::systolic".to_owned()));
+    cdr.register_query(&StoredQuery::new(
+        Query::new("eu.ferrotask::systolic", "1.0.0"),
+        "SELECT e FROM EHR e",
+    ))
+    .await?;
+    let mut request = QueryRequest::new(Query::new("eu.ferrotask::systolic", "1.0.0"));
     request.ehr = Some(ehr.clone());
     let rows = cdr.query(&request).await?;
     assert_eq!(1, rows.rows.len());
@@ -69,7 +74,8 @@ async fn the_fixture_answers_every_port_operation_from_files() {
     let cdr = fixture();
     through_the_port(&cdr).await.unwrap();
     assert_eq!(1, cdr.commits().len(), "the commit is kept");
-    assert_eq!(6, cdr.calls().len(), "every call is logged");
+    assert_eq!(7, cdr.calls().len(), "every call is logged");
+    assert_eq!(1, cdr.registered().len(), "the registration is kept");
     assert!(matches!(cdr.calls()[0], Call::EhrOf(_)));
 }
 
@@ -94,8 +100,9 @@ async fn what_the_fixture_does_not_hold_is_absent_or_a_typed_error() {
         .is_none()
     );
     let unknown = cdr
-        .query(&QueryRequest::new(Query::AdHoc(
-            "SELECT e FROM EHR e".to_owned(),
+        .query(&QueryRequest::new(Query::new(
+            "eu.ferrotask::absent",
+            "1.0.0",
         )))
         .await;
     assert!(matches!(unknown, Err(FixtureError::UnknownQuery)));
@@ -110,4 +117,22 @@ async fn a_failing_fixture_refuses_every_call() {
         .ehr_of(&Subject::new("synthetic-subject-1", "ferrotask.test"))
         .await;
     assert!(matches!(refused, Err(FixtureError::Refused)));
+}
+
+#[tokio::test]
+async fn a_stored_query_registers_once_per_name_and_version_and_text() {
+    let cdr = FixtureCdr::default();
+    let query = Query::new("eu.ferrotask::systolic", "1.0.0");
+    let first = StoredQuery::new(query.clone(), "SELECT e FROM EHR e");
+    cdr.register_query(&first).await.unwrap();
+    cdr.register_query(&first).await.unwrap();
+    let other = StoredQuery::new(query.clone(), "SELECT c FROM EHR e CONTAINS COMPOSITION c");
+    assert!(matches!(
+        cdr.register_query(&other).await,
+        Err(FixtureError::QueryConflict)
+    ));
+    assert_eq!(
+        std::collections::BTreeMap::from([(query, "SELECT e FROM EHR e".to_owned())]),
+        cdr.registered()
+    );
 }

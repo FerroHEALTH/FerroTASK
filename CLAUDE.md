@@ -92,8 +92,8 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   re-checks every entry at the commit point and every call at dispatch, and
   holds the proposal a person confirms (its `boundary` test holds the core
   to no runtime, database or HTTP crate), and the CDR port (`cdr`): resolve
-  a subject to its EHR id, run an AQL query ad hoc or stored, read a
-  composition at a version, fetch an OPT and commit a contribution, with
+  a subject to its EHR id, register a stored AQL query and run one at its
+  version (never ad hoc AQL), read a composition at a version, fetch an OPT and commit a contribution, with
   the `404` for the EHR answered as absent and no subject identifier or
   value in a `Debug` rendering, and the task lifecycle (`lifecycle`): the
   PROC 2.0.0 draft's closed transition table over the generated
@@ -111,12 +111,15 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   discretionary item, the execution operations (`execution`): `retry`
   of a terminal task and the end of a work plan execution by
   `cancel_execution`, `abandon_execution` or `replace_execution`,
-  returning the changed records and their history events, and the engine
+  returning the changed records and their history events, the engine
   moves that wait for a person (`moves`): the confirmation rule at load,
   the `PROPOSAL` made, confirmed, rejected and withdrawn, and the `HOLD`
   opened on a person's started task and ended by acknowledgement, expiry
-  or release;
-  `crates/ferrotask-tp`, `crates/ferrotask-cdr`,
+  or release, and the history model (`history`): every lifecycle move
+  recorded as its `TASK_TRANSITION_EVENT` through the table, with the
+  source its cause can have, and every other `EXECUTION_EVENT` admitted
+  once its class invariants hold; `crates/ferrotask-tp`,
+  `crates/ferrotask-cdr`,
   `crates/ferrotask-store`, `app/ferrotask-server`
   and `tools/ferrotask-testkit`. Every other crate of section 15 joins through
   its own issue.
@@ -192,8 +195,10 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `terminology` is the terminology port's adapter over FerroBRIDGE's
   `ferrobridge-term`. `artefact` is `ferrotask artefact check`: the OPT
   files `--template` names read with no CDR, under a `--settings` document
-  or the store's settings, and every artefact refused until a reader for
-  one of the two drafts lands.
+  or the store's settings, then each artefact file loaded in the order
+  given into one set: a PROC 2.0.0 definition through `ferrotask-tp` and
+  the engine's expression check, each refusal printed with its rule and
+  JSON pointer, exiting 1 when a file is refused.
   `cdr` reads the CDR's base URL from the `cdr` runtime setting, and the
   `cdr` readiness indicator is degraded while none is set.
   `deploy` deploys an approved artefact: it runs every deployment step
@@ -226,11 +231,15 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `setting` table of section 25.11. `chain` is the history's hash chain,
   the one frame every writer and verifier hashes; `history` appends a row
   under the instance's append lock and verifies a chain from its origin or
-  its newest anchor, the TP event records as canonical JSON through
-  `openehr-proc`; `transition` applies a task transition or allocation,
-  the state and owner with their version compare and history records, in
-  one transaction; `moves` stores each proposal and hold step with its
-  history records in the caller's transaction; `retention` purges the
+  its newest anchor, and each work plan execution's PROC 2.0.0
+  `EXECUTION_EVENT`s through `append_event`, numbered from 1 by the row,
+  sealed under the subject's key where they name an EHR, in the draft's
+  `HISTORY_SEGMENT`s of `history_segment`, which the anchors follow;
+  `transition` applies a task transition or allocation, the state and
+  owner with their version compare and events, a state change by its
+  `TASK_TRANSITION_EVENT`, in one transaction; `moves` stores each
+  proposal and hold step with its history events in the caller's
+  transaction; `retention` purges the
   history rows `history_expired` finds past the `retention` setting.
   `journal` writes a control-plane
   change's signed outbox entry and moves `journal_head` in the change's own

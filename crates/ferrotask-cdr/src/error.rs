@@ -44,9 +44,10 @@ impl fmt::Display for RequestId {
 pub enum Operation {
     /// `GET /ehr?subject_id&subject_namespace`.
     ResolveEhr,
-    /// `POST /query/aql`.
-    AdHocQuery,
-    /// `POST /query/{qualified_query_name}`.
+    /// `PUT /definition/query/{qualified_query_name}/{version}`, and the
+    /// read back of a stored version on a `409`.
+    RegisterQuery,
+    /// `POST /query/{qualified_query_name}/{version}`.
     StoredQuery,
     /// `GET /ehr/{ehr_id}/composition/{version_uid}`.
     ReadComposition,
@@ -64,7 +65,7 @@ impl fmt::Display for Operation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::ResolveEhr => "the EHR resolution",
-            Self::AdHocQuery => "the ad hoc query",
+            Self::RegisterQuery => "the stored query registration",
             Self::StoredQuery => "the stored query",
             Self::ReadComposition => "the composition read",
             Self::FetchTemplate => "the template fetch",
@@ -96,7 +97,8 @@ pub enum Refusal {
     /// `408`: the CDR aborted the query at its execution time limit.
     QueryTimeout,
     /// `409`: the commit conflicts with the CDR's state, such as a
-    /// preceding version that is no longer the latest.
+    /// preceding version that is no longer the latest, or a stored query
+    /// version already holds another text.
     Conflict,
     /// A status the operation does not document.
     Undocumented,

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The execution history benchmark (#430): the store's own
-//! `history::append` and `history::verify` against a fresh PostgreSQL, with
-//! synthetic records only.
+//! `history::append_event` and `history::verify` against a fresh
+//! PostgreSQL, with synthetic PROC 2.0.0 events only.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -11,13 +11,18 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use ferrohealth_secret::secret_url::SecretUrl;
-use ferrotask_store::history::{self, ArtefactKind, Body, Event, HistoryError, Record};
+use ferrotask_store::history::{self, EventTarget, HistoryError};
 use ferrotask_store::store::{Store, StoreError, migrate};
 use ferrotask_store::transport::{StoreOptions, TransportError};
 use ferrotask_testkit::containers::{HarnessError, Postgres, postgres};
-use openehr_base::v1_2::foundation_types::time::iso8601_date_time::Iso8601DateTime;
-use openehr_proc::v1_7::task_planning::definition::task_lifecycle::TaskLifecycle;
-use openehr_proc::v1_7::task_planning::history::task_event_record::TaskEventRecord;
+use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
+use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
+use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
+use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
+use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
+use openehr_proc::draft::proc_2_0::history::task_transition_event::{
+    TaskTransitionEvent, TaskTransitionEventData,
+};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -206,27 +211,29 @@ async fn instances(owner: &Store, count: usize) -> Result<Vec<Uuid>, BenchError>
     Ok(ids)
 }
 
-/// A synthetic task event, the record every append writes.
-fn record() -> Result<Record, serde_json::Error> {
-    let event = Event::Task(TaskEventRecord {
+/// A synthetic task transition, the event every append writes with its
+/// sequence number.
+type Record = TaskTransitionEventData;
+
+fn record() -> Record {
+    TaskTransitionEventData {
+        sequence: 1,
         time: Iso8601DateTime {
             value: "2026-12-10T09:30:00Z".to_owned(),
         },
-        description: None,
-        task_id: "/dialysis/session".to_owned(),
-        lifecycle_state: TaskLifecycle::Completed,
-        notifications_sent: None,
-        entry_instances: None,
-        preconditions_satisfied: true,
-        wait_conditions_satisfied: true,
-        lifecycle_transition_reason: Some("finished".to_owned()),
-    });
-    Ok(Record {
-        event_kind: event.kind().to_owned(),
-        artefact_kind: ArtefactKind::Tp,
-        data_category: "default".to_owned(),
-        body: Body::Clear(event.encode()?),
-    })
+        source: EventSource::System,
+        actor: None,
+        reason: None,
+        comment: None,
+        item_execution: Uuid::from_u128(0x0b0b).into(),
+        item_id: "session".to_owned(),
+        execution_number: 1,
+        transition: Some(TaskTransition::Finish),
+        from_state: Some(TaskState::Underway),
+        to_state: TaskState::Completed,
+        entries: None,
+        proposal: None,
+    }
 }
 
 /// One append in its own transaction, as a transition commits it; returns
@@ -234,7 +241,21 @@ fn record() -> Result<Record, serde_json::Error> {
 async fn append(store: &Store, instance: Uuid, record: &Record) -> Result<Duration, BenchError> {
     let started = Instant::now();
     let mut tx = store.pool().begin().await?;
-    history::append(&mut tx, instance, record).await?;
+    history::append_event(
+        &mut tx,
+        EventTarget {
+            instance_id: instance,
+            data_category: "default",
+            subject: None,
+        },
+        |sequence| {
+            ExecutionEvent::from(TaskTransitionEvent::from(TaskTransitionEventData {
+                sequence,
+                ..record.clone()
+            }))
+        },
+    )
+    .await?;
     tx.commit().await?;
     Ok(started.elapsed())
 }
@@ -349,7 +370,7 @@ pub(crate) async fn run(options_in: &Options) -> Result<bool, BenchError> {
     let owner = Store::connect(&owner_options, 4).await?;
     let connections = u32::try_from(options_in.workers + 2)?;
     let store = login(&postgres, &owner, "ferrotask_application", connections).await?;
-    let record = record()?;
+    let record = record();
 
     let long = instances(&owner, 1).await?;
     let instance = long.first().copied().ok_or(BenchError::Settings)?;
@@ -359,7 +380,7 @@ pub(crate) async fn run(options_in: &Options) -> Result<bool, BenchError> {
     let started = Instant::now();
     let head = history::verify(store.pool(), instance).await?;
     let millis = started.elapsed().as_millis();
-    let reached = head.map(|h| h.seq + 1);
+    let reached = head.map(|h| h.seq);
     if reached != i64::try_from(appended).ok() {
         return Err(BenchError::Verified {
             got: reached,

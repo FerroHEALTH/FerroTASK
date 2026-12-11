@@ -14,7 +14,8 @@ use std::time::Duration;
 use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cdr::error::{CdrError, Operation, Refusal};
 use ferrotask_engine::cdr::{
-    CdrPort, Commit, CommitVersion, EhrId, Query, QueryRequest, Subject, TemplateId, VersionUid,
+    CdrPort, Commit, CommitVersion, EhrId, Query, QueryRequest, StoredQuery, Subject, TemplateId,
+    VersionUid,
 };
 use http::StatusCode;
 use openehr_its::rest::client::{Credentials, CredentialsError, CredentialsProvider};
@@ -175,18 +176,16 @@ async fn a_query_refusal_or_timeout_is_never_an_empty_result() {
     let cases = [
         (400, Refusal::Malformed),
         (408, Refusal::QueryTimeout),
-        (404, Refusal::Undocumented),
+        (409, Refusal::Undocumented),
     ];
     for (status, class) in cases {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
-            .and(path("/openehr/v1/query/aql"))
+            .and(path("/openehr/v1/query/eu.ferrotask::systolic/1.0.0"))
             .respond_with(ResponseTemplate::new(status).set_body_string(leaky_body()))
             .mount(&server)
             .await;
-        let mut request = QueryRequest::new(Query::AdHoc(
-            "SELECT c FROM EHR e CONTAINS COMPOSITION c".to_owned(),
-        ));
+        let mut request = QueryRequest::new(Query::new("eu.ferrotask::systolic", "1.0.0"));
         request.ehr = Some(EhrId::new(EHR));
         let error = adapter(&server.uri()).query(&request).await.unwrap_err();
         assert_eq!(Some(class), error.class(), "{status}");
@@ -194,13 +193,14 @@ async fn a_query_refusal_or_timeout_is_never_an_empty_result() {
     }
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/openehr/v1/query/org.ferrotask::missing"))
+        .and(path("/openehr/v1/query/eu.ferrotask::missing/1.0.0"))
         .respond_with(ResponseTemplate::new(404))
         .mount(&server)
         .await;
     let error = adapter(&server.uri())
-        .query(&QueryRequest::new(Query::Stored(
-            "org.ferrotask::missing".to_owned(),
+        .query(&QueryRequest::new(Query::new(
+            "eu.ferrotask::missing",
+            "1.0.0",
         )))
         .await
         .unwrap_err();
@@ -212,16 +212,49 @@ async fn a_query_refusal_or_timeout_is_never_an_empty_result() {
 }
 
 #[tokio::test]
-async fn an_unqualified_stored_query_name_is_refused_before_sending() {
+async fn an_unqualified_stored_query_name_or_version_is_refused_before_sending() {
     let server = MockServer::start().await;
-    let error = adapter(&server.uri())
-        .query(&QueryRequest::new(Query::Stored(
-            "not qualified".to_owned(),
-        )))
-        .await
-        .unwrap_err();
-    assert!(matches!(error, CdrError::Request { .. }), "{error:?}");
+    for query in [
+        Query::new("not qualified", "1.0.0"),
+        Query::new("eu.ferrotask::systolic", "one"),
+    ] {
+        let error = adapter(&server.uri())
+            .query(&QueryRequest::new(query.clone()))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, CdrError::Request { .. }), "{error:?}");
+        let error = adapter(&server.uri())
+            .register_query(&StoredQuery::new(query, "SELECT e FROM EHR e"))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, CdrError::Request { .. }), "{error:?}");
+    }
     assert!(server.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_refused_registration_is_typed_and_keeps_no_body() {
+    let cases = [(400, Refusal::Malformed), (404, Refusal::Undocumented)];
+    for (status, class) in cases {
+        let server = MockServer::start().await;
+        Mock::given(method("PUT"))
+            .and(path(
+                "/openehr/v1/definition/query/eu.ferrotask::systolic/1.0.0",
+            ))
+            .respond_with(ResponseTemplate::new(status).set_body_string(leaky_body()))
+            .mount(&server)
+            .await;
+        let error = adapter(&server.uri())
+            .register_query(&StoredQuery::new(
+                Query::new("eu.ferrotask::systolic", "1.0.0"),
+                "SELECT e FROM EHR e",
+            ))
+            .await
+            .unwrap_err();
+        assert_eq!(Some(class), error.class(), "{status}");
+        assert_eq!(Some(StatusCode::from_u16(status).unwrap()), error.status());
+        assert_no_leak(&error);
+    }
 }
 
 #[tokio::test]

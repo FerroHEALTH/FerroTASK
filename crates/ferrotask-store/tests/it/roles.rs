@@ -22,7 +22,7 @@ const INSTANCE: &str = "00000000-0000-4000-8000-000000000001";
 async fn append(store: &Store, from: i64, count: i64, expired: bool) {
     for seq in from..from + count {
         let age = if expired { "4 years" } else { "0 days" };
-        let prev = if seq == 0 {
+        let prev = if seq == 1 {
             "NULL".to_owned()
         } else {
             format!("decode(repeat('{:02x}', 32), 'hex')", seq - 1)
@@ -72,7 +72,7 @@ async fn the_application_role_cannot_change_or_delete_the_history() {
     }
     let (postgres, owner) = migrated().await;
     let application = login_as(&postgres, &owner, "ferrotask_application").await;
-    append(&application, 0, 2, true).await;
+    append(&application, 1, 2, true).await;
     refused(&application, "UPDATE history SET event_kind = 'x'").await;
     refused(&application, "DELETE FROM history").await;
     refused(&application, "DELETE FROM subject_key").await;
@@ -113,21 +113,21 @@ async fn the_retention_role_deletes_only_an_anchored_expired_oldest_segment() {
     let signer = login_as(&postgres, &owner, "ferrotask_signer").await;
     let retention = login_as(&postgres, &owner, "ferrotask_retention").await;
     approve_retention(&owner, r#"{"default_days":1095}"#).await;
-    append(&application, 0, 4, true).await;
-    append(&application, 4, 2, false).await;
+    append(&application, 1, 4, true).await;
+    append(&application, 5, 2, false).await;
 
     // Without an anchor the purge reaches no row.
     run(&retention, "DELETE FROM history").await.unwrap();
     assert_eq!(6, rows(&owner).await, "nothing goes without an anchor");
 
     // The signer anchors only a segment the purge may delete.
-    let error = anchor(&signer, 1, 2).await.unwrap_err();
+    let error = anchor(&signer, 2, 3).await.unwrap_err();
     assert_eq!(
         INSUFFICIENT_PRIVILEGE,
         sqlstate(&error),
         "a segment not at the oldest row"
     );
-    let error = anchor(&signer, 0, 4).await.unwrap_err();
+    let error = anchor(&signer, 1, 5).await.unwrap_err();
     assert_eq!(
         INSUFFICIENT_PRIVILEGE,
         sqlstate(&error),
@@ -137,27 +137,27 @@ async fn the_retention_role_deletes_only_an_anchored_expired_oldest_segment() {
         &retention,
         &format!(
             "INSERT INTO history_anchor (instance_id, first_seq, last_seq, head_hash, key_id, signature, \
-             signature_algorithm, hash_algorithm) VALUES ('00000000-0000-4000-8000-000000000001', 0, 1, \
+             signature_algorithm, hash_algorithm) VALUES ('00000000-0000-4000-8000-000000000001', 1, 2, \
              decode(repeat('01', 32), 'hex'), {}, {}, 'openpgp-v6-id30', 'sha-256')",
             signed().key_id(),
             signed().signature()
         ),
     )
     .await;
-    anchor(&signer, 0, 2).await.unwrap();
+    anchor(&signer, 1, 3).await.unwrap();
 
     run(&retention, "DELETE FROM history").await.unwrap();
     let left: Vec<i64> = sqlx::query_scalar("SELECT seq FROM history ORDER BY seq")
         .fetch_all(owner.pool())
         .await
         .unwrap();
-    assert_eq!(vec![3, 4, 5], left, "exactly the anchored segment went");
+    assert_eq!(vec![4, 5, 6], left, "exactly the anchored segment went");
 
     // The signer and the retention role write nothing else.
     refused(&signer, "DELETE FROM history").await;
-    refused(&signer, "INSERT INTO history (instance_id, seq, event_kind, artefact_kind, data_category, body, chain_hash, hash_algorithm) VALUES ('00000000-0000-4000-8000-000000000002', 0, 'x', 'tp', 'default', '\\x00', decode(repeat('00', 32), 'hex'), 'sha-256')").await;
+    refused(&signer, "INSERT INTO history (instance_id, seq, event_kind, artefact_kind, data_category, body, chain_hash, hash_algorithm) VALUES ('00000000-0000-4000-8000-000000000002', 1, 'x', 'tp', 'default', '\\x00', decode(repeat('00', 32), 'hex'), 'sha-256')").await;
     refused(&signer, "SELECT * FROM subject_key").await;
-    refused(&retention, "INSERT INTO history (instance_id, seq, event_kind, artefact_kind, data_category, body, chain_hash, hash_algorithm) VALUES ('00000000-0000-4000-8000-000000000002', 0, 'x', 'tp', 'default', '\\x00', decode(repeat('00', 32), 'hex'), 'sha-256')").await;
+    refused(&retention, "INSERT INTO history (instance_id, seq, event_kind, artefact_kind, data_category, body, chain_hash, hash_algorithm) VALUES ('00000000-0000-4000-8000-000000000002', 1, 'x', 'tp', 'default', '\\x00', decode(repeat('00', 32), 'hex'), 'sha-256')").await;
     refused(&retention, "DELETE FROM history_anchor").await;
 }
 
@@ -224,7 +224,7 @@ async fn the_privacy_role_erases_one_subject_and_keeps_the_history() {
     let application = login_as(&postgres, &owner, "ferrotask_application").await;
     let privacy = login_as(&postgres, &owner, "ferrotask_privacy").await;
     two_subjects(&application).await;
-    append(&application, 0, 1, false).await;
+    append(&application, 1, 1, false).await;
     run(
         &application,
         format!(

@@ -59,6 +59,17 @@ pub enum Source {
     Service,
 }
 
+impl Source {
+    /// Returns the `EVENT_SOURCE` an event the caller causes is recorded with.
+    #[must_use]
+    pub fn event_source(self) -> EventSource {
+        match self {
+            Self::Performer => EventSource::Performer,
+            Self::Service => EventSource::Service,
+        }
+    }
+}
+
 /// The authenticated caller of an operation, the `actor` of its events.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Caller {
@@ -91,10 +102,7 @@ impl Act<'_> {
     fn header(&self) -> Header {
         Header {
             time: self.at.clone(),
-            source: match self.caller.source {
-                Source::Performer => EventSource::Performer,
-                Source::Service => EventSource::Service,
-            },
+            source: self.caller.source.event_source(),
             actor: Some(Box::new(self.caller.actor.clone())),
             reason: self.reason.map(|reason| Box::new(reason.clone())),
         }
