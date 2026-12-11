@@ -18,6 +18,9 @@ publish = false
 
 [dependencies]
 aes-gcm.workspace = true
+# The change events the feed position moves over (docs/architecture.md
+# section 9.3).
+ferrotask-engine = { path = "../ferrotask-engine" }
 base64.workspace = true
 ferrohealth-config.workspace = true
 ferrohealth-openpgp-pq.workspace = true
@@ -45,7 +48,6 @@ zeroize.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-ferrotask-engine = { path = "../ferrotask-engine" }
 openehr-rm.workspace = true
 openehr-base.workspace = true
 pgp.workspace = true

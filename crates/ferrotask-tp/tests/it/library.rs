@@ -12,6 +12,7 @@
 use ferrotask_engine::expression::proc::ProcExpressions;
 use ferrotask_tp::library::{Library, LoadError};
 use ferrotask_tp::refusal::Rule;
+use ferrotask_tp::template::Templates;
 use serde_json::{Value, json};
 
 use crate::support::{EXAMPLE, Modules, at, example, validate_in};
@@ -50,7 +51,7 @@ fn the_worked_example_loads_keyed_by_its_content_hash() {
     let mut library = Library::new();
     let modules = Modules::example();
     let hash = library
-        .load(EXAMPLE, &modules, &ProcExpressions)
+        .load(EXAMPLE, &modules, &ProcExpressions, &Templates::default())
         .expect("loads")
         .hash();
     assert!(
@@ -58,7 +59,12 @@ fn the_worked_example_loads_keyed_by_its_content_hash() {
         "the hash names its algorithm"
     );
     let again = library
-        .load(&bytes(&example()), &modules, &ProcExpressions)
+        .load(
+            &bytes(&example()),
+            &modules,
+            &ProcExpressions,
+            &Templates::default(),
+        )
         .expect("the same content loads again")
         .hash();
     assert_eq!(hash, again, "the same content has the same hash");
@@ -70,12 +76,17 @@ fn d8_other_content_under_a_loaded_identifier_is_refused() {
     let mut library = Library::new();
     let modules = Modules::example();
     library
-        .load(EXAMPLE, &modules, &ProcExpressions)
+        .load(EXAMPLE, &modules, &ProcExpressions, &Templates::default())
         .expect("loads");
     let mut changed = example();
     changed["name"]["value"] = "Sepsis screening, edited".into();
     assert_eq!(
-        refused_rule(library.load(&bytes(&changed), &modules, &ProcExpressions)),
+        refused_rule(library.load(
+            &bytes(&changed),
+            &modules,
+            &ProcExpressions,
+            &Templates::default()
+        )),
         Rule::D8
     );
     assert_eq!(
@@ -89,7 +100,12 @@ fn d8_other_content_under_a_loaded_identifier_is_refused() {
 fn d8_published_moves_to_deprecated() {
     let mut library = Library::new();
     library
-        .load(EXAMPLE, &Modules::example(), &ProcExpressions)
+        .load(
+            EXAMPLE,
+            &Modules::example(),
+            &ProcExpressions,
+            &Templates::default(),
+        )
         .expect("loads");
     library
         .set_lifecycle_state(ID, "deprecated")
@@ -107,7 +123,12 @@ fn d8_a_move_that_changes_the_required_modifier_is_refused() {
     candidate["definition_id"]["value"] = format!("{ID}-rc.1").into();
     candidate["description"]["lifecycle_state"] = "release_candidate".into();
     library
-        .load(&bytes(&candidate), &Modules::example(), &ProcExpressions)
+        .load(
+            &bytes(&candidate),
+            &Modules::example(),
+            &ProcExpressions,
+            &Templates::default(),
+        )
         .expect("loads");
     let id = format!("{ID}-rc.1");
     assert_eq!(
@@ -129,6 +150,7 @@ fn a_task_refines_a_loaded_task_definition_of_its_class() {
             &bytes(&task_definition("PERFORMABLE_TASK")),
             &modules,
             &ProcExpressions,
+            &Templates::default(),
         )
         .expect("the task definition loads");
     let mut plan = example();
@@ -146,6 +168,7 @@ fn d5_a_task_of_another_class_than_its_definition_is_refused() {
             &bytes(&task_definition("SYSTEM_REQUEST_TASK")),
             &modules,
             &ProcExpressions,
+            &Templates::default(),
         )
         .expect("the task definition loads");
     let mut plan = example();
@@ -175,6 +198,7 @@ fn d1_a_task_definition_for_a_hand_off_is_refused() {
         &bytes(&task_definition("HAND_OFF_TASK")),
         &Modules::default(),
         &ProcExpressions,
+        &Templates::default(),
     );
     assert_eq!(refused_rule(result), Rule::D1);
 }

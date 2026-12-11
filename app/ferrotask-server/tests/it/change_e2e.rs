@@ -1,0 +1,207 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The change lane against PostgreSQL and a stub of the reference CDR's
+//! change feed (`docs/architecture.md` section 9.3): a round reads after
+//! FerroTASK's own position, applies the page with the position, then
+//! acknowledges it; a `404` and a `410` stop the round and are reported; an
+//! acknowledgement the CDR refuses as below its cursor leaves the position
+//! moved. Each case says it skipped and returns at once without
+//! `FERROTASK_E2E=1`.
+
+use std::time::Duration;
+
+use ferrotask_cdr::adapter::{Config, ItsRestCdr, client_tls};
+use ferrotask_cdr::feed::{ItsRestFeed, Reader};
+use ferrotask_engine::change::FeedDomain;
+use ferrotask_server::change::{ChangeLane, Round, Stopped, Unwatched};
+use ferrotask_server::settings::snapshot::SettingsCache;
+use ferrotask_store::feed::{self, Position};
+use ferrotask_store::seal::{LookupKey, LookupKeys};
+use openehr_its::rest::client::{Credentials, RetryPolicy};
+use wiremock::matchers::{method, path, query_param, query_param_is_missing};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+use crate::settings_e2e::{Stores, admitted, stores};
+
+const READ: &str = "/extensions/v1/admin/outbox/ferrotask";
+
+fn lookup() -> LookupKeys {
+    LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
+}
+
+fn cdr(base: &str) -> ItsRestCdr {
+    let config = Config::new(client_tls(rustls::RootCertStore::empty()).unwrap())
+        .with_timeout(Duration::from_secs(5))
+        .with_retry(RetryPolicy {
+            max_attempts: 1,
+            initial_backoff: Duration::from_millis(1),
+            max_backoff: Duration::from_millis(1),
+        });
+    let url = url::Url::parse(&format!("{base}/openehr/v1")).unwrap();
+    ItsRestCdr::new(
+        &config,
+        move || Some(url.clone()),
+        Credentials::bearer("test-token"),
+    )
+    .unwrap()
+}
+
+fn lane(stores: &Stores, server: &MockServer) -> (ChangeLane<Unwatched>, ItsRestFeed) {
+    let cdr = cdr(&server.uri());
+    let lane = ChangeLane::with_cdr(
+        stores.application.clone(),
+        SettingsCache::new(stores.application.clone()),
+        stores.lane(&stores.application),
+        cdr.clone(),
+        lookup(),
+        Unwatched,
+    );
+    (
+        lane,
+        ItsRestFeed::new(cdr, Reader::new("ferrotask").unwrap()),
+    )
+}
+
+fn page(seqs: &[u64]) -> String {
+    let events: Vec<String> = seqs
+        .iter()
+        .map(|seq| {
+            format!(
+                r#"{{"seq":{seq},"contribution_id":"c{seq}","ehr_id":"8f6e3b4c-1a2d-4e5f-9a0b-0c1d2e3f4a5b","committed_at":"2026-11-02T09:15:00Z","versions":[{{"vo_id":"v{seq}","kind":"COMPOSITION","sys_version":1,"version_tree_id":"1","change_type":"249","template_id":"vital_signs.v1"}}]}}"#
+            )
+        })
+        .collect();
+    format!(
+        r#"{{"reader":"ferrotask","events":[{}]}}"#,
+        events.join(",")
+    )
+}
+
+#[tokio::test]
+async fn a_round_applies_after_the_position_then_acknowledges() {
+    if !admitted("a_round_applies_after_the_position_then_acknowledges") {
+        return;
+    }
+    let stores = stores().await;
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(READ))
+        .and(query_param("domain", "clinical"))
+        .and(query_param_is_missing("after"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(page(&[1, 2]), "application/json"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(READ))
+        .and(query_param("after", "2"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(page(&[]), "application/json"))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!("{READ}/ack")))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (lane, source) = lane(&stores, &server);
+    let round = lane.round(&source, FeedDomain::Clinical).await.unwrap();
+    assert_eq!(
+        round,
+        Round {
+            applied: 2,
+            acknowledged: Some(2),
+            stopped: None
+        }
+    );
+    assert_eq!(
+        feed::position(stores.application.pool(), FeedDomain::Clinical)
+            .await
+            .unwrap(),
+        Position {
+            processed: Some(2),
+            acknowledged: Some(2)
+        }
+    );
+}
+
+#[tokio::test]
+async fn a_404_and_a_410_stop_the_round() {
+    if !admitted("a_404_and_a_410_stop_the_round") {
+        return;
+    }
+    let stores = stores().await;
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(READ))
+        .and(query_param("domain", "party"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(READ))
+        .and(query_param("domain", "clinical"))
+        .respond_with(ResponseTemplate::new(410).set_body_raw(
+            r#"{"status":410,"detail":"pruned","oldest_seq":100}"#,
+            "application/problem+json",
+        ))
+        .mount(&server)
+        .await;
+    let (lane, source) = lane(&stores, &server);
+    let party = lane.round(&source, FeedDomain::Party).await.unwrap();
+    assert_eq!(party.stopped, Some(Stopped::Unavailable));
+    let clinical = lane.round(&source, FeedDomain::Clinical).await.unwrap();
+    assert_eq!(
+        clinical.stopped,
+        Some(Stopped::Pruned {
+            oldest_seq: Some(100)
+        })
+    );
+    assert_eq!(
+        feed::position(stores.application.pool(), FeedDomain::Clinical)
+            .await
+            .unwrap(),
+        Position::default(),
+        "nothing moves"
+    );
+}
+
+#[tokio::test]
+async fn an_acknowledgement_below_the_cursor_leaves_the_position_moved() {
+    if !admitted("an_acknowledgement_below_the_cursor_leaves_the_position_moved") {
+        return;
+    }
+    let stores = stores().await;
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(READ))
+        .and(query_param_is_missing("after"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(page(&[7]), "application/json"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(READ))
+        .and(query_param("after", "7"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(page(&[]), "application/json"))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!("{READ}/ack")))
+        .respond_with(ResponseTemplate::new(409))
+        .mount(&server)
+        .await;
+    let (lane, source) = lane(&stores, &server);
+    let round = lane.round(&source, FeedDomain::Clinical).await.unwrap();
+    assert_eq!(round.applied, 1);
+    assert_eq!(round.acknowledged, None);
+    assert_eq!(
+        feed::position(stores.application.pool(), FeedDomain::Clinical)
+            .await
+            .unwrap(),
+        Position {
+            processed: Some(7),
+            acknowledged: None
+        }
+    );
+}
