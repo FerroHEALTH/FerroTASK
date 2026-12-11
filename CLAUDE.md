@@ -177,7 +177,8 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   `X-Request-Id`, renews a credential the CDR refuses with `401` once, and
   speaks TLS 1.3 over the family provider (`client_tls`); `credentials` is
   the service identity's client credentials token through
-  `ferrohealth-smart`; `onward` is a person's identity on every call, the
+  `ferrohealth-smart` and `ServiceCdr`, the adapter acting for it that
+  every background lane takes; `onward` is a person's identity on every call, the
   token exchange through its onward client under the `cdr` setting's scope
   ceiling, never falling back to the service identity; `error` is the typed failure with the operation, the
   status, the refusal class and the request id, which keeps no error body,
@@ -319,7 +320,11 @@ v0.0.6 the operator console and v0.1.0 the first stable release.
   database, a directory on an append-only file system or an S3 bucket
   with object lock in compliance mode; `anchor` is the signer role's
   segment anchors and head checkpoints over the `merkle` tree hash of
-  RFC 6962, published under the sink lock; `verify` checks the chains,
+  RFC 6962, published under the sink lock; `restore` is the signer's
+  `restore-anchor`, the signed restore epoch that supersedes the heads a
+  restore lost and enters safe mode, and its lost-instance record, and
+  `decision::lost_in_restore` answers a decision id of the lost window;
+  `verify` checks the chains,
   the anchors and the published heads; `seal` holds the per-EHR
   AES-256-GCM keys, their wrapping under the key-encryption key and the
   lookup keys' HMAC index; `subject` makes an EHR's key once under the

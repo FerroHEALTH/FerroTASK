@@ -1,0 +1,177 @@
+{
+  "rule": "E5",
+  "title": "A retry of a failed task leaves it failed and adds a planned execution with the next number",
+  "modules": [],
+  "steps": [
+    {
+      "action": "create",
+      "definition": {
+        "document": {
+          "_type": "WORK_PLAN",
+          "definition_id": {
+            "_type": "DEFINITION_ID",
+            "value": "org.example.ward::openEHR-PROC-WORK_PLAN.fluids.v1.0.0"
+          },
+          "name": {
+            "_type": "DV_TEXT",
+            "value": "Fluids"
+          },
+          "archetype_node_id": "id1",
+          "original_language": {
+            "_type": "Terminology_code",
+            "terminology_id": "ISO_639-1",
+            "code_string": "en"
+          },
+          "subject_kind": "individual",
+          "plans": [
+            {
+              "_type": "TASK_PLAN",
+              "id": "p1",
+              "archetype_node_id": "id2",
+              "name": {
+                "_type": "DV_TEXT",
+                "value": "plan"
+              },
+              "body": {
+                "_type": "TASK_GROUP",
+                "id": "body",
+                "archetype_node_id": "id8",
+                "name": {
+                  "_type": "DV_TEXT",
+                  "value": "body"
+                },
+                "required": true,
+                "ordering": "sequential",
+                "join": "all",
+                "members": [
+                  {
+                    "_type": "PERFORMABLE_TASK",
+                    "id": "a",
+                    "archetype_node_id": "id9",
+                    "name": {
+                      "_type": "DV_TEXT",
+                      "value": "a"
+                    },
+                    "required": true
+                  },
+                  {
+                    "_type": "PERFORMABLE_TASK",
+                    "id": "b",
+                    "archetype_node_id": "id9",
+                    "name": {
+                      "_type": "DV_TEXT",
+                      "value": "b"
+                    },
+                    "required": true
+                  },
+                  {
+                    "_type": "PERFORMABLE_TASK",
+                    "id": "c",
+                    "archetype_node_id": "id9",
+                    "name": {
+                      "_type": "DV_TEXT",
+                      "value": "c"
+                    },
+                    "required": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "execution": {
+          "/status": "planned"
+        }
+      }
+    },
+    {
+      "action": "activate",
+      "expect": {
+        "execution": {
+          "/status": "active"
+        },
+        "tasks": [
+          [
+            "a",
+            1,
+            "planned",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "action": "transition",
+      "item": "a",
+      "verb": "enable",
+      "cause": "availability",
+      "expect": {
+        "tasks": [
+          [
+            "a",
+            1,
+            "available",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "action": "transition",
+      "item": "a",
+      "verb": "commence",
+      "expect": {
+        "tasks": [
+          [
+            "a",
+            1,
+            "underway",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "action": "transition",
+      "item": "a",
+      "verb": "fail",
+      "expect": {
+        "tasks": [
+          [
+            "a",
+            1,
+            "failed",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "action": "retry",
+      "item": "a",
+      "expect": {
+        "tasks": [
+          [
+            "a",
+            1,
+            "failed",
+            false
+          ],
+          [
+            "a",
+            2,
+            "planned",
+            true
+          ]
+        ],
+        "counts": {
+          "TASK_PLAN_EXECUTION": 1,
+          "GROUP_EXECUTION": 1,
+          "TASK_EXECUTION": 2
+        }
+      }
+    }
+  ]
+}

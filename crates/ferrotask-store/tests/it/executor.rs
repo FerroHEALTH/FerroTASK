@@ -12,24 +12,29 @@
     reason = "a test fixture built as canonical JSON, the wire seam of the generated model"
 )]
 
-use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
+use ferrotask_engine::execution::{Act, Caller, Concept, Ending, Loaded, Source, Work};
 use ferrotask_engine::group::discretionary::{AdditionRefusal, Performs, Requester};
+use ferrotask_engine::lifecycle::Commits;
 use ferrotask_engine::phase::{ActivateError, Create, CreateError, HandOffs, Supplied};
 use ferrotask_store::execution::{self, Change, Write};
-use ferrotask_store::executor::{self, Addition, ExecutorError};
+use ferrotask_store::executor::{self, Addition, ExecutorError, Replacing};
 use ferrotask_store::halt::{self, Scope};
 use ferrotask_store::history;
+use ferrotask_store::scope::{self, NewScope, ScopeKind};
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
+use ferrotask_store::timer::{self, NewTimer};
 use ferrotask_store::transition::Recording;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
+use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
 use openehr_proc::draft::proc_2_0::definition::discretionary_item::DiscretionaryItem;
 use openehr_proc::draft::proc_2_0::definition::group_ordering::GroupOrdering;
 use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
+use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
 use openehr_rm::v1_2::common::generic::party_identified::PartyIdentifiedData;
@@ -599,4 +604,371 @@ async fn a_sequential_group_reaches_an_added_item_after_its_open_members() {
         Some("STRUCTURE_EVENT"),
         kinds(&store).await.last().map(String::as_str)
     );
+}
+
+/// Moves the task execution of item `item` from `from` by `verb` to `to`,
+/// as the transition table would.
+async fn move_task(store: &Store, key: &SubjectKey, item: &str, verb: &str, to: &str) {
+    let mut tx = store.pool().begin().await.unwrap();
+    let stored = execution::items(&mut tx, EXECUTION, Some(key))
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|stored| {
+            matches!(&stored.record, ItemExecution::TaskExecution(task) if task.item_id == item)
+        })
+        .unwrap();
+    let ItemExecution::TaskExecution(mut task) = stored.record else {
+        panic!("found as a task execution")
+    };
+    let from = task.state.as_str().to_owned();
+    task.state = serde_json::from_value(json!(to)).unwrap();
+    let id = execution::uuid(&task.uid).unwrap();
+    let record = ItemExecution::TaskExecution(task);
+    execution::write(
+        &mut tx,
+        EXECUTION,
+        &Change {
+            items: vec![Write::Changed {
+                record: &record,
+                row_version: stored.row_version,
+            }],
+            ..Change::default()
+        },
+        records::pending([crate::events::moved(0, id, &from, verb, to)]),
+        recording(key),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// The task executions of [`EXECUTION`] by item id, number, state and the
+/// execution each retries.
+async fn tasks(store: &Store, key: &SubjectKey) -> Vec<(String, i32, String, bool)> {
+    let mut conn = store.pool().acquire().await.unwrap();
+    let mut tasks: Vec<_> = execution::items(&mut conn, EXECUTION, Some(key))
+        .await
+        .unwrap()
+        .into_iter()
+        .filter_map(|stored| match stored.record {
+            ItemExecution::TaskExecution(task) => Some((
+                task.item_id,
+                task.execution_number,
+                task.state.as_str().to_owned(),
+                task.retry_of.is_some(),
+            )),
+            ItemExecution::GroupExecution(_) => None,
+        })
+        .collect();
+    tasks.sort();
+    tasks
+}
+
+/// A person does every task, and none commits to an EHR.
+fn people(_: &TaskExecution) -> (Work, Commits) {
+    (Work::Person, Commits::NotToEhr)
+}
+
+#[tokio::test]
+async fn a_retry_creates_a_new_execution_beside_the_terminal_one() {
+    if !admitted("a_retry_creates_a_new_execution_beside_the_terminal_one") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    records::definition(&store).await;
+    let key = SubjectKey::generate();
+    let plan = sequential();
+    create(&store, &plan, &key).await.unwrap();
+    activate(&store, &plan, &key).await.unwrap();
+    move_task(&store, &key, "a", "fail", "failed").await;
+    let failed = task_uuid(&store, &key, "a", 1).await;
+    let (caller, at) = (nurse(), at());
+    let act = Act {
+        caller: &caller,
+        at: &at,
+        reason: None,
+    };
+    executor::retry(store.pool(), failed, act.clone(), recording(&key))
+        .await
+        .unwrap();
+    assert_eq!(
+        vec![
+            ("a".to_owned(), 1, "failed".to_owned(), false),
+            ("a".to_owned(), 2, "planned".to_owned(), true)
+        ],
+        tasks(&store, &key).await,
+        "the old execution keeps its state and the retry is the next number (rule E5)"
+    );
+    assert_eq!(
+        Some("ITEM_EXECUTION_CREATED_EVENT"),
+        kinds(&store).await.last().map(String::as_str),
+        "both executions are in the history"
+    );
+    assert!(
+        matches!(
+            executor::retry(store.pool(), failed, act, recording(&key)).await,
+            Err(ExecutorError::Retry(_))
+        ),
+        "an execution already retried is not retried again"
+    );
+}
+
+/// The task execution of item `item` with number `number`.
+async fn task_uuid(store: &Store, key: &SubjectKey, item: &str, number: i32) -> Uuid {
+    let mut conn = store.pool().acquire().await.unwrap();
+    execution::items(&mut conn, EXECUTION, Some(key))
+        .await
+        .unwrap()
+        .into_iter()
+        .find_map(|stored| match stored.record {
+            ItemExecution::TaskExecution(task)
+                if task.item_id == item && task.execution_number == number =>
+            {
+                Some(execution::uuid(&task.uid).unwrap())
+            }
+            _ => None,
+        })
+        .unwrap()
+}
+
+/// Opens the work plan scope of [`EXECUTION`] with a timer armed in it.
+async fn armed_scope(store: &Store) {
+    let mut tx = store.pool().begin().await.unwrap();
+    let work_plan = scope::open(
+        &mut tx,
+        &NewScope {
+            execution_id: EXECUTION,
+            kind: ScopeKind::WorkPlan,
+            path: "/",
+            execution: 1,
+            enclosing: None,
+        },
+    )
+    .await
+    .unwrap();
+    timer::arm(
+        &mut tx,
+        &NewTimer {
+            execution_id: EXECUTION,
+            scope: work_plan,
+            kind: "global_timeout",
+            due_at: "2027-01-05T12:00:00Z".parse().unwrap(),
+            rule: None,
+            idempotency_key: "global",
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// The live scopes and the armed timers of [`EXECUTION`].
+async fn armed(owner: &Store) -> (i64, i64) {
+    sqlx::query_as(
+        "SELECT (SELECT count(*) FROM scope WHERE execution_id = $1 AND left_at_seq IS NULL), \
+                (SELECT count(*) FROM timer WHERE execution_id = $1 AND disarmed_at IS NULL)",
+    )
+    .bind(EXECUTION)
+    .fetch_one(owner.pool())
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn cancel_execution_ends_its_tasks_and_leaves_every_open_scope() {
+    if !admitted("cancel_execution_ends_its_tasks_and_leaves_every_open_scope") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    records::definition(&store).await;
+    let key = SubjectKey::generate();
+    let plan = sequential();
+    create(&store, &plan, &key).await.unwrap();
+    activate(&store, &plan, &key).await.unwrap();
+    armed_scope(&store).await;
+    assert_eq!((1, 1), armed(&owner).await);
+    let (caller, at) = (nurse(), at());
+    executor::end(
+        store.pool(),
+        EXECUTION,
+        &Ending::Cancel,
+        &people,
+        Act {
+            caller: &caller,
+            at: &at,
+            reason: None,
+        },
+        recording(&key),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        ExecutionStatus::Cancelled,
+        read_plan(&store, &key).await.record.status
+    );
+    assert_eq!(
+        vec![("a".to_owned(), 1, "cancelled".to_owned(), false)],
+        tasks(&store, &key).await,
+        "a task nobody started is cancelled"
+    );
+    assert_eq!(
+        (0, 0),
+        armed(&owner).await,
+        "every open scope is left and its timer disarmed"
+    );
+    history::verify(store.pool(), EXECUTION).await.unwrap();
+}
+
+#[tokio::test]
+async fn abandon_execution_holds_a_persons_started_task() {
+    if !admitted("abandon_execution_holds_a_persons_started_task") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    records::definition(&store).await;
+    let key = SubjectKey::generate();
+    let plan = sequential();
+    create(&store, &plan, &key).await.unwrap();
+    activate(&store, &plan, &key).await.unwrap();
+    move_task(&store, &key, "a", "enable", "available").await;
+    move_task(&store, &key, "a", "commence", "underway").await;
+    armed_scope(&store).await;
+    let (caller, at) = (nurse(), at());
+    executor::end(
+        store.pool(),
+        EXECUTION,
+        &Ending::Abandon,
+        &people,
+        Act {
+            caller: &caller,
+            at: &at,
+            reason: None,
+        },
+        recording(&key),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        ExecutionStatus::Abandoned,
+        read_plan(&store, &key).await.record.status
+    );
+    assert_eq!(
+        vec![("a".to_owned(), 1, "underway".to_owned(), false)],
+        tasks(&store, &key).await,
+        "a person's started task stays underway under its hold"
+    );
+    let holds: Vec<(String, String)> =
+        sqlx::query_as("SELECT hold_state, record ->> 'outcome' FROM hold WHERE execution_id = $1")
+            .bind(EXECUTION)
+            .fetch_all(owner.pool())
+            .await
+            .unwrap();
+    assert_eq!(vec![("open".to_owned(), "abandon".to_owned())], holds);
+    assert_eq!((0, 0), armed(&owner).await);
+    assert!(
+        matches!(
+            executor::end(
+                store.pool(),
+                EXECUTION,
+                &Ending::Cancel,
+                &people,
+                Act {
+                    caller: &caller,
+                    at: &at,
+                    reason: None,
+                },
+                recording(&key),
+            )
+            .await,
+            Err(ExecutorError::End(_))
+        ),
+        "an ended execution is not ended again"
+    );
+}
+
+/// The content hash of the definition's newer version.
+const NEWER: [u8; 32] = [0xab; 32];
+
+#[tokio::test]
+async fn replace_execution_abandons_the_old_execution_for_one_on_the_newer_version() {
+    if !admitted("replace_execution_abandons_the_old_execution_for_one_on_the_newer_version") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    records::definition(&store).await;
+    crate::support::run(
+        &store,
+        "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
+         VALUES (decode(repeat('ab', 32), 'hex'), 'tp', 'plan', '1.1.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')); \
+         INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes, journal_entry, template_hashes) \
+         VALUES (decode(repeat('ab', 32), 'hex'), 'approved', 'approver', 'clinical-approver', 'ok', 'risk-1', '{}', decode(repeat('ee', 32), 'hex'), ARRAY[]::bytea[])"
+            .to_owned(),
+    )
+    .await
+    .unwrap();
+    let key = SubjectKey::generate();
+    let plan = sequential();
+    create(&store, &plan, &key).await.unwrap();
+    activate(&store, &plan, &key).await.unwrap();
+    move_task(&store, &key, "a", "enable", "available").await;
+    move_task(&store, &key, "a", "commence", "underway").await;
+    armed_scope(&store).await;
+    let newer: DefinitionId = serde_json::from_value(json!({
+        "_type": "DEFINITION_ID",
+        "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.1.0"
+    }))
+    .unwrap();
+    let (caller, at) = (nurse(), at());
+    let new = executor::replace(
+        store.pool(),
+        Replacing {
+            execution: EXECUTION,
+            definition: &newer,
+            artefact: &NEWER,
+            concept: Concept::Same,
+            manifest: None,
+            modules: None,
+            act: Act {
+                caller: &caller,
+                at: &at,
+                reason: None,
+            },
+        },
+        &people,
+        recording(&key),
+    )
+    .await
+    .unwrap();
+
+    let old = read_plan(&store, &key).await.record;
+    assert_eq!(ExecutionStatus::Abandoned, old.status);
+    assert_eq!(Some(HierObjectId::from(new)), old.replaced_by);
+    let mut conn = store.pool().acquire().await.unwrap();
+    let replacement = execution::work_plan(&mut conn, new, Some(&key))
+        .await
+        .unwrap()
+        .record;
+    assert_eq!(ExecutionStatus::Planned, replacement.status);
+    assert_eq!(Some(HierObjectId::from(EXECUTION)), replacement.replaces);
+    assert_eq!(newer, replacement.definition);
+    let holds: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM hold WHERE execution_id = $1 AND hold_state = 'open'",
+    )
+    .bind(EXECUTION)
+    .fetch_one(owner.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        1, holds,
+        "the underway task is offered back to its performer"
+    );
+    assert_eq!((0, 0), armed(&owner).await);
+    for id in [EXECUTION, new] {
+        history::verify(store.pool(), id).await.unwrap();
+    }
 }

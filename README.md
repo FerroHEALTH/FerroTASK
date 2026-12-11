@@ -100,9 +100,11 @@ with its safe mode, fork resolution and replay, its task transitions in one
 transaction, its hash-chained history of the PROC 2.0.0 draft's
 execution events in segments of 10,000, and its retention by the runtime
 `retention` setting, the signer's anchors and published head checkpoints
-with the step that verifies them, and the `ferrotask` binary's shape (`serve` with its
+with the step that verifies them, the signed restore epoch and its
+lost-instance record after a restore, and the `ferrotask` binary's shape (`serve` with its
 health routes and journal publisher, `config check`, `healthcheck`,
 `migrate`, `retention run`, `journal resolve-fork`, `anchor sign`,
+`restore-anchor`,
 `verify`, `erasure run`, `erasure reconcile`, `erasure confirm`,
 `erasure dismiss` and `keys rotate-lookup`), the engine's clock
 port and the terminology port that answers a subsumption test through a
@@ -205,6 +207,18 @@ CDR's `[[authz.strong_clients]]` with its issuer, client id,
 `401`: the change lane applies nothing, backs off, reads on from its own
 position, and the health document's `cdr_assurance` indicator names
 `cdr_assurance_refused` with the status and the request id.
+
+Background work (the change lane, and timer-driven and `STATE_TRIGGER`
+evaluations) reads only under the service identity, never under a person's
+token, and its reads are held to every EHDS Art 8 restriction on the EHR:
+the CDR must bind a system caller by every restriction in force, whoever it
+names, as the reference CDR does and declares with
+`ferroehr-restriction-binds-system` in its SMART discovery document. A CDR
+that exempts service clients from restrictions cannot run FerroTASK's
+background work within Art 8. The identity asks for the least it needs:
+`__ferroehr.outbox` for the change feed, or
+`system/aql-eu.ferrotask::changes_since.s` and one
+`system/composition-<template>.r` per watched template for the AQL poll.
 
 A call made for a person reaches the CDR under a token exchanged for that
 person (RFC 8693) at the CDR's authorization server. Set
