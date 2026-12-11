@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# Task Planning definitions of the PROC 2.0.0 draft read onto openehr-proc's
+# generated model and held to the draft's definition rules
+# (docs/architecture.md sections 4.1, 4.3 and 15). It holds its crates.io
+# name at 0.0.0 until its first publish.
+[package]
+name = "ferrotask-tp"
+version = "0.0.0"
+description = "The FerroTASK Task Planning loader: PROC 2.0.0 draft definitions onto the openehr-proc model, held to the draft's definition rules."
+readme = false
+keywords = ["openehr", "task-planning", "workflow"]
+categories = ["parser-implementations", "science"]
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[dependencies]
+hex.workspace = true
+openehr-base.workspace = true
+openehr-cds.workspace = true
+openehr-proc.workspace = true
+openehr-rm.workspace = true
+serde_json.workspace = true
+serde_path_to_error.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+ferrotask-engine = { path = "../ferrotask-engine" }
+openehr-lang.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
