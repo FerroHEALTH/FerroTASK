@@ -5,12 +5,12 @@
 //! store (PROC 2.0.0 draft, "Phases", "Availability" and "Aggregate
 //! state"; `docs/architecture.md` section 8.2).
 //!
-//! [`after`] is the step every task move runs beside the timing step: each
+//! `after` is the step every task move runs beside the timing step: each
 //! enclosing group takes its aggregate state, closing the open members a
 //! completed join ends, a sequential group reaches its next member once
 //! the previous one ended, a task plan execution follows its body, and the
 //! work plan execution terminates once its top-level plans have ended.
-//! [`enable_reached`] enables each reached task with no start condition in
+//! `enable_reached` enables each reached task with no start condition in
 //! the write that reached it. Each runs in the transaction of the move
 //! that caused it, reads the records again there, and lets
 //! [`ferrotask_engine::advance`] decide.

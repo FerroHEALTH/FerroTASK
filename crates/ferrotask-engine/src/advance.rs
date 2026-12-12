@@ -5,7 +5,7 @@
 //! "Phases", "Availability" and "Aggregate state").
 //!
 //! The module is pure. [`enable`] enables a reached task with no start
-//! condition, [`aggregate`] gives a group execution its state from its
+//! condition, [`aggregate()`] gives a group execution its state from its
 //! member executions with the open ones its end closes, [`next`] names the
 //! member of a sequential group that is reached next, [`close`] ends the
 //! open tasks a join closes, and [`plan_status`] gives a task plan
