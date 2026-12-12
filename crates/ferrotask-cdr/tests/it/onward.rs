@@ -88,6 +88,23 @@ fn param<'a>(form: &'a [(String, String)], name: &str) -> Option<&'a str> {
 struct Exchange {
     clock: Arc<TestClock>,
     issued: Arc<Mutex<u32>>,
+    flaw: Flaw,
+}
+
+/// What the token endpoint gets wrong for an asserted user, which the
+/// onward check must refuse (`docs/architecture.md` section 11.3, step 5).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Flaw {
+    /// Nothing.
+    None,
+    /// The issued token names no actor.
+    NoActor,
+    /// The issued token grants a scope beyond the ceiling.
+    WideScope,
+    /// A refresh token comes with it.
+    RefreshToken,
+    /// The issued token outlives the assertion.
+    Outlives,
 }
 
 impl Respond for Exchange {
@@ -97,27 +114,38 @@ impl Respond for Exchange {
         let asserted =
             param(&form, "subject_token_type") == Some("urn:ietf:params:oauth:token-type:jwt");
         let now = self.clock.now();
-        let exp = if asserted {
-            subject["exp"].as_i64().unwrap()
-        } else {
-            now + 300
+        let exp = match (asserted, self.flaw) {
+            (true, Flaw::Outlives) => subject["exp"].as_i64().unwrap() + 60,
+            (true, _) => subject["exp"].as_i64().unwrap(),
+            (false, _) => now + 300,
+        };
+        let scope = match self.flaw {
+            Flaw::WideScope => format!(
+                "{} user/composition-*.c",
+                param(&form, "scope").unwrap_or_default()
+            ),
+            _ => param(&form, "scope").unwrap_or_default().to_owned(),
         };
         let mut number = self.issued.lock().unwrap();
         *number += 1;
         let mut issued = json!({
             "iss": ISSUER, "sub": subject["sub"], "aud": AUDIENCE, "iat": now, "exp": exp,
             "jti": format!("issued-{number}"), "client_id": CLIENT,
-            "scope": param(&form, "scope").unwrap_or_default(),
+            "scope": scope,
         });
-        if asserted {
+        if asserted && self.flaw != Flaw::NoActor {
             issued["act"] = json!({ "sub": CLIENT });
         }
-        ResponseTemplate::new(200).set_body_json(json!({
+        let mut body = json!({
             "access_token": jwt(&issued),
             "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
             "token_type": "Bearer",
             "expires_in": exp - now,
-        }))
+        });
+        if self.flaw == Flaw::RefreshToken {
+            body["refresh_token"] = json!("refresh-1");
+        }
+        ResponseTemplate::new(200).set_body_json(body)
     }
 }
 
@@ -133,11 +161,16 @@ struct Case {
 impl Case {
     /// Starts a case whose lane asks for `ceiling`.
     async fn start(ceiling: Option<&str>) -> Self {
+        Self::start_keyed(ceiling, &rcgen::KeyPair::generate().unwrap()).await
+    }
+
+    /// Starts a case whose lane asks for `ceiling` and signs with `pair`.
+    async fn start_keyed(ceiling: Option<&str>, pair: &rcgen::KeyPair) -> Self {
         let server = MockServer::start().await;
         let clock = Arc::new(TestClock(AtomicI64::new(1_800_000_000)));
         let endpoint =
             Endpoint::Token(url::Url::parse(&format!("{}/token", server.uri())).unwrap());
-        let pem = rcgen::KeyPair::generate().unwrap().serialize_pem();
+        let pem = pair.serialize_pem();
         let key = AssertionKey::from_pem(pem.as_bytes(), None, None).unwrap();
         let credentials = ClientCredentials::with_private_key_jwt(endpoint, CLIENT.to_owned(), key);
         let mut settings = Settings::new(ISSUER, CLIENT, IssuerKind::Smart);
@@ -166,11 +199,17 @@ impl Case {
 
     /// Mounts the token endpoint that issues tokens.
     async fn issuing(&self) {
+        self.issuing_with(Flaw::None).await;
+    }
+
+    /// Mounts the token endpoint that issues tokens with `flaw`.
+    async fn issuing_with(&self, flaw: Flaw) {
         Mock::given(method("POST"))
             .and(path("/token"))
             .respond_with(Exchange {
                 clock: Arc::clone(&self.clock),
                 issued: Arc::new(Mutex::new(0)),
+                flaw,
             })
             .mount(&self.server)
             .await;
@@ -432,5 +471,156 @@ async fn a_user_through_two_cds_clients_gets_two_tokens() {
         assert_eq!(None, param(exchange, "actor_token"));
         let assertion = claims_of(param(exchange, "subject_token").unwrap());
         assert_eq!(Some(PERSON), assertion["sub"].as_str());
+    }
+}
+
+/// The clinician asserted through the CDS client `client`.
+fn asserted(client: &str) -> AssertedUser {
+    AssertedUser::new(PERSON)
+        .unwrap()
+        .with_claim("cds_client", Value::from(client))
+        .unwrap()
+}
+
+/// Returns the JOSE header of the compact JWS `token`.
+fn header_of(token: &str) -> Map<String, Value> {
+    let header = token.split('.').next().unwrap();
+    serde_json::from_slice(&URL_SAFE_NO_PAD.decode(header).unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn the_user_assertion_carries_exactly_its_claims_and_lives_sixty_seconds() {
+    let case = Case::start(Some("user/composition-*.r")).await;
+    case.issuing().await;
+    case.lane
+        .for_user(asserted("https://epd-a.test"))
+        .await
+        .unwrap();
+    let exchanges = case.exchanges().await;
+    let token = param(&exchanges[0], "subject_token").unwrap();
+    assert_eq!(
+        Some("urn:ietf:params:oauth:token-type:jwt"),
+        param(&exchanges[0], "subject_token_type")
+    );
+    assert_eq!(
+        Some("user-assertion+jwt"),
+        header_of(token)["typ"].as_str(),
+        "RFC 8725 §3.11 explicit typing"
+    );
+    let claims = claims_of(token);
+    let names: std::collections::BTreeSet<&str> = claims.keys().map(String::as_str).collect();
+    assert_eq!(
+        names,
+        ["aud", "cds_client", "exp", "iat", "iss", "jti", "sub"].into(),
+        "no acr and no hook instance"
+    );
+    assert_eq!(Some(CLIENT), claims["iss"].as_str());
+    assert_eq!(Some(PERSON), claims["sub"].as_str());
+    assert_eq!(
+        Some(format!("{}/token", case.server.uri()).as_str()),
+        claims["aud"].as_str(),
+        "RFC 7523 §3: the token endpoint"
+    );
+    assert_eq!(Some("https://epd-a.test"), claims["cds_client"].as_str());
+    assert_eq!(
+        60,
+        claims["exp"].as_i64().unwrap() - claims["iat"].as_i64().unwrap()
+    );
+}
+
+#[tokio::test]
+async fn repeated_calls_sign_a_new_assertion_each_and_reuse_one_exchanged_token() {
+    let case = Case::start(Some("user/composition-*.r")).await;
+    case.issuing().await;
+    Mock::given(method("GET"))
+        .and(path("/openehr/v1/ehr"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&case.server)
+        .await;
+    let cdr = case.adapter(
+        case.lane
+            .for_user(asserted("https://epd-a.test"))
+            .await
+            .unwrap(),
+    );
+    cdr.ehr_of(&subject()).await.unwrap();
+    cdr.ehr_of(&subject()).await.unwrap();
+    assert_eq!(
+        1,
+        case.exchanges().await.len(),
+        "one exchange within the token's lifetime"
+    );
+}
+
+#[tokio::test]
+async fn forgetting_a_subject_drops_its_tokens_so_the_next_call_exchanges_again() {
+    let case = Case::start(Some("user/composition-*.r")).await;
+    case.issuing().await;
+    case.lane
+        .for_user(asserted("https://epd-a.test"))
+        .await
+        .unwrap();
+    case.lane
+        .for_user(asserted("https://epd-b.test"))
+        .await
+        .unwrap();
+    case.lane
+        .for_user(asserted("https://epd-a.test"))
+        .await
+        .unwrap();
+    assert_eq!(2, case.exchanges().await.len());
+    case.lane.forget(PERSON);
+    case.lane
+        .for_user(asserted("https://epd-a.test"))
+        .await
+        .unwrap();
+    case.lane
+        .for_user(asserted("https://epd-b.test"))
+        .await
+        .unwrap();
+    assert_eq!(
+        4,
+        case.exchanges().await.len(),
+        "a mapping change drops every client's token of the subject"
+    );
+}
+
+#[tokio::test]
+async fn an_issued_token_the_onward_check_refuses_reaches_no_cdr() {
+    for flaw in [
+        Flaw::NoActor,
+        Flaw::WideScope,
+        Flaw::RefreshToken,
+        Flaw::Outlives,
+    ] {
+        let case = Case::start(Some("user/composition-*.r")).await;
+        case.issuing_with(flaw).await;
+        let refused = case
+            .lane
+            .for_user(asserted("https://epd-a.test"))
+            .await
+            .unwrap_err();
+        assert!(matches!(refused, OnwardRefusal::Exchange(_)), "{refused:?}");
+        assert!(case.cdr_calls().await.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn the_user_assertion_and_the_client_assertion_are_signed_ml_dsa_65() {
+    let pair = rcgen::KeyPair::generate_for(&rcgen::PKCS_ML_DSA_65).unwrap();
+    let case = Case::start_keyed(Some("user/composition-*.r"), &pair).await;
+    case.issuing().await;
+    case.lane
+        .for_user(asserted("https://epd-a.test"))
+        .await
+        .unwrap();
+    let exchanges = case.exchanges().await;
+    for name in ["subject_token", "client_assertion"] {
+        let token = param(&exchanges[0], name).unwrap();
+        assert_eq!(
+            Some("ML-DSA-65"),
+            header_of(token)["alg"].as_str(),
+            "{name} is signed ML-DSA-65 (RFC 9964 §5)"
+        );
     }
 }

@@ -98,6 +98,8 @@ http.workspace = true
 rand.workspace = true
 
 [dev-dependencies]
+# The stub authorization server reads the user assertion's payload.
+base64.workspace = true
 # The suite's change lane over stubbed and authentication-off CDRs.
 ferrotask-server = { path = ".", features = ["harness"] }
 hex.workspace = true
