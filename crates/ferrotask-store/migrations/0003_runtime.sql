@@ -568,24 +568,37 @@ CREATE TABLE worklist_item (
 -- Append only; the current value is the latest row per task execution
 -- (section 10.1). A computed value, written by the application role under
 -- an A2b grant, carries the `task priority` code it sets (CDS 3.0.0 draft
--- master09, Priority_class); any other row is a control-plane change and
--- names its journal entry. A reset or a contest pins the task until a
--- clinician clears it (section 10.2).
+-- master09, Priority_class), the priority the task held before it and the
+-- grant and OPT hashes it ran under; a revert names the change that ended
+-- that authorisation and sets the prior priority back. Any other row is a
+-- control-plane change and names its journal entry. A reset or a contest
+-- pins the task until a clinician clears it (section 10.2).
 CREATE TABLE worklist_priority (
   priority_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
   task_execution_id uuid NOT NULL,
   priority text,
+  prior_priority text,
   artefact_hash bytea NOT NULL REFERENCES artefact (content_hash),
+  grant_id bigint,
+  template_hashes bytea[],
   decision_record text NOT NULL CHECK (decision_record <> ''),
   computed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   pins boolean NOT NULL DEFAULT false,
   kind text NOT NULL DEFAULT 'value'
-    CHECK (kind IN ('value', 'reset', 'contest', 'review', 'pin_clear')),
+    CHECK (kind IN ('value', 'revert', 'reset', 'contest', 'review', 'pin_clear')),
+  cause text CHECK (
+    cause IN ('withdrawal', 'lapse', 'halt', 'retirement', 'ceiling', 'switch', 'declaration')
+  ),
   journal_entry bytea CHECK (octet_length(journal_entry) = 32),
-  CONSTRAINT worklist_priority_journalled CHECK ((kind = 'value') = (journal_entry IS NULL)),
+  CONSTRAINT worklist_priority_journalled CHECK ((kind IN ('value', 'revert')) = (journal_entry IS NULL)),
   CONSTRAINT worklist_priority_value CHECK (kind <> 'value' OR priority IS NOT NULL),
-  CONSTRAINT worklist_priority_code CHECK (priority IN ('routine', 'urgent', 'asap', 'stat'))
+  CONSTRAINT worklist_priority_code CHECK (priority IN ('routine', 'urgent', 'asap', 'stat')),
+  CONSTRAINT worklist_priority_prior_code CHECK (prior_priority IN ('routine', 'urgent', 'asap', 'stat')),
+  CONSTRAINT worklist_priority_granted CHECK (
+    (kind = 'value') = (grant_id IS NOT NULL) AND (kind = 'value') = (template_hashes IS NOT NULL)
+  ),
+  CONSTRAINT worklist_priority_revert_cause CHECK ((kind = 'revert') = (cause IS NOT NULL))
 );
 CREATE INDEX worklist_priority_by_task ON worklist_priority (task_execution_id, priority_id);
 

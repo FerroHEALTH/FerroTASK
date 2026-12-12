@@ -726,7 +726,8 @@ fn structure(
             | K::HoldReleased
             | K::ExecutionStarted
     );
-    let wants_code = matches!(event_kind, K::PrioritySet | K::BusinessStatusSet);
+    // NOTE: PROC 2.0.0 draft, STRUCTURE_EVENT.code (0..1): the new code of a priority or business status, none once cleared.
+    let takes_code = matches!(event_kind, K::PrioritySet | K::BusinessStatusSet);
     let wants_instant = matches!(
         event_kind,
         K::EarliestStartSet | K::DueTimeSet | K::SlotSkipped
@@ -739,7 +740,7 @@ fn structure(
             "Inv_record_kinds",
         ));
     }
-    if wants_code != code || wants_instant != instant {
+    if (code && !takes_code) || wants_instant != instant {
         return Err(kind(
             "STRUCTURE_EVENT",
             event_kind.as_str(),

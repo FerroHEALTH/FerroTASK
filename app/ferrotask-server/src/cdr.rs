@@ -61,8 +61,8 @@ pub fn scope_ceiling(snapshot: &Snapshot) -> Option<ScopeSet> {
 /// Returns the onward lane of a person's CDR calls over `table`, asking at
 /// each exchange for the ceiling of the replica's current settings.
 #[must_use]
-pub fn onward(table: OnwardCdr, cache: Arc<SettingsCache>) -> CdrOnward {
-    CdrOnward::new(table.lane, table.issuer, move || {
+pub fn onward(table: &OnwardCdr, cache: Arc<SettingsCache>) -> CdrOnward {
+    CdrOnward::new(table.lane.clone(), table.issuer.clone(), move || {
         cache
             .current()
             .ok()

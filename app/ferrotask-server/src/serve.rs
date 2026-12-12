@@ -17,6 +17,7 @@ use ferrohealth_health::lifecycle::Lifecycle;
 use ferrohealth_health::registry::Registry;
 use ferrohealth_server::build_info::BuildInfo;
 use ferrohealth_server::health::Health;
+use ferrohealth_server::section::ServerSection;
 use ferrohealth_server::serve::{ServeError as StackError, run, shutdown_signal};
 use ferrohealth_server::stack::{self, StackPolicy};
 use ferrohealth_telemetry::request_log::RequestLog;
@@ -44,6 +45,7 @@ use crate::indicator::{
     SnapshotIndicator, StoreIndicator, facts,
 };
 use crate::journal::Lane;
+use crate::priority::Priorities;
 use crate::scheduler::{Scheduler, Service, TICK};
 use crate::settings::snapshot::SettingsCache;
 use crate::usage_report::Reported;
@@ -107,13 +109,14 @@ impl Background {
         Acting {
             credentials,
             access,
+            declaration,
         }: Acting<'_>,
-        lookup: LookupKeys,
+        lookup: Arc<LookupKeys>,
         stop: &tokio::sync::watch::Sender<bool>,
     ) -> Self {
+        let declaration = declaration.clone();
         let identity = credentials.service_cdr.clone();
         let health = LaneHealth::default();
-        let declaration = CdrDeclaration::default();
         let declared = identity.as_ref().and_then(|identity| {
             crate::declaration::start(identity, cache, declaration.clone(), stop.subscribe())
         });
@@ -141,12 +144,14 @@ impl Background {
     }
 }
 
-/// The CDR identities, and the access log their calls are recorded in
-/// (`docs/architecture.md` section 11.5).
+/// The CDR identities, the access log their calls are recorded in
+/// (`docs/architecture.md` section 11.5), and the replica's view of the
+/// CDR's declaration.
 #[derive(Clone, Copy)]
 struct Acting<'a> {
     credentials: &'a CredentialsSettings,
     access: Option<&'a AccessLog>,
+    declaration: &'a CdrDeclaration,
 }
 
 /// Starts the lanes that open subject keys under the service identity, the
@@ -158,6 +163,7 @@ fn cdr_lanes(
     Acting {
         credentials,
         access,
+        ..
     }: Acting<'_>,
     kek: Option<Arc<Kek>>,
     journal: (Arc<Lane>, Arc<Keyring>),
@@ -191,7 +197,8 @@ fn cdr_lanes(
 
 /// Starts the scheduler, which applies each fired timer through the store
 /// under the service identity of `credentials`, opening sealed records
-/// under `kek`.
+/// under `kek`, and reverts each A2b priority whose authorisation ended,
+/// reading the CDR's declaration from `acting`.
 fn scheduler(
     store: &Store,
     cache: &Arc<SettingsCache>,
@@ -200,6 +207,7 @@ fn scheduler(
     Acting {
         credentials,
         access,
+        declaration,
     }: Acting<'_>,
     stop: &tokio::sync::watch::Sender<bool>,
 ) -> tokio::task::JoinHandle<()> {
@@ -208,6 +216,18 @@ fn scheduler(
         .as_ref()
         .zip(access)
         .and_then(|(identity, access)| service(identity, cache, access));
+    let priorities = credentials
+        .service_cdr
+        .as_ref()
+        .zip(kek.as_ref())
+        .map(|(identity, kek)| {
+            Priorities::new(
+                store.clone(),
+                Arc::clone(kek),
+                &identity.grant.client_id,
+                declaration.clone(),
+            )
+        });
     let scheduler = Scheduler::applying(
         store.clone(),
         Arc::clone(cache),
@@ -215,6 +235,10 @@ fn scheduler(
         kek,
         service,
     );
+    let scheduler = match priorities {
+        Some(priorities) => scheduler.with_priorities(priorities),
+        None => scheduler,
+    };
     tokio::spawn(scheduler.run(stop.subscribe()))
 }
 
@@ -348,10 +372,11 @@ async fn stop_recording(
     }
 }
 
-/// Returns the product's routes, the callback endpoint over `callbacks`
-/// among them, behind the guard of the resource server `auth` describes,
+/// Returns the product's routes, `api` and the callback endpoint over
+/// `callbacks`, behind the guard of the resource server `auth` describes,
 /// its roles read from `cache`, under `base`.
 fn product(
+    api: Router,
     auth: &AuthSettings,
     cache: &Arc<SettingsCache>,
     base: &str,
@@ -361,12 +386,111 @@ fn product(
     let roles: Arc<dyn crate::smart::guard::Roster> = cache.clone();
     let limiter = crate::limits::Limiter::new(cache.clone());
     // NOTE: docs/architecture.md section 25.6: every evaluation route is held to its client's bound inside the guard.
-    let routes = crate::callback::routes(callbacks).layer(axum::middleware::from_fn_with_state(
-        limiter,
-        crate::limits::evaluations,
-    ));
+    let routes =
+        api.merge(crate::callback::routes(callbacks))
+            .layer(axum::middleware::from_fn_with_state(
+                limiter,
+                crate::limits::evaluations,
+            ));
     // NOTE: docs/architecture.md section 11.5: every REST API route is held by the guard.
     Ok(crate::smart::guard::guard(routes, &smart, roles, base))
+}
+
+/// The REST API's routes under `/api/v1`, when the service identity, the
+/// token exchange of a person's CDR calls, the access record lane and the
+/// key-encryption key are configured; none otherwise, logged, since no
+/// operation can then read a patient's record for its caller (sections
+/// 9.5, 11.1 and 11.5).
+fn rest_api(parts: RestApi<'_>) -> Router {
+    let credentials = parts.acting.credentials;
+    let (Some(identity), Some(onward), Some(access), Some(kek)) = (
+        credentials.service_cdr.as_ref(),
+        credentials.onward.as_ref(),
+        parts.acting.access,
+        parts.kek,
+    ) else {
+        tracing::warn!(
+            "the REST API is not served: it needs [credentials.service_cdr], [credentials.onward], [audit] and [keys] kek"
+        );
+        return Router::new();
+    };
+    let Some(service) = service(identity, parts.cache, access) else {
+        return Router::new();
+    };
+    let built = ServiceToken::new(identity.grant.clone())
+        .ok()
+        .and_then(|token| {
+            let config = CdrConfig::new((*identity.tls).clone());
+            ServiceCdr::new(
+                &config,
+                crate::cdr::location(Arc::clone(parts.cache)),
+                token,
+            )
+            .ok()
+        });
+    let Some(base) = built else {
+        tracing::error!("the REST API's CDR client does not build; the REST API is not served");
+        return Router::new();
+    };
+    let admit = crate::api::onward::Onward::new(
+        crate::cdr::onward(onward, Arc::clone(parts.cache)),
+        base.into_cdr(),
+        access.clone(),
+        crate::cdr::location(Arc::clone(parts.cache)),
+    );
+    let api = crate::api::Api::new(
+        Arc::new(admit),
+        parts.store.clone(),
+        Arc::clone(parts.cache),
+        Arc::clone(parts.lane),
+        service,
+        crate::api::Keys {
+            kek,
+            lookup: parts.lookup,
+        },
+    );
+    Router::new().nest(crate::api::BASE, crate::api::routes().router(api))
+}
+
+/// What the REST API is built from.
+struct RestApi<'a> {
+    store: &'a Store,
+    cache: &'a Arc<SettingsCache>,
+    lane: &'a Arc<Lane>,
+    acting: Acting<'a>,
+    kek: Option<Arc<Kek>>,
+    lookup: Arc<LookupKeys>,
+}
+
+/// Binds the listener of `server` and logs where it serves.
+async fn bind(server: &ServerSection) -> Result<TcpListener, ServeError> {
+    let listener = TcpListener::bind(server.listen)
+        .await
+        .map_err(ServeError::Bind)?;
+    tracing::info!(
+        listen = %listener.local_addr().map_err(ServeError::Bind)?,
+        base_path = server.base_path.as_str(),
+        version = env!("CARGO_PKG_VERSION"),
+        "ferrotask serving"
+    );
+    Ok(listener)
+}
+
+/// The stack's policy: the request log by route template, with its metrics
+/// and the usage report's window fed from it.
+fn policy(
+    telemetry: &Telemetry,
+    section: &ferrohealth_telemetry::section::TelemetrySection,
+    window: &Arc<ferrohealth_usage_report::window::Window>,
+) -> StackPolicy {
+    let meter = telemetry.meter(METER);
+    StackPolicy {
+        request_log: RequestLog::new(&section.logged_query_parameters)
+            .with_metrics(&meter)
+            .with_recorder(window.clone()),
+        meter: Some(meter),
+        ..StackPolicy::default()
+    }
 }
 
 /// Waits for `task`, named `what`, to finish its work in hand within
@@ -432,15 +556,26 @@ pub async fn serve(
     let lane = Lane::new(store.clone(), sink, journal);
     let publisher = tokio::spawn(Arc::clone(&lane).follow(Arc::clone(&cache)));
     let stop = tokio::sync::watch::Sender::new(false);
+    let declaration = CdrDeclaration::default();
     let acting = Acting {
         credentials: &credentials,
         access: access.as_ref(),
+        declaration: &declaration,
     };
     let scheduler = scheduler(&store, &cache, &lane, keys.kek.clone(), acting, &stop);
     let callbacks = callbacks(&store, &cache, keys.kek.clone(), acting);
     let journal = (Arc::clone(&lane), Arc::from(keyring));
-    let cdr_lanes = cdr_lanes(&store, &cache, acting, keys.kek, journal, &stop);
-    let background = Background::start(&store, &cache, &lane, acting, keys.lookup, &stop);
+    let cdr_lanes = cdr_lanes(&store, &cache, acting, keys.kek.clone(), journal, &stop);
+    let lookup = Arc::new(keys.lookup);
+    let routes = rest_api(RestApi {
+        store: &store,
+        cache: &cache,
+        lane: &lane,
+        acting,
+        kek: keys.kek,
+        lookup: Arc::clone(&lookup),
+    });
+    let background = Background::start(&store, &cache, &lane, acting, lookup, &stop);
     let registry = indicators(
         &store,
         &cache,
@@ -448,21 +583,14 @@ pub async fn serve(
         background.declaration.clone(),
     );
     let lifecycle = Lifecycle::default();
-    let meter = telemetry.meter(METER);
-    let policy = StackPolicy {
-        request_log: RequestLog::new(&section.logged_query_parameters)
-            .with_metrics(&meter)
-            .with_recorder(window.clone()),
-        meter: Some(meter),
-        ..StackPolicy::default()
-    };
+    let policy = policy(&telemetry, &section, &window);
     let reported = Reported::new(
         profile,
         registry.clone(),
         lifecycle.clone(),
         Arc::clone(&window),
     );
-    let api = product(&auth, &cache, server.base_path.as_str(), callbacks)?;
+    let api = product(routes, &auth, &cache, server.base_path.as_str(), callbacks)?;
     let app = stack::app(
         api,
         Health::new(registry, lifecycle.clone()).with_info(
@@ -472,15 +600,7 @@ pub async fn serve(
         &server,
         policy,
     );
-    let listener = TcpListener::bind(server.listen)
-        .await
-        .map_err(ServeError::Bind)?;
-    tracing::info!(
-        listen = %listener.local_addr().map_err(ServeError::Bind)?,
-        base_path = server.base_path.as_str(),
-        version = env!("CARGO_PKG_VERSION"),
-        "ferrotask serving"
-    );
+    let listener = bind(&server).await?;
     let ci = ferrohealth_usage_report::section::ci_of(|name| std::env::var(name).ok());
     let report = crate::usage_report::start(&usage_report, reported, started, ci).await;
     let draining = lifecycle.clone();
@@ -499,13 +619,11 @@ pub async fn serve(
     for (task, what) in cdr_lanes {
         finish(task, shutdown_timeout, what).await;
     }
-    follower.abort();
-    publisher.abort();
-    background.abort();
-    stop_recording(recording.as_ref(), forwarding, shutdown_timeout).await;
-    if let Some(report) = report {
-        report.abort();
+    for task in [follower, publisher].into_iter().chain(report) {
+        task.abort();
     }
+    stop_recording(recording.as_ref(), forwarding, shutdown_timeout).await;
+    background.abort();
     store.close().await;
     served
 }

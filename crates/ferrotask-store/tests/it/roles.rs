@@ -202,8 +202,8 @@ async fn two_subjects(application: &Store) {
                  INSERT INTO timer (timer_id, execution_id, scope_id, kind, due_at, idempotency_key) \
                  SELECT gen_random_uuid(), '{instance}', scope_id, 'wait', now(), '{instance}-t1' \
                  FROM scope WHERE execution_id = '{instance}'; \
-                 INSERT INTO worklist_priority (execution_id, task_execution_id, priority, artefact_hash, decision_record) \
-                 VALUES ('{instance}', '{instance}', 'urgent', decode(repeat('aa', 32), 'hex'), 'd1')"
+                 INSERT INTO worklist_priority (execution_id, task_execution_id, priority, artefact_hash, decision_record, grant_id, template_hashes) \
+                 VALUES ('{instance}', '{instance}', 'urgent', decode(repeat('aa', 32), 'hex'), 'd1', 1, ARRAY[]::bytea[])"
             ),
         )
         .await

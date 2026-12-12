@@ -22,6 +22,8 @@ mod access_record;
 #[cfg(test)]
 mod anchor_keys;
 #[cfg(test)]
+mod api_e2e;
+#[cfg(test)]
 mod artefact;
 #[cfg(test)]
 mod callback_e2e;
@@ -61,6 +63,8 @@ mod plan_e2e;
 mod poll_scope;
 #[cfg(test)]
 mod post_quantum;
+#[cfg(test)]
+mod priority_e2e;
 #[cfg(test)]
 mod reconcile;
 #[cfg(test)]

@@ -19,6 +19,7 @@
 //! arguments and returns the exit code. No specification governs the run
 //! path: our own design, the family's shape.
 
+pub mod api;
 pub mod artefact;
 pub mod audit;
 pub mod callback;
@@ -35,6 +36,7 @@ pub mod halt;
 pub mod indicator;
 pub mod journal;
 pub mod limits;
+pub mod priority;
 pub mod reconcile;
 pub mod recovery;
 pub mod retention;
