@@ -1427,7 +1427,18 @@ pub async fn after_move<C: CdrPort + Sync>(
             crate::timing::after(tx, cdr, moved.execution_id, &task, moved.now, recording).await?,
         );
         queue.extend(
-            crate::advance::after(tx, cdr, moved.execution_id, &task, moved.now, recording).await?,
+            crate::advance::after(
+                tx,
+                cdr,
+                moved.execution_id,
+                Place {
+                    plan_execution: &task.plan_execution,
+                    parent: task.parent.as_ref(),
+                },
+                moved.now,
+                recording,
+            )
+            .await?,
         );
     }
     Ok(crate::history::last(tx, moved.execution_id)

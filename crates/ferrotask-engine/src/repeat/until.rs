@@ -18,6 +18,7 @@ use openehr_proc::draft::proc_2_0::definition::repeat_spec::RepeatSpec;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 
+use crate::change::reread::{self, Armed};
 use crate::condition::compile::{Condition, ConditionError, EvaluationError};
 use crate::condition::context::{ContextError, PlanContext, PlanContextError, VariableName};
 use crate::condition::values::{ContextValues, ValueError};
@@ -73,8 +74,56 @@ pub fn evaluate(
     repeat: &RepeatSpec,
     values: &[&ContextValue],
 ) -> Result<UntilCondition, UntilError> {
-    let Some(until) = repeat.until_condition.as_deref() else {
+    let Some((context, condition)) = compile(plan, repeat)? else {
         return Ok(UntilCondition::NotSet);
+    };
+    let (bound, states) = bind(&context, values)?;
+    let holds = condition.holds(&bound).map_err(UntilError::Evaluation)?;
+    Ok(verdict(holds, &condition, &context, &states))
+}
+
+/// Evaluates `repeat`'s `until_condition` again once `variable` changed.
+///
+/// It is evaluated as [`evaluate`] does when the condition reads the
+/// variable, and is `None` when it does not or the repeat has none (PROC
+/// 2.0.0 draft, "Data requirements and change detection": a change
+/// re-evaluates only the conditions that read it).
+///
+/// # Errors
+///
+/// As [`evaluate`], and [`UntilError::Name`] for a `variable` that is no
+/// variable name.
+pub fn reevaluate(
+    plan: &WorkPlan,
+    repeat: &RepeatSpec,
+    variable: &str,
+    values: &[&ContextValue],
+) -> Result<Option<UntilCondition>, UntilError> {
+    let Some((context, condition)) = compile(plan, repeat)? else {
+        return Ok(None);
+    };
+    let (bound, states) = bind(&context, values)?;
+    let armed = [Armed {
+        key: (),
+        condition: &condition,
+    }];
+    let verdicts =
+        reread::reevaluate(&armed, variable, &context, &bound).map_err(UntilError::Name)?;
+    let Some(read) = verdicts.into_iter().next() else {
+        return Ok(None);
+    };
+    let holds = read.holds.map_err(UntilError::Evaluation)?;
+    Ok(Some(verdict(holds, &condition, &context, &states)))
+}
+
+/// The plan context and the compiled `until_condition` of `repeat`, or
+/// `None` when it has none.
+fn compile(
+    plan: &WorkPlan,
+    repeat: &RepeatSpec,
+) -> Result<Option<(PlanContext, Condition)>, UntilError> {
+    let Some(until) = repeat.until_condition.as_deref() else {
+        return Ok(None);
     };
     if until.library_ref.is_some() {
         return Err(UntilError::Library);
@@ -85,7 +134,15 @@ pub fn evaluate(
         .ok_or(UntilError::NoExpression)?;
     let context = PlanContext::of(plan).map_err(UntilError::Context)?;
     let condition = Condition::compile_boolean(source, &context).map_err(UntilError::Expression)?;
-    let mut bound = ContextValues::new(&context);
+    Ok(Some((context, condition)))
+}
+
+/// `values` bound in `context`, with the state of each.
+fn bind<'c>(
+    context: &'c PlanContext,
+    values: &[&ContextValue],
+) -> Result<(ContextValues<'c>, BTreeMap<VariableName, ValueState>), UntilError> {
+    let mut bound = ContextValues::new(context);
     let mut states = BTreeMap::new();
     for value in values {
         let name = VariableName::new(&value.variable).map_err(UntilError::Name)?;
@@ -106,13 +163,21 @@ pub fn evaluate(
         };
         states.insert(name, state);
     }
-    Ok(
-        match condition.holds(&bound).map_err(UntilError::Evaluation)? {
-            Some(true) => UntilCondition::True,
-            Some(false) => UntilCondition::NotTrue,
-            None => classify(&condition, &context, &states),
-        },
-    )
+    Ok((bound, states))
+}
+
+/// The result `holds` gave, classified.
+fn verdict(
+    holds: Option<bool>,
+    condition: &Condition,
+    context: &PlanContext,
+    states: &BTreeMap<VariableName, ValueState>,
+) -> UntilCondition {
+    match holds {
+        Some(true) => UntilCondition::True,
+        Some(false) => UntilCondition::NotTrue,
+        None => classify(condition, context, states),
+    }
 }
 
 /// The classification of a condition whose value is neither `True` nor
@@ -155,7 +220,7 @@ mod tests {
     use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
     use serde_json::{Value, json};
 
-    use super::{UntilError, evaluate};
+    use super::{UntilError, evaluate, reevaluate};
     use crate::repeat::sequential::UntilCondition;
 
     fn plan() -> WorkPlan {
@@ -318,5 +383,35 @@ mod tests {
             evaluate(&plan(), &repeat(Some(inline("$lactate < 2.0"))), &[&broken]),
             Err(UntilError::State { .. })
         ));
+    }
+
+    #[test]
+    fn a_change_re_evaluates_only_a_condition_that_reads_it() {
+        let repeat = repeat(Some(inline("$lactate < 2.0")));
+        let lactate = value("lactate", "present", Some(json!(1.5)));
+        assert_eq!(
+            Some(UntilCondition::True),
+            reevaluate(&plan(), &repeat, "lactate", &[&lactate]).unwrap()
+        );
+        assert_eq!(
+            None,
+            reevaluate(&plan(), &repeat, "pain", &[&lactate]).unwrap(),
+            "a variable the condition does not read re-evaluates nothing"
+        );
+    }
+
+    #[test]
+    fn a_re_evaluation_classifies_as_the_first_evaluation_does() {
+        let repeat = repeat(Some(inline("$lactate < 2.0")));
+        let unknown = value("lactate", "unknown", None);
+        assert_eq!(
+            Some(UntilCondition::Unknown),
+            reevaluate(&plan(), &repeat, "lactate", &[&unknown]).unwrap()
+        );
+        let absent = value("lactate", "absent", None);
+        assert_eq!(
+            Some(UntilCondition::NotTrue),
+            reevaluate(&plan(), &repeat, "lactate", &[&absent]).unwrap()
+        );
     }
 }

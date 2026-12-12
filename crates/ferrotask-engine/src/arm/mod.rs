@@ -190,6 +190,9 @@ pub enum Slot {
     /// The `earliest_start` a relative timing gives, at which the gate is
     /// read again.
     EarliestStart,
+    /// The timeout of a sequential repeat's ended iteration, which ends the
+    /// repeat while its `until_condition` defers the next iteration.
+    Deferral,
 }
 
 impl fmt::Display for Slot {
@@ -199,6 +202,7 @@ impl fmt::Display for Slot {
             Self::Exit(index) => write!(f, "exit/{index}"),
             Self::Timeout => f.write_str("timeout"),
             Self::EarliestStart => f.write_str("earliest_start"),
+            Self::Deferral => f.write_str("deferral"),
         }
     }
 }
@@ -217,6 +221,7 @@ impl FromStr for Slot {
         match text {
             "timeout" => Ok(Self::Timeout),
             "earliest_start" => Ok(Self::EarliestStart),
+            "deferral" => Ok(Self::Deferral),
             _ => match text.split_once('/') {
                 Some(("start", rest)) => index(rest).map(Self::Start),
                 Some(("exit", rest)) => index(rest).map(Self::Exit),

@@ -44,11 +44,11 @@ impl From<AdvanceError> for ExecutorError {
     }
 }
 
-/// The step after the move of `moved` that the engine's own rules make,
-/// in its transaction: the aggregate state of each enclosing group, the
-/// next member of a sequential group, the status of its task plan
-/// execution and the end of the work plan execution. Returns the tasks
-/// those moved.
+/// The step after the move of an item execution at `moved`, its place,
+/// that the engine's own rules make, in its transaction: the aggregate
+/// state of each enclosing group, the next member of a sequential group,
+/// the status of its task plan execution and the end of the work plan
+/// execution. Returns the tasks those moved.
 ///
 /// # Errors
 ///
@@ -60,18 +60,19 @@ pub(crate) async fn after<C: CdrPort + Sync>(
     tx: &mut PgConnection,
     cdr: &C,
     execution_id: Uuid,
-    moved: &TaskExecution,
+    moved: Place<'_>,
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
     let mut more = Vec::new();
-    let mut current = moved.parent.clone();
+    let mut current = moved.parent.cloned();
     let mut body_moved = false;
     while let Some(uid) = current {
         let state = State::read(tx, execution_id, recording.subject).await?;
         if !running(&state.work_plan.record.status) {
             return Ok(more);
         }
+        let deferred = timing::deferred(tx, execution_id).await?;
         let (group, row_version) = group_of(&state, &uid)?;
         let item = item_of(&state, &group)?;
         let records = records_of(&state, &group.plan_execution);
@@ -80,7 +81,7 @@ pub(crate) async fn after<C: CdrPort + Sync>(
         if !lifecycle::outcome(&group.state)
             .map_err(ExecutorError::State)?
             .is_terminal()
-            && let Some(aggregated) = advance::aggregate(&item, &group, &records)?
+            && let Some(aggregated) = advance::aggregate(&item, &group, &records, &deferred)?
         {
             more.extend(close(tx, execution_id, &state, &aggregated.close, now, recording).await?);
             if let Some((group_moved, event)) = advance::group_moved(&group, aggregated.state, now)?
@@ -109,7 +110,7 @@ pub(crate) async fn after<C: CdrPort + Sync>(
         }
         if state.work_plan.record.status == ExecutionStatus::Active
             && let PlanItem::TaskGroup(definition) = &item
-            && let Some(member) = advance::next(definition, &group_now, &records)?
+            && let Some(member) = advance::next(definition, &group_now, &records, &deferred)?
         {
             more.extend(
                 reach(
@@ -138,7 +139,7 @@ pub(crate) async fn after<C: CdrPort + Sync>(
         current = group_now.parent;
     }
     if body_moved {
-        follow_body(tx, execution_id, &moved.plan_execution, now, recording).await?;
+        follow_body(tx, execution_id, moved.plan_execution, now, recording).await?;
     }
     Ok(more)
 }
@@ -192,7 +193,7 @@ fn records_of(state: &State, plan_execution: &HierObjectId) -> Vec<ItemExecution
 /// Ends the open member executions `close` a join closed: each open task
 /// in them through [`advance::close`], and each open group among them
 /// `cancelled` by its aggregate move. Returns the tasks it moved.
-async fn close(
+pub(crate) async fn close(
     tx: &mut PgConnection,
     execution_id: Uuid,
     state: &State,

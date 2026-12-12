@@ -9,8 +9,10 @@
 //! of its requirements with a `currency` runs the requirement's stored
 //! query to find the newest matching entry and the instant it becomes
 //! stale ([`ferrotask_engine::change::watch::stale_at`]). It then writes,
-//! in one transaction, the value with its `CONTEXT_EVENT`, removes the
-//! re-reads the read answered and marks each watch's `stale_at`. A read
+//! in one transaction, the value with its `CONTEXT_EVENT`, re-evaluates
+//! each deferred `until_condition` that reads the variable
+//! ([`crate::timing::reevaluate`]), removes the re-reads the read answered
+//! and marks each watch's `stale_at`. A read
 //! that fails writes nothing, so its re-reads stay pending and the next
 //! pass tries again. No specification governs the transaction boundaries:
 //! our own design.
@@ -29,6 +31,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::execution::{self, ExecutionError};
+use crate::executor::ExecutorError;
 use crate::populate::{self, PopulateError, Populating, Stored};
 use crate::transition::Recording;
 use crate::watch::{self, Due, WatchError};
@@ -77,6 +80,10 @@ where
     /// A watch could not be settled or marked.
     #[error("a watch was not settled")]
     Watch(#[source] WatchError),
+    /// A condition the variable's new value re-evaluates could not be
+    /// applied.
+    #[error("a condition the new value re-evaluates was not applied")]
+    Reevaluate(#[source] Box<ExecutorError>),
     /// A statement failed.
     #[error("a re-read statement failed")]
     Store(#[from] sqlx::Error),
@@ -127,6 +134,16 @@ where
     let stored = populate::store(&mut tx, rereading.execution_id, populated, recording)
         .await
         .map_err(RereadError::Populate)?;
+    crate::timing::reevaluate(
+        &mut tx,
+        cdr,
+        rereading.execution_id,
+        &rereading.variable.name,
+        rereading.now,
+        recording,
+    )
+    .await
+    .map_err(|error| RereadError::Reevaluate(Box::new(error)))?;
     watch::settle(&mut tx, &rereading.due.rereads)
         .await
         .map_err(RereadError::Watch)?;

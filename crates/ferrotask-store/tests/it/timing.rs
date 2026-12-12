@@ -46,7 +46,7 @@ use sqlx::PgConnection;
 use crate::executor::{EXECUTION, activate, create, group, task, work_plan};
 use crate::support::{SERVICE, admitted, login_as, migrated, run};
 
-fn recording(key: &SubjectKey) -> Recording<'_> {
+pub(crate) fn recording(key: &SubjectKey) -> Recording<'_> {
     Recording {
         data_category: "default",
         subject: Some(key),
@@ -95,7 +95,12 @@ fn effect(
 
 /// Fires every timer due at `at` as `claimant`, and returns each fired
 /// timer's kind in firing order.
-async fn fire(store: &Store, key: &Arc<SubjectKey>, claimant: &str, at: &str) -> Vec<String> {
+pub(crate) async fn fire(
+    store: &Store,
+    key: &Arc<SubjectKey>,
+    claimant: &str,
+    at: &str,
+) -> Vec<String> {
     let at = instant(at);
     let mut fired = Vec::new();
     loop {
@@ -137,7 +142,7 @@ async fn tasks(store: &Store, key: &SubjectKey, item: &str) -> Vec<(TaskExecutio
 }
 
 /// The state of each execution of `item`, by execution number.
-async fn states(store: &Store, key: &SubjectKey, item: &str) -> Vec<String> {
+pub(crate) async fn states(store: &Store, key: &SubjectKey, item: &str) -> Vec<String> {
     tasks(store, key, item)
         .await
         .into_iter()
@@ -146,7 +151,7 @@ async fn states(store: &Store, key: &SubjectKey, item: &str) -> Vec<String> {
 }
 
 /// The state of the group execution of `item`.
-async fn group_state(store: &Store, key: &SubjectKey, item: &str) -> String {
+pub(crate) async fn group_state(store: &Store, key: &SubjectKey, item: &str) -> String {
     let mut conn = store.pool().acquire().await.unwrap();
     execution::items(&mut conn, EXECUTION, Some(key))
         .await
@@ -162,7 +167,7 @@ async fn group_state(store: &Store, key: &SubjectKey, item: &str) -> String {
 }
 
 /// The kinds of the structure events of [`EXECUTION`]'s history, in order.
-async fn structure(store: &Store, key: &SubjectKey) -> Vec<StructureEventKind> {
+pub(crate) async fn structure(store: &Store, key: &SubjectKey) -> Vec<StructureEventKind> {
     structure_events(store, key)
         .await
         .into_iter()
@@ -224,7 +229,7 @@ async fn structure_events(store: &Store, key: &SubjectKey) -> Vec<StructureEvent
 /// Moves the task execution of `item` numbered `number` by `verb` into
 /// `to` at `at`, as a performer's move, and runs the step after it in the
 /// same transaction.
-async fn moved(
+pub(crate) async fn moved(
     store: &Store,
     key: &SubjectKey,
     (item, number): (&str, i32),
@@ -326,7 +331,7 @@ fn six_hourly(id: &str) -> Value {
     dose
 }
 
-fn timeout(after: &str, outcome: &str) -> Value {
+pub(crate) fn timeout(after: &str, outcome: &str) -> Value {
     json!({
         "_type": "TIMEOUT_SPEC",
         "after": {"_type": "Iso8601_duration", "value": after},
@@ -606,7 +611,7 @@ fn until_stopped() -> WorkPlan {
 }
 
 /// Sets `stop` of [`EXECUTION`] to `state`, with `value` when present.
-async fn stop(store: &Store, key: &SubjectKey, state: &str, value: Option<bool>) {
+pub(crate) async fn stop(store: &Store, key: &SubjectKey, state: &str, value: Option<bool>) {
     let mut json = json!({
         "_type": "CONTEXT_VALUE",
         "work_plan_execution": {"_type": "HIER_OBJECT_ID", "value": EXECUTION.to_string()},
@@ -635,7 +640,7 @@ async fn stop(store: &Store, key: &SubjectKey, state: &str, value: Option<bool>)
 }
 
 /// Starts and finishes iteration 1 of `dose`.
-async fn first_dose(store: &Store, key: &SubjectKey) {
+pub(crate) async fn first_dose(store: &Store, key: &SubjectKey) {
     moved(
         store,
         key,

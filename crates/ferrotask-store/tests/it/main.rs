@@ -24,6 +24,8 @@ mod constraints;
 #[cfg(test)]
 mod decision;
 #[cfg(test)]
+mod deferral;
+#[cfg(test)]
 mod deployment;
 #[cfg(test)]
 mod done;

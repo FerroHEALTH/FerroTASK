@@ -1015,6 +1015,7 @@ it, disarming what is armed in it in the same transaction:
 | a task's start events, preconditions and related timing, its exit, its timeout, and the callback expectation and `callback_timeout` of a blocking dispatch | the task execution |
 | a group's own start, exit and timeout, and a choice's guards and events | the group, or for an event branch's event, the branch |
 | a repeat's schedule, `until` and `until_condition` | the scope of the repeated item |
+| the timer that ends a deferred `until_condition` at the timeout of the iteration that ended | the scope enclosing the repeated item |
 | a watch on a data requirement | the scope of the trigger, exit, choice, precondition or condition that needs it |
 | a pending `PROPOSAL` | the scope of the move it proposes |
 | an open `HOLD` | the held task's execution |

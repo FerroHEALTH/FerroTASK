@@ -285,6 +285,7 @@ fn fire(
         Slot::EarliestStart => gate(run, uid, Attribution::timer(), now)?,
         Slot::Exit(_) => return exit_group(run, item, Attribution::timer(), now),
         Slot::Timeout => return timed_out(run, uid, item, now),
+        Slot::Deferral => return Err("no case defers a sequential repeat".to_owned()),
     }
     Ok(None)
 }
@@ -712,7 +713,7 @@ fn occur(
                     return Ok(Some(error));
                 }
             }
-            Slot::Timeout | Slot::EarliestStart => {}
+            Slot::Timeout | Slot::EarliestStart | Slot::Deferral => {}
         }
     }
     if slots.iter().any(|slot| matches!(slot, Slot::Start(_))) {
