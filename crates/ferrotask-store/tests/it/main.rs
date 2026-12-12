@@ -22,7 +22,11 @@ mod bulk;
 #[cfg(test)]
 mod cds_jti;
 #[cfg(test)]
+mod choice;
+#[cfg(test)]
 mod commit;
+#[cfg(test)]
+mod conditions;
 #[cfg(test)]
 mod constraints;
 #[cfg(test)]

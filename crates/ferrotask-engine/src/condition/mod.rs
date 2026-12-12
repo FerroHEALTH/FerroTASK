@@ -18,6 +18,7 @@
 //! workflow for the automation policy (section 10.1). [`outcome`] binds the
 //! values an execution holds and classifies a condition's result.
 
+pub mod armed;
 pub mod compile;
 pub mod context;
 pub mod outcome;

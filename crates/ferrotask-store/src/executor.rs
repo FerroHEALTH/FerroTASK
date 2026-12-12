@@ -100,6 +100,18 @@ pub enum ExecutorError {
     /// refused the execution.
     #[error("the execution's status was not changed")]
     Control(#[from] ferrotask_engine::control::ControlError),
+    /// A choice group's guards could not be evaluated.
+    #[error("a choice group's guards could not be evaluated")]
+    Guards(#[source] Box<ferrotask_engine::group::guards::GuardError>),
+    /// The choice group's definition cannot take the choice.
+    #[error("the choice was not made")]
+    Choice(#[source] ferrotask_engine::group::choice::ChoiceError),
+    /// A performer's choice against the rule was refused.
+    #[error("the override was refused")]
+    Override(#[source] ferrotask_engine::group::choice::OverrideRefusal),
+    /// A proposal step was refused.
+    #[error("the proposal step was refused")]
+    Proposal(#[source] ferrotask_engine::moves::proposal::ProposalRefusal),
     /// `notify` refused the notification.
     #[error("the notification was refused")]
     Notify(#[from] arm::events::NotifyRefusal),
@@ -196,6 +208,15 @@ pub enum ExecutorError {
     /// A sequential repeat's `until_condition` cannot be evaluated.
     #[error("the until_condition was not evaluated")]
     Until(#[source] Box<ferrotask_engine::repeat::until::UntilError>),
+    /// A precondition or an exit condition cannot be evaluated.
+    #[error("a condition was not evaluated")]
+    Condition(#[source] Box<outcome::OutcomeError>),
+    /// A state trigger cannot be evaluated.
+    #[error("a state trigger was not evaluated")]
+    Trigger(#[source] Box<ferrotask_engine::condition::armed::TriggerError>),
+    /// A `confirmation` outside its set.
+    #[error("a confirmation policy was not read")]
+    Confirmation(#[source] Box<ferrotask_engine::moves::confirmation::PolicyRefusal>),
     /// The steps after one move did not come to rest.
     #[error("the moves after a move did not come to rest")]
     Unsettled,
@@ -508,8 +529,9 @@ pub async fn activate<C: CdrPort + Sync>(
         .iter()
         .map(|task| task.uid.clone())
         .collect();
-    let enabled =
+    let mut enabled =
         crate::advance::enable_reached(&mut tx, execution_id, &reached, &now, recording).await?;
+    enabled.extend(crate::choice::settle_open(&mut tx, cdr, execution_id, &now, recording).await?);
     if enabled.is_empty() {
         tx.commit().await?;
         return Ok(head);
@@ -1498,6 +1520,16 @@ pub async fn after_move<C: CdrPort + Sync>(
                 moved.now,
                 recording,
             )
+            .await?,
+        );
+        queue.extend(
+            Box::pin(crate::choice::settle_open(
+                tx,
+                cdr,
+                moved.execution_id,
+                moved.now,
+                recording,
+            ))
             .await?,
         );
     }

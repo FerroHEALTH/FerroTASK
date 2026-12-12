@@ -979,6 +979,24 @@ sets `earliest_start` and `due_time` from another item's start or end. Each
 of these is an engine move under the confirmation rule and the never-list
 when it reads patient data (section 7.3).
 
+**Conditions at run time.** The store evaluates a task's preconditions
+when the rest of its gate is open, and every open item's exit condition and
+state triggers when the item is reached, after every move, and when a
+variable a condition reads changes (`ferrotask_engine::condition::armed`,
+`ferrotask_store::timing::conditions`). A list of preconditions is a
+conjunction. A false or unknown member keeps the task `planned`, and when
+every member that is not true is absent-driven, the engine raises a
+`data_absent` proposal on the task. A state trigger keeps its last value in
+its scope's `occurrence` rows, so `becomes_true` occurs only on a change to
+true after arming. A trigger's proposal follows the `confirmation` of the
+`START_SPEC` or `EXIT_SPEC` whose events hold it, since `STATE_TRIGGER` has
+none. `confirm_move` of an exit ends the item's scope as the person's act.
+`confirm_move` of a trigger lets occur each trigger of the item whose
+condition is true when the person confirms, because a `PROPOSAL` names its
+move by kind and target alone. A pending proposal is withdrawn when the
+condition no longer gives the move, or when its target ends. FerroTASK's
+own design over the draft's rules.
+
 `ferrotask_engine::exit` applies an exit that triggered, or that a person
 confirmed through its `PROPOSAL`, to the open tasks of the exited item's
 scope by the scope-exit table below, and settles the exited item with its

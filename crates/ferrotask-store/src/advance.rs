@@ -260,6 +260,35 @@ struct Member<'a> {
 /// Reaches `member` with its timers, resolving its focus and parallel
 /// instances through `cdr`, and enables each task it reaches that nothing
 /// gates. Returns the enabled tasks and those the reach failed.
+/// Reaches `item`, a member or the chosen branch body of `group`, as a
+/// sequential group reaches its next member, and returns the tasks it
+/// enabled.
+///
+/// # Errors
+///
+/// As the reach of a group's next member.
+pub(crate) async fn reach_member<C: CdrPort + Sync>(
+    tx: &mut PgConnection,
+    cdr: &C,
+    execution_id: Uuid,
+    item: &PlanItem,
+    group: &GroupExecution,
+    now: &ZonedDateTime,
+    recording: Recording<'_>,
+) -> Result<Vec<TaskExecution>, ExecutorError> {
+    let state = State::read(tx, execution_id, recording.subject).await?;
+    reach(
+        tx,
+        cdr,
+        execution_id,
+        &state,
+        Member { item, group },
+        now,
+        recording,
+    )
+    .await
+}
+
 async fn reach<C: CdrPort + Sync>(
     tx: &mut PgConnection,
     cdr: &C,

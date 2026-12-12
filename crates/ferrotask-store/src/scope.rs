@@ -251,6 +251,46 @@ pub async fn decide(
     Ok(next)
 }
 
+/// Records `branch` in place of the branch the live choice group `group`
+/// decided, read at row version `expected`, for a performer's override
+/// before the chosen body has started, and returns its new row version.
+///
+/// # Errors
+///
+/// Returns [`ScopeError::NotAGroup`] for a scope of another kind,
+/// [`ScopeError::Left`] for a group that has been left,
+/// [`ScopeError::Conflict`] when the row version is not `expected` or the
+/// group has decided no branch, and [`ScopeError::Store`] when a statement
+/// fails.
+pub async fn redecide(
+    tx: &mut PgConnection,
+    group: ScopeId,
+    expected: i64,
+    branch: &str,
+) -> Result<i64, ScopeError> {
+    let row = locked(tx, group).await?;
+    if row.kind != ScopeKind::Group {
+        return Err(ScopeError::NotAGroup);
+    }
+    if row.left_at_seq.is_some() {
+        return Err(ScopeError::Left);
+    }
+    if row.row_version != expected || row.decided_branch.is_none() {
+        return Err(ScopeError::Conflict { expected });
+    }
+    let next = expected
+        .checked_add(1)
+        .ok_or(ScopeError::Conflict { expected })?;
+    sqlx::query("UPDATE scope SET decided_branch = $1, row_version = $2 WHERE scope_id = $3")
+        .bind(branch)
+        .bind(next)
+        .bind(group.0)
+        .execute(&mut *tx)
+        .await
+        .map_err(ScopeError::Store)?;
+    Ok(next)
+}
+
 /// Records a change of the shape of the live group `group`.
 ///
 /// The caller read it at row version `expected`; the new row version is
