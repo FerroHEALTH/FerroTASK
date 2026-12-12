@@ -116,6 +116,11 @@ impl Record {
 }
 
 impl State {
+    /// The execution's task plan executions, as the engine reads them.
+    pub(crate) fn plan_records(&self) -> Vec<TaskPlanExecution> {
+        self.plans.iter().map(|plan| plan.record.clone()).collect()
+    }
+
     pub(crate) async fn read(
         tx: &mut PgConnection,
         execution_id: Uuid,
@@ -1161,7 +1166,10 @@ async fn iterate<C: CdrPort + Sync>(
     let mut armed = arm::stamp(
         &mut next.reached,
         &mut created_events,
-        &[],
+        arm::Plans {
+            known: &state.plan_records(),
+            started: &[],
+        },
         &state.definition,
         now.timestamp(),
         &state.timeline,

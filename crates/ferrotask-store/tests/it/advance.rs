@@ -233,3 +233,48 @@ async fn a_required_member_s_failure_ends_the_plan_and_the_execution_failed() {
     );
     history::verify(store.pool(), EXECUTION).await.unwrap();
 }
+
+#[tokio::test]
+async fn the_next_member_reached_after_a_move_arms_its_timeout() {
+    if !admitted("the_next_member_reached_after_a_move_arms_its_timeout") {
+        return;
+    }
+    let mut b = task("b");
+    b["timeout"] = json!({
+        "_type": "TIMEOUT_SPEC",
+        "after": {"_type": "Iso8601_duration", "value": "PT1H"},
+        "outcome": "abandon"
+    });
+    let plan = work_plan(&group("body", "sequential", &[task("a"), b]));
+    let (store, key, _containers) = activated(&plan).await;
+    moved(&store, &key, &plan, "a", "commence").await;
+    moved(&store, &key, &plan, "a", "finish").await;
+    let uid = crate::executor::task_uuid(&store, &key, "b", 1).await;
+    let reached = ferrotask_store::executor::read_task(store.pool(), uid, Some(&key))
+        .await
+        .unwrap()
+        .task;
+    let due: jiff::Timestamp = "2027-01-04T13:00:00Z".parse().unwrap();
+    assert_eq!(
+        Some(due),
+        reached
+            .due_time
+            .as_deref()
+            .map(|at| at.value.parse::<jiff::Timestamp>().unwrap()),
+        "the timeout gives the reached member its due time"
+    );
+    let armed: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT kind, (extract(epoch FROM due_at) * 1000000)::bigint FROM timer \
+         WHERE execution_id = $1 AND fired_at IS NULL AND disarmed_at IS NULL ORDER BY due_at",
+    )
+    .bind(EXECUTION)
+    .fetch_all(store.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        vec![("timeout".to_owned(), due.as_microsecond())],
+        armed,
+        "the member's timeout is armed when the member is reached"
+    );
+    history::verify(store.pool(), EXECUTION).await.unwrap();
+}

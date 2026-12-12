@@ -124,8 +124,19 @@ pub(super) fn reached(
     )
     .map_err(|e| e.to_string())?;
     let scheduled = Scheduled(run.timing.appointments.clone());
-    let armed = arm::stamp(reached, events, plans, plan, at, &timeline, &scheduled)
-        .map_err(|e| e.to_string())?;
+    let armed = arm::stamp(
+        reached,
+        events,
+        arm::Plans {
+            known: plans,
+            started: plans,
+        },
+        plan,
+        at,
+        &timeline,
+        &scheduled,
+    )
+    .map_err(|e| e.to_string())?;
     for uid in reached
         .tasks
         .iter()
