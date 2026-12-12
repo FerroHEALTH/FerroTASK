@@ -28,7 +28,7 @@ use uuid::Uuid;
 
 use crate::deploy_e2e::run;
 use crate::hooks_e2e::{binding, uploaded};
-use crate::hooks_module::{SIGNER, Signed, signed};
+use crate::hooks_module::{MODULE_ID, SIGNER, Signed, signed};
 use crate::settings_e2e::{admitted, stores};
 
 struct NoPlans;
@@ -83,7 +83,7 @@ fn refused(module: &Signed, keyring: &Keyring) -> Vec<LoadCode> {
 #[test]
 fn a_published_module_loads_under_a_key_the_section_trusts_for_its_signer() {
     let dir = TempDir::new().unwrap();
-    let module = signed(TEMPLATE.as_bytes());
+    let module = signed(TEMPLATE.as_bytes(), |_| {});
     let keyring = configured(&dir, &[(SIGNER, &module.jwk)]);
     assert_eq!(Vec::<LoadCode>::new(), refused(&module, &keyring));
 }
@@ -91,8 +91,8 @@ fn a_published_module_loads_under_a_key_the_section_trusts_for_its_signer() {
 #[test]
 fn a_published_module_under_another_key_is_refused_with_l_signature() {
     let dir = TempDir::new().unwrap();
-    let module = signed(TEMPLATE.as_bytes());
-    let other = signed(TEMPLATE.as_bytes());
+    let module = signed(TEMPLATE.as_bytes(), |_| {});
+    let other = signed(TEMPLATE.as_bytes(), |_| {});
     let keyring = configured(&dir, &[(SIGNER, &other.jwk)]);
     assert_eq!(vec![LoadCode::Signature], refused(&module, &keyring));
 }
@@ -100,7 +100,7 @@ fn a_published_module_under_another_key_is_refused_with_l_signature() {
 #[test]
 fn a_key_the_section_trusts_for_another_namespace_does_not_verify() {
     let dir = TempDir::new().unwrap();
-    let module = signed(TEMPLATE.as_bytes());
+    let module = signed(TEMPLATE.as_bytes(), |_| {});
     let keyring = configured(&dir, &[("org.other", &module.jwk)]);
     assert_eq!(vec![LoadCode::Signature], refused(&module, &keyring));
 }
@@ -108,7 +108,7 @@ fn a_key_the_section_trusts_for_another_namespace_does_not_verify() {
 #[test]
 fn with_no_trusted_key_a_published_module_is_refused() {
     let dir = TempDir::new().unwrap();
-    let module = signed(TEMPLATE.as_bytes());
+    let module = signed(TEMPLATE.as_bytes(), |_| {});
     assert_eq!(
         vec![LoadCode::Signature],
         refused(&module, &configured(&dir, &[]))
@@ -123,10 +123,15 @@ async fn the_catalog_serves_a_deployed_published_module_only_under_a_trusted_key
     }
     let stores = stores().await;
     let dir = TempDir::new().unwrap();
-    let module = signed(TEMPLATE.as_bytes());
-    let other = signed(TEMPLATE.as_bytes());
-    let (artefact, _template) =
-        uploaded(&stores, &module.text, &module.keyring, TEMPLATE.as_bytes()).await;
+    let module = signed(TEMPLATE.as_bytes(), |_| {});
+    let other = signed(TEMPLATE.as_bytes(), |_| {});
+    let (artefact, _template) = uploaded(
+        &stores,
+        (&module.text, MODULE_ID),
+        &module.keyring,
+        TEMPLATE.as_bytes(),
+    )
+    .await;
     run(
         &stores.owner,
         format!(

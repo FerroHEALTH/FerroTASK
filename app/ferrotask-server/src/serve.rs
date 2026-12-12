@@ -110,8 +110,9 @@ impl Background {
             credentials,
             access,
             declaration,
+            ..
         }: Acting<'_>,
-        lookup: Arc<LookupKeys>,
+        (lookup, kek): (Arc<LookupKeys>, Option<Arc<Kek>>),
         stop: &tokio::sync::watch::Sender<bool>,
     ) -> Self {
         let declaration = declaration.clone();
@@ -125,7 +126,7 @@ impl Background {
             cache,
             lane,
             identity.zip(access.cloned()),
-            lookup,
+            (lookup, kek),
             health.clone(),
             stop.subscribe(),
         );
@@ -152,6 +153,8 @@ struct Acting<'a> {
     credentials: &'a CredentialsSettings,
     access: Option<&'a AccessLog>,
     declaration: &'a CdrDeclaration,
+    /// The keys a `published` decision module's signature verifies under.
+    module_trust: &'a ferrotask_cds::trust::Keyring,
 }
 
 /// Starts the lanes that open subject keys under the service identity, the
@@ -208,6 +211,7 @@ fn scheduler(
         credentials,
         access,
         declaration,
+        module_trust,
     }: Acting<'_>,
     stop: &tokio::sync::watch::Sender<bool>,
 ) -> tokio::task::JoinHandle<()> {
@@ -228,6 +232,28 @@ fn scheduler(
                 declaration.clone(),
             )
         });
+    // NOTE: docs/architecture.md section 11.3: A2b outputs are evaluated only on inputs read under the service identity.
+    let reevaluator = credentials
+        .service_cdr
+        .as_ref()
+        .zip(access)
+        .and_then(|(identity, access)| self::service(identity, cache, access))
+        .zip(kek.as_ref().zip(priorities.clone()))
+        .map(|(own, (kek, priorities))| {
+            crate::reevaluate::Reevaluator::new(crate::reevaluate::Parts {
+                store: store.clone(),
+                settings: Arc::clone(cache),
+                catalog: Arc::new(crate::hooks::catalog::StoreCatalog::new(
+                    store.clone(),
+                    module_trust.clone(),
+                )),
+                cdr: own.cdr().clone(),
+                client_id: own.client_id().to_owned(),
+                kek: Arc::clone(kek),
+                priorities,
+                tzdb_version: jiff_tzdb::VERSION.to_owned(),
+            })
+        });
     let scheduler = Scheduler::applying(
         store.clone(),
         Arc::clone(cache),
@@ -237,6 +263,10 @@ fn scheduler(
     );
     let scheduler = match priorities {
         Some(priorities) => scheduler.with_priorities(priorities),
+        None => scheduler,
+    };
+    let scheduler = match reevaluator {
+        Some(reevaluator) => scheduler.with_reevaluation(reevaluator),
         None => scheduler,
     };
     tokio::spawn(scheduler.run(stop.subscribe()))
@@ -524,7 +554,7 @@ fn cds_service(
     auth: &AuthSettings,
     (store, cache, lane): (&Store, &Arc<SettingsCache>, &Arc<Lane>),
     acting: Acting<'_>,
-    (kek, module_trust): (Option<&Arc<Kek>>, &ferrotask_cds::trust::Keyring),
+    kek: Option<&Arc<Kek>>,
     lookup: &Arc<LookupKeys>,
 ) -> Router {
     crate::hooks::routes(crate::hooks::Wiring {
@@ -536,7 +566,7 @@ fn cds_service(
         access: acting.access,
         kek,
         lookup,
-        module_trust,
+        module_trust: acting.module_trust,
     })
 }
 
@@ -579,6 +609,17 @@ fn policy(
             .with_recorder(window.clone()),
         meter: Some(meter),
         ..StackPolicy::default()
+    }
+}
+
+/// Lets each of `lanes` finish within `bound`, the scheduler first.
+async fn finish_lanes(
+    lanes: Vec<(tokio::task::JoinHandle<()>, &'static str)>,
+    bound: std::time::Duration,
+) {
+    // NOTE: docs/architecture.md section 9.4: an attempt cut off rolls its claim back, and the next claim asks the CDR for the key first.
+    for (task, what) in lanes {
+        finish(task, bound, what).await;
     }
 }
 
@@ -650,6 +691,7 @@ pub async fn serve(
         credentials: &credentials,
         access: access.as_ref(),
         declaration: &declaration,
+        module_trust: &keys.module_trust,
     };
     let scheduler = scheduler(&store, &cache, &lane, keys.kek.clone(), acting, &stop);
     let callbacks = callbacks(&store, &cache, keys.kek.clone(), acting);
@@ -660,7 +702,7 @@ pub async fn serve(
         &auth,
         (&store, &cache, &lane),
         acting,
-        (keys.kek.as_ref(), &keys.module_trust),
+        keys.kek.as_ref(),
         &lookup,
     );
     let routes = rest_api(&RestApi {
@@ -668,11 +710,11 @@ pub async fn serve(
         cache: &cache,
         lane: &lane,
         acting,
-        kek: keys.kek,
+        kek: keys.kek.clone(),
         lookup: Arc::clone(&lookup),
         administrator_claim: auth.administrator_claim.clone(),
     });
-    let background = Background::start(&store, &cache, &lane, acting, lookup, &stop);
+    let background = Background::start(&store, &cache, &lane, acting, (lookup, keys.kek), &stop);
     let registry = indicators(
         &store,
         &cache,
@@ -712,11 +754,9 @@ pub async fn serve(
         .await
         .map(|_drained| ())
         .map_err(ServeError::Serve);
-    finish(scheduler, shutdown_timeout, "the scheduler").await;
-    // NOTE: docs/architecture.md section 9.4: an attempt cut off rolls its claim back, and the next claim asks the CDR for the key first.
-    for (task, what) in cdr_lanes {
-        finish(task, shutdown_timeout, what).await;
-    }
+    let mut lanes = vec![(scheduler, "the scheduler")];
+    lanes.extend(cdr_lanes);
+    finish_lanes(lanes, shutdown_timeout).await;
     for task in [follower, publisher].into_iter().chain(report) {
         task.abort();
     }

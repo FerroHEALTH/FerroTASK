@@ -341,6 +341,7 @@ pub struct Scheduler {
     claimant: String,
     effect: Arc<dyn TimerEffect>,
     priorities: Option<Priorities>,
+    reevaluator: Option<crate::reevaluate::Reevaluator>,
 }
 
 impl std::fmt::Debug for Scheduler {
@@ -379,6 +380,7 @@ impl Scheduler {
             claimant,
             effect,
             priorities: None,
+            reevaluator: None,
         }
     }
 
@@ -388,6 +390,15 @@ impl Scheduler {
     #[must_use]
     pub fn with_priorities(mut self, priorities: Priorities) -> Self {
         self.priorities = Some(priorities);
+        self
+    }
+
+    /// The scheduler with every tick also evaluating again, under the
+    /// service identity, the deployed modules the store marked for new
+    /// inputs, through `reevaluator` (`docs/architecture.md` section 10.1).
+    #[must_use]
+    pub fn with_reevaluation(mut self, reevaluator: crate::reevaluate::Reevaluator) -> Self {
+        self.reevaluator = Some(reevaluator);
         self
     }
 
@@ -453,15 +464,11 @@ impl Scheduler {
                 }
             }
         }
-        if let Some(priorities) = &self.priorities {
+        if self.priorities.is_some() || self.reevaluator.is_some() {
             match database_now(&self.store).await {
-                Ok(now) => {
-                    if let Err(error) = priorities.sweep(&now).await {
-                        tracing::warn!(error = %error, "the A2b priority sweep failed; it runs again next tick");
-                    }
-                }
+                Ok(now) => self.a2b(&now).await,
                 Err(error) => {
-                    tracing::warn!(error = %error, "the database clock could not be read for the A2b priority sweep");
+                    tracing::warn!(error = %error, "the database clock could not be read for the A2b steps");
                 }
             }
         }
@@ -469,6 +476,21 @@ impl Scheduler {
             check,
             fired,
             stopped,
+        }
+    }
+
+    /// The A2b steps of a tick at `now`: the sweep of the priorities whose
+    /// authorisation ended, then the re-evaluation of the marked modules.
+    async fn a2b(&self, now: &jiff::ZonedDateTime) {
+        if let Some(priorities) = &self.priorities
+            && let Err(error) = priorities.sweep(now).await
+        {
+            tracing::warn!(error = %error, "the A2b priority sweep failed; it runs again next tick");
+        }
+        if let Some(reevaluator) = &self.reevaluator
+            && let Err(error) = reevaluator.drain(now).await
+        {
+            tracing::warn!(error = %error, "the A2b re-evaluation failed; its marks stay for the next tick");
         }
     }
 

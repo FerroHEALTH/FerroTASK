@@ -126,7 +126,26 @@ impl PlanContext {
     /// [`PlanContextError::Type`] for a `type` that is no BMM type name and
     /// [`PlanContextError::Context`] for a context that cannot be built.
     pub fn of(plan: &WorkPlan) -> Result<Self, PlanContextError> {
+        Self::with(plan, &[])
+    }
+
+    /// Returns the context of `plan`'s context variables, as [`Self::of`],
+    /// with each of `bound`, a name a place in the plan binds (such as the
+    /// `selected` of a value choice), declared beside them.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Self::of`].
+    pub fn with(
+        plan: &WorkPlan,
+        bound: &[(&str, ElType, Origin)],
+    ) -> Result<Self, PlanContextError> {
         let mut builder = Self::builder();
+        for (name, ty, origin) in bound {
+            builder
+                .variable(name, ty.clone(), *origin)
+                .map_err(PlanContextError::Context)?;
+        }
         for variable in plan.context.iter().flatten() {
             let (name, ty, patient) = match variable {
                 ContextVariable::ConstantVariable(v) => (&v.name, &v.r#type, v.patient_derived),

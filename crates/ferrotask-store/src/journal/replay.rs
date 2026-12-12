@@ -275,6 +275,15 @@ pub enum ReplayError {
         #[source]
         source: crate::commit::CommitPointError,
     },
+    /// The entry's user mapping step does not apply.
+    #[error("entry {seq} does not apply as its user mapping step")]
+    UserMapping {
+        /// The sequence.
+        seq: i64,
+        /// The failure.
+        #[source]
+        source: crate::user_mapping::MappingError,
+    },
     /// The entry's worklist priority reset or pin clear does not apply.
     #[error("entry {seq} does not apply as its reset or pin clear")]
     Priority {
@@ -513,20 +522,14 @@ async fn apply(
                 .map_err(|source| ReplayError::CommitPoint { seq, source })?;
             Ok(applied_or_recorded(applied))
         }
-        EntryType::PriorityReset | EntryType::PinClear => {
-            let applied =
-                crate::priority::replay(tx, verified.kind, &verified.entry, &record.entry_hash)
-                    .await
-                    .map_err(|source| ReplayError::Priority { seq, source })?;
-            Ok(applied_or_recorded(applied))
-        }
-        EntryType::Contest | EntryType::ReviewOutcome | EntryType::ContestedScoreReview => {
-            let applied =
-                crate::contest::replay(tx, verified.kind, &verified.entry, &record.entry_hash)
-                    .await
-                    .map_err(|source| ReplayError::Contest { seq, source })?;
-            Ok(applied_or_recorded(applied))
-        }
+        EntryType::UserMappingProposal
+        | EntryType::UserMappingApproval
+        | EntryType::UserMappingRetirement
+        | EntryType::PriorityReset
+        | EntryType::PinClear
+        | EntryType::Contest
+        | EntryType::ReviewOutcome
+        | EntryType::ContestedScoreReview => people(tx, seq, record, verified).await,
         EntryType::ErasureRequestFromEvent => {
             let appended = Appended {
                 seq,
@@ -539,6 +542,34 @@ async fn apply(
         }
         kind => Err(ReplayError::Unapplied { seq, kind }),
     }
+}
+
+/// Applies again a step people take on a mapping, a worklist priority or a
+/// contest: a user mapping step, a reset, a pin clear, a contest or an
+/// outcome.
+async fn people(
+    tx: &mut PgConnection,
+    seq: i64,
+    record: &JournalRecord,
+    verified: &Verified,
+) -> Result<Replayed, ReplayError> {
+    let (kind, entry, hash) = (verified.kind, &verified.entry, &record.entry_hash);
+    let applied = match kind {
+        EntryType::PriorityReset | EntryType::PinClear => {
+            crate::priority::replay(tx, kind, entry, hash)
+                .await
+                .map_err(|source| ReplayError::Priority { seq, source })?
+        }
+        EntryType::Contest | EntryType::ReviewOutcome | EntryType::ContestedScoreReview => {
+            crate::contest::replay(tx, kind, entry, hash)
+                .await
+                .map_err(|source| ReplayError::Contest { seq, source })?
+        }
+        _ => crate::user_mapping::replay(tx, kind, entry, hash)
+            .await
+            .map_err(|source| ReplayError::UserMapping { seq, source })?,
+    };
+    Ok(applied_or_recorded(applied))
 }
 
 /// Names an entry whose change was applied, or found nothing to change.
