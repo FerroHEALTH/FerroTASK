@@ -4498,7 +4498,7 @@
             "invariants": {
                 "Target_class": "`target` present implies `rm_class` present, and `rm_class` equals the RM class of the entry that holds the target path.",
                 "Score_class": "`action_class = score` implies `rm_class` is `OBSERVATION` or `EVALUATION`.",
-                "Priority_class": "`action_class = worklist_priority` implies no `rm_class`, no `target`, and `type` `DV_CODED_TEXT`, whose values are codes of the Task Planning `task priority` group."
+                "Priority_class": "`action_class = worklist_priority` implies no `rm_class`, no `target`, and `type` `Terminology_code`, whose values are code references of the module's terminology naming a code of the Task Planning `task priority` group in a code system reference that lists `openehr` among its `openehr_ids` (<<_automation_ceiling_and_action_classes>>)."
             }
         },
         "OUTPUT_TARGET": {
