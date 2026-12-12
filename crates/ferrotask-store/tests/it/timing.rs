@@ -307,7 +307,12 @@ fn earliest(task: &TaskExecution) -> Option<Timestamp> {
 /// A plan of one task `dose` repeated four times, a period of six hours
 /// apart.
 fn every_six_hours() -> WorkPlan {
-    let mut dose = task("dose");
+    work_plan(&group("body", "parallel", &[six_hourly("dose")]))
+}
+
+/// Task `id` repeated four times, a period of six hours apart.
+fn six_hourly(id: &str) -> Value {
+    let mut dose = task(id);
     dose["repeat"] = json!({
         "_type": "REPEAT_SPEC",
         "max_count": 4,
@@ -315,7 +320,7 @@ fn every_six_hours() -> WorkPlan {
         "parallel": false,
         "instance_is_focus": false
     });
-    work_plan(&group("body", "parallel", &[dose]))
+    dose
 }
 
 fn timeout(after: &str, outcome: &str) -> Value {
@@ -471,6 +476,58 @@ async fn an_overrun_iteration_skips_its_slots_and_gates_the_next_one() {
         vec!["completed", "completed", "available"],
         states(&application, &key, "dose").await,
         "the gate's timer makes iteration 3 available"
+    );
+    history::verify(application.pool(), EXECUTION)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn the_next_iteration_arms_its_item_s_timeout() {
+    if !admitted("the_next_iteration_arms_its_item_s_timeout") {
+        return;
+    }
+    let mut dose = six_hourly("dose");
+    dose["timeout"] = timeout("PT8H", "fail");
+    let plan = work_plan(&group("body", "parallel", &[dose]));
+    let (_owner, application, key, _postgres) = activated(&plan).await;
+    let key = Arc::new(key);
+    moved(
+        &application,
+        &key,
+        ("dose", 1),
+        ("commence", "underway", "2027-01-04T12:10:00Z"),
+    )
+    .await;
+    moved(
+        &application,
+        &key,
+        ("dose", 1),
+        ("finish", "completed", "2027-01-04T12:30:00Z"),
+    )
+    .await;
+    let next = tasks(&application, &key, "dose").await[1].0.clone();
+    assert_eq!(Some(2), next.iteration);
+    assert_eq!(
+        Some(instant("2027-01-04T20:30:00Z")),
+        next.due_time
+            .as_deref()
+            .map(|due| due.value.parse().unwrap()),
+        "the iteration's timeout runs from its creation"
+    );
+    assert_eq!(
+        vec!["earliest_start".to_owned()],
+        fire(&application, &key, "replica", "2027-01-04T18:10:00Z").await
+    );
+    assert_eq!(
+        vec!["timeout".to_owned()],
+        fire(&application, &key, "replica", "2027-01-04T20:30:00Z").await,
+        "the iteration's timeout was armed when it was created"
+    );
+    assert_eq!(
+        vec!["completed", "failed", "planned"],
+        states(&application, &key, "dose").await,
+        "the timeout fails iteration 2, whose end creates iteration 3"
     );
     history::verify(application.pool(), EXECUTION)
         .await

@@ -444,7 +444,10 @@ pub async fn activate<C: CdrPort + Sync>(
     let armed = arm::stamp(
         &mut activated.reached,
         &mut activated.events,
-        &activated.plans,
+        arm::Plans {
+            known: &activated.plans,
+            started: &activated.plans,
+        },
         definition,
         now.timestamp(),
         &timeline,

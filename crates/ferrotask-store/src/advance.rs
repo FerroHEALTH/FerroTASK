@@ -310,7 +310,10 @@ async fn reach<C: CdrPort + Sync>(
     let armed = arm::stamp(
         &mut reached,
         &mut events,
-        &[],
+        arm::Plans {
+            known: &state.plan_records(),
+            started: &[],
+        },
         &state.definition,
         now.timestamp(),
         &state.timeline,
