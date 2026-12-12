@@ -59,6 +59,8 @@ const APPLICATION: &[(&str, &[&str])] = &[
     ("feed_position", &["INSERT", "SELECT", "UPDATE"]),
     ("halt", &["INSERT", "SELECT"]),
     ("head_checkpoint", &["SELECT"]),
+    ("change_set", &["INSERT", "SELECT"]),
+    ("change_set_member", &["INSERT", "SELECT"]),
     ("history", &["INSERT", "SELECT"]),
     ("history_segment", &["INSERT", "SELECT"]),
     ("history_segment.ends_execution", &["UPDATE"]),
@@ -153,6 +155,7 @@ const RETENTION: &[(&str, &[&str])] = &[
 
 /// The privacy role's privileges (section 8.5).
 const PRIVACY: &[(&str, &[&str])] = &[
+    ("change_set_member", &["DELETE"]),
     ("commit_point", &["DELETE"]),
     ("context_value", &["DELETE"]),
     ("context_value.names_uid", &["UPDATE"]),

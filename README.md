@@ -344,6 +344,31 @@ each route for every resource:
 | `GET` | `/task_execution/{uid}` | `user/task-*.r` | the record or body | any caller the scope admits |
 | `GET` | `/ehr/{ehr_id}/task_execution/{uid}` | `user/task-*.r` | the record or body | any caller the scope admits |
 | `POST` | `/task_execution/{uid}/transition` | `user/task-*.u` | the record or body | any caller the scope admits |
+| `PUT` | `/work_plan_execution/{uid}` | `user/execution-*.u` | the record or body | any caller the scope admits |
+| `POST` | `/work_plan_execution/{uid}/notification` | `user/execution-*.u` | the record or body | any caller the scope admits |
+| `GET` | `/work_plan_execution` | `user/execution-*.s` | every resource | any caller the scope admits |
+| `GET` | `/ehr/{ehr_id}/work_plan_execution` | `user/execution-*.s` | every resource | any caller the scope admits |
+| `POST` | `/work_plan_execution/query` | `user/execution-*.s` | every resource | any caller the scope admits |
+| `GET` | `/population` | `user/execution-*.s` | every resource | any caller the scope admits |
+| `POST` | `/population` | `user/execution-*.s` | every resource | any caller the scope admits |
+| `GET` | `/task_plan_execution/{uid}` | `user/execution-*.r` | the record or body | any caller the scope admits |
+| `GET` | `/history_segment/{uid}` | `user/execution-*.r` | the record or body | any caller the scope admits |
+| `GET` | `/group_execution/{uid}` | `user/execution-*.r` | the record or body | any caller the scope admits |
+| `POST` | `/group_execution/{uid}/discretionary_item` | `user/execution-*.u` | the record or body | any caller the scope admits |
+| `POST` | `/group_execution/{uid}/branch_choice` | `user/execution-*.u` | the record or body | any caller the scope admits |
+| `GET` | `/proposal/{uid}` | `user/execution-*.r` | the record or body | any caller the scope admits |
+| `POST` | `/proposal/{uid}/decision` | `user/execution-*.u` | the record or body | any caller the scope admits |
+| `POST` | `/change_set` | `user/execution-*.u` | the record or body | any caller the scope admits |
+| `GET` | `/change_set/{uid}` | `user/execution-*.r` | the record or body | any caller the scope admits |
+| `POST` | `/task_execution/{uid}/allocation` | `user/task-*.u` | the record or body | any caller the scope admits |
+| `POST` | `/task_execution` | `user/task-*.c` | the record or body | any caller the scope admits |
+| `PUT` | `/task_execution/{uid}/priority` | `user/task-*.u` | the record or body | any caller the scope admits |
+| `DELETE` | `/task_execution/{uid}/priority` | `user/task-*.u` | the record or body | any caller the scope admits |
+| `PUT` | `/task_execution/{uid}/business_status` | `user/task-*.u` | the record or body | any caller the scope admits |
+| `GET` | `/hold/{uid}` | `user/task-*.r` | the record or body | any caller the scope admits |
+| `POST` | `/hold/{uid}/acknowledgement` | `user/task-*.u` | the record or body | any caller the scope admits |
+| `GET` | `/worklist` | `user/task-*.s` | every resource | any caller the scope admits |
+| `POST` | `/worklist` | `user/task-*.s` | every resource | any caller the scope admits |
 | `POST` | `/callback_notification` | `user/task-*.u` | every resource | any caller the scope admits |
 | `GET` | `/decision_record/{uid}` | `user/evaluation-*.r` | the record or body | any caller the scope admits |
 | `POST` | `/ehr/{ehr_id}/evaluation` | `user/evaluation-*.c` | the record or body | any caller the scope admits; the route is planned (#764) |

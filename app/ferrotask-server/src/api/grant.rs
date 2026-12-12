@@ -12,7 +12,7 @@
 //! counts only through `patient/` scopes admits only a record of the
 //! launch context's `ehrId`, never one without an EHR.
 
-use ferrohealth_smart::openehr::smart_scopes::{ResourceFamily, SmartScope};
+use ferrohealth_smart::openehr::smart_scopes::{Permission, ResourceFamily, SmartScope};
 use ferrohealth_smart::openehr::{confined, covering};
 use ferrohealth_smart::resource::{Caller, Honoured};
 use http::request::Parts;
@@ -20,7 +20,7 @@ use http::request::Parts;
 use crate::api::BASE;
 use crate::api::error::{ApiError, Terminology, proc};
 use crate::smart::honours::Honours;
-use crate::smart::table::{self, FAMILIES, Place, Resource, Rule};
+use crate::smart::table::{self, FAMILIES, Family, Place, Resource, Rule};
 
 /// `path` from the binding's base on: a nested router sees its path without
 /// the base it is nested under, a router above it with the base.
@@ -114,22 +114,45 @@ impl Grant {
         if rule.resource != Resource::Record {
             return Err(refused(forbidden()));
         }
+        self.covers(rule.family, rule.permission, resource, ehr)
+            .map_err(refused)
+    }
+
+    /// Whether the grant covers `permission` in `family` on `resource`, a
+    /// record of the EHR `ehr`, or of none: one member of a route that
+    /// changes records of several families, such as a change set.
+    ///
+    /// # Errors
+    ///
+    /// [`proc::FORBIDDEN`] when no scope covers the resource, and
+    /// [`proc::NOT_FOUND`] when only `patient/` scopes cover it and the
+    /// record is not of the launch context's EHR.
+    pub fn covers(
+        &self,
+        family: Family,
+        permission: Permission,
+        resource: &str,
+        ehr: Option<&str>,
+    ) -> Result<(), ApiError> {
+        let forbidden = || {
+            ApiError::new(
+                proc::FORBIDDEN,
+                "the access token does not permit this request",
+            )
+        };
         let grants = covering(
             &self.scopes,
-            ResourceFamily::Extension(rule.family.extension()),
-            rule.permission,
+            ResourceFamily::Extension(family.extension()),
+            permission,
             Some(resource),
             self.honoured,
         );
         if grants.is_empty() {
-            return Err(refused(forbidden()));
+            return Err(forbidden());
         }
         // NOTE: PROC 2.0.0 draft, "REST binding (ITS)", Authorisation: a patient/ scope admits only a record of the launch context's ehrId.
         if confined(&grants) && (ehr.is_none() || ehr != self.ehr_id.as_deref()) {
-            return Err(refused(ApiError::new(
-                proc::NOT_FOUND,
-                "no such record is readable",
-            )));
+            return Err(ApiError::new(proc::NOT_FOUND, "no such record is readable"));
         }
         Ok(())
     }

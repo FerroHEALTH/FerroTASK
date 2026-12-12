@@ -763,6 +763,36 @@ $$;
 CREATE TRIGGER hold_ended_once BEFORE UPDATE ON hold
   FOR EACH ROW EXECUTE FUNCTION refuse_hold_reopen();
 
+-- A CHANGE_SET of the REST binding: changes applied all or none and kept
+-- as one record (PROC 2.0.0 draft, "REST binding (ITS)", rule R4). The
+-- header names the caller and the instant; each member is sealed under its
+-- execution's subject key, so an erasure removes it with the execution.
+CREATE TABLE change_set (
+  change_set_id uuid PRIMARY KEY,
+  actor jsonb NOT NULL CHECK (jsonb_typeof(actor) = 'object'),
+  applied_time text NOT NULL CHECK (applied_time <> ''),
+  member_count integer NOT NULL CHECK (member_count > 0)
+);
+
+CREATE TABLE change_set_member (
+  member_id uuid PRIMARY KEY,
+  change_set_id uuid NOT NULL REFERENCES change_set (change_set_id),
+  position integer NOT NULL CHECK (position >= 0),
+  execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
+  result text NOT NULL CHECK (result <> ''),
+  key_id uuid,
+  record jsonb CHECK (jsonb_typeof(record) = 'object'),
+  record_sealed bytea CHECK (octet_length(record_sealed) > 28),
+  seal_algorithm text,
+  UNIQUE (change_set_id, position),
+  CONSTRAINT change_set_member_seal_algorithm CHECK (seal_algorithm IN ('aes-256-gcm')),
+  CONSTRAINT change_set_member_one_record CHECK ((record IS NULL) <> (record_sealed IS NULL)),
+  CONSTRAINT change_set_member_sealed_under_key CHECK (
+    (record_sealed IS NULL) = (key_id IS NULL) AND (record_sealed IS NULL) = (seal_algorithm IS NULL)
+  )
+);
+CREATE INDEX change_set_member_by_execution ON change_set_member (execution_id);
+
 -- The subject being erased: the erasure sets ferrotask.erasing_key to the
 -- key id of the subject_key row it destroys, for its own transaction
 -- (SET LOCAL), and the privacy role's deletes reach only that subject's
@@ -781,7 +811,7 @@ BEGIN
   FOREACH table_name IN ARRAY ARRAY[
     'task_plan_execution', 'item_execution', 'context_value', 'scope', 'timer',
     'subscription', 'occurrence', 'watch', 'watch_reread', 'worklist_item', 'worklist_priority',
-    'proposal', 'hold', 'dispatch', 'suspension'
+    'proposal', 'hold', 'dispatch', 'suspension', 'change_set_member'
   ] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', table_name);
     EXECUTE format(

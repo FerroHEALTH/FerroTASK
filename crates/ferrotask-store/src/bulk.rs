@@ -131,7 +131,7 @@ pub enum BulkError {
 
 /// Reads the state of the execution that holds the task `item` and checks
 /// that a bulk operation admits the task.
-async fn admitted(
+pub(crate) async fn admitted(
     tx: &mut PgConnection,
     item: Uuid,
     subject: Option<&SubjectKey>,

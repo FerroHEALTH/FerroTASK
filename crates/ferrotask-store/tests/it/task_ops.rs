@@ -135,6 +135,7 @@ async fn acknowledge(
             actor: &actor,
             may_reassign,
             now: &now,
+            comment: None,
         },
         recording(key),
     )

@@ -148,6 +148,7 @@ impl Admit for Onward {
             Ok(Principal {
                 person: acting.person().clone(),
                 actor: actor(caller.issuer(), caller.subject()),
+                roles: acting.performer_roles().to_vec(),
                 cdr: recorder.wrap(self.cdr.acting_for(identity)),
                 grant: Grant::of(caller, &self.honours).at(parts),
             })

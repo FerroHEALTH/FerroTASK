@@ -23,17 +23,24 @@
 
 pub mod approvals;
 pub mod binding;
+pub mod change_sets;
 pub mod definitions;
 pub mod deployments;
 pub mod error;
+pub mod execution_ops;
 pub mod executions;
 pub mod explanations;
 pub mod grant;
 pub mod grants;
+pub mod group_ops;
 pub mod halts;
+pub mod listing;
 pub mod onward;
+pub mod proposal_ops;
 pub mod settings;
+pub mod task_ops;
 pub mod tasks;
+pub mod worklist;
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -48,7 +55,12 @@ use axum::routing::{MethodRouter, delete, get, post, put};
 use ferrotask_cdr::adapter::ItsRestCdr;
 
 use crate::audit::cdr::Recorded;
+use ferrotask_engine::arm::events::NotifyRefusal;
 use ferrotask_engine::cdr::{CdrPort, EhrId};
+use ferrotask_engine::control::ControlError;
+use ferrotask_engine::execution::{EndError, ReplaceError};
+use ferrotask_engine::perform::TransitionRefusal;
+use ferrotask_engine::phase::UpdateError;
 use ferrotask_store::execution::ExecutionError;
 use ferrotask_store::executor::ExecutorError;
 use ferrotask_store::seal::{Kek, LookupKeys, SubjectKey};
@@ -58,6 +70,7 @@ use http::Method;
 use http::request::Parts;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
+use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use uuid::Uuid;
 
 use crate::api::error::{ApiError, proc};
@@ -88,6 +101,8 @@ pub struct Principal {
     pub person: Person,
     /// The person as the events of their acts name them.
     pub actor: PartyProxy,
+    /// The `PERFORMER_SPEC` roles the person holds (section 7.7).
+    pub roles: Vec<DvCodedText>,
     /// The CDR port acting for the person (section 9.5), each call that
     /// reaches patient data recorded in the person's name (section 11.5).
     pub cdr: Recorded<ItsRestCdr>,
@@ -105,6 +120,22 @@ impl Principal {
     /// As [`Grant::authorise`].
     pub fn authorise(&self, resource: &str, ehr: Option<&str>) -> Result<(), ApiError> {
         self.grant.authorise(resource, ehr)
+    }
+
+    /// Whether the caller's grant covers `permission` in `family` on
+    /// `resource`, a record of the EHR `ehr`, or of none.
+    ///
+    /// # Errors
+    ///
+    /// As [`grant::Grant::covers`].
+    pub fn covers(
+        &self,
+        family: crate::smart::table::Family,
+        permission: ferrohealth_smart::openehr::smart_scopes::Permission,
+        resource: &str,
+        ehr: Option<&str>,
+    ) -> Result<(), ApiError> {
+        self.grant.covers(family, permission, resource, ehr)
     }
 }
 
@@ -678,6 +709,153 @@ impl Routes {
             "transition",
             tasks::transition,
         )
+        .record_operations()
+    }
+
+    /// The routes of the execution lists, the population, a task plan's
+    /// and a history segment's reads.
+    fn record_operations(self) -> Self {
+        self.route(
+            &Method::POST,
+            "/change_set",
+            "apply_change_set",
+            change_sets::post,
+        )
+        .route(
+            &Method::GET,
+            "/change_set/{uid}",
+            "get_change_set",
+            change_sets::get,
+        )
+        .route(
+            &Method::GET,
+            "/work_plan_execution",
+            "list_executions",
+            listing::executions,
+        )
+        .route(
+            &Method::GET,
+            "/ehr/{ehr_id}/work_plan_execution",
+            "list_executions_in_ehr",
+            listing::executions_in_ehr,
+        )
+        .route(
+            &Method::POST,
+            "/work_plan_execution/query",
+            "list_executions_by_filter",
+            listing::executions_by_filter,
+        )
+        .route(
+            &Method::GET,
+            "/population",
+            "query_population",
+            listing::get_population,
+        )
+        .route(
+            &Method::POST,
+            "/population",
+            "query_population_by_filter",
+            listing::post_population,
+        )
+        .route(
+            &Method::GET,
+            "/task_plan_execution/{uid}",
+            "get_plan_execution",
+            listing::get_plan,
+        )
+        .route(
+            &Method::GET,
+            "/history_segment/{uid}",
+            "get_history_segment",
+            listing::get_segment,
+        )
+        .record_moves()
+    }
+
+    /// The routes of the worklist, the groups, the holds and the execution
+    /// and task operations.
+    fn record_moves(self) -> Self {
+        self.route(&Method::GET, "/worklist", "query_worklist", worklist::get)
+            .route(
+                &Method::POST,
+                "/worklist",
+                "query_worklist_by_filter",
+                worklist::post,
+            )
+            .route(
+                &Method::GET,
+                "/group_execution/{uid}",
+                "get_group",
+                group_ops::get_group,
+            )
+            .route(
+                &Method::POST,
+                "/group_execution/{uid}/discretionary_item",
+                "add_discretionary_item",
+                group_ops::add_discretionary_item,
+            )
+            .route(
+                &Method::POST,
+                "/group_execution/{uid}/branch_choice",
+                "choose_branch",
+                proposal_ops::choose_branch,
+            )
+            .route(
+                &Method::GET,
+                "/proposal/{uid}",
+                "get_proposal",
+                proposal_ops::get_proposal,
+            )
+            .route(
+                &Method::POST,
+                "/proposal/{uid}/decision",
+                "decide_proposal",
+                proposal_ops::decide,
+            )
+            .route(&Method::GET, "/hold/{uid}", "get_hold", group_ops::get_hold)
+            .route(
+                &Method::POST,
+                "/hold/{uid}/acknowledgement",
+                "acknowledge_hold",
+                group_ops::acknowledge_hold,
+            )
+            .route(
+                &Method::PUT,
+                "/work_plan_execution/{uid}",
+                "update_execution",
+                execution_ops::update,
+            )
+            .route(
+                &Method::POST,
+                "/work_plan_execution/{uid}/notification",
+                "notify",
+                execution_ops::notify,
+            )
+            .route(
+                &Method::POST,
+                "/task_execution/{uid}/allocation",
+                "allocate",
+                task_ops::allocate,
+            )
+            .route(&Method::POST, "/task_execution", "retry", task_ops::retry)
+            .route(
+                &Method::PUT,
+                "/task_execution/{uid}/priority",
+                "set_priority",
+                task_ops::set_priority,
+            )
+            .route(
+                &Method::DELETE,
+                "/task_execution/{uid}/priority",
+                "clear_priority_pin",
+                task_ops::clear_pin,
+            )
+            .route(
+                &Method::PUT,
+                "/task_execution/{uid}/business_status",
+                "set_business_status",
+                task_ops::set_business_status,
+            )
     }
 }
 
@@ -721,15 +899,64 @@ fn executor_error(error: ExecutorError) -> ApiError {
         ) => ApiError::new(proc::STATE, refusal.to_string()),
         ExecutorError::Activate(refusal) => ApiError::new(proc::STATE, refusal.to_string()),
         ExecutorError::Origin(refusal) => ApiError::new(proc::PARAMETER, refusal.to_string()),
-        ExecutorError::Transition(refusal) => ApiError::new(proc::STATE, refusal.to_string()),
+        ExecutorError::Transition(refusal) => transition_refused(&refusal),
         ExecutorError::Execution(ExecutionError::Unknown)
         | ExecutorError::NotATask
         | ExecutorError::NotInDefinition => not_found(),
+        ExecutorError::Update(refusal @ UpdateError::NotPlanned(_)) => {
+            ApiError::new(proc::STATE, refusal.to_string())
+        }
+        ExecutorError::Update(refusal) => ApiError::new(proc::PARAMETER, refusal.to_string()),
+        ExecutorError::End(refusal) => end_refused(&refusal),
+        ExecutorError::Replace(refusal) => match *refusal {
+            ReplaceError::End(refusal) => end_refused(&refusal),
+            refusal @ ReplaceError::ConceptDiffers => {
+                ApiError::new(proc::CONCEPT, refusal.to_string())
+            }
+            refusal => ApiError::new(proc::STATE, refusal.to_string()),
+        },
+        ExecutorError::Execution(refusal @ ExecutionError::NotANewVersion) => {
+            ApiError::new(proc::STATE, refusal.to_string())
+        }
+        ExecutorError::Control(refusal @ ControlError::NoRightToCorrect) => {
+            ApiError::new(proc::RIGHT, refusal.to_string())
+        }
+        ExecutorError::Control(
+            refusal @ (ControlError::NotActive(_)
+            | ControlError::NotSuspended(_)
+            | ControlError::InError),
+        ) => ApiError::new(proc::STATE, refusal.to_string()),
+        ExecutorError::Notify(refusal @ NotifyRefusal::NotAllowed) => {
+            ApiError::new(proc::FROM, refusal.to_string())
+        }
+        ExecutorError::Retry(refusal) => ApiError::new(proc::RETRY, refusal.to_string()),
         ExecutorError::NoServiceIdentity => ApiError::new(
             proc::STATE,
             "no service identity is configured to attribute an engine-created record to",
         ),
         error => ApiError::store(&error),
+    }
+}
+
+/// The draft's code for a refused transition.
+fn transition_refused(refusal: &TransitionRefusal) -> ApiError {
+    let code = match refusal {
+        TransitionRefusal::Required => proc::REQUIRED,
+        TransitionRefusal::NotOwner => proc::OWNER,
+        TransitionRefusal::NotCorrector => proc::RIGHT,
+        TransitionRefusal::EntriesNeedCommit => proc::COMMIT,
+        TransitionRefusal::NoOverride | TransitionRefusal::NoReason => proc::PARAMETER,
+        _ => proc::STATE,
+    };
+    ApiError::new(code, refusal.to_string())
+}
+
+/// The refusal of an execution's end: one that has ended is refused in its
+/// state, anything else is the store's.
+fn end_refused(refusal: &EndError) -> ApiError {
+    match refusal {
+        EndError::Ended(_) => ApiError::new(proc::STATE, refusal.to_string()),
+        refusal => ApiError::store(refusal),
     }
 }
 

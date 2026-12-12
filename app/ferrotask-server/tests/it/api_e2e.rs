@@ -109,6 +109,11 @@ fn work_plan(version: &str, name: &str) -> Value {
             "required": true
         })
     };
+    let optional = |id: &str, node: &str| {
+        let mut item = task(id, node);
+        item["required"] = json!(false);
+        item
+    };
     let mut record = task("record", "id9");
     record["action"] = json!({
         "_type": "ENTRY_ACTION",
@@ -146,11 +151,33 @@ fn work_plan(version: &str, name: &str) -> Value {
                 "required": true,
                 "ordering": "sequential",
                 "join": "all",
-                "members": [record, task("review", "id10")]
+                "members": [record, task("review", "id10")],
+                "discretionary_items": [{
+                    "_type": "DISCRETIONARY_ITEM",
+                    "item": optional("extra", "id11"),
+                    "authorised_roles": [ward_nurse()]
+                }]
             }
         }]
     })
 }
+
+/// The `PERFORMER_SPEC` role the corrector holds and the discretionary
+/// item asks for.
+fn ward_nurse() -> Value {
+    json!({
+        "_type": "DV_CODED_TEXT",
+        "value": "ward nurse",
+        "defining_code": {
+            "_type": "CODE_PHRASE",
+            "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "local"},
+            "code_string": "at20"
+        }
+    })
+}
+
+/// The person with the right to correct records and to assign tasks.
+const CORRECTOR: &str = "corrector";
 
 /// The complete identifier of [`work_plan`] at `version`.
 fn definition_id(version: &str) -> String {
@@ -182,6 +209,7 @@ pub(crate) struct Case {
     outsider: String,
     admin: String,
     second: String,
+    corrector: String,
     servers: Vec<tokio::task::JoinHandle<()>>,
     records: Arc<crate::access::Memory>,
     _nowhere: MockServer,
@@ -344,7 +372,15 @@ async fn serve(
     cdr: ItsRestCdr,
     log: &AccessLog,
 ) -> (String, tokio::task::JoinHandle<()>) {
-    serve_as(stores, service, cdr, log, Person::new(NURSE, [])).await
+    serve_as(
+        stores,
+        service,
+        cdr,
+        log,
+        Person::new(NURSE, []),
+        Vec::new(),
+    )
+    .await
 }
 
 /// Serves the API as [`serve`] does, for `nurse`, with the settings and
@@ -355,6 +391,7 @@ async fn serve_as(
     cdr: ItsRestCdr,
     log: &AccessLog,
     nurse: Person,
+    roles: Vec<Value>,
 ) -> (String, tokio::task::JoinHandle<()>) {
     let recorder = Recorder::new(
         log.clone(),
@@ -385,6 +422,10 @@ async fn serve_as(
         Arc::new(Fixed(Principal {
             person: nurse,
             actor: PartyProxy::PartySelf(PartySelf { external_ref: None }),
+            roles: roles
+                .into_iter()
+                .map(|role| serde_json::from_value(role).unwrap())
+                .collect(),
             cdr: recorder.wrap(cdr),
             grant: Grant::from_claim(
                 "user/plan-*.cruds user/module-*.cruds user/execution-*.cruds user/task-*.cruds \
@@ -449,14 +490,25 @@ pub(crate) async fn case() -> Case {
         adapter(&cdr),
         &log,
         Person::new("admin-1", [Role::Administrator, Role::ClinicalApprover]),
+        Vec::new(),
     )
     .await;
     let (second, other_admin) = serve_as(
         &stores,
-        service,
+        service.clone(),
         adapter(&cdr),
         &log,
         Person::new("admin-2", [Role::Administrator]),
+        Vec::new(),
+    )
+    .await;
+    let (corrector, third) = serve_as(
+        &stores,
+        service,
+        adapter(&cdr),
+        &log,
+        Person::new(CORRECTOR, [Role::RecordCorrector, Role::Assigner]),
+        vec![ward_nurse()],
     )
     .await;
     let seeded = &seed.ehrs[0].subject;
@@ -470,7 +522,8 @@ pub(crate) async fn case() -> Case {
         outsider,
         admin,
         second,
-        servers: vec![server, other, first, other_admin],
+        corrector,
+        servers: vec![server, other, first, other_admin, third],
         records,
         _nowhere: nowhere,
         _token: token,
@@ -1057,4 +1110,898 @@ async fn governed() {
     )
     .await;
     assert_eq!(StatusCode::NOT_FOUND, status);
+}
+
+/// A request of `method` to `path` on the API at `base`, with `If-Match`
+/// when given, answered with its status, body and entity tag.
+async fn call(
+    case: &Case,
+    base: &str,
+    method: reqwest::Method,
+    path: &str,
+    tag: Option<&str>,
+    body: Option<&Value>,
+) -> (StatusCode, Value, Option<String>) {
+    let mut request = case
+        .client
+        .request(method, format!("{base}{BASE}{path}"))
+        .header("Prefer", "return=representation");
+    if let Some(tag) = tag {
+        request = request.header("If-Match", tag);
+    }
+    if let Some(body) = body {
+        request = request.json(body);
+    }
+    let response = request.send().await.unwrap();
+    let etag = response
+        .headers()
+        .get("etag")
+        .map(|tag| tag.to_str().unwrap().to_owned());
+    let (status, body) = answer(response).await;
+    (status, body, etag)
+}
+
+/// The uid and state of the item execution of item `item` in `execution`.
+async fn item(case: &Case, execution: &str, item: &str) -> (String, String) {
+    let (_, read) = case.tree(execution).await;
+    let found = read["item_executions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["item_id"] == item)
+        .unwrap();
+    (
+        found["uid"]["value"].as_str().unwrap().to_owned(),
+        found["state"].as_str().unwrap().to_owned(),
+    )
+}
+
+fn coded(code: &str) -> Value {
+    json!({
+        "_type": "DV_CODED_TEXT",
+        "value": code,
+        "defining_code": {
+            "_type": "CODE_PHRASE",
+            "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "local"},
+            "code_string": code
+        }
+    })
+}
+
+#[tokio::test]
+async fn the_execution_and_task_operations_run_on_the_binding() {
+    const CASE: &str = "the_execution_and_task_operations_run_on_the_binding";
+    if !admitted(CASE) {
+        return;
+    }
+    deviates_on_ehrbase(&[655], CASE, Box::pin(operations())).await;
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "the journey checks each operation where it happens"
+)]
+async fn operations() {
+    use reqwest::Method;
+    let case = Box::pin(case()).await;
+    let (_, loaded) = case
+        .post("/definition/proc", &work_plan("1.0.0", "API note"))
+        .await;
+    approve(&case.stores, loaded["content_hash"].as_str().unwrap()).await;
+    let base = case.base.clone();
+    let corrector = case.corrector.clone();
+
+    let (_, created) = case.create(&definition_id("1.0.0"), json!({})).await;
+    let first = created["uid"].as_str().unwrap().to_owned();
+    let path = format!("/work_plan_execution/{first}");
+    let tag = case.tag(&path).await;
+    let (_, record, _) = call(&case, &base, Method::GET, &path, None, None).await;
+    let mut changed = record.clone();
+    changed["timeline_origin"] =
+        json!({"_type": "Iso8601_date_time", "value": "2027-01-04T08:00:00Z"});
+    let (status, _, missing) = call(&case, &base, Method::PUT, &path, None, Some(&changed)).await;
+    assert_eq!(
+        (StatusCode::BAD_REQUEST, None),
+        (status, missing),
+        "If-Match is required"
+    );
+    let mut other = changed.clone();
+    other["time_zone"] = json!("Europe/Paris");
+    let (status, refused, _) =
+        call(&case, &base, Method::PUT, &path, Some(&tag), Some(&other)).await;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{refused}");
+    let (status, updated, _) =
+        call(&case, &base, Method::PUT, &path, Some(&tag), Some(&changed)).await;
+    assert_eq!(StatusCode::OK, status, "{updated}");
+    assert_eq!("2027-01-04T08:00:00Z", updated["timeline_origin"]["value"]);
+    let (status, _, _) = call(&case, &base, Method::PUT, &path, Some(&tag), Some(&changed)).await;
+    assert_eq!(StatusCode::PRECONDITION_FAILED, status, "a stale tag");
+
+    let tag = case.tag(&path).await;
+    let (status, _) = case.activate(&first, &tag).await;
+    assert_eq!(StatusCode::CREATED, status);
+    let status_path = format!("{path}/status");
+    let (record, _) = item(&case, &first, "record").await;
+    let task = format!("/task_execution/{record}");
+
+    let tag = case.tag(&task).await;
+    let (status, refused, _) = call(
+        &case,
+        &base,
+        Method::POST,
+        &format!("{task}/allocation"),
+        Some(&tag),
+        Some(&json!({"kind": "assigned"})),
+    )
+    .await;
+    assert_eq!(
+        StatusCode::BAD_REQUEST,
+        status,
+        "an assignment names its owner: {refused}"
+    );
+    let (status, claimed, _) = call(
+        &case,
+        &base,
+        Method::POST,
+        &format!("{task}/allocation"),
+        Some(&tag),
+        Some(&json!({"kind": "claimed"})),
+    )
+    .await;
+    assert_eq!(StatusCode::CREATED, status, "{claimed}");
+    assert!(claimed["owner"].is_object(), "{claimed}");
+    let (status, _, _) = call(
+        &case,
+        &base,
+        Method::POST,
+        &format!("{task}/allocation"),
+        Some(&tag),
+        Some(&json!({"kind": "released"})),
+    )
+    .await;
+    assert_eq!(StatusCode::PRECONDITION_FAILED, status);
+    let tag = case.tag(&task).await;
+    let (status, set, _) = call(
+        &case,
+        &base,
+        Method::PUT,
+        &format!("{task}/business_status"),
+        Some(&tag),
+        Some(&coded("in_transit")),
+    )
+    .await;
+    assert_eq!(StatusCode::OK, status, "{set}");
+    assert_eq!("in_transit", set["business_status"]["value"]);
+    let tag = case.tag(&task).await;
+    let (status, set, _) = call(
+        &case,
+        &base,
+        Method::PUT,
+        &format!("{task}/priority"),
+        Some(&tag),
+        Some(&coded("urgent")),
+    )
+    .await;
+    assert_eq!(StatusCode::OK, status, "{set}");
+    assert_eq!("urgent", set["priority"]["value"]);
+    let tag = case.tag(&task).await;
+    let (status, refused, _) = call(
+        &case,
+        &base,
+        Method::DELETE,
+        &format!("{task}/priority"),
+        Some(&tag),
+        None,
+    )
+    .await;
+    assert_eq!(StatusCode::NOT_FOUND, status, "no pin to clear: {refused}");
+    let tag = case.tag(&task).await;
+    let new_owner = json!({"kind": "reassigned", "owner": {"_type": "PARTY_SELF", "external_ref": {
+        "_type": "PARTY_REF", "namespace": "local", "type": "PERSON",
+        "id": {"_type": "GENERIC_ID", "value": "nurse-b", "scheme": "local"}}}});
+    let (status, refused, _) = call(
+        &case,
+        &base,
+        Method::POST,
+        &format!("{task}/allocation"),
+        Some(&tag),
+        Some(&new_owner),
+    )
+    .await;
+    assert_eq!(StatusCode::FORBIDDEN, status, "{refused}");
+    let (status, reassigned, _) = call(
+        &case,
+        &corrector,
+        Method::POST,
+        &format!("{task}/allocation"),
+        Some(&tag),
+        Some(&new_owner),
+    )
+    .await;
+    assert_eq!(StatusCode::CREATED, status, "{reassigned}");
+
+    let (body, _) = item(&case, &first, "body").await;
+    let group = format!("/group_execution/{body}");
+    let scope = case.tag(&group).await;
+    let (status, refused, _) = call(
+        &case,
+        &base,
+        Method::POST,
+        &format!("{group}/discretionary_item"),
+        Some(&scope),
+        Some(&json!({"item_id": "extra"})),
+    )
+    .await;
+    assert_eq!(
+        StatusCode::FORBIDDEN,
+        status,
+        "a caller without the role: {refused}"
+    );
+    let (status, refused, _) = call(
+        &case,
+        &corrector,
+        Method::POST,
+        &format!("{group}/discretionary_item"),
+        Some(&scope),
+        Some(&json!({"item_id": "nothing"})),
+    )
+    .await;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{refused}");
+    let (status, added, _) = call(
+        &case,
+        &corrector,
+        Method::POST,
+        &format!("{group}/discretionary_item"),
+        Some(&scope),
+        Some(&json!({"item_id": "extra"})),
+    )
+    .await;
+    assert_eq!(StatusCode::CREATED, status, "{added}");
+    let (status, _, _) = call(
+        &case,
+        &corrector,
+        Method::POST,
+        &format!("{group}/discretionary_item"),
+        Some(&scope),
+        Some(&json!({"item_id": "extra"})),
+    )
+    .await;
+    assert_eq!(StatusCode::PRECONDITION_FAILED, status, "a stale scope tag");
+
+    let (status, notified, _) = call(
+        &case,
+        &base,
+        Method::POST,
+        &format!("{path}/notification"),
+        None,
+        Some(&json!({"kind": "at1"})),
+    )
+    .await;
+    assert_eq!(StatusCode::CREATED, status, "{notified}");
+
+    let tag = case.tag(&path).await;
+    let (status, refused, _) = call(
+        &case,
+        &base,
+        Method::POST,
+        &status_path,
+        Some(&tag),
+        Some(&json!({"to_status": "planned"})),
+    )
+    .await;
+    assert_eq!(StatusCode::CONFLICT, status, "{refused}");
+    let tag = case.tag(&path).await;
+    let (status, suspended, _) = call(
+        &case,
+        &base,
+        Method::POST,
+        &status_path,
+        Some(&tag),
+        Some(&json!({"to_status": "suspended"})),
+    )
+    .await;
+    assert_eq!(StatusCode::CREATED, status, "{suspended}");
+    assert_eq!("suspended", suspended["status"]);
+    let tag = case.tag(&path).await;
+    let (status, resumed, _) = call(
+        &case,
+        &base,
+        Method::POST,
+        &status_path,
+        Some(&tag),
+        Some(&json!({"to_status": "active"})),
+    )
+    .await;
+    assert_eq!(StatusCode::CREATED, status, "{resumed}");
+    assert_eq!("active", resumed["status"]);
+
+    let tag = case.tag(&path).await;
+    let (status, abandoned, _) = call(
+        &case,
+        &base,
+        Method::POST,
+        &status_path,
+        Some(&tag),
+        Some(&json!({"to_status": "abandoned"})),
+    )
+    .await;
+    assert_eq!(StatusCode::CREATED, status, "{abandoned}");
+    let (status, holds) = case.get(&task).await;
+    assert_eq!(StatusCode::OK, status);
+    let hold: Option<String> =
+        sqlx::query_scalar("SELECT hold_id FROM hold WHERE task_execution = $1")
+            .bind(&record)
+            .fetch_optional(case.stores.owner.pool())
+            .await
+            .unwrap();
+    if let Some(hold) = hold {
+        let hold_path = format!("/hold/{hold}");
+        let tag = case.tag(&hold_path).await;
+        let (status, refused, _) = call(
+            &case,
+            &base,
+            Method::POST,
+            &format!("{hold_path}/acknowledgement"),
+            Some(&tag),
+            None,
+        )
+        .await;
+        assert_eq!(
+            StatusCode::FORBIDDEN,
+            status,
+            "neither owner nor assigner: {refused}"
+        );
+        let (status, acknowledged, _) = call(
+            &case,
+            &corrector,
+            Method::POST,
+            &format!("{hold_path}/acknowledgement"),
+            Some(&tag),
+            None,
+        )
+        .await;
+        assert_eq!(StatusCode::CREATED, status, "{acknowledged}");
+    } else {
+        assert_ne!(
+            "underway", holds["state"],
+            "an unstarted task ends with the execution"
+        );
+    }
+    let tag = case.tag(&task).await;
+    let (status, refused, _) = call(
+        &case,
+        &base,
+        Method::POST,
+        "/task_execution",
+        Some(&tag),
+        Some(&json!({"retry_of": {"_type": "HIER_OBJECT_ID", "value": record}})),
+    )
+    .await;
+    assert_eq!(
+        StatusCode::CONFLICT,
+        status,
+        "the group of the task ended: {refused}"
+    );
+
+    let (_, created) = case.create(&definition_id("1.0.0"), json!({})).await;
+    let second = created["uid"].as_str().unwrap().to_owned();
+    let second_path = format!("/work_plan_execution/{second}");
+    let tag = case.tag(&second_path).await;
+    let (status, refused, _) = call(
+        &case,
+        &base,
+        Method::POST,
+        &format!("{second_path}/status"),
+        Some(&tag),
+        Some(&json!({"to_status": "entered_in_error"})),
+    )
+    .await;
+    assert_eq!(StatusCode::FORBIDDEN, status, "{refused}");
+    let (status, marked, _) = call(
+        &case,
+        &corrector,
+        Method::POST,
+        &format!("{second_path}/status"),
+        Some(&tag),
+        Some(&json!({"to_status": "entered_in_error"})),
+    )
+    .await;
+    assert_eq!(StatusCode::CREATED, status, "{marked}");
+
+    let (_, newer) = case
+        .post("/definition/proc", &work_plan("1.1.0", "API note"))
+        .await;
+    approve(&case.stores, newer["content_hash"].as_str().unwrap()).await;
+    let (_, created) = case.create(&definition_id("1.0.0"), json!({})).await;
+    let third = created["uid"].as_str().unwrap().to_owned();
+    let third_path = format!("/work_plan_execution/{third}");
+    let tag = case.tag(&third_path).await;
+    let (status, _) = case.activate(&third, &tag).await;
+    assert_eq!(StatusCode::CREATED, status);
+    let tag = case.tag(&third_path).await;
+    let replacing = json!({
+        "definition": {"_type": "DEFINITION_ID", "value": definition_id("1.1.0")},
+        "time_zone": "Europe/Amsterdam",
+        "replaces": {"_type": "HIER_OBJECT_ID", "value": third}
+    });
+    let (status, replaced, _) = call(
+        &case,
+        &base,
+        Method::POST,
+        &format!("/ehr/{}/work_plan_execution", case.ehr_id),
+        Some(&tag),
+        Some(&replacing),
+    )
+    .await;
+    assert_eq!(StatusCode::CREATED, status, "{replaced}");
+    let (_, old) = case.get(&third_path).await;
+    assert_eq!("abandoned", old["status"]);
+    let tag = case.tag(&third_path).await;
+    let (status, _, _) = call(
+        &case,
+        &base,
+        Method::POST,
+        &format!("{third_path}/status"),
+        Some(&tag),
+        Some(&json!({"to_status": "cancelled"})),
+    )
+    .await;
+    assert_eq!(
+        StatusCode::CONFLICT,
+        status,
+        "an ended execution is not ended again"
+    );
+
+    let (status, listed) = case
+        .get("/work_plan_execution?status=abandoned,entered_in_error")
+        .await;
+    assert_eq!(StatusCode::OK, status, "{listed}");
+    let uids: Vec<&str> = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|record| record["uid"]["value"].as_str().unwrap())
+        .collect();
+    assert!(
+        uids.contains(&first.as_str())
+            && uids.contains(&second.as_str())
+            && !uids.contains(&replaced["uid"].as_str().unwrap_or_default()),
+        "{listed}"
+    );
+    let (status, mine) = case
+        .get(&format!("/ehr/{}/work_plan_execution?fetch=1", case.ehr_id))
+        .await;
+    assert_eq!(
+        (StatusCode::OK, 1),
+        (status, mine.as_array().unwrap().len()),
+        "{mine}"
+    );
+    let (status, queried, _) = call(
+        &case,
+        &base,
+        Method::POST,
+        "/work_plan_execution/query",
+        None,
+        Some(&json!({"statuses": ["entered_in_error"]})),
+    )
+    .await;
+    assert_eq!(StatusCode::OK, status, "{queried}");
+    assert_eq!(
+        json!([second]),
+        json!(
+            queried
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|record| record["uid"]["value"].clone())
+                .collect::<Vec<_>>()
+        )
+    );
+    let (status, refused) = case.get("/work_plan_execution?colour=red").await;
+    assert_eq!(StatusCode::BAD_REQUEST, status, "{refused}");
+    let (status, unseen) = answer(
+        case.client
+            .get(format!("{}{BASE}/work_plan_execution", case.outsider))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(
+        (StatusCode::OK, json!([])),
+        (status, unseen),
+        "a caller who reads no EHR lists none"
+    );
+    let (status, counts) = case.get("/population?status=entered_in_error").await;
+    assert_eq!(StatusCode::OK, status, "{counts}");
+    assert!(
+        counts
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["status"] == "entered_in_error" && row["count"] == 1),
+        "{counts}"
+    );
+
+    let (_, tree) = case.tree(&first).await;
+    let plan = tree["task_plan_executions"][0]["uid"]["value"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (status, read, tag) = call(
+        &case,
+        &base,
+        Method::GET,
+        &format!("/task_plan_execution/{plan}"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(StatusCode::OK, status, "{read}");
+    assert!(tag.is_some());
+    let head = tree["work_plan_execution"]["history_head"]["value"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (status, segment) = case.get(&format!("/history_segment/{head}")).await;
+    assert_eq!(StatusCode::OK, status, "{segment}");
+    let events = segment["events"].as_array().unwrap().len();
+    assert!(events > 0, "{segment}");
+    let (status, window) = case
+        .get(&format!("{path}/history?from_sequence=2&to_sequence=3"))
+        .await;
+    assert_eq!(StatusCode::OK, status, "{window}");
+    assert_eq!(
+        vec![2, 3],
+        window
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|event| event["sequence"].as_i64().unwrap())
+            .collect::<Vec<_>>()
+    );
+    let (status, within) = case.get(&format!("{path}/history?segment={head}")).await;
+    assert_eq!(
+        (StatusCode::OK, events),
+        (status, within.as_array().unwrap().len()),
+        "{within}"
+    );
+}
+
+#[tokio::test]
+async fn a_change_set_applies_every_member_or_none_and_is_kept() {
+    const CASE: &str = "a_change_set_applies_every_member_or_none_and_is_kept";
+    if !admitted(CASE) {
+        return;
+    }
+    deviates_on_ehrbase(&[655], CASE, Box::pin(change_sets())).await;
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "the journey checks each change set where it is applied"
+)]
+async fn change_sets() {
+    use reqwest::Method;
+    let case = Box::pin(case()).await;
+    let mut plan = work_plan("2.0.0", "API note");
+    let members = plan["plans"][0]["body"]["members"].as_array_mut().unwrap();
+    members.reverse();
+    let (_, loaded) = case.post("/definition/proc", &plan).await;
+    approve(&case.stores, loaded["content_hash"].as_str().unwrap()).await;
+    let (_, loaded) = case
+        .post("/definition/proc", &work_plan("1.0.0", "API note"))
+        .await;
+    approve(&case.stores, loaded["content_hash"].as_str().unwrap()).await;
+    let base = case.base.clone();
+    let creation = |version: &str| {
+        json!({"change": {
+            "_type": "CREATE_WORK_PLAN_EXECUTION",
+            "definition": {"_type": "DEFINITION_ID", "value": definition_id(version)},
+            "subject": case.subject(),
+            "time_zone": "Europe/Amsterdam"
+        }})
+    };
+
+    let (status, refused) = case.post("/change_set", &json!({"members": []})).await;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{refused}");
+    let (status, made) = case
+        .post(
+            "/change_set",
+            &json!({"members": [creation("2.0.0"), creation("1.0.0")]}),
+        )
+        .await;
+    assert_eq!(StatusCode::CREATED, status, "{made}");
+    let set = made["uid"]["value"].as_str().unwrap().to_owned();
+    let results: Vec<String> = made["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|member| member["result"]["value"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(2, results.len(), "{made}");
+    let (status, kept) = case.get(&format!("/change_set/{set}")).await;
+    assert_eq!((StatusCode::OK, &made), (status, &kept));
+    let (status, _) = answer(
+        case.client
+            .get(format!("{}{BASE}/change_set/{set}", case.outsider))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(
+        StatusCode::NOT_FOUND,
+        status,
+        "a caller who reads none of its members"
+    );
+
+    let (coordinated, committing) = (results[0].clone(), results[1].clone());
+    for execution in [&coordinated, &committing] {
+        let tag = case.tag(&format!("/work_plan_execution/{execution}")).await;
+        let (status, _) = case.activate(execution, &tag).await;
+        assert_eq!(StatusCode::CREATED, status);
+    }
+    let (review, _) = item(&case, &coordinated, "review").await;
+    let (record, _) = item(&case, &committing, "record").await;
+    let review_tag = case.tag(&format!("/task_execution/{review}")).await;
+    let record_tag = case.tag(&format!("/task_execution/{record}")).await;
+    let allocation = |task: &str, tag: &str| {
+        json!({
+            "target": {"_type": "HIER_OBJECT_ID", "value": task},
+            "preceding_version": tag,
+            "change": {"_type": "UPDATE_ALLOCATION", "kind": "claimed"}
+        })
+    };
+    let (_, before) = case.get("/work_plan_execution").await;
+    let (status, refused) = case
+        .post(
+            "/change_set",
+            &json!({"members": [creation("2.0.0"), allocation(&review, &review_tag), allocation(&record, &record_tag)]}),
+        )
+        .await;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{refused}");
+    assert_eq!("P-COORDINATION", code(&refused), "{refused}");
+    assert_eq!(json!(["/members/2"]), refused["validationErrors"]);
+    let (_, after) = case.get("/work_plan_execution").await;
+    assert_eq!(
+        before, after,
+        "a refused change set applies none of its members"
+    );
+    assert_eq!(
+        review_tag,
+        case.tag(&format!("/task_execution/{review}")).await
+    );
+
+    let (status, refused) = case
+        .post(
+            "/change_set",
+            &json!({"members": [allocation(&review, &review_tag), allocation(&review, &review_tag)]}),
+        )
+        .await;
+    assert_eq!(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        status,
+        "a task named twice: {refused}"
+    );
+    let (status, claimed) = case
+        .post(
+            "/change_set",
+            &json!({"members": [allocation(&review, &review_tag)]}),
+        )
+        .await;
+    assert_eq!(StatusCode::CREATED, status, "{claimed}");
+    let event = claimed["members"][0]["result"]["value"].as_str().unwrap();
+    assert!(event.starts_with(&format!("{coordinated}::")), "{claimed}");
+    let (status, stale) = case
+        .post(
+            "/change_set",
+            &json!({"members": [allocation(&review, &review_tag)]}),
+        )
+        .await;
+    assert_eq!(StatusCode::PRECONDITION_FAILED, status, "{stale}");
+    let tag = case.tag(&format!("/task_execution/{review}")).await;
+    let (status, moved, _) = call(
+        &case,
+        &base,
+        Method::POST,
+        "/change_set",
+        None,
+        Some(&json!({"members": [{
+            "target": {"_type": "HIER_OBJECT_ID", "value": review},
+            "preceding_version": tag,
+            "change": {"_type": "UPDATE_TASK_TRANSITION", "transition": "commence"}
+        }]})),
+    )
+    .await;
+    assert_eq!(StatusCode::CREATED, status, "{moved}");
+    let (_, task) = case.get(&format!("/task_execution/{review}")).await;
+    assert_eq!("underway", task["state"], "{task}");
+}
+
+/// A work plan at `version` whose body is one choice group `pick` of
+/// `kind`, between a `big` branch guarded by `target_volume > 100` and a
+/// `small` default, on a patient-derived parameter.
+fn choosing(version: &str, kind: &str) -> Value {
+    let mut plan = work_plan(version, "API choice");
+    let branch = |id: &str, default: bool| {
+        let mut branch = json!({
+            "_type": "CHOICE_BRANCH",
+            "id": id,
+            "is_default": default && kind == "condition",
+            "body": {
+                "_type": "PERFORMABLE_TASK",
+                "id": format!("{id}_task"),
+                "archetype_node_id": "id12",
+                "name": {"_type": "DV_TEXT", "value": id},
+                "required": true
+            }
+        });
+        if kind == "condition" && !default {
+            branch["condition"] = json!({
+                "_type": "BOOLEAN_CONTEXT_EXPRESSION",
+                "expression": "target_volume > 100",
+                "type": "Boolean"
+            });
+        }
+        branch
+    };
+    plan["context"] = json!([{
+        "_type": "PARAMETER_VARIABLE",
+        "name": "target_volume",
+        "type": "Integer",
+        "patient_derived": true,
+        "is_mandatory": true
+    }]);
+    plan["plans"][0]["body"]["members"] = json!([{
+        "_type": "CHOICE_GROUP",
+        "id": "pick",
+        "archetype_node_id": "id13",
+        "name": {"_type": "DV_TEXT", "value": "pick"},
+        "required": true,
+        "choice_kind": kind,
+        "branches": [branch("big", false), branch("small", true)],
+        "override": "prohibited",
+        "confirmation": "required"
+    }]);
+    plan
+}
+
+#[tokio::test]
+async fn a_branch_is_chosen_and_a_proposal_decided_on_the_binding() {
+    const CASE: &str = "a_branch_is_chosen_and_a_proposal_decided_on_the_binding";
+    if !admitted(CASE) {
+        return;
+    }
+    deviates_on_ehrbase(&[655], CASE, Box::pin(choices())).await;
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "the journey checks each decision where it is made"
+)]
+async fn choices() {
+    use reqwest::Method;
+    let case = Box::pin(case()).await;
+    let base = case.base.clone();
+    let volume = json!([{"name": "target_volume", "type": "Integer", "value": 500}]);
+    let mut executions = Vec::new();
+    for (version, kind) in [("3.0.0", "condition"), ("3.1.0", "performer")] {
+        let (status, loaded) = case
+            .post("/definition/proc", &choosing(version, kind))
+            .await;
+        assert_eq!(StatusCode::CREATED, status, "{loaded}");
+        approve(&case.stores, loaded["content_hash"].as_str().unwrap()).await;
+        let (status, created) = case
+            .create(&definition_id(version), json!({"parameters": volume}))
+            .await;
+        assert_eq!(StatusCode::CREATED, status, "{created}");
+        let execution = created["uid"].as_str().unwrap().to_owned();
+        let tag = case.tag(&format!("/work_plan_execution/{execution}")).await;
+        let (status, activated) = case.activate(&execution, &tag).await;
+        assert_eq!(StatusCode::CREATED, status, "{activated}");
+        executions.push(execution);
+    }
+
+    let proposal: String = sqlx::query_scalar(
+        "SELECT proposal_id FROM proposal WHERE execution_id = $1::uuid AND proposal_state = 'pending'",
+    )
+    .bind(&executions[0])
+    .fetch_one(case.stores.owner.pool())
+    .await
+    .unwrap();
+    let path = format!("/proposal/{proposal}");
+    let (status, read, tag) = call(&case, &base, Method::GET, &path, None, None).await;
+    assert_eq!(
+        (StatusCode::OK, "pending"),
+        (status, read["state"].as_str().unwrap()),
+        "{read}"
+    );
+    let tag = tag.unwrap();
+    let decision = format!("{path}/decision");
+    let (status, refused, _) = call(
+        &case,
+        &base,
+        Method::POST,
+        &decision,
+        None,
+        Some(&json!({"state": "confirmed"})),
+    )
+    .await;
+    assert_eq!(
+        StatusCode::BAD_REQUEST,
+        status,
+        "If-Match is required: {refused}"
+    );
+    let (status, refused, _) = call(
+        &case,
+        &base,
+        Method::POST,
+        &decision,
+        Some(&tag),
+        Some(&json!({"state": "withdrawn"})),
+    )
+    .await;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{refused}");
+    let (status, confirmed, _) = call(
+        &case,
+        &base,
+        Method::POST,
+        &decision,
+        Some(&tag),
+        Some(&json!({"state": "confirmed"})),
+    )
+    .await;
+    assert_eq!(StatusCode::CREATED, status, "{confirmed}");
+    assert_eq!("confirmed", confirmed["state"], "{confirmed}");
+    let tag = case.tag(&path).await;
+    let (status, again, _) = call(
+        &case,
+        &base,
+        Method::POST,
+        &decision,
+        Some(&tag),
+        Some(&json!({"state": "rejected"})),
+    )
+    .await;
+    assert_eq!(StatusCode::CONFLICT, status, "{again}");
+    assert_eq!("P-NOT-PENDING", code(&again), "{again}");
+    let (_, chosen) = item(&case, &executions[0], "big_task").await;
+    assert_ne!("planned", chosen, "the confirmed branch is reached");
+
+    let (pick, _) = item(&case, &executions[1], "pick").await;
+    let group = format!("/group_execution/{pick}");
+    let scope = case.tag(&group).await;
+    let choice = format!("{group}/branch_choice");
+    let (status, refused, _) = call(
+        &case,
+        &base,
+        Method::POST,
+        &choice,
+        Some(&scope),
+        Some(&json!({"branch_id": "nowhere"})),
+    )
+    .await;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{refused}");
+    let (status, made, _) = call(
+        &case,
+        &base,
+        Method::POST,
+        &choice,
+        Some(&scope),
+        Some(&json!({"branch_id": "small"})),
+    )
+    .await;
+    assert_eq!(StatusCode::CREATED, status, "{made}");
+    assert_eq!("small", made["chosen_branch"], "{made}");
+    let (status, _, _) = call(
+        &case,
+        &base,
+        Method::POST,
+        &choice,
+        Some(&scope),
+        Some(&json!({"branch_id": "big"})),
+    )
+    .await;
+    assert_eq!(StatusCode::PRECONDITION_FAILED, status, "a stale scope tag");
 }

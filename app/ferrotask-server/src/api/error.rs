@@ -170,6 +170,35 @@ pub mod proc {
     /// No open dispatch has the callback's correlation id, or the caller is
     /// not its target.
     pub const CORRELATION: Code = proc("P-CORRELATION", StatusCode::NOT_FOUND);
+    /// A performer cancels a required task.
+    pub const REQUIRED: Code = proc("P-REQUIRED", StatusCode::CONFLICT);
+    /// The task has an owner, or the caller does not own it.
+    pub const OWNER: Code = proc("P-OWNER", StatusCode::CONFLICT);
+    /// The proposal is not `pending`.
+    pub const NOT_PENDING: Code = proc("P-NOT-PENDING", StatusCode::CONFLICT);
+    /// The hold is not `open`.
+    pub const NOT_OPEN: Code = proc("P-NOT-OPEN", StatusCode::CONFLICT);
+    /// A discretionary item's `max_additions` is reached.
+    pub const MAX: Code = proc("P-MAX", StatusCode::CONFLICT);
+    /// The task is not `cancelled`, `abandoned` or `failed`, or its group is
+    /// terminal.
+    pub const RETRY: Code = proc("P-RETRY", StatusCode::CONFLICT);
+    /// A replacement's definition is of another concept.
+    pub const CONCEPT: Code = proc("P-CONCEPT", StatusCode::CONFLICT);
+    /// The caller may not cause the move.
+    pub const CAUSE: Code = proc("P-CAUSE", StatusCode::FORBIDDEN);
+    /// The caller may not decide the proposal or acknowledge the hold.
+    pub const DECIDER: Code = proc("P-DECIDER", StatusCode::FORBIDDEN);
+    /// The notification is not admitted by its event's `from`.
+    pub const FROM: Code = proc("P-FROM", StatusCode::FORBIDDEN);
+    /// The caller lacks the right to correct records.
+    pub const RIGHT: Code = proc("P-RIGHT", StatusCode::FORBIDDEN);
+    /// The party does not match the task's `PERFORMER_SPEC`.
+    pub const PERFORMER: Code = proc("P-PERFORMER", StatusCode::UNPROCESSABLE_ENTITY);
+    /// A bulk member is not a coordination task.
+    pub const COORDINATION: Code = proc("P-COORDINATION", StatusCode::UNPROCESSABLE_ENTITY);
+    /// The discretionary item is not offered.
+    pub const OFFERED: Code = proc("P-OFFERED", StatusCode::UNPROCESSABLE_ENTITY);
     /// The operation failed in the service.
     pub const FAILED: Code = proc("P-FAILED", StatusCode::INTERNAL_SERVER_ERROR);
     /// The CDR refused or failed a call the operation needs.
@@ -179,7 +208,7 @@ pub mod proc {
     pub const UNAVAILABLE: Code = proc("P-UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE);
     /// Every code of the terminology the binding answers with, in the
     /// draft's table order.
-    pub const ALL: [Code; 22] = [
+    pub const ALL: [Code; 36] = [
         REQUEST,
         IF_MATCH,
         UNAUTHENTICATED,
@@ -197,6 +226,20 @@ pub mod proc {
         POLICY,
         ENTRIES,
         CORRELATION,
+        REQUIRED,
+        OWNER,
+        NOT_PENDING,
+        NOT_OPEN,
+        MAX,
+        RETRY,
+        CONCEPT,
+        CAUSE,
+        DECIDER,
+        FROM,
+        RIGHT,
+        PERFORMER,
+        COORDINATION,
+        OFFERED,
         FAILED,
         CDR,
         UNAVAILABLE,
