@@ -22,14 +22,14 @@ use axum::extract::{Path, RawQuery};
 use axum::http::HeaderMap;
 use axum::response::Response;
 use ferrotask_engine::cdr::{CdrPort, EhrId};
-use ferrotask_engine::execution::{Act, Caller, Ending, Loaded, Source, Work};
+use ferrotask_engine::execution::{Act, Caller, Concept, Ending, Loaded, Source, Work};
+use ferrotask_engine::focus::{self, Resolution};
 use ferrotask_engine::lifecycle::Commits;
 use ferrotask_engine::perform;
-use ferrotask_store::control;
-use ferrotask_engine::focus::{self, Resolution};
 use ferrotask_engine::phase::{Create as Creating, Supplied};
+use ferrotask_store::control;
 use ferrotask_store::execution::{self, Stored};
-use ferrotask_store::executor;
+use ferrotask_store::executor::{self, Replacing};
 use ferrotask_store::history;
 use ferrotask_store::library;
 use ferrotask_store::seal::SubjectKey;
@@ -91,6 +91,11 @@ pub struct Create {
     pub encounter: Option<ObjectRef>,
     /// The authorising entries.
     pub based_on: Option<Vec<LocatableRef>>,
+    /// The running execution this one replaces (`replace_execution`), at the
+    /// entity tag `If-Match` names.
+    pub replaces: Option<HierObjectId>,
+    /// The coded reason of a replacement.
+    pub reason: Option<DvCodedText>,
 }
 
 /// A status change of a work plan execution, the binding's
@@ -112,13 +117,13 @@ struct Identifier {
 
 /// The body of a created event under `Prefer: return=identifier`.
 #[derive(Debug, Serialize)]
-struct EventIdentifier {
-    work_plan_execution: String,
-    sequence: i64,
+pub(crate) struct EventIdentifier {
+    pub(crate) work_plan_execution: String,
+    pub(crate) sequence: i64,
 }
 
 /// The caller as the events of their act name them.
-fn caller(principal: &Principal) -> Caller {
+pub(crate) fn caller(principal: &Principal) -> Caller {
     Caller {
         source: Source::Performer,
         actor: principal.actor.clone(),
@@ -214,7 +219,7 @@ async fn ehr_of(principal: &Principal, subject: &PartyProxy) -> Result<HierObjec
 impl Api {
     /// The subject key the work plan execution `execution_id` is sealed
     /// under, when `principal` reads its EHR; `None` for one in the clear.
-    async fn execution_key(
+    pub(crate) async fn execution_key(
         &self,
         principal: &Principal,
         execution_id: Uuid,
@@ -240,7 +245,7 @@ impl Api {
 
     /// The work plan execution `execution_id` with its row version, opened
     /// under `key`.
-    async fn work_plan_of(
+    pub(crate) async fn work_plan_of(
         &self,
         execution_id: Uuid,
         key: Option<&SubjectKey>,
@@ -292,6 +297,19 @@ enum Target {
     Group,
 }
 
+/// Whether `plan` may be executed: in `published` or `release_candidate`.
+fn usable(plan: &WorkPlan) -> Loaded {
+    // NOTE: PROC 2.0.0 draft, "Execution operations": create_execution and replace_execution are refused for a definition not in published or release_candidate.
+    match plan
+        .description
+        .as_deref()
+        .map(|d| d.lifecycle_state.as_str())
+    {
+        Some("published" | "release_candidate") => Loaded::Usable,
+        _ => Loaded::NotUsable,
+    }
+}
+
 /// Makes the execution `body` asks for at `target`, and answers it.
 async fn make(
     api: &Api,
@@ -301,6 +319,9 @@ async fn make(
     target: Target,
 ) -> Result<Response, ApiError> {
     let (hash, plan) = definition(api, &body.definition).await?;
+    if let Some(old) = body.replaces.clone() {
+        return replace(api, principal, headers, &body, &old, (hash, plan), target).await;
+    }
     let individual = matches!(plan.subject_kind, SubjectKind::Individual);
     let (ehr, key, subject) = match target {
         Target::Ehr(ehr, key) => {
@@ -338,15 +359,7 @@ async fn make(
             (None, None, subject)
         }
     };
-    // NOTE: PROC 2.0.0 draft, "Execution operations": create_execution is refused for a definition not in published or release_candidate.
-    let loaded = match plan
-        .description
-        .as_deref()
-        .map(|d| d.lifecycle_state.as_str())
-    {
-        Some("published" | "release_candidate") => Loaded::Usable,
-        _ => Loaded::NotUsable,
-    };
+    let loaded = usable(&plan);
     let time_zone = time_zone(api, body.time_zone)?;
     let parameters = supplied(body.parameters)?;
     let execution_id = Uuid::new_v4();
@@ -396,6 +409,92 @@ async fn make(
         tag: Some(Tag::new(execution_id, stored.row_version)),
         identifier: Identifier {
             uid: execution_id.to_string(),
+        },
+        representation: stored.record,
+    }
+    .answer(Prefer::of(headers)))
+}
+
+/// `replace_execution`: the running execution `old`, read at the entity tag
+/// `If-Match` names, is abandoned for a new one of the newer definition
+/// `body` names (PROC 2.0.0 draft, "Running executions and new definition
+/// versions"), made at `target`.
+async fn replace(
+    api: &Api,
+    principal: &Principal,
+    headers: &HeaderMap,
+    body: &Create,
+    old: &HierObjectId,
+    (hash, plan): ([u8; 32], WorkPlan),
+    target: Target,
+) -> Result<Response, ApiError> {
+    let old_id = execution::uuid(old)
+        .map_err(|_not_uuid| ApiError::new(proc::REQUEST, "replaces is no UUID"))?;
+    let key = api.execution_key(principal, old_id).await?;
+    let before = api.work_plan_of(old_id, key.as_ref()).await?;
+    Tag::new(old_id, before.row_version).check(headers)?;
+    let path_ehr = match &target {
+        Target::Ehr(ehr, _) => {
+            if before.record.ehr_id.as_ref().map(HierObjectId::value) != Some(ehr.value()) {
+                return Err(ApiError::new(
+                    proc::SUBJECT,
+                    "the replaced execution is no execution of the EHR the path names",
+                ));
+            }
+            Some(ehr.value().to_owned())
+        }
+        Target::Group => None,
+    };
+    let loaded = usable(&plan);
+    let read = |value: &str| {
+        ferrotask_tp::id::definition_id(value).map_err(|_unread| {
+            ApiError::new(proc::DEFINITION, "a definition identifier does not read")
+        })
+    };
+    let (was, now) = (
+        read(&before.record.definition.value)?,
+        read(&plan.definition_id.value)?,
+    );
+    let concept =
+        if was.namespace == now.namespace && was.class == now.class && was.concept == now.concept {
+            Concept::Same
+        } else {
+            Concept::Other
+        };
+    let running = api.running(old_id, key).await?;
+    let at = api.now().await?;
+    let who = caller(principal);
+    let new = executor::replace(
+        api.store.pool(),
+        Replacing {
+            execution: old_id,
+            definition: &plan.definition_id,
+            artefact: &hash,
+            loaded,
+            concept,
+            manifest: None,
+            modules: None,
+            act: Act {
+                caller: &who,
+                at: &at,
+                reason: body.reason.as_ref(),
+            },
+        },
+        &|task: &TaskExecution| running.classify(task),
+        running.recording(api),
+    )
+    .await
+    .map_err(executor_error)?;
+    let stored = api.work_plan_of(new, running.key.as_ref()).await?;
+    let location = match path_ehr {
+        Some(ehr) => format!("/ehr/{ehr}/work_plan_execution/{new}"),
+        None => format!("/work_plan_execution/{new}"),
+    };
+    Ok(Created {
+        location,
+        tag: Some(Tag::new(new, stored.row_version)),
+        identifier: Identifier {
+            uid: new.to_string(),
         },
         representation: stored.record,
     }
@@ -480,6 +579,91 @@ pub(crate) async fn appended(
     Ok(None)
 }
 
+/// Makes the move of the execution `execution_id` from `from` to `to`,
+/// each pair its draft operation.
+async fn move_status(
+    api: &Api,
+    principal: &Principal,
+    execution_id: Uuid,
+    (from, to): (&ExecutionStatus, &ExecutionStatus),
+    expected: i64,
+    running: &Running,
+    act: Act<'_>,
+) -> Result<(), ApiError> {
+    let recording = running.recording(api);
+    let classify = |task: &TaskExecution| running.classify(task);
+    match (from, to) {
+        (ExecutionStatus::Planned, ExecutionStatus::Active) => executor::activate(
+            api.store.pool(),
+            api.service.cdr(),
+            execution_id,
+            Some(expected),
+            &running.plan,
+            act,
+            recording,
+        )
+        .await
+        .map(|_| ()),
+        (ExecutionStatus::Active, ExecutionStatus::Suspended) => control::suspend(
+            api.store.pool(),
+            api.service.cdr(),
+            execution_id,
+            &classify,
+            act,
+            recording,
+        )
+        .await
+        .map(|_| ()),
+        (ExecutionStatus::Suspended, ExecutionStatus::Active) => control::resume(
+            api.store.pool(),
+            api.service.cdr(),
+            execution_id,
+            &classify,
+            act,
+            recording,
+        )
+        .await
+        .map(|_| ()),
+        (_, ExecutionStatus::Cancelled) => executor::end(
+            api.store.pool(),
+            execution_id,
+            &Ending::Cancel,
+            &classify,
+            act,
+            recording,
+        )
+        .await
+        .map(|_| ()),
+        (_, ExecutionStatus::Abandoned) => executor::end(
+            api.store.pool(),
+            execution_id,
+            &Ending::Abandon,
+            &classify,
+            act,
+            recording,
+        )
+        .await
+        .map(|_| ()),
+        (_, ExecutionStatus::EnteredInError) => control::mark_in_error(
+            api.store.pool(),
+            execution_id,
+            &classify,
+            principal.person.holds(Role::RecordCorrector),
+            act,
+            recording,
+        )
+        .await
+        .map(|_| ()),
+        _ => {
+            return Err(ApiError::new(
+                proc::STATE,
+                "the binding offers no such move from the execution's current status",
+            ));
+        }
+    }
+    .map_err(executor_error)
+}
+
 /// Whether `event` is a status change of the work plan execution
 /// `execution_id` itself.
 fn status_of(event: &ExecutionEvent, execution_id: Uuid) -> bool {
@@ -501,7 +685,8 @@ pub(crate) struct Running {
     /// Its definition.
     pub(crate) plan: WorkPlan,
     /// The task definitions its tasks refine.
-    pub(crate) refined: Vec<openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition>,
+    pub(crate) refined:
+        Vec<openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition>,
 }
 
 impl Running {
@@ -624,60 +809,16 @@ pub async fn status(
         at: &at,
         reason: body.reason.as_ref(),
     };
-    let recording = running.recording(&api);
-    let classify = |task: &TaskExecution| running.classify(task);
-    match (&before.record.status, &body.to_status) {
-        (ExecutionStatus::Planned, ExecutionStatus::Active) => {
-            executor::activate(
-                api.store.pool(),
-                api.service.cdr(),
-                execution_id,
-                Some(before.row_version),
-                &running.plan,
-                act,
-                recording,
-            )
-            .await
-            .map(|_| ())
-        }
-        (ExecutionStatus::Active, ExecutionStatus::Suspended) => {
-            control::suspend(api.store.pool(), api.service.cdr(), execution_id, &classify, act, recording)
-                .await
-                .map(|_| ())
-        }
-        (ExecutionStatus::Suspended, ExecutionStatus::Active) => {
-            control::resume(api.store.pool(), api.service.cdr(), execution_id, &classify, act, recording)
-                .await
-                .map(|_| ())
-        }
-        (_, ExecutionStatus::Cancelled) => {
-            executor::end(api.store.pool(), execution_id, &Ending::Cancel, &classify, act, recording)
-                .await
-                .map(|_| ())
-        }
-        (_, ExecutionStatus::Abandoned) => {
-            executor::end(api.store.pool(), execution_id, &Ending::Abandon, &classify, act, recording)
-                .await
-                .map(|_| ())
-        }
-        (_, ExecutionStatus::EnteredInError) => control::mark_in_error(
-            api.store.pool(),
-            execution_id,
-            &classify,
-            principal.person.holds(Role::RecordCorrector),
-            act,
-            recording,
-        )
-        .await
-        .map(|_| ()),
-        _ => {
-            return Err(ApiError::new(
-                proc::STATE,
-                "the binding offers no such move from the execution's current status",
-            ));
-        }
-    }
-    .map_err(executor_error)?;
+    move_status(
+        &api,
+        &principal,
+        execution_id,
+        (&before.record.status, &body.to_status),
+        before.row_version,
+        &running,
+        act,
+    )
+    .await?;
     let sequence = appended(
         &api,
         execution_id,

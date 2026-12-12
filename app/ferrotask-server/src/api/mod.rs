@@ -25,6 +25,7 @@ pub mod binding;
 pub mod definitions;
 pub mod deployments;
 pub mod error;
+pub mod execution_ops;
 pub mod executions;
 pub mod explanations;
 pub mod onward;
@@ -57,6 +58,7 @@ use http::Method;
 use http::request::Parts;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
+use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use uuid::Uuid;
 
 use crate::api::error::{ApiError, proc};
@@ -82,6 +84,8 @@ pub struct Principal {
     pub person: Person,
     /// The person as the events of their acts name them.
     pub actor: PartyProxy,
+    /// The `PERFORMER_SPEC` roles the person holds (section 7.7).
+    pub roles: Vec<DvCodedText>,
     /// The CDR port acting for the person (section 9.5), each call that
     /// reaches patient data recorded in the person's name (section 11.5).
     pub cdr: Recorded<ItsRestCdr>,
@@ -368,6 +372,18 @@ impl Routes {
             "/work_plan_execution/{uid}/status",
             "change_status",
             executions::status,
+        )
+        .route(
+            &Method::PUT,
+            "/work_plan_execution/{uid}",
+            "update_execution",
+            execution_ops::update,
+        )
+        .route(
+            &Method::POST,
+            "/work_plan_execution/{uid}/notification",
+            "notify",
+            execution_ops::notify,
         )
         .route(
             &Method::GET,
