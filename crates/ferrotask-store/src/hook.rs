@@ -234,3 +234,187 @@ pub async fn definitions(conn: &mut PgConnection) -> Result<Vec<Vec<u8>>, sqlx::
         .fetch_all(&mut *conn)
         .await
 }
+
+/// One feedback item to record for a card.
+#[derive(Debug)]
+pub struct NewFeedback<'a> {
+    /// The card it answers.
+    pub card_uuid: Uuid,
+    /// `accepted` or `overridden`.
+    pub outcome: &'a str,
+    /// The suggestions accepted, none for an override.
+    pub accepted: &'a [Uuid],
+    /// The override reason's code system and code, when one was chosen.
+    pub override_reason: Option<(&'a str, &'a str)>,
+    /// When the user acted, as RFC 3339 in UTC.
+    pub outcome_timestamp: &'a str,
+}
+
+/// Records `item` inside `tx`.
+///
+/// # Errors
+///
+/// Returns the failing statement's error.
+pub async fn feedback(tx: &mut PgConnection, item: &NewFeedback<'_>) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO hook_feedback (card_uuid, outcome, accepted_suggestions, override_system, \
+         override_code, outcome_at) VALUES ($1, $2, $3, $4, $5, $6::timestamptz)",
+    )
+    .bind(item.card_uuid)
+    .bind(item.outcome)
+    .bind(item.accepted)
+    .bind(item.override_reason.map(|(system, _)| system))
+    .bind(item.override_reason.map(|(_, code)| code))
+    .bind(item.outcome_timestamp)
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
+}
+
+/// Offers an accepted suggestion's action on a clinician's worklist.
+///
+/// The action `action` of the suggestion `suggestion_uuid` of the card
+/// `card_uuid` is offered to `cdr_subject` inside `tx`. Returns whether the
+/// offer is new: an action already offered for that suggestion of that card
+/// is offered no second time.
+///
+/// # Errors
+///
+/// Returns the failing statement's error.
+pub async fn offer(
+    tx: &mut PgConnection,
+    card_uuid: Uuid,
+    suggestion_uuid: Uuid,
+    action: &str,
+    cdr_subject: &str,
+) -> Result<bool, sqlx::Error> {
+    let inserted = sqlx::query(
+        "INSERT INTO action_offer (offer_id, card_uuid, suggestion_uuid, action_name, cdr_subject) \
+         VALUES (gen_random_uuid(), $1, $2, $3, $4) \
+         ON CONFLICT (card_uuid, suggestion_uuid, action_name) DO NOTHING",
+    )
+    .bind(card_uuid)
+    .bind(suggestion_uuid)
+    .bind(action)
+    .bind(cdr_subject)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    Ok(inserted == 1)
+}
+
+/// A pending offer of an accepted suggestion's action.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Offer {
+    /// The offer's id.
+    pub id: Uuid,
+    /// The card the suggestion was on.
+    pub card_uuid: Uuid,
+    /// The accepted suggestion.
+    pub suggestion_uuid: Uuid,
+    /// The module's action it offers.
+    pub action_name: String,
+    /// The decision record the card renders, whose `uid` the action's
+    /// subject and values are read from.
+    pub decision_uid: Uuid,
+    /// The module's content hash.
+    pub artefact_hash: Vec<u8>,
+}
+
+/// Returns the pending offers on the worklist of `cdr_subject`, oldest
+/// first.
+///
+/// # Errors
+///
+/// Returns the failing statement's error.
+pub async fn offers(pool: &PgPool, cdr_subject: &str) -> Result<Vec<Offer>, sqlx::Error> {
+    let rows: Vec<(Uuid, Uuid, Uuid, String, Uuid, Vec<u8>)> = sqlx::query_as(
+        "SELECT offer.offer_id, offer.card_uuid, offer.suggestion_uuid, offer.action_name, \
+         card.decision_uid, card.artefact_hash FROM action_offer offer \
+         JOIN hook_card card ON card.card_uuid = offer.card_uuid \
+         WHERE offer.cdr_subject = $1 AND offer.state = 'pending' \
+         ORDER BY offer.offered_at, offer.offer_id",
+    )
+    .bind(cdr_subject)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(id, card_uuid, suggestion_uuid, action_name, decision_uid, artefact_hash)| Offer {
+                id,
+                card_uuid,
+                suggestion_uuid,
+                action_name,
+                decision_uid,
+                artefact_hash,
+            },
+        )
+        .collect())
+}
+
+/// How the cards of one artefact were answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rate {
+    /// The module's content hash.
+    pub artefact_hash: Vec<u8>,
+    /// The cards issued.
+    pub issued: i64,
+    /// The cards with an accepted suggestion.
+    pub accepted: i64,
+    /// The cards overridden.
+    pub overridden: i64,
+}
+
+impl Rate {
+    /// Returns the share of issued cards with an accepted suggestion, `None`
+    /// before any card is issued.
+    #[must_use]
+    pub fn acceptance(&self) -> Option<f64> {
+        share(self.accepted, self.issued)
+    }
+
+    /// Returns the share of issued cards overridden, `None` before any card
+    /// is issued.
+    #[must_use]
+    pub fn override_rate(&self) -> Option<f64> {
+        share(self.overridden, self.issued)
+    }
+}
+
+/// Returns `part` of `whole` as a share, `None` of nothing.
+fn share(part: i64, whole: i64) -> Option<f64> {
+    // NOTE: a count of cards stays far below 2^53, so it converts to f64 exactly.
+    let (part, whole) = (u32::try_from(part).ok()?, u32::try_from(whole).ok()?);
+    (whole > 0).then(|| f64::from(part) / f64::from(whole))
+}
+
+/// Returns, per artefact, the cards issued, accepted and overridden.
+///
+/// In artefact hash order (`docs/architecture.md` sections 10.5 and 11.2):
+/// a card counts once per outcome, however often its feedback came.
+///
+/// # Errors
+///
+/// Returns the failing statement's error.
+pub async fn rates(pool: &PgPool) -> Result<Vec<Rate>, sqlx::Error> {
+    let rows: Vec<(Vec<u8>, i64, i64, i64)> = sqlx::query_as(
+        "SELECT card.artefact_hash, count(*), \
+         count(*) FILTER (WHERE EXISTS (SELECT FROM hook_feedback item \
+           WHERE item.card_uuid = card.card_uuid AND item.outcome = 'accepted')), \
+         count(*) FILTER (WHERE EXISTS (SELECT FROM hook_feedback item \
+           WHERE item.card_uuid = card.card_uuid AND item.outcome = 'overridden')) \
+         FROM hook_card card GROUP BY card.artefact_hash ORDER BY card.artefact_hash",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(artefact_hash, issued, accepted, overridden)| Rate {
+            artefact_hash,
+            issued,
+            accepted,
+            overridden,
+        })
+        .collect())
+}
