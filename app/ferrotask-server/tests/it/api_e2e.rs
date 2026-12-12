@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The REST API over the store and the reference CDR (`docs/architecture.md`
-//! section 11.1): a work plan loaded, approved, deployed, an execution
-//! created for a seeded EHR and activated, read, its first task read and
-//! moved with `If-Match`, and its history read, each over HTTP. A stale
-//! and a missing `If-Match` are refused, other content under a loaded
-//! identifier is refused, and a caller who reads no EHR of the execution
-//! sees none of it. Each case says it skipped and returns at once without
+//! The REST API, the ITS-REST binding, over the store and the reference
+//! CDR (`docs/architecture.md` section 11.1): a work plan loaded, approved,
+//! deployed, an execution created under a seeded EHR and activated, read,
+//! its first task read and moved with `If-Match`, and its history read,
+//! each over HTTP. A stale and a missing `If-Match` are refused, other
+//! content under a loaded identifier is refused, and a caller who reads no
+//! EHR of the execution sees none of it. Each case says it skipped and returns at once without
 //! `FERROTASK_E2E=1`.
 
 #![expect(
@@ -95,7 +95,7 @@ fn work_plan(version: &str, name: &str) -> Value {
         "_type": "WORK_PLAN",
         "definition_id": {
             "_type": "DEFINITION_ID",
-            "value": format!("org.example.hospital::openEHR-PROC-WORK_PLAN.api_note.v{version}")
+            "value": definition_id(version)
         },
         "name": {"_type": "DV_TEXT", "value": name},
         "archetype_node_id": "id1",
@@ -129,12 +129,33 @@ fn work_plan(version: &str, name: &str) -> Value {
     })
 }
 
+/// The complete identifier of [`work_plan`] at `version`.
+fn definition_id(version: &str) -> String {
+    format!("org.example.hospital::openEHR-PROC-WORK_PLAN.api_note.v{version}")
+}
+
+/// A deployment of [`work_plan`] at `version` that serves nothing.
+fn deploy(version: &str) -> Value {
+    json!({
+        "definition": {"_type": "DEFINITION_ID", "value": definition_id(version)},
+        "settings": {}
+    })
+}
+
+/// The binding's refusal code an error body carries first.
+fn code(body: &Value) -> &str {
+    body["errors"][0]["defining_code"]["code_string"]
+        .as_str()
+        .unwrap_or_default()
+}
+
 struct Case {
     stores: Stores,
     client: reqwest::Client,
     base: String,
     subject_id: String,
     namespace: String,
+    ehr_id: String,
     outsider: String,
     servers: Vec<tokio::task::JoinHandle<()>>,
     records: Arc<crate::access::Memory>,
@@ -169,11 +190,57 @@ impl Case {
         format!("{}{BASE}{path}", self.base)
     }
 
+    /// A `POST` asking for the representation of what it makes.
     async fn post(&self, path: &str, body: &Value) -> (StatusCode, Value) {
+        self.post_as(path, body, "return=representation").await
+    }
+
+    /// A `POST` with `prefer` as its `Prefer`.
+    async fn post_as(&self, path: &str, body: &Value, prefer: &str) -> (StatusCode, Value) {
         let response = self
             .client
             .post(self.url(path))
+            .header("Prefer", prefer)
             .json(body)
+            .send()
+            .await
+            .unwrap();
+        answer(response).await
+    }
+
+    /// Creates an execution of `definition` for the seeded subject under
+    /// its EHR, answering the creation and the execution's uid.
+    async fn create(&self, definition: &str, more: Value) -> (StatusCode, Value) {
+        let mut body = json!({
+            "definition": {"_type": "DEFINITION_ID", "value": definition},
+            "subject": self.subject(),
+            "time_zone": "Europe/Amsterdam"
+        });
+        for (name, value) in more.as_object().unwrap() {
+            body[name] = value.clone();
+        }
+        self.post_as(
+            &format!("/ehr/{}/work_plan_execution", self.ehr_id),
+            &body,
+            "return=identifier",
+        )
+        .await
+    }
+
+    /// The entity tag a read of `path` answers.
+    async fn tag(&self, path: &str) -> String {
+        let response = self.client.get(self.url(path)).send().await.unwrap();
+        assert_eq!(StatusCode::OK, response.status(), "{path}");
+        response.headers()["etag"].to_str().unwrap().to_owned()
+    }
+
+    /// Activates the execution `execution` at the entity tag `tag`.
+    async fn activate(&self, execution: &str, tag: &str) -> (StatusCode, Value) {
+        let response = self
+            .client
+            .post(self.url(&format!("/work_plan_execution/{execution}/status")))
+            .header("If-Match", tag)
+            .json(&json!({"to_status": "active"}))
             .send()
             .await
             .unwrap();
@@ -182,6 +249,18 @@ impl Case {
 
     async fn get(&self, path: &str) -> (StatusCode, Value) {
         answer(self.client.get(self.url(path)).send().await.unwrap()).await
+    }
+
+    /// A `GET` asking for the execution's records resolved.
+    async fn tree(&self, execution: &str) -> (StatusCode, Value) {
+        let response = self
+            .client
+            .get(self.url(&format!("/work_plan_execution/{execution}")))
+            .header("Prefer", "return=representation, resolve_refs")
+            .send()
+            .await
+            .unwrap();
+        answer(response).await
     }
 }
 
@@ -275,6 +354,7 @@ async fn case() -> Case {
         client: reqwest::Client::new(),
         base,
         subject_id: seeded.id().to_owned(),
+        ehr_id: seed.ehrs[0].ehr_id.as_str().to_owned(),
         namespace: seeded.namespace().to_owned(),
         outsider,
         servers: vec![server, other],
@@ -332,13 +412,11 @@ async fn origin_through_the_api() {
         "expression": "surgery",
         "type": "Iso8601_date_time"
     });
-    let (status, loaded) = case.post("/artefacts", &plan).await;
+    let (status, loaded) = case.post("/definition/proc", &plan).await;
     assert_eq!(StatusCode::CREATED, status, "{loaded}");
     let hash = loaded["content_hash"].as_str().unwrap().to_owned();
     approve(&case.stores, &hash).await;
-    let (status, deployed) = case
-        .post("/deployments", &json!({"artefact": hash, "settings": {}}))
-        .await;
+    let (status, deployed) = case.post("/deployment", &deploy("1.0.0")).await;
     assert_eq!(StatusCode::CREATED, status, "{deployed}");
     let parameters = json!([{
         "name": "surgery",
@@ -346,26 +424,17 @@ async fn origin_through_the_api() {
         "value": "2027-01-05T08:00:00"
     }]);
     let (status, created) = case
-        .post(
-            "/executions",
-            &json!({
-                "definition": hash,
-                "subject": case.subject(),
-                "time_zone": "Europe/Amsterdam",
-                "parameters": parameters
-            }),
-        )
+        .create(&definition_id("1.0.0"), json!({"parameters": parameters}))
         .await;
     assert_eq!(StatusCode::CREATED, status, "{created}");
     let execution = created["uid"].as_str().unwrap().to_owned();
-    let (status, activated) = case
-        .post(&format!("/executions/{execution}/$activate"), &json!({}))
-        .await;
-    assert_eq!(StatusCode::NO_CONTENT, status, "{activated}");
-    let (status, read) = case.get(&format!("/executions/{execution}")).await;
+    let tag = case.tag(&format!("/work_plan_execution/{execution}")).await;
+    let (status, activated) = case.activate(&execution, &tag).await;
+    assert_eq!(StatusCode::CREATED, status, "{activated}");
+    let (status, read) = case.get(&format!("/work_plan_execution/{execution}")).await;
     assert_eq!(StatusCode::OK, status, "{read}");
     assert_eq!(
-        "2027-01-05T08:00:00+01:00", read["work_plan"]["record"]["timeline_origin"]["value"],
+        "2027-01-05T08:00:00+01:00", read["timeline_origin"]["value"],
         "the definition's origin in the execution's zone, not the activation time"
     );
 }
@@ -378,7 +447,7 @@ async fn through_the_api() {
     let case = Box::pin(case()).await;
 
     let (status, refused) = case
-        .post("/artefacts/$validate", &json!({"_type": "WORK_PLAN"}))
+        .post("/definition/validation", &json!({"_type": "WORK_PLAN"}))
         .await;
     assert_eq!(StatusCode::OK, status);
     assert_ne!(
@@ -388,71 +457,60 @@ async fn through_the_api() {
     );
 
     let plan = work_plan("1.0.0", "API note");
-    let (status, loaded) = case.post("/artefacts", &plan).await;
+    let (status, loaded) = case.post("/definition/proc", &plan).await;
     assert_eq!(StatusCode::CREATED, status, "{loaded}");
     let hash = loaded["content_hash"].as_str().unwrap().to_owned();
     assert_eq!("draft", loaded["approval_state"]);
     assert_eq!(json!(["author"]), loaded["authors"]);
-    let (status, again) = case.post("/artefacts", &plan).await;
+    let (status, again) = case.post("/definition/proc", &plan).await;
     assert_eq!(
         (StatusCode::OK, hash.as_str()),
         (status, again["content_hash"].as_str().unwrap())
     );
-    let (status, taken) = case.post("/artefacts", &work_plan("1.0.0", "Other")).await;
+    let (status, taken) = case
+        .post("/definition/proc", &work_plan("1.0.0", "Other"))
+        .await;
     assert_eq!(StatusCode::CONFLICT, status);
-    assert_eq!(
-        "https://ferrotask.eu/problems/identifier-taken",
-        taken["type"]
-    );
-    let (status, read) = case.get(&format!("/artefacts/{hash}")).await;
+    assert_eq!("P-IDENTIFIER", code(&taken), "{taken}");
+    let (status, read) = case
+        .get(&format!("/definition/proc/{}", definition_id("1.0.0")))
+        .await;
     assert_eq!(StatusCode::OK, status);
     assert_eq!("WORK_PLAN", read["definition"]["_type"]);
 
-    let (status, unready) = case
-        .post("/deployments", &json!({"artefact": hash, "settings": {}}))
-        .await;
+    let (status, unready) = case.post("/deployment", &deploy("1.0.0")).await;
     assert_eq!(StatusCode::CONFLICT, status, "{unready}");
     approve(&case.stores, &hash).await;
-    let (status, deployed) = case
-        .post("/deployments", &json!({"artefact": hash, "settings": {}}))
-        .await;
+    let (status, deployed) = case.post("/deployment", &deploy("1.0.0")).await;
     assert_eq!(StatusCode::CREATED, status, "{deployed}");
     assert_eq!(1, deployed["version"]);
 
-    let subject = case.subject();
-    let (status, created) = case
-        .post(
-            "/executions",
-            &json!({"definition": hash, "subject": subject, "time_zone": "Europe/Amsterdam"}),
-        )
-        .await;
+    let (status, created) = case.create(&definition_id("1.0.0"), json!({})).await;
     assert_eq!(StatusCode::CREATED, status, "{created}");
     let execution = created["uid"].as_str().unwrap().to_owned();
-    let (status, _) = case
-        .post(&format!("/executions/{execution}/$activate"), &json!({}))
-        .await;
-    assert_eq!(StatusCode::NO_CONTENT, status);
-    let (status, again) = case
-        .post(&format!("/executions/{execution}/$activate"), &json!({}))
-        .await;
+    let tag = case.tag(&format!("/work_plan_execution/{execution}")).await;
+    let (status, _) = case.activate(&execution, &tag).await;
+    assert_eq!(StatusCode::CREATED, status);
+    let tag = case.tag(&format!("/work_plan_execution/{execution}")).await;
+    let (status, again) = case.activate(&execution, &tag).await;
     assert_eq!(StatusCode::CONFLICT, status, "{again}");
 
-    let (status, read) = case.get(&format!("/executions/{execution}")).await;
+    let (status, read) = case.tree(&execution).await;
     assert_eq!(StatusCode::OK, status, "{read}");
-    assert_eq!("active", read["work_plan"]["record"]["status"]);
+    assert_eq!("active", read["work_plan_execution"]["status"]);
     let record = read["item_executions"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|item| item["record"]["item_id"] == "record")
-        .unwrap()["record"]["uid"]["value"]
+        .find(|item| item["item_id"] == "record")
+        .unwrap()["uid"]["value"]
         .as_str()
         .unwrap()
         .to_owned();
 
     let task = case
         .client
-        .get(case.url(&format!("/tasks/{record}")))
+        .get(case.url(&format!("/task_execution/{record}")))
         .send()
         .await
         .unwrap();
@@ -463,22 +521,22 @@ async fn through_the_api() {
     let (status, task) = answer(task).await;
     assert_eq!(StatusCode::OK, status, "{task}");
     let etag = etag.unwrap();
-    assert_eq!("available", task["record"]["state"]);
+    assert_eq!("available", task["state"]);
 
-    let transition = case.url(&format!("/tasks/{record}/$transition"));
+    let transition = case.url(&format!("/task_execution/{record}/transition"));
     let missing = case
         .client
         .post(&transition)
-        .json(&json!({"verb": "commence"}))
+        .json(&json!({"transition": "commence"}))
         .send()
         .await
         .unwrap();
-    assert_eq!(StatusCode::PRECONDITION_REQUIRED, missing.status());
+    assert_eq!(StatusCode::BAD_REQUEST, missing.status());
     let stale = case
         .client
         .post(&transition)
         .header("If-Match", "\"999\"")
-        .json(&json!({"verb": "commence"}))
+        .json(&json!({"transition": "commence"}))
         .send()
         .await
         .unwrap();
@@ -487,7 +545,8 @@ async fn through_the_api() {
         .client
         .post(&transition)
         .header("If-Match", &etag)
-        .json(&json!({"verb": "commence"}))
+        .header("Prefer", "return=representation")
+        .json(&json!({"transition": "commence"}))
         .send()
         .await
         .unwrap();
@@ -496,21 +555,23 @@ async fn through_the_api() {
         .get("etag")
         .map(|tag| tag.to_str().unwrap().to_owned());
     let (status, moved) = answer(moved).await;
-    assert_eq!(StatusCode::OK, status, "{moved}");
+    assert_eq!(StatusCode::CREATED, status, "{moved}");
     let new_tag = new_tag.unwrap();
-    assert_eq!("underway", moved["record"]["state"]);
+    assert_eq!("underway", moved["state"]);
     assert_ne!(etag, new_tag);
     let replayed = case
         .client
         .post(&transition)
         .header("If-Match", &etag)
-        .json(&json!({"verb": "finish"}))
+        .json(&json!({"transition": "finish"}))
         .send()
         .await
         .unwrap();
     assert_eq!(StatusCode::PRECONDITION_FAILED, replayed.status());
 
-    let (status, history) = case.get(&format!("/executions/{execution}/history")).await;
+    let (status, history) = case
+        .get(&format!("/work_plan_execution/{execution}/history"))
+        .await;
     assert_eq!(StatusCode::OK, status);
     let events = history.as_array().unwrap();
     let sequences: Vec<i64> = events
@@ -521,12 +582,9 @@ async fn through_the_api() {
         (1..=i64::try_from(events.len()).unwrap()).collect::<Vec<_>>(),
         sequences
     );
-    assert!(
-        events
-            .iter()
-            .any(|event| event["event"]["_type"] == "TASK_TRANSITION_EVENT"
-                && event["event"]["transition"] == "commence")
-    );
+    assert!(events.iter().any(
+        |event| event["_type"] == "TASK_TRANSITION_EVENT" && event["transition"] == "commence"
+    ));
     assert!(
         case.records
             .records()
@@ -548,21 +606,15 @@ async fn a_caller_who_reads_no_ehr_of_an_execution_sees_none_of_it() {
 async fn unread() {
     let case = Box::pin(case()).await;
     let plan = work_plan("1.0.0", "API note");
-    let (_, loaded) = case.post("/artefacts", &plan).await;
+    let (_, loaded) = case.post("/definition/proc", &plan).await;
     let hash = loaded["content_hash"].as_str().unwrap().to_owned();
     approve(&case.stores, &hash).await;
-    let subject = case.subject();
-    let (status, created) = case
-        .post(
-            "/executions",
-            &json!({"definition": hash, "subject": subject, "time_zone": "Europe/Amsterdam"}),
-        )
-        .await;
+    let (status, created) = case.create(&definition_id("1.0.0"), json!({})).await;
     assert_eq!(StatusCode::CREATED, status, "{created}");
     let execution = created["uid"].as_str().unwrap().to_owned();
     for path in [
-        format!("/executions/{execution}"),
-        format!("/executions/{execution}/history"),
+        format!("/work_plan_execution/{execution}"),
+        format!("/work_plan_execution/{execution}/history"),
     ] {
         let response = case
             .client
@@ -572,6 +624,6 @@ async fn unread() {
             .unwrap();
         let (status, refused) = answer(response).await;
         assert_eq!(StatusCode::NOT_FOUND, status, "{path}: {refused}");
-        assert_eq!("https://ferrotask.eu/problems/not-found", refused["type"]);
+        assert_eq!("P-NOT-FOUND", code(&refused), "{path}");
     }
 }

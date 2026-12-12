@@ -4,7 +4,7 @@
 //! Callbacks against the store and the reference CDR (PROC 2.0.0 draft,
 //! `CALLBACK_NOTIFICATION` and rule E11; `docs/architecture.md` sections
 //! 7.6, 9.4 and 11.1): a system task dispatched under a correlation id, its
-//! callbacks over `POST /api/v1/callbacks` behind the guard, each
+//! callbacks over `POST /callback_notification` behind the guard, each
 //! authenticated as the client of a configured system, matched by the
 //! correlation id alone and accepted only from the system the dispatch
 //! went to, and its output committed with the callback that finishes it.
@@ -243,7 +243,10 @@ async fn serve(
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    (format!("http://{address}/api/v1/callbacks"), dir)
+    (
+        format!("http://{address}/ferrotask/rest/openehr/v1/callback_notification"),
+        dir,
+    )
 }
 
 /// Posts `body` as the client `client_id`, or with no token.

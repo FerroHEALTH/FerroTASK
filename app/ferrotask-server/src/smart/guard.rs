@@ -3,7 +3,7 @@
 
 //! The guard in front of the REST API: the `ferrohealth-smart` layer
 //! reading [`crate::smart::table`], the roles of the `roles` runtime
-//! setting, and the RFC 9457 problem every refusal answers with.
+//! setting, and the binding's error body every refusal answers with.
 //!
 //! Each request reads the roles once at entry ([`Roster`]): the layer builds
 //! the route's requirement from them, and the handler's [`Acting`] maps the
@@ -21,14 +21,14 @@ use std::sync::Arc;
 use axum::extract::{FromRequestParts, Request, State};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use ferrohealth_server::problem::Problem;
 use ferrohealth_smart::guard::{AuthLayer, Classify, Render, Requirement, Target};
 use ferrohealth_smart::refusal::{Denied, Refusal};
 use ferrohealth_smart::resource::Access;
 use http::header::WWW_AUTHENTICATE;
 use http::request::Parts;
-use http::{Extensions, HeaderValue, Method, StatusCode, Uri};
+use http::{Extensions, HeaderValue, Method, Uri};
 
+use crate::api::error::{ApiError, Code, Terminology, cds, proc};
 use crate::settings::rights::{Person, Role};
 use crate::settings::schema::Roles as RoleClaims;
 use crate::settings::snapshot::SettingsCache;
@@ -135,6 +135,14 @@ impl RoleMap {
     }
 }
 
+/// `path` below `base`, the path every route is mounted under.
+fn relative<'a>(base: &str, path: &'a str) -> &'a str {
+    // NOTE: axum 0.8 `Router::nest` hands a nested router its path without the base, and the router serves both shapes.
+    path.strip_prefix(base)
+        .filter(|rest| !base.is_empty() && rest.starts_with('/'))
+        .unwrap_or(path)
+}
+
 /// How the layer reads a request: the group of the scope table its path
 /// is in, with the roles the request read at entry.
 #[derive(Debug, Clone)]
@@ -145,12 +153,7 @@ pub struct Classifier {
 
 impl Classify for Classifier {
     fn classify(&self, method: &Method, uri: &Uri, extensions: &Extensions) -> Option<Target> {
-        // NOTE: axum 0.8 `Router::nest` hands a nested router its path without the base, and the router serves both shapes.
-        let path = uri.path();
-        let relative = path
-            .strip_prefix(self.base.as_str())
-            .filter(|rest| !self.base.is_empty() && rest.starts_with('/'))
-            .unwrap_or(path);
+        let relative = relative(&self.base, uri.path());
         let route = extensions
             .get::<axum::extract::MatchedPath>()
             .map(|matched| matched.as_str().to_owned());
@@ -168,7 +171,7 @@ impl Classify for Classifier {
             None => scope,
             Some(roles) => Requirement::All(vec![scope, roles]),
         };
-        let target = Target::new(group.segment, requirement);
+        let target = Target::new(group.name, requirement);
         Some(match route {
             Some(route) => target.route(route),
             None => target,
@@ -176,24 +179,47 @@ impl Classify for Classifier {
     }
 }
 
-/// The problem every refusal answers with, carrying the challenge.
+/// The error body every refusal answers with, carrying the challenge.
 #[derive(Debug, Clone)]
 pub struct Refused {
     /// The realm every challenge names.
     realm: Option<String>,
+    /// The base path every route is mounted under.
+    base: String,
+}
+
+/// The code of `refusal` in `terminology`.
+fn code(refusal: &Refusal, terminology: Terminology) -> Code {
+    match (refusal, terminology) {
+        (Refusal::Unavailable, Terminology::Proc) => proc::UNAVAILABLE,
+        (Refusal::Unavailable, Terminology::Cds) => cds::UNAVAILABLE,
+        (Refusal::Forbidden | Refusal::Unclassified, Terminology::Proc) => proc::FORBIDDEN,
+        (Refusal::Forbidden | Refusal::Unclassified, Terminology::Cds) => cds::FORBIDDEN,
+        (_, Terminology::Proc) => proc::UNAUTHENTICATED,
+        (_, Terminology::Cds) => cds::UNAUTHENTICATED,
+    }
 }
 
 impl Render for Refused {
-    fn render(&self, denied: &Denied, _parts: &Parts) -> Response {
+    fn render(&self, denied: &Denied, parts: &Parts) -> Response {
         let refusal = denied.refusal();
         let detail = match refusal {
             Refusal::Unavailable => UNAVAILABLE,
             Refusal::Forbidden | Refusal::Unclassified => NOT_PERMITTED,
             _ => UNAUTHENTICATED,
         };
-        let mut response = Problem::new(refusal.status())
-            .with_detail(detail)
-            .into_response();
+        let terminology = match table::place(relative(&self.base, parts.uri.path())) {
+            Place::Group(group) => group.terminology,
+            Place::Outside | Place::Unknown => Terminology::Proc,
+        };
+        let code = code(refusal, terminology);
+        let mut response = if code.status() == refusal.status() {
+            ApiError::new(code, detail).into_response()
+        } else {
+            let mut refused = ApiError::new(code, detail).into_response();
+            *refused.status_mut() = refusal.status();
+            refused
+        };
         if let Some(challenge) = denied
             .challenge(self.realm.as_deref())
             .and_then(|challenge| HeaderValue::from_str(&challenge).ok())
@@ -231,8 +257,8 @@ async fn enter(State(entry): State<Entry>, mut request: Request, next: Next) -> 
 /// entry from `roles`, then the scope table under `base`, the base path
 /// every route is mounted under.
 ///
-/// Every route of `router` under `/api/v1` is held; any other route passes
-/// untouched.
+/// Every route of `router` under the binding's base is held; any other
+/// route passes untouched.
 pub fn guard<S: Clone + Send + Sync + 'static>(
     router: axum::Router<S>,
     smart: &Smart,
@@ -240,12 +266,12 @@ pub fn guard<S: Clone + Send + Sync + 'static>(
     base: &str,
 ) -> axum::Router<S> {
     let gate = smart.gate().clone();
+    let base = base.trim_end_matches('/').to_owned();
     let render = Refused {
         realm: gate.realm().map(str::to_owned),
+        base: base.clone(),
     };
-    let classifier = Classifier {
-        base: base.trim_end_matches('/').to_owned(),
-    };
+    let classifier = Classifier { base };
     let entry = Entry {
         administrator: smart.administrator_claim().map(str::to_owned),
         roster: roles,
@@ -293,11 +319,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Acting {
 /// Returns the caller the guard admitted on `parts`, or the `401` of a
 /// handler outside the guard, which admits nobody.
 fn acting(parts: &Parts) -> Result<Acting, Response> {
-    let refused = || {
-        Problem::new(StatusCode::UNAUTHORIZED)
-            .with_detail(UNAUTHENTICATED)
-            .into_response()
-    };
+    let refused = || ApiError::new(proc::UNAUTHENTICATED, UNAUTHENTICATED).into_response();
     let access = parts
         .extensions
         .get::<Access>()

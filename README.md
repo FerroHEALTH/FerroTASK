@@ -119,10 +119,13 @@ and stored, a composition at a version, an OPT, a contribution commit, each
 failure typed with its status and request id) and a fixture adapter that
 answers it from files, the per-artefact and global halt switches of a
 recall that refuse every evaluation they hold, and the first routes of
-the REST API under `/api/v1` with their OpenAPI 3.1 document: loading,
+the REST API, an openEHR ITS-REST binding under
+`/ferrotask/rest/openehr/v1`, with their OpenAPI 3.1 document: loading,
 validating and reading a Task Planning definition, deploying an approved
-work plan, creating, activating and reading an execution with its history,
-and reading and moving a task under `If-Match`, which `serve` mounts behind
+work plan and versioning its deployment, creating an execution under its
+patient's EHR, activating it by a `POST` of its status event and reading
+it with its history, and reading and moving a task under a strong
+`If-Match`, each refusal in ITS-REST's error body, which `serve` mounts behind
 the SMART resource server with each caller's CDR calls exchanged for that
 caller, and no route serves an evaluation yet.
 Everything below that
@@ -272,7 +275,7 @@ at the authorization server.
 
 ### Who may call the API
 
-The REST API under `{base}/api/v1` is a SMART App Launch 2.2.0 resource
+The REST API under `{base}/ferrotask/rest/openehr/v1` is a SMART App Launch 2.2.0 resource
 server. Every request carries an access token of an authorization server
 that `[auth]` names, one `[auth.issuer.<name>]` table each, with the audience
 `[auth] public_url` unless the table names its own. The token must verify
@@ -281,34 +284,37 @@ set it to `false`, for an authorization server that cannot sign ML-DSA, and
 then the classical algorithms are admitted beside ML-DSA. A request without
 a valid token gets `401` with the bearer challenge, a token without the
 route's scope or role `403`, and a token whose issuer's key set cannot be
-read `503`, each as an RFC 9457 problem. With no issuer configured, every API
+read `503`, each in ITS-REST's error body with its `openehr_proc` or
+`openehr_cds` code. With no issuer configured, every API
 route answers `401`, while the health routes stay open.
 
-Each route takes its scope from the first path segment under `/api/v1`: a
-`GET` or `HEAD` needs the read scope, every other method the write scope.
+Each route takes its scope from the group of the class its path addresses:
+the first segment under `/ferrotask/rest/openehr/v1`, or under
+`/ehr/{ehr_id}/` the third. A `GET` or `HEAD` needs the read scope, every
+other method the write scope.
 The scopes use SMART's extension form (`__` prefix), so register them on
 each client at the authorization server. A path no row names is refused.
 
-| Routes | Read scope | Write scope | Who, beside the scope |
-|---|---|---|---|
-| `/api/v1/artefacts` | `__ferrotask.artefacts.read` | `__ferrotask.artefacts.write` | any caller the scope admits |
-| `/api/v1/approvals` | `__ferrotask.approvals.read` | `__ferrotask.approvals.write` | any caller the scope admits |
-| `/api/v1/grants` | `__ferrotask.grants.read` | `__ferrotask.grants.write` | any caller the scope admits |
-| `/api/v1/deployments` | `__ferrotask.deployments.read` | `__ferrotask.deployments.write` | any caller the scope admits |
-| `/api/v1/executions` | `__ferrotask.executions.read` | `__ferrotask.executions.write` | any caller the scope admits |
-| `/api/v1/groups` | `__ferrotask.groups.read` | `__ferrotask.groups.write` | any caller the scope admits |
-| `/api/v1/tasks` | `__ferrotask.tasks.read` | `__ferrotask.tasks.write` | any caller the scope admits |
-| `/api/v1/proposals` | `__ferrotask.proposals.read` | `__ferrotask.proposals.write` | any caller the scope admits |
-| `/api/v1/holds` | `__ferrotask.holds.read` | `__ferrotask.holds.write` | any caller the scope admits |
-| `/api/v1/worklist` | `__ferrotask.worklist.read` | `__ferrotask.worklist.write` | any caller the scope admits |
-| `/api/v1/explanations` | `__ferrotask.explanations.read` | `__ferrotask.explanations.write` | any caller the scope admits |
-| `/api/v1/contests` | `__ferrotask.contests.read` | `__ferrotask.contests.write` | any caller the scope admits |
-| `/api/v1/user-mappings` | `__ferrotask.user-mappings.read` | `__ferrotask.user-mappings.write` | an administrator |
-| `/api/v1/settings` | `__ferrotask.settings.read` | `__ferrotask.settings.write` | an administrator, a clinical approver or the privacy officer |
-| `/api/v1/halts` | `__ferrotask.halts.read` | `__ferrotask.halts.write` | an administrator or a clinical approver |
-| `/api/v1/callbacks` | `__ferrotask.callbacks.read` | `__ferrotask.callbacks.write` | any caller the scope admits |
-| `/api/v1/evaluations` | `__ferrotask.evaluations.read` | `__ferrotask.evaluations.write` | any caller the scope admits |
-| `/api/v1/subscriptions` | `__ferrotask.subscriptions.read` | `__ferrotask.subscriptions.write` | any caller the scope admits |
+| Group | Classes | Read scope | Write scope | Who, beside the scope |
+|---|---|---|---|---|
+| `artefacts` | `definition` | `__ferrotask.artefacts.read` | `__ferrotask.artefacts.write` | any caller the scope admits |
+| `approvals` | `approval` | `__ferrotask.approvals.read` | `__ferrotask.approvals.write` | any caller the scope admits |
+| `grants` | `automation_grant` | `__ferrotask.grants.read` | `__ferrotask.grants.write` | any caller the scope admits |
+| `deployments` | `deployment`, `versioned_deployment` | `__ferrotask.deployments.read` | `__ferrotask.deployments.write` | any caller the scope admits |
+| `executions` | `work_plan_execution`, `task_plan_execution`, `history_segment` | `__ferrotask.executions.read` | `__ferrotask.executions.write` | any caller the scope admits |
+| `groups` | `group_execution` | `__ferrotask.groups.read` | `__ferrotask.groups.write` | any caller the scope admits |
+| `tasks` | `task_execution` | `__ferrotask.tasks.read` | `__ferrotask.tasks.write` | any caller the scope admits |
+| `proposals` | `proposal` | `__ferrotask.proposals.read` | `__ferrotask.proposals.write` | any caller the scope admits |
+| `holds` | `hold` | `__ferrotask.holds.read` | `__ferrotask.holds.write` | any caller the scope admits |
+| `worklist` | `worklist`, `population` | `__ferrotask.worklist.read` | `__ferrotask.worklist.write` | any caller the scope admits |
+| `explanations` | `decision_record` | `__ferrotask.explanations.read` | `__ferrotask.explanations.write` | any caller the scope admits |
+| `contests` | `unattended_act` | `__ferrotask.contests.read` | `__ferrotask.contests.write` | any caller the scope admits |
+| `user-mappings` | `user_mapping` | `__ferrotask.user-mappings.read` | `__ferrotask.user-mappings.write` | an administrator |
+| `settings` | `setting` | `__ferrotask.settings.read` | `__ferrotask.settings.write` | an administrator, a clinical approver or the privacy officer |
+| `halts` | `halt`, `safe_mode` | `__ferrotask.halts.read` | `__ferrotask.halts.write` | an administrator or a clinical approver |
+| `callbacks` | `callback_notification` | `__ferrotask.callbacks.read` | `__ferrotask.callbacks.write` | any caller the scope admits |
+| `evaluations` | `evaluation`, `decision_trigger`, `decision_service` | `__ferrotask.evaluations.read` | `__ferrotask.evaluations.write` | any caller the scope admits |
+| `subscriptions` | `subscription` | `__ferrotask.subscriptions.read` | `__ferrotask.subscriptions.write` | any caller the scope admits |
 
 The roles come from the token's `roles`, `groups` or `entitlements` claim
 (RFC 9068 §2.2.3.1). `[auth] administrator_claim` names the administrator's

@@ -1,8 +1,12 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The `artefacts` routes: the PROC 2.0.0 draft's `load_definition`,
-//! `validate_definition` and `get_definition` ("Definition operations").
+//! The definition routes of the PROC 2.0.0 draft's "Definition operations".
+//!
+//! `load_definition` is `POST /definition/proc`, `validate_definition`
+//! `POST /definition/validation` and `get_definition` `GET
+//! /definition/proc/{definition_id}`, as the draft's chapter "REST binding
+//! (ITS)" binds them.
 //!
 //! A definition is read onto the generated model and checked against the
 //! definition rules with the engine's expression check, its dependencies
@@ -12,16 +16,18 @@
 //! fetched from the CDR acting for the uploader (`docs/architecture.md`
 //! sections 6.8 and 8.1). The uploader is the caller, and the authors are
 //! those the definition's `description` names (section 10.2). Loading the
-//! content already loaded under its identifier answers that version, and
-//! other content under it is refused (rule D8).
+//! content already loaded under its identifier answers that version with
+//! `200`, and other content under it is refused (rule D8). A definition is
+//! addressed by its complete identifier in one segment, and its entity tag
+//! names its content hash.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::Path;
-use axum::http::{HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::Response;
 use ferrotask_cds::set::ModuleSet;
 use ferrotask_engine::cdr::{CdrPort, Template, TemplateId};
 use ferrotask_engine::expression::proc::ProcExpressions;
@@ -36,8 +42,9 @@ use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use serde::Serialize;
 use sqlx::PgConnection;
 
-use crate::api::problem::{ApiError, Kind};
-use crate::api::{BASE, Principal, Shared};
+use crate::api::binding::{self, Created, Prefer, Tag};
+use crate::api::error::{ApiError, proc};
+use crate::api::{Principal, Shared};
 
 /// One refusal of a definition, as the API answers it: the rule, the
 /// invariant when it is one, the JSON pointer and what breaks it.
@@ -54,6 +61,25 @@ pub struct Finding {
     pub reason: String,
 }
 
+impl Finding {
+    /// The finding as one `validationErrors` line: its rule, its JSON
+    /// pointer, its invariant and what breaks it.
+    fn line(&self) -> String {
+        let mut line = self.rule.clone();
+        if !self.path.is_empty() {
+            line.push(' ');
+            line.push_str(&self.path);
+        }
+        if let Some(invariant) = self.invariant {
+            line.push(' ');
+            line.push_str(invariant);
+        }
+        line.push_str(": ");
+        line.push_str(&self.reason);
+        line
+    }
+}
+
 impl From<&Refusal> for Finding {
     fn from(refusal: &Refusal) -> Self {
         Self {
@@ -65,11 +91,33 @@ impl From<&Refusal> for Finding {
     }
 }
 
-/// The answer of `validate_definition`: every refusal, none for a
-/// definition that loads.
+/// The answer of `validate_definition`, the binding's `VALIDATION_REPORT`:
+/// each refusal coded by its rule, with its JSON pointer and what breaks
+/// it at the same position; empty lists for a definition that loads.
 #[derive(Debug, Serialize)]
-struct Validation {
-    refusals: Vec<Finding>,
+struct ValidationReport {
+    refusals: Vec<openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText>,
+    pointers: Vec<String>,
+    messages: Vec<String>,
+}
+
+impl ValidationReport {
+    fn of(findings: &[Finding]) -> Self {
+        Self {
+            refusals: findings
+                .iter()
+                .map(|finding| crate::api::error::Code::rule(finding.rule.clone()).coded())
+                .collect(),
+            pointers: findings
+                .iter()
+                .map(|finding| finding.path.clone())
+                .collect(),
+            messages: findings
+                .iter()
+                .map(|finding| finding.reason.clone())
+                .collect(),
+        }
+    }
 }
 
 /// An artefact as the API describes it.
@@ -104,12 +152,12 @@ impl Described {
     }
 }
 
-/// An artefact with its definition, as `get_definition` answers it.
-#[derive(Serialize)]
-struct Read<'a> {
+/// An artefact with its definition.
+#[derive(Debug, Serialize)]
+struct Read {
     #[serde(flatten)]
     described: Described,
-    definition: &'a serde_json::value::RawValue,
+    definition: Box<serde_json::value::RawValue>,
 }
 
 /// The Task Planning definitions the store holds, by complete
@@ -127,7 +175,7 @@ fn hash_of(bytes: &[u8]) -> Result<[u8; 32], ApiError> {
     hex::decode(ferrotask_engine::artefact::ContentHash::of(bytes).as_str())
         .ok()
         .and_then(|digest| <[u8; 32]>::try_from(digest).ok())
-        .ok_or_else(|| ApiError::new(Kind::StoreUnavailable, "the content hash is no SHA-256"))
+        .ok_or_else(|| ApiError::new(proc::UNAVAILABLE, "the content hash is no SHA-256"))
 }
 
 /// Reads every stored definition.
@@ -157,8 +205,9 @@ fn definition_id(definition: &ProcDefinition) -> &str {
 /// dependencies resolved against `definitions`.
 fn check(body: &[u8], definitions: &Stored) -> Result<ProcDefinition, Vec<Finding>> {
     let definition = read(body).map_err(|error| {
+        // NOTE: PROC 2.0.0 draft, "Definition rules": a member the class model does not define breaks D1.
         vec![Finding {
-            rule: "read".to_owned(),
+            rule: "D1".to_owned(),
             invariant: None,
             path: error.pointer().to_owned(),
             reason: error.kind().to_string(),
@@ -285,11 +334,11 @@ async fn fetch_templates(
 }
 
 /// `validate_definition`: every refusal of the definition in the body, none
-/// when it would load.
+/// when it would load, as a `VALIDATION_REPORT`.
 ///
 /// # Errors
 ///
-/// [`Kind::StoreUnavailable`] when the stored definitions cannot be read.
+/// [`proc::UNAVAILABLE`] when the stored definitions cannot be read.
 pub async fn validate(
     api: Shared,
     _principal: Principal,
@@ -306,18 +355,12 @@ pub async fn validate(
         Ok(_loads) => Vec::new(),
         Err(refusals) => refusals,
     };
-    Ok(Json(Validation { refusals }))
+    Ok(Json(ValidationReport::of(&refusals)))
 }
 
-/// `load_definition`: checks the definition in the body, fetches the ADL
-/// 1.4 templates it names and stores it with its journal entry.
-///
-/// # Errors
-///
-/// [`Kind::DefinitionRefused`] with every refusal, [`Kind::IdentifierTaken`]
-/// when other content is loaded under its identifier, [`Kind::CdrFailed`]
-/// when a template cannot be fetched, and [`Kind::StoreUnavailable`].
-pub async fn load(api: Shared, principal: Principal, body: Bytes) -> Result<Response, ApiError> {
+/// The definition in `body` checked against the definition rules, with its
+/// complete identifier and its version label.
+async fn checked(api: &Shared, body: &[u8]) -> Result<(ProcDefinition, String, String), ApiError> {
     let mut conn = api
         .store
         .pool()
@@ -326,20 +369,45 @@ pub async fn load(api: Shared, principal: Principal, body: Bytes) -> Result<Resp
         .map_err(|error| ApiError::store(&error))?;
     let definitions = stored(&mut conn).await?;
     drop(conn);
-    let definition = check(&body, &definitions).map_err(|refusals| {
-        ApiError::with(
-            Kind::DefinitionRefused,
+    let definition = check(body, &definitions).map_err(|refusals| {
+        ApiError::rules(
             "the definition breaks one or more definition rules",
-            "refusals",
-            refusals,
+            refusals
+                .iter()
+                .map(|finding| (finding.rule.clone(), finding.line()))
+                .collect(),
         )
     })?;
     let id = definition_id(&definition).to_owned();
     let version = version_label(
         &ferrotask_tp::id::definition_id(&id)
-            .map_err(|error| ApiError::new(Kind::DefinitionRefused, error.to_string()))?
+            .map_err(|error| {
+                ApiError::rules(
+                    error.to_string(),
+                    vec![("D2".to_owned(), "D2 /definition_id".to_owned())],
+                )
+            })?
             .version,
     );
+    Ok((definition, id, version))
+}
+
+/// `load_definition`: checks the definition in the body, fetches the ADL
+/// 1.4 templates it names and stores it with its journal entry.
+///
+/// # Errors
+///
+/// `422` with every rule the definition breaks, [`proc::IDENTIFIER`]
+/// when other content is loaded under its identifier, [`proc::CDR`] when a
+/// template cannot be fetched, and [`proc::UNAVAILABLE`].
+pub async fn load(
+    api: Shared,
+    principal: Principal,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    binding::no_committer(&headers)?;
+    let (definition, id, version) = checked(&api, &body).await?;
     let templates = fetch_templates(&principal, &definition).await?;
     let canonical = serde_json::to_vec(&definition).map_err(|error| ApiError::store(&error))?;
     let authors = authors(&definition);
@@ -368,7 +436,7 @@ pub async fn load(api: Shared, principal: Principal, body: Bytes) -> Result<Resp
         Some(existing) if existing.content_hash == content_hash => (StatusCode::OK, content_hash),
         Some(_) => {
             return Err(ApiError::new(
-                Kind::IdentifierTaken,
+                proc::IDENTIFIER,
                 "other content is loaded under the definition's identifier (rule D8)",
             ));
         }
@@ -390,7 +458,7 @@ pub async fn load(api: Shared, principal: Principal, body: Bytes) -> Result<Resp
             .await
             .map_err(|error| match error {
                 ferrotask_store::upload::UploadError::Journal(error) => ApiError::new(
-                    Kind::Refused,
+                    proc::UNAVAILABLE,
                     format!("the journal refuses the upload: {error}"),
                 ),
                 error => ApiError::store(&error),
@@ -401,55 +469,63 @@ pub async fn load(api: Shared, principal: Principal, body: Bytes) -> Result<Resp
     let described = library::read(&mut tx, &hash)
         .await
         .map_err(|error| ApiError::store(&error))?
-        .ok_or_else(|| ApiError::new(Kind::StoreUnavailable, "the upload did not store"))?;
+        .ok_or_else(|| ApiError::new(proc::UNAVAILABLE, "the upload did not store"))?;
     tx.commit().await.map_err(|error| ApiError::store(&error))?;
     api.lane.committed();
-    let mut response = (status, Json(Described::of(&described)?)).into_response();
-    if let Ok(location) = HeaderValue::from_str(&format!("{BASE}/artefacts/{}", hex::encode(hash)))
-    {
-        response.headers_mut().insert(header::LOCATION, location);
-    }
-    Ok(response)
+    let created = Created {
+        location: format!("/definition/proc/{id}"),
+        tag: Some(Tag::new(&id, hex::encode(hash))),
+        identifier: Identifier { uid: &id },
+        representation: represented(&described)?,
+    };
+    Ok(created.answer_with(status, Prefer::of(&headers)))
 }
 
-/// `get_definition`: the artefact stored under the content hash, with its
-/// definition.
+/// The body of a definition under `Prefer: return=identifier`.
+#[derive(Debug, Serialize)]
+struct Identifier<'a> {
+    uid: &'a str,
+}
+
+/// An artefact with its definition, as `get_definition` and a load under
+/// `Prefer: return=representation` answer it.
+fn represented(stored: &StoredArtefact) -> Result<Read, ApiError> {
+    let definition = serde_json::value::RawValue::from_string(
+        String::from_utf8(stored.canonical.clone()).map_err(|error| ApiError::store(&error))?,
+    )
+    .map_err(|error| ApiError::store(&error))?;
+    Ok(Read {
+        described: Described::of(stored)?,
+        definition,
+    })
+}
+
+/// `get_definition`: the work plan or task definition loaded under its
+/// complete identifier, with its entity tag.
 ///
 /// # Errors
 ///
-/// [`Kind::InvalidRequest`] for a hash that is no SHA-256 in hexadecimal,
-/// [`Kind::NotFound`] when none is stored, and [`Kind::StoreUnavailable`].
+/// [`proc::NOT_FOUND`] when none is loaded, and [`proc::UNAVAILABLE`].
 pub async fn get(
     api: Shared,
     _principal: Principal,
-    Path(content_hash): Path<String>,
+    Path(definition_id): Path<String>,
 ) -> Result<Response, ApiError> {
-    let hash = hex::decode(&content_hash)
-        .ok()
-        .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
-        .ok_or_else(|| {
-            ApiError::new(
-                Kind::InvalidRequest,
-                "the content hash is no SHA-256 in hexadecimal",
-            )
-        })?;
     let mut conn = api
         .store
         .pool()
         .acquire()
         .await
         .map_err(|error| ApiError::store(&error))?;
-    let stored = library::read(&mut conn, &hash)
+    let stored = by_declared_id(&mut conn, ArtefactKind::Tp, &definition_id)
         .await
         .map_err(|error| ApiError::store(&error))?
-        .ok_or_else(|| ApiError::new(Kind::NotFound, "no artefact is stored under the hash"))?;
-    let definition = serde_json::value::RawValue::from_string(
-        String::from_utf8(stored.canonical.clone()).map_err(|error| ApiError::store(&error))?,
-    )
-    .map_err(|error| ApiError::store(&error))?;
-    Ok(Json(Read {
-        described: Described::of(&stored)?,
-        definition: &definition,
-    })
-    .into_response())
+        .ok_or_else(|| {
+            ApiError::new(
+                proc::NOT_FOUND,
+                "no definition is loaded under the identifier",
+            )
+        })?;
+    let tag = Tag::new(&stored.declared_id, hex::encode(stored.content_hash));
+    Ok(binding::read(&represented(&stored)?, Some(&tag)))
 }
