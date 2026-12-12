@@ -7,13 +7,14 @@
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;
 
 -- The application role: `ferrotask serve` and `ferrotask migrate`. No
--- UPDATE or DELETE on the history, the anchor tables or worklist_priority,
--- UPDATE on subject_key only for a lookup-key rotation, which re-writes an
--- index, its lookup key and its algorithm together (section 25.9), and no
--- access to erasure_candidate.
+-- UPDATE or DELETE on the history, the anchor tables, worklist_priority or
+-- the contests, UPDATE on subject_key only for a lookup-key rotation, which
+-- re-writes an index, its lookup key and its algorithm together (section
+-- 25.9), and no access to erasure_candidate.
 GRANT SELECT, INSERT
   ON artefact, template, compiled_program, approval, automation_grant, deployment, halt,
-    user_mapping, subject_key, history, worklist_priority, safe_mode, journal_outbox, setting
+    user_mapping, subject_key, history, worklist_priority, contest, contest_outcome, safe_mode,
+    journal_outbox, setting
   TO ferrotask_application;
 GRANT SELECT, INSERT, UPDATE
   ON work_plan_execution, task_plan_execution, item_execution, context_value, scope, commit_point,

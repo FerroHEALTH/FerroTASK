@@ -27,6 +27,7 @@ use ferrotask_engine::automation::run::{
 };
 use ferrotask_engine::worklist::Priority;
 use ferrotask_store::artefact::{self, ApprovalState, ArtefactError};
+use ferrotask_store::contest::{self, ContestError, Reverts};
 use ferrotask_store::halt::{self, HaltError};
 use ferrotask_store::priority::{self, Applying, LiveValue, PriorityError, Reverted, Reverting};
 use ferrotask_store::seal::{Kek, SubjectKey};
@@ -61,6 +62,9 @@ pub enum ServiceError {
     /// The `automation` setting could not be read.
     #[error(transparent)]
     Settings(#[from] SettingsError),
+    /// A contested value could not be reverted.
+    #[error(transparent)]
+    Contest(#[from] ContestError),
     /// A stored setting, module or deployment does not read.
     #[error("a stored setting, module or deployment does not read")]
     Json(#[from] serde_json::Error),
@@ -339,7 +343,9 @@ impl Priorities {
     }
 
     /// Reverts every applied value whose authorisation has ended, each act
-    /// in its own transaction, at `now`.
+    /// in its own transaction, at `now`, then every value of a contested
+    /// decision still in place, as after a journal replay applied the
+    /// contest again.
     ///
     /// # Errors
     ///
@@ -379,6 +385,24 @@ impl Priorities {
             tx.commit().await?;
             let count = swept.reverted.entry(cause).or_default();
             *count = count.saturating_add(1);
+        }
+        let mut tx = self.store.pool().begin().await?;
+        let set_back = contest::revert_contested(
+            &mut tx,
+            &self.kek,
+            None,
+            &Reverts {
+                now,
+                service: &self.service,
+                data_category: DATA_CATEGORY,
+            },
+        )
+        .await?;
+        tx.commit().await?;
+        if !set_back.is_empty() {
+            let count = swept.reverted.entry(RevertCause::Contest).or_default();
+            *count = count.saturating_add(set_back.len());
+            swept.set_back = swept.set_back.saturating_add(set_back.len());
         }
         Ok(swept)
     }

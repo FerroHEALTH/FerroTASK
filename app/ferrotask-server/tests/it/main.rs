@@ -38,6 +38,8 @@ mod commit_e2e;
 #[cfg(test)]
 mod config;
 #[cfg(test)]
+mod contest_e2e;
+#[cfg(test)]
 mod declaration;
 #[cfg(test)]
 mod deploy_e2e;
