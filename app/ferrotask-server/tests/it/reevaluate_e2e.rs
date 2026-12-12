@@ -191,7 +191,11 @@ async fn assert_act(stores: &Stores, key: &SubjectKey, uid: &str) {
         .filter(|row| row.event_kind == decision::UNATTENDED_ACT)
         .map(|row| {
             let body = key
-                .open("body", row.seal_algorithm.as_deref().unwrap(), &row.body)
+                .open(
+                    history::BODY_COLUMN,
+                    row.seal_algorithm.as_deref().unwrap(),
+                    &row.body,
+                )
                 .unwrap();
             serde_json::from_slice(&body).unwrap()
         })
