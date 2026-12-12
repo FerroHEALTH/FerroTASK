@@ -1282,6 +1282,9 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `erasure_candidate` | EHRs the daily reconciliation found `deleted` or `unknown` on the CDR's existence check: the random `subject_key` id of the EHR, the existence status read, the CDR's deletion time and audit reference where it gave them, the time, and the privacy role's decision (confirmed or dismissed, by whom, when, why, and the CDR reference a confirm cites) | insert and decision only by the privacy role (8.5) |
 | `user_mapping` | the CDS Hooks user mapping of section 11.3: client `iss`, `context.userId`, CDR subject, who set the row and when | versioned rows; every change audited |
 | `cds_jti` | the `jti` of each admitted CDS client JWT, as the base64url SHA-256 `ferrohealth-smart` keys it by, until the end of its window (section 11.2) | one row per `jti`; a row whose window ended is dropped and its key may be used again; no token and no subject |
+| `hook_card`, `hook_suggestion` | each card and suggestion UUID a CDS Hooks call issued, with its decision record's `uid`, the artefact, the service, the client `iss`, the hook instance and the CDR subject the user mapping named (sections 8.4 and 11.2) | insert only; purged with the decision record; no patient identifier |
+| `hook_feedback` | each feedback item recorded for a card: its outcome, the accepted suggestions, the override reason's code and the outcome time; the item whole, the user's comment among it, is sealed into the decision record's chain as a `cds_feedback` event (section 11.2) | insert only; goes with its card |
+| `action_offer` | each action of an accepted suggestion, offered once on the worklist of the clinician the card was issued to, with its state (section 11.2) | one row per card, suggestion and action; only the state changes |
 | `setting` | the runtime settings of section 25.11: one row per settings group and settings version, with the schema version, the value, its state (`proposed`, `approved`, `refused`, `withdrawn`), the proposer, the approver or the refuser, the times and the journal entry | append only; the current value is the latest approved row per group |
 | `halt` | the per-artefact and global halt switches of section 25.10, with who set them, when and why | append only; the current state is the latest row |
 | `safe_mode` | the safe mode of section 25.1: entered or lifted, the journal sequence of the entry that did it, for an entry the replay window (the store's `journal_head` and the sink's highest sequence when it was entered) and what entered it (a replica's check, a restore epoch or a fork record), who lifted it and when | append only; the current state is the latest row, and only a lift entry ends it |
@@ -3027,6 +3030,11 @@ CDS Hooks conformance class (master13):
   CDS Hooks 2.0.1 says a service "may receive feedback for the same card
   instance multiple times", so every item is recorded with its
   `outcomeTimestamp` and a repeated acceptance offers no action twice.
+  An item joins the card's decision record as a `cds_feedback` event of
+  its chain, sealed under the record's key, and the card's outcome counts
+  once toward its artefact's acceptance and override rates. A call whose
+  every item is recorded answers `200`; one with a refused item answers
+  `400` naming how many were refused, the others recorded.
   FerroTASK's own design.
 - **Trust:** every call's bearer JWT is checked as §Trusting CDS Clients
   sets out:
