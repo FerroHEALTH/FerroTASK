@@ -200,37 +200,46 @@ pub(crate) const PRIORITY_MODULE_ID: &str = "org.ferrotask::e2e_note_priority.v1
 pub(crate) const PRIORITY_OUTPUT: &str = "review_priority";
 
 /// Makes `module` the A2b variant: a ceiling of `unattended_derived` and a
-/// `worklist_priority` output over the latest note (CDS 3.0.0 draft
-/// master03, master09).
-///
-/// EL constructs no `DV_CODED_TEXT` and the seed's notes carry none, so the
-/// output reads the note text's null flavour, absent for a recorded note:
-/// each evaluation proposes and records its refusal, never applying.
+/// `worklist_priority` output that names the openEHR `task priority` code
+/// `urgent` when the EHR holds a note, from a decision table (CDS 3.0.0
+/// draft master03, master08, master09).
 pub(crate) fn a2b(module: &mut Value) {
     module["id"]["value"] = PRIORITY_MODULE_ID.into();
     module["intended_use"]["automation_ceiling"] = "unattended_derived".into();
-    module["data_requirements"].as_array_mut().unwrap().push(json!({
-        "_type": "DATA_REQUIREMENT",
-        "name": "latest_note",
-        "archetype_id": NOTE_ARCHETYPE,
-        "template_id": TEMPLATE_ID,
-        "elements": [{"_type": "ELEMENT_BINDING", "name": "text", "path": NOTE_TEXT_PATH, "rm_type": "DV_TEXT"}],
-        "cardinality": "one",
-        "reduction": "latest"
-    }));
+    module["decision_tables"] = json!([{
+        "_type": "DECISION_TABLE",
+        "name": "priority_table",
+        "inputs": [{"_type": "TABLE_INPUT", "name": "held_notes", "expression": "note_count"}],
+        "outputs": [{"_type": "TABLE_OUTPUT", "name": "level", "type": "Terminology_code"}],
+        "hit_policy": "unique",
+        "complete": false,
+        "rows": [{"_type": "TABLE_ROW", "name": "has_notes_row", "input_entries": [">= 1"], "output_entries": ["#urgent_review"]}]
+    }]);
     module["outputs"].as_array_mut().unwrap().push(json!({
         "_type": "OUTPUT_DEFINITION",
         "name": PRIORITY_OUTPUT,
-        "type": "DV_CODED_TEXT",
-        "expression": "null_flavour(latest_note.text)",
+        "type": "Terminology_code",
+        "expression": "priority_table.level",
         "action_class": "worklist_priority"
     }));
+    module["terminology"]["code_systems"] = json!([{
+        "_type": "CODE_SYSTEM_REF", "name": "openehr_terms",
+        "system": "https://specifications.openehr.org/releases/TERM/latest", "version": "3.1.0", "openehr_ids": ["openehr"]
+    }]);
+    module["terminology"]["codes"] = json!([{
+        "_type": "CODE_REF", "name": "urgent_review", "system": "openehr_terms", "code": "urgent"
+    }]);
     let terms = module["terminology"]["term_definitions"][0]["terms"]
         .as_array_mut()
         .unwrap();
     for (code, text) in [
-        ("latest_note", "The latest note"),
+        ("priority_table", "Priority table"),
+        ("held_notes", "Notes held"),
+        ("level", "Priority level"),
+        ("has_notes_row", "The EHR holds notes"),
         (PRIORITY_OUTPUT, "Review priority"),
+        ("urgent_review", "Urgent review"),
+        ("openehr_terms", "openEHR terminology"),
     ] {
         terms.push(term(code, text));
     }

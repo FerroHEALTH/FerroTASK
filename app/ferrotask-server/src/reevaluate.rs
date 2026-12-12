@@ -44,7 +44,6 @@ use openehr_cds::draft::cds_3_0::result::message_severity::MessageSeverity;
 use openehr_cds::draft::cds_3_0::result::unattended_act_kind::UnattendedActKind;
 use openehr_cds::draft::cds_3_0::result::unattended_act_record::UnattendedActRecord;
 use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
-use openehr_rm::prelude::DvCodedText;
 use uuid::Uuid;
 
 use crate::audit::cdr::Recorded;
@@ -247,7 +246,7 @@ impl Reevaluator {
                 .filter(|value| value.state == ValueState::Present)
                 .and_then(|value| value.value.clone());
             let Some((written, code)) = value.and_then(|written| {
-                let code = priority_of(&written)?;
+                let code = priority_of(module, &written)?;
                 Some((written, code))
             }) else {
                 refuse(
@@ -398,12 +397,13 @@ fn priority_outputs(module: &Deployed) -> Vec<String> {
         .collect()
 }
 
-/// The `task priority` code of a written `DV_CODED_TEXT` value; `None`
-/// for any other value.
-fn priority_of(written: &str) -> Option<Priority> {
+/// The `task priority` the written value `written` of one of `module`'s
+/// `worklist_priority` outputs names; `None` for any other value.
+fn priority_of(module: &Deployed, written: &str) -> Option<Priority> {
     // NOTE: CDS 3.0.0 draft master09 Priority_class: a value outside the task priority group is no priority.
-    let coded: DvCodedText = serde_json::from_str(written).ok()?;
-    Priority::of(&coded)
+    let code =
+        ferrotask_cds::priority::task_priority(&module.module.module().terminology, written)?;
+    Priority::from_code(code)
 }
 
 /// The code and text of a run-time check that failed: master13's where one

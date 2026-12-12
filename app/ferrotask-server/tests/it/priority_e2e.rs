@@ -178,13 +178,6 @@ async fn case() -> (Stores, SubjectKey) {
     let stores = stores().await;
     approved(
         &stores,
-        PLAN,
-        "tp",
-        &serde_json::to_vec(&work_plan()).unwrap(),
-    )
-    .await;
-    approved(
-        &stores,
         MODULE,
         "cds",
         br#"{"intended_use":{"automation_ceiling":"unattended_derived"}}"#,
@@ -196,6 +189,20 @@ async fn case() -> (Stores, SubjectKey) {
     let key = subject::key_for(stores.application.pool(), EHR, &lookup(), &kek())
         .await
         .unwrap();
+    executing(&stores, EHR, &key).await;
+    (stores, key)
+}
+
+/// Starts [`EXECUTION`] for the EHR `ehr` under `key`, its two tasks
+/// available.
+pub(crate) async fn executing(stores: &Stores, ehr: &str, key: &SubjectKey) {
+    approved(
+        stores,
+        PLAN,
+        "tp",
+        &serde_json::to_vec(&work_plan()).unwrap(),
+    )
+    .await;
     let caller = Caller {
         source: Source::Performer,
         actor: PartyProxy::PartySelf(PartySelf { external_ref: None }),
@@ -207,7 +214,7 @@ async fn case() -> (Stores, SubjectKey) {
     let plan = work_plan();
     let recording = ferrotask_store::transition::Recording {
         data_category: "default",
-        subject: Some(&key),
+        subject: Some(key),
         service: Some("ferrotask-service"),
     };
     let no_parameters: [Supplied; 0] = [];
@@ -221,7 +228,7 @@ async fn case() -> (Stores, SubjectKey) {
             modules: None,
             subject_kind: &SubjectKind::Individual,
             subject: &person,
-            ehr_id: Some(HierObjectId::new(EHR).unwrap()),
+            ehr_id: Some(HierObjectId::new(ehr).unwrap()),
             time_zone: "Europe/Amsterdam",
             encounter: None,
             based_on: None,
@@ -254,7 +261,6 @@ async fn case() -> (Stores, SubjectKey) {
     )
     .await
     .unwrap();
-    (stores, key)
 }
 
 fn priorities(stores: &Stores, declaration: Declaration) -> Priorities {
