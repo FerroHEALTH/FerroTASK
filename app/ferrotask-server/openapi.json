@@ -317,7 +317,7 @@
       "post": {
         "operationId": "create_execution",
         "summary": "Create an execution",
-        "description": "The PROC 2.0.0 draft's create_execution for one subject: an individual subject's EHR is resolved through the CDR acting for the caller.",
+        "description": "The PROC 2.0.0 draft's create_execution for one or more subjects, all or none: each individual subject's EHR is resolved through the CDR acting for the caller.",
         "tags": [
           "executions"
         ],
@@ -341,19 +341,11 @@
         },
         "responses": {
           "201": {
-            "description": "The execution is created in planned.",
+            "description": "An execution is created in planned for each subject.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Created"
-                }
-              }
-            },
-            "headers": {
-              "Location": {
-                "description": "The URL of the record made.",
-                "schema": {
-                  "type": "string"
                 }
               }
             }
@@ -441,6 +433,72 @@
         }
       }
     },
+    "/executions/{uid}/$abandon_execution": {
+      "post": {
+        "operationId": "abandon_execution",
+        "summary": "Abandon an execution",
+        "description": "The PROC 2.0.0 draft's abandon_execution: the running execution ends abandoned, and its open tasks end as the draft's Ending an execution gives.",
+        "tags": [
+          "executions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.executions.write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "description": "An optional coded reason.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reasoned"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The execution is abandoned."
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/Stale"
+          },
+          "503": {
+            "$ref": "#/components/responses/StoreUnavailable"
+          }
+        }
+      }
+    },
     "/executions/{uid}/$activate": {
       "post": {
         "operationId": "activate",
@@ -499,6 +557,423 @@
         }
       }
     },
+    "/executions/{uid}/$cancel_execution": {
+      "post": {
+        "operationId": "cancel_execution",
+        "summary": "Cancel an execution",
+        "description": "The PROC 2.0.0 draft's cancel_execution: the running execution ends cancelled, and its open tasks end as the draft's Ending an execution gives.",
+        "tags": [
+          "executions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.executions.write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "description": "An optional coded reason.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reasoned"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The execution is cancelled."
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/Stale"
+          },
+          "503": {
+            "$ref": "#/components/responses/StoreUnavailable"
+          }
+        }
+      }
+    },
+    "/executions/{uid}/$mark_execution_in_error": {
+      "post": {
+        "operationId": "mark_execution_in_error",
+        "summary": "Mark an execution in error",
+        "description": "The PROC 2.0.0 draft's mark_execution_in_error: the execution and every open record in it take entered_in_error and its timers are cancelled, for a caller whose token carries the record_corrector role claim.",
+        "tags": [
+          "executions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.executions.write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "description": "An optional coded reason.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reasoned"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The execution is entered in error."
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/Stale"
+          },
+          "503": {
+            "$ref": "#/components/responses/StoreUnavailable"
+          }
+        }
+      }
+    },
+    "/executions/{uid}/$replace_execution": {
+      "post": {
+        "operationId": "replace_execution",
+        "summary": "Replace an execution",
+        "description": "The PROC 2.0.0 draft's replace_execution: the running execution is abandoned and a new one is created in planned for a newer version of its definition.",
+        "tags": [
+          "executions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.executions.write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The newer definition version and a coded reason.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceExecution"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new execution is created in planned.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Replaced"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "The URL of the record made.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/Stale"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "503": {
+            "$ref": "#/components/responses/StoreUnavailable"
+          }
+        }
+      }
+    },
+    "/executions/{uid}/$resume_execution": {
+      "post": {
+        "operationId": "resume_execution",
+        "summary": "Resume an execution",
+        "description": "The PROC 2.0.0 draft's resume_execution: the suspended execution is active again, the tasks its suspension suspended are resumed, and the engine evaluates once what the suspension held back.",
+        "tags": [
+          "executions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.executions.write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "description": "An optional coded reason.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reasoned"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The execution is active."
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/Stale"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/StoreUnavailable"
+          }
+        }
+      }
+    },
+    "/executions/{uid}/$suspend_execution": {
+      "post": {
+        "operationId": "suspend_execution",
+        "summary": "Suspend an execution",
+        "description": "The PROC 2.0.0 draft's suspend_execution: the active execution and each underway task of a person in it are suspended; a dispatch that waits for its callback and a decision task stay underway.",
+        "tags": [
+          "executions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.executions.write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "description": "An optional coded reason.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reasoned"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The execution is suspended."
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/Stale"
+          },
+          "503": {
+            "$ref": "#/components/responses/StoreUnavailable"
+          }
+        }
+      }
+    },
+    "/executions/{uid}/$update_execution": {
+      "post": {
+        "operationId": "update_execution",
+        "summary": "Update a planned execution",
+        "description": "The PROC 2.0.0 draft's update_execution: replaces each field given of a planned execution and records the change.",
+        "tags": [
+          "executions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.executions.write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The parameter values, based_on, encounter and timeline_origin to set.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateExecution"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The execution is updated."
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Refused"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "503": {
+            "$ref": "#/components/responses/StoreUnavailable"
+          }
+        }
+      }
+    },
     "/executions/{uid}/history": {
       "get": {
         "operationId": "read_history",
@@ -536,6 +1011,69 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/StoreUnavailable"
+          }
+        }
+      }
+    },
+    "/executions/{uid}/notification": {
+      "post": {
+        "operationId": "notify",
+        "summary": "Notify an execution",
+        "description": "The PROC 2.0.0 draft's notify: the notification is recorded and every armed NOTIFICATION_EVENT of its kind whose from admits the caller occurs.",
+        "tags": [
+          "executions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.executions.write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The notification kind and a coded reason.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Notify"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The notification is recorded."
           },
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
@@ -1084,13 +1622,18 @@
       },
       "CreateExecution": {
         "type": "object",
-        "description": "A create_execution for one subject.",
+        "description": "A create_execution for one or more subjects, all or none.",
         "properties": {
           "definition": {
             "$ref": "#/components/schemas/ContentHash"
           },
-          "subject": {
-            "$ref": "#/components/schemas/Rm"
+          "subjects": {
+            "type": "array",
+            "minItems": 1,
+            "description": "The subjects, one execution each.",
+            "items": {
+              "$ref": "#/components/schemas/Rm"
+            }
           },
           "time_zone": {
             "type": "string",
@@ -1114,20 +1657,23 @@
         },
         "required": [
           "definition",
-          "subject"
+          "subjects"
         ]
       },
       "Created": {
         "type": "object",
-        "description": "The execution made.",
+        "description": "The executions made, one per subject in the order given.",
         "properties": {
-          "uid": {
-            "type": "string",
-            "format": "uuid"
+          "executions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         },
         "required": [
-          "uid"
+          "executions"
         ]
       },
       "Versioned": {
@@ -1279,6 +1825,82 @@
             "const": "CALLBACK_NOTIFICATION"
           }
         }
+      },
+      "Replaced": {
+        "type": "object",
+        "description": "The execution a replacement made.",
+        "properties": {
+          "uid": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "uid"
+        ]
+      },
+      "Reasoned": {
+        "type": "object",
+        "description": "An optional coded reason.",
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/Rm"
+          }
+        }
+      },
+      "UpdateExecution": {
+        "type": "object",
+        "description": "An update_execution of a planned execution: each field given replaces the execution's.",
+        "properties": {
+          "parameters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Parameter"
+            }
+          },
+          "based_on": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rm"
+            }
+          },
+          "encounter": {
+            "$ref": "#/components/schemas/Rm"
+          },
+          "timeline_origin": {
+            "$ref": "#/components/schemas/Rm"
+          }
+        }
+      },
+      "ReplaceExecution": {
+        "type": "object",
+        "description": "A replace_execution by a newer version of the definition.",
+        "properties": {
+          "definition": {
+            "$ref": "#/components/schemas/ContentHash"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Rm"
+          }
+        },
+        "required": [
+          "definition"
+        ]
+      },
+      "Notify": {
+        "type": "object",
+        "description": "A notification of one kind.",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/Rm"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Rm"
+          }
+        },
+        "required": [
+          "kind"
+        ]
       }
     }
   }

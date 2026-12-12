@@ -8,8 +8,11 @@
 //! plural resource group names the SMART guard scopes by: `artefacts`
 //! (`load_definition`, `validate_definition`, `get_definition`),
 //! `deployments`, `executions` (`create_execution`, `activate`,
-//! `get_execution`, `read_history`) and `tasks` (`transition` and the
-//! task's read). [`routes`] builds the router and the list of its
+//! `get_execution`, `read_history`, and in [`operations`]
+//! `update_execution`, `suspend_execution`, `resume_execution`,
+//! `cancel_execution`, `abandon_execution`, `replace_execution`,
+//! `mark_execution_in_error` and `notify`) and `tasks` (`transition` and
+//! the task's read). [`routes`] builds the router and the list of its
 //! operations from one table, and `openapi.json` beside the crate
 //! describes them; a test holds the two equal.
 //!
@@ -24,6 +27,7 @@ pub mod artefacts;
 pub mod deployments;
 pub mod executions;
 pub mod onward;
+pub mod operations;
 pub mod problem;
 pub mod tasks;
 
@@ -282,6 +286,11 @@ impl Routes {
         self
     }
 
+    /// The routes `add` adds to these.
+    fn with(self, add: fn(Self) -> Self) -> Self {
+        add(self)
+    }
+
     /// The operations served, in path and method order.
     #[must_use]
     pub fn operations(&self) -> Vec<Operation> {
@@ -353,6 +362,60 @@ pub fn routes() -> Routes {
         "transition",
         tasks::transition,
     )
+    .with(execution_operations)
+}
+
+/// The routes of the execution operations of [`operations`].
+fn execution_operations(routes: Routes) -> Routes {
+    routes
+        .route(
+            &Method::POST,
+            "/executions/{uid}/$update_execution",
+            "update_execution",
+            operations::update,
+        )
+        .route(
+            &Method::POST,
+            "/executions/{uid}/$suspend_execution",
+            "suspend_execution",
+            operations::suspend,
+        )
+        .route(
+            &Method::POST,
+            "/executions/{uid}/$resume_execution",
+            "resume_execution",
+            operations::resume,
+        )
+        .route(
+            &Method::POST,
+            "/executions/{uid}/$cancel_execution",
+            "cancel_execution",
+            operations::cancel,
+        )
+        .route(
+            &Method::POST,
+            "/executions/{uid}/$abandon_execution",
+            "abandon_execution",
+            operations::abandon,
+        )
+        .route(
+            &Method::POST,
+            "/executions/{uid}/$replace_execution",
+            "replace_execution",
+            operations::replace,
+        )
+        .route(
+            &Method::POST,
+            "/executions/{uid}/$mark_execution_in_error",
+            "mark_execution_in_error",
+            operations::mark_in_error,
+        )
+        .route(
+            &Method::POST,
+            "/executions/{uid}/notification",
+            "notify",
+            operations::notify,
+        )
 }
 
 /// Every operation `serve` mounts under [`BASE`]: the routes of

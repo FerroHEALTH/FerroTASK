@@ -7,7 +7,10 @@
 //! moved with `If-Match`, and its history read, each over HTTP. A stale
 //! and a missing `If-Match` are refused, other content under a loaded
 //! identifier is refused, and a caller who reads no EHR of the execution
-//! sees none of it. Each case says it skipped and returns at once without
+//! sees none of it. The execution operations run on executions created for
+//! several subjects at once: an update, a suspension and its resumption, a
+//! notification, a marking in error by a caller with the right to correct
+//! records, a replacement, a cancellation and an abandonment. Each case says it skipped and returns at once without
 //! `FERROTASK_E2E=1`.
 
 #![expect(
@@ -24,7 +27,7 @@ use ferrotask_server::audit::AccessLog;
 use ferrotask_server::audit::cdr::Recorder;
 use ferrotask_server::scheduler::Service;
 use ferrotask_server::settings::migrate::run as seed_settings;
-use ferrotask_server::settings::rights::Person;
+use ferrotask_server::settings::rights::{Person, Role};
 use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_testkit::containers::{Cdr, cdr};
@@ -63,6 +66,9 @@ use crate::settings_e2e::{Stores, admitted, deviates_on_ehrbase, stores};
 
 /// The person every request of a case is made for.
 const NURSE: &str = "nurse";
+
+/// The person with the right to correct records.
+const CORRECTOR: &str = "corrector";
 
 /// The one caller every request of a case is made for.
 struct Fixed(Principal);
@@ -136,6 +142,7 @@ struct Case {
     subject_id: String,
     namespace: String,
     outsider: String,
+    corrector: String,
     servers: Vec<tokio::task::JoinHandle<()>>,
     records: Arc<crate::access::Memory>,
     _nowhere: MockServer,
@@ -203,8 +210,8 @@ async fn serve(
     service: Service,
     cdr: ItsRestCdr,
     log: &AccessLog,
+    nurse: Person,
 ) -> (String, tokio::task::JoinHandle<()>) {
-    let nurse = Person::new(NURSE, []);
     let recorder = Recorder::new(
         log.clone(),
         ferrotask_server::audit::step::operator(&nurse, None),
@@ -263,13 +270,35 @@ async fn case() -> Case {
         service,
         &crate::access::recorder(&log),
     );
-    let (base, server) = serve(&stores, service.clone(), adapter(&cdr), &log).await;
+    let (base, server) = serve(
+        &stores,
+        service.clone(),
+        adapter(&cdr),
+        &log,
+        Person::new(NURSE, []),
+    )
+    .await;
+    let (corrector, third) = serve(
+        &stores,
+        service.clone(),
+        adapter(&cdr),
+        &log,
+        Person::new(CORRECTOR, [Role::RecordCorrector]),
+    )
+    .await;
     let nowhere = MockServer::start().await;
     Mock::given(any())
         .respond_with(ResponseTemplate::new(404))
         .mount(&nowhere)
         .await;
-    let (outsider, other) = serve(&stores, service, adapter_at(&nowhere.uri()), &log).await;
+    let (outsider, other) = serve(
+        &stores,
+        service,
+        adapter_at(&nowhere.uri()),
+        &log,
+        Person::new(NURSE, []),
+    )
+    .await;
     let seeded = &seed.ehrs[0].subject;
     Case {
         stores,
@@ -278,7 +307,8 @@ async fn case() -> Case {
         subject_id: seeded.id().to_owned(),
         namespace: seeded.namespace().to_owned(),
         outsider,
-        servers: vec![server, other],
+        corrector,
+        servers: vec![server, other, third],
         records,
         _nowhere: nowhere,
         _token: token,
@@ -362,11 +392,11 @@ async fn through_the_api() {
     let (status, created) = case
         .post(
             "/executions",
-            &json!({"definition": hash, "subject": subject, "time_zone": "Europe/Amsterdam"}),
+            &json!({"definition": hash, "subjects": [subject], "time_zone": "Europe/Amsterdam"}),
         )
         .await;
     assert_eq!(StatusCode::CREATED, status, "{created}");
-    let execution = created["uid"].as_str().unwrap().to_owned();
+    let execution = created["executions"][0].as_str().unwrap().to_owned();
     let (status, _) = case
         .post(&format!("/executions/{execution}/$activate"), &json!({}))
         .await;
@@ -494,11 +524,11 @@ async fn unread() {
     let (status, created) = case
         .post(
             "/executions",
-            &json!({"definition": hash, "subject": subject, "time_zone": "Europe/Amsterdam"}),
+            &json!({"definition": hash, "subjects": [subject], "time_zone": "Europe/Amsterdam"}),
         )
         .await;
     assert_eq!(StatusCode::CREATED, status, "{created}");
-    let execution = created["uid"].as_str().unwrap().to_owned();
+    let execution = created["executions"][0].as_str().unwrap().to_owned();
     for path in [
         format!("/executions/{execution}"),
         format!("/executions/{execution}/history"),
@@ -513,4 +543,287 @@ async fn unread() {
         assert_eq!(StatusCode::NOT_FOUND, status, "{path}: {refused}");
         assert_eq!("https://ferrotask.eu/problems/not-found", refused["type"]);
     }
+}
+
+#[tokio::test]
+async fn the_execution_operations_run_through_the_rest_api() {
+    const CASE: &str = "the_execution_operations_run_through_the_rest_api";
+    if !admitted(CASE) {
+        return;
+    }
+    deviates_on_ehrbase(&[655], CASE, Box::pin(operations())).await;
+}
+
+/// The number of work plan executions the store holds.
+async fn executions(stores: &Stores) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM work_plan_execution")
+        .fetch_one(stores.owner.pool())
+        .await
+        .unwrap()
+}
+
+/// The status of the execution `uid` as `get_execution` reads it.
+async fn status_of(case: &Case, uid: &str) -> String {
+    let (status, read) = case.get(&format!("/executions/{uid}")).await;
+    assert_eq!(StatusCode::OK, status, "{read}");
+    read["work_plan"]["record"]["status"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+/// The state of the task of item `item` in the execution `uid`.
+async fn task_state(case: &Case, uid: &str, item: &str) -> (String, String) {
+    let (_, read) = case.get(&format!("/executions/{uid}")).await;
+    let record = &read["item_executions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["record"]["item_id"] == item)
+        .unwrap()["record"];
+    (
+        record["uid"]["value"].as_str().unwrap().to_owned(),
+        record["state"].as_str().unwrap().to_owned(),
+    )
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "the journey checks each operation where it happens"
+)]
+async fn operations() {
+    let case = Box::pin(case()).await;
+    let (_, loaded) = case
+        .post("/artefacts", &work_plan("1.0.0", "API note"))
+        .await;
+    let hash = loaded["content_hash"].as_str().unwrap().to_owned();
+    approve(&case.stores, &hash).await;
+    let subject = case.subject();
+
+    let mut unknown = subject.clone();
+    unknown["external_ref"]["id"]["value"] = json!("no-such-person");
+    let before = executions(&case.stores).await;
+    let (status, refused) = case
+        .post(
+            "/executions",
+            &json!({"definition": hash, "subjects": [subject, unknown], "time_zone": "Europe/Amsterdam"}),
+        )
+        .await;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{refused}");
+    assert_eq!(
+        before,
+        executions(&case.stores).await,
+        "a subject that does not resolve creates none"
+    );
+    let (status, created) = case
+        .post(
+            "/executions",
+            &json!({"definition": hash, "subjects": [subject, subject, subject], "time_zone": "Europe/Amsterdam"}),
+        )
+        .await;
+    assert_eq!(StatusCode::CREATED, status, "{created}");
+    let uids: Vec<String> = created["executions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|uid| uid.as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(3, uids.len());
+    assert_eq!(before + 3, executions(&case.stores).await);
+    let (first, second, third) = (&uids[0], &uids[1], &uids[2]);
+
+    let (status, refused) = case
+        .post(
+            &format!("/executions/{first}/$update_execution"),
+            &json!({"parameters": [{"name": "nothing", "type": "Integer", "value": 1}]}),
+        )
+        .await;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{refused}");
+    let (status, updated) = case
+        .post(
+            &format!("/executions/{first}/$update_execution"),
+            &json!({"timeline_origin": {"_type": "Iso8601_date_time", "value": "2027-01-04T08:00:00Z"}}),
+        )
+        .await;
+    assert_eq!(StatusCode::NO_CONTENT, status, "{updated}");
+    for uid in &uids {
+        let (status, _) = case
+            .post(&format!("/executions/{uid}/$activate"), &json!({}))
+            .await;
+        assert_eq!(StatusCode::NO_CONTENT, status);
+    }
+    let (status, refused) = case
+        .post(
+            &format!("/executions/{first}/$update_execution"),
+            &json!({"timeline_origin": {"_type": "Iso8601_date_time", "value": "2027-01-04T09:00:00Z"}}),
+        )
+        .await;
+    assert_eq!(StatusCode::CONFLICT, status, "{refused}");
+
+    let (record, _) = task_state(&case, first, "record").await;
+    let task = case
+        .client
+        .get(case.url(&format!("/tasks/{record}")))
+        .send()
+        .await
+        .unwrap();
+    let etag = task
+        .headers()
+        .get("etag")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let moved = case
+        .client
+        .post(case.url(&format!("/tasks/{record}/$transition")))
+        .header("If-Match", &etag)
+        .json(&json!({"verb": "commence"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(StatusCode::OK, moved.status());
+
+    let (status, _) = case
+        .post(
+            &format!("/executions/{first}/$resume_execution"),
+            &json!({}),
+        )
+        .await;
+    assert_eq!(
+        StatusCode::CONFLICT,
+        status,
+        "an active execution is not resumed"
+    );
+    let (status, suspended) = case
+        .post(
+            &format!("/executions/{first}/$suspend_execution"),
+            &json!({}),
+        )
+        .await;
+    assert_eq!(StatusCode::NO_CONTENT, status, "{suspended}");
+    assert_eq!("suspended", status_of(&case, first).await);
+    assert_eq!(
+        "suspended",
+        task_state(&case, first, "record").await.1,
+        "a person's underway task is suspended"
+    );
+    let (status, _) = case
+        .post(
+            &format!("/executions/{first}/$suspend_execution"),
+            &json!({}),
+        )
+        .await;
+    assert_eq!(
+        StatusCode::CONFLICT,
+        status,
+        "a suspended execution is not suspended again"
+    );
+    let (status, resumed) = case
+        .post(
+            &format!("/executions/{first}/$resume_execution"),
+            &json!({}),
+        )
+        .await;
+    assert_eq!(StatusCode::NO_CONTENT, status, "{resumed}");
+    assert_eq!("active", status_of(&case, first).await);
+    assert_eq!("underway", task_state(&case, first, "record").await.1);
+
+    let kind = json!({
+        "_type": "DV_CODED_TEXT",
+        "value": "patient arrived",
+        "defining_code": {
+            "_type": "CODE_PHRASE",
+            "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "local"},
+            "code_string": "at1"
+        }
+    });
+    let (status, notified) = case
+        .post(
+            &format!("/executions/{first}/notification"),
+            &json!({"kind": kind}),
+        )
+        .await;
+    assert_eq!(StatusCode::NO_CONTENT, status, "{notified}");
+    let (_, history) = case.get(&format!("/executions/{first}/history")).await;
+    assert!(
+        history
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|event| event["event"]["kind"] == "notification_received"),
+        "the notification is recorded"
+    );
+
+    let (status, refused) = case
+        .post(
+            &format!("/executions/{first}/$mark_execution_in_error"),
+            &json!({}),
+        )
+        .await;
+    assert_eq!(StatusCode::FORBIDDEN, status, "{refused}");
+    assert_eq!(
+        "https://ferrotask.eu/problems/not-entitled",
+        refused["type"]
+    );
+    let marked = case
+        .client
+        .post(format!(
+            "{}{BASE}/executions/{first}/$mark_execution_in_error",
+            case.corrector
+        ))
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(StatusCode::NO_CONTENT, marked.status());
+    assert_eq!("entered_in_error", status_of(&case, first).await);
+    assert_eq!(
+        "entered_in_error",
+        task_state(&case, first, "record").await.1
+    );
+
+    let (_, newer) = case
+        .post("/artefacts", &work_plan("1.1.0", "API note"))
+        .await;
+    let newer = newer["content_hash"].as_str().unwrap().to_owned();
+    approve(&case.stores, &newer).await;
+    let (status, replaced) = case
+        .post(
+            &format!("/executions/{second}/$replace_execution"),
+            &json!({"definition": newer}),
+        )
+        .await;
+    assert_eq!(StatusCode::CREATED, status, "{replaced}");
+    assert_eq!("abandoned", status_of(&case, second).await);
+    let replacement = replaced["uid"].as_str().unwrap().to_owned();
+    assert_eq!("planned", status_of(&case, &replacement).await);
+    let (status, cancelled) = case
+        .post(
+            &format!("/executions/{replacement}/$cancel_execution"),
+            &json!({}),
+        )
+        .await;
+    assert_eq!(StatusCode::NO_CONTENT, status, "{cancelled}");
+    assert_eq!("cancelled", status_of(&case, &replacement).await);
+    let (status, _) = case
+        .post(
+            &format!("/executions/{replacement}/$cancel_execution"),
+            &json!({}),
+        )
+        .await;
+    assert_eq!(
+        StatusCode::CONFLICT,
+        status,
+        "an ended execution is not ended again"
+    );
+
+    let (status, abandoned) = case
+        .post(
+            &format!("/executions/{third}/$abandon_execution"),
+            &json!({}),
+        )
+        .await;
+    assert_eq!(StatusCode::NO_CONTENT, status, "{abandoned}");
+    assert_eq!("abandoned", status_of(&case, third).await);
 }

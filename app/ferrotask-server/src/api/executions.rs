@@ -16,7 +16,7 @@
 
 use axum::Json;
 use axum::extract::Path;
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::focus::{self, Resolution};
@@ -42,7 +42,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::api::problem::{ApiError, Kind};
-use crate::api::{Api, BASE, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
+use crate::api::{Api, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
 
 /// One parameter value of a `create_execution`.
 #[derive(Debug, Deserialize)]
@@ -57,14 +57,14 @@ pub struct Parameter {
     pub value: Box<serde_json::value::RawValue>,
 }
 
-/// A `create_execution` for one subject.
+/// A `create_execution` for one or more subjects.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Create {
     /// The content hash of the work plan definition, in hexadecimal.
     pub definition: String,
-    /// The subject, an identifier only.
-    pub subject: PartyProxy,
+    /// The subjects, each an identifier only, one execution each.
+    pub subjects: Vec<PartyProxy>,
     /// The IANA time zone; absent, the deployment's default.
     pub time_zone: Option<String>,
     /// The parameter values.
@@ -76,14 +76,15 @@ pub struct Create {
     pub based_on: Option<Vec<LocatableRef>>,
 }
 
-/// The execution `create_execution` made.
+/// The executions `create_execution` made, one per subject in the order
+/// given.
 #[derive(Debug, Serialize)]
 struct Created {
-    uid: String,
+    executions: Vec<String>,
 }
 
 /// The caller as the events of their act name them.
-fn caller(principal: &Principal) -> Caller {
+pub(crate) fn caller(principal: &Principal) -> Caller {
     Caller {
         source: Source::Performer,
         actor: principal.actor.clone(),
@@ -92,7 +93,7 @@ fn caller(principal: &Principal) -> Caller {
 
 /// The work plan `stored` holds, or the refusal of an artefact that is no
 /// work plan.
-fn work_plan(canonical: &[u8]) -> Result<WorkPlan, ApiError> {
+pub(crate) fn work_plan(canonical: &[u8]) -> Result<WorkPlan, ApiError> {
     serde_json::from_slice(canonical)
         .map_err(|_not_a_plan| ApiError::new(Kind::Unprocessable, "the definition is no WORK_PLAN"))
 }
@@ -100,7 +101,7 @@ fn work_plan(canonical: &[u8]) -> Result<WorkPlan, ApiError> {
 impl Api {
     /// The subject key the work plan execution `execution_id` is sealed
     /// under, when `principal` reads its EHR; `None` for one in the clear.
-    async fn execution_key(
+    pub(crate) async fn execution_key(
         &self,
         principal: &Principal,
         execution_id: Uuid,
@@ -159,7 +160,7 @@ fn time_zone(api: &Api, given: Option<String>) -> Result<String, ApiError> {
     clippy::disallowed_types,
     reason = "the parameter's value, the JSON value the generated CONTEXT_VALUE.value holds"
 )]
-fn supplied(parameters: Vec<Parameter>) -> Result<Vec<Supplied>, ApiError> {
+pub(crate) fn supplied(parameters: Vec<Parameter>) -> Result<Vec<Supplied>, ApiError> {
     parameters
         .into_iter()
         .map(|parameter| {
@@ -219,11 +220,12 @@ async fn resolve(
     })
 }
 
-/// `create_execution` for the one subject the body names.
+/// `create_execution` for each subject the body names, all or none (PROC
+/// 2.0.0 draft, "Execution operations").
 ///
 /// # Errors
 ///
-/// [`Kind::InvalidRequest`] for a hash that is no SHA-256,
+/// [`Kind::InvalidRequest`] for a hash that is no SHA-256 or no subject,
 /// [`Kind::NotFound`] for no such definition, [`Kind::Unprocessable`] for
 /// a request the draft refuses (a subject whose EHR does not resolve, a
 /// time zone that is no IANA zone name, a parameter missing or ill-typed),
@@ -242,6 +244,12 @@ pub async fn create(
                 "the definition is no SHA-256 in hexadecimal",
             )
         })?;
+    if body.subjects.is_empty() {
+        return Err(ApiError::new(
+            Kind::InvalidRequest,
+            "create_execution names one or more subjects",
+        ));
+    }
     let mut conn = api
         .store
         .pool()
@@ -264,55 +272,59 @@ pub async fn create(
         _ => Loaded::NotUsable,
     };
     let time_zone = time_zone(&api, body.time_zone)?;
-    let (ehr, key) = resolve(&api, &principal, &plan.subject_kind, &body.subject).await?;
+    let mut resolved = Vec::with_capacity(body.subjects.len());
+    for subject in &body.subjects {
+        resolved.push(resolve(&api, &principal, &plan.subject_kind, subject).await?);
+    }
     let parameters = supplied(body.parameters)?;
-    let execution_id = Uuid::new_v4();
     let at = api.now().await?;
     let who = caller(&principal);
     let content_hash = hex::encode(hash);
-    executor::create(
-        api.store.pool(),
-        &Creating {
-            definition: &plan,
-            content_hash: &content_hash,
-            loaded,
-            manifest: None,
-            modules: None,
-            subject_kind: &plan.subject_kind,
-            subject: &body.subject,
-            ehr_id: ehr,
-            time_zone: &time_zone,
-            encounter: body.encounter,
-            based_on: body.based_on,
-            part_of: None,
-            parameters: &parameters,
-            uid: HierObjectId::from(execution_id),
-            history_head: HierObjectId::from(Uuid::nil()),
-            act: Act {
-                caller: &who,
-                at: &at,
-                reason: None,
+    let mut tx = api
+        .store
+        .pool()
+        .begin()
+        .await
+        .map_err(|error| ApiError::store(&error))?;
+    let mut executions = Vec::with_capacity(resolved.len());
+    for (subject, (ehr, key)) in body.subjects.iter().zip(resolved) {
+        let execution_id = Uuid::new_v4();
+        executor::create_in(
+            &mut tx,
+            &Creating {
+                definition: &plan,
+                content_hash: &content_hash,
+                loaded,
+                manifest: None,
+                modules: None,
+                subject_kind: &plan.subject_kind,
+                subject,
+                ehr_id: ehr,
+                time_zone: &time_zone,
+                encounter: body.encounter.clone(),
+                based_on: body.based_on.clone(),
+                part_of: None,
+                parameters: &parameters,
+                uid: HierObjectId::from(execution_id),
+                history_head: HierObjectId::from(Uuid::nil()),
+                act: Act {
+                    caller: &who,
+                    at: &at,
+                    reason: None,
+                },
             },
-        },
-        Recording {
-            data_category: DATA_CATEGORY,
-            subject: key.as_ref(),
-            service: Some(api.service.client_id()),
-        },
-    )
-    .await
-    .map_err(executor_error)?;
-    let mut response = (
-        StatusCode::CREATED,
-        Json(Created {
-            uid: execution_id.to_string(),
-        }),
-    )
-        .into_response();
-    if let Ok(location) = HeaderValue::from_str(&format!("{BASE}/executions/{execution_id}")) {
-        response.headers_mut().insert(header::LOCATION, location);
+            Recording {
+                data_category: DATA_CATEGORY,
+                subject: key.as_ref(),
+                service: Some(api.service.client_id()),
+            },
+        )
+        .await
+        .map_err(executor_error)?;
+        executions.push(execution_id.to_string());
     }
-    Ok(response)
+    tx.commit().await.map_err(|error| ApiError::store(&error))?;
+    Ok((StatusCode::CREATED, Json(Created { executions })).into_response())
 }
 
 /// `activate` of a `planned` execution.
