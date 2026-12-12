@@ -173,7 +173,7 @@ tag or `latest` URL is used.
 | AQL (QUERY) | Release-1.1.0 (STABLE), `openEHR/specifications-QUERY` tag `Release-1.1.0` at `b03c48000d17eeae1e4f8868bfba3dfb59df8b3f` | the query language data requirements compile to, and of stored queries |
 | ITS-REST | Release-1.1.0, `openEHR/specifications-ITS-REST` at `24058992d5fa96e8dfbd855d9c133f328387fc09` | the family's CDR wire; the published `openehr-its` `rest-client` is generated from it |
 | HL7 CDS Hooks | 2.0.1 (STU 2 Release 2), <https://cds-hooks.hl7.org/2.0.1/> | the standard decision-time integration an EPD already speaks; the CDS draft renders its cards to it (master09, "Card rendering to CDS Hooks") |
-| SMART App Launch | 2.x, through `ferrohealth-smart` | the family's resource-server crate |
+| SMART App Launch | 2.2.0 (STU 2.2), <https://hl7.org/fhir/smart-app-launch/STU2.2/>, through `ferrohealth-smart` | the family's resource-server crate, which FerroSMART builds to that release |
 | PostgreSQL | 18 and 19 | the family's database lines: 19 the default, 18 the oldest the store runs on, refused below at connect and migrate |
 | Rust toolchain | as `docs/VERSIONS.md` pins it (1.99.1, MSRV 1.98, edition 2024) | the family toolchain rule |
 | FerroUI | `ferrohealth-ui`, pinned exactly | the family's console library, section 12 |
@@ -1096,10 +1096,14 @@ and maps the result's status onto the decision task by the draft's table.
 
 **Callbacks.** Each dispatch carries a correlation id that FerroTASK
 generates and no other dispatch shares, a retry's included. A
-`CALLBACK_NOTIFICATION` is matched to its task execution by that id alone,
-at the callback endpoint, authenticated per system (section 11.1). One whose
-id names no open dispatch is refused and recorded nowhere in an execution,
-and its outcome moves the task as section 7.3 gives. Entries a callback
+`CALLBACK_NOTIFICATION` is matched to its task execution by that id alone
+(PROC 2.0.0 draft, rule E11), at the callback endpoint, authenticated per
+system (section 11.1). It is accepted only from the system or organisation
+endpoint the dispatch was sent to, so one configured system cannot report
+on another's dispatch: FerroTASK's own design, since the draft leaves
+authentication to the binding. One whose id names no open dispatch, or that
+comes from another sender, is refused and recorded nowhere in an execution,
+and an accepted one's outcome moves the task as section 7.3 gives. Entries a callback
 reports join the task execution's `reported_entries`, held to one EHR.
 
 **Every external operation is classified.** A configured system declares, in
@@ -1224,8 +1228,8 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `template` | each OPT an artefact compiled against: template id, SHA-256 content hash, bytes | insert only; the hash is the key |
 | `compiled_program` | the compiled program of section 6.8, keyed by the artefact hash and its OPT hashes, with the engine version that compiled it | insert only |
 | `approval` | artefact hash and the OPT hashes it covers, state (`draft`, `approved`, `retired`), approver, role, time, reason, the customer's risk assessment reference, the action class of every output (section 10.1) | append only; the current state is the latest row |
-| `automation_grant` | artefact hash and the set of OPT hashes the grant was approved against, the A2b actions granted, approver, time, reason, risk reference, the controller's GDPR Art 22(2) and Art 9(2) grounds, the suitable-measures reference and the reference to the controller's Art 35 assessment | append only; lapses when the artefact hash or any OPT hash changes, and never revives (section 10.2) |
-| `deployment` | the approved artefact a deployment serves and its settings: the hooks it answers, its parameter values, its automation ceiling (CDS master03, never above the module's) and the stored queries its data requirements registered (9.2) | versioned rows |
+| `automation_grant` | the CDS draft's `AUTOMATION_GRANT` (master03): the module's complete identifier, artefact hash and the set of OPT hashes the grant was approved against, the outputs it names, approver, time, reason, risk reference, the controller's GDPR Art 22(2) and Art 9(2) grounds, the suitable-measures reference and the reference to the controller's Art 35 assessment, and its withdrawal with who withdrew it and when | append only; lapses when the artefact hash or any OPT hash changes, and never revives (section 10.2) |
+| `deployment` | the approved artefact a deployment serves and its settings: the hooks it answers, its parameter values, its automation ceiling (CDS master03, never above the module's) and the stored queries its data requirements registered (9.2), with the person who deployed it and when, whom a grant's approver may not be (CDS master03, `Approver_independent`) | versioned rows |
 | `work_plan_execution` | each `WORK_PLAN_EXECUTION` (section 7.2): its uid, the definition version's artefact hash, subject kind, status, `replaces` and `replaced_by`, and the record as canonical JSON, sealed under the subject key with the seal's algorithm for an individual (8.5, 26), in the clear for a group; never any content of the definition (rule E1) | optimistic concurrency by row version; keeps its definition, subject and key for life |
 | `task_plan_execution` | each `TASK_PLAN_EXECUTION`: its uid, execution, plan id, execution number, `started_by`, status, the record as canonical JSON | created when its plan starts; optimistic concurrency by row version |
 | `context_value` | each `CONTEXT_VALUE`: execution, variable, the item execution it belongs to, value state, and the record as canonical JSON, sealed under the subject key for an individual's execution | one row per variable and scope, replaced in place; never in the history (the draft's rule 4) |
@@ -1255,8 +1259,8 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `journal_outbox` | one row per control-plane journal entry (8.5): the gap-free sequence number, the previous entry's hash, the cluster identity, the entry signed by the acting role with the signing key's fingerprint, the signature's algorithm id and the hash algorithm (section 26), when the publisher appended it to the sink, and the superseded mark: the id of the fork record of the `journal resolve-fork` that superseded it, empty for a live row. A live row is unique by sequence and a superseded row by (sequence, fork record id), so a superseded row and the sink's entry replayed at the same sequence (8.5) are two rows, a second fork can supersede a row at a sequence that already holds a superseded row, and at most one row per sequence is live | insert by the role making the change, in the change's own transaction; the published mark set only by a publisher: the server's, or the one a CLI runs before it exits (8.5); the superseded mark set only by the signer's `journal resolve-fork` (8.5) |
 | `journal_refused` | each sink entry of a safe mode's replay window that the replay refused (25.1): the safe mode it belongs to, the sequence, the entry hash and the reason (a signature under another role's key or of another algorithm, a broken chain, an entry type its role may not write, a frame that does not read, an artefact upload whose OPT the CDR now serves with another hash, which names the artefact); the restore report lists them, and the window is replayed once every sequence in it holds a live outbox row or a refusal | insert only, by the application role's replay |
 | `commit_point` | the intent and outcome of each engine commit (section 9.4), one row per commit key: the EHR and the composition sealed under the EHR's key, the committed version sealed the same way, its state (`intent`, `committed`, `commit pending`, `held`, `discarded`), the attempts made and, for the last failed one, the CDR status, the typed refusal class and the request id, never the CDR's error body | sections 9.4, 25.8 and 25.10 |
-| `worklist_item` | the worklist index of section 7.7: the uid of the open task execution or pending proposal it offers and which of the two, its role and state | rebuilt from runtime state, with each A2b priority re-attached from `worklist_priority` |
-| `worklist_priority` | each `worklist_priority` act of section 10.1: the task execution, the `task priority` code (none for a reset or a contest), whether the row pins the task (section 10.2), the artefact hash, the decision record id, `computed_at` | append only, by the application role: a value only under an A2b grant, and a reset, a contest, a reviewer's outcome or a pin clear with or without one; the current value is the latest row per task execution |
+| `worklist_item` | the worklist index of section 7.7: the uid of the open task execution or pending proposal it offers and which of the two, its role, state and priority | rebuilt from runtime state; the priority is the task execution record's own |
+| `worklist_priority` | each `worklist_priority` act of section 10.1: the task execution, the `task priority` code (none for a reset or a contest), the priority the task execution held before the act, whether the row pins the task (section 10.2), the artefact hash, the decision record id, `computed_at` | append only, by the application role: a value only under an A2b grant, and a reset, a contest, a reviewer's outcome or a pin clear with or without one; the current value is the latest row per task execution |
 | `subscription` | the AQL poll watermarks and the expressions each change re-evaluates, each with the scope it is armed in and its disarmed mark | moved by the scheduler; disarmed with its scope (8.3) |
 | `occurrence` | what occurred in a live scope since its record was reached and a later timer or move reads: an event of its `start` (`start/<n>`), an exit that fired while work in the scope was open (`exit/<n>`), and a `before_*` relative timing checked once (`related/<n>`) | written by a fired timer and the step after a move (8.3); an exit's mark is deleted when it settles |
 | `watch` | the watch index: per requirement of an `on_change` external variable, the EHR's `subject_key` id, the archetype id, the optional template id and the variable, with the scope it is armed in and its disarmed mark | armed with the item that needs it; disarmed with its scope (9.3) |
@@ -1498,7 +1502,11 @@ the requirement states, the applicability, each rule and table outcome with
 its reason, the outputs, actions and cards, the terminology answers by
 reference and version, the unattended acts, and the messages. The store
 writes it as one history row in a chain of its own, sealed whole under the
-EHR's key of 8.5 (`ferrotask_store::decision`).
+EHR's key of 8.5 (`ferrotask_store::decision`). The record of a CDS Hooks
+call is also indexed by each card and suggestion UUID it issued, beside the
+calling client's `iss`, the hook instance and the CDR subject the user
+mapping named, which is what feedback joins by (section 11.2); the index
+holds no patient identifier. FerroTASK's own design.
 
 **Decision:** an input digest is the draft's plain `CONTENT_DIGEST`, with no
 deployment key. A keyed digest guarded a digest stored where someone who
@@ -2585,26 +2593,36 @@ CDR. The parts that are FerroTASK's own design:
 - **Recording.** Each application is a `STRUCTURE_EVENT` of kind
   `priority_set` in the execution's history, and a row of
   `worklist_priority` (section 8.1) naming the task execution, the code,
-  the artefact hash, the decision record and `computed_at`. A clinician's
-  reset and a data subject's contest each append a row with no value that
-  pins the task (10.2). Those rows, the pin clear and the reviewer's
-  outcome are control-plane changes, written to the journal (8.5), so a
-  restore keeps them.
-- **Rebuilds.** `worklist_item` is rebuilt from runtime state, and a
-  rebuild re-attaches to each task the current value from
-  `worklist_priority`. A rebuild never recomputes.
+  the priority the task execution held before it, the artefact hash, the
+  decision record and `computed_at`. A clinician's reset (a performer's
+  `set_priority`) and a data subject's contest each append a row with no
+  value that pins the task (10.2). Those rows, the pin clear and the
+  reviewer's outcome are control-plane changes, written to the journal
+  (8.5), so a restore keeps them.
+- **Rebuilds.** The priority lives on the task execution record, so a
+  rebuild of `worklist_item` from runtime state carries it with no lookup,
+  and a rebuild of the record from its history replays the `priority_set`
+  events (PROC 2.0.0 draft, rule H1). A rebuild never recomputes.
 - **Recomputation.** The module is evaluated again for an EHR only on new
   inputs: a change event or a poll that touches one of its data
   requirements for that EHR (section 9.3), or a new open task execution of
   that EHR. A pinned task is never recomputed.
-- **Applied at read time only while allowed.** A stored value orders a list
-  only while its grant names the output and is not withdrawn, its artefact
-  is active and not halted, both ceilings stay `unattended_derived`, the
-  deployment switch is on, and the CDR declares
-  `ferroehr-restriction-binds-system` (section 11.3). Otherwise the list
-  ignores the value and uses the priority the task or its definition gives.
-  The check runs on every read, so a withdrawal, a halt, a retirement or a
-  lost declaration stops the ordering at once.
+- **Reverted when no longer allowed.** An applied value stays on a task
+  execution only while its grant names the output and is not withdrawn, its
+  artefact is active and not halted, both ceilings stay
+  `unattended_derived`, the deployment switch is on, and the CDR declares
+  `ferroehr-restriction-binds-system` (section 11.3). The change that ends
+  one of these (a withdrawal, a lapse on a new hash, a halt, a retirement, a
+  lowered ceiling, the switch turned off) reverts, in its own transaction,
+  every open task execution whose current priority an unattended act under
+  it set, through `set_priority` with `source` `service` back to the
+  priority recorded before that act, each a `priority_set` event naming the
+  cause. A lost declaration reverts them at the check that finds it
+  missing. The record's `priority` is therefore always the one
+  `query_worklist` orders by and `WORKLIST_ENTRY.priority` shows (PROC
+  2.0.0 draft, rule W1), and no list is ever ordered by a value whose
+  authorisation has ended. A value that a performer's own `set_priority`
+  has since replaced is left as the performer set it.
 - **Ordering.** The draft's order (section 7.7): `stat`, `asap`, `urgent`,
   `routine`, then any other code and none, then `due_time`, then
   `available_time`, then the task execution's uid, so the order is
@@ -2617,8 +2635,7 @@ and the history event naming the grant and the task. Without every check
 the derived value is shown to the performer as a proposal (A2a) and the
 order is left as it was. A performer may always reorder their own view, and
 the priority moves no task between states and assigns no work. The tests of
-section 16 cover it with and without each condition of the read-time check
-above.
+section 16 cover the revert for each condition above.
 
 **The never-list fails closed.** An unattended act of a module is exactly
 one of the two acts of the table and passes every automation refusal of
@@ -2728,8 +2745,9 @@ and offers the same hooks under a ground (b):
   route of section 11.1. The statement is stored encrypted under the EHR's
   key (8.5) and joins the decision record.
 - **Contesting.** The same route marks the decision contested. A contested
-  `worklist_priority` falls back to the unprioritised order at once, is
-  pinned the same way and goes to the worklist of the deployment's
+  `worklist_priority` is reverted at once to the priority the task
+  execution held before the act, through `set_priority` with `source`
+  `service` naming the contest (10.1), is pinned the same way and goes to the worklist of the deployment's
   reviewing role. The reviewer upholds or rejects the contest, and the
   outcome, the reviewer and the reason are recorded. Either way the pin
   stays until a clinician clears it. A contested score is
@@ -2894,13 +2912,13 @@ layout:
 | Groups | `choose_branch` and `add_discretionary_item`, with `If-Match` on the group's scope row version (section 7.4) |
 | Tasks | `transition` by a verb of the table of section 7.3 that a performer may cause, `retry`, `claim`, `release`, `assign`, `reassign`, `set_business_status` and `set_priority`, each with `If-Match` on the task's row version and refused as the draft refuses it |
 | Proposals and holds | `confirm_move` and `reject_move` on a pending `PROPOSAL`, `acknowledge_hold` on an open `HOLD` (section 7.3) |
-| Worklist | `query_worklist`: the caller's open task executions and proposals, filtered by role and re-checked under the caller's own token at list time (11.3), in the draft's order with an A2b priority applied only while section 10.1 allows it; `bulk_transition` and `bulk_assign` on coordination tasks; a clinician's reset of an A2b priority and the clearing of its pin |
+| Worklist | `query_worklist`: the caller's open task executions and proposals, filtered by role and re-checked under the caller's own token at list time (11.3), in the draft's order by each task execution's `priority`, an A2b value reverted once section 10.1 no longer allows it; `bulk_transition` and `bulk_assign` on coordination tasks; a clinician's reset of an A2b priority and the clearing of its pin |
 | Explanations | one decision record by reference (11.4) |
 | Contests | record a data subject's point of view on an A2b output, mark it contested, record the reviewer's outcome (section 10.2, GDPR Art 22(3)); by the controller's staff under their roles |
 | User mapping | the CDS Hooks `user_mapping` rows of section 11.3: propose, approve, retire, list. A change takes effect only when a second administrator, who is not its proposer, approves it, and every step is audited |
 | Settings | the runtime settings of section 25.11: read each group with its version, propose a change with `If-Match` on that version, approve, refuse or withdraw a proposal, list the pending ones. An invalid value is refused with `422` and every failing field path before it is stored; who may approve which group is section 25.11's table, and every step is audited |
 | Halts | set and release the per-artefact and global halts of section 25.10, and release or discard the commit points a halt holds, and lift safe mode after a restore (section 25.1); by the clinical approver or administrator role |
-| Callbacks | `CALLBACK_NOTIFICATION` from configured systems, each authenticated as that system and matched to its task execution by `correlation_id` alone (7.6) |
+| Callbacks | `CALLBACK_NOTIFICATION` from configured systems, each authenticated as that system, matched to its task execution by `correlation_id` alone and accepted only from the system or endpoint the dispatch was sent to (7.6) |
 | Evaluations | the CDS draft's `evaluate` of a deployed module for one subject, answering its `EVALUATION_RESULT`, and `get_result` by `uid` for a caller who reads that EHR (master10) |
 | Subscriptions | `subscribe` to history events by a `SUBSCRIPTION_FILTER`, delivered at least once in sequence order per execution (PROC draft, "Event subscription") |
 
@@ -2951,8 +2969,30 @@ CDS Hooks conformance class (master13):
   falling back to the deployment's default language and then to the
   module's original language. FerroTASK's own design (section 25.5).
 - **Feedback** (`POST {base}/cds-services/{id}/feedback`) records accepted
-  and overridden outcomes, with the override reason, into the card's
-  decision record.
+  and overridden outcomes, with the accepted suggestions and the override
+  reason, into the card's decision record. A version 5 UUID cannot be
+  read back to its namespace, so FerroTASK keeps, with each decision
+  record, the card and suggestion UUIDs it issued, the calling client's
+  `iss`, the hook instance and the CDR subject the call's user mapping
+  named (section 8.4). The client authenticates as §Trusting CDS Clients
+  sets out ("The CDS Client authenticates to the CDS service as described
+  in Trusting CDS Clients", CDS Hooks 2.0.1, Feedback), and an item is
+  recorded only for a card FerroTASK issued to that same `iss`; any other
+  item is refused and logged. A Feedback object carries `card`, `outcome`,
+  `acceptedSuggestions`, `overrideReason` and `outcomeTimestamp` and names
+  no user, so it is no person's act. The CDS draft has the engine act on
+  an accepted suggestion's actions (master09, "Card rendering to CDS
+  Hooks"), while a `draft_entry` is committed only by a clinician under
+  their own identity and a `plan_activation` only by a person's act
+  (master03): FerroTASK therefore
+  offers each action of an accepted suggestion once, as a proposal on the
+  worklist of the clinician the card was issued to, who completes a
+  `draft_entry` or confirms a `plan_activation` under their own token
+  through the REST API. Feedback commits nothing and activates nothing.
+  CDS Hooks 2.0.1 says a service "may receive feedback for the same card
+  instance multiple times", so every item is recorded with its
+  `outcomeTimestamp` and a repeated acceptance offers no action twice.
+  FerroTASK's own design.
 - **Trust:** every call's bearer JWT is checked as §Trusting CDS Clients
   sets out:
   - `alg`, `kid` and `typ` in the header, the `alg` one of the configured
@@ -2969,12 +3009,13 @@ CDS Hooks conformance class (master13):
 
   `ferrohealth-smart` carries this check as its CDS client profile
   (`resource::cds_hooks`). FerroSMART PR #1189, which closed #1187, merged
-  on 2026-12-09 and is not yet in a released crate (the newest release is
-  `ferrohealth-smart` 0.41.3 of 2026-12-07). It fetches a key set only from
-  an allow-listed `jku`. It records each `jti` until `exp` plus the skew in
-  a `ReplayStore` that replicas share through a store FerroTASK supplies.
-  It answers each refusal as a typed `CdsRefusal`. FerroTASK takes it at the next release
-  (section 24.5) and does not write its own.
+  on 2026-12-09 and was first released in `ferrohealth-smart` 0.41.4 of
+  that day; FerroTASK pins 0.42.0 (`docs/VERSIONS.md`). It fetches a key
+  set only from an allow-listed `jku`. It records each `jti` until `exp`
+  plus the skew in a `ReplayStore` that replicas share through a store
+  FerroTASK supplies. It answers each refusal as a typed `CdsRefusal`.
+  FerroTASK takes it from the crate (section 24.5) and does not write its
+  own.
 - **Errors.** CDS Hooks 2.0.1 says "If your CDS Service has no decision
   support for the user, your service should return a 200 HTTP response with
   an empty array of cards". It adds that "CDS Services MAY return other HTTP
@@ -3185,8 +3226,9 @@ identity must be bound by every active EHDS Art 8 restriction on an EHR,
 whoever the restriction names. For a system caller, any data restricted
 from anyone is absent. Nothing restricted from anyone can then reach an
 A2b score or a `worklist_priority`. FerroTASK's own design under EHDS Art 8, which
-lets a natural person restrict access by "health professionals" to "all or
-part" of their data and requires that the restriction "shall not be
+gives a natural person "the right to restrict the access of health
+professionals and healthcare providers to all or parts of their personal
+electronic health data" and requires that the restriction "shall not be
 visible" to healthcare providers.
 
 **What the reference CDR binds.** It binds a client-credentials caller's
@@ -3279,7 +3321,7 @@ principles actually applied").
 
 ### 11.5 Authentication and access logging
 
-The API is a SMART App Launch 2.x resource server through `ferrohealth-smart`,
+The API is a SMART App Launch 2.2.0 resource server through `ferrohealth-smart`,
 as the family's other servers are: every token checked, each route mapped to
 the scope it needs, refusals as typed errors. An access token verifies with
 ML-DSA alone by default (`[auth] post_quantum_only = true`, section 26). Every access to patient data
@@ -3927,13 +3969,15 @@ its own form (master11, master13).
   is a proposal without any of them; it is never written to the CDR. A
   value reaches every open task execution of the evaluated subject through
   `set_priority` with a `priority_set` event, a rebuild of `worklist_item`
-  re-attaches every current value without evaluating, and the order with
+  carries every current value without evaluating, and the order with
   and without values follows the draft's order (section 7.7). An output
   with an RM class, a target, or a type other than a `DV_CODED_TEXT` of the
-  `task priority` group is refused at load (`L-AUTOMATION`). A stored value
-  orders no list once its grant is withdrawn, its artefact is halted or
-  retired, a ceiling is lowered, the switch is off or the CDR stops
-  declaring `ferroehr-restriction-binds-system`. A contest reverts a
+  `task priority` group is refused at load (`L-AUTOMATION`). An applied
+  value is reverted to the priority before it, in the same transaction,
+  once its grant is withdrawn or lapses, its artefact is halted or retired,
+  a ceiling is lowered or the switch is off, and at the check that finds
+  the CDR no longer declaring `ferroehr-restriction-binds-system`; a value
+  a performer has since replaced stays. A contest reverts a
   priority at once and sends a score to review, and each step is recorded.
   A reset or a contest pins the task, a recomputation leaves a pinned task
   without a value, and only a clinician's clear ends the pin.
@@ -4077,7 +4121,7 @@ flowchart LR
 | Restore | every control-plane change committed with its signed journal entry in a `journal_outbox` row, its gap-free sequence allocated by one advisory lock, and published to the sink in sequence order by the server's publisher, so the sink holds only committed changes and lags the store by at most the publish interval; a new timeline, a new cluster or a store behind the sink is a restore, found at start, on every tick and in every acting request; safe mode at once on a restore, as a stored row every replica honours (global halt, A2b suspended, no timers), an automatic failover included; one journal key per role, each entry type accepted only under its role's key; the signed restore epoch, then every sink entry above the store's head replayed by sequence, then erasures from the journal and the feed, then engine commit points reconciled and missing ones held; safe mode lifted by the clinical approver or administrator role after the restore report | FerroTASK's own design (8.5, 25.1) | serving straight after a restore; erasures read back from the audit record repository; appending each entry to the sink before its commit, which leaves orphan entries to void |
 | Commit idempotence | intent with a deterministic key in `workflow_id`, reconciled by AQL | ITS-REST has no idempotency key (9.4) | blind retry |
 | Identity | token exchange (RFC 8693) of the API caller's token from the CDR's authorisation server; for CDS Hooks the verified client's (`iss`, `context.userId`) mapped through an audited table to a CDR subject, a mapping change approved by a second administrator, a single-use FerroTASK user assertion of at most 5 minutes (`typ` `user-assertion+jwt`, `aud` the token endpoint URL, `cds_client` its one extra claim, no `acr`) as the `subject_token` (type `jwt`) with no `actor_token`, an issued token with `act` naming FerroTASK, scopes within the user's grant and FerroTASK's ceiling and `acr` only from the clinician's live FerroSMART grant, so no live grant means no cards and a login below the CDR's minimum means a logged `403`; the exchanged token cached per (client `iss`, subject, scope set); the service identity for background work and every engine commit, by `private_key_jwt` with mTLS where configured, outside the person-assurance minimum (listed in the reference CDR's `[[authz.strong_clients]]`), its `AGENT` the committer of every engine commit | RFC 8693 §2.1, §3, §4.1; RFC 7523 §3; RFC 8725 §3.11; RFC 9068 §2.2.1; EHDS Annex II 3.1; RFC 7519 §4.1.3; CDS Hooks 2.0.1 §Trusting CDS Clients; EHDS Art 8 and Annex II §3.2; never-list: FerroTASK's own design (9.5, 11.3) | a shared service account; `fhirAuthorization` as a user token; the client's JWT as `actor_token` |
-| Automation | owner decision 9 as the CDS 3.0.0 draft states it (master03, master13): A2b exactly committing a `score` output and applying a `worklist_priority` output, a `task priority` code set through the PROC draft's `set_priority` and never written to the CDR; both ceilings `unattended_derived`, a grant bound to the module's identifier, digest and template digests, approved by neither an author nor the deployer, with the controller's recorded basis and the reference to its Art 35 assessment; the output and every input present; a stored priority applied at read time only while its grant, artefact, ceilings, switch and the CDR's declaration allow; a reset or contest pins the task until a clinician clears it; classified by the action class the module carries and the approver confirms, the RM class and the trigger, failing closed; every external operation classified the same way in `systems` (7.6); every engine move derived from patient data a `PROPOSAL` (PROC draft, confirmation); the internal reads `cdr.aql` and `DECISION_CALL` run on any trigger with no proposal, their bound variables patient-derived, and a commit from their result checked where it is committed (10.1); the Art 22(3) hooks of override, point of view and contest; checked at load, run time and commit | the drafts' automation rules and never-list; GDPR Art 22(2), 22(4), 35(3); MDR Rules 11 and 22 (10) | configuration flags without engine checks; classification by RM class alone |
+| Automation | owner decision 9 as the CDS 3.0.0 draft states it (master03, master13): A2b exactly committing a `score` output and applying a `worklist_priority` output, a `task priority` code set through the PROC draft's `set_priority` and never written to the CDR; both ceilings `unattended_derived`, a grant bound to the module's identifier, digest and template digests, approved by neither an author nor the deployer, with the controller's recorded basis and the reference to its Art 35 assessment; the output and every input present; an applied priority reverted to the one before it by the change that ends its grant, artefact, ceilings, switch or the CDR's declaration; a reset or contest pins the task until a clinician clears it; classified by the action class the module carries and the approver confirms, the RM class and the trigger, failing closed; every external operation classified the same way in `systems` (7.6); every engine move derived from patient data a `PROPOSAL` (PROC draft, confirmation); the internal reads `cdr.aql` and `DECISION_CALL` run on any trigger with no proposal, their bound variables patient-derived, and a commit from their result checked where it is committed (10.1); the Art 22(3) hooks of override, point of view and contest; checked at load, run time and commit | the drafts' automation rules and never-list; GDPR Art 22(2), 22(4), 35(3); MDR Rules 11 and 22 (10) | configuration flags without engine checks; classification by RM class alone |
 | Settings | a small TOML bootstrap file (listen address and TLS, store URLs, the journal sink, key and credential sources, the authorisation server and administrator claim, telemetry, the usage report) with `deny_unknown_fields`; every operational setting a typed, versioned runtime setting in the store, validated on write, journalled through the outbox, effective without a restart, approved by a second person by class, migrated by `ferrotask migrate`; safe defaults at first start | owner decision 16; FerroTASK's own design (25.11) | operational settings in the TOML file, renamed with each release; secrets in the store |
 | `ADMIN_ENTRY` artefact reference | `LOCATABLE.feeder_audit` | RM 1.1.0 has `guideline_id` on `CARE_ENTRY` only: FerroTASK's own design (9.4) | `links`; `other_participations` |
 | The engine's own moves | exactly the rows whose cause names the engine, the aggregate rules and the creation and arming rules; a move derived from patient data proposed unless the definition says `none`; the never-list over every engine move | the draft's "Engine moves, confirmation and the never-list" (7.3) | engine moves outside the table |
@@ -4289,7 +4333,7 @@ that adds each dependency.
 | `ferrohealth-openpgp-pq` | FerroSYS | the RFC 9980 ML-DSA-65+Ed25519 (algorithm ID 30) keys, certificates and detached signatures of the anchors, checkpoints, restore epochs, lost-instance records, journal entries and fork records of section 8.5, pinned exactly (section 26) |
 | `ferrohealth-usage-report` | FerroSYS | the FerroPULSE usage report |
 | `ferrohealth-perf` | FerroSYS | the perf gate against the previous release (section 16) |
-| `ferrohealth-smart` | FerroSMART | the SMART App Launch 2.x resource server and its JWS verification, the CDS Hooks client profile `resource::cds_hooks` of section 11.2 (PR #1189, merged and not yet released, section 24.5), the RFC 7523 client assertion (`client::assertion`) FerroTASK authenticates with, and the RFC 8693 onward exchange of sections 9.5 and 11.3 |
+| `ferrohealth-smart` | FerroSMART | the SMART App Launch 2.2.0 resource server and its JWS verification, the CDS Hooks client profile `resource::cds_hooks` of section 11.2 (PR #1189, released in 0.41.4, section 24.5), the RFC 7523 client assertion (`client::assertion`) FerroTASK authenticates with, and the RFC 8693 onward exchange of sections 9.5 and 11.3 |
 | `ferrohealth-session` | FerroSMART | the operator console's sign-in (section 12) |
 | `ferrohealth-ui` | FerroUI | the server-drawn console components, pinned exactly (section 12) |
 
@@ -4321,19 +4365,21 @@ backlog of section 18, and no FerroTASK copy stands in for it:
   check of a non-RM instance against an OPT2 (#7418, #7476) are closed in
   FerroEHR. FerroTASK takes the instance check with #375 on the
   `openehr-adl` release that carries it.
-- `ferrohealth-smart` (FerroSMART, milestone ferrosmart-v0.12.1), three
-  pieces, all blocking the CDS Hooks work of v0.0.5:
+- `ferrohealth-smart` (FerroSMART, milestone ferrosmart-v0.12.1), the three
+  pieces the CDS Hooks work of v0.0.5 needs, all released: the first two in
+  the crate from 0.41.4 and the third in the FerroSMART server from
+  ferrosmart-v0.12.1:
   - **#1187, a CDS Hooks 2.0.1 client JWT profile in the resource server,
-    done:** PR #1189 merged on 2026-12-09 and closed it, and it waits only
-    for a release of the crate. It checks `aud` against the invoked
+    done:** PR #1189 merged on 2026-12-09 and closed it, released in
+    `ferrohealth-smart` 0.41.4 of that day. It checks `aud` against the invoked
     endpoint URL, `iss` and `jku` against allow-lists, fetches a JWK Set
     only from an allow-listed `jku`, requires `kid` and `typ`, and records
     each `jti` in a replay store replicas can share. The verified client is
     a caller FerroTASK maps (section 11.3); its JWT is never forwarded.
   - **#1188, the client side of the onward exchange for an asserted user,
     done:** PR #1191 merged on 2026-12-09 and closed it, as
-    `client::onward::AssertedUser` and `Onward::assert_user`, and it waits
-    only for a release of the crate. `client::onward` sends a JWT user assertion the product signs itself
+    `client::onward::AssertedUser` and `Onward::assert_user`, released in
+    `ferrohealth-smart` 0.41.4. `client::onward` sends a JWT user assertion the product signs itself
     (header `typ` `user-assertion+jwt`, `aud` the authorisation server's
     token endpoint URL). It sends it as the `subject_token`
     (`urn:ietf:params:oauth:token-type:jwt`) with no `actor_token`, and
@@ -4361,12 +4407,12 @@ backlog of section 18, and no FerroTASK copy stands in for it:
 
   An authorisation server without the third piece cannot serve FerroTASK's
   CDS Hooks users, and evaluation fails closed (section 11.3).
-- `ferrohealth-smart` (FerroSMART #1193, milestone ferrosmart-v0.12.1): a
-  test of an ML-DSA-65 `user-assertion+jwt` at the trusted assertion issuer
-  and of an ML-DSA-65 CDS client JWT, and the user assertion held to the
-  client assertion algorithms. Both code paths already take an ML-DSA key,
-  so FerroTASK does not wait on it; the issue is what shows them safe in the
-  family's inventory (section 26).
+- `ferrohealth-smart` (FerroSMART #1193, milestone ferrosmart-v0.12.1,
+  closed): a test of an ML-DSA-65 `user-assertion+jwt` at the trusted
+  assertion issuer and of an ML-DSA-65 CDS client JWT, and the user
+  assertion held to the client assertion algorithms. Both code paths take
+  an ML-DSA key, and the issue is what shows them safe in the family's
+  inventory (section 26).
 - `ferrohealth-secret` (FerroSYS #622): a key-encryption key held in a KMS,
   with data keys wrapped and unwrapped there. Until it ships, FerroTASK
   takes the key-encryption key as a `_file` secret or an environment value
