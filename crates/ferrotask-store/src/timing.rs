@@ -298,7 +298,12 @@ fn ended(state: &TaskState) -> Result<bool, ExecutorError> {
 
 /// The task definitions `definition`'s tasks refine, from the Task Planning
 /// artefacts that declare their complete `DEFINITION_ID`.
-async fn task_definitions(
+///
+/// # Errors
+///
+/// Returns [`ExecutorError::Store`] when the read fails and
+/// [`ExecutorError::TaskDefinition`] for one that does not read.
+pub async fn task_definitions(
     tx: &mut PgConnection,
     definition: &WorkPlan,
 ) -> Result<Vec<TaskDefinition>, ExecutorError> {

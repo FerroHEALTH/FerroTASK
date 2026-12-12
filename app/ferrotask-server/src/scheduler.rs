@@ -146,6 +146,19 @@ impl Service {
     pub fn new(client_id: String, cdr: ServiceCdr) -> Self {
         Self { client_id, cdr }
     }
+
+    /// Returns the `client_id` that names what the engine creates on its
+    /// own.
+    #[must_use]
+    pub fn client_id(&self) -> &str {
+        &self.client_id
+    }
+
+    /// Returns the CDR port acting for the service identity.
+    #[must_use]
+    pub fn cdr(&self) -> &ServiceCdr {
+        &self.cdr
+    }
 }
 
 impl Applied {

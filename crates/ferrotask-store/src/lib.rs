@@ -57,6 +57,7 @@ pub mod feed;
 pub mod halt;
 pub mod history;
 pub mod journal;
+pub mod library;
 pub mod merkle;
 pub mod moves;
 pub mod poll;

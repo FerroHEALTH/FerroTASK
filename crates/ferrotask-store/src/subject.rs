@@ -253,3 +253,47 @@ pub async fn rotate_lookup(
     tx.commit().await?;
     Ok(rewritten)
 }
+
+/// The columns of a `subject_key` row read with its EHR: the wrapped key
+/// with its algorithm and key-encryption key, and the sealed EHR id with
+/// its algorithm.
+type KeyWithEhr = (Vec<u8>, String, String, Vec<u8>, String);
+
+/// Returns the subject key `key_id` with the EHR id it is the key of,
+/// `None` once an erasure deleted it.
+///
+/// A sealed record is shown to a caller only when the caller reads that
+/// EHR, so a reader learns the EHR from the key alone.
+///
+/// # Errors
+///
+/// Returns [`SubjectError::KekMissing`] for a row wrapped under another
+/// key-encryption key, [`SubjectError::Malformed`] for an EHR id that is
+/// no text, and another [`SubjectError`] when the statement fails or the
+/// key does not open.
+pub async fn with_ehr<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    key_id: Uuid,
+    kek: &Kek,
+) -> Result<Option<(SubjectKey, String)>, SubjectError> {
+    let found: Option<KeyWithEhr> = sqlx::query_as(
+        "SELECT wrapped_key, wrap_algorithm, kek_id, ehr_id_sealed, seal_algorithm \
+         FROM subject_key WHERE key_id = $1",
+    )
+    .bind(key_id)
+    .fetch_optional(executor)
+    .await?;
+    let Some((wrapped, algorithm, wrapped_under, sealed, seal_algorithm)) = found else {
+        return Ok(None);
+    };
+    if wrapped_under != kek.id() {
+        return Err(SubjectError::KekMissing {
+            key_id,
+            kek_id: wrapped_under,
+        });
+    }
+    let key = kek.unwrap_key(key_id, &algorithm, &wrapped)?;
+    let ehr_id = key.open(EHR_ID_COLUMN, &seal_algorithm, &sealed)?;
+    let ehr_id = String::from_utf8(ehr_id.to_vec()).map_err(|_not_text| SubjectError::Malformed)?;
+    Ok(Some((key, ehr_id)))
+}

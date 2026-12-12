@@ -18,6 +18,8 @@
 #[cfg(test)]
 mod anchor_keys;
 #[cfg(test)]
+mod api_e2e;
+#[cfg(test)]
 mod artefact;
 #[cfg(test)]
 mod cdr;
