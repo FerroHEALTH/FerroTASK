@@ -4453,9 +4453,11 @@ environment value (section 8.5).
 
 ## 25. Operations
 
-No specification governs anything in this section: each decision is FerroTASK's own
-design, recorded here so that the product is complete from its first
-releases.
+No specification governs anything in this section: each decision is
+FerroTASK's own design. The operator's side of it is in
+`docs/deployment.md` (the CDR's service identity and grants, the scope
+each route needs, a CDR other than the reference CDR) and
+`docs/backup-and-restore.md`.
 
 ### 25.1 Backup and restore
 
