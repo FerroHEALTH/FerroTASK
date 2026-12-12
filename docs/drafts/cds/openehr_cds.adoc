@@ -40,6 +40,8 @@ include::master12-serialisation.adoc[leveloffset=+1]
 
 include::master13-conformance.adoc[leveloffset=+1]
 
+include::master14-rest_binding.adoc[leveloffset=+1]
+
 include::masterA-grammar.adoc[leveloffset=+1]
 
 include::masterB-sources.adoc[leveloffset=+1]

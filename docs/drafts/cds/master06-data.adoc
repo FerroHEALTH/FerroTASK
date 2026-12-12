@@ -47,6 +47,10 @@ Every row left out is counted by requirement and reason in the evaluation result
 
 The rule for an absent selection element means an entry that does not record the property a selection tests does not qualify: an entry with no analyte code is not an HbA1c result. The rule for an unknown selection means an entry the engine cannot classify, such as a code in a terminology the module does not reference, stops the requirement from giving an answer that might be wrong.
 
+== The composition being edited
+
+An `EVALUATION_REQUEST` MAY carry, in `context.draft_compositions`, compositions not yet committed. For the retrieve, each such composition is a candidate composition of the subject's EHR: when its `uid` names a versioned composition it is the latest version of that composition, in place of the committed latest version; without a `uid` it is a new composition. Its entries give rows as any entry does. An `INPUT_RECORD` for such a row has no `version_uid` and carries `draft_index`, the position of the composition in `draft_compositions` from 1, and its digest as for any row. A result with such an input SHALL NOT be the basis of an unattended act (`A-INPUTS`), since the data it read is not in the EHR. Ground: a form asks for advice while a clinician edits, before anything is committed. FerroHEALTH's own design.
+
 == The compiled query
 
 At load, an engine compiles each requirement to one AQL query of this shape, with the class name from the archetype identifier:
