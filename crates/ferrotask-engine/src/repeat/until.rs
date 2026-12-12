@@ -174,7 +174,7 @@ mod tests {
             },
             "subject_kind": "individual",
             "context": [
-                {"_type": "LOCAL_VARIABLE", "name": "lactate", "type": "Double",
+                {"_type": "LOCAL_VARIABLE", "name": "lactate", "type": "Real",
                  "patient_derived": true},
                 {"_type": "LOCAL_VARIABLE", "name": "pain", "type": "Integer",
                  "patient_derived": true}
