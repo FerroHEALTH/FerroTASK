@@ -165,9 +165,15 @@ mod tests {
         )
         .unwrap();
         assert_eq!("patient-view", request.hook);
-        assert_eq!(Some("Practitioner/example"), request.context.user_id.as_deref());
+        assert_eq!(
+            Some("Practitioner/example"),
+            request.context.user_id.as_deref()
+        );
         assert_eq!(Some("1288992"), request.context.patient_id.as_deref());
-        assert_eq!(vec!["site"], request.context.other.keys().collect::<Vec<_>>());
+        assert_eq!(
+            vec!["site"],
+            request.context.other.keys().collect::<Vec<_>>()
+        );
         let debug = format!("{request:?}");
         for value in ["secret", "Practitioner/example", "1288992", "89284"] {
             assert!(!debug.contains(value), "{debug}");
@@ -206,7 +212,10 @@ mod tests {
 
     #[test]
     fn a_call_without_context_or_hook_instance_is_refused() {
-        assert!(serde_json::from_str::<HookRequest>(r#"{"hook": "patient-view", "context": {}}"#).is_err());
+        assert!(
+            serde_json::from_str::<HookRequest>(r#"{"hook": "patient-view", "context": {}}"#)
+                .is_err()
+        );
         assert!(
             serde_json::from_str::<HookRequest>(r#"{"hook": "patient-view", "hookInstance": "x"}"#)
                 .is_err()

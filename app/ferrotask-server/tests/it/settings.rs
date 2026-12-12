@@ -119,6 +119,34 @@ fn a_zone_outside_the_tz_database_and_a_malformed_language_are_refused() {
     .unwrap();
 }
 
+// NOTE: owner decision 17 (docs/architecture.md section 26.4): an operator narrows a CDS
+// client's algorithms within ES384, RS384 and the three ML-DSA sets, never past them.
+#[test]
+fn a_cds_clients_algorithms_narrow_the_default_list_and_never_widen_it() {
+    assert_eq!(
+        vec!["[0].algorithms"],
+        refused(
+            Group::CdsClients,
+            r#"[{"iss":"https://epd.example","jku":["https://epd.example/jwks"],"algorithms":[]}]"#
+        ),
+        "an empty list"
+    );
+    assert_eq!(
+        vec!["[0].algorithms[1]"],
+        refused(
+            Group::CdsClients,
+            r#"[{"iss":"https://epd.example","jku":["https://epd.example/jwks"],"algorithms":["ML-DSA-65","RS256"]}]"#
+        ),
+        "an algorithm past the default list"
+    );
+    parse(
+        Group::CdsClients,
+        r#"[{"iss":"https://epd.example","jku":["https://epd.example/jwks"],"algorithms":["ES384"]}]"#,
+        &CONTEXT,
+    )
+    .unwrap();
+}
+
 #[test]
 fn a_url_that_is_not_https_is_refused() {
     assert_eq!(

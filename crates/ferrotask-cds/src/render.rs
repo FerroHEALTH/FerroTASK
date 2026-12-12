@@ -218,15 +218,21 @@ fn render(
 
 /// The detail term `code` with its placeholders rendered, as Markdown that
 /// reads as written.
-fn detail(terms: &Terms<'_>, code: &str, placeholders: &Placeholders) -> Result<String, RenderError> {
+fn detail(
+    terms: &Terms<'_>,
+    code: &str,
+    placeholders: &Placeholders,
+) -> Result<String, RenderError> {
     let mut text = String::new();
     for segment in segments(terms.text(code)?).map_err(RenderError::Text)? {
         match segment {
             Segment::Text(literal) => text.push_str(&literal),
-            Segment::Placeholder(name) => match placeholders.get(&name).and_then(Option::as_deref) {
-                Some(shown) => text.push_str(shown),
-                None => text.push_str(terms.text(NOT_AVAILABLE)?),
-            },
+            Segment::Placeholder(name) => {
+                match placeholders.get(&name).and_then(Option::as_deref) {
+                    Some(shown) => text.push_str(shown),
+                    None => text.push_str(terms.text(NOT_AVAILABLE)?),
+                }
+            }
         }
     }
     Ok(escape_markdown(&text))

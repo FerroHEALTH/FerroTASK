@@ -22,8 +22,8 @@ use openehr_cds::draft::cds_3_0::output::action_kind::ActionKind;
 use openehr_cds::draft::cds_3_0::output::output_definition::OutputDefinition;
 use openehr_cds::draft::cds_3_0::output::rm_entry_class::RmEntryClass;
 
-use crate::check::data::generation;
 use crate::card_text::placeholders;
+use crate::check::data::generation;
 use crate::check::{Ctx, items};
 use crate::refusal::LoadCode;
 use ferrotask_tp::id::{DefinitionClass, definition_id};

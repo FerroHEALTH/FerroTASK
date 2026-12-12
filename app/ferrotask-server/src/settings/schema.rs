@@ -145,6 +145,21 @@ pub struct CdsClient {
     /// The card language, a BCP 47 tag.
     #[serde(default)]
     pub language: Option<String>,
+    /// The algorithms the client's JWT may be signed with, a subset of
+    /// [`crate::smart::cds::ALGORITHMS`]; all of those when absent (owner
+    /// decision 17, sections 11.2 and 26.4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub algorithms: Option<Vec<ferrohealth_smart::jws::algorithm::Algorithm>>,
+}
+
+impl CdsClient {
+    /// Returns the algorithms the client's JWT may be signed with.
+    #[must_use]
+    pub fn algorithms(&self) -> Vec<ferrohealth_smart::jws::algorithm::Algorithm> {
+        self.algorithms
+            .clone()
+            .unwrap_or_else(|| crate::smart::cds::ALGORITHMS.to_vec())
+    }
 }
 
 /// `cdr`: the CDR the engine reads and commits to (sections 9.3, 9.5,

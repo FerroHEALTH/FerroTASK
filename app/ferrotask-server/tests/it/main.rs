@@ -26,6 +26,8 @@ mod artefact;
 #[cfg(test)]
 mod cdr;
 #[cfg(test)]
+mod cds_trust;
+#[cfg(test)]
 mod change_e2e;
 #[cfg(test)]
 mod commit_e2e;

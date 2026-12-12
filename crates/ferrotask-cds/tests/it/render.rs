@@ -19,7 +19,10 @@ async fn the_example_card_renders_by_the_drafts_table() {
     let rendered = cards(&module, &evaluation.result, &evaluation.placeholders, "en").unwrap();
     assert_eq!(1, rendered.len());
     let card = &rendered[0];
-    assert_eq!(Uuid::new_v5(&engine().uid, b"anticoagulation_card"), card.uuid);
+    assert_eq!(
+        Uuid::new_v5(&engine().uid, b"anticoagulation_card"),
+        card.uuid
+    );
     assert_eq!(
         "Stroke risk is raised: consider oral anticoagulation",
         card.summary
@@ -46,7 +49,11 @@ async fn the_example_card_renders_by_the_drafts_table() {
     assert_eq!(
         vec![
             ("snomed", "282186006", Some("Bleeding risk")),
-            ("snomed", "105480006", Some("Refusal of treatment by patient")),
+            (
+                "snomed",
+                "105480006",
+                Some("Refusal of treatment by patient")
+            ),
         ],
         reasons
     );
@@ -93,7 +100,10 @@ async fn a_suggestion_has_its_own_version_5_uuid_and_no_actions() {
     assert!(suggestion.is_recommended);
     let json = serde_json::to_string(&rendered[0]).unwrap();
     assert!(!json.contains("actions"), "{json}");
-    assert!(json.contains(r#""selectionBehavior":"at-most-one""#), "{json}");
+    assert!(
+        json.contains(r#""selectionBehavior":"at-most-one""#),
+        "{json}"
+    );
 }
 
 #[test]

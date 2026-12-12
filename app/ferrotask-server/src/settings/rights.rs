@@ -197,6 +197,10 @@ fn clients(old: &[CdsClient], new: &[CdsClient]) -> Class {
                 && (client.jwks_uri.is_none() || client.jwks_uri == before.jwks_uri)
                 && client.clock_tolerance_seconds <= before.clock_tolerance_seconds
                 && client.language == before.language
+                && client
+                    .algorithms()
+                    .iter()
+                    .all(|algorithm| before.algorithms().contains(algorithm))
         })
     });
     if narrowed {
@@ -208,6 +212,7 @@ fn clients(old: &[CdsClient], new: &[CdsClient]) -> Class {
                 && before.jku == after.jku
                 && before.jwks_uri == after.jwks_uri
                 && before.clock_tolerance_seconds == after.clock_tolerance_seconds
+                && before.algorithms() == after.algorithms()
         });
     if languages_only {
         Class::Operational
@@ -238,6 +243,7 @@ mod tests {
             jwks_uri: None,
             clock_tolerance_seconds: 60,
             language: language.map(str::to_owned),
+            algorithms: None,
         }
     }
 
@@ -314,6 +320,28 @@ mod tests {
         assert!(
             !Class::Operational.may_propose(&Person::new("c1", [Role::ClinicalApprover])),
             "not limits"
+        );
+    }
+
+    #[test]
+    fn narrowing_a_clients_algorithms_is_safe_and_widening_them_is_security() {
+        use ferrohealth_smart::jws::algorithm::Algorithm;
+        let all = client("https://a.example", None);
+        let mut post_quantum = all.clone();
+        post_quantum.algorithms = Some(vec![Algorithm::MlDsa65]);
+        assert_eq!(
+            Class::SafeDirection,
+            classify(
+                &GroupValue::CdsClients(vec![all.clone()]),
+                &GroupValue::CdsClients(vec![post_quantum.clone()])
+            )
+        );
+        assert_eq!(
+            Class::Security,
+            classify(
+                &GroupValue::CdsClients(vec![post_quantum]),
+                &GroupValue::CdsClients(vec![all])
+            )
         );
     }
 
