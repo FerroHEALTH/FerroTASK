@@ -13,10 +13,16 @@
 
 #![expect(clippy::disallowed_types, reason = "the CDS Hooks wire speaks JSON")]
 
+use std::collections::BTreeSet;
+use std::sync::atomic::AtomicUsize;
 use std::sync::{OnceLock, PoisonError};
 
+use ferrotask_engine::worklist::Viewer;
+use ferrotask_server::worklist::{self, Query};
 use ferrotask_store::hook::{offers, rates};
 use ferrotask_testkit::containers::cdr;
+use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
+use openehr_rm::v1_2::common::generic::party_self::PartySelf;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -26,6 +32,7 @@ use crate::reference_cdr_e2e::{adapter, seeded};
 use crate::settings_e2e::admitted;
 use crate::smart::Captured;
 use crate::user_mapping_e2e::Exchange;
+use crate::worklist_e2e::{Answers, Reads, no_filter};
 
 /// Every warning the process logs from the first case that asks, which
 /// the refusal case reads its own lines from.
@@ -78,6 +85,42 @@ fn accepted(card: &Value) -> Value {
         "acceptedSuggestions": [{"id": card["suggestions"][0]["uuid"]}],
         "outcomeTimestamp": "2026-12-12T10:05:31Z"
     }])
+}
+
+/// The offers on the clinician's worklist while the clinician reads the
+/// EHRs whose keys `allowed` holds.
+async fn worklist_offers(bed: &Bed, allowed: BTreeSet<Uuid>) -> usize {
+    let me = PartyProxy::PartySelf(PartySelf { external_ref: None });
+    let reads = Reads {
+        pool: bed.stores.application.pool(),
+        allowed,
+        asked: AtomicUsize::new(0),
+    };
+    let answers = Answers {
+        holds: true,
+        asked: AtomicUsize::new(0),
+    };
+    let page = worklist::query(
+        bed.stores.application.pool(),
+        &reads,
+        &answers,
+        Query {
+            filter: &no_filter(),
+            viewer: Viewer {
+                party: &me,
+                roles: &[],
+            },
+            offset: 0,
+            limit: 10,
+            subject: CLINICIAN,
+        },
+    )
+    .await
+    .unwrap();
+    for offer in &page.offers {
+        assert_eq!(ACTION, offer.action_name);
+    }
+    page.offers.len()
 }
 
 async fn executions(bed: &Bed) -> i64 {
@@ -141,6 +184,14 @@ async fn an_accepted_suggestion_joins_the_record_and_offers_each_action_once_and
         "feedback reads and commits nothing on the CDR"
     );
     assert_eq!(before, executions(&bed).await, "feedback activates no plan");
+    let key_id = chain[0].key_id.unwrap();
+    for (allowed, shown) in [(BTreeSet::from([key_id]), 1), (BTreeSet::new(), 0)] {
+        assert_eq!(
+            shown,
+            worklist_offers(&bed, allowed).await,
+            "the offer is on the clinician's worklist only while the clinician reads the EHR"
+        );
+    }
     let overridden = bed.card(&patient).await;
     let answered = bed
         .feedback(

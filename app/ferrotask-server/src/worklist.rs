@@ -31,6 +31,7 @@ use ferrotask_engine::system_call::{SystemAnswer, SystemCaller, SystemRequest};
 use ferrotask_engine::worklist::{self, DEFAULT_STATES, Offered, Viewer, WorklistError as Order};
 use ferrotask_engine::{perform, phase};
 use ferrotask_store::execution;
+use ferrotask_store::hook;
 use ferrotask_store::populate::{self, Populating};
 use ferrotask_store::seal::{Kek, SubjectKey};
 use ferrotask_store::subject::{self, SubjectError};
@@ -204,6 +205,10 @@ pub struct Page {
     pub entries: Vec<WorklistEntry>,
     /// Every entry the caller may see that the filter selects.
     pub total: usize,
+    /// The pending offers of accepted CDS Hooks suggestions' actions to the
+    /// caller, each over an EHR the caller reads, oldest first
+    /// (`docs/architecture.md` section 11.2).
+    pub offers: Vec<hook::Offer>,
 }
 
 /// A `query_worklist` that gave no answer.
@@ -226,6 +231,9 @@ where
     /// A filter or entry time is no instant.
     #[error(transparent)]
     Order(#[from] Order),
+    /// The offers of accepted suggestions' actions could not be read.
+    #[error("the offers of accepted suggestions' actions could not be read")]
+    Offers(#[source] Box<sqlx::Error>),
 }
 
 /// What one `query_worklist` asks.
@@ -239,16 +247,21 @@ pub struct Query<'a> {
     pub offset: usize,
     /// The most entries the page holds.
     pub limit: usize,
+    /// The caller's CDR subject, whom an accepted suggestion's actions are
+    /// offered to.
+    pub subject: &'a str,
 }
 
 /// Answers `query` over the store `pool`, opening only the records of the
 /// EHRs `readable` finds the caller reads, and offering each pending
-/// proposal only once `recheck` holds it.
+/// proposal only once `recheck` holds it, beside the caller's pending
+/// offers of accepted CDS Hooks suggestions' actions over EHRs it reads.
 ///
 /// # Errors
 ///
 /// Returns [`WorklistError::Probe`] or [`WorklistError::Recheck`] when a
-/// port did not answer, [`WorklistError::Store`] when a read fails, and
+/// port did not answer, [`WorklistError::Store`] or
+/// [`WorklistError::Offers`] when a read fails, and
 /// [`WorklistError::Order`] for a time that is no instant. Nothing is
 /// answered in part.
 pub async fn query<K: Readable, R: Recheck>(
@@ -263,9 +276,13 @@ pub async fn query<K: Readable, R: Recheck>(
         .clone()
         .unwrap_or_else(|| DEFAULT_STATES.to_vec());
     let located = store::located(pool, &states).await?;
+    let offered = hook::offers(pool, query.subject)
+        .await
+        .map_err(|error| WorklistError::Offers(Box::new(error)))?;
     let key_ids: BTreeSet<Uuid> = located
         .iter()
         .flat_map(|at| at.key_id.into_iter().chain(at.task_keys.iter().copied()))
+        .chain(offered.iter().filter_map(|offer| offer.key_id))
         .collect();
     let keys = readable
         .readable(key_ids)
@@ -329,7 +346,20 @@ pub async fn query<K: Readable, R: Recheck>(
         .skip(query.offset)
         .take(query.limit)
         .collect();
-    Ok(Page { entries, total })
+    // NOTE: docs/architecture.md section 11.3: an offer over an EHR the caller no longer reads is left out, as a task is.
+    let offers = offered
+        .into_iter()
+        .filter(|offer| {
+            offer
+                .key_id
+                .is_some_and(|key_id| keys.contains_key(&key_id))
+        })
+        .collect();
+    Ok(Page {
+        entries,
+        total,
+        offers,
+    })
 }
 
 /// Whether `proposal` rests on patient-derived variables.
