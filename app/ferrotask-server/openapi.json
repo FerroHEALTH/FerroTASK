@@ -1,0 +1,1285 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "FerroTASK REST API",
+    "version": "v1",
+    "description": "The PROC 2.0.0 draft's service operations bound to HTTP under /api/v1 (docs/architecture.md section 11.1). The binding is FerroTASK's own design. Every refusal is an RFC 9457 problem whose type is under https://ferrotask.eu/problems/.",
+    "license": {
+      "name": "BUSL-1.1",
+      "identifier": "BUSL-1.1"
+    }
+  },
+  "servers": [
+    {
+      "url": "/api/v1"
+    }
+  ],
+  "paths": {
+    "/artefacts": {
+      "post": {
+        "operationId": "load_definition",
+        "summary": "Load a definition",
+        "description": "The PROC 2.0.0 draft's load_definition: reads a WORK_PLAN or TASK_DEFINITION, checks it against the definition rules, fetches each ADL 1.4 template it names from the CDR acting for the caller and stores it with its journal entry. Content already loaded under its identifier answers 200 with that version.",
+        "tags": [
+          "artefacts"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.artefacts.write"
+            ]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The definition's canonical JSON.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Definition"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The content is loaded under its identifier already.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Artefact"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The definition is loaded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Artefact"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "The URL of the record made.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict409"
+          },
+          "422": {
+            "$ref": "#/components/responses/DefinitionRefused"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/StoreUnavailable"
+          }
+        }
+      }
+    },
+    "/artefacts/$validate": {
+      "post": {
+        "operationId": "validate_definition",
+        "summary": "Validate a definition",
+        "description": "The PROC 2.0.0 draft's validate_definition: every refusal load_definition would give, nothing stored.",
+        "tags": [
+          "artefacts"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.artefacts.write"
+            ]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The definition's canonical JSON.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Definition"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Every refusal; none for a definition that loads.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Validation"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/StoreUnavailable"
+          }
+        }
+      }
+    },
+    "/artefacts/{content_hash}": {
+      "get": {
+        "operationId": "get_definition",
+        "summary": "Read a definition",
+        "description": "The PROC 2.0.0 draft's get_definition, by the content hash the store keys it by.",
+        "tags": [
+          "artefacts"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.artefacts.read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "content_hash",
+            "in": "path",
+            "required": true,
+            "description": "The artefact's SHA-256 content hash in lower-case hexadecimal.",
+            "schema": {
+              "$ref": "#/components/schemas/ContentHash"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The artefact with its definition.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtefactWithDefinition"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/StoreUnavailable"
+          }
+        }
+      }
+    },
+    "/callbacks": {
+      "post": {
+        "operationId": "callback",
+        "summary": "Apply a callback",
+        "description": "The PROC 2.0.0 draft's callback: a CALLBACK_NOTIFICATION from a configured system, matched to its task execution by correlation_id alone and accepted only from the system the dispatch was sent to (docs/architecture.md section 7.6).",
+        "tags": [
+          "callbacks"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.callbacks.write"
+            ]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The notification.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CallbackNotification"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The callback is applied."
+          },
+          "400": {
+            "$ref": "#/components/responses/CallbackRefused"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CallbackRefused"
+          },
+          "404": {
+            "$ref": "#/components/responses/CallbackRefused"
+          },
+          "409": {
+            "$ref": "#/components/responses/CallbackRefused"
+          },
+          "422": {
+            "$ref": "#/components/responses/CallbackRefused"
+          },
+          "503": {
+            "$ref": "#/components/responses/StoreUnavailable"
+          }
+        }
+      }
+    },
+    "/deployments": {
+      "post": {
+        "operationId": "deploy",
+        "summary": "Deploy an approved work plan",
+        "description": "Registers the stored query of every data requirement the work plan's context reads through a call, compiled against the OPTs its approval names, on the CDR acting for the caller, and writes the deployment version with its journal entry.",
+        "tags": [
+          "deployments"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.deployments.write"
+            ]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The artefact, the deployment it versions and what it serves.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Deploy"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The deployment version is written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Deployment"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/NotDeployable"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/StoreUnavailable"
+          }
+        }
+      }
+    },
+    "/executions": {
+      "post": {
+        "operationId": "create_execution",
+        "summary": "Create an execution",
+        "description": "The PROC 2.0.0 draft's create_execution for one subject: an individual subject's EHR is resolved through the CDR acting for the caller.",
+        "tags": [
+          "executions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.executions.write"
+            ]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The definition, the subject, the time zone and the parameter values.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateExecution"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The execution is created in planned.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Created"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "The URL of the record made.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/StoreUnavailable"
+          }
+        }
+      }
+    },
+    "/executions/{uid}": {
+      "get": {
+        "operationId": "get_execution",
+        "summary": "Read an execution",
+        "description": "The PROC 2.0.0 draft's get_execution: the work plan execution with its plan and item executions the caller may see. An item of a patient whose EHR the caller does not read is absent.",
+        "tags": [
+          "executions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.executions.read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The execution.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Execution"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/StoreUnavailable"
+          }
+        }
+      }
+    },
+    "/executions/{uid}/$activate": {
+      "post": {
+        "operationId": "activate",
+        "summary": "Activate an execution",
+        "description": "The PROC 2.0.0 draft's activate of a planned execution.",
+        "tags": [
+          "executions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.executions.write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The execution is active."
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Refused"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/StoreUnavailable"
+          }
+        }
+      }
+    },
+    "/executions/{uid}/history": {
+      "get": {
+        "operationId": "read_history",
+        "summary": "Read an execution's history",
+        "description": "The PROC 2.0.0 draft's read_history: the events the caller may see, in sequence order.",
+        "tags": [
+          "executions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.executions.read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The events.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/History"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/StoreUnavailable"
+          }
+        }
+      }
+    },
+    "/tasks/{uid}": {
+      "get": {
+        "operationId": "get_task",
+        "summary": "Read a task execution",
+        "description": "A task execution with its row version as its ETag.",
+        "tags": [
+          "tasks"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.tasks.read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The task execution.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "The task's row version, which a transition names in If-Match.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/StoreUnavailable"
+          }
+        }
+      }
+    },
+    "/tasks/{uid}/$transition": {
+      "post": {
+        "operationId": "transition",
+        "summary": "Move a task",
+        "description": "The PROC 2.0.0 draft's transition at the row version If-Match names, committing the performer's FLAT document through the task's template first when the body carries one.",
+        "tags": [
+          "tasks"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.tasks.write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "The ETag the task read answered: the task's row version in quotes.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The verb, with its reason, comment, entries and composition.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Transition"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The task execution after the move.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "The task's row version, which a transition names in If-Match.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Refused"
+          },
+          "412": {
+            "$ref": "#/components/responses/Stale"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "428": {
+            "$ref": "#/components/responses/PreconditionRequired"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/StoreUnavailable"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "smart": {
+        "type": "oauth2",
+        "description": "SMART App Launch 2.2.0 access tokens; each route needs the product scope of its resource group.",
+        "flows": {
+          "authorizationCode": {
+            "authorizationUrl": "https://authorization.example/authorize",
+            "tokenUrl": "https://authorization.example/token",
+            "scopes": {
+              "__ferrotask.artefacts.read": "The artefacts group, read.",
+              "__ferrotask.artefacts.write": "The artefacts group, write.",
+              "__ferrotask.callbacks.write": "The callbacks group, write.",
+              "__ferrotask.deployments.write": "The deployments group, write.",
+              "__ferrotask.executions.read": "The executions group, read.",
+              "__ferrotask.executions.write": "The executions group, write.",
+              "__ferrotask.tasks.read": "The tasks group, read.",
+              "__ferrotask.tasks.write": "The tasks group, write."
+            }
+          }
+        }
+      }
+    },
+    "responses": {
+      "InvalidRequest": {
+        "description": "The request is not what the route reads. Problem types: invalid-request.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Unauthenticated": {
+        "description": "The request carries no valid access token; the response carries a bearer challenge. Problem types: about:blank.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "The access token does not grant the route's scope or role. Problem types: about:blank.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "What the request names does not exist, or the caller may not read it. Problem types: not-found.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Refused": {
+        "description": "The operation is refused in the current state. Problem types: refused.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Conflict409": {
+        "description": "Other content is loaded under the definition's identifier, or the journal refuses the change. Problem types: identifier-taken, refused.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "NotDeployable": {
+        "description": "The artefact may not be deployed. Problem types: not-deployable.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Stale": {
+        "description": "The row version If-Match names is not the current one. Problem types: stale.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Unprocessable": {
+        "description": "The operation refuses what the request carries. Problem types: unprocessable.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "DefinitionRefused": {
+        "description": "The definition breaks one or more definition rules; the refusals member lists each. Problem types: definition-refused.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "PreconditionRequired": {
+        "description": "The operation needs If-Match. Problem types: precondition-required.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "CdrFailed": {
+        "description": "The CDR refused or failed a call; the upstream status, refusal class and request id are named, never its body. Problem types: cdr-failed.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "StoreUnavailable": {
+        "description": "The execution store could not be read or written, or the access token could not be checked. Problem types: store-unavailable.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "CallbackRefused": {
+        "description": "The callback is refused: 400 for a body that is no CALLBACK_NOTIFICATION, 403 from a system the dispatch was not sent to, 404 with no open dispatch of its correlation id, 409 when its outcome has no transition from the task's state, 422 for entries or an output the task does not take. Problem types: about:blank.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "ContentHash": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$",
+        "description": "A SHA-256 hash in lower-case hexadecimal."
+      },
+      "Definition": {
+        "type": "object",
+        "description": "A PROC 2.0.0 WORK_PLAN or TASK_DEFINITION in its canonical JSON, read onto the openehr-proc draft model.",
+        "required": [
+          "_type"
+        ],
+        "properties": {
+          "_type": {
+            "enum": [
+              "WORK_PLAN",
+              "TASK_DEFINITION"
+            ]
+          }
+        }
+      },
+      "Rm": {
+        "type": "object",
+        "description": "An openEHR or PROC 2.0.0 draft class in its canonical JSON, named by _type.",
+        "properties": {
+          "_type": {
+            "type": "string"
+          }
+        }
+      },
+      "Finding": {
+        "type": "object",
+        "description": "One refusal of a definition.",
+        "properties": {
+          "rule": {
+            "type": "string"
+          },
+          "invariant": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "The JSON pointer of the member at fault."
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule",
+          "path",
+          "reason"
+        ]
+      },
+      "Validation": {
+        "type": "object",
+        "description": "Every refusal of a definition.",
+        "properties": {
+          "refusals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            }
+          }
+        },
+        "required": [
+          "refusals"
+        ]
+      },
+      "Artefact": {
+        "type": "object",
+        "description": "A stored artefact.",
+        "properties": {
+          "content_hash": {
+            "$ref": "#/components/schemas/ContentHash"
+          },
+          "kind": {
+            "enum": [
+              "tp",
+              "cds"
+            ]
+          },
+          "declared_id": {
+            "type": "string"
+          },
+          "version_label": {
+            "type": "string"
+          },
+          "authors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "approval_state": {
+            "enum": [
+              "draft",
+              "approved",
+              "retired"
+            ]
+          },
+          "uploaded_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "content_hash",
+          "kind",
+          "declared_id",
+          "version_label",
+          "authors",
+          "approval_state",
+          "uploaded_at"
+        ]
+      },
+      "ArtefactWithDefinition": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Artefact"
+          },
+          {
+            "type": "object",
+            "description": "The artefact's definition.",
+            "properties": {
+              "definition": {
+                "$ref": "#/components/schemas/Definition"
+              }
+            },
+            "required": [
+              "definition"
+            ]
+          }
+        ]
+      },
+      "Deploy": {
+        "type": "object",
+        "description": "A deployment to make.",
+        "properties": {
+          "artefact": {
+            "$ref": "#/components/schemas/ContentHash"
+          },
+          "deployment": {
+            "type": "string",
+            "description": "The deployment it versions; absent makes a new one."
+          },
+          "settings": {
+            "type": "object",
+            "description": "What it serves."
+          }
+        },
+        "required": [
+          "artefact",
+          "settings"
+        ]
+      },
+      "Deployment": {
+        "type": "object",
+        "description": "A deployment version.",
+        "properties": {
+          "deployment": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "deployment",
+          "version"
+        ]
+      },
+      "Parameter": {
+        "type": "object",
+        "description": "One parameter value.",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "value": {
+            "description": "The value as JSON."
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "value"
+        ]
+      },
+      "CreateExecution": {
+        "type": "object",
+        "description": "A create_execution for one subject.",
+        "properties": {
+          "definition": {
+            "$ref": "#/components/schemas/ContentHash"
+          },
+          "subject": {
+            "$ref": "#/components/schemas/Rm"
+          },
+          "time_zone": {
+            "type": "string",
+            "description": "An IANA time zone name; absent, the deployment's default."
+          },
+          "parameters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Parameter"
+            }
+          },
+          "encounter": {
+            "$ref": "#/components/schemas/Rm"
+          },
+          "based_on": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rm"
+            }
+          }
+        },
+        "required": [
+          "definition",
+          "subject"
+        ]
+      },
+      "Created": {
+        "type": "object",
+        "description": "The execution made.",
+        "properties": {
+          "uid": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "uid"
+        ]
+      },
+      "Versioned": {
+        "type": "object",
+        "description": "A record with the row version a write compares.",
+        "properties": {
+          "row_version": {
+            "type": "integer"
+          },
+          "record": {
+            "$ref": "#/components/schemas/Rm"
+          }
+        },
+        "required": [
+          "row_version",
+          "record"
+        ]
+      },
+      "Execution": {
+        "type": "object",
+        "description": "A work plan execution with its plan and item executions.",
+        "properties": {
+          "work_plan": {
+            "$ref": "#/components/schemas/Versioned"
+          },
+          "task_plan_executions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Versioned"
+            }
+          },
+          "item_executions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Versioned"
+            }
+          }
+        },
+        "required": [
+          "work_plan",
+          "task_plan_executions",
+          "item_executions"
+        ]
+      },
+      "History": {
+        "type": "array",
+        "description": "Events in sequence order.",
+        "items": {
+          "type": "object",
+          "description": "One EXECUTION_EVENT.",
+          "properties": {
+            "sequence": {
+              "type": "integer"
+            },
+            "event": {
+              "$ref": "#/components/schemas/Rm"
+            }
+          },
+          "required": [
+            "sequence",
+            "event"
+          ]
+        }
+      },
+      "Task": {
+        "type": "object",
+        "description": "A task execution.",
+        "properties": {
+          "work_plan_execution": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "row_version": {
+            "type": "integer"
+          },
+          "record": {
+            "$ref": "#/components/schemas/Rm"
+          }
+        },
+        "required": [
+          "work_plan_execution",
+          "row_version",
+          "record"
+        ]
+      },
+      "Transition": {
+        "type": "object",
+        "description": "A transition of one task execution.",
+        "properties": {
+          "verb": {
+            "type": "string",
+            "description": "A TASK_TRANSITION verb."
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Rm"
+          },
+          "comment": {
+            "type": "string"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rm"
+            }
+          },
+          "composition": {
+            "type": "object",
+            "description": "A FLAT document built through the task's template."
+          }
+        },
+        "required": [
+          "verb"
+        ]
+      },
+      "Problem": {
+        "type": "object",
+        "description": "RFC 9457 problem details.",
+        "properties": {
+          "type": {
+            "type": "string",
+            "format": "uri"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "status"
+        ]
+      },
+      "CallbackNotification": {
+        "type": "object",
+        "description": "A PROC 2.0.0 draft CALLBACK_NOTIFICATION in its canonical JSON.",
+        "required": [
+          "_type"
+        ],
+        "properties": {
+          "_type": {
+            "const": "CALLBACK_NOTIFICATION"
+          }
+        }
+      }
+    }
+  }
+}
