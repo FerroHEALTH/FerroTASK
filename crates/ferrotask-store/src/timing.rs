@@ -12,7 +12,9 @@
 //! read again, an `earliest_start` reads the gate again, a timeout applies
 //! its outcome to the open tasks of its item, and an exit ends its scope.
 //! `after` is the step every task move runs: the `ITEM_EVENT`s the move
-//! makes occur, the next iteration of a sequential repeat once one ends, the
+//! makes occur, a sequential repeat's `until` among them, the next
+//! iteration of a sequential repeat once one ends unless its `until`
+//! occurred or its `until_condition` ends or defers it, the
 //! relative timing and gate of every waiting task read again, and an exit
 //! that waited on underway work settled once its scope has no open task.
 //! What has occurred in a scope is kept in its `occurrence` rows, which the
@@ -38,10 +40,12 @@ use ferrotask_engine::perform;
 use ferrotask_engine::phase::{self, Place, Reached};
 use ferrotask_engine::repeat::instances;
 use ferrotask_engine::repeat::sequential::{self, Bounds, Ended, Iteration, Next, UntilCondition};
+use ferrotask_engine::repeat::until;
 use jiff::{Timestamp, ZonedDateTime};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
+use openehr_proc::draft::proc_2_0::definition::repeat_spec::RepeatSpec;
 use openehr_proc::draft::proc_2_0::definition::start_spec::StartSpec;
 use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
@@ -371,6 +375,37 @@ async fn mark(
     .execute(&mut *tx)
     .await?;
     Ok(())
+}
+
+/// The scope of the record `uid`, live or left.
+async fn scope_of(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    uid: &HierObjectId,
+) -> Result<Option<ScopeId>, ExecutorError> {
+    let scope: Option<Uuid> = sqlx::query_scalar(
+        "SELECT scope_id FROM scope WHERE execution_id = $1 AND record_uid = $2 AND branch IS NULL",
+    )
+    .bind(execution_id)
+    .bind(execution::uuid(uid)?)
+    .fetch_optional(&mut *tx)
+    .await?;
+    Ok(scope.map(ScopeId))
+}
+
+/// Whether `mark` occurred in `scope`.
+async fn occurred(
+    tx: &mut PgConnection,
+    scope: ScopeId,
+    mark: &str,
+) -> Result<bool, ExecutorError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM occurrence WHERE scope_id = $1 AND mark = $2)",
+    )
+    .bind(scope.0)
+    .bind(mark)
+    .fetch_one(&mut *tx)
+    .await?)
 }
 
 /// The indexes of the marks `prefix/<n>` that occurred in `scope`.
@@ -961,6 +996,7 @@ async fn item_moved(
     if !state.latest(moved) {
         return Ok(Vec::new());
     }
+    until_moved(tx, &state, moved).await?;
     let mut waiting = Vec::new();
     for (group, row_version) in state.groups() {
         if group.plan_execution == moved.plan_execution && !ended(&group.state)? {
@@ -1022,6 +1058,58 @@ async fn item_moved(
     }
     Ok(more)
 }
+
+/// Records the `until` that the move of `moved` makes occur, an
+/// `ITEM_EVENT`, for each sequential repeat of its task plan execution
+/// whose most recent iteration is open or is `moved` itself, in the scope
+/// of that iteration, which the repeat's next iteration reads.
+async fn until_moved(
+    tx: &mut PgConnection,
+    state: &State,
+    moved: &TaskExecution,
+) -> Result<(), ExecutorError> {
+    let execution_id = state.work_plan.execution_id;
+    let records: Vec<(Iterated<'_>, bool)> = state
+        .items
+        .iter()
+        .map(|stored| match &stored.record {
+            ItemExecution::TaskExecution(task) => {
+                Ok((Iterated::from(&**task), ended(&task.state)?))
+            }
+            ItemExecution::GroupExecution(group) => {
+                Ok((Iterated::from(&**group), ended(&group.state)?))
+            }
+        })
+        .collect::<Result<_, ExecutorError>>()?;
+    for (record, closed) in &records {
+        if record.plan_execution != &moved.plan_execution
+            || record.iteration.is_none()
+            || (*closed && record.uid != &moved.uid)
+        {
+            continue;
+        }
+        let occurs = phase::plan_item(&state.definition, record.item_id)
+            .and_then(phase::repeat_of)
+            .filter(|repeat| !repeat.parallel)
+            .is_some_and(|repeat| events::until_occurs(repeat, &moved.item_id, &moved.state));
+        let latest = records.iter().all(|(other, _)| {
+            other.item_id != record.item_id
+                || other.plan_execution != record.plan_execution
+                || other.parent != record.parent
+                || other.iteration <= record.iteration
+        });
+        if occurs
+            && latest
+            && let Some(scope) = scope_of(tx, execution_id, record.uid).await?
+        {
+            mark(tx, execution_id, scope, UNTIL).await?;
+        }
+    }
+    Ok(())
+}
+
+/// The mark of a sequential repeat's `until` that is no timer event.
+const UNTIL: &str = "until";
 
 /// An iteration of a sequential repeat that ended: a task's or a group's
 /// execution.
@@ -1104,9 +1192,16 @@ async fn iterate<C: CdrPort + Sync>(
     let Some(item) = phase::plan_item(&state.definition, moved.item_id) else {
         return Ok(Vec::new());
     };
-    if phase::repeat_of(item).is_none_or(|repeat| repeat.parallel) {
+    let Some(repeat) = phase::repeat_of(item).filter(|repeat| !repeat.parallel) else {
         return Ok(Vec::new());
-    }
+    };
+    let bounds = Bounds {
+        until_occurred: match scope_of(tx, execution_id, moved.uid).await? {
+            Some(scope) => occurred(tx, scope, UNTIL).await?,
+            None => false,
+        },
+        until_condition: until_condition(tx, &state, repeat, &moved, recording).await?,
+    };
     let last = last_iteration(tx, &state, &moved, number, now, recording).await?;
     let caller = service(recording)?;
     let at = Header::new(now, Attribution::system()).time().clone();
@@ -1116,7 +1211,6 @@ async fn iterate<C: CdrPort + Sync>(
         reason: None,
     };
     let mut mint = minter()?;
-    // TODO(#705): evaluate a repeat's `until_condition` and record a non-timer `until` event.
     let next = sequential::next(
         &Ended {
             item,
@@ -1126,10 +1220,7 @@ async fn iterate<C: CdrPort + Sync>(
             },
             last: last.0,
             reached: last.1,
-            bounds: Bounds {
-                until_occurred: false,
-                until_condition: UntilCondition::NotSet,
-            },
+            bounds,
             timeline: &state.timeline,
             appointments: &NoAppointments,
             act: &act,
@@ -1187,6 +1278,60 @@ async fn iterate<C: CdrPort + Sync>(
     create(tx, execution_id, &items, &bound, events, recording).await?;
     arm_timers(tx, execution_id, &armed).await?;
     Ok(ended_tasks)
+}
+
+/// `repeat`'s `until_condition` evaluated over the values the iteration
+/// `moved` reads: for each variable, its value in the nearest enclosing
+/// item execution that holds one, else the execution's own.
+async fn until_condition(
+    tx: &mut PgConnection,
+    state: &State,
+    repeat: &RepeatSpec,
+    moved: &Iterated<'_>,
+    recording: Recording<'_>,
+) -> Result<UntilCondition, ExecutorError> {
+    if repeat.until_condition.is_none() {
+        return Ok(UntilCondition::NotSet);
+    }
+    let stored = execution::values(tx, state.work_plan.execution_id, recording.subject).await?;
+    let enclosing = enclosing(state, moved.parent);
+    // NOTE: PROC 2.0.0 draft, CONTEXT_VALUE.scope: a value bound per instance or read against a
+    // focused item belongs to that item execution, so the nearest enclosing one is read.
+    let mut chosen: BTreeMap<&str, (usize, &ContextValue)> = BTreeMap::new();
+    for value in &stored {
+        let rank = match &value.scope {
+            None => enclosing.len(),
+            Some(scope) => match enclosing.iter().position(|uid| *uid == scope) {
+                Some(rank) => rank,
+                None => continue,
+            },
+        };
+        if chosen
+            .get(value.variable.as_str())
+            .is_none_or(|(held, _)| rank < *held)
+        {
+            chosen.insert(&value.variable, (rank, value));
+        }
+    }
+    let values: Vec<&ContextValue> = chosen.into_values().map(|(_, value)| value).collect();
+    until::evaluate(&state.definition, repeat, &values)
+        .map_err(|error| ExecutorError::Until(Box::new(error)))
+}
+
+/// The group executions that enclose `parent`, `parent` first.
+fn enclosing<'a>(state: &'a State, parent: Option<&'a HierObjectId>) -> Vec<&'a HierObjectId> {
+    let mut chain = Vec::new();
+    let mut current = parent;
+    while let Some(uid) = current
+        && chain.len() < state.items.len()
+    {
+        chain.push(uid);
+        current = state
+            .groups()
+            .find(|(group, _)| &group.uid == uid)
+            .and_then(|(group, _)| group.parent.as_ref());
+    }
+    chain
 }
 
 /// The iteration `moved` as it ended, and the instant its repeated item
