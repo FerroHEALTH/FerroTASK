@@ -45,6 +45,7 @@ use crate::indicator::{
     SnapshotIndicator, StoreIndicator, facts,
 };
 use crate::journal::Lane;
+use crate::priority::Priorities;
 use crate::scheduler::{Scheduler, Service, TICK};
 use crate::settings::snapshot::SettingsCache;
 use crate::usage_report::Reported;
@@ -108,13 +109,14 @@ impl Background {
         Acting {
             credentials,
             access,
+            declaration,
         }: Acting<'_>,
         lookup: Arc<LookupKeys>,
         stop: &tokio::sync::watch::Sender<bool>,
     ) -> Self {
+        let declaration = declaration.clone();
         let identity = credentials.service_cdr.clone();
         let health = LaneHealth::default();
-        let declaration = CdrDeclaration::default();
         let declared = identity.as_ref().and_then(|identity| {
             crate::declaration::start(identity, cache, declaration.clone(), stop.subscribe())
         });
@@ -142,12 +144,14 @@ impl Background {
     }
 }
 
-/// The CDR identities, and the access log their calls are recorded in
-/// (`docs/architecture.md` section 11.5).
+/// The CDR identities, the access log their calls are recorded in
+/// (`docs/architecture.md` section 11.5), and the replica's view of the
+/// CDR's declaration.
 #[derive(Clone, Copy)]
 struct Acting<'a> {
     credentials: &'a CredentialsSettings,
     access: Option<&'a AccessLog>,
+    declaration: &'a CdrDeclaration,
 }
 
 /// Starts the lanes that open subject keys under the service identity, the
@@ -159,6 +163,7 @@ fn cdr_lanes(
     Acting {
         credentials,
         access,
+        ..
     }: Acting<'_>,
     kek: Option<Arc<Kek>>,
     journal: (Arc<Lane>, Arc<Keyring>),
@@ -192,7 +197,8 @@ fn cdr_lanes(
 
 /// Starts the scheduler, which applies each fired timer through the store
 /// under the service identity of `credentials`, opening sealed records
-/// under `kek`.
+/// under `kek`, and reverts each A2b priority whose authorisation ended,
+/// reading the CDR's declaration from `acting`.
 fn scheduler(
     store: &Store,
     cache: &Arc<SettingsCache>,
@@ -201,6 +207,7 @@ fn scheduler(
     Acting {
         credentials,
         access,
+        declaration,
     }: Acting<'_>,
     stop: &tokio::sync::watch::Sender<bool>,
 ) -> tokio::task::JoinHandle<()> {
@@ -209,6 +216,18 @@ fn scheduler(
         .as_ref()
         .zip(access)
         .and_then(|(identity, access)| service(identity, cache, access));
+    let priorities = credentials
+        .service_cdr
+        .as_ref()
+        .zip(kek.as_ref())
+        .map(|(identity, kek)| {
+            Priorities::new(
+                store.clone(),
+                Arc::clone(kek),
+                &identity.grant.client_id,
+                declaration.clone(),
+            )
+        });
     let scheduler = Scheduler::applying(
         store.clone(),
         Arc::clone(cache),
@@ -216,6 +235,10 @@ fn scheduler(
         kek,
         service,
     );
+    let scheduler = match priorities {
+        Some(priorities) => scheduler.with_priorities(priorities),
+        None => scheduler,
+    };
     tokio::spawn(scheduler.run(stop.subscribe()))
 }
 
@@ -464,9 +487,11 @@ pub async fn serve(
     let lane = Lane::new(store.clone(), sink, journal);
     let publisher = tokio::spawn(Arc::clone(&lane).follow(Arc::clone(&cache)));
     let stop = tokio::sync::watch::Sender::new(false);
+    let declaration = CdrDeclaration::default();
     let acting = Acting {
         credentials: &credentials,
         access: access.as_ref(),
+        declaration: &declaration,
     };
     let scheduler = scheduler(&store, &cache, &lane, keys.kek.clone(), acting, &stop);
     let callbacks = callbacks(&store, &cache, keys.kek.clone(), acting);

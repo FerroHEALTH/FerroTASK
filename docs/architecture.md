@@ -1320,7 +1320,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `journal_refused` | each sink entry of a safe mode's replay window that the replay refused (25.1): the safe mode it belongs to, the sequence, the entry hash and the reason (a signature under another role's key or of another algorithm, a broken chain, an entry type its role may not write, a frame that does not read, an artefact upload whose OPT the CDR now serves with another hash, which names the artefact); the restore report lists them, and the window is replayed once every sequence in it holds a live outbox row or a refusal | insert only, by the application role's replay |
 | `commit_point` | the intent and outcome of each engine commit (section 9.4), one row per commit key: the EHR and the composition sealed under the EHR's key, the committed version sealed the same way, its state (`intent`, `committed`, `commit pending`, `held`, `discarded`), the attempts made and, for the last failed one, the CDR status, the typed refusal class and the request id, never the CDR's error body | sections 9.4, 25.8 and 25.10 |
 | `worklist_item` | the worklist index of section 7.7: the uid of the open task execution or pending proposal it offers and which of the two, its role, state and priority | rebuilt from runtime state; the priority is the task execution record's own |
-| `worklist_priority` | each `worklist_priority` act of section 10.1: the task execution, the `task priority` code (none for a reset or a contest), the priority the task execution held before the act, whether the row pins the task (section 10.2), the artefact hash, the decision record id, `computed_at` | append only, by the application role: a value only under an A2b grant, and a reset, a contest, a reviewer's outcome or a pin clear with or without one; the current value is the latest row per task execution |
+| `worklist_priority` | each `worklist_priority` act of section 10.1: the task execution, the `task priority` code (none for a reset or a contest), the priority the task execution held before the act, the grant and the OPT hashes the act ran under, whether the row pins the task (section 10.2), the artefact hash, the decision record id, `computed_at`; and each revert of an act, naming the change that ended its authorisation | append only, by the application role: a value only under an A2b grant, a revert when its authorisation ends, and a reset, a contest, a reviewer's outcome or a pin clear with or without one; the current value is the latest row per task execution |
 | `subscription` | the AQL poll watermarks and the expressions each change re-evaluates, each with the scope it is armed in and its disarmed mark | moved by the scheduler; disarmed with its scope (8.3) |
 | `occurrence` | what occurred in a live scope since its record was reached and a later timer or move reads: an event of its `start` (`start/<n>`), an exit that fired while work in the scope was open (`exit/<n>`), and a `before_*` relative timing checked once (`related/<n>`) | written by a fired timer and the step after a move (8.3); an exit's mark is deleted when it settles |
 | `watch` | the watch index: per requirement of an `on_change` external variable, the EHR's `subject_key` id, the archetype id, the optional template id and the variable, with the scope it is armed in and its disarmed mark | armed with the item that needs it; disarmed with its scope (9.3) |
@@ -2677,8 +2677,16 @@ CDR. The parts that are FerroTASK's own design:
   every open task execution whose current priority an unattended act under
   it set, through `set_priority` with `source` `service` back to the
   priority recorded before that act, each a `priority_set` event naming the
-  cause. A lost declaration reverts them at the check that finds it
-  missing. The record's `priority` is therefore always the one
+  cause, with no code when the task had no priority before the act, and a
+  `revert` row of `worklist_priority` naming the cause. A lost declaration
+  reverts them at the check that finds it missing.
+  `ferrotask_server::priority` judges every act whose value is the newest
+  row of its task against these conditions, one act per transaction, after
+  each such change and on every scheduler tick, so a revert a crash
+  interrupted runs on the next tick. A grant lapses when it is no longer
+  the latest grant on the program the act ran under, or when no current
+  deployment serves the artefact any more; the deployment's ceiling is the
+  `automation_ceiling` of its settings, `proposal` when they name none. The record's `priority` is therefore always the one
   `query_worklist` orders by and `WORKLIST_ENTRY.priority` shows (PROC
   2.0.0 draft, rule W1), and no list is ever ordered by a value whose
   authorisation has ended. A value that a performer's own `set_priority`
