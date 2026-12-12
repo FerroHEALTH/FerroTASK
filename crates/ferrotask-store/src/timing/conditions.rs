@@ -31,6 +31,7 @@ use jiff::ZonedDateTime;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_proc::draft::proc_2_0::definition::confirmation_policy::ConfirmationPolicy;
 use openehr_proc::draft::proc_2_0::definition::plan_event::PlanEvent;
+use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::start_spec::StartSpec;
 use openehr_proc::draft::proc_2_0::definition::state_trigger::StateTrigger;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
@@ -109,6 +110,9 @@ pub(crate) async fn evaluate(
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
     withdraw_ended(tx, execution_id, now, recording).await?;
     let mut moved = Vec::new();
+    if !any_armed(tx, execution_id).await? {
+        return Ok(moved);
+    }
     let state = State::read(tx, execution_id, recording.subject).await?;
     if state.work_plan.record.status != ExecutionStatus::Active {
         return Ok(moved);
@@ -890,6 +894,68 @@ pub(crate) fn gated_by(
         }
     }
     Ok(plans)
+}
+
+/// Whether the definition `execution_id` runs arms any condition: a
+/// precondition, an exit condition or a state trigger, so an execution
+/// that arms none is not read again for them.
+///
+/// # Errors
+///
+/// Returns an [`ExecutorError`] when the definition cannot be read.
+pub(crate) async fn any_armed(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+) -> Result<bool, ExecutorError> {
+    let definition = crate::rearm::definition(tx, execution_id)
+        .await
+        .map_err(|error| ExecutorError::Read(Box::new(error)))?;
+    Ok(definition.plans.iter().any(|plan| {
+        armed_in(Specs::of_plan(plan)) || item_arms(&PlanItem::TaskGroup(plan.body.clone()))
+    }))
+}
+
+/// Whether `item` or an item within it arms a condition.
+fn item_arms(item: &PlanItem) -> bool {
+    if armed_in(Specs::of(item)) {
+        return true;
+    }
+    match item {
+        PlanItem::TaskGroup(group) => group
+            .members
+            .iter()
+            .chain(
+                group
+                    .discretionary_items
+                    .iter()
+                    .flatten()
+                    .map(|discretionary| &*discretionary.item),
+            )
+            .any(item_arms),
+        PlanItem::ChoiceGroup(choice) => {
+            choice.branches.iter().any(|branch| item_arms(&branch.body))
+        }
+        _ => false,
+    }
+}
+
+/// Whether `specs` arm a condition.
+fn armed_in(specs: Specs<'_>) -> bool {
+    let trigger = |events: Option<&Vec<PlanEvent>>| {
+        events
+            .into_iter()
+            .flatten()
+            .any(|event| matches!(event, PlanEvent::StateTrigger(_)))
+    };
+    specs.start.is_some_and(|start| {
+        start
+            .preconditions
+            .as_ref()
+            .is_some_and(|list| !list.is_empty())
+            || trigger(start.events.as_ref())
+    }) || specs
+        .exit
+        .is_some_and(|exit| exit.condition.is_some() || trigger(exit.events.as_ref()))
 }
 
 #[cfg(test)]

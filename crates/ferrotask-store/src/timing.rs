@@ -1765,8 +1765,8 @@ pub async fn reevaluate<C: CdrPort + Sync>(
         ))
         .await?,
     );
-    let state = State::read(tx, execution_id, recording.subject).await?;
-    if state.work_plan.record.status == ExecutionStatus::Active {
+    if conditions::any_armed(tx, execution_id).await? {
+        let state = State::read(tx, execution_id, recording.subject).await?;
         for plan in &conditions::gated_by(&state, variable)? {
             moved.extend(regate(tx, execution_id, plan, now, recording).await?);
         }
