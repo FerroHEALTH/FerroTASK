@@ -275,6 +275,24 @@ pub enum ReplayError {
         #[source]
         source: crate::commit::CommitPointError,
     },
+    /// The entry's worklist priority reset or pin clear does not apply.
+    #[error("entry {seq} does not apply as its reset or pin clear")]
+    Priority {
+        /// The sequence.
+        seq: i64,
+        /// The failure.
+        #[source]
+        source: crate::priority::PriorityError,
+    },
+    /// The entry's contest or reviewer's outcome does not apply.
+    #[error("entry {seq} does not apply as its contest or outcome")]
+    Contest {
+        /// The sequence.
+        seq: i64,
+        /// The failure.
+        #[source]
+        source: crate::contest::ContestError,
+    },
     /// The entry's erasure request from a feed event does not apply.
     #[error("entry {seq} does not apply as its erasure request")]
     Feed {
@@ -493,6 +511,20 @@ async fn apply(
             let applied = crate::commit::replay(tx, &verified.entry, &record.entry_hash)
                 .await
                 .map_err(|source| ReplayError::CommitPoint { seq, source })?;
+            Ok(applied_or_recorded(applied))
+        }
+        EntryType::PriorityReset | EntryType::PinClear => {
+            let applied =
+                crate::priority::replay(tx, verified.kind, &verified.entry, &record.entry_hash)
+                    .await
+                    .map_err(|source| ReplayError::Priority { seq, source })?;
+            Ok(applied_or_recorded(applied))
+        }
+        EntryType::Contest | EntryType::ReviewOutcome | EntryType::ContestedScoreReview => {
+            let applied =
+                crate::contest::replay(tx, verified.kind, &verified.entry, &record.entry_hash)
+                    .await
+                    .map_err(|source| ReplayError::Contest { seq, source })?;
             Ok(applied_or_recorded(applied))
         }
         EntryType::ErasureRequestFromEvent => {
