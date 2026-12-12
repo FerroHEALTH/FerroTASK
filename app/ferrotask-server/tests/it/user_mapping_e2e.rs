@@ -99,7 +99,12 @@ impl Respond for Exchange {
 
 /// The onward lane to the stub authorization server.
 fn onward(server: &MockServer) -> CdrOnward {
-    let endpoint = Endpoint::Token(url::Url::parse(&format!("{}/token", server.uri())).unwrap());
+    onward_at(&server.uri())
+}
+
+/// The onward lane to the authorization server at `base`.
+fn onward_at(base: &str) -> CdrOnward {
+    let endpoint = Endpoint::Token(url::Url::parse(&format!("{base}/token")).unwrap());
     let pem = rcgen::KeyPair::generate_for(&rcgen::PKCS_ML_DSA_65)
         .unwrap()
         .serialize_pem();
@@ -346,9 +351,13 @@ async fn a_refused_exchange_is_403_and_an_unreachable_authorization_server_503_w
     assert!(matches!(outage, UserRefusal::Unavailable(_)), "{outage:?}");
     assert_eq!(outage.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert!(outage.retry(), "Retry-After");
-    let gone = MockServer::start().await;
-    let lane = onward(&gone);
-    drop(gone);
+    // NOTE: wiremock pools its servers, so a dropped one still answers; a released port has no listener.
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let lane = onward_at(&format!("http://127.0.0.1:{port}"));
     let users = CdsUsers::new(mappings, Some(lane));
     let unreachable = users.acting(EPD, Some(USER), LIFETIME).await.unwrap_err();
     assert!(
