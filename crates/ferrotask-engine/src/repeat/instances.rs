@@ -20,6 +20,7 @@ use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
 use openehr_lang::v1_1::el::value::ElValue;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::repeat_spec::RepeatSpec;
+use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use openehr_proc::draft::proc_2_0::history::context_event_kind::ContextEventKind;
@@ -108,6 +109,9 @@ pub struct Reach<'a> {
     pub work_plan_execution: &'a HierObjectId,
     /// Who reaches the repeat, as [`crate::phase::reach`] records it.
     pub act: &'a Act<'a>,
+    /// The task definitions the definition's tasks refine by
+    /// `definition_ref`.
+    pub task_definitions: &'a [TaskDefinition],
     /// When the instances are created.
     pub now: &'a ZonedDateTime,
 }
@@ -186,6 +190,7 @@ async fn instances<C: CdrPort>(
         })?;
         let mut instance = reach_instance(
             item,
+            reach.task_definitions,
             Place {
                 plan_execution: &parallel.plan_execution,
                 parent: parallel.parent.as_ref(),
@@ -246,7 +251,7 @@ fn unreachable(
 ) -> Result<Reached, InstancesError> {
     // NOTE: PROC 2.0.0 draft, REPEAT_SPEC, Iterations: fewer instances than join_count end the
     // repeat failed with join_unreachable when reached, carried by its own execution.
-    let mut created = reach_repeat(item, place, reach.act, uid);
+    let mut created = reach_repeat(item, reach.task_definitions, place, reach.act, uid);
     let reason = focus::reason(
         JOIN_UNREACHABLE,
         &format!("{JOIN_UNREACHABLE}: {count} instances for a join_count of {join_count}"),
