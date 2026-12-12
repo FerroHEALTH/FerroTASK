@@ -31,7 +31,7 @@ use ferrohealth_usage_report::section::UsageReportSection;
 use serde::{Deserialize, Serialize};
 
 use crate::config::audit::{AuditSection, AuditSettings};
-use crate::config::auth::AuthSection;
+use crate::config::auth::{AuthSection, AuthSettings};
 use crate::config::credentials::{CredentialsSection, CredentialsSettings};
 use crate::config::error::Error;
 use crate::config::journal::{JournalSection, JournalSettings};
@@ -84,7 +84,7 @@ pub struct Config {
     pub keys: KeysSection,
     /// The client credentials presented to other services (`[credentials]`).
     pub credentials: CredentialsSection,
-    /// The administrator claim (`[auth]`).
+    /// The resource server and the administrator claim (`[auth]`).
     pub auth: AuthSection,
     /// The FerroPULSE installation report (`[usage_report]`).
     pub usage_report: UsageReportSection,
@@ -111,8 +111,8 @@ pub struct Settings {
     pub keys: KeySettings,
     /// The client credentials.
     pub credentials: CredentialsSettings,
-    /// The administrator claim.
-    pub auth: AuthSection,
+    /// The resource server and the administrator claim.
+    pub auth: AuthSettings,
     /// The FerroPULSE installation report.
     pub usage_report: UsageReportSection,
     /// The access record lane.
@@ -151,8 +151,9 @@ impl Config {
     ///
     /// Returns every [`Error`] of [`StoreSection::resolve`],
     /// [`JournalSection::resolve`], [`KeysSection::resolve`],
-    /// [`CredentialsSection::resolve`] and [`AuditSection::resolve`], and
-    /// [`Error::Needs`] for a CDR identity without `[audit]`.
+    /// [`CredentialsSection::resolve`], [`AuthSection::resolve`] and
+    /// [`AuditSection::resolve`], and [`Error::Needs`] for a CDR identity
+    /// without `[audit]`.
     pub fn resolve(&self) -> Result<Settings, Error> {
         let settings = Settings {
             profile: self.profile,
@@ -162,7 +163,7 @@ impl Config {
             journal: self.journal.resolve(self.profile)?,
             keys: self.keys.resolve(self.profile)?,
             credentials: self.credentials.resolve()?,
-            auth: self.auth.clone(),
+            auth: self.auth.resolve()?,
             usage_report: self.usage_report.clone(),
             audit: self
                 .audit

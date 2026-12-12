@@ -46,6 +46,9 @@ clap = { version = "4.6.10", features = ["derive"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 tracing = "0.1.44"
+# The guard tests read back the lines the resource server logs, to show no
+# token reaches one.
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std"] }
 # The family crates the server is built on (docs/architecture.md section
 # 24.2), at the pins of docs/VERSIONS.md. Verified against crates.io on
 # 2026-12-10.
@@ -117,28 +120,28 @@ serde_path_to_error = "0.1.20"
 # The RM types the engine's values carry, at the pin of docs/VERSIONS.md. Verified
 # against crates.io on 2026-12-09.
 libm = "0.2.16"
-openehr-base = "0.13.0"
-openehr-rm = "0.13.0"
-openehr-its = { version = "0.13.0", default-features = false, features = ["opt14"] }
+openehr-base = "0.14.1"
+openehr-rm = "0.14.1"
+openehr-its = { version = "0.14.1", default-features = false, features = ["opt14"] }
 # The Task Planning model, PROC Release-1.7.0 and the PROC 2.0.0 draft
 # behind `draft`, the CDS 3.0.0 draft model behind `draft`, and the
 # Expression Language (docs/architecture.md sections 4.1 and 5.1), at the
 # pins of docs/VERSIONS.md. Verified against crates.io on 2026-12-10.
-openehr-proc = { version = "0.13.0", features = ["draft"] }
-openehr-cds = { version = "0.13.0", features = ["draft"] }
-openehr-lang = "0.13.0"
+openehr-proc = { version = "0.14.1", features = ["draft"] }
+openehr-cds = { version = "0.14.1", features = ["draft"] }
+openehr-lang = "0.14.1"
 # The ADL2 engine and AOM2 model that load, validate and compile the
 # templates of PROC 2.0.0 definitions (draft, "Archetypes and templates of
 # definitions"). Verified against crates.io on 2026-12-11.
-openehr-adl = "0.13.0"
-openehr-am = "0.13.0"
+openehr-adl = "0.14.1"
+openehr-am = "0.14.1"
 # The AQL tree and canonical printer a data requirement compiles to (CDS 3.0.0
 # draft, master06). Verified against crates.io on 2026-12-10.
-openehr-query = "0.13.0"
+openehr-query = "0.14.1"
 # The Web Template and FLAT formats and the RM instance check an engine
 # commit's composition is built and checked through (docs/architecture.md
 # section 9.4). Verified against crates.io on 2026-12-11.
-openehr-sdt = { version = "0.13.0", default-features = false, features = ["flat"] }
+openehr-sdt = { version = "0.14.1", default-features = false, features = ["flat"] }
 # The instance, task and key ids of the execution store. Verified against
 # crates.io on 2026-12-10.
 uuid = { version = "1.29.3", default-features = false, features = ["std"] }
@@ -176,7 +179,7 @@ ferrohealth-smart = { version = "0.42.0", default-features = false }
 # (docs/architecture.md section 9.5), the type its API takes. Verified
 # against crates.io on 2026-12-11.
 secrecy = "0.10.3"
-openehr-term = "0.13.0"
+openehr-term = "0.14.1"
 # The access record lane (docs/architecture.md section 11.5): FerroAUDIT's
 # `ehds-logging` builds the Annex II 3.2 record and writes it as a BALP
 # `AuditEvent` (`balp`), and `ihe-atna` spools it and sends it over the

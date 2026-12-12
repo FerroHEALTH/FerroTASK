@@ -21,9 +21,22 @@ pub enum Role {
     ClinicalApprover,
     /// The `roles.privacy_officer` claim.
     PrivacyOfficer,
+    /// The `roles.operator` claim.
+    Operator,
+    /// The `roles.reviewer` claim.
+    Reviewer,
 }
 
 impl Role {
+    /// Every role, in order.
+    pub const ALL: [Self; 5] = [
+        Self::Administrator,
+        Self::ClinicalApprover,
+        Self::PrivacyOfficer,
+        Self::Operator,
+        Self::Reviewer,
+    ];
+
     /// Returns the role's name, as an access record codes it.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
@@ -31,6 +44,8 @@ impl Role {
             Self::Administrator => "administrator",
             Self::ClinicalApprover => "clinical_approver",
             Self::PrivacyOfficer => "privacy_officer",
+            Self::Operator => "operator",
+            Self::Reviewer => "reviewer",
         }
     }
 }
@@ -179,6 +194,7 @@ fn clients(old: &[CdsClient], new: &[CdsClient]) -> Class {
         old.iter().any(|before| {
             before.iss == client.iss
                 && client.jku.iter().all(|jku| before.jku.contains(jku))
+                && (client.jwks_uri.is_none() || client.jwks_uri == before.jwks_uri)
                 && client.clock_tolerance_seconds <= before.clock_tolerance_seconds
                 && client.language == before.language
         })
@@ -190,6 +206,7 @@ fn clients(old: &[CdsClient], new: &[CdsClient]) -> Class {
         && old.iter().zip(new).all(|(before, after)| {
             before.iss == after.iss
                 && before.jku == after.jku
+                && before.jwks_uri == after.jwks_uri
                 && before.clock_tolerance_seconds == after.clock_tolerance_seconds
         });
     if languages_only {
@@ -218,6 +235,7 @@ mod tests {
         CdsClient {
             iss: iss.to_owned(),
             jku: vec![format!("{iss}/jwks")],
+            jwks_uri: None,
             clock_tolerance_seconds: 60,
             language: language.map(str::to_owned),
         }

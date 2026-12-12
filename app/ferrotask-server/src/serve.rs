@@ -35,6 +35,7 @@ use crate::audit::{AccessLog, Recording};
 use crate::change::LaneHealth;
 use crate::config::Settings;
 use crate::config::audit::AuditSettings;
+use crate::config::auth::AuthSettings;
 use crate::config::credentials::{CredentialsSettings, PrivacyCdr};
 use crate::declaration::{CdrDeclaration, DeclarationIndicator};
 use crate::indicator::{
@@ -59,6 +60,9 @@ pub enum ServeError {
     /// The access record lane could not open.
     #[error("the access record lane could not open")]
     Audit(#[source] crate::audit::OpenError),
+    /// An authorization server of `[auth]` is refused.
+    #[error("the resource server could not be set up")]
+    Smart(#[source] crate::smart::SmartError),
 }
 
 /// The readiness indicators of `serve`: the store, the settings in `cache`,
@@ -289,6 +293,24 @@ async fn stop_recording(
     }
 }
 
+/// Returns the product's routes behind the guard of the resource server
+/// `auth` describes, its roles read from `cache`, under `base`.
+fn product(
+    auth: &AuthSettings,
+    cache: &Arc<SettingsCache>,
+    base: &str,
+) -> Result<Router, ServeError> {
+    let smart = crate::smart::Smart::new(auth).map_err(ServeError::Smart)?;
+    let roles: Arc<dyn crate::smart::guard::Roster> = cache.clone();
+    // NOTE: docs/architecture.md section 11.5: every REST API route is held by the guard.
+    Ok(crate::smart::guard::guard(
+        Router::new(),
+        &smart,
+        roles,
+        base,
+    ))
+}
+
 /// Waits for `task`, named `what`, to finish its work in hand within
 /// `bound`, and aborts it with a warning past the bound.
 async fn finish(task: tokio::task::JoinHandle<()>, bound: std::time::Duration, what: &str) {
@@ -322,7 +344,8 @@ async fn finish(task: tokio::task::JoinHandle<()>, bound: std::time::Duration, w
 /// # Errors
 ///
 /// Returns [`ServeError::Bind`] when the listener cannot be bound and
-/// [`ServeError::Serve`] when its TLS cannot be set up or serving fails.
+/// [`ServeError::Serve`] when its TLS cannot be set up or serving fails,
+/// and [`ServeError::Smart`] when an authorization server is refused.
 pub async fn serve(
     settings: Settings,
     journal: Arc<dyn JournalSigner>,
@@ -339,6 +362,7 @@ pub async fn serve(
         credentials,
         keys,
         audit,
+        auth,
         ..
     } = settings;
     let (recording, forwarding, access) = recording(audit.as_deref())?;
@@ -379,8 +403,9 @@ pub async fn serve(
         lifecycle.clone(),
         Arc::clone(&window),
     );
+    let api = product(&auth, &cache, server.base_path.as_str())?;
     let app = stack::app(
-        Router::new(),
+        api,
         Health::new(registry, lifecycle.clone()).with_info(
             BuildInfo::new("ferrotask", env!("CARGO_PKG_VERSION")),
             facts(Arc::clone(&cache)),
