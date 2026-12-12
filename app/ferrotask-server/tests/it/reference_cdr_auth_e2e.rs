@@ -485,19 +485,41 @@ const DECISION: &str = "0196f1f4-8c3a-7d2e-9b1a-3c5d7e9f0d01";
 /// run (FerroEHR book, "SMART scopes").
 const COMMIT: &str = "system/composition-*.cru system/aql-*.cus";
 
-/// Names a professional by an identifier as a context participation's
-/// performer and the facility of the grant as the context's
-/// `health_care_facility`, as a relayed person's act must (FerroEHR book,
-/// "Operational policy", "What a system client may do").
+/// The identifier issuer of the professional a relayed act names, and its
+/// identifier.
+const PROFESSIONAL_ISSUER: &str = "urn:ferrotask:e2e:professional";
+const PROFESSIONAL: &str = "nurse-1";
+
+/// Names a professional by an identifier as the composer and the facility of
+/// the grant as the context's `health_care_facility`, as a relayed person's
+/// act must (FerroEHR book, "Operational policy", "What a system client may
+/// do").
 fn relayed(mut value: Value) -> Value {
     let identifier = |issuer: &str, id: &str| json!([{ "_type": "DV_IDENTIFIER", "issuer": issuer, "assigner": issuer, "id": id, "type": "local" }]);
-    value["context"]["participations"] = json!([{ "_type": "PARTICIPATION",
-        "function": { "_type": "DV_TEXT", "value": "performer" },
-        "performer": { "_type": "PARTY_IDENTIFIED", "name": "Synthetic Nurse",
-            "identifiers": identifier("urn:ferrotask:e2e:professional", "nurse-1") } }]);
+    value["composer"] = json!({ "_type": "PARTY_IDENTIFIED", "name": "Synthetic Nurse",
+        "identifiers": identifier(PROFESSIONAL_ISSUER, PROFESSIONAL) });
     value["context"]["health_care_facility"] = json!({ "_type": "PARTY_IDENTIFIED",
         "name": "Ward 7", "identifiers": identifier(FACILITY_ISSUER, FACILITY) });
     value
+}
+
+/// Asserts that a committed composition's composer is the professional
+/// [`relayed`] names, its identifier kept through the FLAT form and the CDR.
+fn assert_composer_is_the_professional(composer: &Value) {
+    assert_eq!(
+        Some("Synthetic Nurse"),
+        composer["name"].as_str(),
+        "the composer is the professional: {composer}"
+    );
+    let identifiers = composer["identifiers"].as_array().map(Vec::as_slice);
+    let [identifier] = identifiers.unwrap_or_default() else {
+        panic!("the composer keeps its one identifier: {composer}");
+    };
+    assert_eq!(
+        (Some(PROFESSIONAL_ISSUER), Some(PROFESSIONAL)),
+        (identifier["issuer"].as_str(), identifier["id"].as_str()),
+        "the composer's identifier survives the CDR round trip: {composer}"
+    );
 }
 
 #[tokio::test]
@@ -600,4 +622,5 @@ async fn an_engine_commit_under_the_service_identity_names_its_agent_and_the_dec
             .is_some_and(|text| text.contains(DECISION)),
         "the description names the decision record: {audit}"
     );
+    assert_composer_is_the_professional(&read["data"]["composer"]);
 }
