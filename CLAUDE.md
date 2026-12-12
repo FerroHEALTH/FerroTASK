@@ -322,7 +322,17 @@ operator console and v0.1.0 the first stable release.
   patient data and refuses one whose record has no place, and
   `audit::step` records each halt, release, lift, erasure and runtime
   settings step naming who and why. A CDR identity is refused without `[audit]`.
-  The API routes join with their issues.
+  `api` is the REST API under `/api/v1` (`docs/architecture.md` section
+  11.1): `routes` builds the router and its list of operations from one
+  table, which `openapi.json` beside the crate describes and the `api`
+  unit tests hold equal, each route a PROC 2.0.0 draft operation over the
+  store's executor for the `Principal` the `Admit` port gives (the person,
+  their actor and the CDR port acting for them), `problem` the RFC 9457
+  problem types under `https://ferrotask.eu/problems/`, and a sealed
+  record answered only when the caller's CDR reads its EHR; `api::onward`
+  is the `Admit` `serve` mounts the routes with behind the SMART guard,
+  exchanging each caller's token through `[credentials.onward]`; the
+  routes of the other groups join with their issues.
 - `crates/ferrotask-store`: the execution store of `docs/architecture.md`
   section 8 on PostgreSQL 18 or 19, never published. `transport` accepts only a
   `sslmode=verify-full` URL, judged by `ferrohealth-config`'s strict
@@ -373,7 +383,9 @@ operator console and v0.1.0 the first stable release.
   outage or in safe mode, which `journal_pending` journals later;
   `artefact` admits a new instance or evaluation only of an approved
   artefact, retires one with its signed journal entry and finds the A2b
-  grant that may act, none once retired; `instance` materialises a plan
+  grant that may act, none once retired; `library` reads the stored artefacts,
+  their approved OPT hashes and OPTs and an execution's definition for the
+  REST API; `instance` materialises a plan
   instance, which keeps its artefact for life, and moves a patient to a
   newer version by terminate-and-restart. `deployment` reads whether an
   artefact may be deployed and writes each `deployment` version with its
