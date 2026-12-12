@@ -47,6 +47,8 @@ use ferrotask_store::journal::JournalError;
 use ferrotask_store::seal::{Kek, SubjectKey};
 use ferrotask_store::store::Store;
 use jiff::Timestamp;
+use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
+use openehr_cds::draft::cds_3_0::result::unattended_act_record::UnattendedActRecord;
 use openehr_rm::v1_2::common::generic::party_identified::{PartyIdentified, PartyIdentifiedData};
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::composition::composition::Composition;
@@ -80,6 +82,12 @@ pub enum CommitError {
     /// A sealed EHR id is no text.
     #[error("a commit point's EHR id is no text")]
     EhrId,
+    /// A committed score's act record could not be completed.
+    #[error("a committed score's act record could not be completed")]
+    Act(#[source] Box<dyn std::error::Error + Send + Sync>),
+    /// A committed score's act record could not join its decision record.
+    #[error(transparent)]
+    Decision(#[from] ferrotask_store::decision::DecisionError),
 }
 
 /// An engine commit to make.
@@ -138,7 +146,7 @@ pub async fn intend(
 /// point in a caller's transaction.
 #[derive(Clone)]
 pub struct Composed {
-    execution: Uuid,
+    owner: Owned,
     artefact_hash: [u8; 32],
     key: String,
     template_id: String,
@@ -150,7 +158,7 @@ pub struct Composed {
 impl std::fmt::Debug for Composed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Composed")
-            .field("execution", &self.execution)
+            .field("owner", &self.owner)
             .field("key", &self.key)
             .finish_non_exhaustive()
     }
@@ -169,7 +177,7 @@ impl Composed {
             .template
             .compose(intent.flat, intent.key, intent.origin, now)?;
         Ok(Self {
-            execution: intent.execution,
+            owner: Owned::Execution(intent.execution),
             artefact_hash: *intent.artefact_hash,
             key: intent.key.value(),
             template_id: intent.template.template_id().to_owned(),
@@ -179,11 +187,35 @@ impl Composed {
         })
     }
 
+    /// Takes the checked composition of an unattended `score` act, keyed
+    /// to its decision record (CDS 3.0.0 draft master03).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommitError::Json`] when the composition does not encode.
+    pub fn scored(scored: &Scored<'_>) -> Result<Self, CommitError> {
+        Ok(Self {
+            owner: Owned::Decision {
+                uid: scored.decision,
+                act: scored.act.to_vec(),
+            },
+            artefact_hash: *scored.artefact_hash,
+            key: scored.key.value(),
+            template_id: scored.template_id.to_owned(),
+            ehr_id: scored.ehr.as_str().to_owned(),
+            composition: serde_json::to_vec(scored.composition)?,
+            description: scored.audit.description(),
+        })
+    }
+
     /// Returns the point to write.
     #[must_use]
     pub fn point(&self) -> NewPoint<'_> {
         NewPoint {
-            execution: self.execution,
+            owner: match &self.owner {
+                Owned::Execution(execution) => store::Owner::Execution(*execution),
+                Owned::Decision { uid, act } => store::Owner::Decision { uid: *uid, act },
+            },
             artefact_hash: &self.artefact_hash,
             key: &self.key,
             template_id: &self.template_id,
@@ -191,6 +223,54 @@ impl Composed {
             composition: &self.composition,
             description: Some(&self.description),
         }
+    }
+}
+
+/// What an engine commit belongs to, as [`Composed`] holds it.
+#[derive(Clone)]
+enum Owned {
+    Execution(Uuid),
+    Decision { uid: Uuid, act: Vec<u8> },
+}
+
+impl std::fmt::Debug for Owned {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Execution(execution) => f.debug_tuple("Execution").field(execution).finish(),
+            Self::Decision { uid, .. } => f
+                .debug_struct("Decision")
+                .field("uid", uid)
+                .finish_non_exhaustive(),
+        }
+    }
+}
+
+/// The checked composition of an unattended `score` act.
+pub struct Scored<'a> {
+    /// The decision record's `uid`.
+    pub decision: Uuid,
+    /// The act's `UNATTENDED_ACT_RECORD`, as canonical JSON.
+    pub act: &'a [u8],
+    /// The module's content hash.
+    pub artefact_hash: &'a [u8; 32],
+    /// The commit key.
+    pub key: &'a CommitKey,
+    /// The template id.
+    pub template_id: &'a str,
+    /// The EHR.
+    pub ehr: &'a EhrId,
+    /// The composition, built and checked.
+    pub composition: &'a Composition,
+    /// What the commit's audit description names.
+    pub audit: &'a EngineAudit,
+}
+
+impl std::fmt::Debug for Scored<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Scored")
+            .field("decision", &self.decision)
+            .field("key", self.key)
+            .finish_non_exhaustive()
     }
 }
 
@@ -354,6 +434,18 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
                     outcome.version().as_str(),
                 )
                 .await?;
+                if let (Some(uid), Some(act)) = (claimed.decision, opened.act.as_deref()) {
+                    // NOTE: CDS 3.0.0 draft master10, UNATTENDED_ACT_RECORD: a commit names the version it committed.
+                    let body = committed_act(act, outcome.version().as_str())?;
+                    ferrotask_store::decision::append(
+                        &mut tx,
+                        uid,
+                        ferrotask_store::decision::UNATTENDED_ACT,
+                        &body,
+                        &self.kek,
+                    )
+                    .await?;
+                }
             }
             Ok(Ended::Held) => store::hold(&mut tx, claimed.commit_id, &kept.as_failure()).await?,
             Err(_) => {
@@ -459,6 +551,16 @@ struct AttemptRecord<'a> {
     class: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     request_id: Option<&'a str>,
+}
+
+/// Returns the act record `act` with `version` as its committed version,
+/// as canonical JSON (RFC 8785).
+fn committed_act(act: &[u8], version: &str) -> Result<Vec<u8>, CommitError> {
+    let boxed = |error: Box<dyn std::error::Error + Send + Sync>| CommitError::Act(error);
+    let mut record: UnattendedActRecord = serde_json::from_slice(act)?;
+    record.committed_version =
+        Some(ObjectVersionId::new(version).map_err(|error| boxed(Box::new(error)))?);
+    crate::reevaluate::canonical_act(&record).map_err(boxed)
 }
 
 /// Returns a uniform draw in `[0, 1)` for the backoff's jitter.

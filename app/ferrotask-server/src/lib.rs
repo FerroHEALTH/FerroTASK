@@ -45,6 +45,7 @@ pub mod recovery;
 pub mod reevaluate;
 pub mod retention;
 pub mod scheduler;
+pub mod score;
 pub mod serve;
 pub mod settings;
 pub mod smart;

@@ -365,9 +365,14 @@ operator console and v0.1.0 the first stable release.
   for new inputs (`ferrotask_store::reevaluation`, marked by the change
   lane and a trigger on `item_execution`) on each scheduler tick under the
   service identity, applies their `worklist_priority` outputs through
-  `priority`, records each refusal code with the result and appends each
-  act that ran to its decision record as an `UNATTENDED_ACT_RECORD`
-  (section 10.1).
+  `priority`, hands their `score` outputs to `score`, records each refusal
+  code with the result and appends each act that ran to its decision
+  record as an `UNATTENDED_ACT_RECORD` (section 10.1). `score` checks a
+  score as `priority` checks a priority, builds the composition its
+  `OUTPUT_TARGET` names, re-checks its entries (`Mode::Score`) and writes
+  it as a commit point of the decision record, which the commit lane
+  writes and whose act record it completes with the committed version
+  (section 9.4).
 - `crates/ferrotask-store`: the execution store of `docs/architecture.md`
   section 8 on PostgreSQL 18 or 19, never published. `transport` accepts only a
   `sslmode=verify-full` URL, judged by `ferrohealth-config`'s strict

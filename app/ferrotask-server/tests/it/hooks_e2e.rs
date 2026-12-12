@@ -162,6 +162,18 @@ pub(crate) async fn uploaded(
             .unwrap();
     let (artefact, opt) = (hex::encode(hash), hex::encode(template_hash));
     let canonical = hex::encode(text.as_bytes());
+    let parsed: Value = serde_json::from_str(text).unwrap();
+    let classes: serde_json::Map<String, Value> = ["outputs", "actions"]
+        .into_iter()
+        .flat_map(|list| parsed[list].as_array().cloned().unwrap_or_default())
+        .map(|item| {
+            (
+                item["name"].as_str().unwrap().to_owned(),
+                item["action_class"].clone(),
+            )
+        })
+        .collect();
+    let classes = Value::Object(classes).to_string().replace('\'', "''");
     let opt_bytes = hex::encode(template);
     run(
         &stores.owner,
@@ -170,8 +182,7 @@ pub(crate) async fn uploaded(
              VALUES (decode('{artefact}', 'hex'), 'cds', '{declared_id}', '1.0.0', decode('{canonical}', 'hex'), ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'));
              INSERT INTO template (content_hash, template_id, content) VALUES (decode('{opt}', 'hex'), '{TEMPLATE_ID}', decode('{opt_bytes}', 'hex'));
              INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes, journal_entry, template_hashes) \
-             VALUES (decode('{artefact}', 'hex'), 'approved', 'approver', 'clinical-approver', 'ok', 'risk-1', '{{\"note_count\": \"observation_note\", \"{}\": \"observation_note\"}}', decode(repeat('ee', 32), 'hex'), ARRAY[decode('{opt}', 'hex')])",
-            crate::hooks_module::ACTION
+             VALUES (decode('{artefact}', 'hex'), 'approved', 'approver', 'clinical-approver', 'ok', 'risk-1', '{classes}', decode(repeat('ee', 32), 'hex'), ARRAY[decode('{opt}', 'hex')])"
         ),
     )
     .await;
@@ -195,7 +206,7 @@ pub(crate) async fn prepared(cdr: &ItsRestCdr) -> (Stores, Vec<u8>) {
     set(
         &stores,
         Group::Locale,
-        r#"{"default_language":"en","time_zone":"Europe/Amsterdam"}"#,
+        r#"{"default_language":"en","time_zone":"Europe/Amsterdam","territory":"NL"}"#,
     )
     .await;
     let served = match cdr

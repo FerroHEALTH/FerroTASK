@@ -50,6 +50,10 @@ pub const COMPOSITION_COLUMN: &str = "commit_point.composition_sealed";
 /// The column the committed version uid is sealed in.
 pub const VERSION_COLUMN: &str = "commit_point.composition_uid_sealed";
 
+/// The column the `UNATTENDED_ACT_RECORD` of a point keyed to a decision
+/// record is sealed in.
+pub const ACT_COLUMN: &str = "commit_point.act_sealed";
+
 /// A commit point operation that failed.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -145,11 +149,41 @@ impl State {
     }
 }
 
+/// What an engine commit belongs to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Owner<'a> {
+    /// A work plan execution: a system task's output or a termination
+    /// record.
+    Execution(Uuid),
+    /// The decision record of an unattended A2b `score` act, with the act's
+    /// `UNATTENDED_ACT_RECORD` as canonical JSON, which joins the record's
+    /// chain with its committed version once the CDR holds the composition
+    /// (CDS 3.0.0 draft master03 and master10).
+    Decision {
+        /// The decision record's `uid`.
+        uid: Uuid,
+        /// The act record, its `committed_version` not yet set.
+        act: &'a [u8],
+    },
+}
+
+impl std::fmt::Debug for Owner<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Execution(execution) => f.debug_tuple("Execution").field(execution).finish(),
+            Self::Decision { uid, .. } => f
+                .debug_struct("Decision")
+                .field("uid", uid)
+                .finish_non_exhaustive(),
+        }
+    }
+}
+
 /// An engine commit's intent.
 #[derive(Clone, Copy)]
 pub struct NewPoint<'a> {
-    /// The work plan execution it belongs to.
-    pub execution: Uuid,
+    /// What it belongs to.
+    pub owner: Owner<'a>,
     /// The content hash of the artefact that generated it: the decision
     /// module of an output, or the plan of a system task's output or a
     /// termination record, whose halt holds it (section 25.10).
@@ -170,7 +204,7 @@ pub struct NewPoint<'a> {
 impl std::fmt::Debug for NewPoint<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("NewPoint")
-            .field("execution", &self.execution)
+            .field("owner", &self.owner)
             .field("key", &self.key)
             .field("composition_len", &self.composition.len())
             .finish_non_exhaustive()
@@ -192,15 +226,21 @@ pub async fn record(
     subject: &SubjectKey,
     point: &NewPoint<'_>,
 ) -> Result<Uuid, CommitPointError> {
+    let (execution, decision, act) = match point.owner {
+        Owner::Execution(execution) => (Some(execution), None, None),
+        Owner::Decision { uid, act } => (None, Some(uid), Some(subject.seal(ACT_COLUMN, act)?)),
+    };
     let inserted: Option<Uuid> = sqlx::query_scalar(
-        "INSERT INTO commit_point (commit_id, execution_id, commit_key, template_id, key_id, \
-         ehr_id_sealed, composition_sealed, description, commit_state, seal_algorithm, \
-         artefact_hash) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'intent', $9, $10) \
+        "INSERT INTO commit_point (commit_id, execution_id, decision_uid, act_sealed, commit_key, \
+         template_id, key_id, ehr_id_sealed, composition_sealed, description, commit_state, \
+         seal_algorithm, artefact_hash) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'intent', $11, $12) \
          ON CONFLICT (commit_key) DO NOTHING RETURNING commit_id",
     )
     .bind(random_id()?)
-    .bind(point.execution)
+    .bind(execution)
+    .bind(decision)
+    .bind(act)
     .bind(point.key)
     .bind(point.template_id)
     .bind(subject.key_id())
@@ -214,12 +254,13 @@ pub async fn record(
     if let Some(id) = inserted {
         return Ok(id);
     }
-    let (id, execution): (Uuid, Uuid) =
-        sqlx::query_as("SELECT commit_id, execution_id FROM commit_point WHERE commit_key = $1")
-            .bind(point.key)
-            .fetch_one(&mut *tx)
-            .await?;
-    if execution != point.execution {
+    let (id, held_execution, held_decision): (Uuid, Option<Uuid>, Option<Uuid>) = sqlx::query_as(
+        "SELECT commit_id, execution_id, decision_uid FROM commit_point WHERE commit_key = $1",
+    )
+    .bind(point.key)
+    .fetch_one(&mut *tx)
+    .await?;
+    if (held_execution, held_decision) != (execution, decision) {
         return Err(CommitPointError::OtherExecution);
     }
     Ok(id)
@@ -229,8 +270,10 @@ pub async fn record(
 pub struct Claimed {
     /// The point's id.
     pub commit_id: Uuid,
-    /// The work plan execution.
-    pub execution: Uuid,
+    /// The work plan execution, for a point of one.
+    pub execution: Option<Uuid>,
+    /// The decision record's `uid`, for a point of an unattended act.
+    pub decision: Option<Uuid>,
     /// The commit key.
     pub key: String,
     /// The template the composition is built from.
@@ -247,6 +290,7 @@ pub struct Claimed {
     seal_algorithm: String,
     ehr_id_sealed: Vec<u8>,
     composition_sealed: Vec<u8>,
+    act_sealed: Option<Vec<u8>>,
 }
 
 impl std::fmt::Debug for Claimed {
@@ -268,6 +312,8 @@ pub struct Opened {
     pub ehr_id: Zeroizing<Vec<u8>>,
     /// The composition, as canonical JSON.
     pub composition: Zeroizing<Vec<u8>>,
+    /// The `UNATTENDED_ACT_RECORD` of a point keyed to a decision record.
+    pub act: Option<Zeroizing<Vec<u8>>>,
 }
 
 impl std::fmt::Debug for Opened {
@@ -306,10 +352,16 @@ impl Claimed {
             &self.seal_algorithm,
             &self.composition_sealed,
         )?;
+        let act = self
+            .act_sealed
+            .as_deref()
+            .map(|sealed| subject.open(ACT_COLUMN, &self.seal_algorithm, sealed))
+            .transpose()?;
         Ok(Opened {
             subject,
             ehr_id,
             composition,
+            act,
         })
     }
 }
@@ -317,7 +369,8 @@ impl Claimed {
 /// The columns a claim reads.
 type ClaimRow = (
     Uuid,
-    Uuid,
+    Option<Uuid>,
+    Option<Uuid>,
     Vec<u8>,
     String,
     String,
@@ -328,6 +381,7 @@ type ClaimRow = (
     String,
     Vec<u8>,
     Vec<u8>,
+    Option<Vec<u8>>,
 );
 
 /// Claims the next point in `intent` or `commit pending` inside `tx`.
@@ -349,8 +403,9 @@ pub async fn claim(
 ) -> Result<Option<Claimed>, CommitPointError> {
     let halted: Vec<Vec<u8>> = halts.artefacts.iter().map(|hash| hash.to_vec()).collect();
     let row: Option<ClaimRow> = sqlx::query_as(
-        "SELECT commit_id, execution_id, artefact_hash, commit_key, template_id, commit_state, \
-         attempts, description, key_id, seal_algorithm, ehr_id_sealed, composition_sealed \
+        "SELECT commit_id, execution_id, decision_uid, artefact_hash, commit_key, template_id, \
+         commit_state, attempts, description, key_id, seal_algorithm, ehr_id_sealed, \
+         composition_sealed, act_sealed \
          FROM commit_point WHERE commit_state IN ('intent', 'commit pending') \
          AND (next_attempt_at <= clock_timestamp() OR $2 OR artefact_hash = ANY($3)) \
          AND commit_id <> ALL($1) \
@@ -376,8 +431,9 @@ pub async fn lock(
     commit_id: Uuid,
 ) -> Result<Option<Claimed>, CommitPointError> {
     let row: Option<ClaimRow> = sqlx::query_as(
-        "SELECT commit_id, execution_id, artefact_hash, commit_key, template_id, commit_state, \
-         attempts, description, key_id, seal_algorithm, ehr_id_sealed, composition_sealed \
+        "SELECT commit_id, execution_id, decision_uid, artefact_hash, commit_key, template_id, \
+         commit_state, attempts, description, key_id, seal_algorithm, ehr_id_sealed, \
+         composition_sealed, act_sealed \
          FROM commit_point WHERE commit_id = $1 FOR UPDATE",
     )
     .bind(commit_id)
@@ -391,6 +447,7 @@ fn claimed(row: ClaimRow) -> Result<Claimed, CommitPointError> {
     let (
         commit_id,
         execution,
+        decision,
         artefact_hash,
         key,
         template_id,
@@ -401,10 +458,12 @@ fn claimed(row: ClaimRow) -> Result<Claimed, CommitPointError> {
         seal_algorithm,
         ehr_id_sealed,
         composition_sealed,
+        act_sealed,
     ) = row;
     Ok(Claimed {
         commit_id,
         execution,
+        decision,
         artefact_hash: hash32(&artefact_hash)?,
         key,
         template_id,
@@ -415,6 +474,7 @@ fn claimed(row: ClaimRow) -> Result<Claimed, CommitPointError> {
         seal_algorithm,
         ehr_id_sealed,
         composition_sealed,
+        act_sealed,
     })
 }
 
@@ -871,8 +931,10 @@ pub async fn waiting_templates(
 pub struct Point {
     /// The point's id.
     pub commit_id: Uuid,
-    /// The work plan execution.
-    pub execution: Uuid,
+    /// The work plan execution, for a point of one.
+    pub execution: Option<Uuid>,
+    /// The decision record's `uid`, for a point of an unattended act.
+    pub decision: Option<Uuid>,
     /// The commit key.
     pub key: String,
     /// The template the composition is built from.
@@ -894,7 +956,8 @@ pub struct Point {
 /// The columns a point read reads.
 type PointRow = (
     Uuid,
-    Uuid,
+    Option<Uuid>,
+    Option<Uuid>,
     String,
     String,
     String,
@@ -913,8 +976,8 @@ type PointRow = (
 /// [`CommitPointError::Store`] when the read fails.
 pub async fn point(pool: &PgPool, commit_id: Uuid) -> Result<Point, CommitPointError> {
     let row: Option<PointRow> = sqlx::query_as(
-        "SELECT commit_id, execution_id, commit_key, template_id, commit_state, attempts, \
-         cdr_status, refusal_class, request_id, composition_uid_sealed IS NOT NULL \
+        "SELECT commit_id, execution_id, decision_uid, commit_key, template_id, commit_state, \
+         attempts, cdr_status, refusal_class, request_id, composition_uid_sealed IS NOT NULL \
          FROM commit_point WHERE commit_id = $1",
     )
     .bind(commit_id)
@@ -923,6 +986,7 @@ pub async fn point(pool: &PgPool, commit_id: Uuid) -> Result<Point, CommitPointE
     let (
         commit_id,
         execution,
+        decision,
         key,
         template_id,
         state,
@@ -935,6 +999,7 @@ pub async fn point(pool: &PgPool, commit_id: Uuid) -> Result<Point, CommitPointE
     Ok(Point {
         commit_id,
         execution,
+        decision,
         key,
         template_id,
         state: State::parse(&state)?,

@@ -47,10 +47,13 @@ use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
 use uuid::Uuid;
 
 use crate::audit::cdr::Recorded;
+use crate::commit::Composed;
 use crate::hooks::catalog::{Deployed, StoreCatalog};
 use crate::hooks::evaluate::{Ask, evaluate};
 use crate::hooks::terminology::Terminologies;
 use crate::priority::{Act, Outcome, Priorities, Unmet};
+use crate::score::{Prepared, Scores, Scoring};
+use crate::settings::schema::Locale;
 use crate::settings::snapshot::SettingsCache;
 
 /// The most marks one drain takes, so a backlog never starves the tick.
@@ -77,6 +80,8 @@ pub struct Drained {
     pub applied: usize,
     /// The values sent to a person instead.
     pub proposed: usize,
+    /// The scores written as commit points, for the commit lane.
+    pub intended: usize,
     /// The marks left for the next tick, their evaluation having failed.
     pub left: usize,
 }
@@ -90,6 +95,7 @@ pub struct Reevaluator {
     client_id: String,
     kek: Arc<Kek>,
     priorities: Priorities,
+    scores: Scores,
     terminologies: Terminologies,
     tzdb_version: String,
 }
@@ -132,6 +138,11 @@ impl Reevaluator {
     /// Returns the re-evaluation over `parts`.
     #[must_use]
     pub fn new(parts: Parts) -> Self {
+        let scores = Scores::new(
+            parts.store.clone(),
+            parts.priorities.clone(),
+            &parts.client_id,
+        );
         Self {
             store: parts.store,
             settings: parts.settings,
@@ -140,6 +151,7 @@ impl Reevaluator {
             client_id: parts.client_id,
             kek: parts.kek,
             priorities: parts.priorities,
+            scores,
             terminologies: Terminologies::default(),
             tzdb_version: parts.tzdb_version,
         }
@@ -197,7 +209,7 @@ impl Reevaluator {
             mark.artefact_hash
                 .as_deref()
                 .is_none_or(|hash| hash == module.module.content_hash().as_slice())
-                && !priority_outputs(module).is_empty()
+                && !a2b_outputs(module).is_empty()
         }) {
             let evaluation = evaluate(
                 Ask {
@@ -218,7 +230,13 @@ impl Reevaluator {
             .await
             .map_err(|failure| Failed::Evaluation(Box::new(failure)))?;
             drained.evaluated = drained.evaluated.saturating_add(1);
-            self.act(module, &key, evaluation, now, drained).await?;
+            let on = On {
+                key: &key,
+                ehr: &ehr,
+                locale: &snapshot.groups().locale,
+                now,
+            };
+            self.act(module, &on, evaluation, drained).await?;
         }
         Ok(())
     }
@@ -228,23 +246,20 @@ impl Reevaluator {
     async fn act(
         &self,
         module: &Deployed,
-        key: &SubjectKey,
+        on: &On<'_>,
         evaluation: Evaluation,
-        now: &jiff::ZonedDateTime,
         drained: &mut Drained,
     ) -> Result<(), Failed> {
+        let (key, now) = (on.key, on.now);
         let mut result = evaluation.result;
         let uid = result.uid.value().to_owned();
         let artefact_hash = module.module.content_hash();
         let mut acts = Vec::new();
+        let points = self
+            .score(module, on, &mut result, evaluation.inputs_present, drained)
+            .await?;
         for output in priority_outputs(module) {
-            let value = result
-                .outputs
-                .iter()
-                .flatten()
-                .find(|value| value.name == output)
-                .filter(|value| value.state == ValueState::Present)
-                .and_then(|value| value.value.clone());
+            let value = present(&result, &output);
             let Some((written, code)) = value.and_then(|written| {
                 let code = priority_of(module, &written)?;
                 Some((written, code))
@@ -299,7 +314,67 @@ impl Reevaluator {
                 }
             }
         }
-        self.keep(key, module, &result, &acts).await
+        self.keep(key, module, &result, (&acts, &points)).await
+    }
+
+    /// Prepares the commit of each `score` output of `module` (CDS 3.0.0
+    /// draft master03), recording each refusal with `result`.
+    async fn score(
+        &self,
+        module: &Deployed,
+        on: &On<'_>,
+        result: &mut EvaluationResult,
+        inputs_present: bool,
+        drained: &mut Drained,
+    ) -> Result<Vec<Composed>, Failed> {
+        let mut points = Vec::new();
+        for output in module
+            .module
+            .module()
+            .outputs
+            .iter()
+            .flatten()
+            .filter(|output| output.action_class == ActionClass::Score)
+        {
+            let Some(written) = present(result, &output.name) else {
+                refuse(
+                    result,
+                    &output.name,
+                    "A-VALUE",
+                    "the output's value is absent or unknown",
+                );
+                drained.proposed = drained.proposed.saturating_add(1);
+                continue;
+            };
+            let prepared = self
+                .scores
+                .prepare(&Scoring {
+                    module,
+                    output,
+                    written: &written,
+                    result,
+                    subject: on.key,
+                    ehr: on.ehr,
+                    inputs_present,
+                    locale: on.locale,
+                    now: on.now,
+                })
+                .await
+                .map_err(|error| Failed::Store(Box::new(error)))?;
+            match prepared {
+                Prepared::Point(point) => {
+                    drained.intended = drained.intended.saturating_add(1);
+                    points.push(*point);
+                }
+                Prepared::Refused(refusals) => {
+                    drained.proposed = drained.proposed.saturating_add(1);
+                    for (code, detail) in refusals {
+                        refuse(result, &output.name, code, detail);
+                    }
+                }
+            }
+        }
+        Ok(points)
     }
 
     /// The `UNATTENDED_ACT_RECORD` of the `worklist_priority` act
@@ -332,14 +407,14 @@ impl Reevaluator {
         })
     }
 
-    /// Keeps `result` sealed under `key` and appends each act of `acts` to
-    /// its chain, in one transaction.
+    /// Keeps `result` sealed under `key`, appends each act of `acts` to its
+    /// chain and writes each score's commit point, in one transaction.
     async fn keep(
         &self,
         key: &SubjectKey,
         module: &Deployed,
         result: &EvaluationResult,
-        acts: &[UnattendedActRecord],
+        (acts, points): (&[UnattendedActRecord], &[Composed]),
     ) -> Result<(), Failed> {
         let store = |error: Box<dyn std::error::Error + Send + Sync>| Failed::Store(error);
         let uid = Uuid::parse_str(result.uid.value()).map_err(|error| store(Box::new(error)))?;
@@ -368,6 +443,11 @@ impl Reevaluator {
                 .await
                 .map_err(|error| store(Box::new(error)))?;
         }
+        for point in points {
+            ferrotask_store::commit::record(&mut tx, key, &point.point())
+                .await
+                .map_err(|error| store(Box::new(error)))?;
+        }
         tx.commit().await.map_err(|error| store(Box::new(error)))?;
         Ok(())
     }
@@ -382,6 +462,45 @@ enum Failed {
     /// The evaluation failed.
     #[error("the evaluation failed")]
     Evaluation(#[source] Box<crate::hooks::answer::Failure>),
+}
+
+/// Where one evaluation acts: the subject, its EHR, the locale and the
+/// instant.
+struct On<'a> {
+    key: &'a SubjectKey,
+    ehr: &'a EhrId,
+    locale: &'a Locale,
+    now: &'a jiff::ZonedDateTime,
+}
+
+/// The written value of `output` in `result` when it is present.
+fn present(result: &EvaluationResult, output: &str) -> Option<String> {
+    result
+        .outputs
+        .iter()
+        .flatten()
+        .find(|value| value.name == output)
+        .filter(|value| value.state == ValueState::Present)
+        .and_then(|value| value.value.clone())
+}
+
+/// The names of `module`'s A2b outputs, of class `score` or
+/// `worklist_priority`.
+fn a2b_outputs(module: &Deployed) -> Vec<String> {
+    module
+        .module
+        .module()
+        .outputs
+        .iter()
+        .flatten()
+        .filter(|output| {
+            matches!(
+                output.action_class,
+                ActionClass::Score | ActionClass::WorklistPriority
+            )
+        })
+        .map(|output| output.name.clone())
+        .collect()
 }
 
 /// The names of `module`'s `worklist_priority` outputs.
@@ -408,7 +527,7 @@ fn priority_of(module: &Deployed, written: &str) -> Option<Priority> {
 
 /// The code and text of a run-time check that failed: master13's where one
 /// names it, else FerroTASK's own.
-const fn refusal(unmet: Unmet) -> (&'static str, &'static str) {
+pub(crate) const fn refusal(unmet: Unmet) -> (&'static str, &'static str) {
     match unmet {
         Unmet::Grant => ("A-NO-GRANT", "no grant on the program names the output"),
         Unmet::Ceiling => (
@@ -463,7 +582,7 @@ struct Applied<'a> {
     clippy::disallowed_types,
     reason = "an act record's JSON form is the seam its canonical bytes are taken over"
 )]
-fn canonical_act(
+pub(crate) fn canonical_act(
     act: &UnattendedActRecord,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
     let value: serde_json::Value = serde_json::to_value(act)?;
