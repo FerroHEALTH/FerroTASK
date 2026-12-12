@@ -25,8 +25,11 @@
 //! a person's calls reach the CDR under that person's identity (sections 9.5
 //! and 11.3); FerroTASK authenticates to it as the service identity's client,
 //! so it needs `[credentials.service_cdr]`, and its scope is the `cdr`
-//! runtime setting's ceiling, never a key of the table. No specification
-//! governs the keys: our own design.
+//! runtime setting's ceiling, never a key of the table.
+//! `[credentials.outbound]` names the roots an outbound `https` call
+//! verifies its peer against, `trust_roots_file`: an event subscription's
+//! endpoint (PROC 2.0.0 draft, rule R17). No specification governs the
+//! keys: our own design.
 
 use std::path::PathBuf;
 
@@ -65,6 +68,17 @@ pub struct CredentialsSection {
     /// The CDR authorization server's token exchange for a person's calls.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub onward: Option<OnwardSection>,
+    /// The roots an outbound `https` call verifies its peer against.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outbound: Option<OutboundSection>,
+}
+
+/// The `[credentials.outbound]` table as written.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutboundSection {
+    /// The PEM bundle of the roots an outbound peer's certificate chains to.
+    pub trust_roots_file: PathBuf,
 }
 
 /// A `[credentials.privacy_cdr]` or `[credentials.service_cdr]` table as
@@ -142,6 +156,9 @@ pub struct CredentialsSettings {
     pub service_cdr: Option<PrivacyCdr>,
     /// The token exchange for a person's calls, when one is configured.
     pub onward: Option<OnwardCdr>,
+    /// The client TLS of an outbound `https` call, when roots are
+    /// configured.
+    pub outbound: Option<Arc<rustls::ClientConfig>>,
 }
 
 impl CredentialsSection {
@@ -171,10 +188,27 @@ impl CredentialsSection {
             .as_ref()
             .map(|section| onward(section, service_cdr.as_ref()))
             .transpose()?;
+        let outbound = self
+            .outbound
+            .as_ref()
+            .map(|section| {
+                let roots = roots_at("outbound", "trust_roots_file", &section.trust_roots_file)?;
+                ferrotask_cdr::adapter::client_tls(roots)
+                    .map(Arc::new)
+                    .map_err(|_refused| {
+                        refused(
+                            "outbound",
+                            "trust_roots_file",
+                            "the roots must build a TLS 1.3 client",
+                        )
+                    })
+            })
+            .transpose()?;
         Ok(CredentialsSettings {
             privacy_cdr,
             service_cdr,
             onward,
+            outbound,
         })
     }
 }
@@ -338,19 +372,27 @@ fn fixed_scope(token: &str) -> ScopeSet {
 
 /// Reads the PEM roots at `path`.
 fn roots(table: &str, path: &std::path::Path) -> Result<rustls::RootCertStore, Error> {
+    roots_at(table, "cdr_trust_roots_file", path)
+}
+
+/// Reads the PEM roots at `path`, the value of `key` in `table`.
+fn roots_at(
+    table: &str,
+    key: &str,
+    path: &std::path::Path,
+) -> Result<rustls::RootCertStore, Error> {
     let rule = "it must name a readable PEM bundle of certificates";
     let mut store = rustls::RootCertStore::empty();
-    let certificates = CertificateDer::pem_file_iter(path)
-        .map_err(|_unreadable| refused(table, "cdr_trust_roots_file", rule))?;
+    let certificates =
+        CertificateDer::pem_file_iter(path).map_err(|_unreadable| refused(table, key, rule))?;
     for certificate in certificates {
-        let certificate =
-            certificate.map_err(|_unreadable| refused(table, "cdr_trust_roots_file", rule))?;
+        let certificate = certificate.map_err(|_unreadable| refused(table, key, rule))?;
         store
             .add(certificate)
-            .map_err(|_refused| refused(table, "cdr_trust_roots_file", rule))?;
+            .map_err(|_refused| refused(table, key, rule))?;
     }
     if store.is_empty() {
-        return Err(refused(table, "cdr_trust_roots_file", rule));
+        return Err(refused(table, key, rule));
     }
     Ok(store)
 }

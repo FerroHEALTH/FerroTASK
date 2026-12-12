@@ -429,7 +429,7 @@ async fn serve_as(
             cdr: recorder.wrap(cdr),
             grant: Grant::from_claim(
                 "user/plan-*.cruds user/module-*.cruds user/execution-*.cruds user/task-*.cruds \
-                 user/evaluation-*.cruds",
+                 user/evaluation-*.cruds user/admin-subscription.cruds",
                 Honoured::default(),
                 None,
             ),
@@ -445,7 +445,10 @@ async fn serve_as(
             ),
         },
     );
-    let app = Router::new().nest(BASE, routes().router(api.with_operations(operations)));
+    let app = Router::new().nest(
+        BASE,
+        routes().router(api.with_operations(operations).with_subscriptions()),
+    );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let server = tokio::spawn(async move {

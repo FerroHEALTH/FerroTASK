@@ -38,6 +38,7 @@ pub mod listing;
 pub mod onward;
 pub mod proposal_ops;
 pub mod settings;
+pub mod subscriptions;
 pub mod task_ops;
 pub mod tasks;
 pub mod worklist;
@@ -174,6 +175,7 @@ pub struct Api {
     operations: Option<Arc<Operations>>,
     priorities: Option<Priorities>,
     module_trust: Arc<ferrotask_cds::trust::Keyring>,
+    subscriptions: bool,
 }
 
 /// The held commit points a replica decides, through the CDR port acting
@@ -230,6 +232,7 @@ impl Api {
             operations: None,
             priorities: None,
             module_trust: Arc::default(),
+            subscriptions: false,
         }
     }
 
@@ -239,6 +242,14 @@ impl Api {
     #[must_use]
     pub fn with_module_trust(mut self, keyring: ferrotask_cds::trust::Keyring) -> Self {
         self.module_trust = Arc::new(keyring);
+        self
+    }
+
+    /// The API, taking event subscriptions: the replica runs the delivery
+    /// lane ([`crate::subscription`]) that posts their events.
+    #[must_use]
+    pub fn with_subscriptions(mut self) -> Self {
+        self.subscriptions = true;
         self
     }
 
@@ -344,7 +355,7 @@ impl Api {
 }
 
 /// The refusal of a record that does not exist or may not be read.
-fn not_found() -> ApiError {
+pub(crate) fn not_found() -> ApiError {
     ApiError::new(proc::NOT_FOUND, "no such record is readable")
 }
 
@@ -572,71 +583,89 @@ impl Routes {
     /// The routes of the runtime settings and the halts (sections 25.1,
     /// 25.10 and 25.11).
     fn governance(self) -> Self {
-        self.route(&Method::GET, "/setting", "list_settings", settings::list)
-            .route(
-                &Method::GET,
-                "/setting/{group}",
-                "get_setting",
-                settings::get,
-            )
-            .route(
-                &Method::POST,
-                "/setting/{group}/change_request",
-                "propose_setting",
-                settings::propose,
-            )
-            .route(
-                &Method::GET,
-                "/change_request",
-                "list_change_requests",
-                settings::requests,
-            )
-            .route(
-                &Method::GET,
-                "/change_request/{id}",
-                "get_change_request",
-                settings::request,
-            )
-            .route(
-                &Method::POST,
-                "/change_request/{id}/decision",
-                "decide_change_request",
-                settings::decide,
-            )
-            .route(
-                &Method::DELETE,
-                "/change_request/{id}",
-                "withdraw_change_request",
-                settings::withdraw,
-            )
-            .route(&Method::GET, "/halt", "list_halts", halts::list)
-            .route(&Method::POST, "/halt", "halt", halts::halt)
-            .route(&Method::GET, "/halt/{id}", "get_halt", halts::get)
-            .route(
-                &Method::DELETE,
-                "/halt/{id}",
-                "release_halt",
-                halts::release,
-            )
-            .route(
-                &Method::GET,
-                "/held_commit",
-                "list_held_commits",
-                halts::held,
-            )
-            .route(
-                &Method::POST,
-                "/held_commit/{commit_id}/decision",
-                "decide_held_commit",
-                halts::decide,
-            )
-            .route(
-                &Method::GET,
-                "/safe_mode",
-                "get_safe_mode",
-                halts::safe_mode,
-            )
-            .route(&Method::DELETE, "/safe_mode", "lift_safe_mode", halts::lift)
+        self.route(
+            &Method::POST,
+            "/subscription",
+            "subscribe",
+            subscriptions::subscribe,
+        )
+        .route(
+            &Method::GET,
+            "/subscription/{uid}",
+            "get_subscription",
+            subscriptions::get,
+        )
+        .route(
+            &Method::DELETE,
+            "/subscription/{uid}",
+            "end_subscription",
+            subscriptions::end,
+        )
+        .route(&Method::GET, "/setting", "list_settings", settings::list)
+        .route(
+            &Method::GET,
+            "/setting/{group}",
+            "get_setting",
+            settings::get,
+        )
+        .route(
+            &Method::POST,
+            "/setting/{group}/change_request",
+            "propose_setting",
+            settings::propose,
+        )
+        .route(
+            &Method::GET,
+            "/change_request",
+            "list_change_requests",
+            settings::requests,
+        )
+        .route(
+            &Method::GET,
+            "/change_request/{id}",
+            "get_change_request",
+            settings::request,
+        )
+        .route(
+            &Method::POST,
+            "/change_request/{id}/decision",
+            "decide_change_request",
+            settings::decide,
+        )
+        .route(
+            &Method::DELETE,
+            "/change_request/{id}",
+            "withdraw_change_request",
+            settings::withdraw,
+        )
+        .route(&Method::GET, "/halt", "list_halts", halts::list)
+        .route(&Method::POST, "/halt", "halt", halts::halt)
+        .route(&Method::GET, "/halt/{id}", "get_halt", halts::get)
+        .route(
+            &Method::DELETE,
+            "/halt/{id}",
+            "release_halt",
+            halts::release,
+        )
+        .route(
+            &Method::GET,
+            "/held_commit",
+            "list_held_commits",
+            halts::held,
+        )
+        .route(
+            &Method::POST,
+            "/held_commit/{commit_id}/decision",
+            "decide_held_commit",
+            halts::decide,
+        )
+        .route(
+            &Method::GET,
+            "/safe_mode",
+            "get_safe_mode",
+            halts::safe_mode,
+        )
+        .route(&Method::DELETE, "/safe_mode", "lift_safe_mode", halts::lift)
     }
 }
 
@@ -878,7 +907,7 @@ pub fn operations() -> Vec<Operation> {
 
 /// Reads a path's `uid` as the UUID every record this store keeps is named
 /// by.
-fn uid(text: &str) -> Result<Uuid, ApiError> {
+pub(crate) fn uid(text: &str) -> Result<Uuid, ApiError> {
     Uuid::try_parse(text).map_err(|_not_uuid| ApiError::new(proc::REQUEST, "the uid is no UUID"))
 }
 

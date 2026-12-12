@@ -385,6 +385,9 @@ each route for every resource:
 | `DELETE` | `/halt/{id}` | `user/admin-halt.d` | the area `halt` | an administrator or a clinical approver |
 | `GET` | `/held_commit` | `user/admin-halt.s` | the area `halt` | an administrator or a clinical approver |
 | `POST` | `/held_commit/{commit_id}/decision` | `user/admin-halt.u` | the area `halt` | an administrator or a clinical approver |
+| `POST` | `/subscription` | `user/admin-subscription.c` | the area `subscription` | any caller the scope admits |
+| `GET` | `/subscription/{uid}` | `user/admin-subscription.r` | the area `subscription` | any caller the scope admits |
+| `DELETE` | `/subscription/{uid}` | `user/admin-subscription.d` | the area `subscription` | any caller the scope admits |
 | `GET` | `/safe_mode` | `user/admin-safe_mode.r` | the area `safe_mode` | an administrator or a clinical approver |
 | `DELETE` | `/safe_mode` | `user/admin-safe_mode.d` | the area `safe_mode` | an administrator or a clinical approver |
 

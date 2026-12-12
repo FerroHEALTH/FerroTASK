@@ -4582,6 +4582,206 @@
         }
       }
     },
+    "/subscription": {
+      "post": {
+        "operationId": "subscribe",
+        "summary": "Subscribe to history events",
+        "description": "The PROC 2.0.0 draft's subscribe: a SUBSCRIPTION with its SUBSCRIPTION_FILTER and https endpoint. Each matching event recorded after it is made, or from from_sequence, is posted as an EVENT_DELIVERY per execution in sequence order and retried until a 2xx answer (rule R17). Needs the subscriber's execution-<definitionId>.r for every definition the filter can match.",
+        "tags": [
+          "subscriptions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/admin-subscription.c"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Prefer",
+            "in": "header",
+            "required": false,
+            "description": "return=minimal (the default), return=identifier or return=representation.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The SUBSCRIPTION without what the service assigns.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rm"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created; Location names it, ETag is its tag, and the body follows Prefer.",
+            "headers": {
+              "Location": {
+                "description": "Where it is.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Its strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/subscription/{uid}": {
+      "get": {
+        "operationId": "get_subscription",
+        "summary": "Read a subscription",
+        "description": "The SUBSCRIPTION, ended or not, with the subjects of its filter that are not erased.",
+        "tags": [
+          "subscriptions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/admin-subscription.r"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The subscription's uid.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The SUBSCRIPTION; ETag is its tag.",
+            "headers": {
+              "ETag": {
+                "description": "Its strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "end_subscription",
+        "summary": "End a subscription",
+        "description": "Records ended_time and keeps the subscription; no event is delivered for it after.",
+        "tags": [
+          "subscriptions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/admin-subscription.d"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The subscription's uid.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "The strong entity tag the read answered; a missing one answers 400, a stale or weak one 412.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Ended."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/Stale"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
     "/task_execution": {
       "post": {
         "operationId": "retry",
@@ -6442,9 +6642,13 @@
               "user/admin-setting.c": "Create the setting governance records.",
               "user/admin-setting.r": "Read the setting governance records.",
               "user/admin-setting.s": "List the setting governance records.",
+              "user/admin-subscription.c": "Make an event subscription.",
+              "user/admin-subscription.d": "End an event subscription.",
+              "user/admin-subscription.r": "Read an event subscription.",
               "user/evaluation-*.r": "Read evaluations and decision records of every definition or module.",
               "user/execution-*.c": "Create work plan executions of every definition or module.",
               "user/execution-*.r": "Read work plan executions of every definition or module.",
+              "user/execution-*.s": "Search work plan executions of every definition or module.",
               "user/execution-*.u": "Update work plan executions of every definition or module.",
               "user/module-*.c": "Load decision modules of every identifier.",
               "user/module-*.d": "Retire, or withdraw a grant on decision modules of every identifier.",
@@ -6456,11 +6660,10 @@
               "user/plan-*.r": "Read Task Planning definitions of every definition or module.",
               "user/plan-*.s": "List Task Planning definitions of every identifier.",
               "user/plan-*.u": "Update Task Planning definitions of every definition or module.",
-              "user/task-*.r": "Read task executions of every definition or module.",
-              "user/task-*.u": "Update task executions of every definition or module.",
-              "user/execution-*.s": "Search work plan executions of every definition or module.",
               "user/task-*.c": "Create task executions of every definition or module.",
-              "user/task-*.s": "Search task executions of every definition or module."
+              "user/task-*.r": "Read task executions of every definition or module.",
+              "user/task-*.s": "Search task executions of every definition or module.",
+              "user/task-*.u": "Update task executions of every definition or module."
             }
           }
         }

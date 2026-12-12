@@ -114,6 +114,8 @@ mod standby_e2e;
 #[cfg(test)]
 mod subject_keys;
 #[cfg(test)]
+mod subscription_e2e;
+#[cfg(test)]
 mod support;
 #[cfg(test)]
 mod task_e2e;
