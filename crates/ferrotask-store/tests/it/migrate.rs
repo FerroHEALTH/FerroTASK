@@ -14,6 +14,8 @@ const TABLES: [&str; 52] = [
     "action_offer",
     "approval",
     "artefact",
+    "artefact_lifecycle",
+    "artefact_template",
     "automation_grant",
     "cds_jti",
     "commit_point",
