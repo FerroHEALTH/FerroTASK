@@ -348,33 +348,118 @@ pub async fn live_values(conn: &mut PgConnection) -> Result<Vec<LiveValue>, Prio
     )
     .fetch_all(conn)
     .await?;
-    rows.into_iter()
-        .map(
-            |(
-                priority_id,
-                execution_id,
-                task,
-                set,
-                prior,
-                artefact,
-                grant_id,
-                templates,
-                record,
-            )| {
-                Ok(LiveValue {
-                    priority_id,
-                    execution_id,
-                    task,
-                    code: code(&set)?,
-                    prior: prior.as_deref().map(code).transpose()?,
-                    artefact_hash: hash(artefact)?,
-                    grant_id,
-                    template_hashes: templates.into_iter().map(hash).collect::<Result<_, _>>()?,
-                    decision_record: record,
-                })
-            },
-        )
-        .collect()
+    rows.into_iter().map(live_value).collect()
+}
+
+/// Reads one value row.
+fn live_value(
+    (priority_id, execution_id, task, set, prior, artefact, grant_id, templates, record): ValueRow,
+) -> Result<LiveValue, PriorityError> {
+    Ok(LiveValue {
+        priority_id,
+        execution_id,
+        task,
+        code: code(&set)?,
+        prior: prior.as_deref().map(code).transpose()?,
+        artefact_hash: hash(artefact)?,
+        grant_id,
+        template_hashes: templates.into_iter().map(hash).collect::<Result<_, _>>()?,
+        decision_record: record,
+    })
+}
+
+/// Returns the acts of contested decisions still to revert, in row order.
+///
+/// Each is an unattended act of a contested decision (section 10.2) that
+/// no revert has followed yet and no later act has replaced, of the
+/// decision record `decision` alone when one is named.
+///
+/// # Errors
+///
+/// Returns [`PriorityError::Store`] when the read fails and
+/// [`PriorityError::Code`] for a stored code or hash out of its form.
+pub async fn contested_values(
+    conn: &mut PgConnection,
+    decision: Option<Uuid>,
+) -> Result<Vec<LiveValue>, PriorityError> {
+    let rows: Vec<ValueRow> = sqlx::query_as(
+        "SELECT p.priority_id, p.execution_id, p.task_execution_id, p.priority, p.prior_priority, \
+           p.artefact_hash, p.grant_id, p.template_hashes, p.decision_record \
+         FROM worklist_priority p \
+         WHERE p.kind = 'value' \
+           AND ($1::uuid IS NULL OR p.decision_record = $1::text) \
+           AND EXISTS (SELECT 1 FROM contest c WHERE c.output = 'worklist_priority' \
+             AND c.decision_record::text = p.decision_record) \
+           AND NOT EXISTS (SELECT 1 FROM worklist_priority n \
+             WHERE n.task_execution_id = p.task_execution_id AND n.priority_id > p.priority_id \
+               AND n.kind IN ('value', 'revert')) \
+         ORDER BY p.priority_id",
+    )
+    .bind(decision)
+    .fetch_all(conn)
+    .await?;
+    rows.into_iter().map(live_value).collect()
+}
+
+/// Appends, for every task an act of the decision record `decision` set a
+/// value on, a row of `kind` naming `journal_entry` inside `tx`, pinning
+/// the task when `pins`; returns the tasks in uid order.
+async fn per_task(
+    tx: &mut PgConnection,
+    decision: Uuid,
+    kind: &str,
+    pins: bool,
+    journal_entry: &[u8; 32],
+) -> Result<Vec<Uuid>, PriorityError> {
+    Ok(sqlx::query_scalar(
+        "INSERT INTO worklist_priority (execution_id, task_execution_id, artefact_hash, \
+           decision_record, pins, kind, journal_entry) \
+         SELECT execution_id, task_execution_id, artefact_hash, decision_record, $3, $2, $4 \
+         FROM (SELECT DISTINCT ON (task_execution_id) execution_id, task_execution_id, \
+             artefact_hash, decision_record \
+           FROM worklist_priority WHERE decision_record = $1::text AND kind = 'value' \
+           ORDER BY task_execution_id, priority_id) AS acted \
+         ORDER BY task_execution_id \
+         RETURNING task_execution_id",
+    )
+    .bind(decision)
+    .bind(kind)
+    .bind(pins)
+    .bind(journal_entry.as_slice())
+    .fetch_all(&mut *tx)
+    .await?)
+}
+
+/// Pins every task a contested decision set a value on.
+///
+/// Inside `tx`, each task an act of the decision record `decision` set a
+/// value on gets a `contest` row naming the contest's `journal_entry`; the
+/// tasks are returned, none when the decision set no priority.
+///
+/// # Errors
+///
+/// Returns [`PriorityError::Store`] when a statement fails.
+pub async fn pin_contested(
+    tx: &mut PgConnection,
+    decision: Uuid,
+    journal_entry: &[u8; 32],
+) -> Result<Vec<Uuid>, PriorityError> {
+    per_task(tx, decision, "contest", true, journal_entry).await
+}
+
+/// Records, inside `tx`, the reviewer's outcome on the contested decision
+/// record `decision` with a `review` row per task it pinned, naming the
+/// outcome's `journal_entry`; the pin stays.
+///
+/// # Errors
+///
+/// Returns [`PriorityError::Store`] when a statement fails.
+pub async fn note_review(
+    tx: &mut PgConnection,
+    decision: Uuid,
+    journal_entry: &[u8; 32],
+) -> Result<Vec<Uuid>, PriorityError> {
+    per_task(tx, decision, "review", false, journal_entry).await
 }
 
 /// The key a task execution's record is sealed under: its own row's, else
@@ -502,15 +587,16 @@ async fn named(
 }
 
 /// A control-plane `worklist_priority` journal entry.
-#[derive(serde::Serialize)]
-struct Entry<'a> {
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Entry {
     #[serde(rename = "type")]
-    kind: &'a str,
-    execution: String,
-    task: String,
+    kind: String,
+    execution: Uuid,
+    task: Uuid,
     artefact_hash: String,
-    priority: Option<&'a str>,
-    by: &'a str,
+    decision_record: String,
+    priority: Option<String>,
+    by: String,
 }
 
 /// Frames and appends `entry` to the journal.
@@ -518,7 +604,7 @@ async fn journal(
     tx: &mut Transaction<'_, Postgres>,
     signer: &dyn JournalSigner,
     view: SinkView,
-    entry: &Entry<'_>,
+    entry: &Entry,
 ) -> Result<Appended, PriorityError> {
     let framed = serde_json::to_string(entry)
         .and_then(RawValue::from_string)
@@ -598,12 +684,13 @@ pub async fn reset(
         signer,
         view,
         &Entry {
-            kind: EntryType::PriorityReset.name(),
-            execution: execution_id.to_string(),
-            task: reset.task.to_string(),
+            kind: EntryType::PriorityReset.name().to_owned(),
+            execution: execution_id,
+            task: reset.task,
             artefact_hash: hex::encode(&artefact_hash),
-            priority: reset.priority.map(Priority::code),
-            by: reset.by,
+            decision_record: decision_record.clone(),
+            priority: reset.priority.map(|priority| priority.code().to_owned()),
+            by: reset.by.to_owned(),
         },
     )
     .await?;
@@ -647,12 +734,13 @@ pub async fn clear_pin(
         signer,
         view,
         &Entry {
-            kind: EntryType::PinClear.name(),
-            execution: execution_id.to_string(),
-            task: item.to_string(),
+            kind: EntryType::PinClear.name().to_owned(),
+            execution: execution_id,
+            task: item,
             artefact_hash: hex::encode(&artefact_hash),
+            decision_record: decision_record.clone(),
             priority: None,
-            by,
+            by: by.to_owned(),
         },
     )
     .await?;
@@ -668,4 +756,50 @@ pub async fn clear_pin(
     .execute(&mut **tx)
     .await?;
     Ok(appended)
+}
+
+/// Applies a reset or pin clear entry again, for the journal replay.
+///
+/// The verified entry of `kind` adds, inside `tx` under its journal entry
+/// `entry_hash` (section 8.5), its pinning `reset` row or its `pin_clear`
+/// row, and the result says whether it changed anything. An entry for a
+/// task the restored store holds no priority row of is recorded and
+/// changes nothing.
+///
+/// # Errors
+///
+/// Returns [`PriorityError::Entry`] for an entry that does not read,
+/// [`PriorityError::Code`] for an artefact hash out of its form, and
+/// [`PriorityError::Store`] when a statement fails.
+pub async fn replay(
+    tx: &mut PgConnection,
+    kind: EntryType,
+    entry: &RawValue,
+    entry_hash: &[u8; 32],
+) -> Result<bool, PriorityError> {
+    let entry: Entry = serde_json::from_str(entry.get()).map_err(PriorityError::Entry)?;
+    let (row_kind, pins) = match kind {
+        EntryType::PriorityReset => ("reset", true),
+        EntryType::PinClear => ("pin_clear", false),
+        _ => return Err(PriorityError::Code),
+    };
+    let artefact_hash =
+        hex::decode(&entry.artefact_hash).map_err(|_not_hex| PriorityError::Code)?;
+    let applied = sqlx::query(
+        "INSERT INTO worklist_priority (execution_id, task_execution_id, artefact_hash, \
+           decision_record, pins, kind, journal_entry) \
+         SELECT $1, $2, $3, $4, $5, $6, $7 \
+         WHERE EXISTS (SELECT 1 FROM worklist_priority WHERE task_execution_id = $2)",
+    )
+    .bind(entry.execution)
+    .bind(entry.task)
+    .bind(&artefact_hash)
+    .bind(&entry.decision_record)
+    .bind(pins)
+    .bind(row_kind)
+    .bind(entry_hash.as_slice())
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    Ok(applied > 0)
 }
