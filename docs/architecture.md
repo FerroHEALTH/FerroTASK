@@ -1646,7 +1646,14 @@ journal key of the role allowed to make it:
 | signer | each restore epoch, which enters safe mode when it is not yet set, and its lost-instance record (below); each fork record of `journal resolve-fork` (below); each segment anchor and the state checkpoint after it (below) |
 
 The three journal keys are ML-DSA-65+Ed25519 keys (RFC 9980 algorithm ID
-30, section 26) distinct from each other and from the anchor key. A replay refuses an entry signed under any other role's
+30, section 26) distinct from each other and from the anchor key. Each
+names its role in its user ID, `FerroTASK <role> journal key`, which
+`ferrotask keys journal-key --role <role>` writes. `serve` verifies a
+replay against the three roles' certificates, which `ferrotask keys
+journal-certificates` writes from the keys into one file the bootstrap
+`[keys] journal_certificates_file` names; they are public halves, and the
+start is refused when the file does not read, a certificate does not parse
+or names no one role, or a role is missing or named twice. A replay refuses an entry signed under any other role's
 key, applies nothing from it and lists it in the restore report, so a
 compromised privacy credential cannot inject a grant, an approval or a
 halt release. An entry carries no EHR-derived value: no EHR id, no HMAC or
@@ -2673,7 +2680,11 @@ unattended act"):
    subject's explicit consent. The second is the Art 9(2) ground, (a) or
    (g), which Art 22(4) requires with any of the three. A contract ground
    therefore stands only with Art 9(2)(a) explicit consent or the
-   Art 9(2)(g) substantial public interest. The third is a reference to the
+   Art 9(2)(g) substantial public interest. The row and the engine spell
+   the grounds as the CDS draft's `ART22_GROUND` and `ART9_GROUND`
+   (master03): `contract`, `law` or `explicit_consent`, and
+   `explicit_consent` or `substantial_public_interest`; the engine refuses
+   any other token. The third is a reference to the
    suitable measures, and the fourth a reference to the controller's Art 35
    assessment. Art 35(1) requires an impact assessment where processing "is
    likely to result in a high risk to the rights and freedoms of natural
@@ -4425,9 +4436,10 @@ recorded:
    an epoch. The decision records of the lost window are gone, and the
    explanation endpoint answers "record lost in restore at T" for them
    (section 11.4).
-2. **The journal.** The server, as the application role, replays from the
-   sink the entries of the replay window the `safe_mode` row records, by
-   sequence: every entry above the store's `journal_head` at the restore,
+2. **The journal.** The server's recovery lane, as the application role,
+   replays from the sink the entries of the replay window the `safe_mode`
+   row records once the epoch is written, each verified against the
+   certificate of its role's journal key, by sequence: every entry above the store's `journal_head` at the restore,
    up to the sink's highest when safe mode was entered. Each is a change
    that committed on the lost store (section 8.5). Each is applied under
    its original sequence, with its outbox row written already marked
@@ -4776,7 +4788,7 @@ names every change.
 | `[telemetry]` | bootstrap | the console filter and the OTLP export, needed to report a start that fails |
 | `[store]` | bootstrap | the application, owner and retention store URLs with their `_file` secrets, and the pool size: how the process reaches the settings at all |
 | `[journal] sink` | bootstrap | the location of the published-head sink (8.5); a restore checks the store against it, so it cannot live in the store it checks |
-| `[keys]` | bootstrap | every key source: the lookup keys, the key-encryption key, the process role's journal key, the anchor signing key and the user-assertion key (8.5, 11.3), each of the algorithm section 26 requires; keys never enter the store |
+| `[keys]` | bootstrap | every key source: the lookup keys, the key-encryption key, the process role's journal key, the three roles' journal certificates a replay verifies against (`journal_certificates_file`), the anchor signing key and the user-assertion key (8.5, 11.3), each of the algorithm section 26 requires; keys never enter the store |
 | `[credentials]` | bootstrap | the service identity's client key and mTLS certificate for the CDR (9.5), the privacy role's own CDR client credentials under `[credentials.privacy_cdr]` (8.5: `issuer` or `token_endpoint`, `client_id`, `assertion_key_file`, `assertion_key_id`, `cdr_trust_roots_file`), and the client credentials of the terminology server and of each external system, as `_file` secrets |
 | `[auth]` | bootstrap | the authorisation server issuer and audience the resource server trusts (11.5) its `post_quantum_only` switch (26), and the role claim that names the administrator: without them no operator can sign in to make the first change |
 | `[usage_report]` | bootstrap | the FerroPULSE switch of `ferrohealth-usage-report`, read at start and off in every test lane |
@@ -4887,7 +4899,7 @@ before it can map a user.
 **Safe defaults at first start.** `ferrotask migrate` seeds every group at
 its first schema version as one journalled change, signed under the
 application journal key the bootstrap file names (`[keys] journal_file`,
-made by `ferrotask keys journal-key`), and the health document names each
+made by `ferrotask keys journal-key --role application`), and the health document names each
 group that still holds its default (the `settings_at_default` fact of
 `/health/info`, beside `settings_version`; a `settings` readiness indicator
 is down while a replica cannot serve its settings):

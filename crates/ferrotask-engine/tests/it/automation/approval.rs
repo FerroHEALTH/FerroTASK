@@ -7,14 +7,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ferrotask_engine::automation::approval::{
-    ApprovalRefused, Approved, Art9Ground, Art22Ground, Author, BasisRequest, ClassProblem,
-    Confirmation, Grant, GrantProblem, GrantRequest, approve,
+    ApprovalRefused, Approved, Author, BasisRequest, ClassProblem, Confirmation, Grant,
+    GrantProblem, GrantRequest, approve,
 };
 use ferrotask_engine::automation::class::{A2bAction, RmClass};
 use ferrotask_engine::automation::load::{
     ArtefactDecl, Dispatch, DispatchDecl, Handling, OutputDecl, Refusal,
 };
 use ferrotask_engine::automation::trigger::{Firing, Trigger};
+use openehr_cds::draft::cds_3_0::module::art9_ground::Art9Ground;
+use openehr_cds::draft::cds_3_0::module::art22_ground::Art22Ground;
 use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
 
 use crate::automation::{FixedSystems, SYSTEM, grant_request, key, unattended};
@@ -207,7 +209,8 @@ fn a_grant_with_every_check_passed_is_enabled() {
     let grant = Grant::enable(request(), &approved()).expect("the grant is enabled");
     assert!(grant.covers(&key("artefact-1", "opt-1"), A2bAction::Score));
     assert!(!grant.covers(&key("artefact-1", "opt-1"), A2bAction::WorklistPriority));
-    assert_eq!(grant.basis().art22, Art22Ground::B);
+    assert_eq!(grant.basis().art22, Art22Ground::Law);
+    assert_eq!(serde_json::to_value(grant.basis()).unwrap()["art22"], "law");
     assert_eq!(grant.basis().assessment_reference, "DPIA-TEST-1");
 }
 
@@ -253,17 +256,38 @@ fn each_missing_basis_field_refuses_the_grant() {
 
 #[test]
 fn every_art22_ground_stands_with_either_art9_ground() {
-    for art22 in [Art22Ground::A, Art22Ground::B, Art22Ground::C] {
-        for art9 in [Art9Ground::A, Art9Ground::G] {
+    for art22 in [
+        Art22Ground::Contract,
+        Art22Ground::Law,
+        Art22Ground::ExplicitConsent,
+    ] {
+        for art9 in [
+            Art9Ground::ExplicitConsent,
+            Art9Ground::SubstantialPublicInterest,
+        ] {
             let mut request = request();
-            request.basis.art22 = Some(art22);
-            request.basis.art9 = Some(art9);
+            request.basis.art22 = Some(art22.clone());
+            request.basis.art9 = Some(art9.clone());
             assert!(
                 Grant::enable(request, &approved()).is_ok(),
                 "{art22:?} with {art9:?}"
             );
         }
     }
+}
+
+#[test]
+fn a_ground_outside_the_draft_enumeration_refuses_the_grant() {
+    let mut request = request();
+    request.basis.art22 = Some(Art22Ground::from_wire("b"));
+    request.basis.art9 = Some(Art9Ground::from_wire("g"));
+    assert_eq!(
+        problems(request),
+        [
+            GrantProblem::UnknownArt22Ground("b".to_owned()),
+            GrantProblem::UnknownArt9Ground("g".to_owned()),
+        ]
+    );
 }
 
 #[test]

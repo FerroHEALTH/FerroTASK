@@ -38,7 +38,7 @@ pub const E2E_GATE: &str = "FERROTASK_E2E";
 pub const E2E_GATE_VALUE: &str = "1";
 
 /// The PostgreSQL port inside its container.
-const POSTGRES_PORT: u16 = 5432;
+pub(crate) const POSTGRES_PORT: u16 = 5432;
 
 /// The HTTP port each CDR listens on inside its container.
 const CDR_PORT: u16 = 8080;
@@ -46,10 +46,10 @@ const CDR_PORT: u16 = 8080;
 /// The superuser, its password and its database in the store's PostgreSQL.
 /// It is not `ferrotask`, the role the store will run as, so a suite can
 /// create that role and connect as it.
-const POSTGRES_ROLE: &str = "task_super";
+pub(crate) const POSTGRES_ROLE: &str = "task_super";
 
 /// The database in the store's PostgreSQL.
-const POSTGRES_DB: &str = "ferrotask";
+pub(crate) const POSTGRES_DB: &str = "ferrotask";
 
 /// The role, its password and its database the reference CDR's PostgreSQL
 /// image creates for the CDR (its `PG_INIT_*` variables).
@@ -407,6 +407,21 @@ pub enum HarnessError {
         cdr: &'static str,
         /// What was asked of it.
         what: &'static str,
+    },
+    /// The one address of a standby pair could not listen.
+    #[error("the address in front of the {image} pair could not listen")]
+    Forwarder {
+        /// The image behind the address.
+        image: &'static str,
+        /// What the operating system reported.
+        #[source]
+        source: std::io::Error,
+    },
+    /// `pg_promote()` did not report that the standby was promoted.
+    #[error("the standby was not promoted: pg_promote() answered {answered:?}")]
+    Promotion {
+        /// What `pg_promote()` answered.
+        answered: String,
     },
     /// [`POSTGRES_RELEASE`] names a release the harness does not pin.
     #[error("{POSTGRES_RELEASE} must be 18 or 19, got {value}")]
@@ -1065,14 +1080,20 @@ pub async fn cdr_with(options: CdrOptions) -> Result<Cdr, HarnessError> {
     }
 }
 
+/// Returns a suffix no other network or container name of this harness
+/// carries: the process id and a sequence number.
+pub(crate) fn unique_suffix() -> String {
+    let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    format!("{}-{sequence}", std::process::id())
+}
+
 /// The network and the database container name of one started CDR, unique
 /// to this harness.
 fn cdr_names(kind: CdrKind) -> (String, String) {
-    let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let process = std::process::id();
+    let suffix = unique_suffix();
     (
-        format!("ferrotask-e2e-{process}-{sequence}"),
-        format!("ferrotask-e2e-{}-db-{process}-{sequence}", kind.name()),
+        format!("ferrotask-e2e-{suffix}"),
+        format!("ferrotask-e2e-{}-db-{suffix}", kind.name()),
     )
 }
 
@@ -1269,23 +1290,26 @@ fn cdr_request(
         .with_env_var("FERROEHR__API__ADMIN", options.admin.to_string())
 }
 
-/// The shell line a TLS-only PostgreSQL starts with.
+/// The opening of the shell line a TLS-only PostgreSQL starts with.
 ///
 /// The server key must belong to the server's own user with mode `0600`
 /// (PostgreSQL 19 documentation, section 18.9), which a file copied into the
 /// container does not, so the line installs the copies before it hands over
-/// to the image's entrypoint. Its `pg_hba.conf` trusts the container's own
-/// loopback, for the health check, and admits every other client over TLS
-/// with a password or not at all (section 20.1). [`HYBRID_GROUPS`] follows
-/// it where the server offers a choice of key exchange.
-const TLS_ENTRYPOINT: &str = "set -e; \
+/// to the image's entrypoint ([`TLS_SERVER`]), and [`HYBRID_GROUPS`]
+/// follows it where the server offers a choice of key exchange.
+const TLS_FILES: &str = "set -e; \
     install -d -o postgres -g postgres -m 700 /run/ferrotask-tls; \
     install -o postgres -g postgres -m 600 /tls/server.key /run/ferrotask-tls/server.key; \
-    install -o postgres -g postgres -m 644 /tls/server.crt /run/ferrotask-tls/server.crt; \
-    printf 'local all all trust\\nhost all all 127.0.0.1/32 trust\\nhost all all ::1/128 trust\\nhostssl all all all scram-sha-256\\nhostnossl all all all reject\\n' \
-      > /run/ferrotask-tls/pg_hba.conf; \
-    chown postgres:postgres /run/ferrotask-tls/pg_hba.conf; \
-    exec docker-entrypoint.sh postgres -c ssl=on \
+    install -o postgres -g postgres -m 644 /tls/server.crt /run/ferrotask-tls/server.crt; ";
+
+/// The `pg_hba.conf` of a TLS-only PostgreSQL, as a `printf` format: it
+/// trusts the container's own loopback, for the health check, and admits
+/// every other client over TLS with a password or not at all (PostgreSQL 19
+/// documentation, section 20.1).
+pub(crate) const TLS_HBA: &str = "local all all trust\\nhost all all 127.0.0.1/32 trust\\nhost all all ::1/128 trust\\nhostssl all all all scram-sha-256\\nhostnossl all all all reject\\n";
+
+/// The image's entrypoint with TLS on and nothing older than TLS 1.3.
+const TLS_SERVER: &str = "exec docker-entrypoint.sh postgres -c ssl=on \
       -c ssl_min_protocol_version=TLSv1.3 \
       -c ssl_cert_file=/run/ferrotask-tls/server.crt \
       -c ssl_key_file=/run/ferrotask-tls/server.key \
@@ -1301,17 +1325,33 @@ const HYBRID_GROUPS: &str = " -c ssl_groups=X25519MLKEM768:X25519:prime256v1";
 
 /// Returns the shell line `image` starts with as a TLS-only PostgreSQL.
 fn tls_entrypoint(image: PinnedImage) -> String {
-    if image == EHRBASE_POSTGRES {
-        TLS_ENTRYPOINT.to_owned()
+    tls_entrypoint_with(image, TLS_HBA, "", "")
+}
+
+/// Returns the shell line `image` starts with as a TLS-only PostgreSQL
+/// under `hba`, running `prepare` before the server starts and passing it
+/// the `settings` flags.
+pub(crate) fn tls_entrypoint_with(
+    image: PinnedImage,
+    hba: &str,
+    prepare: &str,
+    settings: &str,
+) -> String {
+    let groups = if image == EHRBASE_POSTGRES {
+        ""
     } else {
-        format!("{TLS_ENTRYPOINT}{HYBRID_GROUPS}")
-    }
+        HYBRID_GROUPS
+    };
+    format!(
+        "{TLS_FILES}printf '{hba}' > /run/ferrotask-tls/pg_hba.conf; \
+         chown postgres:postgres /run/ferrotask-tls/pg_hba.conf; {prepare}{TLS_SERVER}{groups}{settings}"
+    )
 }
 
 /// Returns the request that starts `image` as a TLS-only PostgreSQL with
 /// the server certificate of `material`, healthy once `role` can reach
 /// `database` over TCP.
-fn tls_postgres_request(
+pub(crate) fn tls_postgres_request(
     image: PinnedImage,
     material: &TlsMaterial,
     role: &str,
@@ -1405,7 +1445,7 @@ async fn take_start_lock(path: &Path, budget: Duration) -> Result<File, HarnessE
 /// documentation, `pg_isready`), and the host is named because the
 /// entrypoint's initialisation server listens on the Unix socket alone; a
 /// socket probe would answer before the port does.
-fn postgres_health_check(role: &str, database: &str) -> Healthcheck {
+pub(crate) fn postgres_health_check(role: &str, database: &str) -> Healthcheck {
     Healthcheck::cmd(["pg_isready", "-h", "127.0.0.1", "-U", role, "-d", database])
         .with_interval(HEALTH_INTERVAL)
         .with_timeout(HEALTH_INTERVAL)

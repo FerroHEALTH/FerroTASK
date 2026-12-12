@@ -41,7 +41,8 @@ serde_json = { workspace = true, features = ["raw_value"] }
 testcontainers.workspace = true
 thiserror.workspace = true
 # The seeder holds a bounded number of ITS-REST calls in flight on tasks.
-tokio = { workspace = true, features = ["rt", "time"] }
+# The standby pair's one address forwards each connection on a task.
+tokio = { workspace = true, features = ["rt", "time", "net", "io-util"] }
 toml.workspace = true
 
 [dev-dependencies]

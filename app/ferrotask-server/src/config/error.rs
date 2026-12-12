@@ -52,6 +52,9 @@ pub enum Error {
         #[source]
         source: Box<ferrohealth_openpgp_pq::error::Error>,
     },
+    /// The journal certificates of the three roles do not read.
+    #[error("keys.journal_certificates_file is refused")]
+    JournalCertificates(#[source] crate::config::keys::CertificatesError),
     /// A database URL that does not verify the server over TLS.
     #[error("{key} is refused")]
     Transport {

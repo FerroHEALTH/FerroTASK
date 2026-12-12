@@ -18,6 +18,12 @@ FerroTASK's own design.
 - **Keys outside the backup.** The key-encryption key, the anchor key, the
   three journal keys, the lookup keys and the digest keys live in the secret
   store, never in the database or its backups.
+- **The journal certificates.** Make each role's journal key with
+  `ferrotask keys journal-key --role application`, `--role privacy` and
+  `--role signer`, then write their certificates into one file with
+  `cat <the three key files> | ferrotask keys journal-certificates`, and
+  name that file in `[keys] journal_certificates_file`. `serve` verifies
+  the replay of a restore against it, and refuses to start without it.
 - **An append-only sink.** The published-head sink of `[journal.sink]` is a
   directory on an append-only file system or a bucket with object lock in
   compliance mode. It is outside the store and is never restored.
@@ -50,7 +56,11 @@ FerroTASK's own design.
    `restore-anchor` then.
 3. **Start the server.** `ferrotask serve` starts in safe mode: the global
    halt is on, A2b is suspended, no timer fires and the API still answers.
-   The server replays the journal entries of the lost window from the sink.
+   The server replays the journal entries of the lost window from the sink,
+   each verified against its role's certificate in `[keys]
+   journal_certificates_file`; an entry under another key, with a broken
+   chain or for an OPT the CDR now serves with another hash is refused and
+   the restore report lists it.
    It scans the change feed for `erase` events and journals them once the
    replay is complete. It checks each engine commit point against the CDR
    by its key and holds a point it does not find. It reads the executions

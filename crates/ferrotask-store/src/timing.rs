@@ -11,7 +11,7 @@
 //! timer's [`Slot`] stands for: a start event occurs and the task's gate is
 //! read again, an `earliest_start` reads the gate again, a timeout applies
 //! its outcome to the open tasks of its item, and an exit ends its scope.
-//! [`after`] is the step every task move runs: the `ITEM_EVENT`s the move
+//! `after` is the step every task move runs: the `ITEM_EVENT`s the move
 //! makes occur, the next iteration of a sequential repeat once one ends, the
 //! relative timing and gate of every waiting task read again, and an exit
 //! that waited on underway work settled once its scope has no open task.
