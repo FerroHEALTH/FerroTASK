@@ -8,7 +8,7 @@
 //! `CALLBACK_NOTIFICATION` and rule E11; `docs/architecture.md` sections
 //! 7.6 and 11.1).
 //!
-//! `POST /api/v1/callbacks` sits behind the guard of the REST API, so the
+//! `POST /callback_notification` sits behind the guard of the REST API, so the
 //! sender presents an access token, and its OAuth 2.0 client names it: the
 //! `client_id` of one system or organisation of the `systems` runtime
 //! setting. The callback is matched to its task execution by its
@@ -29,7 +29,6 @@ use axum::body::Bytes;
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
-use ferrohealth_server::problem::Problem;
 use ferrotask_cdr::commit::compose::{CommitTemplate, ComposeError, FlatDocument};
 use ferrotask_cdr::error::CdrError;
 use ferrotask_engine::cdr::{CdrPort, EhrId, EngineAudit, Template, TemplateId};
@@ -50,6 +49,7 @@ use openehr_rm::v1_2::common::generic::party_identified::PartyIdentifiedData;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use uuid::Uuid;
 
+use crate::api::error::{ApiError, Code, proc};
 use crate::scheduler::DATA_CATEGORY;
 use crate::settings::schema::Systems;
 use crate::settings::snapshot::SettingsCache;
@@ -57,7 +57,7 @@ use crate::smart::guard::Acting;
 use crate::task::{self, Output, TaskError};
 
 /// The route of the callback endpoint, below `{base}`.
-pub const ROUTE: &str = "/api/v1/callbacks";
+pub const ROUTE: &str = "/ferrotask/rest/openehr/v1/callback_notification";
 
 /// The body of a callback: the draft's `CALLBACK_NOTIFICATION` and, with a
 /// `completed` outcome, the system task's output as a FLAT document of the
@@ -125,17 +125,25 @@ pub enum OutputRefusal {
 }
 
 impl Refusal {
+    /// The binding's refusal code (PROC 2.0.0 draft, "REST binding (ITS)",
+    /// "Errors and refusal codes").
+    #[must_use]
+    pub fn code(&self) -> Code {
+        match self {
+            Self::Unconfigured => proc::FORBIDDEN,
+            Self::NoOpenDispatch => proc::CORRELATION,
+            Self::Conflict | Self::NoTransition => proc::STATE,
+            Self::Entries => proc::ENTRIES,
+            Self::Output(_) => proc::COMMIT,
+            Self::Unavailable(_) => proc::UNAVAILABLE,
+            Self::Failed(_) => proc::FAILED,
+        }
+    }
+
     /// The HTTP status the refusal answers with.
     #[must_use]
     pub fn status(&self) -> StatusCode {
-        match self {
-            Self::Unconfigured => StatusCode::FORBIDDEN,
-            Self::NoOpenDispatch => StatusCode::NOT_FOUND,
-            Self::Conflict | Self::NoTransition => StatusCode::CONFLICT,
-            Self::Entries | Self::Output(_) => StatusCode::UNPROCESSABLE_ENTITY,
-            Self::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
-            Self::Failed(_) => StatusCode::INTERNAL_SERVER_ERROR,
-        }
+        self.code().status()
     }
 }
 
@@ -416,8 +424,9 @@ where
         .with_state(callbacks)
 }
 
-/// `POST /api/v1/callbacks`: `204` once the callback is applied, or the
-/// refusal's problem. No answer names the dispatch, the task or the value.
+/// `POST /callback_notification`: `204` once the callback is applied, or
+/// the refusal's error body. No answer names the dispatch, the task or the
+/// value.
 async fn handle<C>(
     State(callbacks): State<Arc<Callbacks<C>>>,
     acting: Acting,
@@ -427,9 +436,7 @@ where
     C: CdrPort<Error = CdrError> + Send + Sync + 'static,
 {
     let Ok(body) = serde_json::from_slice::<Body>(&body) else {
-        return Problem::new(StatusCode::BAD_REQUEST)
-            .with_detail("the body is no callback")
-            .into_response();
+        return ApiError::new(proc::REQUEST, "the body is no callback").into_response();
     };
     let client = acting
         .access()
@@ -441,9 +448,7 @@ where
             if matches!(refusal, Refusal::Failed(_) | Refusal::Unavailable(_)) {
                 tracing::warn!(error = %crate::chain(&refusal), "a callback was not applied");
             }
-            Problem::new(refusal.status())
-                .with_detail(refusal.to_string())
-                .into_response()
+            ApiError::new(refusal.code(), refusal.to_string()).into_response()
         }
     }
 }

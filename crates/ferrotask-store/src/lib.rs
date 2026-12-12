@@ -55,6 +55,7 @@ pub mod approval;
 pub mod artefact;
 pub mod bulk;
 pub mod chain;
+pub mod choice;
 pub mod codes;
 pub mod commit;
 pub mod contest;

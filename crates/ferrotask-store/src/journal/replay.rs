@@ -285,6 +285,15 @@ pub enum ReplayError {
         #[source]
         source: crate::commit::CommitPointError,
     },
+    /// The entry's user mapping step does not apply.
+    #[error("entry {seq} does not apply as its user mapping step")]
+    UserMapping {
+        /// The sequence.
+        seq: i64,
+        /// The failure.
+        #[source]
+        source: crate::user_mapping::MappingError,
+    },
     /// The entry's worklist priority reset or pin clear does not apply.
     #[error("entry {seq} does not apply as its reset or pin clear")]
     Priority {
@@ -511,27 +520,11 @@ async fn apply(
                 .map_err(|source| ReplayError::Retirement { seq, source })?;
             Ok(applied_or_recorded(applied))
         }
-        EntryType::Approval => {
-            let applied = crate::approval::replay_approval(tx, &verified.entry, &record.entry_hash)
-                .await
-                .map_err(|source| ReplayError::Approval { seq, source })?;
-            Ok(applied_or_recorded(applied))
-        }
-        EntryType::GrantEnabled => {
-            let applied = crate::approval::replay_grant(tx, &verified.entry, &record.entry_hash)
-                .await
-                .map_err(|source| ReplayError::Approval { seq, source })?;
-            Ok(applied_or_recorded(applied))
-        }
-        EntryType::GrantWithdrawn => {
-            let applied =
-                crate::approval::replay_withdrawal(tx, &verified.entry, &record.entry_hash)
-                    .await
-                    .map_err(|source| ReplayError::Approval { seq, source })?;
-            Ok(applied_or_recorded(applied))
-        }
-        EntryType::LifecycleState => {
-            let applied = crate::lifecycle::replay(tx, &verified.entry, &record.entry_hash)
+        EntryType::Approval
+        | EntryType::GrantEnabled
+        | EntryType::GrantWithdrawn
+        | EntryType::LifecycleState => {
+            let applied = approval_step(tx, verified, &record.entry_hash)
                 .await
                 .map_err(|source| ReplayError::Approval { seq, source })?;
             Ok(applied_or_recorded(applied))
@@ -546,6 +539,15 @@ async fn apply(
             let applied = crate::commit::replay(tx, &verified.entry, &record.entry_hash)
                 .await
                 .map_err(|source| ReplayError::CommitPoint { seq, source })?;
+            Ok(applied_or_recorded(applied))
+        }
+        EntryType::UserMappingProposal
+        | EntryType::UserMappingApproval
+        | EntryType::UserMappingRetirement => {
+            let applied =
+                crate::user_mapping::replay(tx, verified.kind, &verified.entry, &record.entry_hash)
+                    .await
+                    .map_err(|source| ReplayError::UserMapping { seq, source })?;
             Ok(applied_or_recorded(applied))
         }
         EntryType::PriorityReset | EntryType::PinClear => {
@@ -573,6 +575,25 @@ async fn apply(
             Ok(Replayed::Applied)
         }
         kind => Err(ReplayError::Unapplied { seq, kind }),
+    }
+}
+
+/// Applies an approval, a grant, a withdrawal or a lifecycle move again
+/// under its original entry `entry_hash`, and returns whether it changed
+/// anything.
+async fn approval_step(
+    tx: &mut PgConnection,
+    verified: &Verified,
+    entry_hash: &[u8; 32],
+) -> Result<bool, crate::artefact::ArtefactError> {
+    let entry = &verified.entry;
+    match verified.kind {
+        EntryType::Approval => crate::approval::replay_approval(tx, entry, entry_hash).await,
+        EntryType::GrantEnabled => crate::approval::replay_grant(tx, entry, entry_hash).await,
+        EntryType::GrantWithdrawn => {
+            crate::approval::replay_withdrawal(tx, entry, entry_hash).await
+        }
+        _ => crate::lifecycle::replay(tx, entry, entry_hash).await,
     }
 }
 

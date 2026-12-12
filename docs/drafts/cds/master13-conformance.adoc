@@ -134,7 +134,7 @@ An engine of class *Automation engine* SHALL refuse to act without a person, and
 |`A-GRANT-BINDING` |the grant's module identifier, module digest or template digests differ from the module as loaded.
 |`A-GRANT-WITHDRAWN` |the grant is withdrawn.
 |`A-GRANT-BASIS` |the grant lacks an approver, a GDPR ground or a reference it requires, or its approver is an author or the deployer.
-|`A-VALUE` |the output's value is absent or unknown.
+|`A-VALUE` |the output's value is absent or unknown, or a `worklist_priority` value names no code of the `task priority` group (`Priority_class`).
 |`A-INPUTS` |an input or data requirement of the module was absent or unknown in that evaluation, or a row came from a composition being edited (<<_the_composition_being_edited>>).
 |===
 

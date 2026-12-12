@@ -15,17 +15,16 @@ use std::sync::Arc;
 
 use axum::extract::FromRequestParts;
 use axum::response::{IntoResponse, Response};
-use ferrohealth_server::problem::Problem;
 use ferrotask_cdr::adapter::{ItsRestCdr, Location};
 use ferrotask_cdr::onward::{CdrOnward, OnwardRefusal};
+use http::header;
 use http::request::Parts;
-use http::{StatusCode, header};
 use openehr_base::containers::NonEmptyVec;
 use openehr_rm::v1_2::common::generic::party_identified::{PartyIdentified, PartyIdentifiedData};
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::data_types::basic::dv_identifier::DvIdentifier;
 
-use crate::api::problem::{ApiError, Kind};
+use crate::api::error::{ApiError, proc};
 use crate::api::{Admission, Admit, Principal};
 use crate::audit::AccessLog;
 use crate::audit::cdr::Recorder;
@@ -98,26 +97,25 @@ fn bearer(parts: &Parts) -> Option<String> {
 /// The refusal of a caller whose token is not exchanged.
 fn refused(refusal: &OnwardRefusal) -> Response {
     match refusal {
-        OnwardRefusal::NoSubjectToken | OnwardRefusal::ForeignIssuer => {
-            Problem::new(StatusCode::FORBIDDEN)
-                .with_detail("the access token cannot be exchanged for the CDR")
-                .into_response()
-        }
+        OnwardRefusal::NoSubjectToken | OnwardRefusal::ForeignIssuer => ApiError::new(
+            proc::FORBIDDEN,
+            "the access token cannot be exchanged for the CDR",
+        )
+        .into_response(),
         OnwardRefusal::NoCeiling => ApiError::new(
-            Kind::CdrFailed,
+            proc::CDR,
             "the cdr runtime setting names no scope ceiling for the token exchange",
         )
         .into_response(),
         _ => {
-            let mut problem =
-                Kind::CdrFailed.problem("the CDR's authorization server refused the exchange");
+            let mut refused = ApiError::new(
+                proc::CDR,
+                "the CDR's authorization server refused the exchange",
+            );
             if let Some(status) = refusal.status() {
-                problem = problem
-                    .clone()
-                    .with_extension("upstream_status", status.as_u16())
-                    .unwrap_or(problem);
+                refused = refused.detail(format!("upstream_status {}", status.as_u16()));
             }
-            ApiError::from(problem).into_response()
+            refused.into_response()
         }
     }
 }
@@ -127,8 +125,7 @@ impl Admit for Onward {
         Box::pin(async move {
             let acting = Acting::from_request_parts(parts, &()).await?;
             let unauthenticated = || {
-                Problem::new(StatusCode::UNAUTHORIZED)
-                    .with_detail(crate::smart::guard::UNAUTHENTICATED)
+                ApiError::new(proc::UNAUTHENTICATED, crate::smart::guard::UNAUTHENTICATED)
                     .into_response()
             };
             let caller = acting.access().caller().ok_or_else(unauthenticated)?;
@@ -158,7 +155,7 @@ mod tests {
     use super::{SUBJECT_TYPE, actor, bearer};
 
     fn parts(authorization: Option<&str>) -> http::request::Parts {
-        let mut request = Request::builder().uri("/api/v1/tasks");
+        let mut request = Request::builder().uri("/ferrotask/rest/openehr/v1/task_execution");
         if let Some(value) = authorization {
             request = request.header("Authorization", value);
         }

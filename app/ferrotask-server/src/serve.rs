@@ -396,7 +396,7 @@ fn product(
     Ok(crate::smart::guard::guard(routes, &smart, roles, base))
 }
 
-/// The REST API's routes under `/api/v1`, when the service identity, the
+/// The REST API's routes under `/ferrotask/rest/openehr/v1`, when the service identity, the
 /// token exchange of a person's CDR calls, the access record lane and the
 /// key-encryption key are configured; none otherwise, logged, since no
 /// operation can then read a patient's record for its caller (sections
@@ -448,8 +448,7 @@ fn rest_api(parts: RestApi<'_>) -> Router {
             kek,
             lookup: parts.lookup,
         },
-    )
-    .with_module_trust(parts.module_trust);
+    );
     Router::new().nest(crate::api::BASE, crate::api::routes().router(api))
 }
 
@@ -485,7 +484,6 @@ struct RestApi<'a> {
     acting: Acting<'a>,
     kek: Option<Arc<Kek>>,
     lookup: Arc<LookupKeys>,
-    module_trust: ferrotask_cds::trust::Keyring,
 }
 
 /// Binds the listener of `server` and logs where it serves.
@@ -607,7 +605,6 @@ pub async fn serve(
         acting,
         kek: keys.kek,
         lookup: Arc::clone(&lookup),
-        module_trust: keys.module_trust.clone(),
     });
     let background = Background::start(&store, &cache, &lane, acting, lookup, &stop);
     let registry = indicators(

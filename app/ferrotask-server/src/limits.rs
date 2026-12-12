@@ -20,20 +20,20 @@ use std::sync::{Arc, Mutex, PoisonError};
 use axum::extract::{Request, State};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use ferrohealth_server::problem::Problem;
 use ferrohealth_smart::resource::Access;
 use http::header::RETRY_AFTER;
-use http::{HeaderValue, Method, StatusCode};
+use http::{HeaderValue, Method};
 
+use crate::api::BASE as API;
+use crate::api::error::{ApiError, cds};
 use crate::settings::schema::Limits;
 use crate::settings::snapshot::SettingsCache;
-use crate::smart::table::API;
 
 /// The seconds a caller over its bound waits before it tries again.
 pub const RETRY_AFTER_SECONDS: u32 = 1;
 
-/// The first path segment of the evaluation routes under `/api/v1`.
-const EVALUATIONS: &str = "evaluations";
+/// The collections under `/ehr/{ehr_id}/` a `POST` to evaluates.
+const EVALUATIONS: [&str; 2] = ["evaluation", "decision_trigger"];
 
 /// Who an evaluation is counted against.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -67,9 +67,7 @@ pub struct Busy;
 
 impl IntoResponse for Busy {
     fn into_response(self) -> Response {
-        let mut response = Problem::new(StatusCode::SERVICE_UNAVAILABLE)
-            .with_detail(self.to_string())
-            .into_response();
+        let mut response = ApiError::new(cds::UNAVAILABLE, self.to_string()).into_response();
         response
             .headers_mut()
             .insert(RETRY_AFTER, HeaderValue::from(RETRY_AFTER_SECONDS));
@@ -162,9 +160,12 @@ impl Drop for Permit {
     }
 }
 
-/// Holds each evaluation of the REST API, a `POST` under
-/// `/api/v1/evaluations`, to the bound of the API client the guard
-/// admitted, for as long as its request runs; every other request passes.
+/// Holds each evaluation of the REST API to its API client's bound.
+///
+/// An evaluation is a `POST` to `/ehr/{ehr_id}/evaluation` or
+/// `/ehr/{ehr_id}/decision_trigger`, held for as long as its request runs
+/// against the bound of the client the guard admitted; every other request
+/// passes.
 pub async fn evaluations(State(limiter): State<Limiter>, request: Request, next: Next) -> Response {
     if !is_evaluation(request.method(), request.uri().path()) {
         return next.run(request).await;
@@ -188,16 +189,23 @@ pub async fn evaluations(State(limiter): State<Limiter>, request: Request, next:
 }
 
 /// Whether a request of `method` on `path` is an evaluation: a `POST`
-/// whose path, below any base path, is under `/api/v1/evaluations`.
+/// whose path, below any base path, is `/ehr/{ehr_id}/evaluation` or
+/// `/ehr/{ehr_id}/decision_trigger` under the binding's base.
 fn is_evaluation(method: &Method, path: &str) -> bool {
     if method != Method::POST {
         return false;
     }
-    let prefix = format!("{API}/{EVALUATIONS}");
-    path.find(&prefix).is_some_and(|at| {
-        path.get(at.saturating_add(prefix.len())..)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-    })
+    let Some(rest) = path
+        .find(API)
+        .and_then(|at| path.get(at.saturating_add(API.len())..))
+    else {
+        return false;
+    };
+    let segments: Vec<&str> = rest.trim_start_matches('/').split('/').collect();
+    matches!(
+        segments.as_slice(),
+        ["ehr", ehr, collection] if !ehr.is_empty() && EVALUATIONS.contains(collection)
+    )
 }
 
 #[cfg(test)]
@@ -294,11 +302,31 @@ mod tests {
     }
 
     #[test]
-    fn only_a_post_under_the_evaluations_group_is_an_evaluation() {
-        assert!(is_evaluation(&Method::POST, "/api/v1/evaluations"));
-        assert!(is_evaluation(&Method::POST, "/task/api/v1/evaluations/m1"));
-        assert!(!is_evaluation(&Method::GET, "/api/v1/evaluations/r1"));
-        assert!(!is_evaluation(&Method::POST, "/api/v1/evaluationsx"));
-        assert!(!is_evaluation(&Method::POST, "/api/v1/tasks"));
+    fn only_a_post_of_an_evaluation_or_a_trigger_is_an_evaluation() {
+        let api = super::API;
+        assert!(is_evaluation(
+            &Method::POST,
+            &format!("{api}/ehr/e1/evaluation")
+        ));
+        assert!(is_evaluation(
+            &Method::POST,
+            &format!("/task{api}/ehr/e1/decision_trigger")
+        ));
+        assert!(!is_evaluation(
+            &Method::GET,
+            &format!("{api}/ehr/e1/evaluation")
+        ));
+        assert!(!is_evaluation(
+            &Method::POST,
+            &format!("{api}/ehr/e1/evaluation/r1/feedback")
+        ));
+        assert!(!is_evaluation(
+            &Method::POST,
+            &format!("{api}/ehr/e1/evaluationx")
+        ));
+        assert!(!is_evaluation(
+            &Method::POST,
+            &format!("{api}/task_execution")
+        ));
     }
 }

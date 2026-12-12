@@ -12,8 +12,9 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 
+use super::error::proc;
 use super::operations;
-use super::problem::{BASE, Kind};
+use crate::smart::table::{Place, place};
 
 /// The document as committed beside the crate.
 fn document() -> Value {
@@ -21,13 +22,12 @@ fn document() -> Value {
 }
 
 /// The SMART product scope the guard holds a route to: its resource
-/// group's, by the first path segment, read for `GET` and write otherwise.
+/// group's, by the class its path addresses, read for `GET` and write
+/// otherwise.
 fn scope(path: &str, method: &str) -> String {
-    let segment = path.trim_start_matches('/').split('/').next().unwrap();
-    let group = crate::smart::table::GROUPS
-        .iter()
-        .find(|group| group.segment == segment)
-        .unwrap_or_else(|| panic!("{segment} is no group the guard holds"));
+    let Place::Group(group) = place(&format!("{}{path}", super::BASE)) else {
+        panic!("{path} is in no group the guard holds");
+    };
     let method = if method == "get" {
         http::Method::GET
     } else {
@@ -105,27 +105,28 @@ fn every_operation_needs_the_scope_of_its_group() {
 }
 
 #[test]
-fn every_refusal_is_a_problem_and_every_problem_type_is_documented() {
+fn every_refusal_is_the_error_body_and_every_code_is_documented() {
     let document = document();
     let responses = document["components"]["responses"].as_object().unwrap();
     let mut documented = BTreeSet::new();
     for (name, response) in responses {
         assert_eq!(
-            "#/components/schemas/Problem",
-            response["content"]["application/problem+json"]["schema"]["$ref"],
+            "#/components/schemas/Error", response["content"]["application/json"]["schema"]["$ref"],
             "{name}"
         );
         let text = response["description"].as_str().unwrap();
-        for kind in Kind::ALL {
-            let (slug, _, _) = kind.definition();
-            if text.contains(slug) {
-                documented.insert(slug);
+        for code in &proc::ALL {
+            if text.contains(code.code()) {
+                documented.insert(code.code().to_owned());
             }
         }
     }
-    for kind in Kind::ALL {
-        let (slug, _, _) = kind.definition();
-        assert!(documented.contains(slug), "{BASE}{slug} is documented");
+    for code in &proc::ALL {
+        assert!(
+            documented.contains(code.code()),
+            "{} is documented",
+            code.code()
+        );
     }
     for operation in operations() {
         let described = &document["paths"][operation.path][operation.method]["responses"];
@@ -140,23 +141,38 @@ fn every_refusal_is_a_problem_and_every_problem_type_is_documented() {
 }
 
 #[test]
-fn a_transition_names_if_match_and_answers_a_stale_one_with_412() {
+fn every_change_names_if_match_and_answers_a_missing_one_400_and_a_stale_one_412() {
     let document = document();
-    let transition = &document["paths"]["/tasks/{uid}/$transition"]["post"];
-    let parameters = transition["parameters"].as_array().unwrap();
-    assert!(
-        parameters
-            .iter()
-            .any(|parameter| parameter["name"] == "If-Match"
-                && parameter["in"] == "header"
-                && parameter["required"] == true)
-    );
-    assert_eq!(
-        "#/components/responses/Stale",
-        transition["responses"]["412"]["$ref"]
-    );
-    assert_eq!(
-        "#/components/responses/PreconditionRequired",
-        transition["responses"]["428"]["$ref"]
-    );
+    for (path, method) in [
+        ("/task_execution/{uid}/transition", "post"),
+        ("/work_plan_execution/{uid}/status", "post"),
+        ("/deployment/{deployment_id}", "put"),
+    ] {
+        let operation = &document["paths"][path][method];
+        let parameters = operation["parameters"].as_array().unwrap();
+        assert!(
+            parameters
+                .iter()
+                .any(|parameter| parameter["name"] == "If-Match"
+                    && parameter["in"] == "header"
+                    && parameter["required"] == true),
+            "{path}"
+        );
+        assert_eq!(
+            "#/components/responses/Stale", operation["responses"]["412"]["$ref"],
+            "{path}"
+        );
+        assert_eq!(
+            "#/components/responses/BadRequest", operation["responses"]["400"]["$ref"],
+            "{path}"
+        );
+        assert!(operation["responses"]["428"].is_null(), "{path}");
+    }
+}
+
+#[test]
+fn no_path_uses_the_operation_form() {
+    for operation in operations() {
+        assert!(!operation.path.contains('$'), "{}", operation.path);
+    }
 }

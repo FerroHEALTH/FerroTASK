@@ -100,6 +100,18 @@ pub enum ExecutorError {
     /// refused the execution.
     #[error("the execution's status was not changed")]
     Control(#[from] ferrotask_engine::control::ControlError),
+    /// A choice group's guards could not be evaluated.
+    #[error("a choice group's guards could not be evaluated")]
+    Guards(#[source] Box<ferrotask_engine::group::guards::GuardError>),
+    /// The choice group's definition cannot take the choice.
+    #[error("the choice was not made")]
+    Choice(#[source] ferrotask_engine::group::choice::ChoiceError),
+    /// A performer's choice against the rule was refused.
+    #[error("the override was refused")]
+    Override(#[source] ferrotask_engine::group::choice::OverrideRefusal),
+    /// A proposal step was refused.
+    #[error("the proposal step was refused")]
+    Proposal(#[source] ferrotask_engine::moves::proposal::ProposalRefusal),
     /// `notify` refused the notification.
     #[error("the notification was refused")]
     Notify(#[from] arm::events::NotifyRefusal),
@@ -416,11 +428,13 @@ pub async fn update(
 /// ([`ferrotask_engine::repeat::instances`], [`ferrotask_engine::focus`]).
 /// The CDR is asked between the read and the write, and the write
 /// compares the execution's row version, so a concurrent change is
-/// refused rather than overwritten.
+/// refused rather than overwritten. With `expected`, an execution whose
+/// row version is another is refused before anything is read further.
 ///
 /// # Errors
 ///
-/// Returns [`ExecutorError::Activate`] for an execution that is not
+/// Returns [`ExecutorError::Conflict`] when the row version is not
+/// `expected`, [`ExecutorError::Activate`] for an execution that is not
 /// `planned` or a halted definition, [`ExecutorError::Origin`] for a
 /// `timeline_origin` that gives no instant, [`ExecutorError::Reach`] for
 /// a repeat or a focus that cannot be resolved, and another
@@ -429,12 +443,18 @@ pub async fn activate<C: CdrPort + Sync>(
     pool: &PgPool,
     cdr: &C,
     execution_id: Uuid,
+    expected: Option<i64>,
     definition: &WorkPlan,
     act: Act<'_>,
     recording: Recording<'_>,
 ) -> Result<Head, ExecutorError> {
     let mut tx = pool.begin().await?;
     let stored = execution::work_plan(&mut tx, execution_id, recording.subject).await?;
+    if let Some(expected) = expected
+        && stored.row_version != expected
+    {
+        return Err(ExecutorError::Conflict { expected });
+    }
     let artefact = artefact_of(&mut tx, execution_id).await?;
     let halts = halts(&mut tx).await?;
     let stored_values = execution::values(&mut tx, execution_id, recording.subject).await?;
@@ -508,8 +528,9 @@ pub async fn activate<C: CdrPort + Sync>(
         .iter()
         .map(|task| task.uid.clone())
         .collect();
-    let enabled =
+    let mut enabled =
         crate::advance::enable_reached(&mut tx, execution_id, &reached, &now, recording).await?;
+    enabled.extend(crate::choice::settle_open(&mut tx, cdr, execution_id, &now, recording).await?);
     if enabled.is_empty() {
         tx.commit().await?;
         return Ok(head);
@@ -1498,6 +1519,16 @@ pub async fn after_move<C: CdrPort + Sync>(
                 moved.now,
                 recording,
             )
+            .await?,
+        );
+        queue.extend(
+            Box::pin(crate::choice::settle_open(
+                tx,
+                cdr,
+                moved.execution_id,
+                moved.now,
+                recording,
+            ))
             .await?,
         );
     }

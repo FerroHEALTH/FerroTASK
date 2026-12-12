@@ -178,7 +178,7 @@ async fn the_daily_report_carries_the_route_groups_and_holds_to_the_schema() {
     );
     window.record(
         &Method::POST,
-        Some("/api/v1/{id}"),
+        Some("/ferrotask/rest/openehr/v1/task_execution/{uid}"),
         StatusCode::INTERNAL_SERVER_ERROR,
         Duration::from_millis(40),
     );
@@ -193,7 +193,7 @@ async fn the_daily_report_carries_the_route_groups_and_holds_to_the_schema() {
         "probes are not counted"
     );
     let text = report.to_string();
-    for absent in ["/api/v1", "/health", "{id}"] {
+    for absent in ["/ferrotask/rest/openehr/v1", "/health", "{uid}"] {
         assert!(!text.contains(absent), "no request path: {text}");
     }
 }

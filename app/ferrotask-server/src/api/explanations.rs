@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The `explanations` route: one decision record by reference, under the
-//! caller's access (`docs/architecture.md` section 11.4).
+//! The decision record route, `GET /decision_record/{uid}`: one decision
+//! record by reference, under the caller's access (`docs/architecture.md`
+//! section 11.4; CDS 3.0.0 draft, "REST binding (ITS)").
 //!
 //! The answer explains "the procedure and principles actually applied"
 //! (GDPR Art 15(1)(h), Art 22, as the CJEU reads it in C-203/22): the
@@ -16,7 +17,7 @@
 //! every value under its own access control. A record whose EHR the caller
 //! does not read answers `404` as an unknown one does, and an id from the
 //! lost window of a restore answers `410` with the restore point (section
-//! 8.5).
+//! 8.5). Refusals carry the `openehr_cds` codes.
 
 use axum::Json;
 use axum::extract::Path;
@@ -37,7 +38,7 @@ use openehr_cds::draft::cds_3_0::result::terminology_answer::TerminologyAnswer;
 use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
 use serde::Serialize;
 
-use crate::api::problem::{ApiError, Kind};
+use crate::api::error::{ApiError, cds};
 use crate::api::{Principal, Shared, not_found, uid};
 
 /// One input, by reference.
@@ -172,16 +173,23 @@ impl From<EvaluationResult> for Explanation {
 ///
 /// # Errors
 ///
-/// [`Kind::InvalidRequest`] for an id that is no UUID, [`Kind::NotFound`]
-/// for no such record or one whose EHR the caller does not read,
-/// [`Kind::LostInRestore`] for an id from a restore's lost window,
-/// [`Kind::CdrFailed`] and [`Kind::StoreUnavailable`].
+/// [`cds::REQUEST`] for an id that is no UUID, [`cds::NOT_FOUND`] for no
+/// such record or one whose EHR the caller does not read,
+/// [`cds::LOST_IN_RESTORE`] for an id from a restore's lost window,
+/// [`cds::CDR`] and [`cds::UNAVAILABLE`].
 pub async fn get(
     api: Shared,
     principal: Principal,
     Path(text): Path<String>,
 ) -> Result<Response, ApiError> {
-    let decision_id = uid(&text)?;
+    explain(&api, &principal, &text)
+        .await
+        .map_err(ApiError::in_cds)
+}
+
+/// The explanation of the decision record `text` names.
+async fn explain(api: &Shared, principal: &Principal, text: &str) -> Result<Response, ApiError> {
+    let decision_id = uid(text)?;
     let rows = history::rows(api.store.pool(), decision_id)
         .await
         .map_err(|error| ApiError::store(&error))?;
@@ -190,22 +198,21 @@ pub async fn get(
             .await
             .map_err(|error| ApiError::store(&error))?;
         return Err(match lost {
-            Some(restore_point) => ApiError::with(
-                Kind::LostInRestore,
+            Some(restore_point) => ApiError::new(
+                cds::LOST_IN_RESTORE,
                 format!("record lost in restore at {restore_point}"),
-                "restore_point",
-                restore_point.to_string(),
-            ),
+            )
+            .detail(format!("restore_point {restore_point}")),
             None => not_found(),
         });
     };
     let (Some(key_id), Some(algorithm)) = (row.key_id, row.seal_algorithm.as_deref()) else {
         return Err(ApiError::new(
-            Kind::StoreUnavailable,
+            cds::UNAVAILABLE,
             "a decision record is sealed under no key",
         ));
     };
-    let key = api.readable_key(&principal, key_id).await?;
+    let key = api.readable_key(principal, key_id).await?;
     let body = key
         .open(history::BODY_COLUMN, algorithm, &row.body)
         .map_err(|error| ApiError::store(&error))?;

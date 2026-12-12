@@ -4,7 +4,7 @@
 //! The SMART App Launch 2.2.0 resource server (docs/architecture.md section
 //! 11.5): every REST API route checked against the scope table with the
 //! roles of the `roles` runtime setting, ML-DSA alone by default (section
-//! 26.4), typed problem refusals, no token in a log line, and the CDS
+//! 26.4), refusals in the binding's error body, no token in a log line, and the CDS
 //! Hooks client JWT check per trusted client (section 11.2), against an
 //! issuer whose key set is a file and a CDS client key set on a stub.
 
@@ -122,10 +122,18 @@ impl Api {
     }
 }
 
-/// The status member of an RFC 9457 problem.
+/// The coded errors of the binding's error body.
 #[derive(serde::Deserialize)]
-struct ProblemStatus {
-    status: u16,
+struct ErrorBody {
+    #[serde(rename = "validationErrors")]
+    validation_errors: Vec<String>,
+    errors: Vec<CodedError>,
+}
+
+/// One coded error, a `DV_CODED_TEXT`.
+#[derive(serde::Deserialize)]
+struct CodedError {
+    value: String,
 }
 
 /// The handler every API route answers with: the roles of the person the
@@ -166,10 +174,13 @@ async fn serve(keys: &[&AssertionKey], extra: &str, base: &str) -> Api {
     let smart = Smart::new(&config.auth.resolve().unwrap()).unwrap();
     let claims = Arc::new(Claims::default());
     let api = Router::new()
-        .route("/api/v1/tasks", get(whoami).post(whoami))
-        .route("/api/v1/halts", post(whoami))
-        .route("/api/v1/settings", get(whoami))
-        .route("/api/v1/unlisted", get(whoami))
+        .route(
+            "/ferrotask/rest/openehr/v1/task_execution",
+            get(whoami).post(whoami),
+        )
+        .route("/ferrotask/rest/openehr/v1/halt", post(whoami))
+        .route("/ferrotask/rest/openehr/v1/setting/{group}", get(whoami))
+        .route("/ferrotask/rest/openehr/v1/unlisted", get(whoami))
         .route("/health/live", get(|| async { "live" }));
     let roles: Arc<dyn Roster> = claims.clone();
     let api = guard(api, &smart, roles, base);
@@ -194,10 +205,14 @@ async fn every_route_of_the_scope_table_needs_its_own_scope() {
     let key = ml_dsa("pq-1");
     let api = serve(&[&key], "", "").await;
     let reader = token(&key, "person-1", "__ferrotask.tasks.read", &[]);
-    let response = api.get("/api/v1/tasks", Some(&reader)).await;
+    let response = api
+        .get("/ferrotask/rest/openehr/v1/task_execution", Some(&reader))
+        .await;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.text().await.unwrap(), "person-1 ");
-    let refused = api.post("/api/v1/tasks", Some(&reader)).await;
+    let refused = api
+        .post("/ferrotask/rest/openehr/v1/task_execution", Some(&reader))
+        .await;
     assert_eq!(
         refused.status(),
         StatusCode::FORBIDDEN,
@@ -205,12 +220,16 @@ async fn every_route_of_the_scope_table_needs_its_own_scope() {
     );
     let writer = token(&key, "person-1", "__ferrotask.tasks.write", &[]);
     assert_eq!(
-        api.post("/api/v1/tasks", Some(&writer)).await.status(),
+        api.post("/ferrotask/rest/openehr/v1/task_execution", Some(&writer))
+            .await
+            .status(),
         StatusCode::OK
     );
     let other = token(&key, "person-1", "__ferrotask.artefacts.read", &[]);
     assert_eq!(
-        api.get("/api/v1/tasks", Some(&other)).await.status(),
+        api.get("/ferrotask/rest/openehr/v1/task_execution", Some(&other))
+            .await
+            .status(),
         StatusCode::FORBIDDEN
     );
     // NOTE: docs/architecture.md section 11.5: the health routes stay outside the guard.
@@ -223,21 +242,27 @@ async fn a_route_the_scope_table_does_not_name_fails_closed() {
     let api = serve(&[&key], "", "").await;
     let every = table::scopes().join(" ");
     let all = token(&key, "person-1", &every, &["ferrotask-admin"]);
-    let response = api.get("/api/v1/unlisted", Some(&all)).await;
+    let response = api
+        .get("/ferrotask/rest/openehr/v1/unlisted", Some(&all))
+        .await;
     assert_eq!(
         response.status(),
         StatusCode::FORBIDDEN,
         "no scope reaches an unscoped route"
     );
-    let unmatched = api.get("/api/v1/nowhere/at/all", Some(&all)).await;
+    let unmatched = api
+        .get("/ferrotask/rest/openehr/v1/nowhere/at/all", Some(&all))
+        .await;
     assert_eq!(unmatched.status(), StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]
-async fn a_missing_or_bad_token_answers_401_with_the_bearer_challenge_and_a_problem() {
+async fn a_missing_or_bad_token_answers_401_with_the_bearer_challenge_and_the_error_body() {
     let key = ml_dsa("pq-1");
     let api = serve(&[&key], "", "").await;
-    let response = api.get("/api/v1/tasks", None).await;
+    let response = api
+        .get("/ferrotask/rest/openehr/v1/task_execution", None)
+        .await;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     let challenge = response.headers()["www-authenticate"]
         .to_str()
@@ -245,15 +270,15 @@ async fn a_missing_or_bad_token_answers_401_with_the_bearer_challenge_and_a_prob
         .to_owned();
     assert!(challenge.starts_with("Bearer"), "{challenge}");
     assert!(challenge.contains("realm=\"ferrotask\""), "{challenge}");
-    assert_eq!(
-        response.headers()["content-type"],
-        "application/problem+json"
-    );
-    let body: ProblemStatus = response.json().await.unwrap();
-    assert_eq!(body.status, 401);
+    assert_eq!(response.headers()["content-type"], "application/json");
+    let body: ErrorBody = response.json().await.unwrap();
+    assert_eq!(body.errors[0].value, "P-UNAUTHENTICATED");
+    assert_eq!(0, body.validation_errors.len());
     let stranger = ml_dsa("pq-2");
     let foreign = token(&stranger, "person-1", "__ferrotask.tasks.read", &[]);
-    let response = api.get("/api/v1/tasks", Some(&foreign)).await;
+    let response = api
+        .get("/ferrotask/rest/openehr/v1/task_execution", Some(&foreign))
+        .await;
     assert_eq!(
         response.status(),
         StatusCode::UNAUTHORIZED,
@@ -268,12 +293,16 @@ async fn the_guard_holds_routes_under_a_base_path() {
     let key = ml_dsa("pq-1");
     let api = serve(&[&key], "", "/task").await;
     assert_eq!(
-        api.get("/api/v1/tasks", None).await.status(),
+        api.get("/ferrotask/rest/openehr/v1/task_execution", None)
+            .await
+            .status(),
         StatusCode::UNAUTHORIZED
     );
     let reader = token(&key, "person-1", "__ferrotask.tasks.read", &[]);
     assert_eq!(
-        api.get("/api/v1/tasks", Some(&reader)).await.status(),
+        api.get("/ferrotask/rest/openehr/v1/task_execution", Some(&reader))
+            .await
+            .status(),
         StatusCode::OK
     );
 }
@@ -285,12 +314,19 @@ async fn an_ml_dsa_token_is_accepted_and_an_rs256_one_refused_by_default() {
     let api = serve(&[&pq, &classical], "", "").await;
     let quantum_safe = token(&pq, "person-1", "__ferrotask.tasks.read", &[]);
     assert_eq!(
-        api.get("/api/v1/tasks", Some(&quantum_safe)).await.status(),
+        api.get(
+            "/ferrotask/rest/openehr/v1/task_execution",
+            Some(&quantum_safe)
+        )
+        .await
+        .status(),
         StatusCode::OK
     );
     let rsa = token(&classical, "person-1", "__ferrotask.tasks.read", &[]);
     assert_eq!(
-        api.get("/api/v1/tasks", Some(&rsa)).await.status(),
+        api.get("/ferrotask/rest/openehr/v1/task_execution", Some(&rsa))
+            .await
+            .status(),
         StatusCode::UNAUTHORIZED,
         "post_quantum_only is on unless set"
     );
@@ -304,11 +340,18 @@ async fn both_tokens_are_accepted_with_post_quantum_only_off() {
     let quantum_safe = token(&pq, "person-1", "__ferrotask.tasks.read", &[]);
     let rsa = token(&classical, "person-1", "__ferrotask.tasks.read", &[]);
     assert_eq!(
-        api.get("/api/v1/tasks", Some(&quantum_safe)).await.status(),
+        api.get(
+            "/ferrotask/rest/openehr/v1/task_execution",
+            Some(&quantum_safe)
+        )
+        .await
+        .status(),
         StatusCode::OK
     );
     assert_eq!(
-        api.get("/api/v1/tasks", Some(&rsa)).await.status(),
+        api.get("/ferrotask/rest/openehr/v1/task_execution", Some(&rsa))
+            .await
+            .status(),
         StatusCode::OK
     );
 }
@@ -324,7 +367,9 @@ async fn a_role_claim_set_at_run_time_admits_its_holder_on_the_next_request() {
         &["cardiology-approver"],
     );
     assert_eq!(
-        api.post("/api/v1/halts", Some(&clinician)).await.status(),
+        api.post("/ferrotask/rest/openehr/v1/halt", Some(&clinician))
+            .await
+            .status(),
         StatusCode::FORBIDDEN,
         "no clinical approver claim is set"
     );
@@ -332,7 +377,9 @@ async fn a_role_claim_set_at_run_time_admits_its_holder_on_the_next_request() {
         clinical_approver: Some(String::from("cardiology-approver")),
         ..Roles::default()
     });
-    let response = api.post("/api/v1/halts", Some(&clinician)).await;
+    let response = api
+        .post("/ferrotask/rest/openehr/v1/halt", Some(&clinician))
+        .await;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
         response.text().await.unwrap(),
@@ -350,7 +397,9 @@ async fn the_bootstrap_administrator_claim_names_the_administrator() {
         "__ferrotask.settings.read",
         &["ferrotask-admin"],
     );
-    let response = api.get("/api/v1/settings", Some(&admin)).await;
+    let response = api
+        .get("/ferrotask/rest/openehr/v1/setting/runtime", Some(&admin))
+        .await;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.text().await.unwrap(), "admin-1 administrator");
     let nobody = token(
@@ -360,7 +409,9 @@ async fn the_bootstrap_administrator_claim_names_the_administrator() {
         &["clinician"],
     );
     assert_eq!(
-        api.get("/api/v1/settings", Some(&nobody)).await.status(),
+        api.get("/ferrotask/rest/openehr/v1/setting/runtime", Some(&nobody))
+            .await
+            .status(),
         StatusCode::FORBIDDEN
     );
 }
@@ -411,22 +462,31 @@ fn no_token_reaches_a_log_line() {
         runtime.block_on(async {
             let api = serve(&[&key], "", "").await;
             assert_eq!(
-                api.get("/api/v1/tasks", Some(&admitted)).await.status(),
+                api.get("/ferrotask/rest/openehr/v1/task_execution", Some(&admitted))
+                    .await
+                    .status(),
                 StatusCode::OK
             );
             assert_eq!(
-                api.get("/api/v1/tasks", Some(&forbidden)).await.status(),
+                api.get(
+                    "/ferrotask/rest/openehr/v1/task_execution",
+                    Some(&forbidden)
+                )
+                .await
+                .status(),
                 StatusCode::FORBIDDEN
             );
             assert_eq!(
-                api.get("/api/v1/tasks", Some(&invalid)).await.status(),
+                api.get("/ferrotask/rest/openehr/v1/task_execution", Some(&invalid))
+                    .await
+                    .status(),
                 StatusCode::UNAUTHORIZED
             );
         });
     });
     let log = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
     assert!(
-        log.contains("/api/v1/tasks"),
+        log.contains("/ferrotask/rest/openehr/v1/task_execution"),
         "the audit lines were captured: {log}"
     );
     for token in [&admitted, &forbidden, &invalid] {
@@ -572,9 +632,15 @@ fn the_readme_lists_every_scope_the_table_enforces() {
     let readme =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../README.md")).unwrap();
     for group in &table::GROUPS {
+        let classes = group
+            .classes
+            .iter()
+            .map(|class| format!("`{class}`"))
+            .collect::<Vec<_>>()
+            .join(", ");
         let row = format!(
-            "| `/api/v1/{}` | `{}` | `{}` |",
-            group.segment, group.read, group.write
+            "| `{}` | {classes} | `{}` | `{}` |",
+            group.name, group.read, group.write
         );
         assert!(readme.contains(&row), "the README lists {row}");
     }
