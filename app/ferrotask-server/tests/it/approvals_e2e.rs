@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use reqwest::Method;
 
 use crate::api_e2e::{Case, case, code};
-use crate::settings_e2e::{admitted, deviates_on_ehrbase};
+use crate::settings_e2e::admitted;
 
 /// The work plan the journey loads.
 const PLAN_ID: &str = "org.example.hospital::openEHR-PROC-WORK_PLAN.api_count.v1.0.0-alpha.1";
@@ -94,7 +94,7 @@ async fn an_artefact_is_approved_and_retired_through_the_rest_api() {
     if !admitted(CASE) {
         return;
     }
-    deviates_on_ehrbase(&[655], CASE, Box::pin(through_the_routes())).await;
+    Box::pin(through_the_routes()).await;
 }
 
 /// The rule and pointer of each refusal a `VALIDATION_REPORT` answers.
