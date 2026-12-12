@@ -103,7 +103,7 @@ fn preconditions_hold_only_when_every_one_is_true() {
         .unwrap()
         .unwrap();
     assert_eq!(Origin::Workflow, workflow.basis.origin);
-    assert!(workflow.basis.variables.is_empty());
+    assert_eq!(Vec::<String>::new(), workflow.basis.variables);
 }
 
 // NOTE: PROC 2.0.0 draft, rule E23: a precondition `lactate > 2` over a lactate that is not
