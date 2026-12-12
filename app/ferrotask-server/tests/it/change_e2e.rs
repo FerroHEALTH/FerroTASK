@@ -438,6 +438,57 @@ async fn a_poll_registers_its_query_runs_it_from_the_position_and_moves_it() {
     );
 }
 
+// NOTE: docs/architecture.md section 25.6: every replica's poll shares the deployment's
+// poll_in_flight slots, so a poll that finds them held sends no query.
+#[tokio::test]
+async fn a_poll_never_runs_a_query_beyond_the_deployment_s_in_flight_bound() {
+    if !admitted("a_poll_never_runs_a_query_beyond_the_deployment_s_in_flight_bound") {
+        return;
+    }
+    let stores = stores().await;
+    let server = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .and(path(
+            "/openehr/v1/definition/query/eu.ferrotask::changes_since/1.0.0",
+        ))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(RUN))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            result_set(
+                r#"["8f6e3b4c-1a2d-4e5f-9a0b-0c1d2e3f4a5b","c1","2099-01-01T00:00:00Z","v1::sys::1","249","vital_signs.v1"]"#,
+            ),
+            "application/json",
+        ))
+        .mount(&server)
+        .await;
+    let (lane, _source) = lane(&stores, &server).await;
+    let held = ferrotask_store::poll::slot(stores.owner.pool(), 1)
+        .await
+        .unwrap()
+        .expect("the one slot is free");
+    let polled = lane.poll().await.unwrap();
+    assert!(polled.slots_full, "every slot is held by another replica");
+    assert_eq!(0, polled.applied);
+    let runs = |requests: &[wiremock::Request]| {
+        requests
+            .iter()
+            .filter(|request| request.url.path() == RUN)
+            .count()
+    };
+    assert_eq!(
+        0,
+        runs(&server.received_requests().await.unwrap()),
+        "no query beyond the bound"
+    );
+    held.release().await.unwrap();
+    let polled = lane.poll().await.unwrap();
+    assert!(!polled.slots_full);
+    assert_eq!(1, polled.applied, "a freed slot lets the next poll run");
+}
+
 #[tokio::test]
 async fn an_assurance_refusal_applies_nothing_and_is_reported_until_a_round_passes() {
     use ferrotask_server::change::AssuranceRefusal;

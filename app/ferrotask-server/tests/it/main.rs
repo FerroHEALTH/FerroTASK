@@ -46,6 +46,8 @@ mod evaluation_e2e;
 #[cfg(test)]
 mod halt_e2e;
 #[cfg(test)]
+mod limits;
+#[cfg(test)]
 mod outage_e2e;
 #[cfg(test)]
 mod plan_e2e;
