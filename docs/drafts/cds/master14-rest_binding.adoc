@@ -25,8 +25,8 @@ Requests and responses SHALL be the JSON form of <<_serialisation>>. A compositi
 |`GET /definition/cds/{module_id}` |read |none |`200`
 |`PUT /definition/cds/{module_id}/lifecycle_state` |move the lifecycle |the state; IM |`200` or `204`
 |`GET /definition/cds/{module_id}/data_requirement` |`data_requirements` |none; `instant`, `time_zone` |`200`, `List<DATA_REQUIREMENT_READOUT>`
-|`POST /automation_grant` |grant |`AUTOMATION_GRANT` without what the service assigns |`201`, `Location: /automation_grant/{uid}`
-|`GET /automation_grant/{uid}`, `DELETE /automation_grant/{uid}` |read, withdraw |none; IM on `DELETE` |`200`, `204`
+|`POST /definition/cds/{module_id}/automation_grant` |grant |`AUTOMATION_GRANT` without what the service assigns |`201`, `Location: /definition/cds/{module_id}/automation_grant/{uid}`
+|`GET /definition/cds/{module_id}/automation_grant`, `GET .../automation_grant/{uid}`, `DELETE .../automation_grant/{uid}` |list, read, withdraw |none; IM and the reason in `openehr-audit-details` on `DELETE` |`200`, `200`, `204`
 |`POST /deployment` |deploy |`DEPLOYMENT` |`201`, `Location: /deployment/{version_uid}`
 |`PUT /deployment/{versioned_object_uid}` |redeploy |`DEPLOYMENT`; IM with the preceding version |`200` or `204`
 |`GET /deployment/{uid_based_id}` |read |none |`200`
@@ -129,7 +129,7 @@ A `patient/` scope SHALL admit only a record whose EHR is the launch context's `
 |Card feedback SHALL be `POST /ehr/{ehr_id}/evaluation/{uid}/feedback` and SHALL be recorded against the result; an accepted action reaches a person as <<_automation_ceiling_and_action_classes>> requires.
 
 |C8
-|An `AUTOMATION_GRANT` SHALL be created by `POST /automation_grant`, the engine assigning `uid`, `approver` (the caller) and `approved`, and withdrawn by `DELETE /automation_grant/{uid}`, which sets `withdrawn` and keeps the grant.
+|An `AUTOMATION_GRANT` SHALL be a record of its module, created by `POST /definition/cds/{module_id}/automation_grant`, the engine assigning `uid`, `approver` (the caller) and `approved`, and withdrawn by `DELETE /definition/cds/{module_id}/automation_grant/{uid}`, which sets `withdrawn` and keeps the grant, so a grant is reached under its module's `module-` scope.
 
 |C9
 |A deployment SHALL be versioned as an ITS-REST `COMPOSITION` is: its first version by `POST /deployment`, a new version by `PUT /deployment/{versioned_object_uid}` under `If-Match` with the preceding `version_uid`.
