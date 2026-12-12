@@ -682,3 +682,13 @@ BEGIN
   END LOOP;
 END
 $policies$;
+
+-- The jti of each CDS client JWT the CDS Service admitted, as the
+-- base64url SHA-256 ferrohealth-smart keys it by, until the end of the
+-- window it is accepted in, so a replay on any replica is refused (CDS
+-- Hooks 2.0.1, Trusting CDS Clients; docs/architecture.md section 11.2).
+-- It holds no token and no subject.
+CREATE TABLE cds_jti (
+  proof text PRIMARY KEY CHECK (proof ~ '^[A-Za-z0-9_-]{43}$'),
+  until timestamptz NOT NULL
+);

@@ -265,6 +265,59 @@ over `commit_audit/time_committed` through one stored query it registers,
 watch, never `composition-*`, so register those templates on the client
 at the authorization server.
 
+### Who may call the API
+
+The REST API under `{base}/api/v1` is a SMART App Launch 2.2.0 resource
+server. Every request carries an access token of an authorization server
+that `[auth]` names, one `[auth.issuer.<name>]` table each, with the audience
+`[auth] public_url` unless the table names its own. The token must verify
+with ML-DSA-44, ML-DSA-65 or ML-DSA-87: `post_quantum_only` is on unless you
+set it to `false`, for an authorization server that cannot sign ML-DSA, and
+then the classical algorithms are admitted beside ML-DSA. A request without
+a valid token gets `401` with the bearer challenge, a token without the
+route's scope or role `403`, and a token whose issuer's key set cannot be
+read `503`, each as an RFC 9457 problem. With no issuer configured, every API
+route answers `401`, while the health routes stay open.
+
+Each route takes its scope from the first path segment under `/api/v1`: a
+`GET` or `HEAD` needs the read scope, every other method the write scope.
+The scopes use SMART's extension form (`__` prefix), so register them on
+each client at the authorization server. A path no row names is refused.
+
+| Routes | Read scope | Write scope | Who, beside the scope |
+|---|---|---|---|
+| `/api/v1/artefacts` | `__ferrotask.artefacts.read` | `__ferrotask.artefacts.write` | any caller the scope admits |
+| `/api/v1/approvals` | `__ferrotask.approvals.read` | `__ferrotask.approvals.write` | any caller the scope admits |
+| `/api/v1/grants` | `__ferrotask.grants.read` | `__ferrotask.grants.write` | any caller the scope admits |
+| `/api/v1/deployments` | `__ferrotask.deployments.read` | `__ferrotask.deployments.write` | any caller the scope admits |
+| `/api/v1/executions` | `__ferrotask.executions.read` | `__ferrotask.executions.write` | any caller the scope admits |
+| `/api/v1/groups` | `__ferrotask.groups.read` | `__ferrotask.groups.write` | any caller the scope admits |
+| `/api/v1/tasks` | `__ferrotask.tasks.read` | `__ferrotask.tasks.write` | any caller the scope admits |
+| `/api/v1/proposals` | `__ferrotask.proposals.read` | `__ferrotask.proposals.write` | any caller the scope admits |
+| `/api/v1/holds` | `__ferrotask.holds.read` | `__ferrotask.holds.write` | any caller the scope admits |
+| `/api/v1/worklist` | `__ferrotask.worklist.read` | `__ferrotask.worklist.write` | any caller the scope admits |
+| `/api/v1/explanations` | `__ferrotask.explanations.read` | `__ferrotask.explanations.write` | any caller the scope admits |
+| `/api/v1/contests` | `__ferrotask.contests.read` | `__ferrotask.contests.write` | any caller the scope admits |
+| `/api/v1/user-mappings` | `__ferrotask.user-mappings.read` | `__ferrotask.user-mappings.write` | an administrator |
+| `/api/v1/settings` | `__ferrotask.settings.read` | `__ferrotask.settings.write` | an administrator, a clinical approver or the privacy officer |
+| `/api/v1/halts` | `__ferrotask.halts.read` | `__ferrotask.halts.write` | an administrator or a clinical approver |
+| `/api/v1/callbacks` | `__ferrotask.callbacks.read` | `__ferrotask.callbacks.write` | any caller the scope admits |
+| `/api/v1/evaluations` | `__ferrotask.evaluations.read` | `__ferrotask.evaluations.write` | any caller the scope admits |
+| `/api/v1/subscriptions` | `__ferrotask.subscriptions.read` | `__ferrotask.subscriptions.write` | any caller the scope admits |
+
+The roles come from the token's `roles`, `groups` or `entitlements` claim
+(RFC 9068 §2.2.3.1). `[auth] administrator_claim` names the administrator's
+role; the `roles` runtime setting names the clinical approver, the privacy
+officer, the operator and the reviewing role, and a change to it applies
+from the next request.
+
+A CDS client calls the CDS Hooks service with its own signed JWT (CDS Hooks
+2.0.1, Trusting CDS Clients). List each trusted client in the `cds_clients`
+runtime setting by its `iss`, with its `jku` allow-list or the `jwks_uri` of
+the key set it handed over, and set `[auth] public_url`, which every JWT's
+`aud` names. A JWT is signed ES384, RS384 or ML-DSA, and each `jti` is
+accepted once across every replica.
+
 ## CDR compatibility
 
 FerroTASK speaks ITS-REST 1.1.0 to its CDR. CI runs every end-to-end suite

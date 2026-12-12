@@ -24,6 +24,8 @@ GRANT SELECT, INSERT, UPDATE (last_seq, ends_execution) ON history_segment
   TO ferrotask_application, ferrotask_privacy;
 GRANT SELECT, INSERT, UPDATE, DELETE ON timer, subscription, worklist_item
   TO ferrotask_application;
+-- A CDS client JWT's jti is recorded once and dropped after its window (section 11.2).
+GRANT SELECT, INSERT, DELETE ON cds_jti TO ferrotask_application;
 GRANT SELECT, INSERT, UPDATE (disarmed_at, stale_at) ON watch TO ferrotask_application;
 GRANT SELECT, INSERT, DELETE ON watch_reread, occurrence TO ferrotask_application;
 GRANT INSERT ON erasure_request TO ferrotask_application;

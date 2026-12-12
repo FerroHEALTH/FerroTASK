@@ -1,0 +1,313 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The guard in front of the REST API: the `ferrohealth-smart` layer
+//! reading [`crate::smart::table`], the roles of the `roles` runtime
+//! setting, and the RFC 9457 problem every refusal answers with.
+//!
+//! Each request reads the roles once at entry ([`Roster`]): the layer builds
+//! the route's requirement from them, and the handler's [`Acting`] maps the
+//! caller's token roles to the [`Person`] the services take, so a role
+//! claim set at run time admits its holder on the next request (section
+//! 25.11). A request without a valid token answers `401` with the bearer
+//! challenge, a token that grants no permission for the route `403`
+//! (RFC 6750 §3.1), and a token whose issuer's key set cannot be read
+//! `503`. No refusal names a claim, a scope or the token, and the audit
+//! line the layer writes carries no token. No specification governs the
+//! guard's shape: our own design.
+
+use std::sync::Arc;
+
+use axum::extract::{FromRequestParts, Request, State};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+use ferrohealth_server::problem::Problem;
+use ferrohealth_smart::guard::{AuthLayer, Classify, Render, Requirement, Target};
+use ferrohealth_smart::refusal::{Denied, Refusal};
+use ferrohealth_smart::resource::Access;
+use http::header::WWW_AUTHENTICATE;
+use http::request::Parts;
+use http::{Extensions, HeaderValue, Method, StatusCode, Uri};
+
+use crate::settings::rights::{Person, Role};
+use crate::settings::schema::Roles as RoleClaims;
+use crate::settings::snapshot::SettingsCache;
+use crate::smart::Smart;
+use crate::smart::table::{self, Place, Roles};
+
+/// The detail of a request that carries no valid access token.
+pub const UNAUTHENTICATED: &str = "the request carries no valid access token for this server";
+
+/// The detail of a token that does not permit the request.
+pub const NOT_PERMITTED: &str = "the access token does not permit this request";
+
+/// The detail of a token the authorization server could not check.
+pub const UNAVAILABLE: &str =
+    "the access token could not be checked: the authorization server could not be read";
+
+/// Where the role claims of the `roles` runtime setting are read from.
+pub trait Roster: Send + Sync + 'static {
+    /// Returns the current role claims; none set while the settings cannot
+    /// be served.
+    fn roles(&self) -> RoleClaims;
+}
+
+impl Roster for SettingsCache {
+    fn roles(&self) -> RoleClaims {
+        // NOTE: docs/architecture.md section 25.11: settings that cannot be served grant no runtime role.
+        self.current()
+            .map(|snapshot| snapshot.groups().roles.clone())
+            .unwrap_or_default()
+    }
+}
+
+/// The roles one request is judged under: the bootstrap administrator
+/// claim and the `roles` runtime setting as the request read it at entry.
+#[derive(Debug, Clone, Default)]
+pub struct RoleMap {
+    /// The role that names an administrator.
+    administrator: Option<String>,
+    /// The runtime role claims.
+    claims: RoleClaims,
+}
+
+impl RoleMap {
+    /// Returns the role map of `administrator` and `claims`.
+    #[must_use]
+    pub const fn new(administrator: Option<String>, claims: RoleClaims) -> Self {
+        Self {
+            administrator,
+            claims,
+        }
+    }
+
+    /// Returns the claim that names `role`, when one is set.
+    #[must_use]
+    pub fn claim(&self, role: Role) -> Option<&str> {
+        let claim = match role {
+            Role::Administrator => self.administrator.as_deref(),
+            Role::ClinicalApprover => self.claims.clinical_approver.as_deref(),
+            Role::PrivacyOfficer => self.claims.privacy_officer.as_deref(),
+            Role::Operator => self.claims.operator.as_deref(),
+            Role::Reviewer => self.claims.reviewer.as_deref(),
+        };
+        claim.filter(|claim| !claim.is_empty())
+    }
+
+    /// Returns the person `access` names, with each role whose claim the
+    /// token carries, or `None` for a request with no caller.
+    #[must_use]
+    pub fn person(&self, access: &Access) -> Option<Person> {
+        let caller = access.caller()?;
+        let roles = Role::ALL.into_iter().filter(|role| {
+            self.claim(*role)
+                .is_some_and(|claim| caller.has_role(claim))
+        });
+        Some(Person::new(caller.subject(), roles))
+    }
+
+    /// Returns the requirement `rule` sets beside a route's scope: any one
+    /// of the roles it names whose claim is set, and none at all when no
+    /// such claim is set.
+    fn requirement(&self, rule: Roles) -> Option<Requirement> {
+        let roles: &[Role] = match rule {
+            Roles::Scoped => return None,
+            Roles::Administrator => &[Role::Administrator],
+            Roles::ClinicalApproverOrAdministrator => {
+                &[Role::Administrator, Role::ClinicalApprover]
+            }
+            Roles::SettingsStaff => &[
+                Role::Administrator,
+                Role::ClinicalApprover,
+                Role::PrivacyOfficer,
+            ],
+        };
+        let either = roles
+            .iter()
+            .filter_map(|role| self.claim(*role))
+            .map(|claim| Requirement::Role(claim.to_owned()))
+            .reduce(|left, right| Requirement::Either(Box::new(left), Box::new(right)));
+        // NOTE: docs/architecture.md section 25.11: a role no claim names is held by nobody; an empty client list admits no caller.
+        Some(either.unwrap_or(Requirement::Client {
+            client_ids: Vec::new(),
+            basic_users: Vec::new(),
+        }))
+    }
+}
+
+/// How the layer reads a request: the group of the scope table its path
+/// is in, with the roles the request read at entry.
+#[derive(Debug, Clone)]
+pub struct Classifier {
+    /// The base path every route is mounted under.
+    base: String,
+}
+
+impl Classify for Classifier {
+    fn classify(&self, method: &Method, uri: &Uri, extensions: &Extensions) -> Option<Target> {
+        // NOTE: axum 0.8 `Router::nest` hands a nested router its path without the base, and the router serves both shapes.
+        let path = uri.path();
+        let relative = path
+            .strip_prefix(self.base.as_str())
+            .filter(|rest| !self.base.is_empty() && rest.starts_with('/'))
+            .unwrap_or(path);
+        let route = extensions
+            .get::<axum::extract::MatchedPath>()
+            .map(|matched| matched.as_str().to_owned());
+        let group = match table::place(relative) {
+            Place::Outside => return None,
+            // NOTE: no specification governs this: our own design; a route no group names fails closed.
+            Place::Unknown => return Some(Target::new("unscoped", Requirement::Refused)),
+            Place::Group(group) => group,
+        };
+        let scope = Requirement::Scope(group.scope(method).to_owned());
+        let roles = extensions
+            .get::<Arc<RoleMap>>()
+            .map_or_else(RoleMap::default, |map| RoleMap::clone(map));
+        let requirement = match roles.requirement(group.roles) {
+            None => scope,
+            Some(roles) => Requirement::All(vec![scope, roles]),
+        };
+        let target = Target::new(group.segment, requirement);
+        Some(match route {
+            Some(route) => target.route(route),
+            None => target,
+        })
+    }
+}
+
+/// The problem every refusal answers with, carrying the challenge.
+#[derive(Debug, Clone)]
+pub struct Refused {
+    /// The realm every challenge names.
+    realm: Option<String>,
+}
+
+impl Render for Refused {
+    fn render(&self, denied: &Denied, _parts: &Parts) -> Response {
+        let refusal = denied.refusal();
+        let detail = match refusal {
+            Refusal::Unavailable => UNAVAILABLE,
+            Refusal::Forbidden | Refusal::Unclassified => NOT_PERMITTED,
+            _ => UNAUTHENTICATED,
+        };
+        let mut response = Problem::new(refusal.status())
+            .with_detail(detail)
+            .into_response();
+        if let Some(challenge) = denied
+            .challenge(self.realm.as_deref())
+            .and_then(|challenge| HeaderValue::from_str(&challenge).ok())
+        {
+            response.headers_mut().insert(WWW_AUTHENTICATE, challenge);
+        }
+        response
+    }
+}
+
+/// What the entry step reads once per request.
+#[derive(Clone)]
+pub struct Entry {
+    /// The role that names an administrator.
+    administrator: Option<String>,
+    /// Where the runtime role claims come from.
+    roster: Arc<dyn Roster>,
+}
+
+impl std::fmt::Debug for Entry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Entry").finish_non_exhaustive()
+    }
+}
+
+/// Reads the roles once at entry and leaves them on the request, for the
+/// layer's requirement and the handler's [`Acting`].
+async fn enter(State(entry): State<Entry>, mut request: Request, next: Next) -> Response {
+    let map = RoleMap::new(entry.administrator.clone(), entry.roster.roles());
+    request.extensions_mut().insert(Arc::new(map));
+    next.run(request).await
+}
+
+/// Returns `router` behind the guard of `smart`: the roles read once at
+/// entry from `roles`, then the scope table under `base`, the base path
+/// every route is mounted under.
+///
+/// Every route of `router` under `/api/v1` is held; any other route passes
+/// untouched.
+pub fn guard<S: Clone + Send + Sync + 'static>(
+    router: axum::Router<S>,
+    smart: &Smart,
+    roles: Arc<dyn Roster>,
+    base: &str,
+) -> axum::Router<S> {
+    let gate = smart.gate().clone();
+    let render = Refused {
+        realm: gate.realm().map(str::to_owned),
+    };
+    let classifier = Classifier {
+        base: base.trim_end_matches('/').to_owned(),
+    };
+    let entry = Entry {
+        administrator: smart.administrator_claim().map(str::to_owned),
+        roster: roles,
+    };
+    router
+        .layer(AuthLayer::new(gate, classifier).with_render(render))
+        .layer(axum::middleware::from_fn_with_state(entry, enter))
+}
+
+/// The caller of a guarded handler: the access the layer admitted and the
+/// person it names, with the roles the request read at entry.
+#[derive(Debug, Clone)]
+pub struct Acting {
+    /// What the gate established.
+    access: Access,
+    /// The person, by token subject and roles.
+    person: Person,
+}
+
+impl Acting {
+    /// Returns what the gate established, the caller's token among it.
+    #[must_use]
+    pub const fn access(&self) -> &Access {
+        &self.access
+    }
+
+    /// Returns the person acting.
+    #[must_use]
+    pub const fn person(&self) -> &Person {
+        &self.person
+    }
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for Acting {
+    type Rejection = Response;
+
+    fn from_request_parts(
+        parts: &mut Parts,
+        _state: &S,
+    ) -> impl Future<Output = Result<Self, Response>> + Send {
+        std::future::ready(acting(parts))
+    }
+}
+
+/// Returns the caller the guard admitted on `parts`, or the `401` of a
+/// handler outside the guard, which admits nobody.
+fn acting(parts: &Parts) -> Result<Acting, Response> {
+    let refused = || {
+        Problem::new(StatusCode::UNAUTHORIZED)
+            .with_detail(UNAUTHENTICATED)
+            .into_response()
+    };
+    let access = parts
+        .extensions
+        .get::<Access>()
+        .cloned()
+        .ok_or_else(refused)?;
+    let map = parts
+        .extensions
+        .get::<Arc<RoleMap>>()
+        .cloned()
+        .unwrap_or_default();
+    let person = map.person(&access).ok_or_else(refused)?;
+    Ok(Acting { access, person })
+}
