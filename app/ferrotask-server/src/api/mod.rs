@@ -113,6 +113,7 @@ pub struct Api {
     service: Service,
     kek: Arc<Kek>,
     lookup: Arc<LookupKeys>,
+    module_trust: Arc<ferrotask_cds::trust::Keyring>,
 }
 
 impl std::fmt::Debug for Api {
@@ -151,7 +152,17 @@ impl Api {
             service,
             kek: keys.kek,
             lookup: keys.lookup,
+            module_trust: Arc::default(),
         }
+    }
+
+    /// The API, loading a `published` decision module only when its
+    /// signature verifies under a key of `keyring` for its signer's
+    /// namespace (CDS 3.0.0 draft master12, "Digests and signatures").
+    #[must_use]
+    pub fn with_module_trust(mut self, keyring: ferrotask_cds::trust::Keyring) -> Self {
+        self.module_trust = Arc::new(keyring);
+        self
     }
 
     /// The instant of an act, read from the database's clock, the one clock

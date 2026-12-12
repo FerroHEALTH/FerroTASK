@@ -1,12 +1,11 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The `artefacts` routes: the PROC 2.0.0 draft's definition operations, the
-//! CDS load of a decision module and the load report.
+//! The `artefacts` routes: the PROC 2.0.0 draft's definition operations and
+//! the CDS load of a decision module.
 //!
-//! They are `load_definition`, `validate_definition`, `get_definition`,
-//! `list_definitions` and `set_lifecycle_state` ("Definition operations").
-//! A definition is read onto the generated model and checked against the
+//! They are `load_definition`, `validate_definition` and `get_definition`
+//! ("Definition operations"). A definition is read onto the generated model and checked against the
 //! definition rules with the engine's expression check, its dependencies
 //! resolved against every Task Planning definition the store holds and its
 //! decision calls against every stored decision module. A decision module
@@ -32,12 +31,10 @@ use ferrotask_cds::artefact::Artefacts;
 use ferrotask_cds::load::LoadContext;
 use ferrotask_cds::set::{LoadFailure, ModuleSet};
 use ferrotask_cds::trust::Keyring;
-use ferrotask_engine::automation::load::classify;
 use ferrotask_engine::cdr::{CdrPort, Template, TemplateId};
 use ferrotask_engine::expression::proc::ProcExpressions;
 use ferrotask_store::history::ArtefactKind;
 use ferrotask_store::library::{self, StoredArtefact, by_declared_id, lock_declared_id};
-use ferrotask_store::lifecycle;
 use ferrotask_store::upload::{TemplateFormat, Upload, UploadedTemplate, upload};
 use ferrotask_tp::read::read;
 use ferrotask_tp::refusal::Refusal;
@@ -49,10 +46,8 @@ use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use serde::Serialize;
 use sqlx::PgConnection;
 
-use crate::api::approvals::{Report, content_hash, holding, refusal};
 use crate::api::problem::{ApiError, Kind};
 use crate::api::{BASE, Principal, Shared};
-use crate::settings::rights::Role;
 
 /// One refusal of a definition, as the API answers it: the rule, the
 /// invariant when it is one, the JSON pointer and what breaks it.
@@ -671,183 +666,6 @@ pub async fn get(
     Ok(Json(Read {
         described: Described::of(&stored)?,
         definition: &definition,
-    })
-    .into_response())
-}
-
-/// The stored artefacts, in upload order.
-#[derive(Debug, Serialize)]
-struct Listed {
-    artefacts: Vec<Described>,
-}
-
-/// `list_definitions`: every stored artefact, in upload order, without its
-/// content.
-///
-/// # Errors
-///
-/// [`Kind::StoreUnavailable`] when the artefacts cannot be read.
-pub async fn list(api: Shared, _principal: Principal) -> Result<Response, ApiError> {
-    let mut conn = api
-        .store
-        .pool()
-        .acquire()
-        .await
-        .map_err(|error| ApiError::store(&error))?;
-    let artefacts = library::list(&mut conn)
-        .await
-        .map_err(|error| ApiError::store(&error))?
-        .iter()
-        .map(Described::of)
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(Json(Listed { artefacts }).into_response())
-}
-
-/// A load report: how the automation policy handles every output and
-/// dispatch under the current `systems` setting, or every element it
-/// refuses.
-#[derive(Debug, Serialize)]
-struct LoadAnswer {
-    #[serde(flatten, skip_serializing_if = "Option::is_none")]
-    report: Option<Report>,
-    refusals: Vec<String>,
-}
-
-/// `get_load_report`: the automation policy's load report of the stored
-/// artefact (`docs/architecture.md` section 10.3).
-///
-/// # Errors
-///
-/// [`Kind::InvalidRequest`] for a hash that is no SHA-256 in hexadecimal,
-/// [`Kind::NotFound`] when none is stored, and [`Kind::StoreUnavailable`].
-pub async fn report(
-    api: Shared,
-    _principal: Principal,
-    Path(hash): Path<String>,
-) -> Result<Response, ApiError> {
-    let hash = content_hash(&hash)?;
-    let mut conn = api
-        .store
-        .pool()
-        .acquire()
-        .await
-        .map_err(|error| ApiError::store(&error))?;
-    let stored = library::read(&mut conn, &hash)
-        .await
-        .map_err(|error| ApiError::store(&error))?
-        .ok_or_else(|| ApiError::new(Kind::NotFound, "no artefact is stored under the hash"))?;
-    drop(conn);
-    let decl = crate::approval::declared(stored.kind, &stored.canonical)
-        .map_err(|error| ApiError::store(&error))?;
-    let settings = api.settings()?;
-    let answer = match classify(&decl, &settings.groups().systems) {
-        Ok(report) => LoadAnswer {
-            report: Some(Report::from(&report)),
-            refusals: Vec::new(),
-        },
-        Err(refused) => LoadAnswer {
-            report: None,
-            refusals: refused
-                .refusals
-                .iter()
-                .map(|refusal| format!("{}: {}", refusal.path, refusal.refusal))
-                .collect(),
-        },
-    };
-    Ok(Json(answer).into_response())
-}
-
-/// A lifecycle move the caller asks for.
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Lifecycle {
-    /// The state to move to: `deprecated` or `rejected`.
-    pub state: String,
-}
-
-/// The state a move left.
-#[derive(Debug, Serialize)]
-struct Moved {
-    content_hash: String,
-    lifecycle_state: String,
-}
-
-/// `set_lifecycle_state`: moves a stored Task Planning definition's state.
-///
-/// It moves from `published` to `deprecated`, or from `development` or
-/// `release_candidate` to `rejected`, with its signed journal entry (PROC
-/// 2.0.0 draft, "Versioning").
-///
-/// # Errors
-///
-/// [`Kind::InvalidRequest`] for a hash that is no SHA-256 in hexadecimal,
-/// [`Kind::Forbidden`] for a caller who is neither a clinical approver nor
-/// an administrator, [`Kind::NotFound`] when none is stored,
-/// [`Kind::Refused`] for a decision module or a move the draft does not
-/// make, and [`Kind::StoreUnavailable`].
-pub async fn lifecycle(
-    api: Shared,
-    principal: Principal,
-    Path(hash): Path<String>,
-    Json(body): Json<Lifecycle>,
-) -> Result<Response, ApiError> {
-    holding(
-        &principal.person,
-        &[Role::ClinicalApprover, Role::Administrator],
-    )?;
-    let hash = content_hash(&hash)?;
-    let mut tx = api
-        .store
-        .pool()
-        .begin()
-        .await
-        .map_err(|error| ApiError::store(&error))?;
-    let stored = library::read(&mut tx, &hash)
-        .await
-        .map_err(|error| ApiError::store(&error))?
-        .ok_or_else(|| ApiError::new(Kind::NotFound, "no artefact is stored under the hash"))?;
-    if stored.kind != ArtefactKind::Tp {
-        return Err(ApiError::new(
-            Kind::Refused,
-            "set_lifecycle_state moves a Task Planning definition",
-        ));
-    }
-    let definition = read(&stored.canonical).map_err(|error| ApiError::store(&error))?;
-    let from = match lifecycle::moved(&mut tx, &hash)
-        .await
-        .map_err(|error| ApiError::store(&error))?
-    {
-        Some(moved) => moved,
-        None => ferrotask_tp::library::lifecycle_state(&definition)
-            .unwrap_or_default()
-            .to_owned(),
-    };
-    if !ferrotask_tp::library::admits_move(&from, &body.state) {
-        return Err(ApiError::new(
-            Kind::Refused,
-            format!(
-                "the definition does not move from {from:?} to {:?} (rule D8)",
-                body.state
-            ),
-        ));
-    }
-    lifecycle::set(
-        &mut tx,
-        api.lane.signer(),
-        api.lane.view(),
-        &lifecycle::Move {
-            artefact: &hash,
-            state: &body.state,
-            set_by: principal.person.subject(),
-        },
-    )
-    .await
-    .map_err(refusal)?;
-    tx.commit().await.map_err(|error| ApiError::store(&error))?;
-    api.lane.committed();
-    Ok(Json(Moved {
-        content_hash: hex::encode(hash),
-        lifecycle_state: body.state,
     })
     .into_response())
 }

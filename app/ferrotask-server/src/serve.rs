@@ -438,12 +438,6 @@ fn rest_api(parts: RestApi<'_>) -> Router {
         access.clone(),
         crate::cdr::location(Arc::clone(parts.cache)),
     );
-    let priorities = Priorities::new(
-        parts.store.clone(),
-        Arc::clone(&kek),
-        &identity.grant.client_id,
-        parts.acting.declaration.clone(),
-    );
     let api = crate::api::Api::new(
         Arc::new(admit),
         parts.store.clone(),
@@ -455,7 +449,6 @@ fn rest_api(parts: RestApi<'_>) -> Router {
             lookup: parts.lookup,
         },
     )
-    .with_priorities(priorities)
     .with_module_trust(parts.module_trust);
     Router::new().nest(crate::api::BASE, crate::api::routes().router(api))
 }

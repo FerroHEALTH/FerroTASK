@@ -48,7 +48,7 @@ const NOTES: usize = 3;
 
 /// A calculator module over the seeded notes: one data requirement on the
 /// note archetype of the seed's template, and one output that counts them.
-pub(crate) fn module() -> String {
+fn module() -> String {
     format!(
         r#"{{
   "_type": "DECISION_MODULE",

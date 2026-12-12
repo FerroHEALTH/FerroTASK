@@ -339,10 +339,8 @@ operator console and v0.1.0 the first stable release.
   `api::explanations` answers a decision record by reference with no value
   (section 11.4); `api::onward`
   is the `Admit` `serve` mounts the routes with behind the SMART guard,
-  exchanging each caller's token through `[credentials.onward]`;
-  `api::approvals` and `api::grants` approve, retire, grant and withdraw,
-  each held to its role, over the policy facts `approval` reads of a
-  stored artefact; the routes of the other groups join with their issues.
+  exchanging each caller's token through `[credentials.onward]`; the
+  routes of the other groups join with their issues.
   `hooks` is the CDS Service of CDS Hooks 2.0.1 (`docs/architecture.md`
   section 11.2): `catalog` the services the deployments of approved
   decision modules bind, loaded with the `[[keys.module_trust]]` keys,
