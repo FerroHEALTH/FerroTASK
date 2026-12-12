@@ -1241,6 +1241,7 @@ fn activate_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<Value, Str
         &Activate {
             execution: &execution,
             definition: &plan,
+            task_definitions: &[],
             content_hash: "ab",
             origin: None,
             act,
@@ -1269,6 +1270,7 @@ fn activate_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<Value, Str
                 instances::Reach {
                     work_plan_execution: &execution.uid,
                     act: &reach_act,
+                    task_definitions: &[],
                     now: &now,
                 },
                 &mut || {

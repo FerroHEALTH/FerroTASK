@@ -409,6 +409,7 @@ pub async fn activate<C: CdrPort + Sync>(
     let artefact = artefact_of(&mut tx, execution_id).await?;
     let halts = halts(&mut tx).await?;
     let stored_values = execution::values(&mut tx, execution_id, recording.subject).await?;
+    let task_definitions = crate::timing::task_definitions(&mut tx, definition).await?;
     tx.commit().await?;
     let now = instant(act.at)?;
     let reach_act = act.clone();
@@ -417,6 +418,7 @@ pub async fn activate<C: CdrPort + Sync>(
         &Activate {
             execution: &stored.record,
             definition,
+            task_definitions: &task_definitions,
             content_hash: &hex::encode(artefact),
             origin,
             act,
@@ -433,6 +435,7 @@ pub async fn activate<C: CdrPort + Sync>(
         instances::Reach {
             work_plan_execution: &stored.record.uid,
             act: &reach_act,
+            task_definitions: &task_definitions,
             now: &now,
         },
         &mut mint,
@@ -681,9 +684,11 @@ pub async fn add_discretionary(
         || members_ended(&mut tx, stored.execution_id, addition.group, key).await?;
     let mut reached = Reached::default();
     if reaches_now {
+        let task_definitions = crate::timing::refined_by(&mut tx, &addition.offer.item).await?;
         let mut mint = minter()?;
         reached = phase::reach(
             &addition.offer.item,
+            &task_definitions,
             Place {
                 plan_execution: &grown.plan_execution,
                 parent: Some(&grown.uid),

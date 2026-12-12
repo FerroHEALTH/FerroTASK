@@ -306,6 +306,24 @@ pub(crate) async fn task_definitions(
     for plan in &definition.plans {
         collect_refs(&PlanItem::TaskGroup(plan.body.clone()), &mut named);
     }
+    named_definitions(tx, named).await
+}
+
+/// The task definitions `item` and the items it holds refine.
+pub(crate) async fn refined_by(
+    tx: &mut PgConnection,
+    item: &PlanItem,
+) -> Result<Vec<TaskDefinition>, ExecutorError> {
+    let mut named = BTreeSet::new();
+    collect_refs(item, &mut named);
+    named_definitions(tx, named).await
+}
+
+/// The task definitions whose complete `DEFINITION_ID` is among `named`.
+async fn named_definitions(
+    tx: &mut PgConnection,
+    named: BTreeSet<String>,
+) -> Result<Vec<TaskDefinition>, ExecutorError> {
     if named.is_empty() {
         return Ok(Vec::new());
     }
@@ -1307,6 +1325,7 @@ async fn iterate<C: CdrPort + Sync>(
     let next = sequential::next(
         &Ended {
             item,
+            task_definitions: &state.task_definitions,
             place: Place {
                 plan_execution: moved.plan_execution,
                 parent: moved.parent,
@@ -1901,6 +1920,7 @@ pub(crate) async fn resolve<C: CdrPort + Sync>(
         instances::Reach {
             work_plan_execution: &state.work_plan.record.uid,
             act: reach.act,
+            task_definitions: &state.task_definitions,
             now: reach.now,
         },
         mint,

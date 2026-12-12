@@ -15,6 +15,7 @@ use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
+use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
@@ -24,6 +25,7 @@ use openehr_proc::draft::proc_2_0::history::context_event_kind::ContextEventKind
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_proc::draft::proc_2_0::history::execution_status_event::ExecutionStatusEvent;
+use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::common::generic::party_self::PartySelf;
 use serde_json::json;
@@ -251,6 +253,7 @@ fn activated(
         &Activate {
             execution,
             definition: plan,
+            task_definitions: &[],
             content_hash: HASH,
             origin,
             act: Act {
@@ -656,6 +659,7 @@ mod activation {
             &Activate {
                 execution: &planned(),
                 definition: &plain(),
+                task_definitions: &[],
                 content_hash: HASH,
                 origin: None,
                 act: Act {
@@ -693,6 +697,7 @@ mod activation {
         let at = at();
         let reached = reach(
             &choice,
+            &[],
             Place {
                 plan_execution: &uid(800),
                 parent: None,
@@ -705,6 +710,140 @@ mod activation {
             &mut || uid(1),
         );
         assert_eq!((1, 0), (reached.groups.len(), reached.tasks.len()));
+    }
+
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a test fixture built as canonical JSON, the wire seam of the generated model"
+    )]
+    fn coded(code: &str) -> serde_json::Value {
+        json!({
+            "_type": "DV_CODED_TEXT",
+            "value": code,
+            "defining_code": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "openehr"},
+                "code_string": code
+            }
+        })
+    }
+
+    fn task_definition(name: &str, priority: Option<&str>) -> TaskDefinition {
+        let mut definition = json!({
+            "_type": "TASK_DEFINITION",
+            "definition_id": {
+                "_type": "DEFINITION_ID",
+                "value": format!("org.example.ward::openEHR-PROC-TASK_DEFINITION.{name}.v1.0.0")
+            },
+            "name": {"_type": "DV_TEXT", "value": name},
+            "archetype_node_id": "id1",
+            "original_language": {"_type": "Terminology_code", "terminology_id": "ISO_639-1", "code_string": "en"},
+            "task_kind": "performable"
+        });
+        if let Some(priority) = priority {
+            definition["priority"] = coded(priority);
+        }
+        serde_json::from_value(definition).unwrap()
+    }
+
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a test fixture built as canonical JSON, the wire seam of the generated model"
+    )]
+    fn refining(id: &str, definition: &str, priority: Option<&str>) -> serde_json::Value {
+        let mut item = task(id);
+        item["definition_ref"] = json!({
+            "_type": "DEFINITION_ID",
+            "value": format!("org.example.ward::openEHR-PROC-TASK_DEFINITION.{definition}.v1.0.0")
+        });
+        if let Some(priority) = priority {
+            item["priority"] = coded(priority);
+        }
+        item
+    }
+
+    #[test]
+    fn a_task_execution_takes_the_priority_of_its_task_else_of_its_definition() {
+        let mut own = task("own");
+        own["priority"] = coded("stat");
+        let body: PlanItem = serde_json::from_value(group(
+            "round",
+            "parallel",
+            &[
+                own,
+                refining("inherits", "urgent_check", None),
+                refining("overrides", "urgent_check", Some("asap")),
+                refining("plain", "plain_check", None),
+                task("bare"),
+            ],
+        ))
+        .unwrap();
+        let definitions = [
+            task_definition("urgent_check", Some("urgent")),
+            task_definition("plain_check", None),
+        ];
+        let caller = caller();
+        let at = at();
+        let mut next = 0;
+        let reached = reach(
+            &body,
+            &definitions,
+            Place {
+                plan_execution: &uid(800),
+                parent: None,
+            },
+            &Act {
+                caller: &caller,
+                at: &at,
+                reason: None,
+            },
+            &mut || {
+                next += 1;
+                uid(next)
+            },
+        );
+        let expected = [
+            ("own", Some("stat")),
+            ("inherits", Some("urgent")),
+            ("overrides", Some("asap")),
+            ("plain", None),
+            ("bare", None),
+        ];
+        let tasks: Vec<(&str, Option<&str>)> = reached
+            .tasks
+            .iter()
+            .map(|task| {
+                (
+                    task.item_id.as_str(),
+                    task.priority
+                        .as_deref()
+                        .map(|priority| priority.defining_code.code_string.as_str()),
+                )
+            })
+            .collect();
+        assert_eq!(expected.to_vec(), tasks);
+        let created: Vec<(&str, Option<&str>)> = reached
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                ExecutionEvent::TaskTransitionEvent(event) => match event.as_ref() {
+                    TaskTransitionEvent::ItemExecutionCreatedEvent(created)
+                        if !created.is_group =>
+                    {
+                        Some((
+                            created.item_id.as_str(),
+                            created
+                                .priority
+                                .as_deref()
+                                .map(|priority| priority.defining_code.code_string.as_str()),
+                        ))
+                    }
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        assert_eq!(expected.to_vec(), created, "each creation event carries it");
     }
 }
 
