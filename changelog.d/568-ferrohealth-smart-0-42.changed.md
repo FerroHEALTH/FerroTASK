@@ -1,1 +1,0 @@
-- FerroTASK moves to `ferrohealth-smart` 0.42.0, whose client credentials grant takes its scope as a typed scope set.

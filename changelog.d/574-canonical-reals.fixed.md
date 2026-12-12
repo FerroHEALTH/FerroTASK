@@ -1,1 +1,0 @@
-- A CDS module's canonical form writes a real number, such as a `DV_QUANTITY` magnitude in a test composition, as RFC 8785 does, through `openehr-rm`'s RFC 8785 writer, where the loader refused it before.

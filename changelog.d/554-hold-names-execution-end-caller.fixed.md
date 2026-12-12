@@ -1,1 +1,0 @@
-- A `HOLD` opened because a person or a system called `cancel_execution`, `abandon_execution` or `replace_execution` records that caller as the source and actor of its `hold_opened` event, as the PROC 2.0.0 history rule "Attribution" asks. The engine's own exits and joins stay `system` and its timeouts `timer`, with no actor.
