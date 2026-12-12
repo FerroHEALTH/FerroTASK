@@ -519,8 +519,9 @@ impl Call<'_> {
         };
         let terminology = self.hooks.terminologies.current(self.snapshot);
         let watched = Watched::new(terminology.as_ref());
+        // NOTE: docs/architecture.md section 8.4: a decision record's uid is a UUIDv7, which a restore's lost window is read by.
         let engine = Engine {
-            uid: Uuid::new_v4(),
+            uid: Uuid::now_v7(),
             name: self.hooks.engine.0.clone(),
             tzdb_version: self.hooks.engine.1.clone(),
         };
