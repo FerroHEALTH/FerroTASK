@@ -244,7 +244,6 @@ async fn case() -> (Stores, SubjectKey) {
         &FixtureCdr::default(),
         EXECUTION,
         &plan,
-        None,
         ExecAct {
             caller: &caller,
             at: &at,

@@ -32,6 +32,8 @@ mod callback_e2e;
 #[cfg(test)]
 mod cdr;
 #[cfg(test)]
+mod cds_trust;
+#[cfg(test)]
 mod change_e2e;
 #[cfg(test)]
 mod commit_e2e;
@@ -55,6 +57,10 @@ mod evaluation;
 mod evaluation_e2e;
 #[cfg(test)]
 mod halt_e2e;
+#[cfg(test)]
+mod hooks_e2e;
+#[cfg(test)]
+mod hooks_module;
 #[cfg(test)]
 mod limits;
 #[cfg(test)]

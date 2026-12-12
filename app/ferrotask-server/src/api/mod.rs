@@ -462,6 +462,7 @@ fn executor_error(error: ExecutorError) -> ApiError {
             | ExecutionError::NotPlanned(_)),
         ) => ApiError::new(Kind::Refused, refusal.to_string()),
         ExecutorError::Activate(refusal) => ApiError::new(Kind::Refused, refusal.to_string()),
+        ExecutorError::Origin(refusal) => ApiError::new(Kind::Unprocessable, refusal.to_string()),
         ExecutorError::Transition(refusal) => ApiError::new(Kind::Refused, refusal.to_string()),
         ExecutorError::Execution(ExecutionError::Unknown)
         | ExecutorError::NotATask

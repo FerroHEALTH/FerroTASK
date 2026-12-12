@@ -336,6 +336,20 @@ fn cds_clients(value: &[CdsClient], fail: &mut impl FnMut(String, &'static str))
         {
             fail(format!("[{index}].language"), "a BCP 47 language tag");
         }
+        if let Some(algorithms) = &client.algorithms {
+            if algorithms.is_empty() {
+                fail(format!("[{index}].algorithms"), "at least one algorithm");
+            }
+            for (k, algorithm) in algorithms.iter().enumerate() {
+                if !crate::smart::cds::ALGORITHMS.contains(algorithm) {
+                    // NOTE: owner decision 17 (section 26.4): an operator may narrow the default list, never widen it.
+                    fail(
+                        format!("[{index}].algorithms[{k}]"),
+                        "one of ES384, RS384, ML-DSA-44, ML-DSA-65 and ML-DSA-87",
+                    );
+                }
+            }
+        }
     }
 }
 

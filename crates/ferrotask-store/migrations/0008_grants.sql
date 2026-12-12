@@ -27,6 +27,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON timer, subscription, worklist_item
   TO ferrotask_application;
 -- A CDS client JWT's jti is recorded once and dropped after its window (section 11.2).
 GRANT SELECT, INSERT, UPDATE, DELETE ON cds_jti TO ferrotask_application;
+GRANT SELECT, INSERT ON hook_card, hook_suggestion TO ferrotask_application;
 GRANT SELECT, INSERT, UPDATE (disarmed_at, stale_at) ON watch TO ferrotask_application;
 GRANT SELECT, INSERT, DELETE ON watch_reread, occurrence TO ferrotask_application;
 GRANT INSERT ON erasure_request TO ferrotask_application;
@@ -63,6 +64,7 @@ GRANT SELECT ON lost_instance TO ferrotask_signer;
 -- The retention role: `ferrotask retention run`.
 GRANT SELECT ON history_anchor, setting TO ferrotask_retention;
 GRANT SELECT, DELETE ON history, history_segment TO ferrotask_retention;
+GRANT SELECT, DELETE ON hook_card, hook_suggestion TO ferrotask_retention;
 
 -- The application role reads the signed records the signer writes, to
 -- verify the chains and the published heads.

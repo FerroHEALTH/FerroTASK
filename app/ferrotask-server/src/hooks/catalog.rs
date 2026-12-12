@@ -1,0 +1,301 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The CDS Services FerroTASK answers: one per hook a deployment of an
+//! approved decision module binds (`docs/architecture.md` section 11.2).
+//!
+//! A deployment of a decision module states what it serves as its settings
+//! ([`Settings`]): the hooks it binds, each with the service id, title and
+//! description discovery lists, the parameter values in force and the data
+//! category its decision records are retained under. [`StoreCatalog`] reads
+//! the current version of every such deployment whose approval is in force,
+//! loads its module against the OPTs the approval names, with the modules
+//! it imports and the definitions a `plan_activation` names, and keeps the
+//! loaded set until a deployment changes. A deployment whose module or
+//! settings do not load serves nothing and is logged. No specification
+//! governs this: our own design.
+
+use std::collections::BTreeMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use ferrotask_cds::artefact::Artefacts;
+use ferrotask_cds::load::LoadContext;
+use ferrotask_cds::set::{LoadedModule, ModuleSet};
+use ferrotask_cds::trust::Keyring;
+use ferrotask_store::hook::{self, Serving};
+use ferrotask_store::store::Store;
+use ferrotask_tp::source::DefinitionSource;
+use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
+use serde::Deserialize;
+
+/// What a deployment of a decision module serves, its settings JSON.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Settings {
+    /// The hooks it binds.
+    pub hooks: Vec<Binding>,
+    /// The parameter values in force, each an EL literal, by name.
+    #[serde(default)]
+    pub parameters: BTreeMap<String, String>,
+    /// The data category its decision records are retained under (section
+    /// 8.1, Retention).
+    pub data_category: String,
+}
+
+/// One hook a deployment binds, as discovery lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Binding {
+    /// The service id, the `{id}` of `{baseUrl}/cds-services/{id}`.
+    pub id: String,
+    /// The hook, such as `patient-view`.
+    pub hook: String,
+    /// The human-friendly name.
+    #[serde(default)]
+    pub title: Option<String>,
+    /// The description.
+    pub description: String,
+}
+
+/// One CDS Service: a hook a deployment binds, with its loaded module.
+#[derive(Debug, Clone)]
+pub struct Service {
+    /// The hook it binds and how discovery lists it.
+    pub binding: Binding,
+    /// The deployment that binds it.
+    pub deployment_id: String,
+    /// The loaded module.
+    pub module: Arc<LoadedModule>,
+    /// The parameter values in force.
+    pub parameters: BTreeMap<String, String>,
+    /// The data category its decision records are retained under.
+    pub data_category: String,
+}
+
+impl Service {
+    /// Returns the module's content hash.
+    #[must_use]
+    pub fn artefact_hash(&self) -> [u8; 32] {
+        self.module.content_hash()
+    }
+}
+
+/// The services, in deployment and binding order.
+pub type Services = Arc<Vec<Service>>;
+
+/// A catalog that could not be read.
+#[derive(Debug, thiserror::Error)]
+#[error("the CDS Services could not be read")]
+pub struct CatalogError(#[source] pub sqlx::Error);
+
+/// Where the CDS Services come from.
+pub trait Catalog: Send + Sync + 'static {
+    /// Returns the services as they stand now.
+    fn services(&self)
+    -> Pin<Box<dyn Future<Output = Result<Services, CatalogError>> + Send + '_>>;
+}
+
+/// A catalog that serves a fixed list, for a deployment built in code.
+#[derive(Debug, Clone)]
+pub struct Fixed(pub Services);
+
+impl Catalog for Fixed {
+    fn services(
+        &self,
+    ) -> Pin<Box<dyn Future<Output = Result<Services, CatalogError>> + Send + '_>> {
+        let services = Arc::clone(&self.0);
+        Box::pin(async move { Ok(services) })
+    }
+}
+
+/// The deployment versions a loaded catalog was read at, with its services.
+type Held = Option<(Vec<(String, i32)>, Services)>;
+
+/// The catalog of the deployments the store holds.
+pub struct StoreCatalog {
+    store: Store,
+    keyring: Arc<Keyring>,
+    held: Mutex<Held>,
+}
+
+impl std::fmt::Debug for StoreCatalog {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StoreCatalog").finish_non_exhaustive()
+    }
+}
+
+impl StoreCatalog {
+    /// Returns the catalog over `store`, checking a `published` module's
+    /// signature under the keys of `keyring`.
+    #[must_use]
+    pub fn new(store: Store, keyring: Keyring) -> Self {
+        Self {
+            store,
+            keyring: Arc::new(keyring),
+            held: Mutex::new(None),
+        }
+    }
+
+    async fn read(&self) -> Result<Services, CatalogError> {
+        let mut conn = self.store.pool().acquire().await.map_err(CatalogError)?;
+        let serving = hook::serving(&mut conn).await.map_err(CatalogError)?;
+        let versions: Vec<(String, i32)> = serving
+            .iter()
+            .map(|deployment| (deployment.deployment_id.clone(), deployment.version))
+            .collect();
+        if let Some((held, services)) = self
+            .held
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            && *held == versions
+        {
+            return Ok(Arc::clone(services));
+        }
+        let modules: BTreeMap<String, Vec<u8>> = hook::modules(&mut conn)
+            .await
+            .map_err(CatalogError)?
+            .into_iter()
+            .collect();
+        let definitions =
+            Definitions::read(&hook::definitions(&mut conn).await.map_err(CatalogError)?);
+        drop(conn);
+        let mut services = Vec::new();
+        for deployment in &serving {
+            match load(deployment, &modules, &definitions, &self.keyring) {
+                Ok(loaded) => services.extend(loaded),
+                Err(why) => tracing::error!(
+                    deployment = deployment.deployment_id.as_str(),
+                    module = deployment.declared_id.as_str(),
+                    reason = %why,
+                    "a deployed decision module does not load; it serves no hook"
+                ),
+            }
+        }
+        let services: Services = Arc::new(services);
+        *self.held.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some((versions, Arc::clone(&services)));
+        Ok(services)
+    }
+}
+
+impl Catalog for StoreCatalog {
+    fn services(
+        &self,
+    ) -> Pin<Box<dyn Future<Output = Result<Services, CatalogError>> + Send + '_>> {
+        Box::pin(self.read())
+    }
+}
+
+/// The stored Task Planning definitions, read as their upload stored them.
+struct Definitions(BTreeMap<String, ProcDefinition>);
+
+impl Definitions {
+    fn read(stored: &[Vec<u8>]) -> Self {
+        // NOTE: a stored definition was held to every definition rule at upload; one that no longer reads names no plan.
+        Self(
+            stored
+                .iter()
+                .filter_map(|bytes| serde_json::from_slice::<ProcDefinition>(bytes).ok())
+                .map(|definition| {
+                    let id = match &definition {
+                        ProcDefinition::WorkPlan(plan) => plan.definition_id.value.clone(),
+                        ProcDefinition::TaskDefinition(task) => task.definition_id.value.clone(),
+                    };
+                    (id, definition)
+                })
+                .collect(),
+        )
+    }
+}
+
+impl DefinitionSource for Definitions {
+    fn definition(&self, id: &str) -> Option<&ProcDefinition> {
+        self.0.get(id)
+    }
+}
+
+/// The module names a decision module imports, read before it loads.
+#[derive(Deserialize)]
+struct Imports {
+    #[serde(default)]
+    imports: Vec<Import>,
+}
+
+#[derive(Deserialize)]
+struct Import {
+    module: ImportedId,
+}
+
+#[derive(Deserialize)]
+struct ImportedId {
+    value: String,
+}
+
+/// Loads `deployment`'s module into a set of its own, the modules it
+/// imports first, and returns a service per hook it binds.
+fn load(
+    deployment: &Serving,
+    modules: &BTreeMap<String, Vec<u8>>,
+    definitions: &Definitions,
+    keyring: &Keyring,
+) -> Result<Vec<Service>, String> {
+    let settings: Settings =
+        serde_json::from_str(&deployment.settings).map_err(|error| error.to_string())?;
+    let artefacts =
+        Artefacts::new(deployment.templates.iter().cloned()).map_err(|error| error.to_string())?;
+    let context = LoadContext {
+        keyring,
+        artefacts: &artefacts,
+        definitions,
+    };
+    let mut set = ModuleSet::new();
+    let module = load_with_imports(&mut set, &deployment.declared_id, modules, &context, 0)?;
+    if module.content_hash().as_slice() != deployment.artefact_hash.as_slice() {
+        return Err("the stored module under its identifier is another upload".to_owned());
+    }
+    Ok(settings
+        .hooks
+        .iter()
+        .map(|binding| Service {
+            binding: binding.clone(),
+            deployment_id: deployment.deployment_id.clone(),
+            module: Arc::clone(&module),
+            parameters: settings.parameters.clone(),
+            data_category: settings.data_category.clone(),
+        })
+        .collect())
+}
+
+/// The deepest import chain a module may have; a deeper one is a cycle the
+/// load check refuses.
+const IMPORT_DEPTH: usize = 32;
+
+fn load_with_imports(
+    set: &mut ModuleSet,
+    id: &str,
+    modules: &BTreeMap<String, Vec<u8>>,
+    context: &LoadContext<'_>,
+    depth: usize,
+) -> Result<Arc<LoadedModule>, String> {
+    if let Some(loaded) = set.get(id) {
+        return Ok(Arc::clone(loaded));
+    }
+    if depth > IMPORT_DEPTH {
+        return Err(format!(
+            "the imports of `{id}` go deeper than {IMPORT_DEPTH}"
+        ));
+    }
+    let bytes = modules
+        .get(id)
+        .ok_or_else(|| format!("no stored module is `{id}`"))?;
+    let text = std::str::from_utf8(bytes).map_err(|error| error.to_string())?;
+    let imports: Imports = serde_json::from_str(text).map_err(|error| error.to_string())?;
+    for import in imports.imports {
+        load_with_imports(set, &import.module.value, modules, context, depth + 1)?;
+    }
+    set.load(text, context)
+        .map_err(|failure| format!("{failure:?}"))
+}

@@ -26,6 +26,8 @@ mod loaded;
 #[cfg(test)]
 mod refusals;
 #[cfg(test)]
+mod render;
+#[cfg(test)]
 mod semantics;
 #[cfg(test)]
 mod signatures;

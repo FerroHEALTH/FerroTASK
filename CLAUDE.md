@@ -145,7 +145,7 @@ operator console and v0.1.0 the first stable release.
   one EHR a task's entries belong to, its own or its nearest focused
   item's in a group-subject execution, with a commit or a callback's
   entries for another EHR refused; `crates/ferrotask-tp`,
-  `crates/ferrotask-cds`,
+  `crates/ferrotask-cds`, `crates/ferrotask-cds-hooks`,
   `crates/ferrotask-cdr`,
   `crates/ferrotask-store`, `app/ferrotask-server`
   and `tools/ferrotask-testkit`. Every other crate of section 15 joins through
@@ -193,7 +193,13 @@ operator console and v0.1.0 the first stable release.
   (the valid, invalid, request and automation sets of the draft's
   conformance suite, our own JSON format over the worked example) and
   holds them to `conformance/cds-cases/pass-list.txt` the way the TP
-  cases are held.
+  cases are held. `render` renders the cards an evaluation emitted as CDS
+  Hooks cards by master09's table, the detail's placeholders from the
+  display forms `evaluate_rendering` returns beside the result.
+- `crates/ferrotask-cds-hooks`: the CDS Hooks 2.0.1 wire types, holding
+  its crates.io name at 0.0.0: `discovery`, `request` (the hook context
+  with its FHIR R4 resources as `fhir-types` resources), `response` (cards
+  with no `systemActions` member) and `feedback`.
 - `crates/ferrotask-cdr`: the CDR port's ITS-REST 1.1.0 adapter over the
   generated `openehr-its` `rest-client`, never published. `adapter` reads
   the base URL from a `Location` on every call (the server's
@@ -335,6 +341,14 @@ operator console and v0.1.0 the first stable release.
   `api::approvals` and `api::grants` approve, retire, grant and withdraw,
   each held to its role, over the policy facts `approval` reads of a
   stored artefact; the routes of the other groups join with their issues.
+  `hooks` is the CDS Service of CDS Hooks 2.0.1 (`docs/architecture.md`
+  section 11.2): `catalog` the services the deployments of approved
+  decision modules bind, loaded with the `[[keys.module_trust]]` keys,
+  `answer` the status table, and the discovery and service routes, each
+  call's client JWT checked by `smart::cds::CdsTrust`, its user acted for
+  by `smart::user::CdsUsers`, its CDR calls recorded naming the client and
+  the hook instance, and its result kept as a decision record with the
+  card and suggestion UUIDs it issued (`ferrotask_store::hook`).
 - `crates/ferrotask-store`: the execution store of `docs/architecture.md`
   section 8 on PostgreSQL 18 or 19, never published. `transport` accepts only a
   `sslmode=verify-full` URL, judged by `ferrohealth-config`'s strict

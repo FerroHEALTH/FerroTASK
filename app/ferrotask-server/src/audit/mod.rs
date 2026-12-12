@@ -37,8 +37,8 @@ use ehds_logging::classify::Evidence;
 use ehds_logging::label::LabelPolicy;
 use ehds_logging::map::CategoryMap;
 use ehds_logging::record::{
-    AccessRecord, Accessor, Acting, Action, Binding, DataSubject, Origin, Outcome, Professional,
-    Purpose, Request,
+    AccessRecord, Accessor, Acting, Action, Binding, Correlation, DataSubject, Origin, Outcome,
+    Professional, Purpose, Request,
 };
 use ehds_logging::regulatory::Regulatory;
 use ehds_logging::retention::RetentionPolicy;
@@ -85,6 +85,9 @@ pub struct Access {
     pub stored_query: Option<String>,
     /// The request id sent to the CDR, when one was sent.
     pub request_id: Option<String>,
+    /// The identifier the caller correlates the access by in its own log,
+    /// such as a CDS Hooks `hookInstance`, when it sent one.
+    pub correlation: Option<Correlation>,
 }
 
 impl std::fmt::Debug for Access {
@@ -201,7 +204,7 @@ impl AccessLog {
                 query: None,
                 stored_query: access.stored_query,
                 client_address: None,
-                correlation: None,
+                correlation: access.correlation,
             },
             retention,
             labels,

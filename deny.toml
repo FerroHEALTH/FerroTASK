@@ -81,6 +81,8 @@ exceptions = [
   { allow = ["BUSL-1.1"], crate = "ferrotask-tp" },
   # The CDS 3.0.0 decision module loader, never published.
   { allow = ["BUSL-1.1"], crate = "ferrotask-cds" },
+  # The CDS Hooks wire types (docs/architecture.md section 15).
+  { allow = ["BUSL-1.1"], crate = "ferrotask-cds-hooks" },
   # FerroEHR's ADL2 engine, which loads, validates and compiles the
   # templates of PROC 2.0.0 definitions.
   { allow = ["BUSL-1.1"], crate = "openehr-adl" },

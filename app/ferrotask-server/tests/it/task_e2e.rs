@@ -333,7 +333,6 @@ pub(crate) async fn case() -> Case {
         &case.adapter,
         EXECUTION,
         &case.plan,
-        None,
         Act {
             caller: &caller,
             at: &at,
