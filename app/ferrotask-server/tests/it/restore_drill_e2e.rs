@@ -105,22 +105,22 @@ use crate::settings_e2e::{
     Stores, admin, admitted, journal, key as journal_key, offered, runs_against, stores,
 };
 
-const ARTEFACT: [u8; 32] = [0xe7; 32];
+pub(crate) const ARTEFACT: [u8; 32] = [0xe7; 32];
 const TEMPLATE_HASH: [u8; 32] = [0xf7; 32];
-const EXECUTION: Uuid = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_d001);
+pub(crate) const EXECUTION: Uuid = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_d001);
 const LOST: Uuid = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_d002);
-const POLICY: SegmentPolicy = SegmentPolicy {
+pub(crate) const POLICY: SegmentPolicy = SegmentPolicy {
     interval_months: 1,
     period_days: 1095,
 };
 /// The path of a commit key that names no item of the plan.
 const NO_TASK: &str = "/definition/tasks/1";
 
-fn kek() -> Kek {
+pub(crate) fn kek() -> Kek {
     Kek::new("kek-a", &[0x4b; 32]).unwrap()
 }
 
-fn lookup() -> LookupKeys {
+pub(crate) fn lookup() -> LookupKeys {
     LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
 }
 
@@ -239,7 +239,7 @@ fn recording(key: &SubjectKey) -> Recording<'_> {
 }
 
 /// Stores the plan as its artefact's canonical bytes and approves it.
-async fn approved(stores: &Stores) {
+pub(crate) async fn approved(stores: &Stores) {
     let canonical = hex::encode(serde_json::to_vec(&plan()).unwrap());
     let (artefact, template) = (hex::encode(ARTEFACT), hex::encode(TEMPLATE_HASH));
     sql(
@@ -256,7 +256,7 @@ async fn approved(stores: &Stores) {
 
 /// Stores and approves the plan, and creates and activates [`EXECUTION`]
 /// at noon for `ehr`; `check` is then offered.
-async fn activated(stores: &Stores, ehr: &EhrId, key: &SubjectKey, cdr: &ItsRestCdr) {
+pub(crate) async fn activated(stores: &Stores, ehr: &EhrId, key: &SubjectKey, cdr: &ItsRestCdr) {
     approved(stores).await;
     let plan = plan();
     let (caller, at) = (
@@ -648,23 +648,23 @@ async fn an_older_store_restored_recovers_in_safe_mode_and_lifts() {
 }
 
 /// The sink of the case.
-fn file_sink(stores: &Stores) -> Sink {
+pub(crate) fn file_sink(stores: &Stores) -> Sink {
     Sink::File(FileSink::new(stores.sink.path()))
 }
 
 /// The signer role's key, named as the journal certificates name it.
-fn signer() -> SignerKey {
+pub(crate) fn signer() -> SignerKey {
     SignerKey(Key::generate(&[journal_user_id(SigningRole::Signer).as_str()]).unwrap())
 }
 
 /// A privacy role's key.
-fn privacy_key() -> Key {
+pub(crate) fn privacy_key() -> Key {
     Key::generate(&[journal_user_id(SigningRole::Privacy).as_str()]).unwrap()
 }
 
 /// The three roles' journal certificates the recovery lane verifies the
 /// window against.
-fn keyring(privacy: &Key, signer: &SignerKey) -> Keyring {
+pub(crate) fn keyring(privacy: &Key, signer: &SignerKey) -> Keyring {
     Keyring::new(
         journal_key().certificate().clone(),
         privacy.certificate().clone(),
@@ -674,7 +674,7 @@ fn keyring(privacy: &Key, signer: &SignerKey) -> Keyring {
 
 /// Runs the signer's `restore-anchor` on the restored store, then the
 /// check of a starting server, which finds safe mode; returns its lane.
-async fn anchored(stores: &Stores, signer: &SignerKey) -> Arc<Lane> {
+pub(crate) async fn anchored(stores: &Stores, signer: &SignerKey) -> Arc<Lane> {
     ferrotask_store::restore::restore_anchor(
         stores.owner.pool(),
         &file_sink(stores),
@@ -693,7 +693,7 @@ async fn anchored(stores: &Stores, signer: &SignerKey) -> Arc<Lane> {
 }
 
 /// What each replayed window entry did.
-fn kinds(report: &Report) -> Vec<Replayed> {
+pub(crate) fn kinds(report: &Report) -> Vec<Replayed> {
     report
         .entries
         .iter()
@@ -743,7 +743,7 @@ async fn erasure_replayed(lane: &Lane, store: &Store) -> Vec<Uuid> {
 }
 
 /// Counts the rows `statement` selects, as the owner.
-async fn count(stores: &Stores, statement: &str) -> i64 {
+pub(crate) async fn count(stores: &Stores, statement: &str) -> i64 {
     sqlx::query_scalar(sqlx::AssertSqlSafe(statement.to_owned()))
         .fetch_one(stores.owner.pool())
         .await
