@@ -29,6 +29,10 @@ pub enum Kind {
     /// `400`: the body, a header or a path parameter is not what the
     /// route reads.
     InvalidRequest,
+    /// `403`: the caller lacks the right the operation needs, as the draft
+    /// names it (to correct records, to assign or reassign, to decide a
+    /// proposal or a hold, to post a notification).
+    NotEntitled,
     /// `404`: what the request names does not exist, or the caller may not
     /// read it.
     NotFound,
@@ -55,8 +59,9 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order the document lists them.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::InvalidRequest,
+        Self::NotEntitled,
         Self::NotFound,
         Self::Refused,
         Self::IdentifierTaken,
@@ -77,6 +82,11 @@ impl Kind {
                 "invalid-request",
                 "The request is not what this route reads",
                 StatusCode::BAD_REQUEST,
+            ),
+            Self::NotEntitled => (
+                "not-entitled",
+                "The caller lacks the right the operation needs",
+                StatusCode::FORBIDDEN,
             ),
             Self::NotFound => (
                 "not-found",

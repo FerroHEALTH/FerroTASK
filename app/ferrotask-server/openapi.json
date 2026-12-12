@@ -770,7 +770,7 @@
         }
       },
       "Forbidden": {
-        "description": "The access token does not grant the route's scope or role. Problem types: about:blank.",
+        "description": "The access token does not grant the route's scope or role, or the caller lacks the right the operation needs. Problem types: about:blank, not-entitled.",
         "content": {
           "application/problem+json": {
             "schema": {

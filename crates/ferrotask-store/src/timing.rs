@@ -1746,6 +1746,8 @@ pub struct Notification<'a> {
     pub poster: events::Poster<'a>,
     /// The caller, the event's `source` and `actor`.
     pub attribution: &'a Attribution,
+    /// The coded reason the caller gave.
+    pub reason: Option<&'a openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText>,
 }
 
 /// Runs `notify` on the execution `execution_id` in one transaction and
@@ -1793,10 +1795,19 @@ pub async fn notify<C: CdrPort + Sync>(
         notification.kind,
         &notification.poster,
         notification.attribution.clone(),
+        notification.reason,
         &waiting,
         now,
     )?;
-    let head = write(&mut tx, execution_id, &[], &[], vec![notified.event], recording).await?;
+    let head = write(
+        &mut tx,
+        execution_id,
+        &[],
+        &[],
+        vec![notified.event],
+        recording,
+    )
+    .await?;
     let active = state.work_plan.record.status == ExecutionStatus::Active;
     let mut moved = Vec::new();
     for (uid, _, slot) in &notified.occurred {

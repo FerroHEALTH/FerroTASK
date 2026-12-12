@@ -217,6 +217,7 @@ async fn serve(
         Arc::new(Fixed(Principal {
             person: nurse,
             actor: PartyProxy::PartySelf(PartySelf { external_ref: None }),
+            roles: Vec::new(),
             cdr: recorder.wrap(cdr),
         })),
         stores.application.clone(),

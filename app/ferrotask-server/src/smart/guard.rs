@@ -16,6 +16,7 @@
 //! line the layer writes carries no token. No specification governs the
 //! guard's shape: our own design.
 
+use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use std::sync::Arc;
 
 use axum::extract::{FromRequestParts, Request, State};
@@ -90,6 +91,8 @@ impl RoleMap {
             Role::PrivacyOfficer => self.claims.privacy_officer.as_deref(),
             Role::Operator => self.claims.operator.as_deref(),
             Role::Reviewer => self.claims.reviewer.as_deref(),
+            Role::Assigner => self.claims.assigner.as_deref(),
+            Role::RecordCorrector => self.claims.record_corrector.as_deref(),
         };
         claim.filter(|claim| !claim.is_empty())
     }
@@ -104,6 +107,15 @@ impl RoleMap {
                 .is_some_and(|claim| caller.has_role(claim))
         });
         Some(Person::new(caller.subject(), roles))
+    }
+
+    /// Returns the `PERFORMER_SPEC` roles the caller `access` names holds,
+    /// through the `performers` list of the `roles` setting (section 7.7).
+    #[must_use]
+    pub fn performer_roles(&self, access: &Access) -> Vec<DvCodedText> {
+        access.caller().map_or_else(Vec::new, |caller| {
+            crate::worklist::roles(&self.claims.performers, |claim| caller.has_role(claim))
+        })
     }
 
     /// Returns the requirement `rule` sets beside a route's scope: any one
@@ -263,6 +275,8 @@ pub struct Acting {
     access: Access,
     /// The person, by token subject and roles.
     person: Person,
+    /// The `PERFORMER_SPEC` roles the person holds.
+    performer_roles: Vec<DvCodedText>,
 }
 
 impl Acting {
@@ -276,6 +290,12 @@ impl Acting {
     #[must_use]
     pub const fn person(&self) -> &Person {
         &self.person
+    }
+
+    /// Returns the `PERFORMER_SPEC` roles the person holds.
+    #[must_use]
+    pub fn performer_roles(&self) -> &[DvCodedText] {
+        &self.performer_roles
     }
 }
 
@@ -309,5 +329,10 @@ fn acting(parts: &Parts) -> Result<Acting, Response> {
         .cloned()
         .unwrap_or_default();
     let person = map.person(&access).ok_or_else(refused)?;
-    Ok(Acting { access, person })
+    let performer_roles = map.performer_roles(&access);
+    Ok(Acting {
+        access,
+        person,
+        performer_roles,
+    })
 }

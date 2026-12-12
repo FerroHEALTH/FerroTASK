@@ -1103,6 +1103,7 @@ async fn replace_execution_abandons_the_old_execution_for_one_on_the_newer_versi
             execution: EXECUTION,
             definition: &newer,
             artefact: &NEWER,
+            loaded: Loaded::Usable,
             concept: Concept::Same,
             manifest: None,
             modules: None,

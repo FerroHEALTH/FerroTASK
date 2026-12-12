@@ -153,6 +153,7 @@ fn a_notification_occurs_only_for_a_poster_its_from_admits() {
             &coded("arrived"),
             &poster(&porter),
             notifier(),
+            None,
             &waiting,
             &now()
         )
@@ -163,6 +164,7 @@ fn a_notification_occurs_only_for_a_poster_its_from_admits() {
         &coded("arrived"),
         &poster(&nurse),
         notifier(),
+        None,
         &waiting,
         &now(),
     )
@@ -175,6 +177,7 @@ fn a_notification_occurs_only_for_a_poster_its_from_admits() {
         &coded("left"),
         &poster(&porter),
         notifier(),
+        None,
         &waiting,
         &now(),
     )
@@ -184,8 +187,15 @@ fn a_notification_occurs_only_for_a_poster_its_from_admits() {
         other.occurred,
         "no item waits for the kind"
     );
-    let none =
-        events::notify(&coded("arrived"), &poster(&porter), notifier(), &[], &now()).unwrap();
+    let none = events::notify(
+        &coded("arrived"),
+        &poster(&porter),
+        notifier(),
+        None,
+        &[],
+        &now(),
+    )
+    .unwrap();
     assert_eq!(
         Vec::<(HierObjectId, String, Slot)>::new(),
         none.occurred,

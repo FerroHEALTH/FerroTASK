@@ -271,15 +271,31 @@ pub async fn create(
     create: &Create<'_>,
     recording: Recording<'_>,
 ) -> Result<Head, ExecutorError> {
-    let artefact = content_hash(create.content_hash)?;
     let mut tx = pool.begin().await?;
-    let halts = halts(&mut tx).await?;
+    let head = create_in(&mut tx, create, recording).await?;
+    tx.commit().await?;
+    Ok(head)
+}
+
+/// Runs [`create`] inside the caller's transaction `tx`, which the caller
+/// commits, so several executions are created all or none (PROC 2.0.0
+/// draft, `create_execution` with one or more subjects).
+///
+/// # Errors
+///
+/// As [`create`]; the caller rolls `tx` back on an error.
+pub async fn create_in(
+    tx: &mut PgConnection,
+    create: &Create<'_>,
+    recording: Recording<'_>,
+) -> Result<Head, ExecutorError> {
+    let artefact = content_hash(create.content_hash)?;
+    let halts = halts(&mut *tx).await?;
     let created = phase::create(create, &halts)?;
     let execution_id = execution::uuid(&created.execution.uid)?;
     let mut events = pending(created.events)?.into_iter();
     let first: Vec<Pending> = events.by_ref().take(1).collect();
-    let mut head =
-        execution::create(&mut tx, &artefact, &created.execution, first, recording).await?;
+    let mut head = execution::create(tx, &artefact, &created.execution, first, recording).await?;
     let values: Vec<ContextValue> = created
         .values
         .into_iter()
@@ -296,7 +312,7 @@ pub async fn create(
     let rest: Vec<Pending> = events.collect();
     if !rest.is_empty() {
         head = execution::write(
-            &mut tx,
+            tx,
             execution_id,
             &Change {
                 values: values.iter().collect(),
@@ -307,7 +323,6 @@ pub async fn create(
         )
         .await?;
     }
-    tx.commit().await?;
     Ok(head)
 }
 
@@ -1098,6 +1113,8 @@ pub struct Replacing<'a> {
     pub definition: &'a DefinitionId,
     /// Its content hash.
     pub artefact: &'a [u8; 32],
+    /// Whether it is loaded in `published` or `release_candidate`.
+    pub loaded: Loaded,
     /// Whether it is of the old definition's concept.
     pub concept: Concept,
     /// The definition versions it resolved.
@@ -1143,7 +1160,7 @@ pub async fn replace(
             plans: &plans,
             tasks: &open,
             definition: replacing.definition,
-            loaded: Loaded::Usable,
+            loaded: replacing.loaded,
             concept: replacing.concept,
             manifest: replacing.manifest,
             modules: replacing.modules,

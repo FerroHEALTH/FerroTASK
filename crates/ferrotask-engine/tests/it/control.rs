@@ -232,7 +232,11 @@ fn suspend_suspends_a_persons_underway_task_and_leaves_system_work_underway() {
     );
     assert_eq!(
         statuses(&changed.events),
-        vec![(uid(700), ExecutionStatus::Active, ExecutionStatus::Suspended)]
+        vec![(
+            uid(700),
+            ExecutionStatus::Active,
+            ExecutionStatus::Suspended
+        )]
     );
 }
 
@@ -280,11 +284,7 @@ fn resume_resumes_only_the_suspended_tasks_given() {
 fn resume_refuses_an_execution_that_is_not_suspended() {
     let (caller, at) = (caller(Source::Performer), at());
     assert_eq!(
-        control::resume(
-            &execution(ExecutionStatus::Active),
-            &[],
-            &act(&caller, &at)
-        ),
+        control::resume(&execution(ExecutionStatus::Active), &[], &act(&caller, &at)),
         Err(ControlError::NotSuspended(ExecutionStatus::Active))
     );
 }
@@ -295,7 +295,10 @@ fn mark_in_error_moves_every_open_record_and_keeps_the_ended_ones() {
     let open_task = task(1, "draw", TaskState::Underway);
     let done = task(2, "review", TaskState::Completed);
     let tasks = [open(&open_task, Work::Person), open(&done, Work::Person)];
-    let groups = [group(900, TaskState::Underway), group(901, TaskState::Completed)];
+    let groups = [
+        group(900, TaskState::Underway),
+        group(901, TaskState::Completed),
+    ];
     let plans = [
         plan(800, ExecutionStatus::Active),
         plan(801, ExecutionStatus::Completed),
@@ -333,8 +336,16 @@ fn mark_in_error_moves_every_open_record_and_keeps_the_ended_ones() {
     assert_eq!(
         statuses(&changed.events),
         vec![
-            (uid(800), ExecutionStatus::Active, ExecutionStatus::EnteredInError),
-            (uid(700), ExecutionStatus::Active, ExecutionStatus::EnteredInError),
+            (
+                uid(800),
+                ExecutionStatus::Active,
+                ExecutionStatus::EnteredInError
+            ),
+            (
+                uid(700),
+                ExecutionStatus::Active,
+                ExecutionStatus::EnteredInError
+            ),
         ]
     );
     assert_eq!(changed.tasks.len(), 1);
@@ -360,7 +371,11 @@ fn mark_in_error_marks_an_ended_execution() {
     .unwrap();
     assert_eq!(
         statuses(&changed.events),
-        vec![(uid(700), ExecutionStatus::Completed, ExecutionStatus::EnteredInError)]
+        vec![(
+            uid(700),
+            ExecutionStatus::Completed,
+            ExecutionStatus::EnteredInError
+        )]
     );
 }
 

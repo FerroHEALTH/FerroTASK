@@ -141,6 +141,8 @@ async fn whoami(acting: Acting) -> String {
             Role::PrivacyOfficer => "privacy_officer",
             Role::Operator => "operator",
             Role::Reviewer => "reviewer",
+            Role::Assigner => "assigner",
+            Role::RecordCorrector => "record_corrector",
         })
         .collect();
     format!("{} {}", person.subject(), roles.join(","))

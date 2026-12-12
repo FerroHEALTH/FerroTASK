@@ -525,6 +525,8 @@ fn roles(value: &Roles, context: &Context<'_>, fail: &mut impl FnMut(String, &'s
         ("privacy_officer", &value.privacy_officer),
         ("operator", &value.operator),
         ("reviewer", &value.reviewer),
+        ("assigner", &value.assigner),
+        ("record_corrector", &value.record_corrector),
     ] {
         let Some(claim) = claim.as_deref() else {
             continue;

@@ -40,7 +40,11 @@ use axum::routing::{MethodRouter, get, post};
 use ferrotask_cdr::adapter::ItsRestCdr;
 
 use crate::audit::cdr::Recorded;
+use ferrotask_engine::arm::events::NotifyRefusal;
 use ferrotask_engine::cdr::{CdrPort, EhrId};
+use ferrotask_engine::control::ControlError;
+use ferrotask_engine::execution::{EndError, ReplaceError};
+use ferrotask_engine::phase::UpdateError;
 use ferrotask_store::execution::ExecutionError;
 use ferrotask_store::executor::ExecutorError;
 use ferrotask_store::seal::{Kek, LookupKeys, SubjectKey};
@@ -50,6 +54,7 @@ use http::Method;
 use http::request::Parts;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
+use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use uuid::Uuid;
 
 use crate::api::problem::{ApiError, Kind};
@@ -74,6 +79,8 @@ pub struct Principal {
     pub person: Person,
     /// The person as the events of their acts name them.
     pub actor: PartyProxy,
+    /// The `PERFORMER_SPEC` roles the person holds (section 7.7).
+    pub roles: Vec<DvCodedText>,
     /// The CDR port acting for the person (section 9.5), each call that
     /// reaches patient data recorded in the person's name (section 11.5).
     pub cdr: Recorded<ItsRestCdr>,
@@ -391,11 +398,41 @@ fn executor_error(error: ExecutorError) -> ApiError {
         ExecutorError::Execution(ExecutionError::Unknown)
         | ExecutorError::NotATask
         | ExecutorError::NotInDefinition => not_found(),
+        ExecutorError::Update(refusal @ UpdateError::NotPlanned(_)) => {
+            ApiError::new(Kind::Refused, refusal.to_string())
+        }
+        ExecutorError::Update(refusal) => ApiError::new(Kind::Unprocessable, refusal.to_string()),
+        ExecutorError::End(refusal) => end_refused(&refusal),
+        ExecutorError::Replace(refusal) => match *refusal {
+            ReplaceError::End(refusal) => end_refused(&refusal),
+            refusal => ApiError::new(Kind::Unprocessable, refusal.to_string()),
+        },
+        ExecutorError::Control(refusal @ ControlError::NoRightToCorrect) => {
+            ApiError::new(Kind::NotEntitled, refusal.to_string())
+        }
+        ExecutorError::Control(
+            refusal @ (ControlError::NotActive(_)
+            | ControlError::NotSuspended(_)
+            | ControlError::InError),
+        ) => ApiError::new(Kind::Refused, refusal.to_string()),
+        ExecutorError::Notify(refusal @ NotifyRefusal::NotAllowed) => {
+            ApiError::new(Kind::NotEntitled, refusal.to_string())
+        }
+        ExecutorError::Retry(refusal) => ApiError::new(Kind::Refused, refusal.to_string()),
         ExecutorError::NoServiceIdentity => ApiError::new(
             Kind::Refused,
             "no service identity is configured to attribute an engine-created record to",
         ),
         error => ApiError::store(&error),
+    }
+}
+
+/// The refusal of an execution's end: one that has ended is refused in its
+/// state, anything else is the store's.
+fn end_refused(refusal: &EndError) -> ApiError {
+    match refusal {
+        EndError::Ended(_) => ApiError::new(Kind::Refused, refusal.to_string()),
+        refusal => ApiError::store(refusal),
     }
 }
 

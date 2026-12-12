@@ -303,12 +303,13 @@ fn moved(
         },
         commits: open.commits,
     });
-    let to = lifecycle::transition(item, &task.state, verb, &Cause::Performer).map_err(
-        |refusal| ControlError::Move {
-            item: task.uid.clone(),
-            refusal,
-        },
-    )?;
+    let to =
+        lifecycle::transition(item, &task.state, verb, &Cause::Performer).map_err(|refusal| {
+            ControlError::Move {
+                item: task.uid.clone(),
+                refusal,
+            }
+        })?;
     changed.events.push(transition_event(
         act,
         Moving {
@@ -354,4 +355,3 @@ fn transition_event(
         },
     )))
 }
-
