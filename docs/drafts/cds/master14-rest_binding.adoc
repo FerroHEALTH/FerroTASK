@@ -70,6 +70,7 @@ A refusal SHALL carry the error body of ITS-REST Overview, "HTTP status codes", 
 |`B-UNAUTHENTICATED` |401 |The request carries no valid access token.
 |`B-FORBIDDEN` |403 |The access token does not permit the request.
 |`B-NOT-FOUND` |404 |The record does not exist or the caller may not read it.
+|`B-LOST-IN-RESTORE` |410 |The decision record was lost in a point-in-time restore of the engine's store; `validationErrors` names the restore point.
 |`B-STALE` |412 |The entity tag `If-Match` names is not the current one.
 |`B-IDENTIFIER` |409 |Other content is loaded under the module's identifier.
 |`B-NOT-DEPLOYABLE` |409 |The module may not be deployed: it has no approval in force, or a halt holds it.

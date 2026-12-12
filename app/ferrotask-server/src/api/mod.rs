@@ -172,7 +172,7 @@ impl Api {
     }
 
     /// The subject key `key_id` when `principal` reads the EHR it is the key
-    /// of; [`Kind::NotFound`] otherwise, as for an unknown record.
+    /// of; `404` otherwise, as for an unknown record.
     async fn readable_key(
         &self,
         principal: &Principal,
