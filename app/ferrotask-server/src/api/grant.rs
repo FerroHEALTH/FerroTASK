@@ -22,6 +22,16 @@ use crate::api::error::{ApiError, Terminology, proc};
 use crate::smart::honours::Honours;
 use crate::smart::table::{self, FAMILIES, Place, Resource, Rule};
 
+/// `path` from the binding's base on: a nested router sees its path without
+/// the base it is nested under, a router above it with the base.
+fn from_base(path: &str) -> String {
+    // NOTE: axum 0.8 `Router::nest` hands a nested router its path and matched template without the base.
+    match path.find(BASE) {
+        Some(at) => path.get(at..).unwrap_or(path).to_owned(),
+        None => format!("{BASE}{path}"),
+    }
+}
+
 /// What a caller's token grants, and the rule of the route it called.
 #[derive(Debug, Clone, Default)]
 pub struct Grant {
@@ -62,15 +72,9 @@ impl Grant {
         let template = parts
             .extensions
             .get::<axum::extract::MatchedPath>()
-            .map(axum::extract::MatchedPath::as_str)
-            .and_then(|path| path.find(BASE).and_then(|at| path.get(at..)));
-        let relative = parts
-            .uri
-            .path()
-            .find(BASE)
-            .and_then(|at| parts.uri.path().get(at..))
-            .unwrap_or_default();
-        self.under(&parts.method, template, relative)
+            .map(|matched| from_base(matched.as_str()));
+        let relative = from_base(parts.uri.path());
+        self.under(&parts.method, template.as_deref(), &relative)
     }
 
     /// The grant under the rule `method` on the route `template` names, for
@@ -224,5 +228,44 @@ mod tests {
             "/unlisted",
         );
         assert!(unknown.authorise("org.example::plan.v1.0.0", None).is_err());
+    }
+
+    #[tokio::test]
+    async fn the_rule_is_found_inside_the_router_nested_under_the_base() {
+        use axum::Router;
+        use axum::extract::FromRequestParts;
+        use axum::routing::get;
+        use http::request::Parts;
+
+        struct Seen(bool);
+        impl<S: Send + Sync> FromRequestParts<S> for Seen {
+            type Rejection = std::convert::Infallible;
+            fn from_request_parts(
+                parts: &mut Parts,
+                _state: &S,
+            ) -> impl Future<Output = Result<Self, Self::Rejection>> + Send {
+                let grant = Grant::from_claim("user/task-*.r", Honoured::default(), None).at(parts);
+                std::future::ready(Ok(Self(
+                    grant.authorise("org.example::plan.v1.0.0", None).is_ok(),
+                )))
+            }
+        }
+        async fn handler(Seen(seen): Seen) -> &'static str {
+            if seen { "granted" } else { "refused" }
+        }
+        let app = Router::new().nest(
+            BASE,
+            Router::new().route("/task_execution/{uid}", get(handler)),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let text = reqwest::get(format!("http://{address}{BASE}/task_execution/7"))
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert_eq!("granted", text);
     }
 }
