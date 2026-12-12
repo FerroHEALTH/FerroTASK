@@ -3360,10 +3360,11 @@ access whose record has no place is refused before it reaches the CDR,
 and a read whose record cannot then be stored withholds its answer; a
 commit's answer stands, since the CDR holds it, and the lost record is
 logged. `serve` refuses a CDR identity (`[credentials.service_cdr]` or
-`[credentials.privacy_cdr]`) without `[audit]`. A command-line job spools
-under `jobs` in the spool directory, held by one job at a time, delivers
+`[credentials.privacy_cdr]`) without `[audit]`. `serve` spools under
+`serve` in the spool directory and a command-line job under `jobs`, held
+by one job at a time; a job delivers
 before it exits within one call's timeout and the longest backoff, and
-leaves what the repository did not take for the next job. Each process
+leaves what the repository did not take for the next job. Each replica
 that serves needs its own spool directory. No specification governs where
 the record is built: FerroTASK's own design, in FerroBRIDGE's shape.
 

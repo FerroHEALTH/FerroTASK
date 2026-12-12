@@ -386,3 +386,38 @@ async fn a_full_spool_refuses_the_next_access_before_the_cdr() {
     );
     assert_eq!(1, recording.status().depth.waiting());
 }
+
+#[tokio::test]
+async fn serve_and_a_job_spool_apart_and_one_job_holds_the_job_spool() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut section = AuditSection {
+        spool_dir: Some(directory.path().join("audit").join("spool")),
+        ..AuditSection::default()
+    };
+    section.endpoint.url = SecretUrl::new("https://127.0.0.1:9/fhir");
+    section.endpoint.timeout = ferrohealth_config::units::Duration::from_millis(100);
+    section.endpoint.retry.initial_backoff = ferrohealth_config::units::Duration::from_millis(50);
+    section.endpoint.retry.max_backoff = ferrohealth_config::units::Duration::from_millis(100);
+    let settings = section.resolve().unwrap();
+    let serving = Recording::open(&settings).unwrap();
+    let job = Recording::open_job(&settings).unwrap();
+    let second = Recording::open_job(&settings).unwrap_err();
+    assert!(
+        matches!(second, ferrotask_server::audit::OpenError::Held),
+        "{second}"
+    );
+    let port = recorder(job.log()).wrap(Stub::default());
+    port.reads_ehr(&EhrId::new(EHR)).await.unwrap();
+    assert_eq!(
+        1,
+        job.deliver(settings.delivery_bound()).await,
+        "the record nothing took waits for the next job"
+    );
+    assert_eq!(
+        0,
+        serving.status().depth.waiting(),
+        "serve's spool is its own"
+    );
+    let next = Recording::open_job(&settings).unwrap();
+    drop(next);
+}

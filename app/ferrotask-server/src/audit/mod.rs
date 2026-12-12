@@ -314,16 +314,30 @@ pub enum OpenError {
     /// The spool cannot be opened.
     #[error("the access record spool cannot be opened")]
     Spool(#[source] ihe_atna::atna::spool::SpoolError),
-    /// The job spool's lock cannot be taken.
-    #[error("the job spool's lock cannot be taken")]
+    /// The spool directory cannot be created, or the job spool's lock
+    /// cannot be taken.
+    #[error("the spool directory or the job spool's lock cannot be made")]
     Lock(#[source] std::io::Error),
     /// Another job holds the job spool.
     #[error("another job holds the access record spool")]
     Held,
 }
 
+/// The subdirectory of the spool directory `serve` spools in.
+const SERVE: &str = "serve";
+
 /// The subdirectory of the spool directory a command-line job spools in.
 const JOBS: &str = "jobs";
+
+/// Creates `directory` open to its owner alone, as an `ihe-atna` spool
+/// asks of the directories it holds records in.
+fn private_directory(directory: &std::path::Path) -> Result<(), OpenError> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(directory).map_err(OpenError::Lock)
+}
 
 /// The file whose lock holds the job spool for one job.
 const JOBS_LOCK: &str = "jobs.lock";
@@ -403,15 +417,17 @@ pub async fn finish_job(job: Job, audit: Option<&AuditSettings>) {
 const DELIVERY_CHECK: std::time::Duration = std::time::Duration::from_millis(100);
 
 impl Recording {
-    /// Opens the spool and the repository `settings` name. Nothing is
-    /// delivered until [`Recording::spawn`].
+    /// Opens the spool `serve` keeps under the spool directory and the
+    /// repository `settings` name. Nothing is delivered until
+    /// [`Recording::spawn`].
     ///
     /// # Errors
     ///
     /// Returns [`OpenError`] when the repository's client does not build or
     /// the spool cannot be opened.
     pub fn open(settings: &AuditSettings) -> Result<Self, OpenError> {
-        Self::open_at(settings, &settings.spool)
+        private_directory(&settings.spool)?;
+        Self::open_at(settings, &settings.spool.join(SERVE))
     }
 
     /// Opens the spool of a command-line job, `jobs` under the spool
@@ -423,8 +439,7 @@ impl Recording {
     /// Returns [`OpenError`] when the repository's client does not build,
     /// the spool cannot be opened, or another job holds it.
     pub fn open_job(settings: &AuditSettings) -> Result<Job, OpenError> {
-        let directory = settings.spool.join(JOBS);
-        std::fs::create_dir_all(&directory).map_err(OpenError::Lock)?;
+        private_directory(&settings.spool)?;
         let lock =
             std::fs::File::create(settings.spool.join(JOBS_LOCK)).map_err(OpenError::Lock)?;
         // NOTE: no specification governs this: our own design; an ihe-atna spool belongs to
@@ -434,7 +449,7 @@ impl Recording {
             std::fs::TryLockError::Error(error) => OpenError::Lock(error),
         })?;
         Ok(Job {
-            recording: Self::open_at(settings, &directory)?,
+            recording: Self::open_at(settings, &settings.spool.join(JOBS))?,
             _lock: lock,
         })
     }
