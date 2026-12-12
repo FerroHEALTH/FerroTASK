@@ -17,7 +17,7 @@
 //! access naming the CDS client and the hook instance (section 11.5). A
 //! failure answers the status of [`mod@answer`], never an empty card list.
 //! `POST {base}/cds-services/{id}/feedback` records what users did with the
-//! cards a service issued ([`mod@feedback`]).
+//! cards a service issued.
 
 pub mod answer;
 pub mod catalog;

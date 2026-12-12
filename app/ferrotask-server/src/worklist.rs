@@ -254,8 +254,10 @@ pub struct Query<'a> {
 
 /// Answers `query` over the store `pool`, opening only the records of the
 /// EHRs `readable` finds the caller reads, and offering each pending
-/// proposal only once `recheck` holds it, beside the caller's pending
-/// offers of accepted CDS Hooks suggestions' actions over EHRs it reads.
+/// proposal only once `recheck` holds it.
+///
+/// Beside them stand the caller's pending offers of accepted CDS Hooks
+/// suggestions' actions, each over an EHR the caller reads.
 ///
 /// # Errors
 ///
