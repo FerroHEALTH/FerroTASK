@@ -113,16 +113,26 @@ async fn approved(stores: &Stores, hash: [u8; 32], kind: &str, canonical: &[u8])
     .await;
 }
 
-/// Grants `worklist_priority` on `hash` against [`OPT`] and deploys it with
-/// `ceiling` as version `version`, as `owner`.
-async fn granted_and_deployed(stores: &Stores, hash: [u8; 32], ceiling: &str, version: i32) {
+/// Grants `worklist_priority` on `hash` against [`OPT`], as `owner`.
+async fn granted(stores: &Stores, hash: [u8; 32]) {
     let (hash, opt) = (hex::encode(hash), hex::encode(OPT));
     run(
         &stores.owner,
         format!(
             "INSERT INTO automation_grant (artefact_hash, actions, approver, reason, risk_reference, art22_ground, art9_ground, measures_reference, dpia_reference, journal_entry, template_hashes) \
-             VALUES (decode('{hash}', 'hex'), ARRAY['worklist_priority'], 'clinician-b', 'ok', 'risk-1', 'law', 'substantial_public_interest', 'measures-1', 'dpia-1', decode(repeat('ee', 32), 'hex'), ARRAY[decode('{opt}', 'hex')]); \
-             INSERT INTO deployment (deployment_id, version, artefact_hash, settings, set_by, journal_entry) \
+             VALUES (decode('{hash}', 'hex'), ARRAY['worklist_priority'], 'clinician-b', 'ok', 'risk-1', 'law', 'substantial_public_interest', 'measures-1', 'dpia-1', decode(repeat('ee', 32), 'hex'), ARRAY[decode('{opt}', 'hex')])"
+        ),
+    )
+    .await;
+}
+
+/// Deploys `hash` with `ceiling` as version `version`, as `owner`.
+async fn deployed(stores: &Stores, hash: [u8; 32], ceiling: &str, version: i32) {
+    let hash = hex::encode(hash);
+    run(
+        &stores.owner,
+        format!(
+            "INSERT INTO deployment (deployment_id, version, artefact_hash, settings, set_by, journal_entry) \
              VALUES ('{DEPLOYMENT}', {version}, decode('{hash}', 'hex'), '{{\"automation_ceiling\": \"{ceiling}\"}}', 'deployer', decode(repeat('ee', 32), 'hex'))"
         ),
     )
@@ -180,7 +190,8 @@ async fn case() -> (Stores, SubjectKey) {
         br#"{"automation_ceiling":"unattended_derived"}"#,
     )
     .await;
-    granted_and_deployed(&stores, MODULE, "unattended_derived", 1).await;
+    granted(&stores, MODULE).await;
+    deployed(&stores, MODULE, "unattended_derived", 1).await;
     switch(&stores, true).await;
     let key = subject::key_for(stores.application.pool(), EHR, &lookup(), &kek())
         .await
@@ -329,6 +340,23 @@ async fn an_unattended_act_applies_only_when_every_condition_holds() {
         vec![("t1", Some("urgent")), ("t2", Some("urgent"))],
         plain(&codes(&stores, &key).await)
     );
+    let changed_opt = declared
+        .apply(&Act {
+            subject: &key,
+            code: Priority::Stat,
+            artefact_hash: &MODULE,
+            template_hashes: &[[0x0d; 32]],
+            decision_record: "0196f1f4-8c3a-7d2e-9b1a-3c5d7e9fd802",
+            inputs_present: true,
+            now: &at("2026-12-11T10:05:00+00:00[UTC]"),
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        Outcome::Proposed(vec![Unmet::Grant]),
+        changed_opt,
+        "a program compiled against another OPT holds no grant until a new one is made"
+    );
     switch(&stores, false).await;
     assert_eq!(
         Outcome::Proposed(vec![Unmet::Switch]),
@@ -387,7 +415,7 @@ async fn end(stores: &Stores, ending: Ending) -> Option<Priorities> {
             .unwrap();
             tx.commit().await.unwrap();
         }
-        Ending::Lower => granted_and_deployed(stores, MODULE, "proposal", 2).await,
+        Ending::Lower => deployed(stores, MODULE, "proposal", 2).await,
         Ending::Redeploy => {
             approved(
                 stores,
@@ -396,7 +424,8 @@ async fn end(stores: &Stores, ending: Ending) -> Option<Priorities> {
                 br#"{"automation_ceiling":"unattended_derived"}"#,
             )
             .await;
-            granted_and_deployed(stores, NEWER, "unattended_derived", 2).await;
+            granted(stores, NEWER).await;
+            deployed(stores, NEWER, "unattended_derived", 2).await;
         }
         Ending::SwitchOff => switch(stores, false).await,
         Ending::Undeclare => return Some(priorities(stores, Declaration::Undeclared)),
