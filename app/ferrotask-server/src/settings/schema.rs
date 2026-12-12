@@ -394,6 +394,40 @@ pub struct Roles {
     pub reviewer: Option<String>,
     /// The author identities of section 10.2, by subject.
     pub authors: Vec<String>,
+    /// The `PERFORMER_SPEC` roles a role claim maps to (section 7.7); none
+    /// by default, so no task is offered by role.
+    pub performers: Vec<PerformerRole>,
+}
+
+/// One performer role a token's role claim maps to: a caller whose token
+/// carries `claim` holds the role coded `code` in `terminology`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PerformerRole {
+    /// The role claim.
+    pub claim: String,
+    /// The terminology of the role's code.
+    pub terminology: String,
+    /// The role's code.
+    pub code: String,
+}
+
+/// `worklist`: how long a claim stays with its owner while the task is not
+/// started (section 7.7).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Worklist {
+    /// The minutes after a claim at which the engine releases a task still
+    /// `available`; none keeps every claim.
+    pub claim_lapse_minutes: Option<u32>,
+}
+
+impl Default for Worklist {
+    fn default() -> Self {
+        Self {
+            claim_lapse_minutes: Some(480),
+        }
+    }
 }
 
 /// Every runtime group, as one document.
@@ -422,4 +456,6 @@ pub struct Groups {
     pub locale: Locale,
     /// `roles`.
     pub roles: Roles,
+    /// `worklist`.
+    pub worklist: Worklist,
 }

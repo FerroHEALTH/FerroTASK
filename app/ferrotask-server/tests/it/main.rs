@@ -103,3 +103,5 @@ mod usage_report;
 mod user_mapping_e2e;
 #[cfg(test)]
 mod watch_e2e;
+#[cfg(test)]
+mod worklist_e2e;

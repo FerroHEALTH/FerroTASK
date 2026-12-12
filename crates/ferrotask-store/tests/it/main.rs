@@ -52,6 +52,8 @@ mod journal;
 #[cfg(test)]
 mod journal_sink;
 #[cfg(test)]
+mod lapse;
+#[cfg(test)]
 mod migrate;
 #[cfg(test)]
 mod moves;
@@ -97,3 +99,5 @@ mod upload;
 mod versions;
 #[cfg(test)]
 mod watches;
+#[cfg(test)]
+mod worklist;

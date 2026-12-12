@@ -13,10 +13,11 @@
 //! with, and puts them in place of every unfired, unclaimed timer of the
 //! execution with [`timer::rearm`], beside the timer that ends each
 //! deferred sequential repeat in the live scope enclosing its ended
-//! iteration. A record whose scope is left holds no
-//! timer, so none of a scope left in the lost window is armed again, and
-//! the claim holds every timer while the store is in safe mode. No
-//! specification governs this: our own design.
+//! iteration and the lapse timer of each claim on a task still
+//! `available`. A record whose scope is left holds no timer, so none of a
+//! scope left in the lost window is armed again, and the claim holds every
+//! timer while the store is in safe mode. No specification governs this:
+//! our own design.
 
 use std::collections::BTreeMap;
 
@@ -24,6 +25,7 @@ use ferrotask_engine::arm::{self, ArmError, LiveItem, NoAppointments, Timeline};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
+use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use sqlx::PgConnection;
@@ -76,6 +78,9 @@ pub enum RearmError {
     /// derived.
     #[error("a deferral timer of execution {0} could not be derived")]
     Deferral(Uuid, #[source] Box<crate::executor::ExecutorError>),
+    /// The lapse timers of the execution's claims could not be read.
+    #[error("the claim lapse timers of execution {0} could not be read")]
+    Lapse(Uuid, #[source] Box<crate::executor::ExecutorError>),
 }
 
 /// Recomputes the timers of `execution_id` from its state in `tx`, its
@@ -108,11 +113,24 @@ pub async fn execution(
         }
     }
     let mut items = Vec::new();
+    let mut claimed = Vec::new();
     for stored in execution::items(tx, execution_id, key).await? {
-        if live.contains_key(&execution::uuid(item_uid(&stored.record))?) {
+        let uid = execution::uuid(item_uid(&stored.record))?;
+        if live.contains_key(&uid) {
+            if let ItemExecution::TaskExecution(task) = &stored.record
+                && task.state == TaskState::Available
+                && task.owner.is_some()
+            {
+                claimed.push(uid);
+            }
             items.push(stored.record);
         }
     }
+    rows.extend(
+        crate::allocation::live_lapses(tx, execution_id, &claimed)
+            .await
+            .map_err(|error| RearmError::Lapse(execution_id, Box::new(error)))?,
+    );
     if plans.is_empty() && items.is_empty() {
         return Ok(
             timer::rearm(tx, execution_id, &new_timers(execution_id, &rows))
