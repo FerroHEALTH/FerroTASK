@@ -119,7 +119,7 @@ fn refused(refusal: &OnwardRefusal) -> Response {
                 "the CDR's authorization server refused the exchange",
             );
             if let Some(status) = refusal.status() {
-                refused = refused.detail(format!("upstream_status {}", status.as_u16()));
+                refused = refused.upstream_status(status);
             }
             refused.into_response()
         }

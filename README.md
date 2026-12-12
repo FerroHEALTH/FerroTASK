@@ -127,7 +127,7 @@ patient's EHR, activating it by a `POST` of its status event and reading
 it with its history, and reading and moving a task under a strong
 `If-Match`, explaining a decision record by reference, loading a decision
 module, approving, retiring and moving an artefact and granting and
-withdrawing A2b, each refusal in ITS-REST's error body, which `serve` mounts behind
+withdrawing A2b, each refusal as RFC 9457 problem details, which `serve` mounts behind
 the SMART resource server with each caller's CDR calls exchanged for that
 caller, and no route serves an evaluation yet.
 Everything below that
@@ -286,8 +286,8 @@ set it to `false`, for an authorization server that cannot sign ML-DSA, and
 then the classical algorithms are admitted beside ML-DSA. A request without
 a valid token gets `401` with the bearer challenge, a token without the
 route's scope or role `403`, and a token whose issuer's key set cannot be
-read `503`, each in ITS-REST's error body with its `openehr_proc` or
-`openehr_cds` code. With no issuer configured, every API
+read `503`, each as RFC 9457 problem details whose `codes` member names
+its `openehr_proc` or `openehr_cds` code. With no issuer configured, every API
 route answers `401`, while the health routes stay open.
 
 Each route needs a SMART on openEHR scope, `<compartment>/<family>-<id>.<permissions>`
