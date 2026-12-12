@@ -26,6 +26,8 @@ use ferrotask_cdr::adapter::{Config as CdrConfig, ItsRestCdr};
 use ferrotask_cdr::credentials::ServiceToken;
 use tokio::sync::watch;
 
+use crate::audit::AccessLog;
+use crate::audit::cdr::{Recorded, Recorder};
 use crate::config::credentials::{CredentialsSettings, PrivacyCdr};
 use crate::journal::Lane;
 use crate::settings::rights::{Person, Role};
@@ -444,7 +446,8 @@ pub struct CommitLane {
     grant: ClientCredentials,
     config: CdrConfig,
     kek: Arc<Kek>,
-    cached: tokio::sync::Mutex<Option<(ScopeSet, Arc<Committer<ItsRestCdr>>)>>,
+    recorder: Recorder,
+    cached: tokio::sync::Mutex<Option<(ScopeSet, Arc<RecordedCommitter>)>>,
 }
 
 impl std::fmt::Debug for CommitLane {
@@ -452,6 +455,9 @@ impl std::fmt::Debug for CommitLane {
         f.debug_struct("CommitLane").finish_non_exhaustive()
     }
 }
+
+/// The committer of the commit lane, whose every CDR call is recorded.
+type RecordedCommitter = Committer<Recorded<ItsRestCdr>>;
 
 /// A commit lane tick that failed; the points stay for the next one.
 #[derive(Debug, thiserror::Error)]
@@ -476,20 +482,28 @@ pub enum LaneError {
 
 impl CommitLane {
     /// The lane over `store` under the service identity `identity`, the
-    /// points' keys unwrapped under `kek`.
+    /// points' keys unwrapped under `kek`, each commit and key query
+    /// recorded in `access` (`docs/architecture.md` section 11.5).
     #[must_use]
     pub fn new(
         store: Store,
         settings: Arc<SettingsCache>,
         identity: PrivacyCdr,
         kek: Arc<Kek>,
+        access: AccessLog,
     ) -> Self {
+        let recorder = Recorder::new(
+            access,
+            crate::audit::system(&identity.grant.client_id),
+            crate::cdr::location(Arc::clone(&settings)),
+        );
         Self {
             store,
             settings,
             grant: identity.grant,
             config: CdrConfig::new(*identity.tls),
             kek,
+            recorder,
             cached: tokio::sync::Mutex::new(None),
         }
     }
@@ -559,7 +573,7 @@ impl CommitLane {
                     .map_err(LaneError::Client)?;
                     let committer = Arc::new(Committer::new(
                         self.store.clone(),
-                        cdr,
+                        self.recorder.wrap(cdr),
                         &self.grant.client_id,
                         Arc::clone(&self.kek),
                         backoff,
@@ -601,17 +615,18 @@ impl CommitLane {
 }
 
 /// Starts the commit lane under the service identity, when `serve` has one
-/// and a key-encryption key.
+/// and a key-encryption key, recording in `access`.
 #[must_use]
 pub fn start(
     store: &Store,
     settings: &Arc<SettingsCache>,
     credentials: &CredentialsSettings,
     kek: Option<Arc<Kek>>,
+    access: Option<AccessLog>,
     stop: watch::Receiver<bool>,
 ) -> Option<tokio::task::JoinHandle<()>> {
-    let (identity, kek) = (credentials.service_cdr.clone()?, kek?);
-    let lane = CommitLane::new(store.clone(), Arc::clone(settings), identity, kek);
+    let (identity, kek, access) = (credentials.service_cdr.clone()?, kek?, access?);
+    let lane = CommitLane::new(store.clone(), Arc::clone(settings), identity, kek, access);
     Some(tokio::spawn(lane.run(stop)))
 }
 

@@ -321,6 +321,13 @@ fn cdr(value: &Cdr, fail: &mut impl FnMut(String, &'static str)) {
     if value.base_url.as_deref().is_some_and(|url| !is_https(url)) {
         fail("base_url".to_owned(), "an https URL");
     }
+    // NOTE: docs/architecture.md section 11.2: an assertion lives at most five minutes, the bound of ferrohealth-smart's AssertedUser.
+    if !(1..=300).contains(&value.assertion_lifetime_seconds) {
+        fail(
+            "assertion_lifetime_seconds".to_owned(),
+            "from 1 to 300 seconds",
+        );
+    }
     for (path, n) in [
         (
             "capability_interval_seconds",

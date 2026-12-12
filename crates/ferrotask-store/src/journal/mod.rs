@@ -104,6 +104,8 @@ pub enum EntryType {
     UserMappingProposal,
     /// A `user_mapping` approval.
     UserMappingApproval,
+    /// A `user_mapping` retirement.
+    UserMappingRetirement,
     /// A runtime setting's proposal, approval, refusal or withdrawal.
     Setting,
     /// The seed of the runtime settings.
@@ -144,7 +146,7 @@ pub enum EntryType {
 
 impl EntryType {
     /// Every entry type.
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 32] = [
         Self::ArtefactUpload,
         Self::Approval,
         Self::Retirement,
@@ -158,6 +160,7 @@ impl EntryType {
         Self::Deployment,
         Self::UserMappingProposal,
         Self::UserMappingApproval,
+        Self::UserMappingRetirement,
         Self::Setting,
         Self::SettingsSeed,
         Self::SettingsMigration,
@@ -195,6 +198,7 @@ impl EntryType {
             Self::Deployment => "deployment",
             Self::UserMappingProposal => "user_mapping_proposal",
             Self::UserMappingApproval => "user_mapping_approval",
+            Self::UserMappingRetirement => "user_mapping_retirement",
             Self::Setting => "setting",
             Self::SettingsSeed => "settings_seed",
             Self::SettingsMigration => "settings_migration",

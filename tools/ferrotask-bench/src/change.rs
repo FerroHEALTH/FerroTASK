@@ -25,7 +25,10 @@ use ferrotask_cdr::adapter::{BuildError, Config, ItsRestCdr, client_tls};
 use ferrotask_cdr::feed::{ItsRestFeed, Reader};
 use ferrotask_engine::cdr::{EhrId, VersionUid};
 use ferrotask_engine::change::{ChangeEvent, FeedDomain};
+use ferrotask_server::audit::Recording;
+use ferrotask_server::audit::cdr::Recorder;
 use ferrotask_server::change::{ChangeLane, PAGE, PAGES_PER_ROUND, RoundError};
+use ferrotask_server::config::audit::AuditSection;
 use ferrotask_server::config::keys::JournalKey;
 use ferrotask_server::journal::Lane;
 use ferrotask_server::settings::snapshot::SettingsCache;
@@ -85,6 +88,12 @@ pub(crate) enum ChangeBenchError {
     /// A container did not start, or the feed was not granted.
     #[error("a container did not start")]
     Harness(#[from] HarnessError),
+    /// The access record lane's configuration was refused.
+    #[error("the access record lane's configuration was refused")]
+    AuditConfig(#[source] ferrotask_server::config::error::Error),
+    /// The access record lane did not open.
+    #[error("the access record lane did not open")]
+    Audit(#[source] ferrotask_server::audit::OpenError),
     /// The seeded CDR refused a call.
     #[error("the CDR was not seeded")]
     Seed(#[from] SeedError),
@@ -278,6 +287,18 @@ async fn lane(
         .ok()
         .and_then(|key| LookupKeys::new(vec![key]).ok())
         .ok_or(ChangeBenchError::Lookup)?;
+    let mut audit = AuditSection {
+        spool_dir: Some(sink.with_file_name("audit-spool")),
+        ..AuditSection::default()
+    };
+    audit.endpoint.url = SecretUrl::new("https://127.0.0.1:9/fhir");
+    let resolved = audit.resolve().map_err(ChangeBenchError::AuditConfig)?;
+    let recording = Recording::open(&resolved).map_err(ChangeBenchError::Audit)?;
+    let recorder = Recorder::new(
+        recording.log().clone(),
+        ferrotask_server::audit::system("ferrotask-bench"),
+        || None,
+    );
     let lane = ChangeLane::with_cdr(
         store.clone(),
         SettingsCache::new(store),
@@ -285,6 +306,7 @@ async fn lane(
         adapter,
         Arc::new(lookup),
         arrivals,
+        recorder,
     );
     Ok((lane, postgres))
 }

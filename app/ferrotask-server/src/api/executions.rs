@@ -357,7 +357,7 @@ pub async fn activate(
     let who = caller(&principal);
     executor::activate(
         api.store.pool(),
-        api.service.cdr().cdr(),
+        api.service.cdr(),
         execution_id,
         &plan,
         None,

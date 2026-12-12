@@ -11,9 +11,12 @@
 //! identity. The person is the `actor` of the events they cause, named by
 //! the token's issuer and subject.
 
+use std::sync::Arc;
+
 use axum::extract::FromRequestParts;
 use axum::response::{IntoResponse, Response};
 use ferrohealth_server::problem::Problem;
+use ferrotask_cdr::adapter::{ItsRestCdr, Location};
 use ferrotask_cdr::onward::{CdrOnward, OnwardRefusal};
 use http::request::Parts;
 use http::{StatusCode, header};
@@ -24,7 +27,8 @@ use openehr_rm::v1_2::data_types::basic::dv_identifier::DvIdentifier;
 
 use crate::api::problem::{ApiError, Kind};
 use crate::api::{Admission, Admit, Principal};
-use crate::scheduler::Service;
+use crate::audit::AccessLog;
+use crate::audit::cdr::Recorder;
 use crate::smart::guard::Acting;
 
 /// The `type` of the identifier that names a person by their token's
@@ -33,24 +37,37 @@ pub const SUBJECT_TYPE: &str = "sub";
 
 /// The admission of a guarded request's caller, with their CDR port.
 pub struct Onward {
-    onward: CdrOnward,
-    service: Service,
+    exchange: CdrOnward,
+    cdr: ItsRestCdr,
+    log: AccessLog,
+    origin: Arc<dyn Location>,
 }
 
 impl std::fmt::Debug for Onward {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Onward")
-            .field("issuer", &self.onward.issuer())
+            .field("issuer", &self.exchange.issuer())
             .finish_non_exhaustive()
     }
 }
 
 impl Onward {
     /// The port exchanging through `onward`, its CDR calls over the
-    /// connection pool and location of `service`'s adapter.
+    /// connection pool and location of `cdr`, each call that reaches patient
+    /// data recorded in `log` as from the CDR `origin` names.
     #[must_use]
-    pub fn new(onward: CdrOnward, service: Service) -> Self {
-        Self { onward, service }
+    pub fn new(
+        onward: CdrOnward,
+        cdr: ItsRestCdr,
+        log: AccessLog,
+        origin: impl Location + 'static,
+    ) -> Self {
+        Self {
+            exchange: onward,
+            cdr,
+            log,
+            origin: Arc::new(origin),
+        }
     }
 }
 
@@ -117,14 +134,18 @@ impl Admit for Onward {
             let caller = acting.access().caller().ok_or_else(unauthenticated)?;
             let token = bearer(parts).ok_or_else(unauthenticated)?;
             let identity = self
-                .onward
+                .exchange
                 .for_caller(caller, token.into())
                 .await
                 .map_err(|refusal| refused(&refusal))?;
+            let mut accessor = crate::audit::step::operator(acting.person(), None);
+            accessor.issuer = caller.issuer().map(str::to_owned);
+            let origin = Arc::clone(&self.origin);
+            let recorder = Recorder::new(self.log.clone(), accessor, move || origin.base_url());
             Ok(Principal {
                 person: acting.person().clone(),
                 actor: actor(caller.issuer(), caller.subject()),
-                cdr: self.service.cdr().cdr().acting_for(identity),
+                cdr: recorder.wrap(self.cdr.acting_for(identity)),
             })
         })
     }

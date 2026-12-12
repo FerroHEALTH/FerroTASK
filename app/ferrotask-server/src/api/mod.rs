@@ -38,6 +38,8 @@ use axum::handler::Handler;
 use axum::response::Response;
 use axum::routing::{MethodRouter, get, post};
 use ferrotask_cdr::adapter::ItsRestCdr;
+
+use crate::audit::cdr::Recorded;
 use ferrotask_engine::cdr::{CdrPort, EhrId};
 use ferrotask_store::execution::ExecutionError;
 use ferrotask_store::executor::ExecutorError;
@@ -72,8 +74,9 @@ pub struct Principal {
     pub person: Person,
     /// The person as the events of their acts name them.
     pub actor: PartyProxy,
-    /// The CDR port acting for the person (section 9.5).
-    pub cdr: ItsRestCdr,
+    /// The CDR port acting for the person (section 9.5), each call that
+    /// reaches patient data recorded in the person's name (section 11.5).
+    pub cdr: Recorded<ItsRestCdr>,
 }
 
 impl std::fmt::Debug for Principal {

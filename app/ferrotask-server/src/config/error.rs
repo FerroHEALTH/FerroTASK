@@ -110,6 +110,21 @@ pub enum Error {
         #[source]
         source: Box<ferrohealth_smart::config::ConfigError>,
     },
+    /// The `[audit]` category map that `ehds-logging` refuses.
+    #[error("audit.categories is refused")]
+    Categories {
+        /// Every defect, naming the key and never a value.
+        #[source]
+        source: Box<ehds_logging::map::MapErrors>,
+    },
+    /// A key is set that needs another key set beside it.
+    #[error("{key} is set, which needs {needs}")]
+    Needs {
+        /// The key that is set.
+        key: String,
+        /// The key it needs.
+        needs: String,
+    },
     /// A CDR client's TLS that does not build from its roots, certificate
     /// and key.
     #[error("{key} is refused: the TLS client does not build")]

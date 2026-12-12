@@ -20,6 +20,8 @@ use std::sync::Arc;
 use axum::Router;
 use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_server::api::{Admission, Admit, Api, BASE, Keys, Principal, routes};
+use ferrotask_server::audit::AccessLog;
+use ferrotask_server::audit::cdr::Recorder;
 use ferrotask_server::scheduler::Service;
 use ferrotask_server::settings::migrate::run as seed_settings;
 use ferrotask_server::settings::rights::Person;
@@ -58,6 +60,9 @@ fn adapter_at(url: &str) -> ItsRestCdr {
 }
 use crate::deploy_e2e::run as sql;
 use crate::settings_e2e::{Stores, admitted, deviates_on_ehrbase, stores};
+
+/// The person every request of a case is made for.
+const NURSE: &str = "nurse";
 
 /// The one caller every request of a case is made for.
 struct Fixed(Principal);
@@ -132,6 +137,7 @@ struct Case {
     namespace: String,
     outsider: String,
     servers: Vec<tokio::task::JoinHandle<()>>,
+    records: Arc<crate::access::Memory>,
     _nowhere: MockServer,
     _token: MockServer,
     _cdr: Cdr,
@@ -190,20 +196,28 @@ async fn answer(response: reqwest::Response) -> (StatusCode, Value) {
     (status, body)
 }
 
-/// Serves the API for a caller whose CDR port is `cdr`.
+/// Serves the API for a caller whose CDR port is `cdr`, each call that
+/// reaches patient data recorded in `log` in the caller's name.
 async fn serve(
     stores: &Stores,
     service: Service,
     cdr: ItsRestCdr,
+    log: &AccessLog,
 ) -> (String, tokio::task::JoinHandle<()>) {
+    let nurse = Person::new(NURSE, []);
+    let recorder = Recorder::new(
+        log.clone(),
+        ferrotask_server::audit::step::operator(&nurse, None),
+        || Some(url::Url::parse(crate::access::ORIGIN).unwrap()),
+    );
     let lane = stores.lane(&stores.application);
     let cache = SettingsCache::new(stores.application.clone());
     cache.refresh().await;
     let api = Api::new(
         Arc::new(Fixed(Principal {
-            person: Person::new("nurse", []),
+            person: nurse,
             actor: PartyProxy::PartySelf(PartySelf { external_ref: None }),
-            cdr,
+            cdr: recorder.wrap(cdr),
         })),
         stores.application.clone(),
         cache,
@@ -242,14 +256,19 @@ async fn case() -> Case {
     seed_settings(&stores.owner, &stores.lane(&stores.owner))
         .await
         .unwrap();
-    let service = Service::new("ferrotask".to_owned(), service);
-    let (base, server) = serve(&stores, service.clone(), adapter(&cdr)).await;
+    let (log, records) = crate::access::memory();
+    let service = Service::new(
+        "ferrotask".to_owned(),
+        service,
+        &crate::access::recorder(&log),
+    );
+    let (base, server) = serve(&stores, service.clone(), adapter(&cdr), &log).await;
     let nowhere = MockServer::start().await;
     Mock::given(any())
         .respond_with(ResponseTemplate::new(404))
         .mount(&nowhere)
         .await;
-    let (outsider, other) = serve(&stores, service, adapter_at(&nowhere.uri())).await;
+    let (outsider, other) = serve(&stores, service, adapter_at(&nowhere.uri()), &log).await;
     let seeded = &seed.ehrs[0].subject;
     Case {
         stores,
@@ -259,6 +278,7 @@ async fn case() -> Case {
         namespace: seeded.namespace().to_owned(),
         outsider,
         servers: vec![server, other],
+        records,
         _nowhere: nowhere,
         _token: token,
         _cdr: cdr,
@@ -444,6 +464,13 @@ async fn through_the_api() {
             .iter()
             .any(|event| event["event"]["_type"] == "TASK_TRANSITION_EVENT"
                 && event["event"]["transition"] == "commence")
+    );
+    assert!(
+        case.records
+            .records()
+            .iter()
+            .any(|record| record.accessor.subject == NURSE),
+        "the caller's reads of the patient are recorded in their name"
     );
 }
 

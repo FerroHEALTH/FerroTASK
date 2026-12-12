@@ -269,7 +269,7 @@ pub async fn transition(
     task::transition(
         &api.store,
         &principal.cdr,
-        api.service.cdr().cdr(),
+        api.service.cdr(),
         Request {
             task: task_id,
             expected,

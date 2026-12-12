@@ -16,6 +16,10 @@
 //! the test-scoped relaxations of `clippy.toml` reach their helpers too.
 
 #[cfg(test)]
+mod access;
+#[cfg(test)]
+mod access_record;
+#[cfg(test)]
 mod anchor_keys;
 #[cfg(test)]
 mod api_e2e;
@@ -93,5 +97,7 @@ mod task_e2e;
 mod terminology;
 #[cfg(test)]
 mod usage_report;
+#[cfg(test)]
+mod user_mapping_e2e;
 #[cfg(test)]
 mod watch_e2e;

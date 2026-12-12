@@ -459,6 +459,7 @@ impl Case {
         HaltService::new(
             self.stores.application.clone(),
             self.stores.lane(&self.stores.application),
+            crate::access::memory().0,
         )
     }
 
