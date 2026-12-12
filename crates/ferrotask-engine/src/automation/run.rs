@@ -194,10 +194,13 @@ pub enum RevertCause {
     /// The CDR no longer declares that it binds a system caller by every
     /// restriction.
     Declaration,
+    /// The data subject contested the decision under GDPR Art 22(3).
+    Contest,
 }
 
 impl RevertCause {
-    /// Every cause, in the order [`revert_cause`] checks them.
+    /// Every cause [`revert_cause`] gives, in the order it checks them; a
+    /// contest is a person's act and no standing.
     pub const ALL: [Self; 7] = [
         Self::Retirement,
         Self::Withdrawal,
@@ -219,6 +222,7 @@ impl RevertCause {
             Self::Ceiling => "ceiling",
             Self::Switch => "switch",
             Self::Declaration => "declaration",
+            Self::Contest => "contest",
         }
     }
 
@@ -235,6 +239,7 @@ impl RevertCause {
             Self::Declaration => {
                 "worklist_priority reverted: the CDR no longer declares it binds a system caller"
             }
+            Self::Contest => "worklist_priority reverted: the decision was contested",
         }
     }
 }
