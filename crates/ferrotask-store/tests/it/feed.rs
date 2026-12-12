@@ -24,7 +24,7 @@ use ferrotask_store::subject;
 use sqlx::PgConnection;
 
 use crate::journal_sink::{UNREAD, application};
-use crate::support::{admitted, login_as, migrated, run};
+use crate::support::{admitted, login_as, migrated, reconnect, run};
 
 const EHR: &str = "8f6e3b4c-1a2d-4e5f-9a0b-0c1d2e3f4a5b";
 
@@ -644,4 +644,45 @@ async fn in_safe_mode_after_the_replay_an_erase_event_is_journalled_and_the_floo
             .ack_floor,
         "a floor reached is cleared"
     );
+}
+
+// NOTE: docs/architecture.md section 25.6: every replica's AQL poll shares the deployment's
+// poll_in_flight slots, and a bound lowered at run time applies to the next query.
+#[tokio::test]
+async fn the_poll_never_holds_more_query_slots_than_its_bound() {
+    if !admitted("the_poll_never_holds_more_query_slots_than_its_bound") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let one = login_as(&postgres, &owner, "ferrotask_application").await;
+    let other = reconnect(&postgres, "ferrotask_application").await;
+    let third = reconnect(&postgres, "ferrotask_application").await;
+    let first = poll::slot(one.pool(), 2).await.unwrap().unwrap();
+    let second = poll::slot(other.pool(), 2).await.unwrap().unwrap();
+    assert_ne!(first.index(), second.index(), "each holder its own slot");
+    assert!(
+        poll::slot(one.pool(), 2).await.unwrap().is_none(),
+        "no third query while two are in flight, on either replica"
+    );
+    assert!(
+        poll::slot(other.pool(), 1).await.unwrap().is_none(),
+        "a lowered bound takes no slot above it"
+    );
+    second.release().await.unwrap();
+    let again = poll::slot(other.pool(), 2).await.unwrap().unwrap();
+    assert!(again.index() < 2);
+    first.release().await.unwrap();
+    again.release().await.unwrap();
+    let both = [
+        poll::slot(one.pool(), 2)
+            .await
+            .unwrap()
+            .expect("a released slot is free"),
+        poll::slot(other.pool(), 2)
+            .await
+            .unwrap()
+            .expect("both slots are free"),
+    ];
+    assert_ne!(both[0].index(), both[1].index());
+    assert!(poll::slot(third.pool(), 2).await.unwrap().is_none());
 }

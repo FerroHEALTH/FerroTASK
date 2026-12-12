@@ -273,8 +273,13 @@ operator console and v0.1.0 the first stable release.
   read again; without a reader, or when the feed has no
   grant for it or lost events, it polls with the engine's one registered
   change query (`change::poll`) from the store's `poll` position, under a
-  token for that query and exactly the watched templates; `config check`
-  states what the CDR needs.
+  token for that query and exactly the watched templates, each query in
+  one of the deployment's `poll_in_flight` slots (the store's
+  `poll::slot`); `config check` states what the CDR needs.
+  `limits` holds each CDS client and API client to the evaluations in
+  flight the `limits` setting allows, read at each call, answering `503`
+  with `Retry-After` over the bound; the REST API's evaluations are held
+  inside the guard.
   `terminology` is the adapter of `ferrotask-cds`'s `TerminologyServer`
   port over FerroBRIDGE's `ferrobridge-term`: each CDS terminology function
   asked at the versions the module pins, with master07's not-a-member and

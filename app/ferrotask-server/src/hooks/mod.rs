@@ -85,6 +85,7 @@ pub struct Hooks {
     lookup: Arc<LookupKeys>,
     kek: Arc<Kek>,
     terminologies: Terminologies,
+    limiter: crate::limits::Limiter,
     engine: (String, String),
 }
 
@@ -117,6 +118,8 @@ pub struct Parts {
     pub kek: Arc<Kek>,
     /// The IANA time zone database version every result names.
     pub tzdb_version: String,
+    /// The evaluation concurrency of each CDS client (section 25.6).
+    pub limiter: crate::limits::Limiter,
 }
 
 impl std::fmt::Debug for Parts {
@@ -140,6 +143,7 @@ impl Hooks {
             lookup: parts.lookup,
             kek: parts.kek,
             terminologies: Terminologies::default(),
+            limiter: parts.limiter,
             engine: (
                 format!("ferrotask {}", env!("CARGO_PKG_VERSION")),
                 parts.tzdb_version,
@@ -238,6 +242,7 @@ pub fn routes(wiring: Wiring<'_>) -> Router {
         lookup: Arc::clone(wiring.lookup),
         kek: Arc::clone(kek),
         tzdb_version: jiff_tzdb::VERSION.to_owned(),
+        limiter: crate::limits::Limiter::new(wiring.settings.clone()),
     });
     router(Arc::new(hooks))
 }
@@ -356,6 +361,11 @@ async fn answer(
         serde_json::from_slice(body).map_err(|error| Failure::Malformed(error.to_string()))?;
     let service = service(hooks, id, &request.hook).await?;
     halted(hooks, &service).await?;
+    // NOTE: docs/architecture.md section 25.6: the client's permit is held until its cards are answered.
+    let _permit = hooks
+        .limiter
+        .admit(crate::limits::Client::Cds(client.issuer().to_owned()))
+        .map_err(|_busy| Failure::Busy)?;
     let snapshot = hooks
         .settings
         .current()

@@ -59,7 +59,7 @@ fn rs256(kid: &str) -> AssertionKey {
 
 /// Returns an RFC 9068 access token of `key` for the person `subject`,
 /// holding `scope` and `roles`.
-fn token(key: &AssertionKey, subject: &str, scope: &str, roles: &[&str]) -> String {
+pub(crate) fn token(key: &AssertionKey, subject: &str, scope: &str, roles: &[&str]) -> String {
     let now = jiff::Timestamp::now().as_second();
     let claims = serde_json::json!({
         "iss": ISSUER, "sub": subject, "client_id": "worklist-app", "aud": PUBLIC,

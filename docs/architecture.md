@@ -4769,6 +4769,21 @@ answers `503` with `Retry-After`. AQL polling (section 9.3) runs at a
 configured interval with a bound on queries in flight, so FerroTASK's load
 on the CDR has a ceiling.
 
+The limits are FerroTASK's own design. `ferrotask_server::limits` counts
+each client's evaluations in flight on its replica: a CDS client by the
+`iss` of its JWT, an API client by the `client_id` of its access token. It
+reads `per_cds_client` and `per_api_client` from the `limits` setting at
+each call, so a bound lowered at run time applies to the next evaluation,
+and while the settings cannot be served it admits none. An evaluation of
+the REST API is a `POST` under `/api/v1/evaluations`, held inside the
+guard for as long as its request runs; one over the bound answers `503`
+with `Retry-After: 1` and an RFC 9457 problem. The bound on AQL queries in
+flight is the deployment's, shared by every replica: each poll query takes
+one of the `cdr` setting's `poll_in_flight` slots, each a transaction-level
+advisory lock (`ferrotask_store::poll::slot`), for as long as it runs, and
+a round that finds every slot held stops and leaves the rest for the next
+round. `poll_in_flight` is between 1 and 64.
+
 ### 25.7 Observability
 
 Metrics and traces go out through `ferrohealth-telemetry` over

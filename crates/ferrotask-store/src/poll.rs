@@ -12,13 +12,16 @@
 //! transaction; delivery is at least once, so the commits at that instant
 //! come again. [`watched_templates`] is what the poller's token asks read
 //! on: the templates the current deployments' artefacts compiled against.
-//! No specification governs this: our own design.
+//! [`slot`] takes one of the deployment's slots for an AQL query in flight,
+//! so every replica's poll together keeps under the `cdr` setting's
+//! `poll_in_flight` (section 25.6). No specification governs this: our own
+//! design.
 
 use std::collections::BTreeSet;
 
 use ferrotask_engine::change::ChangeEvent;
 use jiff::Timestamp;
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 
 use crate::feed::{ChangeSink, FeedError};
 
@@ -208,4 +211,69 @@ pub async fn watched_templates(pool: &PgPool) -> Result<BTreeSet<String>, FeedEr
     .fetch_all(pool)
     .await?;
     Ok(templates.into_iter().collect())
+}
+
+/// The class of the advisory locks that are the poll's query slots, one
+/// lock per slot.
+pub const POLL_SLOT_LOCK: i32 = 0x4654_504c;
+
+/// One slot for an AQL query in flight, held until it is dropped.
+///
+/// The slot is a transaction-level advisory lock, so a slot whose holder
+/// dies is released with its session.
+pub struct Slot {
+    held: Transaction<'static, Postgres>,
+    index: i32,
+}
+
+impl std::fmt::Debug for Slot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Slot")
+            .field("index", &self.index)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Slot {
+    /// Returns the slot's index, below the bound it was taken under.
+    #[must_use]
+    pub fn index(&self) -> i32 {
+        self.index
+    }
+
+    /// Gives the slot back.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FeedError::Store`] when the release fails; the slot is then
+    /// released with its session.
+    pub async fn release(self) -> Result<(), FeedError> {
+        self.held.rollback().await?;
+        Ok(())
+    }
+}
+
+/// Takes a free slot of the `bound` slots every replica shares for an AQL
+/// query in flight, or `None` when all are held.
+///
+/// The bound is read by the caller at each call, so a bound lowered at run
+/// time applies to the next query; slots above it are never taken.
+///
+/// # Errors
+///
+/// Returns [`FeedError::Store`] when a statement fails.
+pub async fn slot(pool: &PgPool, bound: u32) -> Result<Option<Slot>, FeedError> {
+    let mut held = pool.begin().await?;
+    for index in 0..i32::try_from(bound).unwrap_or(i32::MAX) {
+        let taken: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock($1, $2)")
+            .bind(POLL_SLOT_LOCK)
+            .bind(index)
+            .fetch_one(&mut *held)
+            .await?;
+        if taken {
+            return Ok(Some(Slot { held, index }));
+        }
+    }
+    held.rollback().await?;
+    Ok(None)
 }
