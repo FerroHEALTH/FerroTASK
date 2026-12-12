@@ -24,6 +24,8 @@ mod anchor_keys;
 #[cfg(test)]
 mod artefact;
 #[cfg(test)]
+mod callback_e2e;
+#[cfg(test)]
 mod cdr;
 #[cfg(test)]
 mod cds_trust;

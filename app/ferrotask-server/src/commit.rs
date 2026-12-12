@@ -127,27 +127,71 @@ pub async fn intend(
     intent: &Intent<'_>,
     now: Timestamp,
 ) -> Result<Uuid, CommitError> {
-    let composition = intent
-        .template
-        .compose(intent.flat, intent.key, intent.origin, now)?;
-    let json = serde_json::to_vec(&composition)?;
+    let composed = Composed::of(intent, now)?;
     let mut tx = store.pool().begin().await?;
-    let id = store::record(
-        &mut tx,
-        subject,
-        &NewPoint {
-            execution: intent.execution,
-            artefact_hash: intent.artefact_hash,
-            key: &intent.key.value(),
-            template_id: intent.template.template_id(),
-            ehr_id: intent.ehr.as_str(),
-            composition: &json,
-            description: Some(&intent.audit.description()),
-        },
-    )
-    .await?;
+    let id = store::record(&mut tx, subject, &composed.point()).await?;
     tx.commit().await?;
     Ok(id)
+}
+
+/// An intent's composition, built and checked, ready to be written as its
+/// point in a caller's transaction.
+#[derive(Clone)]
+pub struct Composed {
+    execution: Uuid,
+    artefact_hash: [u8; 32],
+    key: String,
+    template_id: String,
+    ehr_id: String,
+    composition: Vec<u8>,
+    description: String,
+}
+
+impl std::fmt::Debug for Composed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Composed")
+            .field("execution", &self.execution)
+            .field("key", &self.key)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Composed {
+    /// Builds the composition of `intent` at `now` and checks it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommitError::Compose`] for a composition refused before
+    /// the CDR sees it, with its path, and [`CommitError::Json`] when it
+    /// does not encode.
+    pub fn of(intent: &Intent<'_>, now: Timestamp) -> Result<Self, CommitError> {
+        let composition = intent
+            .template
+            .compose(intent.flat, intent.key, intent.origin, now)?;
+        Ok(Self {
+            execution: intent.execution,
+            artefact_hash: *intent.artefact_hash,
+            key: intent.key.value(),
+            template_id: intent.template.template_id().to_owned(),
+            ehr_id: intent.ehr.as_str().to_owned(),
+            composition: serde_json::to_vec(&composition)?,
+            description: intent.audit.description(),
+        })
+    }
+
+    /// Returns the point to write.
+    #[must_use]
+    pub fn point(&self) -> NewPoint<'_> {
+        NewPoint {
+            execution: self.execution,
+            artefact_hash: &self.artefact_hash,
+            key: &self.key,
+            template_id: &self.template_id,
+            ehr_id: &self.ehr_id,
+            composition: &self.composition,
+            description: Some(&self.description),
+        }
+    }
 }
 
 /// What one attempt at a point ended in.

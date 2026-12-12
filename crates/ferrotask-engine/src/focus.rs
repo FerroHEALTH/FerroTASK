@@ -201,7 +201,8 @@ pub async fn resolve<C: CdrPort>(
     )
 }
 
-fn id_value(id: &ObjectId) -> String {
+/// Returns the value of `id`, whichever `OBJECT_ID` subtype it is.
+pub(crate) fn id_value(id: &ObjectId) -> String {
     match id {
         ObjectId::ArchetypeId(id) => id.value.clone(),
         ObjectId::GenericId(id) => id.value.clone(),
