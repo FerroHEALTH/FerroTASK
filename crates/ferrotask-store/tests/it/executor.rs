@@ -146,7 +146,7 @@ pub(crate) fn work_plan(body: &Value) -> WorkPlan {
     .unwrap()
 }
 
-fn sequential() -> WorkPlan {
+pub(crate) fn sequential() -> WorkPlan {
     work_plan(&group(
         "body",
         "sequential",
@@ -574,10 +574,33 @@ async fn body(store: &Store, key: &SubjectKey) -> Uuid {
         .unwrap()
 }
 
+/// The row version of the live scope of the group execution `group`.
+async fn scope_version(store: &Store, group: Uuid) -> i64 {
+    let mut conn = store.pool().acquire().await.unwrap();
+    scope::live_of(&mut conn, EXECUTION, group)
+        .await
+        .unwrap()
+        .unwrap()
+        .row_version
+}
+
 async fn add(
     store: &Store,
     ordering: &GroupOrdering,
     key: &SubjectKey,
+) -> Result<(), ExecutorError> {
+    let group = body(store, key).await;
+    let read = scope_version(store, group).await;
+    add_at(store, ordering, key, read).await
+}
+
+/// Adds [`offer`] to the body of [`EXECUTION`] as of the scope row version
+/// `read`.
+async fn add_at(
+    store: &Store,
+    ordering: &GroupOrdering,
+    key: &SubjectKey,
+    read: i64,
 ) -> Result<(), ExecutorError> {
     let (caller, at, offer) = (nurse(), at(), offer());
     let group = body(store, key).await;
@@ -587,7 +610,7 @@ async fn add(
             group,
             ordering,
             offer: &offer,
-            applicability: None,
+            scope_version: read,
             requester: Requester {
                 roles: &[],
                 performs_group: Performs::Group,
@@ -616,7 +639,17 @@ async fn a_discretionary_addition_is_stored_with_its_actor() {
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
 
-    add(&store, &GroupOrdering::Parallel, &key).await.unwrap();
+    let read = scope_version(&store, body(&store, &key).await).await;
+    add_at(&store, &GroupOrdering::Parallel, &key, read)
+        .await
+        .unwrap();
+    assert!(
+        matches!(
+            add_at(&store, &GroupOrdering::Parallel, &key, read).await,
+            Err(ExecutorError::Scope(scope::ScopeError::Conflict { .. }))
+        ),
+        "a second addition from the same read of the group's scope is refused"
+    );
     assert_eq!(
         vec![
             ("a".to_owned(), None, false),
@@ -807,13 +840,14 @@ async fn a_reached_task_takes_the_priority_of_the_task_definition_it_refines() {
         "item": refining("extra", "stat_check")
     }))
     .unwrap();
+    let group = body(&store, &key).await;
     executor::add_discretionary(
         store.pool(),
         Addition {
-            group: body(&store, &key).await,
+            group,
             ordering: &GroupOrdering::Parallel,
             offer: &offer,
-            applicability: None,
+            scope_version: scope_version(&store, group).await,
             requester: Requester {
                 roles: &[],
                 performs_group: Performs::Group,
@@ -880,7 +914,7 @@ pub(crate) async fn move_task(store: &Store, key: &SubjectKey, item: &str, verb:
 
 /// The task executions of [`EXECUTION`] by item id, number, state and the
 /// execution each retries.
-async fn tasks(store: &Store, key: &SubjectKey) -> Vec<(String, i32, String, bool)> {
+pub(crate) async fn tasks(store: &Store, key: &SubjectKey) -> Vec<(String, i32, String, bool)> {
     let mut conn = store.pool().acquire().await.unwrap();
     let mut tasks: Vec<_> = execution::items(&mut conn, EXECUTION, Some(key))
         .await
@@ -901,7 +935,7 @@ async fn tasks(store: &Store, key: &SubjectKey) -> Vec<(String, i32, String, boo
 }
 
 /// A person does every task, and none commits to an EHR.
-fn people(_: &TaskExecution) -> (Work, Commits) {
+pub(crate) fn people(_: &TaskExecution) -> (Work, Commits) {
     (Work::Person, Commits::NotToEhr)
 }
 
@@ -918,13 +952,27 @@ async fn a_retry_creates_a_new_execution_beside_the_terminal_one() {
     activate(&store, &plan, &key).await.unwrap();
     move_task(&store, &key, "a", "fail", "failed").await;
     let failed = task_uuid(&store, &key, "a", 1).await;
+    let read = {
+        let mut conn = store.pool().acquire().await.unwrap();
+        execution::item(&mut conn, failed, Some(&key))
+            .await
+            .unwrap()
+            .row_version
+    };
     let (caller, at) = (nurse(), at());
     let act = Act {
         caller: &caller,
         at: &at,
         reason: None,
     };
-    executor::retry(store.pool(), failed, act.clone(), recording(&key))
+    assert!(
+        matches!(
+            executor::retry(store.pool(), failed, read + 1, act.clone(), recording(&key)).await,
+            Err(ExecutorError::Conflict { .. })
+        ),
+        "a retry at another row version is refused"
+    );
+    executor::retry(store.pool(), failed, read, act.clone(), recording(&key))
         .await
         .unwrap();
     assert_eq!(
@@ -942,7 +990,7 @@ async fn a_retry_creates_a_new_execution_beside_the_terminal_one() {
     );
     assert!(
         matches!(
-            executor::retry(store.pool(), failed, act, recording(&key)).await,
+            executor::retry(store.pool(), failed, read, act, recording(&key)).await,
             Err(ExecutorError::Retry(_))
         ),
         "an execution already retried is not retried again"
@@ -1066,7 +1114,7 @@ pub(crate) async fn task_uuid(store: &Store, key: &SubjectKey, item: &str, numbe
 
 /// Arms a timer in the work plan scope of [`EXECUTION`], which its
 /// creation opened.
-async fn armed_scope(store: &Store) {
+pub(crate) async fn armed_scope(store: &Store) {
     let mut tx = store.pool().begin().await.unwrap();
     let work_plan = scope::live_of(&mut tx, EXECUTION, EXECUTION)
         .await
@@ -1090,7 +1138,7 @@ async fn armed_scope(store: &Store) {
 }
 
 /// The live scopes and the armed timers of [`EXECUTION`].
-async fn armed(owner: &Store) -> (i64, i64) {
+pub(crate) async fn armed(owner: &Store) -> (i64, i64) {
     sqlx::query_as(
         "SELECT (SELECT count(*) FROM scope WHERE execution_id = $1 AND left_at_seq IS NULL), \
                 (SELECT count(*) FROM timer WHERE execution_id = $1 AND disarmed_at IS NULL)",
@@ -1252,6 +1300,7 @@ async fn replace_execution_abandons_the_old_execution_for_one_on_the_newer_versi
             execution: EXECUTION,
             definition: &newer,
             artefact: &NEWER,
+            loaded: Loaded::Usable,
             concept: Concept::Same,
             manifest: None,
             modules: None,
@@ -1734,7 +1783,7 @@ async fn last_transition(
 
 /// Reads task `item`, number 1, which the engine enabled when it was
 /// reached, as it has no start condition.
-async fn available(store: &Store, key: &SubjectKey, item: &str) -> executor::TaskRead {
+pub(crate) async fn available(store: &Store, key: &SubjectKey, item: &str) -> executor::TaskRead {
     let read = executor::read_task(
         store.pool(),
         task_uuid(store, key, item, 1).await,
@@ -1943,4 +1992,120 @@ async fn a_performer_ending_a_held_task_releases_its_hold() {
         "the hold's release follows the move"
     );
     history::verify(store.pool(), EXECUTION).await.unwrap();
+}
+
+/// Stores an approved artefact `hash`, two hexadecimal digits repeated,
+/// declaring the complete identifier `declared_id`, with `canonical` bytes.
+async fn declared(store: &Store, hash: &str, declared_id: &str, version: &str, canonical: &str) {
+    run(
+        store,
+        format!(
+            "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
+             VALUES (decode(repeat('{hash}', 32), 'hex'), 'tp', '{declared_id}', '{version}', {canonical}, ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')); \
+             INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes, journal_entry, template_hashes) \
+             VALUES (decode(repeat('{hash}', 32), 'hex'), 'approved', 'approver', 'clinical-approver', 'ok', 'risk-1', '{{}}', decode(repeat('ee', 32), 'hex'), ARRAY[]::bytea[])"
+        ),
+    )
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_replacement_takes_a_newer_version_of_the_complete_identifier_and_no_other_concept() {
+    if !admitted(
+        "a_replacement_takes_a_newer_version_of_the_complete_identifier_and_no_other_concept",
+    ) {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let plan = sequential();
+    let namespace = "org.example.hospital::openEHR-PROC-WORK_PLAN";
+    declared(
+        &store,
+        "aa",
+        &format!("{namespace}.sepsis_screening.v1.0.0"),
+        "1.0.0",
+        &crate::support::bytea(&serde_json::to_vec(&plan).unwrap()),
+    )
+    .await;
+    declared(
+        &store,
+        "ab",
+        &format!("{namespace}.sepsis_screening.v1.1.0"),
+        "1.1.0",
+        "'\\x7b7d'",
+    )
+    .await;
+    declared(
+        &store,
+        "ac",
+        &format!("{namespace}.fluid_balance.v1.1.0"),
+        "1.1.0",
+        "'\\x7b7e'",
+    )
+    .await;
+    let key = SubjectKey::generate().unwrap();
+    create(&store, &plan, &key).await.unwrap();
+    activate(&store, &plan, &key).await.unwrap();
+    let (caller, at) = (nurse(), at());
+    let replace = |artefact: &'static [u8; 32], value: &str| {
+        let definition: DefinitionId = serde_json::from_value(json!({
+            "_type": "DEFINITION_ID",
+            "value": value
+        }))
+        .unwrap();
+        (artefact, definition)
+    };
+    for (artefact, definition, replaced) in [
+        {
+            let (artefact, definition) =
+                replace(&[0xac; 32], &format!("{namespace}.fluid_balance.v1.1.0"));
+            (artefact, definition, false)
+        },
+        {
+            let (artefact, definition) =
+                replace(&NEWER, &format!("{namespace}.sepsis_screening.v1.1.0"));
+            (artefact, definition, true)
+        },
+    ] {
+        let outcome = executor::replace(
+            store.pool(),
+            Replacing {
+                execution: EXECUTION,
+                definition: &definition,
+                artefact,
+                loaded: Loaded::Usable,
+                concept: Concept::Same,
+                manifest: None,
+                modules: None,
+                act: Act {
+                    caller: &caller,
+                    at: &at,
+                    reason: None,
+                },
+            },
+            &people,
+            recording(&key),
+        )
+        .await;
+        if replaced {
+            outcome.unwrap();
+        } else {
+            assert!(
+                matches!(
+                    outcome,
+                    Err(ExecutorError::Execution(
+                        execution::ExecutionError::NotANewVersion
+                    ))
+                ),
+                "another concept is no newer version: {outcome:?}"
+            );
+        }
+    }
+    assert_eq!(
+        ExecutionStatus::Abandoned,
+        read_plan(&store, &key).await.record.status,
+        "a newer version of the complete identifier replaces the execution"
+    );
 }

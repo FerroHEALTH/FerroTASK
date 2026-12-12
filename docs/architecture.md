@@ -1175,7 +1175,11 @@ the right to assign, or the engine applying a deployment's assignment rule
 with source `system`, assigns or reassigns one. Releasing an `available`
 task clears its owner; releasing an `underway` or `suspended` one is the
 lifecycle's `release` (section 7.3). The engine never claims or assigns a
-task to a person by itself (never-list).
+task to a person by itself (never-list). The right to assign and reassign is
+held by a caller whose token carries the `assigner` claim of the `roles`
+runtime setting, and the right to correct records by one whose token
+carries its `record_corrector` claim. FerroTASK's own design: the draft
+leaves both rights to the deployment.
 
 `ferrotask_engine::allocation` (#140) holds the four operations, each
 changing only the owner, and the state for the release of a started task,
@@ -5149,7 +5153,7 @@ names every change.
 
 | `limits` | runtime | the evaluation concurrency per CDS client and per API client (25.6); the HTTP request limits stay under `[server]` |
 | `locale` | runtime | the deployment's default card and worklist language (25.5) and its IANA time zone (25.3) |
-| `roles` | runtime | the role claims that name the clinical approver, the privacy officer, the operator and the reviewing role, the author identity table of 10.2, and the `performers` list that maps a role claim to a `PERFORMER_SPEC` role code (7.7); the administrator claim is bootstrap |
+| `roles` | runtime | the role claims that name the clinical approver, the privacy officer, the operator, the reviewing role, the assigner (the right to assign and reassign a task, 7.7) and the record corrector (the right to correct records, 7.3), the author identity table of 10.2, and the `performers` list that maps a role claim to a `PERFORMER_SPEC` role code (7.7); the administrator claim is bootstrap |
 | `worklist` | runtime | `claim_lapse_minutes`, after which a claim on a task still `available` lapses (7.7); 480 by default, none keeps every claim |
 | deployments, approvals, grants, halts, user mapping | runtime | already control plane, each in its own table (8.1), unchanged |
 

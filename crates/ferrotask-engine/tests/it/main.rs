@@ -29,6 +29,8 @@ mod boundary;
 #[cfg(test)]
 mod condition;
 #[cfg(test)]
+mod control;
+#[cfg(test)]
 mod decision_call;
 #[cfg(test)]
 mod dispatch;

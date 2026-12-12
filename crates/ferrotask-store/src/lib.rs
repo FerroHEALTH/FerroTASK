@@ -47,13 +47,16 @@
 //!
 //! No specification governs the store: our own design.
 
+pub mod acknowledge;
 pub mod advance;
 pub mod allocation;
 pub mod anchor;
 pub mod artefact;
 pub mod chain;
+pub mod codes;
 pub mod commit;
 pub mod contest;
+pub mod control;
 pub mod decision;
 pub mod deployment;
 pub mod dispatch;

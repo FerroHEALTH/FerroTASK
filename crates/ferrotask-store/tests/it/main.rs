@@ -26,6 +26,8 @@ mod constraints;
 #[cfg(test)]
 mod contest;
 #[cfg(test)]
+mod control;
+#[cfg(test)]
 mod decision;
 #[cfg(test)]
 mod deferral;
@@ -91,6 +93,8 @@ mod sink;
 mod standby;
 #[cfg(test)]
 mod support;
+#[cfg(test)]
+mod task_ops;
 #[cfg(test)]
 mod timers;
 #[cfg(test)]
