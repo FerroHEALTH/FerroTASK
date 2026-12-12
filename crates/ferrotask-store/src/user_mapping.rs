@@ -133,6 +133,17 @@ struct Entry<'a> {
     set_by: &'a str,
 }
 
+/// A mapping step's journal entry as the replay reads it.
+#[derive(serde::Deserialize)]
+struct Replayed {
+    mapping_id: Uuid,
+    version: i32,
+    client_iss: String,
+    user_id: String,
+    cdr_subject: String,
+    set_by: String,
+}
+
 /// The newest row of each mapping whose entry stands, `pair` narrowing it
 /// to one client and user.
 const NEWEST: &str = "SELECT DISTINCT ON (mapping_id) mapping_id, version, client_iss, user_id, cdr_subject, state, set_by \
@@ -383,4 +394,57 @@ pub async fn retire(
     };
     write(tx, signer, view, &retired).await?;
     Ok(retired)
+}
+
+/// Applies a verified mapping step of `kind` again inside `tx` under its
+/// journal entry `entry_hash`, for the journal replay (section 8.5), and
+/// returns whether it changed anything.
+///
+/// The row is written as the entry states it. A step whose row the store
+/// holds already, or one that does not follow the mapping's newest row
+/// the restored store holds, is recorded and changes nothing; the store's
+/// trigger still refuses an approval by its own proposer.
+///
+/// # Errors
+///
+/// Returns [`MappingError::Entry`] for an entry that does not read,
+/// [`MappingError::Unread`] for a type that is no mapping step, and
+/// [`MappingError::Store`] when a statement fails.
+pub async fn replay(
+    tx: &mut PgConnection,
+    kind: EntryType,
+    entry: &RawValue,
+    entry_hash: &[u8; 32],
+) -> Result<bool, MappingError> {
+    let state = match kind {
+        EntryType::UserMappingProposal => State::Proposed,
+        EntryType::UserMappingApproval => State::Approved,
+        EntryType::UserMappingRetirement => State::Retired,
+        _ => return Err(MappingError::Unread),
+    };
+    let read: Replayed = serde_json::from_str(entry.get()).map_err(MappingError::Entry)?;
+    let newest = newest(tx, read.mapping_id).await?;
+    let follows = match &newest {
+        None => read.version == 1 && state == State::Proposed,
+        Some(row) => row.version.checked_add(1) == Some(read.version),
+    };
+    if !follows {
+        return Ok(false);
+    }
+    let written = sqlx::query(
+        "INSERT INTO user_mapping (mapping_id, version, client_iss, user_id, cdr_subject, state, set_by, journal_entry) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING",
+    )
+    .bind(read.mapping_id)
+    .bind(read.version)
+    .bind(&read.client_iss)
+    .bind(&read.user_id)
+    .bind(&read.cdr_subject)
+    .bind(state.name())
+    .bind(&read.set_by)
+    .bind(entry_hash.as_slice())
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    Ok(written > 0)
 }

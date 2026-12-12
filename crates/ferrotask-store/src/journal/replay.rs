@@ -275,6 +275,15 @@ pub enum ReplayError {
         #[source]
         source: crate::commit::CommitPointError,
     },
+    /// The entry's user mapping step does not apply.
+    #[error("entry {seq} does not apply as its user mapping step")]
+    UserMapping {
+        /// The sequence.
+        seq: i64,
+        /// The failure.
+        #[source]
+        source: crate::user_mapping::MappingError,
+    },
     /// The entry's worklist priority reset or pin clear does not apply.
     #[error("entry {seq} does not apply as its reset or pin clear")]
     Priority {
@@ -511,6 +520,15 @@ async fn apply(
             let applied = crate::commit::replay(tx, &verified.entry, &record.entry_hash)
                 .await
                 .map_err(|source| ReplayError::CommitPoint { seq, source })?;
+            Ok(applied_or_recorded(applied))
+        }
+        EntryType::UserMappingProposal
+        | EntryType::UserMappingApproval
+        | EntryType::UserMappingRetirement => {
+            let applied =
+                crate::user_mapping::replay(tx, verified.kind, &verified.entry, &record.entry_hash)
+                    .await
+                    .map_err(|source| ReplayError::UserMapping { seq, source })?;
             Ok(applied_or_recorded(applied))
         }
         EntryType::PriorityReset | EntryType::PinClear => {
