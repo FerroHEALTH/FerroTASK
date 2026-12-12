@@ -293,6 +293,14 @@ fn cds_clients(value: &[CdsClient], fail: &mut impl FnMut(String, &'static str))
                 fail(format!("[{index}].jku[{k}]"), "an https URL");
             }
         }
+        if let Some(uri) = &client.jwks_uri {
+            if !is_https(uri) {
+                fail(format!("[{index}].jwks_uri"), "an https URL");
+            }
+        } else if client.jku.is_empty() {
+            // NOTE: CDS Hooks 2.0.1, Trusting CDS Clients: a key comes from an allow-listed jku or the client's own key set.
+            fail(format!("[{index}].jku"), "a jku or a jwks_uri");
+        }
         if client.clock_tolerance_seconds > 300 {
             fail(
                 format!("[{index}].clock_tolerance_seconds"),

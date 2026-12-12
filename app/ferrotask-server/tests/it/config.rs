@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 
+use ferrohealth_smart::jws::algorithm::Algorithm;
 use ferrotask_server::config::Config;
 use ferrotask_server::config::error::Error;
 
@@ -145,4 +146,77 @@ fn the_journal_certificates_of_three_role_keys_are_written_from_the_keys() {
         "FerroTASK signer journal key",
         journal_user_id(SigningRole::Signer)
     );
+}
+
+/// Returns the `[auth]` section of `text`, resolved.
+fn auth(text: &str) -> Result<ferrotask_server::config::auth::AuthSettings, Error> {
+    Config::from_sources(Some(text), &BTreeMap::new())?
+        .auth
+        .resolve()
+}
+
+const ISSUER: &str = "[auth.issuer.main]\nissuer = \"https://as.ferrotask.test\"\n";
+
+#[test]
+fn post_quantum_only_is_on_unless_set_and_narrows_an_issuer_to_ml_dsa() {
+    let config = Config::from_sources(Some(ISSUER), &BTreeMap::new()).unwrap();
+    assert!(config.auth.smart.post_quantum_only, "on by default");
+    let text = format!("[auth]\npublic_url = \"https://task.ferrotask.test\"\n{ISSUER}");
+    let resolved = auth(&text).unwrap().resolved.unwrap();
+    assert_eq!(
+        resolved.issuers[0].algorithms,
+        [Algorithm::MlDsa44, Algorithm::MlDsa65, Algorithm::MlDsa87]
+    );
+    assert_eq!(
+        resolved.issuers[0].audience,
+        ["https://task.ferrotask.test"]
+    );
+    let text = format!(
+        "[auth]\npost_quantum_only = true\n{ISSUER}algorithms = [\"RS256\"]\naudience = [\"x\"]\n"
+    );
+    let refused = auth(&text);
+    assert!(matches!(refused, Err(Error::Auth { .. })), "{refused:?}");
+}
+
+#[test]
+fn an_auth_section_with_no_issuer_resolves_to_a_surface_that_admits_no_caller() {
+    let resolved = auth("[auth]\nadministrator_claim = \"ferrotask-admin\"\n").unwrap();
+    assert!(resolved.resolved.is_none());
+    assert_eq!(
+        resolved.administrator_claim.as_deref(),
+        Some("ferrotask-admin")
+    );
+}
+
+#[test]
+fn every_auth_table_ferrotask_never_applies_is_refused_by_its_key() {
+    for (text, key) in [
+        ("[auth]\nenabled = false\n".to_owned(), "auth.enabled"),
+        ("[auth.basic]\n".to_owned(), "auth.basic"),
+        ("[auth.dpop]\n".to_owned(), "auth.dpop"),
+        (
+            format!("{ISSUER}mode = \"introspection\"\n"),
+            "auth.issuer.main.mode",
+        ),
+        (
+            "[auth]\npublic_url = \"http://task.ferrotask.test\"\n".to_owned(),
+            "auth.public_url",
+        ),
+    ] {
+        let refused = auth(&text);
+        assert!(
+            matches!(&refused, Err(Error::Value { key: named, .. }) if named == key),
+            "{key}: {refused:?}"
+        );
+    }
+}
+
+#[test]
+fn an_unknown_auth_key_is_refused_beside_ferrotask_s_own() {
+    let refused = Config::from_sources(
+        Some("[auth]\nadministrator_claim = \"a\"\nrole_claim = \"b\"\n"),
+        &BTreeMap::new(),
+    );
+    let message = format!("{:?}", refused.unwrap_err());
+    assert!(message.contains("role_claim"), "{message}");
 }

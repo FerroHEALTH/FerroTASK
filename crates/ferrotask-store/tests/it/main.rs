@@ -18,6 +18,8 @@ mod allocation;
 #[cfg(test)]
 mod anchor;
 #[cfg(test)]
+mod cds_jti;
+#[cfg(test)]
 mod commit;
 #[cfg(test)]
 mod constraints;

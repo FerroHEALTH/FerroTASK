@@ -38,6 +38,7 @@ pub mod retention;
 pub mod scheduler;
 pub mod serve;
 pub mod settings;
+pub mod smart;
 pub mod task;
 pub mod terminology;
 pub mod usage_report;
