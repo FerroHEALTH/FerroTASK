@@ -8,8 +8,9 @@
 //! plural resource group names the SMART guard scopes by: `artefacts`
 //! (`load_definition`, `validate_definition`, `get_definition`),
 //! `deployments`, `executions` (`create_execution`, `activate`,
-//! `get_execution`, `read_history`) and `tasks` (`transition` and the
-//! task's read). [`routes`] builds the router and the list of its
+//! `get_execution`, `read_history`), `tasks` (`transition` and the
+//! task's read) and `explanations` (one decision record by reference,
+//! section 11.4). [`routes`] builds the router and the list of its
 //! operations from one table, and `openapi.json` beside the crate
 //! describes them; a test holds the two equal.
 //!
@@ -20,11 +21,10 @@
 //! not read answers `404`, as an unknown one does. The binding is our own
 //! design: no specification defines one.
 
-pub mod approvals;
 pub mod artefacts;
 pub mod deployments;
 pub mod executions;
-pub mod grants;
+pub mod explanations;
 pub mod onward;
 pub mod problem;
 pub mod tasks;
@@ -56,7 +56,6 @@ use uuid::Uuid;
 
 use crate::api::problem::{ApiError, Kind};
 use crate::journal::Lane;
-use crate::priority::Priorities;
 use crate::scheduler::Service;
 use crate::settings::rights::Person;
 use crate::settings::snapshot::SettingsCache;
@@ -114,8 +113,6 @@ pub struct Api {
     service: Service,
     kek: Arc<Kek>,
     lookup: Arc<LookupKeys>,
-    priorities: Option<Priorities>,
-    module_trust: Arc<ferrotask_cds::trust::Keyring>,
 }
 
 impl std::fmt::Debug for Api {
@@ -154,44 +151,7 @@ impl Api {
             service,
             kek: keys.kek,
             lookup: keys.lookup,
-            priorities: None,
-            module_trust: Arc::default(),
         }
-    }
-
-    /// The API, loading a `published` decision module only when its
-    /// signature verifies under a key of `keyring` for its signer's
-    /// namespace (CDS 3.0.0 draft master12, "Digests and signatures").
-    #[must_use]
-    pub fn with_module_trust(mut self, keyring: ferrotask_cds::trust::Keyring) -> Self {
-        self.module_trust = Arc::new(keyring);
-        self
-    }
-
-    /// The API, reverting through `priorities` every A2b priority whose
-    /// authorisation a withdrawal or a retirement ends (section 10.1).
-    #[must_use]
-    pub fn with_priorities(mut self, priorities: Priorities) -> Self {
-        self.priorities = Some(priorities);
-        self
-    }
-
-    /// Sweeps the A2b priorities once a change that may end an
-    /// authorisation committed.
-    async fn after_change(&self) {
-        if let Some(priorities) = &self.priorities {
-            priorities.after_change().await;
-        }
-    }
-
-    /// The settings every request of this call reads, once.
-    fn settings(&self) -> Result<Arc<crate::settings::snapshot::Snapshot>, ApiError> {
-        self.cache.current().map_err(|_unserved| {
-            ApiError::new(
-                Kind::StoreUnavailable,
-                "the runtime settings cannot be served",
-            )
-        })
     }
 
     /// The instant of an act, read from the database's clock, the one clock
@@ -356,50 +316,6 @@ pub fn routes() -> Routes {
         "get_definition",
         artefacts::get,
     )
-    .route(
-        &Method::GET,
-        "/artefacts",
-        "list_definitions",
-        artefacts::list,
-    )
-    .route(
-        &Method::GET,
-        "/artefacts/{content_hash}/report",
-        "get_load_report",
-        artefacts::report,
-    )
-    .route(
-        &Method::POST,
-        "/artefacts/{content_hash}/$lifecycle",
-        "set_lifecycle_state",
-        artefacts::lifecycle,
-    )
-    .route(
-        &Method::GET,
-        "/approvals",
-        "list_approvals",
-        approvals::list,
-    )
-    .route(
-        &Method::POST,
-        "/approvals/{content_hash}/$approve",
-        "approve",
-        approvals::approve,
-    )
-    .route(
-        &Method::POST,
-        "/approvals/{content_hash}/$retire",
-        "retire",
-        approvals::retire,
-    )
-    .route(&Method::GET, "/grants", "list_grants", grants::list)
-    .route(&Method::POST, "/grants", "enable_grant", grants::enable)
-    .route(
-        &Method::POST,
-        "/grants/{grant_id}/$withdraw",
-        "withdraw_grant",
-        grants::withdraw,
-    )
     .route(&Method::POST, "/deployments", "deploy", deployments::deploy)
     .route(
         &Method::POST,
@@ -424,6 +340,12 @@ pub fn routes() -> Routes {
         "/executions/{uid}/history",
         "read_history",
         executions::history,
+    )
+    .route(
+        &Method::GET,
+        "/explanations/{decision_id}",
+        "get_explanation",
+        explanations::get,
     )
     .route(&Method::GET, "/tasks/{uid}", "get_task", tasks::get)
     .route(

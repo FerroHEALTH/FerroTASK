@@ -40,6 +40,8 @@ pub enum Kind {
     IdentifierTaken,
     /// `409`: the artefact may not be deployed.
     NotDeployable,
+    /// `410`: the decision record was lost in a point-in-time restore.
+    LostInRestore,
     /// `412`: the row version `If-Match` names is not the current one.
     Stale,
     /// `422`: the definition breaks a definition rule.
@@ -64,6 +66,7 @@ impl Kind {
         Self::Refused,
         Self::IdentifierTaken,
         Self::NotDeployable,
+        Self::LostInRestore,
         Self::Stale,
         Self::DefinitionRefused,
         Self::Unprocessable,
@@ -105,6 +108,11 @@ impl Kind {
                 "not-deployable",
                 "The artefact may not be deployed",
                 StatusCode::CONFLICT,
+            ),
+            Self::LostInRestore => (
+                "lost-in-restore",
+                "The record was lost in a point-in-time restore",
+                StatusCode::GONE,
             ),
             Self::Stale => (
                 "stale",

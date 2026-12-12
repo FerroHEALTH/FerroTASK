@@ -335,7 +335,9 @@ operator console and v0.1.0 the first stable release.
   store's executor for the `Principal` the `Admit` port gives (the person,
   their actor and the CDR port acting for them), `problem` the RFC 9457
   problem types under `https://ferrotask.eu/problems/`, and a sealed
-  record answered only when the caller's CDR reads its EHR; `api::onward`
+  record answered only when the caller's CDR reads its EHR;
+  `api::explanations` answers a decision record by reference with no value
+  (section 11.4); `api::onward`
   is the `Admit` `serve` mounts the routes with behind the SMART guard,
   exchanging each caller's token through `[credentials.onward]`;
   `api::approvals` and `api::grants` approve, retire, grant and withdraw,
@@ -348,7 +350,11 @@ operator console and v0.1.0 the first stable release.
   call's client JWT checked by `smart::cds::CdsTrust`, its user acted for
   by `smart::user::CdsUsers`, its CDR calls recorded naming the client and
   the hook instance, and its result kept as a decision record with the
-  card and suggestion UUIDs it issued (`ferrotask_store::hook`).
+  card and suggestion UUIDs it issued (`ferrotask_store::hook`);
+  `feedback` records CDS Hooks Feedback into the card's decision record,
+  offers each action of an accepted suggestion once on the worklist of the
+  clinician the card went to, and counts the acceptance and override rates
+  per artefact (`ferrotask_store::hook::rates`).
 - `crates/ferrotask-store`: the execution store of `docs/architecture.md`
   section 8 on PostgreSQL 18 or 19, never published. `transport` accepts only a
   `sslmode=verify-full` URL, judged by `ferrohealth-config`'s strict

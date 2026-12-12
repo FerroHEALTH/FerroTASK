@@ -15,193 +15,11 @@
     }
   ],
   "paths": {
-    "/approvals": {
-      "get": {
-        "operationId": "list_approvals",
-        "summary": "List the approvals",
-        "description": "Every approval and retirement row, newest first.",
-        "tags": [
-          "approvals"
-        ],
-        "security": [
-          {
-            "smart": [
-              "__ferrotask.approvals.read"
-            ]
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The approval rows.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Approvals"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "503": {
-            "$ref": "#/components/responses/StoreUnavailable"
-          }
-        }
-      }
-    },
-    "/approvals/{content_hash}/$approve": {
-      "post": {
-        "operationId": "approve",
-        "summary": "Approve an artefact",
-        "description": "Confirms the action class every output of a decision module carries and the declared class of every operation a definition calls, and records them with the approval and its journal entry; the approval covers the artefact and the OPTs it compiled against. By a clinical approver who neither uploaded nor authored it. A confirmation that differs from the artefact is refused with every problem.",
-        "tags": [
-          "approvals"
-        ],
-        "security": [
-          {
-            "smart": [
-              "__ferrotask.approvals.write"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "content_hash",
-            "in": "path",
-            "required": true,
-            "description": "The artefact's SHA-256 content hash in lower-case hexadecimal.",
-            "schema": {
-              "$ref": "#/components/schemas/ContentHash"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "description": "The confirmed classes, the reason and the risk assessment reference.",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Approve"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The artefact is approved.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Approved"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/InvalidRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Refused"
-          },
-          "422": {
-            "$ref": "#/components/responses/Unprocessable"
-          },
-          "503": {
-            "$ref": "#/components/responses/StoreUnavailable"
-          }
-        }
-      }
-    },
-    "/approvals/{content_hash}/$retire": {
-      "post": {
-        "operationId": "retire",
-        "summary": "Retire an artefact",
-        "description": "Retires an approved artefact with its journal entry (docs/architecture.md section 25.10): no new execution or evaluation starts and every grant on it stops, and every A2b priority set under one reverts. By a clinical approver or an administrator.",
-        "tags": [
-          "approvals"
-        ],
-        "security": [
-          {
-            "smart": [
-              "__ferrotask.approvals.write"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "content_hash",
-            "in": "path",
-            "required": true,
-            "description": "The artefact's SHA-256 content hash in lower-case hexadecimal.",
-            "schema": {
-              "$ref": "#/components/schemas/ContentHash"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "description": "The reason and the risk assessment reference.",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Retire"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The artefact is retired.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Approval"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/InvalidRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Refused"
-          },
-          "422": {
-            "$ref": "#/components/responses/Unprocessable"
-          },
-          "503": {
-            "$ref": "#/components/responses/StoreUnavailable"
-          }
-        }
-      }
-    },
     "/artefacts": {
       "post": {
         "operationId": "load_definition",
         "summary": "Load a definition",
-        "description": "The PROC 2.0.0 draft's load_definition, and the CDS load of a decision module: reads a WORK_PLAN or TASK_DEFINITION, checks it against the definition rules with its decision calls resolved against the stored modules, or reads a DECISION_MODULE and runs every load check of the CDS draft against the OPTs it pins; fetches each template from the CDR acting for the caller and stores the artefact with its journal entry. Content already loaded under its identifier answers 200 with that version. No action-class manifest is uploaded: the approval confirms the classes.",
+        "description": "The PROC 2.0.0 draft's load_definition: reads a WORK_PLAN or TASK_DEFINITION, checks it against the definition rules, fetches each ADL 1.4 template it names from the CDR acting for the caller and stores it with its journal entry. Content already loaded under its identifier answers 200 with that version.",
         "tags": [
           "artefacts"
         ],
@@ -266,42 +84,6 @@
           },
           "502": {
             "$ref": "#/components/responses/CdrFailed"
-          },
-          "503": {
-            "$ref": "#/components/responses/StoreUnavailable"
-          }
-        }
-      },
-      "get": {
-        "operationId": "list_definitions",
-        "summary": "List the stored artefacts",
-        "description": "The PROC 2.0.0 draft's list_definitions: every stored definition and decision module, in upload order, without its content.",
-        "tags": [
-          "artefacts"
-        ],
-        "security": [
-          {
-            "smart": [
-              "__ferrotask.artefacts.read"
-            ]
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The stored artefacts.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Artefacts"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
           },
           "503": {
             "$ref": "#/components/responses/StoreUnavailable"
@@ -391,130 +173,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ArtefactWithDefinition"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/InvalidRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "503": {
-            "$ref": "#/components/responses/StoreUnavailable"
-          }
-        }
-      }
-    },
-    "/artefacts/{content_hash}/$lifecycle": {
-      "post": {
-        "operationId": "set_lifecycle_state",
-        "summary": "Move a definition's lifecycle state",
-        "description": "The PROC 2.0.0 draft's set_lifecycle_state: moves a stored Task Planning definition from published to deprecated, or from development or release_candidate to rejected, with its journal entry; by a clinical approver or an administrator.",
-        "tags": [
-          "artefacts"
-        ],
-        "security": [
-          {
-            "smart": [
-              "__ferrotask.artefacts.write"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "content_hash",
-            "in": "path",
-            "required": true,
-            "description": "The artefact's SHA-256 content hash in lower-case hexadecimal.",
-            "schema": {
-              "$ref": "#/components/schemas/ContentHash"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "description": "The state to move to.",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LifecycleMove"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The definition is moved.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LifecycleMoved"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/InvalidRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Refused"
-          },
-          "503": {
-            "$ref": "#/components/responses/StoreUnavailable"
-          }
-        }
-      }
-    },
-    "/artefacts/{content_hash}/report": {
-      "get": {
-        "operationId": "get_load_report",
-        "summary": "Read an artefact's load report",
-        "description": "The automation policy's load report (docs/architecture.md section 10.3): how every output and dispatch is handled under the current systems setting, the A2b actions a grant may cover, or every element the policy refuses.",
-        "tags": [
-          "artefacts"
-        ],
-        "security": [
-          {
-            "smart": [
-              "__ferrotask.artefacts.read"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "content_hash",
-            "in": "path",
-            "required": true,
-            "description": "The artefact's SHA-256 content hash in lower-case hexadecimal.",
-            "schema": {
-              "$ref": "#/components/schemas/ContentHash"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The load report.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LoadReport"
                 }
               }
             }
@@ -900,148 +558,40 @@
         }
       }
     },
-    "/grants": {
+    "/explanations/{decision_id}": {
       "get": {
-        "operationId": "list_grants",
-        "summary": "List the grants",
-        "description": "Every grant and withdrawal row, newest first.",
+        "operationId": "get_explanation",
+        "summary": "Explain a decision",
+        "description": "One decision record by reference under the caller's access (GDPR Art 15(1)(h), Art 22, as C-203/22 reads them): the module and its digest, the engine, the instant, each input by composition version, entry position and digest, each requirement's state and exclusions counted by reason, the rule and table outcomes, the outputs by name and state, and the actions and cards. It holds no value: the EPD resolves the values under its own access control. A record of an EHR the caller does not read answers 404; an id from a restore's lost window answers 410.",
         "tags": [
-          "grants"
+          "explanations"
         ],
         "security": [
           {
             "smart": [
-              "__ferrotask.grants.read"
-            ]
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The grant rows.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Grants"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "503": {
-            "$ref": "#/components/responses/StoreUnavailable"
-          }
-        }
-      },
-      "post": {
-        "operationId": "enable_grant",
-        "summary": "Enable an A2b grant",
-        "description": "Enables an A2b grant on the program the artefact's approval names (docs/architecture.md section 10.2), with its journal entry: only actions the approved artefact can produce, by a clinical approver who is neither a named author nor the uploader, with the controller's recorded basis. A refused grant answers every problem.",
-        "tags": [
-          "grants"
-        ],
-        "security": [
-          {
-            "smart": [
-              "__ferrotask.grants.write"
-            ]
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "description": "The artefact, the actions, the reason, the risk assessment reference and the controller's basis.",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/EnableGrant"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "The grant is enabled.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Grant"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/InvalidRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Refused"
-          },
-          "422": {
-            "$ref": "#/components/responses/Unprocessable"
-          },
-          "503": {
-            "$ref": "#/components/responses/StoreUnavailable"
-          }
-        }
-      }
-    },
-    "/grants/{grant_id}/$withdraw": {
-      "post": {
-        "operationId": "withdraw_grant",
-        "summary": "Withdraw a grant",
-        "description": "Withdraws the grant in force with its journal entry; every A2b priority an unattended act set under it reverts. By a clinical approver or an administrator.",
-        "tags": [
-          "grants"
-        ],
-        "security": [
-          {
-            "smart": [
-              "__ferrotask.grants.write"
+              "__ferrotask.explanations.read"
             ]
           }
         ],
         "parameters": [
           {
-            "name": "grant_id",
+            "name": "decision_id",
             "in": "path",
             "required": true,
-            "description": "The grant's id, as the grants listing names it.",
+            "description": "The decision record's id, a UUID.",
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
-        "requestBody": {
-          "required": true,
-          "description": "Why the grant is withdrawn.",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Withdraw"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
-            "description": "The withdrawal row.",
+            "description": "The explanation.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Grant"
+                  "$ref": "#/components/schemas/Explanation"
                 }
               }
             }
@@ -1058,11 +608,11 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
-          "409": {
-            "$ref": "#/components/responses/Refused"
+          "410": {
+            "$ref": "#/components/responses/LostInRestore"
           },
-          "422": {
-            "$ref": "#/components/responses/Unprocessable"
+          "502": {
+            "$ref": "#/components/responses/CdrFailed"
           },
           "503": {
             "$ref": "#/components/responses/StoreUnavailable"
@@ -1247,16 +797,13 @@
             "authorizationUrl": "https://authorization.example/authorize",
             "tokenUrl": "https://authorization.example/token",
             "scopes": {
-              "__ferrotask.approvals.read": "The approvals group, read.",
-              "__ferrotask.approvals.write": "The approvals group, write.",
               "__ferrotask.artefacts.read": "The artefacts group, read.",
               "__ferrotask.artefacts.write": "The artefacts group, write.",
               "__ferrotask.callbacks.write": "The callbacks group, write.",
               "__ferrotask.deployments.write": "The deployments group, write.",
               "__ferrotask.executions.read": "The executions group, read.",
               "__ferrotask.executions.write": "The executions group, write.",
-              "__ferrotask.grants.read": "The grants group, read.",
-              "__ferrotask.grants.write": "The grants group, write.",
+              "__ferrotask.explanations.read": "The explanations group, read.",
               "__ferrotask.tasks.read": "The tasks group, read.",
               "__ferrotask.tasks.write": "The tasks group, write."
             }
@@ -1286,7 +833,7 @@
         }
       },
       "Forbidden": {
-        "description": "The access token does not grant the route's scope or role, or the caller's role does not take the step. Problem types: about:blank, forbidden.",
+        "description": "The access token does not grant the route's scope or role. Problem types: about:blank.",
         "content": {
           "application/problem+json": {
             "schema": {
@@ -1404,6 +951,16 @@
             }
           }
         }
+      },
+      "LostInRestore": {
+        "description": "The record was lost in a point-in-time restore; the restore_point member names the restore point. Problem types: lost-in-restore.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
       }
     },
     "schemas": {
@@ -1414,7 +971,7 @@
       },
       "Definition": {
         "type": "object",
-        "description": "A PROC 2.0.0 WORK_PLAN or TASK_DEFINITION, or a CDS 3.0.0 DECISION_MODULE, in its canonical JSON, read onto the openehr-proc or openehr-cds draft model.",
+        "description": "A PROC 2.0.0 WORK_PLAN or TASK_DEFINITION in its canonical JSON, read onto the openehr-proc draft model.",
         "required": [
           "_type"
         ],
@@ -1422,8 +979,7 @@
           "_type": {
             "enum": [
               "WORK_PLAN",
-              "TASK_DEFINITION",
-              "DECISION_MODULE"
+              "TASK_DEFINITION"
             ]
           }
         }
@@ -1797,434 +1353,222 @@
           }
         }
       },
-      "Artefacts": {
+      "Digest": {
         "type": "object",
-        "description": "The stored artefacts, in upload order.",
+        "description": "A CONTENT_DIGEST.",
         "properties": {
-          "artefacts": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Artefact"
-            }
+          "algorithm": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
           }
         },
         "required": [
-          "artefacts"
+          "algorithm",
+          "value"
         ]
       },
-      "Reported": {
+      "ExplainedInput": {
         "type": "object",
-        "description": "How the policy handles one output or dispatch.",
+        "description": "One input by reference.",
         "properties": {
-          "path": {
-            "type": "string",
-            "description": "The element's JSON pointer."
-          },
-          "output": {
+          "requirement": {
             "type": "string"
           },
-          "class": {
+          "version_uid": {
             "type": "string"
           },
-          "operation": {
-            "type": "string",
-            "description": "service/operation."
+          "entry_position": {
+            "type": "integer"
           },
-          "handling": {
-            "enum": [
-              "attended",
-              "manual",
-              "logistics",
-              "proposal",
-              "grantable"
-            ]
+          "event_position": {
+            "type": "integer"
+          },
+          "digest": {
+            "$ref": "#/components/schemas/Digest"
           }
         },
         "required": [
-          "path",
-          "handling"
+          "requirement",
+          "version_uid",
+          "entry_position",
+          "digest"
         ]
       },
-      "LoadReport": {
+      "Explanation": {
         "type": "object",
-        "description": "A load report, or every element the policy refuses.",
+        "description": "A decision record by reference, with no value: the CDS 3.0.0 draft's EVALUATION_RESULT with every value left out (docs/architecture.md section 11.4).",
         "properties": {
-          "outputs": {
+          "decision_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "module": {
+            "type": "string"
+          },
+          "module_digest": {
+            "$ref": "#/components/schemas/Digest"
+          },
+          "engine": {
+            "type": "string"
+          },
+          "tzdb_version": {
+            "type": "string"
+          },
+          "instant": {
+            "type": "string"
+          },
+          "time_zone": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "ehr_id": {
+            "type": "string"
+          },
+          "requested_by": {
+            "type": "string"
+          },
+          "clinical_use": {
+            "type": "boolean"
+          },
+          "parameters": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/Reported"
-            }
+              "type": "string"
+            },
+            "description": "The parameter names, without their values."
           },
-          "dispatches": {
+          "supplied_inputs": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/Reported"
-            }
+              "type": "string"
+            },
+            "description": "The supplied input names, without their values."
           },
-          "a2b": {
+          "inputs": {
             "type": "array",
             "items": {
-              "enum": [
-                "score",
-                "worklist_priority"
-              ]
+              "$ref": "#/components/schemas/ExplainedInput"
             }
           },
-          "refusals": {
+          "exclusions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rm"
+            },
+            "description": "EXCLUSION_RECORDs: the entries each requirement left out, counted by reason."
+          },
+          "requirement_states": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rm"
+            }
+          },
+          "unmet_requirements": {
             "type": "array",
             "items": {
               "type": "string"
             }
-          }
-        },
-        "required": [
-          "refusals"
-        ]
-      },
-      "LifecycleMove": {
-        "type": "object",
-        "description": "A lifecycle move.",
-        "additionalProperties": false,
-        "properties": {
-          "state": {
-            "enum": [
-              "deprecated",
-              "rejected"
-            ]
-          }
-        },
-        "required": [
-          "state"
-        ]
-      },
-      "LifecycleMoved": {
-        "type": "object",
-        "description": "The state a move left.",
-        "properties": {
-          "content_hash": {
-            "$ref": "#/components/schemas/ContentHash"
           },
-          "lifecycle_state": {
-            "enum": [
-              "deprecated",
-              "rejected"
-            ]
-          }
-        },
-        "required": [
-          "content_hash",
-          "lifecycle_state"
-        ]
-      },
-      "Approve": {
-        "type": "object",
-        "description": "The classes the approver confirms.",
-        "additionalProperties": false,
-        "properties": {
-          "outputs": {
-            "type": "object",
-            "description": "The class of every output, by output name.",
-            "additionalProperties": {
-              "type": "string"
+          "applicability": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rm"
             }
           },
-          "operations": {
+          "rule_outcomes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rm"
+            }
+          },
+          "table_outcomes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rm"
+            }
+          },
+          "outputs": {
             "type": "array",
             "items": {
               "type": "object",
-              "additionalProperties": false,
+              "description": "An output by name and state, without its value.",
               "properties": {
-                "service": {
+                "name": {
                   "type": "string"
                 },
-                "operation": {
+                "state": {
                   "type": "string"
                 },
-                "class": {
+                "reasons": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "state"
+              ]
+            }
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rm"
+            }
+          },
+          "cards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rm"
+            }
+          },
+          "terminology": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rm"
+            }
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A message by severity and code, without its text.",
+              "properties": {
+                "severity": {
+                  "type": "string"
+                },
+                "code": {
                   "type": "string"
                 }
               },
               "required": [
-                "service",
-                "operation",
-                "class"
+                "severity",
+                "code"
               ]
             }
-          },
-          "reason": {
-            "type": "string"
-          },
-          "risk_reference": {
-            "type": "string"
           }
         },
         "required": [
-          "reason",
-          "risk_reference"
-        ]
-      },
-      "Retire": {
-        "type": "object",
-        "description": "A retirement.",
-        "additionalProperties": false,
-        "properties": {
-          "reason": {
-            "type": "string"
-          },
-          "risk_reference": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "reason",
-          "risk_reference"
-        ]
-      },
-      "Approval": {
-        "type": "object",
-        "description": "An approval or retirement row.",
-        "properties": {
-          "artefact": {
-            "$ref": "#/components/schemas/ContentHash"
-          },
-          "state": {
-            "enum": [
-              "approved",
-              "retired"
-            ]
-          },
-          "approver": {
-            "type": "string"
-          },
-          "role": {
-            "type": "string"
-          },
-          "at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "reason": {
-            "type": "string"
-          },
-          "risk_reference": {
-            "type": "string"
-          },
-          "action_classes": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Each output by its name and each operation by service/operation."
-          },
-          "templates": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ContentHash"
-            }
-          }
-        },
-        "required": [
-          "artefact",
-          "state",
-          "approver",
-          "role",
-          "at",
-          "reason",
-          "risk_reference",
-          "action_classes",
-          "templates"
-        ]
-      },
-      "Approved": {
-        "description": "The approval row with the load report under the confirmed classes.",
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/Approval"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "report": {
-                "$ref": "#/components/schemas/LoadReport"
-              }
-            },
-            "required": [
-              "report"
-            ]
-          }
-        ]
-      },
-      "Approvals": {
-        "type": "object",
-        "description": "The approval rows, newest first.",
-        "properties": {
-          "approvals": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Approval"
-            }
-          }
-        },
-        "required": [
-          "approvals"
-        ]
-      },
-      "EnableGrant": {
-        "type": "object",
-        "description": "An A2b grant to enable.",
-        "additionalProperties": false,
-        "properties": {
-          "artefact": {
-            "$ref": "#/components/schemas/ContentHash"
-          },
-          "actions": {
-            "type": "array",
-            "items": {
-              "enum": [
-                "score",
-                "worklist_priority"
-              ]
-            }
-          },
-          "reason": {
-            "type": "string"
-          },
-          "risk_reference": {
-            "type": "string"
-          },
-          "basis": {
-            "type": "object",
-            "additionalProperties": false,
-            "description": "The controller's recorded basis.",
-            "properties": {
-              "art22": {
-                "type": "string",
-                "description": "ART22_GROUND: contract, law or explicit_consent."
-              },
-              "art9": {
-                "type": "string",
-                "description": "ART9_GROUND: explicit_consent or substantial_public_interest."
-              },
-              "measures_reference": {
-                "type": "string"
-              },
-              "assessment_reference": {
-                "type": "string"
-              }
-            }
-          }
-        },
-        "required": [
-          "artefact",
+          "decision_id",
+          "module",
+          "module_digest",
+          "engine",
+          "tzdb_version",
+          "instant",
+          "time_zone",
+          "status",
+          "ehr_id",
+          "inputs",
+          "exclusions",
+          "outputs",
           "actions",
-          "reason",
-          "risk_reference"
-        ]
-      },
-      "Withdraw": {
-        "type": "object",
-        "description": "A withdrawal.",
-        "additionalProperties": false,
-        "properties": {
-          "reason": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "reason"
-        ]
-      },
-      "Grant": {
-        "type": "object",
-        "description": "A grant or withdrawal row.",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "artefact": {
-            "$ref": "#/components/schemas/ContentHash"
-          },
-          "state": {
-            "enum": [
-              "enabled",
-              "withdrawn"
-            ]
-          },
-          "withdraws": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "actions": {
-            "type": "array",
-            "items": {
-              "enum": [
-                "score",
-                "worklist_priority"
-              ]
-            }
-          },
-          "approver": {
-            "type": "string"
-          },
-          "at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "reason": {
-            "type": "string"
-          },
-          "risk_reference": {
-            "type": "string"
-          },
-          "art22": {
-            "type": "string"
-          },
-          "art9": {
-            "type": "string"
-          },
-          "measures_reference": {
-            "type": "string"
-          },
-          "assessment_reference": {
-            "type": "string"
-          },
-          "templates": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ContentHash"
-            }
-          }
-        },
-        "required": [
-          "id",
-          "artefact",
-          "state",
-          "actions",
-          "approver",
-          "at",
-          "reason",
-          "risk_reference",
-          "art22",
-          "art9",
-          "measures_reference",
-          "assessment_reference",
-          "templates"
-        ]
-      },
-      "Grants": {
-        "type": "object",
-        "description": "The grant rows, newest first.",
-        "properties": {
-          "grants": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Grant"
-            }
-          }
-        },
-        "required": [
-          "grants"
+          "cards"
         ]
       }
     }

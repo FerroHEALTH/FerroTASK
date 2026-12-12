@@ -29,6 +29,7 @@ pub mod change;
 pub mod cli;
 pub mod commit;
 pub mod config;
+pub mod contest;
 pub mod declaration;
 pub mod deploy;
 pub mod done;
