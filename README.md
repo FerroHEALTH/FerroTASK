@@ -209,11 +209,14 @@ FerroTASK's backup horizon plus a week; the default `42d` covers the
 default 35 days. `ferrotask config check` repeats these requirements when
 `[credentials.service_cdr]` is set.
 
-The service identity authenticates by `private_key_jwt` with an ML-DSA-65
-key (`assertion_key_file`; a classical key stops `config check` and the
-start, and no client secret is taken), and over mutual TLS with a
-certificate-bound token (RFC 8705) when `client_certificate_file` and
-`client_key_file` are set. On a CDR with an assurance minimum, list it in the
+Each CDR identity is two family tables: `oauth`, `ferrohealth-smart`'s
+client credentials table, and `tls`, the family's outbound TLS table. The
+service identity authenticates by `private_key_jwt` with an ML-DSA-65 key
+(`oauth.private_key_file`; a classical key stops `config check` and the
+start, and no client secret or scope is taken), verifies the CDR against
+`tls.trust_roots_file` over TLS 1.3, and over mutual TLS takes a
+certificate-bound token (RFC 8705) when `tls.client_identity_file` names
+its certificate chain and key. On a CDR with an assurance minimum, list it in the
 CDR's `[[authz.strong_clients]]` with its issuer, client id,
 `authentication = "private_key_jwt"` and, under mutual TLS,
 `certificate_bound = true`. Without that entry every background read answers

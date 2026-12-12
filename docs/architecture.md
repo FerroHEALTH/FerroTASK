@@ -3389,7 +3389,7 @@ FerroTASK builds that token itself, in six steps:
    the table bounds which subjects each client may name.
 3. **Mint a user assertion.** FerroTASK signs a short JWT of its own with
    the ML-DSA-65 key of its client at the authorisation server, the
-   `[credentials.service_cdr]` `assertion_key_file` the authorisation
+   `[credentials.service_cdr]` `oauth.private_key_file` the authorisation
    server already holds as that client's registered key (`alg`
    `ML-DSA-65`, RFC 9964 §5, section 26), and the header `typ` `user-assertion+jwt`, so it can never
    be read as a client assertion (RFC 8725 §3.11, explicit typing). Its
@@ -4781,6 +4781,32 @@ backlog of section 18, and no FerroTASK copy stands in for it:
   (section 9.3), and `GET /admin/ehr-existence` (section 8.5). They reach
   FerroTASK's deployments with FerroEHR v6.0.0.
 
+### 24.6 The server's infrastructure, piece by piece
+
+By the owner's direction of 2026-12-12, the server takes every piece of
+infrastructure a family crate covers from that crate. Where a crate lacks
+what FerroTASK needs, the gap is an issue on the crate's repository and the
+FerroTASK piece waits for its release.
+
+| Piece | Where it comes from |
+|---|---|
+| HTTP stack: request id, panic catch, request timeout, body limit, overload bound, compression, API security headers, request log | `ferrohealth-server` `stack::app` |
+| Listener, TLS 1.3 with X25519MLKEM768 first, bounded drain, `serve`, `config check`, `healthcheck`, run path | `ferrohealth-server` `serve`, `tls`, `cli`, `run` |
+| Configuration tree and `_file` secrets | `ferrohealth-config`, `ferrohealth-secret` |
+| Health registry, lifecycle and health routes | `ferrohealth-health`, `ferrohealth-server` `health` |
+| Console, request log by route template, OTLP export | `ferrohealth-telemetry`, `ferrohealth-server` `telemetry` |
+| RFC 9457 problem details of the REST API and the CDS Service | `ferrohealth-server` `problem` (section 11.1); the request id as each problem's `instance` waits on FerroSYS #648 |
+| SMART resource server, CDS Hooks client JWT, client assertion, onward exchange | `ferrohealth-smart` |
+| CDR client identities: OAuth client credentials and outbound TLS | `ferrohealth-smart` `config::credentials::OauthSection`, `ferrohealth-config` `tls::TlsClientSection` read by `ferrohealth-server` `tls_client::TlsClient` |
+| Audit record repository endpoint | `ferrohealth-smart` `config::endpoint::EndpointSection`, `ehds-logging`, `ihe-atna` |
+| FerroPULSE usage report | `ferrohealth-usage-report` |
+| OpenPGP signatures of the journal and the anchors | `ferrohealth-openpgp-pq` |
+| Per-client evaluation concurrency (section 25.6) | FerroTASK's `limits` until `ferrohealth-server` carries a per-caller concurrency bound (FerroSYS #649) |
+| Journal sink object store TLS | FerroTASK's own reqwest client until it moves onto `TlsClient` (#828) |
+| Perf gate against the previous release (section 16) | `ferrohealth-perf`, not yet run (#807) |
+
+No CORS layer is mounted: no browser calls the API across origins.
+
 ## 25. Operations
 
 No specification governs anything in this section: each decision is FerroTASK's own
@@ -5207,7 +5233,7 @@ names every change.
 | `[store]` | bootstrap | the application, owner and retention store URLs with their `_file` secrets, and the pool size: how the process reaches the settings at all |
 | `[journal] sink` | bootstrap | the location of the published-head sink (8.5); a restore checks the store against it, so it cannot live in the store it checks |
 | `[keys]` | bootstrap | every key source: the lookup keys, the key-encryption key, the process role's journal key, the three roles' journal certificates a replay verifies against (`journal_certificates_file`), the anchor signing key (8.5), each of the algorithm section 26 requires, and the public keys a `published` decision module's signature verifies under, by signer namespace (`[[keys.module_trust]]`, 6.8), which only the operator who runs the deployment changes, in the file, read at start; a newly trusted key admits no module by itself, since every module also waits for its clinical approver (10.2), the second person the change needs; keys never enter the store |
-| `[credentials]` | bootstrap | the service identity's client key and mTLS certificate for the CDR (9.5), the privacy role's own CDR client credentials under `[credentials.privacy_cdr]` (8.5: `issuer` or `token_endpoint`, `client_id`, `assertion_key_file`, `assertion_key_id`, `cdr_trust_roots_file`), and the client credentials of the terminology server and of each external system, as `_file` secrets |
+| `[credentials]` | bootstrap | the service identity's client key and mTLS certificate for the CDR (9.5), the privacy role's own CDR client credentials under `[credentials.privacy_cdr]` (8.5), each CDR identity `ferrohealth-smart`'s `oauth` table (`issuer` or `token_endpoint`, `client_id`, `client_auth = "private_key_jwt"`, `private_key_file`, `kid`) and the family's outbound `tls` table (`trust_roots_file`, `client_identity_file`), and the client credentials of the terminology server and of each external system, as `_file` secrets |
 | `[auth]` | bootstrap | `ferrohealth-smart`'s section: each authorisation server whose tokens the resource server trusts, with its audience (11.5), and the `post_quantum_only` switch, on unless set (26); beside it `public_url`, FerroTASK's public base URL, the default audience and the base of each CDS Hooks endpoint URL a client's JWT names (11.2), and `administrator_claim`, the role that names the administrator: without them no operator can sign in to make the first change |
 | `[audit]` | bootstrap | the audit record repository of `ihe-atna` with its credentials, the spool directory and the category map (11.5): every runtime settings step writes its access record through this lane, so the lane cannot be configured from the settings it records |
 | `[usage_report]` | bootstrap | the FerroPULSE switch of `ferrohealth-usage-report`, read at start and off in every test lane |
