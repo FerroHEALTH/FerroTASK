@@ -490,20 +490,14 @@ pub(crate) async fn trusting(trust: impl FnOnce(&[u8]) -> Keyring) -> Case {
         service,
         &crate::access::recorder(&log),
     );
-    let served = match adapter(&cdr)
+    let opt = match adapter(&cdr)
         .template(&TemplateId::Adl14(TEMPLATE_ID.to_owned()))
         .await
     {
         Ok(Template::Adl14(xml)) => xml.into_bytes(),
         _ => ferrotask_testkit::seed::TEMPLATE.as_bytes().to_vec(),
     };
-    let (base, server) = serve(
-        &stores,
-        service.clone(),
-        (adapter(&cdr), trust(&served)),
-        &log,
-    )
-    .await;
+    let (base, server) = serve(&stores, service.clone(), (adapter(&cdr), trust(&opt)), &log).await;
     let nowhere = MockServer::start().await;
     Mock::given(any())
         .respond_with(ResponseTemplate::new(404))
