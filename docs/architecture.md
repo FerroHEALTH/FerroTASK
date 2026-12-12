@@ -1190,7 +1190,37 @@ queries over the same state return the same order. `bulk_transition` and
 
 A performer is identified by the subject of their SMART access token, and a
 `PERFORMER_SPEC`'s role is matched against the role claims the deployment
-names. FerroTASK's own design: the draft leaves identity to the deployment.
+names: the `performers` list of the `roles` runtime setting maps each role
+claim to a role code (terminology and code), and a caller holds every role
+whose claim their token carries. A role matches by terminology and code,
+never by its text. FerroTASK's own design: the draft leaves identity to the
+deployment.
+
+`query_worklist` (`ferrotask_server::worklist`) first locates every
+execution with an open task in the filter's states, with the subject keys
+that seal its records, before it opens a record. It asks the CDR, under the
+caller's own token, whether the caller reads each of those EHRs, once per
+EHR per request with 8 calls in flight (Q8), and opens only the records of
+the EHRs it reads (section 11.3). A task offered by role or ownership then passes the
+`WORKLIST_FILTER`, the draft's order applies, and the page and the total
+are taken from what remains, so a task the caller may not read changes no
+count, page or order (EHDS Art 8). A pending proposal whose `basis` names
+patient-derived variables is shown on its task only after each of them is
+read again under the caller's token and gives the value the background read
+stored; a basis the caller's token cannot read again (a variable a decision
+call or a `QUERY_CALL` with an `input_map` binds) withholds it. The probe
+keeps no cache across requests, so a restriction the CDR applies takes
+effect on the next query. FerroTASK's own design.
+
+A claim lapses: a `claim` arms a timer in the task's scope, due once the
+`claim_lapse_minutes` of the `worklist` runtime setting have passed, and
+every later allocation disarms it. If the task is still `available` with an
+owner when it fires, the engine clears the owner, recorded as an
+`ALLOCATION_EVENT` of kind `released` with `source` `system`. The
+never-list forbids the engine a claim, an assignment and moving a started
+task; a lapse does none of these, and a started task keeps its owner.
+FerroTASK's own design for the draft's inactive allocation, which it leaves
+to the deployment.
 
 ### 7.8 Retry, replacement and the end of an execution
 
@@ -4241,10 +4271,17 @@ Each becomes a tracker issue, settled by the work of its milestone.
   CDR.
 - **Q7. Hook patient to EHR.** The subject namespace mapping for
   `context.patientId`, and the case of a patient with no EHR.
-- **Q8. The worklist access probe.** The cost of checking the user's access
-  per EHR, and its cache lifetime.
-- **Q9. Allocation.** How roles in tokens map to a `PERFORMER_SPEC`'s role
-  across the IdPs customers use.
+- **Q8. The worklist access probe.** Settled with #80 (section 7.7): one
+  `GET /ehr/{ehr_id}` under the caller's token per distinct EHR per query,
+  with no cache across queries, so a new restriction applies to the next
+  one. `ferrotask-bench probe` measured it against the testkit's reference
+  CDR on 2026-12-12: a probe takes 2.5 to 9 ms at the median, and 10, 100
+  and 1,000 EHRs take 99, 652 and 3,411 ms one call after another and 20,
+  85 and 316 ms with 8 calls in flight, so the worklist probes with 8 in
+  flight.
+- **Q9. Allocation.** Settled with #80 (section 7.7): the `performers` list
+  of the `roles` runtime setting maps each role claim a customer's IdP
+  issues to a role code, matched by terminology and code.
 - **Q11. External systems.** The wire shape of an organisation endpoint and
   of an operation's endpoint for `SYSTEM_CALL` systems beyond `cdr.aql`. Each operation's signature, its action class and the rule for
   calling it unattended are decided (section 7.6).
@@ -4762,6 +4799,21 @@ answers `503` with `Retry-After`. AQL polling (section 9.3) runs at a
 configured interval with a bound on queries in flight, so FerroTASK's load
 on the CDR has a ceiling.
 
+The limits are FerroTASK's own design. `ferrotask_server::limits` counts
+each client's evaluations in flight on its replica: a CDS client by the
+`iss` of its JWT, an API client by the `client_id` of its access token. It
+reads `per_cds_client` and `per_api_client` from the `limits` setting at
+each call, so a bound lowered at run time applies to the next evaluation,
+and while the settings cannot be served it admits none. An evaluation of
+the REST API is a `POST` under `/api/v1/evaluations`, held inside the
+guard for as long as its request runs; one over the bound answers `503`
+with `Retry-After: 1` and an RFC 9457 problem. The bound on AQL queries in
+flight is the deployment's, shared by every replica: each poll query takes
+one of the `cdr` setting's `poll_in_flight` slots, each a transaction-level
+advisory lock (`ferrotask_store::poll::slot`), for as long as it runs, and
+a round that finds every slot held stops and leaves the rest for the next
+round. `poll_in_flight` is between 1 and 64.
+
 ### 25.7 Observability
 
 Metrics and traces go out through `ferrohealth-telemetry` over
@@ -4942,7 +4994,8 @@ names every change.
 
 | `limits` | runtime | the evaluation concurrency per CDS client and per API client (25.6); the HTTP request limits stay under `[server]` |
 | `locale` | runtime | the deployment's default card and worklist language (25.5) and its IANA time zone (25.3) |
-| `roles` | runtime | the role claims that name the clinical approver, the privacy officer, the operator and the reviewing role, and the author identity table of 10.2; the administrator claim is bootstrap |
+| `roles` | runtime | the role claims that name the clinical approver, the privacy officer, the operator and the reviewing role, the author identity table of 10.2, and the `performers` list that maps a role claim to a `PERFORMER_SPEC` role code (7.7); the administrator claim is bootstrap |
+| `worklist` | runtime | `claim_lapse_minutes`, after which a claim on a task still `available` lapses (7.7); 480 by default, none keeps every claim |
 | deployments, approvals, grants, halts, user mapping | runtime | already control plane, each in its own table (8.1), unchanged |
 
 The sections `[terminology]`, `[decision_record]`, `[automation]` and
@@ -5021,7 +5074,7 @@ takes effect on one person's act.
 
 | Class | Groups and changes | Who |
 |---|---|---|
-| Operational | `journal`, `limits`, the default language and a client's card language | one administrator |
+| Operational | `journal`, `limits`, `worklist`, the default language and a client's card language | one administrator |
 | Security | `cds_clients` (adding a client or key, widening an allow-list), `cdr`, `systems`, `roles` | proposed by an administrator, effective when a second administrator who is not the proposer approves, as for `user_mapping` (11.3) |
 | Clinical safety | `terminology`, the time zone, `automation` | proposed by an administrator or a clinical approver, effective when a clinical approver or a second administrator, neither the proposer, approves; turning `unattended_clinical` on needs a clinical approver (10.2) |
 | Privacy | `retention`, `decision_record` | proposed by an administrator, effective when the privacy officer, who is not the proposer, approves; lowering the floor also records the assessment reference (8.1) |

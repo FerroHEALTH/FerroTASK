@@ -35,6 +35,7 @@ pub mod evaluation;
 pub mod halt;
 pub mod indicator;
 pub mod journal;
+pub mod limits;
 pub mod reconcile;
 pub mod recovery;
 pub mod retention;
@@ -47,6 +48,7 @@ pub mod terminology;
 pub mod usage_report;
 pub mod user_mapping;
 pub mod watch;
+pub mod worklist;
 
 use std::process::ExitCode;
 use std::sync::Arc;

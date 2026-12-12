@@ -110,12 +110,21 @@ pub fn work_of(
     item_id: &str,
 ) -> Option<Work> {
     let item = phase::plan_item(definition, item_id)?;
-    let refined = definition_ref(item).and_then(|reference| {
+    work(item, refined(item, task_definitions))
+}
+
+/// The task definition among `task_definitions` that `item` refines
+/// through its `definition_ref`, if any.
+#[must_use]
+pub fn refined<'a>(
+    item: &PlanItem,
+    task_definitions: &'a [TaskDefinition],
+) -> Option<&'a TaskDefinition> {
+    definition_ref(item).and_then(|reference| {
         task_definitions
             .iter()
             .find(|definition| definition.definition_id == *reference)
-    });
-    work(item, refined)
+    })
 }
 
 /// The `definition_ref` of a task item.

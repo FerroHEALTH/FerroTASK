@@ -321,6 +321,9 @@ pub struct Polled {
     pub applied: usize,
     /// The instant the next poll reads from.
     pub since: Option<jiff::Timestamp>,
+    /// Whether the poll stopped because every query slot of the deployment
+    /// was held, leaving the rest for the next round.
+    pub slots_full: bool,
 }
 
 impl<S: ChangeSink> ChangeLane<S> {
@@ -509,8 +512,16 @@ impl<S: ChangeSink> ChangeLane<S> {
         let mut offset = 0;
         for _page in 0..PAGES_PER_ROUND {
             let since = ferrotask_store::poll::since(self.store.pool()).await?;
-            let rows = cdr.query(&poll::request(since, offset, PAGE)).await?;
-            let page = poll::page(&rows)?;
+            // NOTE: docs/architecture.md section 25.6: every replica's AQL poll shares the deployment's poll_in_flight slots.
+            let Some(slot) =
+                ferrotask_store::poll::slot(self.store.pool(), self.in_flight()).await?
+            else {
+                polled.slots_full = true;
+                break;
+            };
+            let rows = cdr.query(&poll::request(since, offset, PAGE)).await;
+            slot.release().await?;
+            let page = poll::page(&rows?)?;
             let moved = ferrotask_store::poll::apply(
                 self.store.pool(),
                 &page.events,
@@ -544,6 +555,14 @@ impl<S: ChangeSink> ChangeLane<S> {
         let snapshot = self.settings.current().ok()?;
         let name = snapshot.groups().cdr.change_feed_reader.clone()?;
         Reader::new(&name).ok()
+    }
+
+    /// The bound on the deployment's AQL queries in flight the current
+    /// settings name.
+    fn in_flight(&self) -> u32 {
+        self.settings
+            .current()
+            .map_or(1, |snapshot| snapshot.groups().cdr.poll_in_flight)
     }
 
     /// The round interval the current settings name.

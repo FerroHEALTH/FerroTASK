@@ -54,6 +54,8 @@ mod evaluation_e2e;
 #[cfg(test)]
 mod halt_e2e;
 #[cfg(test)]
+mod limits;
+#[cfg(test)]
 mod outage_e2e;
 #[cfg(test)]
 mod plan_e2e;
@@ -103,3 +105,5 @@ mod usage_report;
 mod user_mapping_e2e;
 #[cfg(test)]
 mod watch_e2e;
+#[cfg(test)]
+mod worklist_e2e;
