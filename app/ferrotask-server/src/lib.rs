@@ -35,6 +35,7 @@ pub mod halt;
 pub mod indicator;
 pub mod journal;
 pub mod limits;
+pub mod priority;
 pub mod reconcile;
 pub mod recovery;
 pub mod retention;
