@@ -29,9 +29,9 @@ async fn upload(store: &Store) {
 
 fn grant(hash: &str, approver: &str, art22: &str, art9: &str) -> String {
     format!(
-        "INSERT INTO automation_grant (artefact_hash, actions, approver, reason, risk_reference, \
+        "INSERT INTO automation_grant (artefact_hash, state, actions, approver, reason, risk_reference, \
          art22_ground, art9_ground, measures_reference, dpia_reference, journal_entry, template_hashes) \
-         VALUES ({hash}, ARRAY['score'], '{approver}', 'reason', 'risk-1', '{art22}', '{art9}', \
+         VALUES ({hash}, 'enabled', ARRAY['score'], '{approver}', 'reason', 'risk-1', '{art22}', '{art9}', \
          'measures-1', 'dpia-1', decode(repeat('ee', 32), 'hex'), ARRAY[]::bytea[])"
     )
 }

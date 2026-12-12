@@ -42,6 +42,8 @@ const APPLICATION: &[(&str, &[&str])] = &[
     ("action_offer.state", &["UPDATE"]),
     ("approval", &["INSERT", "SELECT"]),
     ("artefact", &["INSERT", "SELECT"]),
+    ("artefact_lifecycle", &["INSERT", "SELECT"]),
+    ("artefact_template", &["INSERT", "SELECT"]),
     ("automation_grant", &["INSERT", "SELECT"]),
     ("cds_jti", &["DELETE", "INSERT", "SELECT", "UPDATE"]),
     ("commit_point", &["INSERT", "SELECT", "UPDATE"]),

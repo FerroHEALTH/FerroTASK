@@ -175,6 +175,11 @@ pub async fn upload(
     for template in upload.templates {
         insert_template(tx, template.template_id, template.content).await?;
     }
+    let hashes: Vec<[u8; 32]> = upload
+        .templates
+        .iter()
+        .map(|template| sha256(template.content))
+        .collect();
     insert_artefact(
         tx,
         &Stored {
@@ -189,6 +194,7 @@ pub async fn upload(
         &appended,
     )
     .await?;
+    link_templates(tx, &content_hash, &hashes).await?;
     Ok(content_hash)
 }
 
@@ -239,6 +245,26 @@ async fn insert_artefact(
     .bind(appended.entry_hash.as_slice())
     .execute(&mut *tx)
     .await?;
+    Ok(())
+}
+
+/// Records that the artefact `artefact` compiled against each template of
+/// `templates`.
+async fn link_templates(
+    tx: &mut PgConnection,
+    artefact: &[u8; 32],
+    templates: &[[u8; 32]],
+) -> Result<(), UploadError> {
+    for template in templates {
+        sqlx::query(
+            "INSERT INTO artefact_template (artefact_hash, template_hash) VALUES ($1, $2) \
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(artefact.as_slice())
+        .bind(template.as_slice())
+        .execute(&mut *tx)
+        .await?;
+    }
     Ok(())
 }
 
@@ -322,5 +348,7 @@ pub async fn replay<S: ServedTemplates + Sync>(
         appended,
     )
     .await?;
+    let hashes: Vec<[u8; 32]> = fetched.iter().map(|(_, bytes)| sha256(bytes)).collect();
+    link_templates(tx, &content_hash, &hashes).await?;
     Ok(Replayed::Applied(content_hash))
 }

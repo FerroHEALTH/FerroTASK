@@ -119,8 +119,8 @@ async fn granted(stores: &Stores, hash: [u8; 32]) {
     run(
         &stores.owner,
         format!(
-            "INSERT INTO automation_grant (artefact_hash, actions, approver, reason, risk_reference, art22_ground, art9_ground, measures_reference, dpia_reference, journal_entry, template_hashes) \
-             VALUES (decode('{hash}', 'hex'), ARRAY['worklist_priority'], 'clinician-b', 'ok', 'risk-1', 'law', 'substantial_public_interest', 'measures-1', 'dpia-1', decode(repeat('ee', 32), 'hex'), ARRAY[decode('{opt}', 'hex')])"
+            "INSERT INTO automation_grant (artefact_hash, state, actions, approver, reason, risk_reference, art22_ground, art9_ground, measures_reference, dpia_reference, journal_entry, template_hashes) \
+             VALUES (decode('{hash}', 'hex'), 'enabled', ARRAY['worklist_priority'], 'clinician-b', 'ok', 'risk-1', 'law', 'substantial_public_interest', 'measures-1', 'dpia-1', decode(repeat('ee', 32), 'hex'), ARRAY[decode('{opt}', 'hex')])"
         ),
     )
     .await;

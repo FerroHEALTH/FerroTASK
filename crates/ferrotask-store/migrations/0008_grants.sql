@@ -12,9 +12,9 @@ REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;
 -- re-writes an index, its lookup key and its algorithm together (section
 -- 25.9), and no access to erasure_candidate.
 GRANT SELECT, INSERT
-  ON artefact, template, compiled_program, approval, automation_grant, deployment, halt,
-    user_mapping, subject_key, history, worklist_priority, contest, contest_outcome, safe_mode,
-    journal_outbox, setting
+  ON artefact, template, artefact_template, artefact_lifecycle, compiled_program, approval,
+    automation_grant, deployment, halt, user_mapping, subject_key, history, worklist_priority,
+    contest, contest_outcome, safe_mode, journal_outbox, setting
   TO ferrotask_application;
 GRANT SELECT, INSERT, UPDATE
   ON work_plan_execution, task_plan_execution, item_execution, context_value, scope, commit_point,

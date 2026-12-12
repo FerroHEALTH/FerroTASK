@@ -18,6 +18,8 @@ mod allocation;
 #[cfg(test)]
 mod anchor;
 #[cfg(test)]
+mod approvals;
+#[cfg(test)]
 mod bulk;
 #[cfg(test)]
 mod cds_jti;

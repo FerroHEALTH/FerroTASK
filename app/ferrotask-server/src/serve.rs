@@ -448,7 +448,8 @@ fn rest_api(parts: RestApi<'_>) -> Router {
             kek,
             lookup: parts.lookup,
         },
-    );
+    )
+    .with_module_trust(parts.module_trust);
     Router::new().nest(crate::api::BASE, crate::api::routes().router(api))
 }
 
@@ -484,6 +485,7 @@ struct RestApi<'a> {
     acting: Acting<'a>,
     kek: Option<Arc<Kek>>,
     lookup: Arc<LookupKeys>,
+    module_trust: ferrotask_cds::trust::Keyring,
 }
 
 /// Binds the listener of `server` and logs where it serves.
@@ -605,6 +607,7 @@ pub async fn serve(
         acting,
         kek: keys.kek,
         lookup: Arc::clone(&lookup),
+        module_trust: keys.module_trust.clone(),
     });
     let background = Background::start(&store, &cache, &lane, acting, lookup, &stop);
     let registry = indicators(
