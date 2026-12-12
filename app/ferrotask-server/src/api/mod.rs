@@ -1,32 +1,33 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The REST API under `/api/v1` (`docs/architecture.md` section 11.1).
+//! The REST API, the openEHR ITS-REST binding of the PROC 2.0.0 and CDS
+//! 3.0.0 drafts under `/ferrotask/rest/openehr/v1` (`docs/architecture.md`
+//! section 11.1; each draft's chapter "REST binding (ITS)").
 //!
-//! Each route binds one operation of the PROC 2.0.0 draft's "Service
-//! model" to HTTP, in the draft's informative resource layout under the
-//! plural resource group names the SMART guard scopes by: `artefacts`
-//! (`load_definition`, `validate_definition`, `get_definition`),
-//! `deployments`, `executions` (`create_execution`, `activate`,
-//! `get_execution`, `read_history`), `tasks` (`transition` and the
-//! task's read) and `explanations` (one decision record by reference,
-//! section 11.4). [`routes`] builds the router and the list of its
-//! operations from one table, and `openapi.json` beside the crate
-//! describes them; a test holds the two equal.
+//! Every path segment names a draft class, attribute or collection: a
+//! definition at `/definition/proc/{definition_id}`, a work plan execution
+//! at `/work_plan_execution/{uid}` and, for one patient, also under
+//! `/ehr/{ehr_id}/`, a task at `/task_execution/{uid}`. A lifecycle move is
+//! a `POST` of its event to the record ([`binding`]), and every refusal
+//! answers ITS-REST's error body ([`error`]). A decision record is
+//! explained by reference at `/decision_record/{uid}` ([`explanations`]). [`routes`] builds the router
+//! and the list of its operations from one table, and `openapi.json` beside
+//! the crate describes them; a test holds the two equal.
 //!
 //! Every request is made for a [`Principal`] the [`Admit`] port gives:
 //! the person, their identity as an event's actor and the CDR port acting
 //! for them, through which every read of a patient's record is checked
 //! (section 9.5). A record sealed under the key of an EHR the caller does
-//! not read answers `404`, as an unknown one does. The binding is our own
-//! design: no specification defines one.
+//! not read answers `404`, as an unknown one does.
 
-pub mod artefacts;
+pub mod binding;
+pub mod definitions;
 pub mod deployments;
+pub mod error;
 pub mod executions;
 pub mod explanations;
 pub mod onward;
-pub mod problem;
 pub mod tasks;
 
 use std::collections::BTreeMap;
@@ -38,7 +39,7 @@ use axum::Router;
 use axum::extract::{FromRequestParts, State};
 use axum::handler::Handler;
 use axum::response::Response;
-use axum::routing::{MethodRouter, get, post};
+use axum::routing::{MethodRouter, delete, get, post, put};
 use ferrotask_cdr::adapter::ItsRestCdr;
 
 use crate::audit::cdr::Recorded;
@@ -54,14 +55,15 @@ use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTi
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use uuid::Uuid;
 
-use crate::api::problem::{ApiError, Kind};
+use crate::api::error::{ApiError, proc};
 use crate::journal::Lane;
 use crate::scheduler::Service;
 use crate::settings::rights::Person;
 use crate::settings::snapshot::SettingsCache;
 
-/// The path every route of the REST API is mounted under.
-pub const BASE: &str = "/api/v1";
+/// The path every route of the REST API is mounted under, below `{base}`,
+/// as FerroEHR serves ITS-REST under `/ferroehr/rest/openehr/v1`.
+pub const BASE: &str = "/ferrotask/rest/openehr/v1";
 
 /// The data category an API operation's events follow.
 pub const DATA_CATEGORY: &str = "default";
@@ -170,7 +172,7 @@ impl Api {
     }
 
     /// The subject key `key_id` when `principal` reads the EHR it is the key
-    /// of; [`Kind::NotFound`] otherwise, as for an unknown record.
+    /// of; `404` otherwise, as for an unknown record.
     async fn readable_key(
         &self,
         principal: &Principal,
@@ -206,7 +208,7 @@ impl Api {
                 Ok(key) => {
                     keys.insert(key_id, key);
                 }
-                Err(error) if error.problem().status() == http::StatusCode::NOT_FOUND => {}
+                Err(error) if error.status() == http::StatusCode::NOT_FOUND => {}
                 Err(error) => return Err(error),
             }
         }
@@ -216,7 +218,7 @@ impl Api {
 
 /// The refusal of a record that does not exist or may not be read.
 fn not_found() -> ApiError {
-    ApiError::new(Kind::NotFound, "no such record is readable")
+    ApiError::new(proc::NOT_FOUND, "no such record is readable")
 }
 
 impl FromRequestParts<Api> for Principal {
@@ -260,16 +262,14 @@ impl Routes {
         H: Handler<T, Api>,
         T: 'static,
     {
-        let routed: MethodRouter<Api> = match *method {
-            Method::GET => get(handler),
-            _ => post(handler),
+        let (routed, name): (MethodRouter<Api>, &'static str) = match *method {
+            Method::GET => (get(handler), "get"),
+            Method::PUT => (put(handler), "put"),
+            Method::DELETE => (delete(handler), "delete"),
+            _ => (post(handler), "post"),
         };
         self.operations.push(Operation {
-            method: if *method == Method::GET {
-                "get"
-            } else {
-                "post"
-            },
+            method: name,
             path,
             id,
         });
@@ -300,60 +300,108 @@ pub fn routes() -> Routes {
     }
     .route(
         &Method::POST,
-        "/artefacts",
+        "/definition/proc",
         "load_definition",
-        artefacts::load,
+        definitions::load,
     )
     .route(
         &Method::POST,
-        "/artefacts/$validate",
+        "/definition/validation",
         "validate_definition",
-        artefacts::validate,
+        definitions::validate,
     )
     .route(
         &Method::GET,
-        "/artefacts/{content_hash}",
+        "/definition/proc/{definition_id}",
         "get_definition",
-        artefacts::get,
+        definitions::get,
     )
-    .route(&Method::POST, "/deployments", "deploy", deployments::deploy)
-    .route(
-        &Method::POST,
-        "/executions",
-        "create_execution",
-        executions::create,
-    )
+    .route(&Method::POST, "/deployment", "deploy", deployments::deploy)
     .route(
         &Method::GET,
-        "/executions/{uid}",
-        "get_execution",
-        executions::get,
+        "/deployment/{deployment_id}",
+        "get_deployment",
+        deployments::get,
     )
     .route(
-        &Method::POST,
-        "/executions/{uid}/$activate",
-        "activate",
-        executions::activate,
+        &Method::PUT,
+        "/deployment/{deployment_id}",
+        "redeploy",
+        deployments::redeploy,
     )
-    .route(
-        &Method::GET,
-        "/executions/{uid}/history",
-        "read_history",
-        executions::history,
-    )
-    .route(
-        &Method::GET,
-        "/explanations/{decision_id}",
-        "get_explanation",
-        explanations::get,
-    )
-    .route(&Method::GET, "/tasks/{uid}", "get_task", tasks::get)
-    .route(
-        &Method::POST,
-        "/tasks/{uid}/$transition",
-        "transition",
-        tasks::transition,
-    )
+    .records()
+}
+
+impl Routes {
+    /// The routes of the execution, task and decision records.
+    fn records(self) -> Self {
+        self.route(
+            &Method::POST,
+            "/ehr/{ehr_id}/work_plan_execution",
+            "create_execution",
+            executions::create,
+        )
+        .route(
+            &Method::POST,
+            "/work_plan_execution",
+            "create_group_execution",
+            executions::create_group,
+        )
+        .route(
+            &Method::GET,
+            "/work_plan_execution/{uid}",
+            "get_execution",
+            executions::get,
+        )
+        .route(
+            &Method::GET,
+            "/ehr/{ehr_id}/work_plan_execution/{uid}",
+            "get_ehr_execution",
+            executions::get_in_ehr,
+        )
+        .route(
+            &Method::POST,
+            "/work_plan_execution/{uid}/status",
+            "change_status",
+            executions::status,
+        )
+        .route(
+            &Method::GET,
+            "/work_plan_execution/{uid}/history",
+            "read_history",
+            executions::history,
+        )
+        .route(
+            &Method::GET,
+            "/work_plan_execution/{uid}/history/{sequence}",
+            "read_history_event",
+            executions::event,
+        )
+        .route(
+            &Method::GET,
+            "/decision_record/{uid}",
+            "get_decision_record",
+            explanations::get,
+        )
+        .route(
+            &Method::GET,
+            "/task_execution/{uid}",
+            "get_task",
+            tasks::get,
+        )
+        .route(
+            &Method::GET,
+            "/ehr/{ehr_id}/task_execution/{uid}",
+            "get_ehr_task",
+            tasks::get_in_ehr,
+        )
+        .route(
+            &Method::POST,
+            "/task_execution/{uid}/transition",
+            "transition",
+            tasks::transition,
+        )
+    }
 }
 
 /// Every operation `serve` mounts under [`BASE`]: the routes of
@@ -376,8 +424,7 @@ pub fn operations() -> Vec<Operation> {
 /// Reads a path's `uid` as the UUID every record this store keeps is named
 /// by.
 fn uid(text: &str) -> Result<Uuid, ApiError> {
-    Uuid::try_parse(text)
-        .map_err(|_not_uuid| ApiError::new(Kind::InvalidRequest, "the uid is no UUID"))
+    Uuid::try_parse(text).map_err(|_not_uuid| ApiError::new(proc::REQUEST, "the uid is no UUID"))
 }
 
 /// The refusal that answers an executor's failure: the draft's refusals by
@@ -386,22 +433,23 @@ fn uid(text: &str) -> Result<Uuid, ApiError> {
 fn executor_error(error: ExecutorError) -> ApiError {
     match error {
         ExecutorError::Conflict { .. } | ExecutorError::Execution(ExecutionError::Conflict) => {
-            ApiError::new(Kind::Stale, "the record changed since it was read")
+            ApiError::new(proc::STALE, "the record changed since it was read")
         }
-        ExecutorError::Create(refusal) => ApiError::new(Kind::Unprocessable, refusal.to_string()),
+        ExecutorError::Create(refusal) => ApiError::new(proc::PARAMETER, refusal.to_string()),
+        ExecutorError::Execution(refusal @ ExecutionError::Artefact(_)) => {
+            ApiError::new(proc::DEFINITION, refusal.to_string())
+        }
         ExecutorError::Execution(
-            refusal @ (ExecutionError::Artefact(_)
-            | ExecutionError::Ended(_)
-            | ExecutionError::NotPlanned(_)),
-        ) => ApiError::new(Kind::Refused, refusal.to_string()),
-        ExecutorError::Activate(refusal) => ApiError::new(Kind::Refused, refusal.to_string()),
-        ExecutorError::Origin(refusal) => ApiError::new(Kind::Unprocessable, refusal.to_string()),
-        ExecutorError::Transition(refusal) => ApiError::new(Kind::Refused, refusal.to_string()),
+            refusal @ (ExecutionError::Ended(_) | ExecutionError::NotPlanned(_)),
+        ) => ApiError::new(proc::STATE, refusal.to_string()),
+        ExecutorError::Activate(refusal) => ApiError::new(proc::STATE, refusal.to_string()),
+        ExecutorError::Origin(refusal) => ApiError::new(proc::PARAMETER, refusal.to_string()),
+        ExecutorError::Transition(refusal) => ApiError::new(proc::STATE, refusal.to_string()),
         ExecutorError::Execution(ExecutionError::Unknown)
         | ExecutorError::NotATask
         | ExecutorError::NotInDefinition => not_found(),
         ExecutorError::NoServiceIdentity => ApiError::new(
-            Kind::Refused,
+            proc::STATE,
             "no service identity is configured to attribute an engine-created record to",
         ),
         error => ApiError::store(&error),

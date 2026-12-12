@@ -396,7 +396,7 @@ fn product(
     Ok(crate::smart::guard::guard(routes, &smart, roles, base))
 }
 
-/// The REST API's routes under `/api/v1`, when the service identity, the
+/// The REST API's routes under `/ferrotask/rest/openehr/v1`, when the service identity, the
 /// token exchange of a person's CDR calls, the access record lane and the
 /// key-encryption key are configured; none otherwise, logged, since no
 /// operation can then read a patient's record for its caller (sections

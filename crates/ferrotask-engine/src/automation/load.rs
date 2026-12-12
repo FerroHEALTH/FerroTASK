@@ -91,8 +91,8 @@ pub struct OutputDecl {
     /// Where it goes: the CDR when it has an RM class or a target, the
     /// worklist otherwise.
     pub sink: Sink,
-    /// Whether its type is a `DV_CODED_TEXT` whose values are codes of the
-    /// `task priority` group.
+    /// Whether its type is a `Terminology_code` whose values are codes of
+    /// the `task priority` group (master09, `Priority_class`).
     pub priority_code: bool,
     /// Whether a person or the engine commits or applies it.
     pub attendance: Attendance,

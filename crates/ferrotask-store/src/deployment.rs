@@ -102,6 +102,14 @@ pub enum DeploymentError {
     /// The deployment id names no deployment.
     #[error("no deployment {0} exists")]
     UnknownDeployment(DeploymentId),
+    /// The deployment's latest version is not the one the change names.
+    #[error("the deployment's latest version is {latest}, not {preceding}")]
+    Stale {
+        /// The version the change names as its predecessor.
+        preceding: i32,
+        /// The latest version.
+        latest: i32,
+    },
 }
 
 /// Returns whether the artefact `artefact_hash` may be deployed against the
@@ -157,6 +165,8 @@ pub async fn readiness(
 pub struct NewVersion<'a> {
     /// The deployment it versions; `None` makes a new deployment.
     pub deployment: Option<&'a DeploymentId>,
+    /// The version the new one must follow, when the caller names one.
+    pub preceding: Option<i32>,
     /// The artefact it binds.
     pub artefact_hash: &'a [u8; 32],
     /// What it serves: hooks, guideline sets, triggers, timeouts and
@@ -213,7 +223,8 @@ pub async fn lock(tx: &mut Transaction<'_, Postgres>) -> Result<(), DeploymentEr
 /// # Errors
 ///
 /// Returns [`DeploymentError::UnknownDeployment`] when `new` names a
-/// deployment that does not exist, [`DeploymentError::Journal`] when the
+/// deployment that does not exist, [`DeploymentError::Stale`] when its
+/// latest version is not `new.preceding`, [`DeploymentError::Journal`] when the
 /// entry cannot be written, which refuses the change, and
 /// [`DeploymentError::Store`] when a statement fails.
 pub async fn write(
@@ -238,6 +249,11 @@ pub async fn write(
             .await?;
             let latest =
                 latest.ok_or_else(|| DeploymentError::UnknownDeployment(existing.clone()))?;
+            if let Some(preceding) = new.preceding
+                && preceding != latest
+            {
+                return Err(DeploymentError::Stale { preceding, latest });
+            }
             let next = latest
                 .checked_add(1)
                 .ok_or_else(|| DeploymentError::UnknownDeployment(existing.clone()))?;
@@ -323,6 +339,7 @@ pub async fn replay(
         read.version,
         &NewVersion {
             deployment: None,
+            preceding: None,
             artefact_hash: &artefact_hash,
             settings: read.settings,
             set_by: read.set_by,

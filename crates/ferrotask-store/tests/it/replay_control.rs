@@ -5,6 +5,8 @@
 //! of a retirement and of a deployment version made in the lost window:
 //! each is written again under its original journal entry, and one naming
 //! an artefact the restored store does not hold or approve changes nothing.
+//! A user mapping's proposal, approval and retirement are written again the
+//! same way, and a step the restored store holds changes nothing.
 
 use std::collections::BTreeMap;
 
@@ -14,6 +16,7 @@ use ferrotask_store::journal::enter_safe_mode;
 use ferrotask_store::journal::publish::{Outcome, publish};
 use ferrotask_store::journal::replay::{Replayed, replay};
 use ferrotask_store::store::Store;
+use ferrotask_store::user_mapping::{self, Proposal};
 use serde_json::value::RawValue;
 
 use crate::journal_sink::{POLICY, UNREAD, application, highest, keyring, sink};
@@ -178,6 +181,7 @@ async fn a_replayed_deployment_version_is_written_again_with_its_settings() {
             &mut tx,
             &NewVersion {
                 deployment: first.as_ref(),
+                preceding: None,
                 artefact_hash: &ARTEFACT,
                 settings: &settings,
                 set_by: "operator",
@@ -227,4 +231,100 @@ async fn a_replayed_deployment_version_is_written_again_with_its_settings() {
         "a deployment of an artefact the restored store does not hold serves nothing"
     );
     assert_eq!(deployments(&bare).await, []);
+}
+
+/// Every user mapping row, in order.
+async fn mappings(store: &Store) -> Vec<(String, i32, String, String, Vec<u8>)> {
+    sqlx::query_as(
+        "SELECT mapping_id::text, version, state, set_by, journal_entry FROM user_mapping \
+         ORDER BY mapping_id, version",
+    )
+    .fetch_all(store.pool())
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn replayed_user_mapping_steps_are_written_again_and_a_held_step_changes_nothing() {
+    if !admitted("replayed_user_mapping_steps_are_written_again_and_a_held_step_changes_nothing") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let (_directory, sink) = sink();
+    let mut tx = store.pool().begin().await.unwrap();
+    let proposed = user_mapping::propose(
+        &mut tx,
+        application(),
+        UNREAD,
+        Proposal {
+            mapping_id: None,
+            client_iss: "https://ehr.example",
+            user_id: "Practitioner/1",
+            cdr_subject: "clinician-1",
+            set_by: "admin-a",
+        },
+    )
+    .await
+    .unwrap();
+    user_mapping::approve(
+        &mut tx,
+        application(),
+        UNREAD,
+        proposed.mapping_id,
+        "admin-b",
+    )
+    .await
+    .unwrap();
+    user_mapping::retire(
+        &mut tx,
+        application(),
+        UNREAD,
+        proposed.mapping_id,
+        "admin-a",
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        Outcome::Clean,
+        publish(store.pool(), &sink, POLICY).await.unwrap().outcome
+    );
+
+    let (_held, same) = restored(&sink, false).await;
+    let report = replay(same.pool(), &sink, &keyring(), &Served::default())
+        .await
+        .unwrap();
+    assert_eq!(
+        vec![Replayed::Applied, Replayed::Applied, Replayed::Applied],
+        kinds(&report)
+    );
+    assert_eq!(
+        mappings(&store).await,
+        mappings(&same).await,
+        "the proposal, the approval and the retirement are written again under their entries"
+    );
+
+    let (_kept, held) = restored(&sink, false).await;
+    let first = &mappings(&store).await[0];
+    run(
+        &held,
+        format!(
+            "INSERT INTO user_mapping (mapping_id, version, client_iss, user_id, cdr_subject, state, set_by, journal_entry) \
+             VALUES ('{}', 1, 'https://ehr.example', 'Practitioner/1', 'clinician-1', 'proposed', 'admin-a', decode('{}', 'hex'))",
+            first.0,
+            hex::encode(&first.4)
+        ),
+    )
+    .await
+    .unwrap();
+    let report = replay(held.pool(), &sink, &keyring(), &Served::default())
+        .await
+        .unwrap();
+    assert_eq!(
+        vec![Replayed::Recorded, Replayed::Applied, Replayed::Applied],
+        kinds(&report),
+        "a step the restored store holds changes nothing"
+    );
+    assert_eq!(mappings(&store).await, mappings(&held).await);
 }

@@ -199,6 +199,9 @@ pub(crate) struct Signed {
     pub(crate) text: String,
     /// The keys that verify its signature.
     pub(crate) keyring: Keyring,
+    /// The signing key's public half as the JSON Web Key of key type `AKP`
+    /// a `[[keys.module_trust]]` file holds (RFC 9964).
+    pub(crate) jwk: String,
 }
 
 /// Returns the module pinned to `served`, signed with a fresh ML-DSA-65
@@ -236,9 +239,17 @@ pub(crate) fn signed(served: &[u8]) -> Signed {
             public: pair.public_key().as_ref().to_vec(),
         },
     );
+    let jwk = json!({
+        "kty": "AKP",
+        "alg": "ML-DSA-65",
+        "kid": KID,
+        "pub": URL_SAFE_NO_PAD.encode(pair.public_key().as_ref())
+    })
+    .to_string();
     Signed {
         text: module.to_string(),
         keyring,
+        jwk,
     }
 }
 

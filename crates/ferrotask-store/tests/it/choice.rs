@@ -6,22 +6,29 @@
 //! confirmation and the never-list" and "Task operations").
 
 use ferrotask_engine::group::choice::OverrideRefusal;
+use ferrotask_engine::history::Pending;
 use ferrotask_engine::moves::proposal::{Decider, ProposalRefusal};
 use ferrotask_engine::phase::Supplied;
 use ferrotask_store::choice::{self, Choosing, Deciding};
 use ferrotask_store::execution;
 use ferrotask_store::executor::ExecutorError;
+use ferrotask_store::moves;
 use ferrotask_store::scope::{self, ScopeError};
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
 use ferrotask_testkit::cdr::FixtureCdr;
+use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
+use openehr_proc::draft::proc_2_0::execution::proposal::Proposal;
+use openehr_proc::draft::proc_2_0::execution::proposal_kind::ProposalKind;
+use openehr_proc::draft::proc_2_0::execution::proposal_state::ProposalState;
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::executor::{
-    EXECUTION, activate, create_with, group, nurse, recording, task, tasks, work_plan,
+    EXECUTION, activate, create_with, group, nurse, recording, task, task_uuid, tasks, work_plan,
 };
 use crate::support::{admitted, login_as, migrated};
 
@@ -342,5 +349,98 @@ async fn an_allowed_override_before_the_body_starts_replaces_the_reached_body() 
         ],
         items(&tasks(&store, &key).await),
         "the overridden body is cancelled and the chosen one reached"
+    );
+}
+
+#[tokio::test]
+async fn a_rejected_data_absent_proposal_ends_its_task_with_its_times_and_the_group_aggregates() {
+    const CASE: &str =
+        "a_rejected_data_absent_proposal_ends_its_task_with_its_times_and_the_group_aggregates";
+    if !admitted(CASE) {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let key = SubjectKey::generate().unwrap();
+    let plan = work_plan(&group("body", "sequential", &[task("only")]));
+    start(&store, &plan, &key, 500).await;
+    let target = task_uuid(&store, &key, "only", 1).await;
+    let uid = "6a0d2c4e-1b3f-4d5a-9e7c-8f1a2b3c4d5e";
+    let id = |value: String| -> HierObjectId {
+        serde_json::from_value(json!({"_type": "HIER_OBJECT_ID", "value": value})).unwrap()
+    };
+    let absent = Proposal {
+        uid: id(uid.to_owned()),
+        work_plan_execution: id(EXECUTION.to_string()),
+        target: id(target.to_string()),
+        kind: ProposalKind::DataAbsent,
+        transition: None,
+        branch_id: None,
+        basis: None,
+        state: ProposalState::Pending,
+        created_time: Iso8601DateTime {
+            value: "2027-01-04T11:00:00Z".to_owned(),
+        },
+        decided_time: None,
+        decided_by: None,
+    };
+    let made = Pending::new(crate::events::event(
+        "STRUCTURE_EVENT",
+        0,
+        &json!({
+            "kind": "proposal_made",
+            "record": {"_type": "HIER_OBJECT_ID", "value": uid}
+        }),
+    ))
+    .unwrap();
+    let mut tx = store.pool().begin().await.unwrap();
+    moves::propose(&mut tx, EXECUTION, &absent, recording(&key), vec![made])
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let (actor, now) = (nurse().actor, now());
+    choice::reject(
+        store.pool(),
+        &FixtureCdr::default(),
+        Deciding {
+            proposal: uid,
+            decider: Decider::Performer,
+            actor: &actor,
+            reason: None,
+            now: &now,
+        },
+        recording(&key),
+    )
+    .await
+    .expect("the rejection ends the required task and its group aggregates");
+    let mut conn = store.pool().acquire().await.unwrap();
+    let items = execution::items(&mut conn, EXECUTION, Some(&key))
+        .await
+        .unwrap();
+    let ended = items
+        .iter()
+        .find_map(|stored| match &stored.record {
+            ItemExecution::TaskExecution(task) if task.item_id == "only" => Some(task.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!("abandoned", ended.state.as_str());
+    assert_eq!(
+        Some("2027-01-04T12:00:00+00:00".to_owned()),
+        ended.end_time.map(|time| time.value),
+        "the abandoned task keeps the time it ended"
+    );
+    let body = items
+        .iter()
+        .find_map(|stored| match &stored.record {
+            ItemExecution::GroupExecution(group) if group.item_id == "body" => Some(group.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_ne!(
+        "available",
+        body.state.as_str(),
+        "the group took its aggregate state"
     );
 }
