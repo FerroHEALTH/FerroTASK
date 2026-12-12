@@ -14,16 +14,19 @@
 //! ([`artefact`]) and the Task Planning definitions come in a
 //! [`load::LoadContext`]. [`evaluate`] evaluates a loaded module for one
 //! subject at one instant into its `EVALUATION_RESULT` (master10), and
-//! [`suite`] runs the module's own test suites (master11).
+//! [`suite`] runs the module's own test suites (master11), and [`render`]
+//! renders the emitted cards as CDS Hooks cards (master09).
 
 pub mod artefact;
 pub mod canonical;
+mod card_text;
 pub mod cell;
 mod check;
 pub mod evaluate;
 pub mod load;
 mod read;
 pub mod refusal;
+pub mod render;
 pub mod set;
 pub mod suite;
 pub mod trust;

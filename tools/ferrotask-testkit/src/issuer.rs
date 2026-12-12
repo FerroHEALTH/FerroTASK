@@ -89,6 +89,33 @@ impl TestIssuer {
         self.sign(client, scope, roles, Some(thumbprint))
     }
 
+    /// Returns an access token for the person `subject`, as an RFC 8693
+    /// exchange issues one to the client `actor`: holding `scope`, its `act`
+    /// naming the actor, `acr` the authentication assurance of the person's
+    /// own login (RFC 9068 §2.2.1), for the audiences `audiences`, living
+    /// until `exp`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IssuerError::Sign`] when the signature fails.
+    pub fn person_token(
+        &self,
+        subject: &str,
+        actor: &str,
+        scope: &str,
+        acr: &str,
+        audiences: &[&str],
+        exp: i64,
+    ) -> Result<String, IssuerError> {
+        let now = jiff::Timestamp::now().as_second();
+        let claims = serde_json::json!({
+            "iss": ISSUER, "sub": subject, "client_id": actor, "aud": audiences,
+            "iat": now, "exp": exp, "jti": format!("{subject}-{}", jiff::Timestamp::now().as_nanosecond()),
+            "scope": scope, "acr": acr, "act": { "sub": actor }, "roles": ["USER"],
+        });
+        self.key.sign("at+jwt", &claims).map_err(IssuerError::Sign)
+    }
+
     fn sign(
         &self,
         client: &str,

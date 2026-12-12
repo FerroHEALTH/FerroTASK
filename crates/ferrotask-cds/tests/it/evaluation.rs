@@ -78,6 +78,15 @@ async fn first_case() -> EvaluationResult {
 /// Evaluates case `index` of `module`'s first suite over its compositions
 /// and answers.
 pub(crate) async fn evaluate_case(module: &LoadedModule, index: usize) -> EvaluationResult {
+    evaluate_case_rendering(module, index).await.result
+}
+
+/// Evaluates case `index` as [`evaluate_case`] does, with the display forms
+/// of its cards' placeholders.
+pub(crate) async fn evaluate_case_rendering(
+    module: &LoadedModule,
+    index: usize,
+) -> ferrotask_cds::evaluate::Evaluation {
     use ferrotask_cds::evaluate::request::admit;
     use ferrotask_cds::evaluate::retrieve::Ehr;
     use openehr_cds::draft::cds_3_0::result::evaluation_request::EvaluationRequest;
@@ -105,7 +114,7 @@ pub(crate) async fn evaluate_case(module: &LoadedModule, index: usize) -> Evalua
             .expect("a composition");
     }
     let answers = suite::Fixtures::of(case);
-    ferrotask_cds::evaluate::evaluate(module, &admitted, &ehr, &answers, &engine()).await
+    ferrotask_cds::evaluate::evaluate_rendering(module, &admitted, &ehr, &answers, &engine()).await
 }
 
 #[tokio::test]

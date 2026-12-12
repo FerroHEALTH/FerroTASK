@@ -33,6 +33,7 @@ pub mod deploy;
 pub mod done;
 pub mod evaluation;
 pub mod halt;
+pub mod hooks;
 pub mod indicator;
 pub mod journal;
 pub mod limits;

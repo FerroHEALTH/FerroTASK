@@ -260,6 +260,40 @@ pub(crate) fn written(value: &ElValue, precision: Option<u32>) -> Option<String>
     })
 }
 
+/// Returns the display form of a present value in a card text (master07,
+/// "Placeholders in card texts"): a number's decimal form, rounded to
+/// `precision` places when given; a `DV_QUANTITY`'s magnitude, a space and
+/// its UCUM unit; a `DV_CODED_TEXT`'s `value` text; a date or date-time in
+/// its ISO 8601 extended form; any other data value by its `value` text or
+/// its magnitude. `None` for a value with no display form.
+#[expect(
+    clippy::disallowed_types,
+    reason = "an RM value is read from its canonical ITS-JSON, the seam to openehr-rm"
+)]
+pub(crate) fn display(value: &ElValue, precision: Option<u32>) -> Option<String> {
+    match value {
+        ElValue::String(text) => Some(text.clone()),
+        ElValue::Character(c) => Some(c.to_string()),
+        ElValue::Object(_) => {
+            let json = rm_json(value)?;
+            let magnitude = || {
+                json.get("magnitude")
+                    .and_then(Json::as_f64)
+                    .and_then(|magnitude| decimal(magnitude, precision))
+            };
+            if rm_class(value)? == "DV_QUANTITY" {
+                let units = json.get("units").and_then(Json::as_str)?;
+                return Some(format!("{} {units}", magnitude()?));
+            }
+            json.get("value")
+                .and_then(Json::as_str)
+                .map(str::to_owned)
+                .or_else(magnitude)
+        }
+        _ => written(value, precision),
+    }
+}
+
 /// The decimal form of `x`, rounded to `precision` places when one is
 /// given, else the shortest form that reads back to the same value
 /// (master07, "Placeholders in card texts").
