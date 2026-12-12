@@ -229,6 +229,15 @@ pub(crate) async fn stores_on(postgres: Database) -> Stores {
 }
 
 pub(crate) fn service(stores: &Stores, declared: bool) -> SettingsService {
+    recording(stores, declared, crate::access::memory().0)
+}
+
+/// The settings service over `stores`, recording each step in `log`.
+fn recording(
+    stores: &Stores,
+    declared: bool,
+    log: ferrotask_server::audit::AccessLog,
+) -> SettingsService {
     SettingsService::new(
         stores.application.clone(),
         stores.lane(&stores.application),
@@ -238,6 +247,7 @@ pub(crate) fn service(stores: &Stores, declared: bool) -> SettingsService {
         } else {
             Declaration::Undeclared
         }),
+        log,
     )
 }
 
@@ -765,6 +775,7 @@ async fn a_failed_outbox_write_refuses_the_change() {
         stores.lane_signing(&stores.application, Arc::new(Failing)),
         "ferrotask-admin",
         CdrDeclaration::new(Declaration::Undeclared),
+        crate::access::memory().0,
     );
     let seeded = version(&stores.application, Group::Journal).await;
     let refused = failing
@@ -1307,4 +1318,115 @@ async fn retention_run_reads_its_periods_from_the_setting_at_each_run() {
         .unwrap()
         .unwrap();
     assert_eq!(4, head.seq, "the chain verifies from its anchor");
+}
+
+#[tokio::test]
+async fn each_settings_step_taken_or_refused_writes_one_access_record() {
+    if !admitted("each_settings_step_taken_or_refused_writes_one_access_record") {
+        return;
+    }
+    let stores = stores().await;
+    run(&stores.owner, &stores.lane(&stores.owner))
+        .await
+        .unwrap();
+    let (log, sink) = crate::access::memory();
+    let service = recording(&stores, false, log);
+    let seeded = version(&stores.application, Group::Cdr).await;
+    let propose = |host: &'static str| {
+        let service = &service;
+        async move {
+            let Committed::Proposed { proposal } = service
+                .propose(
+                    &admin("a1"),
+                    Group::Cdr,
+                    seeded,
+                    &format!(r#"{{"base_url":"https://{host}.example/openehr/v1"}}"#),
+                )
+                .await
+                .unwrap()
+            else {
+                panic!("a security change is proposed first");
+            };
+            proposal
+        }
+    };
+    let mut proposals = vec![propose("cdr2").await];
+    service.withdraw(&admin("a1"), proposals[0]).await.unwrap();
+    proposals.push(propose("cdr3").await);
+    service.refuse(&admin("a2"), proposals[1]).await.unwrap();
+    proposals.push(propose("cdr4").await);
+    let forbidden = service.approve(&admin("a1"), proposals[2]).await;
+    assert!(
+        matches!(forbidden, Err(Refusal::Forbidden(_))),
+        "the proposer never approves: {forbidden:?}"
+    );
+    service.approve(&admin("a2"), proposals[2]).await.unwrap();
+    let records = sink.records();
+    let steps: Vec<String> = records
+        .iter()
+        .map(|record| {
+            format!(
+                "{} {} {:?} {}",
+                record.request.operation,
+                record.accessor.subject,
+                record.outcome,
+                record.request.resource.as_deref().unwrap_or_default()
+            )
+        })
+        .collect();
+    let [first, second, third] = [0, 1, 2].map(|at| proposals[at]);
+    assert_eq!(
+        vec![
+            format!("settings_propose a1 Success settings/cdr/proposal/{first}"),
+            format!("settings_withdraw a1 Success settings/cdr/proposal/{first}"),
+            format!("settings_propose a1 Success settings/cdr/proposal/{second}"),
+            format!("settings_refuse a2 Success settings/cdr/proposal/{second}"),
+            format!("settings_propose a1 Success settings/cdr/proposal/{third}"),
+            format!("settings_approve a1 MinorFailure settings/cdr/proposal/{third}"),
+            format!("settings_approve a2 Success settings/cdr/proposal/{third}"),
+        ],
+        steps,
+        "each step, taken or refused, names the person, the group and the step"
+    );
+    for record in &records {
+        assert!(
+            record
+                .accessor
+                .roles
+                .iter()
+                .any(|role| role.code == "administrator"),
+            "the record names the role the step was taken under"
+        );
+        let text = crate::access::written(record);
+        assert!(!text.contains(".example"), "no setting value is recorded");
+    }
+}
+
+#[tokio::test]
+async fn a_settings_step_whose_record_has_no_place_is_refused_before_it_commits() {
+    if !admitted("a_settings_step_whose_record_has_no_place_is_refused_before_it_commits") {
+        return;
+    }
+    let stores = stores().await;
+    run(&stores.owner, &stores.lane(&stores.owner))
+        .await
+        .unwrap();
+    let current = version(&stores.application, Group::Journal).await;
+    let unrecorded = recording(&stores, false, crate::access::full())
+        .propose(
+            &admin("a1"),
+            Group::Journal,
+            current,
+            r#"{"publish_interval_seconds":5}"#,
+        )
+        .await;
+    assert!(
+        matches!(unrecorded, Err(Refusal::Unrecorded(_))),
+        "{unrecorded:?}"
+    );
+    assert_eq!(
+        current,
+        version(&stores.application, Group::Journal).await,
+        "a step whose record has no place is refused before it commits"
+    );
 }

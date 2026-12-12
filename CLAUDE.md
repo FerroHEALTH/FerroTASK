@@ -310,8 +310,8 @@ operator console and v0.1.0 the first stable release.
   BALP `AuditEvent`, spooled and sent over the ITI-20 ATX: FHIR Feed by
   `ihe-atna`; `audit::cdr::Recorded` records every CDR call that reaches
   patient data and refuses one whose record has no place, and
-  `audit::step` records each halt, release, lift and erasure step naming
-  who and why. A CDR identity is refused without `[audit]`.
+  `audit::step` records each halt, release, lift, erasure and runtime
+  settings step naming who and why. A CDR identity is refused without `[audit]`.
   The API routes join with their issues.
 - `crates/ferrotask-store`: the execution store of `docs/architecture.md`
   section 8 on PostgreSQL 18 or 19, never published. `transport` accepts only a

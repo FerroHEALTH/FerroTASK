@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The access record of an operator step: a halt, its release and the lift
-//! of safe mode (`docs/architecture.md` section 25.10), and an erasure run
-//! and its decisions (section 8.5).
+//! The access record of an operator step.
 //!
-//! Each names who took the step and why, and the resource it changed, and
+//! A step is a halt, its release and the lift of safe mode
+//! (`docs/architecture.md` section 25.10), an erasure run and its decisions
+//! (section 8.5), or a runtime settings step (section 25.11). Each names who took the step and why, and the resource it changed, and
 //! no patient: a halt names its scope, an erasure only the destroyed key's
-//! id. Its place is reserved before the step commits, so a step whose
+//! id, a settings step its group and proposal and never a setting value. Its place is reserved before the step commits, so a step whose
 //! record has no place is refused with nothing stored, and the record is
 //! stored with how the step ended. No specification governs this: our own
 //! design.
@@ -40,6 +40,30 @@ pub enum Step<'a> {
     Confirm(&'a str),
     /// An erasure candidate dismissed, by its subject key's id.
     Dismiss(&'a str),
+    /// A runtime settings step (`docs/architecture.md` section 25.11): the
+    /// step asked for, the settings group it changes when known, and the
+    /// proposal it decides.
+    Setting {
+        /// The step: `propose`, `approve`, `refuse` or `withdraw`.
+        step: SettingStep,
+        /// The settings group, by its name.
+        group: Option<&'a str>,
+        /// The proposal decided.
+        proposal: Option<i64>,
+    },
+}
+
+/// A runtime settings step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingStep {
+    /// A change proposed, or taken at once when its class allows.
+    Propose,
+    /// A proposal approved.
+    Approve,
+    /// A proposal refused.
+    Refuse,
+    /// A proposal withdrawn by its proposer.
+    Withdraw,
 }
 
 impl Step<'_> {
@@ -52,6 +76,12 @@ impl Step<'_> {
             Self::Erase(_) | Self::EraseFailed => ("erasure_run", Action::Delete),
             Self::Confirm(_) => ("erasure_confirm", Action::Update),
             Self::Dismiss(_) => ("erasure_dismiss", Action::Update),
+            Self::Setting { step, .. } => match step {
+                SettingStep::Propose => ("settings_propose", Action::Create),
+                SettingStep::Approve => ("settings_approve", Action::Update),
+                SettingStep::Refuse => ("settings_refuse", Action::Update),
+                SettingStep::Withdraw => ("settings_withdraw", Action::Update),
+            },
         }
     }
 
@@ -63,6 +93,14 @@ impl Step<'_> {
             Self::Erase(key) | Self::Confirm(key) | Self::Dismiss(key) => {
                 Some(format!("subject-key/{key}"))
             }
+            Self::Setting {
+                group, proposal, ..
+            } => Some(match (group, proposal) {
+                (Some(group), Some(proposal)) => format!("settings/{group}/proposal/{proposal}"),
+                (Some(group), None) => format!("settings/{group}"),
+                (None, Some(proposal)) => format!("settings/proposal/{proposal}"),
+                (None, None) => String::from("settings"),
+            }),
         }
     }
 }
