@@ -72,15 +72,19 @@ fn module_decl(module: &DecisionModule) -> ArtefactDecl {
                 id: output.name.clone(),
                 path: format!("/outputs/{index}"),
                 class: output.action_class.clone(),
-                sink: if output.rm_class.is_some() || output.target.is_some() {
+                // NOTE: CDS 3.0.0 draft master09, `Priority_class`: only a worklist_priority output with no RM class and no target goes to the worklist; any other output reaches the CDR or a person's card.
+                sink: if output.action_class == ActionClass::WorklistPriority
+                    && output.rm_class.is_none()
+                    && output.target.is_none()
+                {
+                    Sink::Worklist
+                } else {
                     Sink::Cdr(
                         output
                             .rm_class
                             .as_ref()
                             .and_then(|class| RmClass::from_rm_name(class.as_str())),
                     )
-                } else {
-                    Sink::Worklist
                 },
                 priority_code: output.r#type == "DV_CODED_TEXT",
                 attendance: if unattended {

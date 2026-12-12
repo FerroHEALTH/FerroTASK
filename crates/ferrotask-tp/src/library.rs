@@ -76,7 +76,7 @@ impl Loaded {
     /// Returns the definition's lifecycle state, if it has a description.
     #[must_use]
     pub fn lifecycle_state(&self) -> Option<&str> {
-        description_state(&self.definition)
+        lifecycle_state(&self.definition)
     }
 }
 
@@ -203,15 +203,10 @@ impl Library {
             .loaded
             .get_mut(id)
             .ok_or_else(|| LoadError::NotLoaded { id: id.to_owned() })?;
-        let from = description_state(&loaded.definition)
+        let from = lifecycle_state(&loaded.definition)
             .unwrap_or_default()
             .to_owned();
-        // NOTE: PROC 2.0.0 draft, "Versioning": only the moves that keep the
-        // identifier valid are made on a loaded definition.
-        let allowed = matches!(
-            (from.as_str(), state),
-            ("published", "deprecated") | ("development" | "release_candidate", "rejected")
-        );
+        let allowed = admits_move(&from, state);
         let description = match &mut loaded.definition {
             ProcDefinition::WorkPlan(plan) => plan.description.as_deref_mut(),
             ProcDefinition::TaskDefinition(task) => task.description.as_deref_mut(),
@@ -232,6 +227,18 @@ impl Library {
     }
 }
 
+/// Returns whether `set_lifecycle_state` moves a loaded definition from
+/// the lifecycle state `from` to `to`.
+#[must_use]
+pub fn admits_move(from: &str, to: &str) -> bool {
+    // NOTE: PROC 2.0.0 draft, "Versioning": only the moves that keep the
+    // identifier valid are made on a loaded definition.
+    matches!(
+        (from, to),
+        ("published", "deprecated") | ("development" | "release_candidate", "rejected")
+    )
+}
+
 fn definition_id(definition: &ProcDefinition) -> &str {
     match definition {
         ProcDefinition::WorkPlan(plan) => &plan.definition_id.value,
@@ -239,7 +246,10 @@ fn definition_id(definition: &ProcDefinition) -> &str {
     }
 }
 
-fn description_state(definition: &ProcDefinition) -> Option<&str> {
+/// Returns the lifecycle state `definition`'s description states, if it
+/// has a description.
+#[must_use]
+pub fn lifecycle_state(definition: &ProcDefinition) -> Option<&str> {
     let description = match definition {
         ProcDefinition::WorkPlan(plan) => plan.description.as_deref(),
         ProcDefinition::TaskDefinition(task) => task.description.as_deref(),

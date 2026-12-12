@@ -24,7 +24,7 @@ use ferrotask_server::audit::AccessLog;
 use ferrotask_server::audit::cdr::Recorder;
 use ferrotask_server::scheduler::Service;
 use ferrotask_server::settings::migrate::run as seed_settings;
-use ferrotask_server::settings::rights::Person;
+use ferrotask_server::settings::rights::{Person, Role};
 use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_testkit::containers::{Cdr, cdr};
@@ -58,18 +58,32 @@ fn adapter_at(url: &str) -> ItsRestCdr {
     )
     .unwrap()
 }
-use crate::deploy_e2e::run as sql;
 use crate::settings_e2e::{Stores, admitted, deviates_on_ehrbase, stores};
 
-/// The person every request of a case is made for.
+/// The person a request of a case is made for unless it names another.
 const NURSE: &str = "nurse";
 
-/// The one caller every request of a case is made for.
+/// The header that names another person for one request, by subject.
+pub(crate) const PERSON: &str = "x-test-person";
+
+/// The header that gives that person the clinical approver role.
+pub(crate) const APPROVER: &str = "x-test-clinical-approver";
+
+/// The caller of a case: the nurse, or the person a request's
+/// [`PERSON`] header names, with the clinical approver role under
+/// [`APPROVER`], each acting through the nurse's CDR port.
 struct Fixed(Principal);
 
 impl Admit for Fixed {
-    fn principal<'a>(&'a self, _parts: &'a mut Parts) -> Admission<'a> {
-        let principal = self.0.clone();
+    fn principal<'a>(&'a self, parts: &'a mut Parts) -> Admission<'a> {
+        let mut principal = self.0.clone();
+        if let Some(subject) = parts.headers.get(PERSON) {
+            let roles = parts
+                .headers
+                .contains_key(APPROVER)
+                .then_some(Role::ClinicalApprover);
+            principal.person = Person::new(subject.to_str().unwrap(), roles);
+        }
         Box::pin(async move { Ok(principal) })
     }
 }
@@ -129,8 +143,8 @@ fn work_plan(version: &str, name: &str) -> Value {
     })
 }
 
-struct Case {
-    stores: Stores,
+pub(crate) struct Case {
+    pub(crate) stores: Stores,
     client: reqwest::Client,
     base: String,
     subject_id: String,
@@ -169,7 +183,7 @@ impl Case {
         format!("{}{BASE}{path}", self.base)
     }
 
-    async fn post(&self, path: &str, body: &Value) -> (StatusCode, Value) {
+    pub(crate) async fn post(&self, path: &str, body: &Value) -> (StatusCode, Value) {
         let response = self
             .client
             .post(self.url(path))
@@ -180,7 +194,26 @@ impl Case {
         answer(response).await
     }
 
-    async fn get(&self, path: &str) -> (StatusCode, Value) {
+    /// Posts `body` to `path` as the clinical approver `subject`.
+    pub(crate) async fn post_as(
+        &self,
+        subject: &str,
+        path: &str,
+        body: &Value,
+    ) -> (StatusCode, Value) {
+        let response = self
+            .client
+            .post(self.url(path))
+            .header(PERSON, subject)
+            .header(APPROVER, "yes")
+            .json(body)
+            .send()
+            .await
+            .unwrap();
+        answer(response).await
+    }
+
+    pub(crate) async fn get(&self, path: &str) -> (StatusCode, Value) {
         answer(self.client.get(self.url(path)).send().await.unwrap()).await
     }
 }
@@ -239,7 +272,7 @@ async fn serve(
     (base, server)
 }
 
-async fn case() -> Case {
+pub(crate) async fn case() -> Case {
     let cdr = cdr().await.unwrap();
     let seed = Seeder::new(cdr.base_url())
         .unwrap()
@@ -285,18 +318,17 @@ async fn case() -> Case {
     }
 }
 
-/// Approves the artefact `hash` for the OPTs its upload stored, as the
-/// `approval` table holds it: the store has no approval operation yet.
-async fn approve(stores: &Stores, hash: &str) {
-    sql(
-        &stores.owner,
-        format!(
-            "INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes, journal_entry, template_hashes) \
-             SELECT decode('{hash}', 'hex'), 'approved', 'approver', 'clinical-approver', 'ok', 'risk-1', '{{}}', decode(repeat('ee', 32), 'hex'), \
-             ARRAY(SELECT content_hash FROM template)"
-        ),
-    )
-    .await;
+/// Approves the artefact `hash` through the approvals route, as a clinical
+/// approver who neither uploaded nor authored it.
+async fn approve(case: &Case, hash: &str) {
+    let (status, approved) = case
+        .post_as(
+            "approver",
+            &format!("/approvals/{hash}/$approve"),
+            &json!({"reason": "reviewed", "risk_reference": "risk-1"}),
+        )
+        .await;
+    assert_eq!(StatusCode::OK, status, "{approved}");
 }
 
 #[tokio::test]
@@ -350,7 +382,7 @@ async fn through_the_api() {
         .post("/deployments", &json!({"artefact": hash, "settings": {}}))
         .await;
     assert_eq!(StatusCode::CONFLICT, status, "{unready}");
-    approve(&case.stores, &hash).await;
+    approve(&case, &hash).await;
     let (status, deployed) = case
         .post("/deployments", &json!({"artefact": hash, "settings": {}}))
         .await;
@@ -488,7 +520,7 @@ async fn unread() {
     let plan = work_plan("1.0.0", "API note");
     let (_, loaded) = case.post("/artefacts", &plan).await;
     let hash = loaded["content_hash"].as_str().unwrap().to_owned();
-    approve(&case.stores, &hash).await;
+    approve(&case, &hash).await;
     let subject = case.subject();
     let (status, created) = case
         .post(

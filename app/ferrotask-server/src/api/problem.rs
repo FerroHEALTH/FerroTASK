@@ -29,6 +29,8 @@ pub enum Kind {
     /// `400`: the body, a header or a path parameter is not what the
     /// route reads.
     InvalidRequest,
+    /// `403`: the caller's role does not permit the operation.
+    Forbidden,
     /// `404`: what the request names does not exist, or the caller may not
     /// read it.
     NotFound,
@@ -55,8 +57,9 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order the document lists them.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::InvalidRequest,
+        Self::Forbidden,
         Self::NotFound,
         Self::Refused,
         Self::IdentifierTaken,
@@ -77,6 +80,11 @@ impl Kind {
                 "invalid-request",
                 "The request is not what this route reads",
                 StatusCode::BAD_REQUEST,
+            ),
+            Self::Forbidden => (
+                "forbidden",
+                "The caller's role does not permit the operation",
+                StatusCode::FORBIDDEN,
             ),
             Self::NotFound => (
                 "not-found",
