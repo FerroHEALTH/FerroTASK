@@ -30,6 +30,7 @@ use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::repeat_spec::RepeatSpec;
 use openehr_proc::draft::proc_2_0::definition::start_spec::StartSpec;
 use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
+use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
 use openehr_proc::draft::proc_2_0::definition::task_group::TaskGroup;
 use openehr_proc::draft::proc_2_0::definition::task_plan::TaskPlan;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
@@ -51,10 +52,12 @@ use openehr_proc::draft::proc_2_0::history::task_plan_execution_created_event::T
 use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use openehr_proc::draft::proc_2_0::history::work_plan_execution_created_event::WorkPlanExecutionCreatedEvent;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
+use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 
 use crate::execution::{Act, Loaded};
 use crate::halt::{Halted, Halts};
 use crate::lifecycle::START;
+use crate::perform;
 
 /// One parameter value a caller supplies, with the type it names.
 #[derive(Debug, Clone, PartialEq)]
@@ -499,16 +502,22 @@ pub struct Place<'a> {
 /// sequential and every member when parallel, and a group with a `start`
 /// waits for it. A choice group reaches no branch until one is chosen. A
 /// sequential repeat is reached as its first iteration only, and a
-/// parallel repeat as a [`Parallel`] with no instance. `uid` mints each
-/// new execution's `uid`.
+/// parallel repeat as a [`Parallel`] with no instance. A task takes its
+/// `priority` from its item, else from the one of `task_definitions` the
+/// item refines. `uid` mints each new execution's `uid`.
 pub fn reach(
     item: &PlanItem,
+    task_definitions: &[TaskDefinition],
     place: Place<'_>,
     act: &Act<'_>,
     uid: &mut dyn FnMut() -> HierObjectId,
 ) -> Reached {
     let mut reached = Reached::default();
-    reach_into(item, place, Reaching::Item, act, uid, &mut reached);
+    let reach = Reach {
+        task_definitions,
+        act,
+    };
+    reach_into(item, place, Reaching::Item, reach, uid, &mut reached);
     reached
 }
 
@@ -517,17 +526,22 @@ pub fn reach(
 /// and what it reaches in turn as [`reach`] does.
 pub fn reach_instance(
     item: &PlanItem,
+    task_definitions: &[TaskDefinition],
     place: Place<'_>,
     instance: i32,
     act: &Act<'_>,
     uid: &mut dyn FnMut() -> HierObjectId,
 ) -> Reached {
     let mut reached = Reached::default();
+    let reach = Reach {
+        task_definitions,
+        act,
+    };
     reach_into(
         item,
         place,
         Reaching::Instance(instance),
-        act,
+        reach,
         uid,
         &mut reached,
     );
@@ -539,13 +553,26 @@ pub fn reach_instance(
 /// that carries the end of a repeat that creates no instance.
 pub fn reach_repeat(
     item: &PlanItem,
+    task_definitions: &[TaskDefinition],
     place: Place<'_>,
     act: &Act<'_>,
     uid: &mut dyn FnMut() -> HierObjectId,
 ) -> Reached {
     let mut reached = Reached::default();
-    reach_into(item, place, Reaching::Repeat, act, uid, &mut reached);
+    let reach = Reach {
+        task_definitions,
+        act,
+    };
+    reach_into(item, place, Reaching::Repeat, reach, uid, &mut reached);
     reached
+}
+
+/// What every item a reach creates shares: the task definitions its tasks
+/// refine and the act that reaches them.
+#[derive(Clone, Copy)]
+struct Reach<'a> {
+    task_definitions: &'a [TaskDefinition],
+    act: &'a Act<'a>,
 }
 
 /// What a reach of an item creates.
@@ -563,7 +590,7 @@ fn reach_into(
     item: &PlanItem,
     place: Place<'_>,
     reaching: Reaching,
-    act: &Act<'_>,
+    reach: Reach<'_>,
     uid: &mut dyn FnMut() -> HierObjectId,
     reached: &mut Reached,
 ) {
@@ -584,66 +611,43 @@ fn reach_into(
         Reaching::Repeat => (None, 1),
     };
     let new = uid();
-    let header = act.header();
+    let header = reach.act.header();
     let group = matches!(item, PlanItem::TaskGroup(_) | PlanItem::ChoiceGroup(_));
+    let created = ItemExecutionCreatedEvent {
+        sequence: 0,
+        time: header.time,
+        source: header.source,
+        actor: header.actor,
+        reason: None,
+        comment: None,
+        item_execution: new.clone(),
+        item_id: id.to_owned(),
+        execution_number: number,
+        transition: None,
+        from_state: None,
+        to_state: START,
+        entries: None,
+        proposal: None,
+        plan_execution: place.plan_execution.clone(),
+        is_group: group,
+        iteration,
+        parent: place.parent.cloned(),
+        retry_of: None,
+        discretionary: false,
+        focus: None,
+        ehr_id: None,
+        priority: priority(item, reach.task_definitions),
+        earliest_start: None,
+        due_time: None,
+    };
+    let task = (!group).then(|| task_of(&created));
     reached
         .events
         .push(ExecutionEvent::TaskTransitionEvent(Box::new(
-            TaskTransitionEvent::ItemExecutionCreatedEvent(Box::new(ItemExecutionCreatedEvent {
-                sequence: 0,
-                time: header.time,
-                source: header.source,
-                actor: header.actor,
-                reason: None,
-                comment: None,
-                item_execution: new.clone(),
-                item_id: id.to_owned(),
-                execution_number: number,
-                transition: None,
-                from_state: None,
-                to_state: START,
-                entries: None,
-                proposal: None,
-                plan_execution: place.plan_execution.clone(),
-                is_group: group,
-                iteration,
-                parent: place.parent.cloned(),
-                retry_of: None,
-                discretionary: false,
-                focus: None,
-                ehr_id: None,
-                priority: None,
-                earliest_start: None,
-                due_time: None,
-            })),
+            TaskTransitionEvent::ItemExecutionCreatedEvent(Box::new(created)),
         )));
-    if !group {
-        reached.tasks.push(TaskExecution {
-            uid: new,
-            plan_execution: place.plan_execution.clone(),
-            item_id: id.to_owned(),
-            execution_number: number,
-            iteration,
-            parent: place.parent.cloned(),
-            retry_of: None,
-            discretionary: false,
-            focus: None,
-            ehr_id: None,
-            state: START,
-            available_time: None,
-            earliest_start: None,
-            due_time: None,
-            start_time: None,
-            end_time: None,
-            owner: None,
-            business_status: None,
-            priority: None,
-            correlation_id: None,
-            entries: None,
-            reported_entries: None,
-            decision_result: None,
-            started_execution: None,
-        });
+    if let Some(task) = task {
+        reached.tasks.push(task);
         return;
     }
     reached.groups.push(GroupExecution {
@@ -667,8 +671,58 @@ fn reach_into(
         added_items: None,
     });
     if let (PlanItem::TaskGroup(group), None, false) = (item, start, reaching == Reaching::Repeat) {
-        start_group(group, place.plan_execution, &new, act, uid, reached);
+        start_group(group, place.plan_execution, &new, reach, uid, reached);
     }
+}
+
+/// The task execution in `START` that `created` creates.
+fn task_of(created: &ItemExecutionCreatedEvent) -> TaskExecution {
+    TaskExecution {
+        uid: created.item_execution.clone(),
+        plan_execution: created.plan_execution.clone(),
+        item_id: created.item_id.clone(),
+        execution_number: created.execution_number,
+        iteration: created.iteration,
+        parent: created.parent.clone(),
+        retry_of: None,
+        discretionary: false,
+        focus: None,
+        ehr_id: None,
+        state: START,
+        available_time: None,
+        earliest_start: None,
+        due_time: None,
+        start_time: None,
+        end_time: None,
+        owner: None,
+        business_status: None,
+        priority: created.priority.clone(),
+        correlation_id: None,
+        entries: None,
+        reported_entries: None,
+        decision_result: None,
+        started_execution: None,
+    }
+}
+
+/// The `priority` a task execution of `item` starts with: the item's own,
+/// else the one of the task definition among `task_definitions` it
+/// refines; `None` for a group.
+fn priority(item: &PlanItem, task_definitions: &[TaskDefinition]) -> Option<Box<DvCodedText>> {
+    let own = match item {
+        PlanItem::PerformableTask(task) => task.priority.as_ref(),
+        PlanItem::SubPlanTask(task) => task.priority.as_ref(),
+        PlanItem::DecisionTask(task) => task.priority.as_ref(),
+        PlanItem::HandOffTask(task) => task.priority.as_ref(),
+        PlanItem::ExternalRequestTask(task) => task.priority.as_ref(),
+        PlanItem::SystemRequestTask(task) => task.priority.as_ref(),
+        PlanItem::TaskGroup(_) | PlanItem::ChoiceGroup(_) => return None,
+    };
+    // NOTE: PROC 2.0.0 draft, TASK_EXECUTION.priority and the refinement rule: the task's own, else its definition's.
+    own.or_else(|| {
+        perform::refined(item, task_definitions).and_then(|definition| definition.priority.as_ref())
+    })
+    .cloned()
 }
 
 /// Reaches the first members of a task group that starts.
@@ -676,7 +730,7 @@ fn start_group(
     group: &TaskGroup,
     plan_execution: &HierObjectId,
     execution: &HierObjectId,
-    act: &Act<'_>,
+    reach: Reach<'_>,
     uid: &mut dyn FnMut() -> HierObjectId,
     reached: &mut Reached,
 ) {
@@ -689,7 +743,7 @@ fn start_group(
         _ => group.members.len(),
     };
     for member in group.members.iter().take(first) {
-        reach_into(member, place, Reaching::Item, act, uid, reached);
+        reach_into(member, place, Reaching::Item, reach, uid, reached);
     }
 }
 
@@ -773,6 +827,8 @@ pub struct Activate<'a> {
     pub execution: &'a WorkPlanExecution,
     /// Its definition.
     pub definition: &'a WorkPlan,
+    /// The task definitions its tasks refine by `definition_ref`.
+    pub task_definitions: &'a [TaskDefinition],
     /// The content hash of the definition version that a halt names.
     pub content_hash: &'a str,
     /// The value of `WORK_PLAN._timeline_origin_` the caller evaluated;
@@ -900,6 +956,7 @@ pub fn activate(
             let body = PlanItem::TaskGroup(plan.body.clone());
             let mut more = reach(
                 &body,
+                activate.task_definitions,
                 Place {
                     plan_execution: &record.uid,
                     parent: None,

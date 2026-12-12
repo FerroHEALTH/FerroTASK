@@ -285,6 +285,7 @@ async fn reach<C: CdrPort + Sync>(
     let mut mint = minter()?;
     let mut reached = phase::reach(
         member,
+        &state.task_definitions,
         Place {
             plan_execution: &group.plan_execution,
             parent: Some(&group.uid),
