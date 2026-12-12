@@ -68,7 +68,7 @@ const OUTBOX: &str = "__ferroehr.outbox";
 /// The service identity's adapter at `cdr`, whose token endpoint, a stub on
 /// the host, hands out `issued`; the stub lives as long as the adapter is
 /// used.
-async fn adapter(cdr: &Cdr, issued: String) -> (ServiceCdr, MockServer) {
+pub(crate) async fn adapter(cdr: &Cdr, issued: String) -> (ServiceCdr, MockServer) {
     adapter_over(
         cdr,
         issued,

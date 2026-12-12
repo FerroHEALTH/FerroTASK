@@ -185,12 +185,24 @@ fn json_value(ty: &ElType, value: &serde_json::Value) -> Option<ElValue> {
         ElType::Boolean => ElValue::Boolean(value.as_bool()?),
         ElType::Integer => ElValue::Integer(i32::try_from(value.as_i64()?).ok()?),
         ElType::Integer64 => ElValue::Integer64(value.as_i64()?),
+        ElType::Real => ElValue::Real(real(value.as_number()?)?),
         ElType::Double => ElValue::Double(value.as_f64()?),
         ElType::String => ElValue::String(value.as_str()?.to_owned()),
         ElType::List(item) => ElValue::List(items(item)?),
         ElType::Set(item) => ElValue::Set(items(item)?),
         _ => return None,
     })
+}
+
+/// Returns the 32-bit float `number`'s decimal text rounds to, or `None`
+/// outside the range of a 32-bit float.
+fn real(number: &serde_json::Number) -> Option<f32> {
+    // NOTE: openEHR EL, `Real` is a 32-bit float; reading the decimal text rounds once.
+    number
+        .to_string()
+        .parse::<f32>()
+        .ok()
+        .filter(|real| real.is_finite())
 }
 
 /// A name the environment does not hold.
@@ -280,4 +292,68 @@ pub enum ValueError {
         /// The variable's type.
         declared: ElType,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use openehr_lang::v1_1::el::types::ElType;
+    use openehr_lang::v1_1::el::value::ElValue;
+    use serde_json::json;
+
+    use super::{ContextValues, ValueError};
+    use crate::condition::context::{Origin, PlanContext, VariableName};
+
+    fn context() -> PlanContext {
+        let mut builder = PlanContext::builder();
+        assert!(
+            builder
+                .variable("lactate", ElType::Real, Origin::Patient)
+                .is_ok()
+        );
+        builder.build().expect("one variable builds")
+    }
+
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a CONTEXT_VALUE holds its value as JSON, the seam set_json reads"
+    )]
+    fn read(
+        context: &PlanContext,
+        value: &serde_json::Value,
+    ) -> Result<Option<ElValue>, ValueError> {
+        let mut values = ContextValues::new(context);
+        values.set_json("lactate", value)?;
+        let name = VariableName::new("lactate").expect("an identifier");
+        Ok(values.values.get(&name).cloned())
+    }
+
+    #[test]
+    fn a_json_number_reads_as_a_real_rounded_once_from_its_decimal_text() {
+        let context = context();
+        assert_eq!(
+            Some(ElValue::Real(1.5)),
+            read(&context, &json!(1.5)).expect("1.5 reads")
+        );
+        assert_eq!(
+            Some(ElValue::Real(2.0)),
+            read(&context, &json!(2)).expect("an integer reads")
+        );
+        assert_eq!(
+            Some(ElValue::Real("0.1".parse::<f32>().expect("decimal text"))),
+            read(&context, &json!(0.1)).expect("0.1 reads")
+        );
+    }
+
+    #[test]
+    fn a_number_outside_the_32_bit_range_is_refused() {
+        let context = context();
+        assert!(matches!(
+            read(&context, &json!(1.0e39)),
+            Err(ValueError::Json { .. })
+        ));
+        assert!(matches!(
+            read(&context, &json!("1.5")),
+            Err(ValueError::Json { .. })
+        ));
+    }
 }
