@@ -22,6 +22,8 @@ mod cds_jti;
 #[cfg(test)]
 mod commit;
 #[cfg(test)]
+mod conditions;
+#[cfg(test)]
 mod constraints;
 #[cfg(test)]
 mod contest;

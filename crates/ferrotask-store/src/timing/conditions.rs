@@ -354,11 +354,7 @@ fn reads(
     }
 }
 
-async fn unmark(
-    tx: &mut PgConnection,
-    scope: ScopeId,
-    mark: &str,
-) -> Result<(), ExecutorError> {
+async fn unmark(tx: &mut PgConnection, scope: ScopeId, mark: &str) -> Result<(), ExecutorError> {
     sqlx::query("DELETE FROM occurrence WHERE scope_id = $1 AND mark = $2")
         .bind(scope.0)
         .bind(mark)
