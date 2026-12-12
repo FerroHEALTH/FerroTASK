@@ -7,7 +7,7 @@
 
 use ferrotask_store::replay::first_use;
 
-use crate::support::{admitted, login_as, migrated};
+use crate::support::{admitted, login_as, migrated, reconnect};
 
 /// A key in the form `ferrohealth-smart` gives a `jti`: 43 base64url
 /// characters.
@@ -26,7 +26,7 @@ async fn a_jti_is_admitted_once_across_replicas_within_its_window() {
     }
     let (postgres, owner) = migrated().await;
     let one = login_as(&postgres, &owner, "ferrotask_application").await;
-    let other = login_as(&postgres, &owner, "ferrotask_application").await;
+    let other = reconnect(&postgres, "ferrotask_application").await;
     let until = OPEN;
     let (first, second) = tokio::join!(
         first_use(one.pool(), PROOF, until),
