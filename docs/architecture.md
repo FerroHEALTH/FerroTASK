@@ -3082,7 +3082,7 @@ semantic refusal, `502` for a CDR failure and `503` for an outage.
 | Approvals and grants | `POST /definition/{proc,cds}/{id}/approval` with the confirmed action classes, `GET` and `DELETE /approval/{uid}`; `POST /automation_grant`, `GET` and `DELETE /automation_grant/{uid}`; each a separate person from the uploader, the authors and the deployer where section 10.2 says so |
 | Deployments | `POST /deployment`, `PUT /deployment/{versioned_object_uid}` and `GET /versioned_deployment/{id}/revision_history`, versioned as an ITS-REST `COMPOSITION` (CDS master03; section 8.1) |
 | Work plan executions | `POST /ehr/{ehr_id}/work_plan_execution` (one individual subject) and `POST /work_plan_execution` (a group subject), `GET` and `PUT` by uid, `POST .../status` for `activate`, `suspend_execution`, `resume_execution`, `cancel_execution`, `abandon_execution` and `mark_execution_in_error`, `POST .../notification`, `GET .../history` (sections 7.2, 7.5 and 7.8) |
-| Groups | `POST /group_execution/{uid}/branch_choice`, `POST .../discretionary_item`, `DELETE .../resume_hold` (section 7.4) |
+| Groups | `GET /group_execution/{uid}`, `POST .../branch_choice`, `POST .../discretionary_item` (section 7.4) |
 | Task executions | `GET /task_execution/{uid}`, `POST .../transition` by a verb of section 7.3's table that a performer may cause, `POST .../allocation` for `claim`, `release`, `assign` and `reassign`, `PUT .../priority` and `.../business_status`, `DELETE .../priority` for a clinician's pin, `POST /task_execution` with `retry_of` |
 | Proposals and holds | `POST /proposal/{uid}/decision` (`confirm_move`, `reject_move`), `POST /hold/{uid}/acknowledgement` |
 | Change sets | `POST /change_set` and `GET /change_set/{uid}` |

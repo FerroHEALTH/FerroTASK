@@ -1479,7 +1479,7 @@ async fn change_sets() {
 }
 
 /// A work plan at `version` whose body is one choice group `pick` of
-/// `kind`, between a `big` branch guarded by `$target_volume > 100` and a
+/// `kind`, between a `big` branch guarded by `target_volume > 100` and a
 /// `small` default, on a patient-derived parameter.
 fn choosing(version: &str, kind: &str) -> Value {
     let mut plan = work_plan(version, "API choice");
@@ -1499,7 +1499,7 @@ fn choosing(version: &str, kind: &str) -> Value {
         if kind == "condition" && !default {
             branch["condition"] = json!({
                 "_type": "BOOLEAN_CONTEXT_EXPRESSION",
-                "expression": "$target_volume > 100",
+                "expression": "target_volume > 100",
                 "type": "Boolean"
             });
         }
