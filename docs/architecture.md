@@ -3435,8 +3435,10 @@ in the console discipline of FerroBRIDGE's console:
 - no WebAssembly, no npm, no authored script or inline style;
 - the CSP `script-src 'self'; style-src 'self'`;
 - sign-in through `ferrohealth-session`.
- A missing component is a FerroUI issue, with no local
-copy. A boundary test holds which workspace crates it links.
+
+A missing component is a FerroUI issue, with no local copy. A boundary test
+holds which workspace crates it links. The console is planned for v0.0.6
+(section 18).
 
 **It shows no patient's identity and no clinical data.** No patient name,
 identifier, EHR id or clinical value appears on any page, and the console
