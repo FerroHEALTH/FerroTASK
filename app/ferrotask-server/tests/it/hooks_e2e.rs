@@ -23,6 +23,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use base64::Engine as _;
 use ehds_logging::record::Acting;
 use ferrohealth_smart::jws::algorithm::Algorithm;
 use ferrohealth_smart::sender::replay::MemoryReplayStore;
@@ -46,21 +47,22 @@ use ferrotask_server::smart::user::CdsUsers;
 use ferrotask_server::user_mapping::UserMappings;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_testkit::containers::cdr;
+use ferrotask_testkit::issuer::{AUDIENCE as ISSUED_AUDIENCE, TestIssuer};
 use ferrotask_testkit::seed::{SUBJECT_NAMESPACE, TEMPLATE_ID};
 use ferrotask_tp::source::DefinitionSource;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use serde_json::{Value, json};
 use uuid::Uuid;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, MockServer, Request as Posted, Respond, ResponseTemplate};
 
 use crate::access::{Memory, memory};
 use crate::cds_trust::{Claims, ClientKey, EPD, key_set};
 use crate::deploy_e2e::run;
 use crate::hooks_module::{CARD, MODULE_ID, SUGGESTION, signed};
 use crate::reference_cdr_e2e::{adapter, seeded};
-use crate::settings_e2e::{Stores, admin, admitted, service, stores};
-use crate::user_mapping_e2e::{Exchange, exchanges, onward_at};
+use crate::settings_e2e::{Stores, admin, admitted, offered, service, stores};
+use crate::user_mapping_e2e::{AUDIENCE, Exchange, exchanges, onward_to};
 
 /// The second CDS client.
 pub(crate) const EPD_B: &str = "https://epd-b.example";
@@ -73,6 +75,10 @@ pub(crate) const CLINICIAN: &str = "cdr-clinician-1";
 
 /// The service the deployment binds.
 pub(crate) const SERVICE: &str = "notes";
+
+/// The scope ceiling of a hook's exchanged token: the compositions and the
+/// stored queries of every template (SMART on openEHR, Resource Scopes).
+const READS: &str = "user/composition-*.r user/aql-*.s";
 
 /// The public base URL every client JWT names.
 const PUBLIC: &str = "https://task.ferrotask.test";
@@ -207,7 +213,22 @@ pub(crate) struct Bed {
 impl Bed {
     /// Builds the service over `cdr`, which serves the seed's template, the
     /// module deployed through `deploy` when it registers on a CDR.
-    pub(crate) async fn new(cdr: ItsRestCdr, deploy: bool) -> Self {
+    pub(crate) async fn new(
+        cdr: ItsRestCdr,
+        deploy: bool,
+        exchange: impl Respond + 'static,
+    ) -> Self {
+        Self::to(cdr, deploy, exchange, AUDIENCE).await
+    }
+
+    /// Builds the service as [`Bed::new`] does, its exchanged tokens for
+    /// the CDR `audience` names.
+    pub(crate) async fn to(
+        cdr: ItsRestCdr,
+        deploy: bool,
+        exchange: impl Respond + 'static,
+        audience: &str,
+    ) -> Self {
         let stores = stores().await;
         migrate(&stores.owner, &stores.lane(&stores.owner))
             .await
@@ -237,10 +258,10 @@ impl Bed {
         let authorization = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/token"))
-            .respond_with(Exchange)
+            .respond_with(exchange)
             .mount(&authorization)
             .await;
-        let onward = onward_at(&authorization.uri());
+        let onward = onward_to(&authorization.uri(), audience, READS);
         let mappings = UserMappings::new(
             stores.application.clone(),
             stores.lane(&stores.application),
@@ -484,7 +505,7 @@ async fn a_hook_call_answers_its_card_kept_with_the_client_the_hook_instance_and
     }
     let cdr = cdr().await.unwrap();
     let seed = seeded(&cdr, 1, 2).await;
-    let bed = Bed::new(adapter(&cdr), true).await;
+    let bed = Bed::new(adapter(&cdr), true, Exchange).await;
     let listed: Value = reqwest::Client::new()
         .get(format!("{}/cds-services", bed.base))
         .bearer_auth(bed.jwt(0, "/cds-services"))
@@ -561,7 +582,7 @@ async fn a_call_that_cannot_be_answered_gets_its_status_and_no_card_list() {
         return;
     }
     let cdr = MockServer::start().await;
-    let bed = Bed::new(stub_adapter(&cdr), false).await;
+    let bed = Bed::new(stub_adapter(&cdr), false, Exchange).await;
     let unauthenticated = reqwest::Client::new()
         .post(format!("{}/cds-services/{SERVICE}", bed.base))
         .json(&json!({"hook": "patient-view", "hookInstance": "x", "context": {}}))
@@ -646,6 +667,12 @@ async fn a_call_that_cannot_be_answered_gets_its_status_and_no_card_list() {
 
 /// The adapter of a CDR stub at `server`, which serves no template.
 fn stub_adapter(server: &MockServer) -> ItsRestCdr {
+    let url = url::Url::parse(&server.uri()).unwrap();
+    switchable(Arc::new(std::sync::Mutex::new(url)))
+}
+
+/// The adapter of the CDR whose base URL `at` holds when each call is made.
+fn switchable(at: Arc<std::sync::Mutex<url::Url>>) -> ItsRestCdr {
     let config = ferrotask_cdr::adapter::Config::new(
         ferrotask_cdr::adapter::client_tls(rustls::RootCertStore::empty()).unwrap(),
     )
@@ -655,10 +682,9 @@ fn stub_adapter(server: &MockServer) -> ItsRestCdr {
         initial_backoff: Duration::from_millis(1),
         max_backoff: Duration::from_millis(1),
     });
-    let url = url::Url::parse(&server.uri()).unwrap();
     ItsRestCdr::new(
         &config,
-        move || Some(url.clone()),
+        move || Some(at.lock().unwrap().clone()),
         openehr_its::rest::client::Credentials::bearer("unchecked"),
     )
     .unwrap()
@@ -673,7 +699,7 @@ async fn a_cold_exchange_and_an_evaluation_stay_within_400_ms_at_p99() {
     }
     let cdr = cdr().await.unwrap();
     let seed = seeded(&cdr, 1, 3).await;
-    let bed = Bed::new(adapter(&cdr), true).await;
+    let bed = Bed::new(adapter(&cdr), true, Exchange).await;
     let patient = seed.ehrs[0].subject.id().to_owned();
     cards(
         bed.call(0, &patient, Some(USER), &Uuid::new_v4().to_string())
@@ -702,4 +728,117 @@ async fn a_cold_exchange_and_an_evaluation_stay_within_400_ms_at_p99() {
         p99 <= Duration::from_millis(400),
         "p99 {p99:?} over the 400 ms budget"
     );
+}
+
+/// The user whose own login is below the CDR's assurance minimum.
+const LOW_USER: &str = "Practitioner/456";
+
+/// The CDR subject [`LOW_USER`] is mapped to.
+const LOW_CLINICIAN: &str = "cdr-clinician-low";
+
+/// An authorization server that issues a person's token signed by the
+/// testkit's issuer, its `acr` the assurance of the person's own login
+/// (`docs/architecture.md` section 11.3, FerroSMART #1192).
+struct Issuing(Arc<TestIssuer>);
+
+impl Respond for Issuing {
+    fn respond(&self, request: &Posted) -> ResponseTemplate {
+        let form: Vec<(String, String)> = url::form_urlencoded::parse(&request.body)
+            .map(|(name, value)| (name.into_owned(), value.into_owned()))
+            .collect();
+        let field = |name: &str| {
+            form.iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.clone())
+                .unwrap()
+        };
+        let assertion = field("subject_token");
+        let payload = assertion.split('.').nth(1).unwrap();
+        let claims: Value = serde_json::from_slice(
+            &base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .decode(payload)
+                .unwrap(),
+        )
+        .unwrap();
+        let subject = claims["sub"].as_str().unwrap();
+        let acr = if subject == LOW_CLINICIAN {
+            "http://eidas.europa.eu/LoA/low"
+        } else {
+            "http://eidas.europa.eu/LoA/substantial"
+        };
+        let exp = claims["exp"].as_i64().unwrap();
+        let token = self
+            .0
+            .person_token(
+                subject,
+                "ferrotask",
+                &field("scope"),
+                acr,
+                &[ISSUED_AUDIENCE],
+                exp,
+            )
+            .unwrap();
+        ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": token,
+            "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
+            "token_type": "Bearer",
+            "expires_in": exp - claims["iat"].as_i64().unwrap(),
+        }))
+    }
+}
+
+/// The assurance minimum of the reference CDR (FerroEHR book,
+/// `installation/config-authz.md`, `[authz.assurance]`).
+const ASSURANCE: &str = r#"[authz.assurance]
+minimum = "substantial"
+
+[authz.assurance.levels]
+"http://eidas.europa.eu/LoA/substantial" = "substantial"
+"http://eidas.europa.eu/LoA/low" = "low"
+"#;
+
+// NOTE: docs/architecture.md section 11.3: the exchanged token carries the acr of the clinician's
+// own login, and a login below the CDR's minimum answers the hook 403.
+#[tokio::test]
+async fn a_login_that_meets_the_assurance_minimum_gets_cards_and_one_below_it_gets_403() {
+    const CASE: &str =
+        "a_login_that_meets_the_assurance_minimum_gets_cards_and_one_below_it_gets_403";
+    if !admitted(CASE) {
+        return;
+    }
+    let mut cdr = cdr().await.unwrap();
+    let seed = seeded(&cdr, 1, 2).await;
+    let at = Arc::new(std::sync::Mutex::new(
+        url::Url::parse(cdr.base_url()).unwrap(),
+    ));
+    let issuer = Arc::new(TestIssuer::new().unwrap());
+    let bed = Bed::to(
+        switchable(Arc::clone(&at)),
+        true,
+        Issuing(Arc::clone(&issuer)),
+        ISSUED_AUDIENCE,
+    )
+    .await;
+    let mappings = UserMappings::new(
+        bed.stores.application.clone(),
+        bed.stores.lane(&bed.stores.application),
+        None,
+    );
+    map(&mappings, EPD, LOW_USER, LOW_CLINICIAN).await;
+    if offered(CASE, cdr.restart_authenticated(&issuer, ASSURANCE).await).is_none() {
+        return;
+    }
+    *at.lock().unwrap() = url::Url::parse(cdr.base_url()).unwrap();
+    let patient = seed.ehrs[0].subject.id().to_owned();
+    let met = cards(
+        bed.call(0, &patient, Some(USER), &Uuid::new_v4().to_string())
+            .await,
+    )
+    .await;
+    assert_eq!(1, met.len(), "a login at the minimum gets the card");
+    let below = bed
+        .call(0, &patient, Some(LOW_USER), &Uuid::new_v4().to_string())
+        .await;
+    assert_eq!(reqwest::StatusCode::FORBIDDEN, below.status());
+    assert!(!below.headers().contains_key("retry-after"));
 }

@@ -2965,7 +2965,12 @@ CDS Hooks conformance class (master13):
 - **Discovery** (`GET {base}/cds-services`) lists one service per deployment
   binding of a hook (`patient-view`, `order-select`, `order-sign`,
   `encounter-start`, `encounter-discharge`, or any hook a deployment names)
-  to a decision module that defines cards.
+  to a decision module that defines cards. A deployment of a decision
+  module states, as its settings, each hook it binds with the service id,
+  title and description discovery lists, its parameter values and the data
+  category of its decision records; a module whose approval is in force
+  serves, loaded against the OPTs its approval names with the
+  `[[keys.module_trust]]` keys (section 25.11). FerroTASK's own design.
 - **A service call** resolves the hook's `context.patientId` to an EHR id
   through `GET /ehr?subject_id&subject_namespace` with a configured namespace,
   evaluates through the evaluation service, and answers cards. FerroTASK
@@ -3056,7 +3061,9 @@ CDS Hooks conformance class (master13):
   hook's patient, on subject resolution or on a read of that EHR's data, is
   such absence and never a failure (section 9.1). A patient with no EHR and
   a patient whose restriction excludes the user give the same completed
-  evaluation. Every failure answers with an HTTP error and a log line
+  evaluation. With no EHR to read, the module is evaluated over no data
+  with the nil UUID as its subject, so its decision record names no
+  patient (FerroTASK's own design). Every failure answers with an HTTP error and a log line
   carrying the typed reason, never with an empty card list:
   - `503` with `Retry-After` for an outage: the CDR, the terminology server
     or the user's authorisation server unreachable, a timeout, or the client
@@ -4926,7 +4933,7 @@ names every change.
 | `[telemetry]` | bootstrap | the console filter and the OTLP export, needed to report a start that fails |
 | `[store]` | bootstrap | the application, owner and retention store URLs with their `_file` secrets, and the pool size: how the process reaches the settings at all |
 | `[journal] sink` | bootstrap | the location of the published-head sink (8.5); a restore checks the store against it, so it cannot live in the store it checks |
-| `[keys]` | bootstrap | every key source: the lookup keys, the key-encryption key, the process role's journal key, the three roles' journal certificates a replay verifies against (`journal_certificates_file`) and the anchor signing key (8.5), each of the algorithm section 26 requires; keys never enter the store |
+| `[keys]` | bootstrap | every key source: the lookup keys, the key-encryption key, the process role's journal key, the three roles' journal certificates a replay verifies against (`journal_certificates_file`), the anchor signing key (8.5), each of the algorithm section 26 requires, and the public keys a `published` decision module's signature verifies under, by signer namespace (`[[keys.module_trust]]`, 6.8); keys never enter the store |
 | `[credentials]` | bootstrap | the service identity's client key and mTLS certificate for the CDR (9.5), the privacy role's own CDR client credentials under `[credentials.privacy_cdr]` (8.5: `issuer` or `token_endpoint`, `client_id`, `assertion_key_file`, `assertion_key_id`, `cdr_trust_roots_file`), and the client credentials of the terminology server and of each external system, as `_file` secrets |
 | `[auth]` | bootstrap | `ferrohealth-smart`'s section: each authorisation server whose tokens the resource server trusts, with its audience (11.5), and the `post_quantum_only` switch, on unless set (26); beside it `public_url`, FerroTASK's public base URL, the default audience and the base of each CDS Hooks endpoint URL a client's JWT names (11.2), and `administrator_claim`, the role that names the administrator: without them no operator can sign in to make the first change |
 | `[audit]` | bootstrap | the audit record repository of `ihe-atna` with its credentials, the spool directory and the category map (11.5): every runtime settings step writes its access record through this lane, so the lane cannot be configured from the settings it records |
@@ -4936,7 +4943,7 @@ names every change.
 | `automation` | runtime | `unattended_clinical`, the A2b deployment switch (10.2), beside the grants and approvals already in the control plane |
 | `retention` | runtime | the periods per table group, artefact kind and data category, the floor with its Art 5(1)(e) assessment reference (8.1), the backup horizon the operator keeps (8.5, 25.1), which decides when a retired key may be destroyed (25.9), and through the default history period the sink's retention (8.5) |
 | `journal` | runtime | `publish_interval`, how often the publisher runs besides after each commit, and `segment_interval`, how often a new sink segment opens (8.5) |
-| `cds_clients` | runtime | each trusted client: its `iss`, its `jku` allow-list or the `jwks_uri` of the key set it handed over, the clock tolerance and its card language (11.2, 25.5); the user mapping stays its own control-plane table (11.3) |
+| `cds_clients` | runtime | each trusted client: its `iss`, its `jku` allow-list or the `jwks_uri` of the key set it handed over, the clock tolerance, its card language and the `algorithms` its JWT may use, a narrowing of the default list (11.2, 25.5, 26.4); the user mapping stays its own control-plane table (11.3) |
 | `cdr` | runtime | the ITS-REST base URL, the `subject_namespace`, the scope ceiling of the token exchange, the lifetime of a CDS Hooks user assertion (60 s by default, at most 300 s), the interval at which the declared capability is read again, the AQL poll interval with its bound on queries in flight, and the change feed reader, none by default (9.3, 9.5, 11.3) |
 | `systems` | runtime | the endpoint of each organisation an `EXTERNAL_REQUEST_TASK` posts to, and the systems a `SYSTEM_REQUEST_TASK`'s `SYSTEM_CALL` reaches, each with every operation FerroTASK may call: its endpoint, its signature and its one action class; every one of them may send callbacks, each as the OAuth 2.0 client its `client_id` names (7.6, 10.1, 11.1) |
 

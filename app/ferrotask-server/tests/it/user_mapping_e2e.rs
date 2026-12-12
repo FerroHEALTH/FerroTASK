@@ -44,7 +44,7 @@ use crate::settings_e2e::{Stores, admin, admitted, stores};
 
 const ISSUER: &str = "https://as.ferrotask.test";
 const CLIENT: &str = "ferrotask";
-const AUDIENCE: &str = "https://cdr.ferrotask.test";
+pub(crate) const AUDIENCE: &str = "https://cdr.ferrotask.test";
 const EPD: &str = "https://epd-a.ferrotask.test";
 const USER: &str = "Practitioner/123";
 const LIFETIME: Duration = Duration::from_secs(60);
@@ -104,6 +104,12 @@ fn onward(server: &MockServer) -> CdrOnward {
 
 /// The onward lane to the authorization server at `base`.
 pub(crate) fn onward_at(base: &str) -> CdrOnward {
+    onward_to(base, AUDIENCE, "user/composition-*.r")
+}
+
+/// The onward lane to the authorization server at `base`, for the CDR
+/// `audience` names, under the scope ceiling `ceiling`.
+pub(crate) fn onward_to(base: &str, audience: &str, ceiling: &'static str) -> CdrOnward {
     let endpoint = Endpoint::Token(url::Url::parse(&format!("{base}/token")).unwrap());
     let pem = rcgen::KeyPair::generate_for(&rcgen::PKCS_ML_DSA_65)
         .unwrap()
@@ -117,11 +123,9 @@ pub(crate) fn onward_at(base: &str) -> CdrOnward {
     });
     let lane = OnwardLane {
         onward: Onward::new(settings, credentials).unwrap(),
-        target: Target::new([AUDIENCE]).with_indicator(AUDIENCE),
+        target: Target::new([audience]).with_indicator(audience),
     };
-    CdrOnward::new(lane, ISSUER, || {
-        ScopeSet::parse("user/composition-*.r").ok()
-    })
+    CdrOnward::new(lane, ISSUER, || ScopeSet::parse(ceiling).ok())
 }
 
 pub(crate) async fn exchanges(server: &MockServer) -> usize {
