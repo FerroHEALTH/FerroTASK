@@ -51,7 +51,8 @@ async fn plan_status(store: &Store) -> ExecutionStatus {
     plans[0].record.status.clone()
 }
 
-/// A task whose `start` waits for a precondition.
+/// A task whose `start` waits for a precondition that is false: the
+/// execution's `target_volume` is 500.
 #[expect(
     clippy::disallowed_types,
     reason = "a test fixture built as canonical JSON, the wire seam of the generated model"
@@ -64,7 +65,7 @@ fn gated(id: &str) -> serde_json::Value {
         "confirmation": "none",
         "preconditions": [{
             "_type": "BOOLEAN_CONTEXT_EXPRESSION",
-            "expression": "target_volume > 0",
+            "expression": "target_volume > 1000",
             "type": "Boolean"
         }]
     });
