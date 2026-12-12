@@ -153,6 +153,20 @@ impl Service {
             client_id,
         }
     }
+
+    /// Returns the `client_id` that names what the engine creates on its
+    /// own.
+    #[must_use]
+    pub fn client_id(&self) -> &str {
+        &self.client_id
+    }
+
+    /// Returns the CDR port acting for the service identity, each call
+    /// that reaches patient data recorded.
+    #[must_use]
+    pub fn cdr(&self) -> &audit::cdr::Recorded<ItsRestCdr> {
+        &self.cdr
+    }
 }
 
 impl Applied {

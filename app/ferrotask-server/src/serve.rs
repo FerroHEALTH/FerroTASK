@@ -372,10 +372,11 @@ async fn stop_recording(
     }
 }
 
-/// Returns the product's routes, the callback endpoint over `callbacks`
-/// among them, behind the guard of the resource server `auth` describes,
+/// Returns the product's routes, `api` and the callback endpoint over
+/// `callbacks`, behind the guard of the resource server `auth` describes,
 /// its roles read from `cache`, under `base`.
 fn product(
+    api: Router,
     auth: &AuthSettings,
     cache: &Arc<SettingsCache>,
     base: &str,
@@ -385,12 +386,104 @@ fn product(
     let roles: Arc<dyn crate::smart::guard::Roster> = cache.clone();
     let limiter = crate::limits::Limiter::new(cache.clone());
     // NOTE: docs/architecture.md section 25.6: every evaluation route is held to its client's bound inside the guard.
-    let routes = crate::callback::routes(callbacks).layer(axum::middleware::from_fn_with_state(
-        limiter,
-        crate::limits::evaluations,
-    ));
+    let routes =
+        api.merge(crate::callback::routes(callbacks))
+            .layer(axum::middleware::from_fn_with_state(
+                limiter,
+                crate::limits::evaluations,
+            ));
     // NOTE: docs/architecture.md section 11.5: every REST API route is held by the guard.
     Ok(crate::smart::guard::guard(routes, &smart, roles, base))
+}
+
+/// The REST API's routes under `/api/v1`, when the service identity, the
+/// token exchange of a person's CDR calls, the access record lane and the
+/// key-encryption key are configured; none otherwise, logged, since no
+/// operation can then read a patient's record for its caller (sections
+/// 9.5, 11.1 and 11.5).
+fn rest_api(parts: RestApi<'_>) -> Router {
+    let credentials = parts.acting.credentials;
+    let (Some(identity), Some(onward), Some(access), Some(kek)) = (
+        credentials.service_cdr.as_ref(),
+        credentials.onward.as_ref(),
+        parts.acting.access,
+        parts.kek,
+    ) else {
+        tracing::warn!(
+            "the REST API is not served: it needs [credentials.service_cdr], [credentials.onward], [audit] and [keys] kek"
+        );
+        return Router::new();
+    };
+    let Some(service) = service(identity, parts.cache, access) else {
+        return Router::new();
+    };
+    let built = ServiceToken::new(identity.grant.clone())
+        .ok()
+        .and_then(|token| {
+            let config = CdrConfig::new((*identity.tls).clone());
+            ServiceCdr::new(
+                &config,
+                crate::cdr::location(Arc::clone(parts.cache)),
+                token,
+            )
+            .ok()
+        });
+    let Some(base) = built else {
+        tracing::error!("the REST API's CDR client does not build; the REST API is not served");
+        return Router::new();
+    };
+    let admit = crate::api::onward::Onward::new(
+        crate::cdr::onward(onward, Arc::clone(parts.cache)),
+        base.into_cdr(),
+        access.clone(),
+        crate::cdr::location(Arc::clone(parts.cache)),
+    );
+    let api = crate::api::Api::new(
+        Arc::new(admit),
+        parts.store.clone(),
+        Arc::clone(parts.cache),
+        Arc::clone(parts.lane),
+        service,
+        crate::api::Keys {
+            kek,
+            lookup: parts.lookup,
+        },
+    );
+    Router::new().nest(crate::api::BASE, crate::api::routes().router(api))
+}
+
+/// The CDS Service's routes over the store, the settings and the journal
+/// lane, the CDR identities of `acting`, the key-encryption key and the
+/// keys a published module's signature verifies under
+/// (`docs/architecture.md` section 11.2).
+fn cds_service(
+    auth: &AuthSettings,
+    (store, cache, lane): (&Store, &Arc<SettingsCache>, &Arc<Lane>),
+    acting: Acting<'_>,
+    (kek, module_trust): (Option<&Arc<Kek>>, &ferrotask_cds::trust::Keyring),
+    lookup: &Arc<LookupKeys>,
+) -> Router {
+    crate::hooks::routes(crate::hooks::Wiring {
+        public_url: auth.public_url.as_deref(),
+        store,
+        settings: cache,
+        lane,
+        credentials: acting.credentials,
+        access: acting.access,
+        kek,
+        lookup,
+        module_trust,
+    })
+}
+
+/// What the REST API is built from.
+struct RestApi<'a> {
+    store: &'a Store,
+    cache: &'a Arc<SettingsCache>,
+    lane: &'a Arc<Lane>,
+    acting: Acting<'a>,
+    kek: Option<Arc<Kek>>,
+    lookup: Arc<LookupKeys>,
 }
 
 /// Binds the listener of `server` and logs where it serves.
@@ -498,16 +591,20 @@ pub async fn serve(
     let journal = (Arc::clone(&lane), Arc::from(keyring));
     let cdr_lanes = cdr_lanes(&store, &cache, acting, keys.kek.clone(), journal, &stop);
     let lookup = Arc::new(keys.lookup);
-    let hooks = crate::hooks::routes(crate::hooks::Wiring {
-        public_url: auth.public_url.as_deref(),
+    let hooks = cds_service(
+        &auth,
+        (&store, &cache, &lane),
+        acting,
+        (keys.kek.as_ref(), &keys.module_trust),
+        &lookup,
+    );
+    let routes = rest_api(RestApi {
         store: &store,
-        settings: &cache,
+        cache: &cache,
         lane: &lane,
-        credentials: &credentials,
-        access: access.as_ref(),
-        kek: keys.kek.as_ref(),
-        lookup: &lookup,
-        module_trust: &keys.module_trust,
+        acting,
+        kek: keys.kek,
+        lookup: Arc::clone(&lookup),
     });
     let background = Background::start(&store, &cache, &lane, acting, lookup, &stop);
     let registry = indicators(
@@ -525,7 +622,7 @@ pub async fn serve(
         Arc::clone(&window),
     );
     // NOTE: docs/architecture.md section 11.2: the CDS Service's routes check the CDS client's JWT, never a SMART token.
-    let api = product(&auth, &cache, server.base_path.as_str(), callbacks)?.merge(hooks);
+    let api = product(routes, &auth, &cache, server.base_path.as_str(), callbacks)?.merge(hooks);
     let app = stack::app(
         api,
         Health::new(registry, lifecycle.clone()).with_info(
@@ -554,13 +651,11 @@ pub async fn serve(
     for (task, what) in cdr_lanes {
         finish(task, shutdown_timeout, what).await;
     }
-    follower.abort();
-    publisher.abort();
-    background.abort();
-    stop_recording(recording.as_ref(), forwarding, shutdown_timeout).await;
-    if let Some(report) = report {
-        report.abort();
+    for task in [follower, publisher].into_iter().chain(report) {
+        task.abort();
     }
+    stop_recording(recording.as_ref(), forwarding, shutdown_timeout).await;
+    background.abort();
     store.close().await;
     served
 }
