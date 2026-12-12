@@ -90,6 +90,10 @@ pub enum ExecutorError {
     /// `add_discretionary_item` refused the addition.
     #[error("the discretionary item was not added")]
     Addition(#[from] AdditionRefusal),
+    /// `suspend_execution`, `resume_execution` or `mark_execution_in_error`
+    /// refused the execution.
+    #[error("the execution's status was not changed")]
+    Control(#[from] ferrotask_engine::control::ControlError),
     /// The definition's content hash is not 32 bytes of hexadecimal.
     #[error("the definition's content hash is no SHA-256 in hexadecimal")]
     ContentHash,
@@ -535,7 +539,7 @@ pub(crate) fn supplied(values: &[ContextValue]) -> Vec<Supplied> {
 }
 
 /// The instant of an act, in UTC.
-fn instant(at: &Iso8601DateTime) -> Result<jiff::ZonedDateTime, ExecutorError> {
+pub(crate) fn instant(at: &Iso8601DateTime) -> Result<jiff::ZonedDateTime, ExecutorError> {
     at.value
         .parse::<jiff::Timestamp>()
         .and_then(|timestamp| timestamp.in_tz("UTC"))
@@ -765,11 +769,11 @@ fn mark_discretionary(reached: &mut Reached) {
 
 /// The task executions of a work plan execution, each with its row
 /// version.
-type Tasks = Vec<(TaskExecution, i64)>;
+pub(crate) type Tasks = Vec<(TaskExecution, i64)>;
 
 /// Reads the item executions of `execution_id`, splitting off its task
 /// executions.
-async fn tasks_of(
+pub(crate) async fn tasks_of(
     tx: &mut PgConnection,
     execution_id: Uuid,
     key: Option<&SubjectKey>,
@@ -924,13 +928,13 @@ fn open_or_ended(state: &TaskState) -> Result<Enclosing, ExecutorError> {
 pub type Classify<'a> = &'a (dyn Fn(&TaskExecution) -> (Work, Commits) + Sync);
 
 /// The records an end changes, read for [`end`] and [`replace`].
-struct EndRead {
-    work_plan: execution::Stored<WorkPlanExecution>,
-    plans: Vec<execution::Stored<TaskPlanExecution>>,
-    tasks: Tasks,
+pub(crate) struct EndRead {
+    pub(crate) work_plan: execution::Stored<WorkPlanExecution>,
+    pub(crate) plans: Vec<execution::Stored<TaskPlanExecution>>,
+    pub(crate) tasks: Tasks,
 }
 
-async fn read_for_end(
+pub(crate) async fn read_for_end(
     tx: &mut PgConnection,
     execution_id: Uuid,
     key: Option<&SubjectKey>,
@@ -983,7 +987,7 @@ fn end_change<'a>(read: &'a EndRead, ended: &'a Ended, tasks: &'a [ItemExecution
 }
 
 /// The open tasks of `read`, classified for an end.
-fn open_tasks<'a>(
+pub(crate) fn open_tasks<'a>(
     read: &'a EndRead,
     classify: Classify<'_>,
 ) -> Result<Vec<OpenTask<'a>>, ExecutorError> {
@@ -1003,7 +1007,7 @@ fn open_tasks<'a>(
 
 /// Leaves every live scope of `execution_id` that no other encloses, with
 /// what it holds, at history sequence `seq`.
-async fn leave_scopes(
+pub(crate) async fn leave_scopes(
     tx: &mut PgConnection,
     execution_id: Uuid,
     seq: i64,
@@ -1484,7 +1488,7 @@ pub(crate) async fn after_moves<C: CdrPort + Sync>(
 
 /// Releases the open hold on `task`, if any, with its `hold_released`
 /// event, and returns the history head that event made.
-async fn release_hold(
+pub(crate) async fn release_hold(
     tx: &mut PgConnection,
     execution_id: Uuid,
     task: &TaskExecution,

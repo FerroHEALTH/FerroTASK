@@ -758,6 +758,11 @@ async fn gate(
     recording: Recording<'_>,
 ) -> Result<Option<TaskExecution>, ExecutorError> {
     let state = State::read(tx, execution_id, recording.subject).await?;
+    // NOTE: PROC 2.0.0 draft, "Aggregate state", Suspending an execution: while the execution is
+    // suspended the engine enables nothing.
+    if state.work_plan.record.status != ExecutionStatus::Active {
+        return Ok(None);
+    }
     let Some((task, row_version)) = state.task(uid) else {
         return Ok(None);
     };
@@ -1625,7 +1630,8 @@ async fn deferral_fired<C: CdrPort + Sync>(
 }
 
 /// Re-evaluates the deferred `until_condition`s that read `variable` once
-/// its value changed, and returns how many tasks moved.
+/// its value changed, or every one when `variable` is `None`, and returns
+/// how many tasks moved.
 ///
 /// Each deferred sequential repeat of `execution_id` whose condition reads
 /// the variable is evaluated in the caller's transaction, and each that is
@@ -1643,7 +1649,7 @@ pub async fn reevaluate<C: CdrPort + Sync>(
     tx: &mut PgConnection,
     cdr: &C,
     execution_id: Uuid,
-    variable: &str,
+    variable: Option<&str>,
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<usize, ExecutorError> {
@@ -1665,9 +1671,15 @@ pub async fn reevaluate<C: CdrPort + Sync>(
         };
         let stored = execution::values(tx, execution_id, recording.subject).await?;
         let values = read_by(&state, ended.parent, &stored);
-        let known = until::reevaluate(&state.definition, repeat, variable, &values)
-            .map_err(|error| ExecutorError::Until(Box::new(error)))?;
-        if matches!(known, None | Some(UntilCondition::Unknown)) {
+        let known = match variable {
+            Some(variable) => until::reevaluate(&state.definition, repeat, variable, &values),
+            None => until::evaluate(&state.definition, repeat, &values).map(Some),
+        }
+        .map_err(|error| ExecutorError::Until(Box::new(error)))?;
+        if matches!(
+            known,
+            None | Some(UntilCondition::Unknown | UntilCondition::NotSet)
+        ) {
             continue;
         }
         end_deferral(tx, execution_id, &deferral).await?;
@@ -1699,6 +1711,64 @@ pub async fn reevaluate<C: CdrPort + Sync>(
         );
     }
     crate::executor::after_moves(tx, cdr, execution_id, moved, now, recording).await
+}
+
+/// Lets the engine do once what a suspension of `execution_id` held back,
+/// now that it is active again, and returns how many tasks moved: each
+/// reached task whose gate is open is enabled, each open group takes its
+/// aggregate state and reaches its next member, and each deferred
+/// `until_condition` is evaluated (PROC 2.0.0 draft, "Aggregate state",
+/// Suspending an execution).
+///
+/// # Errors
+///
+/// As [`reevaluate`].
+pub(crate) async fn wake<C: CdrPort + Sync>(
+    tx: &mut PgConnection,
+    cdr: &C,
+    execution_id: Uuid,
+    now: &ZonedDateTime,
+    recording: Recording<'_>,
+) -> Result<usize, ExecutorError> {
+    let state = State::read(tx, execution_id, recording.subject).await?;
+    let mut plans = Vec::new();
+    for plan in &state.plans {
+        if matches!(
+            plan.record.status,
+            ExecutionStatus::Active | ExecutionStatus::Suspended
+        ) {
+            plans.push(plan.record.uid.clone());
+        }
+    }
+    let mut groups = Vec::new();
+    for (group, _) in state.groups() {
+        if !ended(&group.state)? {
+            groups.push((group.uid.clone(), group.plan_execution.clone()));
+        }
+    }
+    let mut moved = Vec::new();
+    for plan in &plans {
+        moved.extend(regate(tx, execution_id, plan, now, recording).await?);
+    }
+    for (group, plan_execution) in &groups {
+        moved.extend(
+            crate::advance::after(
+                tx,
+                cdr,
+                execution_id,
+                Place {
+                    plan_execution,
+                    parent: Some(group),
+                },
+                now,
+                recording,
+            )
+            .await?,
+        );
+    }
+    let count = crate::executor::after_moves(tx, cdr, execution_id, moved, now, recording).await?;
+    let more = Box::pin(reevaluate(tx, cdr, execution_id, None, now, recording)).await?;
+    Ok(count.saturating_add(more))
 }
 
 /// The timers that end the deferrals of `execution_id`, each with the live

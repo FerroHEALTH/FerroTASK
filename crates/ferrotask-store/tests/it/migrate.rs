@@ -46,6 +46,7 @@ const TABLES: [&str; 46] = [
     "setting",
     "subject_key",
     "subscription",
+    "suspension",
     "task_plan_execution",
     "template",
     "timer",

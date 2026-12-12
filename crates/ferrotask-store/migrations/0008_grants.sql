@@ -27,7 +27,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON timer, subscription, worklist_item
 -- A CDS client JWT's jti is recorded once and dropped after its window (section 11.2).
 GRANT SELECT, INSERT, UPDATE, DELETE ON cds_jti TO ferrotask_application;
 GRANT SELECT, INSERT, UPDATE (disarmed_at, stale_at) ON watch TO ferrotask_application;
-GRANT SELECT, INSERT, DELETE ON watch_reread, occurrence TO ferrotask_application;
+GRANT SELECT, INSERT, DELETE ON watch_reread, occurrence, suspension TO ferrotask_application;
 GRANT INSERT ON erasure_request TO ferrotask_application;
 GRANT SELECT, INSERT, DELETE ON erase_event_pending TO ferrotask_application;
 GRANT SELECT, UPDATE ON journal_head, lookup_key TO ferrotask_application;
@@ -78,7 +78,8 @@ GRANT UPDATE (status, row_version) ON work_plan_execution TO ferrotask_privacy;
 GRANT UPDATE (names_uid) ON context_value TO ferrotask_privacy;
 GRANT DELETE
   ON task_plan_execution, item_execution, context_value, scope, timer, commit_point, subscription,
-    occurrence, watch, watch_reread, worklist_item, worklist_priority, proposal, hold, dispatch
+    occurrence, watch, watch_reread, worklist_item, worklist_priority, proposal, hold, dispatch,
+    suspension
   TO ferrotask_privacy;
 GRANT SELECT, INSERT, DELETE ON erasure_request TO ferrotask_privacy;
 -- `erasure replay` records each replayed erasure entry whose key is gone.
