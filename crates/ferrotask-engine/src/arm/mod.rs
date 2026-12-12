@@ -495,11 +495,22 @@ pub struct RecordTimers {
     pub timers: Vec<Timer>,
 }
 
+/// The task plan executions a reach is armed against.
+#[derive(Debug, Clone, Copy)]
+pub struct Plans<'a> {
+    /// The execution's task plan executions, in which each reached record's
+    /// plan is found.
+    pub known: &'a [TaskPlanExecution],
+    /// The task plan executions the reach started, whose own timers it arms.
+    pub started: &'a [TaskPlanExecution],
+}
+
 /// Arms the records a reach created at `at`.
 ///
 /// Each record gets its timers, with the `due_time` a timeout gives written
 /// into the record and into its `ITEM_EXECUTION_CREATED_EVENT`, among
-/// `events` or the reach's own; each task plan in `plans` that started gets
+/// `events` or the reach's own; each record's plan is found among
+/// `plans.known`, and each task plan in `plans.started` that started gets
 /// its timers too.
 ///
 /// # Errors
@@ -510,15 +521,16 @@ pub struct RecordTimers {
 pub fn stamp(
     reached: &mut Reached,
     events: &mut [ExecutionEvent],
-    plans: &[TaskPlanExecution],
+    plans: Plans<'_>,
     definition: &WorkPlan,
     at: Timestamp,
     timeline: &Timeline,
     appointments: &dyn Appointments,
 ) -> Result<Vec<RecordTimers>, ArmError> {
-    let mut armed = plan_timers(plans, definition, timeline, appointments)?;
+    let mut armed = plan_timers(plans.started, definition, timeline, appointments)?;
     let plan_id = |plan_execution: &HierObjectId| {
         plans
+            .known
             .iter()
             .find(|plan| &plan.uid == plan_execution)
             .map(|plan| plan.plan_id.clone())

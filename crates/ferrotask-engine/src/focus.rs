@@ -25,7 +25,6 @@ use openehr_lang::v1_1::el::value::ElValue;
 use openehr_proc::draft::proc_2_0::definition::context_expression::{
     ContextExpression, ContextExpressionData,
 };
-use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
@@ -39,9 +38,8 @@ use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 
 use crate::cdr::{CdrPort, Subject};
 use crate::condition::compile::{Condition, ConditionError};
-use crate::condition::context::{ContextError, Origin, PlanContext};
+use crate::condition::context::{PlanContext, PlanContextError};
 use crate::condition::values::{ContextValues, ValueError};
-use crate::expression::types::{TypeNameError, parse_type};
 use crate::history::{self, Attribution, EventRefusal, Header, ItemExecution, Move};
 use crate::lifecycle::{Cause, Commits, EngineMove, Item, Task, WorkedBy};
 use crate::phase::{Reached, Supplied, plan_item};
@@ -56,18 +54,9 @@ pub const UNRESOLVED: &str = "focus_unresolved";
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum FocusError {
-    /// A context variable's type is no BMM type name.
-    #[error("context variable {name} has no type the engine reads")]
-    Type {
-        /// The variable.
-        name: String,
-        /// The type name's fault.
-        #[source]
-        source: TypeNameError,
-    },
     /// The plan context cannot be built.
     #[error("the plan context cannot be built")]
-    Context(#[source] ContextError),
+    Context(#[source] PlanContextError),
     /// The focus names a library expression, which its module evaluates.
     #[error("the focus is a library expression, which its decision module evaluates")]
     Library,
@@ -168,7 +157,7 @@ pub fn value(
     else {
         return Err(FocusError::Library);
     };
-    let context = context(plan)?;
+    let context = PlanContext::of(plan).map_err(FocusError::Context)?;
     let condition = Condition::compile(source, &context).map_err(FocusError::Expression)?;
     let mut bound = ContextValues::new(&context);
     for supplied in values {
@@ -177,32 +166,6 @@ pub fn value(
             .map_err(FocusError::Value)?;
     }
     condition.evaluate(&bound).map_err(FocusError::Evaluation)
-}
-
-/// The plan context of `plan`'s context variables.
-pub(crate) fn context(plan: &WorkPlan) -> Result<PlanContext, FocusError> {
-    let mut builder = PlanContext::builder();
-    for variable in plan.context.iter().flatten() {
-        let (name, ty, patient) = match variable {
-            ContextVariable::ConstantVariable(v) => (&v.name, &v.r#type, v.patient_derived),
-            ContextVariable::ExternalVariable(v) => (&v.name, &v.r#type, v.patient_derived),
-            ContextVariable::LocalVariable(v) => (&v.name, &v.r#type, v.patient_derived),
-            ContextVariable::ParameterVariable(v) => (&v.name, &v.r#type, v.patient_derived),
-        };
-        let ty = parse_type(ty).map_err(|source| FocusError::Type {
-            name: name.clone(),
-            source,
-        })?;
-        let origin = if patient {
-            Origin::Patient
-        } else {
-            Origin::Workflow
-        };
-        builder
-            .variable(name, ty, origin)
-            .map_err(FocusError::Context)?;
-    }
-    builder.build().map_err(FocusError::Context)
 }
 
 /// Resolves `focus`: a `PARTY_REF` to a person through the CDR's EHR of

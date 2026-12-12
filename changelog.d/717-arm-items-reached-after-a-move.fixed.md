@@ -1,0 +1,1 @@
+- An item the engine reaches after a move, the next member of a sequential group or the next iteration of a sequential repeat, now arms its timers: its timeout with its `due_time`, the timers of its `start` and `exit` events and its `earliest_start` gate. Before, only the items an activation reached were armed, so a later member's timeout never fired.

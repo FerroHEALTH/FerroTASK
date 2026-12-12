@@ -378,12 +378,13 @@ CREATE INDEX subscription_armed_by_scope ON subscription (scope_id) WHERE disarm
 -- What has occurred in a live scope since its record was reached, which a
 -- later timer or move reads (PROC 2.0.0 draft, "Timing and events"): an
 -- event of its start (start/<n>), an exit that fired while work in the
--- scope was still open (exit/<n>), and a before_* relative timing that was
--- checked once (related/<n>).
+-- scope was still open (exit/<n>), a before_* relative timing that was
+-- checked once (related/<n>), and, in the scope of a sequential repeat's
+-- most recent iteration, its until event that is no timer event (until).
 CREATE TABLE occurrence (
   scope_id uuid NOT NULL,
   execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
-  mark text NOT NULL CHECK (mark ~ '^(start|exit|related)/(0|[1-9][0-9]*)$'),
+  mark text NOT NULL CHECK (mark ~ '^((start|exit|related)/(0|[1-9][0-9]*)|until)$'),
   occurred_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (scope_id, mark),
   CONSTRAINT occurrence_in_its_execution FOREIGN KEY (scope_id, execution_id)

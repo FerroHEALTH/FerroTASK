@@ -6,7 +6,8 @@
 //! `APPOINTMENT_EVENT` when its appointment moves.
 //!
 //! [`item_events`] names the events of a waiting item that the move of
-//! another item's most recent execution into a state makes occur, and
+//! another item's most recent execution into a state makes occur,
+//! [`until_occurs`] whether such a move makes a repeat's `until` occur, and
 //! [`at_arming`] those that occur when the item is reached because that
 //! execution already is in one of their states. [`notify`] is the
 //! `notify` operation: a notification of a kind makes every armed
@@ -25,6 +26,7 @@ use openehr_proc::draft::proc_2_0::definition::item_event::ItemEvent;
 use openehr_proc::draft::proc_2_0::definition::notification_event::NotificationEvent;
 use openehr_proc::draft::proc_2_0::definition::performer_spec::PerformerSpec;
 use openehr_proc::draft::proc_2_0::definition::plan_event::PlanEvent;
+use openehr_proc::draft::proc_2_0::definition::repeat_spec::RepeatSpec;
 use openehr_proc::draft::proc_2_0::definition::timer_event::TimerEvent;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
@@ -70,6 +72,16 @@ pub fn item_events(specs: &Specs<'_>, item_id: &str, state: &TaskState) -> Vec<S
             _ => None,
         })
         .collect()
+}
+
+/// Whether the move of the most recent execution of `item_id` into `state`
+/// makes `repeat`'s `until` occur, an `ITEM_EVENT` that names it.
+#[must_use]
+pub fn until_occurs(repeat: &RepeatSpec, item_id: &str, state: &TaskState) -> bool {
+    matches!(
+        repeat.until.as_deref(),
+        Some(PlanEvent::ItemEvent(event)) if names(event, item_id, state)
+    )
 }
 
 /// The slots of an item reached now whose `ITEM_EVENT` occurs at arming.

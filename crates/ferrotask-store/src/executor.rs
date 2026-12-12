@@ -180,6 +180,9 @@ pub enum ExecutorError {
     /// A sequential repeat's next iteration cannot be computed.
     #[error("the next iteration was not created")]
     Sequential(#[source] Box<ferrotask_engine::repeat::sequential::SequentialError>),
+    /// A sequential repeat's `until_condition` cannot be evaluated.
+    #[error("the until_condition was not evaluated")]
+    Until(#[source] Box<ferrotask_engine::repeat::until::UntilError>),
     /// The steps after one move did not come to rest.
     #[error("the moves after a move did not come to rest")]
     Unsettled,
@@ -444,7 +447,10 @@ pub async fn activate<C: CdrPort + Sync>(
     let armed = arm::stamp(
         &mut activated.reached,
         &mut activated.events,
-        &activated.plans,
+        arm::Plans {
+            known: &activated.plans,
+            started: &activated.plans,
+        },
         definition,
         now.timestamp(),
         &timeline,

@@ -6,7 +6,9 @@
 //! the item's open tasks, an iteration that overran its period records its
 //! skipped slots and gates the next one under the service identity, and is
 //! refused without one, an exit by timer cancels what was
-//! not started and settles its group once the underway work ends, and a
+//! not started and settles its group once the underway work ends, a
+//! repeat's `until_condition` ends, continues or defers it and its
+//! `ITEM_EVENT` until ends it, and a
 //! timer takes effect once across two claimants and never in safe mode.
 //! Each case says it skipped and returns at once without `FERROTASK_E2E=1`.
 
@@ -30,6 +32,7 @@ use ferrotask_testkit::containers::Postgres;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
+use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
@@ -307,7 +310,12 @@ fn earliest(task: &TaskExecution) -> Option<Timestamp> {
 /// A plan of one task `dose` repeated four times, a period of six hours
 /// apart.
 fn every_six_hours() -> WorkPlan {
-    let mut dose = task("dose");
+    work_plan(&group("body", "parallel", &[six_hourly("dose")]))
+}
+
+/// Task `id` repeated four times, a period of six hours apart.
+fn six_hourly(id: &str) -> Value {
+    let mut dose = task(id);
     dose["repeat"] = json!({
         "_type": "REPEAT_SPEC",
         "max_count": 4,
@@ -315,7 +323,7 @@ fn every_six_hours() -> WorkPlan {
         "parallel": false,
         "instance_is_focus": false
     });
-    work_plan(&group("body", "parallel", &[dose]))
+    dose
 }
 
 fn timeout(after: &str, outcome: &str) -> Value {
@@ -478,6 +486,58 @@ async fn an_overrun_iteration_skips_its_slots_and_gates_the_next_one() {
 }
 
 #[tokio::test]
+async fn the_next_iteration_arms_its_item_s_timeout() {
+    if !admitted("the_next_iteration_arms_its_item_s_timeout") {
+        return;
+    }
+    let mut dose = six_hourly("dose");
+    dose["timeout"] = timeout("PT8H", "fail");
+    let plan = work_plan(&group("body", "parallel", &[dose]));
+    let (_owner, application, key, _postgres) = activated(&plan).await;
+    let key = Arc::new(key);
+    moved(
+        &application,
+        &key,
+        ("dose", 1),
+        ("commence", "underway", "2027-01-04T12:10:00Z"),
+    )
+    .await;
+    moved(
+        &application,
+        &key,
+        ("dose", 1),
+        ("finish", "completed", "2027-01-04T12:30:00Z"),
+    )
+    .await;
+    let next = tasks(&application, &key, "dose").await[1].0.clone();
+    assert_eq!(Some(2), next.iteration);
+    assert_eq!(
+        Some(instant("2027-01-04T20:30:00Z")),
+        next.due_time
+            .as_deref()
+            .map(|due| due.value.parse().unwrap()),
+        "the iteration's timeout runs from its creation"
+    );
+    assert_eq!(
+        vec!["earliest_start".to_owned()],
+        fire(&application, &key, "replica", "2027-01-04T18:10:00Z").await
+    );
+    assert_eq!(
+        vec!["timeout".to_owned()],
+        fire(&application, &key, "replica", "2027-01-04T20:30:00Z").await,
+        "the iteration's timeout was armed when it was created"
+    );
+    assert_eq!(
+        vec!["completed", "failed", "planned"],
+        states(&application, &key, "dose").await,
+        "the timeout fails iteration 2, whose end creates iteration 3"
+    );
+    history::verify(application.pool(), EXECUTION)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
 async fn an_iteration_s_end_is_refused_without_a_service_identity_to_create_the_next_under() {
     if !admitted(
         "an_iteration_s_end_is_refused_without_a_service_identity_to_create_the_next_under",
@@ -515,6 +575,212 @@ async fn an_iteration_s_end_is_refused_without_a_service_identity_to_create_the_
         states(&application, &key, "dose").await,
         "the refused step rolls the move back with it"
     );
+}
+
+/// A plan of one task `dose` repeated at most four times, each iteration
+/// gated at the end of the last, whose repeat carries `bound` under `name`,
+/// beside a task `wean`, with the Boolean context variable `stop`.
+fn bounded(name: &str, bound: &Value) -> WorkPlan {
+    let mut dose = task("dose");
+    dose["repeat"] = json!({
+        "_type": "REPEAT_SPEC",
+        "max_count": 4,
+        "parallel": false,
+        "instance_is_focus": false
+    });
+    dose["repeat"][name] = bound.clone();
+    let mut definition =
+        serde_json::to_value(work_plan(&group("body", "parallel", &[dose, task("wean")]))).unwrap();
+    definition["context"].as_array_mut().unwrap().push(json!({
+        "_type": "LOCAL_VARIABLE", "name": "stop", "type": "Boolean", "patient_derived": false
+    }));
+    serde_json::from_value(definition).unwrap()
+}
+
+/// A plan whose `dose` repeat ends once `stop` is true.
+fn until_stopped() -> WorkPlan {
+    bounded(
+        "until_condition",
+        &json!({"_type": "BOOLEAN_CONTEXT_EXPRESSION", "expression": "$stop", "type": "Boolean"}),
+    )
+}
+
+/// Sets `stop` of [`EXECUTION`] to `state`, with `value` when present.
+async fn stop(store: &Store, key: &SubjectKey, state: &str, value: Option<bool>) {
+    let mut json = json!({
+        "_type": "CONTEXT_VALUE",
+        "work_plan_execution": {"_type": "HIER_OBJECT_ID", "value": EXECUTION.to_string()},
+        "variable": "stop",
+        "state": state,
+        "as_of": {"_type": "Iso8601_date_time", "value": "2027-01-04T12:10:00Z"}
+    });
+    if let Some(value) = value {
+        json["value"] = json!(value);
+    }
+    let value: ContextValue = serde_json::from_value(json).unwrap();
+    let mut tx = store.pool().begin().await.unwrap();
+    execution::write(
+        &mut tx,
+        EXECUTION,
+        &Change {
+            values: vec![&value],
+            ..Change::default()
+        },
+        crate::records::pending([crate::events::context(0, "stop")]),
+        recording(key),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// Starts and finishes iteration 1 of `dose`.
+async fn first_dose(store: &Store, key: &SubjectKey) {
+    moved(
+        store,
+        key,
+        ("dose", 1),
+        ("commence", "underway", "2027-01-04T12:30:00Z"),
+    )
+    .await;
+    moved(
+        store,
+        key,
+        ("dose", 1),
+        ("finish", "completed", "2027-01-04T13:00:00Z"),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_true_until_condition_ends_the_repeat() {
+    if !admitted("a_true_until_condition_ends_the_repeat") {
+        return;
+    }
+    let (_owner, application, key, _postgres) = activated(&until_stopped()).await;
+    stop(&application, &key, "present", Some(true)).await;
+    first_dose(&application, &key).await;
+    assert_eq!(
+        vec!["completed"],
+        states(&application, &key, "dose").await,
+        "an until_condition that is True ends the repeat before a further iteration"
+    );
+    history::verify(application.pool(), EXECUTION)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_false_until_condition_lets_the_next_iteration_start() {
+    if !admitted("a_false_until_condition_lets_the_next_iteration_start") {
+        return;
+    }
+    let (_owner, application, key, _postgres) = activated(&until_stopped()).await;
+    stop(&application, &key, "present", Some(false)).await;
+    first_dose(&application, &key).await;
+    assert_eq!(
+        vec!["completed", "available"],
+        states(&application, &key, "dose").await,
+        "an until_condition that is False lets iteration 2 start at its gate"
+    );
+}
+
+#[tokio::test]
+async fn an_absent_driven_until_condition_lets_the_next_iteration_start() {
+    if !admitted("an_absent_driven_until_condition_lets_the_next_iteration_start") {
+        return;
+    }
+    let (_owner, application, key, _postgres) = activated(&until_stopped()).await;
+    stop(&application, &key, "absent", None).await;
+    first_dose(&application, &key).await;
+    assert_eq!(
+        vec!["completed", "available"],
+        states(&application, &key, "dose").await,
+        "an until_condition over data not recorded counts as not true"
+    );
+}
+
+#[tokio::test]
+async fn an_unknown_until_condition_defers_the_next_iteration() {
+    if !admitted("an_unknown_until_condition_defers_the_next_iteration") {
+        return;
+    }
+    let (_owner, application, key, _postgres) = activated(&until_stopped()).await;
+    stop(&application, &key, "unknown", None).await;
+    first_dose(&application, &key).await;
+    assert_eq!(
+        vec!["completed"],
+        states(&application, &key, "dose").await,
+        "an until_condition that is unknown creates no further iteration while it stays unknown"
+    );
+    assert!(
+        !structure(&application, &key)
+            .await
+            .contains(&StructureEventKind::IterationCreated),
+        "a deferred iteration records no creation"
+    );
+}
+
+#[tokio::test]
+async fn an_item_event_until_ends_the_repeat_at_the_end_of_its_open_iteration() {
+    if !admitted("an_item_event_until_ends_the_repeat_at_the_end_of_its_open_iteration") {
+        return;
+    }
+    let plan = bounded(
+        "until",
+        &json!({"_type": "ITEM_EVENT", "item_id": "wean", "states": ["completed"]}),
+    );
+    let (_owner, application, key, _postgres) = activated(&plan).await;
+    first_dose(&application, &key).await;
+    assert_eq!(
+        vec!["completed", "available"],
+        states(&application, &key, "dose").await,
+        "before its until occurs the repeat runs on"
+    );
+    moved(
+        &application,
+        &key,
+        ("wean", 1),
+        ("commence", "underway", "2027-01-04T13:10:00Z"),
+    )
+    .await;
+    moved(
+        &application,
+        &key,
+        ("wean", 1),
+        ("finish", "completed", "2027-01-04T13:20:00Z"),
+    )
+    .await;
+    moved(
+        &application,
+        &key,
+        ("dose", 2),
+        ("commence", "underway", "2027-01-04T13:30:00Z"),
+    )
+    .await;
+    moved(
+        &application,
+        &key,
+        ("dose", 2),
+        ("finish", "completed", "2027-01-04T14:00:00Z"),
+    )
+    .await;
+    assert_eq!(
+        vec!["completed", "completed"],
+        states(&application, &key, "dose").await,
+        "no iteration starts after the ITEM_EVENT until occurred"
+    );
+    assert_eq!(
+        1_i64,
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM occurrence WHERE mark = 'until'")
+            .fetch_one(application.pool())
+            .await
+            .unwrap(),
+        "the until is recorded once, in the scope of the iteration open when it occurred"
+    );
+    history::verify(application.pool(), EXECUTION)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
