@@ -18,8 +18,8 @@
 //! `TASK_EXECUTION.entries` and `TASK_TRANSITION_EVENT.entries`.
 //!
 //! [`intend_output`] is an engine commit of a running execution, the output
-//! of a system task: written as a commit point through
-//! [`crate::commit::intend`] under the commit key of its task execution, and
+//! of a system task: written as a commit point ([`output_point`]) under the
+//! commit key of its task execution, and
 //! committed by the commit lane under the service identity. No
 //! specification governs the key or the two kinds of commit: our own design.
 
@@ -49,7 +49,7 @@ use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use uuid::Uuid;
 
-use crate::commit::{CommitError, Intent, intend};
+use crate::commit::{CommitError, Composed, Intent};
 
 /// The commit point name of the entries a task's performer commits.
 pub const ENTRIES: &str = "entries";
@@ -331,11 +331,30 @@ pub async fn intend_output(
     output: &Output<'_>,
     now: Timestamp,
 ) -> Result<Uuid, TaskError> {
+    let composed = output_point(output, now)?;
+    let mut tx = store.pool().begin().await.map_err(CommitError::from)?;
+    let id = ferrotask_store::commit::record(&mut tx, subject, &composed.point())
+        .await
+        .map_err(CommitError::from)?;
+    tx.commit().await.map_err(CommitError::from)?;
+    Ok(id)
+}
+
+/// Checks a system task's output and builds its commit point.
+///
+/// The point is keyed by the commit key of its task execution, for a
+/// caller to write in its own transaction: [`crate::callback`] writes it
+/// with the callback that finishes the task.
+///
+/// # Errors
+///
+/// Returns [`TaskError::Patient`] for an output to an EHR other than the
+/// task's patient's, [`TaskError::Key`] for a task the key cannot name and
+/// [`TaskError::Intent`] for a composition refused before the CDR sees it.
+pub fn output_point(output: &Output<'_>, now: Timestamp) -> Result<Composed, TaskError> {
     patient::commit(output.home, output.ehr)?;
     let key = key(output.execution, output.task, OUTPUT)?;
-    Ok(intend(
-        store,
-        subject,
+    Ok(Composed::of(
         &Intent {
             execution: output.execution,
             artefact_hash: output.artefact_hash,
@@ -347,6 +366,5 @@ pub async fn intend_output(
             audit: output.audit,
         },
         now,
-    )
-    .await?)
+    )?)
 }

@@ -17,7 +17,7 @@ GRANT SELECT, INSERT
   TO ferrotask_application;
 GRANT SELECT, INSERT, UPDATE
   ON work_plan_execution, task_plan_execution, item_execution, context_value, scope, commit_point,
-    feed_position, poll_position, proposal, hold
+    feed_position, poll_position, proposal, hold, dispatch
   TO ferrotask_application;
 -- A history segment is opened and closed beside the appends (section 8.4).
 GRANT SELECT, INSERT, UPDATE (last_seq, ends_execution) ON history_segment
@@ -78,7 +78,7 @@ GRANT UPDATE (status, row_version) ON work_plan_execution TO ferrotask_privacy;
 GRANT UPDATE (names_uid) ON context_value TO ferrotask_privacy;
 GRANT DELETE
   ON task_plan_execution, item_execution, context_value, scope, timer, commit_point, subscription,
-    occurrence, watch, watch_reread, worklist_item, worklist_priority, proposal, hold
+    occurrence, watch, watch_reread, worklist_item, worklist_priority, proposal, hold, dispatch
   TO ferrotask_privacy;
 GRANT SELECT, INSERT, DELETE ON erasure_request TO ferrotask_privacy;
 -- `erasure replay` records each replayed erasure entry whose key is gone.

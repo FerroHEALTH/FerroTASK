@@ -55,13 +55,13 @@ use crate::deploy_e2e::run;
 use crate::settings_e2e::{Stores, admitted, deviates_on_ehrbase, stores};
 
 /// The content hash of the work plan definition.
-const DEFINITION: [u8; 32] = [0xe1; 32];
+pub(crate) const DEFINITION: [u8; 32] = [0xe1; 32];
 
 /// The execution of every case.
-const EXECUTION: Uuid = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_c690);
+pub(crate) const EXECUTION: Uuid = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_c690);
 
 /// The act's instant.
-const AT: &str = "2026-12-11T09:30:00Z";
+pub(crate) const AT: &str = "2026-12-11T09:30:00Z";
 
 fn adapter(cdr: &Cdr) -> ItsRestCdr {
     let config = Config::new(client_tls(rustls::RootCertStore::empty()).unwrap())
@@ -80,7 +80,7 @@ fn adapter(cdr: &Cdr) -> ItsRestCdr {
     .unwrap()
 }
 
-fn kek() -> Kek {
+pub(crate) fn kek() -> Kek {
     Kek::new("kek-a", &[0x4b; 32]).unwrap()
 }
 
@@ -88,14 +88,14 @@ fn lookup() -> LookupKeys {
     LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
 }
 
-fn nurse() -> Caller {
+pub(crate) fn nurse() -> Caller {
     Caller {
         source: Source::Performer,
         actor: PartyProxy::PartySelf(PartySelf { external_ref: None }),
     }
 }
 
-fn at() -> Iso8601DateTime {
+pub(crate) fn at() -> Iso8601DateTime {
     Iso8601DateTime {
         value: AT.to_owned(),
     }
@@ -176,19 +176,19 @@ pub(crate) async fn template(adapter: &ItsRestCdr) -> (CommitTemplate, FlatDocum
     (CommitTemplate::new(web).unwrap(), flat)
 }
 
-struct Case {
-    stores: Stores,
-    adapter: ItsRestCdr,
-    ehr: EhrId,
-    subject: SubjectKey,
-    template: CommitTemplate,
-    flat: FlatDocument,
-    plan: WorkPlan,
+pub(crate) struct Case {
+    pub(crate) stores: Stores,
+    pub(crate) adapter: ItsRestCdr,
+    pub(crate) ehr: EhrId,
+    pub(crate) subject: SubjectKey,
+    pub(crate) template: CommitTemplate,
+    pub(crate) flat: FlatDocument,
+    pub(crate) plan: WorkPlan,
     _cdr: Cdr,
 }
 
 impl Case {
-    fn recording(&self) -> Recording<'_> {
+    pub(crate) fn recording(&self) -> Recording<'_> {
         Recording {
             data_category: "default",
             subject: Some(&self.subject),
@@ -197,7 +197,7 @@ impl Case {
     }
 
     /// The task execution of item `item` with its row version.
-    async fn task(&self, item: &str) -> (Uuid, TaskExecution, i64) {
+    pub(crate) async fn task(&self, item: &str) -> (Uuid, TaskExecution, i64) {
         let mut conn = self.stores.application.pool().acquire().await.unwrap();
         execution::items(&mut conn, EXECUTION, Some(&self.subject))
             .await
@@ -256,7 +256,7 @@ impl Case {
     }
 }
 
-async fn case() -> Case {
+pub(crate) async fn case() -> Case {
     let cdr = cdr().await.unwrap();
     let seed = Seeder::new(cdr.base_url())
         .unwrap()

@@ -14,10 +14,13 @@
 //! alone and applies its outcome, and [`exchange::timed_out`] and [`exchange::end_wait`] end a
 //! task that waits for its callback, sending its target a cancellation.
 //! Each step returns the `DISPATCH_EVENT`s it records as [`Record`]s, which
-//! the history numbers and times when it appends them.
+//! the history numbers and times when it appends them, and [`record`] puts
+//! a dispatch's or a callback's outcome on the task execution with every
+//! event to append.
 
 pub mod decision;
 pub mod exchange;
+pub mod record;
 pub mod resolve;
 
 use std::fmt;
