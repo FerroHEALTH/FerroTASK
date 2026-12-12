@@ -93,14 +93,18 @@ fn rules(validated: &Value) -> Vec<String> {
         .collect()
 }
 
-/// The type of every journal entry the case's store holds, in sequence.
+/// The type of every journal entry the case's store holds, in sequence,
+/// whether the row holds the entry or its signed frame.
 async fn entries(case: &Case) -> Vec<String> {
-    sqlx::query_scalar(
-        "SELECT convert_from(entry, 'UTF8')::jsonb->>'type' FROM journal_outbox ORDER BY seq",
+    let kinds: Vec<Option<String>> = sqlx::query_scalar(
+        "SELECT coalesce(e->>'type', e->'entry'->>'type') \
+         FROM (SELECT convert_from(entry, 'UTF8')::jsonb AS e, seq FROM journal_outbox) o \
+         ORDER BY seq",
     )
     .fetch_all(case.stores.owner.pool())
     .await
-    .unwrap()
+    .unwrap();
+    kinds.into_iter().flatten().collect()
 }
 
 #[tokio::test]
