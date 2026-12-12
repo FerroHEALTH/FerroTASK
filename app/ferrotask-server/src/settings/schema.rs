@@ -159,6 +159,9 @@ pub struct Cdr {
     pub subject_namespace: Option<String>,
     /// The scope ceiling of the token exchange.
     pub scope_ceiling: Vec<String>,
+    /// Seconds a user assertion of a CDS Hooks call lives, and so the
+    /// longest its exchanged token lives (section 11.2); at most 300.
+    pub assertion_lifetime_seconds: u32,
     /// Seconds between reads of the CDR's declared capability.
     pub capability_interval_seconds: u32,
     /// Seconds between AQL polls.
@@ -186,6 +189,7 @@ impl Default for Cdr {
             base_url: None,
             subject_namespace: None,
             scope_ceiling: Vec::new(),
+            assertion_lifetime_seconds: 60,
             capability_interval_seconds: 3600,
             poll_interval_seconds: 60,
             poll_in_flight: 4,

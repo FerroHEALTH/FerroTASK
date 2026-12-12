@@ -80,5 +80,6 @@ pub mod timing;
 pub mod transition;
 pub mod transport;
 pub mod upload;
+pub mod user_mapping;
 pub mod verify;
 pub mod watch;

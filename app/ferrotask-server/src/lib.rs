@@ -42,6 +42,7 @@ pub mod smart;
 pub mod task;
 pub mod terminology;
 pub mod usage_report;
+pub mod user_mapping;
 pub mod watch;
 
 use std::process::ExitCode;
