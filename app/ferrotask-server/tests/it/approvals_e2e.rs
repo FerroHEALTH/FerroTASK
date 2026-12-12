@@ -156,7 +156,11 @@ async fn through_the_routes() {
         "risk_reference": "risk-1"
     });
     let (status, _) = case.post(&approve, &confirmed).await;
-    assert_eq!(StatusCode::FORBIDDEN, status, "only a clinical approver approves");
+    assert_eq!(
+        StatusCode::FORBIDDEN,
+        status,
+        "only a clinical approver approves"
+    );
     let (status, refused) = case.post_as("nurse", &approve, &confirmed).await;
     assert_eq!(StatusCode::CONFLICT, status, "{refused}");
     assert_eq!("https://ferrotask.eu/problems/refused", refused["type"]);
@@ -186,7 +190,11 @@ async fn through_the_routes() {
     );
     assert_eq!(1, approved["templates"].as_array().unwrap().len());
     let (status, _) = case.post_as("approver", &approve, &confirmed).await;
-    assert_eq!(StatusCode::CONFLICT, status, "an approved artefact is approved once");
+    assert_eq!(
+        StatusCode::CONFLICT,
+        status,
+        "an approved artefact is approved once"
+    );
     let (status, approvals) = case.get("/approvals").await;
     assert_eq!(StatusCode::OK, status);
     assert_eq!(module_hash, approvals["approvals"][0]["artefact"]);
@@ -232,7 +240,11 @@ async fn through_the_routes() {
     let (status, _) = case
         .post_as("approver", &lifecycle, &json!({"state": "rejected"}))
         .await;
-    assert_eq!(StatusCode::CONFLICT, status, "a moved definition moves no more");
+    assert_eq!(
+        StatusCode::CONFLICT,
+        status,
+        "a moved definition moves no more"
+    );
     let (status, _) = case
         .post_as(
             "approver",
