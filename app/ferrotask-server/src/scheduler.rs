@@ -36,6 +36,7 @@ use tokio::sync::watch;
 
 use crate::audit;
 use crate::journal::{Checked, Lane, LaneError};
+use crate::priority::Priorities;
 use crate::settings::snapshot::SettingsCache;
 
 /// The scheduler tick: how often a replica rereads the settings, runs the
@@ -308,6 +309,16 @@ pub struct Tick {
     pub stopped: Option<FireError<EffectError>>,
 }
 
+/// The database clock's instant, the one clock of section 25.4.
+async fn database_now(store: &Store) -> Result<jiff::ZonedDateTime, AppliedError> {
+    let micros: i64 =
+        sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
+            .fetch_one(store.pool())
+            .await?;
+    let at = jiff::Timestamp::from_microsecond(micros).map_err(|_range| AppliedError::Clock)?;
+    Ok(at.to_zoned_datetime(jiff::tz::TimeZone::UTC))
+}
+
 /// One replica's scheduler.
 pub struct Scheduler {
     store: Store,
@@ -315,6 +326,7 @@ pub struct Scheduler {
     lane: Arc<Lane>,
     claimant: String,
     effect: Arc<dyn TimerEffect>,
+    priorities: Option<Priorities>,
 }
 
 impl std::fmt::Debug for Scheduler {
@@ -352,7 +364,17 @@ impl Scheduler {
             lane,
             claimant,
             effect,
+            priorities: None,
         }
+    }
+
+    /// The scheduler with every tick also reverting each A2b priority whose
+    /// authorisation has ended, through `priorities`
+    /// (`docs/architecture.md` section 10.1).
+    #[must_use]
+    pub fn with_priorities(mut self, priorities: Priorities) -> Self {
+        self.priorities = Some(priorities);
+        self
     }
 
     /// A scheduler whose timers apply their effect through the store, as
@@ -414,6 +436,18 @@ impl Scheduler {
                     tracing::warn!(error = %error, "a timer batch did not commit; its timers stay for the next tick");
                     stopped = Some(error);
                     break;
+                }
+            }
+        }
+        if let Some(priorities) = &self.priorities {
+            match database_now(&self.store).await {
+                Ok(now) => {
+                    if let Err(error) = priorities.sweep(&now).await {
+                        tracing::warn!(error = %error, "the A2b priority sweep failed; it runs again next tick");
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(error = %error, "the database clock could not be read for the A2b priority sweep");
                 }
             }
         }

@@ -10,10 +10,12 @@ use std::collections::BTreeMap;
 
 use ferrotask_engine::automation::class::{A2bAction, Never};
 use ferrotask_engine::automation::run::{
-    A2bCheck, A2bVerdict, CancelVerdict, Cancellation, Deployment, HeldGrant, InputState,
-    PriorityRead, Unmet, authorise, cancellation, priority_applies,
+    A2bCheck, A2bVerdict, CancelVerdict, Cancellation, Deployment, GrantStanding, HeldGrant,
+    InputState, Revert, RevertCause, Standing, Unmet, authorise, cancellation, revert_cause,
+    reverted,
 };
 use ferrotask_engine::automation::trigger::{Firing, Trigger};
+use ferrotask_engine::worklist::Priority;
 
 use crate::automation::{grant_on, key};
 
@@ -170,53 +172,122 @@ fn an_absent_or_unknown_input_withholds_the_action_and_names_it() {
     }
 }
 
-fn read(
-    grant: Option<&ferrotask_engine::automation::approval::Grant>,
-    live: bool,
-    deployment: Deployment,
-) -> bool {
-    let key = key("artefact-1", "opt-1");
-    priority_applies(&PriorityRead {
-        key: &key,
-        grant,
-        artefact_live: live,
-        deployment,
-    })
+const STANDING: Standing = Standing {
+    grant: GrantStanding::Held,
+    halted: false,
+    ceilings: true,
+    deployment: ON,
+};
+
+#[test]
+fn an_applied_priority_stands_only_while_every_condition_holds() {
+    assert_eq!(None, revert_cause(STANDING));
+    for (standing, cause) in [
+        (
+            Standing {
+                grant: GrantStanding::Withdrawn,
+                ..STANDING
+            },
+            RevertCause::Withdrawal,
+        ),
+        (
+            Standing {
+                grant: GrantStanding::Lapsed,
+                ..STANDING
+            },
+            RevertCause::Lapse,
+        ),
+        (
+            Standing {
+                grant: GrantStanding::Retired,
+                ..STANDING
+            },
+            RevertCause::Retirement,
+        ),
+        (
+            Standing {
+                halted: true,
+                ..STANDING
+            },
+            RevertCause::Halt,
+        ),
+        (
+            Standing {
+                ceilings: false,
+                ..STANDING
+            },
+            RevertCause::Ceiling,
+        ),
+        (
+            Standing {
+                deployment: Deployment {
+                    unattended_clinical: false,
+                    ..ON
+                },
+                ..STANDING
+            },
+            RevertCause::Switch,
+        ),
+        (
+            Standing {
+                deployment: Deployment {
+                    cdr_binds_system_caller: false,
+                    ..ON
+                },
+                ..STANDING
+            },
+            RevertCause::Declaration,
+        ),
+    ] {
+        assert_eq!(Some(cause), revert_cause(standing), "{cause:?}");
+    }
 }
 
 #[test]
-fn a_stored_priority_orders_a_list_only_while_all_five_conditions_hold() {
-    let grant = grant_on(key("artefact-1", "opt-1"), &[A2bAction::WorklistPriority]);
-    let score_only = grant_on(key("artefact-1", "opt-1"), &[A2bAction::Score]);
-    assert!(read(Some(&grant), true, ON));
-    assert!(!read(None, true, ON), "no grant");
-    assert!(!read(Some(&score_only), true, ON), "a grant not naming it");
-    assert!(
-        !read(Some(&grant), false, ON),
-        "a halted or retired artefact"
+fn the_grant_is_judged_before_the_halt_the_ceilings_the_switch_and_the_declaration() {
+    let everything_ended = Standing {
+        grant: GrantStanding::Retired,
+        halted: true,
+        ceilings: false,
+        deployment: Deployment {
+            unattended_clinical: false,
+            cdr_binds_system_caller: false,
+        },
+    };
+    assert_eq!(
+        Some(RevertCause::Retirement),
+        revert_cause(everything_ended)
     );
-    assert!(
-        !read(
-            Some(&grant),
-            true,
-            Deployment {
-                unattended_clinical: false,
-                ..ON
-            }
-        ),
-        "the switch off"
+    assert_eq!(
+        RevertCause::ALL.len(),
+        RevertCause::ALL
+            .iter()
+            .map(|cause| cause.code())
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        "every cause has its own code"
     );
-    assert!(
-        !read(
-            Some(&grant),
-            true,
-            Deployment {
-                cdr_binds_system_caller: false,
-                ..ON
-            }
-        ),
-        "no CDR declaration"
+}
+
+#[test]
+fn a_revert_sets_back_the_prior_priority_only_while_the_act_s_value_stands() {
+    let urgent = Priority::Urgent.coded();
+    let stat = Priority::Stat.coded();
+    assert_eq!(
+        Revert::SetBack(Some(Priority::Routine)),
+        reverted(Some(&urgent), Priority::Urgent, Some(Priority::Routine))
     );
+    assert_eq!(
+        Revert::SetBack(None),
+        reverted(Some(&urgent), Priority::Urgent, None),
+        "a task with no priority before the act has none after its revert"
+    );
+    assert_eq!(
+        Revert::Stays,
+        reverted(Some(&stat), Priority::Urgent, Some(Priority::Routine)),
+        "a performer's priority since the act stays"
+    );
+    assert_eq!(Revert::Stays, reverted(None, Priority::Urgent, None));
 }
 
 #[test]
