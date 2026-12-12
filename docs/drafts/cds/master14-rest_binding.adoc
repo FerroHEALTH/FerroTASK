@@ -1,0 +1,529 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+= REST binding (ITS)
+
+This chapter binds the operations of `DECISION_SERVICE` (<<_the_evaluation_service>>) and the governance records of <<_automation_ceiling_and_action_classes>> to HTTP in the style of the openEHR ITS-REST API Release-1.1.0 (written "ITS-REST"). An engine that offers it claims the class *REST service* (<<_conformance_classes>>). Where this chapter is silent, ITS-REST Overview, "Requests and responses", applies. Its classes form the package `org.openehr.cds.binding`.
+
+The decision service is the primary interface of an engine: an openEHR form or application evaluates with the EHR it holds, the composition it is editing and data requirements answered by AQL, and receives the `EVALUATION_RESULT` with its cards. No FHIR resource, FHIR context or `prefetch` is involved. CDS Hooks 2.0.1 is an adapter onto the same service (<<_the_cds_hooks_adapter>>). Ground: a module's inputs are archetype and template paths (<<_data_requirements_and_the_retrieve>>), which a CDS Hooks client cannot prefetch, since CDS Hooks prefetch templates are FHIR queries. FerroHEALTH's own design.
+
+== Base URL, service key and media types
+
+The binding is served under one base URL whose last segment is `v1`, the base of the Task Planning binding where an engine offers both. A platform that publishes a SMART configuration SHALL list it in its `services` map under the key `org.openehr.cds` (SMART on openEHR, Services), and the CDS Hooks discovery, where offered, under `org.cds-hooks`.
+
+Requests and responses SHALL be the JSON form of <<_serialisation>>. A composition carried inside a request MAY be in a Simplified Format, which `openehr-template-id` then names; the enclosing object stays canonical JSON, as ITS-REST's Create CONTRIBUTION says of `versions[i].data`.
+
+== Resources
+
+`{ehr}` is `/ehr/{ehr_id}`. "IM" means `If-Match` is required.
+
+[cols="3,2,3,2",options="header"]
+|===
+|Method and path |Operation |Body |Success
+
+|`POST /definition/cds` |load a module |the module |`201`, `Location: /definition/cds/{module_id}`; `200` when the same content is loaded
+|`GET /definition/cds` |list modules |none |`200`
+|`GET /definition/cds/{module_id}` |read |none |`200`
+|`PUT /definition/cds/{module_id}/lifecycle_state` |move the lifecycle |the state; IM |`200` or `204`
+|`GET /definition/cds/{module_id}/data_requirement` |`data_requirements` |none; `instant`, `time_zone` |`200`, `List<DATA_REQUIREMENT_READOUT>`
+|`POST /automation_grant` |grant |`AUTOMATION_GRANT` without what the service assigns |`201`, `Location: /automation_grant/{uid}`
+|`GET /automation_grant/{uid}`, `DELETE /automation_grant/{uid}` |read, withdraw |none; IM on `DELETE` |`200`, `204`
+|`POST /deployment` |deploy |`DEPLOYMENT` |`201`, `Location: /deployment/{version_uid}`
+|`PUT /deployment/{versioned_object_uid}` |redeploy |`DEPLOYMENT`; IM with the preceding version |`200` or `204`
+|`GET /deployment/{uid_based_id}` |read |none |`200`
+|`GET /versioned_deployment/{versioned_object_uid}/revision_history` |history |none |`200`
+|`DELETE /deployment/{version_uid}` |withdraw |none |`204`
+|`POST {ehr}/evaluation` |`evaluate` |`EVALUATION_REQUEST` |`201`, `Location: {ehr}/evaluation/{uid}`
+|`GET {ehr}/evaluation/{uid}` |`get_result` |none |`200`, `EVALUATION_RESULT`
+|`POST {ehr}/decision_trigger` |evaluate for a trigger |`DECISION_TRIGGER` |`200`, `DECISION_TRIGGER_RESULT`
+|`GET /decision_service` |discovery |none |`200`, `List<DECISION_SERVICE_DESCRIPTOR>`
+|`POST {ehr}/evaluation/{uid}/feedback` |card feedback |`CARD_FEEDBACK` |`201`
+|`GET /decision_record/{uid}` |the explanation |none |`200`, `DECISION_RECORD`
+|`GET {ehr}/unattended_act`, `GET {ehr}/unattended_act/{uid}` |unattended acts |none |`200`
+|`POST {ehr}/unattended_act/{uid}/contest` |contest an act |`CONTEST` |`201`
+|`POST {ehr}/unattended_act/{uid}/contest/{cid}/review` |review a contest |`CONTEST_REVIEW`; IM |`201`
+|===
+
+A deployment is the one record of this binding that is versioned as an ITS-REST `COMPOSITION` is: its first version by `POST`, a new version by `PUT` on its `versioned_object_uid` with `If-Match` naming the preceding `version_uid`, and a `DELETE` of the latest `version_uid` (EHR API, Update COMPOSITION and Delete COMPOSITION).
+
+== The evaluation request and its openEHR context
+
+An `EVALUATION_REQUEST` posted to `{ehr}/evaluation` takes its `subject` from the path; a `subject` in the body that differs is refused with `R-INPUT`. Its `context` names why the call is made and carries the compositions being edited (<<_the_composition_being_edited>>). `requested_by` is the authenticated caller, whatever the body says.
+
+== Triggers and the decision service descriptor
+
+A trigger names what happened in an openEHR application: a record opened, a composition edited or committed, a Task Planning task reached, or a CDS Hooks hook. A deployment's `TRIGGER_BINDING`s say which triggers it serves; a trigger is answered by evaluating every deployment it matches. A binding matches when its `kind` is the trigger's and, for a composition trigger, its `template_ids` are absent or hold the trigger's `template_id`, and for `cds_hook` its `hook` is the trigger's. Background triggers, a Task Planning decision task and a state trigger over a CDR change feed, call the same service inside the engine and need no route.
+
+`GET /decision_service` is the openEHR counterpart of CDS Hooks discovery, keyed by trigger and template where a hook is keyed by its FHIR context.
+
+== Headers, Prefer and errors
+
+The rules of the Task Planning binding for `If-Match`, `ETag`, `Location`, `Prefer`, `openehr-ehr-id`, `offset` and `fetch` apply to this binding as written there. In short: a change of an existing record without `If-Match` is refused `400`, a stale one `412` with the current tag; every record answers a strong `ETag` compared by the strong comparison of RFC 9110 §13.1.1, a departure from ITS-REST's weak tag for the records a client changes; `Location` only on `201`; `Prefer: return=minimal`, `identifier` and `representation` as ITS-REST defines them; lists paged by `offset` and `fetch`.
+
+A refusal SHALL carry the error body of ITS-REST Overview, "HTTP status codes", with `message`, `validationErrors` and `errors`, each member of `errors` a `DV_CODED_TEXT` of the terminology `openehr_cds` as <<_reason_codes>> defines it. The `L-`, `R-` and `A-` codes of <<_conformance>> are used as they are; the binding adds these codes to the terminology:
+
+[cols="2,1,5",options="header"]
+|===
+|Code |Status |Meaning
+
+|`B-REQUEST` |400 |The body, a header or a path parameter is not what the route reads.
+|`B-IF-MATCH` |400 |The request changes a record and carries no `If-Match`.
+|`B-UNAUTHENTICATED` |401 |The request carries no valid access token.
+|`B-FORBIDDEN` |403 |The access token does not permit the request.
+|`B-NOT-FOUND` |404 |The record does not exist or the caller may not read it.
+|`B-STALE` |412 |The entity tag `If-Match` names is not the current one.
+|`B-IDENTIFIER` |409 |Other content is loaded under the module's identifier.
+|`B-NOT-DEPLOYABLE` |409 |The module may not be deployed: it has no approval in force, or a halt holds it.
+|`B-STATE` |409 |The record's state refuses the change, such as a grant already withdrawn or a contest already reviewed.
+|`B-CARD` |422 |Feedback names a card the result did not emit.
+|`B-CDR` |502 |The CDR refused or failed a call the operation needs; `validationErrors` names its upstream status, its refusal class and the request id sent, never its body.
+|`B-UNAVAILABLE` |503 |The engine could not read or write its store, or could not check the access token.
+|===
+
+A load refusal answers `422` with every `L-` code and its JSON pointer, a request refusal `422` with its `R-` code, and `R-RESULT-UNKNOWN` answers `404`.
+
+[[_the_cds_hooks_adapter]]
+== The CDS Hooks adapter
+
+An engine of the class *CDS Hooks engine* answers a CDS Hooks 2.0.1 service call through the decision service. It checks the client's JWT and the user it acts for as CDS Hooks requires, resolves `context.patientId` to an EHR, builds a `DECISION_TRIGGER` of kind `cds_hook` with the hook's name in `hook` and its `hookInstance` in `request_id`, evaluates every deployment whose binding names the hook, and renders each result's cards by <<_card_rendering_to_cds_hooks>>. Its discovery lists one CDS service per `TRIGGER_BINDING` that names a hook, so it is a view of `GET /decision_service`. A CDS Hooks feedback is recorded as the `CARD_FEEDBACK` of the result whose card it names. The CDS Hooks paths, shapes and status rules stay as CDS Hooks 2.0.1 defines them, outside this binding's base URL.
+
+== Authorisation
+
+An engine that offers this binding SHALL authorise it by SMART on openEHR (the `smart_app_launch` draft of the openEHR ITS-REST specifications). It extends the `<resource>` types of SMART on openEHR, Scopes, Resource Scopes, by the types `module-<moduleId>` and `evaluation-<moduleId>`, whose patterns are matched as `<templateId>` is. The permissions read:
+
+[cols="2,2,2,2,2,2,2",options="header"]
+|===
+|Type |Pattern over |`c` |`r` |`u` |`d` |`s`
+
+|`module-` |`MODULE_ID` |load |read, data requirements |lifecycle state, approval, grant, deployment |retire, withdraw a grant or a deployment |list
+|`evaluation-` |the module evaluated |evaluate, trigger, feedback |result, decision record, unattended acts |contest, contest review | |discovery
+|===
+
+A `patient/` scope SHALL admit only a record whose EHR is the launch context's `ehrId`. A platform that supports these types SHALL advertise `openehr-cds-permission-v1` in its SMART configuration `capabilities`. A scope with a type the engine does not know SHALL grant nothing.
+
+== Conformance rules
+
+[cols="1,5",options="header"]
+|===
+|Rule |Statement
+
+|C1
+|A module SHALL be the resource `/definition/cds/{module_id}`, its complete identifier in one segment, loaded by `POST` to `/definition/cds` and refused with `B-IDENTIFIER` when the identifier is loaded with other content.
+
+|C2
+|`data_requirements` SHALL be `GET /definition/cds/{module_id}/data_requirement` with `instant` and `time_zone`.
+
+|C3
+|`evaluate` SHALL be `POST /ehr/{ehr_id}/evaluation`. A request refusal SHALL be `422` with its `R-` code and SHALL create no result. An admitted request SHALL be answered `201` with `Location: /ehr/{ehr_id}/evaluation/{uid}`, whatever its `EVALUATION_STATUS`.
+
+|C4
+|`get_result` SHALL be `GET /ehr/{ehr_id}/evaluation/{uid}`; an unknown `uid` and one the caller may not read SHALL both be `404` with `R-RESULT-UNKNOWN`.
+
+|C5
+|A trigger SHALL be `POST /ehr/{ehr_id}/decision_trigger` with a `DECISION_TRIGGER`; the engine evaluates every deployment whose binding matches the trigger and answers `200` with a `DECISION_TRIGGER_RESULT`.
+
+|C6
+|`GET /decision_service` SHALL list one `DECISION_SERVICE_DESCRIPTOR` per deployment that binds a trigger.
+
+|C7
+|Card feedback SHALL be `POST /ehr/{ehr_id}/evaluation/{uid}/feedback` and SHALL be recorded against the result; an accepted action reaches a person as <<_automation_ceiling_and_action_classes>> requires.
+
+|C8
+|An `AUTOMATION_GRANT` SHALL be created by `POST /automation_grant`, the engine assigning `uid`, `approver` (the caller) and `approved`, and withdrawn by `DELETE /automation_grant/{uid}`, which sets `withdrawn` and keeps the grant.
+
+|C9
+|A deployment SHALL be versioned as an ITS-REST `COMPOSITION` is: its first version by `POST /deployment`, a new version by `PUT /deployment/{versioned_object_uid}` under `If-Match` with the preceding `version_uid`.
+
+|C10
+|Card text SHALL be rendered in the language `Accept-Language` names when the module carries it, then the deployment's `language`, then the module's original language.
+
+|C11
+|Every `UNATTENDED_ACT_RECORD` SHALL be readable at `/ehr/{ehr_id}/unattended_act/{uid}` by a caller who reads that EHR.
+
+|C12
+|An engine of the class *CDS Hooks engine* SHALL answer a CDS Hooks service call by the same evaluation a `DECISION_TRIGGER` of kind `cds_hook` makes, and SHALL keep one result per call, so feedback by either transport reaches the same result.
+|===
+
+== Classes
+
+
+=== DEPLOYMENT class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*DEPLOYMENT*
+
+h|*Description*
+2+a|A module bound for use: its parameter values, its ceiling and the triggers it serves. Versioned by the engine.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*module*: `MODULE_ID`
+a|The complete identifier of the module deployed.
+
+h|*0..1*
+|*parameters*: `List<NAMED_VALUE>`
+a|Parameter values for every evaluation of the deployment.
+
+h|*1..1*
+|*automation_ceiling*: `AUTOMATION_CEILING`
+a|The deployment's ceiling, at most the module's.
+
+h|*0..1*
+|*triggers*: `List<TRIGGER_BINDING>`
+a|The triggers the deployment serves.
+
+h|*0..1*
+|*language*: `String`
+a|The default language of card text, an ISO 639-1 code.
+
+h|*0..1*
+|*deployed_by*: `String`
+a|The identity of the person who deployed; assigned by the engine.
+
+h|*0..1*
+|*deployed_time*: `Iso8601_date_time`
+a|When the version was written; assigned by the engine.
+|===
+
+=== TRIGGER_BINDING class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*TRIGGER_BINDING*
+
+h|*Description*
+2+a|One trigger a deployment serves.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*kind*: `TRIGGER_KIND`
+a|The kind of trigger.
+
+h|*0..1*
+|*template_ids*: `List<String>`
+a|For a composition trigger, the templates it serves; absent, any template.
+
+h|*0..1*
+|*hook*: `String`
+a|For `cds_hook`, the CDS Hooks hook name.
+
+h|*0..1*
+|*service_id*: `String`
+a|For `cds_hook`, the id CDS Hooks discovery lists.
+|===
+
+=== DECISION_TRIGGER class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*DECISION_TRIGGER*
+
+h|*Description*
+2+a|A request to evaluate every deployment bound to what happened in an application.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*kind*: `TRIGGER_KIND`
+a|What happened.
+
+h|*0..1*
+|*template_id*: `String`
+a|The template of the composition concerned.
+
+h|*0..1*
+|*composition*: `COMPOSITION`
+a|For `composition_edit`, the composition being edited.
+
+h|*0..1*
+|*version_uid*: `OBJECT_VERSION_ID`
+a|For `composition_committed`, the version committed.
+
+h|*0..1*
+|*task_execution*: `HIER_OBJECT_ID`
+a|For `task_reached`, the Task Planning task execution.
+
+h|*0..1*
+|*hook*: `String`
+a|For `cds_hook`, the CDS Hooks hook name.
+
+h|*1..1*
+|*instant*: `Iso8601_date_time`
+a|As `EVALUATION_REQUEST.instant`.
+
+h|*1..1*
+|*time_zone*: `String`
+a|As `EVALUATION_REQUEST.time_zone`.
+
+h|*1..1*
+|*clinical_use*: `Boolean`
+a|As `EVALUATION_REQUEST.clinical_use`.
+
+h|*0..1*
+|*request_id*: `String`
+a|The caller's own identifier, such as a CDS Hooks `hookInstance`.
+
+h|*Invariants*
+2+a|
+* *Kind_data*: `kind = composition_edit` implies `composition` present; `kind = composition_committed` implies `version_uid` present; `kind = task_reached` implies `task_execution` present; `kind = cds_hook` implies `hook` present.
+|===
+
+=== DECISION_TRIGGER_RESULT class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*DECISION_TRIGGER_RESULT*
+
+h|*Description*
+2+a|The answer to a trigger.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*0..1*
+|*results*: `List<EVALUATION_RESULT>`
+a|One result per deployment evaluated, in deployment order.
+
+h|*0..1*
+|*messages*: `List<EVALUATION_MESSAGE>`
+a|One message per deployment whose request was refused, naming its `R-` code.
+|===
+
+=== DECISION_SERVICE_DESCRIPTOR class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*DECISION_SERVICE_DESCRIPTOR*
+
+h|*Description*
+2+a|One deployment as `GET /decision_service` lists it.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*id*: `String`
+a|The deployment's `versioned_object_uid`.
+
+h|*1..1*
+|*module*: `MODULE_ID`
+a|The module deployed.
+
+h|*1..1*
+|*title*: `String`
+a|The module's title in the rendering language.
+
+h|*0..1*
+|*description*: `String`
+a|The module's purpose in the rendering language.
+
+h|*1..1*
+|*triggers*: `List<TRIGGER_BINDING>`
+a|The triggers it serves.
+
+h|*0..1*
+|*data_requirements*: `List<String>`
+a|The names of the module's data requirements, for a reader.
+|===
+
+=== CARD_FEEDBACK class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*CARD_FEEDBACK*
+
+h|*Description*
+2+a|What a person did with one card of a result.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*card*: `String`
+a|The card's name in the module.
+
+h|*1..1*
+|*outcome*: `FEEDBACK_OUTCOME`
+a|Accepted or overridden.
+
+h|*0..1*
+|*accepted_suggestions*: `List<String>`
+a|The names of the suggestions accepted.
+
+h|*0..1*
+|*override_reason*: `DV_CODED_TEXT`
+a|The reason given for an override.
+
+h|*1..1*
+|*outcome_time*: `Iso8601_date_time`
+a|When the person acted.
+
+h|*Invariants*
+2+a|
+* *Override_reason*: `override_reason` present implies `outcome = overridden`.
+|===
+
+=== FEEDBACK_OUTCOME enumeration
+
+[cols="^1,3,5"]
+|===
+h|*Enumeration*
+2+^h|*FEEDBACK_OUTCOME*
+
+h|*Description*
+2+a|What a person did with a card.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*accepted*
+a|The person accepted the card or a suggestion.
+
+h|
+|*overridden*
+a|The person dismissed the card.
+|===
+
+=== DECISION_RECORD class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*DECISION_RECORD*
+
+h|*Description*
+2+a|The explanation of one result: what was evaluated, with which data and what each rule decided, by reference and with no value.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*uid*: `HIER_OBJECT_ID`
+a|The record; the result's `uid`.
+
+h|*1..1*
+|*module*: `MODULE_ID`
+a|The module evaluated.
+
+h|*1..1*
+|*module_digest*: `CONTENT_DIGEST`
+a|The module's content digest.
+
+h|*1..1*
+|*engine*: `String`
+a|The engine and its version.
+
+h|*1..1*
+|*instant*: `Iso8601_date_time`
+a|The evaluation instant.
+
+h|*1..1*
+|*status*: `EVALUATION_STATUS`
+a|The result's status.
+
+h|*0..1*
+|*inputs*: `List<INPUT_RECORD>`
+a|The rows read, by reference and digest.
+
+h|*0..1*
+|*exclusions*: `List<EXCLUSION_RECORD>`
+a|The rows left out, counted by reason.
+
+h|*0..1*
+|*rule_outcomes*: `List<RULE_OUTCOME>`
+a|What each rule decided.
+
+h|*0..1*
+|*table_outcomes*: `List<TABLE_OUTCOME>`
+a|What each decision table decided.
+
+h|*0..1*
+|*feedback*: `List<CARD_FEEDBACK>`
+a|The feedback recorded on the result.
+|===
+
+=== CONTEST class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*CONTEST*
+
+h|*Description*
+2+a|A data subject's point of view on an unattended act (GDPR Art 22(3)).
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*0..1*
+|*uid*: `HIER_OBJECT_ID`
+a|The contest; assigned by the engine.
+
+h|*1..1*
+|*point_of_view*: `String`
+a|The data subject's point of view, as recorded.
+
+h|*0..1*
+|*recorded_by*: `String`
+a|The identity of the person who recorded it; assigned by the engine.
+
+h|*0..1*
+|*recorded_time*: `Iso8601_date_time`
+a|When it was recorded; assigned by the engine.
+
+h|*0..1*
+|*review*: `CONTEST_REVIEW`
+a|The reviewer's outcome, once given.
+|===
+
+=== CONTEST_REVIEW class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*CONTEST_REVIEW*
+
+h|*Description*
+2+a|The outcome of a contest's review by a person who did not approve the act's grant.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*1..1*
+|*outcome*: `DV_CODED_TEXT`
+a|The outcome, such as upheld or reversed.
+
+h|*0..1*
+|*comment*: `String`
+a|The reviewer's comment.
+
+h|*0..1*
+|*reviewer*: `String`
+a|The reviewer's identity; assigned by the engine.
+
+h|*0..1*
+|*review_time*: `Iso8601_date_time`
+a|When it was given; assigned by the engine.
+|===
