@@ -4,30 +4,34 @@
 # Spec adherence (the published specifications are the oracle)
 
 FerroTASK answers to these sources, never to memory and never to how another
-implementation behaves. The PROC, CDS, LANG (EL) and ITS-REST texts are
-vendored under `docs/specs/` at the versions `docs/VERSIONS.md` pins, and
-every spec-facing decision cites them section by section. For a source with
-no vendored tree (BASE, RM, AQL), read and cite the published page, naming
-its release:
+implementation behaves. FerroHEALTH's PROC 2.0.0 and CDS 3.0.0 drafts are
+vendored under `docs/drafts/`, and the LANG (EL) and ITS-REST texts under
+`docs/specs/`, at the versions `docs/VERSIONS.md` pins, and every
+spec-facing decision cites them section by section. For a source with no
+vendored tree (BASE, RM, AQL, CDS Hooks, SMART App Launch), read and cite
+the published page, naming its release:
 
-1. **openEHR Process (PROC)**: the
-   [Task Planning](https://specifications.openehr.org/releases/PROC/development/task_planning.html)
-   specification (the plan, its tasks, their lifecycle and the work plan
-   that runs them), the
-   [Task Planning Visual Modelling Language](https://specifications.openehr.org/releases/PROC/development/tp_vml.html)
-   and the
-   [Decision Language](https://specifications.openehr.org/releases/PROC/development/decision_language.html)
-   for the rules inside a plan.
-2. **openEHR Clinical Decision Support (CDS)**:
-   [GDL2](https://specifications.openehr.org/releases/CDS/development/GDL2.html),
-   the Guideline Definition Language, for guidelines and their rules.
+1. **Task Planning**: FerroHEALTH's PROC 2.0.0 draft
+   (`docs/drafts/proc/`), the plan, its tasks, their lifecycle, the work
+   plan that runs them and the service model. It replaces PROC
+   Release-1.7.0 by the owner decision of 2026-12-10, so FerroTASK
+   implements no PROC 1.7.0 text.
+2. **Decision support**: FerroHEALTH's CDS 3.0.0 draft (`docs/drafts/cds/`),
+   decision modules, their evaluation, outputs, cards and automation rules.
+   It replaces GDL2 2.0.1 by the same decision.
 3. **openEHR ITS-REST 1.1.0** and **AQL** (the QUERY component): the wire
    FerroTASK reads the patient's data over and commits its results through,
    as a client of the CDR.
 4. **The openEHR Reference Model and Archetype Model** (RM, AM, BASE), for the
-   data a plan or a guideline reads by archetype and template path, through
-   the published `openehr-*` crates.
-5. **The docs.rs pages of the pinned crates**, the Rust book and reference,
+   data a plan or a decision module reads by archetype and template path,
+   through the published `openehr-*` crates.
+5. **HL7 CDS Hooks 2.0.1** and **SMART App Launch 2.2.0**: the decision-time
+   service an EPD calls and the resource server every API call meets
+   (`docs/architecture.md` sections 11.2 and 11.5).
+6. **The EU texts of `docs/architecture.md` section 13**: the EHDS
+   Regulation (EU) 2025/327, the GDPR, the MDR and the CRA. Where the EHDS
+   Regulation conflicts with a standard, the Regulation wins.
+7. **The docs.rs pages of the pinned crates**, the Rust book and reference,
    for every question about the tools.
 
 ## The Task Planning licence

@@ -152,7 +152,7 @@ value of a Pin cell against each file the row's "Repeated in" cell names.
 | openEHR AQL | `Release-1.1.0`, `openEHR/specifications-QUERY` at `b03c48000d17eeae1e4f8868bfba3dfb59df8b3f`; STABLE | the query language of input bindings and stored queries, read through `openehr-query` | `docs/architecture.md` |
 | HL7 CDS Hooks | `2.0.1` (STU 2 Release 2), <https://cds-hooks.hl7.org/2.0.1/> | the decision-time integration an EPD speaks | `docs/architecture.md` |
 | HL7 FHIR terminology | `R4`, the terminology module | the version every terminology query of section 5.4 speaks, through `ferrobridge-term` | `docs/architecture.md` |
-| SMART App Launch | `2.x`, through `ferrohealth-smart` | the family's resource-server crate | `docs/architecture.md` |
+| SMART App Launch | `2.2.0` (STU 2.2), <https://hl7.org/fhir/smart-app-launch/STU2.2/>, through `ferrohealth-smart` | the family's resource-server crate, which FerroSMART builds to that release | `docs/architecture.md` |
 | PostgreSQL | `18` and `19` | the family's database lines: 19 the default, 18 the oldest the store runs on | `docs/architecture.md` |
 
 ## Family crates
