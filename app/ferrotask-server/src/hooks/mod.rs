@@ -16,9 +16,12 @@
 //! client's language (master09, section 25.5). Every CDR call records its
 //! access naming the CDS client and the hook instance (section 11.5). A
 //! failure answers the status of [`mod@answer`], never an empty card list.
+//! `POST {base}/cds-services/{id}/feedback` records what users did with the
+//! cards a service issued.
 
 pub mod answer;
 pub mod catalog;
+mod feedback;
 mod terminology;
 
 use std::sync::Arc;
@@ -249,6 +252,7 @@ pub fn router(hooks: Arc<Hooks>) -> Router {
     Router::new()
         .route("/cds-services", get(discovery))
         .route("/cds-services/{id}", post(call))
+        .route("/cds-services/{id}/feedback", post(feedback))
         .with_state(hooks)
 }
 
@@ -314,6 +318,33 @@ async fn call(
 ) -> Response {
     match answer(&hooks, &id, &headers, &body).await {
         Ok(cards) => Json(Cards { cards }).into_response(),
+        Err(failure) => failure.into_response(),
+    }
+}
+
+/// `POST {base}/cds-services/{id}/feedback`: the outcomes of the cards the
+/// service issued (CDS Hooks 2.0.1, Feedback). Every item recorded answers
+/// `200`; a refused item answers `400` naming how many were refused, the
+/// others recorded (FerroTASK's own design).
+async fn feedback(
+    State(hooks): State<Arc<Hooks>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let recorded = async {
+        let client = admitted(&hooks, &headers, &Endpoint::Feedback(id.clone())).await?;
+        let (refused, sent) = feedback::record(&hooks, &id, client.issuer(), &body).await?;
+        if refused == 0 {
+            Ok(())
+        } else {
+            Err(Failure::Malformed(format!(
+                "{refused} of {sent} feedback items are refused"
+            )))
+        }
+    };
+    match recorded.await {
+        Ok(()) => http::StatusCode::OK.into_response(),
         Err(failure) => failure.into_response(),
     }
 }

@@ -347,14 +347,14 @@ BEGIN
   IF NOT FOUND OR latest.schema_version <> 1 THEN
     RETURN false;
   END IF;
-  IF entry.event_kind IN ('decision_record', 'contest', 'contest_outcome')
+  IF entry.event_kind IN ('decision_record', 'cds_feedback', 'contest', 'contest_outcome')
     AND result_held(entry.instance_id) THEN
     RETURN false;
   END IF;
   SELECT max((period ->> 'days')::integer) INTO period_days
   FROM jsonb_array_elements(latest.value -> 'periods') AS period
   WHERE (period ->> 'table_group' IS NULL OR period ->> 'table_group' =
-          CASE WHEN entry.event_kind IN ('decision_record', 'contest', 'contest_outcome')
+          CASE WHEN entry.event_kind IN ('decision_record', 'cds_feedback', 'contest', 'contest_outcome')
             THEN 'decision_record' ELSE 'history' END)
     AND (period ->> 'artefact_kind' IS NULL OR period ->> 'artefact_kind' = entry.artefact_kind)
     AND (period ->> 'data_category' IS NULL OR period ->> 'data_category' = entry.data_category);
@@ -496,3 +496,39 @@ CREATE TABLE hook_suggestion (
   suggestion_name text NOT NULL CHECK (suggestion_name <> ''),
   PRIMARY KEY (card_uuid, suggestion_uuid)
 );
+
+-- Each CDS Hooks feedback item a client sent for a card FerroTASK issued to
+-- it (section 11.2): the outcome, the accepted suggestions and the override
+-- reason's code, kept beside the card for the acceptance and override rates
+-- per artefact. The whole item, the user's comment among it, is sealed into
+-- the decision record's own chain as a `cds_feedback` event, never here.
+CREATE TABLE hook_feedback (
+  feedback_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  card_uuid uuid NOT NULL REFERENCES hook_card (card_uuid) ON DELETE CASCADE,
+  outcome text NOT NULL CHECK (outcome IN ('accepted', 'overridden')),
+  accepted_suggestions uuid[] NOT NULL,
+  CONSTRAINT hook_feedback_accepted CHECK ((outcome = 'accepted') = (cardinality(accepted_suggestions) > 0)),
+  override_system text,
+  override_code text,
+  CONSTRAINT hook_feedback_reason CHECK ((override_system IS NULL) = (override_code IS NULL)),
+  outcome_at timestamptz NOT NULL,
+  received_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX hook_feedback_card ON hook_feedback (card_uuid);
+
+-- Each action of an accepted suggestion, offered once on the worklist of
+-- the clinician the card was issued to (section 11.2). Feedback names no
+-- user, so it commits nothing and activates nothing: the clinician
+-- completes a draft_entry or confirms a plan_activation under their own
+-- token, or dismisses the offer.
+CREATE TABLE action_offer (
+  offer_id uuid PRIMARY KEY,
+  card_uuid uuid NOT NULL REFERENCES hook_card (card_uuid) ON DELETE CASCADE,
+  suggestion_uuid uuid NOT NULL,
+  action_name text NOT NULL CHECK (action_name <> ''),
+  cdr_subject text NOT NULL CHECK (cdr_subject <> ''),
+  state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'completed', 'dismissed')),
+  offered_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  UNIQUE (card_uuid, suggestion_uuid, action_name)
+);
+CREATE INDEX action_offer_subject ON action_offer (cdr_subject) WHERE state = 'pending';

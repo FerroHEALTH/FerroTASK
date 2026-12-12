@@ -143,7 +143,7 @@ impl IntoResponse for Failure {
             reason = %self,
             cause = std::error::Error::source(&self).map(ToString::to_string),
             cdr_request_id = request_id,
-            "a CDS Hooks call gave no cards"
+            "a CDS Hooks call is refused"
         );
         let mut response = Problem::new(status)
             .with_detail(self.to_string())

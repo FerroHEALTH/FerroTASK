@@ -56,6 +56,8 @@ mod evaluation;
 #[cfg(test)]
 mod evaluation_e2e;
 #[cfg(test)]
+mod feedback_e2e;
+#[cfg(test)]
 mod halt_e2e;
 #[cfg(test)]
 mod hooks_e2e;

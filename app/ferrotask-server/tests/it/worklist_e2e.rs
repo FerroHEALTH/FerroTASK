@@ -190,15 +190,15 @@ async fn case() -> (Stores, Vec<Uuid>) {
 
 /// The probe of a caller whose token reads the EHRs of `allowed`, counting
 /// the key ids it was asked about.
-struct Reads<'a> {
-    pool: &'a sqlx::PgPool,
-    allowed: BTreeSet<Uuid>,
-    asked: AtomicUsize,
+pub(crate) struct Reads<'a> {
+    pub(crate) pool: &'a sqlx::PgPool,
+    pub(crate) allowed: BTreeSet<Uuid>,
+    pub(crate) asked: AtomicUsize,
 }
 
 #[derive(Debug, thiserror::Error)]
 #[error("the fixture probe failed")]
-struct ProbeFailed(#[source] subject::SubjectError);
+pub(crate) struct ProbeFailed(#[source] subject::SubjectError);
 
 impl Readable for Reads<'_> {
     type Error = ProbeFailed;
@@ -221,9 +221,9 @@ impl Readable for Reads<'_> {
 }
 
 /// A re-check that answers `holds` and counts its calls.
-struct Answers {
-    holds: bool,
-    asked: AtomicUsize,
+pub(crate) struct Answers {
+    pub(crate) holds: bool,
+    pub(crate) asked: AtomicUsize,
 }
 
 impl Recheck for Answers {
@@ -248,7 +248,7 @@ fn answers(holds: bool) -> Answers {
     }
 }
 
-fn no_filter() -> WorklistFilter {
+pub(crate) fn no_filter() -> WorklistFilter {
     serde_json::from_value(json!({"_type": "WORKLIST_FILTER"})).unwrap()
 }
 
@@ -269,6 +269,7 @@ async fn page<K: Readable, R: Recheck>(
             viewer: Viewer { party: &me, roles },
             offset,
             limit,
+            subject: "worklist-caller",
         },
     )
     .await
