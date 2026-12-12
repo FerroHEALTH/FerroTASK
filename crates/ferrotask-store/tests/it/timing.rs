@@ -66,7 +66,7 @@ fn instant(text: &str) -> Timestamp {
 /// A migrated store, its application role, the subject's key, and
 /// [`EXECUTION`] of `plan` created and activated at 12:00, with `plan`
 /// stored as its artefact's canonical bytes.
-async fn activated(plan: &WorkPlan) -> (Store, Store, SubjectKey, Postgres) {
+pub(crate) async fn activated(plan: &WorkPlan) -> (Store, Store, SubjectKey, Postgres) {
     let (postgres, owner) = migrated().await;
     crate::records::artefact(&owner, plan).await;
     let application = login_as(&postgres, &owner, "ferrotask_application").await;

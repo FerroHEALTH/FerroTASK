@@ -46,6 +46,8 @@ mod done;
 #[cfg(test)]
 mod erasure;
 #[cfg(test)]
+mod event_choice;
+#[cfg(test)]
 mod events;
 #[cfg(test)]
 mod execution;

@@ -237,7 +237,7 @@ async fn mark_in_error_moves_every_open_record_and_disarms_the_timers() {
     );
 }
 
-fn coded(code: &str) -> DvCodedText {
+pub(crate) fn coded(code: &str) -> DvCodedText {
     serde_json::from_value(json!({
         "_type": "DV_CODED_TEXT",
         "value": code,
@@ -266,7 +266,7 @@ fn waiting_for_arrival() -> Value {
     item
 }
 
-async fn notify(
+pub(crate) async fn notify(
     store: &Store,
     key: &SubjectKey,
     kind: &str,

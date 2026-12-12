@@ -286,6 +286,7 @@ fn fire(
         Slot::Exit(_) => return exit_group(run, item, Attribution::timer(), now),
         Slot::Timeout => return timed_out(run, uid, item, now),
         Slot::Deferral => return Err("no case defers a sequential repeat".to_owned()),
+        Slot::Branch(_) => return Err("no case arms an event choice's branch".to_owned()),
     }
     Ok(None)
 }
@@ -714,7 +715,7 @@ fn occur(
                     return Ok(Some(error));
                 }
             }
-            Slot::Timeout | Slot::EarliestStart | Slot::Deferral => {}
+            Slot::Timeout | Slot::EarliestStart | Slot::Deferral | Slot::Branch(_) => {}
         }
     }
     if slots.iter().any(|slot| matches!(slot, Slot::Start(_))) {
