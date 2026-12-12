@@ -187,6 +187,9 @@ pub enum ExecutorError {
     /// The steps after one move did not come to rest.
     #[error("the moves after a move did not come to rest")]
     Unsettled,
+    /// An engine move after a reach or an end that the engine cannot take.
+    #[error("the engine's move after a reach or an end was not taken")]
+    Advance(#[source] Box<ferrotask_engine::advance::AdvanceError>),
     /// A step would create a record on FerroTASK's own account, and no
     /// service identity is configured to attribute it to.
     #[error("no service identity is configured to attribute an engine-created record to")]
@@ -464,6 +467,23 @@ pub async fn activate<C: CdrPort + Sync>(
     let head =
         execution::write(&mut tx, execution_id, &change, pending(events)?, recording).await?;
     arm_timers(&mut tx, execution_id, &armed).await?;
+    let reached: Vec<HierObjectId> = activated
+        .reached
+        .tasks
+        .iter()
+        .map(|task| task.uid.clone())
+        .collect();
+    let enabled =
+        crate::advance::enable_reached(&mut tx, execution_id, &reached, &now, recording).await?;
+    if enabled.is_empty() {
+        tx.commit().await?;
+        return Ok(head);
+    }
+    after_moves(&mut tx, execution_id, enabled, &now, recording).await?;
+    let head = crate::history::last(&mut tx, execution_id)
+        .await
+        .map_err(ExecutionError::from)?
+        .unwrap_or(head);
     tx.commit().await?;
     Ok(head)
 }
@@ -1391,14 +1411,14 @@ pub async fn after_move(
         queue.extend(
             crate::timing::after(tx, moved.execution_id, &task, moved.now, recording).await?,
         );
+        queue.extend(
+            crate::advance::after(tx, moved.execution_id, &task, moved.now, recording).await?,
+        );
     }
-    if steps > 1 {
-        return Ok(crate::history::last(tx, moved.execution_id)
-            .await
-            .map_err(ExecutionError::from)?
-            .or(head));
-    }
-    Ok(head)
+    Ok(crate::history::last(tx, moved.execution_id)
+        .await
+        .map_err(ExecutionError::from)?
+        .or(head))
 }
 
 /// The most task moves one step may lead to before it is refused as one

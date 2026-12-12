@@ -337,13 +337,6 @@ async fn a_fired_timeout_fails_the_tasks_nobody_started_and_holds_a_started_one(
         &application,
         &key,
         ("dose", 1),
-        ("enable", "available", "2027-01-04T12:10:00Z"),
-    )
-    .await;
-    moved(
-        &application,
-        &key,
-        ("dose", 1),
         ("commence", "underway", "2027-01-04T12:20:00Z"),
     )
     .await;
@@ -391,13 +384,6 @@ async fn an_overrun_iteration_skips_its_slots_and_gates_the_next_one() {
     }
     let (_owner, application, key, _postgres) = activated(&every_six_hours()).await;
     let key = Arc::new(key);
-    moved(
-        &application,
-        &key,
-        ("dose", 1),
-        ("enable", "available", "2027-01-04T12:00:00Z"),
-    )
-    .await;
     moved(
         &application,
         &key,
@@ -500,13 +486,6 @@ async fn an_iteration_s_end_is_refused_without_a_service_identity_to_create_the_
         &application,
         &key,
         ("dose", 1),
-        ("enable", "available", "2027-01-04T12:00:00Z"),
-    )
-    .await;
-    moved(
-        &application,
-        &key,
-        ("dose", 1),
         ("commence", "underway", "2027-01-04T12:30:00Z"),
     )
     .await;
@@ -552,13 +531,6 @@ async fn an_exit_by_timer_cancels_what_was_not_started_and_settles_with_the_unde
     let plan = work_plan(&group("body", "parallel", &[inner]));
     let (_owner, application, key, _postgres) = activated(&plan).await;
     let key = Arc::new(key);
-    moved(
-        &application,
-        &key,
-        ("b", 1),
-        ("enable", "available", "2027-01-04T12:00:00Z"),
-    )
-    .await;
     moved(
         &application,
         &key,
@@ -629,7 +601,7 @@ async fn a_fired_timer_takes_effect_once_across_claimants_and_never_in_safe_mode
             .is_empty(),
         "no timer fires in safe mode"
     );
-    assert_eq!(vec!["planned"], states(&application, &key, "check").await);
+    assert_eq!(vec!["available"], states(&application, &key, "check").await);
     run(
         &owner,
         "INSERT INTO safe_mode (state, journal_seq, journal_entry, lifted_by, lifted_at) \

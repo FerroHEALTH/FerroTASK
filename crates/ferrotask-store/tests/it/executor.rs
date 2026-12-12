@@ -195,6 +195,7 @@ async fn create_with(
     key: &SubjectKey,
     parameters: &[Supplied],
 ) -> Result<history::Head, ExecutorError> {
+    records::definition_of(store, plan).await;
     let (caller, at, subject) = (nurse(), at(), subject());
     let hash = hex::encode(DEFINITION);
     executor::create(
@@ -281,7 +282,7 @@ async fn kinds(store: &Store) -> Vec<String> {
 }
 
 /// Reads [`EXECUTION`] on a connection of its own.
-async fn read_plan(
+pub(crate) async fn read_plan(
     store: &Store,
     key: &SubjectKey,
 ) -> execution::Stored<
@@ -331,7 +332,6 @@ async fn create_activate_and_terminate_each_store_their_records_and_events() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    records::definition(&store).await;
     let key = SubjectKey::generate().unwrap();
     let plan = sequential();
 
@@ -425,7 +425,6 @@ async fn a_repeat_is_reached_one_iteration_at_a_time() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    records::definition(&store).await;
     let key = SubjectKey::generate().unwrap();
     let plan = work_plan(&group("body", "parallel", &[repeated(task("obs"))]));
     create(&store, &plan, &key).await.unwrap();
@@ -447,7 +446,6 @@ async fn a_parallel_repeat_is_stored_with_every_instance_and_its_bound_element()
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    records::definition(&store).await;
     let key = SubjectKey::generate().unwrap();
     let mut obs = task("obs");
     obs["repeat"] = json!({
@@ -513,7 +511,6 @@ async fn a_halted_definition_is_neither_created_nor_activated() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    records::definition(&store).await;
     let key = SubjectKey::generate().unwrap();
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
@@ -615,7 +612,6 @@ async fn a_discretionary_addition_is_stored_with_its_actor() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    records::definition(&store).await;
     let key = SubjectKey::generate().unwrap();
     let plan = work_plan(&group("body", "parallel", &[task("a")]));
     create(&store, &plan, &key).await.unwrap();
@@ -677,7 +673,6 @@ async fn a_sequential_group_reaches_an_added_item_after_its_open_members() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    records::definition(&store).await;
     let key = SubjectKey::generate().unwrap();
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
@@ -768,7 +763,6 @@ async fn a_retry_creates_a_new_execution_beside_the_terminal_one() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    records::definition(&store).await;
     let key = SubjectKey::generate().unwrap();
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
@@ -836,7 +830,6 @@ async fn activation_arms_each_reached_items_timers_and_an_overdue_one_fires_once
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    records::definition(&store).await;
     let key = SubjectKey::generate().unwrap();
     let mut dose = task("dose");
     dose["start"] = json!({
@@ -966,7 +959,6 @@ async fn cancel_execution_ends_its_tasks_and_leaves_every_open_scope() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    records::definition(&store).await;
     let key = SubjectKey::generate().unwrap();
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
@@ -1014,12 +1006,10 @@ async fn abandon_execution_holds_a_persons_started_task() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    records::definition(&store).await;
     let key = SubjectKey::generate().unwrap();
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
-    move_task(&store, &key, "a", "enable", "available").await;
     move_task(&store, &key, "a", "commence", "underway").await;
     armed_scope(&store).await;
     let (caller, at) = (nurse(), at());
@@ -1085,7 +1075,6 @@ async fn replace_execution_abandons_the_old_execution_for_one_on_the_newer_versi
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    records::definition(&store).await;
     run(
         &store,
         "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
@@ -1100,7 +1089,6 @@ async fn replace_execution_abandons_the_old_execution_for_one_on_the_newer_versi
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
-    move_task(&store, &key, "a", "enable", "available").await;
     move_task(&store, &key, "a", "commence", "underway").await;
     armed_scope(&store).await;
     let newer: DefinitionId = serde_json::from_value(json!({
@@ -1165,7 +1153,6 @@ async fn update_execution_changes_a_planned_execution_and_is_refused_once_active
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    records::definition(&store).await;
     let key = SubjectKey::generate().unwrap();
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
@@ -1312,7 +1299,6 @@ async fn a_result_a_running_execution_holds_is_kept_past_its_period_until_the_ex
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     let signer = login_as(&postgres, &owner, "ferrotask_signer").await;
     let retention = login_as(&postgres, &owner, "ferrotask_retention").await;
-    records::definition(&store).await;
     let key = SubjectKey::generate().unwrap();
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
@@ -1393,7 +1379,6 @@ async fn an_erasure_shreds_a_held_result_and_ends_the_execution_that_holds_it() 
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     let privacy = login_as(&postgres, &owner, "ferrotask_privacy").await;
-    records::definition(&store).await;
     let lookup = LookupKeys::new(vec![LookupKey::new("lookup-1", &[0x6c; 32]).unwrap()]).unwrap();
     let key = subject::key_for(
         store.pool(),
@@ -1555,9 +1540,23 @@ async fn last_transition(
     event
 }
 
+/// Reads task `item`, number 1, which the engine enabled when it was
+/// reached, as it has no start condition.
+async fn available(store: &Store, key: &SubjectKey, item: &str) -> executor::TaskRead {
+    let read = executor::read_task(
+        store.pool(),
+        task_uuid(store, key, item, 1).await,
+        Some(key),
+    )
+    .await
+    .unwrap();
+    assert_eq!("available", read.task.state.as_str());
+    read
+}
+
 /// Runs a nurse's `transition` of task `item` by `verb` at the row version
 /// `expected`, with `entries`.
-async fn perform(
+pub(crate) async fn perform(
     store: &Store,
     key: &SubjectKey,
     plan: &WorkPlan,
@@ -1600,11 +1599,9 @@ async fn a_performer_s_transition_stores_the_move_with_its_entries_under_the_row
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     let plan = work_plan(&group("body", "parallel", &[committing("a"), task("b")]));
     records::artefact(&owner, &plan).await;
-    records::definition(&store).await;
     let key = SubjectKey::generate().unwrap();
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
-    move_task(&store, &key, "a", "enable", "available").await;
 
     let read = executor::read_task(
         store.pool(),
@@ -1673,9 +1670,19 @@ async fn a_performer_s_transition_stores_the_move_with_its_entries_under_the_row
     assert_eq!(Some(nurse().actor), event.actor.map(|actor| *actor));
     history::verify(store.pool(), EXECUTION).await.unwrap();
 
+    let b = available(&store, &key, "b").await;
     assert!(
         matches!(
-            perform(&store, &key, &plan, "b", "cancel", 0, vec![entry()]).await,
+            perform(
+                &store,
+                &key,
+                &plan,
+                "b",
+                "cancel",
+                b.row_version,
+                vec![entry()]
+            )
+            .await,
             Err(ExecutorError::Transition(
                 ferrotask_engine::perform::TransitionRefusal::EntriesNeedCommit
             ))
@@ -1693,11 +1700,9 @@ async fn a_performer_ending_a_held_task_releases_its_hold() {
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     let plan = sequential();
     records::artefact(&owner, &plan).await;
-    records::definition(&store).await;
     let key = SubjectKey::generate().unwrap();
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
-    move_task(&store, &key, "a", "enable", "available").await;
     move_task(&store, &key, "a", "commence", "underway").await;
     let (caller, at) = (nurse(), at());
     executor::end(

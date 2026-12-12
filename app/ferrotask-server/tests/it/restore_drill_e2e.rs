@@ -39,13 +39,10 @@ use ferrotask_cdr::commit::compose::{CommitTemplate, FlatDocument, Origin};
 use ferrotask_cdr::commit::key::CommitKey;
 use ferrotask_cdr::commit::point::{self, Outcome};
 use ferrotask_cdr::feed::{ItsRestFeed, Reader as FeedReader};
-use ferrotask_engine::arm;
 use ferrotask_engine::backoff::Backoff;
 use ferrotask_engine::cdr::{CdrPort as _, EhrId, EngineAudit, Template, TemplateId};
 use ferrotask_engine::change::FeedDomain;
 use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
-use ferrotask_engine::history::Attribution;
-use ferrotask_engine::lifecycle::{self, Task, WorkedBy};
 use ferrotask_engine::phase::{Create, Supplied};
 use ferrotask_server::change::ChangeLane;
 use ferrotask_server::commit::{Committer, Ended, Intent, intend};
@@ -78,7 +75,7 @@ use ferrotask_store::sink::file::FileSink;
 use ferrotask_store::store::Store;
 use ferrotask_store::subject;
 use ferrotask_store::timer::ClaimInstant;
-use ferrotask_store::transition::{self, Recording, Step};
+use ferrotask_store::transition::Recording;
 use ferrotask_store::transport::StoreOptions;
 use ferrotask_store::upload::{TemplateFormat, Upload, UploadedTemplate, upload};
 use ferrotask_testkit::containers::{CdrKind, CdrOptions, cdr, cdr_with};
@@ -88,7 +85,6 @@ use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
-use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_rm::v1_2::common::generic::party_identified::PartyIdentifiedData;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::common::generic::party_self::PartySelf;
@@ -311,43 +307,6 @@ async fn activated(stores: &Stores, ehr: &EhrId, key: &SubjectKey, cdr: &ItsRest
             reason: None,
         },
         recording(key),
-    )
-    .await
-    .unwrap();
-    offer(stores, key, "check").await;
-}
-
-/// Makes the planned task `item` of [`EXECUTION`] available, the engine's
-/// availability move.
-async fn offer(stores: &Stores, key: &SubjectKey, item: &str) {
-    let (id, row_version): (Uuid, i64) = sqlx::query_as(
-        "SELECT item_execution_id, row_version FROM item_execution \
-         WHERE execution_id = $1 AND item_id = $2",
-    )
-    .bind(EXECUTION)
-    .bind(item)
-    .fetch_one(stores.owner.pool())
-    .await
-    .unwrap();
-    let now = instant("2027-01-04T12:05:00Z").in_tz("UTC").unwrap();
-    transition::apply(
-        stores.application.pool(),
-        id,
-        row_version,
-        recording(key),
-        |stored| {
-            let ItemExecution::TaskExecution(task) = &stored.record else {
-                panic!("a task");
-            };
-            let facts = Task {
-                worked_by: WorkedBy::Person,
-                commits: lifecycle::Commits::ToEhr,
-            };
-            arm::enable(task, facts, Attribution::system(), &now).map(|(task, event)| Step {
-                record: ItemExecution::TaskExecution(Box::new(task)),
-                events: vec![event],
-            })
-        },
     )
     .await
     .unwrap();

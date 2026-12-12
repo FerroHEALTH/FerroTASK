@@ -20,16 +20,14 @@ use std::time::Duration;
 use ferrotask_cdr::adapter::{Config, ItsRestCdr, client_tls};
 use ferrotask_cdr::commit::compose::{CommitTemplate, FlatDocument};
 use ferrotask_cdr::commit::point;
-use ferrotask_engine::arm;
 use ferrotask_engine::backoff::Backoff;
 use ferrotask_engine::cdr::{CdrPort, EhrId, EngineAudit, Template, TemplateId};
 use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
-use ferrotask_engine::history::Attribution;
 use ferrotask_engine::perform::Rights;
 use ferrotask_engine::phase::{Create, Supplied};
 use ferrotask_server::commit::{Committer, Ended};
 use ferrotask_server::task::{self, Output, PerformerCommit, Request, TaskError};
-use ferrotask_store::execution::{self, Change, Write};
+use ferrotask_store::execution;
 use ferrotask_store::executor;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
 use ferrotask_store::subject;
@@ -43,6 +41,7 @@ use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
+use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::common::generic::party_self::PartySelf;
@@ -215,34 +214,6 @@ impl Case {
             .unwrap()
     }
 
-    /// Enables the task of item `item` as the engine's availability does.
-    async fn enable(&self, item: &str) {
-        let (_, task, row_version) = self.task(item).await;
-        let facts = ferrotask_engine::perform::work_of(&self.plan, &[], item)
-            .unwrap()
-            .task;
-        let now = "2026-12-11T09:30:00+00:00[UTC]".parse().unwrap();
-        let (enabled, event) = arm::enable(&task, facts, Attribution::system(), &now).unwrap();
-        let record = ItemExecution::from(enabled);
-        let mut tx = self.stores.application.pool().begin().await.unwrap();
-        execution::write(
-            &mut tx,
-            EXECUTION,
-            &Change {
-                items: vec![Write::Changed {
-                    record: &record,
-                    row_version,
-                }],
-                ..Change::default()
-            },
-            vec![event],
-            self.recording(),
-        )
-        .await
-        .unwrap();
-        tx.commit().await.unwrap();
-    }
-
     /// A nurse's `transition` of item `item` by `verb`, committing the
     /// case's FLAT document when `commit`.
     async fn perform(
@@ -390,8 +361,12 @@ async fn a_performer_s_entries_commit_under_the_task_s_key_before_the_move_recor
 /// The body of the performer's entries case.
 async fn performer_entries() {
     let case = case().await;
-    case.enable("record").await;
-    let (_, _, available) = case.task("record").await;
+    let (_, record, available) = case.task("record").await;
+    assert_eq!(
+        TaskState::Available,
+        record.state,
+        "the engine enables a task with no start condition when it is reached"
+    );
     let commenced = case
         .perform("record", &TaskTransition::Commence, available, false)
         .await

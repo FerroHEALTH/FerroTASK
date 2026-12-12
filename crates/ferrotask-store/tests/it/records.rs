@@ -65,6 +65,24 @@ pub(crate) async fn artefact(owner: &Store, plan: &WorkPlan) {
     .unwrap();
 }
 
+/// Uploads and approves `plan` as [`DEFINITION`], its canonical bytes the
+/// plan's JSON, once per database, so the engine reads the definition its
+/// executions run.
+pub(crate) async fn definition_of(store: &Store, plan: &WorkPlan) {
+    run(
+        store,
+        format!(
+            "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
+             VALUES (decode(repeat('aa', 32), 'hex'), 'tp', 'plan', '1.0.0', {}, ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')) \
+             ON CONFLICT DO NOTHING",
+            crate::support::bytea(&serde_json::to_vec(plan).unwrap())
+        ),
+    )
+    .await
+    .unwrap();
+    definition(store).await;
+}
+
 /// Uploads and approves [`DEFINITION`], once per database.
 pub(crate) async fn definition(store: &Store) {
     run(

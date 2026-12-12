@@ -1,0 +1,443 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The engine's own moves after a reach or an end, applied through the
+//! store (PROC 2.0.0 draft, "Phases", "Availability" and "Aggregate
+//! state"; `docs/architecture.md` section 8.2).
+//!
+//! `after` is the step every task move runs beside the timing step: each
+//! enclosing group takes its aggregate state, closing the open members a
+//! completed join ends, a sequential group reaches its next member once
+//! the previous one ended, a task plan execution follows its body, and the
+//! work plan execution terminates once its top-level plans have ended.
+//! `enable_reached` enables each reached task with no start condition in
+//! the write that reached it. Each runs in the transaction of the move
+//! that caused it, reads the records again there, and lets
+//! [`ferrotask_engine::advance`] decide.
+
+use ferrotask_engine::advance::{self, AdvanceError};
+use ferrotask_engine::arm::{self, NoAppointments};
+use ferrotask_engine::execution::{Act, OpenTask};
+use ferrotask_engine::history::{Header, Pending};
+use ferrotask_engine::lifecycle;
+use ferrotask_engine::phase::{self, HandOffs, Place};
+use jiff::ZonedDateTime;
+use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
+use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
+use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
+use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
+use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
+use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+use crate::execution::{self, Change, ExecutionError};
+use crate::executor::{ExecutorError, arm_timers, minter, pending};
+use crate::timing::{self, State};
+use crate::transition::Recording;
+
+impl From<AdvanceError> for ExecutorError {
+    fn from(error: AdvanceError) -> Self {
+        Self::Advance(Box::new(error))
+    }
+}
+
+/// The step after the move of `moved` that the engine's own rules make,
+/// in its transaction: the aggregate state of each enclosing group, the
+/// next member of a sequential group, the status of its task plan
+/// execution and the end of the work plan execution. Returns the tasks
+/// those moved.
+///
+/// # Errors
+///
+/// Returns [`ExecutorError::Advance`] for a step the engine cannot take,
+/// [`ExecutorError::NeedsCdr`] for a next member whose reach needs
+/// the CDR, and another [`ExecutorError`] when a read or write fails; the
+/// caller rolls the transaction back.
+pub(crate) async fn after(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    moved: &TaskExecution,
+    now: &ZonedDateTime,
+    recording: Recording<'_>,
+) -> Result<Vec<TaskExecution>, ExecutorError> {
+    let mut more = Vec::new();
+    let mut current = moved.parent.clone();
+    let mut body_moved = false;
+    while let Some(uid) = current {
+        let state = State::read(tx, execution_id, recording.subject).await?;
+        if !running(&state.work_plan.record.status) {
+            return Ok(more);
+        }
+        let (group, row_version) = group_of(&state, &uid)?;
+        let item = item_of(&state, &group)?;
+        let records = records_of(&state, &group.plan_execution);
+        let mut changed = false;
+        let mut group_now = group.clone();
+        if !lifecycle::outcome(&group.state)
+            .map_err(ExecutorError::State)?
+            .is_terminal()
+            && let Some(aggregated) = advance::aggregate(&item, &group, &records)?
+        {
+            more.extend(close(tx, execution_id, &state, &aggregated.close, now, recording).await?);
+            if let Some((group_moved, event)) = advance::group_moved(&group, aggregated.state, now)?
+            {
+                timing::write(
+                    tx,
+                    execution_id,
+                    &[],
+                    &[(ItemExecution::from(group_moved.clone()), Some(row_version))],
+                    vec![event],
+                    recording,
+                )
+                .await?;
+                if lifecycle::outcome(&group_moved.state)
+                    .map_err(ExecutorError::State)?
+                    .is_terminal()
+                {
+                    more.extend(
+                        timing::iterate_group(tx, execution_id, &group_moved, now, recording)
+                            .await?,
+                    );
+                }
+                group_now = group_moved;
+                changed = true;
+            }
+        }
+        if state.work_plan.record.status == ExecutionStatus::Active
+            && let PlanItem::TaskGroup(definition) = &item
+            && let Some(member) = advance::next(definition, &group_now, &records)?
+        {
+            more.extend(reach(tx, execution_id, &state, member, &group_now, now, recording).await?);
+            current = Some(uid);
+            continue;
+        }
+        if !changed {
+            return Ok(more);
+        }
+        if group_now.parent.is_none() {
+            body_moved = true;
+        }
+        current = group_now.parent;
+    }
+    if body_moved {
+        follow_body(tx, execution_id, &moved.plan_execution, now, recording).await?;
+    }
+    Ok(more)
+}
+
+/// Whether the engine moves records of an execution in `status`: while it
+/// is active or suspended ("Aggregate state", Suspending an execution).
+fn running(status: &ExecutionStatus) -> bool {
+    matches!(status, ExecutionStatus::Active | ExecutionStatus::Suspended)
+}
+
+fn group_of(state: &State, uid: &HierObjectId) -> Result<(GroupExecution, i64), ExecutorError> {
+    state
+        .groups()
+        .find(|(group, _)| &group.uid == uid)
+        .map(|(group, row_version)| (group.clone(), row_version))
+        .ok_or_else(|| ExecutionError::Inconsistent.into())
+}
+
+/// The plan item a group execution runs: a member of the definition, or
+/// the body of its task plan.
+fn item_of(state: &State, group: &GroupExecution) -> Result<PlanItem, ExecutorError> {
+    if group.parent.is_none() {
+        let plan_id = state
+            .plan_id(&group.plan_execution)
+            .ok_or(ExecutionError::Inconsistent)?;
+        return state
+            .definition
+            .plans
+            .iter()
+            .find(|plan| plan.id == plan_id)
+            .map(|plan| PlanItem::TaskGroup(plan.body.clone()))
+            .ok_or(ExecutorError::NotInDefinition);
+    }
+    phase::plan_item(&state.definition, &group.item_id)
+        .cloned()
+        .ok_or(ExecutorError::NotInDefinition)
+}
+
+fn records_of(state: &State, plan_execution: &HierObjectId) -> Vec<ItemExecution> {
+    state
+        .items
+        .iter()
+        .map(|stored| stored.record.clone())
+        .filter(|record| match record {
+            ItemExecution::TaskExecution(task) => &task.plan_execution == plan_execution,
+            ItemExecution::GroupExecution(group) => &group.plan_execution == plan_execution,
+        })
+        .collect()
+}
+
+/// Ends the open member executions `close` a join closed: each open task
+/// in them through [`advance::close`], and each open group among them
+/// `cancelled` by its aggregate move. Returns the tasks it moved.
+async fn close(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    state: &State,
+    close: &[HierObjectId],
+    now: &ZonedDateTime,
+    recording: Recording<'_>,
+) -> Result<Vec<TaskExecution>, ExecutorError> {
+    if close.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut scope: Vec<OpenTask<'_>> = Vec::new();
+    for (task, _) in state.tasks() {
+        let closed = close
+            .iter()
+            .any(|uid| &task.uid == uid || state.within(task, uid));
+        if closed && !ended(&task.state)? {
+            scope.push(state.open_task(task)?);
+        }
+    }
+    let mut mint = minter()?;
+    let closed = advance::close(&scope, &state.work_plan.record.uid, now, &mut mint)?;
+    let mut items: Vec<(ItemExecution, Option<i64>)> = closed
+        .tasks
+        .iter()
+        .map(|task| {
+            let row_version = state.task(&task.uid).map(|(_, row_version)| row_version);
+            (ItemExecution::from(task.clone()), row_version)
+        })
+        .collect();
+    let mut events = closed.events;
+    for (group, row_version) in state.groups() {
+        if close.contains(&group.uid)
+            && !ended(&group.state)?
+            && let Some((cancelled, event)) =
+                advance::group_moved(group, TaskState::Cancelled, now)?
+        {
+            items.push((ItemExecution::from(cancelled), Some(row_version)));
+            events.push(event);
+        }
+    }
+    if events.is_empty() {
+        return Ok(Vec::new());
+    }
+    timing::write(tx, execution_id, &[], &items, events, recording).await?;
+    timing::insert_holds(tx, execution_id, &closed.holds).await?;
+    Ok(closed.tasks)
+}
+
+fn ended(state: &TaskState) -> Result<bool, ExecutorError> {
+    Ok(lifecycle::outcome(state)
+        .map_err(ExecutorError::State)?
+        .is_terminal())
+}
+
+/// Reaches `member` in the group execution `group` with its timers, and
+/// enables each task it reaches that nothing gates. Returns the enabled
+/// tasks.
+async fn reach(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    state: &State,
+    member: &PlanItem,
+    group: &GroupExecution,
+    now: &ZonedDateTime,
+    recording: Recording<'_>,
+) -> Result<Vec<TaskExecution>, ExecutorError> {
+    let caller = timing::service(recording)?;
+    let at = Header::new(now, ferrotask_engine::history::Attribution::system())
+        .time()
+        .clone();
+    let act = Act {
+        caller: &caller,
+        at: &at,
+        reason: None,
+    };
+    let mut mint = minter()?;
+    let mut reached = phase::reach(
+        member,
+        Place {
+            plan_execution: &group.plan_execution,
+            parent: Some(&group.uid),
+        },
+        &act,
+        &mut mint,
+    );
+    // TODO(#706): resolve a reached task's focus and a parallel repeat's instances through the CDR.
+    if !reached.parallel.is_empty()
+        || reached
+            .tasks
+            .iter()
+            .any(|task| has_focus(state, &task.item_id))
+    {
+        return Err(ExecutorError::NeedsCdr);
+    }
+    let mut events = std::mem::take(&mut reached.events);
+    let armed = arm::stamp(
+        &mut reached,
+        &mut events,
+        &[],
+        &state.definition,
+        now.timestamp(),
+        &state.timeline,
+        &NoAppointments,
+    )?;
+    let items: Vec<(ItemExecution, Option<i64>)> = reached
+        .groups
+        .iter()
+        .cloned()
+        .map(ItemExecution::from)
+        .chain(reached.tasks.iter().cloned().map(ItemExecution::from))
+        .map(|item| (item, None))
+        .collect();
+    timing::write(tx, execution_id, &[], &items, pending(events)?, recording).await?;
+    arm_timers(tx, execution_id, &armed).await?;
+    let uids: Vec<HierObjectId> = reached.tasks.iter().map(|task| task.uid.clone()).collect();
+    enable_reached(tx, execution_id, &uids, now, recording).await
+}
+
+/// Whether the task item `item_id` has a `focus`.
+fn has_focus(state: &State, item_id: &str) -> bool {
+    match phase::plan_item(&state.definition, item_id) {
+        Some(PlanItem::DecisionTask(task)) => task.focus.is_some(),
+        Some(PlanItem::ExternalRequestTask(task)) => task.focus.is_some(),
+        Some(PlanItem::HandOffTask(task)) => task.focus.is_some(),
+        Some(PlanItem::PerformableTask(task)) => task.focus.is_some(),
+        Some(PlanItem::SubPlanTask(task)) => task.focus.is_some(),
+        Some(PlanItem::SystemRequestTask(task)) => task.focus.is_some(),
+        Some(PlanItem::TaskGroup(_) | PlanItem::ChoiceGroup(_)) | None => false,
+    }
+}
+
+/// Enables each of the just reached tasks `uids` whose item has no `start`
+/// and which has no `earliest_start`, in the transaction that reached it
+/// ("Availability"), unless the execution is suspended. Returns the tasks
+/// it enabled, for the caller to run [`crate::executor::after_move`] on.
+///
+/// # Errors
+///
+/// Returns an [`ExecutorError`] for a move the engine refuses or a read or
+/// write that fails.
+pub(crate) async fn enable_reached(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    uids: &[HierObjectId],
+    now: &ZonedDateTime,
+    recording: Recording<'_>,
+) -> Result<Vec<TaskExecution>, ExecutorError> {
+    if uids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let state = State::read(tx, execution_id, recording.subject).await?;
+    // NOTE: PROC 2.0.0 draft, "Aggregate state", Suspending an execution: while the execution is
+    // suspended the engine enables nothing.
+    if state.work_plan.record.status != ExecutionStatus::Active {
+        return Ok(Vec::new());
+    }
+    let mut enabled = Vec::new();
+    let mut items = Vec::new();
+    let mut events: Vec<Pending> = Vec::new();
+    for uid in uids {
+        let Some((task, row_version)) = state.task(uid) else {
+            continue;
+        };
+        let item = phase::plan_item(&state.definition, &task.item_id)
+            .ok_or(ExecutorError::NotInDefinition)?;
+        if let Some((task, event)) = advance::enable(task, item, state.facts(task)?, now)? {
+            items.push((ItemExecution::from(task.clone()), Some(row_version)));
+            events.push(event);
+            enabled.push(task);
+        }
+    }
+    if !events.is_empty() {
+        timing::write(tx, execution_id, &[], &items, events, recording).await?;
+    }
+    Ok(enabled)
+}
+
+/// Moves the task plan execution `plan_execution` with its body group, and
+/// ends the work plan execution once its top-level plans have ended
+/// ("Aggregate state", Task plan and Work plan execution; "Phases",
+/// Termination).
+async fn follow_body(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    plan_execution: &HierObjectId,
+    now: &ZonedDateTime,
+    recording: Recording<'_>,
+) -> Result<(), ExecutorError> {
+    let state = State::read(tx, execution_id, recording.subject).await?;
+    let stored = state
+        .plans
+        .iter()
+        .find(|plan| &plan.record.uid == plan_execution)
+        .ok_or(ExecutionError::Inconsistent)?;
+    if !running(&stored.record.status) {
+        return Ok(());
+    }
+    let Some((body, _)) = state
+        .groups()
+        .find(|(group, _)| &group.plan_execution == plan_execution && group.parent.is_none())
+    else {
+        return Ok(());
+    };
+    let Some((plan, event)) = advance::plan_moved(&stored.record, &body.state, now)? else {
+        return Ok(());
+    };
+    timing::write(
+        tx,
+        execution_id,
+        &[(plan.clone(), stored.row_version)],
+        &[],
+        vec![event],
+        recording,
+    )
+    .await?;
+    if running(&plan.status) {
+        return Ok(());
+    }
+    let plans: Vec<_> = state
+        .plans
+        .iter()
+        .map(|stored| {
+            if stored.record.uid == plan.uid {
+                plan.clone()
+            } else {
+                stored.record.clone()
+            }
+        })
+        .collect();
+    let Some(status) = phase::terminal_status(&state.work_plan.record, &plans, hand_offs(&state)?)
+    else {
+        return Ok(());
+    };
+    let at = Header::new(now, ferrotask_engine::history::Attribution::system())
+        .time()
+        .clone();
+    let (ended, event) = phase::terminate(&state.work_plan.record, status, &at);
+    execution::write(
+        tx,
+        execution_id,
+        &Change {
+            work_plan: Some((&ended, state.work_plan.row_version)),
+            ..Change::default()
+        },
+        vec![Pending::new(event)?],
+        recording,
+    )
+    .await?;
+    Ok(())
+}
+
+/// Whether a hand-off the execution started is still open.
+fn hand_offs(state: &State) -> Result<HandOffs, ExecutorError> {
+    for (task, _) in state.tasks() {
+        if matches!(
+            phase::plan_item(&state.definition, &task.item_id),
+            Some(PlanItem::HandOffTask(_))
+        ) && !ended(&task.state)?
+        {
+            return Ok(HandOffs::Open);
+        }
+    }
+    Ok(HandOffs::Closed)
+}

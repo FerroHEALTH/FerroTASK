@@ -17,6 +17,8 @@
 //! the test-scoped relaxations of `clippy.toml` reach their helpers too.
 
 #[cfg(test)]
+mod advance;
+#[cfg(test)]
 mod allocation;
 #[cfg(test)]
 mod arm;

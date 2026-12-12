@@ -412,7 +412,7 @@ async fn timers_of(
 }
 
 /// Writes the records and events one step changed.
-async fn write(
+pub(crate) async fn write(
     tx: &mut PgConnection,
     execution_id: Uuid,
     plans: &[(TaskPlanExecution, i64)],
@@ -445,7 +445,7 @@ async fn write(
 }
 
 /// Stores the holds an engine step opened.
-async fn insert_holds(
+pub(crate) async fn insert_holds(
     tx: &mut PgConnection,
     execution_id: Uuid,
     holds: &[openehr_proc::draft::proc_2_0::execution::hold::Hold],
@@ -1229,7 +1229,7 @@ fn has_focus(definition: &WorkPlan, item_id: &str) -> bool {
 
 /// The caller FerroTASK creates a record as when no person asked for it:
 /// its service identity, named by its `client_id` as the CDR names it.
-fn service(recording: Recording<'_>) -> Result<Caller, ExecutorError> {
+pub(crate) fn service(recording: Recording<'_>) -> Result<Caller, ExecutorError> {
     // NOTE: docs/architecture.md section 9.5: the service identity is named by its client_id, as
     // the committer is; no specification governs this: our own design.
     let client_id = recording.service.ok_or(ExecutorError::NoServiceIdentity)?;
