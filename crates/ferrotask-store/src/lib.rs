@@ -49,6 +49,7 @@
 pub mod advance;
 pub mod allocation;
 pub mod anchor;
+pub mod approval;
 pub mod artefact;
 pub mod chain;
 pub mod commit;
@@ -64,6 +65,7 @@ pub mod feed;
 pub mod halt;
 pub mod history;
 pub mod journal;
+pub mod lifecycle;
 pub mod merkle;
 pub mod moves;
 pub mod poll;

@@ -257,6 +257,16 @@ pub enum ReplayError {
         #[source]
         source: crate::artefact::ArtefactError,
     },
+    /// The entry's approval, grant, withdrawal or lifecycle move does not
+    /// apply.
+    #[error("entry {seq} does not apply as its approval, grant or lifecycle change")]
+    Approval {
+        /// The sequence.
+        seq: i64,
+        /// The failure.
+        #[source]
+        source: crate::artefact::ArtefactError,
+    },
     /// The entry's deployment version does not apply.
     #[error("entry {seq} does not apply as its deployment version")]
     Deployment {
@@ -481,6 +491,31 @@ async fn apply(
             let applied = crate::artefact::replay(tx, &verified.entry, &record.entry_hash)
                 .await
                 .map_err(|source| ReplayError::Retirement { seq, source })?;
+            Ok(applied_or_recorded(applied))
+        }
+        EntryType::Approval => {
+            let applied = crate::approval::replay_approval(tx, &verified.entry, &record.entry_hash)
+                .await
+                .map_err(|source| ReplayError::Approval { seq, source })?;
+            Ok(applied_or_recorded(applied))
+        }
+        EntryType::GrantEnabled => {
+            let applied = crate::approval::replay_grant(tx, &verified.entry, &record.entry_hash)
+                .await
+                .map_err(|source| ReplayError::Approval { seq, source })?;
+            Ok(applied_or_recorded(applied))
+        }
+        EntryType::GrantWithdrawn => {
+            let applied =
+                crate::approval::replay_withdrawal(tx, &verified.entry, &record.entry_hash)
+                    .await
+                    .map_err(|source| ReplayError::Approval { seq, source })?;
+            Ok(applied_or_recorded(applied))
+        }
+        EntryType::LifecycleState => {
+            let applied = crate::lifecycle::replay(tx, &verified.entry, &record.entry_hash)
+                .await
+                .map_err(|source| ReplayError::Approval { seq, source })?;
             Ok(applied_or_recorded(applied))
         }
         EntryType::Deployment => {

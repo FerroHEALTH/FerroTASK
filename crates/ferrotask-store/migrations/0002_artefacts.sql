@@ -40,6 +40,27 @@ CREATE TABLE template (
   content bytea NOT NULL
 );
 
+-- Each OPT an artefact compiled against at its upload, by the two hashes;
+-- insert only. An approval and a grant cover these (section 10.2).
+CREATE TABLE artefact_template (
+  artefact_hash bytea NOT NULL REFERENCES artefact (content_hash),
+  template_hash bytea NOT NULL REFERENCES template (content_hash),
+  PRIMARY KEY (artefact_hash, template_hash)
+);
+
+-- Append only; a Task Planning definition's lifecycle state is the latest
+-- row, its description's state while it has none. Only the moves that keep
+-- its identifier valid are recorded (PROC 2.0.0 draft, "Versioning").
+CREATE TABLE artefact_lifecycle (
+  lifecycle_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  artefact_hash bytea NOT NULL REFERENCES artefact (content_hash),
+  state text NOT NULL CHECK (state IN ('deprecated', 'rejected')),
+  set_by text NOT NULL CHECK (set_by <> ''),
+  set_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  journal_entry bytea NOT NULL CHECK (octet_length(journal_entry) = 32)
+);
+CREATE INDEX artefact_lifecycle_by_artefact ON artefact_lifecycle (artefact_hash, lifecycle_id);
+
 -- The compiled program of section 6.8, keyed by the artefact hash and the
 -- hashes of the OPTs it compiled against; insert only.
 CREATE TABLE compiled_program (
@@ -70,10 +91,16 @@ CREATE INDEX approval_by_artefact ON approval (artefact_hash, approval_id);
 
 -- Append only; a grant lapses when the artefact hash or any OPT hash
 -- changes, never revives, and is looked up by the artefact hash and the set
--- of OPT hashes it was approved against (section 10.2).
+-- of OPT hashes it was approved against (section 10.2). A withdrawal is a
+-- row of its own naming the grant it withdraws, with the grant's facts and
+-- who withdrew it and why; the latest row on a program is the one in force.
 CREATE TABLE automation_grant (
   grant_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   artefact_hash bytea NOT NULL REFERENCES artefact (content_hash),
+  state text NOT NULL CHECK (state IN ('enabled', 'withdrawn')),
+  withdraws bigint REFERENCES automation_grant (grant_id),
+  CONSTRAINT automation_grant_withdrawal_names_grant
+    CHECK ((state = 'withdrawn') = (withdraws IS NOT NULL)),
   actions text[] NOT NULL CHECK (
     cardinality(actions) > 0 AND actions <@ ARRAY['score', 'worklist_priority']
   ),
@@ -107,6 +134,10 @@ DECLARE
   uploaded_by text;
   named_authors text[];
 BEGIN
+  -- A withdrawal only narrows what acts, so anyone the service admits takes it.
+  IF TG_TABLE_NAME = 'automation_grant' AND NEW.state = 'withdrawn' THEN
+    RETURN NEW;
+  END IF;
   SELECT uploader, authors INTO uploaded_by, named_authors
     FROM artefact WHERE content_hash = NEW.artefact_hash;
   IF NEW.approver = uploaded_by THEN

@@ -19,6 +19,7 @@
 //! arguments and returns the exit code. No specification governs the run
 //! path: our own design, the family's shape.
 
+pub mod approval;
 pub mod artefact;
 pub mod audit;
 pub mod callback;

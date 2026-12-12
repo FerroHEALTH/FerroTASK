@@ -223,7 +223,12 @@ impl Priorities {
                     {
                         GrantStanding::Held
                     }
-                    _ => GrantStanding::Lapsed,
+                    _ => match grant_id {
+                        Some(id) if artefact::withdrawn(&mut *conn, id).await? => {
+                            GrantStanding::Withdrawn
+                        }
+                        _ => GrantStanding::Lapsed,
+                    },
                 }
             }
         };

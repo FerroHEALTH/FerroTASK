@@ -88,6 +88,8 @@ pub enum EntryType {
     GrantEnabled,
     /// A grant withdrawn.
     GrantWithdrawn,
+    /// A Task Planning definition's lifecycle move.
+    LifecycleState,
     /// A halt set, the global halt included.
     Halt,
     /// A halt released.
@@ -146,12 +148,13 @@ pub enum EntryType {
 
 impl EntryType {
     /// Every entry type.
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 33] = [
         Self::ArtefactUpload,
         Self::Approval,
         Self::Retirement,
         Self::GrantEnabled,
         Self::GrantWithdrawn,
+        Self::LifecycleState,
         Self::Halt,
         Self::HaltRelease,
         Self::CommitPointDecision,
@@ -190,6 +193,7 @@ impl EntryType {
             Self::Retirement => "artefact_retired",
             Self::GrantEnabled => "grant_enabled",
             Self::GrantWithdrawn => "grant_withdrawn",
+            Self::LifecycleState => "lifecycle_state",
             Self::Halt => "halt",
             Self::HaltRelease => "halt_release",
             Self::CommitPointDecision => "commit_point_decision",

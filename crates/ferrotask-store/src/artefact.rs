@@ -73,6 +73,20 @@ pub enum ArtefactError {
     /// The artefact is retired.
     #[error("the artefact is retired")]
     Retired,
+    /// The artefact is approved already.
+    #[error("the artefact is approved already")]
+    Approved,
+    /// The approver uploaded the artefact, or a grant's approver is one of
+    /// its named authors (section 10.2).
+    #[error("the approver uploaded or authored the artefact")]
+    SelfApproval,
+    /// No grant in force has the id.
+    #[error("no grant in force has the id")]
+    NoGrant,
+    /// A lifecycle move the artefact's state does not admit (PROC 2.0.0
+    /// draft, "Versioning").
+    #[error("the artefact's lifecycle state is moved already")]
+    LifecycleMoved,
     /// An approval row names a state this build does not know.
     #[error("an approval row names the unknown state {0:?}")]
     State(String),
@@ -93,7 +107,7 @@ pub enum ArtefactError {
 
 /// Takes the artefact's lock for the transaction: shared for an admission,
 /// exclusive for a retirement.
-async fn lock(
+pub(crate) async fn lock(
     tx: &mut PgConnection,
     artefact: &[u8; 32],
     exclusive: bool,
@@ -311,7 +325,7 @@ pub struct HeldGrant {
 ///
 /// It is the latest grant on exactly the program compiled against
 /// `templates`, the OPT hashes in any order, while the artefact is
-/// approved. A retired artefact has
+/// approved and that grant is not withdrawn. A retired artefact has
 /// none, so a retirement stops every grant on its hash (section 25.10).
 ///
 /// # Errors
@@ -326,8 +340,8 @@ pub async fn grant(
         return Ok(None);
     }
     let key: Vec<&[u8]> = templates.iter().map(<[u8; 32]>::as_slice).collect();
-    let row: Option<(i64, Vec<String>, String)> = sqlx::query_as(
-        "SELECT grant_id, actions, approver FROM automation_grant \
+    let row: Option<(i64, String, Vec<String>, String)> = sqlx::query_as(
+        "SELECT grant_id, state, actions, approver FROM automation_grant \
          WHERE artefact_hash = $1 AND template_hashes @> $2 AND template_hashes <@ $2 \
          AND cardinality(template_hashes) = cardinality($2) ORDER BY grant_id DESC LIMIT 1",
     )
@@ -335,9 +349,25 @@ pub async fn grant(
     .bind(key)
     .fetch_optional(conn)
     .await?;
-    Ok(row.map(|(id, actions, approver)| HeldGrant {
-        id,
-        actions,
-        approver,
-    }))
+    Ok(row
+        .filter(|(_, state, _, _)| state == "enabled")
+        .map(|(id, _, actions, approver)| HeldGrant {
+            id,
+            actions,
+            approver,
+        }))
+}
+
+/// Returns whether the grant `grant_id` is withdrawn.
+///
+/// # Errors
+///
+/// Returns [`ArtefactError::Store`] when the read fails.
+pub async fn withdrawn(conn: &mut PgConnection, grant_id: i64) -> Result<bool, ArtefactError> {
+    Ok(
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM automation_grant WHERE withdraws = $1)")
+            .bind(grant_id)
+            .fetch_one(conn)
+            .await?,
+    )
 }
