@@ -673,3 +673,58 @@ fn an_automation_rule_broken() {
         "/intended_use/automation_ceiling",
     );
 }
+
+/// Adds the code reference `name` of `code` in a code system reference
+/// that names the openEHR terminology.
+pub(crate) fn task_priority(module: &mut Value, name: &str, code: &str) {
+    push(
+        &mut module["terminology"],
+        "code_systems",
+        json!({"_type": "CODE_SYSTEM_REF", "name": "openehr", "system": "https://specifications.openehr.org/releases/TERM/latest", "openehr_ids": ["openehr"]}),
+    );
+    push(
+        &mut module["terminology"],
+        "codes",
+        json!({"_type": "CODE_REF", "name": name, "system": "openehr", "code": code}),
+    );
+    add_term(module, "openehr");
+    add_term(module, name);
+}
+
+/// Adds a `worklist_priority` output of `ty` whose value is `expression`.
+fn priority_output(module: &mut Value, ty: &str, expression: &str) {
+    push(
+        module,
+        "outputs",
+        json!({"_type": "OUTPUT_DEFINITION", "name": "review_priority", "type": ty, "expression": expression, "action_class": "worklist_priority"}),
+    );
+    add_term(module, "review_priority");
+}
+
+// NOTE: CDS 3.0.0 draft master09 Priority_class: a worklist_priority output is a Terminology_code, which EL builds from a code reference.
+#[test]
+fn a_worklist_priority_output_of_a_task_priority_code_loads() {
+    let module = variant(|m| {
+        task_priority(m, "urgent_review", "urgent");
+        priority_output(m, "Terminology_code", "#urgent_review");
+    });
+    assert_eq!(
+        Vec::<String>::new(),
+        refusals(&module)
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn a_worklist_priority_output_of_a_coded_text_is_refused() {
+    case(
+        |m| {
+            task_priority(m, "urgent_review", "urgent");
+            priority_output(m, "DV_CODED_TEXT", "#urgent_review");
+        },
+        LoadCode::Automation,
+        "/outputs/1/action_class",
+    );
+}

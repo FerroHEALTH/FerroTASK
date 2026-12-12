@@ -158,17 +158,17 @@ fn output_checks(ctx: &mut Ctx<'_>, index: usize, output: &OutputDefinition) {
         ActionClass::WorklistPriority
             if output.rm_class.is_some()
                 || output.target.is_some()
-                || output.r#type != "DV_CODED_TEXT" =>
+                || output.r#type != "Terminology_code" =>
         {
             ctx.refuse(
                 LoadCode::Output,
                 format!("{at}/action_class"),
-                "a worklist priority has no RM class, no target and the type DV_CODED_TEXT",
+                "a worklist priority has no RM class, no target and the type Terminology_code",
             );
             ctx.refuse(
                 LoadCode::Automation,
                 format!("{at}/action_class"),
-                "a worklist_priority output has no RM class, no target and the type DV_CODED_TEXT",
+                "a worklist_priority output has no RM class, no target and the type Terminology_code",
             );
         }
         _ => {}

@@ -47,8 +47,9 @@ pub enum AutomationRefusal {
     /// reference, or its approver is an author or the deployer.
     #[error("A-GRANT-BASIS: the grant lacks its basis or its approver is not independent")]
     GrantBasis,
-    /// `A-VALUE`: the output's value is absent or unknown.
-    #[error("A-VALUE: the output's value is absent or unknown")]
+    /// `A-VALUE`: the output's value is absent or unknown, or a
+    /// `worklist_priority` value names no `task priority` code.
+    #[error("A-VALUE: the output's value is absent, unknown or no task priority")]
     Value,
     /// `A-INPUTS`: an input or data requirement was absent or unknown in
     /// the evaluation.
