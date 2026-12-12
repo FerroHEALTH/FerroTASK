@@ -57,11 +57,11 @@ const EHR: &str = "3b1f6a52-2c4d-4e8f-9a1b-0c2d3e4f5a71";
 /// The execution.
 const EXECUTION: Uuid = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_d800);
 
-fn kek() -> Kek {
+pub(crate) fn kek() -> Kek {
     Kek::new("kek-a", &[0x4b; 32]).unwrap()
 }
 
-fn lookup() -> LookupKeys {
+pub(crate) fn lookup() -> LookupKeys {
     LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
 }
 
@@ -140,7 +140,7 @@ async fn deployed(stores: &Stores, hash: [u8; 32], ceiling: &str, version: i32) 
 }
 
 /// Approves the `automation` setting's switch as `on`.
-async fn switch(stores: &Stores, on: bool) {
+pub(crate) async fn switch(stores: &Stores, on: bool) {
     let lane = stores.lane(&stores.application);
     let value =
         serde_json::value::RawValue::from_string(format!("{{\"unattended_clinical\": {on}}}"))
@@ -187,7 +187,7 @@ async fn case() -> (Stores, SubjectKey) {
         &stores,
         MODULE,
         "cds",
-        br#"{"automation_ceiling":"unattended_derived"}"#,
+        br#"{"intended_use":{"automation_ceiling":"unattended_derived"}}"#,
     )
     .await;
     granted(&stores, MODULE).await;
@@ -420,7 +420,7 @@ async fn end(stores: &Stores, ending: Ending) -> Option<Priorities> {
                 stores,
                 NEWER,
                 "cds",
-                br#"{"automation_ceiling":"unattended_derived"}"#,
+                br#"{"intended_use":{"automation_ceiling":"unattended_derived"}}"#,
             )
             .await;
             granted(stores, NEWER).await;
@@ -545,4 +545,23 @@ async fn a_lost_declaration_reverts_the_priority() {
     if admitted("a_lost_declaration_reverts_the_priority") {
         reverts(Ending::Undeclare, RevertCause::Declaration).await;
     }
+}
+
+// NOTE: docs/architecture.md section 10.1: a new task execution is a new input for its subject's A2b modules.
+#[tokio::test]
+async fn a_new_task_execution_marks_its_subject_for_evaluation_again() {
+    if !admitted("a_new_task_execution_marks_its_subject_for_evaluation_again") {
+        return;
+    }
+    let (stores, key) = case().await;
+    let marks: Vec<(Uuid, Option<Vec<u8>>)> =
+        sqlx::query_as("SELECT key_id, artefact_hash FROM reevaluation")
+            .fetch_all(stores.application.pool())
+            .await
+            .unwrap();
+    assert_eq!(
+        vec![(key.key_id(), None)],
+        marks,
+        "one mark for the subject, every module"
+    );
 }

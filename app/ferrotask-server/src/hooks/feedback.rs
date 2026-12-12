@@ -24,7 +24,7 @@
 //! acceptance offers no action twice. FerroTASK's own design.
 
 use ferrotask_cds_hooks::feedback::{Feedback, FeedbackRequest, Outcome};
-use ferrotask_store::decision::append_feedback;
+use ferrotask_store::decision::{CDS_FEEDBACK, append};
 use ferrotask_store::hook::{self, KeptCard, NewFeedback};
 use uuid::Uuid;
 
@@ -143,7 +143,7 @@ async fn one(
     )
     .await
     .map_err(|error| store(Box::new(error)))?;
-    append_feedback(&mut tx, card.decision_uid, &body, &hooks.kek)
+    append(&mut tx, card.decision_uid, CDS_FEEDBACK, &body, &hooks.kek)
         .await
         .map_err(|error| store(Box::new(error)))?;
     if item.outcome == Outcome::Accepted {

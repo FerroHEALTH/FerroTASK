@@ -346,13 +346,13 @@ BEGIN
   IF NOT FOUND OR latest.schema_version <> 1 THEN
     RETURN false;
   END IF;
-  IF entry.event_kind IN ('decision_record', 'cds_feedback') AND result_held(entry.instance_id) THEN
+  IF entry.event_kind IN ('decision_record', 'cds_feedback', 'unattended_act') AND result_held(entry.instance_id) THEN
     RETURN false;
   END IF;
   SELECT max((period ->> 'days')::integer) INTO period_days
   FROM jsonb_array_elements(latest.value -> 'periods') AS period
   WHERE (period ->> 'table_group' IS NULL OR period ->> 'table_group' =
-          CASE WHEN entry.event_kind IN ('decision_record', 'cds_feedback') THEN 'decision_record' ELSE 'history' END)
+          CASE WHEN entry.event_kind IN ('decision_record', 'cds_feedback', 'unattended_act') THEN 'decision_record' ELSE 'history' END)
     AND (period ->> 'artefact_kind' IS NULL OR period ->> 'artefact_kind' = entry.artefact_kind)
     AND (period ->> 'data_category' IS NULL OR period ->> 'data_category' = entry.data_category);
   period_days := coalesce(period_days, (latest.value ->> 'default_days')::integer);

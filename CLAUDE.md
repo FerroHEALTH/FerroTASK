@@ -350,7 +350,15 @@ operator console and v0.1.0 the first stable release.
   `feedback` records CDS Hooks Feedback into the card's decision record,
   offers each action of an accepted suggestion once on the worklist of the
   clinician the card went to, and counts the acceptance and override rates
-  per artefact (`ferrotask_store::hook::rates`).
+  per artefact (`ferrotask_store::hook::rates`); `evaluate` is the one
+  evaluation of a deployed module both the hook route and `reevaluate`
+  share. `reevaluate` evaluates the deployed A2b modules the store marked
+  for new inputs (`ferrotask_store::reevaluation`, marked by the change
+  lane and a trigger on `item_execution`) on each scheduler tick under the
+  service identity, applies their `worklist_priority` outputs through
+  `priority`, records each refusal code with the result and appends each
+  act that ran to its decision record as an `UNATTENDED_ACT_RECORD`
+  (section 10.1).
 - `crates/ferrotask-store`: the execution store of `docs/architecture.md`
   section 8 on PostgreSQL 18 or 19, never published. `transport` accepts only a
   `sslmode=verify-full` URL, judged by `ferrohealth-config`'s strict

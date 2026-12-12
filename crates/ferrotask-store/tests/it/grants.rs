@@ -73,6 +73,7 @@ const APPLICATION: &[(&str, &[&str])] = &[
     ("lookup_key", &["SELECT", "UPDATE"]),
     ("lost_instance", &["INSERT", "SELECT"]),
     ("occurrence", &["DELETE", "INSERT", "SELECT"]),
+    ("reevaluation", &["DELETE", "INSERT", "SELECT"]),
     ("pg_control_system()", &["EXECUTE"]),
     ("poll_position", &["INSERT", "SELECT", "UPDATE"]),
     ("proposal", &["INSERT", "SELECT", "UPDATE"]),

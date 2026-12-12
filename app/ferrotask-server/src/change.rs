@@ -41,7 +41,7 @@ use ferrotask_engine::backoff::Backoff;
 use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::change::{ChangeFeed, FeedDomain, FeedRead, poll};
 use ferrotask_store::feed::{self, ChangeSink, Erasures, FeedError};
-use ferrotask_store::seal::LookupKeys;
+use ferrotask_store::seal::{Kek, LookupKeys};
 use ferrotask_store::store::Store;
 use tokio::sync::{Mutex, watch};
 
@@ -840,6 +840,9 @@ pub enum RoundError {
 /// configured, with the access log its calls are recorded in, reporting to
 /// `health`.
 ///
+/// With `kek`, each change touching a deployed module's data requirement
+/// also marks that module for evaluation again.
+///
 /// A lane that does not build is logged and not started.
 #[must_use]
 pub fn start(
@@ -847,7 +850,7 @@ pub fn start(
     settings: &Arc<SettingsCache>,
     lane: &Arc<Lane>,
     identity: Option<(PrivacyCdr, AccessLog)>,
-    lookup: Arc<LookupKeys>,
+    (lookup, kek): (Arc<LookupKeys>, Option<Arc<Kek>>),
     health: LaneHealth,
     stop: watch::Receiver<bool>,
 ) -> Option<tokio::task::JoinHandle<()>> {
@@ -858,7 +861,11 @@ pub fn start(
         Arc::clone(lane),
         identity,
         Arc::clone(&lookup),
-        Watches::new(lookup),
+        match kek {
+            // NOTE: docs/architecture.md section 10.1: a change touching a module's data requirement marks it for evaluation again.
+            Some(kek) => Watches::new(lookup).reevaluating(store.pool().clone(), kek),
+            None => Watches::new(lookup),
+        },
         access,
     ) {
         Ok(changes) => Some(tokio::spawn(

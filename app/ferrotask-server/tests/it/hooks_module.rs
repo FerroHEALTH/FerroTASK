@@ -193,6 +193,49 @@ fn terminology() -> Value {
     })
 }
 
+/// The complete identifier of the A2b variant of the module.
+pub(crate) const PRIORITY_MODULE_ID: &str = "org.ferrotask::e2e_note_priority.v1.0.0";
+
+/// The A2b output of the variant.
+pub(crate) const PRIORITY_OUTPUT: &str = "review_priority";
+
+/// Makes `module` the A2b variant: a ceiling of `unattended_derived` and a
+/// `worklist_priority` output over the latest note (CDS 3.0.0 draft
+/// master03, master09).
+///
+/// EL constructs no `DV_CODED_TEXT` and the seed's notes carry none, so the
+/// output reads the note text's null flavour, absent for a recorded note:
+/// each evaluation proposes and records its refusal, never applying.
+pub(crate) fn a2b(module: &mut Value) {
+    module["id"]["value"] = PRIORITY_MODULE_ID.into();
+    module["intended_use"]["automation_ceiling"] = "unattended_derived".into();
+    module["data_requirements"].as_array_mut().unwrap().push(json!({
+        "_type": "DATA_REQUIREMENT",
+        "name": "latest_note",
+        "archetype_id": NOTE_ARCHETYPE,
+        "template_id": TEMPLATE_ID,
+        "elements": [{"_type": "ELEMENT_BINDING", "name": "text", "path": NOTE_TEXT_PATH, "rm_type": "DV_TEXT"}],
+        "cardinality": "one",
+        "reduction": "latest"
+    }));
+    module["outputs"].as_array_mut().unwrap().push(json!({
+        "_type": "OUTPUT_DEFINITION",
+        "name": PRIORITY_OUTPUT,
+        "type": "DV_CODED_TEXT",
+        "expression": "null_flavour(latest_note.text)",
+        "action_class": "worklist_priority"
+    }));
+    let terms = module["terminology"]["term_definitions"][0]["terms"]
+        .as_array_mut()
+        .unwrap();
+    for (code, text) in [
+        ("latest_note", "The latest note"),
+        (PRIORITY_OUTPUT, "Review priority"),
+    ] {
+        terms.push(term(code, text));
+    }
+}
+
 /// A published module and the keyring that trusts its signature.
 pub(crate) struct Signed {
     /// The module's JSON text.
@@ -203,8 +246,9 @@ pub(crate) struct Signed {
 
 /// Returns the module pinned to `served`, signed with a fresh ML-DSA-65
 /// key, and the keyring that trusts that key for [`SIGNER`].
-pub(crate) fn signed(served: &[u8]) -> Signed {
+pub(crate) fn signed(served: &[u8], change: impl FnOnce(&mut Value)) -> Signed {
     let mut module = unsigned(served);
+    change(&mut module);
     let canonical = module_bytes(&module).unwrap();
     let pair = PqdsaKeyPair::generate(&ML_DSA_65_SIGNING).unwrap();
     let header = URL_SAFE_NO_PAD.encode(format!(
@@ -262,8 +306,22 @@ mod tests {
     }
 
     #[test]
+    fn the_a2b_variant_loads_under_its_signature() {
+        let module = signed(TEMPLATE.as_bytes(), super::a2b);
+        let artefacts = Artefacts::new([TEMPLATE.as_bytes().to_vec()]).unwrap();
+        let context = LoadContext {
+            keyring: &module.keyring,
+            artefacts: &artefacts,
+            definitions: &NoPlans,
+        };
+        if let Err(failure) = ModuleSet::new().load(&module.text, &context) {
+            panic!("{failure:?}");
+        }
+    }
+
+    #[test]
     fn the_suites_module_loads_under_its_signature() {
-        let module = signed(TEMPLATE.as_bytes());
+        let module = signed(TEMPLATE.as_bytes(), |_| {});
         let artefacts = Artefacts::new([TEMPLATE.as_bytes().to_vec()]).unwrap();
         let context = LoadContext {
             keyring: &module.keyring,
