@@ -12,17 +12,24 @@
 //! anything is stored, and a stale version is refused. A change of an
 //! at-once class takes effect on the proposer's act; any other waits for
 //! its approver, who is never the proposer, and an approval validates the
-//! value again against the settings current at that moment. No
-//! specification governs this: our own design.
+//! value again against the settings current at that moment. Each step,
+//! taken or refused, writes its access record through the access record
+//! lane, naming the person, the group and the step and no setting value;
+//! the record's place is reserved before the step, so a step whose record
+//! has no place is refused before it commits. No specification governs
+//! this: our own design.
 
 use std::sync::Arc;
 
+use ehds_logging::record::Outcome;
 use ferrotask_store::settings::{
     NewRow, Row, SettingsError, State, current_in, insert, lock, proposal_in,
 };
 use ferrotask_store::store::Store;
 use serde_json::value::RawValue;
 
+use crate::audit::AccessLog;
+use crate::audit::step::{self, SettingStep, Step};
 use crate::declaration::CdrDeclaration;
 use crate::journal::Lane;
 use crate::settings::rights::{Class, Person, classify};
@@ -111,6 +118,33 @@ pub enum Refusal {
     /// The sink cannot be written, so no settings change is taken (`503`).
     #[error("the journal sink cannot be written; no settings change is taken")]
     SinkUnavailable,
+    /// The step's access record has no place, so the step is not taken
+    /// (`503`).
+    #[error("the settings step's access record could not be stored")]
+    Unrecorded(#[source] crate::audit::Unrecorded),
+}
+
+impl Refusal {
+    /// Returns the outcome an access record writes this refusal as: a
+    /// refusal the request carries is minor, a failure of FerroTASK's own
+    /// serious.
+    const fn outcome(&self) -> Outcome {
+        match self {
+            Self::Invalid(_)
+            | Self::Stale { .. }
+            | Self::Forbidden(_)
+            | Self::NoProposal
+            | Self::UnknownGroup { .. } => Outcome::MinorFailure,
+            Self::Store(_)
+            | Self::Unreadable { .. }
+            | Self::UnknownSchema { .. }
+            | Self::Unseeded(_)
+            | Self::Encode(_)
+            | Self::SafeMode
+            | Self::SinkUnavailable
+            | Self::Unrecorded(_) => Outcome::SeriousFailure,
+        }
+    }
 }
 
 /// The settings service of one replica.
@@ -120,6 +154,7 @@ pub struct SettingsService {
     lane: Arc<Lane>,
     administrator_claim: String,
     declaration: CdrDeclaration,
+    access: AccessLog,
 }
 
 impl std::fmt::Debug for SettingsService {
@@ -145,7 +180,8 @@ struct Entry<'a> {
 }
 
 impl SettingsService {
-    /// Creates the service over `store`, journalling through `lane`.
+    /// Creates the service over `store`, journalling through `lane` and
+    /// recording each step in `access`.
     ///
     /// `administrator_claim` is the bootstrap claim no runtime role may
     /// share, and `declaration` the replica's view of the CDR's declaration
@@ -157,13 +193,47 @@ impl SettingsService {
         lane: Arc<Lane>,
         administrator_claim: impl Into<String>,
         declaration: CdrDeclaration,
+        access: AccessLog,
     ) -> Self {
         Self {
             store,
             lane,
             administrator_claim: administrator_claim.into(),
             declaration,
+            access,
         }
+    }
+
+    /// Reserves the place of a step's record before the step.
+    async fn reserve(&self) -> Result<crate::audit::Place, Refusal> {
+        step::reserve(&self.access)
+            .await
+            .map_err(Refusal::Unrecorded)
+    }
+
+    /// Stores in `place` the record of `person`'s `taken` step on its
+    /// group and proposal, which ended as `ended`.
+    async fn record(
+        place: crate::audit::Place,
+        person: &Person,
+        taken: (SettingStep, Option<Group>, Option<i64>),
+        ended: &Result<Committed, Refusal>,
+    ) {
+        let (asked, group, proposal) = taken;
+        let outcome = match ended {
+            Ok(_) => Outcome::Success,
+            Err(refusal) => refusal.outcome(),
+        };
+        let access = step::access(
+            Step::Setting {
+                step: asked,
+                group: group.map(Group::name),
+                proposal,
+            },
+            step::operator(person, None),
+            outcome,
+        );
+        step::settle(place, access).await;
     }
 
     async fn refused(&self, error: SettingsError) -> Refusal {
@@ -192,6 +262,30 @@ impl SettingsService {
     /// mode or when the store's cluster identity changed, and
     /// [`Refusal::Store`] when the commit fails.
     pub async fn propose(
+        &self,
+        person: &Person,
+        group: Group,
+        if_match: i64,
+        json: &str,
+    ) -> Result<Committed, Refusal> {
+        let place = self.reserve().await?;
+        let proposed = self.proposed(person, group, if_match, json).await;
+        let proposal = match &proposed {
+            Ok(Committed::Proposed { proposal }) => Some(*proposal),
+            _ => None,
+        };
+        Self::record(
+            place,
+            person,
+            (SettingStep::Propose, Some(group), proposal),
+            &proposed,
+        )
+        .await;
+        proposed
+    }
+
+    /// Takes the proposal [`SettingsService::propose`] records.
+    async fn proposed(
         &self,
         person: &Person,
         group: Group,
@@ -308,6 +402,26 @@ impl SettingsService {
         proposal: i64,
         state: State,
     ) -> Result<Committed, Refusal> {
+        let place = self.reserve().await?;
+        let mut group = None;
+        let decided = self.decided(person, proposal, state, &mut group).await;
+        let asked = match state {
+            State::Approved => SettingStep::Approve,
+            State::Refused => SettingStep::Refuse,
+            State::Withdrawn | State::Proposed => SettingStep::Withdraw,
+        };
+        Self::record(place, person, (asked, group, Some(proposal)), &decided).await;
+        decided
+    }
+
+    /// Decides `proposal`, naming in `named` its group once read.
+    async fn decided(
+        &self,
+        person: &Person,
+        proposal: i64,
+        state: State,
+        named: &mut Option<Group>,
+    ) -> Result<Committed, Refusal> {
         let mut tx = self
             .store
             .pool()
@@ -324,6 +438,7 @@ impl SettingsService {
         let group = Group::named(&open.group).ok_or_else(|| Refusal::UnknownGroup {
             name: open.group.clone(),
         })?;
+        *named = Some(group);
         let current = current_row(&mut tx, group).await?;
         let value = stored(group, &open)?;
         let class = classify(&stored(group, &current)?, &value);
