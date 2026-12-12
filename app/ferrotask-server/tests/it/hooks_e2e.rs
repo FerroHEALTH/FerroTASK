@@ -436,7 +436,7 @@ impl Bed {
 }
 
 /// Returns the `cards` of a `200` answer.
-async fn cards(response: reqwest::Response) -> Vec<Value> {
+pub(crate) async fn cards(response: reqwest::Response) -> Vec<Value> {
     assert_eq!(reqwest::StatusCode::OK, response.status());
     let body: Value = response.json().await.unwrap();
     assert!(body.get("systemActions").is_none(), "{body}");

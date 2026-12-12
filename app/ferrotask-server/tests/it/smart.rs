@@ -365,7 +365,7 @@ async fn the_bootstrap_administrator_claim_names_the_administrator() {
 
 /// A writer the subscriber logs into, read back after the requests.
 #[derive(Clone, Default)]
-struct Captured(Arc<Mutex<Vec<u8>>>);
+pub(crate) struct Captured(pub(crate) Arc<Mutex<Vec<u8>>>);
 
 impl std::io::Write for Captured {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
