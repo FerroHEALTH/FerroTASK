@@ -360,13 +360,14 @@ fn product(
 ) -> Result<Router, ServeError> {
     let smart = crate::smart::Smart::new(auth).map_err(ServeError::Smart)?;
     let roles: Arc<dyn crate::smart::guard::Roster> = cache.clone();
+    let limiter = crate::limits::Limiter::new(cache.clone());
+    // NOTE: docs/architecture.md section 25.6: every evaluation route is held to its client's bound inside the guard.
+    let routes = crate::callback::routes(callbacks).layer(axum::middleware::from_fn_with_state(
+        limiter,
+        crate::limits::evaluations,
+    ));
     // NOTE: docs/architecture.md section 11.5: every REST API route is held by the guard.
-    Ok(crate::smart::guard::guard(
-        crate::callback::routes(callbacks),
-        &smart,
-        roles,
-        base,
-    ))
+    Ok(crate::smart::guard::guard(routes, &smart, roles, base))
 }
 
 /// Binds the listener of `server` and logs where it serves.

@@ -371,6 +371,10 @@ fn cdr(value: &Cdr, fail: &mut impl FnMut(String, &'static str)) {
             fail(path.to_owned(), "at least 1");
         }
     }
+    // NOTE: docs/architecture.md section 25.6: the bound is a ceiling on the CDR's load, each slot one advisory lock.
+    if value.poll_in_flight > 64 {
+        fail("poll_in_flight".to_owned(), "at most 64");
+    }
     if value.commit_retry_cap_seconds < value.commit_retry_initial_seconds {
         fail(
             "commit_retry_cap_seconds".to_owned(),
