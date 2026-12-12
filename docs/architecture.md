@@ -1172,8 +1172,8 @@ deployment.
 execution with an open task in the filter's states, with the subject keys
 that seal its records, before it opens a record. It asks the CDR, under the
 caller's own token, whether the caller reads each of those EHRs, once per
-EHR per request, and opens only the records of the EHRs it reads (section
-11.3). A task offered by role or ownership then passes the
+EHR per request with 8 calls in flight (Q8), and opens only the records of
+the EHRs it reads (section 11.3). A task offered by role or ownership then passes the
 `WORKLIST_FILTER`, the draft's order applies, and the page and the total
 are taken from what remains, so a task the caller may not read changes no
 count, page or order (EHDS Art 8). A pending proposal whose `basis` names
@@ -4245,8 +4245,11 @@ Each becomes a tracker issue, settled by the work of its milestone.
 - **Q8. The worklist access probe.** Settled with #80 (section 7.7): one
   `GET /ehr/{ehr_id}` under the caller's token per distinct EHR per query,
   with no cache across queries, so a new restriction applies to the next
-  one. `ferrotask-bench probe` measures it against the reference CDR:
-  PROBE_RESULTS.
+  one. `ferrotask-bench probe` measured it against the testkit's reference
+  CDR on 2026-12-12: a probe takes 2.5 to 9 ms at the median, and 10, 100
+  and 1,000 EHRs take 99, 652 and 3,411 ms one call after another and 20,
+  85 and 316 ms with 8 calls in flight, so the worklist probes with 8 in
+  flight.
 - **Q9. Allocation.** Settled with #80 (section 7.7): the `performers` list
   of the `roles` runtime setting maps each role claim a customer's IdP
   issues to a role code, matched by terminology and code.

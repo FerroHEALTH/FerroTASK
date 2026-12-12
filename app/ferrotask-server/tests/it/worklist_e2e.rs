@@ -470,3 +470,52 @@ async fn a_proposal_on_workflow_data_alone_needs_no_re_check() {
             .count()
     );
 }
+
+#[tokio::test]
+async fn the_probe_asks_the_cdr_under_the_caller_s_port_once_per_ehr() {
+    if !admitted("the_probe_asks_the_cdr_under_the_caller_s_port_once_per_ehr") {
+        return;
+    }
+    let (stores, key_ids) = case().await;
+    let server = wiremock::MockServer::start().await;
+    for (index, ehr) in EHRS.iter().enumerate() {
+        let status = if index == 1 { 404 } else { 200 };
+        let body = format!(
+            r#"{{"system_id":{{"value":"9624982A-9F42-41A5-9318-AE13D5F5031F"}},"ehr_id":{{"value":"{ehr}"}},"ehr_status":{{"id":{{"_type":"OBJECT_VERSION_ID","value":"8849182c-82ad-4088-a07f-48ead4180515::cdr.example::1"}},"namespace":"local","type":"EHR_STATUS"}},"ehr_access":{{"id":{{"_type":"OBJECT_VERSION_ID","value":"59a8d0ac-140e-4feb-b2d6-af99f8e68af8::cdr.example::1"}},"namespace":"local","type":"EHR_ACCESS"}},"time_created":{{"value":"2026-12-11T09:00:00+01:00"}}}}"#
+        );
+        wiremock::Mock::given(wiremock::matchers::method("GET"))
+            .and(wiremock::matchers::path(format!("/ehr/{ehr}")))
+            .respond_with(
+                wiremock::ResponseTemplate::new(status).set_body_raw(body, "application/json"),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    let config = ferrotask_cdr::adapter::Config::new(
+        ferrotask_cdr::adapter::client_tls(rustls::RootCertStore::empty()).unwrap(),
+    );
+    let url = url::Url::parse(&server.uri()).unwrap();
+    let cdr = ferrotask_cdr::adapter::ItsRestCdr::new(
+        &config,
+        move || Some(url.clone()),
+        openehr_its::rest::client::Credentials::bearer("caller-token"),
+    )
+    .unwrap();
+    let kek = kek();
+    let probe = worklist::CdrReadable {
+        pool: stores.application.pool(),
+        kek: &kek,
+        cdr: &cdr,
+    };
+    let read = probe
+        .readable(key_ids.iter().copied().collect())
+        .await
+        .unwrap();
+    assert_eq!(
+        vec![key_ids[0], key_ids[2]],
+        read.keys().copied().collect::<Vec<_>>(),
+        "an EHR the caller's token does not read answers 404 and is left out"
+    );
+    server.verify().await;
+}

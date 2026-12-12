@@ -26,13 +26,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 
-use ferrotask_engine::cdr::CdrPort;
+use ferrotask_engine::cdr::{CdrPort, EhrId};
 use ferrotask_engine::system_call::{SystemAnswer, SystemCaller, SystemRequest};
 use ferrotask_engine::worklist::{self, DEFAULT_STATES, Offered, Viewer, WorklistError as Order};
 use ferrotask_engine::{perform, phase};
 use ferrotask_store::execution;
 use ferrotask_store::populate::{self, Populating};
-use ferrotask_store::seal::SubjectKey;
+use ferrotask_store::seal::{Kek, SubjectKey};
+use ferrotask_store::subject::{self, SubjectError};
 use ferrotask_store::transition::Recording;
 use ferrotask_store::worklist::{self as store, Offering};
 use jiff::ZonedDateTime;
@@ -46,6 +47,7 @@ use openehr_proc::draft::proc_2_0::execution::worklist_filter::WorklistFilter;
 use openehr_rm::v1_2::data_types::text::code_phrase::CodePhrase;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use sqlx::PgPool;
+use tokio::task::JoinSet;
 use uuid::Uuid;
 
 use crate::settings::schema::PerformerRole;
@@ -87,6 +89,96 @@ pub trait Readable: Sync {
         &self,
         key_ids: BTreeSet<Uuid>,
     ) -> impl Future<Output = Result<BTreeMap<Uuid, SubjectKey>, Self::Error>> + Send;
+}
+
+/// The probes [`CdrReadable`] keeps in flight (`docs/architecture.md`
+/// section 20, Q8).
+pub const PROBES_IN_FLIGHT: usize = 8;
+
+/// The probe over the caller's own CDR port.
+///
+/// Each key opens under the key-encryption key with the EHR it is the key
+/// of, and the CDR is asked whether the caller reads that EHR,
+/// [`PROBES_IN_FLIGHT`] at a time. A key an erasure deleted and an EHR the
+/// CDR answers `404` for are left out alike.
+#[derive(Debug)]
+pub struct CdrReadable<'a, C> {
+    /// The store.
+    pub pool: &'a PgPool,
+    /// The key-encryption key every subject key is wrapped under.
+    pub kek: &'a Kek,
+    /// The CDR port acting for the caller.
+    pub cdr: &'a C,
+}
+
+/// A probe that did not answer.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum ProbeError<E: std::error::Error + 'static> {
+    /// A subject key could not be opened.
+    #[error("a subject key could not be opened")]
+    Subject(#[source] SubjectError),
+    /// The CDR did not answer whether the caller reads an EHR.
+    #[error("the CDR did not answer whether the caller reads an EHR")]
+    Cdr(#[source] E),
+    /// A probe task stopped before it answered.
+    #[error("a probe stopped before it answered")]
+    Stopped(#[source] tokio::task::JoinError),
+}
+
+impl<C> Readable for CdrReadable<'_, C>
+where
+    C: CdrPort + Clone + Send + Sync + 'static,
+    C::Error: Send + Sync,
+{
+    type Error = ProbeError<C::Error>;
+
+    async fn readable(
+        &self,
+        key_ids: BTreeSet<Uuid>,
+    ) -> Result<BTreeMap<Uuid, SubjectKey>, Self::Error> {
+        let mut opened = BTreeMap::new();
+        let mut ehrs = Vec::with_capacity(key_ids.len());
+        for key_id in key_ids {
+            if let Some((key, ehr)) = subject::with_ehr(self.pool, key_id, self.kek)
+                .await
+                .map_err(ProbeError::Subject)?
+            {
+                opened.insert(key_id, key);
+                ehrs.push((key_id, EhrId::new(ehr)));
+            }
+        }
+        let mut read = BTreeSet::new();
+        let mut running = JoinSet::new();
+        for (key_id, ehr) in ehrs {
+            if running.len() >= PROBES_IN_FLIGHT
+                && let Some(done) = running.join_next().await
+            {
+                collect(done, &mut read)?;
+            }
+            let cdr = self.cdr.clone();
+            running.spawn(async move { (key_id, cdr.reads_ehr(&ehr).await) });
+        }
+        while let Some(done) = running.join_next().await {
+            collect(done, &mut read)?;
+        }
+        Ok(opened
+            .into_iter()
+            .filter(|(key_id, _)| read.contains(key_id))
+            .collect())
+    }
+}
+
+/// Keeps the key id of one probe that answered the caller reads its EHR.
+fn collect<E: std::error::Error + 'static>(
+    done: Result<(Uuid, Result<bool, E>), tokio::task::JoinError>,
+    read: &mut BTreeSet<Uuid>,
+) -> Result<(), ProbeError<E>> {
+    let (key_id, answer) = done.map_err(ProbeError::Stopped)?;
+    if answer.map_err(ProbeError::Cdr)? {
+        read.insert(key_id);
+    }
+    Ok(())
 }
 
 /// Whether a pending proposal still rests on what the caller's own token
