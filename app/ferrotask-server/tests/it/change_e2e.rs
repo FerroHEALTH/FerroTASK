@@ -80,6 +80,7 @@ async fn lane(stores: &Stores, server: &MockServer) -> (ChangeLane<Watches>, Its
         cdr.into_cdr(),
         Arc::new(lookup()),
         Watches::new(Arc::new(lookup())),
+        crate::access::recorder(&crate::access::memory().0),
     );
     (lane, feed)
 }

@@ -180,6 +180,12 @@ ferrohealth-smart = { version = "0.42.0", default-features = false }
 # against crates.io on 2026-12-11.
 secrecy = "0.10.3"
 openehr-term = "0.14.1"
+# The access record lane (docs/architecture.md section 11.5): FerroAUDIT's
+# `ehds-logging` builds the Annex II 3.2 record and writes it as a BALP
+# `AuditEvent` (`balp`), and `ihe-atna` spools it and sends it over the
+# ITI-20 ATX: FHIR Feed (`feed`). Verified against crates.io on 2026-12-12.
+ehds-logging = { version = "0.48.0", default-features = false }
+ihe-atna = { version = "0.48.0", default-features = false }
 
 # The reliability bar (no specification governs it: our own design), the
 # FerroHEALTH family's lint set as FerroSMART carries it.

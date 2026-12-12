@@ -1594,7 +1594,7 @@ cannot do another's work:
 
 | Role | Runs as | Holds |
 |---|---|---|
-| application | `ferrotask serve` and `ferrotask keys rotate-lookup` | exactly: `SELECT` and `INSERT` on `artefact`, `template`, `compiled_program`, `approval`, `automation_grant`, `deployment`, `user_mapping`, `setting`, `halt`, `safe_mode`, `history`, `subject_key` and `worklist_priority`; `UPDATE` of the index and lookup key id columns of `subject_key`, for a lookup-key rotation; `SELECT` and `UPDATE` on `journal_head` and `lookup_key`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published mark; `SELECT` and `INSERT` on `journal_refused`, `lost_instance` and `timer_rearm`; `SELECT` on `erasure_replay_missing`; `EXECUTE` on `pg_control_system()`, `journal_entry_superseded()` and `result_held()`; `SELECT`, `INSERT` and `UPDATE` on `work_plan_execution`, `task_plan_execution`, `item_execution`, `scope`, `proposal`, `hold`, `commit_point`, `feed_position` and `poll_position`; `SELECT` and `INSERT` on `history_segment`, and `UPDATE` of its `last_seq` and `ends_execution`; `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `timer`, `subscription` and `worklist_item`; `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `cds_jti`; `SELECT` and `INSERT` on `watch`, and `UPDATE` of its disarmed mark; `SELECT`, `INSERT` and `DELETE` on `watch_reread` and `occurrence`; `SELECT`, `INSERT` and `DELETE` on `erase_event_pending`; `SELECT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; `INSERT` on `erasure_request`; nothing on `erasure_candidate`; the key-encryption key, the lookup keys, the user-assertion key of section 11.3 and the application journal key; append and read access to the published-head sink, and no delete |
+| application | `ferrotask serve` and `ferrotask keys rotate-lookup` | exactly: `SELECT` and `INSERT` on `artefact`, `template`, `compiled_program`, `approval`, `automation_grant`, `deployment`, `user_mapping`, `setting`, `halt`, `safe_mode`, `history`, `subject_key` and `worklist_priority`; `UPDATE` of the index and lookup key id columns of `subject_key`, for a lookup-key rotation; `SELECT` and `UPDATE` on `journal_head` and `lookup_key`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published mark; `SELECT` and `INSERT` on `journal_refused`, `lost_instance` and `timer_rearm`; `SELECT` on `erasure_replay_missing`; `EXECUTE` on `pg_control_system()`, `journal_entry_superseded()` and `result_held()`; `SELECT`, `INSERT` and `UPDATE` on `work_plan_execution`, `task_plan_execution`, `item_execution`, `scope`, `proposal`, `hold`, `commit_point`, `feed_position` and `poll_position`; `SELECT` and `INSERT` on `history_segment`, and `UPDATE` of its `last_seq` and `ends_execution`; `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `timer`, `subscription` and `worklist_item`; `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `cds_jti`; `SELECT` and `INSERT` on `watch`, and `UPDATE` of its disarmed mark; `SELECT`, `INSERT` and `DELETE` on `watch_reread` and `occurrence`; `SELECT`, `INSERT` and `DELETE` on `erase_event_pending`; `SELECT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; `INSERT` on `erasure_request`; nothing on `erasure_candidate`; the key-encryption key, the lookup keys, the service identity's client key, which also signs the user assertions of section 11.3, and the application journal key; append and read access to the published-head sink, and no delete |
 | signer | `ferrotask anchor sign` (a scheduled job), `ferrotask restore-anchor`, `restore-anchor --lost-instances` and `journal resolve-fork` | the anchor signing key, outside the store; `SELECT` on `history` and `history_segment`; `SELECT` on `approval`, `automation_grant`, `deployment`, `halt`, `setting` and `user_mapping`, for the state checkpoint; `SELECT` and `INSERT` on `history_anchor`, `head_checkpoint` and `restore_epoch`, and `UPDATE` of the published mark of `head_checkpoint` and `restore_epoch`; `SELECT` on `lost_instance`; `SELECT` and `INSERT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published and superseded marks; `SELECT` on `journal_refused`; `EXECUTE` on `pg_control_system()`, `journal_entry_superseded()` and `result_held()`; the signer journal key; append and read access to the published-head sink, and no delete; nothing else |
 | retention | `ferrotask retention run`, a scheduled job | `SELECT` on `history_anchor` and `setting`, for the periods of section 8.1, and `EXECUTE` on `journal_entry_superseded()`, which tells a setting row a fork record superseded, and on `result_held()`, which tells a decision record a running execution holds; `SELECT` and `DELETE` on `history` and `history_segment` under the row-level policies below; no key and no `INSERT` on any anchor table |
 | privacy | `ferrotask erasure run` (`--ehr <id>` and `--pending`), `erasure reconcile`, `erasure confirm`, `erasure dismiss` and `erasure replay`, run by the customer's privacy role | exactly: `SELECT` on `subject_key`, `work_plan_execution`, `history` and `setting` (the CDR's URL for `erasure reconcile`); `DELETE` on `subject_key`; `UPDATE` of the status and row version columns of `work_plan_execution`, to abandon executions; `DELETE` on `task_plan_execution`, `item_execution`, `scope`, `timer`, `commit_point`, `subscription`, `occurrence`, `watch`, `watch_reread`, `worklist_item`, `worklist_priority`, `proposal` and `hold`, each limited by a row-level policy to the executions of the subject being erased; `UPDATE` of `names_uid` on `context_value`, limited by a row-level policy to the values naming a decision record of the subject being erased, which it clears; `SELECT`, `INSERT` and `DELETE` on `erasure_request`; `SELECT` and `INSERT` on `erasure_replay_missing`; `SELECT`, `INSERT` and `UPDATE` of the decision on `erasure_candidate`; `INSERT` on `history`; `SELECT` and `INSERT` on `history_segment`, and `UPDATE` of its `last_seq` and `ends_execution`; `SELECT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published mark; `SELECT` on `journal_refused`; `EXECUTE` on `pg_control_system()`, `journal_entry_superseded()` and `result_held()`; the lookup keys; the key-encryption key, used only by `erasure reconcile`; the privacy journal key; append and read access to the published-head sink, and no delete; and its own CDR client credentials holding only the CDR's existence-check scope |
@@ -1685,7 +1685,7 @@ journal key of the role allowed to make it:
 
 | Role and key | Entry types |
 |---|---|
-| application | each artefact upload, with its canonical bytes and the hashes of the OPTs it compiled against; each approval and retirement; each grant enabled or withdrawn; each halt and its release, the global halt included; each operator's release or discard of a commit point a halt held (25.10); safe mode entered and its lift; each `deployment` change, with the version's settings whole; each `user_mapping` proposal and approval; each runtime setting's proposal, approval, refusal and withdrawal, and each settings migration (25.11); each erasure request from a CDR `erase` event; each `worklist_priority` reset, pin clear, contest and reviewer's outcome, and each reviewer's outcome on a contested score |
+| application | each artefact upload, with its canonical bytes and the hashes of the OPTs it compiled against; each approval and retirement; each grant enabled or withdrawn; each halt and its release, the global halt included; each operator's release or discard of a commit point a halt held (25.10); safe mode entered and its lift; each `deployment` change, with the version's settings whole; each `user_mapping` proposal, approval and retirement; each runtime setting's proposal, approval, refusal and withdrawal, and each settings migration (25.11); each erasure request from a CDR `erase` event; each `worklist_priority` reset, pin clear, contest and reviewer's outcome, and each reviewer's outcome on a contested score |
 | privacy | each privacy-role erasure request; each confirmation and dismissal of a candidate; the completion of `erasure replay` |
 | signer | each restore epoch, which enters safe mode when it is not yet set, and its lost-instance record (below); each fork record of `journal resolve-fork` (below); each segment anchor and the state checkpoint after it (below) |
 
@@ -3161,15 +3161,18 @@ FerroTASK builds that token itself, in six steps:
    assertion of its user, on the strength of its verified JWT and TLS, and
    the table bounds which subjects each client may name.
 3. **Mint a user assertion.** FerroTASK signs a short JWT of its own with
-   its ML-DSA-65 user-assertion key (`alg` `ML-DSA-65`, RFC 9964 §5,
-   section 26) and the header `typ` `user-assertion+jwt`, so it can never
+   the ML-DSA-65 key of its client at the authorisation server, the
+   `[credentials.service_cdr]` `assertion_key_file` the authorisation
+   server already holds as that client's registered key (`alg`
+   `ML-DSA-65`, RFC 9964 §5, section 26), and the header `typ` `user-assertion+jwt`, so it can never
    be read as a client assertion (RFC 8725 §3.11, explicit typing). Its
    claims are:
    - `iss`, FerroTASK's client id at the authorisation server;
    - `sub`, the mapped CDR subject;
    - `aud`, the authorisation server's token endpoint URL, which RFC 7523
      §3 admits as the value that identifies the authorisation server;
-   - a fresh `jti`, `iat`, and an `exp` 60 seconds later, the default
+   - a fresh `jti`, `iat`, and an `exp` the `cdr` runtime setting's
+     `assertion_lifetime_seconds` later, 60 seconds by default, the default
      lifetime of `ferrohealth-smart`'s `client::onward::AssertedUser`,
      which never allows more than 5 minutes.
 
@@ -3391,6 +3394,36 @@ is read when its first token arrives, so start never waits on the
 authorisation server. With `post_quantum_only` off, an issuer's default
 algorithm list keeps the ML-DSA parameter sets beside the classical ones.
 FerroTASK's own design.
+
+**The lane.** `app/ferrotask-server/src/audit/` builds the record and the
+`[audit]` bootstrap section names the repository (its FHIR base, TLS and
+credentials through `ferrohealth-smart`'s outbound client), the spool
+directory and its bounds, and the category map from template and
+archetype ids to the Art 14(1) categories. Every CDR call that reaches
+patient data goes through the recording port: an EHR resolution, an EHR
+read, a stored query, a composition read, a commit, a change feed read and
+the existence check. The registration of a stored query, a template fetch
+and a feed acknowledgement reach no patient data and record nothing. A
+call names the identity it acts as (the service identity, the privacy
+role's identity, or the person of section 11.3), the EHR ids it reached,
+the model ids of what it read or wrote, the stored query by name, and the
+CDR's base URL as its origin; never a value, a query parameter or a body.
+A halt, its release and the lift of safe mode (section 25.10), and an
+erasure run and the confirm or dismiss of a candidate (section 8.5), each
+write a record naming who took the step and why beside the signed journal
+entry, which is the operator audit record. **Recording fails closed:** the
+place of a record is reserved in the spool before the access, so an
+access whose record has no place is refused before it reaches the CDR,
+and a read whose record cannot then be stored withholds its answer; a
+commit's answer stands, since the CDR holds it, and the lost record is
+logged. `serve` refuses a CDR identity (`[credentials.service_cdr]` or
+`[credentials.privacy_cdr]`) without `[audit]`. `serve` spools under
+`serve` in the spool directory and a command-line job under `jobs`, held
+by one job at a time; a job delivers
+before it exits within one call's timeout and the longest backoff, and
+leaves what the repository did not take for the next job. Each replica
+that serves needs its own spool directory. No specification governs where
+the record is built: FerroTASK's own design, in FerroBRIDGE's shape.
 
 ## 12. The operator console
 
@@ -4787,7 +4820,8 @@ once, and the records it covers are marked in the console as digested with a
 compromised key. Keys live in the secret store through `ferrohealth-secret`,
 as `_file` secrets or environment values: the lookup key,
 the anchor signing key, the three journal keys and the key-encryption key
-of section 8.5, and the key that signs the user assertions of section 11.3.
+of section 8.5, and the client keys of `[credentials]`, the service
+identity's of which also signs the user assertions of section 11.3.
 The anchor and journal keys are RFC 9980 ML-DSA-65+Ed25519 Transferable
 Secret Keys, the user-assertion and client-assertion keys ML-DSA-65 keys,
 and every HMAC, lookup and key-encryption key 256 bits (section 26). A KMS for the key-encryption key waits on FerroSYS
@@ -4897,9 +4931,10 @@ names every change.
 | `[telemetry]` | bootstrap | the console filter and the OTLP export, needed to report a start that fails |
 | `[store]` | bootstrap | the application, owner and retention store URLs with their `_file` secrets, and the pool size: how the process reaches the settings at all |
 | `[journal] sink` | bootstrap | the location of the published-head sink (8.5); a restore checks the store against it, so it cannot live in the store it checks |
-| `[keys]` | bootstrap | every key source: the lookup keys, the key-encryption key, the process role's journal key, the three roles' journal certificates a replay verifies against (`journal_certificates_file`), the anchor signing key and the user-assertion key (8.5, 11.3), each of the algorithm section 26 requires; keys never enter the store |
+| `[keys]` | bootstrap | every key source: the lookup keys, the key-encryption key, the process role's journal key, the three roles' journal certificates a replay verifies against (`journal_certificates_file`) and the anchor signing key (8.5), each of the algorithm section 26 requires; keys never enter the store |
 | `[credentials]` | bootstrap | the service identity's client key and mTLS certificate for the CDR (9.5), the privacy role's own CDR client credentials under `[credentials.privacy_cdr]` (8.5: `issuer` or `token_endpoint`, `client_id`, `assertion_key_file`, `assertion_key_id`, `cdr_trust_roots_file`), and the client credentials of the terminology server and of each external system, as `_file` secrets |
 | `[auth]` | bootstrap | `ferrohealth-smart`'s section: each authorisation server whose tokens the resource server trusts, with its audience (11.5), and the `post_quantum_only` switch, on unless set (26); beside it `public_url`, FerroTASK's public base URL, the default audience and the base of each CDS Hooks endpoint URL a client's JWT names (11.2), and `administrator_claim`, the role that names the administrator: without them no operator can sign in to make the first change |
+| `[audit]` | bootstrap | the audit record repository of `ihe-atna` with its credentials, the spool directory and the category map (11.5): every runtime settings step writes its access record through this lane, so the lane cannot be configured from the settings it records |
 | `[usage_report]` | bootstrap | the FerroPULSE switch of `ferrohealth-usage-report`, read at start and off in every test lane |
 | `terminology` | runtime | the terminology server URL and FHIR version (5.4); its credentials are under `[credentials]` |
 | `decision_record` | runtime | `value_snapshots` (8.4), a privacy choice of the controller |
@@ -4907,7 +4942,7 @@ names every change.
 | `retention` | runtime | the periods per table group, artefact kind and data category, the floor with its Art 5(1)(e) assessment reference (8.1), the backup horizon the operator keeps (8.5, 25.1), which decides when a retired key may be destroyed (25.9), and through the default history period the sink's retention (8.5) |
 | `journal` | runtime | `publish_interval`, how often the publisher runs besides after each commit, and `segment_interval`, how often a new sink segment opens (8.5) |
 | `cds_clients` | runtime | each trusted client: its `iss`, its `jku` allow-list or the `jwks_uri` of the key set it handed over, the clock tolerance and its card language (11.2, 25.5); the user mapping stays its own control-plane table (11.3) |
-| `cdr` | runtime | the ITS-REST base URL, the `subject_namespace`, the scope ceiling of the token exchange, the interval at which the declared capability is read again, the AQL poll interval with its bound on queries in flight, and the change feed reader, none by default (9.3, 9.5, 11.3) |
+| `cdr` | runtime | the ITS-REST base URL, the `subject_namespace`, the scope ceiling of the token exchange, the lifetime of a CDS Hooks user assertion (60 s by default, at most 300 s), the interval at which the declared capability is read again, the AQL poll interval with its bound on queries in flight, and the change feed reader, none by default (9.3, 9.5, 11.3) |
 | `systems` | runtime | the endpoint of each organisation an `EXTERNAL_REQUEST_TASK` posts to, and the systems a `SYSTEM_REQUEST_TASK`'s `SYSTEM_CALL` reaches, each with every operation FerroTASK may call: its endpoint, its signature and its one action class; every one of them may send callbacks (7.6, 10.1, 11.1) |
 
 | `limits` | runtime | the evaluation concurrency per CDS client and per API client (25.6); the HTTP request limits stay under `[server]` |

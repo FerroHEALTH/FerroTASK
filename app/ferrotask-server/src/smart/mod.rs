@@ -16,6 +16,7 @@
 pub mod cds;
 pub mod guard;
 pub mod table;
+pub mod user;
 
 use std::sync::Arc;
 
