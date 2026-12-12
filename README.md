@@ -351,8 +351,21 @@ each route for every resource:
 | `POST` | `/callback_notification` | `user/task-*.u` | every resource | any caller the scope admits |
 | `GET` | `/decision_record/{uid}` | `user/evaluation-*.r` | the record or body | any caller the scope admits |
 | `POST` | `/ehr/{ehr_id}/evaluation` | `user/evaluation-*.c` | the record or body | any caller the scope admits; the route is planned (#764) |
-| `GET` | `/setting/{group}` | `user/admin-setting.r` | the area `setting` | an administrator, a clinical approver or the privacy officer; the route is planned (#762) |
-| `POST` | `/halt` | `user/admin-halt.c` | the area `halt` | an administrator or a clinical approver; the route is planned (#762) |
+| `GET` | `/setting` | `user/admin-setting.s` | the area `setting` | an administrator, a clinical approver or the privacy officer |
+| `GET` | `/setting/{group}` | `user/admin-setting.r` | the area `setting` | an administrator, a clinical approver or the privacy officer |
+| `POST` | `/setting/{group}/change_request` | `user/admin-setting.c` | the area `setting` | an administrator, a clinical approver or the privacy officer |
+| `GET` | `/change_request` | `user/admin-change_request.s` | the area `change_request` | an administrator, a clinical approver or the privacy officer |
+| `GET` | `/change_request/{id}` | `user/admin-change_request.r` | the area `change_request` | an administrator, a clinical approver or the privacy officer |
+| `POST` | `/change_request/{id}/decision` | `user/admin-change_request.u` | the area `change_request` | an administrator, a clinical approver or the privacy officer |
+| `DELETE` | `/change_request/{id}` | `user/admin-change_request.d` | the area `change_request` | an administrator, a clinical approver or the privacy officer |
+| `GET` | `/halt` | `user/admin-halt.s` | the area `halt` | an administrator or a clinical approver |
+| `POST` | `/halt` | `user/admin-halt.c` | the area `halt` | an administrator or a clinical approver |
+| `GET` | `/halt/{id}` | `user/admin-halt.r` | the area `halt` | an administrator or a clinical approver |
+| `DELETE` | `/halt/{id}` | `user/admin-halt.d` | the area `halt` | an administrator or a clinical approver |
+| `GET` | `/held_commit` | `user/admin-halt.s` | the area `halt` | an administrator or a clinical approver |
+| `POST` | `/held_commit/{commit_id}/decision` | `user/admin-halt.u` | the area `halt` | an administrator or a clinical approver |
+| `GET` | `/safe_mode` | `user/admin-safe_mode.r` | the area `safe_mode` | an administrator or a clinical approver |
+| `DELETE` | `/safe_mode` | `user/admin-safe_mode.d` | the area `safe_mode` | an administrator or a clinical approver |
 
 The roles come from the token's `roles`, `groups` or `entitlements` claim
 (RFC 9068 §2.2.3.1). `[auth] administrator_claim` names the administrator's

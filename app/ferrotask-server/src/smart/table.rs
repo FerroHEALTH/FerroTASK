@@ -210,11 +210,29 @@ const fn rule(
     }
 }
 
+/// Returns the rule of an `admin-` route over `area`, admitting `roles`.
+const fn admin(
+    method: Method,
+    route: &'static str,
+    permission: Permission,
+    area: &'static str,
+    roles: Roles,
+) -> Rule {
+    Rule {
+        method,
+        route,
+        family: Family::Admin,
+        permission,
+        resource: Resource::Area(area),
+        roles,
+    }
+}
+
 /// Every route of the REST API with what it needs (sections 11.1 and 11.5).
 pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
-    use Family::{Admin, Evaluation, Execution, Plan, Task};
-    use Permission::{Create, Read, Search, Update};
-    use Resource::{Area, Every, Path, Record};
+    use Family::{Evaluation, Execution, Plan, Task};
+    use Permission::{Create, Delete, Read, Search, Update};
+    use Resource::{Every, Path, Record};
     vec![
         rule(Method::POST, "/definition/proc", Plan, Create, Record),
         rule(Method::POST, "/definition/validation", Plan, Create, Record),
@@ -440,20 +458,111 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             Create,
             Record,
         ),
-        Rule {
-            roles: Roles::SettingsStaff,
-            ..rule(
-                Method::GET,
-                "/setting/{group}",
-                Admin,
-                Read,
-                Area("setting"),
-            )
-        },
-        Rule {
-            roles: Roles::ClinicalApproverOrAdministrator,
-            ..rule(Method::POST, "/halt", Admin, Create, Area("halt"))
-        },
+        admin(
+            Method::GET,
+            "/setting",
+            Search,
+            "setting",
+            Roles::SettingsStaff,
+        ),
+        admin(
+            Method::GET,
+            "/setting/{group}",
+            Read,
+            "setting",
+            Roles::SettingsStaff,
+        ),
+        admin(
+            Method::POST,
+            "/setting/{group}/change_request",
+            Create,
+            "setting",
+            Roles::SettingsStaff,
+        ),
+        admin(
+            Method::GET,
+            "/change_request",
+            Search,
+            "change_request",
+            Roles::SettingsStaff,
+        ),
+        admin(
+            Method::GET,
+            "/change_request/{id}",
+            Read,
+            "change_request",
+            Roles::SettingsStaff,
+        ),
+        admin(
+            Method::POST,
+            "/change_request/{id}/decision",
+            Update,
+            "change_request",
+            Roles::SettingsStaff,
+        ),
+        admin(
+            Method::DELETE,
+            "/change_request/{id}",
+            Delete,
+            "change_request",
+            Roles::SettingsStaff,
+        ),
+        admin(
+            Method::GET,
+            "/halt",
+            Search,
+            "halt",
+            Roles::ClinicalApproverOrAdministrator,
+        ),
+        admin(
+            Method::POST,
+            "/halt",
+            Create,
+            "halt",
+            Roles::ClinicalApproverOrAdministrator,
+        ),
+        admin(
+            Method::GET,
+            "/halt/{id}",
+            Read,
+            "halt",
+            Roles::ClinicalApproverOrAdministrator,
+        ),
+        admin(
+            Method::DELETE,
+            "/halt/{id}",
+            Delete,
+            "halt",
+            Roles::ClinicalApproverOrAdministrator,
+        ),
+        admin(
+            Method::GET,
+            "/held_commit",
+            Search,
+            "halt",
+            Roles::ClinicalApproverOrAdministrator,
+        ),
+        admin(
+            Method::POST,
+            "/held_commit/{commit_id}/decision",
+            Update,
+            "halt",
+            Roles::ClinicalApproverOrAdministrator,
+        ),
+        admin(
+            Method::GET,
+            "/safe_mode",
+            Read,
+            "safe_mode",
+            Roles::ClinicalApproverOrAdministrator,
+        ),
+        admin(
+            Method::DELETE,
+            "/safe_mode",
+            Delete,
+            "safe_mode",
+            Roles::ClinicalApproverOrAdministrator,
+        ),
     ]
 });
 

@@ -21,12 +21,17 @@ use axum::Router;
 use ferrohealth_smart::resource::Honoured;
 use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_server::api::grant::Grant;
-use ferrotask_server::api::{Admission, Admit, Api, BASE, Keys, Principal, routes};
+use ferrotask_server::api::{Admission, Admit, Api, BASE, Keys, Operations, Principal, routes};
 use ferrotask_server::audit::AccessLog;
 use ferrotask_server::audit::cdr::Recorder;
+use ferrotask_server::commit::HeldPoints;
+use ferrotask_server::declaration::CdrDeclaration;
+use ferrotask_server::halt::HaltService;
 use ferrotask_server::scheduler::Service;
 use ferrotask_server::settings::migrate::run as seed_settings;
-use ferrotask_server::settings::rights::{Person, Role};
+use ferrotask_server::settings::rights::Person;
+use ferrotask_server::settings::rights::Role;
+use ferrotask_server::settings::service::SettingsService;
 use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_testkit::containers::{Cdr, cdr};
@@ -187,6 +192,8 @@ struct Case {
     namespace: String,
     ehr_id: String,
     outsider: String,
+    admin: String,
+    second: String,
     corrector: String,
     servers: Vec<tokio::task::JoinHandle<()>>,
     records: Arc<crate::access::Memory>,
@@ -313,6 +320,25 @@ async fn serve(
     service: Service,
     cdr: ItsRestCdr,
     log: &AccessLog,
+) -> (String, tokio::task::JoinHandle<()>) {
+    serve_as(
+        stores,
+        service,
+        cdr,
+        log,
+        Person::new(NURSE, []),
+        Vec::new(),
+    )
+    .await
+}
+
+/// Serves the API as [`serve`] does, for `nurse`, with the settings and
+/// halt routes' services.
+async fn serve_as(
+    stores: &Stores,
+    service: Service,
+    cdr: ItsRestCdr,
+    log: &AccessLog,
     nurse: Person,
     roles: Vec<Value>,
 ) -> (String, tokio::task::JoinHandle<()>) {
@@ -324,6 +350,23 @@ async fn serve(
     let lane = stores.lane(&stores.application);
     let cache = SettingsCache::new(stores.application.clone());
     cache.refresh().await;
+    let kek = Arc::new(Kek::new("kek-a", &[0x4b; 32]).unwrap());
+    let operations = Operations {
+        settings: SettingsService::new(
+            stores.application.clone(),
+            Arc::clone(&lane),
+            "ferrotask-admin",
+            CdrDeclaration::default(),
+            log.clone(),
+        ),
+        halts: HaltService::new(stores.application.clone(), Arc::clone(&lane), log.clone()),
+        held: HeldPoints::new(
+            stores.application.clone(),
+            Arc::clone(&lane),
+            service.cdr().clone(),
+            Arc::clone(&kek),
+        ),
+    };
     let api = Api::new(
         Arc::new(Fixed(Principal {
             person: nurse,
@@ -345,13 +388,13 @@ async fn serve(
         lane,
         service,
         Keys {
-            kek: Arc::new(Kek::new("kek-a", &[0x4b; 32]).unwrap()),
+            kek,
             lookup: Arc::new(
                 LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap(),
             ),
         },
     );
-    let app = Router::new().nest(BASE, routes().router(api));
+    let app = Router::new().nest(BASE, routes().router(api.with_operations(operations)));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let server = tokio::spawn(async move {
@@ -383,36 +426,38 @@ async fn case() -> Case {
         service,
         &crate::access::recorder(&log),
     );
-    let (base, server) = serve(
-        &stores,
-        service.clone(),
-        adapter(&cdr),
-        &log,
-        Person::new(NURSE, []),
-        Vec::new(),
-    )
-    .await;
-    let (corrector, third) = serve(
-        &stores,
-        service.clone(),
-        adapter(&cdr),
-        &log,
-        Person::new(CORRECTOR, [Role::RecordCorrector, Role::Assigner]),
-        vec![ward_nurse()],
-    )
-    .await;
+    let (base, server) = serve(&stores, service.clone(), adapter(&cdr), &log).await;
     let nowhere = MockServer::start().await;
     Mock::given(any())
         .respond_with(ResponseTemplate::new(404))
         .mount(&nowhere)
         .await;
-    let (outsider, other) = serve(
+    let (outsider, other) = serve(&stores, service.clone(), adapter_at(&nowhere.uri()), &log).await;
+    let (admin, first) = serve_as(
+        &stores,
+        service.clone(),
+        adapter(&cdr),
+        &log,
+        Person::new("admin-1", [Role::Administrator, Role::ClinicalApprover]),
+        Vec::new(),
+    )
+    .await;
+    let (second, other_admin) = serve_as(
+        &stores,
+        service.clone(),
+        adapter(&cdr),
+        &log,
+        Person::new("admin-2", [Role::Administrator]),
+        Vec::new(),
+    )
+    .await;
+    let (corrector, third) = serve_as(
         &stores,
         service,
-        adapter_at(&nowhere.uri()),
+        adapter(&cdr),
         &log,
-        Person::new(NURSE, []),
-        Vec::new(),
+        Person::new(CORRECTOR, [Role::RecordCorrector, Role::Assigner]),
+        vec![ward_nurse()],
     )
     .await;
     let seeded = &seed.ehrs[0].subject;
@@ -424,8 +469,10 @@ async fn case() -> Case {
         ehr_id: seed.ehrs[0].ehr_id.as_str().to_owned(),
         namespace: seeded.namespace().to_owned(),
         outsider,
+        admin,
+        second,
         corrector,
-        servers: vec![server, other, third],
+        servers: vec![server, other, first, other_admin, third],
         records,
         _nowhere: nowhere,
         _token: token,
@@ -780,9 +827,243 @@ async fn explained() {
     assert_eq!(StatusCode::NOT_FOUND, status);
 }
 
+#[tokio::test]
+async fn the_settings_and_halts_are_governed_through_the_api() {
+    const CASE: &str = "the_settings_and_halts_are_governed_through_the_api";
+    if !admitted(CASE) {
+        return;
+    }
+    deviates_on_ehrbase(&[655], CASE, Box::pin(governed())).await;
+}
+
+/// A request of `method` on `path` of `base` with `If-Match` and the
+/// `openehr-audit-details` header when given, answering its status, its
+/// `ETag` and its body.
+async fn send(
+    case: &Case,
+    base: &str,
+    request: (reqwest::Method, &str),
+    headers: (Option<&str>, Option<&str>),
+    body: Option<&Value>,
+) -> (StatusCode, Option<String>, Value) {
+    let (method, path) = request;
+    let mut builder = case.client.request(method, format!("{base}{BASE}{path}"));
+    if let Some(tag) = headers.0 {
+        builder = builder.header("If-Match", tag);
+    }
+    if let Some(audit) = headers.1 {
+        builder = builder.header("openehr-audit-details", audit);
+    }
+    if let Some(body) = body {
+        builder = builder.header("Prefer", "return=representation").json(body);
+    }
+    let response = builder.send().await.unwrap();
+    let tag = response
+        .headers()
+        .get("etag")
+        .map(|tag| tag.to_str().unwrap().to_owned());
+    let (status, body) = answer(response).await;
+    (status, tag, body)
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "the journey checks each step where it happens"
+)]
+async fn governed() {
+    use reqwest::Method;
+    let case = Box::pin(case()).await;
+    let (admin, second) = (case.admin.clone(), case.second.clone());
+    let none = (None, None);
+
+    let (status, _, groups) = send(&case, &admin, (Method::GET, "/setting"), none, None).await;
+    assert_eq!(StatusCode::OK, status, "{groups}");
+    assert_ne!(Some(0), groups.as_array().map(Vec::len));
+    let (status, tag, limits) =
+        send(&case, &admin, (Method::GET, "/setting/limits"), none, None).await;
+    assert_eq!(StatusCode::OK, status, "{limits}");
+    let tag = tag.unwrap();
+    let mut value = limits["value"].clone();
+    value["per_api_client"] = json!(value["per_api_client"].as_u64().unwrap() + 1);
+    let change = (Method::POST, "/setting/limits/change_request");
+    let (status, _, missing) = send(&case, &admin, change.clone(), none, Some(&value)).await;
+    assert_eq!(StatusCode::BAD_REQUEST, status);
+    assert_eq!("P-IF-MATCH", code(&missing));
+    let (status, _, _) = send(
+        &case,
+        &admin,
+        change.clone(),
+        (Some("\"limits::0\""), None),
+        Some(&value),
+    )
+    .await;
+    assert_eq!(StatusCode::PRECONDITION_FAILED, status);
+    let (status, new_tag, at_once) =
+        send(&case, &admin, change, (Some(&tag), None), Some(&value)).await;
+    assert_eq!(
+        StatusCode::OK,
+        status,
+        "an operational change applies at once: {at_once}"
+    );
+    assert_ne!(Some(tag), new_tag);
+
+    let (_, roles_tag, roles) =
+        send(&case, &admin, (Method::GET, "/setting/roles"), none, None).await;
+    let mut widened = roles["value"].clone();
+    widened["operator"] = json!("ops");
+    let propose = (Method::POST, "/setting/roles/change_request");
+    let (status, request_tag, proposed) = send(
+        &case,
+        &admin,
+        propose.clone(),
+        (roles_tag.as_deref(), None),
+        Some(&widened),
+    )
+    .await;
+    assert_eq!(
+        StatusCode::CREATED,
+        status,
+        "a security change waits: {proposed}"
+    );
+    let id = proposed["uid"].as_i64().unwrap();
+    let request_tag = request_tag.unwrap();
+    let (status, _, open) = send(&case, &admin, (Method::GET, "/change_request"), none, None).await;
+    assert_eq!(StatusCode::OK, status);
+    assert!(open.as_array().unwrap().iter().any(|row| row["uid"] == id));
+    let path = format!("/change_request/{id}/decision");
+    let approve = json!({"state": "approved"});
+    let (status, _, own) = send(
+        &case,
+        &admin,
+        (Method::POST, &path),
+        (Some(&request_tag), None),
+        Some(&approve),
+    )
+    .await;
+    assert_eq!(
+        StatusCode::FORBIDDEN,
+        status,
+        "a proposer never approves: {own}"
+    );
+    let (status, _, _) = send(&case, &second, (Method::POST, &path), none, Some(&approve)).await;
+    assert_eq!(StatusCode::BAD_REQUEST, status);
+    let (status, _, decided) = send(
+        &case,
+        &second,
+        (Method::POST, &path),
+        (Some(&request_tag), None),
+        Some(&approve),
+    )
+    .await;
+    assert_eq!(StatusCode::OK, status, "{decided}");
+    assert_eq!("approved", decided["state"]);
+    let (status, _, _) = send(
+        &case,
+        &admin,
+        (Method::GET, &format!("/change_request/{id}")),
+        none,
+        None,
+    )
+    .await;
+    assert_eq!(StatusCode::NOT_FOUND, status);
+    let (_, roles_tag, _) = send(&case, &admin, (Method::GET, "/setting/roles"), none, None).await;
+    widened["operator"] = json!("ops-2");
+    let (status, withdraw_tag, again) = send(
+        &case,
+        &admin,
+        propose,
+        (roles_tag.as_deref(), None),
+        Some(&widened),
+    )
+    .await;
+    assert_eq!(StatusCode::CREATED, status, "{again}");
+    let withdraw = format!("/change_request/{}", again["uid"]);
+    let (status, _, _) = send(
+        &case,
+        &admin,
+        (Method::DELETE, &withdraw),
+        (withdraw_tag.as_deref(), None),
+        None,
+    )
+    .await;
+    assert_eq!(StatusCode::NO_CONTENT, status);
+
+    let (status, safe_tag, safe) =
+        send(&case, &admin, (Method::GET, "/safe_mode"), none, None).await;
+    assert_eq!(
+        (StatusCode::OK, false),
+        (status, safe["safe_mode"].as_bool().unwrap())
+    );
+    let (status, _, _) = send(
+        &case,
+        &admin,
+        (Method::DELETE, "/safe_mode"),
+        (safe_tag.as_deref(), None),
+        None,
+    )
+    .await;
+    assert_eq!(
+        StatusCode::NOT_FOUND,
+        status,
+        "the store is not in safe mode"
+    );
+    let halt = json!({"reason": "recall of lot 7"});
+    let (status, halt_tag, set) =
+        send(&case, &admin, (Method::POST, "/halt"), none, Some(&halt)).await;
+    assert_eq!(StatusCode::CREATED, status, "{set}");
+    let (status, _, halts) = send(&case, &admin, (Method::GET, "/halt"), none, None).await;
+    assert_eq!(
+        (StatusCode::OK, true),
+        (status, halts["global"].as_bool().unwrap())
+    );
+    let release = (Method::DELETE, "/halt/global");
+    let (status, _, _) = send(
+        &case,
+        &admin,
+        release.clone(),
+        (halt_tag.as_deref(), None),
+        None,
+    )
+    .await;
+    assert_eq!(
+        StatusCode::BAD_REQUEST,
+        status,
+        "a release records its reason"
+    );
+    let (status, _, _) = send(
+        &case,
+        &admin,
+        release,
+        (
+            halt_tag.as_deref(),
+            Some("description.value=\"lot 7 cleared\""),
+        ),
+        None,
+    )
+    .await;
+    assert_eq!(StatusCode::NO_CONTENT, status);
+    let (status, _, _) = send(&case, &admin, (Method::GET, "/halt/global"), none, None).await;
+    assert_eq!(StatusCode::NOT_FOUND, status);
+    let (status, _, held) = send(&case, &admin, (Method::GET, "/held_commit"), none, None).await;
+    assert_eq!(
+        (StatusCode::OK, Some(0)),
+        (status, held.as_array().map(Vec::len))
+    );
+    let unknown = format!("/held_commit/{}/decision", uuid::Uuid::nil());
+    let (status, _, _) = send(
+        &case,
+        &admin,
+        (Method::POST, &unknown),
+        none,
+        Some(&json!({"outcome": "release", "reason": "checked"})),
+    )
+    .await;
+    assert_eq!(StatusCode::NOT_FOUND, status);
+}
+
 /// A request of `method` to `path` on the API at `base`, with `If-Match`
 /// when given, answered with its status, body and entity tag.
-async fn send(
+async fn call(
     case: &Case,
     base: &str,
     method: reqwest::Method,
@@ -863,11 +1144,11 @@ async fn operations() {
     let first = created["uid"].as_str().unwrap().to_owned();
     let path = format!("/work_plan_execution/{first}");
     let tag = case.tag(&path).await;
-    let (_, record, _) = send(&case, &base, Method::GET, &path, None, None).await;
+    let (_, record, _) = call(&case, &base, Method::GET, &path, None, None).await;
     let mut changed = record.clone();
     changed["timeline_origin"] =
         json!({"_type": "Iso8601_date_time", "value": "2027-01-04T08:00:00Z"});
-    let (status, _, missing) = send(&case, &base, Method::PUT, &path, None, Some(&changed)).await;
+    let (status, _, missing) = call(&case, &base, Method::PUT, &path, None, Some(&changed)).await;
     assert_eq!(
         (StatusCode::BAD_REQUEST, None),
         (status, missing),
@@ -876,13 +1157,13 @@ async fn operations() {
     let mut other = changed.clone();
     other["time_zone"] = json!("Europe/Paris");
     let (status, refused, _) =
-        send(&case, &base, Method::PUT, &path, Some(&tag), Some(&other)).await;
+        call(&case, &base, Method::PUT, &path, Some(&tag), Some(&other)).await;
     assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{refused}");
     let (status, updated, _) =
-        send(&case, &base, Method::PUT, &path, Some(&tag), Some(&changed)).await;
+        call(&case, &base, Method::PUT, &path, Some(&tag), Some(&changed)).await;
     assert_eq!(StatusCode::OK, status, "{updated}");
     assert_eq!("2027-01-04T08:00:00Z", updated["timeline_origin"]["value"]);
-    let (status, _, _) = send(&case, &base, Method::PUT, &path, Some(&tag), Some(&changed)).await;
+    let (status, _, _) = call(&case, &base, Method::PUT, &path, Some(&tag), Some(&changed)).await;
     assert_eq!(StatusCode::PRECONDITION_FAILED, status, "a stale tag");
 
     let tag = case.tag(&path).await;
@@ -893,7 +1174,7 @@ async fn operations() {
     let task = format!("/task_execution/{record}");
 
     let tag = case.tag(&task).await;
-    let (status, refused, _) = send(
+    let (status, refused, _) = call(
         &case,
         &base,
         Method::POST,
@@ -907,7 +1188,7 @@ async fn operations() {
         status,
         "an assignment names its owner: {refused}"
     );
-    let (status, claimed, _) = send(
+    let (status, claimed, _) = call(
         &case,
         &base,
         Method::POST,
@@ -918,7 +1199,7 @@ async fn operations() {
     .await;
     assert_eq!(StatusCode::CREATED, status, "{claimed}");
     assert!(claimed["owner"].is_object(), "{claimed}");
-    let (status, _, _) = send(
+    let (status, _, _) = call(
         &case,
         &base,
         Method::POST,
@@ -929,7 +1210,7 @@ async fn operations() {
     .await;
     assert_eq!(StatusCode::PRECONDITION_FAILED, status);
     let tag = case.tag(&task).await;
-    let (status, set, _) = send(
+    let (status, set, _) = call(
         &case,
         &base,
         Method::PUT,
@@ -941,7 +1222,7 @@ async fn operations() {
     assert_eq!(StatusCode::OK, status, "{set}");
     assert_eq!("in_transit", set["business_status"]["value"]);
     let tag = case.tag(&task).await;
-    let (status, set, _) = send(
+    let (status, set, _) = call(
         &case,
         &base,
         Method::PUT,
@@ -953,7 +1234,7 @@ async fn operations() {
     assert_eq!(StatusCode::OK, status, "{set}");
     assert_eq!("urgent", set["priority"]["value"]);
     let tag = case.tag(&task).await;
-    let (status, refused, _) = send(
+    let (status, refused, _) = call(
         &case,
         &base,
         Method::DELETE,
@@ -967,7 +1248,7 @@ async fn operations() {
     let new_owner = json!({"kind": "reassigned", "owner": {"_type": "PARTY_SELF", "external_ref": {
         "_type": "PARTY_REF", "namespace": "local", "type": "PERSON",
         "id": {"_type": "GENERIC_ID", "value": "nurse-b", "scheme": "local"}}}});
-    let (status, refused, _) = send(
+    let (status, refused, _) = call(
         &case,
         &base,
         Method::POST,
@@ -977,7 +1258,7 @@ async fn operations() {
     )
     .await;
     assert_eq!(StatusCode::FORBIDDEN, status, "{refused}");
-    let (status, reassigned, _) = send(
+    let (status, reassigned, _) = call(
         &case,
         &corrector,
         Method::POST,
@@ -991,7 +1272,7 @@ async fn operations() {
     let (body, _) = item(&case, &first, "body").await;
     let group = format!("/group_execution/{body}");
     let scope = case.tag(&group).await;
-    let (status, refused, _) = send(
+    let (status, refused, _) = call(
         &case,
         &base,
         Method::POST,
@@ -1005,7 +1286,7 @@ async fn operations() {
         status,
         "a caller without the role: {refused}"
     );
-    let (status, refused, _) = send(
+    let (status, refused, _) = call(
         &case,
         &corrector,
         Method::POST,
@@ -1015,7 +1296,7 @@ async fn operations() {
     )
     .await;
     assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{refused}");
-    let (status, added, _) = send(
+    let (status, added, _) = call(
         &case,
         &corrector,
         Method::POST,
@@ -1025,7 +1306,7 @@ async fn operations() {
     )
     .await;
     assert_eq!(StatusCode::CREATED, status, "{added}");
-    let (status, _, _) = send(
+    let (status, _, _) = call(
         &case,
         &corrector,
         Method::POST,
@@ -1036,7 +1317,7 @@ async fn operations() {
     .await;
     assert_eq!(StatusCode::PRECONDITION_FAILED, status, "a stale scope tag");
 
-    let (status, notified, _) = send(
+    let (status, notified, _) = call(
         &case,
         &base,
         Method::POST,
@@ -1048,7 +1329,7 @@ async fn operations() {
     assert_eq!(StatusCode::CREATED, status, "{notified}");
 
     let tag = case.tag(&path).await;
-    let (status, refused, _) = send(
+    let (status, refused, _) = call(
         &case,
         &base,
         Method::POST,
@@ -1059,7 +1340,7 @@ async fn operations() {
     .await;
     assert_eq!(StatusCode::CONFLICT, status, "{refused}");
     let tag = case.tag(&path).await;
-    let (status, suspended, _) = send(
+    let (status, suspended, _) = call(
         &case,
         &base,
         Method::POST,
@@ -1071,7 +1352,7 @@ async fn operations() {
     assert_eq!(StatusCode::CREATED, status, "{suspended}");
     assert_eq!("suspended", suspended["status"]);
     let tag = case.tag(&path).await;
-    let (status, resumed, _) = send(
+    let (status, resumed, _) = call(
         &case,
         &base,
         Method::POST,
@@ -1084,7 +1365,7 @@ async fn operations() {
     assert_eq!("active", resumed["status"]);
 
     let tag = case.tag(&path).await;
-    let (status, abandoned, _) = send(
+    let (status, abandoned, _) = call(
         &case,
         &base,
         Method::POST,
@@ -1105,7 +1386,7 @@ async fn operations() {
     if let Some(hold) = hold {
         let hold_path = format!("/hold/{hold}");
         let tag = case.tag(&hold_path).await;
-        let (status, refused, _) = send(
+        let (status, refused, _) = call(
             &case,
             &base,
             Method::POST,
@@ -1119,7 +1400,7 @@ async fn operations() {
             status,
             "neither owner nor assigner: {refused}"
         );
-        let (status, acknowledged, _) = send(
+        let (status, acknowledged, _) = call(
             &case,
             &corrector,
             Method::POST,
@@ -1136,7 +1417,7 @@ async fn operations() {
         );
     }
     let tag = case.tag(&task).await;
-    let (status, refused, _) = send(
+    let (status, refused, _) = call(
         &case,
         &base,
         Method::POST,
@@ -1155,7 +1436,7 @@ async fn operations() {
     let second = created["uid"].as_str().unwrap().to_owned();
     let second_path = format!("/work_plan_execution/{second}");
     let tag = case.tag(&second_path).await;
-    let (status, refused, _) = send(
+    let (status, refused, _) = call(
         &case,
         &base,
         Method::POST,
@@ -1165,7 +1446,7 @@ async fn operations() {
     )
     .await;
     assert_eq!(StatusCode::FORBIDDEN, status, "{refused}");
-    let (status, marked, _) = send(
+    let (status, marked, _) = call(
         &case,
         &corrector,
         Method::POST,
@@ -1192,7 +1473,7 @@ async fn operations() {
         "time_zone": "Europe/Amsterdam",
         "replaces": {"_type": "HIER_OBJECT_ID", "value": third}
     });
-    let (status, replaced, _) = send(
+    let (status, replaced, _) = call(
         &case,
         &base,
         Method::POST,
@@ -1205,7 +1486,7 @@ async fn operations() {
     let (_, old) = case.get(&third_path).await;
     assert_eq!("abandoned", old["status"]);
     let tag = case.tag(&third_path).await;
-    let (status, _, _) = send(
+    let (status, _, _) = call(
         &case,
         &base,
         Method::POST,
@@ -1244,7 +1525,7 @@ async fn operations() {
         (status, mine.as_array().unwrap().len()),
         "{mine}"
     );
-    let (status, queried, _) = send(
+    let (status, queried, _) = call(
         &case,
         &base,
         Method::POST,
@@ -1296,7 +1577,7 @@ async fn operations() {
         .as_str()
         .unwrap()
         .to_owned();
-    let (status, read, tag) = send(
+    let (status, read, tag) = call(
         &case,
         &base,
         Method::GET,
@@ -1469,7 +1750,7 @@ async fn change_sets() {
         .await;
     assert_eq!(StatusCode::PRECONDITION_FAILED, status, "{stale}");
     let tag = case.tag(&format!("/task_execution/{review}")).await;
-    let (status, moved, _) = send(
+    let (status, moved, _) = call(
         &case,
         &base,
         Method::POST,
@@ -1579,7 +1860,7 @@ async fn choices() {
     .await
     .unwrap();
     let path = format!("/proposal/{proposal}");
-    let (status, read, tag) = send(&case, &base, Method::GET, &path, None, None).await;
+    let (status, read, tag) = call(&case, &base, Method::GET, &path, None, None).await;
     assert_eq!(
         (StatusCode::OK, "pending"),
         (status, read["state"].as_str().unwrap()),
@@ -1587,7 +1868,7 @@ async fn choices() {
     );
     let tag = tag.unwrap();
     let decision = format!("{path}/decision");
-    let (status, refused, _) = send(
+    let (status, refused, _) = call(
         &case,
         &base,
         Method::POST,
@@ -1601,7 +1882,7 @@ async fn choices() {
         status,
         "If-Match is required: {refused}"
     );
-    let (status, refused, _) = send(
+    let (status, refused, _) = call(
         &case,
         &base,
         Method::POST,
@@ -1611,7 +1892,7 @@ async fn choices() {
     )
     .await;
     assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{refused}");
-    let (status, confirmed, _) = send(
+    let (status, confirmed, _) = call(
         &case,
         &base,
         Method::POST,
@@ -1623,7 +1904,7 @@ async fn choices() {
     assert_eq!(StatusCode::CREATED, status, "{confirmed}");
     assert_eq!("confirmed", confirmed["state"], "{confirmed}");
     let tag = case.tag(&path).await;
-    let (status, again, _) = send(
+    let (status, again, _) = call(
         &case,
         &base,
         Method::POST,
@@ -1641,7 +1922,7 @@ async fn choices() {
     let group = format!("/group_execution/{pick}");
     let scope = case.tag(&group).await;
     let choice = format!("{group}/branch_choice");
-    let (status, refused, _) = send(
+    let (status, refused, _) = call(
         &case,
         &base,
         Method::POST,
@@ -1651,7 +1932,7 @@ async fn choices() {
     )
     .await;
     assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{refused}");
-    let (status, made, _) = send(
+    let (status, made, _) = call(
         &case,
         &base,
         Method::POST,
@@ -1662,7 +1943,7 @@ async fn choices() {
     .await;
     assert_eq!(StatusCode::CREATED, status, "{made}");
     assert_eq!("small", made["chosen_branch"], "{made}");
-    let (status, _, _) = send(
+    let (status, _, _) = call(
         &case,
         &base,
         Method::POST,

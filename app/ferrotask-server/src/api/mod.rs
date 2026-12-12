@@ -31,9 +31,11 @@ pub mod executions;
 pub mod explanations;
 pub mod grant;
 pub mod group_ops;
+pub mod halts;
 pub mod listing;
 pub mod onward;
 pub mod proposal_ops;
+pub mod settings;
 pub mod task_ops;
 pub mod tasks;
 pub mod worklist;
@@ -71,9 +73,12 @@ use uuid::Uuid;
 
 use crate::api::error::{ApiError, proc};
 use crate::api::grant::Grant;
+use crate::commit::HeldPoints;
+use crate::halt::HaltService;
 use crate::journal::Lane;
 use crate::scheduler::Service;
 use crate::settings::rights::Person;
+use crate::settings::service::SettingsService;
 use crate::settings::snapshot::SettingsCache;
 
 /// The path every route of the REST API is mounted under, below `{base}`,
@@ -163,6 +168,22 @@ pub struct Api {
     service: Service,
     kek: Arc<Kek>,
     lookup: Arc<LookupKeys>,
+    operations: Option<Arc<Operations>>,
+}
+
+/// The held commit points a replica decides, through the CDR port acting
+/// for the service identity.
+pub type Points = HeldPoints<Recorded<ItsRestCdr>>;
+
+/// The services the settings and halt routes take their steps through.
+#[derive(Debug)]
+pub struct Operations {
+    /// The settings service.
+    pub settings: SettingsService,
+    /// The halt service.
+    pub halts: HaltService,
+    /// The decisions on held commit points.
+    pub held: Points,
 }
 
 impl std::fmt::Debug for Api {
@@ -201,7 +222,26 @@ impl Api {
             service,
             kek: keys.kek,
             lookup: keys.lookup,
+            operations: None,
         }
+    }
+
+    /// The API, taking the settings and halt routes' steps through
+    /// `operations`; without them those routes answer `503`.
+    #[must_use]
+    pub fn with_operations(mut self, operations: Operations) -> Self {
+        self.operations = Some(Arc::new(operations));
+        self
+    }
+
+    /// The services of the settings and halt routes.
+    fn operations(&self) -> Result<&Operations, ApiError> {
+        self.operations.as_deref().ok_or_else(|| {
+            ApiError::new(
+                proc::UNAVAILABLE,
+                "this replica takes no settings or halt step: it has no access record lane",
+            )
+        })
     }
 
     /// The instant of an act, read from the database's clock, the one clock
@@ -365,6 +405,7 @@ pub fn routes() -> Routes {
         definitions::get,
     )
     .route(&Method::POST, "/deployment", "deploy", deployments::deploy)
+    .governance()
     .route(
         &Method::GET,
         "/deployment/{deployment_id}",
@@ -378,6 +419,78 @@ pub fn routes() -> Routes {
         deployments::redeploy,
     )
     .records()
+}
+
+impl Routes {
+    /// The routes of the runtime settings and the halts (sections 25.1,
+    /// 25.10 and 25.11).
+    fn governance(self) -> Self {
+        self.route(&Method::GET, "/setting", "list_settings", settings::list)
+            .route(
+                &Method::GET,
+                "/setting/{group}",
+                "get_setting",
+                settings::get,
+            )
+            .route(
+                &Method::POST,
+                "/setting/{group}/change_request",
+                "propose_setting",
+                settings::propose,
+            )
+            .route(
+                &Method::GET,
+                "/change_request",
+                "list_change_requests",
+                settings::requests,
+            )
+            .route(
+                &Method::GET,
+                "/change_request/{id}",
+                "get_change_request",
+                settings::request,
+            )
+            .route(
+                &Method::POST,
+                "/change_request/{id}/decision",
+                "decide_change_request",
+                settings::decide,
+            )
+            .route(
+                &Method::DELETE,
+                "/change_request/{id}",
+                "withdraw_change_request",
+                settings::withdraw,
+            )
+            .route(&Method::GET, "/halt", "list_halts", halts::list)
+            .route(&Method::POST, "/halt", "halt", halts::halt)
+            .route(&Method::GET, "/halt/{id}", "get_halt", halts::get)
+            .route(
+                &Method::DELETE,
+                "/halt/{id}",
+                "release_halt",
+                halts::release,
+            )
+            .route(
+                &Method::GET,
+                "/held_commit",
+                "list_held_commits",
+                halts::held,
+            )
+            .route(
+                &Method::POST,
+                "/held_commit/{commit_id}/decision",
+                "decide_held_commit",
+                halts::decide,
+            )
+            .route(
+                &Method::GET,
+                "/safe_mode",
+                "get_safe_mode",
+                halts::safe_mode,
+            )
+            .route(&Method::DELETE, "/safe_mode", "lift_safe_mode", halts::lift)
+    }
 }
 
 impl Routes {
