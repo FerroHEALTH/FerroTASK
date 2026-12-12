@@ -30,6 +30,8 @@ use ferrotask_store::scope::{self, ScopeError};
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::transition::Recording;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
+use openehr_proc::draft::proc_2_0::definition::task_group::TaskGroup;
+use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::hold::Hold;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
@@ -179,10 +181,7 @@ fn addition_refused(error: ExecutorError) -> ApiError {
 }
 
 /// The work plan the execution `execution_id` runs.
-async fn offered(
-    api: &Api,
-    execution_id: Uuid,
-) -> Result<openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan, ApiError> {
+async fn offered(api: &Api, execution_id: Uuid) -> Result<WorkPlan, ApiError> {
     let mut conn = api
         .store
         .pool()
@@ -224,7 +223,7 @@ pub async fn add_discretionary_item(
     };
     let execution_id = read.group.execution_id;
     let plan = offered(&api, execution_id).await?;
-    let Some(PlanItem::TaskGroup(definition)) = phase::plan_item(&plan, &group.item_id) else {
+    let Some(definition) = task_group(&plan, &group.item_id) else {
         return Err(ApiError::new(
             proc::PARAMETER,
             "only a task group takes a discretionary item",
@@ -297,6 +296,19 @@ pub async fn add_discretionary_item(
         representation: after.group.record,
     }
     .answer(Prefer::of(&headers)))
+}
+
+/// The `TASK_GROUP` `id` of `plan`: a task plan's body or a group among
+/// its members.
+fn task_group<'a>(plan: &'a WorkPlan, id: &str) -> Option<&'a TaskGroup> {
+    plan.plans
+        .iter()
+        .find(|spec| spec.body.id == id)
+        .map(|spec| spec.body.as_ref())
+        .or_else(|| match phase::plan_item(plan, id) {
+            Some(PlanItem::TaskGroup(group)) => Some(group),
+            _ => None,
+        })
 }
 
 /// The sequence of the first `STRUCTURE_EVENT` of `kind` appended after
