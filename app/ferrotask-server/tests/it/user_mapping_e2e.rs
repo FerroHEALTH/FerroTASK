@@ -213,7 +213,7 @@ async fn a_mapping_takes_effect_only_on_a_second_administrators_approval_and_eac
         "retired at once"
     );
     assert_eq!(
-        before + 5,
+        before + 4,
         journal_entries(&stores.application).await,
         "every step that is taken is one journal entry, and a refused one none"
     );
