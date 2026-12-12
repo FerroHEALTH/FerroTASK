@@ -32,6 +32,7 @@ pub mod explanations;
 pub mod group_ops;
 pub mod listing;
 pub mod onward;
+pub mod proposal_ops;
 pub mod task_ops;
 pub mod tasks;
 pub mod worklist;
@@ -499,6 +500,24 @@ impl Routes {
                 "/group_execution/{uid}/discretionary_item",
                 "add_discretionary_item",
                 group_ops::add_discretionary_item,
+            )
+            .route(
+                &Method::POST,
+                "/group_execution/{uid}/branch_choice",
+                "choose_branch",
+                proposal_ops::choose_branch,
+            )
+            .route(
+                &Method::GET,
+                "/proposal/{uid}",
+                "get_proposal",
+                proposal_ops::get_proposal,
+            )
+            .route(
+                &Method::POST,
+                "/proposal/{uid}/decision",
+                "decide_proposal",
+                proposal_ops::decide,
             )
             .route(&Method::GET, "/hold/{uid}", "get_hold", group_ops::get_hold)
             .route(

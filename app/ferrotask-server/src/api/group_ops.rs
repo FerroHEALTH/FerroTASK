@@ -48,10 +48,10 @@ use crate::settings::rights::Role;
 
 /// A group execution as a route reads it, with its key and its scope's row
 /// version.
-struct GroupRead {
-    group: Stored<ItemExecution>,
-    key: Option<SubjectKey>,
-    scope_version: i64,
+pub(crate) struct GroupRead {
+    pub(crate) group: Stored<ItemExecution>,
+    pub(crate) key: Option<SubjectKey>,
+    pub(crate) scope_version: i64,
 }
 
 impl Api {
@@ -82,7 +82,11 @@ impl Api {
     }
 
     /// The group execution `group_id` with its scope's row version.
-    async fn group(&self, principal: &Principal, group_id: Uuid) -> Result<GroupRead, ApiError> {
+    pub(crate) async fn group(
+        &self,
+        principal: &Principal,
+        group_id: Uuid,
+    ) -> Result<GroupRead, ApiError> {
         let key = self.item_key_of(principal, group_id).await?;
         let mut conn = self
             .store

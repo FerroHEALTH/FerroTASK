@@ -1272,6 +1272,127 @@
         }
       }
     },
+    "/group_execution/{uid}/branch_choice": {
+      "post": {
+        "operationId": "choose_branch",
+        "summary": "Choose a branch",
+        "description": "The PROC 2.0.0 draft's choose_branch at the group's entity tag If-Match names: a performer choice, or an override the group's override admits.",
+        "tags": [
+          "groups"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.groups.write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "The strong entity tag the record's read answered, \"<uid>::<row version>\"; a missing one answers 400, a stale or weak one 412.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Prefer",
+            "in": "header",
+            "required": false,
+            "description": "return=minimal (the default), return=identifier or return=representation (ITS-REST Overview, Representation details negotiation).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The branch chosen.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBranchChoice"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/Stale"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "201": {
+            "description": "The STRUCTURE_EVENT branch_chosen or branch_overridden is recorded; Location names it in the history and ETag is the group's.",
+            "headers": {
+              "Location": {
+                "description": "Where the created record or event is.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "The record's strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Identifier"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EventIdentifier"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Rm"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/group_execution/{uid}/discretionary_item": {
       "post": {
         "operationId": "add_discretionary_item",
@@ -1824,6 +1945,194 @@
             }
           }
         ]
+      }
+    },
+    "/proposal/{uid}": {
+      "get": {
+        "operationId": "get_proposal",
+        "summary": "Read a proposal",
+        "description": "A PROPOSAL with its entity tag.",
+        "tags": [
+          "proposals"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.proposals.read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "200": {
+            "description": "The proposal.",
+            "headers": {
+              "ETag": {
+                "description": "The record's strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/proposal/{uid}/decision": {
+      "post": {
+        "operationId": "decide_proposal",
+        "summary": "Decide a proposal",
+        "description": "The PROC 2.0.0 draft's confirm_move or reject_move at the proposal's entity tag If-Match names, by a performer of its target.",
+        "tags": [
+          "proposals"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.proposals.write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "The strong entity tag the record's read answered, \"<uid>::<row version>\"; a missing one answers 400, a stale or weak one 412.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Prefer",
+            "in": "header",
+            "required": false,
+            "description": "return=minimal (the default), return=identifier or return=representation (ITS-REST Overview, Representation details negotiation).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The decision.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProposalDecision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/Stale"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "201": {
+            "description": "The STRUCTURE_EVENT proposal_confirmed or proposal_rejected is recorded; Location names it in the history and ETag is the proposal's.",
+            "headers": {
+              "Location": {
+                "description": "Where the created record or event is.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "The record's strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Identifier"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EventIdentifier"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Rm"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/task_execution": {
@@ -3684,6 +3993,8 @@
               "__ferrotask.groups.write": "The groups group, write.",
               "__ferrotask.holds.read": "The holds group, read.",
               "__ferrotask.holds.write": "The holds group, write.",
+              "__ferrotask.proposals.read": "The proposals group, read.",
+              "__ferrotask.proposals.write": "The proposals group, write.",
               "__ferrotask.tasks.read": "The tasks group, read.",
               "__ferrotask.tasks.write": "The tasks group, write.",
               "__ferrotask.worklist.read": "The worklist group, read.",
@@ -4591,6 +4902,40 @@
         },
         "required": [
           "change"
+        ]
+      },
+      "UpdateProposalDecision": {
+        "type": "object",
+        "description": "An UPDATE_PROPOSAL_DECISION: state is confirmed or rejected (Inv_decision_state).",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "confirmed",
+              "rejected"
+            ]
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Rm"
+          }
+        },
+        "required": [
+          "state"
+        ]
+      },
+      "UpdateBranchChoice": {
+        "type": "object",
+        "description": "An UPDATE_BRANCH_CHOICE.",
+        "properties": {
+          "branch_id": {
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Rm"
+          }
+        },
+        "required": [
+          "branch_id"
         ]
       }
     }

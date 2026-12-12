@@ -1477,3 +1477,190 @@ async fn change_sets() {
     let (_, task) = case.get(&format!("/task_execution/{review}")).await;
     assert_eq!("underway", task["state"], "{task}");
 }
+
+/// A work plan at `version` whose body is one choice group `pick` of
+/// `kind`, between a `big` branch guarded by `$target_volume > 100` and a
+/// `small` default, on a patient-derived parameter.
+fn choosing(version: &str, kind: &str) -> Value {
+    let mut plan = work_plan(version, "API choice");
+    let branch = |id: &str, default: bool| {
+        let mut branch = json!({
+            "_type": "CHOICE_BRANCH",
+            "id": id,
+            "is_default": default && kind == "condition",
+            "body": {
+                "_type": "PERFORMABLE_TASK",
+                "id": format!("{id}_task"),
+                "archetype_node_id": "id12",
+                "name": {"_type": "DV_TEXT", "value": id},
+                "required": true
+            }
+        });
+        if kind == "condition" && !default {
+            branch["condition"] = json!({
+                "_type": "BOOLEAN_CONTEXT_EXPRESSION",
+                "expression": "$target_volume > 100",
+                "type": "Boolean"
+            });
+        }
+        branch
+    };
+    plan["context"] = json!([{
+        "_type": "PARAMETER_VARIABLE",
+        "name": "target_volume",
+        "type": "Integer",
+        "patient_derived": true,
+        "is_mandatory": true
+    }]);
+    plan["plans"][0]["body"]["members"] = json!([{
+        "_type": "CHOICE_GROUP",
+        "id": "pick",
+        "archetype_node_id": "id13",
+        "name": {"_type": "DV_TEXT", "value": "pick"},
+        "required": true,
+        "choice_kind": kind,
+        "branches": [branch("big", false), branch("small", true)],
+        "override": "prohibited",
+        "confirmation": "required"
+    }]);
+    plan
+}
+
+#[tokio::test]
+async fn a_branch_is_chosen_and_a_proposal_decided_on_the_binding() {
+    const CASE: &str = "a_branch_is_chosen_and_a_proposal_decided_on_the_binding";
+    if !admitted(CASE) {
+        return;
+    }
+    deviates_on_ehrbase(&[655], CASE, Box::pin(choices())).await;
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "the journey checks each decision where it is made"
+)]
+async fn choices() {
+    use reqwest::Method;
+    let case = Box::pin(case()).await;
+    let base = case.base.clone();
+    let volume = json!([{"name": "target_volume", "type": "Integer", "value": 500}]);
+    let mut executions = Vec::new();
+    for (version, kind) in [("3.0.0", "condition"), ("3.1.0", "performer")] {
+        let (status, loaded) = case
+            .post("/definition/proc", &choosing(version, kind))
+            .await;
+        assert_eq!(StatusCode::CREATED, status, "{loaded}");
+        approve(&case.stores, loaded["content_hash"].as_str().unwrap()).await;
+        let (status, created) = case
+            .create(&definition_id(version), json!({"parameters": volume}))
+            .await;
+        assert_eq!(StatusCode::CREATED, status, "{created}");
+        let execution = created["uid"].as_str().unwrap().to_owned();
+        let tag = case.tag(&format!("/work_plan_execution/{execution}")).await;
+        let (status, activated) = case.activate(&execution, &tag).await;
+        assert_eq!(StatusCode::CREATED, status, "{activated}");
+        executions.push(execution);
+    }
+
+    let proposal: String = sqlx::query_scalar(
+        "SELECT proposal_id FROM proposal WHERE execution_id = $1::uuid AND proposal_state = 'pending'",
+    )
+    .bind(&executions[0])
+    .fetch_one(case.stores.owner.pool())
+    .await
+    .unwrap();
+    let path = format!("/proposal/{proposal}");
+    let (status, read, tag) = send(&case, &base, Method::GET, &path, None, None).await;
+    assert_eq!(
+        (StatusCode::OK, "pending"),
+        (status, read["state"].as_str().unwrap()),
+        "{read}"
+    );
+    let tag = tag.unwrap();
+    let decision = format!("{path}/decision");
+    let (status, refused, _) = send(
+        &case,
+        &base,
+        Method::POST,
+        &decision,
+        None,
+        Some(&json!({"state": "confirmed"})),
+    )
+    .await;
+    assert_eq!(
+        StatusCode::BAD_REQUEST,
+        status,
+        "If-Match is required: {refused}"
+    );
+    let (status, refused, _) = send(
+        &case,
+        &base,
+        Method::POST,
+        &decision,
+        Some(&tag),
+        Some(&json!({"state": "withdrawn"})),
+    )
+    .await;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{refused}");
+    let (status, confirmed, _) = send(
+        &case,
+        &base,
+        Method::POST,
+        &decision,
+        Some(&tag),
+        Some(&json!({"state": "confirmed"})),
+    )
+    .await;
+    assert_eq!(StatusCode::CREATED, status, "{confirmed}");
+    assert_eq!("confirmed", confirmed["state"], "{confirmed}");
+    let tag = case.tag(&path).await;
+    let (status, again, _) = send(
+        &case,
+        &base,
+        Method::POST,
+        &decision,
+        Some(&tag),
+        Some(&json!({"state": "rejected"})),
+    )
+    .await;
+    assert_eq!(StatusCode::CONFLICT, status, "{again}");
+    assert_eq!("P-NOT-PENDING", code(&again), "{again}");
+    let (_, chosen) = item(&case, &executions[0], "big_task").await;
+    assert_ne!("planned", chosen, "the confirmed branch is reached");
+
+    let (pick, _) = item(&case, &executions[1], "pick").await;
+    let group = format!("/group_execution/{pick}");
+    let scope = case.tag(&group).await;
+    let choice = format!("{group}/branch_choice");
+    let (status, refused, _) = send(
+        &case,
+        &base,
+        Method::POST,
+        &choice,
+        Some(&scope),
+        Some(&json!({"branch_id": "nowhere"})),
+    )
+    .await;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{refused}");
+    let (status, made, _) = send(
+        &case,
+        &base,
+        Method::POST,
+        &choice,
+        Some(&scope),
+        Some(&json!({"branch_id": "small"})),
+    )
+    .await;
+    assert_eq!(StatusCode::CREATED, status, "{made}");
+    assert_eq!("small", made["chosen_branch"], "{made}");
+    let (status, _, _) = send(
+        &case,
+        &base,
+        Method::POST,
+        &choice,
+        Some(&scope),
+        Some(&json!({"branch_id": "big"})),
+    )
+    .await;
+    assert_eq!(StatusCode::PRECONDITION_FAILED, status, "a stale scope tag");
+}
