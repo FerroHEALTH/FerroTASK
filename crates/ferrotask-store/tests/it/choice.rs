@@ -427,7 +427,7 @@ async fn a_rejected_data_absent_proposal_ends_its_task_with_its_times_and_the_gr
         .unwrap();
     assert_eq!("abandoned", ended.state.as_str());
     assert_eq!(
-        Some("2027-01-04T12:00:00Z".to_owned()),
+        Some("2027-01-04T12:00:00+00:00".to_owned()),
         ended.end_time.map(|time| time.value),
         "the abandoned task keeps the time it ended"
     );
