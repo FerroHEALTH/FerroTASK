@@ -58,6 +58,7 @@ pub async fn update(
     binding::no_committer(&headers)?;
     let key = api.execution_key(&principal, execution_id).await?;
     let before = api.work_plan_of(execution_id, key.as_ref()).await?;
+    crate::api::executions::authorised(&principal, &before.record)?;
     Tag::new(execution_id, before.row_version).check(&headers)?;
     let wanted: WorkPlanExecution = binding::json(&body)?;
     let mut kept = wanted.clone();
@@ -216,6 +217,8 @@ pub async fn notify(
     let execution_id = uid(&text)?;
     binding::no_committer(&headers)?;
     let key = api.execution_key(&principal, execution_id).await?;
+    api.authorise_execution(&principal, execution_id, key.as_ref())
+        .await?;
     let body: UpdateNotification = binding::json(&body)?;
     let running = api.running(execution_id, key).await?;
     let kind = kind_of(&running.plan, &body.kind);

@@ -68,6 +68,7 @@ impl Api {
         binding::no_committer(headers)?;
         let task_id = uid(text)?;
         let (read, key) = self.task(principal, task_id).await?;
+        crate::api::tasks::authorised(principal, &read)?;
         Tag::new(task_id, read.row_version).check(headers)?;
         Ok((task_id, read.execution_id, read.row_version, key))
     }

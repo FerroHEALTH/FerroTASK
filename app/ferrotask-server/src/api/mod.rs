@@ -29,6 +29,7 @@ pub mod error;
 pub mod execution_ops;
 pub mod executions;
 pub mod explanations;
+pub mod grant;
 pub mod group_ops;
 pub mod listing;
 pub mod onward;
@@ -69,6 +70,7 @@ use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use uuid::Uuid;
 
 use crate::api::error::{ApiError, proc};
+use crate::api::grant::Grant;
 use crate::journal::Lane;
 use crate::scheduler::Service;
 use crate::settings::rights::Person;
@@ -96,6 +98,37 @@ pub struct Principal {
     /// The CDR port acting for the person (section 9.5), each call that
     /// reaches patient data recorded in the person's name (section 11.5).
     pub cdr: Recorded<ItsRestCdr>,
+    /// What the person's token grants under the route's rule (section
+    /// 11.5).
+    pub grant: Grant,
+}
+
+impl Principal {
+    /// Whether the caller's grant covers the route on `resource`, a record
+    /// of the EHR `ehr`, or of none ([`Grant::authorise`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Grant::authorise`].
+    pub fn authorise(&self, resource: &str, ehr: Option<&str>) -> Result<(), ApiError> {
+        self.grant.authorise(resource, ehr)
+    }
+
+    /// Whether the caller's grant covers `permission` in `family` on
+    /// `resource`, a record of the EHR `ehr`, or of none.
+    ///
+    /// # Errors
+    ///
+    /// As [`grant::Grant::covers`].
+    pub fn covers(
+        &self,
+        family: crate::smart::table::Family,
+        permission: ferrohealth_smart::openehr::smart_scopes::Permission,
+        resource: &str,
+        ehr: Option<&str>,
+    ) -> Result<(), ApiError> {
+        self.grant.covers(family, permission, resource, ehr)
+    }
 }
 
 impl std::fmt::Debug for Principal {

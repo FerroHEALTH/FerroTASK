@@ -106,6 +106,18 @@ impl Api {
     }
 }
 
+/// Whether `principal`'s grant covers the route on the task `read`, by its
+/// work plan's definition and its EHR.
+pub(crate) fn authorised(principal: &Principal, read: &TaskRead) -> Result<(), ApiError> {
+    let ehr = read
+        .task
+        .ehr_id
+        .as_ref()
+        .or(read.work_plan.ehr_id.as_ref())
+        .map(HierObjectId::value);
+    principal.authorise(&read.work_plan.definition.value, ehr)
+}
+
 /// The answer of a task read: the task execution with its entity tag,
 /// `404` when `ehr` names another EHR than the task's.
 async fn read(
@@ -116,6 +128,7 @@ async fn read(
 ) -> Result<Response, ApiError> {
     let task_id = uid(text)?;
     let (read, _key) = api.task(principal, task_id).await?;
+    authorised(principal, &read)?;
     if let Some(ehr) = ehr {
         let own = read
             .task
@@ -255,6 +268,7 @@ pub async fn transition(
         ));
     }
     let (read, key) = api.task(&principal, task_id).await?;
+    authorised(&principal, &read)?;
     Tag::new(task_id, read.row_version).check(&headers)?;
     let expected = read.row_version;
     let body: UpdateTaskTransition = binding::json(&body)?;

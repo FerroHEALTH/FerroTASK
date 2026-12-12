@@ -21,6 +21,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, RawQuery};
 use axum::http::HeaderMap;
 use axum::response::Response;
+use ferrohealth_smart::openehr::smart_scopes::Permission;
 use ferrotask_engine::cdr::{CdrPort, EhrId};
 use ferrotask_engine::execution::{Act, Caller, Concept, Ending, Loaded, Source, Work};
 use ferrotask_engine::focus::{self, Resolution};
@@ -57,6 +58,7 @@ use crate::api::binding::{self, Created, Page, Prefer, Tag};
 use crate::api::error::{ApiError, proc};
 use crate::api::{Api, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
 use crate::settings::rights::Role;
+use crate::smart::table::Family;
 
 /// One parameter value of a `create_execution`, the binding's
 /// `PARAMETER_VALUE`.
@@ -288,6 +290,18 @@ async fn definition(
     Ok((stored.content_hash, work_plan(&stored.canonical)?))
 }
 
+/// Whether `principal`'s grant covers the route on the work plan
+/// execution `record`, by its definition and its EHR.
+pub(crate) fn authorised(
+    principal: &Principal,
+    record: &WorkPlanExecution,
+) -> Result<(), ApiError> {
+    principal.authorise(
+        &record.definition.value,
+        record.ehr_id.as_ref().map(HierObjectId::value),
+    )
+}
+
 /// Where a new execution is made: under an individual subject's EHR, or
 /// for a group subject.
 enum Target {
@@ -484,11 +498,23 @@ pub(crate) async fn prepare_member(
             ApiError::new(proc::SUBJECT, "a change set's creation names its subject")
         })?;
         let ehr = ehr_of(principal, subject).await?;
+        principal.covers(
+            Family::Execution,
+            Permission::Create,
+            &body.definition.value,
+            Some(ehr.value()),
+        )?;
         let key = subject::key_for(api.store.pool(), ehr.value(), &api.lookup, &api.kek)
             .await
             .map_err(|error| ApiError::store(&error))?;
         Target::Ehr(ehr, key)
     } else {
+        principal.covers(
+            Family::Execution,
+            Permission::Create,
+            &body.definition.value,
+            None,
+        )?;
         Target::Group
     };
     prepare(api, principal, body, (hash, plan), target).await
@@ -511,6 +537,7 @@ async fn replace(
         .map_err(|_not_uuid| ApiError::new(proc::REQUEST, "replaces is no UUID"))?;
     let key = api.execution_key(principal, old_id).await?;
     let before = api.work_plan_of(old_id, key.as_ref()).await?;
+    authorised(principal, &before.record)?;
     Tag::new(old_id, before.row_version).check(headers)?;
     let path_ehr = match &target {
         Target::Ehr(ehr, _) => {
@@ -601,6 +628,7 @@ pub async fn create(
     let body: Create = binding::json(&body)?;
     let ehr = HierObjectId::new(ehr_id)
         .map_err(|_not_an_id| ApiError::new(proc::REQUEST, "the EHR id is no HIER_OBJECT_ID"))?;
+    principal.authorise(&body.definition.value, Some(ehr.value()))?;
     if !principal
         .cdr
         .reads_ehr(&EhrId::new(ehr.value()))
@@ -629,6 +657,7 @@ pub async fn create_group(
 ) -> Result<Response, ApiError> {
     binding::no_committer(&headers)?;
     let body: Create = binding::json(&body)?;
+    principal.authorise(&body.definition.value, None)?;
     make(&api, &principal, &headers, body, Target::Group).await
 }
 
@@ -803,6 +832,18 @@ impl Running {
 }
 
 impl Api {
+    /// Whether the caller's grant covers the route on the work plan
+    /// execution `execution_id`, sealed under `key`.
+    pub(crate) async fn authorise_execution(
+        &self,
+        principal: &Principal,
+        execution_id: Uuid,
+        key: Option<&SubjectKey>,
+    ) -> Result<(), ApiError> {
+        let stored = self.work_plan_of(execution_id, key).await?;
+        authorised(principal, &stored.record)
+    }
+
     /// The execution `execution_id`, sealed under `key`, with its
     /// definition and the task definitions its tasks refine.
     pub(crate) async fn running(
@@ -877,6 +918,7 @@ pub async fn status(
     binding::no_committer(&headers)?;
     let key = api.execution_key(&principal, execution_id).await?;
     let before = api.work_plan_of(execution_id, key.as_ref()).await?;
+    authorised(&principal, &before.record)?;
     Tag::new(execution_id, before.row_version).check(&headers)?;
     let body: UpdateStatus = binding::json(&body)?;
     let from = head(&api, execution_id).await?;
@@ -946,6 +988,7 @@ async fn read_execution(
     {
         return Err(not_found());
     }
+    authorised(principal, &stored.record)?;
     let tag = Tag::new(execution_id, stored.row_version);
     if !Prefer::of(headers).resolve_refs {
         return Ok(binding::read(&stored.record, Some(&tag)));
@@ -1019,7 +1062,9 @@ pub(crate) async fn events(
     principal: &Principal,
     execution_id: Uuid,
 ) -> Result<Vec<ExecutionEvent>, ApiError> {
-    api.execution_key(principal, execution_id).await?;
+    let key = api.execution_key(principal, execution_id).await?;
+    let stored = api.work_plan_of(execution_id, key.as_ref()).await?;
+    authorised(principal, &stored.record)?;
     let rows = history::rows(api.store.pool(), execution_id)
         .await
         .map_err(|error| ApiError::store(&error))?;

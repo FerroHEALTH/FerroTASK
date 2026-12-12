@@ -103,6 +103,8 @@ impl Api {
             },
             Err(_not_a_uuid) => self.execution_key(principal, stored.execution_id).await?,
         };
+        self.authorise_execution(principal, stored.execution_id, key.as_ref())
+            .await?;
         Ok((stored, key))
     }
 

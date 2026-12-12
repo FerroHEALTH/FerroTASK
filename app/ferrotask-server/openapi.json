@@ -26,7 +26,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.callbacks.write"
+              "user/task-*.u"
             ]
           }
         ],
@@ -72,175 +72,6 @@
         }
       }
     },
-    "/change_set": {
-      "post": {
-        "operationId": "apply_change_set",
-        "summary": "Apply a change set",
-        "description": "The PROC 2.0.0 draft's create_execution for several subjects, bulk_transition and bulk_assign as one CHANGE_SET: every member is applied or none, a transition or an allocation reaching a coordination task only, and the set is kept at /change_set/{uid}. A refusal names the member's position in validationErrors.",
-        "tags": [
-          "worklist"
-        ],
-        "security": [
-          {
-            "smart": [
-              "__ferrotask.worklist.write"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "Prefer",
-            "in": "header",
-            "required": false,
-            "description": "return=minimal (the default), return=identifier or return=representation (ITS-REST Overview, Representation details negotiation).",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "description": "The CHANGE_SET.",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ChangeSet"
-              }
-            }
-          }
-        },
-        "responses": {
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "412": {
-            "$ref": "#/components/responses/Stale"
-          },
-          "422": {
-            "$ref": "#/components/responses/Unprocessable"
-          },
-          "502": {
-            "$ref": "#/components/responses/CdrFailed"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          },
-          "201": {
-            "description": "The change set is applied and kept; Location names it.",
-            "headers": {
-              "Location": {
-                "description": "Where the created record or event is.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "ETag": {
-                "description": "The record's strong entity tag.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Identifier"
-                    },
-                    {
-                      "$ref": "#/components/schemas/EventIdentifier"
-                    },
-                    {
-                      "$ref": "#/components/schemas/Rm"
-                    }
-                  ]
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/change_set/{uid}": {
-      "get": {
-        "operationId": "get_change_set",
-        "summary": "Read a change set",
-        "description": "A CHANGE_SET with the members whose EHR the caller reads, each with its result.",
-        "tags": [
-          "worklist"
-        ],
-        "security": [
-          {
-            "smart": [
-              "__ferrotask.worklist.read"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "uid",
-            "in": "path",
-            "required": true,
-            "description": "The record's uid, a UUID.",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "502": {
-            "$ref": "#/components/responses/CdrFailed"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          },
-          "200": {
-            "description": "The change set.",
-            "headers": {
-              "ETag": {
-                "description": "The record's strong entity tag.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rm"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/decision_record/{uid}": {
       "get": {
         "operationId": "get_decision_record",
@@ -252,7 +83,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.explanations.read"
+              "user/evaluation-*.r"
             ]
           }
         ],
@@ -314,7 +145,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.artefacts.write"
+              "user/plan-*.c"
             ]
           }
         ],
@@ -431,7 +262,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.artefacts.read"
+              "user/plan-*.r"
             ]
           }
         ],
@@ -494,7 +325,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.artefacts.write"
+              "user/plan-*.c"
             ]
           }
         ],
@@ -549,7 +380,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.deployments.write"
+              "user/plan-*.u"
             ]
           }
         ],
@@ -645,7 +476,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.deployments.read"
+              "user/plan-*.r"
             ]
           }
         ],
@@ -707,7 +538,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.deployments.write"
+              "user/plan-*.u"
             ]
           }
         ],
@@ -820,7 +651,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.tasks.read"
+              "user/task-*.r"
             ]
           }
         ],
@@ -896,7 +727,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.executions.write"
+              "user/execution-*.c"
             ]
           }
         ],
@@ -1014,7 +845,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.executions.read"
+              "user/execution-*.s"
             ]
           }
         ],
@@ -1131,7 +962,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.executions.read"
+              "user/execution-*.r"
             ]
           }
         ],
@@ -1205,6 +1036,1076 @@
         }
       }
     },
+    "/task_execution/{uid}": {
+      "get": {
+        "operationId": "get_task",
+        "summary": "Read a task",
+        "description": "A task execution.",
+        "tags": [
+          "tasks"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/task-*.r"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "200": {
+            "description": "The TASK_EXECUTION; ETag is its entity tag.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "The record's strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/task_execution/{uid}/transition": {
+      "post": {
+        "operationId": "transition",
+        "summary": "Move a task",
+        "description": "A POST of UPDATE_TASK_TRANSITION: the PROC 2.0.0 draft's transition at the entity tag If-Match names, committing the performer's FLAT document through the task's template first when the body carries one.",
+        "tags": [
+          "tasks"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/task-*.u"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "The strong entity tag the record's read answered, \"<uid>::<row version>\"; a missing one answers 400, a stale or weak one 412.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Prefer",
+            "in": "header",
+            "required": false,
+            "description": "return=minimal (the default), return=identifier or return=representation (ITS-REST Overview, Representation details negotiation).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "openehr-template-id",
+            "in": "header",
+            "required": false,
+            "description": "The template of a FLAT composition the body carries, which must be the task's.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The binding's UPDATE_TASK_TRANSITION.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTaskTransition"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/Stale"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "201": {
+            "description": "The TASK_TRANSITION_EVENT is recorded; Location names it in the history and ETag is the task's. The body follows Prefer: none under return=minimal, {\"work_plan_execution\": …, \"sequence\": n} under return=identifier, the TASK_EXECUTION under return=representation.",
+            "headers": {
+              "Location": {
+                "description": "Where the created record or event is.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "The record's strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Identifier"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EventIdentifier"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Rm"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/work_plan_execution": {
+      "post": {
+        "operationId": "create_group_execution",
+        "summary": "Create an execution for a group",
+        "description": "The PROC 2.0.0 draft's create_execution for a group subject. With replaces, the PROC 2.0.0 draft's replace_execution: the running execution it names, at the entity tag If-Match names, is abandoned for a new one of the newer definition.",
+        "tags": [
+          "executions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/execution-*.c"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Prefer",
+            "in": "header",
+            "required": false,
+            "description": "return=minimal (the default), return=identifier or return=representation (ITS-REST Overview, Representation details negotiation).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "description": "For replace_execution only: the strong entity tag of the execution replaces names.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The binding's CREATE_WORK_PLAN_EXECUTION with its subject.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateExecution"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "201": {
+            "description": "The execution is created in planned. The body follows Prefer: none under return=minimal, {\"uid\": …} under return=identifier, the WORK_PLAN_EXECUTION under return=representation.",
+            "headers": {
+              "Location": {
+                "description": "Where the created record or event is.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "The record's strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Identifier"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EventIdentifier"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Rm"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "412": {
+            "$ref": "#/components/responses/Stale"
+          }
+        }
+      },
+      "get": {
+        "operationId": "list_executions",
+        "summary": "List work plan executions",
+        "description": "The PROC 2.0.0 draft's list_executions: the executions the caller may see, filtered by the POPULATION_FILTER's members as query parameters.",
+        "tags": [
+          "executions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/execution-*.s"
+            ]
+          }
+        ],
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "200": {
+            "description": "The work plan executions the caller may see that the filter selects, oldest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Rm"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "definition",
+            "in": "query",
+            "required": false,
+            "description": "A DEFINITION_ID; repeat for several.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "concept",
+            "in": "query",
+            "required": false,
+            "description": "namespace::concept_id: any version of the concept.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Comma-separated EXECUTION_STATUS names.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "created_after",
+            "in": "query",
+            "required": false,
+            "description": "An ISO 8601 instant.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "The 0-based row to start from; default 0 (ITS-REST Query API).",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "fetch",
+            "in": "query",
+            "required": false,
+            "description": "The number of rows; absent, every remaining row (ITS-REST Query API).",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ]
+      }
+    },
+    "/work_plan_execution/{uid}": {
+      "get": {
+        "operationId": "get_execution",
+        "summary": "Read an execution",
+        "description": "The PROC 2.0.0 draft's get_execution.",
+        "tags": [
+          "executions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/execution-*.r"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Prefer",
+            "in": "header",
+            "required": false,
+            "description": "return=representation, resolve_refs answers the EXECUTION_TREE.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "200": {
+            "description": "The WORK_PLAN_EXECUTION, or under resolve_refs the EXECUTION_TREE.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "The record's strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "update_execution",
+        "summary": "Update a planned execution",
+        "description": "The PROC 2.0.0 draft's update_execution: a PUT of the WORK_PLAN_EXECUTION whose based_on, encounter and timeline_origin are its new values; any other field that differs is refused.",
+        "tags": [
+          "executions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/execution-*.u"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "The strong entity tag the record's read answered, \"<uid>::<row version>\"; a missing one answers 400, a stale or weak one 412.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Prefer",
+            "in": "header",
+            "required": false,
+            "description": "return=minimal (the default), return=identifier or return=representation (ITS-REST Overview, Representation details negotiation).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The WORK_PLAN_EXECUTION with its new based_on, encounter and timeline_origin.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rm"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/Stale"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "200": {
+            "description": "The execution after the update, under return=representation or return=identifier.",
+            "headers": {
+              "ETag": {
+                "description": "The record's strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Identifier"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Rm"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "The execution is updated (return=minimal).",
+            "headers": {
+              "ETag": {
+                "description": "The record's strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/work_plan_execution/{uid}/history": {
+      "get": {
+        "operationId": "read_history",
+        "summary": "Read an execution's history",
+        "description": "The PROC 2.0.0 draft's read_history: the events the caller may see, in sequence order, from from_sequence to to_sequence or within the segment named.",
+        "tags": [
+          "executions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/execution-*.r"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from_sequence",
+            "in": "query",
+            "required": false,
+            "description": "The first sequence the answer holds.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "to_sequence",
+            "in": "query",
+            "required": false,
+            "description": "The last sequence the answer holds.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "segment",
+            "in": "query",
+            "required": false,
+            "description": "A HISTORY_SEGMENT of the execution whose range the answer keeps to.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "The 0-based row to start from; default 0 (ITS-REST Query API).",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "fetch",
+            "in": "query",
+            "required": false,
+            "description": "The number of rows; absent, every remaining row (ITS-REST Query API).",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "200": {
+            "description": "The events.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/History"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/work_plan_execution/{uid}/history/{sequence}": {
+      "get": {
+        "operationId": "read_history_event",
+        "summary": "Read one event",
+        "description": "One EXECUTION_EVENT of the execution's history by its sequence number.",
+        "tags": [
+          "executions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/execution-*.r"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "sequence",
+            "in": "path",
+            "required": true,
+            "description": "The event's sequence number.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "200": {
+            "description": "The event.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/work_plan_execution/{uid}/status": {
+      "post": {
+        "operationId": "change_status",
+        "summary": "Change an execution's status",
+        "description": "A POST of UPDATE_EXECUTION_STATUS: each pair of the current status and to_status is one PROC 2.0.0 draft operation: planned to active activate, active to suspended suspend_execution, suspended to active resume_execution, to cancelled cancel_execution, to abandoned abandon_execution, and to entered_in_error mark_execution_in_error, which needs the record_corrector role claim. The event is appended to the execution's history.",
+        "tags": [
+          "executions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/execution-*.u"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "The strong entity tag the record's read answered, \"<uid>::<row version>\"; a missing one answers 400, a stale or weak one 412.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Prefer",
+            "in": "header",
+            "required": false,
+            "description": "return=minimal (the default), return=identifier or return=representation (ITS-REST Overview, Representation details negotiation).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The binding's UPDATE_EXECUTION_STATUS.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateExecutionStatus"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/Stale"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "201": {
+            "description": "The EXECUTION_STATUS_EVENT is recorded; Location names it in the history and ETag is the execution's. The body follows Prefer: none under return=minimal, {\"work_plan_execution\": …, \"sequence\": n} under return=identifier, the WORK_PLAN_EXECUTION under return=representation.",
+            "headers": {
+              "Location": {
+                "description": "Where the created record or event is.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "The record's strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Identifier"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EventIdentifier"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Rm"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/change_set": {
+      "post": {
+        "operationId": "apply_change_set",
+        "summary": "Apply a change set",
+        "description": "The PROC 2.0.0 draft's create_execution for several subjects, bulk_transition and bulk_assign as one CHANGE_SET: every member is applied or none, a transition or an allocation reaching a coordination task only, and the set is kept at /change_set/{uid}. A refusal names the member's position in validationErrors.",
+        "tags": [
+          "worklist"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/execution-*.u"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Prefer",
+            "in": "header",
+            "required": false,
+            "description": "return=minimal (the default), return=identifier or return=representation (ITS-REST Overview, Representation details negotiation).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The CHANGE_SET.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeSet"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/Stale"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "201": {
+            "description": "The change set is applied and kept; Location names it.",
+            "headers": {
+              "Location": {
+                "description": "Where the created record or event is.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "The record's strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Identifier"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EventIdentifier"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Rm"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/change_set/{uid}": {
+      "get": {
+        "operationId": "get_change_set",
+        "summary": "Read a change set",
+        "description": "A CHANGE_SET with the members whose EHR the caller reads, each with its result.",
+        "tags": [
+          "worklist"
+        ],
+        "security": [
+          {
+            "smart": [
+              "user/execution-*.r"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "200": {
+            "description": "The change set.",
+            "headers": {
+              "ETag": {
+                "description": "The record's strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/group_execution/{uid}": {
       "get": {
         "operationId": "get_group",
@@ -1216,7 +2117,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.groups.read"
+              "user/execution-*.r"
             ]
           }
         ],
@@ -1283,7 +2184,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.groups.write"
+              "user/execution-*.u"
             ]
           }
         ],
@@ -1404,7 +2305,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.groups.write"
+              "user/execution-*.u"
             ]
           }
         ],
@@ -1522,7 +2423,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.executions.read"
+              "user/execution-*.r"
             ]
           }
         ],
@@ -1581,7 +2482,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.holds.read"
+              "user/task-*.r"
             ]
           }
         ],
@@ -1648,7 +2549,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.holds.write"
+              "user/task-*.u"
             ]
           }
         ],
@@ -1766,7 +2667,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.worklist.read"
+              "user/execution-*.s"
             ]
           }
         ],
@@ -1878,7 +2779,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.worklist.write"
+              "user/execution-*.s"
             ]
           }
         ],
@@ -1958,7 +2859,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.proposals.read"
+              "user/execution-*.r"
             ]
           }
         ],
@@ -2025,7 +2926,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.proposals.write"
+              "user/execution-*.u"
             ]
           }
         ],
@@ -2146,7 +3047,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.tasks.write"
+              "user/task-*.c"
             ]
           }
         ],
@@ -2237,73 +3138,6 @@
         }
       }
     },
-    "/task_execution/{uid}": {
-      "get": {
-        "operationId": "get_task",
-        "summary": "Read a task",
-        "description": "A task execution.",
-        "tags": [
-          "tasks"
-        ],
-        "security": [
-          {
-            "smart": [
-              "__ferrotask.tasks.read"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "uid",
-            "in": "path",
-            "required": true,
-            "description": "The record's uid, a UUID.",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "502": {
-            "$ref": "#/components/responses/CdrFailed"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          },
-          "200": {
-            "description": "The TASK_EXECUTION; ETag is its entity tag.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rm"
-                }
-              }
-            },
-            "headers": {
-              "ETag": {
-                "description": "The record's strong entity tag.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/task_execution/{uid}/allocation": {
       "post": {
         "operationId": "allocate",
@@ -2315,7 +3149,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.tasks.write"
+              "user/task-*.u"
             ]
           }
         ],
@@ -2433,7 +3267,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.tasks.write"
+              "user/task-*.u"
             ]
           }
         ],
@@ -2543,7 +3377,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.tasks.write"
+              "user/task-*.u"
             ]
           }
         ],
@@ -2654,7 +3488,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.tasks.write"
+              "user/task-*.u"
             ]
           }
         ],
@@ -2704,136 +3538,6 @@
         }
       }
     },
-    "/task_execution/{uid}/transition": {
-      "post": {
-        "operationId": "transition",
-        "summary": "Move a task",
-        "description": "A POST of UPDATE_TASK_TRANSITION: the PROC 2.0.0 draft's transition at the entity tag If-Match names, committing the performer's FLAT document through the task's template first when the body carries one.",
-        "tags": [
-          "tasks"
-        ],
-        "security": [
-          {
-            "smart": [
-              "__ferrotask.tasks.write"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "uid",
-            "in": "path",
-            "required": true,
-            "description": "The record's uid, a UUID.",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "If-Match",
-            "in": "header",
-            "required": true,
-            "description": "The strong entity tag the record's read answered, \"<uid>::<row version>\"; a missing one answers 400, a stale or weak one 412.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "Prefer",
-            "in": "header",
-            "required": false,
-            "description": "return=minimal (the default), return=identifier or return=representation (ITS-REST Overview, Representation details negotiation).",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "openehr-template-id",
-            "in": "header",
-            "required": false,
-            "description": "The template of a FLAT composition the body carries, which must be the task's.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "description": "The binding's UPDATE_TASK_TRANSITION.",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateTaskTransition"
-              }
-            }
-          }
-        },
-        "responses": {
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "412": {
-            "$ref": "#/components/responses/Stale"
-          },
-          "422": {
-            "$ref": "#/components/responses/Unprocessable"
-          },
-          "502": {
-            "$ref": "#/components/responses/CdrFailed"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          },
-          "201": {
-            "description": "The TASK_TRANSITION_EVENT is recorded; Location names it in the history and ETag is the task's. The body follows Prefer: none under return=minimal, {\"work_plan_execution\": …, \"sequence\": n} under return=identifier, the TASK_EXECUTION under return=representation.",
-            "headers": {
-              "Location": {
-                "description": "Where the created record or event is.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "ETag": {
-                "description": "The record's strong entity tag.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Identifier"
-                    },
-                    {
-                      "$ref": "#/components/schemas/EventIdentifier"
-                    },
-                    {
-                      "$ref": "#/components/schemas/Rm"
-                    }
-                  ]
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/task_plan_execution/{uid}": {
       "get": {
         "operationId": "get_plan_execution",
@@ -2845,7 +3549,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.executions.read"
+              "user/execution-*.r"
             ]
           }
         ],
@@ -2901,220 +3605,6 @@
         }
       }
     },
-    "/work_plan_execution": {
-      "post": {
-        "operationId": "create_group_execution",
-        "summary": "Create an execution for a group",
-        "description": "The PROC 2.0.0 draft's create_execution for a group subject. With replaces, the PROC 2.0.0 draft's replace_execution: the running execution it names, at the entity tag If-Match names, is abandoned for a new one of the newer definition.",
-        "tags": [
-          "executions"
-        ],
-        "security": [
-          {
-            "smart": [
-              "__ferrotask.executions.write"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "Prefer",
-            "in": "header",
-            "required": false,
-            "description": "return=minimal (the default), return=identifier or return=representation (ITS-REST Overview, Representation details negotiation).",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "If-Match",
-            "in": "header",
-            "required": false,
-            "description": "For replace_execution only: the strong entity tag of the execution replaces names.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "description": "The binding's CREATE_WORK_PLAN_EXECUTION with its subject.",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateExecution"
-              }
-            }
-          }
-        },
-        "responses": {
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "422": {
-            "$ref": "#/components/responses/Unprocessable"
-          },
-          "502": {
-            "$ref": "#/components/responses/CdrFailed"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          },
-          "201": {
-            "description": "The execution is created in planned. The body follows Prefer: none under return=minimal, {\"uid\": …} under return=identifier, the WORK_PLAN_EXECUTION under return=representation.",
-            "headers": {
-              "Location": {
-                "description": "Where the created record or event is.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "ETag": {
-                "description": "The record's strong entity tag.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Identifier"
-                    },
-                    {
-                      "$ref": "#/components/schemas/EventIdentifier"
-                    },
-                    {
-                      "$ref": "#/components/schemas/Rm"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "412": {
-            "$ref": "#/components/responses/Stale"
-          }
-        }
-      },
-      "get": {
-        "operationId": "list_executions",
-        "summary": "List work plan executions",
-        "description": "The PROC 2.0.0 draft's list_executions: the executions the caller may see, filtered by the POPULATION_FILTER's members as query parameters.",
-        "tags": [
-          "executions"
-        ],
-        "security": [
-          {
-            "smart": [
-              "__ferrotask.executions.read"
-            ]
-          }
-        ],
-        "responses": {
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "502": {
-            "$ref": "#/components/responses/CdrFailed"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          },
-          "200": {
-            "description": "The work plan executions the caller may see that the filter selects, oldest first.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/Rm"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "definition",
-            "in": "query",
-            "required": false,
-            "description": "A DEFINITION_ID; repeat for several.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "concept",
-            "in": "query",
-            "required": false,
-            "description": "namespace::concept_id: any version of the concept.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "status",
-            "in": "query",
-            "required": false,
-            "description": "Comma-separated EXECUTION_STATUS names.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "created_after",
-            "in": "query",
-            "required": false,
-            "description": "An ISO 8601 instant.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "required": false,
-            "description": "The 0-based row to start from; default 0 (ITS-REST Query API).",
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            }
-          },
-          {
-            "name": "fetch",
-            "in": "query",
-            "required": false,
-            "description": "The number of rows; absent, every remaining row (ITS-REST Query API).",
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            }
-          }
-        ]
-      }
-    },
     "/work_plan_execution/query": {
       "post": {
         "operationId": "list_executions_by_filter",
@@ -3126,7 +3616,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.executions.write"
+              "user/execution-*.s"
             ]
           }
         ],
@@ -3195,375 +3685,6 @@
         ]
       }
     },
-    "/work_plan_execution/{uid}": {
-      "get": {
-        "operationId": "get_execution",
-        "summary": "Read an execution",
-        "description": "The PROC 2.0.0 draft's get_execution.",
-        "tags": [
-          "executions"
-        ],
-        "security": [
-          {
-            "smart": [
-              "__ferrotask.executions.read"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "uid",
-            "in": "path",
-            "required": true,
-            "description": "The record's uid, a UUID.",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Prefer",
-            "in": "header",
-            "required": false,
-            "description": "return=representation, resolve_refs answers the EXECUTION_TREE.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "502": {
-            "$ref": "#/components/responses/CdrFailed"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          },
-          "200": {
-            "description": "The WORK_PLAN_EXECUTION, or under resolve_refs the EXECUTION_TREE.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rm"
-                }
-              }
-            },
-            "headers": {
-              "ETag": {
-                "description": "The record's strong entity tag.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }
-      },
-      "put": {
-        "operationId": "update_execution",
-        "summary": "Update a planned execution",
-        "description": "The PROC 2.0.0 draft's update_execution: a PUT of the WORK_PLAN_EXECUTION whose based_on, encounter and timeline_origin are its new values; any other field that differs is refused.",
-        "tags": [
-          "executions"
-        ],
-        "security": [
-          {
-            "smart": [
-              "__ferrotask.executions.write"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "uid",
-            "in": "path",
-            "required": true,
-            "description": "The record's uid, a UUID.",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "If-Match",
-            "in": "header",
-            "required": true,
-            "description": "The strong entity tag the record's read answered, \"<uid>::<row version>\"; a missing one answers 400, a stale or weak one 412.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "Prefer",
-            "in": "header",
-            "required": false,
-            "description": "return=minimal (the default), return=identifier or return=representation (ITS-REST Overview, Representation details negotiation).",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "description": "The WORK_PLAN_EXECUTION with its new based_on, encounter and timeline_origin.",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Rm"
-              }
-            }
-          }
-        },
-        "responses": {
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "412": {
-            "$ref": "#/components/responses/Stale"
-          },
-          "422": {
-            "$ref": "#/components/responses/Unprocessable"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          },
-          "200": {
-            "description": "The execution after the update, under return=representation or return=identifier.",
-            "headers": {
-              "ETag": {
-                "description": "The record's strong entity tag.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Identifier"
-                    },
-                    {
-                      "$ref": "#/components/schemas/Rm"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "204": {
-            "description": "The execution is updated (return=minimal).",
-            "headers": {
-              "ETag": {
-                "description": "The record's strong entity tag.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/work_plan_execution/{uid}/history": {
-      "get": {
-        "operationId": "read_history",
-        "summary": "Read an execution's history",
-        "description": "The PROC 2.0.0 draft's read_history: the events the caller may see, in sequence order, from from_sequence to to_sequence or within the segment named.",
-        "tags": [
-          "executions"
-        ],
-        "security": [
-          {
-            "smart": [
-              "__ferrotask.executions.read"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "uid",
-            "in": "path",
-            "required": true,
-            "description": "The record's uid, a UUID.",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "from_sequence",
-            "in": "query",
-            "required": false,
-            "description": "The first sequence the answer holds.",
-            "schema": {
-              "type": "integer"
-            }
-          },
-          {
-            "name": "to_sequence",
-            "in": "query",
-            "required": false,
-            "description": "The last sequence the answer holds.",
-            "schema": {
-              "type": "integer"
-            }
-          },
-          {
-            "name": "segment",
-            "in": "query",
-            "required": false,
-            "description": "A HISTORY_SEGMENT of the execution whose range the answer keeps to.",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "required": false,
-            "description": "The 0-based row to start from; default 0 (ITS-REST Query API).",
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            }
-          },
-          {
-            "name": "fetch",
-            "in": "query",
-            "required": false,
-            "description": "The number of rows; absent, every remaining row (ITS-REST Query API).",
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            }
-          }
-        ],
-        "responses": {
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "502": {
-            "$ref": "#/components/responses/CdrFailed"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          },
-          "200": {
-            "description": "The events.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/History"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/work_plan_execution/{uid}/history/{sequence}": {
-      "get": {
-        "operationId": "read_history_event",
-        "summary": "Read one event",
-        "description": "One EXECUTION_EVENT of the execution's history by its sequence number.",
-        "tags": [
-          "executions"
-        ],
-        "security": [
-          {
-            "smart": [
-              "__ferrotask.executions.read"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "uid",
-            "in": "path",
-            "required": true,
-            "description": "The record's uid, a UUID.",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "sequence",
-            "in": "path",
-            "required": true,
-            "description": "The event's sequence number.",
-            "schema": {
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "502": {
-            "$ref": "#/components/responses/CdrFailed"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          },
-          "200": {
-            "description": "The event.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Rm"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/work_plan_execution/{uid}/notification": {
       "post": {
         "operationId": "notify",
@@ -3575,7 +3696,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.executions.write"
+              "user/execution-*.u"
             ]
           }
         ],
@@ -3667,127 +3788,6 @@
         }
       }
     },
-    "/work_plan_execution/{uid}/status": {
-      "post": {
-        "operationId": "change_status",
-        "summary": "Change an execution's status",
-        "description": "A POST of UPDATE_EXECUTION_STATUS: each pair of the current status and to_status is one PROC 2.0.0 draft operation: planned to active activate, active to suspended suspend_execution, suspended to active resume_execution, to cancelled cancel_execution, to abandoned abandon_execution, and to entered_in_error mark_execution_in_error, which needs the record_corrector role claim. The event is appended to the execution's history.",
-        "tags": [
-          "executions"
-        ],
-        "security": [
-          {
-            "smart": [
-              "__ferrotask.executions.write"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "uid",
-            "in": "path",
-            "required": true,
-            "description": "The record's uid, a UUID.",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "If-Match",
-            "in": "header",
-            "required": true,
-            "description": "The strong entity tag the record's read answered, \"<uid>::<row version>\"; a missing one answers 400, a stale or weak one 412.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "Prefer",
-            "in": "header",
-            "required": false,
-            "description": "return=minimal (the default), return=identifier or return=representation (ITS-REST Overview, Representation details negotiation).",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "description": "The binding's UPDATE_EXECUTION_STATUS.",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateExecutionStatus"
-              }
-            }
-          }
-        },
-        "responses": {
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthenticated"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "412": {
-            "$ref": "#/components/responses/Stale"
-          },
-          "422": {
-            "$ref": "#/components/responses/Unprocessable"
-          },
-          "502": {
-            "$ref": "#/components/responses/CdrFailed"
-          },
-          "503": {
-            "$ref": "#/components/responses/Unavailable"
-          },
-          "201": {
-            "description": "The EXECUTION_STATUS_EVENT is recorded; Location names it in the history and ETag is the execution's. The body follows Prefer: none under return=minimal, {\"work_plan_execution\": …, \"sequence\": n} under return=identifier, the WORK_PLAN_EXECUTION under return=representation.",
-            "headers": {
-              "Location": {
-                "description": "Where the created record or event is.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "ETag": {
-                "description": "The record's strong entity tag.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Identifier"
-                    },
-                    {
-                      "$ref": "#/components/schemas/EventIdentifier"
-                    },
-                    {
-                      "$ref": "#/components/schemas/Rm"
-                    }
-                  ]
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/worklist": {
       "get": {
         "operationId": "query_worklist",
@@ -3799,7 +3799,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.worklist.read"
+              "user/task-*.s"
             ]
           }
         ],
@@ -3906,7 +3906,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.worklist.write"
+              "user/task-*.s"
             ]
           }
         ],
@@ -3975,30 +3975,24 @@
     "securitySchemes": {
       "smart": {
         "type": "oauth2",
-        "description": "SMART App Launch 2.2.0 access tokens; each route needs the product scope of its resource group.",
+        "description": "SMART App Launch 2.2.0 access tokens carrying SMART on openEHR scopes, <compartment>/<family>-<id>.<permissions>, with the drafts' families plan-, execution-, task-, module-, evaluation- and admin-; each operation lists the user/ scope that grants it for every resource, and a narrower pattern, a patient/ scope for the launch EHR or a system/ scope for a listed system grants it as docs/architecture.md section 11.5 says.",
         "flows": {
           "authorizationCode": {
             "authorizationUrl": "https://authorization.example/authorize",
             "tokenUrl": "https://authorization.example/token",
             "scopes": {
-              "__ferrotask.artefacts.read": "The artefacts group, read.",
-              "__ferrotask.artefacts.write": "The artefacts group, write.",
-              "__ferrotask.callbacks.write": "The callbacks group, write.",
-              "__ferrotask.deployments.read": "The deployments group, read.",
-              "__ferrotask.deployments.write": "The deployments group, write.",
-              "__ferrotask.executions.read": "The executions group, read.",
-              "__ferrotask.executions.write": "The executions group, write.",
-              "__ferrotask.explanations.read": "The explanations group, read.",
-              "__ferrotask.groups.read": "The groups group, read.",
-              "__ferrotask.groups.write": "The groups group, write.",
-              "__ferrotask.holds.read": "The holds group, read.",
-              "__ferrotask.holds.write": "The holds group, write.",
-              "__ferrotask.proposals.read": "The proposals group, read.",
-              "__ferrotask.proposals.write": "The proposals group, write.",
-              "__ferrotask.tasks.read": "The tasks group, read.",
-              "__ferrotask.tasks.write": "The tasks group, write.",
-              "__ferrotask.worklist.read": "The worklist group, read.",
-              "__ferrotask.worklist.write": "The worklist group, write."
+              "user/evaluation-*.r": "Read evaluations and decision records of every definition or module.",
+              "user/execution-*.c": "Create work plan executions of every definition or module.",
+              "user/execution-*.r": "Read work plan executions of every definition or module.",
+              "user/execution-*.s": "Search work plan executions of every definition or module.",
+              "user/execution-*.u": "Update work plan executions of every definition or module.",
+              "user/plan-*.c": "Create Task Planning definitions of every definition or module.",
+              "user/plan-*.r": "Read Task Planning definitions of every definition or module.",
+              "user/plan-*.u": "Update Task Planning definitions of every definition or module.",
+              "user/task-*.c": "Create task executions of every definition or module.",
+              "user/task-*.r": "Read task executions of every definition or module.",
+              "user/task-*.s": "Search task executions of every definition or module.",
+              "user/task-*.u": "Update task executions of every definition or module."
             }
           }
         }

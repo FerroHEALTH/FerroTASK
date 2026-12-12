@@ -453,7 +453,9 @@ pub async fn get_plan(
         .map_err(|error| ApiError::store(&error))?
         .ok_or_else(not_found)?;
     drop(conn);
-    api.execution_key(&principal, plan.execution_id).await?;
+    let key = api.execution_key(&principal, plan.execution_id).await?;
+    api.authorise_execution(&principal, plan.execution_id, key.as_ref())
+        .await?;
     let tag = Tag::new(plan_id, plan.row_version);
     Ok(binding::read(&plan.record, Some(&tag)))
 }

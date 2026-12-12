@@ -193,6 +193,58 @@ fn terminology() -> Value {
     })
 }
 
+/// The complete identifier of the A2b variant of the module.
+pub(crate) const PRIORITY_MODULE_ID: &str = "org.ferrotask::e2e_note_priority.v1.0.0";
+
+/// The A2b output of the variant.
+pub(crate) const PRIORITY_OUTPUT: &str = "review_priority";
+
+/// Makes `module` the A2b variant: a ceiling of `unattended_derived` and a
+/// `worklist_priority` output that names the openEHR `task priority` code
+/// `urgent` when the EHR holds a note, from a decision table (CDS 3.0.0
+/// draft master03, master08, master09).
+pub(crate) fn a2b(module: &mut Value) {
+    module["id"]["value"] = PRIORITY_MODULE_ID.into();
+    module["intended_use"]["automation_ceiling"] = "unattended_derived".into();
+    module["decision_tables"] = json!([{
+        "_type": "DECISION_TABLE",
+        "name": "priority_table",
+        "inputs": [{"_type": "TABLE_INPUT", "name": "held_notes", "expression": "note_count"}],
+        "outputs": [{"_type": "TABLE_OUTPUT", "name": "level", "type": "Terminology_code"}],
+        "hit_policy": "unique",
+        "complete": false,
+        "rows": [{"_type": "TABLE_ROW", "name": "has_notes_row", "input_entries": [">= 1"], "output_entries": ["#urgent_review"]}]
+    }]);
+    module["outputs"].as_array_mut().unwrap().push(json!({
+        "_type": "OUTPUT_DEFINITION",
+        "name": PRIORITY_OUTPUT,
+        "type": "Terminology_code",
+        "expression": "priority_table.level",
+        "action_class": "worklist_priority"
+    }));
+    module["terminology"]["code_systems"] = json!([{
+        "_type": "CODE_SYSTEM_REF", "name": "openehr_terms",
+        "system": "https://specifications.openehr.org/releases/TERM/latest", "version": "3.1.0", "openehr_ids": ["openehr"]
+    }]);
+    module["terminology"]["codes"] = json!([{
+        "_type": "CODE_REF", "name": "urgent_review", "system": "openehr_terms", "code": "urgent"
+    }]);
+    let terms = module["terminology"]["term_definitions"][0]["terms"]
+        .as_array_mut()
+        .unwrap();
+    for (code, text) in [
+        ("priority_table", "Priority table"),
+        ("held_notes", "Notes held"),
+        ("level", "Priority level"),
+        ("has_notes_row", "The EHR holds notes"),
+        (PRIORITY_OUTPUT, "Review priority"),
+        ("urgent_review", "Urgent review"),
+        ("openehr_terms", "openEHR terminology"),
+    ] {
+        terms.push(term(code, text));
+    }
+}
+
 /// A published module and the keyring that trusts its signature.
 pub(crate) struct Signed {
     /// The module's JSON text.
@@ -206,8 +258,9 @@ pub(crate) struct Signed {
 
 /// Returns the module pinned to `served`, signed with a fresh ML-DSA-65
 /// key, and the keyring that trusts that key for [`SIGNER`].
-pub(crate) fn signed(served: &[u8]) -> Signed {
+pub(crate) fn signed(served: &[u8], change: impl FnOnce(&mut Value)) -> Signed {
     let mut module = unsigned(served);
+    change(&mut module);
     let canonical = module_bytes(&module).unwrap();
     let pair = PqdsaKeyPair::generate(&ML_DSA_65_SIGNING).unwrap();
     let header = URL_SAFE_NO_PAD.encode(format!(
@@ -273,8 +326,22 @@ mod tests {
     }
 
     #[test]
+    fn the_a2b_variant_loads_under_its_signature() {
+        let module = signed(TEMPLATE.as_bytes(), super::a2b);
+        let artefacts = Artefacts::new([TEMPLATE.as_bytes().to_vec()]).unwrap();
+        let context = LoadContext {
+            keyring: &module.keyring,
+            artefacts: &artefacts,
+            definitions: &NoPlans,
+        };
+        if let Err(failure) = ModuleSet::new().load(&module.text, &context) {
+            panic!("{failure:?}");
+        }
+    }
+
+    #[test]
     fn the_suites_module_loads_under_its_signature() {
-        let module = signed(TEMPLATE.as_bytes());
+        let module = signed(TEMPLATE.as_bytes(), |_| {});
         let artefacts = Artefacts::new([TEMPLATE.as_bytes().to_vec()]).unwrap();
         let context = LoadContext {
             keyring: &module.keyring,

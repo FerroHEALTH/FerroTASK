@@ -99,6 +99,10 @@ pub struct Evaluation {
     pub result: EvaluationResult,
     /// The display form of each placeholder of an emitted card.
     pub placeholders: Placeholders,
+    /// Whether every input and every data requirement was read present and
+    /// none unknown, which an unattended act needs (master03, "Automation
+    /// ceiling and action classes"; master13, `A-INPUTS`).
+    pub inputs_present: bool,
 }
 
 /// An emitted action or card: its name, the rules that emitted it, and for
@@ -192,6 +196,7 @@ pub(crate) async fn evaluate_reading<T: TerminologyServer + Sync>(
                 Evaluation {
                     result,
                     placeholders,
+                    inputs_present: present,
                 },
                 present,
             );
@@ -222,6 +227,7 @@ pub(crate) async fn evaluate_reading<T: TerminologyServer + Sync>(
                         Evaluation {
                             result,
                             placeholders: Placeholders::new(),
+                            inputs_present: false,
                         },
                         false,
                     );

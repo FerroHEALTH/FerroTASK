@@ -104,6 +104,9 @@ impl Api {
             .await
             .map_err(|error| ApiError::store(&error))?
             .map_or(0, |row| row.row_version);
+        drop(conn);
+        self.authorise_execution(principal, group.execution_id, key.as_ref())
+            .await?;
         Ok(GroupRead {
             group,
             key,
@@ -132,6 +135,8 @@ impl Api {
         let task_id =
             Uuid::try_parse(hold.record.task_execution.value()).map_err(|_not_uuid| not_found())?;
         let key = self.item_key_of(principal, task_id).await?;
+        self.authorise_execution(principal, hold.execution_id, key.as_ref())
+            .await?;
         Ok((hold, key))
     }
 }

@@ -19,6 +19,7 @@ use axum::body::Bytes;
 use axum::extract::Path;
 use axum::http::HeaderMap;
 use axum::response::Response;
+use ferrohealth_smart::openehr::smart_scopes::Permission;
 use ferrotask_engine::allocation::{Caller, Operation, Rights as AllocationRights};
 use ferrotask_engine::bulk::{BulkRefusal, Member};
 use ferrotask_engine::perform::Rights;
@@ -41,6 +42,7 @@ use crate::api::task_ops::{UpdateAllocation, allocation_refused, matches};
 use crate::api::tasks::UpdateTaskTransition;
 use crate::api::{Api, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
 use crate::settings::rights::Role;
+use crate::smart::table::Family;
 
 /// A `CHANGE_SET` as a client posts it: the members, and none of the
 /// attributes the service assigns.
@@ -169,7 +171,19 @@ async fn ready(
         member.target.as_ref(),
         member.preceding_version.as_deref(),
     )?;
-    let key = api.item_key_of(principal, target.task).await?;
+    let (read, key) = api.task(principal, target.task).await?;
+    let ehr = read
+        .task
+        .ehr_id
+        .as_ref()
+        .or(read.work_plan.ehr_id.as_ref())
+        .map(HierObjectId::value);
+    principal.covers(
+        Family::Task,
+        Permission::Update,
+        &read.work_plan.definition.value,
+        ehr,
+    )?;
     match change {
         ChangeIn::Transition(body) => {
             if body.composition.is_some() || !body.entries.is_empty() {

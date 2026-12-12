@@ -18,7 +18,9 @@
 use std::sync::Arc;
 
 use axum::Router;
+use ferrohealth_smart::resource::Honoured;
 use ferrotask_cdr::adapter::ItsRestCdr;
+use ferrotask_server::api::grant::Grant;
 use ferrotask_server::api::{Admission, Admit, Api, BASE, Keys, Principal, routes};
 use ferrotask_server::audit::AccessLog;
 use ferrotask_server::audit::cdr::Recorder;
@@ -68,8 +70,9 @@ const NURSE: &str = "nurse";
 struct Fixed(Principal);
 
 impl Admit for Fixed {
-    fn principal<'a>(&'a self, _parts: &'a mut Parts) -> Admission<'a> {
-        let principal = self.0.clone();
+    fn principal<'a>(&'a self, parts: &'a mut Parts) -> Admission<'a> {
+        let mut principal = self.0.clone();
+        principal.grant = principal.grant.clone().at(parts);
         Box::pin(async move { Ok(principal) })
     }
 }
@@ -330,6 +333,12 @@ async fn serve(
                 .map(|role| serde_json::from_value(role).unwrap())
                 .collect(),
             cdr: recorder.wrap(cdr),
+            grant: Grant::from_claim(
+                "user/plan-*.cruds user/execution-*.cruds user/task-*.cruds \
+                 user/evaluation-*.cruds",
+                Honoured::default(),
+                None,
+            ),
         })),
         stores.application.clone(),
         cache,

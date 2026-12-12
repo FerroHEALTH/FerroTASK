@@ -381,11 +381,16 @@ CREATE INDEX subscription_armed_by_scope ON subscription (scope_id) WHERE disarm
 -- scope was still open (exit/<n>), a before_* relative timing that was
 -- checked once (related/<n>), and, in the scope of a sequential repeat's
 -- most recent iteration, its until event that is no timer event (until)
--- and a next iteration its unknown until_condition defers (deferred).
+-- and a next iteration its unknown until_condition defers (deferred); and
+-- for a state trigger among the start or exit events, that it was
+-- evaluated since arming (trigger/...) and that its condition was True
+-- when last evaluated (trigger-true/...).
 CREATE TABLE occurrence (
   scope_id uuid NOT NULL,
   execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
-  mark text NOT NULL CHECK (mark ~ '^((start|exit|related)/(0|[1-9][0-9]*)|until|deferred)$'),
+  mark text NOT NULL CHECK (
+    mark ~ '^((start|exit|related)/(0|[1-9][0-9]*)|(trigger|trigger-true)/(start|exit)/(0|[1-9][0-9]*)|until|deferred)$'
+  ),
   occurred_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (scope_id, mark),
   CONSTRAINT occurrence_in_its_execution FOREIGN KEY (scope_id, execution_id)
@@ -826,3 +831,41 @@ CREATE TABLE cds_jti (
   proof text PRIMARY KEY CHECK (proof ~ '^[A-Za-z0-9_-]{43}$'),
   until timestamptz NOT NULL
 );
+
+-- The subjects whose deployed decision modules are due to be evaluated
+-- again under the service identity for their A2b outputs (section 10.1,
+-- Recomputation): a change touching one of a module's data requirements for
+-- the EHR marks that module, and a new task execution of the EHR marks
+-- every module (artefact_hash NULL). The scheduler drains the marks, which
+-- survive a restart. A mark names the subject by its key alone and goes
+-- with it on an erasure.
+CREATE TABLE reevaluation (
+  mark_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  key_id uuid NOT NULL REFERENCES subject_key (key_id) ON DELETE CASCADE,
+  artefact_hash bytea REFERENCES artefact (content_hash),
+  marked_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE UNIQUE INDEX reevaluation_once
+  ON reevaluation (key_id, coalesce(artefact_hash, '\x'::bytea));
+
+-- A new task execution of an EHR marks every module of that EHR, in the
+-- transaction that creates it: the EHR of the task's own key, else of its
+-- execution's.
+CREATE FUNCTION mark_reevaluation() RETURNS trigger
+LANGUAGE plpgsql AS $mark$
+DECLARE
+  subject uuid := NEW.key_id;
+BEGIN
+  IF subject IS NULL THEN
+    SELECT key_id INTO subject FROM work_plan_execution WHERE execution_id = NEW.execution_id;
+  END IF;
+  INSERT INTO reevaluation (key_id)
+    SELECT key_id FROM subject_key WHERE key_id = subject
+    ON CONFLICT DO NOTHING;
+  RETURN NEW;
+END
+$mark$;
+
+CREATE TRIGGER item_execution_marks_reevaluation AFTER INSERT ON item_execution
+  FOR EACH ROW WHEN (NOT NEW.is_group)
+  EXECUTE FUNCTION mark_reevaluation();

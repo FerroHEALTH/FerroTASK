@@ -83,17 +83,26 @@ pub(crate) async fn definition_of(store: &Store, plan: &WorkPlan) {
     definition(store).await;
 }
 
-/// Uploads and approves [`DEFINITION`], once per database.
+/// Uploads and approves [`DEFINITION`], once per database: a work plan
+/// whose plan `p1` holds the task `t1` the seeded records name, so a step
+/// that reads the definition reads one.
 pub(crate) async fn definition(store: &Store) {
+    let plan = crate::executor::work_plan(&crate::executor::group(
+        "body",
+        "parallel",
+        &[crate::executor::task("t1")],
+    ));
     run(
         store,
-        "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-         VALUES (decode(repeat('aa', 32), 'hex'), 'tp', 'plan', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')) \
+        format!(
+            "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
+         VALUES (decode(repeat('aa', 32), 'hex'), 'tp', 'plan', '1.0.0', {}, ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')) \
          ON CONFLICT DO NOTHING; \
          INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes, journal_entry, template_hashes) \
-         SELECT decode(repeat('aa', 32), 'hex'), 'approved', 'approver', 'clinical-approver', 'ok', 'risk-1', '{}', decode(repeat('ee', 32), 'hex'), ARRAY[]::bytea[] \
-         WHERE NOT EXISTS (SELECT FROM approval WHERE artefact_hash = decode(repeat('aa', 32), 'hex'))"
-            .to_owned(),
+         SELECT decode(repeat('aa', 32), 'hex'), 'approved', 'approver', 'clinical-approver', 'ok', 'risk-1', '{{}}', decode(repeat('ee', 32), 'hex'), ARRAY[]::bytea[] \
+         WHERE NOT EXISTS (SELECT FROM approval WHERE artefact_hash = decode(repeat('aa', 32), 'hex'))",
+            crate::support::bytea(&serde_json::to_vec(&plan).unwrap())
+        ),
     )
     .await
     .unwrap();

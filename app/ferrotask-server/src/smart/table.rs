@@ -1,26 +1,31 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The one scope table: every resource group of the REST API, the classes
-//! its routes address, the scope a read and a change of it need, and the
-//! roles the record limits it to.
+//! The one access table: every route of the REST API with the SMART on
+//! openEHR family and permission it needs and the roles beside it.
 //!
-//! A route belongs to the group of the class its path addresses
-//! (`docs/architecture.md` sections 11.1 and 11.5): the first segment under
-//! the binding's base, or under `/ehr/{ehr_id}/` the third. A `GET` or
-//! `HEAD` needs the group's read scope, every other method its write
-//! scope. Each scope is a FerroTASK scope in the extension form of SMART
-//! App Launch 2.2.0, Scopes and Launch Context, §Extensibility ("any string
-//! starting with `__`"), until the SMART on openEHR resource types of the
-//! drafts' binding chapters can be parsed. A path whose class names no
-//! group fails closed. No specification governs the table: our own design.
+//! The scopes are SMART on openEHR's (`master08 §Resource Scopes`,
+//! `<compartment>/<resource>.<permissions>`), with the resource families the
+//! PROC 2.0.0 and CDS 3.0.0 drafts' chapters "REST binding (ITS)" add to the
+//! draft's closed list (`docs/architecture.md` section 11.5): `plan-`,
+//! `execution-` and `task-` over a work plan's `DEFINITION_ID`, `module-`
+//! and `evaluation-` over a `MODULE_ID`, and `admin-` over an area of the
+//! governance records. A route names its resource in its path, holds it in
+//! the record it touches, or covers every resource; a route whose resource
+//! is a record's is checked by its handler once the record is read
+//! ([`crate::api::Principal::authorise`]). A route the table does not name
+//! fails closed. The families and their rules are FerroTASK's own design,
+//! registered through `ferrohealth-smart`'s product families.
 
+use std::sync::LazyLock;
+
+use ferrohealth_smart::openehr::smart_scopes::{Extension, Families, Permission};
 use http::Method;
 
 use crate::api::BASE as API;
 use crate::api::error::Terminology;
 
-/// Who, beside the scope, a group admits.
+/// Who, beside the scope, a route admits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Roles {
     /// Any caller the scope admits; the service checks what it must.
@@ -34,245 +39,555 @@ pub enum Roles {
     SettingsStaff,
 }
 
-/// One resource group of section 11.1.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Group {
-    /// The group's name, which its scopes carry.
-    pub name: &'static str,
-    /// The classes the group's routes address.
-    pub classes: &'static [&'static str],
-    /// The terminology of the group's refusal codes.
-    pub terminology: Terminology,
-    /// The scope a `GET` or `HEAD` needs.
-    pub read: &'static str,
-    /// The scope every other method needs.
-    pub write: &'static str,
-    /// Who, beside the scope, the group admits.
-    pub roles: Roles,
+/// A resource family of the drafts' binding chapters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Family {
+    /// `plan-<definitionId>`: Task Planning definitions.
+    Plan,
+    /// `module-<moduleId>`: decision modules.
+    Module,
+    /// `execution-<definitionId>`: work plan executions of a definition.
+    Execution,
+    /// `task-<definitionId>`: task executions of a definition's executions.
+    Task,
+    /// `evaluation-<moduleId>`: evaluations and decision records of a
+    /// module.
+    Evaluation,
+    /// `admin-<area>`: governance records with no clinical data.
+    Admin,
 }
 
-impl Group {
-    /// Returns the scope `method` needs on the group.
+impl Family {
+    /// Every family, in registration order.
+    pub const ALL: [Self; 6] = [
+        Self::Plan,
+        Self::Module,
+        Self::Execution,
+        Self::Task,
+        Self::Evaluation,
+        Self::Admin,
+    ];
+
+    /// The family's name, the text before the `-` of its scopes.
     #[must_use]
-    pub fn scope(&self, method: &Method) -> &'static str {
-        if method == Method::GET || method == Method::HEAD {
-            self.read
-        } else {
-            self.write
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Plan => "plan",
+            Self::Module => "module",
+            Self::Execution => "execution",
+            Self::Task => "task",
+            Self::Evaluation => "evaluation",
+            Self::Admin => "admin",
         }
+    }
+
+    /// The terminology of the refusal codes of the family's routes.
+    #[must_use]
+    pub const fn terminology(self) -> Terminology {
+        match self {
+            Self::Module | Self::Evaluation => Terminology::Cds,
+            Self::Plan | Self::Execution | Self::Task | Self::Admin => Terminology::Proc,
+        }
+    }
+
+    /// The family as `ferrohealth-smart` registers it.
+    ///
+    /// # Panics
+    ///
+    /// Never: [`FAMILIES`] registers every family, which a unit test holds.
+    #[must_use]
+    #[expect(
+        clippy::expect_used,
+        reason = "families() registers every Family::ALL entry, which every_family_is_registered checks"
+    )]
+    pub fn extension(self) -> Extension {
+        FAMILIES
+            .get(self.name())
+            .expect("every family should be registered")
     }
 }
 
-/// Returns the group `name` over `classes`, its scopes named after it.
-macro_rules! group {
-    ($name:literal, $classes:expr, $terminology:expr, $roles:expr) => {
-        Group {
-            name: $name,
-            classes: $classes,
-            terminology: $terminology,
-            read: concat!("__ferrotask.", $name, ".read"),
-            write: concat!("__ferrotask.", $name, ".write"),
-            roles: $roles,
-        }
+/// The families' registry, read by the guard and by every handler.
+pub static FAMILIES: LazyLock<Families> = LazyLock::new(families);
+
+/// The registry: the record families are an EHR's data, so a `patient/`
+/// grant counts on them for the launch context's EHR, and a bare `system/`
+/// wildcard on execution and task records counts only for a listed system.
+#[expect(
+    clippy::expect_used,
+    reason = "the names and capabilities are constants that every_family_is_registered builds"
+)]
+fn families() -> Families {
+    const PROC: &str = "openehr-proc-permission-v1";
+    const CDS: &str = "openehr-cds-permission-v1";
+    let family = |name: &'static str, capability: &'static str| {
+        Extension::new(name)
+            .and_then(|extension| extension.with_capability(capability))
+            .expect("a family name and capability should be well formed")
     };
+    Families::new([
+        family("plan", PROC),
+        family("module", CDS),
+        family("execution", PROC)
+            .with_ehr_data()
+            .with_backend_only_wildcard(),
+        family("task", PROC)
+            .with_ehr_data()
+            .with_backend_only_wildcard(),
+        family("evaluation", CDS).with_ehr_data(),
+        family("admin", PROC),
+    ])
+    .expect("every family should be registered once")
 }
 
-/// Every resource group of the REST API (section 11.1).
-pub static GROUPS: [Group; 18] = [
-    group!(
-        "artefacts",
-        &["definition"],
-        Terminology::Proc,
-        Roles::Scoped
-    ),
-    group!("approvals", &["approval"], Terminology::Proc, Roles::Scoped),
-    group!(
-        "grants",
-        &["automation_grant"],
-        Terminology::Cds,
-        Roles::Scoped
-    ),
-    group!(
-        "deployments",
-        &["deployment", "versioned_deployment"],
-        Terminology::Proc,
-        Roles::Scoped
-    ),
-    group!(
-        "executions",
-        &[
-            "work_plan_execution",
-            "task_plan_execution",
-            "history_segment"
-        ],
-        Terminology::Proc,
-        Roles::Scoped
-    ),
-    group!(
-        "groups",
-        &["group_execution"],
-        Terminology::Proc,
-        Roles::Scoped
-    ),
-    group!(
-        "tasks",
-        &["task_execution"],
-        Terminology::Proc,
-        Roles::Scoped
-    ),
-    group!("proposals", &["proposal"], Terminology::Proc, Roles::Scoped),
-    group!("holds", &["hold"], Terminology::Proc, Roles::Scoped),
-    group!(
-        "worklist",
-        &["worklist", "population", "change_set"],
-        Terminology::Proc,
-        Roles::Scoped
-    ),
-    group!(
-        "explanations",
-        &["decision_record"],
-        Terminology::Cds,
-        Roles::Scoped
-    ),
-    group!(
-        "contests",
-        &["unattended_act"],
-        Terminology::Cds,
-        Roles::Scoped
-    ),
-    group!(
-        "user-mappings",
-        &["user_mapping"],
-        Terminology::Proc,
-        Roles::Administrator
-    ),
-    group!(
-        "settings",
-        &["setting"],
-        Terminology::Proc,
-        Roles::SettingsStaff
-    ),
-    group!(
-        "halts",
-        &["halt", "safe_mode"],
-        Terminology::Proc,
-        Roles::ClinicalApproverOrAdministrator
-    ),
-    group!(
-        "callbacks",
-        &["callback_notification"],
-        Terminology::Proc,
-        Roles::Scoped
-    ),
-    group!(
-        "evaluations",
-        &["evaluation", "decision_trigger", "decision_service"],
-        Terminology::Cds,
-        Roles::Scoped
-    ),
-    group!(
-        "subscriptions",
-        &["subscription"],
-        Terminology::Proc,
-        Roles::Scoped
-    ),
-];
+/// Where a route's resource, the id its scope's pattern matches, is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Resource {
+    /// The path parameter of this name.
+    Path(&'static str),
+    /// The record the route touches or the body it carries, which the
+    /// handler reads before it authorises.
+    Record,
+    /// The governance area, for an `admin-` route.
+    Area(&'static str),
+    /// No one resource: only a pattern that covers every id grants it.
+    Every,
+}
 
-/// What a path under `{base}` is to the guard.
+/// One route of the REST API and what it needs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rule {
+    /// The method.
+    pub method: Method,
+    /// The route template below the binding's base.
+    pub route: &'static str,
+    /// The resource family.
+    pub family: Family,
+    /// The permission.
+    pub permission: Permission,
+    /// Where the resource is.
+    pub resource: Resource,
+    /// Who, beside the scope, the route admits.
+    pub roles: Roles,
+}
+
+impl Rule {
+    /// The scope that grants the route for every resource to a user,
+    /// `user/<family>-*.<permission>`, or the area's for an `admin-` route.
+    #[must_use]
+    pub fn example_scope(&self) -> String {
+        let letter = match self.permission {
+            Permission::Create => 'c',
+            Permission::Read => 'r',
+            Permission::Update => 'u',
+            Permission::Delete => 'd',
+            Permission::Search => 's',
+        };
+        let pattern = match self.resource {
+            Resource::Area(area) => area,
+            Resource::Path(_) | Resource::Record | Resource::Every => "*",
+        };
+        format!("user/{}-{pattern}.{letter}", self.family.name())
+    }
+}
+
+/// Returns the rule of `method` on `route` for `family`, admitting any
+/// caller its scope admits.
+const fn rule(
+    method: Method,
+    route: &'static str,
+    family: Family,
+    permission: Permission,
+    resource: Resource,
+) -> Rule {
+    Rule {
+        method,
+        route,
+        family,
+        permission,
+        resource,
+        roles: Roles::Scoped,
+    }
+}
+
+/// Every route of the REST API with what it needs (sections 11.1 and 11.5).
+pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
+    use Family::{Admin, Evaluation, Execution, Plan, Task};
+    use Permission::{Create, Read, Search, Update};
+    use Resource::{Area, Every, Path, Record};
+    vec![
+        rule(Method::POST, "/definition/proc", Plan, Create, Record),
+        rule(Method::POST, "/definition/validation", Plan, Create, Record),
+        rule(
+            Method::GET,
+            "/definition/proc/{definition_id}",
+            Plan,
+            Read,
+            Path("definition_id"),
+        ),
+        rule(Method::POST, "/deployment", Plan, Update, Record),
+        rule(
+            Method::GET,
+            "/deployment/{deployment_id}",
+            Plan,
+            Read,
+            Record,
+        ),
+        rule(
+            Method::PUT,
+            "/deployment/{deployment_id}",
+            Plan,
+            Update,
+            Record,
+        ),
+        rule(
+            Method::POST,
+            "/ehr/{ehr_id}/work_plan_execution",
+            Execution,
+            Create,
+            Record,
+        ),
+        rule(
+            Method::POST,
+            "/work_plan_execution",
+            Execution,
+            Create,
+            Record,
+        ),
+        rule(
+            Method::GET,
+            "/work_plan_execution/{uid}",
+            Execution,
+            Read,
+            Record,
+        ),
+        rule(
+            Method::GET,
+            "/ehr/{ehr_id}/work_plan_execution/{uid}",
+            Execution,
+            Read,
+            Record,
+        ),
+        rule(
+            Method::POST,
+            "/work_plan_execution/{uid}/status",
+            Execution,
+            Update,
+            Record,
+        ),
+        rule(
+            Method::GET,
+            "/work_plan_execution/{uid}/history",
+            Execution,
+            Read,
+            Record,
+        ),
+        rule(
+            Method::GET,
+            "/work_plan_execution/{uid}/history/{sequence}",
+            Execution,
+            Read,
+            Record,
+        ),
+        rule(Method::GET, "/task_execution/{uid}", Task, Read, Record),
+        rule(
+            Method::GET,
+            "/ehr/{ehr_id}/task_execution/{uid}",
+            Task,
+            Read,
+            Record,
+        ),
+        rule(
+            Method::POST,
+            "/task_execution/{uid}/transition",
+            Task,
+            Update,
+            Record,
+        ),
+        rule(
+            Method::PUT,
+            "/work_plan_execution/{uid}",
+            Execution,
+            Update,
+            Record,
+        ),
+        rule(
+            Method::POST,
+            "/work_plan_execution/{uid}/notification",
+            Execution,
+            Update,
+            Record,
+        ),
+        rule(
+            Method::GET,
+            "/work_plan_execution",
+            Execution,
+            Search,
+            Every,
+        ),
+        rule(
+            Method::GET,
+            "/ehr/{ehr_id}/work_plan_execution",
+            Execution,
+            Search,
+            Every,
+        ),
+        rule(
+            Method::POST,
+            "/work_plan_execution/query",
+            Execution,
+            Search,
+            Every,
+        ),
+        rule(Method::GET, "/population", Execution, Search, Every),
+        rule(Method::POST, "/population", Execution, Search, Every),
+        rule(
+            Method::GET,
+            "/task_plan_execution/{uid}",
+            Execution,
+            Read,
+            Record,
+        ),
+        rule(
+            Method::GET,
+            "/history_segment/{uid}",
+            Execution,
+            Read,
+            Record,
+        ),
+        rule(
+            Method::GET,
+            "/group_execution/{uid}",
+            Execution,
+            Read,
+            Record,
+        ),
+        rule(
+            Method::POST,
+            "/group_execution/{uid}/discretionary_item",
+            Execution,
+            Update,
+            Record,
+        ),
+        rule(
+            Method::POST,
+            "/group_execution/{uid}/branch_choice",
+            Execution,
+            Update,
+            Record,
+        ),
+        rule(Method::GET, "/proposal/{uid}", Execution, Read, Record),
+        rule(
+            Method::POST,
+            "/proposal/{uid}/decision",
+            Execution,
+            Update,
+            Record,
+        ),
+        rule(Method::POST, "/change_set", Execution, Update, Record),
+        rule(Method::GET, "/change_set/{uid}", Execution, Read, Record),
+        rule(
+            Method::POST,
+            "/task_execution/{uid}/allocation",
+            Task,
+            Update,
+            Record,
+        ),
+        rule(Method::POST, "/task_execution", Task, Create, Record),
+        rule(
+            Method::PUT,
+            "/task_execution/{uid}/priority",
+            Task,
+            Update,
+            Record,
+        ),
+        rule(
+            Method::DELETE,
+            "/task_execution/{uid}/priority",
+            Task,
+            Update,
+            Record,
+        ),
+        rule(
+            Method::PUT,
+            "/task_execution/{uid}/business_status",
+            Task,
+            Update,
+            Record,
+        ),
+        rule(Method::GET, "/hold/{uid}", Task, Read, Record),
+        rule(
+            Method::POST,
+            "/hold/{uid}/acknowledgement",
+            Task,
+            Update,
+            Record,
+        ),
+        rule(Method::GET, "/worklist", Task, Search, Every),
+        rule(Method::POST, "/worklist", Task, Search, Every),
+        rule(Method::POST, "/callback_notification", Task, Update, Every),
+        rule(
+            Method::GET,
+            "/decision_record/{uid}",
+            Evaluation,
+            Read,
+            Record,
+        ),
+        rule(
+            Method::POST,
+            "/ehr/{ehr_id}/evaluation",
+            Evaluation,
+            Create,
+            Record,
+        ),
+        Rule {
+            roles: Roles::SettingsStaff,
+            ..rule(
+                Method::GET,
+                "/setting/{group}",
+                Admin,
+                Read,
+                Area("setting"),
+            )
+        },
+        Rule {
+            roles: Roles::ClinicalApproverOrAdministrator,
+            ..rule(Method::POST, "/halt", Admin, Create, Area("halt"))
+        },
+    ]
+});
+
+/// What a request under `{base}` is to the guard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Place {
     /// Outside the REST API: the health routes and CDS Hooks, which the
     /// bearer guard does not hold.
     Outside,
-    /// A route of `group`.
-    Group(&'static Group),
-    /// Under the binding's base and in no group, which fails closed.
+    /// The route of `rule`.
+    Rule(&'static Rule),
+    /// Under the binding's base and named by no rule, which fails closed.
     Unknown,
 }
 
-/// Returns what `relative`, a path below `{base}`, is.
+/// The path of `relative`, a path below `{base}`, below the binding's
+/// base; `None` outside it.
 #[must_use]
-pub fn place(relative: &str) -> Place {
-    let Some(rest) = relative.strip_prefix(API) else {
-        return Place::Outside;
-    };
-    if !(rest.is_empty() || rest.starts_with('/')) {
-        return Place::Outside;
-    }
-    let mut segments = rest.trim_start_matches('/').split('/');
-    let first = segments.next().unwrap_or_default();
-    let class = if first == "ehr" {
-        segments.nth(1).unwrap_or_default()
-    } else {
-        first
-    };
-    GROUPS
-        .iter()
-        .find(|group| group.classes.contains(&class))
-        .map_or(Place::Unknown, Place::Group)
+pub fn below_api(relative: &str) -> Option<&str> {
+    let rest = relative.strip_prefix(API)?;
+    (rest.is_empty() || rest.starts_with('/')).then_some(rest)
 }
 
-/// Returns every scope the table enforces, in table order.
+/// Returns what `method` on `template`, a matched route template below
+/// `{base}`, or on `relative` when no route matched, is.
 #[must_use]
-pub fn scopes() -> Vec<&'static str> {
-    GROUPS
+pub fn place(method: &Method, template: Option<&str>, relative: &str) -> Place {
+    if below_api(relative).is_none() {
+        return Place::Outside;
+    }
+    let Some(route) = template.and_then(below_api) else {
+        return Place::Unknown;
+    };
+    let method = if method == Method::HEAD {
+        &Method::GET
+    } else {
+        method
+    };
+    RULES
         .iter()
-        .flat_map(|group| [group.read, group.write])
-        .collect()
+        .find(|rule| rule.route == route && rule.method == method)
+        .map_or(Place::Unknown, Place::Rule)
+}
+
+/// The value of the path parameter `name` of `route` in `path`, both below
+/// the binding's base.
+#[must_use]
+pub fn parameter<'a>(route: &str, path: &'a str, name: &str) -> Option<&'a str> {
+    let wanted = format!("{{{name}}}");
+    route
+        .split('/')
+        .zip(path.split('/'))
+        .find(|(segment, _)| *segment == wanted)
+        .map(|(_, value)| value)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{API, GROUPS, Place, place, scopes};
-    use ferrohealth_smart::scope::is_extension_scope;
+    use super::{API, FAMILIES, Family, Place, RULES, Resource, parameter, place};
     use http::Method;
 
     #[test]
-    fn every_scope_is_a_smart_extension_scope_and_unique() {
-        let all = scopes();
-        for scope in &all {
-            assert!(is_extension_scope(scope), "{scope} is no extension scope");
+    fn every_family_is_registered() {
+        for family in Family::ALL {
+            assert_eq!(family.name(), family.extension().name());
         }
-        let unique: std::collections::BTreeSet<_> = all.iter().collect();
-        assert_eq!(unique.len(), all.len(), "a scope is named twice");
+        assert_eq!(
+            vec!["openehr-proc-permission-v1", "openehr-cds-permission-v1"],
+            FAMILIES.capabilities()
+        );
     }
 
     #[test]
-    fn a_route_takes_the_group_of_the_class_it_addresses() {
-        let Place::Group(group) = place(&format!("{API}/task_execution/7/transition")) else {
-            panic!("a task route has its group");
+    fn a_route_takes_its_rule_by_its_template_and_method() {
+        let route = format!("{API}/task_execution/{{uid}}/transition");
+        let Place::Rule(rule) = place(&Method::POST, Some(&route), &route) else {
+            panic!("a task route has its rule");
         };
-        assert_eq!(group.name, "tasks");
-        assert_eq!(group.scope(&Method::GET), "__ferrotask.tasks.read");
-        assert_eq!(group.scope(&Method::POST), "__ferrotask.tasks.write");
-        assert_eq!(group.scope(&Method::HEAD), "__ferrotask.tasks.read");
-        assert_eq!(group.scope(&Method::DELETE), "__ferrotask.tasks.write");
-        let Place::Group(group) = place(&format!("{API}/ehr/e1/work_plan_execution/9")) else {
-            panic!("a route under an EHR has the group of its class");
+        assert_eq!(Family::Task, rule.family);
+        assert_eq!("user/task-*.u", rule.example_scope());
+        let read = format!("{API}/definition/proc/{{definition_id}}");
+        let Place::Rule(rule) = place(&Method::HEAD, Some(&read), &read) else {
+            panic!("a HEAD reads as a GET");
         };
-        assert_eq!(group.name, "executions");
+        assert_eq!(Resource::Path("definition_id"), rule.resource);
     }
 
     #[test]
-    fn an_unscoped_route_under_the_api_fails_closed() {
-        for path in ["/unlisted", "", "/", "/task_executions", "/ehr", "/ehr/e1"] {
-            assert_eq!(place(&format!("{API}{path}")), Place::Unknown, "{path}");
-        }
+    fn an_unnamed_route_under_the_api_fails_closed() {
+        let unknown = format!("{API}/unlisted");
+        assert_eq!(Place::Unknown, place(&Method::GET, None, &unknown));
+        assert_eq!(
+            Place::Unknown,
+            place(&Method::DELETE, Some(&unknown), &unknown)
+        );
+        let task = format!("{API}/task_execution/{{uid}}");
+        assert_eq!(Place::Unknown, place(&Method::DELETE, Some(&task), &task));
     }
 
     #[test]
     fn the_health_routes_and_cds_hooks_lie_outside() {
-        assert_eq!(place("/health/ready"), Place::Outside);
-        assert_eq!(place("/cds-services"), Place::Outside);
-        assert_eq!(place(&format!("{API}0/task_execution")), Place::Outside);
+        assert_eq!(
+            Place::Outside,
+            place(&Method::GET, Some("/health/ready"), "/health/ready")
+        );
+        assert_eq!(
+            Place::Outside,
+            place(&Method::POST, None, "/cds-services/sepsis")
+        );
+        assert_eq!(
+            Place::Outside,
+            place(&Method::GET, None, &format!("{API}0/task_execution"))
+        );
     }
 
     #[test]
-    fn every_class_belongs_to_one_group() {
-        let classes: Vec<_> = GROUPS.iter().flat_map(|g| g.classes.iter()).collect();
-        let unique: std::collections::BTreeSet<_> = classes.iter().collect();
-        assert_eq!(unique.len(), classes.len());
-        let names: std::collections::BTreeSet<_> = GROUPS.iter().map(|g| g.name).collect();
-        assert_eq!(names.len(), GROUPS.len());
+    fn a_path_parameter_is_read_by_its_name() {
+        assert_eq!(
+            Some("org.example::plan.v1.0.0"),
+            parameter(
+                "/definition/proc/{definition_id}",
+                "/definition/proc/org.example::plan.v1.0.0",
+                "definition_id"
+            )
+        );
+        assert_eq!(None, parameter("/halt", "/halt", "group"));
+    }
+
+    #[test]
+    fn every_rule_is_unique() {
+        let unique: std::collections::BTreeSet<_> = RULES
+            .iter()
+            .map(|rule| (rule.route, rule.method.as_str()))
+            .collect();
+        assert_eq!(unique.len(), RULES.len());
     }
 }

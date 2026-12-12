@@ -81,7 +81,7 @@ ferrotask-store = { path = "../../crates/ferrotask-store" }
 # client credentials token, a private_key_jwt grant (docs/architecture.md
 # section 8.5), over the CDR's verified TLS.
 ferrotask-cdr = { path = "../../crates/ferrotask-cdr" }
-ferrohealth-smart = { workspace = true, features = ["fetch", "axum", "server-tls"] }
+ferrohealth-smart = { workspace = true, features = ["fetch", "axum", "server-tls", "openehr"] }
 rustls.workspace = true
 # The CDS terminology port's adapter: CodeSystem/$subsumes and
 # ValueSet/$validate-code at the versions a module pins.
