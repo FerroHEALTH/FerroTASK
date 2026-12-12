@@ -720,7 +720,7 @@
       "post": {
         "operationId": "create_execution",
         "summary": "Create an execution for a patient",
-        "description": "The PROC 2.0.0 draft's create_execution for an individual subject, under the EHR the path names; a subject in the body must be that EHR's.",
+        "description": "The PROC 2.0.0 draft's create_execution for an individual subject, under the EHR the path names; a subject in the body must be that EHR's. With replaces, the PROC 2.0.0 draft's replace_execution: the running execution it names, at the entity tag If-Match names, is abandoned for a new one of the newer definition.",
         "tags": [
           "executions"
         ],
@@ -746,6 +746,15 @@
             "in": "header",
             "required": false,
             "description": "return=minimal (the default), return=identifier or return=representation (ITS-REST Overview, Representation details negotiation).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "description": "For replace_execution only: the strong entity tag of the execution replaces names.",
             "schema": {
               "type": "string"
             }
@@ -820,6 +829,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/Stale"
           }
         }
       }
@@ -1110,7 +1122,7 @@
       "post": {
         "operationId": "create_group_execution",
         "summary": "Create an execution for a group",
-        "description": "The PROC 2.0.0 draft's create_execution for a group subject.",
+        "description": "The PROC 2.0.0 draft's create_execution for a group subject. With replaces, the PROC 2.0.0 draft's replace_execution: the running execution it names, at the entity tag If-Match names, is abandoned for a new one of the newer definition.",
         "tags": [
           "executions"
         ],
@@ -1127,6 +1139,15 @@
             "in": "header",
             "required": false,
             "description": "return=minimal (the default), return=identifier or return=representation (ITS-REST Overview, Representation details negotiation).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "description": "For replace_execution only: the strong entity tag of the execution replaces names.",
             "schema": {
               "type": "string"
             }
@@ -1201,6 +1222,9 @@
                 }
               }
             }
+          },
+          "412": {
+            "$ref": "#/components/responses/Stale"
           }
         }
       }
@@ -1269,6 +1293,124 @@
                 }
               }
             },
+            "headers": {
+              "ETag": {
+                "description": "The record's strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "update_execution",
+        "summary": "Update a planned execution",
+        "description": "The PROC 2.0.0 draft's update_execution: a PUT of the WORK_PLAN_EXECUTION whose based_on, encounter and timeline_origin are its new values; any other field that differs is refused.",
+        "tags": [
+          "executions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.executions.write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "The strong entity tag the record's read answered, \"<uid>::<row version>\"; a missing one answers 400, a stale or weak one 412.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Prefer",
+            "in": "header",
+            "required": false,
+            "description": "return=minimal (the default), return=identifier or return=representation (ITS-REST Overview, Representation details negotiation).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The WORK_PLAN_EXECUTION with its new based_on, encounter and timeline_origin.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rm"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/Stale"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "200": {
+            "description": "The execution after the update, under return=representation or return=identifier.",
+            "headers": {
+              "ETag": {
+                "description": "The record's strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Identifier"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Rm"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "The execution is updated (return=minimal).",
             "headers": {
               "ETag": {
                 "description": "The record's strong entity tag.",
@@ -1428,11 +1570,114 @@
         }
       }
     },
+    "/work_plan_execution/{uid}/notification": {
+      "post": {
+        "operationId": "notify",
+        "summary": "Notify an execution",
+        "description": "The PROC 2.0.0 draft's notify: the notification is recorded and every armed NOTIFICATION_EVENT whose kind has the code kind and whose from admits the caller occurs.",
+        "tags": [
+          "executions"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.executions.write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Prefer",
+            "in": "header",
+            "required": false,
+            "description": "return=minimal (the default), return=identifier or return=representation (ITS-REST Overview, Representation details negotiation).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The binding's UPDATE_NOTIFICATION.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateNotification"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "201": {
+            "description": "The STRUCTURE_EVENT notification_received is recorded; Location names it in the history.",
+            "headers": {
+              "Location": {
+                "description": "Where the created record or event is.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "The record's strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Identifier"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EventIdentifier"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Rm"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/work_plan_execution/{uid}/status": {
       "post": {
         "operationId": "change_status",
         "summary": "Change an execution's status",
-        "description": "A POST of UPDATE_EXECUTION_STATUS: planned to active is the PROC 2.0.0 draft's activate. The event is appended to the execution's history.",
+        "description": "A POST of UPDATE_EXECUTION_STATUS: each pair of the current status and to_status is one PROC 2.0.0 draft operation: planned to active activate, active to suspended suspend_execution, suspended to active resume_execution, to cancelled cancel_execution, to abandoned abandon_execution, and to entered_in_error mark_execution_in_error, which needs the record_corrector role claim. The event is appended to the execution's history.",
         "tags": [
           "executions"
         ],
@@ -1836,6 +2081,13 @@
             "items": {
               "$ref": "#/components/schemas/Rm"
             }
+          },
+          "replaces": {
+            "$ref": "#/components/schemas/Rm",
+            "description": "The running execution this one replaces (replace_execution), at the entity tag If-Match names."
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Rm"
           }
         },
         "required": [
@@ -2316,6 +2568,22 @@
           "refusals",
           "pointers",
           "messages"
+        ]
+      },
+      "UpdateNotification": {
+        "type": "object",
+        "description": "The binding's UPDATE_NOTIFICATION.",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "The code of the notification kind."
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Rm"
+          }
+        },
+        "required": [
+          "kind"
         ]
       }
     }
