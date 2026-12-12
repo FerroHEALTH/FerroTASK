@@ -38,7 +38,7 @@ Docs joins when ferrotask.eu/docs is live (#92).
 **Standards**<br>
 [![openEHR EL](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fspec-el.json)](docs/specs/lang/PROVENANCE.md)
 [![openEHR ITS-REST](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fspec-its-rest.json)](docs/specs/its-rest/PROVENANCE.md)
-[![CDS Hooks](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fspec-cds-hooks.json)](docs/VERSIONS.md#specifications-without-a-vendored-tree)
+[![CDS Hooks](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fspec-cds-hooks.json)](docs/specs/cds-hooks/PROVENANCE.md)
 [![FHIR terminology](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFerroHEALTH%2FFerroTASK%2Fmain%2Fconformance%2Fbadges%2Fspec-fhir-terminology.json)](docs/VERSIONS.md#specifications-without-a-vendored-tree)
 
 **Specification errata**<br>

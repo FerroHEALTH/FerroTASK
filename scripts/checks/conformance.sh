@@ -72,7 +72,7 @@ readonly ENDPOINT="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubu
 readonly STANDARDS=(
   "spec-el|openEHR EL|openEHR LANG (EL)|award|docs/specs/lang/PROVENANCE.md"
   "spec-its-rest|openEHR ITS-REST|openEHR ITS-REST|exchange|docs/specs/its-rest/PROVENANCE.md"
-  "spec-cds-hooks|CDS Hooks|HL7 CDS Hooks|message|docs/VERSIONS.md#specifications-without-a-vendored-tree"
+  "spec-cds-hooks|CDS Hooks|HL7 CDS Hooks|message|docs/specs/cds-hooks/PROVENANCE.md"
   "spec-fhir-terminology|FHIR terminology|HL7 FHIR terminology|exchange|docs/VERSIONS.md#specifications-without-a-vendored-tree"
 )
 
