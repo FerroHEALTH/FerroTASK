@@ -178,6 +178,7 @@ async fn a_replayed_deployment_version_is_written_again_with_its_settings() {
             &mut tx,
             &NewVersion {
                 deployment: first.as_ref(),
+                preceding: None,
                 artefact_hash: &ARTEFACT,
                 settings: &settings,
                 set_by: "operator",

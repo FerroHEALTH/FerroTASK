@@ -305,7 +305,7 @@ operator console and v0.1.0 the first stable release.
   keys, records the tasks done in the lost window, recomputes the timers
   from state once per safe mode, and the lines `ferrotask restore-report`
   prints.
-  `callback` is `POST /api/v1/callbacks` behind the guard: a
+  `callback` is `POST /callback_notification` behind the guard: a
   `CALLBACK_NOTIFICATION` from the system or organisation whose `client_id`
   the `systems` setting names, matched by its correlation id alone and
   accepted only from the dispatch's target, with a system task's output
@@ -328,15 +328,20 @@ operator console and v0.1.0 the first stable release.
   patient data and refuses one whose record has no place, and
   `audit::step` records each halt, release, lift, erasure and runtime
   settings step naming who and why. A CDR identity is refused without `[audit]`.
-  `api` is the REST API under `/api/v1` (`docs/architecture.md` section
-  11.1): `routes` builds the router and its list of operations from one
-  table, which `openapi.json` beside the crate describes and the `api`
-  unit tests hold equal, each route a PROC 2.0.0 draft operation over the
-  store's executor for the `Principal` the `Admit` port gives (the person,
-  their actor and the CDR port acting for them), `problem` the RFC 9457
-  problem types under `https://ferrotask.eu/problems/`, and a sealed
-  record answered only when the caller's CDR reads its EHR;
-  `api::explanations` answers a decision record by reference with no value
+  `api` is the REST API, the openEHR ITS-REST binding of the drafts'
+  chapters "REST binding (ITS)" under `/ferrotask/rest/openehr/v1`
+  (`docs/architecture.md` section 11.1): `routes` builds the router and
+  its list of operations from one table, which `openapi.json` beside the
+  crate describes and the `api` unit tests hold equal, each route a PROC
+  2.0.0 draft operation on a class-named path over the store's executor
+  for the `Principal` the `Admit` port gives (the person, their actor and
+  the CDR port acting for them); `binding` the shared HTTP rules (strong
+  `ETag` and `If-Match` by RFC 9110's strong comparison, `400` for a
+  missing one, `Prefer`, `Location` only on `201`, `offset` and `fetch`,
+  no client committer), `error` ITS-REST's error body with the
+  `openehr_proc` and `openehr_cds` codes, and a sealed record answered
+  only when the caller's CDR reads its EHR; `api::explanations` answers a
+  decision record at `/decision_record/{uid}` by reference with no value
   (section 11.4); `api::onward`
   is the `Admit` `serve` mounts the routes with behind the SMART guard,
   exchanging each caller's token through `[credentials.onward]`; the

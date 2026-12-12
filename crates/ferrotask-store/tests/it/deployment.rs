@@ -123,6 +123,7 @@ async fn version(
         &mut tx,
         &NewVersion {
             deployment,
+            preceding: None,
             artefact_hash: &ARTEFACT,
             settings: &settings,
             set_by: "deployer",
@@ -147,6 +148,51 @@ async fn count(store: &Store, table: &str) -> i64 {
         .fetch_one(store.pool())
         .await
         .unwrap()
+}
+
+#[tokio::test]
+async fn a_version_that_names_another_predecessor_is_refused_and_writes_nothing() {
+    if !admitted("a_version_that_names_another_predecessor_is_refused_and_writes_nothing") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    upload(&application).await;
+    let first = version(&application, None, true).await.unwrap();
+    version(&application, Some(&first.deployment), true)
+        .await
+        .unwrap();
+    let settings = RawValue::from_string(r#"{"hooks":["patient-view"]}"#.to_owned()).unwrap();
+    let mut tx = application.pool().begin().await.unwrap();
+    lock(&mut tx).await.unwrap();
+    let refused = write(
+        &mut tx,
+        &NewVersion {
+            deployment: Some(&first.deployment),
+            preceding: Some(1),
+            artefact_hash: &ARTEFACT,
+            settings: &settings,
+            set_by: "deployer",
+        },
+        signer().as_ref(),
+        SinkView {
+            highest: None,
+            writable: true,
+        },
+    )
+    .await;
+    assert!(
+        matches!(
+            refused,
+            Err(DeploymentError::Stale {
+                preceding: 1,
+                latest: 2
+            })
+        ),
+        "{refused:?}"
+    );
+    tx.rollback().await.unwrap();
+    assert_eq!(2, count(&owner, "deployment").await);
 }
 
 #[tokio::test]
