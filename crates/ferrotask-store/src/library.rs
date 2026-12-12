@@ -5,7 +5,8 @@
 //! sections 8.1 and 11.1).
 //!
 //! [`read`] and [`by_declared_id`] read one artefact with what its upload
-//! recorded and its approval state, [`definitions`] reads every stored
+//! recorded and its approval state, [`list`] every one, [`modules`] every
+//! stored decision module with its OPTs, [`definitions`] reads every stored
 //! Task Planning definition a new one may depend on, [`approved_templates`]
 //! the OPT hashes the latest approval names, and [`templates`] the OPTs
 //! stored under those hashes. No specification governs this: our own
@@ -112,6 +113,54 @@ pub async fn read(
         Some(row) => Ok(Some(stored(conn, row).await?)),
         None => Ok(None),
     }
+}
+
+/// Returns every stored artefact, in upload order.
+///
+/// # Errors
+///
+/// As [`read`].
+pub async fn list(conn: &mut PgConnection) -> Result<Vec<StoredArtefact>, ArtefactError> {
+    let rows: Vec<ArtefactRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM artefact ORDER BY uploaded_at, content_hash"
+    )))
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut listed = Vec::with_capacity(rows.len());
+    for row in rows {
+        listed.push(stored(conn, row).await?);
+    }
+    Ok(listed)
+}
+
+/// Returns the canonical bytes of every stored decision module, in upload
+/// order, each with the content of the OPTs it compiled against.
+///
+/// # Errors
+///
+/// Returns [`ArtefactError::Store`] when a read fails.
+pub async fn modules(
+    conn: &mut PgConnection,
+) -> Result<Vec<(Vec<u8>, Vec<Vec<u8>>)>, ArtefactError> {
+    let rows: Vec<(Vec<u8>, Vec<u8>)> = sqlx::query_as(
+        "SELECT content_hash, canonical FROM artefact WHERE kind = 'cds' \
+         ORDER BY uploaded_at, content_hash",
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut modules = Vec::with_capacity(rows.len());
+    for (hash, canonical) in rows {
+        let templates: Vec<Vec<u8>> = sqlx::query_scalar(
+            "SELECT t.content FROM artefact_template a JOIN template t \
+             ON t.content_hash = a.template_hash WHERE a.artefact_hash = $1 \
+             ORDER BY a.template_hash",
+        )
+        .bind(hash)
+        .fetch_all(&mut *conn)
+        .await?;
+        modules.push((canonical, templates));
+    }
+    Ok(modules)
 }
 
 /// Returns the artefact of `kind` stored under the complete identifier
