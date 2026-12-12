@@ -1395,7 +1395,11 @@ open members or holding a person's started one, a sequential group reaches
 its next member, the task plan follows its body, and the work plan
 execution terminates with its last top-level plan. A reached task with no
 `start` and no `earliest_start` is enabled in the write that reaches it,
-at activation as after a move. The step repeats until no further task
+at activation as after a move. A reach after a move resolves what only the
+CDR resolves as activation does, through the CDR port acting for the
+service identity (section 9.4) and inside the move's transaction: each
+reached focus, failing a task whose patient's EHR does not resolve, and
+each parallel repeat's instances. The step repeats until no further task
 moves. What has occurred in a scope is kept in
 `occurrence`. The records are opened with the subject's key under the
 key-encryption key. A record FerroTASK creates on its own, such as a

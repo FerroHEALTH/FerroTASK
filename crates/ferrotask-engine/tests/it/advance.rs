@@ -221,6 +221,26 @@ mod sequential {
     use super::*;
 
     #[test]
+    fn a_parallel_repeat_not_yet_reached_leaves_the_group_open_and_is_next() {
+        let mut repeated = task("t1");
+        repeated["repeat"] = json!({
+            "_type": "REPEAT_SPEC",
+            "parallel": true,
+            "max_count": 3,
+            "instance_is_focus": false
+        });
+        let item = group("sequential", "all", &[task("t0"), repeated]);
+        let mut records = records(&reached(&item));
+        set(&mut records, "t0", &TaskState::Completed, 5);
+        assert_eq!(
+            aggregated(&item, &records).state,
+            TaskState::Underway,
+            "a repeat with no instance yet has not ended"
+        );
+        assert_eq!(next_of(&item, &records), Some("t1".to_owned()));
+    }
+
+    #[test]
     fn a_sequential_group_reaches_its_first_member_only() {
         let item = group("sequential", "all", &[task("t0"), task("t1")]);
         let records = records(&reached(&item));

@@ -21,6 +21,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ferrotask_cdr::credentials::ServiceCdr;
 use ferrotask_store::executor::ExecutorError;
 use ferrotask_store::seal::Kek;
 use ferrotask_store::store::Store;
@@ -114,7 +115,7 @@ impl TimerEffect for Recorded {
 pub struct Applied {
     claimant: String,
     kek: Option<Arc<Kek>>,
-    service: Option<String>,
+    service: Option<Service>,
 }
 
 impl std::fmt::Debug for Applied {
@@ -127,13 +128,32 @@ impl std::fmt::Debug for Applied {
     }
 }
 
+/// FerroTASK's service identity as a timer's effect acts under it.
+///
+/// It holds the `client_id` that names what the engine creates on its own,
+/// and the CDR port acting for it, through which a reach resolves its
+/// focus and parallel instances (`docs/architecture.md` section 9.4).
+#[derive(Debug, Clone)]
+pub struct Service {
+    client_id: String,
+    cdr: ServiceCdr,
+}
+
+impl Service {
+    /// The service identity `client_id` with the CDR port `cdr` acting for
+    /// it.
+    #[must_use]
+    pub fn new(client_id: String, cdr: ServiceCdr) -> Self {
+        Self { client_id, cdr }
+    }
+}
+
 impl Applied {
     /// The effect that applies each timer as `claimant`, opening sealed
-    /// records with subject keys wrapped under `kek` and attributing what
-    /// the engine creates on its own to `service`, the service identity's
-    /// `client_id`; without one every timer is refused.
+    /// records with subject keys wrapped under `kek` and acting as
+    /// `service`; without one every timer is refused.
     #[must_use]
-    pub fn new(claimant: &str, kek: Option<Arc<Kek>>, service: Option<String>) -> Self {
+    pub fn new(claimant: &str, kek: Option<Arc<Kek>>, service: Option<Service>) -> Self {
         Self {
             claimant: claimant.to_owned(),
             kek,
@@ -185,7 +205,7 @@ impl Applied {
     ) -> Result<Box<RawValue>, AppliedError> {
         let service = self
             .service
-            .as_deref()
+            .as_ref()
             .ok_or(AppliedError::NoServiceIdentity)?;
         let key_id: Option<uuid::Uuid> =
             sqlx::query_scalar("SELECT key_id FROM work_plan_execution WHERE execution_id = $1")
@@ -218,11 +238,12 @@ impl Applied {
         let now = now.to_zoned_datetime(jiff::tz::TimeZone::UTC);
         let fired = timing::fire(
             tx,
+            service.cdr.cdr(),
             due,
             Recording {
                 data_category: DATA_CATEGORY,
                 subject: key.as_ref(),
-                service: Some(service),
+                service: Some(&service.client_id),
             },
             &now,
         )
@@ -330,14 +351,14 @@ impl Scheduler {
 
     /// A scheduler whose timers apply their effect through the store, as
     /// `serve` runs it, opening sealed records under `kek` and acting as the
-    /// service identity whose `client_id` is `service`.
+    /// service identity `service`.
     #[must_use]
     pub fn applying(
         store: Store,
         settings: Arc<SettingsCache>,
         lane: Arc<Lane>,
         kek: Option<Arc<Kek>>,
-        service: Option<String>,
+        service: Option<Service>,
     ) -> Self {
         let claimant = claimant();
         let effect = Arc::new(Applied::new(&claimant, kek, service));

@@ -25,6 +25,7 @@ use ferrotask_store::store::Store;
 use ferrotask_store::timer::{self, BatchEffect, ClaimInstant, DueTimer};
 use ferrotask_store::timing;
 use ferrotask_store::transition::Recording;
+use ferrotask_testkit::cdr::FixtureCdr;
 use ferrotask_testkit::containers::Postgres;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -82,7 +83,8 @@ fn effect(
         let key = Arc::clone(&key);
         Box::pin(async move {
             let now = at.to_zoned_datetime(TimeZone::UTC);
-            let fired = timing::fire(tx, due, recording(&key), &now).await?;
+            let fired =
+                timing::fire(tx, &FixtureCdr::default(), due, recording(&key), &now).await?;
             Ok(serde_json::value::to_raw_value(&fired).unwrap())
         })
     }
@@ -283,6 +285,7 @@ async fn moved_as(
     let now = instant(at).to_zoned_datetime(TimeZone::UTC);
     executor::after_move(
         &mut tx,
+        &FixtureCdr::default(),
         &Moved {
             execution_id: EXECUTION,
             task: &task,

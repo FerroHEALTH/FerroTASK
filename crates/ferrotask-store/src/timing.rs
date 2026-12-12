@@ -28,12 +28,15 @@ use ferrotask_engine::arm::timeout::{self, Notified, Timeout};
 use ferrotask_engine::arm::{
     self, Gate, NoAppointments, RecordTimers, Slot, Specs, Timeline, Timer, events,
 };
+use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::execution::{Act, Caller, OpenTask, Source, Work};
 use ferrotask_engine::exit::{self, Exit, Exited, SettledItem};
+use ferrotask_engine::focus;
 use ferrotask_engine::history::{Attribution, Header, Pending};
 use ferrotask_engine::lifecycle::{self, Task};
 use ferrotask_engine::perform;
-use ferrotask_engine::phase::{self, Place};
+use ferrotask_engine::phase::{self, Place, Reached};
+use ferrotask_engine::repeat::instances;
 use ferrotask_engine::repeat::sequential::{self, Bounds, Ended, Iteration, Next, UntilCondition};
 use jiff::{Timestamp, ZonedDateTime};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -42,6 +45,7 @@ use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::start_spec::StartSpec;
 use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
+use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
@@ -472,14 +476,18 @@ fn changed(state: &State, tasks: Vec<TaskExecution>) -> Vec<(ItemExecution, Opti
 /// Applies the effect of the timer `due`, claimed in `tx`, at `now`, and
 /// the step after each move it makes, and returns what it did.
 ///
+/// A reach those steps make resolves its focus and parallel instances
+/// through `cdr`, the port acting for FerroTASK's service identity.
+///
 /// # Errors
 ///
 /// Returns [`ExecutorError::Slot`] for a kind that names no timer of an
 /// item, [`ExecutorError::Execution`] when the timer's scope names no record
 /// of the execution, and another [`ExecutorError`] for a step the engine
 /// refuses or a read or write that fails; the caller rolls `tx` back.
-pub async fn fire(
+pub async fn fire<C: CdrPort + Sync>(
     tx: &mut PgConnection,
+    cdr: &C,
     due: &DueTimer,
     recording: Recording<'_>,
     now: &ZonedDateTime,
@@ -563,7 +571,8 @@ pub async fn fire(
             .await?
         }
     };
-    fired.moved = crate::executor::after_moves(tx, execution_id, moved, now, recording).await?;
+    fired.moved =
+        crate::executor::after_moves(tx, cdr, execution_id, moved, now, recording).await?;
     Ok(fired)
 }
 
@@ -899,8 +908,9 @@ async fn wake_at(
 /// `ITEM_EVENT`s it makes occur, a sequential repeat's next iteration, the
 /// gates of the waiting tasks of its plan read again, and the exits that
 /// waited on its scope settled. Returns the tasks those moved.
-pub(crate) async fn after(
+pub(crate) async fn after<C: CdrPort + Sync>(
     tx: &mut PgConnection,
+    cdr: &C,
     execution_id: Uuid,
     moved: &TaskExecution,
     now: &ZonedDateTime,
@@ -908,7 +918,7 @@ pub(crate) async fn after(
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
     let mut more = item_moved(tx, execution_id, moved, now, recording).await?;
     if ended(&moved.state)? {
-        iterate(tx, execution_id, Iterated::from(moved), now, recording).await?;
+        more.extend(iterate(tx, cdr, execution_id, Iterated::from(moved), now, recording).await?);
     }
     let state = State::read(tx, execution_id, recording.subject).await?;
     let waiting: Vec<HierObjectId> = state
@@ -1065,36 +1075,37 @@ impl<'a> From<&'a GroupExecution> for Iterated<'a> {
 /// # Errors
 ///
 /// As [`fire`].
-pub async fn iterate_group(
+pub async fn iterate_group<C: CdrPort + Sync>(
     tx: &mut PgConnection,
+    cdr: &C,
     execution_id: Uuid,
     group: &GroupExecution,
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
-    iterate(tx, execution_id, Iterated::from(group), now, recording).await?;
-    Ok(Vec::new())
+    iterate(tx, cdr, execution_id, Iterated::from(group), now, recording).await
 }
 
 /// Creates the next iteration of the sequential repeat whose iteration
 /// `moved` just ended, with its timers and the one that wakes it at its
 /// gate.
-async fn iterate(
+async fn iterate<C: CdrPort + Sync>(
     tx: &mut PgConnection,
+    cdr: &C,
     execution_id: Uuid,
     moved: Iterated<'_>,
     now: &ZonedDateTime,
     recording: Recording<'_>,
-) -> Result<(), ExecutorError> {
+) -> Result<Vec<TaskExecution>, ExecutorError> {
     let Some(number) = moved.iteration else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     let state = State::read(tx, execution_id, recording.subject).await?;
     let Some(item) = phase::plan_item(&state.definition, moved.item_id) else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     if phase::repeat_of(item).is_none_or(|repeat| repeat.parallel) {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let last = last_iteration(tx, &state, &moved, number, now, recording).await?;
     let caller = service(recording)?;
@@ -1128,19 +1139,24 @@ async fn iterate(
     )
     .map_err(|error| ExecutorError::Sequential(Box::new(error)))?;
     let Next::Iteration(next) = next else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     let mut next = *next;
-    // TODO(#706): resolve a reached focus and a parallel repeat's instances through the CDR.
-    if !next.reached.parallel.is_empty()
-        || next
-            .reached
-            .tasks
-            .iter()
-            .any(|task| has_focus(&state.definition, &task.item_id))
-    {
-        return Err(ExecutorError::NeedsCdr);
-    }
+    let bound = resolve(
+        tx,
+        cdr,
+        &state,
+        &mut next.reached,
+        Resolving {
+            execution_id,
+            act: &act,
+            now,
+            recording,
+        },
+        &mut mint,
+    )
+    .await?;
+    let ended_tasks = ended_on_reach(&next.reached)?;
     let mut created_events = std::mem::take(&mut next.reached.events);
     let mut armed = arm::stamp(
         &mut next.reached,
@@ -1159,18 +1175,18 @@ async fn iterate(
             timers: vec![wake],
         }),
     }
-    let items: Vec<(ItemExecution, Option<i64>)> = next
+    let items: Vec<ItemExecution> = next
         .reached
         .groups
         .into_iter()
         .map(ItemExecution::from)
         .chain(next.reached.tasks.into_iter().map(ItemExecution::from))
-        .map(|item| (item, None))
         .collect();
     let mut events = pending(created_events)?;
     events.extend(next.events);
-    write(tx, execution_id, &[], &items, events, recording).await?;
-    arm_timers(tx, execution_id, &armed).await
+    create(tx, execution_id, &items, &bound, events, recording).await?;
+    arm_timers(tx, execution_id, &armed).await?;
+    Ok(ended_tasks)
 }
 
 /// The iteration `moved` as it ended, and the instant its repeated item
@@ -1214,17 +1230,97 @@ async fn last_iteration(
     Ok((Iteration { number, start, end }, first))
 }
 
-/// Whether the task item `item_id` of `definition` has a `focus`.
-fn has_focus(definition: &WorkPlan, item_id: &str) -> bool {
-    match phase::plan_item(definition, item_id) {
-        Some(PlanItem::DecisionTask(task)) => task.focus.is_some(),
-        Some(PlanItem::ExternalRequestTask(task)) => task.focus.is_some(),
-        Some(PlanItem::HandOffTask(task)) => task.focus.is_some(),
-        Some(PlanItem::PerformableTask(task)) => task.focus.is_some(),
-        Some(PlanItem::SubPlanTask(task)) => task.focus.is_some(),
-        Some(PlanItem::SystemRequestTask(task)) => task.focus.is_some(),
-        Some(PlanItem::TaskGroup(_) | PlanItem::ChoiceGroup(_)) | None => false,
+/// Resolves, through `cdr`, what a reach after a move creates that only
+/// the CDR resolves, as activation does: the instances of each parallel
+/// repeat `reached` holds, from `instances` or `max_count`, and the focus
+/// of each execution it holds, failing one whose patient's EHR does not
+/// resolve (PROC 2.0.0 draft, `REPEAT_SPEC` Iterations and "Group
+/// subjects"). Returns the `CONTEXT_VALUE`s that bind each instance's
+/// `instance_variable`.
+///
+/// # Errors
+///
+/// Returns [`ExecutorError::Reach`] for a repeat or a focus that cannot be
+/// resolved, and another [`ExecutorError`] when a read fails.
+pub(crate) async fn resolve<C: CdrPort + Sync>(
+    tx: &mut PgConnection,
+    cdr: &C,
+    state: &State,
+    reached: &mut Reached,
+    reach: Resolving<'_>,
+    mint: &mut (dyn FnMut() -> HierObjectId + Send),
+) -> Result<Vec<ContextValue>, ExecutorError> {
+    if reached.parallel.is_empty() && reached.tasks.is_empty() && reached.groups.is_empty() {
+        return Ok(Vec::new());
     }
+    let stored = execution::values(tx, reach.execution_id, reach.recording.subject).await?;
+    let values = crate::executor::supplied(&stored);
+    let bound = instances::reached(
+        cdr,
+        &state.definition,
+        &values,
+        reached,
+        instances::Reach {
+            work_plan_execution: &state.work_plan.record.uid,
+            act: reach.act,
+            now: reach.now,
+        },
+        mint,
+    )
+    .await
+    .map_err(|error| ExecutorError::Reach(Box::new(error)))?;
+    focus::reached(cdr, &state.definition, &values, reached, reach.now)
+        .await
+        .map_err(|error| ExecutorError::Reach(Box::new(error)))?;
+    Ok(bound)
+}
+
+/// The reach [`resolve`] completes.
+#[derive(Clone, Copy)]
+pub(crate) struct Resolving<'a> {
+    /// The work plan execution.
+    pub(crate) execution_id: Uuid,
+    /// Who reaches, as the reach records it.
+    pub(crate) act: &'a Act<'a>,
+    /// When.
+    pub(crate) now: &'a ZonedDateTime,
+    /// How the reach is recorded.
+    pub(crate) recording: Recording<'a>,
+}
+
+/// Writes the executions a reach after a move created, `items`, with the
+/// instance values `values` and `events`.
+///
+/// # Errors
+///
+/// Returns an [`ExecutorError`] when the write fails.
+pub(crate) async fn create(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    items: &[ItemExecution],
+    values: &[ContextValue],
+    events: Vec<Pending>,
+    recording: Recording<'_>,
+) -> Result<Head, ExecutorError> {
+    let change = Change {
+        work_plan: None,
+        plans: Vec::new(),
+        items: items.iter().map(Write::New).collect(),
+        values: values.iter().collect(),
+    };
+    Ok(execution::write(tx, execution_id, &change, events, recording).await?)
+}
+
+/// The tasks `reached` holds that the reach ended, such as one whose
+/// focus did not resolve, for the caller to run the step after a move on.
+pub(crate) fn ended_on_reach(reached: &Reached) -> Result<Vec<TaskExecution>, ExecutorError> {
+    let mut ended_tasks = Vec::new();
+    for task in &reached.tasks {
+        if ended(&task.state)? {
+            ended_tasks.push(task.clone());
+        }
+    }
+    Ok(ended_tasks)
 }
 
 /// The caller FerroTASK creates a record as when no person asked for it:

@@ -180,10 +180,6 @@ pub enum ExecutorError {
     /// A sequential repeat's next iteration cannot be computed.
     #[error("the next iteration was not created")]
     Sequential(#[source] Box<ferrotask_engine::repeat::sequential::SequentialError>),
-    /// A reach after a move would create a record whose focus or parallel
-    /// instances only the CDR resolves.
-    #[error("a reach after a move needs the CDR to resolve a focus or instances")]
-    NeedsCdr,
     /// The steps after one move did not come to rest.
     #[error("the moves after a move did not come to rest")]
     Unsettled,
@@ -479,7 +475,7 @@ pub async fn activate<C: CdrPort + Sync>(
         tx.commit().await?;
         return Ok(head);
     }
-    after_moves(&mut tx, execution_id, enabled, &now, recording).await?;
+    after_moves(&mut tx, cdr, execution_id, enabled, &now, recording).await?;
     let head = crate::history::last(&mut tx, execution_id)
         .await
         .map_err(ExecutionError::from)?
@@ -518,7 +514,7 @@ pub(crate) async fn arm_timers(
 }
 
 /// The stored execution-wide values as the engine reads them.
-fn supplied(values: &[ContextValue]) -> Vec<Supplied> {
+pub(crate) fn supplied(values: &[ContextValue]) -> Vec<Supplied> {
     values
         .iter()
         .filter(|value| value.scope.is_none())
@@ -1268,7 +1264,10 @@ pub struct Transitioning<'a> {
 /// A move that ends a task with an open `HOLD` releases the hold in the
 /// same transaction, and its outcome is not applied (PROC 2.0.0 draft,
 /// `HOLD`: "The performer ends the task first, by any transition"). A halt
-/// holds no performer's move (section 25.10).
+/// holds no performer's move (section 25.10). The engine's moves after it
+/// run in the same transaction, and a reach they make resolves its focus
+/// and parallel instances through `cdr`, the port acting for FerroTASK's
+/// service identity (section 9.4).
 ///
 /// # Errors
 ///
@@ -1277,15 +1276,17 @@ pub struct Transitioning<'a> {
 /// [`ExecutorError::NotATask`] for an item execution that is no task,
 /// [`ExecutorError::NotInDefinition`] for a task whose item the definition
 /// does not hold, [`ExecutorError::Transition`] for a move the draft
-/// refuses, and another [`ExecutorError`] when a read or write fails;
-/// nothing is then stored.
-pub async fn transition(
+/// refuses, [`ExecutorError::Reach`] for a focus or parallel instances of
+/// a reach after the move that `cdr` cannot resolve, and another
+/// [`ExecutorError`] when a read or write fails; nothing is then stored.
+pub async fn transition<C: CdrPort + Sync>(
     pool: &PgPool,
+    cdr: &C,
     transitioning: Transitioning<'_>,
     recording: Recording<'_>,
 ) -> Result<Applied, ExecutorError> {
     let mut tx = pool.begin().await?;
-    let applied = transition_in(&mut tx, transitioning, recording).await?;
+    let applied = transition_in(&mut tx, cdr, transitioning, recording).await?;
     tx.commit().await?;
     Ok(applied)
 }
@@ -1296,8 +1297,9 @@ pub async fn transition(
 /// # Errors
 ///
 /// As [`transition`]; the caller rolls `tx` back on an error.
-pub async fn transition_in(
+pub async fn transition_in<C: CdrPort + Sync>(
     tx: &mut PgConnection,
+    cdr: &C,
     transitioning: Transitioning<'_>,
     recording: Recording<'_>,
 ) -> Result<Applied, ExecutorError> {
@@ -1349,6 +1351,7 @@ pub async fn transition_in(
     };
     let head = after_move(
         tx,
+        cdr,
         &Moved {
             execution_id: stored.execution_id,
             task: &moved_task,
@@ -1381,13 +1384,19 @@ pub struct Moved<'a> {
 /// its events made, if any.
 ///
 /// A move that ends the task releases its open `HOLD` (PROC 2.0.0 draft,
-/// `HOLD`).
+/// `HOLD`). A reach the step makes resolves its focus and parallel
+/// instances through `cdr`, the port acting for FerroTASK's service
+/// identity; the CDR is asked inside the move's transaction, so the move
+/// and what it reaches commit together or not at all.
 ///
 /// # Errors
 ///
-/// Returns an [`ExecutorError`] when a read or write fails.
-pub async fn after_move(
+/// Returns [`ExecutorError::Reach`] for a focus or parallel instances
+/// `cdr` cannot resolve, and another [`ExecutorError`] when a read or
+/// write fails.
+pub async fn after_move<C: CdrPort + Sync>(
     tx: &mut PgConnection,
+    cdr: &C,
     moved: &Moved<'_>,
     recording: Recording<'_>,
 ) -> Result<Option<Head>, ExecutorError> {
@@ -1409,10 +1418,10 @@ pub async fn after_move(
             head = Some(released);
         }
         queue.extend(
-            crate::timing::after(tx, moved.execution_id, &task, moved.now, recording).await?,
+            crate::timing::after(tx, cdr, moved.execution_id, &task, moved.now, recording).await?,
         );
         queue.extend(
-            crate::advance::after(tx, moved.execution_id, &task, moved.now, recording).await?,
+            crate::advance::after(tx, cdr, moved.execution_id, &task, moved.now, recording).await?,
         );
     }
     Ok(crate::history::last(tx, moved.execution_id)
@@ -1431,8 +1440,9 @@ const MOVES_PER_STEP: usize = 4096;
 /// # Errors
 ///
 /// As [`after_move`].
-pub(crate) async fn after_moves(
+pub(crate) async fn after_moves<C: CdrPort + Sync>(
     tx: &mut PgConnection,
+    cdr: &C,
     execution_id: Uuid,
     moved: Vec<TaskExecution>,
     now: &jiff::ZonedDateTime,
@@ -1442,6 +1452,7 @@ pub(crate) async fn after_moves(
     for task in &moved {
         after_move(
             tx,
+            cdr,
             &Moved {
                 execution_id,
                 task,

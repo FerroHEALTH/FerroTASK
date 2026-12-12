@@ -57,13 +57,13 @@ use crate::support::{admitted, approve_retention, login_as, migrated, run, signe
 
 pub(crate) const EXECUTION: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0f01);
 
-fn at() -> Iso8601DateTime {
+pub(crate) fn at() -> Iso8601DateTime {
     Iso8601DateTime {
         value: "2027-01-04T12:00:00Z".to_owned(),
     }
 }
 
-fn nurse() -> Caller {
+pub(crate) fn nurse() -> Caller {
     Caller {
         source: Source::Performer,
         actor: PartyProxy::PartyIdentified(
@@ -170,7 +170,7 @@ fn volume() -> Supplied {
     }
 }
 
-fn recording(key: &SubjectKey) -> Recording<'_> {
+pub(crate) fn recording(key: &SubjectKey) -> Recording<'_> {
     Recording {
         data_category: "default",
         subject: Some(key),
@@ -1569,6 +1569,7 @@ pub(crate) async fn perform(
     let verb = serde_json::from_value(json!(verb)).unwrap();
     executor::transition(
         store.pool(),
+        &FixtureCdr::default(),
         executor::Transitioning {
             task: task_uuid(store, key, item, 1).await,
             expected,
