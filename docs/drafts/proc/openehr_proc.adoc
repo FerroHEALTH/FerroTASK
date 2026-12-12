@@ -3211,6 +3211,7 @@ The terminology `openehr_proc` holds these codes, and the definition rules
 |`P-ZONE` |422 |The time zone is not an IANA zone name.
 |`P-SUBJECT` |422 |A subject does not match `subject_kind`, or its EHR cannot be resolved.
 |`P-COMMIT` |422 |A composition or entries the task does not take.
+|`P-FAILED` |500 |The operation failed in the service.
 |`P-CDR` |502 |The CDR refused or failed a call the operation needs; `validationErrors` names its upstream status, its refusal class and the request id sent, never its body.
 |`P-UNAVAILABLE` |503 |The service could not read or write its store, or could not check the access token.
 |===
