@@ -22,6 +22,8 @@
 //! caller's transaction and writes its change with its events; the engine
 //! functions decide, and this module only reads and stores.
 
+pub(crate) mod conditions;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use ferrotask_engine::arm::related::Window;
@@ -628,7 +630,7 @@ pub async fn fire<C: CdrPort + Sync>(
                 &record,
                 index,
                 Some(fired_event),
-                Attribution::timer(),
+                (Attribution::timer(), None),
                 now,
                 recording,
             )
@@ -734,7 +736,7 @@ async fn exit_item(
     record: &Record,
     index: usize,
     fired: Option<Pending>,
-    attribution: Attribution,
+    (attribution, proposal): (Attribution, Option<HierObjectId>),
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
@@ -761,7 +763,7 @@ async fn exit_item(
             scope: &scope_tasks,
             work_plan_execution: &state.work_plan.record.uid,
             attribution,
-            proposal: None,
+            proposal,
             now,
         },
         &mut mint,
@@ -857,15 +859,25 @@ async fn gate(
     let enabled = match window {
         Some(window) if task.state == TaskState::Planned => {
             let occurred = marks(tx, scope, "start").await?;
-            // NOTE: PROC 2.0.0 draft, "Availability": only True satisfies a precondition, and a
-            // timer evaluates none, so a task with preconditions is enabled by their evaluation.
             let gate = Gate {
                 start,
                 occurred: &occurred,
-                preconditions: start.is_some_and(|start| start.preconditions.is_none()),
+                preconditions: true,
                 window,
             };
-            if gate.open(now.timestamp()) {
+            // NOTE: PROC 2.0.0 draft, "Availability": only True satisfies a precondition, read once the rest of the gate is open.
+            let open = gate.open(now.timestamp())
+                && match start {
+                    Some(start) => {
+                        Box::pin(conditions::preconditions(
+                            tx, &state, task, start, now, recording,
+                        ))
+                        .await?
+                            == conditions::Gated::Open
+                    }
+                    None => true,
+                };
+            if open {
                 let (enabled, event) = arm::enable(&record, state.facts(task)?, attribution, now)?;
                 events.push(event);
                 record = enabled.clone();
@@ -1027,6 +1039,8 @@ pub(crate) async fn after<C: CdrPort + Sync>(
     if ended(&moved.state)? {
         more.extend(iterate(tx, cdr, execution_id, Iterated::from(moved), now, recording).await?);
     }
+    // NOTE: PROC 2.0.0 draft, STATE_TRIGGER and EXIT_SPEC: a reached item's exit condition and triggers are evaluated at arming.
+    more.extend(Box::pin(conditions::evaluate(tx, execution_id, None, now, recording)).await?);
     more.extend(regate(tx, execution_id, &moved.plan_execution, now, recording).await?);
     settle(tx, execution_id, moved, now, recording).await?;
     Ok(more)
@@ -1132,7 +1146,7 @@ async fn item_moved<C: CdrPort + Sync>(
                             &fresh,
                             index,
                             None,
-                            Attribution::system(),
+                            (Attribution::system(), None),
                             now,
                             recording,
                         )
@@ -1790,6 +1804,23 @@ pub async fn reevaluate<C: CdrPort + Sync>(
         ))
         .await?,
     );
+    // NOTE: PROC 2.0.0 draft, "Data requirements and change detection": a change re-evaluates the exit conditions, triggers and preconditions that read it.
+    moved.extend(
+        Box::pin(conditions::evaluate(
+            tx,
+            execution_id,
+            variable,
+            now,
+            recording,
+        ))
+        .await?,
+    );
+    if conditions::any_armed(tx, execution_id).await? {
+        let state = State::read(tx, execution_id, recording.subject).await?;
+        for plan in &conditions::gated_by(&state, variable)? {
+            moved.extend(regate(tx, execution_id, plan, now, recording).await?);
+        }
+    }
     crate::executor::after_moves(tx, cdr, execution_id, moved, now, recording).await
 }
 
@@ -1989,7 +2020,7 @@ async fn notified_exit(
         &fresh,
         index,
         None,
-        attribution,
+        (attribution, None),
         now,
         recording,
     )

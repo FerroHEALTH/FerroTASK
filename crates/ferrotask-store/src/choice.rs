@@ -378,7 +378,14 @@ async fn propose(
             .collect(),
         Origin::Workflow => Vec::new(),
     };
-    let prior = prior(tx, execution_id, group, branch, &basis, recording).await?;
+    let prior = timing::conditions::prior(
+        tx,
+        execution_id,
+        (&group.uid, &ProposalKind::Choice, Some(branch)),
+        &basis,
+        recording,
+    )
+    .await?;
     if prior == Prior::RejectedBasisUnchanged {
         return Ok(());
     }
@@ -422,49 +429,6 @@ fn patient_derived(
         ContextVariable::ParameterVariable(v) => (&v.name, v.patient_derived),
     };
     patient.then(|| name.clone())
-}
-
-/// The latest earlier proposal for choosing `branch` of `group`: pending,
-/// rejected with a variable of its basis changed since, or rejected with
-/// none changed.
-async fn prior(
-    tx: &mut PgConnection,
-    execution_id: Uuid,
-    group: &GroupExecution,
-    branch: &str,
-    basis: &[String],
-    recording: Recording<'_>,
-) -> Result<Prior, ExecutorError> {
-    let latest: Option<(String, Option<String>)> = sqlx::query_as(
-        "SELECT proposal_state, record -> 'decided_time' ->> 'value' FROM proposal \
-         WHERE execution_id = $1 AND target = $2 AND record ->> 'kind' = 'choice' \
-         AND record ->> 'branch_id' = $3 \
-         ORDER BY record -> 'created_time' ->> 'value' DESC, proposal_id DESC LIMIT 1",
-    )
-    .bind(execution_id)
-    .bind(group.uid.value())
-    .bind(branch)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some((state, decided)) = latest else {
-        return Ok(Prior::None);
-    };
-    match state.as_str() {
-        "pending" => Ok(Prior::Pending),
-        "rejected" => {
-            let decided = decided.unwrap_or_default();
-            let values = execution::values(tx, execution_id, recording.subject).await?;
-            let changed = values.iter().any(|value| {
-                basis.contains(&value.variable) && value.as_of.value.as_str() > decided.as_str()
-            });
-            Ok(if changed {
-                Prior::RejectedBasisChanged
-            } else {
-                Prior::RejectedBasisUnchanged
-            })
-        }
-        _ => Ok(Prior::None),
-    }
 }
 
 /// One choice to apply: the group, the branch, who chose and how.
@@ -830,7 +794,12 @@ async fn read_proposal(
         .map_err(|error| ExecutorError::Hold(Box::new(error)))?
         .ok_or_else(|| ExecutorError::Hold(Box::new(MoveError::NotFound)))?;
     let state = State::read(tx, stored.execution_id, recording.subject).await?;
-    let target = match state.task(&stored.record.target) {
+    // NOTE: PROC 2.0.0 draft, EXIT_SPEC and STATE_TRIGGER: an exit and a trigger move the item's scope, which the executor applies.
+    let scope_move = matches!(
+        stored.record.kind,
+        ProposalKind::Exit | ProposalKind::Trigger
+    );
+    let target = match state.task(&stored.record.target).filter(|_| !scope_move) {
         Some((task, _)) => {
             let item = phase::plan_item(&state.definition, &task.item_id)
                 .ok_or(ExecutorError::NotInDefinition)?;
@@ -932,8 +901,10 @@ async fn act<C: CdrPort + Sync>(
             .await?;
             vec![moved]
         }
-        // NOTE: no store step proposes an exit, a trigger or a decision move, so none is pending to be applied.
-        Some(ProposalAct::Scope) => return Err(ExecutionError::Inconsistent.into()),
+        Some(ProposalAct::Scope) => {
+            timing::conditions::confirmed(tx, proposal, attribution, deciding.now, recording)
+                .await?
+        }
     };
     crate::executor::after_moves(tx, cdr, execution_id, moved, deciding.now, recording).await?;
     Ok(())
