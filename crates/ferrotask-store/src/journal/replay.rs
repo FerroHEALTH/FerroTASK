@@ -543,27 +543,12 @@ async fn apply(
         }
         EntryType::UserMappingProposal
         | EntryType::UserMappingApproval
-        | EntryType::UserMappingRetirement => {
-            let applied =
-                crate::user_mapping::replay(tx, verified.kind, &verified.entry, &record.entry_hash)
-                    .await
-                    .map_err(|source| ReplayError::UserMapping { seq, source })?;
-            Ok(applied_or_recorded(applied))
-        }
-        EntryType::PriorityReset | EntryType::PinClear => {
-            let applied =
-                crate::priority::replay(tx, verified.kind, &verified.entry, &record.entry_hash)
-                    .await
-                    .map_err(|source| ReplayError::Priority { seq, source })?;
-            Ok(applied_or_recorded(applied))
-        }
-        EntryType::Contest | EntryType::ReviewOutcome | EntryType::ContestedScoreReview => {
-            let applied =
-                crate::contest::replay(tx, verified.kind, &verified.entry, &record.entry_hash)
-                    .await
-                    .map_err(|source| ReplayError::Contest { seq, source })?;
-            Ok(applied_or_recorded(applied))
-        }
+        | EntryType::UserMappingRetirement
+        | EntryType::PriorityReset
+        | EntryType::PinClear
+        | EntryType::Contest
+        | EntryType::ReviewOutcome
+        | EntryType::ContestedScoreReview => people(tx, seq, record, verified).await,
         EntryType::ErasureRequestFromEvent => {
             let appended = Appended {
                 seq,
@@ -595,6 +580,34 @@ async fn approval_step(
         }
         _ => crate::lifecycle::replay(tx, entry, entry_hash).await,
     }
+}
+
+/// Applies again a step people take on a mapping, a worklist priority or a
+/// contest: a user mapping step, a reset, a pin clear, a contest or an
+/// outcome.
+async fn people(
+    tx: &mut PgConnection,
+    seq: i64,
+    record: &JournalRecord,
+    verified: &Verified,
+) -> Result<Replayed, ReplayError> {
+    let (kind, entry, hash) = (verified.kind, &verified.entry, &record.entry_hash);
+    let applied = match kind {
+        EntryType::PriorityReset | EntryType::PinClear => {
+            crate::priority::replay(tx, kind, entry, hash)
+                .await
+                .map_err(|source| ReplayError::Priority { seq, source })?
+        }
+        EntryType::Contest | EntryType::ReviewOutcome | EntryType::ContestedScoreReview => {
+            crate::contest::replay(tx, kind, entry, hash)
+                .await
+                .map_err(|source| ReplayError::Contest { seq, source })?
+        }
+        _ => crate::user_mapping::replay(tx, kind, entry, hash)
+            .await
+            .map_err(|source| ReplayError::UserMapping { seq, source })?,
+    };
+    Ok(applied_or_recorded(applied))
 }
 
 /// Names an entry whose change was applied, or found nothing to change.
