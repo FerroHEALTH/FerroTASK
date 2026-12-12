@@ -15,7 +15,7 @@
 //! 8.4), and the emitted cards rendered by the draft's table in the
 //! client's language (master09, section 25.5). Every CDR call records its
 //! access naming the CDS client and the hook instance (section 11.5). A
-//! failure answers the status of [`answer`], never an empty card list.
+//! failure answers the status of [`mod@answer`], never an empty card list.
 
 pub mod answer;
 pub mod catalog;
