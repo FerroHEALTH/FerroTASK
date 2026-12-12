@@ -387,7 +387,7 @@ async fn serve_as(
             actor: PartyProxy::PartySelf(PartySelf { external_ref: None }),
             cdr: recorder.wrap(cdr),
             grant: Grant::from_claim(
-                "user/plan-*.cruds user/execution-*.cruds user/task-*.cruds \
+                "user/plan-*.cruds user/module-*.cruds user/execution-*.cruds user/task-*.cruds \
                  user/evaluation-*.cruds",
                 Honoured::default(),
                 None,
