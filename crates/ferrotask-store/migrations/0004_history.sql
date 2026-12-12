@@ -470,3 +470,29 @@ CREATE POLICY history_segment_purge ON history_segment FOR DELETE
         AND kept.seq BETWEEN history_segment.first_seq AND history_segment.last_seq
     )
   );
+
+-- The card and suggestion UUIDs each CDS Hooks call issued, beside the
+-- decision record their result is (sections 8.4 and 11.2): a version 5 UUID
+-- cannot be read back to its namespace, so feedback joins the record by
+-- these rows. Each names the calling client's iss, the hook instance and
+-- the CDR subject the call's user mapping named; none holds a patient
+-- identifier. A row goes with its decision record (`retention::purge`).
+CREATE TABLE hook_card (
+  card_uuid uuid PRIMARY KEY,
+  decision_uid uuid NOT NULL,
+  card_name text NOT NULL CHECK (card_name <> ''),
+  artefact_hash bytea NOT NULL REFERENCES artefact (content_hash),
+  service_id text NOT NULL CHECK (service_id <> ''),
+  client_iss text NOT NULL CHECK (client_iss <> ''),
+  hook_instance text NOT NULL CHECK (hook_instance <> ''),
+  cdr_subject text NOT NULL CHECK (cdr_subject <> ''),
+  issued_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX hook_card_decision ON hook_card (decision_uid);
+
+CREATE TABLE hook_suggestion (
+  card_uuid uuid NOT NULL REFERENCES hook_card (card_uuid) ON DELETE CASCADE,
+  suggestion_uuid uuid NOT NULL,
+  suggestion_name text NOT NULL CHECK (suggestion_name <> ''),
+  PRIMARY KEY (card_uuid, suggestion_uuid)
+);

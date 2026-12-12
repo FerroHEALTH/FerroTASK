@@ -274,7 +274,7 @@ pub enum StoreError {
     clippy::disallowed_types,
     reason = "a result's JSON form is the seam its canonical bytes are taken over"
 )]
-fn canonical(result: &EvaluationResult) -> Result<Vec<u8>, StoreError> {
+pub(crate) fn canonical(result: &EvaluationResult) -> Result<Vec<u8>, StoreError> {
     let value: serde_json::Value = serde_json::to_value(result)?;
     Ok(jcs_data(&value)?)
 }

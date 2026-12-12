@@ -162,6 +162,7 @@ pub fn access(step: Step<'_>, accessor: Accessor, outcome: Outcome) -> Access {
         resource: step.resource(),
         stored_query: None,
         request_id: None,
+        correlation: None,
     }
 }
 

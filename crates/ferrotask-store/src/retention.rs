@@ -53,6 +53,12 @@ pub async fn purge(pool: &PgPool) -> Result<u64, sqlx::Error> {
             sqlx::query("DELETE FROM history_segment WHERE last_seq IS NOT NULL")
                 .execute(pool)
                 .await?;
+            sqlx::query(
+                "DELETE FROM hook_card WHERE NOT EXISTS \
+                 (SELECT FROM history WHERE history.instance_id = hook_card.decision_uid)",
+            )
+            .execute(pool)
+            .await?;
             return Ok(deleted);
         }
         deleted = deleted.saturating_add(pass);

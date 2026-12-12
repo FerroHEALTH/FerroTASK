@@ -102,8 +102,9 @@ pub async fn run_case(module: &LoadedModule, case: &TestCase, engine: &Engine) -
         }
     }
     let fixtures = Fixtures::of(case);
-    let (result, inputs_present) =
+    let (evaluation, inputs_present) =
         evaluate_reading(module, &admitted, &ehr, &fixtures, engine).await;
+    let result = evaluation.result;
     let mut failures = compare(case, &result);
     failures.extend(unattended(module, case, &result, inputs_present));
     failures
