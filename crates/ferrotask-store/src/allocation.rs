@@ -13,7 +13,7 @@
 //! the row version the caller read. Every allocation disarms the lapse
 //! timer of the task's previous claim, and a `claim` arms a new one in the
 //! task's scope, due once the deployment's claim time has passed. When it
-//! fires, [`lapse_fired`] clears the owner of a task still `available`
+//! fires, the lapse clears the owner of a task still `available`
 //! with an owner, recorded as `released` with `source` `system`. The lapse
 //! and its timer are FerroTASK's own design: the draft leaves the
 //! inactivity rule to the deployment.
