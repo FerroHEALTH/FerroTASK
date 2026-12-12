@@ -526,6 +526,17 @@ async fn journal(
     Ok(append(tx, signer, &framed, view).await?)
 }
 
+/// Returns whether an unattended act has set the priority of the task
+/// execution `item`, so a performer's `set_priority` on it is a reset
+/// ([`reset`], section 10.2).
+///
+/// # Errors
+///
+/// Returns [`PriorityError::Store`] when the read fails.
+pub async fn automated(conn: &mut PgConnection, item: Uuid) -> Result<bool, PriorityError> {
+    Ok(named(conn, item).await?.is_some())
+}
+
 /// A clinician's reset: who resets which task to what.
 #[derive(Clone, Copy)]
 pub struct Reset<'a> {

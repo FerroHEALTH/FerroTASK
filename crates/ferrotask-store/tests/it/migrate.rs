@@ -11,7 +11,6 @@ use crate::support::{admitted, owner};
 
 /// The tables of docs/architecture.md section 8.1.
 const TABLES: [&str; 50] = [
-    "action_offer",
     "approval",
     "artefact",
     "automation_grant",
@@ -50,6 +49,7 @@ const TABLES: [&str; 50] = [
     "setting",
     "subject_key",
     "subscription",
+    "suspension",
     "task_plan_execution",
     "template",
     "timer",

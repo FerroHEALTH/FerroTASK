@@ -15,10 +15,12 @@
 //!
 //! [`compile::Condition`] is one expression compiled at load: its tree, its
 //! type and its free variables, each classified as patient-derived or
-//! workflow for the automation policy (section 10.1).
+//! workflow for the automation policy (section 10.1). [`outcome`] binds the
+//! values an execution holds and classifies a condition's result.
 
 pub mod compile;
 pub mod context;
+pub mod outcome;
 mod rm;
 pub mod values;
 mod walk;

@@ -1306,12 +1306,15 @@ pub async fn replace(
         "SELECT EXISTS (SELECT FROM work_plan_execution e, artefact old, artefact new \
          WHERE e.execution_id = $1 AND old.content_hash = e.artefact_hash \
          AND new.content_hash = $2 AND new.content_hash <> old.content_hash \
-         AND new.kind = 'tp' AND old.kind = 'tp' AND new.declared_id = old.declared_id)",
+         AND new.kind = 'tp' AND old.kind = 'tp' \
+         AND regexp_replace(new.declared_id, '\\.v[0-9]+\\.[0-9]+\\.[0-9]+.*$', '') \
+           = regexp_replace(old.declared_id, '\\.v[0-9]+\\.[0-9]+\\.[0-9]+.*$', ''))",
     )
     .bind(old_id)
     .bind(replacement.artefact.as_slice())
     .fetch_one(&mut *tx)
     .await?;
+    // NOTE: PROC 2.0.0 draft, "Running executions and new definition versions": a newer version shares the identifier up to its version part.
     if !new_version {
         return Err(ExecutionError::NotANewVersion);
     }

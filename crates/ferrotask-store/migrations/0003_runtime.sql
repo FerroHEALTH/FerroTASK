@@ -393,6 +393,16 @@ CREATE TABLE occurrence (
 );
 CREATE INDEX occurrence_by_execution ON occurrence (execution_id);
 
+-- The task executions a suspend_execution suspended, which its
+-- resume_execution resumes when they are still suspended (PROC 2.0.0
+-- draft, "Aggregate state", Suspending an execution). Rows live only while
+-- the execution is suspended.
+CREATE TABLE suspension (
+  execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
+  item_execution_id uuid NOT NULL REFERENCES item_execution (item_execution_id),
+  PRIMARY KEY (execution_id, item_execution_id)
+);
+
 -- Section 9.3: the watch index of the PROC 2.0.0 draft ("Data requirements
 -- and change detection"), one row per requirement of an on_change external
 -- variable: the subject_key id of the EHR it is read against, the
@@ -729,7 +739,7 @@ BEGIN
   FOREACH table_name IN ARRAY ARRAY[
     'task_plan_execution', 'item_execution', 'context_value', 'scope', 'timer', 'commit_point',
     'subscription', 'occurrence', 'watch', 'watch_reread', 'worklist_item', 'worklist_priority',
-    'proposal', 'hold', 'dispatch'
+    'proposal', 'hold', 'dispatch', 'suspension'
   ] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', table_name);
     EXECUTE format(

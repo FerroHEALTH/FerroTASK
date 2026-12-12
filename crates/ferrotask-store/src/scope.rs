@@ -251,6 +251,45 @@ pub async fn decide(
     Ok(next)
 }
 
+/// Records a change of the shape of the live group `group`.
+///
+/// The caller read it at row version `expected`; the new row version is
+/// returned, so a second change made from the same read is refused
+/// (`docs/architecture.md` section 7.4).
+///
+/// # Errors
+///
+/// Returns [`ScopeError::NotAGroup`] for a scope of another kind,
+/// [`ScopeError::Left`] for a group that has been left,
+/// [`ScopeError::Conflict`] when the row version is not `expected`, and
+/// [`ScopeError::Store`] when a statement fails.
+pub async fn touch(
+    tx: &mut PgConnection,
+    group: ScopeId,
+    expected: i64,
+) -> Result<i64, ScopeError> {
+    let row = locked(tx, group).await?;
+    if row.kind != ScopeKind::Group {
+        return Err(ScopeError::NotAGroup);
+    }
+    if row.left_at_seq.is_some() {
+        return Err(ScopeError::Left);
+    }
+    if row.row_version != expected {
+        return Err(ScopeError::Conflict { expected });
+    }
+    let next = expected
+        .checked_add(1)
+        .ok_or(ScopeError::Conflict { expected })?;
+    sqlx::query("UPDATE scope SET row_version = $1 WHERE scope_id = $2")
+        .bind(next)
+        .bind(group.0)
+        .execute(&mut *tx)
+        .await
+        .map_err(ScopeError::Store)?;
+    Ok(next)
+}
+
 /// Leaves `scope` and every live scope inside it, and disarms their arms.
 ///
 /// The caller read `scope` at row version `expected`; `history_seq` is the
