@@ -1108,7 +1108,7 @@ reports join the task execution's `reported_entries`, held to one EHR.
 
 The binding is FerroTASK's own design. A callback is a `POST` to
 `/callback_notification` (section 11.1) behind the guard of section 11.5, with the scope
-`__ferrotask.callbacks.write`. Its body is an object whose `notification`
+`system/task-*.u`, counted only for a client of the `systems` setting. Its body is an object whose `notification`
 is the draft's `CALLBACK_NOTIFICATION`; with a `completed` outcome, a
 `SYSTEM_REQUEST_TASK` that commits to an EHR may add `output`, a FLAT
 document of the task's template, which becomes the task's commit point
@@ -3563,21 +3563,24 @@ draft's closed list: `plan-<definitionId>`, `execution-<definitionId>` and
 `evaluation-<moduleId>` (CDS), and `admin-<area>` for the governance
 records with no clinical data (`setting`, `user_mapping`, `halt`,
 `safe_mode`, `subscription`, `change_request`). A pattern such as
-`org.example::*` matches as a `<templateId>` does. A `patient/` scope
-admits only a record whose EHR is the launch context's `ehrId`, and a
-group-subject record never; a scope with a type the service does not know
-grants nothing; a platform that supports the types advertises
-`openehr-proc-permission-v1` and `openehr-cds-permission-v1`. The parser
-and enforcement are `ferrohealth-smart`'s `Requirement::OpenEhr`, which
-needs a product-declared resource family; until it lands (#767), each
-resource group has two FerroTASK scopes in SMART App Launch 2.2.0's
-extension form (Scopes and Launch Context, §Extensibility, "any string
-starting with `__`"): `__ferrotask.<group>.read` for a `GET` or `HEAD` and
-`__ferrotask.<group>.write` for every other method, the group being the
-one the route's class belongs to (`definition` to `artefacts`,
-`work_plan_execution` to `executions`, `task_execution` to `tasks`), read
-from the first segment or, under `/ehr/{ehr_id}/`, the third. A path no
-group names is refused. Three groups also need a role beside the scope:
+`org.example::*` matches as a `<templateId>` does. `ferrohealth-smart`
+parses and enforces them as product families
+(`openehr::smart_scopes::Extension`), registered once in
+`smart::table`, the one access table, which names each route template and
+method with its family, its permission, where its resource is and the
+roles beside it. A route whose resource is in its path (a definition id, an
+`admin-` area) is checked by the guard; a route whose resource is a
+record's, such as a task's work plan definition, passes the guard with a
+valid token and is checked by its handler once the record is read
+(`api::grant`), before anything changes. A `patient/` scope counts only for
+a token of the issuer whose tokens `[credentials.onward]` exchanges at the
+CDR, since only its `ehrId` names an EHR of that CDR, and then only on a
+record of that `ehrId`, never on one without an EHR; a bare `system/`
+wildcard on `execution-` and `task-` counts only for a client the `systems`
+runtime setting names. A scope with a type FerroTASK does not register
+grants nothing, and a route the table does not name is refused. The
+platform's SMART configuration advertises `openehr-proc-permission-v1` and
+`openehr-cds-permission-v1`. FerroTASK's own design. Three groups also need a role beside the scope:
 the user mapping an administrator (11.3), the settings an administrator, a
 clinical approver or the privacy officer (25.11), and the halts an
 administrator or a clinical approver (25.10). The roles are read from the

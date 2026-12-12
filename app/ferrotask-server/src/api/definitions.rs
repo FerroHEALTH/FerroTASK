@@ -362,6 +362,26 @@ async fn fetch_templates(
     Ok(templates)
 }
 
+/// The `definition_id` the body declares, read loosely so a definition
+/// that breaks a rule still names the resource it is checked for; empty
+/// when it declares none, which only a grant on every definition covers.
+fn declared(body: &[u8]) -> String {
+    #[derive(serde::Deserialize)]
+    struct Declared {
+        definition_id: Option<Value>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Value {
+        value: String,
+    }
+    // NOTE: PROC 2.0.0 draft, "Definition operations": validate_definition is never refused on content, so a body that does not read names no definition.
+    serde_json::from_slice::<Declared>(body)
+        .ok()
+        .and_then(|declared| declared.definition_id)
+        .map(|id| id.value)
+        .unwrap_or_default()
+}
+
 /// `validate_definition`: every refusal of the definition in the body, none
 /// when it would load, as a `VALIDATION_REPORT`.
 ///
@@ -370,7 +390,7 @@ async fn fetch_templates(
 /// [`proc::UNAVAILABLE`] when the stored definitions cannot be read.
 pub async fn validate(
     api: Shared,
-    _principal: Principal,
+    principal: Principal,
     body: Bytes,
 ) -> Result<Json<impl Serialize>, ApiError> {
     let mut conn = api
@@ -380,6 +400,7 @@ pub async fn validate(
         .await
         .map_err(|error| ApiError::store(&error))?;
     let definitions = stored(&mut conn).await?;
+    principal.authorise(&declared(&body), None)?;
     let modules = stored_modules(&mut conn).await?;
     let refusals = match check(&body, &definitions, &modules) {
         Ok(_loads) => Vec::new(),
@@ -439,6 +460,7 @@ pub async fn load(
 ) -> Result<Response, ApiError> {
     binding::no_committer(&headers)?;
     let (definition, id, version) = checked(&api, &body).await?;
+    principal.authorise(&id, None)?;
     let templates = fetch_templates(&principal, &definition).await?;
     let canonical = serde_json::to_vec(&definition).map_err(|error| ApiError::store(&error))?;
     let authors = authors(&definition);

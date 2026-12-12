@@ -26,7 +26,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.callbacks.write"
+              "user/task-*.u"
             ]
           }
         ],
@@ -83,7 +83,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.explanations.read"
+              "user/evaluation-*.r"
             ]
           }
         ],
@@ -145,7 +145,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.artefacts.write"
+              "user/plan-*.c"
             ]
           }
         ],
@@ -262,7 +262,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.artefacts.read"
+              "user/plan-*.r"
             ]
           }
         ],
@@ -325,7 +325,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.artefacts.write"
+              "user/plan-*.c"
             ]
           }
         ],
@@ -380,7 +380,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.deployments.write"
+              "user/plan-*.u"
             ]
           }
         ],
@@ -476,7 +476,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.deployments.read"
+              "user/plan-*.r"
             ]
           }
         ],
@@ -538,7 +538,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.deployments.write"
+              "user/plan-*.u"
             ]
           }
         ],
@@ -651,7 +651,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.tasks.read"
+              "user/task-*.r"
             ]
           }
         ],
@@ -727,7 +727,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.executions.write"
+              "user/execution-*.c"
             ]
           }
         ],
@@ -835,7 +835,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.executions.read"
+              "user/execution-*.r"
             ]
           }
         ],
@@ -920,7 +920,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.tasks.read"
+              "user/task-*.r"
             ]
           }
         ],
@@ -987,7 +987,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.tasks.write"
+              "user/task-*.u"
             ]
           }
         ],
@@ -1117,7 +1117,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.executions.write"
+              "user/execution-*.c"
             ]
           }
         ],
@@ -1216,7 +1216,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.executions.read"
+              "user/execution-*.r"
             ]
           }
         ],
@@ -1292,7 +1292,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.executions.read"
+              "user/execution-*.r"
             ]
           }
         ],
@@ -1371,7 +1371,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.executions.read"
+              "user/execution-*.r"
             ]
           }
         ],
@@ -1439,7 +1439,7 @@
         "security": [
           {
             "smart": [
-              "__ferrotask.executions.write"
+              "user/execution-*.u"
             ]
           }
         ],
@@ -1554,22 +1554,21 @@
     "securitySchemes": {
       "smart": {
         "type": "oauth2",
-        "description": "SMART App Launch 2.2.0 access tokens; each route needs the product scope of its resource group.",
+        "description": "SMART App Launch 2.2.0 access tokens carrying SMART on openEHR scopes, <compartment>/<family>-<id>.<permissions>, with the drafts' families plan-, execution-, task-, module-, evaluation- and admin-; each operation lists the user/ scope that grants it for every resource, and a narrower pattern, a patient/ scope for the launch EHR or a system/ scope for a listed system grants it as docs/architecture.md section 11.5 says.",
         "flows": {
           "authorizationCode": {
             "authorizationUrl": "https://authorization.example/authorize",
             "tokenUrl": "https://authorization.example/token",
             "scopes": {
-              "__ferrotask.artefacts.read": "The artefacts group, read.",
-              "__ferrotask.artefacts.write": "The artefacts group, write.",
-              "__ferrotask.callbacks.write": "The callbacks group, write.",
-              "__ferrotask.deployments.read": "The deployments group, read.",
-              "__ferrotask.deployments.write": "The deployments group, write.",
-              "__ferrotask.executions.read": "The executions group, read.",
-              "__ferrotask.executions.write": "The executions group, write.",
-              "__ferrotask.explanations.read": "The explanations group, read.",
-              "__ferrotask.tasks.read": "The tasks group, read.",
-              "__ferrotask.tasks.write": "The tasks group, write."
+              "user/evaluation-*.r": "Read evaluations and decision records of every definition or module.",
+              "user/execution-*.c": "Create work plan executions of every definition or module.",
+              "user/execution-*.r": "Read work plan executions of every definition or module.",
+              "user/execution-*.u": "Update work plan executions of every definition or module.",
+              "user/plan-*.c": "Create Task Planning definitions of every definition or module.",
+              "user/plan-*.r": "Read Task Planning definitions of every definition or module.",
+              "user/plan-*.u": "Update Task Planning definitions of every definition or module.",
+              "user/task-*.r": "Read task executions of every definition or module.",
+              "user/task-*.u": "Update task executions of every definition or module."
             }
           }
         }
