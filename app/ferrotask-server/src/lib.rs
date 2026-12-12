@@ -48,6 +48,7 @@ pub mod terminology;
 pub mod usage_report;
 pub mod user_mapping;
 pub mod watch;
+pub mod worklist;
 
 use std::process::ExitCode;
 use std::sync::Arc;

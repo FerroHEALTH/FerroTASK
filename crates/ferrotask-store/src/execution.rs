@@ -1056,7 +1056,7 @@ type WorkPlanRow = (
 );
 
 /// The columns of an item execution row.
-type ItemRow = (
+pub(crate) type ItemRow = (
     Uuid,
     Uuid,
     String,
@@ -1067,10 +1067,10 @@ type ItemRow = (
     i64,
 );
 
-const ITEM_COLUMNS: &str = "item_execution_id, execution_id, state, record::text, record_sealed, \
+pub(crate) const ITEM_COLUMNS: &str = "item_execution_id, execution_id, state, record::text, record_sealed, \
      key_id, seal_algorithm, row_version";
 
-fn item_from_row(
+pub(crate) fn item_from_row(
     row: ItemRow,
     key: Option<&SubjectKey>,
 ) -> Result<Stored<ItemExecution>, ExecutionError> {

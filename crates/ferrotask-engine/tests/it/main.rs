@@ -74,3 +74,5 @@ mod retrieve;
 mod sequential;
 #[cfg(test)]
 mod system_call;
+#[cfg(test)]
+mod worklist;

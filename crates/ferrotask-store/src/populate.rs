@@ -113,6 +113,45 @@ where
     Ok(stored)
 }
 
+/// A value read again, written nowhere.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReadAgain {
+    /// The value the variable holds in the store.
+    pub stored: Option<ContextValue>,
+    /// The value the call gives now.
+    pub fresh: ContextValue,
+}
+
+/// Reads the variable of `populating` again and writes nothing.
+///
+/// The populating call goes through `cdr` and `systems`, and its value
+/// comes back beside the stored one: the worklist's re-check of a
+/// background value under a user's own token (`docs/architecture.md`
+/// section 11.3).
+///
+/// # Errors
+///
+/// Returns the [`PopulateError`] of [`populate`] for a read or call that
+/// failed.
+pub async fn read_again<C, S>(
+    pool: &PgPool,
+    cdr: &C,
+    systems: &S,
+    populating: &Populating<'_>,
+    recording: Recording<'_>,
+) -> Result<ReadAgain, PopulateError<C::Error, S::Error>>
+where
+    C: CdrPort + Sync,
+    S: SystemCaller + Sync,
+{
+    let read = prepare(pool, populating, recording).await?;
+    let populated = call(&read, populating, cdr, systems).await?;
+    Ok(ReadAgain {
+        stored: read.previous,
+        fresh: populated.value,
+    })
+}
+
 /// What a read needs from the store before its call.
 pub(crate) struct Prepared {
     /// The work plan execution's uid.

@@ -32,6 +32,11 @@
 //! to 64 and fan-out 1 and 8, referenced against nested, loaded, created
 //! and activated through the store's executor, and 50,000 executions of a
 //! reference definition activated with their bytes and rows.
+//!
+//! `ferrotask-bench probe --out <file>` measures the worklist's access
+//! probe (#80): whether a caller reads each of 10, 100 and 1,000 EHRs, one
+//! call after another and with calls in flight, against the seeded
+//! reference CDR.
 #![expect(
     clippy::print_stdout,
     clippy::print_stderr,
@@ -43,6 +48,7 @@ mod core;
 mod definition;
 mod history;
 mod jobs;
+mod probe;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -76,6 +82,9 @@ enum Command {
     /// Definition load and materialisation: referenced against nested
     /// plans, and executions created and activated at the reference load.
     Definition(definition::Options),
+    /// The worklist access probe: whether the caller reads each EHR,
+    /// against the seeded reference CDR.
+    Probe(probe::Options),
 }
 
 /// The results file a run writes.
@@ -103,6 +112,7 @@ fn main() -> ExitCode {
         Command::Change(options) => runtime.block_on(change::run(&options)).map_err(report),
         Command::Core(options) => runtime.block_on(core::run(&options)).map_err(report),
         Command::Definition(options) => runtime.block_on(definition::run(&options)).map_err(report),
+        Command::Probe(options) => runtime.block_on(probe::run(&options)).map_err(report),
     };
     match result {
         Ok(true) => ExitCode::SUCCESS,
