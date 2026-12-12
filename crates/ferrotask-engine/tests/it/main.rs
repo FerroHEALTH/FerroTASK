@@ -23,6 +23,8 @@ mod allocation;
 #[cfg(test)]
 mod arm;
 #[cfg(test)]
+mod armed;
+#[cfg(test)]
 mod automation;
 #[cfg(test)]
 mod boundary;
