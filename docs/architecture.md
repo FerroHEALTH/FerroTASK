@@ -2259,7 +2259,12 @@ commits are stored as commit points (below). The mechanism is
   `automation::run` makes). The point carries the act's
   `UNATTENDED_ACT_RECORD` (master10); in the transaction that records the
   committed version, the commit lane completes it with that version and
-  appends it to the decision record's chain (master03). Its row is erased
+  appends it to the decision record's chain (master03). Before each write
+  the lane runs the run-time checks of section 10.3 again in the attempt's
+  transaction, on the program the artefact was last approved with: a point
+  whose authorisation has ended since its intent writes nothing and is held
+  with the refusal class `unauthorised`, for an operator to release, which
+  checks again, or discard, and its act record joins no chain. Its row is erased
   with the subject's key. FerroTASK's own design under owner decision 9.
 - **Idempotence:** ITS-REST 1.1.0 defines no idempotency key. Every commit
   puts a deterministic key (work plan execution, task path, commit point
