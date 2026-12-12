@@ -1,0 +1,228 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! A caller's SMART on openEHR grant, checked against the record a route
+//! touches (`docs/architecture.md` section 11.5; the drafts' chapters
+//! "REST binding (ITS)", Authorisation).
+//!
+//! The guard checks a route whose resource is in its path. A route whose
+//! resource is a record's, such as a task's work plan definition, is
+//! checked here once the handler has read the record: the grant must cover
+//! the rule's family and permission on that resource, and a grant that
+//! counts only through `patient/` scopes admits only a record of the
+//! launch context's `ehrId`, never one without an EHR.
+
+use ferrohealth_smart::openehr::smart_scopes::{ResourceFamily, SmartScope};
+use ferrohealth_smart::openehr::{confined, covering};
+use ferrohealth_smart::resource::{Caller, Honoured};
+use http::request::Parts;
+
+use crate::api::BASE;
+use crate::api::error::{ApiError, Terminology, proc};
+use crate::smart::honours::Honours;
+use crate::smart::table::{self, FAMILIES, Place, Resource, Rule};
+
+/// What a caller's token grants, and the rule of the route it called.
+#[derive(Debug, Clone, Default)]
+pub struct Grant {
+    scopes: Vec<SmartScope>,
+    honoured: Honoured,
+    ehr_id: Option<String>,
+    rule: Option<&'static Rule>,
+}
+
+impl Grant {
+    /// The grant of `caller`, honoured by `honours`.
+    #[must_use]
+    pub fn of(caller: &Caller, honours: &Honours) -> Self {
+        Self {
+            scopes: caller.openehr_scopes_known(&FAMILIES),
+            honoured: honours.of(caller),
+            ehr_id: caller.ehr_id().map(str::to_owned),
+            rule: None,
+        }
+    }
+
+    /// The grant of the space-delimited `scope` claim, honoured as
+    /// `honoured`, with `ehr_id` as its launch context.
+    #[must_use]
+    pub fn from_claim(scope: &str, honoured: Honoured, ehr_id: Option<&str>) -> Self {
+        Self {
+            scopes: SmartScope::parse_all_known(scope, &FAMILIES),
+            honoured,
+            ehr_id: ehr_id.map(str::to_owned),
+            rule: None,
+        }
+    }
+
+    /// The grant for the request whose head is `parts`, under the rule its
+    /// matched route and method name.
+    #[must_use]
+    pub fn at(self, parts: &Parts) -> Self {
+        let template = parts
+            .extensions
+            .get::<axum::extract::MatchedPath>()
+            .map(axum::extract::MatchedPath::as_str)
+            .and_then(|path| path.find(BASE).and_then(|at| path.get(at..)));
+        let relative = parts
+            .uri
+            .path()
+            .find(BASE)
+            .and_then(|at| parts.uri.path().get(at..))
+            .unwrap_or_default();
+        self.under(&parts.method, template, relative)
+    }
+
+    /// The grant under the rule `method` on the route `template` names, for
+    /// a request on `relative`, both from the binding's base on.
+    #[must_use]
+    pub fn under(mut self, method: &http::Method, template: Option<&str>, relative: &str) -> Self {
+        self.rule = match table::place(method, template, relative) {
+            Place::Rule(rule) => Some(rule),
+            Place::Outside | Place::Unknown => None,
+        };
+        self
+    }
+
+    /// Whether the grant covers the route's family and permission on
+    /// `resource`, a record of the EHR `ehr`, or of none.
+    ///
+    /// # Errors
+    ///
+    /// The forbidden code of the route's terminology when no scope covers
+    /// the resource or the route has no rule, and the not-found code when
+    /// only `patient/` scopes cover it and the record is not of the launch
+    /// context's EHR.
+    pub fn authorise(&self, resource: &str, ehr: Option<&str>) -> Result<(), ApiError> {
+        let forbidden = || {
+            ApiError::new(
+                proc::FORBIDDEN,
+                "the access token does not permit this request",
+            )
+        };
+        let Some(rule) = self.rule else {
+            return Err(forbidden());
+        };
+        let refused = |error: ApiError| match rule.family.terminology() {
+            Terminology::Proc => error,
+            Terminology::Cds => error.in_cds(),
+        };
+        if rule.resource != Resource::Record {
+            return Err(refused(forbidden()));
+        }
+        let grants = covering(
+            &self.scopes,
+            ResourceFamily::Extension(rule.family.extension()),
+            rule.permission,
+            Some(resource),
+            self.honoured,
+        );
+        if grants.is_empty() {
+            return Err(refused(forbidden()));
+        }
+        // NOTE: PROC 2.0.0 draft, "REST binding (ITS)", Authorisation: a patient/ scope admits only a record of the launch context's ehrId.
+        if confined(&grants) && (ehr.is_none() || ehr != self.ehr_id.as_deref()) {
+            return Err(refused(ApiError::new(
+                proc::NOT_FOUND,
+                "no such record is readable",
+            )));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ferrohealth_smart::resource::Honoured;
+    use http::Method;
+
+    use super::Grant;
+    use crate::api::BASE;
+
+    /// The grant of `scope` for a `method` request on `route`.
+    fn grant(scope: &str, honoured: Honoured, method: &Method, route: &str) -> Grant {
+        let full = format!("{BASE}{route}");
+        Grant::from_claim(scope, honoured, Some("ehr-1")).under(method, Some(&full), &full)
+    }
+
+    #[test]
+    fn a_user_grant_covers_the_records_its_pattern_matches() {
+        let task = grant(
+            "user/task-org.example::*.u",
+            Honoured::default(),
+            &Method::POST,
+            "/task_execution/{uid}/transition",
+        );
+        assert!(
+            task.authorise("org.example::plan.v1.0.0", Some("ehr-2"))
+                .is_ok()
+        );
+        let refused = task.authorise("org.other::plan.v1.0.0", None).unwrap_err();
+        assert_eq!(http::StatusCode::FORBIDDEN, refused.status());
+        assert_eq!("P-FORBIDDEN", refused.codes()[0].code());
+    }
+
+    #[test]
+    fn a_patient_grant_reaches_only_records_of_the_launch_ehr() {
+        let bound = Honoured {
+            backend: false,
+            patient: true,
+        };
+        let patient = grant(
+            "patient/task-*.r",
+            bound,
+            &Method::GET,
+            "/task_execution/{uid}",
+        );
+        assert!(
+            patient
+                .authorise("org.example::plan.v1.0.0", Some("ehr-1"))
+                .is_ok()
+        );
+        for ehr in [Some("ehr-2"), None] {
+            let refused = patient
+                .authorise("org.example::plan.v1.0.0", ehr)
+                .unwrap_err();
+            assert_eq!(http::StatusCode::NOT_FOUND, refused.status(), "{ehr:?}");
+        }
+        let unbound = grant(
+            "patient/task-*.r",
+            Honoured::default(),
+            &Method::GET,
+            "/task_execution/{uid}",
+        );
+        assert_eq!(
+            http::StatusCode::FORBIDDEN,
+            unbound
+                .authorise("org.example::plan.v1.0.0", Some("ehr-1"))
+                .unwrap_err()
+                .status(),
+            "a patient grant of an issuer not bound to the CDR counts for nothing"
+        );
+    }
+
+    #[test]
+    fn a_cds_route_refuses_with_the_cds_code_and_another_family_grants_nothing() {
+        let evaluation = grant(
+            "user/task-*.cruds",
+            Honoured::default(),
+            &Method::GET,
+            "/decision_record/{uid}",
+        );
+        let refused = evaluation
+            .authorise("org.example::sepsis.v1.0.0", Some("ehr-1"))
+            .unwrap_err();
+        assert_eq!("B-FORBIDDEN", refused.codes()[0].code());
+    }
+
+    #[test]
+    fn a_route_with_no_rule_grants_nothing() {
+        let unknown = grant(
+            "user/task-*.cruds",
+            Honoured::default(),
+            &Method::GET,
+            "/unlisted",
+        );
+        assert!(unknown.authorise("org.example::plan.v1.0.0", None).is_err());
+    }
+}

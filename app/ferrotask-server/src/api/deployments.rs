@@ -252,6 +252,7 @@ pub async fn deploy(
 ) -> Result<Response, ApiError> {
     binding::no_committer(&headers)?;
     let body: Deploy = binding::json(&body)?;
+    principal.authorise(&body.definition.value, None)?;
     let deployed = run(&api, &principal, body, None).await?;
     Ok(answer(deployed, StatusCode::CREATED, Prefer::of(&headers)))
 }
@@ -276,6 +277,8 @@ pub async fn redeploy(
     let current = latest(&api, &id).await?;
     Tag::new(id.as_str(), current.version).check(&headers)?;
     let body: Deploy = binding::json(&body)?;
+    principal.authorise(&current.definition, None)?;
+    principal.authorise(&body.definition.value, None)?;
     let deployed = run(&api, &principal, body, Some((&id, current.version))).await?;
     Ok(answer(deployed, StatusCode::OK, Prefer::of(&headers)))
 }
@@ -287,11 +290,12 @@ pub async fn redeploy(
 /// [`proc::NOT_FOUND`] for no such deployment and [`proc::UNAVAILABLE`].
 pub async fn get(
     api: Shared,
-    _principal: Principal,
+    principal: Principal,
     Path(text): Path<String>,
 ) -> Result<Response, ApiError> {
     let id = deployment_id(&text)?;
     let current = latest(&api, &id).await?;
+    principal.authorise(&current.definition, None)?;
     let tag = Tag::new(id.as_str(), current.version);
     Ok(binding::read(&current, Some(&tag)))
 }

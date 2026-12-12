@@ -15,6 +15,7 @@
 
 pub mod cds;
 pub mod guard;
+pub mod honours;
 pub mod table;
 pub mod user;
 
@@ -90,6 +91,14 @@ impl Smart {
             administrator_claim: auth.administrator_claim.clone(),
             public_url: auth.public_url.clone(),
         })
+    }
+
+    /// Returns this resource server honouring each caller's grant by
+    /// `honours` ([`honours`]).
+    #[must_use]
+    pub fn with_honours(mut self, honours: honours::Honours) -> Self {
+        self.gate = self.gate.with_honoured(move |caller| honours.of(caller));
+        self
     }
 
     /// Returns the gate in front of the REST API.

@@ -372,17 +372,34 @@ async fn stop_recording(
     }
 }
 
+/// What the REST API honours for a caller: `patient/` grants of the issuer
+/// the token exchange of `acting` serves, and the systems `cache` names.
+fn honours(acting: Acting<'_>, cache: &Arc<SettingsCache>) -> crate::smart::honours::Honours {
+    crate::smart::honours::Honours::new(
+        acting
+            .credentials
+            .onward
+            .as_ref()
+            .map(|onward| onward.issuer.clone()),
+        Some(Arc::clone(cache)),
+    )
+}
+
 /// Returns the product's routes, `api` and the callback endpoint over
 /// `callbacks`, behind the guard of the resource server `auth` describes,
-/// its roles read from `cache`, under `base`.
+/// its roles read from `cache` and its grants honoured as `acting` says,
+/// under `base`.
 fn product(
     api: Router,
     auth: &AuthSettings,
+    acting: Acting<'_>,
     cache: &Arc<SettingsCache>,
-    base: &str,
+    base: &ferrohealth_server::section::BasePath,
     callbacks: Arc<Callbacks<Recorded<ItsRestCdr>>>,
 ) -> Result<Router, ServeError> {
-    let smart = crate::smart::Smart::new(auth).map_err(ServeError::Smart)?;
+    let smart = crate::smart::Smart::new(auth)
+        .map_err(ServeError::Smart)?
+        .with_honours(honours(acting, cache));
     let roles: Arc<dyn crate::smart::guard::Roster> = cache.clone();
     let limiter = crate::limits::Limiter::new(cache.clone());
     // NOTE: docs/architecture.md section 25.6: every evaluation route is held to its client's bound inside the guard.
@@ -393,7 +410,12 @@ fn product(
                 crate::limits::evaluations,
             ));
     // NOTE: docs/architecture.md section 11.5: every REST API route is held by the guard.
-    Ok(crate::smart::guard::guard(routes, &smart, roles, base))
+    Ok(crate::smart::guard::guard(
+        routes,
+        &smart,
+        roles,
+        base.as_str(),
+    ))
 }
 
 /// The REST API's routes under `/ferrotask/rest/openehr/v1`, when the service identity, the
@@ -437,6 +459,7 @@ fn rest_api(parts: RestApi<'_>) -> Router {
         base.into_cdr(),
         access.clone(),
         crate::cdr::location(Arc::clone(parts.cache)),
+        honours(parts.acting, parts.cache),
     );
     let api = crate::api::Api::new(
         Arc::new(admit),
@@ -622,7 +645,7 @@ pub async fn serve(
         Arc::clone(&window),
     );
     // NOTE: docs/architecture.md section 11.2: the CDS Service's routes check the CDS client's JWT, never a SMART token.
-    let api = product(routes, &auth, &cache, server.base_path.as_str(), callbacks)?.merge(hooks);
+    let api = product(routes, &auth, acting, &cache, &server.base_path, callbacks)?.merge(hooks);
     let app = stack::app(
         api,
         Health::new(registry, lifecycle.clone()).with_info(

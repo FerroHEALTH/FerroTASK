@@ -25,10 +25,12 @@ use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::data_types::basic::dv_identifier::DvIdentifier;
 
 use crate::api::error::{ApiError, proc};
+use crate::api::grant::Grant;
 use crate::api::{Admission, Admit, Principal};
 use crate::audit::AccessLog;
 use crate::audit::cdr::Recorder;
 use crate::smart::guard::Acting;
+use crate::smart::honours::Honours;
 
 /// The `type` of the identifier that names a person by their token's
 /// subject. No specification governs it: our own design.
@@ -40,6 +42,7 @@ pub struct Onward {
     cdr: ItsRestCdr,
     log: AccessLog,
     origin: Arc<dyn Location>,
+    honours: Honours,
 }
 
 impl std::fmt::Debug for Onward {
@@ -53,19 +56,22 @@ impl std::fmt::Debug for Onward {
 impl Onward {
     /// The port exchanging through `onward`, its CDR calls over the
     /// connection pool and location of `cdr`, each call that reaches patient
-    /// data recorded in `log` as from the CDR `origin` names.
+    /// data recorded in `log` as from the CDR `origin` names, each caller's
+    /// grant honoured by `honours`.
     #[must_use]
     pub fn new(
         onward: CdrOnward,
         cdr: ItsRestCdr,
         log: AccessLog,
         origin: impl Location + 'static,
+        honours: Honours,
     ) -> Self {
         Self {
             exchange: onward,
             cdr,
             log,
             origin: Arc::new(origin),
+            honours,
         }
     }
 }
@@ -143,6 +149,7 @@ impl Admit for Onward {
                 person: acting.person().clone(),
                 actor: actor(caller.issuer(), caller.subject()),
                 cdr: recorder.wrap(self.cdr.acting_for(identity)),
+                grant: Grant::of(caller, &self.honours).at(parts),
             })
         })
     }
