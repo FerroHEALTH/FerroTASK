@@ -6,6 +6,7 @@
 //! and safe mode lifts only once its journal replay is complete and, after
 //! a restore, its restore epoch is written.
 
+use ehds_logging::record::Outcome;
 use ferrotask_server::halt::{HaltService, Refusal};
 use ferrotask_server::settings::migrate::run;
 use ferrotask_server::settings::rights::{Person, Role};
@@ -58,7 +59,11 @@ impl ferrotask_store::anchor::RecordSigner for SignerKey {
 }
 
 fn service(stores: &crate::settings_e2e::Stores) -> HaltService {
-    HaltService::new(stores.application.clone(), stores.lane(&stores.application))
+    HaltService::new(
+        stores.application.clone(),
+        stores.lane(&stores.application),
+        crate::access::memory().0,
+    )
 }
 
 #[tokio::test]
@@ -70,7 +75,12 @@ async fn only_a_clinical_approver_or_an_administrator_halts_and_the_halt_holds_a
     run(&stores.owner, &stores.lane(&stores.owner))
         .await
         .unwrap();
-    let halts = service(&stores);
+    let (log, records) = crate::access::memory();
+    let halts = HaltService::new(
+        stores.application.clone(),
+        stores.lane(&stores.application),
+        log,
+    );
     let privacy = Person::new("privacy-1", [Role::PrivacyOfficer]);
     let refused = halts
         .halt(&privacy, Scope::Global, "recall")
@@ -98,6 +108,65 @@ async fn only_a_clinical_approver_or_an_administrator_halts_and_the_halt_holds_a
     assert!(
         !halts.in_force().await.unwrap().all(),
         "released with no restart"
+    );
+    let steps: Vec<(String, String, Outcome, Option<String>)> = records
+        .records()
+        .iter()
+        .map(|record| {
+            (
+                record.request.operation.clone(),
+                record.accessor.subject.clone(),
+                record.outcome,
+                record
+                    .accessor
+                    .purposes
+                    .first()
+                    .and_then(|purpose| purpose.text.clone()),
+            )
+        })
+        .collect();
+    assert_eq!(
+        vec![
+            (
+                "halt_set".to_owned(),
+                "privacy-1".to_owned(),
+                Outcome::MinorFailure,
+                Some("recall".to_owned())
+            ),
+            (
+                "halt_set".to_owned(),
+                "clinician-1".to_owned(),
+                Outcome::MinorFailure,
+                Some(" ".to_owned())
+            ),
+            (
+                "halt_set".to_owned(),
+                "clinician-1".to_owned(),
+                Outcome::Success,
+                Some("a recall of the guideline".to_owned())
+            ),
+            (
+                "halt_release".to_owned(),
+                "admin-1".to_owned(),
+                Outcome::Success,
+                Some("the recall is over".to_owned())
+            ),
+        ],
+        steps,
+        "each step, refused or taken, is recorded naming who and why"
+    );
+    let refused = HaltService::new(
+        stores.application.clone(),
+        stores.lane(&stores.application),
+        crate::access::full(),
+    )
+    .halt(&clinician, Scope::Global, "a second recall")
+    .await
+    .unwrap_err();
+    assert!(matches!(refused, Refusal::Unrecorded(_)), "{refused:?}");
+    assert!(
+        !halts.in_force().await.unwrap().all(),
+        "a step whose record has no place is not taken"
     );
 }
 

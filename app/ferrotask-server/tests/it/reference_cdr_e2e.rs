@@ -121,6 +121,7 @@ pub(crate) fn lane(stores: &Stores, adapter: ItsRestCdr) -> ChangeLane<Watches> 
         adapter,
         Arc::new(lookup()),
         Watches::new(Arc::new(lookup())),
+        crate::access::recorder(&crate::access::memory().0),
     )
 }
 
@@ -471,5 +472,6 @@ pub(crate) async fn reading(stores: &Stores, adapter: ItsRestCdr) -> ChangeLane<
         adapter,
         Arc::new(lookup()),
         Watches::new(Arc::new(lookup())),
+        crate::access::recorder(&crate::access::memory().0),
     )
 }

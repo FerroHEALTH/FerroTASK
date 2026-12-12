@@ -1629,6 +1629,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ehds-logging"
+version = "0.48.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "96dadcfcc62a3e54106db4b8f0da59b8f4a8fa83618840f8e8e650a580d4fb78"
+dependencies = [
+ "async-trait",
+ "ihe-atna",
+ "jiff 1.1.1",
+ "secrecy",
+ "serde",
+ "thiserror",
+ "url",
+]
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2103,9 +2118,11 @@ dependencies = [
 name = "ferrotask-server"
 version = "0.0.4"
 dependencies = [
+ "async-trait",
  "axum",
  "base64 0.23.1",
  "clap",
+ "ehds-logging",
  "ferrobridge-term",
  "ferrohealth-config",
  "ferrohealth-health",
@@ -2124,6 +2141,7 @@ dependencies = [
  "ferrotask-tp",
  "hex",
  "http",
+ "ihe-atna",
  "jiff 1.1.1",
  "jsonschema",
  "openehr-base",
@@ -2139,6 +2157,7 @@ dependencies = [
  "reqwest",
  "rustix",
  "rustls",
+ "secrecy",
  "serde",
  "serde_json",
  "serde_path_to_error",
@@ -3000,6 +3019,27 @@ checksum = "cb68373c0d6620ef8105e855e7745e18b0d00d3bdb07fb532e434244cdb9a714"
 dependencies = [
  "icu_normalizer",
  "icu_properties",
+]
+
+[[package]]
+name = "ihe-atna"
+version = "0.48.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7d6cddd6eff364fa61b45cfa08c4b38abe0a7ac030ae8eaebaa2cf1952d7c8f0"
+dependencies = [
+ "async-trait",
+ "base64 0.23.1",
+ "crc32fast",
+ "ferrohealth-secret",
+ "fhir-types",
+ "http",
+ "jiff 1.1.1",
+ "secrecy",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "url",
 ]
 
 [[package]]
