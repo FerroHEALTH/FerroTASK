@@ -608,10 +608,14 @@ async fn an_older_store_restored_recovers_in_safe_mode_and_lifts() {
     );
 
     // The lift, after which the timers fire once across the replicas.
-    HaltService::new(stores.application.clone(), Arc::clone(&first))
-        .lift_safe_mode(&admin("admin-1"))
-        .await
-        .unwrap();
+    HaltService::new(
+        stores.application.clone(),
+        Arc::clone(&first),
+        crate::access::memory().0,
+    )
+    .lift_safe_mode(&admin("admin-1"))
+    .await
+    .unwrap();
     let mut after = Vec::new();
     for scheduler in &schedulers {
         after.extend(fired(scheduler).await);
@@ -782,7 +786,11 @@ async fn a_halt_a_retirement_and_an_upload_of_the_lost_window_are_replayed_befor
 
     // The lost window: a global halt, the plan retired and an artefact
     // uploaded against the template the CDR serves, each published.
-    let halts = HaltService::new(stores.application.clone(), Arc::clone(&lane));
+    let halts = HaltService::new(
+        stores.application.clone(),
+        Arc::clone(&lane),
+        crate::access::memory().0,
+    );
     halts
         .halt(&clinician(), Scope::Global, "a recall of the guideline")
         .await
@@ -839,7 +847,11 @@ async fn a_halt_a_retirement_and_an_upload_of_the_lost_window_are_replayed_befor
     );
     let signer = signer();
     let lane = anchored(&stores, &signer).await;
-    let halts = HaltService::new(stores.application.clone(), Arc::clone(&lane));
+    let halts = HaltService::new(
+        stores.application.clone(),
+        Arc::clone(&lane),
+        crate::access::memory().0,
+    );
     let refused = halts.lift_safe_mode(&admin("admin-1")).await.unwrap_err();
     assert!(matches!(refused, HaltRefusal::ReplayPending), "{refused:?}");
 
@@ -1004,10 +1016,14 @@ async fn an_erasure_of_the_lost_window_is_replayed_and_its_subject_never_committ
     );
 
     lane.pass(POLICY).await.unwrap();
-    HaltService::new(stores.application.clone(), Arc::clone(&lane))
-        .lift_safe_mode(&admin("admin-1"))
-        .await
-        .unwrap();
+    HaltService::new(
+        stores.application.clone(),
+        Arc::clone(&lane),
+        crate::access::memory().0,
+    )
+    .lift_safe_mode(&admin("admin-1"))
+    .await
+    .unwrap();
     assert!(
         commits.pass(&stores.application).await.is_empty(),
         "the reconciliation attempts nothing for the erased subject"
@@ -1048,7 +1064,11 @@ async fn a_restore_between_a_commit_and_its_mark_replays_the_later_entries_and_s
         .unwrap();
     let lane = stores.lane(&stores.application);
     lane.pass(POLICY).await.unwrap();
-    let halts = HaltService::new(stores.application.clone(), Arc::clone(&lane));
+    let halts = HaltService::new(
+        stores.application.clone(),
+        Arc::clone(&lane),
+        crate::access::memory().0,
+    );
     let halted = halts
         .halt(&clinician(), Scope::Global, "a recall of the guideline")
         .await
@@ -1103,7 +1123,11 @@ async fn a_restore_between_a_commit_and_its_mark_replays_the_later_entries_and_s
         "the replay writes no new journal entry"
     );
 
-    let halts = HaltService::new(stores.application.clone(), Arc::clone(&lane));
+    let halts = HaltService::new(
+        stores.application.clone(),
+        Arc::clone(&lane),
+        crate::access::memory().0,
+    );
     halts.lift_safe_mode(&admin("admin-1")).await.unwrap();
     let pass = lane.pass(POLICY).await.unwrap();
     assert_eq!(
@@ -1133,6 +1157,7 @@ fn feed_lane(stores: &Stores, cdr: &ItsRestCdr, journal: Arc<Lane>) -> ChangeLan
         cdr.clone(),
         Arc::new(lookup()),
         Watches::new(Arc::new(lookup())),
+        crate::access::recorder(&crate::access::memory().0),
     )
 }
 
@@ -1180,10 +1205,14 @@ async fn an_erase_event_parked_in_a_sink_outage_is_read_again_and_erases_the_ehr
 
     // The lost window: a halt is published, then during a sink outage the
     // CDR deletes an EHR and its `erase` event is parked, not journalled.
-    HaltService::new(stores.application.clone(), Arc::clone(&lane))
-        .halt(&clinician(), Scope::Global, "a recall of the guideline")
-        .await
-        .unwrap();
+    HaltService::new(
+        stores.application.clone(),
+        Arc::clone(&lane),
+        crate::access::memory().0,
+    )
+    .halt(&clinician(), Scope::Global, "a recall of the guideline")
+    .await
+    .unwrap();
     lane.pass(POLICY).await.unwrap();
     let pending = "SELECT count(*) FROM erase_event_pending";
     let requested = "SELECT count(*) FROM erasure_request";
@@ -1373,10 +1402,14 @@ async fn on_a_cdr_that_serves_only_after_its_cursor_the_poll_reads_the_lost_wind
     )
     .await
     .unwrap();
-    HaltService::new(stores.application.clone(), Arc::clone(&journal))
-        .lift_safe_mode(&admin("admin-1"))
-        .await
-        .unwrap();
+    HaltService::new(
+        stores.application.clone(),
+        Arc::clone(&journal),
+        crate::access::memory().0,
+    )
+    .lift_safe_mode(&admin("admin-1"))
+    .await
+    .unwrap();
 
     // After the lift the read after 5 begins at the floor 8, so the lane
     // rewinds the poll to the restore point and reads 6 and 7 from there.

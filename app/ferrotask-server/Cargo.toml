@@ -78,7 +78,7 @@ ferrotask-store = { path = "../../crates/ferrotask-store" }
 # client credentials token, a private_key_jwt grant (docs/architecture.md
 # section 8.5), over the CDR's verified TLS.
 ferrotask-cdr = { path = "../../crates/ferrotask-cdr" }
-ferrohealth-smart = { workspace = true, features = ["fetch"] }
+ferrohealth-smart = { workspace = true, features = ["fetch", "server-tls"] }
 rustls.workspace = true
 # The CDS terminology port's adapter: CodeSystem/$subsumes and
 # ValueSet/$validate-code at the versions a module pins.
@@ -96,6 +96,14 @@ zeroize.workspace = true
 # and the commit lane's backoff (docs/architecture.md section 25.8).
 http.workspace = true
 rand.workspace = true
+# The access record lane (docs/architecture.md section 11.5): the Annex II
+# 3.2 record of every access to patient data, written as a BALP `AuditEvent`,
+# spooled and sent to the deployment's audit record repository over the
+# ITI-20 ATX: FHIR Feed through the `[audit.endpoint]` client.
+ehds-logging = { workspace = true, features = ["balp"] }
+ihe-atna = { workspace = true, features = ["balp", "feed"] }
+async-trait.workspace = true
+secrecy.workspace = true
 
 [dev-dependencies]
 # The suite's change lane over stubbed and authentication-off CDRs.

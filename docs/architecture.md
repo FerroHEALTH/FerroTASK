@@ -3338,6 +3338,35 @@ holds no copy of, so the clause reference comes from the research pass's
 reading and is checked against a licensed copy before the access record
 lane ships. Request logs carry the route template and no body.
 
+**The lane.** `app/ferrotask-server/src/audit/` builds the record and the
+`[audit]` bootstrap section names the repository (its FHIR base, TLS and
+credentials through `ferrohealth-smart`'s outbound client), the spool
+directory and its bounds, and the category map from template and
+archetype ids to the Art 14(1) categories. Every CDR call that reaches
+patient data goes through the recording port: an EHR resolution, an EHR
+read, a stored query, a composition read, a commit, a change feed read and
+the existence check. The registration of a stored query, a template fetch
+and a feed acknowledgement reach no patient data and record nothing. A
+call names the identity it acts as (the service identity, the privacy
+role's identity, or the person of section 11.3), the EHR ids it reached,
+the model ids of what it read or wrote, the stored query by name, and the
+CDR's base URL as its origin; never a value, a query parameter or a body.
+A halt, its release and the lift of safe mode (section 25.10), and an
+erasure run and the confirm or dismiss of a candidate (section 8.5), each
+write a record naming who took the step and why beside the signed journal
+entry, which is the operator audit record. **Recording fails closed:** the
+place of a record is reserved in the spool before the access, so an
+access whose record has no place is refused before it reaches the CDR,
+and a read whose record cannot then be stored withholds its answer; a
+commit's answer stands, since the CDR holds it, and the lost record is
+logged. `serve` refuses a CDR identity (`[credentials.service_cdr]` or
+`[credentials.privacy_cdr]`) without `[audit]`. A command-line job spools
+under `jobs` in the spool directory, held by one job at a time, delivers
+before it exits within one call's timeout and the longest backoff, and
+leaves what the repository did not take for the next job. Each process
+that serves needs its own spool directory. No specification governs where
+the record is built: FerroTASK's own design, in FerroBRIDGE's shape.
+
 ## 12. The operator console
 
 `app/ferrotask-console` is its own binary and image, a client of the operator
@@ -4842,6 +4871,7 @@ names every change.
 | `[keys]` | bootstrap | every key source: the lookup keys, the key-encryption key, the process role's journal key, the three roles' journal certificates a replay verifies against (`journal_certificates_file`), the anchor signing key and the user-assertion key (8.5, 11.3), each of the algorithm section 26 requires; keys never enter the store |
 | `[credentials]` | bootstrap | the service identity's client key and mTLS certificate for the CDR (9.5), the privacy role's own CDR client credentials under `[credentials.privacy_cdr]` (8.5: `issuer` or `token_endpoint`, `client_id`, `assertion_key_file`, `assertion_key_id`, `cdr_trust_roots_file`), and the client credentials of the terminology server and of each external system, as `_file` secrets |
 | `[auth]` | bootstrap | the authorisation server issuer and audience the resource server trusts (11.5) its `post_quantum_only` switch (26), and the role claim that names the administrator: without them no operator can sign in to make the first change |
+| `[audit]` | bootstrap | the audit record repository of `ihe-atna` with its credentials, the spool directory and the category map (11.5): every runtime settings step writes its access record through this lane, so the lane cannot be configured from the settings it records |
 | `[usage_report]` | bootstrap | the FerroPULSE switch of `ferrohealth-usage-report`, read at start and off in every test lane |
 | `terminology` | runtime | the terminology server URL and FHIR version (5.4); its credentials are under `[credentials]` |
 | `decision_record` | runtime | `value_snapshots` (8.4), a privacy choice of the controller |

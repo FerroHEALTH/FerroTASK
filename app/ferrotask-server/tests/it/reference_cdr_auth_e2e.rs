@@ -178,6 +178,7 @@ async fn under_a_restricted_default_the_service_identity_reads_the_feed_and_a_to
         service.cdr().clone(),
         Arc::new(lookup()),
         Watches::new(Arc::new(lookup())),
+        crate::access::recorder(&crate::access::memory().0),
     );
     let source = ItsRestFeed::new(service.into_cdr(), Reader::new(SERVICE).unwrap());
     let round = lane.round(&source, FeedDomain::Clinical).await.unwrap();

@@ -23,6 +23,18 @@ pub enum Role {
     PrivacyOfficer,
 }
 
+impl Role {
+    /// Returns the role's name, as an access record codes it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Administrator => "administrator",
+            Self::ClinicalApprover => "clinical_approver",
+            Self::PrivacyOfficer => "privacy_officer",
+        }
+    }
+}
+
 /// The person acting, by token subject and roles. `Debug` names no
 /// subject.
 #[derive(Clone, PartialEq, Eq)]
@@ -53,6 +65,11 @@ impl Person {
     #[must_use]
     pub fn subject(&self) -> &str {
         &self.subject
+    }
+
+    /// Returns the roles the person holds, in order.
+    pub fn roles(&self) -> impl Iterator<Item = Role> + '_ {
+        self.roles.iter().copied()
     }
 
     /// Returns whether the person holds `role`.
