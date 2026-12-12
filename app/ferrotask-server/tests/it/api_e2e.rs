@@ -833,7 +833,7 @@ async fn the_settings_and_halts_are_governed_through_the_api() {
     if !admitted(CASE) {
         return;
     }
-    deviates_on_ehrbase(&[655], CASE, Box::pin(governed())).await;
+    Box::pin(governed()).await;
 }
 
 /// A request of `method` on `path` of `base` with `If-Match` and the
