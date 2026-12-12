@@ -782,6 +782,8 @@ async fn act<C: CdrPort + Sync>(
                 .map(|(task, row_version)| (task.clone(), row_version))
                 .ok_or(ExecutionError::Inconsistent)?;
             let confirmed = matches!(step.cause, Cause::Confirmed(_));
+            let header = Header::new(deciding.now, attribution);
+            let time = header.time().clone();
             let (to, event) = history::transition(
                 &HistoryItem {
                     uid: task.uid.clone(),
@@ -794,11 +796,28 @@ async fn act<C: CdrPort + Sync>(
                     verb: &step.verb,
                     cause: &step.cause,
                 },
-                Header::new(deciding.now, attribution),
+                header,
                 Vec::new(),
                 confirmed.then(|| proposal.uid.clone()),
             )?;
             let mut moved = task;
+            // NOTE: PROC 2.0.0 draft, ITEM_EXECUTION: a task made available, started or ended keeps the time it did.
+            if matches!(
+                step.verb,
+                TaskTransition::Enable | TaskTransition::StartEarly
+            ) {
+                moved.available_time = Some(Box::new(time.clone()));
+            }
+            if to == TaskState::Underway && moved.start_time.is_none() {
+                moved.start_time = Some(Box::new(time.clone()));
+            }
+            if lifecycle::outcome(&to)
+                .map_err(ExecutorError::State)?
+                .is_terminal()
+                && moved.end_time.is_none()
+            {
+                moved.end_time = Some(Box::new(time));
+            }
             moved.state = to;
             timing::write(
                 tx,

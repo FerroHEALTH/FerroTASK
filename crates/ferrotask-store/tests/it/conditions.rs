@@ -434,7 +434,7 @@ async fn a_proposed_enable_is_applied_on_confirmation_and_left_on_rejection() {
         &key,
         "lactate",
         json!(5.0),
-        "2027-01-04T12:40:00Z",
+        "2027-01-04T13:10:00Z",
     )
     .await;
     decide(&application, &key, "enable", true).await;
@@ -496,7 +496,7 @@ async fn a_proposed_exit_ends_the_scope_once_confirmed() {
         &key,
         "lactate",
         json!(6.0),
-        "2027-01-04T12:30:00Z",
+        "2027-01-04T13:10:00Z",
     )
     .await;
     decide(&application, &key, "exit", true).await;
