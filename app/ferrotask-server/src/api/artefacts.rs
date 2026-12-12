@@ -375,7 +375,13 @@ pub async fn load(api: Shared, principal: Principal, body: Bytes) -> Result<Resp
     let (modules, stored_modules) = stored_modules(&mut conn).await?;
     drop(conn);
     if class_of(&body).as_deref() == Some("DECISION_MODULE") {
-        let loaded = load_module(&principal, &body, &definitions, &stored_modules).await?;
+        let loaded = load_module(
+            &principal,
+            &body,
+            (&definitions, &stored_modules),
+            &api.module_trust,
+        )
+        .await?;
         return store(&api, &principal, loaded).await;
     }
     let definition = check(&body, &definitions, &modules).map_err(|refusals| {
@@ -528,14 +534,18 @@ fn pinned_templates(body: &[u8]) -> Vec<String> {
     )
 }
 
+/// A stored decision module's canonical bytes and the OPTs it compiled
+/// against.
+type StoredModule = (Vec<u8>, Vec<Vec<u8>>);
+
 /// Loads the decision module `body` by every load check against the OPTs
 /// it pins, fetched from the CDR acting for `principal`, beside the stored
-/// `modules` and `definitions`.
+/// `definitions` and `modules`, with the deployment's trusted `keyring`.
 async fn load_module(
     principal: &Principal,
     body: &[u8],
-    definitions: &Stored,
-    modules: &[(Vec<u8>, Vec<Vec<u8>>)],
+    (definitions, modules): (&Stored, &[StoredModule]),
+    keyring: &Keyring,
 ) -> Result<Loading, ApiError> {
     let mut templates = Vec::new();
     for template_id in pinned_templates(body) {
@@ -561,10 +571,8 @@ async fn load_module(
             format!("the served templates do not read: {error}"),
         )
     })?;
-    // TODO(#750): the deployment's trusted signing keys, without which no published module loads.
-    let keyring = Keyring::new();
     let context = LoadContext {
-        keyring: &keyring,
+        keyring,
         artefacts: &artefacts,
         definitions,
     };

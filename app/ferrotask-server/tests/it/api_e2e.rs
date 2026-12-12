@@ -367,7 +367,7 @@ async fn origin_through_the_api() {
     let (status, loaded) = case.post("/artefacts", &plan).await;
     assert_eq!(StatusCode::CREATED, status, "{loaded}");
     let hash = loaded["content_hash"].as_str().unwrap().to_owned();
-    approve(&case.stores, &hash).await;
+    approve(&case, &hash).await;
     let (status, deployed) = case
         .post("/deployments", &json!({"artefact": hash, "settings": {}}))
         .await;
