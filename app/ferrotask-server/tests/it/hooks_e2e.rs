@@ -208,6 +208,9 @@ pub(crate) struct Bed {
     pub(crate) onward: CdrOnward,
     /// The module's content hash.
     pub(crate) artefact: [u8; 32],
+    /// The settings the service reads, which a case refreshes after a
+    /// change.
+    pub(crate) cache: Arc<SettingsCache>,
 }
 
 impl Bed {
@@ -325,6 +328,7 @@ impl Bed {
             key_sets,
             onward,
             artefact,
+            cache,
         }
     }
 
@@ -854,4 +858,47 @@ async fn a_login_that_meets_the_assurance_minimum_gets_cards_and_one_below_it_ge
         .await;
     assert_eq!(reqwest::StatusCode::FORBIDDEN, below.status());
     assert!(!below.headers().contains_key("retry-after"));
+}
+
+// NOTE: docs/architecture.md sections 11.2 and 25.6: a call over its client's concurrency limit
+// answers 503 with Retry-After, and the permit goes back when the call in flight ends.
+#[tokio::test]
+async fn a_call_over_its_clients_concurrency_limit_answers_503_with_retry_after() {
+    if !admitted("a_call_over_its_clients_concurrency_limit_answers_503_with_retry_after") {
+        return;
+    }
+    let cdr = MockServer::start().await;
+    let bed = Bed::new(stub_adapter(&cdr), false, Exchange).await;
+    set(
+        &bed.stores,
+        Group::Limits,
+        r#"{"per_cds_client":1,"per_api_client":8}"#,
+    )
+    .await;
+    bed.cache.refresh().await;
+    Mock::given(method("GET"))
+        .and(path("/ehr"))
+        .respond_with(ResponseTemplate::new(404).set_delay(Duration::from_millis(1500)))
+        .mount(&cdr)
+        .await;
+    let instance = Uuid::new_v4().to_string();
+    let first = bed.call(0, "p-1", Some(USER), &instance);
+    let second = async {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        bed.call(0, "p-1", Some(USER), &Uuid::new_v4().to_string())
+            .await
+    };
+    let (first, second) = tokio::join!(first, second);
+    assert!(
+        cards(first).await.is_empty(),
+        "the call in flight is answered"
+    );
+    assert_eq!(reqwest::StatusCode::SERVICE_UNAVAILABLE, second.status());
+    assert!(second.headers().contains_key("retry-after"), "Retry-After");
+    let body: Value = second.json().await.unwrap();
+    assert!(body.get("cards").is_none(), "no card list: {body}");
+    let after = bed
+        .call(0, "p-1", Some(USER), &Uuid::new_v4().to_string())
+        .await;
+    assert!(cards(after).await.is_empty(), "the permit went back");
 }
