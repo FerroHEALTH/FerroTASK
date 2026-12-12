@@ -19,6 +19,7 @@ use ferrotask_store::journal::{JournalError, lift_safe_mode};
 use ferrotask_store::store::Store;
 
 use crate::journal::Lane;
+use crate::priority::Priorities;
 use crate::settings::rights::{Person, Role};
 
 /// A halt step the service refuses; nothing was stored.
@@ -61,6 +62,7 @@ pub enum Refusal {
 pub struct HaltService {
     store: Store,
     lane: Arc<Lane>,
+    priorities: Option<Priorities>,
 }
 
 impl std::fmt::Debug for HaltService {
@@ -78,7 +80,19 @@ impl HaltService {
     /// Creates the service over `store`, journalling through `lane`.
     #[must_use]
     pub const fn new(store: Store, lane: Arc<Lane>) -> Self {
-        Self { store, lane }
+        Self {
+            store,
+            lane,
+            priorities: None,
+        }
+    }
+
+    /// The service with every halt also reverting each A2b priority it
+    /// ended, through `priorities` (`docs/architecture.md` section 10.1).
+    #[must_use]
+    pub fn with_priorities(mut self, priorities: Priorities) -> Self {
+        self.priorities = Some(priorities);
+        self
     }
 
     /// Sets the switch `scope` for `person`, recording `reason`.
@@ -151,6 +165,9 @@ impl HaltService {
             .await
             .map_err(|error| Refusal::Store(error.into()))?;
         self.lane.committed();
+        if let (true, Some(priorities)) = (halted, &self.priorities) {
+            priorities.after_change().await;
+        }
         Ok(appended.seq)
     }
 

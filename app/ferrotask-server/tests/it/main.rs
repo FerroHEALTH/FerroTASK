@@ -54,6 +54,8 @@ mod poll_scope;
 #[cfg(test)]
 mod post_quantum;
 #[cfg(test)]
+mod priority_e2e;
+#[cfg(test)]
 mod reconcile;
 #[cfg(test)]
 mod reconcile_e2e;

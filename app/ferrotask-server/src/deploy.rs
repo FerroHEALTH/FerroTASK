@@ -27,6 +27,7 @@ use ferrotask_store::deployment::{
 use ferrotask_store::store::Store;
 
 use crate::journal::Lane;
+use crate::priority::Priorities;
 use serde_json::value::RawValue;
 
 /// One thing a deployment does against the CDR before the artefact serves,
@@ -146,6 +147,7 @@ pub struct Deployer<C: CdrPort> {
     store: Store,
     lane: Arc<Lane>,
     steps: Vec<Box<dyn Step<C>>>,
+    priorities: Option<Priorities>,
 }
 
 impl<C: CdrPort> std::fmt::Debug for Deployer<C> {
@@ -168,7 +170,22 @@ impl<C: CdrPort + Sync> Deployer<C> {
     /// `steps` in order.
     #[must_use]
     pub fn new(store: Store, lane: Arc<Lane>, steps: Vec<Box<dyn Step<C>>>) -> Self {
-        Self { store, lane, steps }
+        Self {
+            store,
+            lane,
+            steps,
+            priorities: None,
+        }
+    }
+
+    /// The deployer with every version written also reverting each A2b
+    /// priority whose authorisation it ended, a lowered ceiling or a new
+    /// artefact among them, through `priorities` (`docs/architecture.md`
+    /// section 10.1).
+    #[must_use]
+    pub fn with_priorities(mut self, priorities: Priorities) -> Self {
+        self.priorities = Some(priorities);
+        self
     }
 
     /// Makes `request`: checks readiness, registers its stored queries and
@@ -242,6 +259,9 @@ impl<C: CdrPort + Sync> Deployer<C> {
         .await?;
         tx.commit().await.map_err(DeploymentError::Store)?;
         self.lane.committed();
+        if let Some(priorities) = &self.priorities {
+            priorities.after_change().await;
+        }
         Ok(written)
     }
 }
