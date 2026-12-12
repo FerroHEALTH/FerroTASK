@@ -201,7 +201,7 @@ pub enum AppliedError {
 }
 
 /// The data category an engine move's events follow.
-const DATA_CATEGORY: &str = "default";
+pub(crate) const DATA_CATEGORY: &str = "default";
 
 impl Applied {
     async fn apply(

@@ -21,6 +21,7 @@
 
 pub mod artefact;
 pub mod audit;
+pub mod callback;
 pub mod cdr;
 pub mod change;
 pub mod cli;
@@ -33,6 +34,7 @@ pub mod evaluation;
 pub mod halt;
 pub mod indicator;
 pub mod journal;
+pub mod limits;
 pub mod priority;
 pub mod reconcile;
 pub mod recovery;

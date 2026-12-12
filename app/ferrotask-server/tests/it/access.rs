@@ -134,3 +134,20 @@ impl Spool {
         .waiting()
     }
 }
+
+/// Returns `record` as the BALP `AuditEvent` the lane writes, as text.
+pub(crate) fn written(record: &AccessRecord) -> String {
+    use ihe_atna::balp::{NetworkAddress, Observer, SOURCE_APPLICATION_SERVER};
+    use secrecy::ExposeSecret;
+    let observer = Observer {
+        source_id: String::from("ferrotask"),
+        site: None,
+        host: NetworkAddress::host("ferrotask"),
+        source_types: vec![SOURCE_APPLICATION_SERVER],
+    };
+    let bytes = ehds_logging::balp::exchange(record, &NetworkAddress::host("ferrotask"))
+        .audit_event(&observer)
+        .unwrap()
+        .into_bytes();
+    String::from_utf8(bytes.expose_secret().to_vec()).unwrap()
+}

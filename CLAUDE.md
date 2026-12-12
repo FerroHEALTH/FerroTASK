@@ -267,8 +267,13 @@ operator console and v0.1.0 the first stable release.
   read again; without a reader, or when the feed has no
   grant for it or lost events, it polls with the engine's one registered
   change query (`change::poll`) from the store's `poll` position, under a
-  token for that query and exactly the watched templates; `config check`
-  states what the CDR needs.
+  token for that query and exactly the watched templates, each query in
+  one of the deployment's `poll_in_flight` slots (the store's
+  `poll::slot`); `config check` states what the CDR needs.
+  `limits` holds each CDS client and API client to the evaluations in
+  flight the `limits` setting allows, read at each call, answering `503`
+  with `Retry-After` over the bound; the REST API's evaluations are held
+  inside the guard.
   `terminology` is the adapter of `ferrotask-cds`'s `TerminologyServer`
   port over FerroBRIDGE's `ferrobridge-term`: each CDS terminology function
   asked at the versions the module pins, with master07's not-a-member and
@@ -294,6 +299,11 @@ operator console and v0.1.0 the first stable release.
   keys, records the tasks done in the lost window, recomputes the timers
   from state once per safe mode, and the lines `ferrotask restore-report`
   prints.
+  `callback` is `POST /api/v1/callbacks` behind the guard: a
+  `CALLBACK_NOTIFICATION` from the system or organisation whose `client_id`
+  the `systems` setting names, matched by its correlation id alone and
+  accepted only from the dispatch's target, with a system task's output
+  written as its commit point in the transaction that finishes the task.
   `deploy` deploys an approved artefact: it runs every deployment step
   against the CDR through the CDR port, then writes the deployment version
   with its journal entry, so a failed step leaves no current deployment.
@@ -310,8 +320,8 @@ operator console and v0.1.0 the first stable release.
   BALP `AuditEvent`, spooled and sent over the ITI-20 ATX: FHIR Feed by
   `ihe-atna`; `audit::cdr::Recorded` records every CDR call that reaches
   patient data and refuses one whose record has no place, and
-  `audit::step` records each halt, release, lift and erasure step naming
-  who and why. A CDR identity is refused without `[audit]`.
+  `audit::step` records each halt, release, lift, erasure and runtime
+  settings step naming who and why. A CDR identity is refused without `[audit]`.
   The API routes join with their issues.
 - `crates/ferrotask-store`: the execution store of `docs/architecture.md`
   section 8 on PostgreSQL 18 or 19, never published. `transport` accepts only a
@@ -340,7 +350,9 @@ operator console and v0.1.0 the first stable release.
   owner with their version compare and events, a state change by its
   `TASK_TRANSITION_EVENT`, in one transaction; `moves` stores each
   proposal and hold step with its history events in the caller's
-  transaction; `retention` purges the
+  transaction; `dispatch` records each dispatch with its correlation id and
+  target, applies a callback to the open dispatch its id names, and closes
+  a dispatch when its task ends; `retention` purges the
   history rows `history_expired` finds past the `retention` setting.
   `journal` writes a control-plane
   change's signed outbox entry and moves `journal_head` in the change's own
