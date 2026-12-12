@@ -319,6 +319,10 @@ pub struct Offer {
     pub decision_uid: Uuid,
     /// The module's content hash.
     pub artefact_hash: Vec<u8>,
+    /// The subject key the decision record is sealed under, which the
+    /// worklist offers the action by only to a caller who reads that EHR;
+    /// `None` once an erasure removed the record's key.
+    pub key_id: Option<Uuid>,
 }
 
 /// Returns the pending offers on the worklist of `cdr_subject`, oldest
@@ -328,10 +332,13 @@ pub struct Offer {
 ///
 /// Returns the failing statement's error.
 pub async fn offers(pool: &PgPool, cdr_subject: &str) -> Result<Vec<Offer>, sqlx::Error> {
-    let rows: Vec<(Uuid, Uuid, Uuid, String, Uuid, Vec<u8>)> = sqlx::query_as(
+    type Row = (Uuid, Uuid, Uuid, String, Uuid, Vec<u8>, Option<Uuid>);
+    let rows: Vec<Row> = sqlx::query_as(
         "SELECT offer.offer_id, offer.card_uuid, offer.suggestion_uuid, offer.action_name, \
-         card.decision_uid, card.artefact_hash FROM action_offer offer \
+         card.decision_uid, card.artefact_hash, record.key_id FROM action_offer offer \
          JOIN hook_card card ON card.card_uuid = offer.card_uuid \
+         LEFT JOIN history record ON record.instance_id = card.decision_uid \
+           AND record.event_kind = 'decision_record' \
          WHERE offer.cdr_subject = $1 AND offer.state = 'pending' \
          ORDER BY offer.offered_at, offer.offer_id",
     )
@@ -341,13 +348,16 @@ pub async fn offers(pool: &PgPool, cdr_subject: &str) -> Result<Vec<Offer>, sqlx
     Ok(rows
         .into_iter()
         .map(
-            |(id, card_uuid, suggestion_uuid, action_name, decision_uid, artefact_hash)| Offer {
-                id,
-                card_uuid,
-                suggestion_uuid,
-                action_name,
-                decision_uid,
-                artefact_hash,
+            |(id, card_uuid, suggestion_uuid, action_name, decision_uid, artefact_hash, key_id)| {
+                Offer {
+                    id,
+                    card_uuid,
+                    suggestion_uuid,
+                    action_name,
+                    decision_uid,
+                    artefact_hash,
+                    key_id,
+                }
             },
         )
         .collect())
