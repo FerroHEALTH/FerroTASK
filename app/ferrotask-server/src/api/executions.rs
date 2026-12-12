@@ -278,6 +278,15 @@ async fn definition(
     Ok((stored.content_hash, work_plan(&stored.canonical)?))
 }
 
+/// Whether `principal`'s grant covers the route on the work plan
+/// execution `record`, by its definition and its EHR.
+fn authorised(principal: &Principal, record: &WorkPlanExecution) -> Result<(), ApiError> {
+    principal.authorise(
+        &record.definition.value,
+        record.ehr_id.as_ref().map(HierObjectId::value),
+    )
+}
+
 /// Where a new execution is made: under an individual subject's EHR, or
 /// for a group subject.
 enum Target {
@@ -418,6 +427,7 @@ pub async fn create(
     let body: Create = binding::json(&body)?;
     let ehr = HierObjectId::new(ehr_id)
         .map_err(|_not_an_id| ApiError::new(proc::REQUEST, "the EHR id is no HIER_OBJECT_ID"))?;
+    principal.authorise(&body.definition.value, Some(ehr.value()))?;
     if !principal
         .cdr
         .reads_ehr(&EhrId::new(ehr.value()))
@@ -446,6 +456,7 @@ pub async fn create_group(
 ) -> Result<Response, ApiError> {
     binding::no_committer(&headers)?;
     let body: Create = binding::json(&body)?;
+    principal.authorise(&body.definition.value, None)?;
     make(&api, &principal, &headers, body, Target::Group).await
 }
 
@@ -524,6 +535,7 @@ pub async fn status(
     binding::no_committer(&headers)?;
     let key = api.execution_key(&principal, execution_id).await?;
     let before = api.work_plan_of(execution_id, key.as_ref()).await?;
+    authorised(&principal, &before.record)?;
     Tag::new(execution_id, before.row_version).check(&headers)?;
     let body: UpdateStatus = binding::json(&body)?;
     if !matches!(
@@ -617,6 +629,7 @@ async fn read_execution(
     {
         return Err(not_found());
     }
+    authorised(principal, &stored.record)?;
     let tag = Tag::new(execution_id, stored.row_version);
     if !Prefer::of(headers).resolve_refs {
         return Ok(binding::read(&stored.record, Some(&tag)));
@@ -690,7 +703,9 @@ async fn events(
     principal: &Principal,
     execution_id: Uuid,
 ) -> Result<Vec<ExecutionEvent>, ApiError> {
-    api.execution_key(principal, execution_id).await?;
+    let key = api.execution_key(principal, execution_id).await?;
+    let stored = api.work_plan_of(execution_id, key.as_ref()).await?;
+    authorised(principal, &stored.record)?;
     let rows = history::rows(api.store.pool(), execution_id)
         .await
         .map_err(|error| ApiError::store(&error))?;

@@ -115,7 +115,7 @@ async fn an_evaluation_over_its_client_s_bound_answers_503_with_retry_after() {
     let limiter = Limiter::new(set.clone());
     let release = Arc::new(Semaphore::new(0));
     let (url, _keys) = serve(&key, limiter.clone(), Arc::clone(&release)).await;
-    let bearer = token(&key, "person-1", "__ferrotask.evaluations.write", &[]);
+    let bearer = token(&key, "person-1", "user/evaluation-*.c", &[]);
     let client = reqwest::Client::new();
     let spawn = || {
         let request = client.post(&url).bearer_auth(&bearer);

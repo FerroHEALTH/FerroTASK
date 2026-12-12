@@ -218,6 +218,7 @@ async fn explain(api: &Shared, principal: &Principal, text: &str) -> Result<Resp
         .map_err(|error| ApiError::store(&error))?;
     let result: EvaluationResult =
         serde_json::from_slice(&body).map_err(|error| ApiError::store(&error))?;
+    principal.authorise(&result.module.value, Some(result.subject.value()))?;
     Ok(Json(Explanation::from(result)).into_response())
 }
 

@@ -854,6 +854,60 @@ pub async fn retry_now(pool: &PgPool, commit_id: Uuid) -> Result<bool, CommitPoi
     Ok(updated.rows_affected() == 1)
 }
 
+/// A held point as an operator sees it: no EHR id and no composition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldPoint {
+    /// The point's id.
+    pub commit_id: Uuid,
+    /// The content hash of the artefact that generated it.
+    pub artefact_hash: Vec<u8>,
+    /// The template its composition is of.
+    pub template_id: String,
+    /// The CDR's status on the attempt that held it, if any.
+    pub cdr_status: Option<i16>,
+    /// The refusal class of that attempt, if any.
+    pub refusal_class: Option<String>,
+    /// The request id that attempt sent, if any.
+    pub request_id: Option<String>,
+}
+
+/// Returns every held point, by id (`docs/architecture.md` section 25.10).
+///
+/// # Errors
+///
+/// Returns [`CommitPointError::Store`] when the read fails.
+pub async fn held(pool: &PgPool) -> Result<Vec<HeldPoint>, CommitPointError> {
+    type HeldRow = (
+        Uuid,
+        Vec<u8>,
+        String,
+        Option<i16>,
+        Option<String>,
+        Option<String>,
+    );
+    let rows: Vec<HeldRow> = sqlx::query_as(
+        "SELECT commit_id, artefact_hash, template_id, cdr_status, refusal_class, request_id \
+         FROM commit_point WHERE commit_state = 'held' ORDER BY commit_id",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(commit_id, artefact_hash, template_id, cdr_status, refusal_class, request_id)| {
+                HeldPoint {
+                    commit_id,
+                    artefact_hash,
+                    template_id,
+                    cdr_status,
+                    refusal_class,
+                    request_id,
+                }
+            },
+        )
+        .collect())
+}
+
 /// Returns the templates of the points in `intent` or `commit pending`,
 /// whose create scopes the committing token asks for.
 ///

@@ -385,11 +385,16 @@ CREATE INDEX subscription_armed_by_scope ON subscription (scope_id) WHERE disarm
 -- scope was still open (exit/<n>), a before_* relative timing that was
 -- checked once (related/<n>), and, in the scope of a sequential repeat's
 -- most recent iteration, its until event that is no timer event (until)
--- and a next iteration its unknown until_condition defers (deferred).
+-- and a next iteration its unknown until_condition defers (deferred); and
+-- for a state trigger among the start or exit events, that it was
+-- evaluated since arming (trigger/...) and that its condition was True
+-- when last evaluated (trigger-true/...).
 CREATE TABLE occurrence (
   scope_id uuid NOT NULL,
   execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
-  mark text NOT NULL CHECK (mark ~ '^((start|exit|related)/(0|[1-9][0-9]*)|until|deferred)$'),
+  mark text NOT NULL CHECK (
+    mark ~ '^((start|exit|related)/(0|[1-9][0-9]*)|(trigger|trigger-true)/(start|exit)/(0|[1-9][0-9]*)|until|deferred)$'
+  ),
   occurred_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (scope_id, mark),
   CONSTRAINT occurrence_in_its_execution FOREIGN KEY (scope_id, execution_id)

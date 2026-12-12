@@ -402,17 +402,34 @@ async fn stop_recording(
     }
 }
 
+/// What the REST API honours for a caller: `patient/` grants of the issuer
+/// the token exchange of `acting` serves, and the systems `cache` names.
+fn honours(acting: Acting<'_>, cache: &Arc<SettingsCache>) -> crate::smart::honours::Honours {
+    crate::smart::honours::Honours::new(
+        acting
+            .credentials
+            .onward
+            .as_ref()
+            .map(|onward| onward.issuer.clone()),
+        Some(Arc::clone(cache)),
+    )
+}
+
 /// Returns the product's routes, `api` and the callback endpoint over
 /// `callbacks`, behind the guard of the resource server `auth` describes,
-/// its roles read from `cache`, under `base`.
+/// its roles read from `cache` and its grants honoured as `acting` says,
+/// under `base`.
 fn product(
     api: Router,
     auth: &AuthSettings,
+    acting: Acting<'_>,
     cache: &Arc<SettingsCache>,
-    base: &str,
+    base: &ferrohealth_server::section::BasePath,
     callbacks: Arc<Callbacks<Recorded<ItsRestCdr>>>,
 ) -> Result<Router, ServeError> {
-    let smart = crate::smart::Smart::new(auth).map_err(ServeError::Smart)?;
+    let smart = crate::smart::Smart::new(auth)
+        .map_err(ServeError::Smart)?
+        .with_honours(honours(acting, cache));
     let roles: Arc<dyn crate::smart::guard::Roster> = cache.clone();
     let limiter = crate::limits::Limiter::new(cache.clone());
     // NOTE: docs/architecture.md section 25.6: every evaluation route is held to its client's bound inside the guard.
@@ -423,7 +440,12 @@ fn product(
                 crate::limits::evaluations,
             ));
     // NOTE: docs/architecture.md section 11.5: every REST API route is held by the guard.
-    Ok(crate::smart::guard::guard(routes, &smart, roles, base))
+    Ok(crate::smart::guard::guard(
+        routes,
+        &smart,
+        roles,
+        base.as_str(),
+    ))
 }
 
 /// The REST API's routes under `/ferrotask/rest/openehr/v1`, when the service identity, the
@@ -431,13 +453,13 @@ fn product(
 /// key-encryption key are configured; none otherwise, logged, since no
 /// operation can then read a patient's record for its caller (sections
 /// 9.5, 11.1 and 11.5).
-fn rest_api(parts: RestApi<'_>) -> Router {
+fn rest_api(parts: &RestApi<'_>) -> Router {
     let credentials = parts.acting.credentials;
     let (Some(identity), Some(onward), Some(access), Some(kek)) = (
         credentials.service_cdr.as_ref(),
         credentials.onward.as_ref(),
         parts.acting.access,
-        parts.kek,
+        parts.kek.clone(),
     ) else {
         tracing::warn!(
             "the REST API is not served: it needs [credentials.service_cdr], [credentials.onward], [audit] and [keys] kek"
@@ -467,7 +489,9 @@ fn rest_api(parts: RestApi<'_>) -> Router {
         base.into_cdr(),
         access.clone(),
         crate::cdr::location(Arc::clone(parts.cache)),
+        honours(parts.acting, parts.cache),
     );
+    let held_cdr = service.cdr().clone();
     let api = crate::api::Api::new(
         Arc::new(admit),
         parts.store.clone(),
@@ -475,11 +499,51 @@ fn rest_api(parts: RestApi<'_>) -> Router {
         Arc::clone(parts.lane),
         service,
         crate::api::Keys {
-            kek,
-            lookup: parts.lookup,
+            kek: Arc::clone(&kek),
+            lookup: Arc::clone(&parts.lookup),
         },
-    );
+    )
+    .with_operations(operations(parts, (identity, &kek), access, held_cdr));
     Router::new().nest(crate::api::BASE, crate::api::routes().router(api))
+}
+
+/// The services the settings and halt routes take their steps through,
+/// each step audited in `access`; a halt reverts each A2b priority it ends
+/// under the service identity `identity`, and a held point is decided
+/// through `cdr` acting for it.
+fn operations(
+    parts: &RestApi<'_>,
+    (identity, kek): (&PrivacyCdr, &Arc<Kek>),
+    access: &AccessLog,
+    cdr: Recorded<ItsRestCdr>,
+) -> crate::api::Operations {
+    let priorities = Priorities::new(
+        parts.store.clone(),
+        Arc::clone(kek),
+        &identity.grant.client_id,
+        parts.acting.declaration.clone(),
+    );
+    crate::api::Operations {
+        settings: crate::settings::service::SettingsService::new(
+            parts.store.clone(),
+            Arc::clone(parts.lane),
+            parts.administrator_claim.clone().unwrap_or_default(),
+            parts.acting.declaration.clone(),
+            access.clone(),
+        ),
+        halts: crate::halt::HaltService::new(
+            parts.store.clone(),
+            Arc::clone(parts.lane),
+            access.clone(),
+        )
+        .with_priorities(priorities),
+        held: crate::commit::HeldPoints::new(
+            parts.store.clone(),
+            Arc::clone(parts.lane),
+            cdr,
+            Arc::clone(kek),
+        ),
+    }
 }
 
 /// The CDS Service's routes over the store, the settings and the journal
@@ -514,6 +578,7 @@ struct RestApi<'a> {
     acting: Acting<'a>,
     kek: Option<Arc<Kek>>,
     lookup: Arc<LookupKeys>,
+    administrator_claim: Option<String>,
 }
 
 /// Binds the listener of `server` and logs where it serves.
@@ -544,6 +609,17 @@ fn policy(
             .with_recorder(window.clone()),
         meter: Some(meter),
         ..StackPolicy::default()
+    }
+}
+
+/// Lets each of `lanes` finish within `bound`, the scheduler first.
+async fn finish_lanes(
+    lanes: Vec<(tokio::task::JoinHandle<()>, &'static str)>,
+    bound: std::time::Duration,
+) {
+    // NOTE: docs/architecture.md section 9.4: an attempt cut off rolls its claim back, and the next claim asks the CDR for the key first.
+    for (task, what) in lanes {
+        finish(task, bound, what).await;
     }
 }
 
@@ -629,13 +705,14 @@ pub async fn serve(
         keys.kek.as_ref(),
         &lookup,
     );
-    let routes = rest_api(RestApi {
+    let routes = rest_api(&RestApi {
         store: &store,
         cache: &cache,
         lane: &lane,
         acting,
         kek: keys.kek.clone(),
         lookup: Arc::clone(&lookup),
+        administrator_claim: auth.administrator_claim.clone(),
     });
     let background = Background::start(&store, &cache, &lane, acting, (lookup, keys.kek), &stop);
     let registry = indicators(
@@ -653,7 +730,7 @@ pub async fn serve(
         Arc::clone(&window),
     );
     // NOTE: docs/architecture.md section 11.2: the CDS Service's routes check the CDS client's JWT, never a SMART token.
-    let api = product(routes, &auth, &cache, server.base_path.as_str(), callbacks)?.merge(hooks);
+    let api = product(routes, &auth, acting, &cache, &server.base_path, callbacks)?.merge(hooks);
     let app = stack::app(
         api,
         Health::new(registry, lifecycle.clone()).with_info(
@@ -677,11 +754,9 @@ pub async fn serve(
         .await
         .map(|_drained| ())
         .map_err(ServeError::Serve);
-    finish(scheduler, shutdown_timeout, "the scheduler").await;
-    // NOTE: docs/architecture.md section 9.4: an attempt cut off rolls its claim back, and the next claim asks the CDR for the key first.
-    for (task, what) in cdr_lanes {
-        finish(task, shutdown_timeout, what).await;
-    }
+    let mut lanes = vec![(scheduler, "the scheduler")];
+    lanes.extend(cdr_lanes);
+    finish_lanes(lanes, shutdown_timeout).await;
     for task in [follower, publisher].into_iter().chain(report) {
         task.abort();
     }

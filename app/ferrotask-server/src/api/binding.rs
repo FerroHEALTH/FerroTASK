@@ -234,6 +234,37 @@ pub fn no_committer(headers: &HeaderMap) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// The reason a change records: its `openehr-audit-details` description.
+///
+/// ITS-REST Overview, "openehr-version and openehr-audit-details": clients
+/// "MAY supply values for the `AUDIT_DETAILS` attributes", `description`
+/// among them, which the header carries as `description.value`.
+///
+/// # Errors
+///
+/// [`proc::REQUEST`] when the header names no description.
+pub fn audit_description(headers: &HeaderMap) -> Result<String, ApiError> {
+    const KEY: &str = "description.value=\"";
+    headers
+        .get_all("openehr-audit-details")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .find_map(|text| {
+            let start = text.find(KEY)?.checked_add(KEY.len())?;
+            let rest = text.get(start..)?;
+            rest.find('"')
+                .and_then(|end| rest.get(..end))
+                .map(str::to_owned)
+        })
+        .filter(|reason| !reason.trim().is_empty())
+        .ok_or_else(|| {
+            ApiError::new(
+                proc::REQUEST,
+                "the change records its reason in openehr-audit-details description.value",
+            )
+        })
+}
+
 /// Reads `body` as the JSON of `T`.
 ///
 /// # Errors
@@ -304,7 +335,7 @@ impl<I: Serialize, R: Serialize> Created<I, R> {
 mod tests {
     use http::{HeaderMap, HeaderValue, StatusCode};
 
-    use super::{Page, Prefer, Return, Tag, if_match, no_committer};
+    use super::{Page, Prefer, Return, Tag, audit_description, if_match, no_committer};
 
     fn headers(name: &'static str, value: &'static str) -> HeaderMap {
         let mut headers = HeaderMap::new();
@@ -390,6 +421,21 @@ mod tests {
                 "description.value=\"note\""
             ))
             .is_ok()
+        );
+    }
+
+    #[test]
+    fn the_reason_is_the_audit_details_description() {
+        let reason = audit_description(&headers(
+            "openehr-audit-details",
+            "change_type.code_string=\"251\", description.value=\"recall of lot 7\"",
+        ))
+        .unwrap();
+        assert_eq!("recall of lot 7", reason);
+        assert!(audit_description(&HeaderMap::new()).is_err());
+        assert!(
+            audit_description(&headers("openehr-audit-details", "description.value=\" \""))
+                .is_err()
         );
     }
 }

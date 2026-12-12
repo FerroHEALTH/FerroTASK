@@ -10,7 +10,8 @@
 //!
 //! A definition is read onto the generated model and checked against the
 //! definition rules with the engine's expression check, its dependencies
-//! resolved against every Task Planning definition the store holds. A
+//! resolved against every Task Planning definition the store holds and its
+//! decision calls against every stored decision module (rule D6). A
 //! loaded definition is stored under its content hash with its signed
 //! journal entry, together with each ADL 1.4 operational template it names,
 //! fetched from the CDR acting for the uploader (`docs/architecture.md`
@@ -28,7 +29,6 @@ use axum::body::Bytes;
 use axum::extract::Path;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
-use ferrotask_cds::set::ModuleSet;
 use ferrotask_engine::cdr::{CdrPort, Template, TemplateId};
 use ferrotask_engine::expression::proc::ProcExpressions;
 use ferrotask_store::history::ArtefactKind;
@@ -37,7 +37,8 @@ use ferrotask_store::upload::{TemplateFormat, Upload, UploadedTemplate, upload};
 use ferrotask_tp::read::read;
 use ferrotask_tp::refusal::Refusal;
 use ferrotask_tp::rules::{self, Ports};
-use ferrotask_tp::source::DefinitionSource;
+use ferrotask_tp::source::{DefinitionSource, ModuleSource};
+use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use serde::Serialize;
 use sqlx::PgConnection;
@@ -201,9 +202,38 @@ fn definition_id(definition: &ProcDefinition) -> &str {
     }
 }
 
+/// The decision modules the store holds, by complete `MODULE_ID`, which a
+/// definition's decision calls resolve against (rule D6).
+struct Modules(BTreeMap<String, DecisionModule>);
+
+impl ModuleSource for Modules {
+    fn module(&self, id: &str) -> Option<&DecisionModule> {
+        self.0.get(id)
+    }
+}
+
+/// Reads every stored decision module.
+async fn stored_modules(conn: &mut PgConnection) -> Result<Modules, ApiError> {
+    let mut modules = BTreeMap::new();
+    for (canonical, _) in library::modules(conn)
+        .await
+        .map_err(|error| ApiError::store(&error))?
+    {
+        let module: DecisionModule =
+            serde_json::from_slice(&canonical).map_err(|error| ApiError::store(&error))?;
+        modules.entry(module.id.value.clone()).or_insert(module);
+    }
+    Ok(Modules(modules))
+}
+
 /// Reads `body` and checks it against the definition rules, with its
-/// dependencies resolved against `definitions`.
-fn check(body: &[u8], definitions: &Stored) -> Result<ProcDefinition, Vec<Finding>> {
+/// dependencies resolved against `definitions` and its decision calls
+/// against `modules`.
+fn check(
+    body: &[u8],
+    definitions: &Stored,
+    modules: &Modules,
+) -> Result<ProcDefinition, Vec<Finding>> {
     let definition = read(body).map_err(|error| {
         // NOTE: PROC 2.0.0 draft, "Definition rules": a member the class model does not define breaks D1.
         vec![Finding {
@@ -213,12 +243,11 @@ fn check(body: &[u8], definitions: &Stored) -> Result<ProcDefinition, Vec<Findin
             reason: error.kind().to_string(),
         }]
     })?;
-    let modules = ModuleSet::new();
     let mut refusals = rules::check(
         &definition,
         Ports {
             definitions,
-            modules: &modules,
+            modules,
             expressions: &ProcExpressions,
         },
     );
@@ -333,6 +362,26 @@ async fn fetch_templates(
     Ok(templates)
 }
 
+/// The `definition_id` the body declares, read loosely so a definition
+/// that breaks a rule still names the resource it is checked for; empty
+/// when it declares none, which only a grant on every definition covers.
+fn declared(body: &[u8]) -> String {
+    #[derive(serde::Deserialize)]
+    struct Declared {
+        definition_id: Option<Value>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Value {
+        value: String,
+    }
+    // NOTE: PROC 2.0.0 draft, "Definition operations": validate_definition is never refused on content, so a body that does not read names no definition.
+    serde_json::from_slice::<Declared>(body)
+        .ok()
+        .and_then(|declared| declared.definition_id)
+        .map(|id| id.value)
+        .unwrap_or_default()
+}
+
 /// `validate_definition`: every refusal of the definition in the body, none
 /// when it would load, as a `VALIDATION_REPORT`.
 ///
@@ -341,7 +390,7 @@ async fn fetch_templates(
 /// [`proc::UNAVAILABLE`] when the stored definitions cannot be read.
 pub async fn validate(
     api: Shared,
-    _principal: Principal,
+    principal: Principal,
     body: Bytes,
 ) -> Result<Json<impl Serialize>, ApiError> {
     let mut conn = api
@@ -351,7 +400,9 @@ pub async fn validate(
         .await
         .map_err(|error| ApiError::store(&error))?;
     let definitions = stored(&mut conn).await?;
-    let refusals = match check(&body, &definitions) {
+    principal.authorise(&declared(&body), None)?;
+    let modules = stored_modules(&mut conn).await?;
+    let refusals = match check(&body, &definitions, &modules) {
         Ok(_loads) => Vec::new(),
         Err(refusals) => refusals,
     };
@@ -368,8 +419,9 @@ async fn checked(api: &Shared, body: &[u8]) -> Result<(ProcDefinition, String, S
         .await
         .map_err(|error| ApiError::store(&error))?;
     let definitions = stored(&mut conn).await?;
+    let modules = stored_modules(&mut conn).await?;
     drop(conn);
-    let definition = check(body, &definitions).map_err(|refusals| {
+    let definition = check(body, &definitions, &modules).map_err(|refusals| {
         ApiError::rules(
             "the definition breaks one or more definition rules",
             refusals
@@ -408,6 +460,7 @@ pub async fn load(
 ) -> Result<Response, ApiError> {
     binding::no_committer(&headers)?;
     let (definition, id, version) = checked(&api, &body).await?;
+    principal.authorise(&id, None)?;
     let templates = fetch_templates(&principal, &definition).await?;
     let canonical = serde_json::to_vec(&definition).map_err(|error| ApiError::store(&error))?;
     let authors = authors(&definition);

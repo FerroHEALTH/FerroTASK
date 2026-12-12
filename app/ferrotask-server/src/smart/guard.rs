@@ -23,6 +23,7 @@ use axum::extract::{FromRequestParts, Request, State};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use ferrohealth_smart::guard::{AuthLayer, Classify, Render, Requirement, Target};
+use ferrohealth_smart::openehr::smart_scopes::ResourceFamily;
 use ferrohealth_smart::refusal::{Denied, Refusal};
 use ferrohealth_smart::resource::Access;
 use http::header::WWW_AUTHENTICATE;
@@ -34,7 +35,7 @@ use crate::settings::rights::{Person, Role};
 use crate::settings::schema::Roles as RoleClaims;
 use crate::settings::snapshot::SettingsCache;
 use crate::smart::Smart;
-use crate::smart::table::{self, Place, Roles};
+use crate::smart::table::{self, Place, Resource, Roles, Rule};
 
 /// The detail of a request that carries no valid access token.
 pub const UNAUTHENTICATED: &str = "the request carries no valid access token for this server";
@@ -155,8 +156,39 @@ fn relative<'a>(base: &str, path: &'a str) -> &'a str {
         .unwrap_or(path)
 }
 
-/// How the layer reads a request: the group of the scope table its path
-/// is in, with the roles the request read at entry.
+/// The route template axum matched for a request, below `base`.
+fn template<'a>(base: &str, extensions: &'a Extensions) -> Option<&'a str> {
+    extensions
+        .get::<axum::extract::MatchedPath>()
+        .map(|matched| relative(base, matched.as_str()))
+}
+
+/// The requirement `rule` sets at the guard for a request on `path`: the
+/// rule's family and permission on the resource the path names, on every
+/// resource, or, for a route whose resource is a record, only a valid token
+/// here and the grant at the handler once the record is read.
+fn granting(rule: &Rule, path: &str) -> Requirement {
+    let resource = match rule.resource {
+        Resource::Record => return Requirement::Caller,
+        Resource::Every => None,
+        Resource::Area(area) => Some(area.to_owned()),
+        Resource::Path(name) => {
+            match table::parameter(rule.route, table::below_api(path).unwrap_or(path), name) {
+                Some(value) => Some(value.to_owned()),
+                // NOTE: no specification governs this: our own design; a path that names no resource fails closed.
+                None => return Requirement::Refused,
+            }
+        }
+    };
+    Requirement::OpenEhr {
+        family: ResourceFamily::Extension(rule.family.extension()),
+        permission: rule.permission,
+        resource,
+    }
+}
+
+/// How the layer reads a request: the rule of the access table its route
+/// template and method name, with the roles the request read at entry.
 #[derive(Debug, Clone)]
 pub struct Classifier {
     /// The base path every route is mounted under.
@@ -166,24 +198,22 @@ pub struct Classifier {
 impl Classify for Classifier {
     fn classify(&self, method: &Method, uri: &Uri, extensions: &Extensions) -> Option<Target> {
         let relative = relative(&self.base, uri.path());
-        let route = extensions
-            .get::<axum::extract::MatchedPath>()
-            .map(|matched| matched.as_str().to_owned());
-        let group = match table::place(relative) {
+        let route = template(&self.base, extensions);
+        let rule = match table::place(method, route, relative) {
             Place::Outside => return None,
-            // NOTE: no specification governs this: our own design; a route no group names fails closed.
+            // NOTE: no specification governs this: our own design; a route no rule names fails closed.
             Place::Unknown => return Some(Target::new("unscoped", Requirement::Refused)),
-            Place::Group(group) => group,
+            Place::Rule(rule) => rule,
         };
-        let scope = Requirement::Scope(group.scope(method).to_owned());
+        let scope = granting(rule, relative);
         let roles = extensions
             .get::<Arc<RoleMap>>()
             .map_or_else(RoleMap::default, |map| RoleMap::clone(map));
-        let requirement = match roles.requirement(group.roles) {
+        let requirement = match roles.requirement(rule.roles) {
             None => scope,
             Some(roles) => Requirement::All(vec![scope, roles]),
         };
-        let target = Target::new(group.name, requirement);
+        let target = Target::new(rule.family.name(), requirement);
         Some(match route {
             Some(route) => target.route(route),
             None => target,
@@ -220,8 +250,12 @@ impl Render for Refused {
             Refusal::Forbidden | Refusal::Unclassified => NOT_PERMITTED,
             _ => UNAUTHENTICATED,
         };
-        let terminology = match table::place(relative(&self.base, parts.uri.path())) {
-            Place::Group(group) => group.terminology,
+        let terminology = match table::place(
+            &parts.method,
+            template(&self.base, &parts.extensions),
+            relative(&self.base, parts.uri.path()),
+        ) {
+            Place::Rule(rule) => rule.family.terminology(),
             Place::Outside | Place::Unknown => Terminology::Proc,
         };
         let code = code(refusal, terminology);

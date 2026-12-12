@@ -342,7 +342,9 @@ operator console and v0.1.0 the first stable release.
   `openehr_proc` and `openehr_cds` codes, and a sealed record answered
   only when the caller's CDR reads its EHR; `api::explanations` answers a
   decision record at `/decision_record/{uid}` by reference with no value
-  (section 11.4); `api::onward`
+  (section 11.4); `api::settings` and `api::halts` bind the runtime settings
+  with their change requests and the halts, held commit points and safe
+  mode over the settings and halt services (sections 25.1, 25.10, 25.11); `api::onward`
   is the `Admit` `serve` mounts the routes with behind the SMART guard,
   exchanging each caller's token through `[credentials.onward]`; the
   routes of the other groups join with their issues.
@@ -421,7 +423,10 @@ operator console and v0.1.0 the first stable release.
   outage or in safe mode, which `journal_pending` journals later;
   `artefact` admits a new instance or evaluation only of an approved
   artefact, retires one with its signed journal entry and finds the A2b
-  grant that may act, none once retired; `library` reads the stored artefacts,
+  grant that may act, none once retired or withdrawn; `approval` approves,
+  enables and withdraws a grant, and `lifecycle` records a definition's
+  lifecycle move, each with its signed journal entry and its replay;
+  `library` reads the stored artefacts,
   their approved OPT hashes and OPTs and an execution's definition for the
   REST API; `instance` materialises a plan
   instance, which keeps its artefact for life, and moves a patient to a

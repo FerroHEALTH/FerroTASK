@@ -288,33 +288,59 @@ read `503`, each in ITS-REST's error body with its `openehr_proc` or
 `openehr_cds` code. With no issuer configured, every API
 route answers `401`, while the health routes stay open.
 
-Each route takes its scope from the group of the class its path addresses:
-the first segment under `/ferrotask/rest/openehr/v1`, or under
-`/ehr/{ehr_id}/` the third. A `GET` or `HEAD` needs the read scope, every
-other method the write scope.
-The scopes use SMART's extension form (`__` prefix), so register them on
-each client at the authorization server. A path no row names is refused.
+Each route needs a SMART on openEHR scope, `<compartment>/<family>-<id>.<permissions>`
+(the `smart_app_launch` draft of openEHR ITS-REST, Scopes), with the
+families the PROC 2.0.0 and CDS 3.0.0 drafts' chapters "REST binding (ITS)"
+add: `plan-`, `execution-` and `task-` over a work plan's `DEFINITION_ID`,
+`module-` and `evaluation-` over a `MODULE_ID`, and `admin-` over a
+governance area. The id is a pattern as for templates, so
+`user/task-org.example::*.u` moves the tasks of the `org.example`
+definitions. A route checks the resource its path names at the guard, and
+the record it touches, or the definition its body names, once the handler
+has read it. A `patient/` scope counts only for a token of the issuer
+`[credentials.onward]` exchanges at the CDR, and then only on a record of
+its `ehrId`, never on one without an EHR; a bare `system/execution-*` or
+`system/task-*` counts only for a client the `systems` runtime setting
+names. Register the scopes on each client at the authorization server. A
+route no row names is refused. The table gives the `user/` scope that grants
+each route for every resource:
 
-| Group | Classes | Read scope | Write scope | Who, beside the scope |
+| Method | Route | Scope | Resource | Who, beside the scope |
 |---|---|---|---|---|
-| `artefacts` | `definition` | `__ferrotask.artefacts.read` | `__ferrotask.artefacts.write` | any caller the scope admits |
-| `approvals` | `approval` | `__ferrotask.approvals.read` | `__ferrotask.approvals.write` | any caller the scope admits |
-| `grants` | `automation_grant` | `__ferrotask.grants.read` | `__ferrotask.grants.write` | any caller the scope admits |
-| `deployments` | `deployment`, `versioned_deployment` | `__ferrotask.deployments.read` | `__ferrotask.deployments.write` | any caller the scope admits |
-| `executions` | `work_plan_execution`, `task_plan_execution`, `history_segment` | `__ferrotask.executions.read` | `__ferrotask.executions.write` | any caller the scope admits |
-| `groups` | `group_execution` | `__ferrotask.groups.read` | `__ferrotask.groups.write` | any caller the scope admits |
-| `tasks` | `task_execution` | `__ferrotask.tasks.read` | `__ferrotask.tasks.write` | any caller the scope admits |
-| `proposals` | `proposal` | `__ferrotask.proposals.read` | `__ferrotask.proposals.write` | any caller the scope admits |
-| `holds` | `hold` | `__ferrotask.holds.read` | `__ferrotask.holds.write` | any caller the scope admits |
-| `worklist` | `worklist`, `population` | `__ferrotask.worklist.read` | `__ferrotask.worklist.write` | any caller the scope admits |
-| `explanations` | `decision_record` | `__ferrotask.explanations.read` | `__ferrotask.explanations.write` | any caller the scope admits |
-| `contests` | `unattended_act` | `__ferrotask.contests.read` | `__ferrotask.contests.write` | any caller the scope admits |
-| `user-mappings` | `user_mapping` | `__ferrotask.user-mappings.read` | `__ferrotask.user-mappings.write` | an administrator |
-| `settings` | `setting` | `__ferrotask.settings.read` | `__ferrotask.settings.write` | an administrator, a clinical approver or the privacy officer |
-| `halts` | `halt`, `safe_mode` | `__ferrotask.halts.read` | `__ferrotask.halts.write` | an administrator or a clinical approver |
-| `callbacks` | `callback_notification` | `__ferrotask.callbacks.read` | `__ferrotask.callbacks.write` | any caller the scope admits |
-| `evaluations` | `evaluation`, `decision_trigger`, `decision_service` | `__ferrotask.evaluations.read` | `__ferrotask.evaluations.write` | any caller the scope admits |
-| `subscriptions` | `subscription` | `__ferrotask.subscriptions.read` | `__ferrotask.subscriptions.write` | any caller the scope admits |
+| `POST` | `/definition/proc` | `user/plan-*.c` | the record or body | any caller the scope admits |
+| `POST` | `/definition/validation` | `user/plan-*.c` | the record or body | any caller the scope admits |
+| `GET` | `/definition/proc/{definition_id}` | `user/plan-*.r` | the path's `definition_id` | any caller the scope admits |
+| `POST` | `/deployment` | `user/plan-*.u` | the record or body | any caller the scope admits |
+| `GET` | `/deployment/{deployment_id}` | `user/plan-*.r` | the record or body | any caller the scope admits |
+| `PUT` | `/deployment/{deployment_id}` | `user/plan-*.u` | the record or body | any caller the scope admits |
+| `POST` | `/ehr/{ehr_id}/work_plan_execution` | `user/execution-*.c` | the record or body | any caller the scope admits |
+| `POST` | `/work_plan_execution` | `user/execution-*.c` | the record or body | any caller the scope admits |
+| `GET` | `/work_plan_execution/{uid}` | `user/execution-*.r` | the record or body | any caller the scope admits |
+| `GET` | `/ehr/{ehr_id}/work_plan_execution/{uid}` | `user/execution-*.r` | the record or body | any caller the scope admits |
+| `POST` | `/work_plan_execution/{uid}/status` | `user/execution-*.u` | the record or body | any caller the scope admits |
+| `GET` | `/work_plan_execution/{uid}/history` | `user/execution-*.r` | the record or body | any caller the scope admits |
+| `GET` | `/work_plan_execution/{uid}/history/{sequence}` | `user/execution-*.r` | the record or body | any caller the scope admits |
+| `GET` | `/task_execution/{uid}` | `user/task-*.r` | the record or body | any caller the scope admits |
+| `GET` | `/ehr/{ehr_id}/task_execution/{uid}` | `user/task-*.r` | the record or body | any caller the scope admits |
+| `POST` | `/task_execution/{uid}/transition` | `user/task-*.u` | the record or body | any caller the scope admits |
+| `POST` | `/callback_notification` | `user/task-*.u` | every resource | any caller the scope admits |
+| `GET` | `/decision_record/{uid}` | `user/evaluation-*.r` | the record or body | any caller the scope admits |
+| `POST` | `/ehr/{ehr_id}/evaluation` | `user/evaluation-*.c` | the record or body | any caller the scope admits; the route is planned (#764) |
+| `GET` | `/setting` | `user/admin-setting.s` | the area `setting` | an administrator, a clinical approver or the privacy officer |
+| `GET` | `/setting/{group}` | `user/admin-setting.r` | the area `setting` | an administrator, a clinical approver or the privacy officer |
+| `POST` | `/setting/{group}/change_request` | `user/admin-setting.c` | the area `setting` | an administrator, a clinical approver or the privacy officer |
+| `GET` | `/change_request` | `user/admin-change_request.s` | the area `change_request` | an administrator, a clinical approver or the privacy officer |
+| `GET` | `/change_request/{id}` | `user/admin-change_request.r` | the area `change_request` | an administrator, a clinical approver or the privacy officer |
+| `POST` | `/change_request/{id}/decision` | `user/admin-change_request.u` | the area `change_request` | an administrator, a clinical approver or the privacy officer |
+| `DELETE` | `/change_request/{id}` | `user/admin-change_request.d` | the area `change_request` | an administrator, a clinical approver or the privacy officer |
+| `GET` | `/halt` | `user/admin-halt.s` | the area `halt` | an administrator or a clinical approver |
+| `POST` | `/halt` | `user/admin-halt.c` | the area `halt` | an administrator or a clinical approver |
+| `GET` | `/halt/{id}` | `user/admin-halt.r` | the area `halt` | an administrator or a clinical approver |
+| `DELETE` | `/halt/{id}` | `user/admin-halt.d` | the area `halt` | an administrator or a clinical approver |
+| `GET` | `/held_commit` | `user/admin-halt.s` | the area `halt` | an administrator or a clinical approver |
+| `POST` | `/held_commit/{commit_id}/decision` | `user/admin-halt.u` | the area `halt` | an administrator or a clinical approver |
+| `GET` | `/safe_mode` | `user/admin-safe_mode.r` | the area `safe_mode` | an administrator or a clinical approver |
+| `DELETE` | `/safe_mode` | `user/admin-safe_mode.d` | the area `safe_mode` | an administrator or a clinical approver |
 
 The roles come from the token's `roles`, `groups` or `entitlements` claim
 (RFC 9068 §2.2.3.1). `[auth] administrator_claim` names the administrator's

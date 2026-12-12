@@ -206,6 +206,22 @@ pub async fn current(pool: &PgPool) -> Result<Vec<Row>, SettingsError> {
     raw.into_iter().map(row).collect()
 }
 
+/// Returns every proposal no later row decided, oldest first.
+///
+/// # Errors
+///
+/// Returns [`SettingsError`] when the read fails.
+pub async fn pending(pool: &PgPool) -> Result<Vec<Row>, SettingsError> {
+    let raw: Vec<RawRow> = sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM setting WHERE state = 'proposed' AND {LIVE} \
+         AND NOT EXISTS (SELECT 1 FROM setting decided WHERE decided.proposal = setting.id \
+         AND NOT journal_entry_superseded(decided.journal_entry)) ORDER BY id"
+    )))
+    .fetch_all(pool)
+    .await?;
+    raw.into_iter().map(row).collect()
+}
+
 /// Returns the current row of `group` read inside `tx`, so an acting
 /// transaction sees the committed value and no snapshot.
 ///

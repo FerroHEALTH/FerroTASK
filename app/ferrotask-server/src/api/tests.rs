@@ -21,19 +21,15 @@ fn document() -> Value {
     serde_json::from_str(include_str!("../../openapi.json")).unwrap()
 }
 
-/// The SMART product scope the guard holds a route to: its resource
-/// group's, by the class its path addresses, read for `GET` and write
-/// otherwise.
+/// The SMART on openEHR scope that grants a route for every resource to a
+/// user, by the access table's rule of its method and template.
 fn scope(path: &str, method: &str) -> String {
-    let Place::Group(group) = place(&format!("{}{path}", super::BASE)) else {
-        panic!("{path} is in no group the guard holds");
+    let route = format!("{}{path}", super::BASE);
+    let method = http::Method::from_bytes(method.to_ascii_uppercase().as_bytes()).unwrap();
+    let Place::Rule(rule) = place(&method, Some(&route), &route) else {
+        panic!("{method} {path} is named by no rule of the access table");
     };
-    let method = if method == "get" {
-        http::Method::GET
-    } else {
-        http::Method::POST
-    };
-    group.scope(&method).to_owned()
+    rule.example_scope()
 }
 
 #[test]
@@ -81,7 +77,7 @@ fn every_route_is_in_the_document_and_every_operation_is_a_route() {
 }
 
 #[test]
-fn every_operation_needs_the_scope_of_its_group() {
+fn every_operation_needs_the_scope_of_its_rule() {
     let document = document();
     let declared: BTreeSet<&str> =
         document["components"]["securitySchemes"]["smart"]["flows"]["authorizationCode"]["scopes"]
