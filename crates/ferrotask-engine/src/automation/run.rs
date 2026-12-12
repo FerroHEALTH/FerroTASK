@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The run-time checks of `docs/architecture.md` section 10.3: whether an
-//! A2b action applies, whether a stored priority orders a list, and how a
-//! cancellation is handled.
+//! The run-time checks of `docs/architecture.md` section 10.3.
+//!
+//! They decide whether an A2b action applies, which change ended the
+//! authorisation of an applied worklist priority and what its revert sets
+//! back, and how a cancellation is handled.
 //!
 //! An A2b action applies only when every input and data requirement was
 //! read present and none unknown, the grant covers the action on the current
@@ -18,6 +20,8 @@ use crate::artefact::ProgramKey;
 use crate::automation::approval::Grant;
 use crate::automation::class::{A2bAction, Never};
 use crate::automation::trigger::{Firing, Trigger};
+use crate::worklist::Priority;
+use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 
 /// Whether an evaluation read an input or data requirement present.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -169,29 +173,145 @@ pub fn authorise(check: &A2bCheck<'_>) -> A2bVerdict {
     }
 }
 
-/// What a read of the worklist checks before a stored priority orders it
-/// (section 10.1).
-#[derive(Debug, Clone, Copy)]
-pub struct PriorityRead<'a> {
-    /// The current key of the artefact that computed the value.
-    pub key: &'a ProgramKey,
-    /// The enabled grant the store holds for it, if any.
-    pub grant: Option<&'a Grant>,
-    /// Whether the artefact is active and not halted.
-    pub artefact_live: bool,
+/// The change that ended the authorisation of an applied worklist
+/// priority (section 10.1), which reverts it to the priority before the act.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum RevertCause {
+    /// The grant was withdrawn.
+    Withdrawal,
+    /// The grant lapsed: the artefact or an OPT changed, or the deployment
+    /// no longer serves the artefact.
+    Lapse,
+    /// The artefact was retired.
+    Retirement,
+    /// The artefact or every artefact is halted.
+    Halt,
+    /// The module's or the deployment's ceiling is below
+    /// `unattended_derived`.
+    Ceiling,
+    /// The deployment switch is off.
+    Switch,
+    /// The CDR no longer declares that it binds a system caller by every
+    /// restriction.
+    Declaration,
+}
+
+impl RevertCause {
+    /// Every cause, in the order [`revert_cause`] checks them.
+    pub const ALL: [Self; 7] = [
+        Self::Retirement,
+        Self::Withdrawal,
+        Self::Lapse,
+        Self::Halt,
+        Self::Ceiling,
+        Self::Switch,
+        Self::Declaration,
+    ];
+
+    /// Returns the cause as the store and the history name it.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Withdrawal => "withdrawal",
+            Self::Lapse => "lapse",
+            Self::Retirement => "retirement",
+            Self::Halt => "halt",
+            Self::Ceiling => "ceiling",
+            Self::Switch => "switch",
+            Self::Declaration => "declaration",
+        }
+    }
+
+    /// Returns the comment the revert's `priority_set` event carries.
+    #[must_use]
+    pub const fn comment(self) -> &'static str {
+        match self {
+            Self::Withdrawal => "worklist_priority reverted: the grant was withdrawn",
+            Self::Lapse => "worklist_priority reverted: the grant lapsed",
+            Self::Retirement => "worklist_priority reverted: the artefact was retired",
+            Self::Halt => "worklist_priority reverted: the artefact is halted",
+            Self::Ceiling => "worklist_priority reverted: a ceiling is below unattended_derived",
+            Self::Switch => "worklist_priority reverted: the deployment switch is off",
+            Self::Declaration => {
+                "worklist_priority reverted: the CDR no longer declares it binds a system caller"
+            }
+        }
+    }
+}
+
+/// Where the grant an applied priority ran under stands now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GrantStanding {
+    /// It is the current grant on the program and names the output.
+    Held,
+    /// It was withdrawn.
+    Withdrawn,
+    /// It no longer covers the current program.
+    Lapsed,
+    /// Its artefact was retired.
+    Retired,
+}
+
+/// What an applied worklist priority's authorisation stands on now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Standing {
+    /// The grant it ran under.
+    pub grant: GrantStanding,
+    /// Whether its artefact or every artefact is halted.
+    pub halted: bool,
+    /// Whether both ceilings are still `unattended_derived`.
+    pub ceilings: bool,
     /// The deployment facts.
     pub deployment: Deployment,
 }
 
-/// Returns whether a stored `worklist_priority` value orders a list now; the
-/// list ignores it otherwise and uses the default order.
+/// Returns the change that ended the authorisation of an applied worklist
+/// priority, `None` while every condition of section 10.1 still holds.
 #[must_use]
-pub fn priority_applies(read: &PriorityRead<'_>) -> bool {
-    read.grant
-        .is_some_and(|grant| grant.covers(read.key, A2bAction::WorklistPriority))
-        && read.artefact_live
-        && read.deployment.unattended_clinical
-        && read.deployment.cdr_binds_system_caller
+pub fn revert_cause(standing: Standing) -> Option<RevertCause> {
+    match standing.grant {
+        GrantStanding::Retired => return Some(RevertCause::Retirement),
+        GrantStanding::Withdrawn => return Some(RevertCause::Withdrawal),
+        GrantStanding::Lapsed => return Some(RevertCause::Lapse),
+        GrantStanding::Held => {}
+    }
+    if standing.halted {
+        Some(RevertCause::Halt)
+    } else if !standing.ceilings {
+        Some(RevertCause::Ceiling)
+    } else if !standing.deployment.unattended_clinical {
+        Some(RevertCause::Switch)
+    } else if !standing.deployment.cdr_binds_system_caller {
+        Some(RevertCause::Declaration)
+    } else {
+        None
+    }
+}
+
+/// What a revert does to one task an unattended act set a priority on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Revert {
+    /// The task still carries the act's value: set this priority back, none
+    /// when the task had none before the act.
+    SetBack(Option<Priority>),
+    /// A performer has replaced the act's value, which stays as they set
+    /// it.
+    Stays,
+}
+
+/// Returns what a revert does to a task whose priority is now `current`,
+/// after an unattended act set `applied` over `prior`.
+#[must_use]
+pub fn reverted(
+    current: Option<&DvCodedText>,
+    applied: Priority,
+    prior: Option<Priority>,
+) -> Revert {
+    if current.and_then(Priority::of) == Some(applied) {
+        Revert::SetBack(prior)
+    } else {
+        Revert::Stays
+    }
 }
 
 /// A cancellation the engine is asked to make (section 10.4 item 7).
