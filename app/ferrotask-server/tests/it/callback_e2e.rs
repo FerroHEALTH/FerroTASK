@@ -1,0 +1,448 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! Callbacks against the store and the reference CDR (PROC 2.0.0 draft,
+//! `CALLBACK_NOTIFICATION` and rule E11; `docs/architecture.md` sections
+//! 7.6, 9.4 and 11.1): a system task dispatched under a correlation id, its
+//! callbacks over `POST /api/v1/callbacks` behind the guard, each
+//! authenticated as the client of a configured system, matched by the
+//! correlation id alone and accepted only from the system the dispatch
+//! went to, and its output committed with the callback that finishes it.
+//! Each case says it skipped and returns at once without `FERROTASK_E2E=1`.
+
+use std::collections::BTreeMap;
+use std::io::Write as _;
+use std::sync::Arc;
+
+use ferrohealth_smart::client::assertion::{AssertionKey, jwk_set};
+use ferrotask_cdr::adapter::ItsRestCdr;
+use ferrotask_engine::dispatch::exchange::{Dispatches, send};
+use ferrotask_engine::dispatch::{Channel, CorrelationId, Receipt, Request};
+use ferrotask_engine::execution::{Act, Ending, Work};
+use ferrotask_engine::lifecycle::Commits;
+use ferrotask_server::callback::{Body, Callbacks, Identity, Refusal, routes};
+use ferrotask_server::config::Config;
+use ferrotask_server::settings::Group;
+use ferrotask_server::settings::migrate::run as seed_settings;
+use ferrotask_server::settings::service::Committed;
+use ferrotask_server::settings::snapshot::SettingsCache;
+use ferrotask_server::smart::Smart;
+use ferrotask_server::smart::guard::{Roster, guard};
+use ferrotask_server::task;
+use ferrotask_store::dispatch::{self, Sender, Sending};
+use ferrotask_store::executor;
+use http::StatusCode;
+use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
+use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
+use openehr_proc::draft::proc_2_0::execution::callback_notification::CallbackNotification;
+use openehr_proc::draft::proc_2_0::execution::callback_outcome::CallbackOutcome;
+use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
+use serde_json::json;
+use uuid::Uuid;
+
+use crate::settings_e2e::{admin, admitted, deviates_on_ehrbase, service, version};
+use crate::smart::{Claims, ISSUER, PUBLIC, ml_dsa};
+use crate::task_e2e::{Case, EXECUTION, at, case, kek, nurse};
+
+/// The client of the laboratory, the system the dispatch goes to.
+const LAB: &str = "lab-client";
+
+/// The client of a configured organisation the dispatch does not go to.
+const RADIOLOGY: &str = "radiology-client";
+
+/// The scope every callback needs.
+const SCOPE: &str = "__ferrotask.callbacks.write";
+
+/// The laboratory, which takes every dispatch.
+struct Lab;
+
+#[derive(Debug, thiserror::Error)]
+#[error("the laboratory is down")]
+struct Down;
+
+impl Channel for Lab {
+    type Error = Down;
+
+    fn send(&self, _request: &Request) -> impl Future<Output = Result<Receipt, Down>> + Send {
+        std::future::ready(Ok(Receipt::default()))
+    }
+
+    fn cancel(&self, _id: &CorrelationId) -> impl Future<Output = Result<(), Down>> + Send {
+        std::future::ready(Ok(()))
+    }
+}
+
+/// Configures the laboratory the work plan's `order` task calls and the
+/// radiology organisation, through a second administrator's approval.
+async fn configure(case: &Case) {
+    seed_settings(&case.stores.owner, &case.stores.lane(&case.stores.owner))
+        .await
+        .unwrap();
+    let settings = service(&case.stores, false);
+    let seeded = version(&case.stores.application, Group::Systems).await;
+    let value = json!({
+        "services": [{
+            "name": "https://lab.example/orders",
+            "client_id": LAB,
+            "operations": [{
+                "name": "order",
+                "endpoint": "https://lab.example/orders/order",
+                "class": "logistics"
+            }]
+        }],
+        "organisations": [{
+            "namespace": "local",
+            "id": "radiology",
+            "endpoint": "https://radiology.example/requests",
+            "client_id": RADIOLOGY
+        }]
+    });
+    let Committed::Proposed { proposal } = settings
+        .propose(&admin("a1"), Group::Systems, seeded, &value.to_string())
+        .await
+        .unwrap()
+    else {
+        panic!("a systems change waits for a second administrator");
+    };
+    settings.approve(&admin("a2"), proposal).await.unwrap();
+}
+
+/// Dispatches the `order` task through the laboratory and returns its
+/// correlation id.
+async fn dispatched(case: &Case) -> Uuid {
+    let (id, _, _) = case.task("order").await;
+    let pool = case.stores.application.pool();
+    let prepared = dispatch::prepare(pool, id, Some(&case.subject))
+        .await
+        .unwrap();
+    assert_eq!(TaskState::Available, prepared.task.state);
+    assert_eq!(
+        Sender::Operation {
+            service: "https://lab.example/orders".to_owned(),
+            operation: "order".to_owned(),
+        },
+        prepared.sender
+    );
+    let correlation_id = Uuid::new_v4();
+    let request = Request {
+        correlation_id: CorrelationId::new(correlation_id.to_string()),
+        task_execution: prepared.task.uid.clone(),
+        target: prepared.dispatchable.target().clone(),
+    };
+    let made = send(
+        &Lab,
+        &mut Dispatches::default(),
+        &prepared.dispatchable,
+        &prepared.task.state,
+        &request,
+    )
+    .await
+    .unwrap();
+    let now = "2026-12-11T09:31:00+00:00[UTC]".parse().unwrap();
+    dispatch::sent(
+        pool,
+        &case.adapter,
+        &Sending {
+            prepared: &prepared,
+            correlation_id,
+            dispatched: &made,
+            now: &now,
+        },
+        case.recording(),
+    )
+    .await
+    .unwrap();
+    correlation_id
+}
+
+/// The callback service of `case`, acting as the service identity.
+async fn callbacks(case: &Case) -> Arc<Callbacks<ItsRestCdr>> {
+    let cache = SettingsCache::new(case.stores.application.clone());
+    cache.refresh().await;
+    Arc::new(Callbacks::new(
+        case.stores.application.clone(),
+        cache,
+        Some(Arc::new(kek())),
+        Some(Identity {
+            client_id: "ferrotask".to_owned(),
+            cdr: case.adapter.clone(),
+        }),
+    ))
+}
+
+fn notification(correlation_id: &str, outcome: CallbackOutcome) -> CallbackNotification {
+    CallbackNotification {
+        correlation_id: correlation_id.to_owned(),
+        outcome,
+        time: Iso8601DateTime {
+            value: "2026-12-11T09:40:00Z".to_owned(),
+        },
+        business_status: None,
+        entries: None,
+        reason: None,
+    }
+}
+
+fn body(notification: CallbackNotification) -> Body {
+    Body {
+        notification,
+        output: None,
+    }
+}
+
+/// The history rows of the case's execution.
+async fn history(case: &Case) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM history WHERE instance_id = $1")
+        .bind(EXECUTION)
+        .fetch_one(case.stores.owner.pool())
+        .await
+        .unwrap()
+}
+
+/// The state of the dispatch `correlation_id`.
+async fn dispatch_state(case: &Case, correlation_id: Uuid) -> String {
+    sqlx::query_scalar("SELECT dispatch_state FROM dispatch WHERE correlation_id = $1")
+        .bind(correlation_id)
+        .fetch_one(case.stores.owner.pool())
+        .await
+        .unwrap()
+}
+
+/// An access token of the client `client_id` holding `scope`.
+fn token(key: &AssertionKey, client_id: &str, scope: &str) -> String {
+    let now = jiff::Timestamp::now().as_second();
+    let claims = json!({
+        "iss": ISSUER, "sub": client_id, "client_id": client_id, "aud": PUBLIC,
+        "iat": now, "exp": now + 600,
+        "jti": format!("{client_id}-{}", jiff::Timestamp::now().as_nanosecond()),
+        "scope": scope,
+    });
+    key.sign("at+jwt", &claims).unwrap()
+}
+
+/// The callback route behind the guard, trusting `key`; returns its URL.
+async fn serve(
+    callbacks: Arc<Callbacks<ItsRestCdr>>,
+    key: &AssertionKey,
+) -> (String, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let jwks = dir.path().join("jwks.json");
+    std::fs::File::create(&jwks)
+        .unwrap()
+        .write_all(jwk_set(&[key]).to_string().as_bytes())
+        .unwrap();
+    let text = format!(
+        "[auth]\nadministrator_claim = \"ferrotask-admin\"\npublic_url = \"{PUBLIC}\"\n\
+         [auth.issuer.main]\nissuer = \"{ISSUER}\"\njwks_file = \"{}\"\n",
+        jwks.display()
+    );
+    let config = Config::from_sources(Some(&text), &BTreeMap::new()).unwrap();
+    let smart = Smart::new(&config.auth.resolve().unwrap()).unwrap();
+    let roles: Arc<dyn Roster> = Arc::new(Claims::default());
+    let app = guard(routes(callbacks), &smart, roles, "");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (format!("http://{address}/api/v1/callbacks"), dir)
+}
+
+/// Posts `body` as the client `client_id`, or with no token.
+async fn post(url: &str, key: &AssertionKey, client_id: Option<&str>, body: &Body) -> StatusCode {
+    let json = json!({
+        "notification": serde_json::to_value(&body.notification).unwrap(),
+        "output": body.output,
+    });
+    let request = reqwest::Client::new().post(url).json(&json);
+    let request = match client_id {
+        Some(client_id) => request.bearer_auth(token(key, client_id, SCOPE)),
+        None => request,
+    };
+    request.send().await.unwrap().status()
+}
+
+#[tokio::test]
+async fn a_callback_is_matched_by_its_correlation_id_and_accepted_only_from_its_target() {
+    if !admitted("a_callback_is_matched_by_its_correlation_id_and_accepted_only_from_its_target") {
+        return;
+    }
+    deviates_on_ehrbase(
+        &[655],
+        "a_callback_is_matched_by_its_correlation_id_and_accepted_only_from_its_target",
+        Box::pin(matched()),
+    )
+    .await;
+}
+
+/// The body of the matching case.
+async fn matched() {
+    let case = Box::pin(case()).await;
+    configure(&case).await;
+    let correlation_id = dispatched(&case).await;
+    let (_, underway, row_version) = case.task("order").await;
+    assert_eq!(TaskState::Underway, underway.state);
+    assert_eq!(Some(correlation_id.to_string()), underway.correlation_id);
+    assert_eq!("open", dispatch_state(&case, correlation_id).await);
+    let key = ml_dsa("pq-1");
+    let (url, _keys) = serve(callbacks(&case).await, &key).await;
+    let id = correlation_id.to_string();
+    let accepted = body(notification(&id, CallbackOutcome::Accepted));
+    let recorded = history(&case).await;
+
+    assert_eq!(
+        StatusCode::UNAUTHORIZED,
+        post(&url, &key, None, &accepted).await,
+        "an unauthenticated callback"
+    );
+    assert_eq!(
+        StatusCode::FORBIDDEN,
+        post(&url, &key, Some("stranger"), &accepted).await,
+        "a client no system or organisation has"
+    );
+    // NOTE: PROC 2.0.0 draft, rule E11: an id FerroTASK never issued names no dispatch.
+    let unknown = body(notification(
+        &Uuid::new_v4().to_string(),
+        CallbackOutcome::Completed,
+    ));
+    assert_eq!(
+        StatusCode::NOT_FOUND,
+        post(&url, &key, Some(LAB), &unknown).await
+    );
+    let not_a_uuid = body(notification("c-1", CallbackOutcome::Completed));
+    assert_eq!(
+        StatusCode::NOT_FOUND,
+        post(&url, &key, Some(LAB), &not_a_uuid).await
+    );
+    // NOTE: docs/architecture.md section 7.6: a configured sender other than the dispatch's
+    // target is refused as one that names no dispatch.
+    let completed = body(notification(&id, CallbackOutcome::Completed));
+    assert_eq!(
+        StatusCode::NOT_FOUND,
+        post(&url, &key, Some(RADIOLOGY), &completed).await,
+        "another configured sender"
+    );
+    assert_eq!(
+        recorded,
+        history(&case).await,
+        "a refused callback is recorded nowhere"
+    );
+    let (_, unchanged, unchanged_version) = case.task("order").await;
+    assert_eq!(
+        (underway.clone(), row_version),
+        (unchanged, unchanged_version)
+    );
+
+    assert_eq!(
+        StatusCode::NO_CONTENT,
+        post(&url, &key, Some(LAB), &accepted).await
+    );
+    let (_, still, _) = case.task("order").await;
+    assert_eq!(TaskState::Underway, still.state, "accepted moves nothing");
+    assert_eq!(
+        recorded + 1,
+        history(&case).await,
+        "its dispatch event only"
+    );
+
+    let mut output = completed.clone();
+    output.output = Some(case.flat.clone());
+    assert_eq!(
+        StatusCode::NO_CONTENT,
+        post(&url, &key, Some(LAB), &output).await
+    );
+    let (_, finished, _) = case.task("order").await;
+    assert_eq!(TaskState::Completed, finished.state);
+    assert_eq!("closed", dispatch_state(&case, correlation_id).await);
+    let key_value = task::key(EXECUTION, &finished, task::OUTPUT)
+        .unwrap()
+        .value();
+    let points: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM commit_point WHERE commit_key = $1 AND commit_state = 'intent'",
+    )
+    .bind(&key_value)
+    .fetch_one(case.stores.owner.pool())
+    .await
+    .unwrap();
+    assert_eq!(1, points, "the output is the task's commit point");
+    assert_eq!(
+        StatusCode::NOT_FOUND,
+        post(&url, &key, Some(LAB), &completed).await,
+        "an ended dispatch takes no callback"
+    );
+}
+
+#[tokio::test]
+async fn a_callback_after_the_wait_ended_or_outside_the_task_s_ehr_is_refused() {
+    if !admitted("a_callback_after_the_wait_ended_or_outside_the_task_s_ehr_is_refused") {
+        return;
+    }
+    deviates_on_ehrbase(
+        &[655],
+        "a_callback_after_the_wait_ended_or_outside_the_task_s_ehr_is_refused",
+        Box::pin(ended()),
+    )
+    .await;
+}
+
+/// The body of the ended wait case.
+async fn ended() {
+    let case = Box::pin(case()).await;
+    configure(&case).await;
+    let correlation_id = dispatched(&case).await;
+    let callbacks = callbacks(&case).await;
+    let id = correlation_id.to_string();
+    let recorded = history(&case).await;
+
+    let mut elsewhere = notification(&id, CallbackOutcome::Completed);
+    let entry: LocatableRef = serde_json::from_value(json!({
+        "_type": "LOCATABLE_REF", "namespace": "local", "type": "OBSERVATION",
+        "id": {"_type": "OBJECT_VERSION_ID",
+            "value": "0a0b0c0d-0000-4000-8000-000000000001::ferroehr.test::1"}
+    }))
+    .unwrap();
+    elsewhere.entries = Some(vec![entry]);
+    assert!(matches!(
+        callbacks.accept(Some(LAB), &body(elsewhere)).await,
+        Err(Refusal::Entries)
+    ));
+    let mut early = body(notification(&id, CallbackOutcome::InProgress));
+    early.output = Some(case.flat.clone());
+    assert!(
+        matches!(
+            callbacks.accept(Some(LAB), &early).await,
+            Err(Refusal::Output(_))
+        ),
+        "an output comes only with a completed outcome"
+    );
+    assert_eq!(recorded, history(&case).await, "nothing recorded");
+
+    let (caller, at) = (nurse(), at());
+    executor::end(
+        case.stores.application.pool(),
+        EXECUTION,
+        &Ending::Cancel,
+        &|_| (Work::Dispatch, Commits::ToEhr),
+        Act {
+            caller: &caller,
+            at: &at,
+            reason: None,
+        },
+        case.recording(),
+    )
+    .await
+    .unwrap();
+    let (_, cancelled, _) = case.task("order").await;
+    assert_eq!(TaskState::Cancelled, cancelled.state);
+    assert_eq!("closed", dispatch_state(&case, correlation_id).await);
+    assert!(
+        matches!(
+            callbacks
+                .accept(
+                    Some(LAB),
+                    &body(notification(&id, CallbackOutcome::Completed))
+                )
+                .await,
+            Err(Refusal::NoOpenDispatch)
+        ),
+        "the end of the wait closes the dispatch"
+    );
+}

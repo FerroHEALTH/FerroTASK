@@ -10,7 +10,7 @@
 use std::collections::BTreeSet;
 
 use crate::settings::GroupValue;
-use crate::settings::schema::{CdsClient, System};
+use crate::settings::schema::{CdsClient, Systems};
 
 /// A role the resource server reads from a person's token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -199,16 +199,23 @@ fn clients(old: &[CdsClient], new: &[CdsClient]) -> Class {
     }
 }
 
-/// Returns whether `new` only removes systems `old` holds.
-fn removes_only(old: &[System], new: &[System]) -> bool {
-    new.iter().all(|system| old.contains(system))
+/// Returns whether `new` only removes systems and organisations `old`
+/// holds.
+fn removes_only(old: &Systems, new: &Systems) -> bool {
+    new.services
+        .iter()
+        .all(|system| old.services.contains(system))
+        && new
+            .organisations
+            .iter()
+            .all(|organisation| old.organisations.contains(organisation))
 }
 
 #[cfg(test)]
 mod tests {
     use super::{Class, Person, Role, classify};
     use crate::settings::GroupValue;
-    use crate::settings::schema::{Automation, CdsClient, Locale};
+    use crate::settings::schema::{Automation, CdsClient, Locale, Organisation, Systems};
 
     fn admin(subject: &str) -> Person {
         Person::new(subject, [Role::Administrator])
@@ -222,6 +229,36 @@ mod tests {
             clock_tolerance_seconds: 60,
             language: language.map(str::to_owned),
         }
+    }
+
+    fn organisation(id: &str) -> Organisation {
+        Organisation {
+            namespace: "local".to_owned(),
+            id: id.to_owned(),
+            endpoint: format!("https://{id}.example"),
+            client_id: id.to_owned(),
+        }
+    }
+
+    #[test]
+    fn removing_an_organisation_is_the_safe_direction_and_adding_one_is_security() {
+        let both = GroupValue::Systems(Systems {
+            services: Vec::new(),
+            organisations: vec![organisation("radiology"), organisation("pharmacy")],
+        });
+        let one = GroupValue::Systems(Systems {
+            services: Vec::new(),
+            organisations: vec![organisation("radiology")],
+        });
+        assert_eq!(Class::SafeDirection, classify(&both, &one));
+        assert_eq!(Class::Security, classify(&one, &both));
+        let mut moved = organisation("radiology");
+        moved.endpoint = "https://elsewhere.example".to_owned();
+        let moved = GroupValue::Systems(Systems {
+            services: Vec::new(),
+            organisations: vec![moved],
+        });
+        assert_eq!(Class::Security, classify(&one, &moved), "a new endpoint");
     }
 
     #[test]

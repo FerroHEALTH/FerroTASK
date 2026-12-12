@@ -9,9 +9,11 @@
 //! `Default` is its safe default. No specification governs this: our own
 //! design.
 
-use ferrotask_engine::system_call::Operation;
+use ferrotask_engine::automation::load;
+use ferrotask_engine::system_call::{self, Parameter};
 use ferrotask_store::history::ArtefactKind;
 use ferrotask_store::retention::TableGroup;
+use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
 use serde::{Deserialize, Serialize};
 
 /// `terminology`: the FHIR terminology server every CDS terminology
@@ -197,24 +199,150 @@ impl Default for Cdr {
     }
 }
 
-/// One external system a `SYSTEM_REQUEST_TASK`'s `SYSTEM_CALL` reaches
-/// (sections 7.6, 11.1); none by default.
+/// `systems`: the external systems a `SYSTEM_REQUEST_TASK`'s `SYSTEM_CALL`
+/// reaches and the organisation endpoints an `EXTERNAL_REQUEST_TASK` posts
+/// to (sections 7.6, 10.1, 11.1); none by default.
+///
+/// Every one of them may send callbacks, each authenticated as the OAuth
+/// 2.0 client its `client_id` names, so a `client_id` names one system or
+/// organisation only.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Systems {
+    /// The systems, by the name a `SYSTEM_CALL.service` gives.
+    pub services: Vec<System>,
+    /// The organisations, by the `PARTY_REF` an external request's
+    /// `recipient.organisation` names.
+    pub organisations: Vec<Organisation>,
+}
+
+impl Systems {
+    /// Returns the system named `name`.
+    #[must_use]
+    pub fn service(&self, name: &str) -> Option<&System> {
+        self.services.iter().find(|system| system.name == name)
+    }
+
+    /// Returns the organisation its `PARTY_REF` names.
+    #[must_use]
+    pub fn organisation(&self, namespace: &str, id: &str) -> Option<&Organisation> {
+        self.organisations
+            .iter()
+            .find(|organisation| organisation.namespace == namespace && organisation.id == id)
+    }
+}
+
+impl load::Systems for Systems {
+    fn operation(&self, service: &str, operation: &str) -> Option<load::Operation> {
+        let operation = self
+            .service(service)?
+            .operations
+            .iter()
+            .find(|declared| declared.name == operation)?;
+        Some(load::Operation {
+            class: operation.action_class()?,
+            signature: operation.rendered_signature(),
+        })
+    }
+
+    fn endpoint(&self, organisation: &load::Organisation) -> bool {
+        self.organisation(&organisation.namespace, &organisation.id)
+            .is_some()
+    }
+}
+
+/// One external system a `SYSTEM_REQUEST_TASK`'s `SYSTEM_CALL` reaches.
 ///
 /// A `SYSTEM_CALL` names its service and operation (PROC 2.0.0 draft,
 /// `SYSTEM_CALL`) and takes its signature from the operation declared here.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct System {
-    /// The name a plan refers to it by.
+    /// The name a `SYSTEM_CALL.service` refers to it by.
     pub name: String,
-    /// Its endpoint, `https`.
-    pub endpoint: String,
-    /// Whether it may send callbacks.
-    #[serde(default)]
-    pub callbacks: bool,
-    /// The operations it publishes, each with its signature.
+    /// The OAuth 2.0 client it authenticates as when it sends a callback.
+    pub client_id: String,
+    /// Every operation FerroTASK may call on it.
     #[serde(default)]
     pub operations: Vec<Operation>,
+}
+
+/// One operation FerroTASK may call on a system: its endpoint, its
+/// signature and its one action class (sections 7.6 and 10.1).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Operation {
+    /// The name a `SYSTEM_CALL.operation` gives.
+    pub name: String,
+    /// Where the call is sent, `https`.
+    pub endpoint: String,
+    /// The action class of section 10.1, `worklist_priority` excepted.
+    pub class: String,
+    /// The operation's inputs, each name once.
+    #[serde(default)]
+    pub parameters: Vec<Parameter>,
+    /// The operation's outputs, each name once.
+    #[serde(default)]
+    pub outputs: Vec<Parameter>,
+}
+
+impl Operation {
+    /// Returns the action class, or `None` for a name outside the closed
+    /// list.
+    #[must_use]
+    pub fn action_class(&self) -> Option<ActionClass> {
+        ActionClass::try_from(self.class.as_str()).ok()
+    }
+
+    /// Returns the signature as one line, `name(input: Type, …) ->
+    /// (output: Type, …)` with `?` after an optional input's name, which an
+    /// approval records and a dispatch compares (section 7.6).
+    #[must_use]
+    pub fn rendered_signature(&self) -> String {
+        let list = |parameters: &[Parameter]| {
+            parameters
+                .iter()
+                .map(|parameter| {
+                    let optional = if parameter.optional { "?" } else { "" };
+                    format!("{}{optional}: {}", parameter.name, parameter.r#type)
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        format!(
+            "{}({}) -> ({})",
+            self.name,
+            list(&self.parameters),
+            list(&self.outputs)
+        )
+    }
+
+    /// Returns the operation's signature as a `SYSTEM_CALL` is checked
+    /// against it.
+    #[must_use]
+    pub fn signature(&self) -> system_call::Operation {
+        system_call::Operation {
+            name: self.name.clone(),
+            parameters: self.parameters.clone(),
+            outputs: self.outputs.clone(),
+        }
+    }
+}
+
+/// One organisation an `EXTERNAL_REQUEST_TASK` posts to, keyed by the
+/// `PARTY_REF` its `recipient.organisation` names (PROC 2.0.0 draft,
+/// `PERFORMER_SPEC`); it has no operation and no class.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Organisation {
+    /// The `PARTY_REF`'s namespace.
+    pub namespace: String,
+    /// The `PARTY_REF`'s id.
+    pub id: String,
+    /// Where the request is posted, `https`.
+    pub endpoint: String,
+    /// The OAuth 2.0 client it authenticates as when it sends a callback.
+    pub client_id: String,
 }
 
 /// `limits`: the evaluation concurrency per client (section 25.6).
@@ -283,7 +411,7 @@ pub struct Groups {
     /// `cdr`.
     pub cdr: Cdr,
     /// `systems`.
-    pub systems: Vec<System>,
+    pub systems: Systems,
     /// `limits`.
     pub limits: Limits,
     /// `locale`.

@@ -20,6 +20,7 @@
 //! path: our own design, the family's shape.
 
 pub mod artefact;
+pub mod callback;
 pub mod cdr;
 pub mod change;
 pub mod cli;
