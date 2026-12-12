@@ -13,6 +13,7 @@
 //! key or its `<key>_file` sibling. No specification governs the
 //! configuration: our own design, in the family's shape.
 
+pub mod audit;
 pub mod auth;
 pub mod credentials;
 pub mod error;
@@ -29,6 +30,7 @@ use ferrohealth_telemetry::section::TelemetrySection;
 use ferrohealth_usage_report::section::UsageReportSection;
 use serde::{Deserialize, Serialize};
 
+use crate::config::audit::{AuditSection, AuditSettings};
 use crate::config::auth::{AuthSection, AuthSettings};
 use crate::config::credentials::{CredentialsSection, CredentialsSettings};
 use crate::config::error::Error;
@@ -86,6 +88,9 @@ pub struct Config {
     pub auth: AuthSection,
     /// The FerroPULSE installation report (`[usage_report]`).
     pub usage_report: UsageReportSection,
+    /// The access record lane (`[audit]`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub audit: Option<AuditSection>,
 }
 
 /// Every section, resolved: values checked and secret files read, so a
@@ -110,6 +115,8 @@ pub struct Settings {
     pub auth: AuthSettings,
     /// The FerroPULSE installation report.
     pub usage_report: UsageReportSection,
+    /// The access record lane.
+    pub audit: Option<Box<AuditSettings>>,
 }
 
 impl Config {
@@ -143,10 +150,12 @@ impl Config {
     /// # Errors
     ///
     /// Returns every [`Error`] of [`StoreSection::resolve`],
-    /// [`JournalSection::resolve`], [`KeysSection::resolve`] and
-    /// [`CredentialsSection::resolve`] and [`AuthSection::resolve`].
+    /// [`JournalSection::resolve`], [`KeysSection::resolve`],
+    /// [`CredentialsSection::resolve`], [`AuthSection::resolve`] and
+    /// [`AuditSection::resolve`], and [`Error::Needs`] for a CDR identity
+    /// without `[audit]`.
     pub fn resolve(&self) -> Result<Settings, Error> {
-        Ok(Settings {
+        let settings = Settings {
             profile: self.profile,
             server: self.server.clone(),
             telemetry: self.telemetry.clone(),
@@ -156,6 +165,31 @@ impl Config {
             credentials: self.credentials.resolve()?,
             auth: self.auth.resolve()?,
             usage_report: self.usage_report.clone(),
-        })
+            audit: self
+                .audit
+                .as_ref()
+                .map(|audit| audit.resolve().map(Box::new))
+                .transpose()?,
+        };
+        // NOTE: Regulation (EU) 2025/327 Annex II 3.2; a CDR identity reaches patient data,
+        // so it is refused without the lane that records each access.
+        for (key, set) in [
+            (
+                "credentials.service_cdr",
+                settings.credentials.service_cdr.is_some(),
+            ),
+            (
+                "credentials.privacy_cdr",
+                settings.credentials.privacy_cdr.is_some(),
+            ),
+        ] {
+            if set && settings.audit.is_none() {
+                return Err(Error::Needs {
+                    key: key.to_owned(),
+                    needs: String::from("audit"),
+                });
+            }
+        }
+        Ok(settings)
     }
 }

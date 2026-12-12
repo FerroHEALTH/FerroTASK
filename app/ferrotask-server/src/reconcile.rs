@@ -21,6 +21,7 @@
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use ehds_logging::record::Outcome;
 use ferrohealth_server::run::Failure;
 use ferrotask_cdr::adapter::{Config as CdrConfig, ItsRestCdr};
 use ferrotask_cdr::credentials::ServiceToken;
@@ -33,6 +34,8 @@ use ferrotask_store::privacy::{Decision, Journal, decide};
 use ferrotask_store::reconcile::{self, CandidateView, Status, Subject};
 use ferrotask_store::store::Store;
 
+use crate::audit::cdr::Recorder;
+use crate::audit::step::{self, Step};
 use crate::config::Settings;
 use crate::config::credentials::PrivacyCdr;
 use crate::config::error::Error;
@@ -109,8 +112,9 @@ fn client(identity: PrivacyCdr, base: url::Url) -> Result<ItsRestCdr, Failure> {
         .map_err(|error| Failure::from(error).with_context("the CDR client does not build"))
 }
 
-/// Asks the existence check about every subject, 100 a call, and records
-/// each answer; a failed call raises nothing for its ids.
+/// Asks the existence check about every subject, 100 a call, each call
+/// recorded by `recorder`, and records each answer; a failed call raises
+/// nothing for its ids.
 ///
 /// # Errors
 ///
@@ -118,6 +122,7 @@ fn client(identity: PrivacyCdr, base: url::Url) -> Result<ItsRestCdr, Failure> {
 /// failed check is counted in [`Tally::failed`], never an error.
 pub async fn check(
     cdr: &ItsRestCdr,
+    recorder: &Recorder,
     store: &Store,
     subjects: &[Subject],
 ) -> Result<Tally, Failure> {
@@ -127,7 +132,7 @@ pub async fn check(
             .iter()
             .map(|subject| EhrId::new(subject.ehr_id()))
             .collect();
-        match cdr.ehr_existence(&ids).await {
+        match recorder.ehr_existence(cdr, &ids).await {
             Ok(ExistenceAnswer::Unsupported) => {
                 tally.unsupported = true;
                 break;
@@ -171,6 +176,7 @@ pub async fn erasure_reconcile(settings: Settings) -> Result<ExitCode, Failure> 
         store: stores,
         keys,
         credentials,
+        audit,
         ..
     } = settings;
     let kek = keys.kek.ok_or_else(|| {
@@ -183,6 +189,8 @@ pub async fn erasure_reconcile(settings: Settings) -> Result<ExitCode, Failure> 
             key: String::from("credentials.privacy_cdr"),
         })
     })?;
+    let job = crate::audit::job(audit.as_deref())?;
+    let accessor = crate::audit::system(&identity.grant.client_id);
     let store = connect(stores.privacy.as_ref(), "store.privacy_url").await?;
     let ran = async {
         let rows = ferrotask_store::settings::current(store.pool())
@@ -194,11 +202,15 @@ pub async fn erasure_reconcile(settings: Settings) -> Result<ExitCode, Failure> 
             println!("ferrotask: no CDR is set; no candidate raised");
             return Ok::<_, Failure>(None);
         };
+        let recorder = Recorder::new(job.log().clone(), accessor, {
+            let base = base.clone();
+            move || Some(base.clone())
+        });
         let cdr = client(identity, base)?;
         let subjects = reconcile::subjects(store.pool(), &kek)
             .await
             .map_err(|error| Failure::from(error).with_context("the subject keys do not open"))?;
-        let tally = check(&cdr, &store, &subjects).await?;
+        let tally = check(&cdr, &recorder, &store, &subjects).await?;
         let open = reconcile::open_candidates(store.pool())
             .await
             .map_err(|error| Failure::from(error).with_context("the candidates do not read"))?;
@@ -206,10 +218,10 @@ pub async fn erasure_reconcile(settings: Settings) -> Result<ExitCode, Failure> 
     }
     .await;
     store.close().await;
+    crate::audit::finish_job(job, audit.as_deref()).await;
     let Some((tally, open)) = ran? else {
         return Ok(ExitCode::SUCCESS);
     };
-    // TODO(#82): write the reconciliation's access record through the audit lane once it exists.
     tracing::info!(
         checked = tally.checked,
         raised = tally.raised.len(),
@@ -253,6 +265,32 @@ fn require(flag: &'static str, value: &str) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Stores in `place` the record of `decision` by `decided_by` on the
+/// candidate of the subject key `key`, which committed when `key` is
+/// known.
+async fn decision_record(
+    place: crate::audit::Place,
+    decided_by: &str,
+    decision: Decision<'_>,
+    key: Option<String>,
+) {
+    let outcome = if key.is_some() {
+        Outcome::Success
+    } else {
+        Outcome::SeriousFailure
+    };
+    let key = key.unwrap_or_default();
+    let (taken, reason) = match decision {
+        Decision::Confirmed { .. } => (Step::Confirm(&key), None),
+        Decision::Dismissed { reason } => (Step::Dismiss(&key), Some(reason)),
+    };
+    step::settle(
+        place,
+        step::access(taken, step::named(decided_by, reason), outcome),
+    )
+    .await;
+}
+
 /// Runs `erasure confirm` or `erasure dismiss` on `candidate` for
 /// `decided_by`.
 ///
@@ -286,9 +324,14 @@ pub async fn erasure_decide(
         store: stores,
         keys,
         journal: journal_settings,
+        audit,
         ..
     } = settings;
     let (key, sink) = journal_parts(keys.journal, journal_settings.sink)?;
+    let job = crate::audit::job(audit.as_deref())?;
+    let place = step::reserve(job.log()).await.map_err(|error| {
+        Failure::from(error).with_context("the decision's access record has no place")
+    })?;
     let store = connect(stores.privacy.as_ref(), "store.privacy_url").await?;
     let lane = journal::Lane::new(
         store.clone(),
@@ -341,12 +384,19 @@ pub async fn erasure_decide(
                 "the decision is committed but its journal entry is not yet published; the next publisher run appends it",
             )
         })?;
-        Ok::<_, Failure>(())
+        Ok::<_, Failure>(key_id.map(|id| id.to_string()))
     }
     .await;
     store.close().await;
+    decision_record(
+        place,
+        decided_by,
+        decision,
+        ran.as_ref().ok().cloned().flatten(),
+    )
+    .await;
+    crate::audit::finish_job(job, audit.as_deref()).await;
     ran?;
-    // TODO(#82): write the decision's access record through the audit lane once it exists.
     tracing::info!(candidate, event, "erasure candidate decided");
     println!("ferrotask: candidate {candidate} {event}");
     Ok(ExitCode::SUCCESS)

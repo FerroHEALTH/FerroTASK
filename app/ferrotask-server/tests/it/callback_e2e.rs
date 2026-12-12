@@ -40,7 +40,7 @@ use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::settings_e2e::{admin, admitted, deviates_on_ehrbase, service, version};
+use crate::settings_e2e::{admin, admitted, service, version};
 use crate::smart::{Claims, ISSUER, PUBLIC, ml_dsa};
 use crate::task_e2e::{Case, EXECUTION, at, case, kek, nurse};
 
@@ -265,12 +265,7 @@ async fn a_callback_is_matched_by_its_correlation_id_and_accepted_only_from_its_
     if !admitted("a_callback_is_matched_by_its_correlation_id_and_accepted_only_from_its_target") {
         return;
     }
-    deviates_on_ehrbase(
-        &[655],
-        "a_callback_is_matched_by_its_correlation_id_and_accepted_only_from_its_target",
-        Box::pin(matched()),
-    )
-    .await;
+    Box::pin(matched()).await;
 }
 
 /// The body of the matching case.
@@ -375,12 +370,7 @@ async fn a_callback_after_the_wait_ended_or_outside_the_task_s_ehr_is_refused() 
     if !admitted("a_callback_after_the_wait_ended_or_outside_the_task_s_ehr_is_refused") {
         return;
     }
-    deviates_on_ehrbase(
-        &[655],
-        "a_callback_after_the_wait_ended_or_outside_the_task_s_ehr_is_refused",
-        Box::pin(ended()),
-    )
-    .await;
+    Box::pin(ended()).await;
 }
 
 /// The body of the ended wait case.

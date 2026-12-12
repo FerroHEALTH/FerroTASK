@@ -65,12 +65,14 @@ async fn erasure_run_journals_its_request_and_publishes_it_before_it_exits() {
     let application = format!("postgres://task_app:task_app@{rest}&sslrootcert={root}");
     let privacy = format!("postgres://task_privacy:task_privacy@{rest}&sslrootcert={root}");
     let journal = Journal::new();
+    let spool = crate::access::Spool::new();
     let config = file(&format!(
         "profile = \"development\"\n\
          [store]\nurl = \"{application}\"\nowner_url = \"{owner_url}\"\nprivacy_url = \"{privacy}\"\n\
-         [keys]\n{}[[keys.lookup]]\nid = \"lookup-a\"\nsecret = \"{}\"\n{}",
+         [keys]\n{}[[keys.lookup]]\nid = \"lookup-a\"\nsecret = \"{}\"\n{}{}",
         journal.key_line(),
         "6c".repeat(32),
+        spool.table(),
         journal.sink_table()
     ));
     let output = job(config.path(), &["migrate"]);
@@ -104,6 +106,7 @@ async fn erasure_run_journals_its_request_and_publishes_it_before_it_exits() {
 
     let output = job(config.path(), &["erasure", "run", "--ehr", EHR]);
     assert!(output.status.success(), "{output:?}");
+    assert_eq!(1, spool.waiting(), "the erasure wrote its access record");
     let after = published(&journal);
     assert_eq!(
         before + 1,
@@ -132,4 +135,5 @@ async fn erasure_run_journals_its_request_and_publishes_it_before_it_exits() {
         published(&journal).len(),
         "nothing new in the sink"
     );
+    assert_eq!(2, spool.waiting(), "the refused run wrote its record too");
 }

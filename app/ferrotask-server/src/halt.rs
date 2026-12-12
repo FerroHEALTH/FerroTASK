@@ -9,8 +9,11 @@
 //! switch, each step one transaction with its signed journal entry, and it
 //! takes effect at once on every replica, since every evaluation reads the
 //! switches in its own transaction. The same roles lift safe mode once its
-//! journal replay is complete. No specification governs this: our own
-//! design.
+//! journal replay is complete. Each step writes its access record through
+//! the access record lane, naming who took it and why beside its signed
+//! journal entry; the record's place is reserved before the step, so a step
+//! whose record has no place is refused with nothing stored. No
+//! specification governs this: our own design.
 
 use std::sync::Arc;
 
@@ -18,6 +21,10 @@ use ferrotask_store::halt::{Change, HaltError, Halts, Scope, in_force, set};
 use ferrotask_store::journal::{JournalError, lift_safe_mode};
 use ferrotask_store::store::Store;
 
+use ehds_logging::record::Outcome;
+
+use crate::audit::AccessLog;
+use crate::audit::step::{self, Step};
 use crate::journal::Lane;
 use crate::settings::rights::{Person, Role};
 
@@ -51,9 +58,29 @@ pub enum Refusal {
     /// The sink cannot be written, which takes a halt only (`503`).
     #[error("the journal sink cannot be written; only a halt is taken")]
     SinkUnavailable,
+    /// The step's access record has no place, so the step is not taken
+    /// (`503`).
+    #[error("the halt step's access record could not be stored")]
+    Unrecorded(#[source] crate::audit::Unrecorded),
     /// The store did not commit.
     #[error("the halt step could not be committed")]
     Store(#[source] HaltError),
+}
+
+impl Refusal {
+    /// Returns the outcome an access record writes this refusal as.
+    const fn outcome(&self) -> Outcome {
+        match self {
+            Self::Forbidden
+            | Self::NoReason
+            | Self::ReplayPending
+            | Self::HeadsMissing
+            | Self::EpochPending => Outcome::MinorFailure,
+            Self::SafeMode | Self::SinkUnavailable | Self::Unrecorded(_) | Self::Store(_) => {
+                Outcome::SeriousFailure
+            }
+        }
+    }
 }
 
 /// The halt service of one replica.
@@ -61,11 +88,21 @@ pub enum Refusal {
 pub struct HaltService {
     store: Store,
     lane: Arc<Lane>,
+    access: AccessLog,
 }
 
 impl std::fmt::Debug for HaltService {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("HaltService").finish_non_exhaustive()
+    }
+}
+
+/// Returns how an access record names `scope`: `global`, or the artefact's
+/// content hash in hexadecimal.
+fn scope_label(scope: Scope) -> String {
+    match scope {
+        Scope::Global => String::from("global"),
+        Scope::Artefact(hash) => hex::encode(hash),
     }
 }
 
@@ -75,10 +112,15 @@ fn may_halt(person: &Person) -> bool {
 }
 
 impl HaltService {
-    /// Creates the service over `store`, journalling through `lane`.
+    /// Creates the service over `store`, journalling through `lane` and
+    /// recording each step in `access`.
     #[must_use]
-    pub const fn new(store: Store, lane: Arc<Lane>) -> Self {
-        Self { store, lane }
+    pub const fn new(store: Store, lane: Arc<Lane>, access: AccessLog) -> Self {
+        Self {
+            store,
+            lane,
+            access,
+        }
     }
 
     /// Sets the switch `scope` for `person`, recording `reason`.
@@ -87,8 +129,9 @@ impl HaltService {
     ///
     /// Returns [`Refusal::Forbidden`] for another role,
     /// [`Refusal::NoReason`] for an empty reason, [`Refusal::SafeMode`]
-    /// when the store entered safe mode on this step, and
-    /// [`Refusal::Store`] when the commit fails.
+    /// when the store entered safe mode on this step,
+    /// [`Refusal::Unrecorded`] when the step's access record has no place,
+    /// and [`Refusal::Store`] when the commit fails.
     pub async fn halt(&self, person: &Person, scope: Scope, reason: &str) -> Result<i64, Refusal> {
         self.change(person, scope, true, reason).await
     }
@@ -110,6 +153,34 @@ impl HaltService {
     }
 
     async fn change(
+        &self,
+        person: &Person,
+        scope: Scope,
+        halted: bool,
+        reason: &str,
+    ) -> Result<i64, Refusal> {
+        let place = step::reserve(&self.access)
+            .await
+            .map_err(Refusal::Unrecorded)?;
+        let label = scope_label(scope);
+        let taken = if halted {
+            Step::Halt(&label)
+        } else {
+            Step::Release(&label)
+        };
+        let changed = self.changed(person, scope, halted, reason).await;
+        let outcome = changed
+            .as_ref()
+            .map_or_else(Refusal::outcome, |_| Outcome::Success);
+        step::settle(
+            place,
+            step::access(taken, step::operator(person, Some(reason)), outcome),
+        )
+        .await;
+        changed
+    }
+
+    async fn changed(
         &self,
         person: &Person,
         scope: Scope,
@@ -163,9 +234,26 @@ impl HaltService {
     /// [`Refusal::HeadsMissing`] while the store lacks a chain head of the
     /// newest published checkpoint, [`Refusal::EpochPending`] before the
     /// restore epoch, [`Refusal::SinkUnavailable`] when the
-    /// sink cannot be read, [`Refusal::SafeMode`] outside safe mode, and
-    /// [`Refusal::Store`] when the commit fails.
+    /// sink cannot be read, [`Refusal::SafeMode`] outside safe mode,
+    /// [`Refusal::Unrecorded`] when the step's access record has no place,
+    /// and [`Refusal::Store`] when the commit fails.
     pub async fn lift_safe_mode(&self, person: &Person) -> Result<i64, Refusal> {
+        let place = step::reserve(&self.access)
+            .await
+            .map_err(Refusal::Unrecorded)?;
+        let lifted = self.lifted(person).await;
+        let outcome = lifted
+            .as_ref()
+            .map_or_else(Refusal::outcome, |_| Outcome::Success);
+        step::settle(
+            place,
+            step::access(Step::Lift, step::operator(person, None), outcome),
+        )
+        .await;
+        lifted
+    }
+
+    async fn lifted(&self, person: &Person) -> Result<i64, Refusal> {
         if !may_halt(person) {
             return Err(Refusal::Forbidden);
         }

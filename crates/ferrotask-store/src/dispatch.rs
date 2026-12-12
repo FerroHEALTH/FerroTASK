@@ -14,7 +14,7 @@
 //! names, and [`callback`] applies a callback to it: the callback's
 //! `DISPATCH_EVENT`, the move its outcome makes and the entries it reports,
 //! under the row version the caller read the task at. A dispatch closes
-//! when its task ends, by any move ([`close_ended`]), so a later callback
+//! when its task ends, by any move, so a later callback
 //! for it names no open dispatch. No specification governs the table: our
 //! own design.
 
