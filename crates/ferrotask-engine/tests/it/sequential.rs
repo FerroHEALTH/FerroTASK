@@ -73,6 +73,7 @@ fn next(item: &PlanItem, last: Iteration, bounds: Bounds) -> Next {
     sequential::next(
         &Ended {
             item,
+            task_definitions: &[],
             place: Place {
                 plan_execution: &uid(800),
                 parent: None,

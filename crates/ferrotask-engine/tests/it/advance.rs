@@ -111,6 +111,7 @@ fn reached(item: &PlanItem) -> Reached {
     let mut next = 100;
     reach(
         item,
+        &[],
         Place {
             plan_execution: &plan,
             parent: None,
