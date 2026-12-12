@@ -46,6 +46,16 @@ pub struct Dispatches {
 pub struct DispatchesError(pub CorrelationId);
 
 impl Dispatches {
+    /// Returns the registry of one dispatch a store holds open: the
+    /// dispatch `correlation_id` of the task execution `task_execution`.
+    #[must_use]
+    pub fn opened(correlation_id: CorrelationId, task_execution: HierObjectId) -> Self {
+        Self {
+            sent: BTreeSet::from([correlation_id.clone()]),
+            open: BTreeMap::from([(correlation_id, Open { task_execution })]),
+        }
+    }
+
     /// Returns the open dispatch `correlation_id` names.
     #[must_use]
     pub fn open(&self, correlation_id: &CorrelationId) -> Option<&Open> {
@@ -422,7 +432,7 @@ fn timed(open: &Open, correlation_id: &CorrelationId) -> Record {
 
 /// The task facts the never-list reads: a dispatch task's work is a
 /// system's.
-fn item(dispatchable: &Dispatchable) -> Item {
+pub(crate) fn item(dispatchable: &Dispatchable) -> Item {
     Item::Task(Task {
         worked_by: WorkedBy::System,
         commits: dispatchable.commits(),
