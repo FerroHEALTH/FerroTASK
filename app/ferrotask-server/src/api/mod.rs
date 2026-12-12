@@ -27,6 +27,7 @@ pub mod deployments;
 pub mod error;
 pub mod executions;
 pub mod explanations;
+pub mod grant;
 pub mod onward;
 pub mod tasks;
 
@@ -56,6 +57,7 @@ use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use uuid::Uuid;
 
 use crate::api::error::{ApiError, proc};
+use crate::api::grant::Grant;
 use crate::journal::Lane;
 use crate::scheduler::Service;
 use crate::settings::rights::Person;
@@ -81,6 +83,21 @@ pub struct Principal {
     /// The CDR port acting for the person (section 9.5), each call that
     /// reaches patient data recorded in the person's name (section 11.5).
     pub cdr: Recorded<ItsRestCdr>,
+    /// What the person's token grants under the route's rule (section
+    /// 11.5).
+    pub grant: Grant,
+}
+
+impl Principal {
+    /// Whether the caller's grant covers the route on `resource`, a record
+    /// of the EHR `ehr`, or of none ([`Grant::authorise`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Grant::authorise`].
+    pub fn authorise(&self, resource: &str, ehr: Option<&str>) -> Result<(), ApiError> {
+        self.grant.authorise(resource, ehr)
+    }
 }
 
 impl std::fmt::Debug for Principal {

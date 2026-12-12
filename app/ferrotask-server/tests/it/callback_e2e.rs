@@ -28,6 +28,7 @@ use ferrotask_server::settings::service::Committed;
 use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_server::smart::Smart;
 use ferrotask_server::smart::guard::{Roster, guard};
+use ferrotask_server::smart::honours::Honours;
 use ferrotask_server::task;
 use ferrotask_store::dispatch::{self, Sender, Sending};
 use ferrotask_store::executor;
@@ -51,7 +52,7 @@ const LAB: &str = "lab-client";
 const RADIOLOGY: &str = "radiology-client";
 
 /// The scope every callback needs.
-const SCOPE: &str = "__ferrotask.callbacks.write";
+const SCOPE: &str = "system/task-*.u";
 
 /// The laboratory, which takes every dispatch.
 struct Lab;
@@ -155,19 +156,21 @@ async fn dispatched(case: &Case) -> Uuid {
     correlation_id
 }
 
-/// The callback service of `case`, acting as the service identity.
-async fn callbacks(case: &Case) -> Arc<Callbacks<ItsRestCdr>> {
+/// The callback service of `case`, acting as the service identity, with
+/// the settings it reads the systems from.
+async fn callbacks(case: &Case) -> (Arc<Callbacks<ItsRestCdr>>, Arc<SettingsCache>) {
     let cache = SettingsCache::new(case.stores.application.clone());
     cache.refresh().await;
-    Arc::new(Callbacks::new(
+    let callbacks = Arc::new(Callbacks::new(
         case.stores.application.clone(),
-        cache,
+        Arc::clone(&cache),
         Some(Arc::new(kek())),
         Some(Identity {
             client_id: "ferrotask".to_owned(),
             cdr: case.adapter.clone(),
         }),
-    ))
+    ));
+    (callbacks, cache)
 }
 
 fn notification(correlation_id: &str, outcome: CallbackOutcome) -> CallbackNotification {
@@ -220,11 +223,11 @@ fn token(key: &AssertionKey, client_id: &str, scope: &str) -> String {
     key.sign("at+jwt", &claims).unwrap()
 }
 
-/// The callback route behind the guard, trusting `key`; returns its URL.
-async fn serve(
-    callbacks: Arc<Callbacks<ItsRestCdr>>,
-    key: &AssertionKey,
-) -> (String, tempfile::TempDir) {
+/// The callback route of `case` behind the guard, trusting `key`, a bare
+/// `system/task-*` honoured for the systems of its settings; returns its
+/// URL.
+async fn serve(case: &Case, key: &AssertionKey) -> (String, tempfile::TempDir) {
+    let (callbacks, cache) = callbacks(case).await;
     let dir = tempfile::tempdir().unwrap();
     let jwks = dir.path().join("jwks.json");
     std::fs::File::create(&jwks)
@@ -237,7 +240,9 @@ async fn serve(
         jwks.display()
     );
     let config = Config::from_sources(Some(&text), &BTreeMap::new()).unwrap();
-    let smart = Smart::new(&config.auth.resolve().unwrap()).unwrap();
+    let smart = Smart::new(&config.auth.resolve().unwrap())
+        .unwrap()
+        .with_honours(Honours::new(None, Some(cache)));
     let roles: Arc<dyn Roster> = Arc::new(Claims::default());
     let app = guard(routes(callbacks), &smart, roles, "");
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -281,7 +286,7 @@ async fn matched() {
     assert_eq!(Some(correlation_id.to_string()), underway.correlation_id);
     assert_eq!("open", dispatch_state(&case, correlation_id).await);
     let key = ml_dsa("pq-1");
-    let (url, _keys) = serve(callbacks(&case).await, &key).await;
+    let (url, _keys) = serve(&case, &key).await;
     let id = correlation_id.to_string();
     let accepted = body(notification(&id, CallbackOutcome::Accepted));
     let recorded = history(&case).await;
@@ -381,7 +386,7 @@ async fn ended() {
     let case = Box::pin(case()).await;
     configure(&case).await;
     let correlation_id = dispatched(&case).await;
-    let callbacks = callbacks(&case).await;
+    let (callbacks, _cache) = callbacks(&case).await;
     let id = correlation_id.to_string();
     let recorded = history(&case).await;
 
