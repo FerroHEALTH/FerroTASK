@@ -62,6 +62,12 @@ mod reference_cdr_auth_e2e;
 #[cfg(test)]
 mod reference_cdr_e2e;
 #[cfg(test)]
+mod replay_e2e;
+#[cfg(test)]
+mod restore_drill_e2e;
+#[cfg(test)]
+mod restored;
+#[cfg(test)]
 mod run;
 #[cfg(test)]
 mod scheduler_e2e;
@@ -69,6 +75,8 @@ mod scheduler_e2e;
 mod settings;
 #[cfg(test)]
 mod settings_e2e;
+#[cfg(test)]
+mod standby_e2e;
 #[cfg(test)]
 mod subject_keys;
 #[cfg(test)]

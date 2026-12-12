@@ -9,6 +9,7 @@
 //! the health routes under `{base}`. No specification governs this: our own
 //! design.
 
+use ferrotask_store::journal::replay::Keyring;
 use std::sync::Arc;
 
 use axum::Router;
@@ -130,10 +131,17 @@ fn cdr_lanes(
     cache: &Arc<SettingsCache>,
     credentials: &CredentialsSettings,
     kek: Option<Arc<Kek>>,
+    journal: (Arc<Lane>, Arc<Keyring>),
     stop: &tokio::sync::watch::Sender<bool>,
 ) -> Vec<(tokio::task::JoinHandle<()>, &'static str)> {
-    let recovering =
-        crate::recovery::start(store, cache, credentials, kek.clone(), stop.subscribe());
+    let recovering = crate::recovery::start(
+        store,
+        cache,
+        credentials,
+        kek.clone(),
+        journal,
+        stop.subscribe(),
+    );
     let commits = crate::commit::start(store, cache, credentials, kek, stop.subscribe());
     [
         recovering.map(|task| (task, "the recovery lane")),
@@ -186,7 +194,9 @@ async fn finish(task: tokio::task::JoinHandle<()>, bound: std::time::Duration, w
 /// and finishes the requests in flight within `server.shutdown_timeout`.
 ///
 /// Beside it the journal lane signs with `journal` and publishes to `sink`
-/// after each commit and on every publish interval (section 8.5), and the
+/// after each commit and on every publish interval (section 8.5), the
+/// recovery lane replays a restore's journal window against `keyring`, the
+/// three roles' journal certificates (section 25.1, step 2), and the
 /// scheduler ticks: it rereads the settings, runs the journal check and
 /// fires due timers, and on shutdown finishes the firing in hand within
 /// `server.shutdown_timeout`. With `[credentials.service_cdr]` the change
@@ -204,6 +214,7 @@ async fn finish(task: tokio::task::JoinHandle<()>, bound: std::time::Duration, w
 pub async fn serve(
     settings: Settings,
     journal: Arc<dyn JournalSigner>,
+    keyring: Box<Keyring>,
     sink: Sink,
     telemetry: Arc<Telemetry>,
 ) -> Result<(), ServeError> {
@@ -226,7 +237,8 @@ pub async fn serve(
     let publisher = tokio::spawn(Arc::clone(&lane).follow(Arc::clone(&cache)));
     let stop = tokio::sync::watch::Sender::new(false);
     let scheduler = scheduler(&store, &cache, &lane, keys.kek.clone(), &credentials, &stop);
-    let cdr_lanes = cdr_lanes(&store, &cache, &credentials, keys.kek, &stop);
+    let journal = (Arc::clone(&lane), Arc::from(keyring));
+    let cdr_lanes = cdr_lanes(&store, &cache, &credentials, keys.kek, journal, &stop);
     let background = Background::start(
         &store,
         &cache,

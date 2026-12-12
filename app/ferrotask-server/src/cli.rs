@@ -16,13 +16,14 @@
 //! CDR's existence check; `keys rotate-lookup`;
 //! `anchor sign`, the signer role's scheduled job; `verify`, which checks
 //! the history chains, their anchors and the published heads;
-//! `keys journal-key` and `keys anchor-key`, which make a key; and
+//! `keys journal-key` and `keys anchor-key`, which make a key, and `keys
+//! journal-certificates`, which writes the certificates of journal keys; and
 //! `artefact check`, which reads, validates and compiles artefact files
 //! with no CDR.
 
 use std::path::PathBuf;
 
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use ferrohealth_server::cli::{Common, ConfigArgs};
 
 /// The `ferrotask` command line.
@@ -176,10 +177,18 @@ pub enum RetentionCommand {
 /// The keys `ferrotask keys` makes.
 #[derive(Debug, Subcommand)]
 pub enum KeysCommand {
-    /// Writes a new RFC 9980 ML-DSA-65+Ed25519 journal key, ASCII-armored,
-    /// to standard output, for `keys.journal_file`; it reads no
-    /// configuration.
-    JournalKey,
+    /// Writes a new RFC 9980 ML-DSA-65+Ed25519 journal key of `--role`,
+    /// ASCII-armored, to standard output, for `keys.journal_file`; it reads
+    /// no configuration.
+    JournalKey {
+        /// The role the key signs for, which its user ID names.
+        #[arg(long, value_enum)]
+        role: Role,
+    },
+    /// Reads journal keys, ASCII-armored, from standard input and writes
+    /// their certificates, ASCII-armored, to standard output, for
+    /// `keys.journal_certificates_file`; it reads no configuration.
+    JournalCertificates,
     /// Writes a new RFC 9980 ML-DSA-65+Ed25519 anchor key, ASCII-armored,
     /// to standard output, for `keys.anchor_file`; it reads no
     /// configuration.
@@ -263,4 +272,15 @@ pub struct RestoreAnchorArgs {
     /// instead, once the recovery has found the lost instances.
     #[arg(long)]
     pub lost_instances: bool,
+}
+
+/// A role a journal key signs for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Role {
+    /// The application role: `serve` and `migrate`.
+    Application,
+    /// The privacy role.
+    Privacy,
+    /// The signer role.
+    Signer,
 }
