@@ -32,8 +32,8 @@ use ferrotask_engine::moves::hold as engine_hold;
 use ferrotask_engine::patient;
 use ferrotask_engine::perform::{self, Rights, TransitionRefusal};
 use ferrotask_engine::phase::{
-    self, Activate, ActivateError, Create, CreateError, HandOffs, Place, Reached, Supplied, Update,
-    UpdateError,
+    self, Activate, ActivateError, Create, CreateError, HandOffs, OriginError, Place, Reached,
+    Supplied, Update, UpdateError,
 };
 use ferrotask_engine::repeat::instances;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -87,6 +87,9 @@ pub enum ExecutorError {
     /// `activate` refused the execution.
     #[error("the execution was not activated")]
     Activate(#[from] ActivateError),
+    /// The definition's `timeline_origin` gives the timeline no origin.
+    #[error("the timeline origin was not evaluated")]
+    Origin(#[from] OriginError),
     /// `add_discretionary_item` refused the addition.
     #[error("the discretionary item was not added")]
     Addition(#[from] AdditionRefusal),
@@ -380,9 +383,10 @@ pub async fn update(
 /// ("Phases", Activation) and stores what activation creates, unless a
 /// halt in force halts the definition.
 ///
-/// `origin` is the value of `WORK_PLAN._timeline_origin_` the caller
-/// evaluated. A sealed execution opens under `recording.subject`. The
-/// instances of each parallel repeat reached are created with their
+/// The definition's `WORK_PLAN._timeline_origin_` is evaluated over the
+/// execution's context values ([`phase::origin`]). A sealed execution
+/// opens under `recording.subject`. The instances of each parallel repeat
+/// reached are created with their
 /// `instance_variable` values, and every focus is resolved through `cdr`
 /// ([`ferrotask_engine::repeat::instances`], [`ferrotask_engine::focus`]).
 /// The CDR is asked between the read and the write, and the write
@@ -392,15 +396,15 @@ pub async fn update(
 /// # Errors
 ///
 /// Returns [`ExecutorError::Activate`] for an execution that is not
-/// `planned` or a halted definition, [`ExecutorError::Reach`] for a
-/// repeat or a focus that cannot be resolved, and another
+/// `planned` or a halted definition, [`ExecutorError::Origin`] for a
+/// `timeline_origin` that gives no instant, [`ExecutorError::Reach`] for
+/// a repeat or a focus that cannot be resolved, and another
 /// [`ExecutorError`] when a read or write fails.
 pub async fn activate<C: CdrPort + Sync>(
     pool: &PgPool,
     cdr: &C,
     execution_id: Uuid,
     definition: &WorkPlan,
-    origin: Option<Iso8601DateTime>,
     act: Act<'_>,
     recording: Recording<'_>,
 ) -> Result<Head, ExecutorError> {
@@ -410,6 +414,8 @@ pub async fn activate<C: CdrPort + Sync>(
     let halts = halts(&mut tx).await?;
     let stored_values = execution::values(&mut tx, execution_id, recording.subject).await?;
     tx.commit().await?;
+    let values = supplied(&stored_values);
+    let origin = phase::origin(definition, &stored.record, &values)?;
     let now = instant(act.at)?;
     let reach_act = act.clone();
     let mut mint = minter()?;
@@ -424,7 +430,6 @@ pub async fn activate<C: CdrPort + Sync>(
         &halts,
         &mut mint,
     )?;
-    let values = supplied(&stored_values);
     let bound = instances::reached(
         cdr,
         definition,

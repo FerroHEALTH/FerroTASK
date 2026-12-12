@@ -238,7 +238,6 @@ pub(crate) async fn activate(
         &FixtureCdr::default(),
         EXECUTION,
         plan,
-        None,
         Act {
             caller: &caller,
             at: &at,
@@ -1226,6 +1225,49 @@ async fn update_execution_changes_a_planned_execution_and_is_refused_once_active
         Some(Box::new(origin)),
         read_plan(&store, &key).await.record.timeline_origin
     );
+}
+
+#[tokio::test]
+async fn activation_evaluates_the_definitions_timeline_origin() {
+    if !admitted("activation_evaluates_the_definitions_timeline_origin") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let key = SubjectKey::generate().unwrap();
+    let mut plan = serde_json::to_value(sequential()).unwrap();
+    plan["context"].as_array_mut().unwrap().push(json!({
+        "_type": "PARAMETER_VARIABLE",
+        "name": "surgery",
+        "type": "Iso8601_date_time",
+        "patient_derived": false,
+        "is_mandatory": true
+    }));
+    plan["timeline_origin"] = json!({
+        "_type": "CONTEXT_EXPRESSION",
+        "expression": "surgery",
+        "type": "Iso8601_date_time"
+    });
+    let plan: WorkPlan = serde_json::from_value(plan).unwrap();
+    let surgery = Supplied {
+        name: "surgery".to_owned(),
+        r#type: "Iso8601_date_time".to_owned(),
+        value: json!("2027-01-05T08:00:00Z"),
+    };
+    create_with(&store, &plan, &key, &[volume(), surgery])
+        .await
+        .unwrap();
+    activate(&store, &plan, &key).await.unwrap();
+    let record = read_plan(&store, &key).await.record;
+    assert_eq!(
+        Some("2027-01-05T09:00:00+01:00"),
+        record
+            .timeline_origin
+            .as_deref()
+            .map(|origin| origin.value.as_str()),
+        "the definition's origin, in the execution's zone"
+    );
+    assert_ne!(record.activation_time, record.timeline_origin);
 }
 
 /// The `uid` of the evaluation result [`EXECUTION`]'s `screen_result`

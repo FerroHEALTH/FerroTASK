@@ -17,11 +17,15 @@
 
 use std::collections::BTreeSet;
 
+use jiff::Timestamp;
+use jiff::civil::DateTime;
+use jiff::tz::TimeZone;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
 use openehr_base::v1_3::base_types::identification::object_ref::ObjectRef;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
+use openehr_lang::v1_1::el::value::ElValue;
 use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
 use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
 use openehr_proc::draft::proc_2_0::definition::group_ordering::GroupOrdering;
@@ -52,7 +56,9 @@ use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitio
 use openehr_proc::draft::proc_2_0::history::work_plan_execution_created_event::WorkPlanExecutionCreatedEvent;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 
+use crate::arm::Timeline;
 use crate::execution::{Act, Loaded};
+use crate::focus::{self, FocusError};
 use crate::halt::{Halted, Halts};
 use crate::lifecycle::START;
 
@@ -775,7 +781,7 @@ pub struct Activate<'a> {
     pub definition: &'a WorkPlan,
     /// The content hash of the definition version that a halt names.
     pub content_hash: &'a str,
-    /// The value of `WORK_PLAN._timeline_origin_` the caller evaluated;
+    /// The value of `WORK_PLAN._timeline_origin_` [`origin`] evaluated;
     /// `None` when the definition has none.
     pub origin: Option<Iso8601DateTime>,
     /// Who activates it, when and why.
@@ -792,6 +798,82 @@ pub enum ActivateError {
     /// The execution is not `planned`.
     #[error("the execution is {}, not planned", .0.as_str())]
     NotPlanned(ExecutionStatus),
+}
+
+/// A `WORK_PLAN._timeline_origin_` that gives the timeline no origin.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum OriginError {
+    /// The expression cannot be evaluated.
+    #[error("the timeline origin cannot be evaluated")]
+    Evaluation(#[source] FocusError),
+    /// The expression's value is unknown at activation.
+    #[error("the timeline origin is unknown at activation")]
+    Unknown,
+    /// The value is no `Iso8601_date_time`.
+    #[error("the timeline origin is no Iso8601_date_time")]
+    NotADateTime,
+    /// The value is no date and time the execution's zone places on the
+    /// time line.
+    #[error("the timeline origin is no instant")]
+    NotAnInstant,
+    /// The execution's zone is no IANA zone.
+    #[error("the execution's time zone {0} is no IANA zone")]
+    Zone(String),
+}
+
+/// Evaluates the `WORK_PLAN._timeline_origin_` of `definition` for the
+/// `planned` execution `execution` over its context values `values`
+/// ("Phases", Activation; "Timing and events", The timeline).
+///
+/// `None` when the definition states no origin, or when `update_execution`
+/// set one, which activation keeps (E28). A date and time with no offset
+/// is placed in the execution's zone. The result is what
+/// [`Activate::origin`] takes.
+///
+/// # Errors
+///
+/// Returns an [`OriginError`] for an expression that cannot be evaluated,
+/// a value that is unknown or is no date and time, and a zone that is no
+/// IANA zone.
+pub fn origin(
+    definition: &WorkPlan,
+    execution: &WorkPlanExecution,
+    values: &[Supplied],
+) -> Result<Option<Iso8601DateTime>, OriginError> {
+    let Some(expression) = definition.timeline_origin.as_deref() else {
+        return Ok(None);
+    };
+    if execution.timeline_origin.is_some() {
+        return Ok(None);
+    }
+    // NOTE: no specification governs this: our own design; an unknown origin is
+    // refused, since the activation time in its place would arm every timer wrongly.
+    let value = focus::value(definition, expression, values)
+        .map_err(OriginError::Evaluation)?
+        .ok_or(OriginError::Unknown)?;
+    let ElValue::DateTime(text) = value else {
+        return Err(OriginError::NotADateTime);
+    };
+    let zone = TimeZone::get(&execution.time_zone)
+        .map_err(|_unknown| OriginError::Zone(execution.time_zone.clone()))?;
+    let at = placed(&text, &zone).ok_or(OriginError::NotAnInstant)?;
+    Ok(Some(Timeline::new(zone, at).text(at)))
+}
+
+/// The instant `text` names: an RFC 3339 instant, or a civil date and time
+/// in `zone`.
+fn placed(text: &str, zone: &TimeZone) -> Option<Timestamp> {
+    // NOTE: PROC 2.0.0 draft, "Timing and events": a text with no offset is
+    // legitimately a civil date and time, read in the execution's zone.
+    if let Ok(instant) = text.parse::<Timestamp>() {
+        return Some(instant);
+    }
+    let civil = text.parse::<DateTime>().ok()?;
+    civil
+        .to_zoned_datetime(zone.clone())
+        .ok()
+        .map(|zoned| zoned.timestamp())
 }
 
 /// An activated execution with what its activation created.

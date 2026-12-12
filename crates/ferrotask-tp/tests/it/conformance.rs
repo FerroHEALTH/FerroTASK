@@ -69,8 +69,8 @@ use ferrotask_engine::lifecycle::{
 use ferrotask_engine::moves::Stamp;
 use ferrotask_engine::moves::hold::{self, Answerer};
 use ferrotask_engine::patient;
+use ferrotask_engine::phase::{self, plan_item, repeat_of};
 use ferrotask_engine::phase::{Activate, Create, Supplied, Update, activate, create, update};
-use ferrotask_engine::phase::{plan_item, repeat_of};
 use ferrotask_engine::repeat::instances;
 use ferrotask_testkit::cdr::FixtureCdr;
 use jiff::ZonedDateTime;
@@ -1236,13 +1236,17 @@ fn activate_step(run: &mut Run, step: &Value, act: Act<'_>) -> Result<Value, Str
         return Err("activate before create".to_owned());
     };
     let reach_act = act.clone();
+    let origin = match phase::origin(&plan, &execution, &run.values) {
+        Ok(origin) => origin,
+        Err(error) => return Ok(serde_json::json!({ "error": error.to_string() })),
+    };
     let mut next = run.next_uid;
     let activated = activate(
         &Activate {
             execution: &execution,
             definition: &plan,
             content_hash: "ab",
-            origin: None,
+            origin,
             act,
         },
         &Halts::none(),
