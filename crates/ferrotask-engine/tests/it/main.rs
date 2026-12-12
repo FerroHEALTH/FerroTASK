@@ -27,6 +27,8 @@ mod automation;
 #[cfg(test)]
 mod boundary;
 #[cfg(test)]
+mod bulk;
+#[cfg(test)]
 mod condition;
 #[cfg(test)]
 mod control;
