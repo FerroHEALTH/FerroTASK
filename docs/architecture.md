@@ -1107,7 +1107,7 @@ and an accepted one's outcome moves the task as section 7.3 gives. Entries a cal
 reports join the task execution's `reported_entries`, held to one EHR.
 
 The binding is FerroTASK's own design. A callback is a `POST` to
-`/api/v1/callbacks` behind the guard of section 11.5, with the scope
+`/callback_notification` (section 11.1) behind the guard of section 11.5, with the scope
 `__ferrotask.callbacks.write`. Its body is an object whose `notification`
 is the draft's `CALLBACK_NOTIFICATION`; with a `completed` outcome, a
 `SYSTEM_REQUEST_TASK` that commits to an EHR may add `output`, a FLAT
@@ -2969,48 +2969,146 @@ support engine: ITS-REST 1.1.0 has no Task Planning, guideline or CDS
 endpoint. The two drafts define the operations: the PROC 2.0.0 draft's
 "Service model" names each definition, execution, task, worklist,
 population and subscription operation with its inputs, effect and
-refusals, and gives an informative resource layout in the style of
-ITS-REST; the CDS 3.0.0 draft's evaluation service (master10, "The
-evaluation service") defines `evaluate` and `get_result`. FerroTASK's REST
-API binds those operations to HTTP, which is its own design, and CDS Hooks
-is the one standard surface. The REST API lands with #77, the worklist
-with #80 and CDS Hooks with #78; the evaluation service and the execution
-operations they call are in place.
+refusals, and the CDS 3.0.0 draft's evaluation service (master10, "The
+evaluation service") defines `evaluate`, `get_result` and
+`data_requirements`. FerroTASK's REST API binds those operations to HTTP
+as an openEHR ITS-REST binding (owner decision of 2026-12-12): each draft
+carries the binding as its chapter "REST binding (ITS)", which this section
+summarises. Decision support is openEHR-first: the CDS draft's decision
+service is the primary interface, and CDS Hooks 2.0.1 (11.2) is an adapter
+onto it. The REST API lands with #77 and moves onto the binding with #758;
+the routes of the other resource groups follow with #761 to #765.
 
 ### 11.1 The REST API
 
-Under `/api/v1`, JSON, described by an OpenAPI 3.1 document that CI checks
-against the handlers. The draft operations take the draft's resource
-layout:
+**The binding.** The API is served under
+`{base}/ferrotask/rest/openehr/v1`, as FerroEHR serves ITS-REST under
+`/ferroehr/rest/openehr/v1` and as ITS-REST's own server URL ends in `/v1`.
+A platform lists it in its SMART configuration `services` map under
+`org.openehr.proc` and `org.openehr.cds` (SMART on openEHR, Services), and
+`OPTIONS` on the base answers the ITS-REST System API conformance manifest.
+It is JSON, openEHR canonical JSON over the drafts' classes, described by
+an OpenAPI 3.1 document that a unit test holds equal to the router. The
+binding follows ITS-REST Release-1.1.0's own precedents:
 
-| Resource | Operations |
+- **Paths name classes.** Every segment is a draft class, attribute or
+  collection name in lower-case snake case, singular, as ITS-REST names RM
+  classes (`/ehr/{ehr_id}/composition/{uid_based_id}`). No route uses the
+  `$operation` form, which is FHIR's (R4 §3.1.0, Extended Operations) and
+  appears nowhere in ITS-REST. A record of one patient is a resource at
+  `/<class>/{uid}` and also at `/ehr/{ehr_id}/<class>/{uid}`, after
+  ITS-REST's "Multiple identifiers for the same resource"; a record of a
+  group subject has no EHR and only the first address.
+- **A lifecycle move is a `POST` of its event.** A transition, an
+  allocation, a status change of a work plan execution, a branch choice, a
+  notification, a proposal decision and a hold acknowledgement are posted
+  to a sub-collection named after what changes (`/task_execution/{uid}/transition`,
+  `/work_plan_execution/{uid}/status`). The body is an `UPDATE_*` class,
+  the draft's event class without the attributes the service assigns, as
+  ITS-REST's `UPDATE_AUDIT` is `AUDIT_DETAILS` without them (EHR API,
+  Create CONTRIBUTION). The event is appended to the execution's history
+  and answered `201` with `Location` naming it at
+  `/work_plan_execution/{uid}/history/{sequence}`. A `PUT` of the new state
+  was rejected: two verbs reach one state from one state (`release` and
+  `start_early`, `cancel` and `abandon`), so a state loses the verb the
+  history records.
+- **An attribute with no state machine is a sub-resource replaced by
+  `PUT`** (`priority`, `business_status`, a definition's
+  `lifecycle_state`), after ITS-REST's `PUT` of a composition's `tags`.
+- **An end kept for audit is a `DELETE`** that records the end and keeps
+  the record (an approval retired, a grant withdrawn, a halt released, a
+  subscription ended), after ITS-REST's rule that the direct methods on a
+  change-controlled resource "MUST internally be executed using the
+  'native' way" (Overview, openehr-version and openehr-audit-details).
+- **A new record related by a draft attribute is a `POST` to its
+  collection** with that attribute: a retry is `POST /task_execution` with
+  `retry_of`, a replacement `POST /ehr/{ehr_id}/work_plan_execution` with
+  `replaces`.
+- **An atomic batch is a `CHANGE_SET`**, the binding's class after
+  ITS-REST's `CONTRIBUTION`: members applied all or none, kept as a record
+  and read back at `/change_set/{uid}`. `bulk_transition`, `bulk_assign`
+  and `create_execution` for several subjects are change sets.
+
+**Headers and answers.** `If-Match` is required on every request that
+changes an existing record; without it the answer is `400` (ITS-REST
+Overview, "If-Match and accidental overwrites": "the service SHOULD
+respond with 400 Bad Request"), and a stale one answers `412` with the
+current `ETag` and changes nothing. `Prefer: return=minimal`, `identifier`
+and `representation` are honoured as ITS-REST's "Representation details
+negotiation" defines them, `minimal` by default; under `representation` an
+event `POST` answers the record after the change. `Location` is sent only
+on `201` (Overview, "Location"). Lists take `offset` and `fetch` (Query
+API, "Common Headers and Query Parameters"), and a search is also offered
+by `POST` of the draft's filter class. A request for one EHR may carry
+`openehr-ehr-id`. On a transition that commits a performer's composition,
+`openehr-template-id`, `openehr-version` and `openehr-audit-details` apply
+to that commit as ITS-REST defines them, with the committer always the
+caller; on FerroTASK's own records the actor is the caller and a
+`committer` in `openehr-audit-details` is refused.
+
+**Strong entity tags.** Every record a client changes under `If-Match`
+answers a strong `ETag`, `"<uid>::<row_version>"`, which changes whenever
+the record changes, and `If-Match` is compared by the strong comparison.
+RFC 9110 §13.1.1 says "An origin server MUST use the strong comparison
+function when comparing entity tags for If-Match", and under §8.8.3.2 a
+weak tag never matches, so the weak `ETag` ITS-REST asks for (Overview,
+"ETag and Last-Modified") cannot guard a change. The record has one
+serialisation, canonical JSON, so a strong tag is honest. FerroTASK's own
+decision, citing RFC 9110; the conflict is upstream report #760.
+
+**Refusals.** Every refusal carries the ITS-REST error body: `message`,
+`validationErrors` (the OpenAPI `Error` schema's required members) and
+`errors`, each a `DV_CODED_TEXT` whose `defining_code` names a code of the
+`openehr_proc` or `openehr_cds` terminology, as the Overview's "HTTP
+status codes" example shows. The prose and the schema disagree
+(upstream report #759); the body satisfies both. A detail names rules,
+states and paths and never a clinical value, an identifier or a token. A
+CDR failure adds its upstream status, refusal class and request id as
+`validationErrors` strings, never its body (section 9.1). The statuses are
+ITS-REST's: `400`, `404` for a record that does not exist or may not be
+read, `409` for a move the current state refuses, `412`, `422` for a
+semantic refusal, `502` for a CDR failure and `503` for an outage.
+
+**The resources.** Each draft's chapter holds the full table; in short:
+
+| Resource | Routes |
 |---|---|
-| Artefacts | upload a work plan definition or a decision module (parse, check, compile, report: the PROC draft's `load_definition` and `validate_definition`, and the CDS load of section 6.8), read, list, the load report, `set_lifecycle_state`, retire (section 25.10) |
-| Approvals and grants | approve with the confirmed action classes, retire, grant A2b, withdraw, list; each a separate person from the uploader, the authors and the deployer where section 10.2 says so |
-| Deployments | bind an approved artefact to the hooks it answers, its parameter values and its automation ceiling (CDS master03; section 8.1) |
-| Executions | the PROC draft's execution operations: `create_execution`, `update_execution`, `activate`, `get_execution`, `suspend_execution`, `resume_execution`, `cancel_execution`, `abandon_execution`, `replace_execution`, `mark_execution_in_error`, `read_history` and `notify` (sections 7.2, 7.5 and 7.8) |
-| Groups | `choose_branch` and `add_discretionary_item`, with `If-Match` on the group's scope row version (section 7.4) |
-| Tasks | `transition` by a verb of the table of section 7.3 that a performer may cause, `retry`, `claim`, `release`, `assign`, `reassign`, `set_business_status` and `set_priority`, each with `If-Match` on the task's row version and refused as the draft refuses it |
-| Proposals and holds | `confirm_move` and `reject_move` on a pending `PROPOSAL`, `acknowledge_hold` on an open `HOLD` (section 7.3) |
-| Worklist | `query_worklist`: the caller's open task executions and proposals, filtered by role and re-checked under the caller's own token at list time (11.3), in the draft's order by each task execution's `priority`, an A2b value reverted once section 10.1 no longer allows it; `bulk_transition` and `bulk_assign` on coordination tasks; a clinician's reset of an A2b priority and the clearing of its pin |
-| Explanations | one decision record by reference (11.4) |
-| Contests | record a data subject's point of view on an A2b output, mark it contested, record the reviewer's outcome (section 10.2, GDPR Art 22(3)); by the controller's staff under their roles |
-| User mapping | the CDS Hooks `user_mapping` rows of section 11.3: propose, approve, retire, list. A change takes effect only when a second administrator, who is not its proposer, approves it, and every step is audited |
-| Settings | the runtime settings of section 25.11: read each group with its version, propose a change with `If-Match` on that version, approve, refuse or withdraw a proposal, list the pending ones. An invalid value is refused with `422` and every failing field path before it is stored; who may approve which group is section 25.11's table, and every step is audited |
-| Halts | set and release the per-artefact and global halts of section 25.10, and release or discard the commit points a halt holds, and lift safe mode after a restore (section 25.1); by the clinical approver or administrator role |
-| Callbacks | `CALLBACK_NOTIFICATION` from configured systems, each authenticated as that system, matched to its task execution by `correlation_id` alone and accepted only from the system or endpoint the dispatch was sent to (7.6) |
-| Evaluations | the CDS draft's `evaluate` of a deployed module for one subject, answering its `EVALUATION_RESULT`, and `get_result` by `uid` for a caller who reads that EHR (master10) |
-| Subscriptions | `subscribe` to history events by a `SUBSCRIPTION_FILTER`, delivered at least once in sequence order per execution (PROC draft, "Event subscription") |
+| Definitions | `POST /definition/proc` and `/definition/cds` load a work plan definition or a decision module by its identifier (the PROC draft's `load_definition`, the CDS load of section 6.8), `POST /definition/validation` validates without storing, `GET /definition/{proc,cds}` lists, `GET /definition/{proc,cds}/{id}` reads, `GET .../load_report`, `PUT .../lifecycle_state`, and `DELETE` retires (section 25.10) |
+| Approvals and grants | `POST /definition/{proc,cds}/{id}/approval` with the confirmed action classes, `GET` and `DELETE /approval/{uid}`; `POST /automation_grant`, `GET` and `DELETE /automation_grant/{uid}`; each a separate person from the uploader, the authors and the deployer where section 10.2 says so |
+| Deployments | `POST /deployment`, `PUT /deployment/{versioned_object_uid}` and `GET /versioned_deployment/{id}/revision_history`, versioned as an ITS-REST `COMPOSITION` (CDS master03; section 8.1) |
+| Work plan executions | `POST /ehr/{ehr_id}/work_plan_execution` (one individual subject) and `POST /work_plan_execution` (a group subject), `GET` and `PUT` by uid, `POST .../status` for `activate`, `suspend_execution`, `resume_execution`, `cancel_execution`, `abandon_execution` and `mark_execution_in_error`, `POST .../notification`, `GET .../history` (sections 7.2, 7.5 and 7.8) |
+| Groups | `POST /group_execution/{uid}/branch_choice`, `POST .../discretionary_item`, `DELETE .../resume_hold` (section 7.4) |
+| Task executions | `GET /task_execution/{uid}`, `POST .../transition` by a verb of section 7.3's table that a performer may cause, `POST .../allocation` for `claim`, `release`, `assign` and `reassign`, `PUT .../priority` and `.../business_status`, `DELETE .../priority` for a clinician's pin, `POST /task_execution` with `retry_of` |
+| Proposals and holds | `POST /proposal/{uid}/decision` (`confirm_move`, `reject_move`), `POST /hold/{uid}/acknowledgement` |
+| Change sets | `POST /change_set` and `GET /change_set/{uid}` |
+| Worklist and population | `GET` and `POST /worklist` (`query_worklist`: the caller's open task executions and proposals, filtered by role and re-checked under the caller's own token at list time, 11.3, in the draft's order by `priority`, an A2b value reverted once section 10.1 no longer allows it), `GET` and `POST /population` |
+| Callbacks | `POST /callback_notification` with a `CALLBACK_NOTIFICATION` from a configured system, authenticated as that system, matched by `correlation_id` alone and accepted only from the dispatch's target (7.6) |
+| Evaluations | `POST /ehr/{ehr_id}/evaluation` (`evaluate`, with the composition being edited as a draft input), `GET /ehr/{ehr_id}/evaluation/{uid}` (`get_result` for a caller who reads that EHR), `POST /ehr/{ehr_id}/decision_trigger`, `GET /decision_service`, `POST .../feedback` and `GET /definition/cds/{id}/data_requirement` (master10) |
+| Decision records and contests | `GET /decision_record/{uid}` (11.4); `GET /ehr/{ehr_id}/unattended_act/{uid}`, `POST .../contest` and `.../contest/{cid}/review` (section 10.2, GDPR Art 22(3)) |
+| Settings, user mapping, halts | `GET /setting/{group}`; a change to a setting or a user mapping is a `change_request` decided by a second person (`POST /setting/{group}/change_request`, `POST /user_mapping/change_request`, `POST /change_request/{uid}/decision`); `POST`, `GET` and `DELETE /halt/{uid}` with its held commit points, `GET` and `DELETE /safe_mode` (sections 11.3, 25.1, 25.10, 25.11) |
+| Subscriptions | `POST /subscription` with a `SUBSCRIPTION`, `GET` and `DELETE /subscription/{uid}` (PROC draft, "Event subscription") |
 
-The operator API, which the console reads, is a separate route group that
-returns no EHR id, no clinical value and no CDR or terminology error body.
-A failed call appears there as the upstream status, the typed refusal class
-and the request id only (sections 9.1 and 12).
+Outside the binding stay CDS Hooks 2.0.1 under `{base}/cds-services` with
+its own paths, shapes and JWT rules (11.2), the SMART and OAuth 2.0
+discovery and token exchange, and the health routes and the operator API,
+which carry no clinical data. The operator API, which the console reads,
+returns no EHR id, no clinical value and no CDR or terminology error body;
+a failed call appears there as the upstream status, the typed refusal
+class and the request id only (sections 9.1 and 12).
 
 ### 11.2 CDS Hooks 2.0.1
 
 FerroTASK is a CDS Service (CDS Hooks 2.0.1), an engine of the CDS draft's
-CDS Hooks conformance class (master13):
+CDS Hooks conformance class (master13). The service is an adapter onto the
+decision service of 11.1, the primary interface: an openEHR form or app
+evaluates with `POST /ehr/{ehr_id}/evaluation` or a `DECISION_TRIGGER`,
+with the composition it is editing as a draft input, and a hook call is
+the same evaluation a trigger of kind `cds_hook` makes, kept as one result
+so feedback by either transport reaches one record (CDS draft, "REST
+binding (ITS)", rule C12). The adapter checks the client JWT, maps the
+user, resolves the patient, builds the trigger and renders the cards; the
+hook-to-deployment binding moves into `DEPLOYMENT.triggers` and discovery
+becomes a view of `GET /decision_service` with #766. Today:
 
 - **Discovery** (`GET {base}/cds-services`) lists one service per deployment
   binding of a hook (`patient-view`, `order-select`, `order-sign`,
@@ -3400,7 +3498,7 @@ paragraph), so this design is checked per jurisdiction (owner call OC3).
 
 ### 11.4 The explanation endpoint
 
-`GET /api/v1/explanations/{decision_id}` returns the decision record of
+`GET /decision_record/{uid}` returns the decision record of
 section 8.4 under the caller's access. It holds the artefact and its hash,
 the engine version, the instant, and each input as EHR id, composition
 version uid, path and digest. It holds each rule and table with its outcome and
@@ -3433,12 +3531,29 @@ holds no copy of, so the clause reference comes from the research pass's
 reading and is checked against a licensed copy before the access record
 lane ships. Request logs carry the route template and no body.
 
-**Scopes.** No SMART scope names a work plan, a task or a decision
-module, so each resource group of 11.1 has two FerroTASK scopes in SMART
-App Launch 2.2.0's extension form (Scopes and Launch Context,
-§Extensibility, "any string starting with `__`"): `__ferrotask.<group>.read`
-for a `GET` or `HEAD` and `__ferrotask.<group>.write` for every other
-method, the group being the first path segment under `/api/v1`. A path no
+**Scopes.** The binding is authorised by SMART on openEHR (the
+`docs/smart_app_launch/` draft of `openEHR/specifications-ITS-REST`, which
+FerroSMART pins by commit): scopes in its `<compartment>/<resource>.<cruds>`
+grammar, with the resource types each draft's binding chapter adds to the
+draft's closed list: `plan-<definitionId>`, `execution-<definitionId>` and
+`task-<definitionId>` (PROC), `module-<moduleId>` and
+`evaluation-<moduleId>` (CDS), and `admin-<area>` for the governance
+records with no clinical data (`setting`, `user_mapping`, `halt`,
+`safe_mode`, `subscription`, `change_request`). A pattern such as
+`org.example::*` matches as a `<templateId>` does. A `patient/` scope
+admits only a record whose EHR is the launch context's `ehrId`, and a
+group-subject record never; a scope with a type the service does not know
+grants nothing; a platform that supports the types advertises
+`openehr-proc-permission-v1` and `openehr-cds-permission-v1`. The parser
+and enforcement are `ferrohealth-smart`'s `Requirement::OpenEhr`, which
+needs a product-declared resource family; until it lands (#767), each
+resource group has two FerroTASK scopes in SMART App Launch 2.2.0's
+extension form (Scopes and Launch Context, §Extensibility, "any string
+starting with `__`"): `__ferrotask.<group>.read` for a `GET` or `HEAD` and
+`__ferrotask.<group>.write` for every other method, the group being the
+one the route's class belongs to (`definition` to `artefacts`,
+`work_plan_execution` to `executions`, `task_execution` to `tasks`), read
+from the first segment or, under `/ehr/{ehr_id}/`, the third. A path no
 group names is refused. Three groups also need a role beside the scope:
 the user mapping an administrator (11.3), the settings an administrator, a
 clinical approver or the privacy officer (25.11), and the halts an
@@ -3449,7 +3564,7 @@ them at entry, so a role set at run time applies from the next request. The
 services check the finer rules (a second administrator, a proposer who
 never approves). A token that verifies with no scope for the route answers
 `403`, no valid token `401` with the bearer challenge, and an issuer's key
-set that cannot be read `503`, each an RFC 9457 problem naming no claim.
+set that cannot be read `503`, each naming no claim.
 With no issuer configured the API admits no caller. Each issuer's key set
 is read when its first token arrives, so start never waits on the
 authorisation server. With `post_quantum_only` off, an issuer's default
@@ -4274,7 +4389,8 @@ flowchart LR
 | `ADMIN_ENTRY` artefact reference | `LOCATABLE.feeder_audit` | RM 1.1.0 has `guideline_id` on `CARE_ENTRY` only: FerroTASK's own design (9.4) | `links`; `other_participations` |
 | The engine's own moves | exactly the rows whose cause names the engine, the aggregate rules and the creation and arming rules; a move derived from patient data proposed unless the definition says `none`; the never-list over every engine move | the draft's "Engine moves, confirmation and the never-list" (7.3) | engine moves outside the table |
 | Errata and patches | the FerroTASK issues labelled `errata`, in FerroTASK's words, as the one record and the implementation profile, with no errata or profile file; `-U0` patches with attribution under `docs/specs/<corpus>/patches/<issue>-<slug>.patch`, applied only to an ignored build copy | CC BY-ND 3.0 allows no shared adaptation: FerroTASK's own design, revisited after the licence decision (14.1) | editing the vendored copy; publishing a patched text |
-| API | own REST API plus CDS Hooks 2.0.1 with Feedback | no openEHR API exists (11) | FHIR `PlanDefinition/$apply` in FerroTASK |
+| API | an openEHR ITS-REST binding of the PROC 2.0.0 and CDS 3.0.0 drafts under `/ferrotask/rest/openehr/v1`, written as each draft's chapter "REST binding (ITS)": class-named paths, a lifecycle move as a `POST` of its `UPDATE_*` event, an attribute as a `PUT` of its sub-resource, an end kept for audit as a `DELETE`, a `CHANGE_SET` for atomic batches, `400` for a missing `If-Match`, the ITS-REST error body; the CDS decision service first, CDS Hooks 2.0.1 with Feedback as an adapter onto it; SMART on openEHR scopes | owner decision of 2026-12-12; ITS-REST Release-1.1.0's own precedents (`EHR_STATUS`, `CONTRIBUTION`, `UPDATE_AUDIT`, `tags`); no openEHR API exists for the drafts (11) | FHIR `$operation` routes; a `PUT` of a task's state, which loses the verb; FHIR `PlanDefinition/$apply` in FerroTASK |
+| Entity tags | a strong `ETag` on every record a client changes under `If-Match`, compared by the strong comparison | RFC 9110 §13.1.1 and §8.8.3.2; ITS-REST's weak `ETag` never matches under them (11.1, #760): FerroTASK's own decision | ITS-REST's weak `ETag`; a weak comparison for `If-Match` |
 | CDS Hooks answers | `200` with an empty card list only for a completed evaluation with nothing fired; `503` with or without `Retry-After`, `401`, `403` or `500` for every failure, logged, a CDR `401` or `403` answered `403`; no `412`, since FerroTASK reads no FHIR; no `systemActions`; p99 400 ms at the service with the exchanged token cached in memory | CDS Hooks 2.0.1 (empty cards, 4xx and 5xx, "on the order of 500 ms"); `reliability.md` (11.2) | empty cards on failure; `systemActions` for A1 |
 | Art 8 | every user-facing CDR read on a token issued for the user; background reads under FerroTASK's service identity, which must be bound by every restriction on the EHR whoever it names; A2b unavailable unless the CDR declares that (the capability `ferroehr-restriction-binds-system` in its SMART discovery document), read once the CDR is reached and re-checked periodically; worklist items re-checked under the user's token at list time; an A2b output only with every bound input present; a CDR `404` for the EHR read as absent inputs | EHDS Art 8; FerroEHR `access_eval/directive.rs` binds a system caller's reads by every restriction and `smart/discovery.rs` declares it (11.3, 9.1) | a user-facing evaluation under the service identity; a `404` as a `500`; A2b on a CDR that lets scoped restrictions pass a system caller |
 | Console | FerroUI, server-drawn; no direct identifier, no clinical value, no CDR or terminology error body (status, typed class and request id only) and no instance-to-patient resolution; its pseudonymised instance data role-gated and every view logged | owner decision 8; GDPR Recital 26; EHDS Art 2(2)(k) (12, 13.3) | a clinical viewer; an "open in EPD" action |
@@ -4343,7 +4459,7 @@ the record. Every report has a milestoned implementation issue carrying
 FerroTASK's decided, cited and tested behaviour (owner decision 10).
 
 The open reports concern the texts FerroTASK still reads: the Expression
-Language and the openEHR licence statements.
+Language, ITS-REST and the openEHR licence statements.
 
 1. **EL:** Appendix A includes
    `openEHR-antlr4/master/combined/src/main/antlr/ElParser.g4`, a path that
@@ -4380,6 +4496,15 @@ Language and the openEHR licence statements.
    equivalents of the quantifiers (§5.3.1, #299), none of which the grammar
    derives. The quantifier examples are patched to the grammar's
    quantifier; agents and selection have no equivalent and are removed.
+8. **ITS-REST:** the error body of a refusal is shown in the Overview's
+   "HTTP status codes" as `message`, `code` and coded `errors`, while the
+   OpenAPI `Error` schema requires `message` and `validationErrors`. The
+   binding's body carries all of them (section 11.1, #759). No patch: the
+   two statements are both kept and both met.
+9. **ITS-REST:** Overview, "ETag and Last-Modified", asks for a weak
+   `ETag`, which a client returns in `If-Match`, while RFC 9110 §13.1.1
+   requires the strong comparison for `If-Match`, under which a weak tag
+   never matches. The binding answers strong tags (section 11.1, #760).
 
 **Reports against the retired texts are closed.** The reports against PROC
 Release-1.7.0, its Task Planning examples and example archetypes, and GDL2
@@ -4837,9 +4962,9 @@ each client's evaluations in flight on its replica: a CDS client by the
 reads `per_cds_client` and `per_api_client` from the `limits` setting at
 each call, so a bound lowered at run time applies to the next evaluation,
 and while the settings cannot be served it admits none. An evaluation of
-the REST API is a `POST` under `/api/v1/evaluations`, held inside the
+the REST API is a `POST` to `/ehr/{ehr_id}/evaluation` or `/ehr/{ehr_id}/decision_trigger`, held inside the
 guard for as long as its request runs; one over the bound answers `503`
-with `Retry-After: 1` and an RFC 9457 problem. The bound on AQL queries in
+with `Retry-After: 1` and the ITS-REST error body. The bound on AQL queries in
 flight is the deployment's, shared by every replica: each poll query takes
 one of the `cdr` setting's `poll_in_flight` slots, each a transaction-level
 advisory lock (`ferrotask_store::poll::slot`), for as long as it runs, and
