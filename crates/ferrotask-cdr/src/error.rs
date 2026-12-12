@@ -224,6 +224,17 @@ pub enum CdrError {
         /// The request id sent.
         request_id: RequestId,
     },
+    /// The access record of the call could not be stored, so the call was
+    /// not made, or its answer is withheld (Regulation (EU) 2025/327 Annex
+    /// II 3.2; `docs/architecture.md` section 11.5).
+    #[error("the access record of {operation} could not be stored")]
+    Unrecorded {
+        /// The operation.
+        operation: Operation,
+        /// Why the record could not be stored, naming no value.
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
     /// The request could not be built from what the caller passed: an id
     /// that is not of its form, or a query name that is not qualified.
     #[error("{operation} could not be built: {reason}")]
@@ -248,6 +259,7 @@ impl CdrError {
             | Self::Timeout { .. }
             | Self::Unreachable { .. }
             | Self::Credentials { .. }
+            | Self::Unrecorded { .. }
             | Self::Request { .. } => None,
         }
     }
@@ -277,7 +289,11 @@ impl CdrError {
             | Self::Timeout { request_id, .. }
             | Self::Unreachable { request_id, .. }
             | Self::Unread { request_id, .. } => Some(request_id),
-            Self::Unset | Self::BaseUrl | Self::Credentials { .. } | Self::Request { .. } => None,
+            Self::Unset
+            | Self::BaseUrl
+            | Self::Credentials { .. }
+            | Self::Unrecorded { .. }
+            | Self::Request { .. } => None,
         }
     }
 }

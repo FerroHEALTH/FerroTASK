@@ -15,7 +15,7 @@ use ferrotask_store::worklist::{self, Located};
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use uuid::Uuid;
 
-use crate::executor::{task, work_plan};
+use crate::executor::{group, task, work_plan};
 use crate::records::{self, seed_with, task_of};
 use crate::support::{admitted, login_as, migrated};
 
@@ -36,7 +36,11 @@ async fn every_open_task_is_located_with_its_keys_and_read_only_under_them() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    records::definition_of(&store, &work_plan(&task("t1"))).await;
+    records::definition_of(
+        &store,
+        &work_plan(&group("body", "sequential", &[task("t1")])),
+    )
+    .await;
     let individual = SubjectKey::generate().unwrap();
     let focused = SubjectKey::generate().unwrap();
     seed_with(
@@ -57,7 +61,7 @@ async fn every_open_task_is_located_with_its_keys_and_read_only_under_them() {
             Located {
                 execution_id: INDIVIDUAL,
                 key_id: Some(individual.key_id()),
-                task_keys: vec![individual.key_id()],
+                task_keys: Vec::new(),
             },
             Located {
                 execution_id: GROUP,
@@ -66,7 +70,7 @@ async fn every_open_task_is_located_with_its_keys_and_read_only_under_them() {
             },
         ],
         located,
-        "a completed task is not offered"
+        "a completed task is not offered, and a task naming no patient is in the clear"
     );
 
     let none = BTreeMap::new();

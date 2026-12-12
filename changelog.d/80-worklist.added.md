@@ -1,7 +1,8 @@
-- `query_worklist` of the PROC 2.0.0 draft under the caller's own access: every
-  execution with an open task is located before a record opens, the CDR is
-  asked under the caller's token whether it reads each EHR, once per EHR per
-  query, and only those records are opened, so a hidden task changes no count,
+- `query_worklist` of the PROC 2.0.0 draft under the caller's own access
+  (`ferrotask_server::worklist`): every execution with an open task is located
+  before a record opens, the CDR is asked under the caller's token whether it
+  reads each EHR, once per EHR per query with 8 probes in flight, and only
+  those records are opened, so a hidden task changes no count,
   page or order. Tasks are offered by ownership or by a `PERFORMER_SPEC` role
   the caller holds through the new `performers` list of the `roles` runtime
   setting, held to the `WORKLIST_FILTER` and ordered by priority, due time,

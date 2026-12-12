@@ -615,7 +615,11 @@ async fn plan_to_its_end() {
         Arc::new(Applied::new(
             "replica",
             Some(Arc::new(kek())),
-            Some(Service::new(SERVICE.to_owned(), case.service.clone())),
+            Some(Service::new(
+                SERVICE.to_owned(),
+                case.service.clone(),
+                &crate::access::recorder(&crate::access::memory().0),
+            )),
         )),
     );
     let (_stop, running) = watch::channel(false);

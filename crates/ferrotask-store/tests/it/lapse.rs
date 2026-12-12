@@ -25,7 +25,7 @@ use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::executor::{EXECUTION, activate, create, task, work_plan};
+use crate::executor::{EXECUTION, activate, create, group, task, work_plan};
 use crate::support::{admitted, login_as, migrated};
 use crate::timing::{fire, recording};
 
@@ -62,7 +62,7 @@ fn plan() -> WorkPlan {
                 "code_string": "nurse"}
         }]
     });
-    work_plan(&t1)
+    work_plan(&group("body", "sequential", &[t1]))
 }
 
 fn at(text: &str) -> ZonedDateTime {

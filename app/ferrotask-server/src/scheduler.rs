@@ -21,6 +21,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cdr::credentials::ServiceCdr;
 use ferrotask_store::executor::ExecutorError;
 use ferrotask_store::seal::Kek;
@@ -33,6 +34,7 @@ use serde_json::value::RawValue;
 use sqlx::PgConnection;
 use tokio::sync::watch;
 
+use crate::audit;
 use crate::journal::{Checked, Lane, LaneError};
 use crate::priority::Priorities;
 use crate::settings::snapshot::SettingsCache;
@@ -137,15 +139,19 @@ impl std::fmt::Debug for Applied {
 #[derive(Debug, Clone)]
 pub struct Service {
     client_id: String,
-    cdr: ServiceCdr,
+    cdr: audit::cdr::Recorded<ItsRestCdr>,
 }
 
 impl Service {
     /// The service identity `client_id` with the CDR port `cdr` acting for
-    /// it.
+    /// it, each call that reaches patient data recorded by `recorder`
+    /// (`docs/architecture.md` section 11.5).
     #[must_use]
-    pub fn new(client_id: String, cdr: ServiceCdr) -> Self {
-        Self { client_id, cdr }
+    pub fn new(client_id: String, cdr: ServiceCdr, recorder: &audit::cdr::Recorder) -> Self {
+        Self {
+            cdr: recorder.wrap(cdr.into_cdr()),
+            client_id,
+        }
     }
 }
 
@@ -239,7 +245,7 @@ impl Applied {
         let now = now.to_zoned_datetime(jiff::tz::TimeZone::UTC);
         let fired = timing::fire(
             tx,
-            service.cdr.cdr(),
+            &service.cdr,
             due,
             Recording {
                 data_category: DATA_CATEGORY,

@@ -60,6 +60,7 @@ struct Fixture {
     _files: Vec<tempfile::NamedTempFile>,
     config: tempfile::NamedTempFile,
     journal: Journal,
+    spool: crate::access::Spool,
     owner: Store,
     app: Store,
     privacy: Store,
@@ -74,6 +75,7 @@ async fn fixture() -> Fixture {
     let application = format!("postgres://task_app:task_app@{rest}&sslrootcert={root}");
     let privacy = format!("postgres://task_privacy:task_privacy@{rest}&sslrootcert={root}");
     let journal = Journal::new();
+    let spool = crate::access::Spool::new();
     let generated = rcgen::generate_simple_self_signed(vec!["cdr.example".to_owned()]).unwrap();
     let ml_dsa = rcgen::KeyPair::generate_for(&rcgen::PKCS_ML_DSA_65).unwrap();
     let assertion_key = file(&ml_dsa.serialize_pem());
@@ -84,12 +86,13 @@ async fn fixture() -> Fixture {
          [keys]\n{}[[keys.lookup]]\nid = \"lookup-a\"\nsecret = \"{}\"\n\
          [keys.kek]\nid = \"kek-1\"\nsecret = \"{}\"\n\
          [credentials.privacy_cdr]\ntoken_endpoint = \"https://auth.example/token\"\n\
-         client_id = \"ferrotask-privacy\"\nassertion_key_file = \"{}\"\ncdr_trust_roots_file = \"{}\"\n{}",
+         client_id = \"ferrotask-privacy\"\nassertion_key_file = \"{}\"\ncdr_trust_roots_file = \"{}\"\n{}{}",
         journal.key_line(),
         "6c".repeat(32),
         "4b".repeat(32),
         assertion_key.path().display(),
         cdr_roots.path().display(),
+        spool.table(),
         journal.sink_table()
     ));
     let output = job(config.path(), &["migrate"]);
@@ -125,6 +128,7 @@ async fn fixture() -> Fixture {
         _files: vec![ca, assertion_key, cdr_roots],
         config,
         journal,
+        spool,
         owner,
         app,
         privacy: privacy_store,
@@ -255,6 +259,11 @@ async fn each_decision_is_journalled_recorded_and_made_once() {
     );
     let after = published(&fixture.journal);
     assert_eq!(before + 2, after.len(), "both decisions reached the sink");
+    assert_eq!(
+        2,
+        fixture.spool.waiting(),
+        "each decision wrote its access record"
+    );
     assert!(
         after
             .iter()

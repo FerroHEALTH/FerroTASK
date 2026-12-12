@@ -30,17 +30,20 @@ use ferrotask_store::store::Store;
 use tokio::net::TcpListener;
 
 use crate::METER;
+use crate::audit::cdr::Recorder;
+use crate::audit::{AccessLog, Recording};
 use crate::change::LaneHealth;
 use crate::config::Settings;
+use crate::config::audit::AuditSettings;
 use crate::config::auth::AuthSettings;
 use crate::config::credentials::{CredentialsSettings, PrivacyCdr};
 use crate::declaration::{CdrDeclaration, DeclarationIndicator};
+use crate::priority::Priorities;
 use crate::indicator::{
     AssuranceIndicator, CdrIndicator, FeedGapIndicator, PollScopeIndicator, SettingsIndicator,
     SnapshotIndicator, StoreIndicator, facts,
 };
 use crate::journal::Lane;
-use crate::priority::Priorities;
 use crate::scheduler::{Scheduler, Service, TICK};
 use crate::settings::snapshot::SettingsCache;
 use crate::usage_report::Reported;
@@ -55,6 +58,9 @@ pub enum ServeError {
     /// The TLS files could not be read or serving failed.
     #[error("serving failed")]
     Serve(#[source] StackError),
+    /// The access record lane could not open.
+    #[error("the access record lane could not open")]
+    Audit(#[source] crate::audit::OpenError),
     /// An authorization server of `[auth]` is refused.
     #[error("the resource server could not be set up")]
     Smart(#[source] crate::smart::SmartError),
@@ -92,16 +98,22 @@ struct Background {
 }
 
 impl Background {
-    /// Starts both lanes under `identity`, when one is configured.
+    /// Starts both lanes under the service identity of `acting`, when one
+    /// is configured, the change lane recording in its access log.
     fn start(
         store: &Store,
         cache: &Arc<SettingsCache>,
         lane: &Arc<Lane>,
-        identity: Option<PrivacyCdr>,
+        Acting {
+            credentials,
+            access,
+            declaration,
+        }: Acting<'_>,
         lookup: LookupKeys,
-        declaration: CdrDeclaration,
         stop: &tokio::sync::watch::Sender<bool>,
     ) -> Self {
+        let declaration = declaration.clone();
+        let identity = credentials.service_cdr.clone();
         let health = LaneHealth::default();
         let declared = identity.as_ref().and_then(|identity| {
             crate::declaration::start(identity, cache, declaration.clone(), stop.subscribe())
@@ -110,7 +122,7 @@ impl Background {
             store,
             cache,
             lane,
-            identity,
+            identity.zip(access.cloned()),
             lookup,
             health.clone(),
             stop.subscribe(),
@@ -130,13 +142,27 @@ impl Background {
     }
 }
 
+/// The CDR identities, the access log their calls are recorded in
+/// (`docs/architecture.md` section 11.5), and the replica's view of the
+/// CDR's declaration.
+#[derive(Clone, Copy)]
+struct Acting<'a> {
+    credentials: &'a CredentialsSettings,
+    access: Option<&'a AccessLog>,
+    declaration: &'a CdrDeclaration,
+}
+
 /// Starts the lanes that open subject keys under the service identity, the
 /// recovery lane first and then the commit lane, each with its name, in the
 /// order `serve` finishes them.
 fn cdr_lanes(
     store: &Store,
     cache: &Arc<SettingsCache>,
-    credentials: &CredentialsSettings,
+    Acting {
+        credentials,
+        access,
+        ..
+    }: Acting<'_>,
     kek: Option<Arc<Kek>>,
     journal: (Arc<Lane>, Arc<Keyring>),
     stop: &tokio::sync::watch::Sender<bool>,
@@ -147,9 +173,17 @@ fn cdr_lanes(
         credentials,
         kek.clone(),
         journal,
+        access.cloned(),
         stop.subscribe(),
     );
-    let commits = crate::commit::start(store, cache, credentials, kek, stop.subscribe());
+    let commits = crate::commit::start(
+        store,
+        cache,
+        credentials,
+        kek,
+        access.cloned(),
+        stop.subscribe(),
+    );
     [
         recovering.map(|task| (task, "the recovery lane")),
         commits.map(|task| (task, "the commit lane")),
@@ -162,20 +196,24 @@ fn cdr_lanes(
 /// Starts the scheduler, which applies each fired timer through the store
 /// under the service identity of `credentials`, opening sealed records
 /// under `kek`, and reverts each A2b priority whose authorisation ended,
-/// reading the CDR's declaration from the view it returns beside its task.
+/// reading the CDR's declaration from `acting`.
 fn scheduler(
     store: &Store,
     cache: &Arc<SettingsCache>,
     lane: &Arc<Lane>,
     kek: Option<Arc<Kek>>,
-    credentials: &CredentialsSettings,
+    Acting {
+        credentials,
+        access,
+        declaration,
+    }: Acting<'_>,
     stop: &tokio::sync::watch::Sender<bool>,
-) -> (tokio::task::JoinHandle<()>, CdrDeclaration) {
-    let declaration = CdrDeclaration::default();
+) -> tokio::task::JoinHandle<()> {
     let service = credentials
         .service_cdr
         .as_ref()
-        .and_then(|identity| service(identity, cache));
+        .zip(access)
+        .and_then(|(identity, access)| service(identity, cache, access));
     let priorities = credentials
         .service_cdr
         .as_ref()
@@ -199,13 +237,17 @@ fn scheduler(
         Some(priorities) => scheduler.with_priorities(priorities),
         None => scheduler,
     };
-    (tokio::spawn(scheduler.run(stop.subscribe())), declaration)
+    tokio::spawn(scheduler.run(stop.subscribe()))
 }
 
 /// The service identity `identity` as the scheduler acts under it, with
-/// its CDR port; `None`, logged, when its token source or client does not
-/// build, so every timer stays due.
-fn service(identity: &PrivacyCdr, cache: &Arc<SettingsCache>) -> Option<Service> {
+/// its CDR port recording in `access`; `None`, logged, when its token
+/// source or client does not build, so every timer stays due.
+fn service(
+    identity: &PrivacyCdr,
+    cache: &Arc<SettingsCache>,
+    access: &AccessLog,
+) -> Option<Service> {
     let token = match ServiceToken::new(identity.grant.clone()) {
         Ok(token) => token,
         Err(error) => {
@@ -215,11 +257,62 @@ fn service(identity: &PrivacyCdr, cache: &Arc<SettingsCache>) -> Option<Service>
     };
     let config = CdrConfig::new((*identity.tls).clone());
     match ServiceCdr::new(&config, crate::cdr::location(Arc::clone(cache)), token) {
-        Ok(cdr) => Some(Service::new(identity.grant.client_id.clone(), cdr)),
+        Ok(cdr) => {
+            let recorder = Recorder::new(
+                access.clone(),
+                crate::audit::system(&identity.grant.client_id),
+                crate::cdr::location(Arc::clone(cache)),
+            );
+            Some(Service::new(
+                identity.grant.client_id.clone(),
+                cdr,
+                &recorder,
+            ))
+        }
         Err(error) => {
             tracing::error!(error = %error, "the scheduler's service identity does not build; no timer fires");
             None
         }
+    }
+}
+
+/// The opened access record lane, its forwarder and its log, when `audit`
+/// names one.
+type Opened = (
+    Option<Recording>,
+    Option<tokio::task::JoinHandle<()>>,
+    Option<AccessLog>,
+);
+
+/// Opens the access record lane `audit` names and starts its forwarder.
+///
+/// # Errors
+///
+/// Returns [`ServeError::Audit`] when the lane does not open.
+fn recording(audit: Option<&AuditSettings>) -> Result<Opened, ServeError> {
+    // NOTE: docs/architecture.md section 11.5; config::Config::resolve refuses a CDR identity
+    // without [audit], so every lane that reaches patient data has the log.
+    let recording = audit
+        .map(Recording::open)
+        .transpose()
+        .map_err(ServeError::Audit)?;
+    let forwarding = recording.as_ref().map(Recording::spawn);
+    let access = recording.as_ref().map(|recording| recording.log().clone());
+    Ok((recording, forwarding, access))
+}
+
+/// Stops the access record lane's forwarder within `bound`; a record not
+/// yet delivered stays in the spool for the next start.
+async fn stop_recording(
+    recording: Option<&Recording>,
+    forwarding: Option<tokio::task::JoinHandle<()>>,
+    bound: std::time::Duration,
+) {
+    if let Some(recording) = recording {
+        recording.stop();
+    }
+    if let Some(forwarding) = forwarding {
+        finish(forwarding, bound, "the access record forwarder").await;
     }
 }
 
@@ -291,9 +384,11 @@ pub async fn serve(
         usage_report,
         credentials,
         keys,
+        audit,
         auth,
         ..
     } = settings;
+    let (recording, forwarding, access) = recording(audit.as_deref())?;
     let started = std::time::Instant::now();
     let window = Arc::new(crate::usage_report::window());
     let store = Store::lazy(&store.application, store.pool_size);
@@ -302,19 +397,16 @@ pub async fn serve(
     let lane = Lane::new(store.clone(), sink, journal);
     let publisher = tokio::spawn(Arc::clone(&lane).follow(Arc::clone(&cache)));
     let stop = tokio::sync::watch::Sender::new(false);
-    let (scheduler, declaration) =
-        scheduler(&store, &cache, &lane, keys.kek.clone(), &credentials, &stop);
+    let declaration = CdrDeclaration::default();
+    let acting = Acting {
+        credentials: &credentials,
+        access: access.as_ref(),
+        declaration: &declaration,
+    };
+    let scheduler = scheduler(&store, &cache, &lane, keys.kek.clone(), acting, &stop);
     let journal = (Arc::clone(&lane), Arc::from(keyring));
-    let cdr_lanes = cdr_lanes(&store, &cache, &credentials, keys.kek, journal, &stop);
-    let background = Background::start(
-        &store,
-        &cache,
-        &lane,
-        credentials.service_cdr,
-        keys.lookup,
-        declaration,
-        &stop,
-    );
+    let cdr_lanes = cdr_lanes(&store, &cache, acting, keys.kek, journal, &stop);
+    let background = Background::start(&store, &cache, &lane, acting, keys.lookup, &stop);
     let registry = indicators(
         &store,
         &cache,
@@ -376,6 +468,7 @@ pub async fn serve(
     follower.abort();
     publisher.abort();
     background.abort();
+    stop_recording(recording.as_ref(), forwarding, shutdown_timeout).await;
     if let Some(report) = report {
         report.abort();
     }

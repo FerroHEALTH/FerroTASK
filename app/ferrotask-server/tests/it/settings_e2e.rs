@@ -277,7 +277,7 @@ async fn migrate_seeds_every_group_once_under_one_journal_entry() {
         .unwrap();
     assert_eq!(Group::ALL.to_vec(), report.seeded, "every group seeded");
     assert_eq!(
-        11,
+        12,
         count(&stores.owner, "setting").await,
         "one row per group"
     );
@@ -639,7 +639,7 @@ async fn a_changed_cluster_identity_refuses_the_change_and_enters_safe_mode() {
         count(&stores.owner, "safe_mode").await,
         "safe mode entered"
     );
-    assert_eq!(11, count(&stores.owner, "setting").await, "no settings row");
+    assert_eq!(12, count(&stores.owner, "setting").await, "no settings row");
     let again = service
         .propose(
             &admin("a1"),
@@ -777,7 +777,7 @@ async fn a_failed_outbox_write_refuses_the_change() {
         .await
         .unwrap_err();
     assert!(matches!(refused, Refusal::Store(_)), "{refused:?}");
-    assert_eq!(11, count(&stores.owner, "setting").await, "no row");
+    assert_eq!(12, count(&stores.owner, "setting").await, "no row");
     assert_eq!(1, count(&stores.owner, "journal_outbox").await, "no entry");
     assert_eq!(
         seeded,
@@ -981,7 +981,7 @@ async fn an_unknown_schema_version_is_refused_and_named_in_the_health_document()
         "every group migrated"
     );
     assert_eq!(
-        1 + 11,
+        1 + 12,
         count(&stores.owner, "journal_outbox").await,
         "one entry per group"
     );
@@ -1089,7 +1089,7 @@ async fn a_row_approved_after_the_plan_is_migrated_and_never_overwritten() {
         "a second run of the plan migrates nothing"
     );
     assert_eq!(
-        1 + 1 + 11,
+        1 + 1 + 12,
         count(&stores.owner, "journal_outbox").await,
         "the seed, the change and one migration per group"
     );
