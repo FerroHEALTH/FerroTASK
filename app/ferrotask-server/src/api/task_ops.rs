@@ -113,11 +113,14 @@ fn allocation_refused(error: AllocationError) -> ApiError {
         AllocationError::NotFound | AllocationError::NotATask => not_found(),
         AllocationError::Conflict { .. } => stale(),
         AllocationError::Refused(refusal @ Refusal::NotEntitled(_)) => {
-            ApiError::new(proc::FORBIDDEN, refusal.to_string())
+            ApiError::new(proc::CAUSE, refusal.to_string())
         }
         AllocationError::Refused(refusal @ Refusal::NoMatch) => {
-            ApiError::new(proc::PARAMETER, refusal.to_string())
+            ApiError::new(proc::PERFORMER, refusal.to_string())
         }
+        AllocationError::Refused(
+            refusal @ (Refusal::Owned | Refusal::Unowned | Refusal::SameOwner),
+        ) => ApiError::new(proc::OWNER, refusal.to_string()),
         AllocationError::Refused(refusal) => ApiError::new(proc::STATE, refusal.to_string()),
         error => ApiError::store(&error),
     }

@@ -79,6 +79,8 @@ pub struct Acknowledging<'a> {
     pub may_reassign: bool,
     /// The instant of the act.
     pub now: &'a ZonedDateTime,
+    /// The answerer's comment, which the `hold_acknowledged` event carries.
+    pub comment: Option<&'a str>,
 }
 
 /// Runs `acknowledge_hold` and returns the history head it made.
@@ -126,7 +128,7 @@ pub async fn acknowledge<C: CdrPort + Sync>(
         sequence: 0,
         now: acknowledging.now,
     };
-    let ended = hold::acknowledge(
+    let mut ended = hold::acknowledge(
         &stored.record,
         answerer,
         acknowledging.actor.clone(),
@@ -135,6 +137,7 @@ pub async fn acknowledge<C: CdrPort + Sync>(
         stamp,
     )
     .map_err(AcknowledgeError::Refused)?;
+    ended.event.comment = acknowledging.comment.map(str::to_owned);
     match store_moves::end_hold(
         &mut tx,
         &ended.hold,

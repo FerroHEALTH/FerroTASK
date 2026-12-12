@@ -51,6 +51,7 @@ use ferrotask_engine::arm::events::NotifyRefusal;
 use ferrotask_engine::cdr::{CdrPort, EhrId};
 use ferrotask_engine::control::ControlError;
 use ferrotask_engine::execution::{EndError, ReplaceError};
+use ferrotask_engine::perform::TransitionRefusal;
 use ferrotask_engine::phase::UpdateError;
 use ferrotask_store::execution::ExecutionError;
 use ferrotask_store::executor::ExecutorError;
@@ -524,7 +525,7 @@ fn executor_error(error: ExecutorError) -> ApiError {
         ) => ApiError::new(proc::STATE, refusal.to_string()),
         ExecutorError::Activate(refusal) => ApiError::new(proc::STATE, refusal.to_string()),
         ExecutorError::Origin(refusal) => ApiError::new(proc::PARAMETER, refusal.to_string()),
-        ExecutorError::Transition(refusal) => ApiError::new(proc::STATE, refusal.to_string()),
+        ExecutorError::Transition(refusal) => transition_refused(&refusal),
         ExecutorError::Execution(ExecutionError::Unknown)
         | ExecutorError::NotATask
         | ExecutorError::NotInDefinition => not_found(),
@@ -535,13 +536,16 @@ fn executor_error(error: ExecutorError) -> ApiError {
         ExecutorError::End(refusal) => end_refused(&refusal),
         ExecutorError::Replace(refusal) => match *refusal {
             ReplaceError::End(refusal) => end_refused(&refusal),
+            refusal @ ReplaceError::ConceptDiffers => {
+                ApiError::new(proc::CONCEPT, refusal.to_string())
+            }
             refusal => ApiError::new(proc::STATE, refusal.to_string()),
         },
         ExecutorError::Execution(refusal @ ExecutionError::NotANewVersion) => {
             ApiError::new(proc::STATE, refusal.to_string())
         }
         ExecutorError::Control(refusal @ ControlError::NoRightToCorrect) => {
-            ApiError::new(proc::FORBIDDEN, refusal.to_string())
+            ApiError::new(proc::RIGHT, refusal.to_string())
         }
         ExecutorError::Control(
             refusal @ (ControlError::NotActive(_)
@@ -549,15 +553,28 @@ fn executor_error(error: ExecutorError) -> ApiError {
             | ControlError::InError),
         ) => ApiError::new(proc::STATE, refusal.to_string()),
         ExecutorError::Notify(refusal @ NotifyRefusal::NotAllowed) => {
-            ApiError::new(proc::FORBIDDEN, refusal.to_string())
+            ApiError::new(proc::FROM, refusal.to_string())
         }
-        ExecutorError::Retry(refusal) => ApiError::new(proc::STATE, refusal.to_string()),
+        ExecutorError::Retry(refusal) => ApiError::new(proc::RETRY, refusal.to_string()),
         ExecutorError::NoServiceIdentity => ApiError::new(
             proc::STATE,
             "no service identity is configured to attribute an engine-created record to",
         ),
         error => ApiError::store(&error),
     }
+}
+
+/// The draft's code for a refused transition.
+fn transition_refused(refusal: &TransitionRefusal) -> ApiError {
+    let code = match refusal {
+        TransitionRefusal::Required => proc::REQUIRED,
+        TransitionRefusal::NotOwner => proc::OWNER,
+        TransitionRefusal::NotCorrector => proc::RIGHT,
+        TransitionRefusal::EntriesNeedCommit => proc::COMMIT,
+        TransitionRefusal::NoOverride | TransitionRefusal::NoReason => proc::PARAMETER,
+        _ => proc::STATE,
+    };
+    ApiError::new(code, refusal.to_string())
 }
 
 /// The refusal of an execution's end: one that has ended is refused in its

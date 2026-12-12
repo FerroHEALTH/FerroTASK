@@ -167,11 +167,14 @@ fn addition_refused(error: ExecutorError) -> ApiError {
             ApiError::new(proc::STATE, refusal.to_string())
         }
         ExecutorError::Addition(refusal @ AdditionRefusal::NotAuthorised) => {
-            ApiError::new(proc::FORBIDDEN, refusal.to_string())
+            ApiError::new(proc::CAUSE, refusal.to_string())
         }
-        ExecutorError::Addition(
-            refusal @ (AdditionRefusal::GroupEnded | AdditionRefusal::LimitReached(_)),
-        ) => ApiError::new(proc::STATE, refusal.to_string()),
+        ExecutorError::Addition(refusal @ AdditionRefusal::LimitReached(_)) => {
+            ApiError::new(proc::MAX, refusal.to_string())
+        }
+        ExecutorError::Addition(refusal @ AdditionRefusal::GroupEnded) => {
+            ApiError::new(proc::STATE, refusal.to_string())
+        }
         ExecutorError::Addition(refusal) => ApiError::new(proc::PARAMETER, refusal.to_string()),
         ExecutorError::Applicability(refusal) => {
             ApiError::new(proc::PARAMETER, refusal.to_string())
@@ -225,7 +228,7 @@ pub async fn add_discretionary_item(
     let plan = offered(&api, execution_id).await?;
     let Some(definition) = task_group(&plan, &group.item_id) else {
         return Err(ApiError::new(
-            proc::PARAMETER,
+            proc::OFFERED,
             "only a task group takes a discretionary item",
         ));
     };
@@ -236,7 +239,7 @@ pub async fn add_discretionary_item(
         .find(|offer| discretionary::item_id(&offer.item) == body.item_id)
         .ok_or_else(|| {
             ApiError::new(
-                proc::PARAMETER,
+                proc::OFFERED,
                 "the group offers no discretionary item with this id",
             )
         })?;
@@ -349,11 +352,22 @@ pub async fn get_hold(
     Ok(binding::read(&hold.record, Some(&tag)))
 }
 
+/// An `acknowledge_hold`: `{}` or a comment the event carries.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Acknowledgement {
+    /// The answerer's comment.
+    pub comment: Option<String>,
+}
+
 fn acknowledge_refused(error: AcknowledgeError) -> ApiError {
     match error {
         AcknowledgeError::NotFound => not_found(),
         AcknowledgeError::Refused(refusal @ HoldRefusal::NotEntitled) => {
-            ApiError::new(proc::FORBIDDEN, refusal.to_string())
+            ApiError::new(proc::DECIDER, refusal.to_string())
+        }
+        AcknowledgeError::Refused(refusal @ HoldRefusal::NotOpen(_)) => {
+            ApiError::new(proc::NOT_OPEN, refusal.to_string())
         }
         AcknowledgeError::Refused(refusal) => ApiError::new(proc::STATE, refusal.to_string()),
         AcknowledgeError::Conflict => ApiError::new(
@@ -378,9 +392,15 @@ pub async fn acknowledge_hold(
     principal: Principal,
     Path(text): Path<String>,
     headers: HeaderMap,
+    body: Bytes,
 ) -> Result<Response, ApiError> {
     binding::no_committer(&headers)?;
     let hold_id = uid(&text)?;
+    let answer: Acknowledgement = if body.is_empty() {
+        Acknowledgement { comment: None }
+    } else {
+        binding::json(&body)?
+    };
     let (hold, key) = api.hold(&principal, hold_id).await?;
     Tag::new(hold_id, hold.row_version).check(&headers)?;
     let execution_id = hold.execution_id;
@@ -400,6 +420,7 @@ pub async fn acknowledge_hold(
             actor: &principal.actor,
             may_reassign: principal.person.holds(Role::Assigner),
             now: &now,
+            comment: answer.comment.as_deref(),
         },
         Recording {
             data_category: DATA_CATEGORY,

@@ -1277,6 +1277,17 @@
               }
             }
           }
+        },
+        "requestBody": {
+          "required": false,
+          "description": "{} or a comment.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Acknowledgement"
+              }
+            }
+          }
         }
       }
     },
@@ -2951,7 +2962,7 @@
         }
       },
       "Conflict": {
-        "description": "The record's state refuses the operation, other content is loaded under the identifier, or the definition may not be used or deployed. Codes: P-STATE, P-IDENTIFIER, P-DEFINITION, P-NOT-DEPLOYABLE.",
+        "description": "The record's state refuses the operation, other content is loaded under the identifier, or the definition may not be used or deployed; a performer cancels a required task, the task's owner refuses the allocation, the proposal is decided, the hold has ended, a discretionary item's limit is reached, the task may not be retried, or a replacement is of another concept. Codes: P-STATE, P-IDENTIFIER, P-DEFINITION, P-NOT-DEPLOYABLE, P-REQUIRED, P-OWNER, P-NOT-PENDING, P-NOT-OPEN, P-MAX, P-RETRY, P-CONCEPT.",
         "content": {
           "application/json": {
             "schema": {
@@ -2971,7 +2982,7 @@
         }
       },
       "Forbidden": {
-        "description": "The access token does not permit the request, or the caller is no configured system. Codes: P-FORBIDDEN.",
+        "description": "The access token does not permit the request, or the caller is no configured system; the caller may not cause the move, decide the proposal or acknowledge the hold, post the notification, or correct records. Codes: P-FORBIDDEN, P-CAUSE, P-DECIDER, P-FROM, P-RIGHT.",
         "content": {
           "application/json": {
             "schema": {
@@ -3031,7 +3042,7 @@
         }
       },
       "Unprocessable": {
-        "description": "The request is read and the operation refuses what it carries; a definition is refused with each definition rule it breaks. Codes: P-PARAMETER, P-ZONE, P-SUBJECT, P-COMMIT, P-ENTRIES, D1, D2, D3, D4, D5, D6, D7, D8.",
+        "description": "The request is read and the operation refuses what it carries; a definition is refused with each definition rule it breaks. Codes: P-PARAMETER, P-PERFORMER, P-COORDINATION, P-OFFERED, P-ZONE, P-SUBJECT, P-COMMIT, P-ENTRIES, D1, D2, D3, D4, D5, D6, D7, D8.",
         "content": {
           "application/json": {
             "schema": {
@@ -3710,6 +3721,15 @@
           "offset",
           "fetch"
         ]
+      },
+      "Acknowledgement": {
+        "type": "object",
+        "description": "An acknowledge_hold: {} or a comment the hold_acknowledged event carries.",
+        "properties": {
+          "comment": {
+            "type": "string"
+          }
+        }
       }
     }
   }
