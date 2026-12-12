@@ -131,16 +131,9 @@ impl Api {
             .await
             .map_err(|error| ApiError::store(&error))?;
         drop(conn);
-        let plan_performer = |plan_uid: &openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId| {
-            plans
-                .iter()
-                .find(|stored| &stored.record.uid == plan_uid)
-                .and_then(|stored| stored.record.performer.as_deref())
-                .is_some_and(|performer| *performer == principal.actor)
-        };
+        let running = self.running(execution_id, None).await?;
         let performs = match &item.record {
             ItemExecution::TaskExecution(task) => {
-                let running = self.running(execution_id, None).await?;
                 let spec = phase::plan_item(&running.plan, &task.item_id).and_then(|item| {
                     worklist::performer(item, perform::refined(item, &running.refined))
                 });
@@ -149,7 +142,21 @@ impl Api {
                     .is_some_and(|owner| *owner == principal.actor)
                     || (task.owner.is_none() && matches(spec, &principal.roles) == Match::Matches)
             }
-            ItemExecution::GroupExecution(group) => plan_performer(&group.plan_execution),
+            ItemExecution::GroupExecution(group) => plans
+                .iter()
+                .find(|stored| stored.record.uid == group.plan_execution)
+                .is_some_and(|stored| {
+                    if let Some(performer) = stored.record.performer.as_deref() {
+                        return *performer == principal.actor;
+                    }
+                    let spec = running
+                        .plan
+                        .plans
+                        .iter()
+                        .find(|plan| plan.id == stored.record.plan_id)
+                        .and_then(|plan| plan.performer.as_ref());
+                    matches(spec, &principal.roles) == Match::Matches
+                }),
         };
         Ok(if performs {
             Decider::Performer
