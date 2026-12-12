@@ -67,6 +67,8 @@ A refusal SHALL carry the error body of ITS-REST Overview, "HTTP status codes", 
 
 |`B-REQUEST` |400 |The body, a header or a path parameter is not what the route reads.
 |`B-IF-MATCH` |400 |The request changes a record and carries no `If-Match`.
+|`B-UNAUTHENTICATED` |401 |The request carries no valid access token.
+|`B-FORBIDDEN` |403 |The access token does not permit the request.
 |`B-NOT-FOUND` |404 |The record does not exist or the caller may not read it.
 |`B-STALE` |412 |The entity tag `If-Match` names is not the current one.
 |`B-IDENTIFIER` |409 |Other content is loaded under the module's identifier.
@@ -74,7 +76,7 @@ A refusal SHALL carry the error body of ITS-REST Overview, "HTTP status codes", 
 |`B-STATE` |409 |The record's state refuses the change, such as a grant already withdrawn or a contest already reviewed.
 |`B-CARD` |422 |Feedback names a card the result did not emit.
 |`B-CDR` |502 |The CDR refused or failed a call the operation needs; `validationErrors` names its upstream status, its refusal class and the request id sent, never its body.
-|`B-UNAVAILABLE` |503 |The engine could not read or write its store.
+|`B-UNAVAILABLE` |503 |The engine could not read or write its store, or could not check the access token.
 |===
 
 A load refusal answers `422` with every `L-` code and its JSON pointer, a request refusal `422` with its `R-` code, and `R-RESULT-UNKNOWN` answers `404`.

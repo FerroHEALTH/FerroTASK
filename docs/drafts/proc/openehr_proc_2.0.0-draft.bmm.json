@@ -144,6 +144,8 @@
         "UPDATE_NOTIFICATION",
         "UPDATE_PROPOSAL_DECISION",
         "CREATE_WORK_PLAN_EXECUTION",
+        "PARAMETER_VALUE",
+        "EXECUTION_TREE",
         "CHANGE_SET",
         "CHANGE_SET_MEMBER",
         "WORKLIST_RESULT",
@@ -3921,7 +3923,7 @@
           "documentation": "The parameter values.",
           "type_def": {
             "container_type": "List",
-            "type": "NAMED_VALUE"
+            "type": "PARAMETER_VALUE"
           },
           "cardinality": {
             "lower": 1,
@@ -3952,6 +3954,72 @@
           "name": "replaces",
           "documentation": "The execution this one replaces.",
           "type": "HIER_OBJECT_ID"
+        }
+      }
+    },
+    "PARAMETER_VALUE": {
+      "name": "PARAMETER_VALUE",
+      "documentation": "The value of one `PARAMETER_VARIABLE` a request supplies.",
+      "properties": {
+        "name": {
+          "_type": "P_BMM_SINGLE_PROPERTY",
+          "name": "name",
+          "documentation": "The variable's `name`.",
+          "type": "String",
+          "is_mandatory": true
+        },
+        "type": {
+          "_type": "P_BMM_SINGLE_PROPERTY",
+          "name": "type",
+          "documentation": "Its type, as `CONTEXT_VARIABLE._type_` spells it.",
+          "type": "String",
+          "is_mandatory": true
+        },
+        "value": {
+          "_type": "P_BMM_SINGLE_PROPERTY",
+          "name": "value",
+          "documentation": "The value, in the serial form of its type.",
+          "type": "Any",
+          "is_mandatory": true
+        }
+      }
+    },
+    "EXECUTION_TREE": {
+      "name": "EXECUTION_TREE",
+      "documentation": "A work plan execution with its records resolved, as `Prefer: resolve_refs` answers it.",
+      "properties": {
+        "work_plan_execution": {
+          "_type": "P_BMM_SINGLE_PROPERTY",
+          "name": "work_plan_execution",
+          "documentation": "The execution.",
+          "type": "WORK_PLAN_EXECUTION",
+          "is_mandatory": true
+        },
+        "task_plan_executions": {
+          "_type": "P_BMM_CONTAINER_PROPERTY",
+          "name": "task_plan_executions",
+          "documentation": "Its task plan executions.",
+          "type_def": {
+            "container_type": "List",
+            "type": "TASK_PLAN_EXECUTION"
+          },
+          "cardinality": {
+            "lower": 1,
+            "upper_unbounded": true
+          }
+        },
+        "item_executions": {
+          "_type": "P_BMM_CONTAINER_PROPERTY",
+          "name": "item_executions",
+          "documentation": "Its group and task executions the caller may see.",
+          "type_def": {
+            "container_type": "List",
+            "type": "ITEM_EXECUTION"
+          },
+          "cardinality": {
+            "lower": 1,
+            "upper_unbounded": true
+          }
         }
       }
     },
@@ -4119,6 +4187,19 @@
           "_type": "P_BMM_CONTAINER_PROPERTY",
           "name": "pointers",
           "documentation": "The JSON pointer of each failure, in the order of `refusals`.",
+          "type_def": {
+            "container_type": "List",
+            "type": "String"
+          },
+          "cardinality": {
+            "lower": 1,
+            "upper_unbounded": true
+          }
+        },
+        "messages": {
+          "_type": "P_BMM_CONTAINER_PROPERTY",
+          "name": "messages",
+          "documentation": "What breaks the rule, for each failure in the order of `refusals`.",
           "type_def": {
             "container_type": "List",
             "type": "String"

@@ -3138,7 +3138,7 @@ history records.
 |`Prefer: return=minimal`, `return=identifier` and `return=representation` SHALL be honoured as ITS-REST Overview, "Representation details negotiation", defines them, `minimal` when no `Prefer` is sent. Under `return=identifier` a created record answers `{"uid": …}` and a created event `{"work_plan_execution": …, "sequence": …}`. Under `return=representation` an event `POST` SHALL answer the target record after the change.
 
 |R13
-|`Prefer: return=representation, resolve_refs` on a work plan execution SHALL inline its plan, group and task executions and the context values the caller may see.
+|`Prefer: return=representation, resolve_refs` on a work plan execution SHALL answer an `EXECUTION_TREE`, which holds the execution with its plan, group and task executions the caller may see; without `resolve_refs` the answer is the `WORK_PLAN_EXECUTION`.
 |===
 
 === Errors and refusal codes
@@ -3183,10 +3183,13 @@ The terminology `openehr_proc` holds these codes, and the definition rules
 
 |`P-REQUEST` |400 |The body, a header or a path parameter is not what the route reads.
 |`P-IF-MATCH` |400 |The request changes a record and carries no `If-Match`.
+|`P-UNAUTHENTICATED` |401 |The request carries no valid access token.
+|`P-FORBIDDEN` |403 |The access token does not permit the request.
 |`P-NOT-FOUND` |404 |The record does not exist or the caller may not read it.
 |`P-STALE` |412 |The entity tag `If-Match` names is not the current one.
 |`P-IDENTIFIER` |409 |Other content is loaded under the definition's identifier.
 |`P-DEFINITION` |409 |The definition is not loaded, or not in a lifecycle state the operation admits.
+|`P-NOT-DEPLOYABLE` |409 |The definition may not be deployed: it has no approval in force, or a halt holds it.
 |`P-STATE` |409 |The move is not in the table for the record's current state.
 |`P-REQUIRED` |409 |A performer cancels a required task.
 |`P-OWNER` |409 |The task has an owner, or the caller does not own it.
@@ -3209,7 +3212,7 @@ The terminology `openehr_proc` holds these codes, and the definition rules
 |`P-SUBJECT` |422 |A subject does not match `subject_kind`, or its EHR cannot be resolved.
 |`P-COMMIT` |422 |A composition or entries the task does not take.
 |`P-CDR` |502 |The CDR refused or failed a call the operation needs; `validationErrors` names its upstream status, its refusal class and the request id sent, never its body.
-|`P-UNAVAILABLE` |503 |The service could not read or write its store.
+|`P-UNAVAILABLE` |503 |The service could not read or write its store, or could not check the access token.
 |===
 
 === Paging and filters
@@ -3370,10 +3373,36 @@ h|Attribute h|Type h|Card. h|Meaning
 |`definition` |`DEFINITION_ID` |1..1 |The work plan definition.
 |`subject` |`PARTY_PROXY` |0..1 |The subject; absent under `/ehr/{ehr_id}`, where the EHR's subject is meant.
 |`time_zone` |`String` |0..1 |The IANA time zone; absent, the deployment's default.
-|`parameters` |`List<NAMED_VALUE>` |0..1 |The parameter values.
+|`parameters` |`List<PARAMETER_VALUE>` |0..1 |The parameter values.
 |`based_on` |`List<LOCATABLE_REF>` |0..1 |The authorising entries.
 |`encounter` |`OBJECT_REF` |0..1 |The encounter.
 |`replaces` |`HIER_OBJECT_ID` |0..1 |The execution this one replaces.
+|===
+
+[#_parameter_value_class]
+==== PARAMETER_VALUE class
+
+[cols="2,3,1,5"]
+|===
+4+h|*PARAMETER_VALUE*
+4+|The value of one `PARAMETER_VARIABLE` a request supplies.
+h|Attribute h|Type h|Card. h|Meaning
+|`name` |`String` |1..1 |The variable's `name`.
+|`type` |`String` |1..1 |Its type, as `CONTEXT_VARIABLE._type_` spells it.
+|`value` |`Any` |1..1 |The value, in the serial form of its type.
+|===
+
+[#_execution_tree_class]
+==== EXECUTION_TREE class
+
+[cols="2,3,1,5"]
+|===
+4+h|*EXECUTION_TREE*
+4+|A work plan execution with its records resolved, as `Prefer: resolve_refs` answers it.
+h|Attribute h|Type h|Card. h|Meaning
+|`work_plan_execution` |`WORK_PLAN_EXECUTION` |1..1 |The execution.
+|`task_plan_executions` |`List<TASK_PLAN_EXECUTION>` |0..1 |Its task plan executions.
+|`item_executions` |`List<ITEM_EXECUTION>` |0..1 |Its group and task executions the caller may see.
 |===
 
 [#_change_set_class]
@@ -3444,6 +3473,7 @@ h|Attribute h|Type h|Card. h|Meaning
 h|Attribute h|Type h|Card. h|Meaning
 |`refusals` |`List<DV_CODED_TEXT>` |0..1 |Each failure, a definition rule by its name.
 |`pointers` |`List<String>` |0..1 |The JSON pointer of each failure, in the order of `refusals`.
+|`messages` |`List<String>` |0..1 |What breaks the rule, for each failure in the order of `refusals`.
 |===
 
 === Event delivery
