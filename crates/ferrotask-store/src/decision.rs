@@ -221,3 +221,55 @@ pub async fn open(
     };
     Ok(Some(subject.open(BODY_COLUMN, algorithm, &row.body)?))
 }
+
+/// The event kind of a CDS Hooks feedback item in its decision record's
+/// chain.
+pub const CDS_FEEDBACK: &str = "cds_feedback";
+
+/// Appends a CDS Hooks feedback item to its card's decision record.
+///
+/// `body`, the item's canonical JSON, joins the chain of the decision record
+/// `uid` inside `tx`, sealed under the key the record is sealed under
+/// (`docs/architecture.md` sections 8.4 and 11.2). Returns whether it was
+/// appended: `false` once an erasure shredded the key, since the record
+/// then reads as nothing.
+///
+/// # Errors
+///
+/// Returns [`DecisionError::Unknown`] when no decision record is stored
+/// under `uid`, [`DecisionError::OtherKey`] for a record sealed under no
+/// key, [`DecisionError::Subject`] when the key cannot be read,
+/// [`DecisionError::Seal`] when sealing fails and
+/// [`DecisionError::History`] when the row is refused.
+pub async fn append_feedback(
+    tx: &mut PgConnection,
+    uid: Uuid,
+    body: &[u8],
+    kek: &Kek,
+) -> Result<bool, DecisionError> {
+    let found: Option<(Option<Uuid>, String)> = sqlx::query_as(
+        "SELECT key_id, data_category FROM history WHERE instance_id = $1 AND event_kind = $2",
+    )
+    .bind(uid)
+    .bind(DECISION_RECORD)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(HistoryError::from)?;
+    let (key_id, data_category) = found.ok_or(DecisionError::Unknown)?;
+    let key_id = key_id.ok_or(DecisionError::OtherKey)?;
+    let Some(subject) = key_by_id(&mut *tx, key_id, kek).await? else {
+        return Ok(false);
+    };
+    let row = Record {
+        event_kind: CDS_FEEDBACK.to_owned(),
+        artefact_kind: ArtefactKind::Cds,
+        data_category,
+        body: Body::Sealed {
+            key_id: subject.key_id(),
+            seal_algorithm: SEAL_ALGORITHM,
+            ciphertext: subject.seal(BODY_COLUMN, body)?,
+        },
+    };
+    history::append(tx, uid, &row).await?;
+    Ok(true)
+}
