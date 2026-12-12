@@ -921,6 +921,108 @@
         }
       }
     },
+    "/task_execution": {
+      "post": {
+        "operationId": "retry",
+        "summary": "Retry a task",
+        "description": "The PROC 2.0.0 draft's retry: a new execution in planned of the cancelled, abandoned or failed task execution retry_of names, at that task's entity tag If-Match names.",
+        "tags": [
+          "tasks"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.tasks.write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "The strong entity tag the record's read answered, \"<uid>::<row version>\"; a missing one answers 400, a stale or weak one 412.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Prefer",
+            "in": "header",
+            "required": false,
+            "description": "return=minimal (the default), return=identifier or return=representation (ITS-REST Overview, Representation details negotiation).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The task execution retried.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Retry"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/Stale"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "201": {
+            "description": "The new task execution is created in planned; Location names it.",
+            "headers": {
+              "Location": {
+                "description": "Where the created record is.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "The record's strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Identifier"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Rm"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/task_execution/{uid}": {
       "get": {
         "operationId": "get_task",
@@ -984,6 +1086,406 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/task_execution/{uid}/allocation": {
+      "post": {
+        "operationId": "allocate",
+        "summary": "Allocate a task",
+        "description": "A POST of UPDATE_ALLOCATION: the PROC 2.0.0 draft's claim, release, assign or reassign as kind names; assign and reassign, and the release of a task the caller does not own, need the assigner role claim.",
+        "tags": [
+          "tasks"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.tasks.write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "The strong entity tag the record's read answered, \"<uid>::<row version>\"; a missing one answers 400, a stale or weak one 412.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Prefer",
+            "in": "header",
+            "required": false,
+            "description": "return=minimal (the default), return=identifier or return=representation (ITS-REST Overview, Representation details negotiation).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The binding's UPDATE_ALLOCATION.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAllocation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/Stale"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "201": {
+            "description": "The ALLOCATION_EVENT is recorded; Location names it in the history and ETag is the task's.",
+            "headers": {
+              "Location": {
+                "description": "Where the created record or event is.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "The record's strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Identifier"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EventIdentifier"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Rm"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/task_execution/{uid}/business_status": {
+      "put": {
+        "operationId": "set_business_status",
+        "summary": "Set a task's business status",
+        "description": "The PROC 2.0.0 draft's set_business_status: a PUT of the DV_CODED_TEXT.",
+        "tags": [
+          "tasks"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.tasks.write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "The strong entity tag the record's read answered, \"<uid>::<row version>\"; a missing one answers 400, a stale or weak one 412.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Prefer",
+            "in": "header",
+            "required": false,
+            "description": "return=minimal (the default), return=identifier or return=representation (ITS-REST Overview, Representation details negotiation).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The DV_CODED_TEXT business status.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rm"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/Stale"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "200": {
+            "description": "The task execution after the change, under return=representation.",
+            "headers": {
+              "ETag": {
+                "description": "The record's strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "The change is made (return=minimal).",
+            "headers": {
+              "ETag": {
+                "description": "The record's strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/task_execution/{uid}/priority": {
+      "put": {
+        "operationId": "set_priority",
+        "summary": "Set a task's priority",
+        "description": "The PROC 2.0.0 draft's set_priority: a PUT of the DV_CODED_TEXT. On a task whose priority an unattended act set it is a clinician's reset, which pins the task.",
+        "tags": [
+          "tasks"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.tasks.write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "The strong entity tag the record's read answered, \"<uid>::<row version>\"; a missing one answers 400, a stale or weak one 412.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Prefer",
+            "in": "header",
+            "required": false,
+            "description": "return=minimal (the default), return=identifier or return=representation (ITS-REST Overview, Representation details negotiation).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The DV_CODED_TEXT priority.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rm"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/Stale"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "200": {
+            "description": "The task execution after the change, under return=representation.",
+            "headers": {
+              "ETag": {
+                "description": "The record's strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "The change is made (return=minimal).",
+            "headers": {
+              "ETag": {
+                "description": "The record's strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "clear_priority_pin",
+        "summary": "Clear a task's priority pin",
+        "description": "Clears a clinician's pin on the task's priority (docs/architecture.md section 10.1), so an unattended act may set it again.",
+        "tags": [
+          "tasks"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.tasks.write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "The strong entity tag the record's read answered, \"<uid>::<row version>\"; a missing one answers 400, a stale or weak one 412.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/Stale"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "204": {
+            "description": "The pin is cleared."
           }
         }
       }
@@ -2584,6 +3086,48 @@
         },
         "required": [
           "kind"
+        ]
+      },
+      "UpdateAllocation": {
+        "type": "object",
+        "description": "The binding's UPDATE_ALLOCATION, with the PERFORMER_SPEC roles the assigner states the new owner holds.",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "claimed",
+              "released",
+              "assigned",
+              "reassigned"
+            ]
+          },
+          "owner": {
+            "$ref": "#/components/schemas/Rm"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rm"
+            }
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "Retry": {
+        "type": "object",
+        "description": "A retry: a task execution naming the terminal one it does again.",
+        "properties": {
+          "retry_of": {
+            "$ref": "#/components/schemas/Rm"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Rm"
+          }
+        },
+        "required": [
+          "retry_of"
         ]
       }
     }

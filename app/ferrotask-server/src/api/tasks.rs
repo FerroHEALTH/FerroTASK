@@ -45,6 +45,7 @@ use crate::api::binding::{self, Created, Prefer, Tag};
 use crate::api::error::{ApiError, proc};
 use crate::api::executions::{appended, head};
 use crate::api::{Api, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
+use crate::settings::rights::Role;
 use crate::task::{self, PerformerCommit, Request, TaskError};
 
 /// A `transition` of one task execution, the binding's
@@ -68,15 +69,15 @@ pub struct UpdateTaskTransition {
 
 /// The body of a created event under `Prefer: return=identifier`.
 #[derive(Debug, Serialize)]
-struct EventIdentifier {
-    work_plan_execution: String,
-    sequence: i64,
+pub(crate) struct EventIdentifier {
+    pub(crate) work_plan_execution: String,
+    pub(crate) sequence: i64,
 }
 
 impl Api {
     /// The task execution `task` with the key it opens under, when
     /// `principal` reads the EHR it is sealed under.
-    async fn task(
+    pub(crate) async fn task(
         &self,
         principal: &Principal,
         task: Uuid,
@@ -307,7 +308,10 @@ pub async fn transition(
             task_definitions: &refined,
             commit,
             entries: body.entries,
-            rights: Rights::default(),
+            rights: Rights {
+                reassign: principal.person.holds(Role::Assigner),
+                correct_records: principal.person.holds(Role::RecordCorrector),
+            },
             comment: body.comment,
             act: Act {
                 caller: &who,

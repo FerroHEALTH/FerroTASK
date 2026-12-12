@@ -29,6 +29,7 @@ pub mod execution_ops;
 pub mod executions;
 pub mod explanations;
 pub mod onward;
+pub mod task_ops;
 pub mod tasks;
 
 use std::collections::BTreeMap;
@@ -374,18 +375,6 @@ impl Routes {
             executions::status,
         )
         .route(
-            &Method::PUT,
-            "/work_plan_execution/{uid}",
-            "update_execution",
-            execution_ops::update,
-        )
-        .route(
-            &Method::POST,
-            "/work_plan_execution/{uid}/notification",
-            "notify",
-            execution_ops::notify,
-        )
-        .route(
             &Method::GET,
             "/work_plan_execution/{uid}/history",
             "read_history",
@@ -420,6 +409,49 @@ impl Routes {
             "/task_execution/{uid}/transition",
             "transition",
             tasks::transition,
+        )
+        .record_operations()
+    }
+
+    /// The routes of the execution and task operations beside the reads
+    /// and `transition`.
+    fn record_operations(self) -> Self {
+        self.route(
+            &Method::PUT,
+            "/work_plan_execution/{uid}",
+            "update_execution",
+            execution_ops::update,
+        )
+        .route(
+            &Method::POST,
+            "/work_plan_execution/{uid}/notification",
+            "notify",
+            execution_ops::notify,
+        )
+        .route(
+            &Method::POST,
+            "/task_execution/{uid}/allocation",
+            "allocate",
+            task_ops::allocate,
+        )
+        .route(&Method::POST, "/task_execution", "retry", task_ops::retry)
+        .route(
+            &Method::PUT,
+            "/task_execution/{uid}/priority",
+            "set_priority",
+            task_ops::set_priority,
+        )
+        .route(
+            &Method::DELETE,
+            "/task_execution/{uid}/priority",
+            "clear_priority_pin",
+            task_ops::clear_pin,
+        )
+        .route(
+            &Method::PUT,
+            "/task_execution/{uid}/business_status",
+            "set_business_status",
+            task_ops::set_business_status,
         )
     }
 }
