@@ -1,0 +1,705 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! FerroTASK's CDS Service against the store and a CDR
+//! (`docs/architecture.md` sections 11.2, 11.3 and 11.5; CDS Hooks 2.0.1).
+//!
+//! A published decision module deployed for `patient-view` is listed by
+//! discovery and answers a hook call with its card, rendered by the CDS
+//! 3.0.0 draft's table (master09) and kept with its decision record, the
+//! calling client's `iss`, the hook instance and the mapped user. Every CDR
+//! call's access record names the CDS client and the hook instance, and a
+//! user calling through two clients is exchanged a token per client. A
+//! patient with no EHR completes with no card, a halted artefact answers
+//! `503` with no `Retry-After`, and each CDR answer of the status table
+//! answers its own status. Each case says it skipped and returns at once
+//! without `FERROTASK_E2E=1`.
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "the CDS Hooks wire and the stub servers speak JSON"
+)]
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use ehds_logging::record::Acting;
+use ferrohealth_smart::jws::algorithm::Algorithm;
+use ferrohealth_smart::sender::replay::MemoryReplayStore;
+use ferrotask_cdr::adapter::ItsRestCdr;
+use ferrotask_cdr::onward::CdrOnward;
+use ferrotask_cds::artefact::Artefacts;
+use ferrotask_cds::load::LoadContext;
+use ferrotask_cds::set::ModuleSet;
+use ferrotask_cds::trust::Keyring;
+use ferrotask_engine::cdr::{CdrPort, Template, TemplateId};
+use ferrotask_server::deploy::{Deployer, Request};
+use ferrotask_server::hooks::catalog::StoreCatalog;
+use ferrotask_server::hooks::{Hooks, Parts, router};
+use ferrotask_server::settings::Group;
+use ferrotask_server::settings::migrate::run as migrate;
+use ferrotask_server::settings::schema::CdsClient;
+use ferrotask_server::settings::service::Committed;
+use ferrotask_server::settings::snapshot::SettingsCache;
+use ferrotask_server::smart::cds::{CdsTrust, Clients};
+use ferrotask_server::smart::user::CdsUsers;
+use ferrotask_server::user_mapping::UserMappings;
+use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
+use ferrotask_testkit::containers::cdr;
+use ferrotask_testkit::seed::{SUBJECT_NAMESPACE, TEMPLATE_ID};
+use ferrotask_tp::source::DefinitionSource;
+use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
+use serde_json::{Value, json};
+use uuid::Uuid;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+use crate::access::{Memory, memory};
+use crate::cds_trust::{Claims, ClientKey, EPD, key_set};
+use crate::deploy_e2e::run;
+use crate::hooks_module::{CARD, MODULE_ID, SUGGESTION, signed};
+use crate::reference_cdr_e2e::{adapter, seeded};
+use crate::settings_e2e::{Stores, admin, admitted, service, stores};
+use crate::user_mapping_e2e::{Exchange, exchanges, onward_at};
+
+/// The second CDS client.
+pub(crate) const EPD_B: &str = "https://epd-b.example";
+
+/// The user both clients name.
+pub(crate) const USER: &str = "Practitioner/123";
+
+/// The CDR subject the user is mapped to.
+pub(crate) const CLINICIAN: &str = "cdr-clinician-1";
+
+/// The service the deployment binds.
+pub(crate) const SERVICE: &str = "notes";
+
+/// The public base URL every client JWT names.
+const PUBLIC: &str = "https://task.ferrotask.test";
+
+/// The trusted clients of a case.
+struct Listed(Vec<CdsClient>);
+
+impl Clients for Listed {
+    fn clients(&self) -> Vec<CdsClient> {
+        self.0.clone()
+    }
+}
+
+/// No Task Planning definition: the module activates no plan.
+struct NoPlans;
+
+impl DefinitionSource for NoPlans {
+    fn definition(&self, _id: &str) -> Option<&ProcDefinition> {
+        None
+    }
+}
+
+fn lookup() -> Arc<LookupKeys> {
+    Arc::new(LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap())
+}
+
+fn kek() -> Arc<Kek> {
+    Arc::new(Kek::new("kek-a", &[0x4b; 32]).unwrap())
+}
+
+/// Proposes `value` for `group` and approves it by a second administrator
+/// when it waits for one.
+async fn set(stores: &Stores, group: Group, value: &str) {
+    let settings = service(stores, false);
+    let version = crate::settings_e2e::version(&stores.application, group).await;
+    match settings
+        .propose(&admin("a1"), group, version, value)
+        .await
+        .unwrap()
+    {
+        Committed::Proposed { proposal } => {
+            settings.approve(&admin("a2"), proposal).await.unwrap();
+        }
+        Committed::Approved { .. } => {}
+        other => panic!("the {group:?} value is not taken: {other:?}"),
+    }
+}
+
+/// Maps `user` of `client` to `subject`, by two administrators.
+async fn map(mappings: &UserMappings, client: &str, user: &str, subject: &str) {
+    let proposed = mappings
+        .propose(&admin("admin-a"), None, client, user, subject)
+        .await
+        .unwrap();
+    mappings
+        .approve(&admin("admin-b"), proposed.mapping_id)
+        .await
+        .unwrap();
+}
+
+/// Stores the module `text` with the OPT `template` it compiled against,
+/// approved, and returns its content hash and the template's.
+async fn uploaded(
+    stores: &Stores,
+    text: &str,
+    keyring: &Keyring,
+    template: &[u8],
+) -> ([u8; 32], [u8; 32]) {
+    let artefacts = Artefacts::new([template.to_vec()]).unwrap();
+    let context = LoadContext {
+        keyring,
+        artefacts: &artefacts,
+        definitions: &NoPlans,
+    };
+    let module = ModuleSet::new().load(text, &context).unwrap();
+    let hash = module.content_hash();
+    let template_hash: [u8; 32] =
+        hex::decode(ferrotask_cds::canonical::DigestAlgorithm::Sha256.hex(template))
+            .unwrap()
+            .try_into()
+            .unwrap();
+    let (artefact, opt) = (hex::encode(hash), hex::encode(template_hash));
+    let canonical = hex::encode(text.as_bytes());
+    let opt_bytes = hex::encode(template);
+    run(
+        &stores.owner,
+        format!(
+            "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
+             VALUES (decode('{artefact}', 'hex'), 'cds', '{MODULE_ID}', '1.0.0', decode('{canonical}', 'hex'), ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'));
+             INSERT INTO template (content_hash, template_id, content) VALUES (decode('{opt}', 'hex'), '{TEMPLATE_ID}', decode('{opt_bytes}', 'hex'));
+             INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes, journal_entry, template_hashes) \
+             VALUES (decode('{artefact}', 'hex'), 'approved', 'approver', 'clinical-approver', 'ok', 'risk-1', '{{\"note_count\": \"observation_note\", \"{}\": \"observation_note\"}}', decode(repeat('ee', 32), 'hex'), ARRAY[decode('{opt}', 'hex')])",
+            crate::hooks_module::ACTION
+        ),
+    )
+    .await;
+    (hash, template_hash)
+}
+
+/// The deployment settings that bind the module to `patient-view`.
+fn binding() -> Box<serde_json::value::RawValue> {
+    serde_json::value::RawValue::from_string(
+        json!({
+            "hooks": [{"id": SERVICE, "hook": "patient-view", "title": "Notes", "description": "A card when the record holds notes."}],
+            "data_category": "notes"
+        })
+        .to_string(),
+    )
+    .unwrap()
+}
+
+/// A CDS Service served on a local port, with what a case reads back.
+pub(crate) struct Bed {
+    /// The base URL it serves at.
+    pub(crate) base: String,
+    /// The stores.
+    pub(crate) stores: Stores,
+    /// The access records its CDR calls wrote.
+    pub(crate) records: Arc<Memory>,
+    /// The token endpoint and the clients' key sets.
+    pub(crate) authorization: MockServer,
+    /// Each client's key.
+    pub(crate) keys: [ClientKey; 2],
+    /// Each client's key set.
+    key_sets: [MockServer; 2],
+    /// The onward lane, whose cache a case may empty.
+    pub(crate) onward: CdrOnward,
+    /// The module's content hash.
+    pub(crate) artefact: [u8; 32],
+}
+
+impl Bed {
+    /// Builds the service over `cdr`, which serves the seed's template, the
+    /// module deployed through `deploy` when it registers on a CDR.
+    pub(crate) async fn new(cdr: ItsRestCdr, deploy: bool) -> Self {
+        let stores = stores().await;
+        migrate(&stores.owner, &stores.lane(&stores.owner))
+            .await
+            .unwrap();
+        set(
+            &stores,
+            Group::Cdr,
+            &format!(r#"{{"subject_namespace":"{SUBJECT_NAMESPACE}"}}"#),
+        )
+        .await;
+        set(
+            &stores,
+            Group::Locale,
+            r#"{"default_language":"en","time_zone":"Europe/Amsterdam"}"#,
+        )
+        .await;
+        let served = match cdr
+            .template(&TemplateId::Adl14(TEMPLATE_ID.to_owned()))
+            .await
+        {
+            Ok(Template::Adl14(xml)) => xml.into_bytes(),
+            _ => ferrotask_testkit::seed::TEMPLATE.as_bytes().to_vec(),
+        };
+        let module = signed(&served);
+        let (artefact, template) = uploaded(&stores, &module.text, &module.keyring, &served).await;
+        Self::deploy(&stores, &cdr, artefact, template, deploy, &module).await;
+        let authorization = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/token"))
+            .respond_with(Exchange)
+            .mount(&authorization)
+            .await;
+        let onward = onward_at(&authorization.uri());
+        let mappings = UserMappings::new(
+            stores.application.clone(),
+            stores.lane(&stores.application),
+            Some(onward.clone()),
+        );
+        map(&mappings, EPD, USER, CLINICIAN).await;
+        map(&mappings, EPD_B, USER, CLINICIAN).await;
+        let keys = [
+            ClientKey::new(&rcgen::PKCS_ML_DSA_65, Algorithm::MlDsa65, "epd-a-1"),
+            ClientKey::new(&rcgen::PKCS_ML_DSA_65, Algorithm::MlDsa65, "epd-b-1"),
+        ];
+        let key_sets = [
+            key_set(&[&keys[0].public]).await,
+            key_set(&[&keys[1].public]).await,
+        ];
+        let trusted = |iss: &str, set: &MockServer| CdsClient {
+            iss: iss.to_owned(),
+            jku: vec![format!("{}/jwks", set.uri())],
+            jwks_uri: None,
+            clock_tolerance_seconds: 30,
+            language: None,
+            algorithms: None,
+        };
+        let clients = Listed(vec![
+            trusted(EPD, &key_sets[0]),
+            trusted(EPD_B, &key_sets[1]),
+        ]);
+        let cache = SettingsCache::new(stores.application.clone());
+        cache.refresh().await;
+        let (log, records) = memory();
+        let hooks = Hooks::new(Parts {
+            trust: Arc::new(CdsTrust::new(
+                Some(PUBLIC.to_owned()),
+                Arc::new(clients),
+                Arc::new(MemoryReplayStore::with_capacity(256)),
+            )),
+            users: CdsUsers::new(mappings, Some(onward.clone())),
+            catalog: Arc::new(StoreCatalog::new(
+                stores.application.clone(),
+                module.keyring,
+            )),
+            cdr,
+            log,
+            settings: cache,
+            store: stores.application.clone(),
+            lookup: lookup(),
+            kek: kek(),
+            tzdb_version: "2026f".to_owned(),
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let app = router(Arc::new(hooks));
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        Self {
+            base,
+            stores,
+            records,
+            authorization,
+            keys,
+            key_sets,
+            onward,
+            artefact,
+        }
+    }
+
+    /// Deploys the module: through the deployer, which registers its
+    /// stored query on `cdr`, or as a row when the CDR is a stub.
+    async fn deploy(
+        stores: &Stores,
+        cdr: &ItsRestCdr,
+        artefact: [u8; 32],
+        template: [u8; 32],
+        register: bool,
+        module: &crate::hooks_module::Signed,
+    ) {
+        let settings = binding();
+        if register {
+            let loaded = {
+                let mut conn = stores.application.pool().acquire().await.unwrap();
+                let opt: Vec<u8> = sqlx::query_scalar("SELECT content FROM template LIMIT 1")
+                    .fetch_one(&mut *conn)
+                    .await
+                    .unwrap();
+                let artefacts = Artefacts::new([opt]).unwrap();
+                ModuleSet::new()
+                    .load(
+                        &module.text,
+                        &LoadContext {
+                            keyring: &module.keyring,
+                            artefacts: &artefacts,
+                            definitions: &NoPlans,
+                        },
+                    )
+                    .unwrap()
+            };
+            let queries: Vec<_> = loaded
+                .requirements()
+                .iter()
+                .map(|requirement| requirement.stored_query(&artefact))
+                .collect();
+            Deployer::<ItsRestCdr>::new(
+                stores.application.clone(),
+                stores.lane(&stores.application),
+                Vec::new(),
+            )
+            .deploy(
+                cdr,
+                &Request {
+                    deployment: None,
+                    artefact_hash: artefact,
+                    template_hashes: vec![template],
+                    stored_queries: &queries,
+                    watches: &[],
+                    settings: &settings,
+                    set_by: "deployer",
+                },
+            )
+            .await
+            .unwrap();
+        } else {
+            run(
+                &stores.owner,
+                format!(
+                    "INSERT INTO deployment (deployment_id, version, artefact_hash, settings, set_by, journal_entry) \
+                     VALUES ('{}', 1, decode('{}', 'hex'), '{}', 'deployer', decode(repeat('ee', 32), 'hex'))",
+                    Uuid::new_v4(),
+                    hex::encode(artefact),
+                    settings.get()
+                ),
+            )
+            .await;
+        }
+    }
+
+    /// The JWT of client `index` (0 or 1) for the endpoint `aud`.
+    pub(crate) fn jwt(&self, index: usize, aud: &str) -> String {
+        let iss = [EPD, EPD_B][index];
+        let kid = ["epd-a-1", "epd-b-1"][index];
+        self.keys[index].jwt(
+            Some(kid),
+            Some("JWT"),
+            Some(&format!("{}/jwks", self.key_sets[index].uri())),
+            &Claims {
+                iss: iss.to_owned(),
+                ..Claims::now(&format!("{PUBLIC}{aud}"))
+            },
+        )
+    }
+
+    /// Posts a `patient-view` call for `patient` through client `index`,
+    /// with the hook instance `instance`.
+    pub(crate) async fn call(
+        &self,
+        index: usize,
+        patient: &str,
+        user: Option<&str>,
+        instance: &str,
+    ) -> reqwest::Response {
+        let route = format!("/cds-services/{SERVICE}");
+        let mut context = json!({"patientId": patient});
+        if let Some(user) = user {
+            context["userId"] = user.into();
+        }
+        reqwest::Client::new()
+            .post(format!("{}{route}", self.base))
+            .bearer_auth(self.jwt(index, &route))
+            .json(&json!({"hook": "patient-view", "hookInstance": instance, "context": context}))
+            .send()
+            .await
+            .unwrap()
+    }
+}
+
+/// Returns the `cards` of a `200` answer.
+async fn cards(response: reqwest::Response) -> Vec<Value> {
+    assert_eq!(reqwest::StatusCode::OK, response.status());
+    let body: Value = response.json().await.unwrap();
+    assert!(body.get("systemActions").is_none(), "{body}");
+    body["cards"].as_array().unwrap().clone()
+}
+
+/// Asserts that `card`, answered to [`EPD`] for the hook instance
+/// `instance`, is kept beside its decision record with its suggestion.
+async fn assert_kept(bed: &Bed, card: &Value, instance: &str) {
+    let uuid = Uuid::parse_str(card["uuid"].as_str().unwrap()).unwrap();
+    let kept = ferrotask_store::hook::card(bed.stores.application.pool(), uuid)
+        .await
+        .unwrap()
+        .expect("the card is kept beside its decision record");
+    assert_eq!(
+        (EPD, instance, CLINICIAN, CARD, SERVICE),
+        (
+            kept.client_iss.as_str(),
+            kept.hook_instance.as_str(),
+            kept.cdr_subject.as_str(),
+            kept.card_name.as_str(),
+            kept.service_id.as_str()
+        )
+    );
+    assert_eq!(bed.artefact.to_vec(), kept.artefact_hash);
+    assert_eq!(
+        vec![(
+            Uuid::parse_str(card["suggestions"][0]["uuid"].as_str().unwrap()).unwrap(),
+            SUGGESTION.to_owned()
+        )],
+        kept.suggestions
+    );
+    assert_eq!(
+        uuid,
+        Uuid::new_v5(&kept.decision_uid, CARD.as_bytes()),
+        "a version 5 UUID in the namespace of the result's uid"
+    );
+}
+
+/// Asserts that every access record so far names [`EPD`], the mapped user
+/// acted for and the hook instance `instance`.
+fn assert_recorded(bed: &Bed, instance: &str) {
+    let records = bed.records.records();
+    assert!(!records.is_empty(), "every CDR call is recorded");
+    for record in &records {
+        assert_eq!(Some(EPD), record.accessor.client_id.as_deref());
+        assert_eq!(CLINICIAN, record.accessor.subject);
+        assert_eq!(Some(Acting::Delegated), record.accessor.acting);
+        assert_eq!(
+            Some(instance),
+            record
+                .request
+                .correlation
+                .as_ref()
+                .map(|c| c.value.as_str()),
+            "the access record names the hook instance"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_hook_call_answers_its_card_kept_with_the_client_the_hook_instance_and_the_user() {
+    if !admitted("a_hook_call_answers_its_card_kept_with_the_client_the_hook_instance_and_the_user")
+    {
+        return;
+    }
+    let cdr = cdr().await.unwrap();
+    let seed = seeded(&cdr, 1, 2).await;
+    let bed = Bed::new(adapter(&cdr), true).await;
+    let listed: Value = reqwest::Client::new()
+        .get(format!("{}/cds-services", bed.base))
+        .bearer_auth(bed.jwt(0, "/cds-services"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        json!({"services": [{"hook": "patient-view", "title": "Notes", "description": "A card when the record holds notes.", "id": SERVICE}]}),
+        listed
+    );
+    let patient = seed.ehrs[0].subject.id().to_owned();
+    let instance = Uuid::new_v4().to_string();
+    let answered = cards(bed.call(0, &patient, Some(USER), &instance).await).await;
+    assert_eq!(1, answered.len(), "{answered:?}");
+    let card = &answered[0];
+    assert_eq!("The record holds notes", card["summary"]);
+    assert_eq!(r"The record holds 2 notes\.", card["detail"]);
+    assert_eq!("FerroTASK test content", card["source"]["label"]);
+    assert_eq!("at-most-one", card["selectionBehavior"]);
+    assert!(card["suggestions"][0].get("actions").is_none(), "{card}");
+    assert_kept(&bed, card, &instance).await;
+    assert_recorded(&bed, &instance);
+    // NOTE: docs/architecture.md section 11.2: a token minted for one client never serves another.
+    let exchanged = exchanges(&bed.authorization).await;
+    let other = Uuid::new_v4().to_string();
+    cards(bed.call(1, &patient, Some(USER), &other).await).await;
+    assert_eq!(
+        exchanged + 1,
+        exchanges(&bed.authorization).await,
+        "the second client's call is exchanged a token of its own"
+    );
+    let through_b: Vec<_> = bed
+        .records
+        .records()
+        .into_iter()
+        .filter(|record| {
+            record
+                .request
+                .correlation
+                .as_ref()
+                .map(|c| c.value.as_str())
+                == Some(other.as_str())
+        })
+        .collect();
+    assert!(!through_b.is_empty());
+    assert!(
+        through_b
+            .iter()
+            .all(|record| record.accessor.client_id.as_deref() == Some(EPD_B)),
+        "each call's record names the client that called"
+    );
+    let none = cards(
+        bed.call(
+            0,
+            "no-such-subject",
+            Some(USER),
+            &Uuid::new_v4().to_string(),
+        )
+        .await,
+    )
+    .await;
+    assert!(
+        none.is_empty(),
+        "a patient with no EHR completes with no card"
+    );
+}
+
+#[tokio::test]
+async fn a_call_that_cannot_be_answered_gets_its_status_and_no_card_list() {
+    if !admitted("a_call_that_cannot_be_answered_gets_its_status_and_no_card_list") {
+        return;
+    }
+    let cdr = MockServer::start().await;
+    let bed = Bed::new(stub_adapter(&cdr), false).await;
+    let unauthenticated = reqwest::Client::new()
+        .post(format!("{}/cds-services/{SERVICE}", bed.base))
+        .json(&json!({"hook": "patient-view", "hookInstance": "x", "context": {}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(reqwest::StatusCode::UNAUTHORIZED, unauthenticated.status());
+    let unknown = reqwest::Client::new()
+        .post(format!("{}/cds-services/other", bed.base))
+        .bearer_auth(bed.jwt(0, "/cds-services/other"))
+        .json(&json!({"hook": "patient-view", "hookInstance": "x", "context": {}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(reqwest::StatusCode::NOT_FOUND, unknown.status());
+    for (user, case) in [
+        (None, "no userId"),
+        (Some("Practitioner/999"), "an unmapped user"),
+    ] {
+        let refused = bed.call(0, "p-1", user, "x").await;
+        assert_eq!(reqwest::StatusCode::FORBIDDEN, refused.status(), "{case}");
+    }
+    let rows = [
+        (ResponseTemplate::new(403), reqwest::StatusCode::FORBIDDEN, false),
+        (
+            ResponseTemplate::new(401).insert_header(
+                "WWW-Authenticate",
+                r#"Bearer error="insufficient_user_authentication", acr_values="http://eidas.europa.eu/LoA/substantial""#,
+            ),
+            reqwest::StatusCode::FORBIDDEN,
+            false,
+        ),
+        (ResponseTemplate::new(503), reqwest::StatusCode::SERVICE_UNAVAILABLE, true),
+    ];
+    for (answer, status, retry) in rows {
+        cdr.reset().await;
+        Mock::given(method("GET"))
+            .and(path("/ehr"))
+            .respond_with(answer)
+            .mount(&cdr)
+            .await;
+        let answered = bed
+            .call(0, "p-1", Some(USER), &Uuid::new_v4().to_string())
+            .await;
+        assert_eq!(status, answered.status());
+        assert_eq!(
+            retry,
+            answered.headers().contains_key("retry-after"),
+            "{status}"
+        );
+        let body: Value = answered.json().await.unwrap();
+        assert!(body.get("cards").is_none(), "no card list: {body}");
+    }
+    cdr.reset().await;
+    Mock::given(method("GET"))
+        .and(path("/ehr"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&cdr)
+        .await;
+    let absent = cards(
+        bed.call(0, "p-1", Some(USER), &Uuid::new_v4().to_string())
+            .await,
+    )
+    .await;
+    assert!(absent.is_empty(), "a CDR 404 for the patient is absence");
+    run(
+        &bed.stores.owner,
+        format!(
+            "INSERT INTO halt (scope, artefact_hash, halted, set_by, reason, journal_entry) \
+             VALUES ('artefact', decode('{}', 'hex'), true, 'approver', 'recall', decode(repeat('ee', 32), 'hex'))",
+            hex::encode(bed.artefact)
+        ),
+    )
+    .await;
+    let halted = bed.call(0, "p-1", Some(USER), "x").await;
+    assert_eq!(reqwest::StatusCode::SERVICE_UNAVAILABLE, halted.status());
+    assert!(
+        !halted.headers().contains_key("retry-after"),
+        "a halt waits on an operator"
+    );
+}
+
+/// The adapter of a CDR stub at `server`, which serves no template.
+fn stub_adapter(server: &MockServer) -> ItsRestCdr {
+    let config = ferrotask_cdr::adapter::Config::new(
+        ferrotask_cdr::adapter::client_tls(rustls::RootCertStore::empty()).unwrap(),
+    )
+    .with_timeout(Duration::from_secs(5))
+    .with_retry(openehr_its::rest::client::RetryPolicy {
+        max_attempts: 1,
+        initial_backoff: Duration::from_millis(1),
+        max_backoff: Duration::from_millis(1),
+    });
+    let url = url::Url::parse(&server.uri()).unwrap();
+    ItsRestCdr::new(
+        &config,
+        move || Some(url.clone()),
+        openehr_its::rest::client::Credentials::bearer("unchecked"),
+    )
+    .unwrap()
+}
+
+// NOTE: docs/architecture.md sections 11.2 and 16: a cold call, which signs an assertion and
+// pays a token exchange, plus its evaluation, stays within p99 400 ms at the service.
+#[tokio::test]
+async fn a_cold_exchange_and_an_evaluation_stay_within_400_ms_at_p99() {
+    if !admitted("a_cold_exchange_and_an_evaluation_stay_within_400_ms_at_p99") {
+        return;
+    }
+    let cdr = cdr().await.unwrap();
+    let seed = seeded(&cdr, 1, 3).await;
+    let bed = Bed::new(adapter(&cdr), true).await;
+    let patient = seed.ehrs[0].subject.id().to_owned();
+    cards(
+        bed.call(0, &patient, Some(USER), &Uuid::new_v4().to_string())
+            .await,
+    )
+    .await;
+    let mut took = Vec::with_capacity(100);
+    for _ in 0..100 {
+        bed.onward.forget(CLINICIAN);
+        let exchanged = exchanges(&bed.authorization).await;
+        let started = std::time::Instant::now();
+        let answered = bed
+            .call(0, &patient, Some(USER), &Uuid::new_v4().to_string())
+            .await;
+        assert_eq!(1, cards(answered).await.len());
+        took.push(started.elapsed());
+        assert_eq!(
+            exchanged + 1,
+            exchanges(&bed.authorization).await,
+            "a cold exchange"
+        );
+    }
+    took.sort();
+    let p99 = took[98];
+    assert!(
+        p99 <= Duration::from_millis(400),
+        "p99 {p99:?} over the 400 ms budget"
+    );
+}

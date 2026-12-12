@@ -79,6 +79,9 @@ thiserror = "2.0.21"
 # The one time library: the engine's injected clock, with no time zone read
 # from the host. Verified against crates.io on 2026-12-09.
 jiff = { version = "1.1.1", default-features = false, features = ["std"] }
+# The version of the tz database jiff bundles, which every evaluation result
+# names (CDS 3.0.0 draft master10). Verified against crates.io on 2026-12-12.
+jiff-tzdb = "1.0.0"
 # The decision record's keyed input digests (docs/architecture.md section
 # 8.4) and the zeroing of their key material. Verified against crates.io on
 # 2026-12-09.

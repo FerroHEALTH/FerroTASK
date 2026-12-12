@@ -60,7 +60,7 @@ async fn journal_entries(store: &Store) -> i64 {
 
 /// The token endpoint: it exchanges an assertion for a token naming its
 /// `sub`, with FerroTASK as its actor and the assertion's `exp`.
-struct Exchange;
+pub(crate) struct Exchange;
 
 impl Respond for Exchange {
     fn respond(&self, request: &Request) -> ResponseTemplate {
@@ -103,7 +103,7 @@ fn onward(server: &MockServer) -> CdrOnward {
 }
 
 /// The onward lane to the authorization server at `base`.
-fn onward_at(base: &str) -> CdrOnward {
+pub(crate) fn onward_at(base: &str) -> CdrOnward {
     let endpoint = Endpoint::Token(url::Url::parse(&format!("{base}/token")).unwrap());
     let pem = rcgen::KeyPair::generate_for(&rcgen::PKCS_ML_DSA_65)
         .unwrap()
@@ -124,7 +124,7 @@ fn onward_at(base: &str) -> CdrOnward {
     })
 }
 
-async fn exchanges(server: &MockServer) -> usize {
+pub(crate) async fn exchanges(server: &MockServer) -> usize {
     server
         .received_requests()
         .await

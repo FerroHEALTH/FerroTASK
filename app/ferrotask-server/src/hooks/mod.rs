@@ -79,7 +79,8 @@ pub struct Hooks {
     log: AccessLog,
     settings: Arc<SettingsCache>,
     store: Store,
-    keys: Arc<(LookupKeys, Kek)>,
+    lookup: Arc<LookupKeys>,
+    kek: Arc<Kek>,
     terminologies: Terminologies,
     engine: (String, String),
 }
@@ -106,11 +107,11 @@ pub struct Parts {
     pub settings: Arc<SettingsCache>,
     /// The store, as the application role.
     pub store: Store,
-    /// The lookup keys and the key-encryption key a decision record is
-    /// sealed with.
-    pub lookup: LookupKeys,
-    /// The key-encryption key.
-    pub kek: Kek,
+    /// The lookup keys a decision record's subject key is found by.
+    pub lookup: Arc<LookupKeys>,
+    /// The key-encryption key a decision record's subject key is wrapped
+    /// with.
+    pub kek: Arc<Kek>,
     /// The IANA time zone database version every result names.
     pub tzdb_version: String,
 }
@@ -133,7 +134,8 @@ impl Hooks {
             log: parts.log,
             settings: parts.settings,
             store: parts.store,
-            keys: Arc::new((parts.lookup, parts.kek)),
+            lookup: parts.lookup,
+            kek: parts.kek,
             terminologies: Terminologies::default(),
             engine: (
                 format!("ferrotask {}", env!("CARGO_PKG_VERSION")),
@@ -141,6 +143,100 @@ impl Hooks {
             ),
         }
     }
+}
+
+/// What `serve` builds the CDS Service from.
+#[derive(Clone, Copy)]
+pub struct Wiring<'a> {
+    /// FerroTASK's public base URL, the base of every endpoint URL a
+    /// client's JWT names.
+    pub public_url: Option<&'a str>,
+    /// The store, as the application role.
+    pub store: &'a Store,
+    /// The runtime settings.
+    pub settings: &'a Arc<SettingsCache>,
+    /// The control-plane journal lane the user mapping writes through.
+    pub lane: &'a Arc<crate::journal::Lane>,
+    /// The CDR identities.
+    pub credentials: &'a crate::config::credentials::CredentialsSettings,
+    /// The access record lane.
+    pub access: Option<&'a AccessLog>,
+    /// The key-encryption key.
+    pub kek: Option<&'a Arc<Kek>>,
+    /// The lookup keys.
+    pub lookup: &'a Arc<LookupKeys>,
+    /// The keys a `published` decision module's signature verifies under.
+    pub module_trust: &'a ferrotask_cds::trust::Keyring,
+}
+
+impl std::fmt::Debug for Wiring<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Wiring").finish_non_exhaustive()
+    }
+}
+
+/// Returns the CDS Service's routes as `wiring` allows.
+///
+/// None, logged, without the token exchange of a person's CDR calls, the
+/// service identity whose CDR client they share, the access record lane or
+/// the key-encryption key, since no hook call could then be answered for
+/// its user (sections 11.3 and 11.5).
+pub fn routes(wiring: Wiring<'_>) -> Router {
+    let credentials = wiring.credentials;
+    let (Some(identity), Some(onward), Some(access), Some(kek)) = (
+        credentials.service_cdr.as_ref(),
+        credentials.onward.as_ref(),
+        wiring.access,
+        wiring.kek,
+    ) else {
+        tracing::warn!(
+            "the CDS Service is not served: it needs [credentials.service_cdr], [credentials.onward], [audit] and [keys] kek"
+        );
+        return Router::new();
+    };
+    let built = ferrotask_cdr::credentials::ServiceToken::new(identity.grant.clone())
+        .ok()
+        .and_then(|token| {
+            ferrotask_cdr::credentials::ServiceCdr::new(
+                &ferrotask_cdr::adapter::Config::new((*identity.tls).clone()),
+                crate::cdr::location(Arc::clone(wiring.settings)),
+                token,
+            )
+            .ok()
+        });
+    let Some(cdr) = built else {
+        tracing::error!(
+            "the CDS Service's CDR client does not build; the CDS Service is not served"
+        );
+        return Router::new();
+    };
+    let onward = crate::cdr::onward(onward, Arc::clone(wiring.settings));
+    let mappings = crate::user_mapping::UserMappings::new(
+        wiring.store.clone(),
+        Arc::clone(wiring.lane),
+        Some(onward.clone()),
+    );
+    let clients: Arc<dyn crate::smart::cds::Clients> = wiring.settings.clone();
+    let hooks = Hooks::new(Parts {
+        trust: Arc::new(CdsTrust::new(
+            wiring.public_url.map(str::to_owned),
+            clients,
+            Arc::new(crate::smart::cds::StoreReplay::new(wiring.store.clone())),
+        )),
+        users: CdsUsers::new(mappings, Some(onward)),
+        catalog: Arc::new(catalog::StoreCatalog::new(
+            wiring.store.clone(),
+            wiring.module_trust.clone(),
+        )),
+        cdr: cdr.into_cdr(),
+        log: access.clone(),
+        settings: Arc::clone(wiring.settings),
+        store: wiring.store.clone(),
+        lookup: Arc::clone(wiring.lookup),
+        kek: Arc::clone(kek),
+        tzdb_version: jiff_tzdb::VERSION.to_owned(),
+    });
+    router(Arc::new(hooks))
 }
 
 /// Returns the CDS Service's routes.
@@ -446,11 +542,15 @@ impl Call<'_> {
         let uid = Uuid::parse_str(result.uid.value())
             .map_err(|_unread| Failure::Engine("the result uid is no UUID".to_owned()))?;
         let body = crate::evaluation::canonical(result).map_err(|error| store(Box::new(error)))?;
-        let (lookup, kek) = &*self.hooks.keys;
         let pool = self.hooks.store.pool();
-        let subject = key_for(pool, result.subject.value(), lookup, kek)
-            .await
-            .map_err(|error| store(Box::new(error)))?;
+        let subject = key_for(
+            pool,
+            result.subject.value(),
+            &self.hooks.lookup,
+            &self.hooks.kek,
+        )
+        .await
+        .map_err(|error| store(Box::new(error)))?;
         let issued: Vec<IssuedCard> = cards
             .iter()
             .zip(result.cards.iter().flatten())

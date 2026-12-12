@@ -27,18 +27,22 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 const PUBLIC: &str = "https://task.ferrotask.test";
 
 /// The client the cases trust.
-const EPD: &str = "https://epd-a.example";
+pub(crate) const EPD: &str = "https://epd-a.example";
 
 /// A client's signing key: its PEM, the JWK Set entry under its `kid`, and
 /// the algorithm it signs with.
-struct ClientKey {
+pub(crate) struct ClientKey {
     pem: String,
-    public: AssertionKey,
+    pub(crate) public: AssertionKey,
     alg: Algorithm,
 }
 
 impl ClientKey {
-    fn new(algorithm: &'static rcgen::SignatureAlgorithm, alg: Algorithm, kid: &str) -> Self {
+    pub(crate) fn new(
+        algorithm: &'static rcgen::SignatureAlgorithm,
+        alg: Algorithm,
+        kid: &str,
+    ) -> Self {
         let pem = rcgen::KeyPair::generate_for(algorithm)
             .unwrap()
             .serialize_pem();
@@ -50,7 +54,7 @@ impl ClientKey {
     }
 
     /// Returns a JWT with the header members given, signed with this key.
-    fn jwt(
+    pub(crate) fn jwt(
         &self,
         kid: Option<&str>,
         typ: Option<&str>,
@@ -68,15 +72,15 @@ impl ClientKey {
 }
 
 /// The claims of a client JWT, each settable.
-struct Claims {
-    iss: String,
-    aud: String,
-    iat: i64,
-    exp: i64,
+pub(crate) struct Claims {
+    pub(crate) iss: String,
+    pub(crate) aud: String,
+    pub(crate) iat: i64,
+    pub(crate) exp: i64,
 }
 
 impl Claims {
-    fn now(aud: &str) -> Self {
+    pub(crate) fn now(aud: &str) -> Self {
         let now = jiff::Timestamp::now().as_second();
         Self {
             iss: EPD.to_owned(),
@@ -130,7 +134,7 @@ fn trusted(jku: &str, algorithms: Option<Vec<Algorithm>>) -> CdsClient {
 }
 
 /// A stub serving `keys` as the JWK Set at `/jwks`.
-async fn key_set(keys: &[&AssertionKey]) -> MockServer {
+pub(crate) async fn key_set(keys: &[&AssertionKey]) -> MockServer {
     let stub = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/jwks"))

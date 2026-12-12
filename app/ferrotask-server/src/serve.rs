@@ -17,6 +17,7 @@ use ferrohealth_health::lifecycle::Lifecycle;
 use ferrohealth_health::registry::Registry;
 use ferrohealth_server::build_info::BuildInfo;
 use ferrohealth_server::health::Health;
+use ferrohealth_server::section::ServerSection;
 use ferrohealth_server::serve::{ServeError as StackError, run, shutdown_signal};
 use ferrohealth_server::stack::{self, StackPolicy};
 use ferrohealth_telemetry::request_log::RequestLog;
@@ -108,7 +109,7 @@ impl Background {
             credentials,
             access,
         }: Acting<'_>,
-        lookup: LookupKeys,
+        lookup: Arc<LookupKeys>,
         stop: &tokio::sync::watch::Sender<bool>,
     ) -> Self {
         let identity = credentials.service_cdr.clone();
@@ -368,6 +369,37 @@ fn product(
     ))
 }
 
+/// Binds the listener of `server` and logs where it serves.
+async fn bind(server: &ServerSection) -> Result<TcpListener, ServeError> {
+    let listener = TcpListener::bind(server.listen)
+        .await
+        .map_err(ServeError::Bind)?;
+    tracing::info!(
+        listen = %listener.local_addr().map_err(ServeError::Bind)?,
+        base_path = server.base_path.as_str(),
+        version = env!("CARGO_PKG_VERSION"),
+        "ferrotask serving"
+    );
+    Ok(listener)
+}
+
+/// The stack's policy: the request log by route template, with its metrics
+/// and the usage report's window fed from it.
+fn policy(
+    telemetry: &Telemetry,
+    section: &ferrohealth_telemetry::section::TelemetrySection,
+    window: &Arc<ferrohealth_usage_report::window::Window>,
+) -> StackPolicy {
+    let meter = telemetry.meter(METER);
+    StackPolicy {
+        request_log: RequestLog::new(&section.logged_query_parameters)
+            .with_metrics(&meter)
+            .with_recorder(window.clone()),
+        meter: Some(meter),
+        ..StackPolicy::default()
+    }
+}
+
 /// Waits for `task`, named `what`, to finish its work in hand within
 /// `bound`, and aborts it with a warning past the bound.
 async fn finish(task: tokio::task::JoinHandle<()>, bound: std::time::Duration, what: &str) {
@@ -438,8 +470,20 @@ pub async fn serve(
     let scheduler = scheduler(&store, &cache, &lane, keys.kek.clone(), acting, &stop);
     let callbacks = callbacks(&store, &cache, keys.kek.clone(), acting);
     let journal = (Arc::clone(&lane), Arc::from(keyring));
-    let cdr_lanes = cdr_lanes(&store, &cache, acting, keys.kek, journal, &stop);
-    let background = Background::start(&store, &cache, &lane, acting, keys.lookup, &stop);
+    let cdr_lanes = cdr_lanes(&store, &cache, acting, keys.kek.clone(), journal, &stop);
+    let lookup = Arc::new(keys.lookup);
+    let hooks = crate::hooks::routes(crate::hooks::Wiring {
+        public_url: auth.public_url.as_deref(),
+        store: &store,
+        settings: &cache,
+        lane: &lane,
+        credentials: &credentials,
+        access: access.as_ref(),
+        kek: keys.kek.as_ref(),
+        lookup: &lookup,
+        module_trust: &keys.module_trust,
+    });
+    let background = Background::start(&store, &cache, &lane, acting, lookup, &stop);
     let registry = indicators(
         &store,
         &cache,
@@ -447,21 +491,15 @@ pub async fn serve(
         background.declaration.clone(),
     );
     let lifecycle = Lifecycle::default();
-    let meter = telemetry.meter(METER);
-    let policy = StackPolicy {
-        request_log: RequestLog::new(&section.logged_query_parameters)
-            .with_metrics(&meter)
-            .with_recorder(window.clone()),
-        meter: Some(meter),
-        ..StackPolicy::default()
-    };
+    let policy = policy(&telemetry, &section, &window);
     let reported = Reported::new(
         profile,
         registry.clone(),
         lifecycle.clone(),
         Arc::clone(&window),
     );
-    let api = product(&auth, &cache, server.base_path.as_str(), callbacks)?;
+    // NOTE: docs/architecture.md section 11.2: the CDS Service's routes check the CDS client's JWT, never a SMART token.
+    let api = product(&auth, &cache, server.base_path.as_str(), callbacks)?.merge(hooks);
     let app = stack::app(
         api,
         Health::new(registry, lifecycle.clone()).with_info(
@@ -471,15 +509,7 @@ pub async fn serve(
         &server,
         policy,
     );
-    let listener = TcpListener::bind(server.listen)
-        .await
-        .map_err(ServeError::Bind)?;
-    tracing::info!(
-        listen = %listener.local_addr().map_err(ServeError::Bind)?,
-        base_path = server.base_path.as_str(),
-        version = env!("CARGO_PKG_VERSION"),
-        "ferrotask serving"
-    );
+    let listener = bind(&server).await?;
     let ci = ferrohealth_usage_report::section::ci_of(|name| std::env::var(name).ok());
     let report = crate::usage_report::start(&usage_report, reported, started, ci).await;
     let draining = lifecycle.clone();

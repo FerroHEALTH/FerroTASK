@@ -2132,6 +2132,7 @@ name = "ferrotask-server"
 version = "0.0.4"
 dependencies = [
  "async-trait",
+ "aws-lc-rs",
  "axum",
  "base64 0.23.1",
  "clap",
@@ -2157,6 +2158,7 @@ dependencies = [
  "http",
  "ihe-atna",
  "jiff 1.1.1",
+ "jiff-tzdb 1.0.0",
  "jsonschema",
  "openehr-base",
  "openehr-cds",

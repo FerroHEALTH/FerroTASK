@@ -70,6 +70,7 @@ pgp.workspace = true
 # The settings validation: the pinned tz database, BCP 47 tags, https URLs
 # and the path of a field that does not read.
 jiff = { workspace = true, features = ["serde", "tzdb-bundle-always"] }
+jiff-tzdb.workspace = true
 oxilangtag.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 serde_path_to_error.workspace = true
@@ -108,6 +109,8 @@ async-trait.workspace = true
 secrecy.workspace = true
 
 [dev-dependencies]
+# The CDS Hooks suites sign their decision module with an ML-DSA-65 JWS.
+aws-lc-rs.workspace = true
 # The stub authorization server reads the user assertion's payload.
 base64.workspace = true
 # The suite's change lane over stubbed and authentication-off CDRs.
