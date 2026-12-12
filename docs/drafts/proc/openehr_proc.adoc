@@ -2710,10 +2710,9 @@ plan only through the variables it binds and the conditions that read them.
 
 This chapter defines the operations a Task Planning service offers, by
 name, inputs, effect and the refusals that apply. It defines no wire
-protocol: a binding to HTTP is a separate document, and the informative
-resource layout at the end of this chapter shows one in the style of the
-openEHR ITS-REST API. PROC TP §11 left both of its interfaces to be
-completed; this chapter completes them.
+protocol: <<_rest_binding>> binds it to HTTP in the style of the openEHR
+ITS-REST API. PROC TP §11 left both of its interfaces to be completed; this
+chapter and the next complete them.
 
 Every operation is performed for an authenticated caller, whose identity is
 the `actor` of the events it records, and every refusal names its reason.
@@ -3013,29 +3012,478 @@ h|Attribute h|Type h|Card. h|Meaning
 4+|`Inv_from_sequence_single`: `from_sequence` present implies `executions.count = 1`.
 |===
 
-=== Informative resource layout
+[#_rest_binding]
+== REST binding (ITS)
 
-A binding to HTTP in the style of ITS-REST 1.1.0 could place the operations
-as follows. This layout is informative.
+=== Overview
 
-[cols="3,5"]
+This chapter binds the operations of <<_service_model>> to HTTP in the
+style of the openEHR ITS-REST API Release-1.1.0 (written "ITS-REST"). A
+service that offers it claims the conformance class R (<<_conformance_classes>>).
+Where this chapter is silent, ITS-REST Overview, "Requests and responses",
+applies. The binding classes of this chapter form the package
+`org.openehr.proc.binding`.
+
+The binding takes ITS-REST's own precedents and applies them to this
+draft's classes. ITS-REST has no operation endpoint: every path segment
+names an RM class or attribute, a change of a versioned document is a `PUT`
+of the new document (EHR API, Update EHR_STATUS), a change recorded as a
+resource of its own is a `POST` of that record (EHR API, Create
+CONTRIBUTION), and a request object is its class without the attributes
+the server assigns (`UPDATE_AUDIT`, "structurally an AUDIT_DETAILS without
+the server-assigned attributes"). The records of this draft are not
+versioned documents: each is a flat record with an append-only history of
+events (<<_history_model>>). A change of one is therefore bound as the
+event its history records, posted to the record. FerroHEALTH's own design,
+on these grounds.
+
+=== Base URL, service key and media types
+
+The binding is served under one base URL whose last segment is `v1`, as
+ITS-REST's own server URL `https://{baseUrl}/v1`. A platform that publishes
+a SMART configuration SHALL list the base URL in its `services` map under
+the key `org.openehr.proc` (SMART on openEHR, Services: "Additional
+services ... may be included using appropriately namespaced keys").
+`OPTIONS` on the base URL SHALL answer the ITS-REST System API conformance
+manifest, naming this draft's revision and the classes claimed.
+
+Requests and responses SHALL be openEHR canonical JSON over the classes of
+this draft (<<_serialisation>>), with `_type` on every polymorphic value. A
+composition carried inside a request MAY be in a Simplified Format, which
+`openehr-template-id` then names; the enclosing object stays canonical
+JSON, as ITS-REST's Create CONTRIBUTION says of `versions[i].data`.
+
+=== Resource addressing
+
+Each record of the execution and history packages is a resource at
+`/<class>/{uid}`, the class name in lower case, with `uid` the record's
+`HIER_OBJECT_ID` value. A record that has an `ehr_id`, or whose work plan
+execution has one, SHALL also be a resource at
+`/ehr/{ehr_id}/<class>/{uid}`, after ITS-REST Overview, "Multiple
+identifiers for the same resource", and the service SHALL answer `404`
+there when the record's EHR differs. A record of a group subject has no EHR
+(`WORK_PLAN_EXECUTION`, `Inv_ehr_for_individual`) and has the first address
+only.
+
+A history event is the resource
+`/work_plan_execution/{uid}/history/{sequence}`, and a closed history
+segment the resource `/history_segment/{uid}`. A definition is the resource
+`/definition/proc/{definition_id}`, its complete identifier in one segment,
+as ITS-REST's Definition API addresses an ADL2 template by its whole
+identifier.
+
+A service SHALL NOT offer an operation as a path segment that is not a
+class, an attribute or a collection name, and SHALL NOT use the `$`
+operation form, which is FHIR's (R4 §3.1.0, Extended Operations).
+
+=== Methods and the change rules
+
+[cols="1,5"]
 |===
-|Resource |Operations
-|`/definition/plan` |`list_definitions` (GET), `validate_definition` (POST `/$validate`)
-|`/definition/plan/{definition_id}` |`load_definition` (PUT), `get_definition` (GET), `set_lifecycle_state` (POST `/$lifecycle`)
-|`/execution` |`create_execution` (POST), `list_executions` (GET)
-|`/execution/{uid}` |`get_execution` (GET), `update_execution`, `activate`, `suspend_execution`, `resume_execution`, `cancel_execution`, `abandon_execution`, `replace_execution`, `mark_execution_in_error` (POST `/$<operation>`)
-|`/execution/{uid}/history` |`read_history` (GET, `?from=&to=` or `?segment=`)
-|`/execution/{uid}/notification` |`notify` (POST)
-|`/group/{uid}` |`choose_branch`, `add_discretionary_item` (POST `/$<operation>`)
-|`/task/{uid}` |`transition`, `retry`, `claim`, `release`, `assign`, `reassign`, `set_business_status`, `set_priority` (POST `/$<operation>`)
-|`/proposal/{uid}` |`confirm_move`, `reject_move` (POST `/$confirm`, `/$reject`)
-|`/hold/{uid}` |`acknowledge_hold` (POST `/$acknowledge`)
-|`/worklist` |`query_worklist` (GET), `bulk_transition`, `bulk_assign` (POST)
-|`/population` |`query_population` (GET)
-|`/callback` |`callback` (POST)
-|`/subscription` |`subscribe` (POST)
+|Rule |Statement
+
+|R1
+|A transition, an allocation, a status change of a work plan execution, a branch choice, a notification, a proposal decision and a hold acknowledgement SHALL be made by `POST` of an `UPDATE_*` object to the sub-collection the resource table names. Each `UPDATE_*` class is its event class without the attributes the service assigns. The service SHALL append the event and make the change in one atomic step (<<_history_model>>, Rules), and answer `201` with `Location` naming the event.
+
+|R2
+|A change of `priority`, `business_status` or a definition's `lifecycle_state` SHALL be made by `PUT` of the new value on its sub-resource, after ITS-REST's `PUT` of a composition's `tags`.
+
+|R3
+|A retry, a replacement and a discretionary addition SHALL be made by `POST` of a new record whose `retry_of`, `replaces` or `item_id` names the relation.
+
+|R4
+|`create_execution` for several subjects, `bulk_transition` and `bulk_assign` SHALL be made by `POST` of a `CHANGE_SET` to `/change_set`. The service SHALL apply every member or none and keep the change set as a record at `/change_set/{uid}`.
+
+|R5
+|A record whose end is kept for audit, such as a subscription, SHALL be ended by `DELETE`, which records the end and keeps the record, after ITS-REST's rule that the direct methods on a change-controlled resource "MUST internally be executed using the 'native' way". `DELETE` answers `204`.
 |===
+
+A move a state machine names is never a `PUT` of the new state: two verbs
+can reach one state from one state with different meanings (`release` and
+`start_early` both reach `available`), and a state would drop the verb the
+history records.
+
+=== Headers
+
+[cols="1,5"]
+|===
+|Rule |Statement
+
+|R6
+|Every request that changes an existing record SHALL carry `If-Match` with the record's entity tag. A request without it SHALL be answered `400` (ITS-REST Overview, "If-Match and accidental overwrites"); a request whose tag is not the current one SHALL be answered `412` with the current tag in `ETag`, and nothing changes.
+
+|R7
+|A response that answers a record SHALL carry `ETag` with a strong entity tag that changes whenever the record changes, and `Last-Modified` from the time of its newest event. A service SHALL compare `If-Match` by the strong comparison of RFC 9110 §8.8.3.2, as RFC 9110 §13.1.1 requires: "An origin server MUST use the strong comparison function when comparing entity tags for If-Match". A record has one serialisation, canonical JSON, so its tag is strong. ITS-REST Overview, "ETag and Last-Modified", asks for a weak tag, which never matches under that comparison; this rule departs from it for the records a client changes. FerroHEALTH's own decision.
+
+|R8
+|`Location` SHALL be sent only on `201`, naming the created record or event (ITS-REST Overview, "Location").
+
+|R9
+|A request for one subject MAY carry `openehr-ehr-id`; the service SHALL treat it as `subjects` holding that EHR's subject (ITS-REST Query API, "Common Headers and Query Parameters").
+
+|R10
+|Each event of an operation called through the binding SHALL name the authenticated caller in `actor`. A service SHALL refuse with `400` an `openehr-audit-details` header that names a committer on a request that commits no composition.
+
+|R11
+|When `UPDATE_TASK_TRANSITION.composition` is present, the service SHALL commit it to the CDR under the caller's identity before applying the transition, applying `openehr-template-id`, `openehr-version` and `openehr-audit-details` to that commit as ITS-REST defines them with the caller as committer, and SHALL NOT apply the transition when the commit fails.
+|===
+
+=== Representations and Prefer
+
+[cols="1,5"]
+|===
+|Rule |Statement
+
+|R12
+|`Prefer: return=minimal`, `return=identifier` and `return=representation` SHALL be honoured as ITS-REST Overview, "Representation details negotiation", defines them, `minimal` when no `Prefer` is sent. Under `return=identifier` a created record answers `{"uid": …}` and a created event `{"work_plan_execution": …, "sequence": …}`. Under `return=representation` an event `POST` SHALL answer the target record after the change.
+
+|R13
+|`Prefer: return=representation, resolve_refs` on a work plan execution SHALL inline its plan, group and task executions and the context values the caller may see.
+|===
+
+=== Errors and refusal codes
+
+[cols="1,5"]
+|===
+|Rule |Statement
+
+|R14
+|A record the caller may not see SHALL be answered `404`, never `403`, so a refusal reveals nothing.
+
+|R15
+|A refusal SHALL carry the error body of ITS-REST Overview, "HTTP status codes", with `message`, `validationErrors` and `errors`, whatever the `Prefer` header. Each member of `errors` is a `DV_CODED_TEXT` whose `defining_code` has `terminology_id` `openehr_proc` and a code of the table below, and whose `value` is the code. `validationErrors` holds one string per failure, naming its rule or code and its JSON pointer where it has one. ITS-REST's prose and its OpenAPI `Error` schema describe the body differently; this body satisfies both.
+|===
+
+An example refusal of a transition:
+
+[source,json]
+----
+{
+  "message": "The transition is not in the table for the task's state.",
+  "validationErrors": ["P-STATE /transition"],
+  "errors": [
+    {
+      "_type": "DV_CODED_TEXT",
+      "value": "P-STATE",
+      "defining_code": {
+        "terminology_id": { "value": "openehr_proc" },
+        "code_string": "P-STATE"
+      }
+    }
+  ]
+}
+----
+
+The terminology `openehr_proc` holds these codes, and the definition rules
+`D1` to `D8` of <<_conformance>> by their own names:
+
+[cols="2,1,5"]
+|===
+|Code |Status |Meaning
+
+|`P-REQUEST` |400 |The body, a header or a path parameter is not what the route reads.
+|`P-IF-MATCH` |400 |The request changes a record and carries no `If-Match`.
+|`P-NOT-FOUND` |404 |The record does not exist or the caller may not read it.
+|`P-STALE` |412 |The entity tag `If-Match` names is not the current one.
+|`P-IDENTIFIER` |409 |Other content is loaded under the definition's identifier.
+|`P-DEFINITION` |409 |The definition is not loaded, or not in a lifecycle state the operation admits.
+|`P-STATE` |409 |The move is not in the table for the record's current state.
+|`P-REQUIRED` |409 |A performer cancels a required task.
+|`P-OWNER` |409 |The task has an owner, or the caller does not own it.
+|`P-NOT-PENDING` |409 |The proposal is not `pending`.
+|`P-NOT-OPEN` |409 |The hold is not `open`.
+|`P-MAX` |409 |A discretionary item's `max_additions` is reached.
+|`P-RETRY` |409 |The task is not `cancelled`, `abandoned` or `failed`, or its group is terminal.
+|`P-CONCEPT` |409 |A replacement's definition is of another concept.
+|`P-CAUSE` |403 |The caller may not cause the move.
+|`P-DECIDER` |403 |The caller may not decide the proposal or acknowledge the hold.
+|`P-FROM` |403 |The notification is not admitted by its event's `from`.
+|`P-RIGHT` |403 |The caller lacks the right to correct records.
+|`P-CORRELATION` |404 |No open dispatch has the callback's correlation id, or the caller is not its target.
+|`P-ENTRIES` |422 |Entries break `Inv_entries_per_patient`.
+|`P-PERFORMER` |422 |The party does not match the task's `PERFORMER_SPEC`.
+|`P-COORDINATION` |422 |A bulk member is not a coordination task.
+|`P-OFFERED` |422 |The discretionary item is not offered.
+|`P-PARAMETER` |422 |A parameter is missing, unknown or ill-typed.
+|`P-ZONE` |422 |The time zone is not an IANA zone name.
+|`P-SUBJECT` |422 |A subject does not match `subject_kind`, or its EHR cannot be resolved.
+|`P-COMMIT` |422 |A composition or entries the task does not take.
+|`P-CDR` |502 |The CDR refused or failed a call the operation needs; `validationErrors` names its upstream status, its refusal class and the request id sent, never its body.
+|`P-UNAVAILABLE` |503 |The service could not read or write its store.
+|===
+
+=== Paging and filters
+
+[cols="1,5"]
+|===
+|Rule |Statement
+
+|R16
+|Every list and search SHALL take `offset` and `fetch` as the ITS-REST Query API defines them ("offset - used for paging: the row number in result to start result-set from (0-based); default 0"; "fetch - used for paging: the number of rows to fetch"). Every search SHALL be offered by `GET` with parameters and by `POST` of its filter class to the same path, after the Query API's "GET vs POST".
+|===
+
+=== Resource table
+
+`{ehr}` is `/ehr/{ehr_id}`. "IM" means `If-Match` is required.
+
+[cols="3,2,3,2"]
+|===
+|Method and path |Operation |Body |Success
+
+|`POST /definition/proc` |`load_definition` |`WORK_PLAN` or `TASK_DEFINITION` |`201`, `Location: /definition/proc/{definition_id}`; `200` when the same content is loaded
+|`POST /definition/validation` |`validate_definition` |the definition |`200`, `VALIDATION_REPORT`
+|`GET /definition/proc` |`list_definitions` |none; `namespace`, `concept`, `class`, `lifecycle_state` |`200`
+|`GET /definition/proc/{definition_id}` |`get_definition` |none |`200`
+|`PUT /definition/proc/{definition_id}/lifecycle_state` |`set_lifecycle_state` |the state; IM |`200` or `204`
+|`POST {ehr}/work_plan_execution` |`create_execution`, an individual subject |`CREATE_WORK_PLAN_EXECUTION` |`201`
+|`POST /work_plan_execution` |`create_execution`, a group subject |`CREATE_WORK_PLAN_EXECUTION` with `subject` |`201`
+|`POST {ehr}/work_plan_execution` with `replaces` |`replace_execution` |`CREATE_WORK_PLAN_EXECUTION`; IM on the old execution |`201`
+|`GET /work_plan_execution/{uid}`, `GET {ehr}/work_plan_execution/{uid}` |`get_execution` |none |`200`
+|`GET {ehr}/work_plan_execution`, `GET /work_plan_execution`, `POST /work_plan_execution/query` |`list_executions` |`POPULATION_FILTER` (POST) |`200`
+|`PUT /work_plan_execution/{uid}` |`update_execution` |the `WORK_PLAN_EXECUTION` with its new fields; IM |`200` or `204`
+|`POST /work_plan_execution/{uid}/status` |`activate`, `suspend_execution`, `resume_execution`, `cancel_execution`, `abandon_execution`, `mark_execution_in_error` |`UPDATE_EXECUTION_STATUS`; IM |`201`
+|`POST /work_plan_execution/{uid}/notification` |`notify` |`UPDATE_NOTIFICATION` |`201`
+|`GET /work_plan_execution/{uid}/history` |`read_history` |none; `from_sequence`, `to_sequence`, `segment` |`200`, `List<EXECUTION_EVENT>`
+|`GET /work_plan_execution/{uid}/history/{sequence}` |one event |none |`200`
+|`GET /history_segment/{uid}` |one segment |none |`200`
+|`GET /task_plan_execution/{uid}`, `GET /group_execution/{uid}` |read |none |`200`
+|`POST /group_execution/{uid}/branch_choice` |`choose_branch` |`UPDATE_BRANCH_CHOICE`; IM |`201`
+|`POST /group_execution/{uid}/discretionary_item` |`add_discretionary_item` |`{"item_id": …}`; IM |`201`, the new item execution
+|`GET /task_execution/{uid}`, `GET {ehr}/task_execution/{uid}` |read |none |`200`
+|`POST /task_execution/{uid}/transition` |`transition` |`UPDATE_TASK_TRANSITION`; IM |`201`
+|`POST /task_execution/{uid}/allocation` |`claim`, `release`, `assign`, `reassign` |`UPDATE_ALLOCATION`; IM |`201`
+|`POST /task_execution` with `retry_of` |`retry` |`{"retry_of": …}`; IM on the old task |`201`, the new task execution
+|`PUT /task_execution/{uid}/priority` |`set_priority` |`DV_CODED_TEXT`; IM |`200` or `204`
+|`PUT /task_execution/{uid}/business_status` |`set_business_status` |`DV_CODED_TEXT`; IM |`200` or `204`
+|`POST /change_set` |`create_execution` for several subjects, `bulk_transition`, `bulk_assign` |`CHANGE_SET` |`201`, `Location: /change_set/{uid}`
+|`GET /change_set/{uid}` |read |none |`200`
+|`POST /callback_notification` |`callback` |`CALLBACK_NOTIFICATION` |`204`; the answer names no execution
+|`GET /proposal/{uid}`, `GET /hold/{uid}` |read |none |`200`
+|`POST /proposal/{uid}/decision` |`confirm_move`, `reject_move` |`UPDATE_PROPOSAL_DECISION`; IM |`201`
+|`POST /hold/{uid}/acknowledgement` |`acknowledge_hold` |`{}` or `{"comment": …}`; IM |`201`
+|`GET /worklist`, `POST /worklist` |`query_worklist` |`WORKLIST_FILTER` (POST) |`200`, `WORKLIST_RESULT`
+|`GET /population`, `POST /population` |`query_population` |`POPULATION_FILTER` (POST) |`200`, `List<POPULATION_COUNT>`
+|`POST /subscription` |`subscribe` |`SUBSCRIPTION` |`201`, `Location: /subscription/{uid}`
+|`GET /subscription/{uid}`, `DELETE /subscription/{uid}` |read, end |none |`200`, `204`
+|===
+
+A status change binds the pair of the current status and `to_status` to
+one operation: `planned` to `active` is `activate`; `active` to `suspended`
+is `suspend_execution`; `suspended` to `active` is `resume_execution`; a
+non-terminal status to `cancelled` is `cancel_execution`, to `abandoned`
+`abandon_execution`; any status to `entered_in_error` is
+`mark_execution_in_error`. Any other pair is refused with `P-STATE`.
+
+`bulk_transition` and `bulk_assign` are change sets and never a `POST` to
+`/worklist`, so a `POST` to a search path is always a search.
+
+=== Binding classes
+
+[#_update_task_transition_class]
+==== UPDATE_TASK_TRANSITION class
+
+[cols="2,3,1,5"]
+|===
+4+h|*UPDATE_TASK_TRANSITION*
+4+|A `transition` request: `TASK_TRANSITION_EVENT` without the attributes the service assigns.
+h|Attribute h|Type h|Card. h|Meaning
+|`transition` |`TASK_TRANSITION` |1..1 |The verb.
+|`reason` |`DV_CODED_TEXT` |0..1 |The coded reason.
+|`comment` |`String` |0..1 |The performer's comment.
+|`entries` |`List<LOCATABLE_REF>` |0..1 |Entries the performer committed beforehand.
+|`composition` |`COMPOSITION` |0..1 |A composition the move commits for the performer, canonical or in a Simplified Format.
+|===
+
+[#_update_allocation_class]
+==== UPDATE_ALLOCATION class
+
+[cols="2,3,1,5"]
+|===
+4+h|*UPDATE_ALLOCATION*
+4+|A `claim`, `release`, `assign` or `reassign` request: `ALLOCATION_EVENT` without the attributes the service assigns.
+h|Attribute h|Type h|Card. h|Meaning
+|`kind` |`ALLOCATION_KIND` |1..1 |The allocation.
+|`owner` |`PARTY_PROXY` |0..1 |The new owner, for `assigned` and `reassigned`.
+4+h|Invariants
+4+|`Inv_owner_by_kind`: `owner` is present exactly when `kind` is `assigned` or `reassigned`.
+|===
+
+[#_update_execution_status_class]
+==== UPDATE_EXECUTION_STATUS class
+
+[cols="2,3,1,5"]
+|===
+4+h|*UPDATE_EXECUTION_STATUS*
+4+|A status change of a work plan execution: `EXECUTION_STATUS_EVENT` without the attributes the service assigns.
+h|Attribute h|Type h|Card. h|Meaning
+|`to_status` |`EXECUTION_STATUS` |1..1 |The status asked for.
+|`reason` |`DV_CODED_TEXT` |0..1 |The coded reason.
+|`comment` |`String` |0..1 |The caller's comment.
+|===
+
+[#_update_branch_choice_class]
+==== UPDATE_BRANCH_CHOICE class
+
+[cols="2,3,1,5"]
+|===
+4+h|*UPDATE_BRANCH_CHOICE*
+4+|A `choose_branch` request.
+h|Attribute h|Type h|Card. h|Meaning
+|`branch_id` |`String` |1..1 |The branch chosen.
+|`reason` |`DV_CODED_TEXT` |0..1 |The coded reason.
+|===
+
+[#_update_notification_class]
+==== UPDATE_NOTIFICATION class
+
+[cols="2,3,1,5"]
+|===
+4+h|*UPDATE_NOTIFICATION*
+4+|A `notify` request.
+h|Attribute h|Type h|Card. h|Meaning
+|`kind` |`String` |1..1 |The notification kind.
+|`reason` |`DV_CODED_TEXT` |0..1 |The coded reason.
+|===
+
+[#_update_proposal_decision_class]
+==== UPDATE_PROPOSAL_DECISION class
+
+[cols="2,3,1,5"]
+|===
+4+h|*UPDATE_PROPOSAL_DECISION*
+4+|A `confirm_move` or `reject_move` request.
+h|Attribute h|Type h|Card. h|Meaning
+|`state` |`PROPOSAL_STATE` |1..1 |`confirmed` or `rejected`.
+|`reason` |`DV_CODED_TEXT` |0..1 |The coded reason.
+4+h|Invariants
+4+|`Inv_decision_state`: `state` is `confirmed` or `rejected`.
+|===
+
+[#_create_work_plan_execution_class]
+==== CREATE_WORK_PLAN_EXECUTION class
+
+[cols="2,3,1,5"]
+|===
+4+h|*CREATE_WORK_PLAN_EXECUTION*
+4+|A `create_execution` or `replace_execution` request for one subject.
+h|Attribute h|Type h|Card. h|Meaning
+|`definition` |`DEFINITION_ID` |1..1 |The work plan definition.
+|`subject` |`PARTY_PROXY` |0..1 |The subject; absent under `/ehr/{ehr_id}`, where the EHR's subject is meant.
+|`time_zone` |`String` |0..1 |The IANA time zone; absent, the deployment's default.
+|`parameters` |`List<NAMED_VALUE>` |0..1 |The parameter values.
+|`based_on` |`List<LOCATABLE_REF>` |0..1 |The authorising entries.
+|`encounter` |`OBJECT_REF` |0..1 |The encounter.
+|`replaces` |`HIER_OBJECT_ID` |0..1 |The execution this one replaces.
+|===
+
+[#_change_set_class]
+==== CHANGE_SET class
+
+[cols="2,3,1,5"]
+|===
+4+h|*CHANGE_SET*
+4+|Changes applied all or none and kept as one record, after ITS-REST's `CONTRIBUTION`.
+h|Attribute h|Type h|Card. h|Meaning
+|`uid` |`HIER_OBJECT_ID` |0..1 |The change set; assigned by the service.
+|`members` |`List<CHANGE_SET_MEMBER>` |1..1 |The changes, applied in order.
+|`actor` |`PARTY_PROXY` |0..1 |The caller; assigned by the service.
+|`time` |`Iso8601_date_time` |0..1 |When it was applied; assigned by the service.
+|===
+
+[#_change_set_member_class]
+==== CHANGE_SET_MEMBER class
+
+[cols="2,3,1,5"]
+|===
+4+h|*CHANGE_SET_MEMBER*
+4+|One change of a `CHANGE_SET`.
+h|Attribute h|Type h|Card. h|Meaning
+|`target` |`HIER_OBJECT_ID` |0..1 |The record the change applies to; absent for a creation.
+|`preceding_version` |`String` |0..1 |The target's entity tag, as `If-Match` would carry it.
+|`change` |`Any` |1..1 |One `UPDATE_TASK_TRANSITION`, `UPDATE_ALLOCATION` or `CREATE_WORK_PLAN_EXECUTION`.
+|`result` |`HIER_OBJECT_ID` |0..1 |The record the change created or the event it appended; assigned by the service.
+4+h|Invariants
+4+|`Inv_target_by_change`: `target` and `preceding_version` are present exactly when `change` is not a `CREATE_WORK_PLAN_EXECUTION`.
+|===
+
+[#_worklist_result_class]
+==== WORKLIST_RESULT class
+
+[cols="2,3,1,5"]
+|===
+4+h|*WORKLIST_RESULT*
+4+|One page of a worklist, after the Query API's `RESULT_SET`. It carries no total, so a count never reveals an item the caller may not see.
+h|Attribute h|Type h|Card. h|Meaning
+|`offset` |`Integer` |1..1 |The position of the first entry.
+|`fetch` |`Integer` |1..1 |The page size asked for.
+|`entries` |`List<WORKLIST_ENTRY>` |0..1 |The entries, in the order of <<_worklist_operations>>.
+|===
+
+[#_subscription_class]
+==== SUBSCRIPTION class
+
+[cols="2,3,1,5"]
+|===
+4+h|*SUBSCRIPTION*
+4+|A standing request to deliver history events.
+h|Attribute h|Type h|Card. h|Meaning
+|`uid` |`HIER_OBJECT_ID` |0..1 |The subscription; assigned by the service.
+|`filter` |`SUBSCRIPTION_FILTER` |1..1 |The events to deliver.
+|`endpoint` |`String` |1..1 |The `https` URL events are posted to.
+|`created_time` |`Iso8601_date_time` |0..1 |When it was made; assigned by the service.
+|`ended_time` |`Iso8601_date_time` |0..1 |When it was ended; assigned by the service.
+|===
+
+[#_validation_report_class]
+==== VALIDATION_REPORT class
+
+[cols="2,3,1,5"]
+|===
+4+h|*VALIDATION_REPORT*
+4+|The answer of `validate_definition`; empty when the definition would load.
+h|Attribute h|Type h|Card. h|Meaning
+|`refusals` |`List<DV_CODED_TEXT>` |0..1 |Each failure, a definition rule by its name.
+|`pointers` |`List<String>` |0..1 |The JSON pointer of each failure, in the order of `refusals`.
+|===
+
+=== Event delivery
+
+[cols="1,5"]
+|===
+|Rule |Statement
+
+|R17
+|A subscription delivers by `POST` of a `List<EXECUTION_EVENT>` to its `endpoint`. A delivery is complete on a `2xx` answer and retried otherwise; each event carries its execution uid and sequence, so a subscriber can drop repeats.
+
+|R18
+|`callback` SHALL be bound to `POST /callback_notification` and answer `204`; a callback SHALL NOT be answered with any execution identifier.
+|===
+
+=== Authorisation
+
+A service that offers this binding SHALL authorise it by SMART on openEHR
+(the `smart_app_launch` draft of the openEHR ITS-REST specifications). It
+extends the `<resource>` types of SMART on openEHR, Scopes, Resource Scopes,
+by the types `plan-<definitionId>`, `execution-<definitionId>` and
+`task-<definitionId>`, whose patterns are matched as `<templateId>` is, and
+by the type `admin-<area>` for the governance records of a service that
+hold no clinical data. The permissions read:
+
+[cols="2,2,2,2,2,2,2"]
+|===
+|Type |Pattern over |`c` |`r` |`u` |`d` |`s`
+
+|`plan-` |`DEFINITION_ID` |load |read |lifecycle state |retire |list
+|`execution-` |the execution's `definition` |create, replace, a change set of creations |read, history, plan and group records |update, status, notification, branch choice, discretionary item | |list, population
+|`task-` |the task's work plan definition |retry |read, proposal, hold |transition, allocation, priority, business status, proposal decision, hold acknowledgement, a change set of task changes | |worklist
+|`admin-` |the area, such as `setting`, `halt` or `subscription` |propose or set |read |decide |withdraw, release or end |list
+|===
+
+A `patient/` scope SHALL admit only a record whose EHR is the launch
+context's `ehrId`; a record without an EHR SHALL NOT be admitted under
+`patient/`. A platform that supports these types SHALL advertise
+`openehr-proc-permission-v1` in its SMART configuration `capabilities`. A
+scope with a type the service does not know SHALL grant nothing.
 
 [#_conformance]
 == Conformance
@@ -3051,6 +3499,7 @@ as follows. This layout is informative.
 |E |Execution engine |Executes loaded definitions by the execution, history, timing and decision rules, and offers the definition, execution and task operations.
 |W |Worklist service |Offers the worklist and population operations by their rules.
 |S |Event service |Offers `subscribe` and `read_history` by their rules.
+|R |REST service |Offers the operations of its other classes over HTTP by the rules of <<_rest_binding>>.
 |===
 
 An engine (E) is also a loader (L). A product claims one or more classes and
