@@ -24,6 +24,8 @@ mod commit;
 #[cfg(test)]
 mod constraints;
 #[cfg(test)]
+mod contest;
+#[cfg(test)]
 mod control;
 #[cfg(test)]
 mod decision;

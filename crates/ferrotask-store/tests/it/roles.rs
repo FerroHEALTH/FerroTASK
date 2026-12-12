@@ -467,6 +467,12 @@ async fn the_application_role_holds_no_candidate_and_no_priority_change() {
     refused(&application, "UPDATE subject_key SET wrapped_key = '\\x02'").await;
     refused(&application, "DELETE FROM journal_head").await;
     refused(&application, "DELETE FROM worklist_priority").await;
+    refused(&application, "DELETE FROM contest").await;
+    refused(
+        &application,
+        "UPDATE contest_outcome SET outcome = 'upheld'",
+    )
+    .await;
 }
 
 /// One settings row under the journal entry `seq`.
