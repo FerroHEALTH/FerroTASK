@@ -17,6 +17,7 @@
 
 use ferrotask_engine::advance::{self, AdvanceError};
 use ferrotask_engine::arm::{self, NoAppointments};
+use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::execution::{Act, OpenTask};
 use ferrotask_engine::history::{Header, Pending};
 use ferrotask_engine::lifecycle;
@@ -34,7 +35,7 @@ use uuid::Uuid;
 
 use crate::execution::{self, Change, ExecutionError};
 use crate::executor::{ExecutorError, arm_timers, minter, pending};
-use crate::timing::{self, State};
+use crate::timing::{self, Resolving, State};
 use crate::transition::Recording;
 
 impl From<AdvanceError> for ExecutorError {
@@ -52,11 +53,12 @@ impl From<AdvanceError> for ExecutorError {
 /// # Errors
 ///
 /// Returns [`ExecutorError::Advance`] for a step the engine cannot take,
-/// [`ExecutorError::NeedsCdr`] for a next member whose reach needs
-/// the CDR, and another [`ExecutorError`] when a read or write fails; the
-/// caller rolls the transaction back.
-pub(crate) async fn after(
+/// [`ExecutorError::Reach`] for a next member whose focus or parallel
+/// instances `cdr` cannot resolve, and another [`ExecutorError`] when a
+/// read or write fails; the caller rolls the transaction back.
+pub(crate) async fn after<C: CdrPort + Sync>(
     tx: &mut PgConnection,
+    cdr: &C,
     execution_id: Uuid,
     moved: &TaskExecution,
     now: &ZonedDateTime,
@@ -97,7 +99,7 @@ pub(crate) async fn after(
                     .is_terminal()
                 {
                     more.extend(
-                        timing::iterate_group(tx, execution_id, &group_moved, now, recording)
+                        timing::iterate_group(tx, cdr, execution_id, &group_moved, now, recording)
                             .await?,
                     );
                 }
@@ -109,7 +111,21 @@ pub(crate) async fn after(
             && let PlanItem::TaskGroup(definition) = &item
             && let Some(member) = advance::next(definition, &group_now, &records)?
         {
-            more.extend(reach(tx, execution_id, &state, member, &group_now, now, recording).await?);
+            more.extend(
+                reach(
+                    tx,
+                    cdr,
+                    execution_id,
+                    &state,
+                    Member {
+                        item: member,
+                        group: &group_now,
+                    },
+                    now,
+                    recording,
+                )
+                .await?,
+            );
             current = Some(uid);
             continue;
         }
@@ -231,18 +247,31 @@ fn ended(state: &TaskState) -> Result<bool, ExecutorError> {
         .is_terminal())
 }
 
-/// Reaches `member` in the group execution `group` with its timers, and
-/// enables each task it reaches that nothing gates. Returns the enabled
-/// tasks.
-async fn reach(
+/// The next member a sequential group reaches.
+#[derive(Clone, Copy)]
+struct Member<'a> {
+    /// The member's plan item.
+    item: &'a PlanItem,
+    /// The group execution it is reached in.
+    group: &'a GroupExecution,
+}
+
+/// Reaches `member` with its timers, resolving its focus and parallel
+/// instances through `cdr`, and enables each task it reaches that nothing
+/// gates. Returns the enabled tasks and those the reach failed.
+async fn reach<C: CdrPort + Sync>(
     tx: &mut PgConnection,
+    cdr: &C,
     execution_id: Uuid,
     state: &State,
-    member: &PlanItem,
-    group: &GroupExecution,
+    member: Member<'_>,
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
+    let Member {
+        item: member,
+        group,
+    } = member;
     let caller = timing::service(recording)?;
     let at = Header::new(now, ferrotask_engine::history::Attribution::system())
         .time()
@@ -262,15 +291,21 @@ async fn reach(
         &act,
         &mut mint,
     );
-    // TODO(#706): resolve a reached task's focus and a parallel repeat's instances through the CDR.
-    if !reached.parallel.is_empty()
-        || reached
-            .tasks
-            .iter()
-            .any(|task| has_focus(state, &task.item_id))
-    {
-        return Err(ExecutorError::NeedsCdr);
-    }
+    let bound = timing::resolve(
+        tx,
+        cdr,
+        state,
+        &mut reached,
+        Resolving {
+            execution_id,
+            act: &act,
+            now,
+            recording,
+        },
+        &mut mint,
+    )
+    .await?;
+    let mut ended_tasks = timing::ended_on_reach(&reached)?;
     let mut events = std::mem::take(&mut reached.events);
     let armed = arm::stamp(
         &mut reached,
@@ -281,31 +316,27 @@ async fn reach(
         &state.timeline,
         &NoAppointments,
     )?;
-    let items: Vec<(ItemExecution, Option<i64>)> = reached
+    let items: Vec<ItemExecution> = reached
         .groups
         .iter()
         .cloned()
         .map(ItemExecution::from)
         .chain(reached.tasks.iter().cloned().map(ItemExecution::from))
-        .map(|item| (item, None))
         .collect();
-    timing::write(tx, execution_id, &[], &items, pending(events)?, recording).await?;
+    timing::create(
+        tx,
+        execution_id,
+        &items,
+        &bound,
+        pending(events)?,
+        recording,
+    )
+    .await?;
     arm_timers(tx, execution_id, &armed).await?;
     let uids: Vec<HierObjectId> = reached.tasks.iter().map(|task| task.uid.clone()).collect();
-    enable_reached(tx, execution_id, &uids, now, recording).await
-}
-
-/// Whether the task item `item_id` has a `focus`.
-fn has_focus(state: &State, item_id: &str) -> bool {
-    match phase::plan_item(&state.definition, item_id) {
-        Some(PlanItem::DecisionTask(task)) => task.focus.is_some(),
-        Some(PlanItem::ExternalRequestTask(task)) => task.focus.is_some(),
-        Some(PlanItem::HandOffTask(task)) => task.focus.is_some(),
-        Some(PlanItem::PerformableTask(task)) => task.focus.is_some(),
-        Some(PlanItem::SubPlanTask(task)) => task.focus.is_some(),
-        Some(PlanItem::SystemRequestTask(task)) => task.focus.is_some(),
-        Some(PlanItem::TaskGroup(_) | PlanItem::ChoiceGroup(_)) | None => false,
-    }
+    let mut moved = enable_reached(tx, execution_id, &uids, now, recording).await?;
+    moved.append(&mut ended_tasks);
+    Ok(moved)
 }
 
 /// Enables each of the just reached tasks `uids` whose item has no `start`

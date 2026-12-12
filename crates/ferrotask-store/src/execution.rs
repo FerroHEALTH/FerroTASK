@@ -921,6 +921,7 @@ async fn append(
         subject: recording.subject,
     };
     let mut head = None;
+    let mut fresh = Vec::new();
     for pending in events {
         let (appended, event) = history::append_event(tx, target, |seq| pending.at(seq)).await?;
         match records(&event)? {
@@ -931,7 +932,11 @@ async fn append(
                     .position(|created| *created == id)
                     .ok_or(ExecutionError::Mismatch)?;
                 expected.created.swap_remove(found);
+                fresh.push(id);
             }
+            // NOTE: PROC 2.0.0 draft, "Group subjects": a record created and moved in one write,
+            // such as a task whose focus does not resolve, is stored in the state its last event gives.
+            Records::Moved(id, ..) if fresh.contains(&id) => {}
             Records::Moved(id, from, to) => {
                 let found = expected
                     .moved

@@ -224,6 +224,9 @@ fn member_of(
     executions: &[View<'_>],
 ) -> Result<(Member, Vec<HierObjectId>), AdvanceError> {
     let required = necessity(item);
+    if executions.is_empty() {
+        return Ok((unreached(required), Vec::new()));
+    }
     if let Some(repeat) = phase::repeat_of(item).filter(|repeat| repeat.parallel) {
         let mut instances: Vec<&View<'_>> = executions.iter().collect();
         instances.sort_by_key(|view| view.number);
@@ -253,18 +256,20 @@ fn member_of(
             close,
         ));
     }
-    let Some(latest) = executions.iter().max_by_key(|view| view.number) else {
-        return Ok((
-            Member {
-                state: TaskState::Planned,
-                required,
-                progress: Progress::NotEnabled,
-                ended_at: None,
-            },
-            Vec::new(),
-        ));
-    };
-    Ok((member(latest, required)?, Vec::new()))
+    match executions.iter().max_by_key(|view| view.number) {
+        Some(latest) => Ok((member(latest, required)?, Vec::new())),
+        None => Ok((unreached(required), Vec::new())),
+    }
+}
+
+/// A member not yet reached, a parallel repeat's included: `planned`.
+fn unreached(required: Necessity) -> Member {
+    Member {
+        state: TaskState::Planned,
+        required,
+        progress: Progress::NotEnabled,
+        ended_at: None,
+    }
 }
 
 /// The views of the executions of `item_id` directly under `group`.

@@ -228,6 +228,7 @@ impl Case {
         task::transition(
             &self.stores.application,
             &self.adapter,
+            &self.adapter,
             Request {
                 task: id,
                 expected,
@@ -360,7 +361,7 @@ async fn a_performer_s_entries_commit_under_the_task_s_key_before_the_move_recor
 
 /// The body of the performer's entries case.
 async fn performer_entries() {
-    let case = case().await;
+    let case = Box::pin(case()).await;
     let (_, record, available) = case.task("record").await;
     assert_eq!(
         TaskState::Available,
@@ -435,7 +436,7 @@ async fn a_system_task_s_output_is_a_commit_point_the_lane_commits_under_the_tas
 
 /// The body of the system task's output case.
 async fn system_output() {
-    let case = case().await;
+    let case = Box::pin(case()).await;
     let read = executor::read_task(
         case.stores.application.pool(),
         case.task("order").await.0,

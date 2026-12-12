@@ -21,6 +21,8 @@ use ferrohealth_server::serve::{ServeError as StackError, run, shutdown_signal};
 use ferrohealth_server::stack::{self, StackPolicy};
 use ferrohealth_telemetry::request_log::RequestLog;
 use ferrohealth_telemetry::telemetry::Telemetry;
+use ferrotask_cdr::adapter::Config as CdrConfig;
+use ferrotask_cdr::credentials::{ServiceCdr, ServiceToken};
 use ferrotask_store::journal::JournalSigner;
 use ferrotask_store::seal::{Kek, LookupKeys};
 use ferrotask_store::sink::Sink;
@@ -37,7 +39,7 @@ use crate::indicator::{
     SnapshotIndicator, StoreIndicator, facts,
 };
 use crate::journal::Lane;
-use crate::scheduler::{Scheduler, TICK};
+use crate::scheduler::{Scheduler, Service, TICK};
 use crate::settings::snapshot::SettingsCache;
 use crate::usage_report::Reported;
 
@@ -166,7 +168,7 @@ fn scheduler(
     let service = credentials
         .service_cdr
         .as_ref()
-        .map(|identity| identity.grant.client_id.clone());
+        .and_then(|identity| service(identity, cache));
     let scheduler = Scheduler::applying(
         store.clone(),
         Arc::clone(cache),
@@ -175,6 +177,27 @@ fn scheduler(
         service,
     );
     tokio::spawn(scheduler.run(stop.subscribe()))
+}
+
+/// The service identity `identity` as the scheduler acts under it, with
+/// its CDR port; `None`, logged, when its token source or client does not
+/// build, so every timer stays due.
+fn service(identity: &PrivacyCdr, cache: &Arc<SettingsCache>) -> Option<Service> {
+    let token = match ServiceToken::new(identity.grant.clone()) {
+        Ok(token) => token,
+        Err(error) => {
+            tracing::error!(error = %error, "the scheduler's service identity does not build; no timer fires");
+            return None;
+        }
+    };
+    let config = CdrConfig::new((*identity.tls).clone());
+    match ServiceCdr::new(&config, crate::cdr::location(Arc::clone(cache)), token) {
+        Ok(cdr) => Some(Service::new(identity.grant.client_id.clone(), cdr)),
+        Err(error) => {
+            tracing::error!(error = %error, "the scheduler's service identity does not build; no timer fires");
+            None
+        }
+    }
 }
 
 /// Waits for `task`, named `what`, to finish its work in hand within

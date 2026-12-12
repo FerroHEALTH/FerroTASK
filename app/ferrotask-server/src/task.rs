@@ -173,6 +173,10 @@ pub struct Request<'a> {
 /// document first when the request carries one, through `cdr`, the port
 /// acting for that performer.
 ///
+/// The engine's moves after it reach through `service`, the port acting
+/// for FerroTASK's service identity, which resolves a reached focus and a
+/// parallel repeat's instances (section 9.4).
+///
 /// The CDR is asked for the commit key before the write, so a retried
 /// request adopts the composition an earlier one committed and no key
 /// produces two compositions. The move is recorded only after the CDR
@@ -187,14 +191,16 @@ pub struct Request<'a> {
 /// task's patient's EHR, [`TaskError::Compose`] or [`TaskError::Attempt`]
 /// for a commit that did not reach the CDR's record, and
 /// [`TaskError::Executor`] for a move the draft or the store refuses.
-pub async fn transition<P>(
+pub async fn transition<P, S>(
     store: &Store,
     cdr: &P,
+    service: &S,
     request: Request<'_>,
     recording: Recording<'_>,
 ) -> Result<Applied, TaskError>
 where
     P: CdrPort<Error = CdrError> + Sync,
+    S: CdrPort + Sync,
 {
     let read = executor::read_task(store.pool(), request.task, recording.subject).await?;
     if read.row_version != request.expected {
@@ -251,6 +257,7 @@ where
     };
     let applied = executor::transition(
         store.pool(),
+        service,
         Transitioning {
             task: request.task,
             expected: request.expected,
