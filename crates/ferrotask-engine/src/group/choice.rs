@@ -95,7 +95,12 @@ fn guarded(group: &ChoiceGroup) -> impl Iterator<Item = &ChoiceBranch> {
     group.branches.iter().filter(|branch| !branch.is_default)
 }
 
-fn branch<'a>(group: &'a ChoiceGroup, id: &str) -> Result<&'a ChoiceBranch, ChoiceError> {
+/// Returns the branch `id` of `group`.
+///
+/// # Errors
+///
+/// Returns [`ChoiceError::UnknownBranch`] for an id the group does not have.
+pub fn branch_of<'a>(group: &'a ChoiceGroup, id: &str) -> Result<&'a ChoiceBranch, ChoiceError> {
     group
         .branches
         .iter()
@@ -151,7 +156,7 @@ pub fn choose(group: &ChoiceGroup, guards: &Guards) -> Result<Choice, ChoiceErro
         | (ChoiceKind::Performer, Guards::Performer(None)) => Ok(Choice::Wait),
         (ChoiceKind::Event, Guards::Event(Some(id)))
         | (ChoiceKind::Performer, Guards::Performer(Some(id))) => {
-            Ok(Choice::Branch(branch(group, id)?.id.clone()))
+            Ok(Choice::Branch(branch_of(group, id)?.id.clone()))
         }
         (ChoiceKind::Other(kind), _) => Err(ChoiceError::Kind(kind.clone())),
         _ => Err(ChoiceError::KindMismatch),
@@ -213,23 +218,36 @@ pub fn override_branch(
     body: Progress,
     reason: Option<&DvCodedText>,
 ) -> Result<String, OverrideRefusal> {
-    branch(group, chosen)?;
-    let requested = branch(group, requested)?;
+    branch_of(group, chosen)?;
+    let requested = branch_of(group, requested)?;
     if requested.id == chosen {
         return Err(OverrideRefusal::SameBranch);
     }
-    match &group.r#override {
-        OverridePolicy::Prohibited => return Err(OverrideRefusal::Prohibited),
-        OverridePolicy::WithReason if reason.is_none() => return Err(OverrideRefusal::NoReason),
-        OverridePolicy::WithReason | OverridePolicy::Allowed => {}
-        OverridePolicy::Other(value) => {
-            return Err(ChoiceError::Policy(value.clone()).into());
-        }
-    }
+    overridable(group, reason)?;
     if body == Progress::Started {
         return Err(OverrideRefusal::BodyStarted);
     }
     Ok(requested.id.clone())
+}
+
+/// Checks that `override` lets a performer choose against the rule of
+/// `group`, with the coded `reason` given.
+///
+/// # Errors
+///
+/// Returns [`OverrideRefusal::Prohibited`] for `prohibited`,
+/// [`OverrideRefusal::NoReason`] for `with_reason` with no reason, and
+/// [`OverrideRefusal::Choice`] for a policy outside its set.
+pub fn overridable(
+    group: &ChoiceGroup,
+    reason: Option<&DvCodedText>,
+) -> Result<(), OverrideRefusal> {
+    match &group.r#override {
+        OverridePolicy::Prohibited => Err(OverrideRefusal::Prohibited),
+        OverridePolicy::WithReason if reason.is_none() => Err(OverrideRefusal::NoReason),
+        OverridePolicy::WithReason | OverridePolicy::Allowed => Ok(()),
+        OverridePolicy::Other(value) => Err(ChoiceError::Policy(value.clone()).into()),
+    }
 }
 
 /// Returns the ids of the branches of `group` other than `chosen`, in

@@ -20,6 +20,7 @@
 pub mod aggregate;
 pub mod choice;
 pub mod discretionary;
+pub mod guards;
 
 /// The classification of a condition's outcome (PROC 2.0.0 draft, "The
 /// expression profile").
