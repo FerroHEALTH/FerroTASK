@@ -1174,8 +1174,8 @@ pub async fn sealing_keys(
     Ok((own, items.into_iter().collect()))
 }
 
-/// Returns the key the item execution `item_execution_id` is sealed under,
-/// `None` for one in the clear.
+/// Returns the key the item execution `item_execution_id` opens under: its
+/// own, else its work plan execution's, `None` when both are in the clear.
 ///
 /// # Errors
 ///
@@ -1185,11 +1185,14 @@ pub async fn item_key(
     conn: &mut PgConnection,
     item_execution_id: Uuid,
 ) -> Result<Option<Uuid>, ExecutionError> {
-    let found: Option<Option<Uuid>> =
-        sqlx::query_scalar("SELECT key_id FROM item_execution WHERE item_execution_id = $1")
-            .bind(item_execution_id)
-            .fetch_optional(conn)
-            .await?;
+    let found: Option<Option<Uuid>> = sqlx::query_scalar(
+        "SELECT coalesce(i.key_id, w.key_id) FROM item_execution i \
+         JOIN work_plan_execution w ON w.execution_id = i.execution_id \
+         WHERE i.item_execution_id = $1",
+    )
+    .bind(item_execution_id)
+    .fetch_optional(conn)
+    .await?;
     found.ok_or(ExecutionError::Unknown)
 }
 

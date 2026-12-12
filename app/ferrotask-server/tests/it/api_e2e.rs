@@ -300,7 +300,11 @@ async fn through_the_api() {
         .post("/artefacts/$validate", &json!({"_type": "WORK_PLAN"}))
         .await;
     assert_eq!(StatusCode::OK, status);
-    assert_ne!(Some(0), refused["refusals"].as_array().map(Vec::len), "{refused}");
+    assert_ne!(
+        Some(0),
+        refused["refusals"].as_array().map(Vec::len),
+        "{refused}"
+    );
 
     let plan = work_plan("1.0.0", "API note");
     let (status, loaded) = case.post("/artefacts", &plan).await;
@@ -371,9 +375,13 @@ async fn through_the_api() {
         .send()
         .await
         .unwrap();
-    let etag = task.headers()["etag"].to_str().unwrap().to_owned();
+    let etag = task
+        .headers()
+        .get("etag")
+        .map(|tag| tag.to_str().unwrap().to_owned());
     let (status, task) = answer(task).await;
-    assert_eq!(StatusCode::OK, status);
+    assert_eq!(StatusCode::OK, status, "{task}");
+    let etag = etag.unwrap();
     assert_eq!("available", task["record"]["state"]);
 
     let transition = case.url(&format!("/tasks/{record}/$transition"));
@@ -402,9 +410,13 @@ async fn through_the_api() {
         .send()
         .await
         .unwrap();
-    let new_tag = moved.headers()["etag"].to_str().unwrap().to_owned();
+    let new_tag = moved
+        .headers()
+        .get("etag")
+        .map(|tag| tag.to_str().unwrap().to_owned());
     let (status, moved) = answer(moved).await;
     assert_eq!(StatusCode::OK, status, "{moved}");
+    let new_tag = new_tag.unwrap();
     assert_eq!("underway", moved["record"]["state"]);
     assert_ne!(etag, new_tag);
     let replayed = case
