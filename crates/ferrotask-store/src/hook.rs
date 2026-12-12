@@ -165,6 +165,8 @@ pub struct Serving {
     pub settings: String,
     /// The OPTs its approval names, each as the bytes the upload stored.
     pub templates: Vec<Vec<u8>>,
+    /// The content hash of each of those OPTs, in the approval's order.
+    pub template_hashes: Vec<Vec<u8>>,
 }
 
 /// Returns the current version of every deployment of a decision module
@@ -203,6 +205,7 @@ pub async fn serving(conn: &mut PgConnection) -> Result<Vec<Serving>, sqlx::Erro
             declared_id,
             settings,
             templates,
+            template_hashes: hashes,
         });
     }
     Ok(found)
