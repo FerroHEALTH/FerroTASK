@@ -23,9 +23,10 @@ use openehr_cds::draft::cds_3_0::output::output_definition::OutputDefinition;
 use openehr_cds::draft::cds_3_0::output::rm_entry_class::RmEntryClass;
 
 use crate::check::data::generation;
+use crate::card_text::placeholders;
 use crate::check::{Ctx, items};
 use crate::refusal::LoadCode;
-use ferrotask_tp::id::{DefinitionClass, definition_id, is_name};
+use ferrotask_tp::id::{DefinitionClass, definition_id};
 
 /// The summary length CDS Hooks admits is under 140 characters (master09,
 /// `CARD_DEFINITION`).
@@ -356,31 +357,6 @@ fn renderable_name(ctx: &Ctx<'_>, name: &str) -> bool {
                 | "Terminology_code"
         ) || openehr_rm::v1_2::model::is_a(declared, "DATA_VALUE")
     })
-}
-
-/// Reads a card text by the `card-text` rule and returns its placeholders.
-fn placeholders(text: &str) -> Result<Vec<String>, String> {
-    let mut found = Vec::new();
-    let mut rest = text;
-    while let Some(index) = rest.find(['{', '}']) {
-        let (_, tail) = rest.split_at(index);
-        if let Some(after) = tail.strip_prefix("{{").or_else(|| tail.strip_prefix("}}")) {
-            rest = after;
-            continue;
-        }
-        let Some(inner) = tail.strip_prefix('{') else {
-            return Err("a card text holds a lone `}`".to_owned());
-        };
-        let Some((name, after)) = inner.split_once('}') else {
-            return Err("a card text holds an unclosed `{`".to_owned());
-        };
-        if !is_name(name) {
-            return Err(format!("`{{{name}}}` is no placeholder"));
-        }
-        found.push(name.to_owned());
-        rest = after;
-    }
-    Ok(found)
 }
 
 /// The ceiling part of `L-AUTOMATION`: `unattended_derived` needs a `score`

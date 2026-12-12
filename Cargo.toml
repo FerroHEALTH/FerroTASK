@@ -61,6 +61,10 @@ ferrohealth-telemetry = { version = "0.6.4", default-features = false }
 # 2026-12-09.
 rustix = { version = "1.1.6", default-features = false, features = ["std", "process"] }
 tempfile = "3.27.0"
+# The FHIR R4 resources CDS Hooks 2.0.1 carries in hook context
+# (docs/architecture.md section 24.4), at the version ferrobridge-term links.
+# Verified against crates.io on 2026-12-12.
+fhir-types = { version = "0.9.0", default-features = false, features = ["r4-resources"] }
 # FerroBRIDGE's FHIR terminology client, the terminology port's adapter
 # (docs/architecture.md section 24.4), FHIR R4 only, at the pin of
 # docs/VERSIONS.md. Verified against crates.io on 2026-12-09.

@@ -81,7 +81,23 @@ struct Outcome {
     rules: Vec<RuleOutcome>,
     actions: Vec<Emitted>,
     cards: Vec<Emitted>,
+    placeholders: Placeholders,
     inputs_present: bool,
+}
+
+/// The display form of every placeholder an emitted card's detail holds,
+/// by the name it holds, `None` for a value absent or unknown (master07,
+/// "Placeholders in card texts"). A card is rendered from these and its
+/// term texts in any language ([`crate::render`]).
+pub type Placeholders = BTreeMap<String, Option<String>>;
+
+/// An evaluation with what its cards are rendered from.
+#[derive(Debug)]
+pub struct Evaluation {
+    /// The result.
+    pub result: EvaluationResult,
+    /// The display form of each placeholder of an emitted card.
+    pub placeholders: Placeholders,
 }
 
 /// An emitted action or card: its name, the rules that emitted it, and for
@@ -116,6 +132,22 @@ pub async fn evaluate<T: TerminologyServer + Sync>(
     evaluate_reading(module, admitted, ehr, terminology, engine)
         .await
         .0
+        .result
+}
+
+/// Evaluates as [`evaluate`] does, and also returns the display form of
+/// every placeholder of an emitted card, which the CDS Hooks rendering
+/// substitutes (master09, "Card rendering to CDS Hooks").
+pub async fn evaluate_rendering<T: TerminologyServer + Sync>(
+    module: &LoadedModule,
+    admitted: &Admitted,
+    ehr: &Ehr,
+    terminology: &T,
+    engine: &Engine,
+) -> Evaluation {
+    evaluate_reading(module, admitted, ehr, terminology, engine)
+        .await
+        .0
 }
 
 /// Evaluates as [`evaluate`] does, and also returns whether every input and
@@ -128,7 +160,7 @@ pub(crate) async fn evaluate_reading<T: TerminologyServer + Sync>(
     ehr: &Ehr,
     terminology: &T,
     engine: &Engine,
-) -> (EvaluationResult, bool) {
+) -> (Evaluation, bool) {
     let mut answers = Answers::default();
     loop {
         let shared = Shared {
@@ -141,17 +173,27 @@ pub(crate) async fn evaluate_reading<T: TerminologyServer + Sync>(
             messages: RefCell::new(Vec::new()),
             collected: RefCell::default(),
         };
-        let outcome = run(module, admitted, ehr, &shared);
+        let mut outcome = run(module, admitted, ehr, &shared);
         let pending = shared.pending.take();
         if pending.is_empty() {
             let collected = shared.collected.take();
             let messages = shared.messages.take();
             let used = shared.used.take();
             let present = outcome.as_ref().is_ok_and(|outcome| outcome.inputs_present);
+            let placeholders = outcome
+                .as_mut()
+                .map(|outcome| std::mem::take(&mut outcome.placeholders))
+                .unwrap_or_default();
             let result = build(
                 module, admitted, engine, outcome, collected, messages, &used, &answers,
             );
-            return (result, present);
+            return (
+                Evaluation {
+                    result,
+                    placeholders,
+                },
+                present,
+            );
         }
         for question in pending {
             match terminology.ask(&question).await {
@@ -175,7 +217,13 @@ pub(crate) async fn evaluate_reading<T: TerminologyServer + Sync>(
                         &BTreeSet::new(),
                         &answers,
                     );
-                    return (result, false);
+                    return (
+                        Evaluation {
+                            result,
+                            placeholders: Placeholders::new(),
+                        },
+                        false,
+                    );
                 }
             }
         }
@@ -435,8 +483,52 @@ fn run(
             outcome.actions.push(Emitted { name, rules, unset });
         }
     }
+    outcome.placeholders = placeholder_values(&run, &outcome.cards)?;
     outcome.status = Some(EvaluationStatus::Completed);
     Ok(outcome)
+}
+
+/// The display form of every placeholder the details of the emitted
+/// `cards` hold, in every language (master07, "Placeholders in card
+/// texts").
+fn placeholder_values(run: &Run<'_>, cards: &[Emitted]) -> Result<Placeholders, Fault> {
+    let module = run.module.module();
+    let mut values = Placeholders::new();
+    for emitted in cards {
+        let Some(detail) = items(&module.cards)
+            .iter()
+            .find(|card| card.name == emitted.name)
+            .and_then(|card| card.detail.as_ref())
+        else {
+            continue;
+        };
+        let texts = module
+            .terminology
+            .term_definitions
+            .iter()
+            .flat_map(|set| set.terms.iter())
+            .filter(|term| &term.code == detail);
+        for term in texts {
+            // NOTE: master13 L-CARD-TEXT: a loaded module's card texts follow the card-text rule.
+            let names = crate::card_text::placeholders(&term.text).unwrap_or_default();
+            for name in names {
+                if values.contains_key(&name) {
+                    continue;
+                }
+                let precision = items(&module.outputs)
+                    .iter()
+                    .find(|output| output.name == name)
+                    .and_then(|output| output.precision)
+                    .and_then(|places| u32::try_from(places).ok());
+                let state = run.name(&name, &mut Reasons::new())?;
+                let shown = state
+                    .present()
+                    .and_then(|value| value::display(value, precision));
+                values.insert(name, shown);
+            }
+        }
+    }
+    Ok(values)
 }
 
 /// The dynamic value targets of the action `name` whose expression is

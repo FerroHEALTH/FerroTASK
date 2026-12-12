@@ -2059,6 +2059,7 @@ dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
  "ferrohealth-openpgp-pq",
+ "ferrotask-cds-hooks",
  "ferrotask-engine",
  "ferrotask-tp",
  "hex",
@@ -2079,6 +2080,18 @@ dependencies = [
  "sha3 0.12.0",
  "thiserror",
  "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "ferrotask-cds-hooks"
+version = "0.0.0"
+dependencies = [
+ "fhir-types",
+ "jiff 1.1.1",
+ "serde",
+ "serde_json",
+ "thiserror",
  "uuid",
 ]
 
