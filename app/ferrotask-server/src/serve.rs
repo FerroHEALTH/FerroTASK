@@ -166,6 +166,7 @@ fn cdr_lanes(
     Acting {
         credentials,
         access,
+        declaration,
         ..
     }: Acting<'_>,
     kek: Option<Arc<Kek>>,
@@ -185,7 +186,7 @@ fn cdr_lanes(
     let commits = crate::commit::start(
         store,
         cache,
-        credentials,
+        (credentials, declaration),
         kek,
         access.cloned(),
         stop.subscribe(),
