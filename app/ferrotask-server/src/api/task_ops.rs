@@ -93,7 +93,7 @@ pub struct UpdateAllocation {
 /// Whether a party holding `roles` matches `spec`: any party when the task
 /// names none. A spec naming a `party` expression matches no one, since
 /// FerroTASK evaluates none.
-fn matches(spec: Option<&PerformerSpec>, roles: &[DvCodedText]) -> Match {
+pub(crate) fn matches(spec: Option<&PerformerSpec>, roles: &[DvCodedText]) -> Match {
     let poster = Poster {
         roles,
         function: None,
@@ -108,7 +108,7 @@ fn matches(spec: Option<&PerformerSpec>, roles: &[DvCodedText]) -> Match {
     }
 }
 
-fn allocation_refused(error: AllocationError) -> ApiError {
+pub(crate) fn allocation_refused(error: AllocationError) -> ApiError {
     match error {
         AllocationError::NotFound | AllocationError::NotATask => not_found(),
         AllocationError::Conflict { .. } => stale(),

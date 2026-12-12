@@ -22,6 +22,7 @@
 //! not read answers `404`, as an unknown one does.
 
 pub mod binding;
+pub mod change_sets;
 pub mod definitions;
 pub mod deployments;
 pub mod error;
@@ -421,6 +422,18 @@ impl Routes {
     /// and a history segment's reads.
     fn record_operations(self) -> Self {
         self.route(
+            &Method::POST,
+            "/change_set",
+            "apply_change_set",
+            change_sets::post,
+        )
+        .route(
+            &Method::GET,
+            "/change_set/{uid}",
+            "get_change_set",
+            change_sets::get,
+        )
+        .route(
             &Method::GET,
             "/work_plan_execution",
             "list_executions",

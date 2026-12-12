@@ -306,7 +306,7 @@ each client at the authorization server. A path no row names is refused.
 | `tasks` | `task_execution` | `__ferrotask.tasks.read` | `__ferrotask.tasks.write` | any caller the scope admits |
 | `proposals` | `proposal` | `__ferrotask.proposals.read` | `__ferrotask.proposals.write` | any caller the scope admits |
 | `holds` | `hold` | `__ferrotask.holds.read` | `__ferrotask.holds.write` | any caller the scope admits |
-| `worklist` | `worklist`, `population` | `__ferrotask.worklist.read` | `__ferrotask.worklist.write` | any caller the scope admits |
+| `worklist` | `worklist`, `population`, `change_set` | `__ferrotask.worklist.read` | `__ferrotask.worklist.write` | any caller the scope admits |
 | `explanations` | `decision_record` | `__ferrotask.explanations.read` | `__ferrotask.explanations.write` | any caller the scope admits |
 | `contests` | `unattended_act` | `__ferrotask.contests.read` | `__ferrotask.contests.write` | any caller the scope admits |
 | `user-mappings` | `user_mapping` | `__ferrotask.user-mappings.read` | `__ferrotask.user-mappings.write` | an administrator |

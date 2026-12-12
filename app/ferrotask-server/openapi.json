@@ -72,6 +72,175 @@
         }
       }
     },
+    "/change_set": {
+      "post": {
+        "operationId": "apply_change_set",
+        "summary": "Apply a change set",
+        "description": "The PROC 2.0.0 draft's create_execution for several subjects, bulk_transition and bulk_assign as one CHANGE_SET: every member is applied or none, a transition or an allocation reaching a coordination task only, and the set is kept at /change_set/{uid}. A refusal names the member's position in validationErrors.",
+        "tags": [
+          "worklist"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.worklist.write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Prefer",
+            "in": "header",
+            "required": false,
+            "description": "return=minimal (the default), return=identifier or return=representation (ITS-REST Overview, Representation details negotiation).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The CHANGE_SET.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeSet"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/Stale"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "201": {
+            "description": "The change set is applied and kept; Location names it.",
+            "headers": {
+              "Location": {
+                "description": "Where the created record or event is.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "The record's strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Identifier"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EventIdentifier"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Rm"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/change_set/{uid}": {
+      "get": {
+        "operationId": "get_change_set",
+        "summary": "Read a change set",
+        "description": "A CHANGE_SET with the members whose EHR the caller reads, each with its result.",
+        "tags": [
+          "worklist"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.worklist.read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "200": {
+            "description": "The change set.",
+            "headers": {
+              "ETag": {
+                "description": "The record's strong entity tag.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rm"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/decision_record/{uid}": {
       "get": {
         "operationId": "get_decision_record",
@@ -4374,6 +4543,55 @@
             "type": "string"
           }
         }
+      },
+      "ChangeSet": {
+        "type": "object",
+        "description": "A CHANGE_SET as a client posts it: the members, applied in order, all or none.",
+        "properties": {
+          "members": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/ChangeSetMember"
+            }
+          }
+        },
+        "required": [
+          "members"
+        ]
+      },
+      "ChangeSetMember": {
+        "type": "object",
+        "description": "A CHANGE_SET_MEMBER: target and preceding_version are present exactly when change is no CREATE_WORK_PLAN_EXECUTION (Inv_target_by_change).",
+        "properties": {
+          "target": {
+            "$ref": "#/components/schemas/Rm"
+          },
+          "preceding_version": {
+            "type": "string",
+            "description": "The target's entity tag, as If-Match would carry it."
+          },
+          "change": {
+            "type": "object",
+            "description": "One UPDATE_TASK_TRANSITION, UPDATE_ALLOCATION or CREATE_WORK_PLAN_EXECUTION, named by _type.",
+            "properties": {
+              "_type": {
+                "type": "string",
+                "enum": [
+                  "UPDATE_TASK_TRANSITION",
+                  "UPDATE_ALLOCATION",
+                  "CREATE_WORK_PLAN_EXECUTION"
+                ]
+              }
+            },
+            "required": [
+              "_type"
+            ]
+          }
+        },
+        "required": [
+          "change"
+        ]
       }
     }
   }

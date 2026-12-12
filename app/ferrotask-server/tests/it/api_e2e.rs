@@ -1326,3 +1326,154 @@ async fn operations() {
         "{within}"
     );
 }
+
+#[tokio::test]
+async fn a_change_set_applies_every_member_or_none_and_is_kept() {
+    const CASE: &str = "a_change_set_applies_every_member_or_none_and_is_kept";
+    if !admitted(CASE) {
+        return;
+    }
+    deviates_on_ehrbase(&[655], CASE, Box::pin(change_sets())).await;
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "the journey checks each change set where it is applied"
+)]
+async fn change_sets() {
+    use reqwest::Method;
+    let case = Box::pin(case()).await;
+    let mut plan = work_plan("2.0.0", "API note");
+    let members = plan["plans"][0]["body"]["members"].as_array_mut().unwrap();
+    members.reverse();
+    let (_, loaded) = case.post("/definition/proc", &plan).await;
+    approve(&case.stores, loaded["content_hash"].as_str().unwrap()).await;
+    let (_, loaded) = case
+        .post("/definition/proc", &work_plan("1.0.0", "API note"))
+        .await;
+    approve(&case.stores, loaded["content_hash"].as_str().unwrap()).await;
+    let base = case.base.clone();
+    let creation = |version: &str| {
+        json!({"change": {
+            "_type": "CREATE_WORK_PLAN_EXECUTION",
+            "definition": {"_type": "DEFINITION_ID", "value": definition_id(version)},
+            "subject": case.subject(),
+            "time_zone": "Europe/Amsterdam"
+        }})
+    };
+
+    let (status, refused) = case.post("/change_set", &json!({"members": []})).await;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{refused}");
+    let (status, made) = case
+        .post(
+            "/change_set",
+            &json!({"members": [creation("2.0.0"), creation("1.0.0")]}),
+        )
+        .await;
+    assert_eq!(StatusCode::CREATED, status, "{made}");
+    let set = made["uid"]["value"].as_str().unwrap().to_owned();
+    let results: Vec<String> = made["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|member| member["result"]["value"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(2, results.len(), "{made}");
+    let (status, kept) = case.get(&format!("/change_set/{set}")).await;
+    assert_eq!((StatusCode::OK, &made), (status, &kept));
+    let (status, _) = answer(
+        case.client
+            .get(format!("{}{BASE}/change_set/{set}", case.outsider))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(
+        StatusCode::NOT_FOUND,
+        status,
+        "a caller who reads none of its members"
+    );
+
+    let (coordinated, committing) = (results[0].clone(), results[1].clone());
+    for execution in [&coordinated, &committing] {
+        let tag = case.tag(&format!("/work_plan_execution/{execution}")).await;
+        let (status, _) = case.activate(execution, &tag).await;
+        assert_eq!(StatusCode::CREATED, status);
+    }
+    let (review, _) = item(&case, &coordinated, "review").await;
+    let (record, _) = item(&case, &committing, "record").await;
+    let review_tag = case.tag(&format!("/task_execution/{review}")).await;
+    let record_tag = case.tag(&format!("/task_execution/{record}")).await;
+    let allocation = |task: &str, tag: &str| {
+        json!({
+            "target": {"_type": "HIER_OBJECT_ID", "value": task},
+            "preceding_version": tag,
+            "change": {"_type": "UPDATE_ALLOCATION", "kind": "claimed"}
+        })
+    };
+    let (_, before) = case.get("/work_plan_execution").await;
+    let (status, refused) = case
+        .post(
+            "/change_set",
+            &json!({"members": [creation("2.0.0"), allocation(&review, &review_tag), allocation(&record, &record_tag)]}),
+        )
+        .await;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{refused}");
+    assert_eq!("P-COORDINATION", code(&refused), "{refused}");
+    assert_eq!(json!(["/members/2"]), refused["validationErrors"]);
+    let (_, after) = case.get("/work_plan_execution").await;
+    assert_eq!(
+        before, after,
+        "a refused change set applies none of its members"
+    );
+    assert_eq!(
+        review_tag,
+        case.tag(&format!("/task_execution/{review}")).await
+    );
+
+    let (status, refused) = case
+        .post(
+            "/change_set",
+            &json!({"members": [allocation(&review, &review_tag), allocation(&review, &review_tag)]}),
+        )
+        .await;
+    assert_eq!(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        status,
+        "a task named twice: {refused}"
+    );
+    let (status, claimed) = case
+        .post(
+            "/change_set",
+            &json!({"members": [allocation(&review, &review_tag)]}),
+        )
+        .await;
+    assert_eq!(StatusCode::CREATED, status, "{claimed}");
+    let event = claimed["members"][0]["result"]["value"].as_str().unwrap();
+    assert!(event.starts_with(&format!("{coordinated}::")), "{claimed}");
+    let (status, stale) = case
+        .post(
+            "/change_set",
+            &json!({"members": [allocation(&review, &review_tag)]}),
+        )
+        .await;
+    assert_eq!(StatusCode::PRECONDITION_FAILED, status, "{stale}");
+    let tag = case.tag(&format!("/task_execution/{review}")).await;
+    let (status, moved, _) = send(
+        &case,
+        &base,
+        Method::POST,
+        "/change_set",
+        None,
+        Some(&json!({"members": [{
+            "target": {"_type": "HIER_OBJECT_ID", "value": review},
+            "preceding_version": tag,
+            "change": {"_type": "UPDATE_TASK_TRANSITION", "transition": "commence"}
+        }]})),
+    )
+    .await;
+    assert_eq!(StatusCode::CREATED, status, "{moved}");
+    let (_, task) = case.get(&format!("/task_execution/{review}")).await;
+    assert_eq!("underway", task["state"], "{task}");
+}

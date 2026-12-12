@@ -322,6 +322,92 @@ async fn make(
     if let Some(old) = body.replaces.clone() {
         return replace(api, principal, headers, &body, &old, (hash, plan), target).await;
     }
+    let prepared = prepare(api, principal, body, (hash, plan), target).await?;
+    let at = api.now().await?;
+    let who = caller(principal);
+    executor::create(
+        api.store.pool(),
+        &prepared.creating(Act {
+            caller: &who,
+            at: &at,
+            reason: None,
+        }),
+        Recording {
+            data_category: DATA_CATEGORY,
+            subject: prepared.key.as_ref(),
+            service: Some(api.service.client_id()),
+        },
+    )
+    .await
+    .map_err(executor_error)?;
+    let execution_id = prepared.execution_id;
+    let stored = api
+        .work_plan_of(execution_id, prepared.key.as_ref())
+        .await?;
+    let location = match &prepared.ehr {
+        Some(ehr) => format!("/ehr/{}/work_plan_execution/{execution_id}", ehr.value()),
+        None => format!("/work_plan_execution/{execution_id}"),
+    };
+    Ok(Created {
+        location,
+        tag: Some(Tag::new(execution_id, stored.row_version)),
+        identifier: Identifier {
+            uid: execution_id.to_string(),
+        },
+        representation: stored.record,
+    }
+    .answer(Prefer::of(headers)))
+}
+
+/// An execution ready to be created: everything `create_execution` reads,
+/// checked against the definition and the target.
+pub(crate) struct Prepared {
+    plan: WorkPlan,
+    content_hash: String,
+    loaded: Loaded,
+    subject: PartyProxy,
+    ehr: Option<HierObjectId>,
+    pub(crate) key: Option<SubjectKey>,
+    time_zone: String,
+    parameters: Vec<Supplied>,
+    encounter: Option<ObjectRef>,
+    based_on: Option<Vec<LocatableRef>>,
+    pub(crate) execution_id: Uuid,
+}
+
+impl Prepared {
+    /// The engine's creation of this execution by `act`.
+    pub(crate) fn creating<'a>(&'a self, act: Act<'a>) -> Creating<'a> {
+        Creating {
+            definition: &self.plan,
+            content_hash: &self.content_hash,
+            loaded: self.loaded,
+            manifest: None,
+            modules: None,
+            subject_kind: &self.plan.subject_kind,
+            subject: &self.subject,
+            ehr_id: self.ehr.clone(),
+            time_zone: &self.time_zone,
+            encounter: self.encounter.clone(),
+            based_on: self.based_on.clone(),
+            part_of: None,
+            parameters: &self.parameters,
+            uid: HierObjectId::from(self.execution_id),
+            history_head: HierObjectId::from(Uuid::nil()),
+            act,
+        }
+    }
+}
+
+/// Checks `body` against its definition `plan` and the target, and
+/// prepares the execution.
+async fn prepare(
+    api: &Api,
+    principal: &Principal,
+    body: Create,
+    (hash, plan): ([u8; 32], WorkPlan),
+    target: Target,
+) -> Result<Prepared, ApiError> {
     let individual = matches!(plan.subject_kind, SubjectKind::Individual);
     let (ehr, key, subject) = match target {
         Target::Ehr(ehr, key) => {
@@ -359,60 +445,53 @@ async fn make(
             (None, None, subject)
         }
     };
-    let loaded = usable(&plan);
-    let time_zone = time_zone(api, body.time_zone)?;
-    let parameters = supplied(body.parameters)?;
-    let execution_id = Uuid::new_v4();
-    let at = api.now().await?;
-    let who = caller(principal);
-    let content_hash = hex::encode(hash);
-    let path_ehr = ehr.as_ref().map(|ehr| ehr.value().to_owned());
-    executor::create(
-        api.store.pool(),
-        &Creating {
-            definition: &plan,
-            content_hash: &content_hash,
-            loaded,
-            manifest: None,
-            modules: None,
-            subject_kind: &plan.subject_kind,
-            subject: &subject,
-            ehr_id: ehr,
-            time_zone: &time_zone,
-            encounter: body.encounter,
-            based_on: body.based_on,
-            part_of: None,
-            parameters: &parameters,
-            uid: HierObjectId::from(execution_id),
-            history_head: HierObjectId::from(Uuid::nil()),
-            act: Act {
-                caller: &who,
-                at: &at,
-                reason: None,
-            },
-        },
-        Recording {
-            data_category: DATA_CATEGORY,
-            subject: key.as_ref(),
-            service: Some(api.service.client_id()),
-        },
-    )
-    .await
-    .map_err(executor_error)?;
-    let stored = api.work_plan_of(execution_id, key.as_ref()).await?;
-    let location = match path_ehr {
-        Some(ehr) => format!("/ehr/{ehr}/work_plan_execution/{execution_id}"),
-        None => format!("/work_plan_execution/{execution_id}"),
-    };
-    Ok(Created {
-        location,
-        tag: Some(Tag::new(execution_id, stored.row_version)),
-        identifier: Identifier {
-            uid: execution_id.to_string(),
-        },
-        representation: stored.record,
+    Ok(Prepared {
+        loaded: usable(&plan),
+        time_zone: time_zone(api, body.time_zone)?,
+        parameters: supplied(body.parameters)?,
+        content_hash: hex::encode(hash),
+        plan,
+        subject,
+        ehr,
+        key,
+        encounter: body.encounter,
+        based_on: body.based_on,
+        execution_id: Uuid::new_v4(),
+    })
+}
+
+/// Prepares the creation `body` of a change set: an individual subject's
+/// under the EHR the CDR resolves for it, which the caller must read, and a
+/// group subject's as itself.
+///
+/// # Errors
+///
+/// As [`create`] and [`create_group`].
+pub(crate) async fn prepare_member(
+    api: &Api,
+    principal: &Principal,
+    body: Create,
+) -> Result<Prepared, ApiError> {
+    if body.replaces.is_some() {
+        return Err(ApiError::new(
+            proc::PARAMETER,
+            "a change set creates executions and replaces none",
+        ));
     }
-    .answer(Prefer::of(headers)))
+    let (hash, plan) = definition(api, &body.definition).await?;
+    let target = if matches!(plan.subject_kind, SubjectKind::Individual) {
+        let subject = body.subject.as_ref().ok_or_else(|| {
+            ApiError::new(proc::SUBJECT, "a change set's creation names its subject")
+        })?;
+        let ehr = ehr_of(principal, subject).await?;
+        let key = subject::key_for(api.store.pool(), ehr.value(), &api.lookup, &api.kek)
+            .await
+            .map_err(|error| ApiError::store(&error))?;
+        Target::Ehr(ehr, key)
+    } else {
+        Target::Group
+    };
+    prepare(api, principal, body, (hash, plan), target).await
 }
 
 /// `replace_execution`: the running execution `old`, read at the entity tag

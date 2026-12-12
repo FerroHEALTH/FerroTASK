@@ -57,7 +57,7 @@ struct GroupRead {
 impl Api {
     /// The key of the item execution `item`, when the caller reads the EHR
     /// it is sealed under.
-    async fn item_key_of(
+    pub(crate) async fn item_key_of(
         &self,
         principal: &Principal,
         item: Uuid,

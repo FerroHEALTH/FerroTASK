@@ -124,7 +124,7 @@ pub static GROUPS: [Group; 18] = [
     group!("holds", &["hold"], Terminology::Proc, Roles::Scoped),
     group!(
         "worklist",
-        &["worklist", "population"],
+        &["worklist", "population", "change_set"],
         Terminology::Proc,
         Roles::Scoped
     ),
