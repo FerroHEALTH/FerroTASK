@@ -468,6 +468,7 @@ fn trusted(iss: &str, jwks_uri: &str) -> CdsClient {
         jwks_uri: Some(jwks_uri.to_owned()),
         clock_tolerance_seconds: 30,
         language: None,
+        algorithms: None,
     }
 }
 

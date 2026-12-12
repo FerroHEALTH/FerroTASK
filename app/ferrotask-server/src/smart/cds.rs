@@ -209,7 +209,7 @@ fn build(base: &str, client: &TrustedClient) -> Result<CdsHooks, CdsConfigError>
     };
     let section = CdsHooksSection {
         base_url: base.to_owned(),
-        algorithms: ALGORITHMS.to_vec(),
+        algorithms: client.algorithms(),
         clock_skew: Duration::from_secs(u64::from(client.clock_tolerance_seconds)),
         clients: BTreeMap::from([(String::from("client"), entry)]),
         ..CdsHooksSection::default()

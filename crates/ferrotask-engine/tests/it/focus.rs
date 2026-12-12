@@ -113,6 +113,7 @@ fn reached(plan: &WorkPlan) -> ferrotask_engine::phase::Reached {
     let mut next = 0;
     reach(
         &body,
+        &[],
         Place {
             plan_execution: &uid(800),
             parent: None,

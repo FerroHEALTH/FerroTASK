@@ -238,7 +238,6 @@ pub(crate) async fn activate(
         &FixtureCdr::default(),
         EXECUTION,
         plan,
-        None,
         Act {
             caller: &caller,
             at: &at,
@@ -690,6 +689,156 @@ async fn a_sequential_group_reaches_an_added_item_after_its_open_members() {
         Some("STRUCTURE_EVENT"),
         kinds(&store).await.last().map(String::as_str)
     );
+}
+
+/// The `DEFINITION_ID` of the task definition `name`.
+fn task_definition_id(name: &str) -> Value {
+    json!({
+        "_type": "DEFINITION_ID",
+        "value": format!("org.example.ward::openEHR-PROC-TASK_DEFINITION.{name}.v1.0.0")
+    })
+}
+
+/// Stores the task definition `name` with the priority code `priority`
+/// as the Task Planning artefact with content hash `hash`.
+async fn task_definition(store: &Store, name: &str, priority: &str, hash: &str) {
+    let definition = json!({
+        "_type": "TASK_DEFINITION",
+        "definition_id": task_definition_id(name),
+        "name": {"_type": "DV_TEXT", "value": name},
+        "archetype_node_id": "id1",
+        "original_language": {"_type": "Terminology_code", "terminology_id": "ISO_639-1", "code_string": "en"},
+        "task_kind": "performable",
+        "priority": {
+            "_type": "DV_CODED_TEXT",
+            "value": priority,
+            "defining_code": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "openehr"},
+                "code_string": priority
+            }
+        }
+    });
+    let canonical = hex::encode(serde_json::to_vec(&definition).unwrap());
+    let declared = task_definition_id(name)["value"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    run(
+        store,
+        format!(
+            "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
+             VALUES (decode(repeat('{hash}', 32), 'hex'), 'tp', '{declared}', '1.0.0', decode('{canonical}', 'hex'), ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))"
+        ),
+    )
+    .await
+    .unwrap();
+}
+
+/// A task `id` that refines the task definition `name`.
+fn refining(id: &str, name: &str) -> Value {
+    let mut item = task(id);
+    item["definition_ref"] = task_definition_id(name);
+    item
+}
+
+/// The `priority` code of each task execution of [`EXECUTION`] by item id,
+/// and of each `ITEM_EXECUTION_CREATED_EVENT` of a task, opened with `key`.
+async fn priorities(
+    store: &Store,
+    key: &SubjectKey,
+) -> (Vec<(String, Option<String>)>, Vec<(String, Option<String>)>) {
+    use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
+    let code = |priority: Option<
+        Box<openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText>,
+    >| { priority.map(|priority| priority.defining_code.code_string) };
+    let mut conn = store.pool().acquire().await.unwrap();
+    let mut tasks: Vec<_> = execution::items(&mut conn, EXECUTION, Some(key))
+        .await
+        .unwrap()
+        .into_iter()
+        .filter_map(|stored| match stored.record {
+            ItemExecution::TaskExecution(task) => Some((task.item_id, code(task.priority))),
+            ItemExecution::GroupExecution(_) => None,
+        })
+        .collect();
+    tasks.sort();
+    let mut created = Vec::new();
+    for row in history::rows(store.pool(), EXECUTION).await.unwrap() {
+        let body = match &row.seal_algorithm {
+            Some(algorithm) => key
+                .open(history::BODY_COLUMN, algorithm, &row.body)
+                .unwrap()
+                .to_vec(),
+            None => row.body.clone(),
+        };
+        if let Some(ExecutionEvent::TaskTransitionEvent(event)) =
+            history::decode(&row.event_kind, &body).unwrap()
+            && let TaskTransitionEvent::ItemExecutionCreatedEvent(event) = *event
+            && !event.is_group
+        {
+            created.push((event.item_id, code(event.priority)));
+        }
+    }
+    created.sort();
+    (tasks, created)
+}
+
+#[tokio::test]
+async fn a_reached_task_takes_the_priority_of_the_task_definition_it_refines() {
+    if !admitted("a_reached_task_takes_the_priority_of_the_task_definition_it_refines") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    task_definition(&store, "urgent_check", "urgent", "c1").await;
+    task_definition(&store, "stat_check", "stat", "c2").await;
+    let key = SubjectKey::generate().unwrap();
+    let plan = work_plan(&group(
+        "body",
+        "parallel",
+        &[refining("checked", "urgent_check"), task("bare")],
+    ));
+    create(&store, &plan, &key).await.unwrap();
+    activate(&store, &plan, &key).await.unwrap();
+    let (caller, at) = (nurse(), at());
+    let offer: DiscretionaryItem = serde_json::from_value(json!({
+        "_type": "DISCRETIONARY_ITEM",
+        "item": refining("extra", "stat_check")
+    }))
+    .unwrap();
+    executor::add_discretionary(
+        store.pool(),
+        Addition {
+            group: body(&store, &key).await,
+            ordering: &GroupOrdering::Parallel,
+            offer: &offer,
+            applicability: None,
+            requester: Requester {
+                roles: &[],
+                performs_group: Performs::Group,
+            },
+            act: Act {
+                caller: &caller,
+                at: &at,
+                reason: None,
+            },
+        },
+        recording(&key),
+    )
+    .await
+    .unwrap();
+    let expected = vec![
+        ("bare".to_owned(), None),
+        ("checked".to_owned(), Some("urgent".to_owned())),
+        ("extra".to_owned(), Some("stat".to_owned())),
+    ];
+    let (tasks, created) = priorities(&store, &key).await;
+    assert_eq!(
+        expected, tasks,
+        "a task with no priority of its own takes its definition's, at activation and on an addition"
+    );
+    assert_eq!(expected, created, "each creation event carries it");
 }
 
 /// Moves the task execution of item `item` from `from` by `verb` to `to`,
@@ -1227,6 +1376,49 @@ async fn update_execution_changes_a_planned_execution_and_is_refused_once_active
         Some(Box::new(origin)),
         read_plan(&store, &key).await.record.timeline_origin
     );
+}
+
+#[tokio::test]
+async fn activation_evaluates_the_definitions_timeline_origin() {
+    if !admitted("activation_evaluates_the_definitions_timeline_origin") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let key = SubjectKey::generate().unwrap();
+    let mut plan = serde_json::to_value(sequential()).unwrap();
+    plan["context"].as_array_mut().unwrap().push(json!({
+        "_type": "PARAMETER_VARIABLE",
+        "name": "surgery",
+        "type": "Iso8601_date_time",
+        "patient_derived": false,
+        "is_mandatory": true
+    }));
+    plan["timeline_origin"] = json!({
+        "_type": "CONTEXT_EXPRESSION",
+        "expression": "surgery",
+        "type": "Iso8601_date_time"
+    });
+    let plan: WorkPlan = serde_json::from_value(plan).unwrap();
+    let surgery = Supplied {
+        name: "surgery".to_owned(),
+        r#type: "Iso8601_date_time".to_owned(),
+        value: json!("2027-01-05T08:00:00Z"),
+    };
+    create_with(&store, &plan, &key, &[volume(), surgery])
+        .await
+        .unwrap();
+    activate(&store, &plan, &key).await.unwrap();
+    let record = read_plan(&store, &key).await.record;
+    assert_eq!(
+        Some("2027-01-05T09:00:00+01:00"),
+        record
+            .timeline_origin
+            .as_deref()
+            .map(|origin| origin.value.as_str()),
+        "the definition's origin, in the execution's zone"
+    );
+    assert_ne!(record.activation_time, record.timeline_origin);
 }
 
 /// The `uid` of the evaluation result [`EXECUTION`]'s `screen_result`

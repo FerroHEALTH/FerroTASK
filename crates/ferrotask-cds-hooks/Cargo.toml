@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# The CDS Hooks 2.0.1 wire types FerroTASK's CDS Service speaks
+# (docs/architecture.md sections 11.2 and 15). It holds its crates.io name at
+# 0.0.0 until its first publish.
+[package]
+name = "ferrotask-cds-hooks"
+version = "0.0.0"
+description = "CDS Hooks 2.0.1 discovery, request, response, card and feedback types, with the hook context's FHIR R4 resources."
+readme = false
+keywords = ["cds-hooks", "fhir", "openehr", "cds"]
+categories = ["science"]
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[dependencies]
+fhir-types.workspace = true
+jiff.workspace = true
+serde.workspace = true
+# A hook context member FerroTASK does not read is kept as its raw JSON.
+serde_json = { workspace = true, features = ["raw_value"] }
+thiserror.workspace = true
+uuid = { workspace = true, features = ["serde"] }
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -334,7 +334,7 @@ pub async fn create(
 /// [`Kind::NotFound`] for no such execution or one the caller may not
 /// read, [`Kind::Refused`] for one that is not `planned` or a halted
 /// definition, [`Kind::Unprocessable`] for a definition whose
-/// `timeline_origin` the engine does not evaluate, [`Kind::CdrFailed`] and
+/// `timeline_origin` gives no instant, [`Kind::CdrFailed`] and
 /// [`Kind::StoreUnavailable`].
 pub async fn activate(
     api: Shared,
@@ -354,17 +354,7 @@ pub async fn activate(
         .map_err(|error| ApiError::store(&error))?
         .ok_or_else(not_found)?;
     let plan = work_plan(&canonical)?;
-    let stored = execution::work_plan(&mut conn, execution_id, key.as_ref())
-        .await
-        .map_err(|error| ApiError::store(&error))?;
     drop(conn);
-    if plan.timeline_origin.is_some() && stored.record.timeline_origin.is_none() {
-        // TODO(#727): evaluate WORK_PLAN.timeline_origin at activation.
-        return Err(ApiError::new(
-            Kind::Unprocessable,
-            "the definition's timeline_origin is not evaluated at activation; set it with update_execution first",
-        ));
-    }
     let at = api.now().await?;
     let who = caller(&principal);
     executor::activate(
@@ -372,7 +362,6 @@ pub async fn activate(
         api.service.cdr(),
         execution_id,
         &plan,
-        None,
         Act {
             caller: &who,
             at: &at,

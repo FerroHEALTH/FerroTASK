@@ -566,6 +566,7 @@ pub(super) fn iterate(
     let next = sequential::next(
         &Ended {
             item,
+            task_definitions: &[],
             place: Place {
                 plan_execution: &task.plan_execution,
                 parent: task.parent.as_ref(),

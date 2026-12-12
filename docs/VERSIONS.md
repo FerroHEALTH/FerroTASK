@@ -136,6 +136,7 @@ correction is a patch under `docs/specs/<corpus>/patches/`, never an edit
 |---|---|---|---|
 | openEHR LANG (EL) | `openEHR/specifications-LANG` at `46406fe57c606aba7c0c7a9fd60a31bc7749c175`; EL DEVELOPMENT | `d401a988d5d61c08983d3e4e3126b6832ddfd62110a803156adf9fe546a26057` | `docs/specs/lang/PROVENANCE.md` |
 | openEHR ITS-REST | `openEHR/specifications-ITS-REST` tag `Release-1.1.0` at `24058992d5fa96e8dfbd855d9c133f328387fc09`; EHR, Query, Definition, System STABLE | `47c0ec92d9a6537876bd999f42448336e86b8b5e2f3e1d63a01f2016a1563a69` | `docs/specs/its-rest/PROVENANCE.md` |
+| HL7 CDS Hooks | `HL7/cds-hooks` tag `v2.0.1` at `9eb3da2ae1c06d96f67e4c290d98a3514cfb7d93`; `2.0.1`, STU 2 Release 2, Technical Correction 1 (`hl7.fhir.uv.cds-hooks`) | `3057b60a2dc5614a46a6e6f06c0ed98e76d2b1647d6ace506ea9142f5bdc6f8a` | `docs/specs/cds-hooks/PROVENANCE.md` |
 
 ## Specifications without a vendored tree
 
@@ -150,7 +151,6 @@ value of a Pin cell against each file the row's "Repeated in" cell names.
 | openEHR BASE | `Release-1.2.0`, `openEHR/specifications-BASE` at `fba868df1fad9fe15ae0483f3e3ac1c3fa94d735`; STABLE | the foundation types the engine uses, read through `openehr-base` | `docs/architecture.md` |
 | openEHR RM | `1.1.0`, the `v1_1` module of `openehr-rm` | the RM the engine's values and bindings name | `docs/architecture.md` |
 | openEHR AQL | `Release-1.1.0`, `openEHR/specifications-QUERY` at `b03c48000d17eeae1e4f8868bfba3dfb59df8b3f`; STABLE | the query language of input bindings and stored queries, read through `openehr-query` | `docs/architecture.md` |
-| HL7 CDS Hooks | `2.0.1` (STU 2 Release 2), <https://cds-hooks.hl7.org/2.0.1/> | the decision-time integration an EPD speaks | `docs/architecture.md` |
 | HL7 FHIR terminology | `R4`, the terminology module | the version every terminology query of section 5.4 speaks, through `ferrobridge-term` | `docs/architecture.md` |
 | SMART App Launch | `2.2.0` (STU 2.2), <https://hl7.org/fhir/smart-app-launch/STU2.2/>, through `ferrohealth-smart` | the family's resource-server crate, which FerroSMART builds to that release | `docs/architecture.md` |
 | PostgreSQL | `18` and `19` | the family's database lines: 19 the default, 18 the oldest the store runs on | `docs/architecture.md` |

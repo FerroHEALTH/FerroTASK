@@ -452,6 +452,30 @@ fn rest_api(parts: RestApi<'_>) -> Router {
     Router::new().nest(crate::api::BASE, crate::api::routes().router(api))
 }
 
+/// The CDS Service's routes over the store, the settings and the journal
+/// lane, the CDR identities of `acting`, the key-encryption key and the
+/// keys a published module's signature verifies under
+/// (`docs/architecture.md` section 11.2).
+fn cds_service(
+    auth: &AuthSettings,
+    (store, cache, lane): (&Store, &Arc<SettingsCache>, &Arc<Lane>),
+    acting: Acting<'_>,
+    (kek, module_trust): (Option<&Arc<Kek>>, &ferrotask_cds::trust::Keyring),
+    lookup: &Arc<LookupKeys>,
+) -> Router {
+    crate::hooks::routes(crate::hooks::Wiring {
+        public_url: auth.public_url.as_deref(),
+        store,
+        settings: cache,
+        lane,
+        credentials: acting.credentials,
+        access: acting.access,
+        kek,
+        lookup,
+        module_trust,
+    })
+}
+
 /// What the REST API is built from.
 struct RestApi<'a> {
     store: &'a Store,
@@ -567,6 +591,13 @@ pub async fn serve(
     let journal = (Arc::clone(&lane), Arc::from(keyring));
     let cdr_lanes = cdr_lanes(&store, &cache, acting, keys.kek.clone(), journal, &stop);
     let lookup = Arc::new(keys.lookup);
+    let hooks = cds_service(
+        &auth,
+        (&store, &cache, &lane),
+        acting,
+        (keys.kek.as_ref(), &keys.module_trust),
+        &lookup,
+    );
     let routes = rest_api(RestApi {
         store: &store,
         cache: &cache,
@@ -590,7 +621,8 @@ pub async fn serve(
         lifecycle.clone(),
         Arc::clone(&window),
     );
-    let api = product(routes, &auth, &cache, server.base_path.as_str(), callbacks)?;
+    // NOTE: docs/architecture.md section 11.2: the CDS Service's routes check the CDS client's JWT, never a SMART token.
+    let api = product(routes, &auth, &cache, server.base_path.as_str(), callbacks)?.merge(hooks);
     let app = stack::app(
         api,
         Health::new(registry, lifecycle.clone()).with_info(

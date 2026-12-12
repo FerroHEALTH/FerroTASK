@@ -20,6 +20,7 @@ use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId
 use openehr_proc::draft::proc_2_0::definition::plan_event::PlanEvent;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::repeat_spec::RepeatSpec;
+use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
 use openehr_proc::draft::proc_2_0::definition::timer_event::TimerEvent;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
@@ -134,6 +135,9 @@ pub enum Next {
 pub struct Ended<'a> {
     /// The repeated item.
     pub item: &'a PlanItem,
+    /// The task definitions the definition's tasks refine by
+    /// `definition_ref`.
+    pub task_definitions: &'a [TaskDefinition],
     /// Where it sits.
     pub place: Place<'a>,
     /// The iteration that ended.
@@ -261,7 +265,14 @@ pub fn next(
         .number
         .checked_add(1)
         .ok_or(SequentialError::Count)?;
-    let mut reached = reach_instance(ended.item, ended.place, number, ended.act, uid);
+    let mut reached = reach_instance(
+        ended.item,
+        ended.task_definitions,
+        ended.place,
+        number,
+        ended.act,
+        uid,
+    );
     let text = ended.timeline.text(gate);
     let mut record = None;
     for task in &mut reached.tasks {

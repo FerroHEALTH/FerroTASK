@@ -339,6 +339,68 @@ async fn a_work_plan_runs_through_the_rest_api() {
     deviates_on_ehrbase(&[655], CASE, Box::pin(through_the_api())).await;
 }
 
+#[tokio::test]
+async fn activation_evaluates_the_definitions_timeline_origin() {
+    const CASE: &str = "activation_evaluates_the_definitions_timeline_origin";
+    if !admitted(CASE) {
+        return;
+    }
+    deviates_on_ehrbase(&[655], CASE, Box::pin(origin_through_the_api())).await;
+}
+
+async fn origin_through_the_api() {
+    let case = Box::pin(case()).await;
+    let mut plan = work_plan("1.0.0", "API note");
+    plan["context"] = json!([{
+        "_type": "PARAMETER_VARIABLE",
+        "name": "surgery",
+        "type": "Iso8601_date_time",
+        "patient_derived": false,
+        "is_mandatory": true
+    }]);
+    plan["timeline_origin"] = json!({
+        "_type": "CONTEXT_EXPRESSION",
+        "expression": "surgery",
+        "type": "Iso8601_date_time"
+    });
+    let (status, loaded) = case.post("/artefacts", &plan).await;
+    assert_eq!(StatusCode::CREATED, status, "{loaded}");
+    let hash = loaded["content_hash"].as_str().unwrap().to_owned();
+    approve(&case.stores, &hash).await;
+    let (status, deployed) = case
+        .post("/deployments", &json!({"artefact": hash, "settings": {}}))
+        .await;
+    assert_eq!(StatusCode::CREATED, status, "{deployed}");
+    let parameters = json!([{
+        "name": "surgery",
+        "type": "Iso8601_date_time",
+        "value": "2027-01-05T08:00:00"
+    }]);
+    let (status, created) = case
+        .post(
+            "/executions",
+            &json!({
+                "definition": hash,
+                "subject": case.subject(),
+                "time_zone": "Europe/Amsterdam",
+                "parameters": parameters
+            }),
+        )
+        .await;
+    assert_eq!(StatusCode::CREATED, status, "{created}");
+    let execution = created["uid"].as_str().unwrap().to_owned();
+    let (status, activated) = case
+        .post(&format!("/executions/{execution}/$activate"), &json!({}))
+        .await;
+    assert_eq!(StatusCode::NO_CONTENT, status, "{activated}");
+    let (status, read) = case.get(&format!("/executions/{execution}")).await;
+    assert_eq!(StatusCode::OK, status, "{read}");
+    assert_eq!(
+        "2027-01-05T08:00:00+01:00", read["work_plan"]["record"]["timeline_origin"]["value"],
+        "the definition's origin in the execution's zone, not the activation time"
+    );
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "the journey checks each operation where it happens"

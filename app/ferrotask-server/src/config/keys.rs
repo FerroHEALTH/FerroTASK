@@ -19,8 +19,12 @@
 //! verifies every entry against (section 25.1, step 2); they are public
 //! halves, so the file is no secret. `[[keys.lookup]]`
 //! lists the retained lookup keys and `[keys.kek]` names the
-//! key-encryption key, each 256 bits written as 64 hexadecimal digits. No specification
-//! governs this: our own design.
+//! key-encryption key, each 256 bits written as 64 hexadecimal digits.
+//! `[[keys.module_trust]]` names each key a `published` decision module's
+//! signature verifies under, by signer namespace, an ML-DSA public key in a
+//! JSON Web Key of key type `AKP` (RFC 9964) as `artefact check --trust`
+//! reads it (CDS 3.0.0 draft master12, "Digests and signatures"). No
+//! specification governs this: our own design.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -74,6 +78,21 @@ pub struct KeysSection {
     /// The key-encryption key, 256 bits written as 64 hexadecimal digits.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kek: Option<SecretKeySection>,
+    /// The keys the deployment trusts for the decision modules each signer
+    /// namespace publishes.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub module_trust: Vec<ModuleTrustSection>,
+}
+
+/// One `[[keys.module_trust]]` entry: a signer namespace and the public key
+/// file trusted for it.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ModuleTrustSection {
+    /// The signer namespace, such as `org.example`.
+    pub namespace: String,
+    /// The file holding the public key, a JSON Web Key of key type `AKP`.
+    pub file: PathBuf,
 }
 
 /// One keyed secret: a `[[keys.lookup]]` entry or the `[keys.kek]` table.
@@ -110,6 +129,8 @@ pub struct KeySettings {
     /// The key-encryption key, when it is configured, shared by the lanes
     /// that open subject keys.
     pub kek: Option<Arc<Kek>>,
+    /// The keys a `published` decision module's signature verifies under.
+    pub module_trust: ferrotask_cds::trust::Keyring,
 }
 
 impl KeysSection {
@@ -194,6 +215,26 @@ impl KeysSection {
                 })
             })
             .transpose()?;
+        let mut module_trust = ferrotask_cds::trust::Keyring::new();
+        for (index, entry) in self.module_trust.iter().enumerate() {
+            let key = format!("keys.module_trust.{index}");
+            if entry.namespace.is_empty() {
+                return Err(Error::Value {
+                    key,
+                    rule: "it must name a signer namespace",
+                });
+            }
+            let jwk = std::fs::read_to_string(&entry.file).map_err(|_unreadable| Error::Value {
+                key: key.clone(),
+                rule: "it must name a readable key file",
+            })?;
+            let trusted =
+                ferrotask_cds::trust::TrustedKey::from_jwk(&jwk).map_err(|_refused| Error::Value {
+                    key,
+                    rule: "the file must hold an ML-DSA public key as a JSON Web Key of key type AKP",
+                })?;
+            module_trust = module_trust.with_key(entry.namespace.clone(), trusted);
+        }
         Ok(KeySettings {
             journal,
             journal_certificates,
@@ -201,6 +242,7 @@ impl KeysSection {
             anchor_certificates: AnchorCertificates(certificates),
             lookup,
             kek,
+            module_trust,
         })
     }
 }
