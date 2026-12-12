@@ -16,12 +16,4 @@
   `.../history` and `.../history/{sequence}` read it. `GET
   /task_execution/{uid}` reads a task and `POST
   /task_execution/{uid}/transition` moves it with an `UPDATE_TASK_TRANSITION`.
-  A record answers a strong `ETag`, `"<uid>::<row version>"`; a change
-  names it in `If-Match`, compared by RFC 9110's strong comparison, and is
-  refused `400` without one and `412` with the current tag for a stale one.
-  An event `POST` answers `201` with the event's `Location` in the history,
-  and `Prefer: return=minimal`, `identifier` or `representation` chooses
-  the body. Every refusal carries ITS-REST's error body, `message`,
-  `validationErrors` and `errors` coded in the `openehr_proc` or
-  `openehr_cds` terminology, and a record of a patient whose EHR the caller
-  does not read answers `404`.
+  A record of a patient whose EHR the caller does not read answers `404`.
