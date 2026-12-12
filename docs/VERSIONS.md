@@ -136,7 +136,7 @@ correction is a patch under `docs/specs/<corpus>/patches/`, never an edit
 |---|---|---|---|
 | openEHR LANG (EL) | `openEHR/specifications-LANG` at `46406fe57c606aba7c0c7a9fd60a31bc7749c175`; EL DEVELOPMENT | `d401a988d5d61c08983d3e4e3126b6832ddfd62110a803156adf9fe546a26057` | `docs/specs/lang/PROVENANCE.md` |
 | openEHR ITS-REST | `openEHR/specifications-ITS-REST` tag `Release-1.1.0` at `24058992d5fa96e8dfbd855d9c133f328387fc09`; EHR, Query, Definition, System STABLE | `47c0ec92d9a6537876bd999f42448336e86b8b5e2f3e1d63a01f2016a1563a69` | `docs/specs/its-rest/PROVENANCE.md` |
-| HL7 CDS Hooks | `HL7/cds-hooks` tag `v2.0.1` at `9eb3da2ae1c06d96f67e4c290d98a3514cfb7d93`; STU 2 Release 2, Technical Correction 1 (`hl7.fhir.uv.cds-hooks` 2.0.1) | `3057b60a2dc5614a46a6e6f06c0ed98e76d2b1647d6ace506ea9142f5bdc6f8a` | `docs/specs/cds-hooks/PROVENANCE.md` |
+| HL7 CDS Hooks | `HL7/cds-hooks` tag `v2.0.1` at `9eb3da2ae1c06d96f67e4c290d98a3514cfb7d93`; `2.0.1`, STU 2 Release 2, Technical Correction 1 (`hl7.fhir.uv.cds-hooks`) | `3057b60a2dc5614a46a6e6f06c0ed98e76d2b1647d6ace506ea9142f5bdc6f8a` | `docs/specs/cds-hooks/PROVENANCE.md` |
 
 ## Specifications without a vendored tree
 
