@@ -651,7 +651,7 @@ pub async fn review(
     let row: Option<(Uuid, String, bool)> = sqlx::query_as(
         "SELECT c.decision_record, c.output, \
            EXISTS (SELECT 1 FROM contest_outcome o WHERE o.contest_id = c.contest_id) \
-         FROM contest c WHERE c.contest_id = $1 FOR UPDATE",
+         FROM contest c WHERE c.contest_id = $1",
     )
     .bind(reviewing.contest)
     .fetch_optional(&mut **tx)
