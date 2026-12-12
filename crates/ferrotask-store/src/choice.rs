@@ -92,6 +92,16 @@ pub(crate) async fn settle_open<C: CdrPort + Sync>(
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
+    let groups: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM item_execution WHERE execution_id = $1 AND is_group \
+         AND state IN ('planned', 'available', 'underway', 'suspended')",
+    )
+    .bind(execution_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if groups == 0 {
+        return Ok(Vec::new());
+    }
     let state = State::read(tx, execution_id, recording.subject).await?;
     if state.work_plan.record.status != ExecutionStatus::Active {
         return Ok(Vec::new());
@@ -473,17 +483,21 @@ pub(crate) async fn apply<C: CdrPort + Sync>(
         .map_err(ExecutionError::from)?
         .ok_or(ExecutionError::Inconsistent)?
         .seq;
-    scope::choose(
-        tx,
-        Read {
-            scope: live.id,
-            expected: live.row_version,
-        },
-        applying.branch,
-        &[],
-        seq,
-    )
-    .await?;
+    if group.chosen_branch.is_some() {
+        scope::redecide(tx, live.id, live.row_version, applying.branch).await?;
+    } else {
+        scope::choose(
+            tx,
+            Read {
+                scope: live.id,
+                expected: live.row_version,
+            },
+            applying.branch,
+            &[],
+            seq,
+        )
+        .await?;
+    }
     crate::advance::reach_member(
         tx,
         cdr,
