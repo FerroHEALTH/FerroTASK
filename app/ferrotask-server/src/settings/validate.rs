@@ -9,11 +9,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ferrotask_engine::expression::types::parse_type;
-use ferrotask_engine::system_call::{BuiltIn, Operation, Parameter, SystemCatalogue};
+use ferrotask_engine::system_call::{BuiltIn, Parameter, SystemCatalogue};
+use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
 
 use crate::settings::schema::{
-    Cdr, CdsClient, Groups, Journal, Limits, Locale, Retention, Roles, System, THREE_YEARS_DAYS,
-    Terminology,
+    Cdr, CdsClient, Groups, Journal, Limits, Locale, Operation, Organisation, Retention, Roles,
+    System, Systems, THREE_YEARS_DAYS, Terminology,
 };
 use crate::settings::{Group, GroupValue};
 
@@ -208,11 +209,21 @@ pub fn validate_all(groups: &Groups, context: &Context<'_>) -> Result<(), Vec<In
 /// Returns the catalogue of the operations a validated `systems` value
 /// declares, which a `SYSTEM_CALL` is checked against at load.
 #[must_use]
-pub fn catalogue(value: &[System]) -> SystemCatalogue {
+pub fn catalogue(value: &Systems) -> SystemCatalogue {
+    let signatures: Vec<(&str, Vec<ferrotask_engine::system_call::Operation>)> = value
+        .services
+        .iter()
+        .map(|system| {
+            (
+                system.name.as_str(),
+                system.operations.iter().map(Operation::signature).collect(),
+            )
+        })
+        .collect();
     SystemCatalogue::new(
-        value
+        signatures
             .iter()
-            .map(|system| (system.name.as_str(), system.operations.as_slice())),
+            .map(|(name, operations)| (*name, operations.as_slice())),
     )
 }
 
@@ -375,31 +386,81 @@ fn cdr(value: &Cdr, fail: &mut impl FnMut(String, &'static str)) {
     }
 }
 
-fn systems(value: &[System], fail: &mut impl FnMut(String, &'static str)) {
-    let mut seen = BTreeSet::new();
-    for (index, system) in value.iter().enumerate() {
+fn systems(value: &Systems, fail: &mut impl FnMut(String, &'static str)) {
+    let mut clients = BTreeSet::new();
+    let mut client = |path: String, client_id: &str, fail: &mut dyn FnMut(String, &'static str)| {
+        if client_id.is_empty() {
+            fail(path, "an OAuth 2.0 client id");
+        } else if !clients.insert(client_id.to_owned()) {
+            // NOTE: docs/architecture.md section 7.6: a callback's client names the one system or organisation it may report for.
+            fail(path, "a client id no other system or organisation has");
+        }
+    };
+    let mut names = BTreeSet::new();
+    for (index, system) in value.services.iter().enumerate() {
+        let at = format!("services[{index}]");
         if system.name.is_empty() {
-            fail(format!("[{index}].name"), "a name");
+            fail(format!("{at}.name"), "a name");
         } else if BuiltIn::named(&system.name).is_some() {
-            fail(format!("[{index}].name"), "a name no built-in system has");
-        } else if !seen.insert(system.name.as_str()) {
-            fail(format!("[{index}].name"), "each system once");
+            fail(format!("{at}.name"), "a name no built-in system has");
+        } else if !names.insert(system.name.as_str()) {
+            fail(format!("{at}.name"), "each system once");
         }
-        if !is_https(&system.endpoint) {
-            fail(format!("[{index}].endpoint"), "an https URL");
+        client(format!("{at}.client_id"), &system.client_id, fail);
+        operations(system, &at, fail);
+    }
+    let mut refs = BTreeSet::new();
+    for (index, organisation) in value.organisations.iter().enumerate() {
+        let at = format!("organisations[{index}]");
+        organisation_ref(organisation, &at, &mut refs, fail);
+        if !is_https(&organisation.endpoint) {
+            fail(format!("{at}.endpoint"), "an https URL");
         }
-        operations(&system.operations, &format!("[{index}]"), fail);
+        client(format!("{at}.client_id"), &organisation.client_id, fail);
     }
 }
 
-fn operations(value: &[Operation], at: &str, fail: &mut impl FnMut(String, &'static str)) {
+/// Checks an organisation's `PARTY_REF`, each once.
+fn organisation_ref<'a>(
+    organisation: &'a Organisation,
+    at: &str,
+    seen: &mut BTreeSet<(&'a str, &'a str)>,
+    fail: &mut impl FnMut(String, &'static str),
+) {
+    if organisation.namespace.is_empty() {
+        fail(format!("{at}.namespace"), "a PARTY_REF namespace");
+    }
+    if organisation.id.is_empty() {
+        fail(format!("{at}.id"), "a PARTY_REF id");
+    }
+    if !seen.insert((organisation.namespace.as_str(), organisation.id.as_str())) {
+        fail(format!("{at}.id"), "each organisation once");
+    }
+}
+
+fn operations(system: &System, at: &str, fail: &mut impl FnMut(String, &'static str)) {
     let mut seen = BTreeSet::new();
-    for (index, operation) in value.iter().enumerate() {
+    for (index, operation) in system.operations.iter().enumerate() {
         let at = format!("{at}.operations[{index}]");
         if operation.name.is_empty() {
             fail(format!("{at}.name"), "a name");
         } else if !seen.insert(operation.name.as_str()) {
             fail(format!("{at}.name"), "each operation of a system once");
+        }
+        if !is_https(&operation.endpoint) {
+            fail(format!("{at}.endpoint"), "an https URL");
+        }
+        // NOTE: docs/architecture.md section 10.1: an operation carries one class of the closed list, never worklist_priority.
+        match operation.action_class() {
+            None => fail(
+                format!("{at}.class"),
+                "an action class of docs/architecture.md section 10.1",
+            ),
+            Some(ActionClass::WorklistPriority) => fail(
+                format!("{at}.class"),
+                "an action class other than worklist_priority",
+            ),
+            Some(_) => {}
         }
         signature(&operation.parameters, &format!("{at}.parameters"), fail);
         signature(&operation.outputs, &format!("{at}.outputs"), fail);

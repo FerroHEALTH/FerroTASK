@@ -30,10 +30,10 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 /// The issuer the API trusts.
-const ISSUER: &str = "https://as.ferrotask.test";
+pub(crate) const ISSUER: &str = "https://as.ferrotask.test";
 
 /// FerroTASK's public base URL, the audience of its tokens.
-const PUBLIC: &str = "https://task.ferrotask.test";
+pub(crate) const PUBLIC: &str = "https://task.ferrotask.test";
 
 /// A key of `rcgen` algorithm `algorithm`, signing under `jws` with key id
 /// `kid`.
@@ -48,7 +48,7 @@ fn key(algorithm: &'static rcgen::SignatureAlgorithm, jws: Algorithm, kid: &str)
 }
 
 /// An ML-DSA-65 key (RFC 9964 §5).
-fn ml_dsa(kid: &str) -> AssertionKey {
+pub(crate) fn ml_dsa(kid: &str) -> AssertionKey {
     key(&rcgen::PKCS_ML_DSA_65, Algorithm::MlDsa65, kid)
 }
 
@@ -71,7 +71,7 @@ fn token(key: &AssertionKey, subject: &str, scope: &str, roles: &[&str]) -> Stri
 
 /// The role claims a test changes at run time.
 #[derive(Default)]
-struct Claims(Mutex<Roles>);
+pub(crate) struct Claims(Mutex<Roles>);
 
 impl Claims {
     fn set(&self, roles: Roles) {
