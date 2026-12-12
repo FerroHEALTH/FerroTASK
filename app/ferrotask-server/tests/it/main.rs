@@ -64,6 +64,8 @@ mod hooks_module;
 #[cfg(test)]
 mod limits;
 #[cfg(test)]
+mod module_trust;
+#[cfg(test)]
 mod outage_e2e;
 #[cfg(test)]
 mod plan_e2e;
