@@ -123,6 +123,28 @@ where
     F: FnOnce(&TaskExecution, Option<&PerformerSpec>) -> Operation,
 {
     let mut tx = pool.begin().await.map_err(AllocationError::Store)?;
+    let allocated = apply_in(&mut tx, item, expected, recording, request, choose).await?;
+    tx.commit().await.map_err(AllocationError::Store)?;
+    Ok(allocated)
+}
+
+/// Runs [`apply`] inside the caller's transaction `tx`, which the caller
+/// commits; it begins and commits nothing.
+///
+/// # Errors
+///
+/// As [`apply`]; the caller rolls `tx` back on an error.
+pub async fn apply_in<F>(
+    tx: &mut PgConnection,
+    item: Uuid,
+    expected: i64,
+    recording: Recording<'_>,
+    request: Request<'_>,
+    choose: F,
+) -> Result<Allocated, AllocationError>
+where
+    F: FnOnce(&TaskExecution, Option<&PerformerSpec>) -> Operation,
+{
     let execution_id: Option<Uuid> =
         sqlx::query_scalar("SELECT execution_id FROM item_execution WHERE item_execution_id = $1")
             .bind(item)
@@ -130,7 +152,7 @@ where
             .await
             .map_err(AllocationError::Store)?;
     let execution_id = execution_id.ok_or(AllocationError::NotFound)?;
-    let state = State::read(&mut tx, execution_id, recording.subject).await?;
+    let state = State::read(tx, execution_id, recording.subject).await?;
     let (task, row_version) = state
         .tasks()
         .find(|(task, _)| execution::uuid(&task.uid).is_ok_and(|uid| uid == item))
@@ -190,17 +212,16 @@ where
         }],
         ..Change::default()
     };
-    let head = match execution::write(&mut tx, execution_id, &change, events, recording).await {
+    let head = match execution::write(tx, execution_id, &change, events, recording).await {
         Ok(head) => head,
         Err(ExecutionError::Conflict) => return Err(AllocationError::Conflict { expected }),
         Err(error) => return Err(ExecutorError::from(error).into()),
     };
     let row_version = expected.saturating_add(1);
-    disarm_lapse(&mut tx, item).await?;
+    disarm_lapse(tx, item).await?;
     if let (Operation::Claim(_), Some(after)) = (&operation, request.lapse_after) {
-        arm_lapse(&mut tx, execution_id, item, row_version, request.now, after).await?;
+        arm_lapse(tx, execution_id, item, row_version, request.now, after).await?;
     }
-    tx.commit().await.map_err(AllocationError::Store)?;
     Ok(Allocated { row_version, head })
 }
 

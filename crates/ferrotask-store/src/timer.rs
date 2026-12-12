@@ -284,7 +284,9 @@ async fn claim_one(
 
 /// Claims up to `limit` of the earliest due timers no other transaction
 /// holds and no halt in `halted` holds, for `claimant`, in `tx`, in one
-/// statement, and returns them in due order.
+/// statement, and returns them in due order. A timer of a suspended
+/// execution stays due until it resumes (PROC 2.0.0 draft, "Aggregate
+/// state", Suspending an execution).
 async fn claim_up_to(
     tx: &mut PgConnection,
     claimant: &str,
@@ -300,7 +302,8 @@ async fn claim_up_to(
              AND t.due_at <= coalesce(timestamptz 'epoch' + $2 * interval '1 microsecond', clock_timestamp()) \
              AND NOT EXISTS ( \
                SELECT 1 FROM work_plan_execution p \
-               WHERE p.execution_id = t.execution_id AND p.artefact_hash = ANY($3)) \
+               WHERE p.execution_id = t.execution_id \
+                 AND (p.artefact_hash = ANY($3) OR p.status = 'suspended')) \
            ORDER BY t.due_at, t.timer_id LIMIT $4 FOR UPDATE OF t SKIP LOCKED) \
          RETURNING timer_id, execution_id, scope_id, kind, \
            (extract(epoch FROM due_at) * 1000000)::bigint, zone, \

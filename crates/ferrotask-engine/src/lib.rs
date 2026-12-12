@@ -20,7 +20,8 @@
 //! closed transition table, [`allocation`] the claim, release, assign and
 //! reassign operations beside it, [`group`] its task groups, choices
 //! and discretionary items, [`execution`] the operations that retry a
-//! task execution and end or replace a work plan execution, [`exit`] the
+//! task execution and end or replace a work plan execution, [`control`]
+//! those that suspend, resume or mark one in error, [`exit`] the
 //! exits that end an item's scope, [`moves`] the
 //! proposals and holds of the engine moves that wait for a person, and
 //! [`history`] the events of the draft's history model, built from the
@@ -43,10 +44,12 @@ pub mod arm;
 pub mod artefact;
 pub mod automation;
 pub mod backoff;
+pub mod bulk;
 pub mod cdr;
 pub mod change;
 pub mod clock;
 pub mod condition;
+pub mod control;
 pub mod dispatch;
 pub mod execution;
 pub mod exit;

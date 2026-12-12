@@ -141,7 +141,7 @@ async fn map(mappings: &UserMappings, client: &str, user: &str, subject: &str) {
 
 /// Stores the module `text` with the OPT `template` it compiled against,
 /// approved, and returns its content hash and the template's.
-async fn uploaded(
+pub(crate) async fn uploaded(
     stores: &Stores,
     text: &str,
     keyring: &Keyring,
@@ -179,7 +179,7 @@ async fn uploaded(
 }
 
 /// The deployment settings that bind the module to `patient-view`.
-fn binding() -> Box<serde_json::value::RawValue> {
+pub(crate) fn binding() -> Box<serde_json::value::RawValue> {
     serde_json::value::RawValue::from_string(
         json!({
             "hooks": [{"id": SERVICE, "hook": "patient-view", "title": "Notes", "description": "A card when the record holds notes."}],

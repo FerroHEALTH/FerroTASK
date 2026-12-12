@@ -17,12 +17,12 @@
 
 use ferrotask_engine::arm::{self, ArmError, NoAppointments, RecordTimers, Timeline};
 use ferrotask_engine::cdr::CdrPort;
+use ferrotask_engine::condition::outcome;
 use ferrotask_engine::execution::{
     self as execution_ops, Act, Attempt, Concept, EndError, Ended, Ending, Loaded, OpenTask,
     Replace as ExecutionReplace, ReplaceError, Retry as ExecutionRetry, RetryError, Work,
 };
 use ferrotask_engine::focus;
-use ferrotask_engine::group::Classification;
 use ferrotask_engine::group::discretionary::{self, AdditionRefusal, Requester};
 use ferrotask_engine::halt::Halts as EngineHalts;
 use ferrotask_engine::history::{EventRefusal, Pending};
@@ -90,9 +90,19 @@ pub enum ExecutorError {
     /// The definition's `timeline_origin` gives the timeline no origin.
     #[error("the timeline origin was not evaluated")]
     Origin(#[from] OriginError),
+    /// An offer's `applicability` could not be evaluated.
+    #[error("the offer's applicability could not be evaluated")]
+    Applicability(#[source] Box<outcome::OutcomeError>),
     /// `add_discretionary_item` refused the addition.
     #[error("the discretionary item was not added")]
     Addition(#[from] AdditionRefusal),
+    /// `suspend_execution`, `resume_execution` or `mark_execution_in_error`
+    /// refused the execution.
+    #[error("the execution's status was not changed")]
+    Control(#[from] ferrotask_engine::control::ControlError),
+    /// `notify` refused the notification.
+    #[error("the notification was refused")]
+    Notify(#[from] arm::events::NotifyRefusal),
     /// The definition's content hash is not 32 bytes of hexadecimal.
     #[error("the definition's content hash is no SHA-256 in hexadecimal")]
     ContentHash,
@@ -267,15 +277,31 @@ pub async fn create(
     create: &Create<'_>,
     recording: Recording<'_>,
 ) -> Result<Head, ExecutorError> {
-    let artefact = content_hash(create.content_hash)?;
     let mut tx = pool.begin().await?;
-    let halts = halts(&mut tx).await?;
+    let head = create_in(&mut tx, create, recording).await?;
+    tx.commit().await?;
+    Ok(head)
+}
+
+/// Runs [`create`] inside the caller's transaction `tx`, which the caller
+/// commits, so several executions are created all or none (PROC 2.0.0
+/// draft, `create_execution` with one or more subjects).
+///
+/// # Errors
+///
+/// As [`create`]; the caller rolls `tx` back on an error.
+pub async fn create_in(
+    tx: &mut PgConnection,
+    create: &Create<'_>,
+    recording: Recording<'_>,
+) -> Result<Head, ExecutorError> {
+    let artefact = content_hash(create.content_hash)?;
+    let halts = halts(&mut *tx).await?;
     let created = phase::create(create, &halts)?;
     let execution_id = execution::uuid(&created.execution.uid)?;
     let mut events = pending(created.events)?.into_iter();
     let first: Vec<Pending> = events.by_ref().take(1).collect();
-    let mut head =
-        execution::create(&mut tx, &artefact, &created.execution, first, recording).await?;
+    let mut head = execution::create(tx, &artefact, &created.execution, first, recording).await?;
     let values: Vec<ContextValue> = created
         .values
         .into_iter()
@@ -292,7 +318,7 @@ pub async fn create(
     let rest: Vec<Pending> = events.collect();
     if !rest.is_empty() {
         head = execution::write(
-            &mut tx,
+            tx,
             execution_id,
             &Change {
                 values: values.iter().collect(),
@@ -303,7 +329,6 @@ pub async fn create(
         )
         .await?;
     }
-    tx.commit().await?;
     Ok(head)
 }
 
@@ -543,7 +568,7 @@ pub(crate) fn supplied(values: &[ContextValue]) -> Vec<Supplied> {
 }
 
 /// The instant of an act, in UTC.
-fn instant(at: &Iso8601DateTime) -> Result<jiff::ZonedDateTime, ExecutorError> {
+pub(crate) fn instant(at: &Iso8601DateTime) -> Result<jiff::ZonedDateTime, ExecutorError> {
     at.value
         .parse::<jiff::Timestamp>()
         .and_then(|timestamp| timestamp.in_tz("UTC"))
@@ -620,8 +645,8 @@ pub struct Addition<'a> {
     pub ordering: &'a GroupOrdering,
     /// The offer.
     pub offer: &'a DiscretionaryItem,
-    /// The outcome of the offer's `applicability`, when it has one.
-    pub applicability: Option<Classification>,
+    /// The row version of the group's scope the caller read.
+    pub scope_version: i64,
     /// Who asks.
     pub requester: Requester<'a>,
     /// The performer's act, whose caller is the event's actor.
@@ -669,10 +694,26 @@ pub async fn add_discretionary(
         .flatten()
         .filter(|added| **added == item_id)
         .count();
+    let group_scope = scope::live_of(&mut tx, stored.execution_id, addition.group)
+        .await?
+        .ok_or(ExecutionError::Inconsistent)?;
+    scope::touch(&mut tx, group_scope.id, addition.scope_version).await?;
+    let applicability = match addition.offer.applicability.as_deref() {
+        Some(expression) => {
+            let state = crate::timing::State::read(&mut tx, stored.execution_id, key).await?;
+            let values = execution::values(&mut tx, stored.execution_id, key).await?;
+            let visible = crate::timing::read_by(&state, Some(&group.uid), &values);
+            Some(
+                outcome::evaluate(&state.definition, expression, &visible)
+                    .map_err(|error| ExecutorError::Applicability(Box::new(error)))?,
+            )
+        }
+        None => None,
+    };
     discretionary::admit(
         addition.offer,
         enclosing,
-        addition.applicability,
+        applicability,
         &addition.requester,
         u32::try_from(earlier).unwrap_or(u32::MAX),
     )?;
@@ -775,11 +816,11 @@ fn mark_discretionary(reached: &mut Reached) {
 
 /// The task executions of a work plan execution, each with its row
 /// version.
-type Tasks = Vec<(TaskExecution, i64)>;
+pub(crate) type Tasks = Vec<(TaskExecution, i64)>;
 
 /// Reads the item executions of `execution_id`, splitting off its task
 /// executions.
-async fn tasks_of(
+pub(crate) async fn tasks_of(
     tx: &mut PgConnection,
     execution_id: Uuid,
     key: Option<&SubjectKey>,
@@ -796,7 +837,8 @@ async fn tasks_of(
 }
 
 /// Retries the terminal task execution `task` as a new execution of its
-/// item (PROC 2.0.0 draft, "Retry"; rule E5).
+/// item, and returns the new execution's uid (PROC 2.0.0 draft, "Retry";
+/// rule E5).
 ///
 /// The old execution keeps its state, and the new one takes the next execution number of the item in
 /// its plan execution, with `retry_of` naming the old one. Both stay in
@@ -805,20 +847,25 @@ async fn tasks_of(
 /// # Errors
 ///
 /// Returns [`ExecutorError::NotATask`] for an item execution that is no
-/// task, [`ExecutorError::Retry`] for a retry the draft refuses, and
+/// task, [`ExecutorError::Conflict`] when its row version is not
+/// `expected`, [`ExecutorError::Retry`] for a retry the draft refuses, and
 /// another [`ExecutorError`] when a read or write fails.
 pub async fn retry(
     pool: &PgPool,
     task: Uuid,
+    expected: i64,
     act: Act<'_>,
     recording: Recording<'_>,
-) -> Result<Head, ExecutorError> {
+) -> Result<Uuid, ExecutorError> {
     let key = recording.subject;
     let mut tx = pool.begin().await?;
     let stored = execution::item(&mut tx, task, key).await?;
     let ItemExecution::TaskExecution(old) = &stored.record else {
         return Err(ExecutorError::NotATask);
     };
+    if stored.row_version != expected {
+        return Err(ExecutorError::Conflict { expected });
+    }
     let work_plan = execution::work_plan(&mut tx, stored.execution_id, key).await?;
     let items = execution::items(&mut tx, stored.execution_id, key).await?;
     let heads: Vec<_> = items.iter().map(|item| item_parts(&item.record)).collect();
@@ -857,17 +904,18 @@ pub async fn retry(
         .unwrap_or(old.execution_number)
         .checked_add(1)
         .ok_or(ExecutionError::Inconsistent)?;
+    let new_id = random_id().map_err(ExecutorError::Mint)?;
     let retried = execution_ops::retry(&ExecutionRetry {
         old,
         execution: &work_plan.record.status,
         enclosing,
         attempt,
         number,
-        uid: random_id().map_err(ExecutorError::Mint)?.into(),
+        uid: new_id.into(),
         act,
     })?;
     let record = ItemExecution::from(retried.execution);
-    let head = execution::write(
+    execution::write(
         &mut tx,
         stored.execution_id,
         &Change {
@@ -881,7 +929,7 @@ pub async fn retry(
     )
     .await?;
     tx.commit().await?;
-    Ok(head)
+    Ok(new_id)
 }
 
 /// The uid, plan execution, item id, state, `retry_of` and number of an
@@ -934,13 +982,13 @@ fn open_or_ended(state: &TaskState) -> Result<Enclosing, ExecutorError> {
 pub type Classify<'a> = &'a (dyn Fn(&TaskExecution) -> (Work, Commits) + Sync);
 
 /// The records an end changes, read for [`end`] and [`replace`].
-struct EndRead {
-    work_plan: execution::Stored<WorkPlanExecution>,
-    plans: Vec<execution::Stored<TaskPlanExecution>>,
-    tasks: Tasks,
+pub(crate) struct EndRead {
+    pub(crate) work_plan: execution::Stored<WorkPlanExecution>,
+    pub(crate) plans: Vec<execution::Stored<TaskPlanExecution>>,
+    pub(crate) tasks: Tasks,
 }
 
-async fn read_for_end(
+pub(crate) async fn read_for_end(
     tx: &mut PgConnection,
     execution_id: Uuid,
     key: Option<&SubjectKey>,
@@ -993,7 +1041,7 @@ fn end_change<'a>(read: &'a EndRead, ended: &'a Ended, tasks: &'a [ItemExecution
 }
 
 /// The open tasks of `read`, classified for an end.
-fn open_tasks<'a>(
+pub(crate) fn open_tasks<'a>(
     read: &'a EndRead,
     classify: Classify<'_>,
 ) -> Result<Vec<OpenTask<'a>>, ExecutorError> {
@@ -1013,7 +1061,7 @@ fn open_tasks<'a>(
 
 /// Leaves every live scope of `execution_id` that no other encloses, with
 /// what it holds, at history sequence `seq`.
-async fn leave_scopes(
+pub(crate) async fn leave_scopes(
     tx: &mut PgConnection,
     execution_id: Uuid,
     seq: i64,
@@ -1101,6 +1149,8 @@ pub struct Replacing<'a> {
     pub definition: &'a DefinitionId,
     /// Its content hash.
     pub artefact: &'a [u8; 32],
+    /// Whether it is loaded in `published` or `release_candidate`.
+    pub loaded: Loaded,
     /// Whether it is of the old definition's concept.
     pub concept: Concept,
     /// The definition versions it resolved.
@@ -1146,7 +1196,7 @@ pub async fn replace(
             plans: &plans,
             tasks: &open,
             definition: replacing.definition,
-            loaded: Loaded::Usable,
+            loaded: replacing.loaded,
             concept: replacing.concept,
             manifest: replacing.manifest,
             modules: replacing.modules,
@@ -1494,7 +1544,7 @@ pub(crate) async fn after_moves<C: CdrPort + Sync>(
 
 /// Releases the open hold on `task`, if any, with its `hold_released`
 /// event, and returns the history head that event made.
-async fn release_hold(
+pub(crate) async fn release_hold(
     tx: &mut PgConnection,
     execution_id: Uuid,
     task: &TaskExecution,

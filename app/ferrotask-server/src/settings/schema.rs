@@ -407,6 +407,12 @@ pub struct Roles {
     pub operator: Option<String>,
     /// The claim that names the reviewing role.
     pub reviewer: Option<String>,
+    /// The claim that names a performer with the right to assign and
+    /// reassign tasks (section 7.7).
+    pub assigner: Option<String>,
+    /// The claim that names a performer with the right to correct records,
+    /// who may mark a task or an execution in error (section 7.3).
+    pub record_corrector: Option<String>,
     /// The author identities of section 10.2, by subject.
     pub authors: Vec<String>,
     /// The `PERFORMER_SPEC` roles a role claim maps to (section 7.7); none

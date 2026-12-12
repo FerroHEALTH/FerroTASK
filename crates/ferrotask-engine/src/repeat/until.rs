@@ -11,17 +11,16 @@
 //! is unknown and defers the iteration. A variable with no stored value is
 //! `absent`: its data is not recorded.
 
-use std::collections::BTreeMap;
-
-use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
 use openehr_proc::draft::proc_2_0::definition::repeat_spec::RepeatSpec;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 
 use crate::change::reread::{self, Armed};
 use crate::condition::compile::{Condition, ConditionError, EvaluationError};
-use crate::condition::context::{ContextError, PlanContext, PlanContextError, VariableName};
-use crate::condition::values::{ContextValues, ValueError};
+use crate::condition::context::{ContextError, PlanContext, PlanContextError};
+use crate::condition::outcome::{self, BindError, OutcomeError, States};
+use crate::condition::values::ContextValues;
+use crate::group::Classification;
 use crate::repeat::sequential::UntilCondition;
 
 /// An `until_condition` that cannot be evaluated.
@@ -38,22 +37,15 @@ pub enum UntilError {
     /// The plan context cannot be built.
     #[error("the plan context cannot be built")]
     Context(#[source] PlanContextError),
-    /// A stored value names no variable.
-    #[error("a stored value names no variable")]
+    /// A variable name is no variable name.
+    #[error("a variable name is no variable name")]
     Name(#[source] ContextError),
+    /// A stored value cannot be bound.
+    #[error(transparent)]
+    Bind(#[from] BindError),
     /// The condition does not compile.
     #[error("the until_condition does not compile")]
     Expression(#[source] ConditionError),
-    /// A stored value cannot be held as its variable's type.
-    #[error("a value the until_condition reads cannot be held")]
-    Value(#[source] ValueError),
-    /// A stored value whose state is outside the value states, or that is
-    /// `present` with no value.
-    #[error("the value of {variable} has no state the engine reads")]
-    State {
-        /// The variable.
-        variable: String,
-    },
     /// The condition does not evaluate.
     #[error("the until_condition does not evaluate")]
     Evaluation(#[source] EvaluationError),
@@ -125,86 +117,38 @@ fn compile(
     let Some(until) = repeat.until_condition.as_deref() else {
         return Ok(None);
     };
-    if until.library_ref.is_some() {
-        return Err(UntilError::Library);
-    }
-    let source = until
-        .expression
-        .as_deref()
-        .ok_or(UntilError::NoExpression)?;
-    let context = PlanContext::of(plan).map_err(UntilError::Context)?;
-    let condition = Condition::compile_boolean(source, &context).map_err(UntilError::Expression)?;
-    Ok(Some((context, condition)))
+    outcome::compile(plan, until)
+        .map(Some)
+        .map_err(|error| match error {
+            OutcomeError::Library => UntilError::Library,
+            OutcomeError::NoExpression => UntilError::NoExpression,
+            OutcomeError::Context(error) => UntilError::Context(error),
+            OutcomeError::Expression(error) => UntilError::Expression(error),
+            OutcomeError::Bind(error) => UntilError::Bind(error),
+            OutcomeError::Evaluation(error) => UntilError::Evaluation(error),
+        })
 }
 
 /// `values` bound in `context`, with the state of each.
 fn bind<'c>(
     context: &'c PlanContext,
     values: &[&ContextValue],
-) -> Result<(ContextValues<'c>, BTreeMap<VariableName, ValueState>), UntilError> {
-    let mut bound = ContextValues::new(context);
-    let mut states = BTreeMap::new();
-    for value in values {
-        let name = VariableName::new(&value.variable).map_err(UntilError::Name)?;
-        let state = match (&value.state, value.value.as_deref()) {
-            (ValueState::Present, Some(json)) => {
-                bound
-                    .set_json(&value.variable, json)
-                    .map_err(UntilError::Value)?;
-                ValueState::Present
-            }
-            (ValueState::Absent, _) => ValueState::Absent,
-            (ValueState::Unknown, _) => ValueState::Unknown,
-            (ValueState::Present | ValueState::Other(_), _) => {
-                return Err(UntilError::State {
-                    variable: value.variable.clone(),
-                });
-            }
-        };
-        states.insert(name, state);
-    }
-    Ok((bound, states))
+) -> Result<(ContextValues<'c>, States), UntilError> {
+    outcome::bind(context, values).map_err(UntilError::Bind)
 }
 
-/// The result `holds` gave, classified.
+/// The result `holds` gave, classified: an absent-driven result counts as
+/// not true, and `REPEAT_SPEC` lets the next iteration start on it.
 fn verdict(
     holds: Option<bool>,
     condition: &Condition,
     context: &PlanContext,
-    states: &BTreeMap<VariableName, ValueState>,
+    states: &States,
 ) -> UntilCondition {
-    match holds {
-        Some(true) => UntilCondition::True,
-        Some(false) => UntilCondition::NotTrue,
-        None => classify(condition, context, states),
-    }
-}
-
-/// The classification of a condition whose value is neither `True` nor
-/// `False`: absent-driven when a variable it reads is `absent` and none is
-/// `unknown`, otherwise unknown.
-fn classify(
-    condition: &Condition,
-    context: &PlanContext,
-    states: &BTreeMap<VariableName, ValueState>,
-) -> UntilCondition {
-    let mut absent = false;
-    for name in context.names() {
-        if !context.reads(condition, name) {
-            continue;
-        }
-        match states.get(name).unwrap_or(&ValueState::Absent) {
-            ValueState::Absent => absent = true,
-            ValueState::Present => {}
-            ValueState::Unknown | ValueState::Other(_) => return UntilCondition::Unknown,
-        }
-    }
-    // NOTE: PROC 2.0.0 draft, "The expression profile": an absent-driven result counts as not
-    // true, and REPEAT_SPEC lets the next iteration start on it.
-    if absent {
-        UntilCondition::NotTrue
-    } else {
-        UntilCondition::Unknown
+    match outcome::classification(holds, condition, context, states) {
+        Classification::True => UntilCondition::True,
+        Classification::False | Classification::AbsentDriven => UntilCondition::NotTrue,
+        Classification::Unknown => UntilCondition::Unknown,
     }
 }
 
@@ -381,7 +325,9 @@ mod tests {
         let broken = value("lactate", "present", None);
         assert!(matches!(
             evaluate(&plan(), &repeat(Some(inline("$lactate < 2.0"))), &[&broken]),
-            Err(UntilError::State { .. })
+            Err(UntilError::Bind(
+                crate::condition::outcome::BindError::State { .. }
+            ))
         ));
     }
 
