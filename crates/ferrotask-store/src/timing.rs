@@ -838,7 +838,10 @@ async fn gate(
             let open = gate.open(now.timestamp())
                 && match start {
                     Some(start) => {
-                        conditions::preconditions(tx, &state, task, start, now, recording).await?
+                        Box::pin(conditions::preconditions(
+                            tx, &state, task, start, now, recording,
+                        ))
+                        .await?
                             == conditions::Gated::Open
                     }
                     None => true,
@@ -1006,7 +1009,7 @@ pub(crate) async fn after<C: CdrPort + Sync>(
         more.extend(iterate(tx, cdr, execution_id, Iterated::from(moved), now, recording).await?);
     }
     // NOTE: PROC 2.0.0 draft, STATE_TRIGGER and EXIT_SPEC: a reached item's exit condition and triggers are evaluated at arming.
-    more.extend(conditions::evaluate(tx, execution_id, None, now, recording).await?);
+    more.extend(Box::pin(conditions::evaluate(tx, execution_id, None, now, recording)).await?);
     more.extend(regate(tx, execution_id, &moved.plan_execution, now, recording).await?);
     settle(tx, execution_id, moved, now, recording).await?;
     Ok(more)
@@ -1752,16 +1755,19 @@ pub async fn reevaluate<C: CdrPort + Sync>(
         .await?,
     );
     // NOTE: PROC 2.0.0 draft, "Data requirements and change detection": a change re-evaluates the exit conditions, triggers and preconditions that read it.
-    moved.extend(conditions::evaluate(tx, execution_id, variable, now, recording).await?);
+    moved.extend(
+        Box::pin(conditions::evaluate(
+            tx,
+            execution_id,
+            variable,
+            now,
+            recording,
+        ))
+        .await?,
+    );
     let state = State::read(tx, execution_id, recording.subject).await?;
     if state.work_plan.record.status == ExecutionStatus::Active {
-        let plans: Vec<HierObjectId> = state
-            .plans
-            .iter()
-            .filter(|plan| plan.record.status == ExecutionStatus::Active)
-            .map(|plan| plan.record.uid.clone())
-            .collect();
-        for plan in &plans {
+        for plan in &conditions::gated_by(&state, variable)? {
             moved.extend(regate(tx, execution_id, plan, now, recording).await?);
         }
     }

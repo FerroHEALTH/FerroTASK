@@ -344,9 +344,6 @@ pub(crate) async fn confirmed(
                     );
                 }
             }
-            if let Record::Task(task) = &record {
-                moved.extend(regate(tx, execution_id, &task.plan_execution, now, recording).await?);
-            }
             Ok(moved)
         }
         _ => Err(ExecutionError::Inconsistent.into()),
@@ -398,7 +395,12 @@ async fn occur(
             if let Some(scope) = live_scope(tx, execution_id, record.uid()).await? {
                 mark(tx, execution_id, scope, &among.slot()).await?;
             }
-            Ok(Vec::new())
+            match record {
+                Record::Task(task) => {
+                    regate(tx, execution_id, &task.plan_execution, now, recording).await
+                }
+                _ => Ok(Vec::new()),
+            }
         }
         Among::Exit(index) => {
             exit_item(
@@ -843,6 +845,51 @@ fn phase_item(
     let item = ferrotask_engine::phase::plan_item(&state.definition, &task.item_id)
         .ok_or(ExecutorError::NotInDefinition)?;
     Ok(ferrotask_engine::advance::necessity(item))
+}
+
+/// The task plan executions of `state` with a `planned` task whose
+/// preconditions read `variable`, or every active one when `variable` is
+/// `None`, whose gates a change reads again.
+///
+/// # Errors
+///
+/// Returns [`ExecutorError::Condition`] for a precondition that does not
+/// compile.
+pub(crate) fn gated_by(
+    state: &State,
+    variable: Option<&str>,
+) -> Result<Vec<HierObjectId>, ExecutorError> {
+    let mut plans: Vec<HierObjectId> = Vec::new();
+    for plan in &state.plans {
+        if plan.record.status != ExecutionStatus::Active {
+            continue;
+        }
+        let mut waits = variable.is_none();
+        for (task, _) in state.tasks() {
+            if waits {
+                break;
+            }
+            if task.plan_execution != plan.record.uid || task.state != TaskState::Planned {
+                continue;
+            }
+            let Some(start) = state
+                .specs(&task.plan_execution, &task.item_id)
+                .and_then(|specs| specs.start)
+            else {
+                continue;
+            };
+            for member in start.preconditions.iter().flatten() {
+                if reads(state, Some(member), variable)? {
+                    waits = true;
+                    break;
+                }
+            }
+        }
+        if waits {
+            plans.push(plan.record.uid.clone());
+        }
+    }
+    Ok(plans)
 }
 
 #[cfg(test)]
