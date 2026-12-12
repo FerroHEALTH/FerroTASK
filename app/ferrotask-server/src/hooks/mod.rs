@@ -21,8 +21,9 @@
 
 pub mod answer;
 pub mod catalog;
+pub(crate) mod evaluate;
 mod feedback;
-mod terminology;
+pub(crate) mod terminology;
 
 use std::sync::Arc;
 
@@ -35,9 +36,7 @@ use axum::routing::{get, post};
 use ehds_logging::record::{Acting, Correlation, CorrelationSource};
 use ferrohealth_smart::resource::cds_hooks::{CdsClient, CdsRefusal, Endpoint};
 use ferrotask_cdr::adapter::ItsRestCdr;
-use ferrotask_cds::evaluate::request::admit;
-use ferrotask_cds::evaluate::retrieve::{Ehr, ReadError};
-use ferrotask_cds::evaluate::{Engine, Evaluation, evaluate_rendering};
+use ferrotask_cds::evaluate::Evaluation;
 use ferrotask_cds::render;
 use ferrotask_cds_hooks::discovery::{Service as Listed, Services as Listing};
 use ferrotask_cds_hooks::request::HookRequest;
@@ -52,26 +51,17 @@ use ferrotask_store::store::Store;
 use ferrotask_store::subject::key_for;
 use http::HeaderMap;
 use http::header::AUTHORIZATION;
-use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
-use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
-use openehr_cds::draft::cds_3_0::result::evaluation_request::EvaluationRequest;
 use openehr_cds::draft::cds_3_0::result::evaluation_result::EvaluationResult;
-use openehr_cds::draft::cds_3_0::result::evaluation_status::EvaluationStatus;
 use uuid::Uuid;
 
 use crate::audit::AccessLog;
 use crate::audit::cdr::Recorder;
 use crate::hooks::answer::Failure;
 use crate::hooks::catalog::{Catalog, Service};
-use crate::hooks::terminology::{Terminologies, Watched};
+use crate::hooks::terminology::Terminologies;
 use crate::settings::snapshot::{SettingsCache, Snapshot};
 use crate::smart::cds::CdsTrust;
 use crate::smart::user::{Acted, CdsUsers};
-
-/// The EHR id a hook's evaluation is made under when its patient has no
-/// EHR the user may see: every input is then absent, so the result names
-/// no patient (section 9.1; FerroTASK's own design).
-const NO_EHR: &str = "00000000-0000-0000-0000-000000000000";
 
 /// What the CDS Service answers with.
 pub struct Hooks {
@@ -515,65 +505,20 @@ impl Call<'_> {
     where
         C: CdrPort<Error = ferrotask_cdr::error::CdrError> + Sync,
     {
-        let module = &self.service.module;
-        let zone_name = self
-            .snapshot
-            .groups()
-            .locale
-            .time_zone
-            .clone()
-            .ok_or(Failure::Unconfigured("locale.time_zone"))?;
-        let zone = jiff::tz::TimeZone::get(&zone_name)
-            .map_err(|_unread| Failure::Unconfigured("locale.time_zone"))?;
-        let now = jiff::Timestamp::now().to_zoned_datetime(zone);
-        let instant = Iso8601DateTime {
-            value: now.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string(),
-        };
-        let subject = ehr.map_or(NO_EHR, EhrId::as_str);
-        let request = EvaluationRequest {
-            module: module.module().id.clone(),
-            subject: HierObjectId::new(subject)
-                .map_err(|_unread| Failure::Engine("the EHR id is no object id".to_owned()))?,
-            requested_time: instant.clone(),
-            instant,
-            time_zone: zone_name,
-            inputs: None,
-            parameters: None,
-            clinical_use: true,
-            requested_by: self.user.subject.clone(),
-            request_id: Some(self.request.hook_instance.clone()),
-        };
-        let admitted = admit(module, request, &self.service.parameters)
-            .map_err(|refusal| Failure::Engine(refusal.code().to_owned()))?;
-        let read = match ehr {
-            None => Ehr::new(),
-            Some(ehr) => match Ehr::read(module, ehr, cdr).await {
-                Ok(read) => read,
-                Err(ReadError::Cdr { source, .. })
-                    if source.status() == Some(http::StatusCode::NOT_FOUND) =>
-                {
-                    Ehr::new()
-                }
-                Err(ReadError::Cdr { source, .. }) => return Err(Failure::Cdr(Box::new(source))),
-                Err(other) => return Err(Failure::Engine(other.to_string())),
+        evaluate::evaluate(
+            evaluate::Ask {
+                module: &self.service.module,
+                parameters: &self.service.parameters,
+                snapshot: self.snapshot,
+                ehr,
+                requested_by: self.user.subject.clone(),
+                request_id: Some(self.request.hook_instance.clone()),
+                terminologies: &self.hooks.terminologies,
+                engine: (&self.hooks.engine.0, &self.hooks.engine.1),
             },
-        };
-        let terminology = self.hooks.terminologies.current(self.snapshot);
-        let watched = Watched::new(terminology.as_ref());
-        // NOTE: docs/architecture.md section 8.4: a decision record's uid is a UUIDv7, which a restore's lost window is read by.
-        let engine = Engine {
-            uid: Uuid::now_v7(),
-            name: self.hooks.engine.0.clone(),
-            tzdb_version: self.hooks.engine.1.clone(),
-        };
-        let evaluation = evaluate_rendering(module, &admitted, &read, &watched, &engine).await;
-        if evaluation.result.status == EvaluationStatus::Failed {
-            return Err(match watched.failed() {
-                Some(outage) => Failure::Terminology { outage },
-                None => Failure::Engine("the evaluation failed".to_owned()),
-            });
-        }
-        Ok(evaluation)
+            cdr,
+        )
+        .await
     }
 
     /// Keeps `result` as the sealed decision record of its `uid`, with

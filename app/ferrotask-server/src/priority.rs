@@ -130,6 +130,8 @@ pub enum Outcome {
     Applied {
         /// The grant.
         grant_id: i64,
+        /// The grant's approver.
+        approver: String,
         /// The tasks whose priority it set.
         tasks: Vec<Uuid>,
     },
@@ -162,7 +164,13 @@ impl std::fmt::Debug for Priorities {
     }
 }
 
-/// The module's ceiling as its canonical bytes state it.
+/// The module's intended use as its canonical bytes state it.
+#[derive(serde::Deserialize)]
+struct ModuleUse {
+    intended_use: ModuleCeiling,
+}
+
+/// The module's ceiling (CDS 3.0.0 draft master03, `INTENDED_USE`).
 #[derive(serde::Deserialize)]
 struct ModuleCeiling {
     automation_ceiling: AutomationCeiling,
@@ -237,7 +245,7 @@ impl Priorities {
                 .bind(artefact.as_slice())
                 .fetch_one(&mut *conn)
                 .await?;
-        let module: ModuleCeiling = serde_json::from_slice(&canonical)?;
+        let module = serde_json::from_slice::<ModuleUse>(&canonical)?.intended_use;
         let deployed: Vec<String> = sqlx::query_scalar(
             "SELECT settings::text FROM (SELECT DISTINCT ON (deployment_id) artefact_hash, settings \
                FROM deployment ORDER BY deployment_id, version DESC) current \
@@ -329,6 +337,7 @@ impl Priorities {
         tx.commit().await?;
         Ok(Outcome::Applied {
             grant_id: grant.id,
+            approver: grant.approver,
             tasks,
         })
     }

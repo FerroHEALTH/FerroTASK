@@ -32,7 +32,8 @@
 //! writes each deployment version. [`feed`] keeps FerroTASK's own position
 //! on the CDR's change feed and applies the events up to it, and [`poll`]
 //! its position on the AQL poll with the templates the poll reads. [`retention`] purges the history rows past the periods of the
-//! `retention` runtime setting, and [`hook`] keeps the cards and
+//! `retention` runtime setting, [`reevaluation`] the marks of the subjects
+//! whose deployed modules are due to be evaluated again for their A2b outputs, and [`hook`] keeps the cards and
 //! suggestions each CDS Hooks call issued beside its decision record. [`journal`] writes a control-plane change's
 //! signed outbox entry in the change's own transaction, [`settings`] keeps
 //! the runtime settings rows, [`halt`] the halt switches of a recall,
@@ -77,6 +78,7 @@ pub mod privacy;
 pub mod rearm;
 pub mod reconcile;
 pub mod recovery;
+pub mod reevaluation;
 pub mod replay;
 pub mod reread;
 pub mod restore;

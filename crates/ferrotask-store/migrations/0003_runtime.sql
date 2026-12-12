@@ -786,3 +786,41 @@ CREATE TABLE cds_jti (
   proof text PRIMARY KEY CHECK (proof ~ '^[A-Za-z0-9_-]{43}$'),
   until timestamptz NOT NULL
 );
+
+-- The subjects whose deployed decision modules are due to be evaluated
+-- again under the service identity for their A2b outputs (section 10.1,
+-- Recomputation): a change touching one of a module's data requirements for
+-- the EHR marks that module, and a new task execution of the EHR marks
+-- every module (artefact_hash NULL). The scheduler drains the marks, which
+-- survive a restart. A mark names the subject by its key alone and goes
+-- with it on an erasure.
+CREATE TABLE reevaluation (
+  mark_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  key_id uuid NOT NULL REFERENCES subject_key (key_id) ON DELETE CASCADE,
+  artefact_hash bytea REFERENCES artefact (content_hash),
+  marked_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE UNIQUE INDEX reevaluation_once
+  ON reevaluation (key_id, coalesce(artefact_hash, '\x'::bytea));
+
+-- A new task execution of an EHR marks every module of that EHR, in the
+-- transaction that creates it: the EHR of the task's own key, else of its
+-- execution's.
+CREATE FUNCTION mark_reevaluation() RETURNS trigger
+LANGUAGE plpgsql AS $mark$
+DECLARE
+  subject uuid := NEW.key_id;
+BEGIN
+  IF subject IS NULL THEN
+    SELECT key_id INTO subject FROM work_plan_execution WHERE execution_id = NEW.execution_id;
+  END IF;
+  INSERT INTO reevaluation (key_id)
+    SELECT key_id FROM subject_key WHERE key_id = subject
+    ON CONFLICT DO NOTHING;
+  RETURN NEW;
+END
+$mark$;
+
+CREATE TRIGGER item_execution_marks_reevaluation AFTER INSERT ON item_execution
+  FOR EACH ROW WHEN (NOT NEW.is_group)
+  EXECUTE FUNCTION mark_reevaluation();

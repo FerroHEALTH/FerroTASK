@@ -27,6 +27,9 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON timer, subscription, worklist_item
   TO ferrotask_application;
 -- A CDS client JWT's jti is recorded once and dropped after its window (section 11.2).
 GRANT SELECT, INSERT, UPDATE, DELETE ON cds_jti TO ferrotask_application;
+GRANT SELECT, INSERT, DELETE ON reevaluation TO ferrotask_application;
+-- NOTE: PostgreSQL SELECT, the locking clause: FOR UPDATE takes UPDATE on one column, here the mark time.
+GRANT UPDATE (marked_at) ON reevaluation TO ferrotask_application;
 GRANT SELECT, INSERT ON hook_card, hook_suggestion, hook_feedback TO ferrotask_application;
 GRANT SELECT, INSERT, UPDATE (state) ON action_offer TO ferrotask_application;
 GRANT SELECT, INSERT, UPDATE (disarmed_at, stale_at) ON watch TO ferrotask_application;

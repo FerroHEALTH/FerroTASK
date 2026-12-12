@@ -111,7 +111,7 @@ fn kek() -> Arc<Kek> {
 
 /// Proposes `value` for `group` and approves it by a second administrator
 /// when it waits for one.
-async fn set(stores: &Stores, group: Group, value: &str) {
+pub(crate) async fn set(stores: &Stores, group: Group, value: &str) {
     let settings = service(stores, false);
     let version = crate::settings_e2e::version(&stores.application, group).await;
     match settings
@@ -141,9 +141,9 @@ async fn map(mappings: &UserMappings, client: &str, user: &str, subject: &str) {
 
 /// Stores the module `text` with the OPT `template` it compiled against,
 /// approved, and returns its content hash and the template's.
-async fn uploaded(
+pub(crate) async fn uploaded(
     stores: &Stores,
-    text: &str,
+    (text, declared_id): (&str, &str),
     keyring: &Keyring,
     template: &[u8],
 ) -> ([u8; 32], [u8; 32]) {
@@ -167,7 +167,7 @@ async fn uploaded(
         &stores.owner,
         format!(
             "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-             VALUES (decode('{artefact}', 'hex'), 'cds', '{MODULE_ID}', '1.0.0', decode('{canonical}', 'hex'), ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'));
+             VALUES (decode('{artefact}', 'hex'), 'cds', '{declared_id}', '1.0.0', decode('{canonical}', 'hex'), ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'));
              INSERT INTO template (content_hash, template_id, content) VALUES (decode('{opt}', 'hex'), '{TEMPLATE_ID}', decode('{opt_bytes}', 'hex'));
              INSERT INTO approval (artefact_hash, state, approver, approver_role, reason, risk_reference, action_classes, journal_entry, template_hashes) \
              VALUES (decode('{artefact}', 'hex'), 'approved', 'approver', 'clinical-approver', 'ok', 'risk-1', '{{\"note_count\": \"observation_note\", \"{}\": \"observation_note\"}}', decode(repeat('ee', 32), 'hex'), ARRAY[decode('{opt}', 'hex')])",
@@ -176,6 +176,36 @@ async fn uploaded(
     )
     .await;
     (hash, template_hash)
+}
+
+/// Migrated stores with the seed's subject namespace and locale, and the
+/// bytes `cdr` serves for the seed's template, the seed's own when it
+/// serves none.
+pub(crate) async fn prepared(cdr: &ItsRestCdr) -> (Stores, Vec<u8>) {
+    let stores = stores().await;
+    migrate(&stores.owner, &stores.lane(&stores.owner))
+        .await
+        .unwrap();
+    set(
+        &stores,
+        Group::Cdr,
+        &format!(r#"{{"subject_namespace":"{SUBJECT_NAMESPACE}"}}"#),
+    )
+    .await;
+    set(
+        &stores,
+        Group::Locale,
+        r#"{"default_language":"en","time_zone":"Europe/Amsterdam"}"#,
+    )
+    .await;
+    let served = match cdr
+        .template(&TemplateId::Adl14(TEMPLATE_ID.to_owned()))
+        .await
+    {
+        Ok(Template::Adl14(xml)) => xml.into_bytes(),
+        _ => ferrotask_testkit::seed::TEMPLATE.as_bytes().to_vec(),
+    };
+    (stores, served)
 }
 
 /// The deployment settings that bind the module to `patient-view`.
@@ -232,32 +262,18 @@ impl Bed {
         exchange: impl Respond + 'static,
         audience: &str,
     ) -> Self {
-        let stores = stores().await;
-        migrate(&stores.owner, &stores.lane(&stores.owner))
-            .await
-            .unwrap();
-        set(
+        let (stores, served) = prepared(&cdr).await;
+        let module = signed(&served, |_| {});
+        let (artefact, template) =
+            uploaded(&stores, (&module.text, MODULE_ID), &module.keyring, &served).await;
+        Self::deploy(
             &stores,
-            Group::Cdr,
-            &format!(r#"{{"subject_namespace":"{SUBJECT_NAMESPACE}"}}"#),
+            &cdr,
+            (artefact, template),
+            (deploy, binding()),
+            &module,
         )
         .await;
-        set(
-            &stores,
-            Group::Locale,
-            r#"{"default_language":"en","time_zone":"Europe/Amsterdam"}"#,
-        )
-        .await;
-        let served = match cdr
-            .template(&TemplateId::Adl14(TEMPLATE_ID.to_owned()))
-            .await
-        {
-            Ok(Template::Adl14(xml)) => xml.into_bytes(),
-            _ => ferrotask_testkit::seed::TEMPLATE.as_bytes().to_vec(),
-        };
-        let module = signed(&served);
-        let (artefact, template) = uploaded(&stores, &module.text, &module.keyring, &served).await;
-        Self::deploy(&stores, &cdr, artefact, template, deploy, &module).await;
         let authorization = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/token"))
@@ -334,15 +350,13 @@ impl Bed {
 
     /// Deploys the module: through the deployer, which registers its
     /// stored query on `cdr`, or as a row when the CDR is a stub.
-    async fn deploy(
+    pub(crate) async fn deploy(
         stores: &Stores,
         cdr: &ItsRestCdr,
-        artefact: [u8; 32],
-        template: [u8; 32],
-        register: bool,
+        (artefact, template): ([u8; 32], [u8; 32]),
+        (register, settings): (bool, Box<serde_json::value::RawValue>),
         module: &crate::hooks_module::Signed,
     ) {
-        let settings = binding();
         if register {
             let loaded = {
                 let mut conn = stores.application.pool().acquire().await.unwrap();

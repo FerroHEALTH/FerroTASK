@@ -226,13 +226,19 @@ pub async fn open(
 /// chain.
 pub const CDS_FEEDBACK: &str = "cds_feedback";
 
-/// Appends a CDS Hooks feedback item to its card's decision record.
+/// The event kind of an `UNATTENDED_ACT_RECORD` in the chain of the
+/// decision record whose output it acted on (CDS 3.0.0 draft master03 and
+/// master10).
+pub const UNATTENDED_ACT: &str = "unattended_act";
+
+/// Appends an event of `kind` to a decision record's chain.
 ///
-/// `body`, the item's canonical JSON, joins the chain of the decision record
-/// `uid` inside `tx`, sealed under the key the record is sealed under
-/// (`docs/architecture.md` sections 8.4 and 11.2). Returns whether it was
-/// appended: `false` once an erasure shredded the key, since the record
-/// then reads as nothing.
+/// `body`, the event's canonical JSON, joins the chain of the decision
+/// record `uid` inside `tx`, sealed under the key the record is sealed under
+/// (`docs/architecture.md` sections 8.4, 10.1 and 11.2): a CDS Hooks
+/// feedback item ([`CDS_FEEDBACK`]) or an unattended act
+/// ([`UNATTENDED_ACT`]). Returns whether it was appended: `false` once an
+/// erasure shredded the key, since the record then reads as nothing.
 ///
 /// # Errors
 ///
@@ -241,9 +247,10 @@ pub const CDS_FEEDBACK: &str = "cds_feedback";
 /// key, [`DecisionError::Subject`] when the key cannot be read,
 /// [`DecisionError::Seal`] when sealing fails and
 /// [`DecisionError::History`] when the row is refused.
-pub async fn append_feedback(
+pub async fn append(
     tx: &mut PgConnection,
     uid: Uuid,
+    kind: &str,
     body: &[u8],
     kek: &Kek,
 ) -> Result<bool, DecisionError> {
@@ -261,7 +268,7 @@ pub async fn append_feedback(
         return Ok(false);
     };
     let row = Record {
-        event_kind: CDS_FEEDBACK.to_owned(),
+        event_kind: kind.to_owned(),
         artefact_kind: ArtefactKind::Cds,
         data_category,
         body: Body::Sealed {
