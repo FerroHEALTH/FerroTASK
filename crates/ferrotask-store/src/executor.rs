@@ -32,8 +32,8 @@ use ferrotask_engine::moves::hold as engine_hold;
 use ferrotask_engine::patient;
 use ferrotask_engine::perform::{self, Rights, TransitionRefusal};
 use ferrotask_engine::phase::{
-    self, Activate, ActivateError, Create, CreateError, HandOffs, Place, Reached, Supplied, Update,
-    UpdateError,
+    self, Activate, ActivateError, Create, CreateError, HandOffs, OriginError, Place, Reached,
+    Supplied, Update, UpdateError,
 };
 use ferrotask_engine::repeat::instances;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -87,6 +87,9 @@ pub enum ExecutorError {
     /// `activate` refused the execution.
     #[error("the execution was not activated")]
     Activate(#[from] ActivateError),
+    /// The definition's `timeline_origin` gives the timeline no origin.
+    #[error("the timeline origin was not evaluated")]
+    Origin(#[from] OriginError),
     /// `add_discretionary_item` refused the addition.
     #[error("the discretionary item was not added")]
     Addition(#[from] AdditionRefusal),
@@ -380,9 +383,10 @@ pub async fn update(
 /// ("Phases", Activation) and stores what activation creates, unless a
 /// halt in force halts the definition.
 ///
-/// `origin` is the value of `WORK_PLAN._timeline_origin_` the caller
-/// evaluated. A sealed execution opens under `recording.subject`. The
-/// instances of each parallel repeat reached are created with their
+/// The definition's `WORK_PLAN._timeline_origin_` is evaluated over the
+/// execution's context values ([`phase::origin`]). A sealed execution
+/// opens under `recording.subject`. The instances of each parallel repeat
+/// reached are created with their
 /// `instance_variable` values, and every focus is resolved through `cdr`
 /// ([`ferrotask_engine::repeat::instances`], [`ferrotask_engine::focus`]).
 /// The CDR is asked between the read and the write, and the write
@@ -392,15 +396,15 @@ pub async fn update(
 /// # Errors
 ///
 /// Returns [`ExecutorError::Activate`] for an execution that is not
-/// `planned` or a halted definition, [`ExecutorError::Reach`] for a
-/// repeat or a focus that cannot be resolved, and another
+/// `planned` or a halted definition, [`ExecutorError::Origin`] for a
+/// `timeline_origin` that gives no instant, [`ExecutorError::Reach`] for
+/// a repeat or a focus that cannot be resolved, and another
 /// [`ExecutorError`] when a read or write fails.
 pub async fn activate<C: CdrPort + Sync>(
     pool: &PgPool,
     cdr: &C,
     execution_id: Uuid,
     definition: &WorkPlan,
-    origin: Option<Iso8601DateTime>,
     act: Act<'_>,
     recording: Recording<'_>,
 ) -> Result<Head, ExecutorError> {
@@ -409,7 +413,10 @@ pub async fn activate<C: CdrPort + Sync>(
     let artefact = artefact_of(&mut tx, execution_id).await?;
     let halts = halts(&mut tx).await?;
     let stored_values = execution::values(&mut tx, execution_id, recording.subject).await?;
+    let task_definitions = crate::timing::task_definitions(&mut tx, definition).await?;
     tx.commit().await?;
+    let values = supplied(&stored_values);
+    let origin = phase::origin(definition, &stored.record, &values)?;
     let now = instant(act.at)?;
     let reach_act = act.clone();
     let mut mint = minter()?;
@@ -417,6 +424,7 @@ pub async fn activate<C: CdrPort + Sync>(
         &Activate {
             execution: &stored.record,
             definition,
+            task_definitions: &task_definitions,
             content_hash: &hex::encode(artefact),
             origin,
             act,
@@ -424,7 +432,6 @@ pub async fn activate<C: CdrPort + Sync>(
         &halts,
         &mut mint,
     )?;
-    let values = supplied(&stored_values);
     let bound = instances::reached(
         cdr,
         definition,
@@ -433,6 +440,7 @@ pub async fn activate<C: CdrPort + Sync>(
         instances::Reach {
             work_plan_execution: &stored.record.uid,
             act: &reach_act,
+            task_definitions: &task_definitions,
             now: &now,
         },
         &mut mint,
@@ -681,9 +689,11 @@ pub async fn add_discretionary(
         || members_ended(&mut tx, stored.execution_id, addition.group, key).await?;
     let mut reached = Reached::default();
     if reaches_now {
+        let task_definitions = crate::timing::refined_by(&mut tx, &addition.offer.item).await?;
         let mut mint = minter()?;
         reached = phase::reach(
             &addition.offer.item,
+            &task_definitions,
             Place {
                 plan_execution: &grown.plan_execution,
                 parent: Some(&grown.uid),

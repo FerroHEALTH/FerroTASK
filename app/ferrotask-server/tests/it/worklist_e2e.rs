@@ -175,7 +175,6 @@ async fn case() -> (Stores, Vec<Uuid>) {
             &FixtureCdr::default(),
             execution_of(index),
             &plan,
-            None,
             Act {
                 caller: &caller,
                 at: &at,

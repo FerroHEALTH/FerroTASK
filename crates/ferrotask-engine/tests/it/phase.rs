@@ -8,13 +8,14 @@
 use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::halt::{Halted, Halts};
 use ferrotask_engine::phase::{
-    Activate, ActivateError, Create, CreateError, HandOffs, Place, Supplied, activate, create,
-    reach, terminal_status, terminate,
+    Activate, ActivateError, Create, CreateError, HandOffs, OriginError, Place, Supplied, activate,
+    create, origin, reach, terminal_status, terminate,
 };
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
+use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
@@ -24,6 +25,7 @@ use openehr_proc::draft::proc_2_0::history::context_event_kind::ContextEventKind
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_proc::draft::proc_2_0::history::execution_status_event::ExecutionStatusEvent;
+use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::common::generic::party_self::PartySelf;
 use serde_json::json;
@@ -251,6 +253,7 @@ fn activated(
         &Activate {
             execution,
             definition: plan,
+            task_definitions: &[],
             content_hash: HASH,
             origin,
             act: Act {
@@ -656,6 +659,7 @@ mod activation {
             &Activate {
                 execution: &planned(),
                 definition: &plain(),
+                task_definitions: &[],
                 content_hash: HASH,
                 origin: None,
                 act: Act {
@@ -693,6 +697,7 @@ mod activation {
         let at = at();
         let reached = reach(
             &choice,
+            &[],
             Place {
                 plan_execution: &uid(800),
                 parent: None,
@@ -705,6 +710,238 @@ mod activation {
             &mut || uid(1),
         );
         assert_eq!((1, 0), (reached.groups.len(), reached.tasks.len()));
+    }
+
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a test fixture built as canonical JSON, the wire seam of the generated model"
+    )]
+    fn coded(code: &str) -> serde_json::Value {
+        json!({
+            "_type": "DV_CODED_TEXT",
+            "value": code,
+            "defining_code": {
+                "_type": "CODE_PHRASE",
+                "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "openehr"},
+                "code_string": code
+            }
+        })
+    }
+
+    fn task_definition(name: &str, priority: Option<&str>) -> TaskDefinition {
+        let mut definition = json!({
+            "_type": "TASK_DEFINITION",
+            "definition_id": {
+                "_type": "DEFINITION_ID",
+                "value": format!("org.example.ward::openEHR-PROC-TASK_DEFINITION.{name}.v1.0.0")
+            },
+            "name": {"_type": "DV_TEXT", "value": name},
+            "archetype_node_id": "id1",
+            "original_language": {"_type": "Terminology_code", "terminology_id": "ISO_639-1", "code_string": "en"},
+            "task_kind": "performable"
+        });
+        if let Some(priority) = priority {
+            definition["priority"] = coded(priority);
+        }
+        serde_json::from_value(definition).unwrap()
+    }
+
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a test fixture built as canonical JSON, the wire seam of the generated model"
+    )]
+    fn refining(id: &str, definition: &str, priority: Option<&str>) -> serde_json::Value {
+        let mut item = task(id);
+        item["definition_ref"] = json!({
+            "_type": "DEFINITION_ID",
+            "value": format!("org.example.ward::openEHR-PROC-TASK_DEFINITION.{definition}.v1.0.0")
+        });
+        if let Some(priority) = priority {
+            item["priority"] = coded(priority);
+        }
+        item
+    }
+
+    #[test]
+    fn a_task_execution_takes_the_priority_of_its_task_else_of_its_definition() {
+        let mut own = task("own");
+        own["priority"] = coded("stat");
+        let body: PlanItem = serde_json::from_value(group(
+            "round",
+            "parallel",
+            &[
+                own,
+                refining("inherits", "urgent_check", None),
+                refining("overrides", "urgent_check", Some("asap")),
+                refining("plain", "plain_check", None),
+                task("bare"),
+            ],
+        ))
+        .unwrap();
+        let definitions = [
+            task_definition("urgent_check", Some("urgent")),
+            task_definition("plain_check", None),
+        ];
+        let caller = caller();
+        let at = at();
+        let mut next = 0;
+        let reached = reach(
+            &body,
+            &definitions,
+            Place {
+                plan_execution: &uid(800),
+                parent: None,
+            },
+            &Act {
+                caller: &caller,
+                at: &at,
+                reason: None,
+            },
+            &mut || {
+                next += 1;
+                uid(next)
+            },
+        );
+        let expected = [
+            ("own", Some("stat")),
+            ("inherits", Some("urgent")),
+            ("overrides", Some("asap")),
+            ("plain", None),
+            ("bare", None),
+        ];
+        let tasks: Vec<(&str, Option<&str>)> = reached
+            .tasks
+            .iter()
+            .map(|task| {
+                (
+                    task.item_id.as_str(),
+                    task.priority
+                        .as_deref()
+                        .map(|priority| priority.defining_code.code_string.as_str()),
+                )
+            })
+            .collect();
+        assert_eq!(expected.to_vec(), tasks);
+        let created: Vec<(&str, Option<&str>)> = reached
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                ExecutionEvent::TaskTransitionEvent(event) => match event.as_ref() {
+                    TaskTransitionEvent::ItemExecutionCreatedEvent(created)
+                        if !created.is_group =>
+                    {
+                        Some((
+                            created.item_id.as_str(),
+                            created
+                                .priority
+                                .as_deref()
+                                .map(|priority| priority.defining_code.code_string.as_str()),
+                        ))
+                    }
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        assert_eq!(expected.to_vec(), created, "each creation event carries it");
+    }
+}
+
+mod timeline_origin {
+    use super::*;
+
+    /// `plain()` with an optional `surgery` parameter and the timeline
+    /// origin `expression`.
+    fn surgical(expression: &str) -> WorkPlan {
+        let mut plan = serde_json::to_value(plain()).unwrap();
+        plan["context"].as_array_mut().unwrap().push(json!({
+            "_type": "PARAMETER_VARIABLE",
+            "name": "surgery",
+            "type": "Iso8601_date_time",
+            "patient_derived": false,
+            "is_mandatory": false
+        }));
+        plan["timeline_origin"] = json!({
+            "_type": "CONTEXT_EXPRESSION",
+            "expression": expression,
+            "type": "Iso8601_date_time"
+        });
+        serde_json::from_value(plan).unwrap()
+    }
+
+    fn surgery(value: &str) -> Supplied {
+        Supplied {
+            name: "surgery".to_owned(),
+            r#type: "Iso8601_date_time".to_owned(),
+            value: json!(value),
+        }
+    }
+
+    fn evaluated(plan: &WorkPlan, values: &[Supplied]) -> Result<Option<String>, OriginError> {
+        origin(plan, &planned(), values).map(|origin| origin.map(|origin| origin.value))
+    }
+
+    #[test]
+    fn the_definitions_origin_is_evaluated_over_the_context_values() {
+        let plan = surgical("surgery");
+        let values = [volume(), surgery("2027-01-05T08:00:00Z")];
+        let evaluated = origin(&plan, &planned(), &values).unwrap();
+        assert_eq!(
+            Some("2027-01-05T09:00:00+01:00"),
+            evaluated.as_ref().map(|origin| origin.value.as_str()),
+            "the instant, written in the execution's zone"
+        );
+        let activated = activated(&plan, &planned(), evaluated).unwrap();
+        let timeline_origin = activated.execution.timeline_origin.unwrap();
+        assert_ne!(at(), *timeline_origin, "the origin is no activation time");
+        assert_eq!("2027-01-05T09:00:00+01:00", timeline_origin.value);
+    }
+
+    #[test]
+    fn a_date_and_time_with_no_offset_is_placed_in_the_executions_zone() {
+        let plan = surgical("surgery");
+        assert_eq!(
+            Some("2027-07-05T08:00:00+02:00".to_owned()),
+            evaluated(&plan, &[volume(), surgery("2027-07-05T08:00:00")]).unwrap()
+        );
+    }
+
+    #[test]
+    fn a_definition_with_no_origin_evaluates_none() {
+        assert_eq!(None, evaluated(&plain(), &[volume()]).unwrap());
+    }
+
+    #[test]
+    fn an_origin_set_before_activation_is_not_evaluated() {
+        let execution = WorkPlanExecution {
+            timeline_origin: Some(Box::new(Iso8601DateTime {
+                value: "2027-01-06T08:00:00Z".to_owned(),
+            })),
+            ..planned()
+        };
+        let got = origin(&surgical("surgery"), &execution, &[volume()]);
+        assert!(matches!(got, Ok(None)), "{got:?}");
+    }
+
+    #[test]
+    fn an_unknown_origin_is_refused() {
+        let got = evaluated(&surgical("surgery"), &[volume()]);
+        assert!(matches!(got, Err(OriginError::Unknown)), "{got:?}");
+    }
+
+    #[test]
+    fn a_value_that_is_no_instant_is_refused() {
+        let got = evaluated(
+            &surgical("surgery"),
+            &[volume(), surgery("the morning of surgery")],
+        );
+        assert!(matches!(got, Err(OriginError::NotAnInstant)), "{got:?}");
+    }
+
+    #[test]
+    fn a_value_of_another_type_is_refused() {
+        let got = evaluated(&surgical("target_volume"), &[volume()]);
+        assert!(matches!(got, Err(OriginError::NotADateTime)), "{got:?}");
     }
 }
 
