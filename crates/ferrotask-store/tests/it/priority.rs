@@ -13,6 +13,7 @@ use ferrotask_engine::automation::run::RevertCause;
 use ferrotask_engine::worklist::Priority;
 use ferrotask_store::execution;
 use ferrotask_store::history;
+use ferrotask_store::journal::EntryType;
 use ferrotask_store::priority::{self, Applying, PriorityError, Reset, Reverted, Reverting};
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
 use ferrotask_store::store::Store;
@@ -28,15 +29,15 @@ use crate::journal_sink::{UNREAD, application};
 use crate::records::{DEFINITION, EHR};
 use crate::support::{admitted, login_as, migrated};
 
-fn kek() -> Kek {
+pub(crate) fn kek() -> Kek {
     Kek::new("kek-a", &[0x4b; 32]).unwrap()
 }
 
-fn lookup() -> LookupKeys {
+pub(crate) fn lookup() -> LookupKeys {
     LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
 }
 
-fn party(name: &str) -> PartyProxy {
+pub(crate) fn party(name: &str) -> PartyProxy {
     PartyProxy::PartyIdentified(
         PartyIdentifiedData {
             external_ref: None,
@@ -47,14 +48,14 @@ fn party(name: &str) -> PartyProxy {
     )
 }
 
-fn at(text: &str) -> ZonedDateTime {
+pub(crate) fn at(text: &str) -> ZonedDateTime {
     text.parse().unwrap()
 }
 
 /// A migrated store's application role with [`EXECUTION`] of a plan whose
 /// two parallel tasks `t1` and `t2` are available, sealed under the
 /// subject key of [`EHR`].
-async fn activated() -> (Store, SubjectKey, impl Sized) {
+pub(crate) async fn activated() -> (Store, SubjectKey, impl Sized) {
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     let key = subject::key_for(store.pool(), EHR, &lookup(), &kek())
@@ -67,7 +68,10 @@ async fn activated() -> (Store, SubjectKey, impl Sized) {
 }
 
 /// The tasks `t1` and `t2` by item id, with their priorities.
-async fn priorities(store: &Store, key: &SubjectKey) -> Vec<(String, Option<String>, Uuid)> {
+pub(crate) async fn priorities(
+    store: &Store,
+    key: &SubjectKey,
+) -> Vec<(String, Option<String>, Uuid)> {
     let mut conn = store.pool().acquire().await.unwrap();
     let mut found: Vec<_> = execution::items(&mut conn, EXECUTION, Some(key))
         .await
@@ -88,7 +92,7 @@ async fn priorities(store: &Store, key: &SubjectKey) -> Vec<(String, Option<Stri
     found
 }
 
-fn codes(found: &[(String, Option<String>, Uuid)]) -> Vec<(&str, Option<&str>)> {
+pub(crate) fn codes(found: &[(String, Option<String>, Uuid)]) -> Vec<(&str, Option<&str>)> {
     found
         .iter()
         .map(|(item, code, _)| (item.as_str(), code.as_deref()))
@@ -149,7 +153,10 @@ async fn clear(store: &Store, item: Uuid) -> Result<i64, PriorityError> {
     Ok(appended.seq)
 }
 
-async fn kinds(store: &Store, item: Uuid) -> Vec<(String, Option<String>, Option<String>, bool)> {
+pub(crate) async fn kinds(
+    store: &Store,
+    item: Uuid,
+) -> Vec<(String, Option<String>, Option<String>, bool)> {
     sqlx::query_as(
         "SELECT kind, priority, prior_priority, pins FROM worklist_priority \
          WHERE task_execution_id = $1 ORDER BY priority_id",
@@ -321,4 +328,53 @@ async fn a_reset_needs_an_automated_priority_and_a_clear_needs_a_pin() {
         clear(&store, t1).await,
         Err(PriorityError::NotPinned)
     ));
+}
+
+/// Replays a reset or pin clear entry of `kind` for the task `item` under
+/// the journal entry hash `hash`.
+async fn replayed(store: &Store, kind: EntryType, item: Uuid, hash: u8) -> bool {
+    let entry = serde_json::json!({
+        "type": kind.name(),
+        "execution": EXECUTION,
+        "task": item,
+        "artefact_hash": hex::encode(DEFINITION),
+        "decision_record": "0196f1f4-8c3a-7d2e-9b1a-3c5d7e9fd701",
+        "priority": null,
+        "by": "nurse-c"
+    });
+    let raw = serde_json::value::RawValue::from_string(entry.to_string()).unwrap();
+    let mut tx = store.pool().begin().await.unwrap();
+    let applied = priority::replay(&mut tx, kind, &raw, &[hash; 32])
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    applied
+}
+
+#[tokio::test]
+async fn a_replayed_reset_pins_again_and_a_replayed_clear_ends_the_pin() {
+    if !admitted("a_replayed_reset_pins_again_and_a_replayed_clear_ends_the_pin") {
+        return;
+    }
+    let (store, key, _containers) = activated().await;
+    act(&store, &key, Priority::Urgent).await;
+    let t1 = priorities(&store, &key).await[0].2;
+    assert!(replayed(&store, EntryType::PriorityReset, t1, 0xa1).await);
+    let mut conn = store.pool().acquire().await.unwrap();
+    assert!(
+        priority::pinned(&mut conn, t1).await.unwrap(),
+        "the reset pins again"
+    );
+    drop(conn);
+    assert!(replayed(&store, EntryType::PinClear, t1, 0xa2).await);
+    let mut conn = store.pool().acquire().await.unwrap();
+    assert!(
+        !priority::pinned(&mut conn, t1).await.unwrap(),
+        "the clear ends the pin again"
+    );
+    drop(conn);
+    assert!(
+        !replayed(&store, EntryType::PinClear, Uuid::from_u128(5), 0xa3).await,
+        "a task the restored store holds no row of is recorded and changes nothing"
+    );
 }

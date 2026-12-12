@@ -558,6 +558,68 @@
         }
       }
     },
+    "/explanations/{decision_id}": {
+      "get": {
+        "operationId": "get_explanation",
+        "summary": "Explain a decision",
+        "description": "One decision record by reference under the caller's access (GDPR Art 15(1)(h), Art 22, as C-203/22 reads them): the module and its digest, the engine, the instant, each input by composition version, entry position and digest, each requirement's state and exclusions counted by reason, the rule and table outcomes, the outputs by name and state, and the actions and cards. It holds no value: the EPD resolves the values under its own access control. A record of an EHR the caller does not read answers 404; an id from a restore's lost window answers 410.",
+        "tags": [
+          "explanations"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.explanations.read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "decision_id",
+            "in": "path",
+            "required": true,
+            "description": "The decision record's id, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The explanation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Explanation"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/LostInRestore"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/StoreUnavailable"
+          }
+        }
+      }
+    },
     "/tasks/{uid}": {
       "get": {
         "operationId": "get_task",
@@ -741,6 +803,7 @@
               "__ferrotask.deployments.write": "The deployments group, write.",
               "__ferrotask.executions.read": "The executions group, read.",
               "__ferrotask.executions.write": "The executions group, write.",
+              "__ferrotask.explanations.read": "The explanations group, read.",
               "__ferrotask.tasks.read": "The tasks group, read.",
               "__ferrotask.tasks.write": "The tasks group, write."
             }
@@ -881,6 +944,16 @@
       },
       "CallbackRefused": {
         "description": "The callback is refused: 400 for a body that is no CALLBACK_NOTIFICATION, 403 from a system the dispatch was not sent to, 404 with no open dispatch of its correlation id, 409 when its outcome has no transition from the task's state, 422 for entries or an output the task does not take. Problem types: about:blank.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "LostInRestore": {
+        "description": "The record was lost in a point-in-time restore; the restore_point member names the restore point. Problem types: lost-in-restore.",
         "content": {
           "application/problem+json": {
             "schema": {
@@ -1279,6 +1352,224 @@
             "const": "CALLBACK_NOTIFICATION"
           }
         }
+      },
+      "Digest": {
+        "type": "object",
+        "description": "A CONTENT_DIGEST.",
+        "properties": {
+          "algorithm": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "algorithm",
+          "value"
+        ]
+      },
+      "ExplainedInput": {
+        "type": "object",
+        "description": "One input by reference.",
+        "properties": {
+          "requirement": {
+            "type": "string"
+          },
+          "version_uid": {
+            "type": "string"
+          },
+          "entry_position": {
+            "type": "integer"
+          },
+          "event_position": {
+            "type": "integer"
+          },
+          "digest": {
+            "$ref": "#/components/schemas/Digest"
+          }
+        },
+        "required": [
+          "requirement",
+          "version_uid",
+          "entry_position",
+          "digest"
+        ]
+      },
+      "Explanation": {
+        "type": "object",
+        "description": "A decision record by reference, with no value: the CDS 3.0.0 draft's EVALUATION_RESULT with every value left out (docs/architecture.md section 11.4).",
+        "properties": {
+          "decision_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "module": {
+            "type": "string"
+          },
+          "module_digest": {
+            "$ref": "#/components/schemas/Digest"
+          },
+          "engine": {
+            "type": "string"
+          },
+          "tzdb_version": {
+            "type": "string"
+          },
+          "instant": {
+            "type": "string"
+          },
+          "time_zone": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "ehr_id": {
+            "type": "string"
+          },
+          "requested_by": {
+            "type": "string"
+          },
+          "clinical_use": {
+            "type": "boolean"
+          },
+          "parameters": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The parameter names, without their values."
+          },
+          "supplied_inputs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The supplied input names, without their values."
+          },
+          "inputs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExplainedInput"
+            }
+          },
+          "exclusions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rm"
+            },
+            "description": "EXCLUSION_RECORDs: the entries each requirement left out, counted by reason."
+          },
+          "requirement_states": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rm"
+            }
+          },
+          "unmet_requirements": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "applicability": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rm"
+            }
+          },
+          "rule_outcomes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rm"
+            }
+          },
+          "table_outcomes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rm"
+            }
+          },
+          "outputs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "An output by name and state, without its value.",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "reasons": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "state"
+              ]
+            }
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rm"
+            }
+          },
+          "cards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rm"
+            }
+          },
+          "terminology": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rm"
+            }
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A message by severity and code, without its text.",
+              "properties": {
+                "severity": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "severity",
+                "code"
+              ]
+            }
+          }
+        },
+        "required": [
+          "decision_id",
+          "module",
+          "module_digest",
+          "engine",
+          "tzdb_version",
+          "instant",
+          "time_zone",
+          "status",
+          "ehr_id",
+          "inputs",
+          "exclusions",
+          "outputs",
+          "actions",
+          "cards"
+        ]
       }
     }
   }

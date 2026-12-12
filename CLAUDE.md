@@ -335,7 +335,9 @@ operator console and v0.1.0 the first stable release.
   store's executor for the `Principal` the `Admit` port gives (the person,
   their actor and the CDR port acting for them), `problem` the RFC 9457
   problem types under `https://ferrotask.eu/problems/`, and a sealed
-  record answered only when the caller's CDR reads its EHR; `api::onward`
+  record answered only when the caller's CDR reads its EHR;
+  `api::explanations` answers a decision record by reference with no value
+  (section 11.4); `api::onward`
   is the `Admit` `serve` mounts the routes with behind the SMART guard,
   exchanging each caller's token through `[credentials.onward]`; the
   routes of the other groups join with their issues.
