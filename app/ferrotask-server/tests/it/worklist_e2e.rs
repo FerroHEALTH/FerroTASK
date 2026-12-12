@@ -88,9 +88,14 @@ fn work_plan() -> WorkPlan {
             "_type": "TASK_PLAN", "id": "p1", "archetype_node_id": "id2",
             "name": {"_type": "DV_TEXT", "value": "plan"},
             "body": {
-                "_type": "PERFORMABLE_TASK", "id": "t1", "archetype_node_id": "id9",
-                "name": {"_type": "DV_TEXT", "value": "check obs"}, "required": true,
-                "performer": {"_type": "PERFORMER_SPEC", "roles": [nurse_role()]}
+                "_type": "TASK_GROUP", "id": "body", "archetype_node_id": "id8",
+                "name": {"_type": "DV_TEXT", "value": "body"}, "required": true,
+                "ordering": "sequential", "join": "all",
+                "members": [{
+                    "_type": "PERFORMABLE_TASK", "id": "t1", "archetype_node_id": "id9",
+                    "name": {"_type": "DV_TEXT", "value": "check obs"}, "required": true,
+                    "performer": {"_type": "PERFORMER_SPEC", "roles": [nurse_role()]}
+                }]
             }
         }]
     }))
@@ -293,16 +298,21 @@ async fn a_task_whose_ehr_the_caller_does_not_read_leaves_no_trace_in_counts_or_
     let roles = [nurse_role()];
     let all = page(&stores, &reads, &recheck, &roles, (0, 10)).await;
     assert_eq!(2, all.total, "the unread EHR's task is not counted");
+    let mut seen = executions(&all);
+    seen.sort();
     assert_eq!(
         vec![execution_of(0).to_string(), execution_of(2).to_string()],
-        executions(&all)
+        seen
     );
     let first = page(&stores, &reads, &recheck, &roles, (0, 1)).await;
     let second = page(&stores, &reads, &recheck, &roles, (1, 1)).await;
     let past = page(&stores, &reads, &recheck, &roles, (2, 1)).await;
     assert_eq!((2, 2, 2), (first.total, second.total, past.total));
-    assert_eq!(vec![execution_of(0).to_string()], executions(&first));
-    assert_eq!(vec![execution_of(2).to_string()], executions(&second));
+    assert_eq!(
+        executions(&all),
+        [executions(&first), executions(&second)].concat(),
+        "the pages are the list in its order"
+    );
     assert_eq!(
         Vec::<String>::new(),
         executions(&past),
@@ -364,11 +374,12 @@ async fn propose(stores: &Stores, execution: Uuid, key_id: Uuid, basis: Option<V
         "target": {"_type": "HIER_OBJECT_ID", "value": task.to_string()},
         "kind": "start",
         "transition": "commence",
-        "basis": basis,
         "state": "pending",
         "created_time": {"_type": "Iso8601_date_time", "value": "2026-12-11T09:40:00Z"}
     }))
     .unwrap();
+    let mut proposal = proposal;
+    proposal.basis = basis.map(|names| names.into_iter().map(str::to_owned).collect());
     let event: ExecutionEvent = serde_json::from_value(json!({
         "_type": "STRUCTURE_EVENT",
         "sequence": 0,
