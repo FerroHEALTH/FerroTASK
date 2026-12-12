@@ -5,9 +5,10 @@
 //! (`docs/architecture.md` sections 10.1 and 11.3): a new task execution
 //! marks the seed's EHR, the module is evaluated under the service
 //! identity, its `worklist_priority` output (`urgent`, the EHR holding
-//! notes) is applied to the open tasks, the result is kept as the
-//! subject's decision record with the act's `UNATTENDED_ACT_RECORD` in its
-//! chain, and the mark is done. Each case says it skipped and returns at once without
+//! notes) is applied to the open tasks, its `score` output becomes a commit
+//! point the commit lane writes as a new note, the result is kept as the
+//! subject's decision record with each act's `UNATTENDED_ACT_RECORD` in its
+//! chain, the commit's naming its version, and the mark is done. Each case says it skipped and returns at once without
 //! `FERROTASK_E2E=1`.
 
 #![expect(
@@ -19,8 +20,11 @@ use std::sync::Arc;
 
 use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cds::trust::Keyring;
+use ferrotask_engine::backoff::Backoff;
+use ferrotask_engine::cdr::{CdrPort, EhrId, VersionUid};
 use ferrotask_server::audit::AccessLog;
-use ferrotask_server::audit::cdr::Recorder;
+use ferrotask_server::audit::cdr::{Recorded, Recorder};
+use ferrotask_server::commit::Committer;
 use ferrotask_server::declaration::{CdrDeclaration, Declaration};
 use ferrotask_server::hooks::catalog::StoreCatalog;
 use ferrotask_server::priority::Priorities;
@@ -35,7 +39,9 @@ use uuid::Uuid;
 use crate::access::{ORIGIN, memory};
 use crate::deploy_e2e::run;
 use crate::hooks_e2e::{Bed, prepared, uploaded};
-use crate::hooks_module::{PRIORITY_MODULE_ID, PRIORITY_OUTPUT, Signed, a2b, signed};
+use crate::hooks_module::{
+    PRIORITY_MODULE_ID, PRIORITY_OUTPUT, SCORE_OUTPUT, SCORE_TEXT, Signed, a2b, signed,
+};
 use crate::priority_e2e::{executing, kek, lookup, switch};
 use crate::reference_cdr_e2e::{adapter, seeded};
 use crate::settings_e2e::{Stores, admitted, deviates_on_ehrbase};
@@ -59,7 +65,7 @@ async fn deployed(port: &ItsRestCdr) -> (Stores, Signed, [u8; 32]) {
         &stores.owner,
         format!(
             "INSERT INTO automation_grant (artefact_hash, actions, approver, reason, risk_reference, art22_ground, art9_ground, measures_reference, dpia_reference, journal_entry, template_hashes) \
-             VALUES (decode('{}', 'hex'), ARRAY['worklist_priority'], 'clinician-b', 'ok', 'risk-1', 'law', 'substantial_public_interest', 'measures-1', 'dpia-1', decode(repeat('ee', 32), 'hex'), ARRAY[decode('{}', 'hex')])",
+             VALUES (decode('{}', 'hex'), ARRAY['worklist_priority', 'score'], 'clinician-b', 'ok', 'risk-1', 'law', 'substantial_public_interest', 'measures-1', 'dpia-1', decode(repeat('ee', 32), 'hex'), ARRAY[decode('{}', 'hex')])",
             hex::encode(artefact),
             hex::encode(template)
         ),
@@ -81,6 +87,25 @@ async fn deployed(port: &ItsRestCdr) -> (Stores, Signed, [u8; 32]) {
     (stores, module, artefact)
 }
 
+/// The recorder of the service identity's CDR calls into `log`.
+fn recorder(log: AccessLog) -> Recorder {
+    Recorder::new(log, ferrotask_server::audit::system(CLIENT), || {
+        Some(url::Url::parse(ORIGIN).unwrap())
+    })
+}
+
+/// The commit lane over `stores` under [`CLIENT`], writing to `port`, its
+/// CDR calls recorded in `log`.
+fn committer(stores: &Stores, log: AccessLog, port: ItsRestCdr) -> Committer<Recorded<ItsRestCdr>> {
+    Committer::new(
+        stores.application.clone(),
+        recorder(log).wrap(port),
+        CLIENT,
+        Arc::new(kek()),
+        Backoff::default(),
+    )
+}
+
 /// The re-evaluation over `stores` under [`CLIENT`], reading `port`, its
 /// CDR calls recorded in `log`.
 async fn reevaluator(
@@ -91,9 +116,7 @@ async fn reevaluator(
 ) -> Reevaluator {
     let cache = SettingsCache::new(stores.application.clone());
     cache.refresh().await;
-    let recorder = Recorder::new(log, ferrotask_server::audit::system(CLIENT), || {
-        Some(url::Url::parse(ORIGIN).unwrap())
-    });
+    let recorder = recorder(log);
     let kek = Arc::new(kek());
     Reevaluator::new(Parts {
         store: stores.application.clone(),
@@ -113,8 +136,9 @@ async fn reevaluator(
 }
 
 #[tokio::test]
-async fn a_new_task_of_a_marked_subject_gets_the_a2b_priority_with_its_act_record() {
-    const CASE: &str = "a_new_task_of_a_marked_subject_gets_the_a2b_priority_with_its_act_record";
+async fn a_new_task_of_a_marked_subject_gets_the_a2b_priority_and_score_with_their_act_records() {
+    const CASE: &str =
+        "a_new_task_of_a_marked_subject_gets_the_a2b_priority_and_score_with_their_act_records";
     if !admitted(CASE) {
         return;
     }
@@ -129,18 +153,22 @@ async fn a_new_task_of_a_marked_subject_gets_the_a2b_priority_with_its_act_recor
             .unwrap();
         Box::pin(executing(&stores, ehr, &key)).await;
         let (log, records) = memory();
-        let reevaluator = reevaluator(&stores, adapter(&cdr), module.keyring, log).await;
+        let reevaluator = reevaluator(&stores, adapter(&cdr), module.keyring, log.clone()).await;
         let now = "2026-12-11T10:00:00+00:00[UTC]".parse().unwrap();
         assert_eq!(
             Drained {
                 evaluated: 1,
                 applied: 1,
                 proposed: 0,
+                intended: 1,
                 left: 0
             },
             reevaluator.drain(&now).await.unwrap(),
-            "the task's mark evaluates the module once and applies its priority"
+            "the task's mark evaluates the module once, applies its priority and intends its score"
         );
+        let attempted = committer(&stores, log, adapter(&cdr)).pass().await.unwrap();
+        assert_eq!(1, attempted.len(), "{attempted:?}");
+        assert!(attempted[0].result.is_ok(), "{attempted:?}");
         let left: i64 = sqlx::query_scalar("SELECT count(*) FROM reevaluation")
             .fetch_one(stores.application.pool())
             .await
@@ -161,15 +189,27 @@ async fn a_new_task_of_a_marked_subject_gets_the_a2b_priority_with_its_act_recor
             set.iter()
                 .all(|(code, _)| code.as_deref() == Some("urgent"))
         );
-        assert_act(&stores, &key, &set[0].1).await;
+        let version = assert_act(&stores, &key, &set[0].1).await;
+        let held = adapter(&cdr)
+            .composition(&EhrId::new(ehr), &VersionUid::new(version))
+            .await
+            .unwrap()
+            .unwrap();
+        let held = serde_json::to_string(held.composition()).unwrap();
+        assert!(held.contains(SCORE_TEXT), "the score is the note's text");
+        assert!(
+            held.contains(PRIORITY_MODULE_ID),
+            "the module is in guideline_id"
+        );
     })
     .await;
 }
 
 /// Asserts the decision record `uid` kept under `key` names [`CLIENT`],
-/// records no refusal of the A2b output and carries one act record of it
-/// setting `urgent`.
-async fn assert_act(stores: &Stores, key: &SubjectKey, uid: &str) {
+/// records no refusal of the priority and carries an act record each for
+/// the priority set and the score committed, and returns the score's
+/// committed version.
+async fn assert_act(stores: &Stores, key: &SubjectKey, uid: &str) -> String {
     let uid = Uuid::parse_str(uid).unwrap();
     let kept: Value = serde_json::from_slice(
         &decision::read(stores.application.pool(), key, uid)
@@ -200,17 +240,28 @@ async fn assert_act(stores: &Stores, key: &SubjectKey, uid: &str) {
             serde_json::from_slice(&body).unwrap()
         })
         .collect();
-    assert_eq!(1, acts.len(), "one act record");
-    let act = &acts[0];
-    assert_eq!(PRIORITY_OUTPUT, act["output"], "{act}");
-    assert_eq!(CLIENT, act["actor"], "{act}");
-    assert_eq!("clinician-b", act["approver"], "{act}");
-    assert_eq!(2, act["worklist_items"].as_array().unwrap().len(), "{act}");
+    assert_eq!(2, acts.len(), "an act record each: {acts:?}");
+    let applied = acts.iter().find(|act| act["kind"] == "apply").unwrap();
+    assert_eq!(PRIORITY_OUTPUT, applied["output"], "{applied}");
+    assert_eq!(CLIENT, applied["actor"], "{applied}");
+    assert_eq!("clinician-b", applied["approver"], "{applied}");
+    assert_eq!(
+        2,
+        applied["worklist_items"].as_array().unwrap().len(),
+        "{applied}"
+    );
     assert!(
-        act["grant"]["value"]
+        applied["grant"]["value"]
             .as_str()
             .unwrap()
             .starts_with("ferrotask.eu::automation_grant."),
-        "{act}"
+        "{applied}"
     );
+    let committed = acts.iter().find(|act| act["kind"] == "commit").unwrap();
+    assert_eq!(SCORE_OUTPUT, committed["output"], "{committed}");
+    assert_eq!(format!("{SCORE_TEXT:?}"), committed["value"], "{committed}");
+    committed["committed_version"]["value"]
+        .as_str()
+        .unwrap_or_else(|| panic!("a commit names its version: {committed}"))
+        .to_owned()
 }

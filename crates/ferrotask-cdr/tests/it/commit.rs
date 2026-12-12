@@ -542,3 +542,29 @@ async fn a_key_held_by_two_compositions_is_refused() {
     let refused = point::lookup(&cdr, &ehr, &key()).await.unwrap_err();
     assert!(matches!(refused, AttemptError::Ambiguous(2)));
 }
+
+// NOTE: CDS 3.0.0 draft master09, OUTPUT_TARGET: a score is written at the node its target path names.
+#[test]
+fn a_targets_composition_path_names_its_flat_path_and_the_fixed_category() {
+    let template = CommitTemplate::from_opt14(ferrotask_testkit::seed::TEMPLATE).unwrap();
+    let target = template
+        .target(&format!(
+            "/content[{}]{}",
+            ferrotask_testkit::seed::NOTE_ARCHETYPE,
+            ferrotask_testkit::seed::NOTE_TEXT_PATH
+        ))
+        .unwrap();
+    assert_eq!("DV_TEXT", target.rm_type);
+    assert!(
+        template
+            .target("/content[openEHR-EHR-EVALUATION.other.v1]")
+            .is_none()
+    );
+    let mut flat = template.category();
+    flat.insert("ctx/language".to_owned(), "en".into());
+    flat.insert("ctx/territory".to_owned(), "NL".into());
+    flat.insert("ctx/composer_name".to_owned(), "FerroTASK".into());
+    flat.insert(target.flat.clone(), "2 notes".into());
+    let composition = template.compose(&flat, &key(), &module(), now());
+    assert!(composition.is_ok(), "{:?} {flat:?}", composition.err());
+}

@@ -173,6 +173,72 @@ pub fn authorise(check: &A2bCheck<'_>) -> A2bVerdict {
     }
 }
 
+/// A grant the store found on exactly the current program, with the A2b
+/// actions it names.
+#[derive(Clone, Copy)]
+pub struct StoredGrant<'a> {
+    /// The `automation_grant` row id.
+    pub id: &'a str,
+    /// The A2b actions it names, by action class.
+    pub actions: &'a [String],
+    /// The token subject of its approver.
+    pub approver: &'a str,
+}
+
+impl std::fmt::Debug for StoredGrant<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StoredGrant")
+            .field("id", &self.id)
+            .field("actions", &self.actions)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Checks one A2b action at run time against a grant the store read.
+///
+/// It is the check of [`authorise`] for a caller that matched the grant to
+/// the program key in its own transaction (`docs/architecture.md` section
+/// 10.3), so the proof an A2b commit needs is still made here alone.
+#[must_use]
+pub fn authorise_stored(
+    action: A2bAction,
+    grant: Option<StoredGrant<'_>>,
+    deployment: Deployment,
+    inputs: &BTreeMap<String, InputState>,
+) -> A2bVerdict {
+    let withheld: Vec<String> = inputs
+        .iter()
+        .filter(|(_, state)| **state != InputState::Present)
+        .map(|(input, _)| input.clone())
+        .collect();
+    if !withheld.is_empty() {
+        return A2bVerdict::Withhold { inputs: withheld };
+    }
+    let grant = grant.filter(|held| {
+        held.actions
+            .iter()
+            .any(|named| named.as_str() == action.class().as_str())
+    });
+    let mut unmet = Vec::new();
+    if grant.is_none() {
+        unmet.push(Unmet::Grant);
+    }
+    if !deployment.unattended_clinical {
+        unmet.push(Unmet::Switch);
+    }
+    if !deployment.cdr_binds_system_caller {
+        unmet.push(Unmet::CdrDeclaration);
+    }
+    match grant {
+        Some(held) if unmet.is_empty() => A2bVerdict::Apply(Authorised {
+            action,
+            grant: held.id.to_owned(),
+            approver: held.approver.to_owned(),
+        }),
+        _ => A2bVerdict::Propose { unmet },
+    }
+}
+
 /// The change that ended the authorisation of an applied worklist
 /// priority (section 10.1), which reverts it to the priority before the act.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

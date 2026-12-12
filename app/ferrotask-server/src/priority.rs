@@ -22,11 +22,12 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use ferrotask_engine::automation::class::A2bAction;
 use ferrotask_engine::automation::run::{
     Deployment, GrantStanding, RevertCause, Standing, revert_cause,
 };
 use ferrotask_engine::worklist::Priority;
-use ferrotask_store::artefact::{self, ApprovalState, ArtefactError};
+use ferrotask_store::artefact::{self, ApprovalState, ArtefactError, HeldGrant};
 use ferrotask_store::contest::{self, ContestError, Reverts};
 use ferrotask_store::halt::{self, HaltError};
 use ferrotask_store::priority::{self, Applying, LiveValue, PriorityError, Reverted, Reverting};
@@ -217,8 +218,8 @@ impl Priorities {
     /// deployment that serves it.
     async fn facts(
         conn: &mut PgConnection,
-        artefact: &[u8; 32],
-        templates: &[[u8; 32]],
+        (artefact, templates): (&[u8; 32], &[[u8; 32]]),
+        action: A2bAction,
         grant_id: Option<i64>,
     ) -> Result<Facts, ServiceError> {
         let grant = match artefact::state(&mut *conn, artefact).await? {
@@ -230,7 +231,7 @@ impl Priorities {
                         if held
                             .actions
                             .iter()
-                            .any(|action| action == "worklist_priority")
+                            .any(|named| named.as_str() == action.class().as_str())
                             && grant_id.is_none_or(|id| id == held.id) =>
                     {
                         GrantStanding::Held
@@ -282,18 +283,24 @@ impl Priorities {
         )
     }
 
-    /// Makes one unattended act: in one transaction it runs the checks of
-    /// section 10.3 and, when every one passes, sets the code on the
-    /// subject's open tasks that no reset or contest pins.
+    /// Runs the checks of section 10.3 for an unattended act of `action` on
+    /// the program `program` inside `tx`: the grant on the program, the
+    /// switch read there, the CDR's declaration, the halts, both ceilings
+    /// and every input read present. Returns the grant when every check
+    /// passes, and otherwise every condition that failed.
     ///
     /// # Errors
     ///
-    /// Returns [`ServiceError`] when a read or write fails; nothing is
-    /// stored.
-    pub async fn apply(&self, act: &Act<'_>) -> Result<Outcome, ServiceError> {
-        let mut tx = self.store.pool().begin().await?;
-        let facts = Self::facts(&mut tx, act.artefact_hash, act.template_hashes, None).await?;
-        let switch = Self::switch(&mut tx).await?;
+    /// Returns [`ServiceError`] when a read fails.
+    pub async fn standing(
+        &self,
+        tx: &mut PgConnection,
+        action: A2bAction,
+        program: (&[u8; 32], &[[u8; 32]]),
+        inputs_present: bool,
+    ) -> Result<Result<HeldGrant, Vec<Unmet>>, ServiceError> {
+        let facts = Self::facts(&mut *tx, program, action, None).await?;
+        let switch = Self::switch(&mut *tx).await?;
         let mut unmet = Vec::new();
         match facts.grant {
             GrantStanding::Held => {}
@@ -312,12 +319,37 @@ impl Priorities {
         if !self.declaration.binds_system_caller() {
             unmet.push(Unmet::Declaration);
         }
-        if !act.inputs_present {
+        if !inputs_present {
             unmet.push(Unmet::Inputs);
         }
-        let grant = artefact::grant(&mut tx, act.artefact_hash, act.template_hashes).await?;
-        let (Some(grant), true) = (grant, unmet.is_empty()) else {
-            return Ok(Outcome::Proposed(unmet));
+        let grant = artefact::grant(&mut *tx, program.0, program.1).await?;
+        match (grant, unmet.is_empty()) {
+            (Some(grant), true) => Ok(Ok(grant)),
+            _ => Ok(Err(unmet)),
+        }
+    }
+
+    /// Makes one unattended act: in one transaction it runs the checks of
+    /// section 10.3 and, when every one passes, sets the code on the
+    /// subject's open tasks that no reset or contest pins.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ServiceError`] when a read or write fails; nothing is
+    /// stored.
+    pub async fn apply(&self, act: &Act<'_>) -> Result<Outcome, ServiceError> {
+        let mut tx = self.store.pool().begin().await?;
+        let grant = match self
+            .standing(
+                &mut tx,
+                A2bAction::WorklistPriority,
+                (act.artefact_hash, act.template_hashes),
+                act.inputs_present,
+            )
+            .await?
+        {
+            Ok(grant) => grant,
+            Err(unmet) => return Ok(Outcome::Proposed(unmet)),
         };
         let tasks = priority::apply(
             &mut tx,
@@ -361,8 +393,8 @@ impl Priorities {
             let mut tx = self.store.pool().begin().await?;
             let facts = Self::facts(
                 &mut tx,
-                &value.artefact_hash,
-                &value.template_hashes,
+                (&value.artefact_hash, &value.template_hashes),
+                A2bAction::WorklistPriority,
                 Some(value.grant_id),
             )
             .await?;

@@ -383,8 +383,8 @@ impl Default for Limits {
     }
 }
 
-/// `locale`: the default language and the time zone (sections 25.3,
-/// 25.5); neither set by default.
+/// `locale`: the default language, the time zone and the territory
+/// (sections 9.4, 25.3, 25.5); none set by default.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Locale {
@@ -392,6 +392,9 @@ pub struct Locale {
     pub default_language: Option<String>,
     /// The deployment's IANA time zone.
     pub time_zone: Option<String>,
+    /// The ISO 3166-1 alpha-2 code of the deployment's country, the
+    /// `COMPOSITION.territory` of an unattended score (section 9.4).
+    pub territory: Option<String>,
 }
 
 /// `roles`: the role claims the resource server maps (section 10.2); none

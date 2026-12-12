@@ -182,6 +182,47 @@ impl CommitTemplate {
         &self.0.template_id
     }
 
+    /// Returns the FLAT path and RM type of the node at the composition
+    /// path `path`, the `OUTPUT_TARGET.path` of a decision module's output
+    /// (CDS 3.0.0 draft master09); `None` when no node has that path.
+    ///
+    /// The FLAT path joins the node ids from the root, each at its first
+    /// occurrence (ITS-REST 1.1.0 Simplified Formats, "FLAT format").
+    #[must_use]
+    pub fn target(&self, path: &str) -> Option<Target> {
+        let mut ids = Vec::new();
+        find(&self.0.tree, path, &mut ids).map(|rm_type| Target {
+            flat: ids.join("/"),
+            rm_type,
+        })
+    }
+
+    /// Returns the FLAT fields of the composition's `category` when the
+    /// template admits exactly one code, which a composition built for a
+    /// decision module's output then carries.
+    #[must_use]
+    pub fn category(&self) -> FlatDocument {
+        let mut fields = FlatDocument::new();
+        let root = &self.0.tree;
+        let Some(category) = root.children.iter().find(|node| node.id == "category") else {
+            return fields;
+        };
+        let coded: Vec<_> = category
+            .inputs
+            .iter()
+            .flat_map(|input| input.list.iter())
+            .collect();
+        if let [only] = coded.as_slice() {
+            let at = format!("{}/category", root.id);
+            fields.insert(format!("{at}|code"), only.value.clone().into());
+            fields.insert(format!("{at}|terminology"), "openehr".into());
+            if let Some(label) = &only.label {
+                fields.insert(format!("{at}|value"), label.clone().into());
+            }
+        }
+        fields
+    }
+
     /// Builds the composition of `flat` through the template, stamps every
     /// entry with `key` and `origin`, and checks it as an RM instance.
     ///
@@ -225,6 +266,33 @@ impl CommitTemplate {
     }
 }
 
+/// A template node a decision module's output is written to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Target {
+    /// Its FLAT path.
+    pub flat: String,
+    /// Its RM type.
+    pub rm_type: String,
+}
+
+/// Finds the node at the AQL path `path` under `node`, pushing each node
+/// id on the way, and returns its RM type.
+fn find(node: &WebTemplateNode, path: &str, ids: &mut Vec<String>) -> Option<String> {
+    ids.push(node.id.clone());
+    if node.aql_path == path {
+        return Some(node.rm_type.clone());
+    }
+    for child in &node.children {
+        if path.starts_with(child.aql_path.as_str())
+            && let Some(found) = find(child, path, ids)
+        {
+            return Some(found);
+        }
+    }
+    ids.pop();
+    None
+}
+
 /// Why the entries of a committed composition cannot be named.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("the composition's version uid is no OBJECT_VERSION_ID")]
@@ -258,6 +326,16 @@ pub fn entries(
             path: Some(path),
         })
         .collect())
+}
+
+/// Returns the RM class of each entry of `composition`, in document order.
+#[must_use]
+pub fn entry_classes(composition: &Composition) -> Vec<&'static str> {
+    let mut found = Vec::new();
+    if let Some(content) = &composition.content {
+        entry_paths(content, "/content", &mut found);
+    }
+    found.into_iter().map(|(class, _)| class).collect()
 }
 
 /// The `OBJECT_REF.namespace` of an entry in the CDR's own EHR.

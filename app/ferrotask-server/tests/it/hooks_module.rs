@@ -199,10 +199,17 @@ pub(crate) const PRIORITY_MODULE_ID: &str = "org.ferrotask::e2e_note_priority.v1
 /// The A2b output of the variant.
 pub(crate) const PRIORITY_OUTPUT: &str = "review_priority";
 
-/// Makes `module` the A2b variant: a ceiling of `unattended_derived` and a
+/// The variant's A2b `score` output, committed as the seed's note.
+pub(crate) const SCORE_OUTPUT: &str = "note_summary";
+
+/// The text the variant's `score` output writes.
+pub(crate) const SCORE_TEXT: &str = "notes held";
+
+/// Makes `module` the A2b variant: a ceiling of `unattended_derived`, a
 /// `worklist_priority` output that names the openEHR `task priority` code
-/// `urgent` when the EHR holds a note, from a decision table (CDS 3.0.0
-/// draft master03, master08, master09).
+/// `urgent` when the EHR holds a note, from a decision table, and a `score`
+/// output written as the text of a new note (CDS 3.0.0 draft master03,
+/// master08, master09).
 pub(crate) fn a2b(module: &mut Value) {
     module["id"]["value"] = PRIORITY_MODULE_ID.into();
     module["intended_use"]["automation_ceiling"] = "unattended_derived".into();
@@ -222,6 +229,19 @@ pub(crate) fn a2b(module: &mut Value) {
         "expression": "priority_table.level",
         "action_class": "worklist_priority"
     }));
+    module["outputs"].as_array_mut().unwrap().push(json!({
+        "_type": "OUTPUT_DEFINITION",
+        "name": SCORE_OUTPUT,
+        "type": "String",
+        "expression": format!("{SCORE_TEXT:?}"),
+        "action_class": "score",
+        "rm_class": "EVALUATION",
+        "target": {
+            "_type": "OUTPUT_TARGET",
+            "template_id": TEMPLATE_ID,
+            "path": format!("/content[{NOTE_ARCHETYPE}]{NOTE_TEXT_PATH}")
+        }
+    }));
     module["terminology"]["code_systems"] = json!([{
         "_type": "CODE_SYSTEM_REF", "name": "openehr_terms",
         "system": "https://specifications.openehr.org/releases/TERM/latest", "version": "3.1.0", "openehr_ids": ["openehr"]
@@ -238,6 +258,7 @@ pub(crate) fn a2b(module: &mut Value) {
         ("level", "Priority level"),
         ("has_notes_row", "The EHR holds notes"),
         (PRIORITY_OUTPUT, "Review priority"),
+        (SCORE_OUTPUT, "Note summary"),
         ("urgent_review", "Urgent review"),
         ("openehr_terms", "openEHR terminology"),
     ] {
