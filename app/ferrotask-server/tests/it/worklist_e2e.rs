@@ -513,8 +513,8 @@ async fn the_probe_asks_the_cdr_under_the_caller_s_port_once_per_ehr() {
         .await
         .unwrap();
     assert_eq!(
-        vec![key_ids[0], key_ids[2]],
-        read.keys().copied().collect::<Vec<_>>(),
+        BTreeSet::from([key_ids[0], key_ids[2]]),
+        read.keys().copied().collect::<BTreeSet<_>>(),
         "an EHR the caller's token does not read answers 404 and is left out"
     );
     server.verify().await;
