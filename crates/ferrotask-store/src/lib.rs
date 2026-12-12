@@ -70,6 +70,7 @@ pub mod merkle;
 pub mod moves;
 pub mod poll;
 pub mod populate;
+pub mod priority;
 pub mod privacy;
 pub mod rearm;
 pub mod reconcile;

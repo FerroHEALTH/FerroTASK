@@ -32,6 +32,7 @@ use crate::audit::AccessLog;
 use crate::audit::step::{self, SettingStep, Step};
 use crate::declaration::CdrDeclaration;
 use crate::journal::Lane;
+use crate::priority::Priorities;
 use crate::settings::rights::{Class, Person, classify};
 use crate::settings::validate::{Context, FieldError, Invalid, parse, typed};
 use crate::settings::{Group, GroupValue, Refused, SCHEMA_VERSION, judge};
@@ -155,6 +156,7 @@ pub struct SettingsService {
     administrator_claim: String,
     declaration: CdrDeclaration,
     access: AccessLog,
+    priorities: Option<Priorities>,
 }
 
 impl std::fmt::Debug for SettingsService {
@@ -201,6 +203,23 @@ impl SettingsService {
             administrator_claim: administrator_claim.into(),
             declaration,
             access,
+            priorities: None,
+        }
+    }
+
+    /// The service with every approved change also reverting each A2b
+    /// priority whose authorisation the change ended, through `priorities`
+    /// (`docs/architecture.md` section 10.1).
+    #[must_use]
+    pub fn with_priorities(mut self, priorities: Priorities) -> Self {
+        self.priorities = Some(priorities);
+        self
+    }
+
+    /// Reverts what a committed change ended.
+    async fn swept(&self) {
+        if let Some(priorities) = &self.priorities {
+            priorities.after_change().await;
         }
     }
 
@@ -357,6 +376,7 @@ impl SettingsService {
         };
         tx.commit().await.map_err(SettingsError::from)?;
         self.lane.committed();
+        self.swept().await;
         Ok(if at_once {
             Committed::Approved { version: id }
         } else {
@@ -508,6 +528,7 @@ impl SettingsService {
         };
         tx.commit().await.map_err(SettingsError::from)?;
         self.lane.committed();
+        self.swept().await;
         Ok(match state {
             State::Approved => Committed::Approved { version: id },
             State::Refused => Committed::Refused,
