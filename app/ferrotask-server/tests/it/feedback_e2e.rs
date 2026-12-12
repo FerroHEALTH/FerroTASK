@@ -29,7 +29,7 @@ use uuid::Uuid;
 use crate::hooks_e2e::{Bed, CLINICIAN, SERVICE, USER, cards};
 use crate::hooks_module::ACTION;
 use crate::reference_cdr_e2e::{adapter, seeded};
-use crate::settings_e2e::admitted;
+use crate::settings_e2e::{admitted, deviates_on_ehrbase};
 use crate::smart::Captured;
 use crate::user_mapping_e2e::Exchange;
 use crate::worklist_e2e::{Answers, Reads, no_filter};
@@ -137,83 +137,91 @@ async fn an_accepted_suggestion_joins_the_record_and_offers_each_action_once_and
     ) {
         return;
     }
-    let cdr = cdr().await.unwrap();
-    let seed = seeded(&cdr, 1, 2).await;
-    let bed = Bed::new(adapter(&cdr), true, Exchange).await;
-    let patient = seed.ehrs[0].subject.id().to_owned();
-    let card = bed.card(&patient).await;
-    let uuid = Uuid::parse_str(card["uuid"].as_str().unwrap()).unwrap();
-    let kept = ferrotask_store::hook::card(bed.stores.application.pool(), uuid)
-        .await
-        .unwrap()
-        .unwrap();
-    let reads = bed.records.records().len();
-    let before = executions(&bed).await;
-    for attempt in ["first", "repeated"] {
-        let answered = bed.feedback(0, SERVICE, &accepted(&card)).await;
-        assert_eq!(reqwest::StatusCode::OK, answered.status(), "{attempt}");
-        let offered = offers(bed.stores.application.pool(), CLINICIAN)
+    // NOTE: EHRbase's EHR answer has no ehr_access (#657), and its stored query name carries the version (#655).
+    deviates_on_ehrbase(
+        &[655, 657],
+        "an_accepted_suggestion_joins_the_record_and_offers_each_action_once_and_commits_nothing",
+        async move {
+        let cdr = cdr().await.unwrap();
+        let seed = seeded(&cdr, 1, 2).await;
+        let bed = Bed::new(adapter(&cdr), true, Exchange).await;
+        let patient = seed.ehrs[0].subject.id().to_owned();
+        let card = bed.card(&patient).await;
+        let uuid = Uuid::parse_str(card["uuid"].as_str().unwrap()).unwrap();
+        let kept = ferrotask_store::hook::card(bed.stores.application.pool(), uuid)
+            .await
+            .unwrap()
+            .unwrap();
+        let reads = bed.records.records().len();
+        let before = executions(&bed).await;
+        for attempt in ["first", "repeated"] {
+            let answered = bed.feedback(0, SERVICE, &accepted(&card)).await;
+            assert_eq!(reqwest::StatusCode::OK, answered.status(), "{attempt}");
+            let offered = offers(bed.stores.application.pool(), CLINICIAN)
+                .await
+                .unwrap();
+            assert_eq!(
+                1,
+                offered.len(),
+                "one offer per action, after the {attempt} acceptance"
+            );
+            assert_eq!(ACTION, offered[0].action_name);
+            assert_eq!(kept.decision_uid, offered[0].decision_uid);
+        }
+        let chain = ferrotask_store::history::rows(bed.stores.application.pool(), kept.decision_uid)
             .await
             .unwrap();
+        let kinds: Vec<&str> = chain.iter().map(|row| row.event_kind.as_str()).collect();
         assert_eq!(
-            1,
-            offered.len(),
-            "one offer per action, after the {attempt} acceptance"
+            vec!["decision_record", "cds_feedback", "cds_feedback"],
+            kinds,
+            "every item joins the card's decision record"
         );
-        assert_eq!(ACTION, offered[0].action_name);
-        assert_eq!(kept.decision_uid, offered[0].decision_uid);
-    }
-    let chain = ferrotask_store::history::rows(bed.stores.application.pool(), kept.decision_uid)
-        .await
-        .unwrap();
-    let kinds: Vec<&str> = chain.iter().map(|row| row.event_kind.as_str()).collect();
-    assert_eq!(
-        vec!["decision_record", "cds_feedback", "cds_feedback"],
-        kinds,
-        "every item joins the card's decision record"
-    );
-    assert!(
-        chain
-            .iter()
-            .all(|row| row.key_id == chain[0].key_id && row.key_id.is_some()),
-        "sealed under the record's own key"
-    );
-    assert_eq!(
-        reads,
-        bed.records.records().len(),
-        "feedback reads and commits nothing on the CDR"
-    );
-    assert_eq!(before, executions(&bed).await, "feedback activates no plan");
-    let key_id = chain[0].key_id.unwrap();
-    for (allowed, shown) in [(BTreeSet::from([key_id]), 1), (BTreeSet::new(), 0)] {
+        assert!(
+            chain
+                .iter()
+                .all(|row| row.key_id == chain[0].key_id && row.key_id.is_some()),
+            "sealed under the record's own key"
+        );
         assert_eq!(
-            shown,
-            worklist_offers(&bed, allowed).await,
-            "the offer is on the clinician's worklist only while the clinician reads the EHR"
+            reads,
+            bed.records.records().len(),
+            "feedback reads and commits nothing on the CDR"
         );
-    }
-    let overridden = bed.card(&patient).await;
-    let answered = bed
-        .feedback(
-            0,
-            SERVICE,
-            &json!([{
-                "card": overridden["uuid"],
-                "outcome": "overridden",
-                "overrideReason": {"reason": {"system": "http://example.org/reasons", "code": "declined"}, "userComment": "Not now"},
-                "outcomeTimestamp": "2026-12-12T10:06:00Z"
-            }]),
-        )
-        .await;
-    assert_eq!(reqwest::StatusCode::OK, answered.status());
-    let rates = rates(bed.stores.application.pool()).await.unwrap();
-    assert_eq!(1, rates.len());
-    assert_eq!(bed.artefact.to_vec(), rates[0].artefact_hash);
-    assert_eq!(
-        (2, 1, 1),
-        (rates[0].issued, rates[0].accepted, rates[0].overridden)
-    );
-    assert_eq!(Some(0.5), rates[0].acceptance());
+        assert_eq!(before, executions(&bed).await, "feedback activates no plan");
+        let key_id = chain[0].key_id.unwrap();
+        for (allowed, shown) in [(BTreeSet::from([key_id]), 1), (BTreeSet::new(), 0)] {
+            assert_eq!(
+                shown,
+                worklist_offers(&bed, allowed).await,
+                "the offer is on the clinician's worklist only while the clinician reads the EHR"
+            );
+        }
+        let overridden = bed.card(&patient).await;
+        let answered = bed
+            .feedback(
+                0,
+                SERVICE,
+                &json!([{
+                    "card": overridden["uuid"],
+                    "outcome": "overridden",
+                    "overrideReason": {"reason": {"system": "http://example.org/reasons", "code": "declined"}, "userComment": "Not now"},
+                    "outcomeTimestamp": "2026-12-12T10:06:00Z"
+                }]),
+            )
+            .await;
+        assert_eq!(reqwest::StatusCode::OK, answered.status());
+        let rates = rates(bed.stores.application.pool()).await.unwrap();
+        assert_eq!(1, rates.len());
+        assert_eq!(bed.artefact.to_vec(), rates[0].artefact_hash);
+        assert_eq!(
+            (2, 1, 1),
+            (rates[0].issued, rates[0].accepted, rates[0].overridden)
+        );
+        assert_eq!(Some(0.5), rates[0].acceptance());
+        },
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -221,48 +229,56 @@ async fn an_item_for_a_card_of_another_client_or_never_issued_is_refused_and_log
     if !admitted("an_item_for_a_card_of_another_client_or_never_issued_is_refused_and_logged") {
         return;
     }
-    let logs = logs();
-    let cdr = cdr().await.unwrap();
-    let seed = seeded(&cdr, 1, 1).await;
-    let bed = Bed::new(adapter(&cdr), true, Exchange).await;
-    let card = bed.card(seed.ehrs[0].subject.id()).await;
-    let elsewhere = bed.feedback(1, SERVICE, &accepted(&card)).await;
-    assert_eq!(
-        reqwest::StatusCode::BAD_REQUEST,
-        elsewhere.status(),
-        "another client"
-    );
-    let mut never = accepted(&card);
-    never[0]["card"] = Uuid::new_v4().to_string().into();
-    let unknown = bed.feedback(0, SERVICE, &never).await;
-    assert_eq!(
-        reqwest::StatusCode::BAD_REQUEST,
-        unknown.status(),
-        "never issued"
-    );
-    let recorded: i64 = sqlx::query_scalar("SELECT count(*) FROM hook_feedback")
-        .fetch_one(bed.stores.application.pool())
-        .await
-        .unwrap();
-    assert_eq!(0, recorded, "no refused item is recorded");
-    assert!(
-        offers(bed.stores.application.pool(), CLINICIAN)
-            .await
-            .unwrap()
-            .is_empty(),
-        "a refused acceptance offers nothing"
-    );
-    let lines = String::from_utf8(
-        logs.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone(),
+    // NOTE: EHRbase's EHR answer has no ehr_access (#657), and its stored query name carries the version (#655).
+    deviates_on_ehrbase(
+        &[655, 657],
+        "an_item_for_a_card_of_another_client_or_never_issued_is_refused_and_logged",
+        async move {
+            let logs = logs();
+            let cdr = cdr().await.unwrap();
+            let seed = seeded(&cdr, 1, 1).await;
+            let bed = Bed::new(adapter(&cdr), true, Exchange).await;
+            let card = bed.card(seed.ehrs[0].subject.id()).await;
+            let elsewhere = bed.feedback(1, SERVICE, &accepted(&card)).await;
+            assert_eq!(
+                reqwest::StatusCode::BAD_REQUEST,
+                elsewhere.status(),
+                "another client"
+            );
+            let mut never = accepted(&card);
+            never[0]["card"] = Uuid::new_v4().to_string().into();
+            let unknown = bed.feedback(0, SERVICE, &never).await;
+            assert_eq!(
+                reqwest::StatusCode::BAD_REQUEST,
+                unknown.status(),
+                "never issued"
+            );
+            let recorded: i64 = sqlx::query_scalar("SELECT count(*) FROM hook_feedback")
+                .fetch_one(bed.stores.application.pool())
+                .await
+                .unwrap();
+            assert_eq!(0, recorded, "no refused item is recorded");
+            assert!(
+                offers(bed.stores.application.pool(), CLINICIAN)
+                    .await
+                    .unwrap()
+                    .is_empty(),
+                "a refused acceptance offers nothing"
+            );
+            let lines = String::from_utf8(
+                logs.0
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone(),
+            )
+            .unwrap();
+            for reason in [
+                "the item names a card issued to another CDS client",
+                "the item names a card FerroTASK never issued",
+            ] {
+                assert!(lines.contains(reason), "logged: {reason}");
+            }
+        },
     )
-    .unwrap();
-    for reason in [
-        "the item names a card issued to another CDS client",
-        "the item names a card FerroTASK never issued",
-    ] {
-        assert!(lines.contains(reason), "logged: {reason}");
-    }
+    .await;
 }
