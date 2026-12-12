@@ -4,14 +4,15 @@
 //! The scheduler loop against PostgreSQL (sections 8.3, 8.5, 25.1, 25.10
 //! and 25.11): each tick rereads the settings, runs the journal check and
 //! fires due timers once across two replicas, holds them in safe mode and
-//! under a halt, and a stopped loop claims nothing more. Each case says it
+//! under a halt, applies none without a service identity, and a stopped
+//! loop claims nothing more. Each case says it
 //! skipped and returns at once without `FERROTASK_E2E=1`.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ferrotask_server::scheduler::{Recorded, Scheduler, TimerEffect};
+use ferrotask_server::scheduler::{Applied, AppliedError, Recorded, Scheduler, TimerEffect};
 use ferrotask_server::settings::Group;
 use ferrotask_server::settings::migrate::run;
 use ferrotask_server::settings::service::Committed;
@@ -19,7 +20,7 @@ use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_store::journal::check::Finding;
 use ferrotask_store::scope::{self, NewScope, ScopeKind};
 use ferrotask_store::store::Store;
-use ferrotask_store::timer::{self, ClaimInstant, NewTimer};
+use ferrotask_store::timer::{self, ClaimInstant, FireError, NewTimer};
 use jiff::{SignedDuration, Timestamp};
 use sqlx::AssertSqlSafe;
 use tokio::sync::watch;
@@ -239,4 +240,43 @@ async fn a_stopped_scheduler_claims_nothing_more_and_returns() {
         .await
         .unwrap();
     assert_eq!(0, fired);
+}
+
+#[tokio::test]
+async fn a_scheduler_without_a_service_identity_applies_no_timer() {
+    if !admitted("a_scheduler_without_a_service_identity_applies_no_timer") {
+        return;
+    }
+    let stores = seeded().await;
+    armed(&stores, 1).await;
+    let cache = SettingsCache::new(stores.application.clone());
+    let scheduler = Scheduler::new(
+        stores.application.clone(),
+        cache,
+        stores.lane(&stores.application),
+        "replica".to_owned(),
+        Arc::new(Applied::new("replica", None, None)),
+    );
+    let (_stop, running) = watch::channel(false);
+    let tick = scheduler.tick(ClaimInstant::At(noon()), &running).await;
+    assert_eq!(
+        0,
+        tick.fired.len(),
+        "the refused timer is not reported fired"
+    );
+    let Some(FireError::Effect(refused)) = tick.stopped else {
+        panic!("the effect is refused: {:?}", tick.stopped);
+    };
+    assert!(
+        matches!(
+            refused.0.downcast_ref::<AppliedError>(),
+            Some(AppliedError::NoServiceIdentity)
+        ),
+        "{refused:?}"
+    );
+    let fired: i64 = sqlx::query_scalar("SELECT count(*) FROM timer WHERE fired_at IS NOT NULL")
+        .fetch_one(stores.owner.pool())
+        .await
+        .unwrap();
+    assert_eq!(0, fired, "the refused timer stays for a later tick");
 }

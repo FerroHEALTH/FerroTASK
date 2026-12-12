@@ -80,6 +80,8 @@ mod support;
 #[cfg(test)]
 mod timers;
 #[cfg(test)]
+mod timing;
+#[cfg(test)]
 mod transport;
 #[cfg(test)]
 mod upload;

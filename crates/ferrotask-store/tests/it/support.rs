@@ -105,6 +105,10 @@ pub(crate) fn constraint(error: &sqlx::Error) -> String {
         .to_owned()
 }
 
+/// The `client_id` of the service identity the tests' engine steps act
+/// under.
+pub(crate) const SERVICE: &str = "ferrotask-service";
+
 /// What the signed records' tests sign.
 pub(crate) const SIGNED: &[u8] = b"an anchor over one segment";
 

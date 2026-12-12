@@ -174,6 +174,7 @@ fn recording(key: &SubjectKey) -> Recording<'_> {
     Recording {
         data_category: "default",
         subject: Some(key),
+        service: Some(crate::support::SERVICE),
     }
 }
 
@@ -1597,9 +1598,10 @@ async fn a_performer_s_transition_stores_the_move_with_its_entries_under_the_row
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let plan = work_plan(&group("body", "parallel", &[committing("a"), task("b")]));
+    records::artefact(&owner, &plan).await;
     records::definition(&store).await;
     let key = SubjectKey::generate().unwrap();
-    let plan = work_plan(&group("body", "parallel", &[committing("a"), task("b")]));
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
     move_task(&store, &key, "a", "enable", "available").await;
@@ -1689,9 +1691,10 @@ async fn a_performer_ending_a_held_task_releases_its_hold() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let plan = sequential();
+    records::artefact(&owner, &plan).await;
     records::definition(&store).await;
     let key = SubjectKey::generate().unwrap();
-    let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
     move_task(&store, &key, "a", "enable", "available").await;

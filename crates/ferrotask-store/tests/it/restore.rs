@@ -671,16 +671,7 @@ async fn timed_execution(roles: &Roles, key: &SubjectKey) -> [Uuid; 3] {
     let mut check = task("check");
     check["timeout"] = timeout("PT1H");
     let plan = work_plan(&group("body", "parallel", &[dose, review, check]));
-    run(
-        &roles.owner,
-        format!(
-            "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
-             VALUES (decode(repeat('aa', 32), 'hex'), 'tp', 'plan', '1.0.0', {}, ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))",
-            crate::support::bytea(&serde_json::to_vec(&plan).unwrap())
-        ),
-    )
-    .await
-    .unwrap();
+    crate::records::artefact(&roles.owner, &plan).await;
     crate::records::definition(&roles.application).await;
     create(&roles.application, &plan, key).await.unwrap();
     activate(&roles.application, &plan, key).await.unwrap();

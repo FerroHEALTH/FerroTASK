@@ -166,8 +166,8 @@ pub async fn key_for(
 /// Returns [`SubjectError::KekMissing`] for a row wrapped under another
 /// key-encryption key, and another [`SubjectError`] when the statement
 /// fails or the key does not open.
-pub async fn key_by_id(
-    pool: &PgPool,
+pub async fn key_by_id<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
     key_id: Uuid,
     kek: &Kek,
 ) -> Result<Option<SubjectKey>, SubjectError> {
@@ -175,7 +175,7 @@ pub async fn key_by_id(
         "SELECT wrapped_key, wrap_algorithm, kek_id FROM subject_key WHERE key_id = $1",
     )
     .bind(key_id)
-    .fetch_optional(pool)
+    .fetch_optional(executor)
     .await?;
     let Some((wrapped, algorithm, wrapped_under)) = found else {
         return Ok(None);

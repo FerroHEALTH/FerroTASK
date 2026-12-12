@@ -11,6 +11,7 @@ use ferrotask_store::execution::{self, Change, Write};
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
 use ferrotask_store::transition::Recording;
+use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
@@ -45,7 +46,23 @@ pub(crate) fn recording(key: Option<&SubjectKey>) -> Recording<'_> {
     Recording {
         data_category: "default",
         subject: key,
+        service: Some(crate::support::SERVICE),
     }
+}
+
+/// Stores `plan` as the artefact [`definition`] approves, its canonical
+/// bytes the plan's JSON, as the schema owner `owner`.
+pub(crate) async fn artefact(owner: &Store, plan: &WorkPlan) {
+    run(
+        owner,
+        format!(
+            "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
+             VALUES (decode(repeat('aa', 32), 'hex'), 'tp', 'plan', '1.0.0', {}, ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex'))",
+            crate::support::bytea(&serde_json::to_vec(plan).unwrap())
+        ),
+    )
+    .await
+    .unwrap();
 }
 
 /// Uploads and approves [`DEFINITION`], once per database.

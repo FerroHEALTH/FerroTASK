@@ -171,7 +171,10 @@ fn item_uid(item: &ItemExecution) -> &HierObjectId {
 }
 
 /// The definition `execution_id` runs, from its artefact's canonical bytes.
-async fn definition(tx: &mut PgConnection, execution_id: Uuid) -> Result<WorkPlan, RearmError> {
+pub(crate) async fn definition(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+) -> Result<WorkPlan, RearmError> {
     let canonical: Vec<u8> = sqlx::query_scalar(
         "SELECT a.canonical FROM artefact a \
          JOIN work_plan_execution w ON w.artefact_hash = a.content_hash \
@@ -184,7 +187,7 @@ async fn definition(tx: &mut PgConnection, execution_id: Uuid) -> Result<WorkPla
 }
 
 /// The instant each item execution of `execution_id` was reached, by uid.
-async fn reached(
+pub(crate) async fn reached(
     tx: &mut PgConnection,
     execution_id: Uuid,
     key: Option<&SubjectKey>,

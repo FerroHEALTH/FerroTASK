@@ -1,0 +1,1308 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! A fired timer's effect and the timing step after every task move,
+//! applied through the store (PROC 2.0.0 draft, "Timing and events";
+//! `docs/architecture.md` sections 7.5 and 8.3).
+//!
+//! [`fire`] runs in the scheduler's claim transaction, so the effect and
+//! the timer's `fired_at` commit together and a timer takes effect once
+//! across replicas. It records the `timer_fired` event and applies what the
+//! timer's [`Slot`] stands for: a start event occurs and the task's gate is
+//! read again, an `earliest_start` reads the gate again, a timeout applies
+//! its outcome to the open tasks of its item, and an exit ends its scope.
+//! `after` is the step every task move runs: the `ITEM_EVENT`s the move
+//! makes occur, the next iteration of a sequential repeat once one ends, the
+//! relative timing and gate of every waiting task read again, and an exit
+//! that waited on underway work settled once its scope has no open task.
+//! What has occurred in a scope is kept in its `occurrence` rows, which the
+//! scope's end leaves behind. Each step reads the records again in the
+//! caller's transaction and writes its change with its events; the engine
+//! functions decide, and this module only reads and stores.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use ferrotask_engine::arm::related::Window;
+use ferrotask_engine::arm::retime::{self, Target, Waiting};
+use ferrotask_engine::arm::timeout::{self, Notified, Timeout};
+use ferrotask_engine::arm::{
+    self, Gate, NoAppointments, RecordTimers, Slot, Specs, Timeline, Timer, events,
+};
+use ferrotask_engine::execution::{Act, Caller, OpenTask, Source, Work};
+use ferrotask_engine::exit::{self, Exit, Exited, SettledItem};
+use ferrotask_engine::history::{Attribution, Header, Pending};
+use ferrotask_engine::lifecycle::{self, Task};
+use ferrotask_engine::perform;
+use ferrotask_engine::phase::{self, Place};
+use ferrotask_engine::repeat::sequential::{self, Bounds, Ended, Iteration, Next, UntilCondition};
+use jiff::{Timestamp, ZonedDateTime};
+use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
+use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
+use openehr_proc::draft::proc_2_0::definition::start_spec::StartSpec;
+use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
+use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
+use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
+use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
+use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
+use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
+use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
+use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
+use openehr_rm::v1_2::common::generic::party_identified::PartyIdentifiedData;
+use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+use crate::execution::{self, Change, ExecutionError, Stored, Write};
+use crate::executor::{ExecutorError, arm_timers, minter, pending};
+use crate::history::Head;
+use crate::scope::{self, ScopeId, ScopeKind};
+use crate::seal::SubjectKey;
+use crate::timer::{self, DueTimer, NewTimer};
+use crate::transition::Recording;
+
+/// What a fired timer did, which its firing record keeps.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Fired {
+    /// The item the timer belongs to.
+    pub item_id: String,
+    /// What the timer stands for, as its `kind` names it.
+    pub slot: String,
+    /// The task executions its effect moved, its own and those its moves
+    /// led to.
+    pub moved: usize,
+    /// Who a timeout with outcome `notify` notifies: `performers` or
+    /// `owners`.
+    pub notify: Option<&'static str>,
+}
+
+/// The records of one work plan execution, read in the caller's
+/// transaction, with its definition.
+pub(crate) struct State {
+    /// The work plan execution.
+    pub(crate) work_plan: Stored<WorkPlanExecution>,
+    /// Its task plan executions.
+    pub(crate) plans: Vec<Stored<TaskPlanExecution>>,
+    /// Its group and task executions.
+    pub(crate) items: Vec<Stored<ItemExecution>>,
+    /// The definition it runs.
+    pub(crate) definition: WorkPlan,
+    /// The task definitions the definition's tasks refine.
+    pub(crate) task_definitions: Vec<TaskDefinition>,
+    /// Its timeline.
+    pub(crate) timeline: Timeline,
+}
+
+/// The record a timer or an exit belongs to.
+#[derive(Debug, Clone)]
+enum Record {
+    Plan(TaskPlanExecution, i64),
+    Group(GroupExecution, i64),
+    Task(TaskExecution),
+}
+
+impl Record {
+    fn uid(&self) -> &HierObjectId {
+        match self {
+            Self::Plan(plan, _) => &plan.uid,
+            Self::Group(group, _) => &group.uid,
+            Self::Task(task) => &task.uid,
+        }
+    }
+}
+
+impl State {
+    pub(crate) async fn read(
+        tx: &mut PgConnection,
+        execution_id: Uuid,
+        key: Option<&SubjectKey>,
+    ) -> Result<Self, ExecutorError> {
+        let work_plan = execution::work_plan(tx, execution_id, key).await?;
+        let plans = execution::plans(tx, execution_id).await?;
+        let items = execution::items(tx, execution_id, key).await?;
+        let definition = crate::rearm::definition(tx, execution_id)
+            .await
+            .map_err(|error| ExecutorError::Read(Box::new(error)))?;
+        let task_definitions = task_definitions(tx, &definition).await?;
+        let timeline = Timeline::of(&work_plan.record)?;
+        Ok(Self {
+            work_plan,
+            plans,
+            items,
+            definition,
+            task_definitions,
+            timeline,
+        })
+    }
+
+    pub(crate) fn plan_id(&self, plan_execution: &HierObjectId) -> Option<&str> {
+        self.plans
+            .iter()
+            .find(|plan| &plan.record.uid == plan_execution)
+            .map(|plan| plan.record.plan_id.as_str())
+    }
+
+    pub(crate) fn tasks(&self) -> impl Iterator<Item = (&TaskExecution, i64)> {
+        self.items.iter().filter_map(|stored| match &stored.record {
+            ItemExecution::TaskExecution(task) => Some((task.as_ref(), stored.row_version)),
+            ItemExecution::GroupExecution(_) => None,
+        })
+    }
+
+    pub(crate) fn groups(&self) -> impl Iterator<Item = (&GroupExecution, i64)> {
+        self.items.iter().filter_map(|stored| match &stored.record {
+            ItemExecution::GroupExecution(group) => Some((group.as_ref(), stored.row_version)),
+            ItemExecution::TaskExecution(_) => None,
+        })
+    }
+
+    pub(crate) fn task(&self, uid: &HierObjectId) -> Option<(&TaskExecution, i64)> {
+        self.tasks().find(|(task, _)| &task.uid == uid)
+    }
+
+    fn record(&self, uid: Uuid) -> Option<Record> {
+        let uid = HierObjectId::from(uid);
+        if let Some(plan) = self.plans.iter().find(|plan| plan.record.uid == uid) {
+            return Some(Record::Plan(plan.record.clone(), plan.row_version));
+        }
+        if let Some((group, row_version)) = self.groups().find(|(group, _)| group.uid == uid) {
+            return Some(Record::Group(group.clone(), row_version));
+        }
+        self.task(&uid).map(|(task, _)| Record::Task(task.clone()))
+    }
+
+    /// The item id and timing members of `record`.
+    fn specs_of<'a>(&'a self, record: &'a Record) -> Option<(&'a str, Specs<'a>)> {
+        match record {
+            Record::Plan(plan, _) => self
+                .definition
+                .plans
+                .iter()
+                .find(|spec| spec.id == plan.plan_id)
+                .map(|spec| (plan.plan_id.as_str(), Specs::of_plan(spec))),
+            Record::Group(group, _) => self
+                .specs(&group.plan_execution, &group.item_id)
+                .map(|specs| (group.item_id.as_str(), specs)),
+            Record::Task(task) => self
+                .specs(&task.plan_execution, &task.item_id)
+                .map(|specs| (task.item_id.as_str(), specs)),
+        }
+    }
+
+    pub(crate) fn specs(&self, plan_execution: &HierObjectId, item_id: &str) -> Option<Specs<'_>> {
+        let plan_id = self.plan_id(plan_execution)?;
+        Specs::find(&self.definition, plan_id, item_id)
+    }
+
+    /// Whether the task `task` sits inside the group execution `group`.
+    pub(crate) fn within(&self, task: &TaskExecution, group: &HierObjectId) -> bool {
+        let mut parent = task.parent.as_ref();
+        let mut steps = 0_usize;
+        while let Some(uid) = parent {
+            if uid == group {
+                return true;
+            }
+            steps = steps.saturating_add(1);
+            if steps > self.items.len() {
+                return false;
+            }
+            parent = self
+                .groups()
+                .find(|(other, _)| &other.uid == uid)
+                .and_then(|(other, _)| other.parent.as_ref());
+        }
+        false
+    }
+
+    /// The open task executions in the scope of `record`: the task itself,
+    /// or every open task within the group or the plan.
+    fn open_in(&self, record: &Record) -> Result<Vec<(&TaskExecution, i64)>, ExecutorError> {
+        let mut open = Vec::new();
+        for (task, row_version) in self.tasks() {
+            let inside = match record {
+                Record::Plan(plan, _) => task.plan_execution == plan.uid,
+                Record::Group(group, _) => self.within(task, &group.uid),
+                Record::Task(own) => task.uid == own.uid,
+            };
+            if inside && !ended(&task.state)? {
+                open.push((task, row_version));
+            }
+        }
+        Ok(open)
+    }
+
+    /// The facts the transition table reads of `task`.
+    pub(crate) fn facts(&self, task: &TaskExecution) -> Result<Task, ExecutorError> {
+        perform::work_of(&self.definition, &self.task_definitions, &task.item_id)
+            .map(|work| work.task)
+            .ok_or(ExecutorError::NotInDefinition)
+    }
+
+    /// `task` as an end or an exit reads it.
+    pub(crate) fn open_task<'a>(
+        &self,
+        task: &'a TaskExecution,
+    ) -> Result<OpenTask<'a>, ExecutorError> {
+        let item = phase::plan_item(&self.definition, &task.item_id)
+            .ok_or(ExecutorError::NotInDefinition)?;
+        Ok(OpenTask {
+            execution: task,
+            work: work(item).ok_or(ExecutorError::NotATask)?,
+            commits: self.facts(task)?.commits,
+        })
+    }
+
+    /// Whether `task` is the most recent execution of its item in its task
+    /// plan execution.
+    pub(crate) fn latest(&self, task: &TaskExecution) -> bool {
+        self.tasks()
+            .filter(|(other, _)| {
+                other.item_id == task.item_id && other.plan_execution == task.plan_execution
+            })
+            .all(|(other, _)| other.execution_number <= task.execution_number)
+    }
+}
+
+/// Who does the work of a task item.
+fn work(item: &PlanItem) -> Option<Work> {
+    Some(match item {
+        PlanItem::PerformableTask(_) => Work::Person,
+        PlanItem::DecisionTask(_) => Work::Decision,
+        PlanItem::SubPlanTask(_) => Work::SubPlan,
+        PlanItem::HandOffTask(_)
+        | PlanItem::ExternalRequestTask(_)
+        | PlanItem::SystemRequestTask(_) => Work::Dispatch,
+        PlanItem::TaskGroup(_) | PlanItem::ChoiceGroup(_) => return None,
+    })
+}
+
+fn ended(state: &TaskState) -> Result<bool, ExecutorError> {
+    Ok(lifecycle::outcome(state)
+        .map_err(ExecutorError::State)?
+        .is_terminal())
+}
+
+/// The task definitions `definition`'s tasks refine, from the Task Planning
+/// artefacts that declare their complete `DEFINITION_ID`.
+async fn task_definitions(
+    tx: &mut PgConnection,
+    definition: &WorkPlan,
+) -> Result<Vec<TaskDefinition>, ExecutorError> {
+    let mut named = BTreeSet::new();
+    for plan in &definition.plans {
+        collect_refs(&PlanItem::TaskGroup(plan.body.clone()), &mut named);
+    }
+    if named.is_empty() {
+        return Ok(Vec::new());
+    }
+    let named: Vec<String> = named.into_iter().collect();
+    let rows: Vec<Vec<u8>> = sqlx::query_scalar(
+        "SELECT canonical FROM artefact WHERE kind = 'tp' AND declared_id = ANY($1) \
+         ORDER BY uploaded_at, content_hash",
+    )
+    .bind(&named)
+    .fetch_all(&mut *tx)
+    .await?;
+    rows.iter()
+        .map(|canonical| serde_json::from_slice(canonical).map_err(ExecutorError::TaskDefinition))
+        .collect()
+}
+
+fn collect_refs(item: &PlanItem, named: &mut BTreeSet<String>) {
+    let reference = match item {
+        PlanItem::TaskGroup(group) => {
+            let discretionary = group
+                .discretionary_items
+                .iter()
+                .flatten()
+                .map(|discretionary| &*discretionary.item);
+            for member in group.members.iter().chain(discretionary) {
+                collect_refs(member, named);
+            }
+            return;
+        }
+        PlanItem::ChoiceGroup(choice) => {
+            for branch in &choice.branches {
+                collect_refs(&branch.body, named);
+            }
+            return;
+        }
+        PlanItem::PerformableTask(task) => task.definition_ref.as_ref(),
+        PlanItem::SubPlanTask(task) => task.definition_ref.as_ref(),
+        PlanItem::DecisionTask(task) => task.definition_ref.as_ref(),
+        PlanItem::HandOffTask(task) => task.definition_ref.as_ref(),
+        PlanItem::ExternalRequestTask(task) => task.definition_ref.as_ref(),
+        PlanItem::SystemRequestTask(task) => task.definition_ref.as_ref(),
+    };
+    if let Some(reference) = reference {
+        named.insert(reference.value.clone());
+    }
+}
+
+/// The live scope of the record `uid`, if it is live.
+async fn live_scope(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    uid: &HierObjectId,
+) -> Result<Option<ScopeId>, ExecutorError> {
+    Ok(scope::live_of(tx, execution_id, execution::uuid(uid)?)
+        .await?
+        .map(|row| row.id))
+}
+
+/// Records that `mark` occurred in `scope`; it occurs once per arming.
+async fn mark(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    scope: ScopeId,
+    mark: &str,
+) -> Result<(), ExecutorError> {
+    sqlx::query(
+        "INSERT INTO occurrence (scope_id, execution_id, mark) VALUES ($1, $2, $3) \
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(scope.0)
+    .bind(execution_id)
+    .bind(mark)
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
+}
+
+/// The indexes of the marks `prefix/<n>` that occurred in `scope`.
+async fn marks(
+    tx: &mut PgConnection,
+    scope: ScopeId,
+    prefix: &str,
+) -> Result<BTreeSet<usize>, ExecutorError> {
+    let marks: Vec<String> = sqlx::query_scalar("SELECT mark FROM occurrence WHERE scope_id = $1")
+        .bind(scope.0)
+        .fetch_all(&mut *tx)
+        .await?;
+    Ok(marks
+        .iter()
+        .filter_map(|mark| mark.strip_prefix(prefix)?.strip_prefix('/'))
+        .filter_map(|index| index.parse().ok())
+        .collect())
+}
+
+/// The timers armed for the record `uid`, fired or not.
+async fn timers_of(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    uid: &HierObjectId,
+) -> Result<Vec<Timer>, ExecutorError> {
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT t.kind, (extract(epoch FROM t.due_at) * 1000000)::bigint FROM timer t \
+         JOIN scope s ON s.scope_id = t.scope_id \
+         WHERE t.execution_id = $1 AND s.record_uid = $2 AND t.disarmed_at IS NULL \
+         ORDER BY t.due_at, t.timer_id",
+    )
+    .bind(execution_id)
+    .bind(execution::uuid(uid)?)
+    .fetch_all(&mut *tx)
+    .await?;
+    rows.into_iter()
+        .map(|(kind, micros)| {
+            let slot = kind.parse().map_err(ExecutorError::Slot)?;
+            let due = Timestamp::from_microsecond(micros).map_err(|_range| ExecutorError::Clock)?;
+            Ok(Timer { slot, due })
+        })
+        .collect()
+}
+
+/// Writes the records and events one step changed.
+async fn write(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    plans: &[(TaskPlanExecution, i64)],
+    items: &[(ItemExecution, Option<i64>)],
+    events: Vec<Pending>,
+    recording: Recording<'_>,
+) -> Result<Head, ExecutorError> {
+    let change = Change {
+        work_plan: None,
+        plans: plans
+            .iter()
+            .map(|(record, row_version)| Write::Changed {
+                record,
+                row_version: *row_version,
+            })
+            .collect(),
+        items: items
+            .iter()
+            .map(|(record, row_version)| match row_version {
+                Some(row_version) => Write::Changed {
+                    record,
+                    row_version: *row_version,
+                },
+                None => Write::New(record),
+            })
+            .collect(),
+        values: Vec::new(),
+    };
+    Ok(execution::write(tx, execution_id, &change, events, recording).await?)
+}
+
+/// Stores the holds an engine step opened.
+async fn insert_holds(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    holds: &[openehr_proc::draft::proc_2_0::execution::hold::Hold],
+) -> Result<(), ExecutorError> {
+    for hold in holds {
+        crate::moves::insert_hold(tx, execution_id, hold)
+            .await
+            .map_err(|error| ExecutorError::Hold(Box::new(error)))?;
+    }
+    Ok(())
+}
+
+/// The changed tasks of a step, each under the row version it was read at.
+fn changed(state: &State, tasks: Vec<TaskExecution>) -> Vec<(ItemExecution, Option<i64>)> {
+    tasks
+        .into_iter()
+        .map(|task| {
+            let row_version = state.task(&task.uid).map(|(_, row_version)| row_version);
+            (ItemExecution::from(task), row_version)
+        })
+        .collect()
+}
+
+/// Applies the effect of the timer `due`, claimed in `tx`, at `now`, and
+/// the step after each move it makes, and returns what it did.
+///
+/// # Errors
+///
+/// Returns [`ExecutorError::Slot`] for a kind that names no timer of an
+/// item, [`ExecutorError::Execution`] when the timer's scope names no record
+/// of the execution, and another [`ExecutorError`] for a step the engine
+/// refuses or a read or write that fails; the caller rolls `tx` back.
+pub async fn fire(
+    tx: &mut PgConnection,
+    due: &DueTimer,
+    recording: Recording<'_>,
+    now: &ZonedDateTime,
+) -> Result<Fired, ExecutorError> {
+    let slot: Slot = due.kind.parse().map_err(ExecutorError::Slot)?;
+    let execution_id = due.execution_id;
+    let record_uid = scope::scopes(tx, execution_id)
+        .await?
+        .into_iter()
+        .find(|row| row.id == due.scope)
+        .filter(|row| {
+            matches!(
+                row.kind,
+                ScopeKind::TaskPlan | ScopeKind::Group | ScopeKind::TaskExecution
+            )
+        })
+        .map(|row| row.record)
+        .ok_or(ExecutionError::Inconsistent)?;
+    let state = State::read(tx, execution_id, recording.subject).await?;
+    let record = state
+        .record(record_uid)
+        .ok_or(ExecutionError::Inconsistent)?;
+    let item_id = state
+        .specs_of(&record)
+        .map(|(item_id, _)| item_id.to_owned())
+        .ok_or(ExecutorError::NotInDefinition)?;
+    let fired_event = arm::fired(record.uid(), &item_id, now)?;
+    let mut fired = Fired {
+        item_id,
+        slot: slot.to_string(),
+        moved: 0,
+        notify: None,
+    };
+    let moved = match slot {
+        Slot::Start(index) => {
+            write(tx, execution_id, &[], &[], vec![fired_event], recording).await?;
+            mark(tx, execution_id, due.scope, &format!("start/{index}")).await?;
+            gate(
+                tx,
+                execution_id,
+                record.uid(),
+                Attribution::timer(),
+                now,
+                recording,
+            )
+            .await?
+            .into_iter()
+            .collect()
+        }
+        Slot::EarliestStart => {
+            write(tx, execution_id, &[], &[], vec![fired_event], recording).await?;
+            gate(
+                tx,
+                execution_id,
+                record.uid(),
+                Attribution::timer(),
+                now,
+                recording,
+            )
+            .await?
+            .into_iter()
+            .collect()
+        }
+        Slot::Timeout => {
+            let (moved, notify) =
+                timed_out(tx, &state, &record, fired_event, now, recording).await?;
+            fired.notify = notify;
+            moved
+        }
+        Slot::Exit(index) => {
+            exit_item(
+                tx,
+                &state,
+                &record,
+                index,
+                Some(fired_event),
+                Attribution::timer(),
+                now,
+                recording,
+            )
+            .await?
+        }
+    };
+    fired.moved = crate::executor::after_moves(tx, execution_id, moved, now, recording).await?;
+    Ok(fired)
+}
+
+/// Applies the timeout of `record` to the open tasks of its item, after
+/// its `timer_fired` event.
+async fn timed_out(
+    tx: &mut PgConnection,
+    state: &State,
+    record: &Record,
+    fired: Pending,
+    now: &ZonedDateTime,
+    recording: Recording<'_>,
+) -> Result<(Vec<TaskExecution>, Option<&'static str>), ExecutorError> {
+    let execution_id = state.work_plan.execution_id;
+    let (_, specs) = state
+        .specs_of(record)
+        .ok_or(ExecutorError::NotInDefinition)?;
+    let spec = specs.timeout.ok_or(ExecutorError::NotInDefinition)?;
+    let open = state.open_in(record)?;
+    let scope = open
+        .iter()
+        .map(|(task, _)| state.open_task(task))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut mint = minter()?;
+    let done = timeout::apply(
+        &Timeout {
+            spec,
+            scope: &scope,
+            work_plan_execution: &state.work_plan.record.uid,
+            now,
+        },
+        &mut mint,
+    )
+    .map_err(|error| ExecutorError::Timeout(Box::new(error)))?;
+    let notify = done.notify.map(|notified| match notified {
+        Notified::Performers(_) => "performers",
+        Notified::Owners => "owners",
+    });
+    insert_holds(tx, execution_id, &done.holds).await?;
+    let items = changed(state, done.tasks.clone());
+    let mut events = vec![fired];
+    events.extend(done.events);
+    write(tx, execution_id, &[], &items, events, recording).await?;
+    Ok((done.tasks, notify))
+}
+
+/// Applies exit `index` of `record`, after the `timer_fired` event `fired`
+/// when a timer triggered it, and records it as waiting in the record's
+/// scope while work in it is still open.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one exit reads the records, the trigger and the history's recording"
+)]
+async fn exit_item(
+    tx: &mut PgConnection,
+    state: &State,
+    record: &Record,
+    index: usize,
+    fired: Option<Pending>,
+    attribution: Attribution,
+    now: &ZonedDateTime,
+    recording: Recording<'_>,
+) -> Result<Vec<TaskExecution>, ExecutorError> {
+    let execution_id = state.work_plan.execution_id;
+    let (_, specs) = state
+        .specs_of(record)
+        .ok_or(ExecutorError::NotInDefinition)?;
+    let spec = specs.exit.ok_or(ExecutorError::NotInDefinition)?;
+    let open = state.open_in(record)?;
+    let scope_tasks = open
+        .iter()
+        .map(|(task, _)| state.open_task(task))
+        .collect::<Result<Vec<_>, _>>()?;
+    let item = match record {
+        Record::Plan(plan, _) => Exited::Plan(plan),
+        Record::Group(group, _) => Exited::Group(group),
+        Record::Task(task) => Exited::Task(task),
+    };
+    let mut mint = minter()?;
+    let exiting = exit::exit(
+        &Exit {
+            spec,
+            item,
+            scope: &scope_tasks,
+            work_plan_execution: &state.work_plan.record.uid,
+            attribution,
+            proposal: None,
+            now,
+        },
+        &mut mint,
+    )
+    .map_err(|error| ExecutorError::Exit(Box::new(error)))?;
+    insert_holds(tx, execution_id, &exiting.holds).await?;
+    let scope = live_scope(tx, execution_id, record.uid()).await?;
+    let mut items = changed(state, exiting.tasks.clone());
+    let mut plans = Vec::new();
+    let mut events: Vec<Pending> = fired.into_iter().collect();
+    events.extend(exiting.events);
+    if let Some(settled) = exiting.settled {
+        match (settled.item, record) {
+            (SettledItem::Group(group), Record::Group(_, row_version)) => {
+                items.push((ItemExecution::from(group), Some(*row_version)));
+            }
+            (SettledItem::Plan(plan), Record::Plan(_, row_version)) => {
+                plans.push((plan, *row_version));
+            }
+            _ => {}
+        }
+        events.extend(settled.events);
+    } else {
+        let scope = scope.ok_or(ExecutionError::Inconsistent)?;
+        mark(tx, execution_id, scope, &format!("exit/{index}")).await?;
+    }
+    write(tx, execution_id, &plans, &items, events, recording).await?;
+    Ok(exiting.tasks)
+}
+
+/// Reads the relative timing and the gate of the task `uid` again at `now`
+/// and enables it when the gate is open, as `attribution` causes; returns
+/// the task as the enable left it.
+///
+/// A task that is open and no longer `planned` has its `before_*`
+/// relations checked once instead.
+async fn gate(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    uid: &HierObjectId,
+    attribution: Attribution,
+    now: &ZonedDateTime,
+    recording: Recording<'_>,
+) -> Result<Option<TaskExecution>, ExecutorError> {
+    let state = State::read(tx, execution_id, recording.subject).await?;
+    let Some((task, row_version)) = state.task(uid) else {
+        return Ok(None);
+    };
+    if ended(&task.state)? {
+        return Ok(None);
+    }
+    let Some(scope) = live_scope(tx, execution_id, uid).await? else {
+        return Ok(None);
+    };
+    let specs = state.specs(&task.plan_execution, &task.item_id);
+    let start = specs.and_then(|specs| specs.start);
+    let earliest = task
+        .earliest_start
+        .as_deref()
+        .map(arm::instant)
+        .transpose()?;
+    let mut record = task.clone();
+    let mut events = Vec::new();
+    let retimed_window = match start {
+        Some(start) => {
+            retimed(
+                tx,
+                &state,
+                (task, start, scope),
+                now,
+                &mut record,
+                &mut events,
+            )
+            .await?
+        }
+        None => None,
+    };
+    let window = match (retimed_window, earliest) {
+        (Some(Window::Checked) | None, Some(earliest)) if task.state == TaskState::Planned => {
+            Some(Window::Bounds {
+                earliest_start: Some(earliest),
+                due_time: None,
+            })
+        }
+        (Some(window), _) => Some(window),
+        (None, _) => None,
+    };
+    let enabled = match window {
+        Some(window) if task.state == TaskState::Planned => {
+            let occurred = marks(tx, scope, "start").await?;
+            // NOTE: PROC 2.0.0 draft, "Availability": only True satisfies a precondition, and a
+            // timer evaluates none, so a task with preconditions is enabled by their evaluation.
+            let gate = Gate {
+                start,
+                occurred: &occurred,
+                preconditions: start.is_some_and(|start| start.preconditions.is_none()),
+                window,
+            };
+            if gate.open(now.timestamp()) {
+                let (enabled, event) = arm::enable(&record, state.facts(task)?, attribution, now)?;
+                events.push(event);
+                record = enabled.clone();
+                Some(enabled)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+    if !events.is_empty() {
+        write(
+            tx,
+            execution_id,
+            &[],
+            &[(ItemExecution::from(record), Some(row_version))],
+            events,
+            recording,
+        )
+        .await?;
+    }
+    Ok(enabled)
+}
+
+/// Reads the relative timing of the open task `task` with `start` in
+/// `scope` again at `now`: a `planned` task takes its new window into
+/// `record` with the timer that wakes it, any other has its `before_*`
+/// relations checked once. Returns the window of a `planned` task.
+async fn retimed(
+    tx: &mut PgConnection,
+    state: &State,
+    (task, start, scope): (&TaskExecution, &StartSpec, ScopeId),
+    now: &ZonedDateTime,
+    record: &mut TaskExecution,
+    events: &mut Vec<Pending>,
+) -> Result<Option<Window>, ExecutorError> {
+    let execution_id = state.work_plan.execution_id;
+    let targets = targets(tx, state, task).await?;
+    let target = |id: &str| targets.get(id).copied();
+    let timeout_due = timers_of(tx, execution_id, &task.uid)
+        .await?
+        .into_iter()
+        .find(|timer| timer.slot == Slot::Timeout)
+        .map(|timer| timer.due);
+    let mut checked = marks(tx, scope, "related").await?;
+    let before = checked.clone();
+    let waiting = Waiting {
+        task,
+        start,
+        timeout_due,
+    };
+    let window = if task.state == TaskState::Planned {
+        let retimed = retime::retime(waiting, &target, &mut checked, &state.timeline, now)?;
+        events.extend(retimed.events);
+        *record = retimed.task;
+        if let Some(wake) = retimed.wake {
+            wake_at(tx, execution_id, scope, &task.uid, wake).await?;
+        }
+        Some(retimed.window)
+    } else {
+        events.extend(retime::check(
+            waiting,
+            &target,
+            &mut checked,
+            &state.timeline,
+            now,
+        )?);
+        None
+    };
+    for index in checked.difference(&before) {
+        mark(tx, execution_id, scope, &format!("related/{index}")).await?;
+    }
+    Ok(window)
+}
+
+/// What is known of the latest execution of each item of `task`'s task
+/// plan execution, by item id.
+async fn targets(
+    tx: &mut PgConnection,
+    state: &State,
+    task: &TaskExecution,
+) -> Result<BTreeMap<String, Target>, ExecutorError> {
+    let mut latest: BTreeMap<&str, &TaskExecution> = BTreeMap::new();
+    for (other, _) in state.tasks() {
+        if other.plan_execution != task.plan_execution {
+            continue;
+        }
+        let entry = latest.entry(other.item_id.as_str()).or_insert(other);
+        if other.execution_number > entry.execution_number {
+            *entry = other;
+        }
+    }
+    let mut targets = BTreeMap::new();
+    for (item_id, other) in latest {
+        let timers = timers_of(tx, state.work_plan.execution_id, &other.uid).await?;
+        let earliest = other
+            .earliest_start
+            .as_deref()
+            .map(arm::instant)
+            .transpose()?;
+        let planned = state
+            .specs(&other.plan_execution, item_id)
+            .and_then(|specs| retime::planned_start(&specs, &timers, earliest));
+        targets.insert(item_id.to_owned(), Target::of(other, planned)?);
+    }
+    Ok(targets)
+}
+
+/// Arms the timer that wakes the task `uid` at its `earliest_start`, in
+/// place of one that has not fired.
+async fn wake_at(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    scope: ScopeId,
+    uid: &HierObjectId,
+    wake: Timer,
+) -> Result<(), ExecutorError> {
+    let kind = wake.slot.to_string();
+    let key = wake.key(uid);
+    sqlx::query(
+        "UPDATE timer SET disarmed_at = clock_timestamp() \
+         WHERE idempotency_key = $1 AND fired_at IS NULL AND claimed_at IS NULL \
+           AND disarmed_at IS NULL \
+           AND due_at <> timestamptz 'epoch' + $2 * interval '1 microsecond'",
+    )
+    .bind(&key)
+    .bind(wake.due.as_microsecond())
+    .execute(&mut *tx)
+    .await?;
+    timer::arm(
+        tx,
+        &NewTimer {
+            execution_id,
+            scope,
+            kind: &kind,
+            due_at: wake.due,
+            rule: None,
+            idempotency_key: &key,
+        },
+    )
+    .await
+    .map_err(ExecutorError::Timer)?;
+    Ok(())
+}
+
+/// The step after the move of `moved`, in its transaction: the
+/// `ITEM_EVENT`s it makes occur, a sequential repeat's next iteration, the
+/// gates of the waiting tasks of its plan read again, and the exits that
+/// waited on its scope settled. Returns the tasks those moved.
+pub(crate) async fn after(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    moved: &TaskExecution,
+    now: &ZonedDateTime,
+    recording: Recording<'_>,
+) -> Result<Vec<TaskExecution>, ExecutorError> {
+    let mut more = item_moved(tx, execution_id, moved, now, recording).await?;
+    if ended(&moved.state)? {
+        iterate(tx, execution_id, Iterated::from(moved), now, recording).await?;
+    }
+    let state = State::read(tx, execution_id, recording.subject).await?;
+    let waiting: Vec<HierObjectId> = state
+        .tasks()
+        .filter(|(task, _)| task.plan_execution == moved.plan_execution)
+        .filter(|(task, _)| {
+            lifecycle::outcome(&task.state).is_ok_and(|outcome| !outcome.is_terminal())
+        })
+        .map(|(task, _)| task.uid.clone())
+        .collect();
+    for uid in waiting {
+        if let Some(enabled) = gate(
+            tx,
+            execution_id,
+            &uid,
+            Attribution::system(),
+            now,
+            recording,
+        )
+        .await?
+        {
+            more.push(enabled);
+        }
+    }
+    settle(tx, execution_id, moved, now, recording).await?;
+    Ok(more)
+}
+
+/// Lets the `ITEM_EVENT`s occur that the move of `moved` makes occur in
+/// every other open item of its task plan execution, when `moved` is the
+/// most recent execution of its item.
+async fn item_moved(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    moved: &TaskExecution,
+    now: &ZonedDateTime,
+    recording: Recording<'_>,
+) -> Result<Vec<TaskExecution>, ExecutorError> {
+    let state = State::read(tx, execution_id, recording.subject).await?;
+    if !state.latest(moved) {
+        return Ok(Vec::new());
+    }
+    let mut waiting = Vec::new();
+    for (group, row_version) in state.groups() {
+        if group.plan_execution == moved.plan_execution && !ended(&group.state)? {
+            waiting.push(Record::Group(group.clone(), row_version));
+        }
+    }
+    for (task, _) in state.tasks() {
+        if task.plan_execution == moved.plan_execution
+            && task.uid != moved.uid
+            && !ended(&task.state)?
+        {
+            waiting.push(Record::Task(task.clone()));
+        }
+    }
+    let mut more = Vec::new();
+    for record in waiting {
+        let Some((_, specs)) = state.specs_of(&record) else {
+            continue;
+        };
+        for slot in events::item_events(&specs, &moved.item_id, &moved.state) {
+            match slot {
+                Slot::Start(index) => {
+                    if let (Record::Task(..), Some(scope)) =
+                        (&record, live_scope(tx, execution_id, record.uid()).await?)
+                    {
+                        mark(tx, execution_id, scope, &format!("start/{index}")).await?;
+                    }
+                }
+                Slot::Exit(index) => {
+                    let current = State::read(tx, execution_id, recording.subject).await?;
+                    let Some(fresh) = current.record(execution::uuid(record.uid())?) else {
+                        continue;
+                    };
+                    let gone = match &fresh {
+                        Record::Group(group, _) => ended(&group.state)?,
+                        Record::Task(task) => ended(&task.state)?,
+                        Record::Plan(..) => false,
+                    };
+                    if gone {
+                        continue;
+                    }
+                    more.extend(
+                        exit_item(
+                            tx,
+                            &current,
+                            &fresh,
+                            index,
+                            None,
+                            Attribution::system(),
+                            now,
+                            recording,
+                        )
+                        .await?,
+                    );
+                }
+                Slot::Timeout | Slot::EarliestStart => {}
+            }
+        }
+    }
+    Ok(more)
+}
+
+/// An iteration of a sequential repeat that ended: a task's or a group's
+/// execution.
+struct Iterated<'a> {
+    uid: &'a HierObjectId,
+    item_id: &'a str,
+    plan_execution: &'a HierObjectId,
+    parent: Option<&'a HierObjectId>,
+    iteration: Option<i32>,
+    start_time: Option<&'a Iso8601DateTime>,
+    earliest_start: Option<&'a Iso8601DateTime>,
+    end_time: Option<&'a Iso8601DateTime>,
+}
+
+impl<'a> From<&'a TaskExecution> for Iterated<'a> {
+    fn from(task: &'a TaskExecution) -> Self {
+        Self {
+            uid: &task.uid,
+            item_id: &task.item_id,
+            plan_execution: &task.plan_execution,
+            parent: task.parent.as_ref(),
+            iteration: task.iteration,
+            start_time: task.start_time.as_deref(),
+            earliest_start: task.earliest_start.as_deref(),
+            end_time: task.end_time.as_deref(),
+        }
+    }
+}
+
+impl<'a> From<&'a GroupExecution> for Iterated<'a> {
+    fn from(group: &'a GroupExecution) -> Self {
+        Self {
+            uid: &group.uid,
+            item_id: &group.item_id,
+            plan_execution: &group.plan_execution,
+            parent: group.parent.as_ref(),
+            iteration: group.iteration,
+            start_time: group.start_time.as_deref(),
+            earliest_start: group.earliest_start.as_deref(),
+            end_time: group.end_time.as_deref(),
+        }
+    }
+}
+
+/// Creates the next iteration of a sequential repeat whose iteration, the
+/// group execution `group`, ended by its aggregate state.
+///
+/// The new iteration is created `planned` with its timers and the one that
+/// wakes it at its gate, so it moves no task.
+///
+/// # Errors
+///
+/// As [`fire`].
+pub async fn iterate_group(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    group: &GroupExecution,
+    now: &ZonedDateTime,
+    recording: Recording<'_>,
+) -> Result<Vec<TaskExecution>, ExecutorError> {
+    iterate(tx, execution_id, Iterated::from(group), now, recording).await?;
+    Ok(Vec::new())
+}
+
+/// Creates the next iteration of the sequential repeat whose iteration
+/// `moved` just ended, with its timers and the one that wakes it at its
+/// gate.
+async fn iterate(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    moved: Iterated<'_>,
+    now: &ZonedDateTime,
+    recording: Recording<'_>,
+) -> Result<(), ExecutorError> {
+    let Some(number) = moved.iteration else {
+        return Ok(());
+    };
+    let state = State::read(tx, execution_id, recording.subject).await?;
+    let Some(item) = phase::plan_item(&state.definition, moved.item_id) else {
+        return Ok(());
+    };
+    if phase::repeat_of(item).is_none_or(|repeat| repeat.parallel) {
+        return Ok(());
+    }
+    let last = last_iteration(tx, &state, &moved, number, now, recording).await?;
+    let caller = service(recording)?;
+    let at = Header::new(now, Attribution::system()).time().clone();
+    let act = Act {
+        caller: &caller,
+        at: &at,
+        reason: None,
+    };
+    let mut mint = minter()?;
+    // TODO(#705): evaluate a repeat's `until_condition` and record a non-timer `until` event.
+    let next = sequential::next(
+        &Ended {
+            item,
+            place: Place {
+                plan_execution: moved.plan_execution,
+                parent: moved.parent,
+            },
+            last: last.0,
+            reached: last.1,
+            bounds: Bounds {
+                until_occurred: false,
+                until_condition: UntilCondition::NotSet,
+            },
+            timeline: &state.timeline,
+            appointments: &NoAppointments,
+            act: &act,
+            now,
+        },
+        &mut mint,
+    )
+    .map_err(|error| ExecutorError::Sequential(Box::new(error)))?;
+    let Next::Iteration(next) = next else {
+        return Ok(());
+    };
+    let mut next = *next;
+    // TODO(#706): resolve a reached focus and a parallel repeat's instances through the CDR.
+    if !next.reached.parallel.is_empty()
+        || next
+            .reached
+            .tasks
+            .iter()
+            .any(|task| has_focus(&state.definition, &task.item_id))
+    {
+        return Err(ExecutorError::NeedsCdr);
+    }
+    let mut created_events = std::mem::take(&mut next.reached.events);
+    let mut armed = arm::stamp(
+        &mut next.reached,
+        &mut created_events,
+        &[],
+        &state.definition,
+        now.timestamp(),
+        &state.timeline,
+        &NoAppointments,
+    )?;
+    let (record, wake) = next.wake;
+    match armed.iter_mut().find(|armed| armed.record == record) {
+        Some(found) => found.timers.push(wake),
+        None => armed.push(RecordTimers {
+            record,
+            timers: vec![wake],
+        }),
+    }
+    let items: Vec<(ItemExecution, Option<i64>)> = next
+        .reached
+        .groups
+        .into_iter()
+        .map(ItemExecution::from)
+        .chain(next.reached.tasks.into_iter().map(ItemExecution::from))
+        .map(|item| (item, None))
+        .collect();
+    let mut events = pending(created_events)?;
+    events.extend(next.events);
+    write(tx, execution_id, &[], &items, events, recording).await?;
+    arm_timers(tx, execution_id, &armed).await
+}
+
+/// The iteration `moved` as it ended, and the instant its repeated item
+/// was first reached.
+async fn last_iteration(
+    tx: &mut PgConnection,
+    state: &State,
+    moved: &Iterated<'_>,
+    number: i32,
+    now: &ZonedDateTime,
+    recording: Recording<'_>,
+) -> Result<(Iteration, Timestamp), ExecutorError> {
+    let execution_id = state.work_plan.execution_id;
+    let created = crate::rearm::reached(tx, execution_id, recording.subject)
+        .await
+        .map_err(|error| ExecutorError::Read(Box::new(error)))?;
+    let read = |value: Option<&Iso8601DateTime>| value.map(arm::instant).transpose();
+    let end = read(moved.end_time)?.unwrap_or(now.timestamp());
+    let own = created.get(&execution::uuid(moved.uid)?).copied();
+    // NOTE: PROC 2.0.0 draft, REPEAT_SPEC, Iterations: an iteration that never started counts
+    // from its gate, the `earliest_start` it was created with, else from its creation.
+    let start = read(moved.start_time)?
+        .or(read(moved.earliest_start)?)
+        .or(own)
+        .unwrap_or(end);
+    let mut first = own.unwrap_or(end);
+    for stored in &state.items {
+        let (uid, item_id, plan_execution) = match &stored.record {
+            ItemExecution::TaskExecution(task) => (&task.uid, &task.item_id, &task.plan_execution),
+            ItemExecution::GroupExecution(group) => {
+                (&group.uid, &group.item_id, &group.plan_execution)
+            }
+        };
+        if item_id == moved.item_id
+            && plan_execution == moved.plan_execution
+            && let Some(at) = created.get(&execution::uuid(uid)?)
+        {
+            first = first.min(*at);
+        }
+    }
+    Ok((Iteration { number, start, end }, first))
+}
+
+/// Whether the task item `item_id` of `definition` has a `focus`.
+fn has_focus(definition: &WorkPlan, item_id: &str) -> bool {
+    match phase::plan_item(definition, item_id) {
+        Some(PlanItem::DecisionTask(task)) => task.focus.is_some(),
+        Some(PlanItem::ExternalRequestTask(task)) => task.focus.is_some(),
+        Some(PlanItem::HandOffTask(task)) => task.focus.is_some(),
+        Some(PlanItem::PerformableTask(task)) => task.focus.is_some(),
+        Some(PlanItem::SubPlanTask(task)) => task.focus.is_some(),
+        Some(PlanItem::SystemRequestTask(task)) => task.focus.is_some(),
+        Some(PlanItem::TaskGroup(_) | PlanItem::ChoiceGroup(_)) | None => false,
+    }
+}
+
+/// The caller FerroTASK creates a record as when no person asked for it:
+/// its service identity, named by its `client_id` as the CDR names it.
+fn service(recording: Recording<'_>) -> Result<Caller, ExecutorError> {
+    // NOTE: docs/architecture.md section 9.5: the service identity is named by its client_id, as
+    // the committer is; no specification governs this: our own design.
+    let client_id = recording.service.ok_or(ExecutorError::NoServiceIdentity)?;
+    Ok(Caller {
+        source: Source::Service,
+        actor: PartyProxy::PartyIdentified(
+            PartyIdentifiedData {
+                external_ref: None,
+                name: Some(client_id.to_owned()),
+                identifiers: None,
+            }
+            .into(),
+        ),
+    })
+}
+
+/// Settles every exit that waited on open work once its scope has none:
+/// a group or a plan takes the exit's outcome, and an exited task that
+/// `moved` ended records its `exited` event.
+async fn settle(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    moved: &TaskExecution,
+    now: &ZonedDateTime,
+    recording: Recording<'_>,
+) -> Result<(), ExecutorError> {
+    let waiting: Vec<(Uuid, String, Uuid)> = sqlx::query_as(
+        "SELECT o.scope_id, o.mark, s.record_uid FROM occurrence o \
+         JOIN scope s ON s.scope_id = o.scope_id \
+         WHERE o.execution_id = $1 AND o.mark LIKE 'exit/%' ORDER BY o.occurred_at, o.mark",
+    )
+    .bind(execution_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    for (scope, mark, record_uid) in waiting {
+        let state = State::read(tx, execution_id, recording.subject).await?;
+        let Some(record) = state.record(record_uid) else {
+            continue;
+        };
+        let outcome = state
+            .specs_of(&record)
+            .and_then(|(_, specs)| specs.exit)
+            .map(|spec| spec.outcome.clone())
+            .ok_or(ExecutorError::NotInDefinition)?;
+        let (item, mut plans, mut items) = match &record {
+            Record::Task(task) if task.uid == moved.uid && ended(&task.state)? => {
+                (Exited::Task(task), Vec::new(), Vec::new())
+            }
+            Record::Group(group, _) if state.open_in(&record)?.is_empty() => {
+                (Exited::Group(group), Vec::new(), Vec::new())
+            }
+            Record::Plan(plan, _) if state.open_in(&record)?.is_empty() => {
+                (Exited::Plan(plan), Vec::new(), Vec::new())
+            }
+            Record::Task(..) | Record::Group(..) | Record::Plan(..) => continue,
+        };
+        let settled = exit::settle(item, &outcome, now)
+            .map_err(|error| ExecutorError::Exit(Box::new(error)))?;
+        match (settled.item, &record) {
+            (SettledItem::Group(group), Record::Group(_, row_version)) => {
+                items.push((ItemExecution::from(group), Some(*row_version)));
+            }
+            (SettledItem::Plan(plan), Record::Plan(_, row_version)) => {
+                plans.push((plan, *row_version));
+            }
+            _ => {}
+        }
+        sqlx::query("DELETE FROM occurrence WHERE scope_id = $1 AND mark = $2")
+            .bind(scope)
+            .bind(&mark)
+            .execute(&mut *tx)
+            .await?;
+        write(tx, execution_id, &plans, &items, settled.events, recording).await?;
+    }
+    Ok(())
+}
