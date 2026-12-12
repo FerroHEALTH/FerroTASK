@@ -257,6 +257,16 @@ pub enum ReplayError {
         #[source]
         source: crate::artefact::ArtefactError,
     },
+    /// The entry's approval, grant, withdrawal or lifecycle move does not
+    /// apply.
+    #[error("entry {seq} does not apply as its approval, grant or lifecycle change")]
+    Approval {
+        /// The sequence.
+        seq: i64,
+        /// The failure.
+        #[source]
+        source: crate::artefact::ArtefactError,
+    },
     /// The entry's deployment version does not apply.
     #[error("entry {seq} does not apply as its deployment version")]
     Deployment {
@@ -510,6 +520,15 @@ async fn apply(
                 .map_err(|source| ReplayError::Retirement { seq, source })?;
             Ok(applied_or_recorded(applied))
         }
+        EntryType::Approval
+        | EntryType::GrantEnabled
+        | EntryType::GrantWithdrawn
+        | EntryType::LifecycleState => {
+            let applied = approval_step(tx, verified, &record.entry_hash)
+                .await
+                .map_err(|source| ReplayError::Approval { seq, source })?;
+            Ok(applied_or_recorded(applied))
+        }
         EntryType::Deployment => {
             let applied = crate::deployment::replay(tx, &verified.entry, &record.entry_hash)
                 .await
@@ -541,6 +560,25 @@ async fn apply(
             Ok(Replayed::Applied)
         }
         kind => Err(ReplayError::Unapplied { seq, kind }),
+    }
+}
+
+/// Applies an approval, a grant, a withdrawal or a lifecycle move again
+/// under its original entry `entry_hash`, and returns whether it changed
+/// anything.
+async fn approval_step(
+    tx: &mut PgConnection,
+    verified: &Verified,
+    entry_hash: &[u8; 32],
+) -> Result<bool, crate::artefact::ArtefactError> {
+    let entry = &verified.entry;
+    match verified.kind {
+        EntryType::Approval => crate::approval::replay_approval(tx, entry, entry_hash).await,
+        EntryType::GrantEnabled => crate::approval::replay_grant(tx, entry, entry_hash).await,
+        EntryType::GrantWithdrawn => {
+            crate::approval::replay_withdrawal(tx, entry, entry_hash).await
+        }
+        _ => crate::lifecycle::replay(tx, entry, entry_hash).await,
     }
 }
 

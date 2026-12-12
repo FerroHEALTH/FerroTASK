@@ -20,6 +20,7 @@
 //! path: our own design, the family's shape.
 
 pub mod api;
+pub mod approval;
 pub mod artefact;
 pub mod audit;
 pub mod callback;
