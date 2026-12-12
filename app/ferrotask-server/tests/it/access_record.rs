@@ -23,12 +23,10 @@ use ferrotask_server::audit::Recording;
 use ferrotask_server::audit::cdr::Recorded;
 use ferrotask_server::config::audit::AuditSection;
 use http::StatusCode;
-use ihe_atna::balp::{NetworkAddress, Observer, SOURCE_APPLICATION_SERVER};
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::composition::composition::Composition;
-use secrecy::ExposeSecret;
 
-use crate::access::{CLIENT, ORIGIN, full, memory, recorder};
+use crate::access::{CLIENT, ORIGIN, full, memory, recorder, written};
 
 const EHR: &str = "7d44b88c-4199-4bad-97dc-d78268e01398";
 const VERSION: &str = "8849182c-82ad-4088-a07f-48ead4180515::ferroehr.test::1";
@@ -334,18 +332,8 @@ async fn no_written_record_carries_a_clinical_value_or_a_parameter() {
     let (log, sink) = memory();
     let port = recorder(&log).wrap(Stub::default());
     every_call(&port).await;
-    let observer = Observer {
-        source_id: String::from("ferrotask"),
-        site: None,
-        host: NetworkAddress::host("ferrotask"),
-        source_types: vec![SOURCE_APPLICATION_SERVER],
-    };
     for record in sink.records() {
-        let written = ehds_logging::balp::exchange(&record, &NetworkAddress::host("ferrotask"))
-            .audit_event(&observer)
-            .unwrap()
-            .into_bytes();
-        let text = String::from_utf8(written.expose_secret().to_vec()).unwrap();
+        let text = written(&record);
         for value in [CLINICAL, PARAMETER] {
             assert!(
                 !text.contains(value),

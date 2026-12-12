@@ -195,6 +195,60 @@
         }
       }
     },
+    "/callbacks": {
+      "post": {
+        "operationId": "callback",
+        "summary": "Apply a callback",
+        "description": "The PROC 2.0.0 draft's callback: a CALLBACK_NOTIFICATION from a configured system, matched to its task execution by correlation_id alone and accepted only from the system the dispatch was sent to (docs/architecture.md section 7.6).",
+        "tags": [
+          "callbacks"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.callbacks.write"
+            ]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The notification.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CallbackNotification"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The callback is applied."
+          },
+          "400": {
+            "$ref": "#/components/responses/CallbackRefused"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CallbackRefused"
+          },
+          "404": {
+            "$ref": "#/components/responses/CallbackRefused"
+          },
+          "409": {
+            "$ref": "#/components/responses/CallbackRefused"
+          },
+          "422": {
+            "$ref": "#/components/responses/CallbackRefused"
+          },
+          "503": {
+            "$ref": "#/components/responses/StoreUnavailable"
+          }
+        }
+      }
+    },
     "/deployments": {
       "post": {
         "operationId": "deploy",
@@ -683,6 +737,7 @@
             "scopes": {
               "__ferrotask.artefacts.read": "The artefacts group, read.",
               "__ferrotask.artefacts.write": "The artefacts group, write.",
+              "__ferrotask.callbacks.write": "The callbacks group, write.",
               "__ferrotask.deployments.write": "The deployments group, write.",
               "__ferrotask.executions.read": "The executions group, read.",
               "__ferrotask.executions.write": "The executions group, write.",
@@ -816,6 +871,16 @@
       },
       "StoreUnavailable": {
         "description": "The execution store could not be read or written, or the access token could not be checked. Problem types: store-unavailable.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "CallbackRefused": {
+        "description": "The callback is refused: 400 for a body that is no CALLBACK_NOTIFICATION, 403 from a system the dispatch was not sent to, 404 with no open dispatch of its correlation id, 409 when its outcome has no transition from the task's state, 422 for entries or an output the task does not take. Problem types: about:blank.",
         "content": {
           "application/problem+json": {
             "schema": {
@@ -1202,6 +1267,18 @@
           "type",
           "status"
         ]
+      },
+      "CallbackNotification": {
+        "type": "object",
+        "description": "A PROC 2.0.0 draft CALLBACK_NOTIFICATION in its canonical JSON.",
+        "required": [
+          "_type"
+        ],
+        "properties": {
+          "_type": {
+            "const": "CALLBACK_NOTIFICATION"
+          }
+        }
       }
     }
   }

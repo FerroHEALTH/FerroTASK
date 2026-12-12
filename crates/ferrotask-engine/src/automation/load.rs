@@ -16,6 +16,7 @@
 
 use std::collections::BTreeSet;
 
+use openehr_base::v1_3::base_types::identification::party_ref::PartyRef;
 use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
 
 use crate::automation::class::{A2bAction, Never, RmClass, a2b, never_unattended};
@@ -43,6 +44,17 @@ pub struct Organisation {
     pub namespace: String,
     /// The `PARTY_REF`'s id.
     pub id: String,
+}
+
+impl Organisation {
+    /// Returns the organisation the `PARTY_REF` `reference` names.
+    #[must_use]
+    pub fn of(reference: &PartyRef) -> Self {
+        Self {
+            namespace: reference.namespace.clone(),
+            id: crate::focus::id_value(&reference.id),
+        }
+    }
 }
 
 /// The systems and organisation endpoints the deployment's `systems`

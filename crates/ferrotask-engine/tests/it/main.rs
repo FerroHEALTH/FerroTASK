@@ -33,6 +33,8 @@ mod decision_call;
 #[cfg(test)]
 mod dispatch;
 #[cfg(test)]
+mod dispatch_record;
+#[cfg(test)]
 mod events;
 #[cfg(test)]
 mod execution;

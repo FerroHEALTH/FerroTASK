@@ -5,9 +5,9 @@
 //! registry, and the family's stack around the routes, served until the
 //! process is asked to stop and drained within its bound.
 //!
-//! The API routes join with their own issues; until then the stack serves
-//! the health routes under `{base}`. No specification governs this: our own
-//! design.
+//! The API routes join with their own issues; the stack serves the health
+//! routes and the callback endpoint under `{base}`. No specification
+//! governs this: our own design.
 
 use ferrotask_store::journal::replay::Keyring;
 use std::sync::Arc;
@@ -22,7 +22,7 @@ use ferrohealth_server::serve::{ServeError as StackError, run, shutdown_signal};
 use ferrohealth_server::stack::{self, StackPolicy};
 use ferrohealth_telemetry::request_log::RequestLog;
 use ferrohealth_telemetry::telemetry::Telemetry;
-use ferrotask_cdr::adapter::Config as CdrConfig;
+use ferrotask_cdr::adapter::{Config as CdrConfig, ItsRestCdr};
 use ferrotask_cdr::credentials::{ServiceCdr, ServiceToken};
 use ferrotask_store::journal::JournalSigner;
 use ferrotask_store::seal::{Kek, LookupKeys};
@@ -31,8 +31,9 @@ use ferrotask_store::store::Store;
 use tokio::net::TcpListener;
 
 use crate::METER;
-use crate::audit::cdr::Recorder;
+use crate::audit::cdr::{Recorded, Recorder};
 use crate::audit::{AccessLog, Recording};
+use crate::callback::{Callbacks, Identity};
 use crate::change::LaneHealth;
 use crate::config::Settings;
 use crate::config::audit::AuditSettings;
@@ -226,32 +227,86 @@ fn service(
     cache: &Arc<SettingsCache>,
     access: &AccessLog,
 ) -> Option<Service> {
+    service_cdr(
+        identity,
+        cache,
+        "the scheduler's service identity does not build; no timer fires",
+    )
+    .map(|cdr| {
+        Service::new(
+            identity.grant.client_id.clone(),
+            cdr,
+            &recorder(identity, cache, access),
+        )
+    })
+}
+
+/// The recorder of the service identity `identity`'s calls that reach
+/// patient data, into `access` (section 11.5).
+fn recorder(identity: &PrivacyCdr, cache: &Arc<SettingsCache>, access: &AccessLog) -> Recorder {
+    Recorder::new(
+        access.clone(),
+        crate::audit::system(&identity.grant.client_id),
+        crate::cdr::location(Arc::clone(cache)),
+    )
+}
+
+/// The CDR port acting for the service identity `identity`; `None`, logged
+/// as `refusal`, when its token source or client does not build.
+fn service_cdr(
+    identity: &PrivacyCdr,
+    cache: &Arc<SettingsCache>,
+    refusal: &'static str,
+) -> Option<ServiceCdr> {
     let token = match ServiceToken::new(identity.grant.clone()) {
         Ok(token) => token,
         Err(error) => {
-            tracing::error!(error = %error, "the scheduler's service identity does not build; no timer fires");
+            tracing::error!(error = %error, "{refusal}");
             return None;
         }
     };
     let config = CdrConfig::new((*identity.tls).clone());
     match ServiceCdr::new(&config, crate::cdr::location(Arc::clone(cache)), token) {
-        Ok(cdr) => {
-            let recorder = Recorder::new(
-                access.clone(),
-                crate::audit::system(&identity.grant.client_id),
-                crate::cdr::location(Arc::clone(cache)),
-            );
-            Some(Service::new(
-                identity.grant.client_id.clone(),
-                cdr,
-                &recorder,
-            ))
-        }
+        Ok(cdr) => Some(cdr),
         Err(error) => {
-            tracing::error!(error = %error, "the scheduler's service identity does not build; no timer fires");
+            tracing::error!(error = %error, "{refusal}");
             None
         }
     }
+}
+
+/// The callback service over `store`, acting as the service identity
+/// `acting` names with its calls recorded, and opening sealed records under
+/// `kek`; without a service identity every callback is refused as
+/// unavailable.
+fn callbacks(
+    store: &Store,
+    cache: &Arc<SettingsCache>,
+    kek: Option<Arc<Kek>>,
+    acting: Acting<'_>,
+) -> Arc<Callbacks<Recorded<ItsRestCdr>>> {
+    let service = acting
+        .credentials
+        .service_cdr
+        .as_ref()
+        .zip(acting.access)
+        .and_then(|(identity, access)| {
+            service_cdr(
+                identity,
+                cache,
+                "the callback service's identity does not build; every callback is refused",
+            )
+            .map(|cdr| Identity {
+                client_id: identity.grant.client_id.clone(),
+                cdr: recorder(identity, cache, access).wrap(cdr.into_cdr()),
+            })
+        });
+    Arc::new(Callbacks::new(
+        store.clone(),
+        Arc::clone(cache),
+        kek,
+        service,
+    ))
 }
 
 /// The opened access record lane, its forwarder and its log, when `audit`
@@ -294,18 +349,25 @@ async fn stop_recording(
     }
 }
 
-/// Returns the product's routes, `api`, behind the guard of the resource
-/// server `auth` describes, its roles read from `cache`, under `base`.
+/// Returns the product's routes, `api` and the callback endpoint over
+/// `callbacks`, behind the guard of the resource server `auth` describes,
+/// its roles read from `cache`, under `base`.
 fn product(
     api: Router,
     auth: &AuthSettings,
     cache: &Arc<SettingsCache>,
     base: &str,
+    callbacks: Arc<Callbacks<Recorded<ItsRestCdr>>>,
 ) -> Result<Router, ServeError> {
     let smart = crate::smart::Smart::new(auth).map_err(ServeError::Smart)?;
     let roles: Arc<dyn crate::smart::guard::Roster> = cache.clone();
     // NOTE: docs/architecture.md section 11.5: every REST API route is held by the guard.
-    Ok(crate::smart::guard::guard(api, &smart, roles, base))
+    Ok(crate::smart::guard::guard(
+        api.merge(crate::callback::routes(callbacks)),
+        &smart,
+        roles,
+        base,
+    ))
 }
 
 /// The REST API's routes under `/api/v1`, when the service identity, the
@@ -473,6 +535,7 @@ pub async fn serve(
         access: access.as_ref(),
     };
     let scheduler = scheduler(&store, &cache, &lane, keys.kek.clone(), acting, &stop);
+    let callbacks = callbacks(&store, &cache, keys.kek.clone(), acting);
     let journal = (Arc::clone(&lane), Arc::from(keyring));
     let cdr_lanes = cdr_lanes(&store, &cache, acting, keys.kek.clone(), journal, &stop);
     let lookup = Arc::new(keys.lookup);
@@ -499,7 +562,7 @@ pub async fn serve(
         lifecycle.clone(),
         Arc::clone(&window),
     );
-    let api = product(routes, &auth, &cache, server.base_path.as_str())?;
+    let api = product(routes, &auth, &cache, server.base_path.as_str(), callbacks)?;
     let app = stack::app(
         api,
         Health::new(registry, lifecycle.clone()).with_info(

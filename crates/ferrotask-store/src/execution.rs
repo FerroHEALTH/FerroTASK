@@ -438,7 +438,9 @@ pub async fn write(
             .map(|moved| moved.0),
     );
     let head = append(tx, execution_id, recording, events, &mut expected).await?;
+    let ended = scoping.ends.clone();
     scoping.apply(tx, execution_id, head.seq).await?;
+    crate::dispatch::close_ended(tx, &ended).await?;
     Ok(head)
 }
 

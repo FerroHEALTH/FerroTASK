@@ -619,6 +619,54 @@ CREATE TABLE hold (
 CREATE UNIQUE INDEX hold_one_open ON hold (execution_id, task_execution) WHERE hold_state = 'open';
 CREATE INDEX hold_due ON hold (hold_until, hold_id) WHERE hold_state = 'open' AND hold_until IS NOT NULL;
 
+-- Each dispatch FerroTASK made: the correlation id it generated for the
+-- dispatched task execution, which no other dispatch shares (PROC 2.0.0
+-- draft, rule E11), and the system operation or organisation endpoint it
+-- went to, so a CALLBACK_NOTIFICATION is matched by that id alone and
+-- accepted only from that sender (section 7.6). A blocking dispatch that
+-- was made stays open until its task ends; every other one is closed when
+-- it is recorded. It names no patient.
+CREATE TABLE dispatch (
+  correlation_id uuid PRIMARY KEY,
+  execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
+  task_execution_id uuid NOT NULL REFERENCES item_execution (item_execution_id),
+  service text CHECK (service <> ''),
+  operation text CHECK (operation <> ''),
+  organisation_namespace text CHECK (organisation_namespace <> ''),
+  organisation_id text CHECK (organisation_id <> ''),
+  dispatch_state text NOT NULL CHECK (dispatch_state IN ('open', 'closed')),
+  sent_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  closed_at timestamptz,
+  CONSTRAINT dispatch_one_target CHECK (
+    (service IS NOT NULL AND operation IS NOT NULL
+      AND organisation_namespace IS NULL AND organisation_id IS NULL)
+    OR (service IS NULL AND operation IS NULL
+      AND organisation_namespace IS NOT NULL AND organisation_id IS NOT NULL)
+  ),
+  CONSTRAINT dispatch_closed_at CHECK ((dispatch_state = 'closed') = (closed_at IS NOT NULL))
+);
+CREATE INDEX dispatch_by_execution ON dispatch (execution_id);
+CREATE UNIQUE INDEX dispatch_one_open ON dispatch (task_execution_id) WHERE dispatch_state = 'open';
+
+-- A dispatch keeps its execution, task and sender, and never reopens.
+CREATE FUNCTION refuse_dispatch_change() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF (NEW.correlation_id, NEW.execution_id, NEW.task_execution_id, NEW.service, NEW.operation,
+      NEW.organisation_namespace, NEW.organisation_id, NEW.sent_at)
+    IS DISTINCT FROM (OLD.correlation_id, OLD.execution_id, OLD.task_execution_id, OLD.service,
+      OLD.operation, OLD.organisation_namespace, OLD.organisation_id, OLD.sent_at)
+    OR OLD.dispatch_state = 'closed'
+  THEN
+    RAISE EXCEPTION 'dispatch % keeps its sender and closes once', OLD.correlation_id
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'dispatch_keeps_sender';
+  END IF;
+  RETURN NEW;
+END
+$$;
+CREATE TRIGGER dispatch_keeps_sender BEFORE UPDATE ON dispatch
+  FOR EACH ROW EXECUTE FUNCTION refuse_dispatch_change();
+
 CREATE FUNCTION refuse_proposal_reopen() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
@@ -668,7 +716,7 @@ BEGIN
   FOREACH table_name IN ARRAY ARRAY[
     'task_plan_execution', 'item_execution', 'context_value', 'scope', 'timer', 'commit_point',
     'subscription', 'occurrence', 'watch', 'watch_reread', 'worklist_item', 'worklist_priority',
-    'proposal', 'hold'
+    'proposal', 'hold', 'dispatch'
   ] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', table_name);
     EXECUTE format(

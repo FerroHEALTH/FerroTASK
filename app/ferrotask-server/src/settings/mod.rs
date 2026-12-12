@@ -33,7 +33,7 @@ use crate::journal::Lane;
 
 use crate::settings::schema::{
     Automation, Cdr, CdsClient, DecisionRecord, Groups, Journal, Limits, Locale, Retention, Roles,
-    System, Terminology,
+    Systems, Terminology,
 };
 
 /// The settings schema version this build reads and writes.
@@ -137,7 +137,7 @@ pub enum GroupValue {
     /// `cdr`.
     Cdr(Cdr),
     /// `systems`.
-    Systems(Vec<System>),
+    Systems(Systems),
     /// `limits`.
     Limits(Limits),
     /// `locale`.

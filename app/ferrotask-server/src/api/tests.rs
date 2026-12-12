@@ -12,8 +12,8 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 
+use super::operations;
 use super::problem::{BASE, Kind};
-use super::routes;
 
 /// The document as committed beside the crate.
 fn document() -> Value {
@@ -67,8 +67,7 @@ fn every_route_is_in_the_document_and_every_operation_is_a_route() {
                 })
         })
         .collect();
-    let served: BTreeSet<(String, String, String)> = routes()
-        .operations()
+    let served: BTreeSet<(String, String, String)> = operations()
         .into_iter()
         .map(|operation| {
             (
@@ -91,7 +90,7 @@ fn every_operation_needs_the_scope_of_its_group() {
             .keys()
             .map(String::as_str)
             .collect();
-    for operation in routes().operations() {
+    for operation in operations() {
         let described = &document["paths"][operation.path][operation.method];
         let expected = scope(operation.path, operation.method);
         assert_eq!(
@@ -128,7 +127,7 @@ fn every_refusal_is_a_problem_and_every_problem_type_is_documented() {
         let (slug, _, _) = kind.definition();
         assert!(documented.contains(slug), "{BASE}{slug} is documented");
     }
-    for operation in routes().operations() {
+    for operation in operations() {
         let described = &document["paths"][operation.path][operation.method]["responses"];
         for (status, response) in described.as_object().unwrap() {
             if status.starts_with('4') || status.starts_with('5') {

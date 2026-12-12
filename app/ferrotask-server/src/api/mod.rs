@@ -348,6 +348,23 @@ pub fn routes() -> Routes {
     )
 }
 
+/// Every operation `serve` mounts under [`BASE`]: the routes of
+/// [`routes`] and the `callback` endpoint of [`crate::callback`], in path
+/// and method order.
+#[must_use]
+pub fn operations() -> Vec<Operation> {
+    let mut operations = routes().operations();
+    if let Some(path) = crate::callback::ROUTE.strip_prefix(BASE) {
+        operations.push(Operation {
+            method: "post",
+            path,
+            id: "callback",
+        });
+    }
+    operations.sort();
+    operations
+}
+
 /// Reads a path's `uid` as the UUID every record this store keeps is named
 /// by.
 fn uid(text: &str) -> Result<Uuid, ApiError> {
