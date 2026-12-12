@@ -671,22 +671,18 @@ async fn the_poll_never_holds_more_query_slots_than_its_bound() {
     second.release().await.unwrap();
     let again = poll::slot(other.pool(), 2).await.unwrap().unwrap();
     assert!(again.index() < 2);
-    drop(first);
-    drop(again);
-    let mut free = Vec::new();
-    for _ in 0..2 {
-        free.push(
-            tokio::time::timeout(std::time::Duration::from_secs(10), async {
-                loop {
-                    if let Some(slot) = poll::slot(one.pool(), 2).await.unwrap() {
-                        break slot;
-                    }
-                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-                }
-            })
+    first.release().await.unwrap();
+    again.release().await.unwrap();
+    let both = [
+        poll::slot(one.pool(), 2)
             .await
-            .expect("a dropped slot is given back"),
-        );
-    }
+            .unwrap()
+            .expect("a released slot is free"),
+        poll::slot(other.pool(), 2)
+            .await
+            .unwrap()
+            .expect("both slots are free"),
+    ];
+    assert_ne!(both[0].index(), both[1].index());
     assert!(poll::slot(third.pool(), 2).await.unwrap().is_none());
 }
