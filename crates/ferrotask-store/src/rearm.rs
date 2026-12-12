@@ -11,7 +11,9 @@
 //! its `ITEM_EXECUTION_CREATED_EVENT`, derives their timers with
 //! [`ferrotask_engine::arm::rederive`], the computation activation arms
 //! with, and puts them in place of every unfired, unclaimed timer of the
-//! execution with [`timer::rearm`]. A record whose scope is left holds no
+//! execution with [`timer::rearm`], beside the timer that ends each
+//! deferred sequential repeat in the live scope enclosing its ended
+//! iteration. A record whose scope is left holds no
 //! timer, so none of a scope left in the lost window is armed again, and
 //! the claim holds every timer while the store is in safe mode. No
 //! specification governs this: our own design.
@@ -70,6 +72,10 @@ pub enum RearmError {
     /// A timer could not be armed.
     #[error(transparent)]
     Timer(#[from] TimerError),
+    /// The timer that ends a deferred sequential repeat could not be
+    /// derived.
+    #[error("a deferral timer of execution {0} could not be derived")]
+    Deferral(Uuid, #[source] Box<crate::executor::ExecutorError>),
 }
 
 /// Recomputes the timers of `execution_id` from its state in `tx`, its
@@ -86,6 +92,15 @@ pub async fn execution(
     key: Option<&SubjectKey>,
 ) -> Result<usize, RearmError> {
     let live = live_scopes(tx, execution_id).await?;
+    let deferrals = crate::timing::deferral_timers(tx, execution_id, key)
+        .await
+        .map_err(|error| RearmError::Deferral(execution_id, Box::new(error)))?;
+    let mut rows: Vec<(ScopeId, String, jiff::Timestamp, String)> = deferrals
+        .iter()
+        .map(|(scope, record, timer)| {
+            (*scope, timer.slot.to_string(), timer.due, timer.key(record))
+        })
+        .collect();
     let mut plans = Vec::new();
     for stored in execution::plans(tx, execution_id).await? {
         if live.contains_key(&execution::uuid(&stored.record.uid)?) {
@@ -99,7 +114,11 @@ pub async fn execution(
         }
     }
     if plans.is_empty() && items.is_empty() {
-        return Ok(timer::rearm(tx, execution_id, &[]).await?.len());
+        return Ok(
+            timer::rearm(tx, execution_id, &new_timers(execution_id, &rows))
+                .await?
+                .len(),
+        );
     }
     let stored = execution::work_plan(tx, execution_id, key).await?;
     let definition = definition(tx, execution_id).await?;
@@ -116,7 +135,6 @@ pub async fn execution(
         Timeline::of(&stored.record).map_err(|error| RearmError::Arm(execution_id, error))?;
     let armed = arm::rederive(&definition, &plans, &live_items, &timeline, &NoAppointments)
         .map_err(|error| RearmError::Arm(execution_id, error))?;
-    let mut rows = Vec::new();
     for record in &armed {
         let uid = execution::uuid(&record.record)?;
         let scope = *live.get(&uid).ok_or(ExecutionError::Inconsistent)?;
@@ -129,8 +147,19 @@ pub async fn execution(
             ));
         }
     }
-    let timers: Vec<NewTimer<'_>> = rows
-        .iter()
+    Ok(
+        timer::rearm(tx, execution_id, &new_timers(execution_id, &rows))
+            .await?
+            .len(),
+    )
+}
+
+/// The timers `rows` name, each by its scope, kind, due instant and key.
+fn new_timers(
+    execution_id: Uuid,
+    rows: &[(ScopeId, String, jiff::Timestamp, String)],
+) -> Vec<NewTimer<'_>> {
+    rows.iter()
         .map(|(scope, kind, due_at, idempotency_key)| NewTimer {
             execution_id,
             scope: *scope,
@@ -139,8 +168,7 @@ pub async fn execution(
             rule: None,
             idempotency_key,
         })
-        .collect();
-    Ok(timer::rearm(tx, execution_id, &timers).await?.len())
+        .collect()
 }
 
 /// The live scope of each task plan, group and task execution of

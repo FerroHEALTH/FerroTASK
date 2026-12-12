@@ -159,7 +159,9 @@ fn aggregated(item: &PlanItem, records: &[Record]) -> Aggregated {
     let Some(Record::GroupExecution(group)) = records.first() else {
         panic!("the group comes first");
     };
-    advance::aggregate(item, group, records).unwrap().unwrap()
+    advance::aggregate(item, group, records, &[])
+        .unwrap()
+        .unwrap()
 }
 
 fn next_of(item: &PlanItem, records: &[Record]) -> Option<String> {
@@ -168,7 +170,7 @@ fn next_of(item: &PlanItem, records: &[Record]) -> Option<String> {
     else {
         panic!("a task group first");
     };
-    advance::next(definition, group, records)
+    advance::next(definition, group, records, &[])
         .unwrap()
         .map(|member| ferrotask_engine::phase::item_id(member).to_owned())
 }
@@ -279,6 +281,49 @@ mod sequential {
         set(&mut records, "t1", &TaskState::Completed, 2);
         assert_eq!(next_of(&item, &records), None);
         assert_eq!(aggregated(&item, &records).state, TaskState::Completed);
+    }
+
+    #[test]
+    fn a_deferred_sequential_repeat_keeps_its_member_open() {
+        let mut repeated = task("t0");
+        repeated["repeat"] = json!({
+            "_type": "REPEAT_SPEC",
+            "parallel": false,
+            "max_count": 3,
+            "instance_is_focus": false,
+            "until_condition": {"_type": "BOOLEAN_CONTEXT_EXPRESSION", "expression": "ready", "type": "Boolean"}
+        });
+        let item = group("sequential", "all", &[repeated, task("t1")]);
+        let mut records = records(&reached(&item));
+        set(&mut records, "t0", &TaskState::Completed, 1);
+        let Some(Record::GroupExecution(execution)) = records.first() else {
+            panic!("the group comes first");
+        };
+        let PlanItem::TaskGroup(definition) = &item else {
+            panic!("a task group");
+        };
+        let ended = records
+            .iter()
+            .find_map(|record| match record {
+                Record::TaskExecution(task) if task.item_id == "t0" => Some(task.uid.clone()),
+                _ => None,
+            })
+            .unwrap();
+        let deferred = [ended];
+        assert_eq!(
+            TaskState::Underway,
+            advance::aggregate(&item, execution, &records, &deferred)
+                .unwrap()
+                .unwrap()
+                .state,
+            "the deferred repeat is open, and it was started"
+        );
+        assert_eq!(
+            None,
+            advance::next(definition, execution, &records, &deferred).unwrap(),
+            "the next member waits for the deferred repeat"
+        );
+        assert_eq!(next_of(&item, &records).as_deref(), Some("t1"));
     }
 
     #[test]

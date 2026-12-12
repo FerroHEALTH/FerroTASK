@@ -218,10 +218,12 @@ fn member(view: &View<'_>, required: Necessity) -> Result<Member, AdvanceError> 
 }
 
 /// A member item's state over its executions under one group, with the
-/// open executions its end closes.
+/// open executions its end closes; a sequential repeat whose latest
+/// iteration is among `deferred` is open.
 fn member_of(
     item: &PlanItem,
     executions: &[View<'_>],
+    deferred: &[HierObjectId],
 ) -> Result<(Member, Vec<HierObjectId>), AdvanceError> {
     let required = necessity(item);
     if executions.is_empty() {
@@ -257,6 +259,20 @@ fn member_of(
         ));
     }
     match executions.iter().max_by_key(|view| view.number) {
+        Some(latest) if deferred.contains(latest.uid) => {
+            // NOTE: PROC 2.0.0 draft, REPEAT_SPEC: an unknown until_condition defers the next
+            // iteration, so the repeated item stays open between its iterations.
+            let ended = member(latest, required)?;
+            Ok((
+                Member {
+                    state: TaskState::Planned,
+                    required,
+                    progress: ended.progress,
+                    ended_at: None,
+                },
+                Vec::new(),
+            ))
+        }
         Some(latest) => Ok((member(latest, required)?, Vec::new())),
         None => Ok((unreached(required), Vec::new())),
     }
@@ -283,7 +299,9 @@ fn under<'a>(records: &'a [Record], group: &HierObjectId, item_id: &str) -> Vec<
 
 /// Returns the aggregate state of the group execution `execution` of `item`.
 ///
-/// `records` are the item executions of its task plan execution. The
+/// `records` are the item executions of its task plan execution, and
+/// `deferred` the ended iterations whose sequential repeat waits on an
+/// unknown `until_condition`, each of which keeps its member open. The
 /// result names the open member executions the group's end closes. It is
 /// `None` for a choice group with no chosen branch, whose state the choice
 /// itself moves.
@@ -296,6 +314,7 @@ pub fn aggregate(
     item: &PlanItem,
     execution: &GroupExecution,
     records: &[Record],
+    deferred: &[HierObjectId],
 ) -> Result<Option<Aggregated>, AdvanceError> {
     match item {
         PlanItem::TaskGroup(group) => {
@@ -303,7 +322,7 @@ pub fn aggregate(
             let mut open = Vec::new();
             for member in self::members(group, execution) {
                 let executions = under(records, &execution.uid, phase::item_id(member));
-                let (read, close) = member_of(member, &executions)?;
+                let (read, close) = member_of(member, &executions, deferred)?;
                 let own: Vec<HierObjectId> = executions
                     .iter()
                     .filter(|view| {
@@ -362,7 +381,8 @@ pub fn aggregate(
 /// It is the first member with no execution under the group, once every
 /// member before it has ended ("Phases", Activation: "the next member of a
 /// sequential group when the previous ends"). It is `None` for a parallel
-/// group, an ended group, or while a member is open.
+/// group, an ended group, or while a member is open, a sequential repeat
+/// whose latest iteration is among `deferred` included.
 ///
 /// # Errors
 ///
@@ -371,6 +391,7 @@ pub fn next<'a>(
     group: &'a TaskGroup,
     execution: &GroupExecution,
     records: &[Record],
+    deferred: &[HierObjectId],
 ) -> Result<Option<&'a PlanItem>, AdvanceError> {
     if group.ordering != GroupOrdering::Sequential
         || lifecycle::outcome(&execution.state)?.is_terminal()
@@ -382,7 +403,7 @@ pub fn next<'a>(
         let Some(latest) = executions.iter().max_by_key(|view| view.number) else {
             return Ok(Some(member));
         };
-        if !lifecycle::outcome(latest.state)?.is_terminal() {
+        if !lifecycle::outcome(latest.state)?.is_terminal() || deferred.contains(latest.uid) {
             return Ok(None);
         }
     }
