@@ -28,6 +28,7 @@ pub mod error;
 pub mod execution_ops;
 pub mod executions;
 pub mod explanations;
+pub mod group_ops;
 pub mod onward;
 pub mod task_ops;
 pub mod tasks;
@@ -417,6 +418,25 @@ impl Routes {
     /// and `transition`.
     fn record_operations(self) -> Self {
         self.route(
+            &Method::GET,
+            "/group_execution/{uid}",
+            "get_group",
+            group_ops::get_group,
+        )
+        .route(
+            &Method::POST,
+            "/group_execution/{uid}/discretionary_item",
+            "add_discretionary_item",
+            group_ops::add_discretionary_item,
+        )
+        .route(&Method::GET, "/hold/{uid}", "get_hold", group_ops::get_hold)
+        .route(
+            &Method::POST,
+            "/hold/{uid}/acknowledgement",
+            "acknowledge_hold",
+            group_ops::acknowledge_hold,
+        )
+        .route(
             &Method::PUT,
             "/work_plan_execution/{uid}",
             "update_execution",

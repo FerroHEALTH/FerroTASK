@@ -132,7 +132,7 @@ pub(crate) fn caller(principal: &Principal) -> Caller {
 
 /// The work plan `stored` holds, or the refusal of an artefact that is no
 /// work plan.
-fn work_plan(canonical: &[u8]) -> Result<WorkPlan, ApiError> {
+pub(crate) fn work_plan(canonical: &[u8]) -> Result<WorkPlan, ApiError> {
     serde_json::from_slice(canonical)
         .map_err(|_not_a_plan| ApiError::new(proc::DEFINITION, "the definition is no WORK_PLAN"))
 }
