@@ -11,7 +11,7 @@
 )]
 
 use ferrotask_engine::arm::events::{
-    self, NotifyRefusal, Poster, Waiting, appointment_moved, at_arming, item_events,
+    self, NotifyRefusal, Poster, Waiting, appointment_moved, at_arming, item_events, until_occurs,
 };
 use ferrotask_engine::arm::{Appointments, Slot, Specs, Timeline, Timer};
 use ferrotask_engine::history::Attribution;
@@ -20,6 +20,7 @@ use jiff::{Timestamp, ZonedDateTime};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_proc::draft::proc_2_0::definition::appointment_event::AppointmentEvent;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
+use openehr_proc::draft::proc_2_0::definition::repeat_spec::RepeatSpec;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
@@ -57,6 +58,33 @@ fn waiting_on(events: &Value) -> PlanItem {
         "start": {"_type": "START_SPEC", "events": events, "override": "prohibited", "confirmation": "none"}
     }))
     .unwrap()
+}
+
+fn repeat_until(until: &Value) -> RepeatSpec {
+    serde_json::from_value(json!({
+        "_type": "REPEAT_SPEC",
+        "until": until,
+        "parallel": false,
+        "instance_is_focus": false
+    }))
+    .unwrap()
+}
+
+#[test]
+fn a_repeat_s_item_event_until_occurs_on_a_named_state_only() {
+    let repeat =
+        repeat_until(&json!({"_type": "ITEM_EVENT", "item_id": "wean", "states": ["completed"]}));
+    assert!(until_occurs(&repeat, "wean", &TaskState::Completed));
+    assert!(!until_occurs(&repeat, "wean", &TaskState::Failed));
+    assert!(!until_occurs(&repeat, "other", &TaskState::Completed));
+    let timer = repeat_until(&json!({
+        "_type": "DURATION_EVENT",
+        "duration": {"_type": "Iso8601_duration", "value": "P1D"}
+    }));
+    assert!(
+        !until_occurs(&timer, "wean", &TaskState::Completed),
+        "a timer until occurs by its timer"
+    );
 }
 
 #[test]

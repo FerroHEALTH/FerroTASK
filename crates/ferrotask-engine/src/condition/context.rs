@@ -16,9 +16,12 @@ use openehr_lang::v1_1::el::ast::{Expr, parse_expression};
 use openehr_lang::v1_1::el::check::conforms;
 use openehr_lang::v1_1::el::types::{ElType, Scope, TypeEnv};
 use openehr_lang::v1_1::el::value::ElValue;
+use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
+use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 
 use crate::condition::compile::{Condition, ConditionError, Expect};
 use crate::condition::{rm, values, walk};
+use crate::expression::types::{TypeNameError, parse_type};
 
 /// Where the data of a context value comes from, the trigger classification
 /// of the automation policy (`docs/architecture.md` section 10.1).
@@ -113,6 +116,43 @@ impl PlanContext {
         PlanContextBuilder {
             pending: BTreeMap::new(),
         }
+    }
+
+    /// Returns the context of `plan`'s context variables, each declared with
+    /// the type its `type` names and the origin `patient_derived` gives.
+    ///
+    /// # Errors
+    ///
+    /// [`PlanContextError::Type`] for a `type` that is no BMM type name and
+    /// [`PlanContextError::Context`] for a context that cannot be built.
+    pub fn of(plan: &WorkPlan) -> Result<Self, PlanContextError> {
+        let mut builder = Self::builder();
+        for variable in plan.context.iter().flatten() {
+            let (name, ty, patient) = match variable {
+                ContextVariable::ConstantVariable(v) => (&v.name, &v.r#type, v.patient_derived),
+                ContextVariable::ExternalVariable(v) => (&v.name, &v.r#type, v.patient_derived),
+                ContextVariable::LocalVariable(v) => (&v.name, &v.r#type, v.patient_derived),
+                ContextVariable::ParameterVariable(v) => (&v.name, &v.r#type, v.patient_derived),
+            };
+            let ty = parse_type(ty).map_err(|source| PlanContextError::Type {
+                name: name.clone(),
+                source,
+            })?;
+            let origin = if patient {
+                Origin::Patient
+            } else {
+                Origin::Workflow
+            };
+            builder
+                .variable(name, ty, origin)
+                .map_err(PlanContextError::Context)?;
+        }
+        builder.build().map_err(PlanContextError::Context)
+    }
+
+    /// Returns the names the plan declares, in name order.
+    pub fn names(&self) -> impl Iterator<Item = &VariableName> {
+        self.declared.keys()
     }
 
     /// Returns the type of the context value `name`, or `None` when the plan
@@ -356,6 +396,23 @@ impl TypeEnv for NoModel {
     fn model_conforms(&self, sub: &str, sup: &str) -> bool {
         rm::conforms(sub, sup)
     }
+}
+
+/// A definition's plan context that cannot be built.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum PlanContextError {
+    /// A context variable's type is no BMM type name.
+    #[error("context variable {name} has no type the engine reads")]
+    Type {
+        /// The variable.
+        name: String,
+        /// The type name's fault.
+        #[source]
+        source: TypeNameError,
+    },
+    /// The context cannot be built.
+    #[error("the plan context cannot be built")]
+    Context(#[source] ContextError),
 }
 
 /// A plan context that cannot be built.
