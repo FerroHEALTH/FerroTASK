@@ -22,7 +22,10 @@ use axum::extract::{Path, RawQuery};
 use axum::http::HeaderMap;
 use axum::response::Response;
 use ferrotask_engine::cdr::{CdrPort, EhrId};
-use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
+use ferrotask_engine::execution::{Act, Caller, Ending, Loaded, Source, Work};
+use ferrotask_engine::lifecycle::Commits;
+use ferrotask_engine::perform;
+use ferrotask_store::control;
 use ferrotask_engine::focus::{self, Resolution};
 use ferrotask_engine::phase::{Create as Creating, Supplied};
 use ferrotask_store::execution::{self, Stored};
@@ -40,6 +43,7 @@ use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
+use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
@@ -52,6 +56,7 @@ use uuid::Uuid;
 use crate::api::binding::{self, Created, Page, Prefer, Tag};
 use crate::api::error::{ApiError, proc};
 use crate::api::{Api, DATA_CATEGORY, Principal, Shared, executor_error, not_found, uid};
+use crate::settings::rights::Role;
 
 /// One parameter value of a `create_execution`, the binding's
 /// `PARAMETER_VALUE`.
@@ -475,6 +480,90 @@ pub(crate) async fn appended(
     Ok(None)
 }
 
+/// Whether `event` is a status change of the work plan execution
+/// `execution_id` itself.
+fn status_of(event: &ExecutionEvent, execution_id: Uuid) -> bool {
+    use openehr_proc::draft::proc_2_0::history::execution_status_event::ExecutionStatusEvent;
+    let ExecutionEvent::ExecutionStatusEvent(event) = event else {
+        return false;
+    };
+    let target = match event.as_ref() {
+        ExecutionStatusEvent::ExecutionStatusEvent(data) => &data.target,
+        _ => return false,
+    };
+    execution::uuid(target).is_ok_and(|uid| uid == execution_id)
+}
+
+/// An execution the caller reads, with its definition.
+pub(crate) struct Running {
+    /// The execution's sealing key, when it has one.
+    pub(crate) key: Option<SubjectKey>,
+    /// Its definition.
+    pub(crate) plan: WorkPlan,
+    /// The task definitions its tasks refine.
+    pub(crate) refined: Vec<openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition>,
+}
+
+impl Running {
+    /// The recording of the caller's act on the execution.
+    pub(crate) fn recording<'a>(&'a self, api: &'a Api) -> Recording<'a> {
+        Recording {
+            data_category: DATA_CATEGORY,
+            subject: self.key.as_ref(),
+            service: Some(api.service.client_id()),
+        }
+    }
+
+    /// How an operation reads each open task's work: who does it, from its
+    /// item's class, and whether it commits to an EHR, from its definition.
+    pub(crate) fn classify(&self, task: &TaskExecution) -> (Work, Commits) {
+        use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
+        // NOTE: no specification governs this: our own design; an item the definition does not hold is read as a person's task that commits, under which the engine moves it least.
+        let Some(item) = ferrotask_engine::phase::plan_item(&self.plan, &task.item_id) else {
+            return (Work::Person, Commits::ToEhr);
+        };
+        let work = match item {
+            PlanItem::SubPlanTask(_) => Work::SubPlan,
+            PlanItem::DecisionTask(_) => Work::Decision,
+            PlanItem::HandOffTask(_)
+            | PlanItem::ExternalRequestTask(_)
+            | PlanItem::SystemRequestTask(_) => Work::Dispatch,
+            PlanItem::PerformableTask(_) | PlanItem::TaskGroup(_) | PlanItem::ChoiceGroup(_) => {
+                Work::Person
+            }
+        };
+        let commits = perform::work(item, perform::refined(item, &self.refined))
+            .map_or(Commits::ToEhr, |work| work.task.commits);
+        (work, commits)
+    }
+}
+
+impl Api {
+    /// The execution `execution_id`, sealed under `key`, with its
+    /// definition and the task definitions its tasks refine.
+    pub(crate) async fn running(
+        &self,
+        execution_id: Uuid,
+        key: Option<SubjectKey>,
+    ) -> Result<Running, ApiError> {
+        let mut conn = self
+            .store
+            .pool()
+            .acquire()
+            .await
+            .map_err(|error| ApiError::store(&error))?;
+        let (_, canonical) = library::definition_of(&mut conn, execution_id)
+            .await
+            .map_err(|error| ApiError::store(&error))?
+            .ok_or_else(not_found)?;
+        let plan = work_plan(&canonical)?;
+        let refined = ferrotask_store::timing::task_definitions(&mut conn, &plan)
+            .await
+            .map_err(executor_error)?;
+        Ok(Running { key, plan, refined })
+    }
+}
+
 /// The newest sequence of the execution's history, `0` for none.
 pub(crate) async fn head(api: &Api, execution_id: Uuid) -> Result<i64, ApiError> {
     Ok(history::rows(api.store.pool(), execution_id)
@@ -526,60 +615,80 @@ pub async fn status(
     let before = api.work_plan_of(execution_id, key.as_ref()).await?;
     Tag::new(execution_id, before.row_version).check(&headers)?;
     let body: UpdateStatus = binding::json(&body)?;
-    if !matches!(
-        (&before.record.status, &body.to_status),
-        (ExecutionStatus::Planned, ExecutionStatus::Active)
-    ) {
-        return Err(ApiError::new(
-            proc::STATE,
-            "the binding offers no such move from the execution's current status",
-        ));
-    }
-    let mut conn = api
-        .store
-        .pool()
-        .acquire()
-        .await
-        .map_err(|error| ApiError::store(&error))?;
-    let (_, canonical) = library::definition_of(&mut conn, execution_id)
-        .await
-        .map_err(|error| ApiError::store(&error))?
-        .ok_or_else(not_found)?;
-    let plan = work_plan(&canonical)?;
-    drop(conn);
     let from = head(&api, execution_id).await?;
+    let running = api.running(execution_id, key).await?;
     let at = api.now().await?;
     let who = caller(&principal);
-    executor::activate(
-        api.store.pool(),
-        api.service.cdr(),
-        execution_id,
-        Some(before.row_version),
-        &plan,
-        Act {
-            caller: &who,
-            at: &at,
-            reason: body.reason.as_ref(),
-        },
-        Recording {
-            data_category: DATA_CATEGORY,
-            subject: key.as_ref(),
-            service: Some(api.service.client_id()),
-        },
-    )
-    .await
+    let act = Act {
+        caller: &who,
+        at: &at,
+        reason: body.reason.as_ref(),
+    };
+    let recording = running.recording(&api);
+    let classify = |task: &TaskExecution| running.classify(task);
+    match (&before.record.status, &body.to_status) {
+        (ExecutionStatus::Planned, ExecutionStatus::Active) => {
+            executor::activate(
+                api.store.pool(),
+                api.service.cdr(),
+                execution_id,
+                Some(before.row_version),
+                &running.plan,
+                act,
+                recording,
+            )
+            .await
+            .map(|_| ())
+        }
+        (ExecutionStatus::Active, ExecutionStatus::Suspended) => {
+            control::suspend(api.store.pool(), api.service.cdr(), execution_id, &classify, act, recording)
+                .await
+                .map(|_| ())
+        }
+        (ExecutionStatus::Suspended, ExecutionStatus::Active) => {
+            control::resume(api.store.pool(), api.service.cdr(), execution_id, &classify, act, recording)
+                .await
+                .map(|_| ())
+        }
+        (_, ExecutionStatus::Cancelled) => {
+            executor::end(api.store.pool(), execution_id, &Ending::Cancel, &classify, act, recording)
+                .await
+                .map(|_| ())
+        }
+        (_, ExecutionStatus::Abandoned) => {
+            executor::end(api.store.pool(), execution_id, &Ending::Abandon, &classify, act, recording)
+                .await
+                .map(|_| ())
+        }
+        (_, ExecutionStatus::EnteredInError) => control::mark_in_error(
+            api.store.pool(),
+            execution_id,
+            &classify,
+            principal.person.holds(Role::RecordCorrector),
+            act,
+            recording,
+        )
+        .await
+        .map(|_| ()),
+        _ => {
+            return Err(ApiError::new(
+                proc::STATE,
+                "the binding offers no such move from the execution's current status",
+            ));
+        }
+    }
     .map_err(executor_error)?;
     let sequence = appended(
         &api,
         execution_id,
         from,
         "EXECUTION_STATUS_EVENT",
-        key.as_ref(),
-        |_| true,
+        running.key.as_ref(),
+        |event| status_of(event, execution_id),
     )
     .await?
     .ok_or_else(|| ApiError::new(proc::UNAVAILABLE, "the status change recorded no event"))?;
-    let after = api.work_plan_of(execution_id, key.as_ref()).await?;
+    let after = api.work_plan_of(execution_id, running.key.as_ref()).await?;
     Ok(Created {
         location: format!("/work_plan_execution/{execution_id}/history/{sequence}"),
         tag: Some(Tag::new(execution_id, after.row_version)),

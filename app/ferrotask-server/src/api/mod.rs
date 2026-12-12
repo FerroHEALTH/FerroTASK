@@ -43,7 +43,11 @@ use axum::routing::{MethodRouter, delete, get, post, put};
 use ferrotask_cdr::adapter::ItsRestCdr;
 
 use crate::audit::cdr::Recorded;
+use ferrotask_engine::arm::events::NotifyRefusal;
 use ferrotask_engine::cdr::{CdrPort, EhrId};
+use ferrotask_engine::control::ControlError;
+use ferrotask_engine::execution::{EndError, ReplaceError};
+use ferrotask_engine::phase::UpdateError;
 use ferrotask_store::execution::ExecutionError;
 use ferrotask_store::executor::ExecutorError;
 use ferrotask_store::seal::{Kek, LookupKeys, SubjectKey};
@@ -448,11 +452,44 @@ fn executor_error(error: ExecutorError) -> ApiError {
         ExecutorError::Execution(ExecutionError::Unknown)
         | ExecutorError::NotATask
         | ExecutorError::NotInDefinition => not_found(),
+        ExecutorError::Update(refusal @ UpdateError::NotPlanned(_)) => {
+            ApiError::new(proc::STATE, refusal.to_string())
+        }
+        ExecutorError::Update(refusal) => ApiError::new(proc::PARAMETER, refusal.to_string()),
+        ExecutorError::End(refusal) => end_refused(&refusal),
+        ExecutorError::Replace(refusal) => match *refusal {
+            ReplaceError::End(refusal) => end_refused(&refusal),
+            refusal => ApiError::new(proc::STATE, refusal.to_string()),
+        },
+        ExecutorError::Execution(refusal @ ExecutionError::NotANewVersion) => {
+            ApiError::new(proc::STATE, refusal.to_string())
+        }
+        ExecutorError::Control(refusal @ ControlError::NoRightToCorrect) => {
+            ApiError::new(proc::FORBIDDEN, refusal.to_string())
+        }
+        ExecutorError::Control(
+            refusal @ (ControlError::NotActive(_)
+            | ControlError::NotSuspended(_)
+            | ControlError::InError),
+        ) => ApiError::new(proc::STATE, refusal.to_string()),
+        ExecutorError::Notify(refusal @ NotifyRefusal::NotAllowed) => {
+            ApiError::new(proc::FORBIDDEN, refusal.to_string())
+        }
+        ExecutorError::Retry(refusal) => ApiError::new(proc::STATE, refusal.to_string()),
         ExecutorError::NoServiceIdentity => ApiError::new(
             proc::STATE,
             "no service identity is configured to attribute an engine-created record to",
         ),
         error => ApiError::store(&error),
+    }
+}
+
+/// The refusal of an execution's end: one that has ended is refused in its
+/// state, anything else is the store's.
+fn end_refused(refusal: &EndError) -> ApiError {
+    match refusal {
+        EndError::Ended(_) => ApiError::new(proc::STATE, refusal.to_string()),
+        refusal => ApiError::store(refusal),
     }
 }
 
