@@ -348,12 +348,17 @@ async fn no_written_record_carries_a_clinical_value_or_a_parameter() {
     }
 }
 
+// NOTE: #794: neither spool case is about the write bound, so a loaded runner's fsync never fails it.
+const STORED_WITHIN: ferrohealth_config::units::Duration =
+    ferrohealth_config::units::Duration::from_secs(30);
+
 #[tokio::test]
 async fn a_full_spool_refuses_the_next_access_before_the_cdr() {
     let directory = tempfile::tempdir().unwrap();
     let mut section = AuditSection {
         spool_dir: Some(directory.path().join("spool")),
         max_records: 1,
+        write_timeout: STORED_WITHIN,
         ..AuditSection::default()
     };
     section.endpoint.url = SecretUrl::new("https://127.0.0.1:9/fhir");
@@ -380,6 +385,7 @@ async fn serve_and_a_job_spool_apart_and_one_job_holds_the_job_spool() {
     let directory = tempfile::tempdir().unwrap();
     let mut section = AuditSection {
         spool_dir: Some(directory.path().join("audit").join("spool")),
+        write_timeout: STORED_WITHIN,
         ..AuditSection::default()
     };
     section.endpoint.url = SecretUrl::new("https://127.0.0.1:9/fhir");
