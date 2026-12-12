@@ -799,12 +799,11 @@ pub fn start(
     settings: &Arc<SettingsCache>,
     lane: &Arc<Lane>,
     identity: Option<PrivacyCdr>,
-    lookup: LookupKeys,
+    lookup: Arc<LookupKeys>,
     health: LaneHealth,
     stop: watch::Receiver<bool>,
 ) -> Option<tokio::task::JoinHandle<()>> {
     let identity = identity?;
-    let lookup = Arc::new(lookup);
     match ChangeLane::new(
         store.clone(),
         Arc::clone(settings),

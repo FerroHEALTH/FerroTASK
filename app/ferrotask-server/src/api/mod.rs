@@ -23,6 +23,7 @@
 pub mod artefacts;
 pub mod deployments;
 pub mod executions;
+pub mod onward;
 pub mod problem;
 pub mod tasks;
 
@@ -34,6 +35,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::extract::{FromRequestParts, State};
 use axum::handler::Handler;
+use axum::response::Response;
 use axum::routing::{MethodRouter, get, post};
 use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_engine::cdr::{CdrPort, EhrId};
@@ -83,7 +85,7 @@ impl std::fmt::Debug for Principal {
 }
 
 /// The future an [`Admit`] answers.
-pub type Admission<'a> = Pin<Box<dyn Future<Output = Result<Principal, ApiError>> + Send + 'a>>;
+pub type Admission<'a> = Pin<Box<dyn Future<Output = Result<Principal, Response>> + Send + 'a>>;
 
 /// The port that admits a request's caller: the SMART resource server,
 /// which has checked the token and the route's scope before a handler
@@ -91,7 +93,7 @@ pub type Admission<'a> = Pin<Box<dyn Future<Output = Result<Principal, ApiError>
 pub trait Admit: Send + Sync + 'static {
     /// Returns the caller of the request whose head is `parts`, or the
     /// refusal that answers it.
-    fn principal<'a>(&'a self, parts: &'a Parts) -> Admission<'a>;
+    fn principal<'a>(&'a self, parts: &'a mut Parts) -> Admission<'a>;
 }
 
 /// What every route reads: the store, the settings, the journal lane, the
@@ -213,7 +215,7 @@ fn not_found() -> ApiError {
 }
 
 impl FromRequestParts<Api> for Principal {
-    type Rejection = ApiError;
+    type Rejection = Response;
 
     async fn from_request_parts(parts: &mut Parts, api: &Api) -> Result<Self, Self::Rejection> {
         api.admit.principal(parts).await

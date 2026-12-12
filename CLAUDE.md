@@ -311,8 +311,10 @@ operator console and v0.1.0 the first stable release.
   store's executor for the `Principal` the `Admit` port gives (the person,
   their actor and the CDR port acting for them), `problem` the RFC 9457
   problem types under `https://ferrotask.eu/problems/`, and a sealed
-  record answered only when the caller's CDR reads its EHR; the routes of
-  the other groups join with their issues.
+  record answered only when the caller's CDR reads its EHR; `api::onward`
+  is the `Admit` `serve` mounts the routes with behind the SMART guard,
+  exchanging each caller's token through `[credentials.onward]`; the
+  routes of the other groups join with their issues.
 - `crates/ferrotask-store`: the execution store of `docs/architecture.md`
   section 8 on PostgreSQL 18 or 19, never published. `transport` accepts only a
   `sslmode=verify-full` URL, judged by `ferrohealth-config`'s strict

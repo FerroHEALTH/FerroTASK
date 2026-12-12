@@ -19,7 +19,6 @@ use std::sync::Arc;
 
 use axum::Router;
 use ferrotask_cdr::adapter::ItsRestCdr;
-use ferrotask_server::api::problem::ApiError;
 use ferrotask_server::api::{Admission, Admit, Api, BASE, Keys, Principal, routes};
 use ferrotask_server::scheduler::Service;
 use ferrotask_server::settings::migrate::run as seed_settings;
@@ -64,9 +63,9 @@ use crate::settings_e2e::{Stores, admitted, deviates_on_ehrbase, stores};
 struct Fixed(Principal);
 
 impl Admit for Fixed {
-    fn principal<'a>(&'a self, _parts: &'a Parts) -> Admission<'a> {
+    fn principal<'a>(&'a self, _parts: &'a mut Parts) -> Admission<'a> {
         let principal = self.0.clone();
-        Box::pin(async move { Ok::<_, ApiError>(principal) })
+        Box::pin(async move { Ok(principal) })
     }
 }
 

@@ -20,12 +20,20 @@ fn document() -> Value {
     serde_json::from_str(include_str!("../../openapi.json")).unwrap()
 }
 
-/// The SMART product scope a route needs: its resource group, the first
-/// path segment, read for `GET` and write otherwise.
+/// The SMART product scope the guard holds a route to: its resource
+/// group's, by the first path segment, read for `GET` and write otherwise.
 fn scope(path: &str, method: &str) -> String {
-    let group = path.trim_start_matches('/').split('/').next().unwrap();
-    let access = if method == "get" { "read" } else { "write" };
-    format!("__ferrotask.{group}.{access}")
+    let segment = path.trim_start_matches('/').split('/').next().unwrap();
+    let group = crate::smart::table::GROUPS
+        .iter()
+        .find(|group| group.segment == segment)
+        .unwrap_or_else(|| panic!("{segment} is no group the guard holds"));
+    let method = if method == "get" {
+        http::Method::GET
+    } else {
+        http::Method::POST
+    };
+    group.scope(&method).to_owned()
 }
 
 #[test]
