@@ -776,6 +776,11 @@ async fn gate(
     recording: Recording<'_>,
 ) -> Result<Option<TaskExecution>, ExecutorError> {
     let state = State::read(tx, execution_id, recording.subject).await?;
+    // NOTE: PROC 2.0.0 draft, "Aggregate state", Suspending an execution: while the execution is
+    // suspended the engine enables nothing.
+    if state.work_plan.record.status != ExecutionStatus::Active {
+        return Ok(None);
+    }
     let Some((task, row_version)) = state.task(uid) else {
         return Ok(None);
     };
@@ -1644,7 +1649,8 @@ async fn deferral_fired<C: CdrPort + Sync>(
 }
 
 /// Re-evaluates the deferred `until_condition`s that read `variable` once
-/// its value changed, and returns how many tasks moved.
+/// its value changed, or every one when `variable` is `None`, and returns
+/// how many tasks moved.
 ///
 /// Each deferred sequential repeat of `execution_id` whose condition reads
 /// the variable is evaluated in the caller's transaction, and each that is
@@ -1662,7 +1668,7 @@ pub async fn reevaluate<C: CdrPort + Sync>(
     tx: &mut PgConnection,
     cdr: &C,
     execution_id: Uuid,
-    variable: &str,
+    variable: Option<&str>,
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<usize, ExecutorError> {
@@ -1684,9 +1690,15 @@ pub async fn reevaluate<C: CdrPort + Sync>(
         };
         let stored = execution::values(tx, execution_id, recording.subject).await?;
         let values = read_by(&state, ended.parent, &stored);
-        let known = until::reevaluate(&state.definition, repeat, variable, &values)
-            .map_err(|error| ExecutorError::Until(Box::new(error)))?;
-        if matches!(known, None | Some(UntilCondition::Unknown)) {
+        let known = match variable {
+            Some(variable) => until::reevaluate(&state.definition, repeat, variable, &values),
+            None => until::evaluate(&state.definition, repeat, &values).map(Some),
+        }
+        .map_err(|error| ExecutorError::Until(Box::new(error)))?;
+        if matches!(
+            known,
+            None | Some(UntilCondition::Unknown | UntilCondition::NotSet)
+        ) {
             continue;
         }
         end_deferral(tx, execution_id, &deferral).await?;
@@ -1718,6 +1730,222 @@ pub async fn reevaluate<C: CdrPort + Sync>(
         );
     }
     crate::executor::after_moves(tx, cdr, execution_id, moved, now, recording).await
+}
+
+/// The open plan, group and task executions of `state`.
+fn open_records(state: &State) -> Result<Vec<Record>, ExecutorError> {
+    let mut records = Vec::new();
+    for plan in &state.plans {
+        if matches!(
+            plan.record.status,
+            ExecutionStatus::Active | ExecutionStatus::Suspended
+        ) {
+            records.push(Record::Plan(plan.record.clone(), plan.row_version));
+        }
+    }
+    for (group, row_version) in state.groups() {
+        if !ended(&group.state)? {
+            records.push(Record::Group(group.clone(), row_version));
+        }
+    }
+    for (task, _) in state.tasks() {
+        if !ended(&task.state)? {
+            records.push(Record::Task(task.clone()));
+        }
+    }
+    Ok(records)
+}
+
+/// One `notify` of an execution: the notification's kind and who posts it.
+#[derive(Debug, Clone, Copy)]
+pub struct Notification<'a> {
+    /// The notification kind.
+    pub kind: &'a openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText,
+    /// Who posts it, as the deployment knows the caller.
+    pub poster: events::Poster<'a>,
+    /// The caller, the event's `source` and `actor`.
+    pub attribution: &'a Attribution,
+    /// The coded reason the caller gave.
+    pub reason: Option<&'a openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText>,
+}
+
+/// Runs `notify` on the execution `execution_id` in one transaction and
+/// returns the history head and how many tasks moved (PROC 2.0.0 draft,
+/// "Task operations", `notify`, and `NOTIFICATION_EVENT`).
+///
+/// The notification is recorded as `notification_received`, and every
+/// armed `NOTIFICATION_EVENT` of its kind in an open item occurs: a start
+/// event is marked in its task's scope and the gates are read again, and
+/// an exit ends its item's scope. While the execution is suspended an exit
+/// is not evaluated ("Aggregate state", Suspending an execution). A
+/// `from.party` expression is not evaluated, so an event that names one
+/// admits no poster.
+///
+/// # Errors
+///
+/// Returns [`ExecutorError::Notify`] when an item waits for the kind and
+/// no event of it admits the poster, and another [`ExecutorError`] when a
+/// read or write fails; nothing is then stored.
+pub async fn notify<C: CdrPort + Sync>(
+    pool: &sqlx::PgPool,
+    cdr: &C,
+    execution_id: Uuid,
+    notification: Notification<'_>,
+    now: &ZonedDateTime,
+    recording: Recording<'_>,
+) -> Result<(Head, usize), ExecutorError> {
+    let mut tx = pool.begin().await?;
+    let state = State::read(&mut tx, execution_id, recording.subject).await?;
+    let records = open_records(&state)?;
+    let waiting: Vec<events::Waiting<'_>> = records
+        .iter()
+        .filter_map(|record| {
+            state
+                .specs_of(record)
+                .map(|(item_id, specs)| events::Waiting {
+                    record: record.uid(),
+                    item_id,
+                    specs,
+                    party: None,
+                })
+        })
+        .collect();
+    let notified = events::notify(
+        notification.kind,
+        &notification.poster,
+        notification.attribution.clone(),
+        notification.reason,
+        &waiting,
+        now,
+    )?;
+    let head = write(
+        &mut tx,
+        execution_id,
+        &[],
+        &[],
+        vec![notified.event],
+        recording,
+    )
+    .await?;
+    let active = state.work_plan.record.status == ExecutionStatus::Active;
+    let mut moved = Vec::new();
+    for (uid, _, slot) in &notified.occurred {
+        let Some(record) = records.iter().find(|record| record.uid() == uid) else {
+            continue;
+        };
+        match slot {
+            Slot::Start(index) => {
+                if let (Record::Task(..), Some(scope)) =
+                    (record, live_scope(&mut tx, execution_id, uid).await?)
+                {
+                    mark(&mut tx, execution_id, scope, &format!("start/{index}")).await?;
+                }
+            }
+            // NOTE: PROC 2.0.0 draft, "Aggregate state", Suspending an execution: while it is suspended the engine evaluates no exit.
+            Slot::Exit(index) if active => {
+                let current = State::read(&mut tx, execution_id, recording.subject).await?;
+                let Some(fresh) = current.record(execution::uuid(uid)?) else {
+                    continue;
+                };
+                let gone = match &fresh {
+                    Record::Group(group, _) => ended(&group.state)?,
+                    Record::Task(task) => ended(&task.state)?,
+                    Record::Plan(..) => false,
+                };
+                if !gone {
+                    moved.extend(
+                        exit_item(
+                            &mut tx,
+                            &current,
+                            &fresh,
+                            *index,
+                            None,
+                            notification.attribution.clone(),
+                            now,
+                            recording,
+                        )
+                        .await?,
+                    );
+                }
+            }
+            Slot::Exit(_) | Slot::Timeout | Slot::EarliestStart | Slot::Deferral => {}
+        }
+    }
+    let plans: Vec<HierObjectId> = state
+        .plans
+        .iter()
+        .filter(|plan| plan.record.status == ExecutionStatus::Active)
+        .map(|plan| plan.record.uid.clone())
+        .collect();
+    for plan in &plans {
+        moved.extend(regate(&mut tx, execution_id, plan, now, recording).await?);
+    }
+    let count =
+        crate::executor::after_moves(&mut tx, cdr, execution_id, moved, now, recording).await?;
+    let head = crate::history::last(&mut tx, execution_id)
+        .await
+        .map_err(ExecutionError::from)?
+        .unwrap_or(head);
+    tx.commit().await?;
+    Ok((head, count))
+}
+
+/// Lets the engine do once what a suspension of `execution_id` held back,
+/// now that it is active again, and returns how many tasks moved: each
+/// reached task whose gate is open is enabled, each open group takes its
+/// aggregate state and reaches its next member, and each deferred
+/// `until_condition` is evaluated (PROC 2.0.0 draft, "Aggregate state",
+/// Suspending an execution).
+///
+/// # Errors
+///
+/// As [`reevaluate`].
+pub(crate) async fn wake<C: CdrPort + Sync>(
+    tx: &mut PgConnection,
+    cdr: &C,
+    execution_id: Uuid,
+    now: &ZonedDateTime,
+    recording: Recording<'_>,
+) -> Result<usize, ExecutorError> {
+    let state = State::read(tx, execution_id, recording.subject).await?;
+    let mut plans = Vec::new();
+    for plan in &state.plans {
+        if matches!(
+            plan.record.status,
+            ExecutionStatus::Active | ExecutionStatus::Suspended
+        ) {
+            plans.push(plan.record.uid.clone());
+        }
+    }
+    let mut groups = Vec::new();
+    for (group, _) in state.groups() {
+        if !ended(&group.state)? {
+            groups.push((group.uid.clone(), group.plan_execution.clone()));
+        }
+    }
+    let mut moved = Vec::new();
+    for plan in &plans {
+        moved.extend(regate(tx, execution_id, plan, now, recording).await?);
+    }
+    for (group, plan_execution) in &groups {
+        moved.extend(
+            crate::advance::after(
+                tx,
+                cdr,
+                execution_id,
+                Place {
+                    plan_execution,
+                    parent: Some(group),
+                },
+                now,
+                recording,
+            )
+            .await?,
+        );
+    }
+    let count = crate::executor::after_moves(tx, cdr, execution_id, moved, now, recording).await?;
+    let more = Box::pin(reevaluate(tx, cdr, execution_id, None, now, recording)).await?;
+    Ok(count.saturating_add(more))
 }
 
 /// The timers that end the deferrals of `execution_id`, each with the live
@@ -1808,7 +2036,7 @@ async fn until_condition(
 /// The values of `stored` an item execution under `parent` reads: for each
 /// variable, its value in the nearest enclosing item execution that holds
 /// one, else the execution's own.
-fn read_by<'v>(
+pub(crate) fn read_by<'v>(
     state: &State,
     parent: Option<&HierObjectId>,
     stored: &'v [ContextValue],

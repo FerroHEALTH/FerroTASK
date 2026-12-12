@@ -138,7 +138,7 @@ where
         &mut tx,
         cdr,
         rereading.execution_id,
-        &rereading.variable.name,
+        Some(&rereading.variable.name),
         rereading.now,
         recording,
     )

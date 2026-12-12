@@ -25,16 +25,22 @@ pub enum Role {
     Operator,
     /// The `roles.reviewer` claim.
     Reviewer,
+    /// The `roles.assigner` claim: the right to assign and reassign tasks.
+    Assigner,
+    /// The `roles.record_corrector` claim: the right to correct records.
+    RecordCorrector,
 }
 
 impl Role {
     /// Every role, in order.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::Administrator,
         Self::ClinicalApprover,
         Self::PrivacyOfficer,
         Self::Operator,
         Self::Reviewer,
+        Self::Assigner,
+        Self::RecordCorrector,
     ];
 
     /// Returns the role's name, as an access record codes it.
@@ -46,6 +52,8 @@ impl Role {
             Self::PrivacyOfficer => "privacy_officer",
             Self::Operator => "operator",
             Self::Reviewer => "reviewer",
+            Self::Assigner => "assigner",
+            Self::RecordCorrector => "record_corrector",
         }
     }
 }

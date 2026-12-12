@@ -35,7 +35,7 @@ GuidanceResponse's `data-requested` and `data-required` collapse into `data_requ
 == The evaluation service
 
 [[cds-evaluation-service]]
-An engine offers three operations, defined by the interface class `DECISION_SERVICE`. Their transport, such as a REST binding, is the engine's; this specification fixes what each takes and returns.
+An engine offers three operations, defined by the interface class `DECISION_SERVICE`. This specification fixes what each takes and returns; <<_rest_binding_its>> binds them to HTTP in the style of openEHR ITS-REST.
 
 * `evaluate(request: EVALUATION_REQUEST): HIER_OBJECT_ID` admits the request by the checks of <<_request_refusals>>, runs the evaluation and returns the result's `uid`. A refused request returns its refusal code and creates no result.
 * `get_result(uid: HIER_OBJECT_ID): EVALUATION_RESULT` returns a result by its `uid` to a caller allowed to read the subject's EHR. An unknown `uid`, or one the caller may not read, is refused with `R-RESULT-UNKNOWN`, the same code for both so the refusal reveals nothing.
@@ -163,6 +163,10 @@ h|*0..1*
 |*messages*: `List<EVALUATION_MESSAGE>`
 a|Coded messages: overflow, undefined arithmetic, review date passed, failures.
 
+h|*0..1*
+|*context*: `EVALUATION_CONTEXT`
+a|The request's context without its `draft_compositions`: the inputs' digests stand for them.
+
 h|*Invariants*
 2+a|
 * *No_output_unless_completed*: `status != completed` implies no output with state `present`, no action and no card.
@@ -241,9 +245,13 @@ h|*1..1*
 |*requirement*: `String`
 a|The data requirement's name.
 
-h|*1..1*
+h|*0..1*
 |*version_uid*: `OBJECT_VERSION_ID`
 a|The composition version the row came from.
+
+h|*0..1*
+|*draft_index*: `Integer`
+a|For a row of a composition being edited, its position in the request's `context.draft_compositions`, from 1 (<<_the_composition_being_edited>>).
 
 h|*1..1*
 |*entry_position*: `Integer`
@@ -260,6 +268,10 @@ a|The row's anchor time, as the ISO 8601 date-time or date the entry records.
 h|*1..1*
 |*digest*: `CONTENT_DIGEST`
 a|The digest of the entry's canonical JSON (<<_canonical_form>>).
+
+h|*Invariants*
+2+a|
+* *Source_known*: exactly one of `version_uid` and `draft_index` is present.
 |===
 
 === EXCLUSION_RECORD class
@@ -759,6 +771,76 @@ a|When the request was made, which may differ from `instant`.
 h|*0..1*
 |*request_id*: `String`
 a|The caller's own identifier for the request.
+
+h|*0..1*
+|*context*: `EVALUATION_CONTEXT`
+a|Why the call is made, and the compositions being edited.
+|===
+
+=== EVALUATION_CONTEXT class
+
+[cols="^1,3,5"]
+|===
+h|*Class*
+2+^h|*EVALUATION_CONTEXT*
+
+h|*Description*
+2+a|The openEHR context of a request: the trigger and the compositions the caller is editing.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|*0..1*
+|*trigger*: `TRIGGER_KIND`
+a|What happened in the application.
+
+h|*0..1*
+|*template_id*: `String`
+a|The template of the composition concerned.
+
+h|*0..1*
+|*draft_compositions*: `List<COMPOSITION>`
+a|Compositions not yet committed (<<_the_composition_being_edited>>).
+
+h|*0..1*
+|*task_execution*: `HIER_OBJECT_ID`
+a|The Task Planning task execution the call is made for.
+|===
+
+=== TRIGGER_KIND enumeration
+
+[cols="^1,3,5"]
+|===
+h|*Enumeration*
+2+^h|*TRIGGER_KIND*
+
+h|*Description*
+2+a|What happened in an application that asks for decision support.
+
+h|*Attributes*
+^h|*Signature*
+^h|*Meaning*
+
+h|
+|*record_opened*
+a|The application opened the subject's record.
+
+h|
+|*composition_edit*
+a|A form changed a field of a composition not yet committed.
+
+h|
+|*composition_committed*
+a|A composition was committed to the CDR.
+
+h|
+|*task_reached*
+a|A Task Planning task was reached or offered.
+
+h|
+|*cds_hook*
+a|A CDS Hooks hook was called, through the adapter of <<_rest_binding_its>>.
 |===
 
 === DECISION_SERVICE class
@@ -928,4 +1010,4 @@ a|A `worklist_priority` output applied to worklist items.
 == Reason codes
 
 [[cds-reason-codes]]
-The codes this specification defines form the terminology `openehr_cds`: the `EVALUATION_STATUS` values, the evaluation message codes above, and the request and automation refusal codes of <<_conformance>>. A coded value that carries one of them, such as the reason a Task Planning decision task failed, is a `DV_CODED_TEXT` whose `defining_code` has `terminology_id` `openehr_cds` and the code as `code_string`, and whose `value` is the code.
+The codes this specification defines form the terminology `openehr_cds`: the `EVALUATION_STATUS` values, the evaluation message codes above, the request and automation refusal codes of <<_conformance>>, and the binding codes of <<_rest_binding_its>>. A coded value that carries one of them, such as the reason a Task Planning decision task failed, is a `DV_CODED_TEXT` whose `defining_code` has `terminology_id` `openehr_cds` and the code as `code_string`, and whose `value` is the code.

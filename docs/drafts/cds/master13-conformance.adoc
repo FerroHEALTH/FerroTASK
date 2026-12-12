@@ -30,9 +30,12 @@ This chapter makes every rule of the specification testable. It names the confor
 
 |*CDS Hooks engine*
 |A core engine that also renders cards by <<_card_rendering_to_cds_hooks>>.
+
+|*REST service*
+|A core engine that also offers its operations and governance records over HTTP by <<_rest_binding_its>>.
 |===
 
-A clinical deployment needs a core, data, terminology and automation engine. The CDS Hooks class is optional.
+A clinical deployment needs a core, data, terminology and automation engine. The CDS Hooks and REST service classes are optional.
 
 == Load refusals
 
@@ -112,6 +115,7 @@ An engine SHALL refuse a request, before reading any data, when it fails any che
 |`R-EFFECTIVE` |the date of the instant in the evaluation zone lies outside `lifecycle.effective_period`.
 |`R-NOT-CLINICAL` |`clinical_use` is `True` and the module is in `development` or `release_candidate`, or is `experimental`.
 |`R-RESULT-UNKNOWN` |`get_result` names a `uid` the engine does not hold or the caller may not read.
+|`R-DRAFT` |a composition of `context.draft_compositions` belongs to another EHR, names the `uid` of a composition of another EHR, or is not valid against its template.
 |===
 
 A missing required input is no refusal: it gives status `data_required` (<<_the_evaluation_result>>).
@@ -131,7 +135,7 @@ An engine of class *Automation engine* SHALL refuse to act without a person, and
 |`A-GRANT-WITHDRAWN` |the grant is withdrawn.
 |`A-GRANT-BASIS` |the grant lacks an approver, a GDPR ground or a reference it requires, or its approver is an author or the deployer.
 |`A-VALUE` |the output's value is absent or unknown.
-|`A-INPUTS` |an input or data requirement of the module was absent or unknown in that evaluation.
+|`A-INPUTS` |an input or data requirement of the module was absent or unknown in that evaluation, or a row came from a composition being edited (<<_the_composition_being_edited>>).
 |===
 
 

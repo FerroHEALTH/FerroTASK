@@ -17,6 +17,7 @@ pub(crate) const SCHEMA: &str = "docs/drafts/proc/openehr_proc_2.0.0-draft.bmm.j
 const DEFINITION: &str = "org.openehr.proc.definition";
 const EXECUTION: &str = "org.openehr.proc.execution";
 const HISTORY: &str = "org.openehr.proc.history";
+const BINDING: &str = "org.openehr.proc.binding";
 
 /// The chapter anchors in document order, each with the package of the
 /// classes it defines; `None` past the last chapter that defines classes.
@@ -27,6 +28,7 @@ const CHAPTERS: &[(&str, Option<&str>)] = &[
     ("[#_timing_and_events]", Some(DEFINITION)),
     ("[#_decision_calls]", Some(DEFINITION)),
     ("[#_service_model]", Some(EXECUTION)),
+    ("[#_rest_binding]", Some(BINDING)),
     ("[#_conformance]", None),
 ];
 
@@ -102,7 +104,7 @@ struct Packages {
 impl Packages {
     fn new() -> Self {
         Self {
-            order: [DEFINITION, EXECUTION, HISTORY]
+            order: [DEFINITION, EXECUTION, HISTORY, BINDING]
                 .iter()
                 .map(|p| (*p, Vec::new()))
                 .collect(),

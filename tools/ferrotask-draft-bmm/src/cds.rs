@@ -25,6 +25,7 @@ const CHAPTER_PACKAGES: &[(&str, &str)] = &[
     ("master09", "org.openehr.cds.output"),
     ("master10", "org.openehr.cds.result"),
     ("master11", "org.openehr.cds.test"),
+    ("master14", "org.openehr.cds.binding"),
 ];
 
 /// The classes whose package differs from their chapter's, as the chapter

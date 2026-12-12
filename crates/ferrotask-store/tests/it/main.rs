@@ -18,6 +18,8 @@ mod allocation;
 #[cfg(test)]
 mod anchor;
 #[cfg(test)]
+mod bulk;
+#[cfg(test)]
 mod cds_jti;
 #[cfg(test)]
 mod commit;
@@ -25,6 +27,8 @@ mod commit;
 mod constraints;
 #[cfg(test)]
 mod contest;
+#[cfg(test)]
+mod control;
 #[cfg(test)]
 mod decision;
 #[cfg(test)]
@@ -91,6 +95,8 @@ mod sink;
 mod standby;
 #[cfg(test)]
 mod support;
+#[cfg(test)]
+mod task_ops;
 #[cfg(test)]
 mod timers;
 #[cfg(test)]

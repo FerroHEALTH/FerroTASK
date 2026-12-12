@@ -197,8 +197,9 @@ fn of_kind<'a>(
     })
 }
 
-/// The `notify` operation: a notification of `kind` by `poster` at `now`
-/// to an execution whose open items are `waiting`.
+/// The `notify` operation: a notification of `kind` by `poster` at `now`,
+/// with the coded `reason` the poster gave, to an execution whose open
+/// items are `waiting`.
 ///
 /// Every armed `NOTIFICATION_EVENT` of `kind` whose `from` admits the
 /// poster occurs, an absent `from` admitting any party with access to the
@@ -214,6 +215,7 @@ pub fn notify(
     kind: &DvCodedText,
     poster: &Poster<'_>,
     attribution: Attribution,
+    reason: Option<&DvCodedText>,
     waiting: &[Waiting<'_>],
     now: &ZonedDateTime,
 ) -> Result<Notified, NotifyRefusal> {
@@ -234,8 +236,13 @@ pub fn notify(
     if armed && occurred.is_empty() {
         return Err(NotifyRefusal::NotAllowed);
     }
+    let header = Header::new(now, attribution);
+    let header = match reason {
+        Some(reason) => header.with_reason(reason.clone()),
+        None => header,
+    };
     let event = history::shape(
-        Header::new(now, attribution),
+        header,
         StructureEventKind::NotificationReceived,
         None,
         None,

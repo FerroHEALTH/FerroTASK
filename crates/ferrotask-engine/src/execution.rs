@@ -580,7 +580,7 @@ fn hold(open: &OpenTask<'_>, ending: &Ending, act: &Act<'_>, ended: &mut Ended, 
 }
 
 /// An `EXECUTION_STATUS_EVENT` of one status change.
-fn status_event(
+pub(crate) fn status_event(
     act: &Act<'_>,
     target: &HierObjectId,
     from: &ExecutionStatus,
