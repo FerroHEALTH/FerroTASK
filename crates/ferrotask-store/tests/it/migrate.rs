@@ -31,6 +31,8 @@ const TABLES: [&str; 46] = [
     "history_anchor",
     "history_segment",
     "hold",
+    "hook_card",
+    "hook_suggestion",
     "item_execution",
     "journal_head",
     "journal_outbox",
