@@ -1672,7 +1672,7 @@ async fn an_erasure_shreds_a_held_result_and_ends_the_execution_that_holds_it() 
 const GROUP: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0f0e);
 
 /// A performable task `id` that commits through an `ENTRY_ACTION`.
-fn committing(id: &str) -> Value {
+pub(crate) fn committing(id: &str) -> Value {
     let mut item = task(id);
     item["action"] = json!({
         "_type": "ENTRY_ACTION",

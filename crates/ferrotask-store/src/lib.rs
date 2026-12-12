@@ -51,6 +51,7 @@ pub mod advance;
 pub mod allocation;
 pub mod anchor;
 pub mod artefact;
+pub mod bulk;
 pub mod chain;
 pub mod commit;
 pub mod decision;

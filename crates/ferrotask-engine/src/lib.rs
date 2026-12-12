@@ -43,6 +43,7 @@ pub mod arm;
 pub mod artefact;
 pub mod automation;
 pub mod backoff;
+pub mod bulk;
 pub mod cdr;
 pub mod change;
 pub mod clock;
