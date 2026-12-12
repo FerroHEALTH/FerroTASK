@@ -38,12 +38,12 @@ use crate::config::audit::AuditSettings;
 use crate::config::auth::AuthSettings;
 use crate::config::credentials::{CredentialsSettings, PrivacyCdr};
 use crate::declaration::{CdrDeclaration, DeclarationIndicator};
-use crate::priority::Priorities;
 use crate::indicator::{
     AssuranceIndicator, CdrIndicator, FeedGapIndicator, PollScopeIndicator, SettingsIndicator,
     SnapshotIndicator, StoreIndicator, facts,
 };
 use crate::journal::Lane;
+use crate::priority::Priorities;
 use crate::scheduler::{Scheduler, Service, TICK};
 use crate::settings::snapshot::SettingsCache;
 use crate::usage_report::Reported;
