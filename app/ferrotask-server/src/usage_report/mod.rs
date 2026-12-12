@@ -180,7 +180,7 @@ mod tests {
         );
         assert_eq!(
             Some("other".to_owned()),
-            group(Some("/api/v1/{id}")),
+            group(Some("/ferrotask/rest/openehr/v1/task_execution/{uid}")),
             "a route with no group yet"
         );
     }

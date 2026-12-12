@@ -68,7 +68,7 @@ async fn serve(
     let smart = Smart::new(&config.auth.resolve().unwrap()).unwrap();
     let routes = Router::new()
         .route(
-            "/api/v1/evaluations",
+            "/ferrotask/rest/openehr/v1/ehr/{ehr_id}/evaluation",
             post(move || {
                 let release = Arc::clone(&release);
                 async move {
@@ -83,7 +83,10 @@ async fn serve(
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    (format!("http://{address}/api/v1/evaluations"), dir)
+    (
+        format!("http://{address}/ferrotask/rest/openehr/v1/ehr/e1/evaluation"),
+        dir,
+    )
 }
 
 /// Waits until `limiter` counts `count` evaluations of the test's client.
@@ -99,6 +102,10 @@ async fn in_flight(limiter: &Limiter, count: u32) {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the error body is read as JSON, the wire seam it is answered at"
+)]
 async fn an_evaluation_over_its_client_s_bound_answers_503_with_retry_after() {
     let key = ml_dsa("pq-1");
     let set = Arc::new(Set(Mutex::new(Limits {
@@ -122,7 +129,12 @@ async fn an_evaluation_over_its_client_s_bound_answers_503_with_retry_after() {
         busy.headers()["retry-after"],
         RETRY_AFTER_SECONDS.to_string().as_str()
     );
-    assert_eq!(busy.headers()["content-type"], "application/problem+json");
+    assert_eq!(busy.headers()["content-type"], "application/json");
+    let body: serde_json::Value = busy.json().await.unwrap();
+    assert_eq!(
+        "B-UNAVAILABLE",
+        body["errors"][0]["defining_code"]["code_string"]
+    );
     release.add_permits(1);
     assert_eq!(StatusCode::OK, first.await.unwrap());
     in_flight(&limiter, 0).await;

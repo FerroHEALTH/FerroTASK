@@ -332,6 +332,7 @@ pub(crate) async fn case() -> Case {
         case.stores.application.pool(),
         &case.adapter,
         EXECUTION,
+        None,
         &case.plan,
         Act {
             caller: &caller,

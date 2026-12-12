@@ -46,8 +46,9 @@ pub trait Step<C: CdrPort>: Send + Sync {
 /// One deployment to make: a new deployment, or a new version of one.
 #[derive(Debug)]
 pub struct Request<'a> {
-    /// The deployment it versions; `None` makes a new one.
-    pub deployment: Option<&'a DeploymentId>,
+    /// The deployment it versions with the version the new one must
+    /// follow; `None` makes a new one.
+    pub deployment: Option<(&'a DeploymentId, i32)>,
     /// The artefact.
     pub artefact_hash: [u8; 32],
     /// The OPT hashes the artefact compiled against, in its compile order.
@@ -248,7 +249,8 @@ impl<C: CdrPort + Sync> Deployer<C> {
         let written = write(
             &mut tx,
             &NewVersion {
-                deployment: request.deployment,
+                deployment: request.deployment.map(|(id, _)| id),
+                preceding: request.deployment.map(|(_, version)| version),
                 artefact_hash: &request.artefact_hash,
                 settings: request.settings,
                 set_by: request.set_by,

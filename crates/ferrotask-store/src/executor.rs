@@ -416,11 +416,13 @@ pub async fn update(
 /// ([`ferrotask_engine::repeat::instances`], [`ferrotask_engine::focus`]).
 /// The CDR is asked between the read and the write, and the write
 /// compares the execution's row version, so a concurrent change is
-/// refused rather than overwritten.
+/// refused rather than overwritten. With `expected`, an execution whose
+/// row version is another is refused before anything is read further.
 ///
 /// # Errors
 ///
-/// Returns [`ExecutorError::Activate`] for an execution that is not
+/// Returns [`ExecutorError::Conflict`] when the row version is not
+/// `expected`, [`ExecutorError::Activate`] for an execution that is not
 /// `planned` or a halted definition, [`ExecutorError::Origin`] for a
 /// `timeline_origin` that gives no instant, [`ExecutorError::Reach`] for
 /// a repeat or a focus that cannot be resolved, and another
@@ -429,12 +431,18 @@ pub async fn activate<C: CdrPort + Sync>(
     pool: &PgPool,
     cdr: &C,
     execution_id: Uuid,
+    expected: Option<i64>,
     definition: &WorkPlan,
     act: Act<'_>,
     recording: Recording<'_>,
 ) -> Result<Head, ExecutorError> {
     let mut tx = pool.begin().await?;
     let stored = execution::work_plan(&mut tx, execution_id, recording.subject).await?;
+    if let Some(expected) = expected
+        && stored.row_version != expected
+    {
+        return Err(ExecutorError::Conflict { expected });
+    }
     let artefact = artefact_of(&mut tx, execution_id).await?;
     let halts = halts(&mut tx).await?;
     let stored_values = execution::values(&mut tx, execution_id, recording.subject).await?;

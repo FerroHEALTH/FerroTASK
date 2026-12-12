@@ -237,6 +237,7 @@ pub(crate) async fn activate(
         store.pool(),
         &FixtureCdr::default(),
         EXECUTION,
+        None,
         plan,
         Act {
             caller: &caller,
@@ -322,6 +323,61 @@ async fn complete_the_plan(store: &Store, key: &SubjectKey) {
     .await
     .unwrap();
     tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn activation_at_another_row_version_is_refused_and_changes_nothing() {
+    if !admitted("activation_at_another_row_version_is_refused_and_changes_nothing") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let store = login_as(&postgres, &owner, "ferrotask_application").await;
+    let key = SubjectKey::generate().unwrap();
+    let plan = sequential();
+    create(&store, &plan, &key).await.unwrap();
+    let before = read_plan(&store, &key).await;
+    let (caller, at) = (nurse(), at());
+    let stale = before.row_version.checked_add(1).unwrap();
+    let refused = executor::activate(
+        store.pool(),
+        &FixtureCdr::default(),
+        EXECUTION,
+        Some(stale),
+        &plan,
+        Act {
+            caller: &caller,
+            at: &at,
+            reason: None,
+        },
+        recording(&key),
+    )
+    .await;
+    assert!(
+        matches!(refused, Err(ExecutorError::Conflict { expected }) if expected == stale),
+        "{refused:?}"
+    );
+    let after = read_plan(&store, &key).await;
+    assert_eq!(ExecutionStatus::Planned, after.record.status);
+    assert_eq!(before.row_version, after.row_version);
+    executor::activate(
+        store.pool(),
+        &FixtureCdr::default(),
+        EXECUTION,
+        Some(before.row_version),
+        &plan,
+        Act {
+            caller: &caller,
+            at: &at,
+            reason: None,
+        },
+        recording(&key),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        ExecutionStatus::Active,
+        read_plan(&store, &key).await.record.status
+    );
 }
 
 #[tokio::test]
