@@ -55,6 +55,8 @@ ferrotask-engine = { path = "../../crates/ferrotask-engine" }
 # read and checked through `ferrotask-tp` and `ferrotask-cds`.
 ferrotask-tp = { path = "../../crates/ferrotask-tp" }
 ferrotask-cds = { path = "../../crates/ferrotask-cds" }
+# The CDS Hooks 2.0.1 wire types the CDS Service speaks (section 11.2).
+ferrotask-cds-hooks = { path = "../../crates/ferrotask-cds-hooks" }
 openehr-base.workspace = true
 openehr-cds.workspace = true
 openehr-proc.workspace = true

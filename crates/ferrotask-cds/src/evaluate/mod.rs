@@ -85,10 +85,11 @@ struct Outcome {
     inputs_present: bool,
 }
 
-/// The display form of every placeholder an emitted card's detail holds,
-/// by the name it holds, `None` for a value absent or unknown (master07,
-/// "Placeholders in card texts"). A card is rendered from these and its
-/// term texts in any language ([`crate::render`]).
+/// The display form of each placeholder an emitted card's detail holds.
+///
+/// Keyed by the name it holds, `None` for a value absent or unknown
+/// (master07, "Placeholders in card texts"). A card is rendered from these
+/// and its term texts in any language ([`crate::render`]).
 pub type Placeholders = BTreeMap<String, Option<String>>;
 
 /// An evaluation with what its cards are rendered from.

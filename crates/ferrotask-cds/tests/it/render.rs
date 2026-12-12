@@ -57,7 +57,7 @@ async fn the_example_card_renders_by_the_drafts_table() {
         ],
         reasons
     );
-    assert!(card.suggestions.is_empty());
+    assert_eq!(0, card.suggestions.len());
     assert_eq!(None, card.selection_behavior);
 }
 

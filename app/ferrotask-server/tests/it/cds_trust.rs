@@ -183,6 +183,82 @@ async fn an_ml_dsa_jwt_from_an_allow_listed_jku_verifies_until_its_algorithm_is_
     ));
 }
 
+/// One refused JWT: what it breaks, the JWT, and the refusal it gets.
+type Case = (&'static str, String, fn(&CdsRefusal) -> bool);
+
+/// The JWTs that each break one header check.
+fn header_cases(key: &ClientKey, rsa: &ClientKey, jku: &str, now: &Claims) -> Vec<Case> {
+    vec![
+        (
+            "an alg off the list",
+            rsa.jwt(Some("epd-rsa"), Some("JWT"), Some(jku), now),
+            |r| matches!(r, CdsRefusal::Algorithm),
+        ),
+        ("no kid", key.jwt(None, Some("JWT"), Some(jku), now), |r| {
+            matches!(r, CdsRefusal::NoKid)
+        }),
+        (
+            "a typ other than JWT",
+            key.jwt(Some("epd-1"), Some("at+jwt"), Some(jku), now),
+            |r| matches!(r, CdsRefusal::Type),
+        ),
+        (
+            "a jku off the allow-list",
+            key.jwt(
+                Some("epd-1"),
+                Some("JWT"),
+                Some("https://keys.elsewhere.example/jwks"),
+                now,
+            ),
+            |r| matches!(r, CdsRefusal::Jku),
+        ),
+        (
+            "an unknown kid",
+            key.jwt(Some("epd-9"), Some("JWT"), Some(jku), now),
+            |r| matches!(r, CdsRefusal::UnknownKey),
+        ),
+    ]
+}
+
+/// The JWTs that each break one claim check.
+fn claim_cases(key: &ClientKey, jku: &str, aud: &str) -> Vec<Case> {
+    let now = Claims::now(aud);
+    let signed = |claims: &Claims| key.jwt(Some("epd-1"), Some("JWT"), Some(jku), claims);
+    vec![
+        (
+            "an expired JWT",
+            signed(&Claims {
+                iat: now.iat - 600,
+                exp: now.iat - 300,
+                ..Claims::now(aud)
+            }),
+            |r| matches!(r, CdsRefusal::Expired),
+        ),
+        (
+            "an iat in the future",
+            signed(&Claims {
+                iat: now.iat + 300,
+                exp: now.iat + 360,
+                ..Claims::now(aud)
+            }),
+            |r| matches!(r, CdsRefusal::IssuedInFuture),
+        ),
+        (
+            "an aud of another endpoint",
+            signed(&Claims::now(&format!("{PUBLIC}/cds-services/other"))),
+            |r| matches!(r, CdsRefusal::Audience),
+        ),
+        (
+            "an iss no client carries",
+            signed(&Claims {
+                iss: "https://epd-z.example".to_owned(),
+                ..Claims::now(aud)
+            }),
+            |r| matches!(r, CdsRefusal::Issuer),
+        ),
+    ]
+}
+
 #[tokio::test]
 async fn each_header_and_claim_check_refuses_its_own_jwt_with_401() {
     let key = ClientKey::new(&rcgen::PKCS_ECDSA_P384_SHA384, Algorithm::Es384, "epd-1");
@@ -193,90 +269,8 @@ async fn each_header_and_claim_check_refuses_its_own_jwt_with_401() {
     setting.set(vec![trusted(&jku, None)]);
     let trust = trust(setting);
     let aud = format!("{PUBLIC}/cds-services/sepsis");
-    let now = Claims::now(&aud);
-    let cases: Vec<(&str, String, fn(&CdsRefusal) -> bool)> = vec![
-        (
-            "an alg off the list",
-            rsa.jwt(Some("epd-rsa"), Some("JWT"), Some(&jku), &now),
-            |r| matches!(r, CdsRefusal::Algorithm),
-        ),
-        (
-            "no kid",
-            key.jwt(None, Some("JWT"), Some(&jku), &now),
-            |r| matches!(r, CdsRefusal::NoKid),
-        ),
-        (
-            "a typ other than JWT",
-            key.jwt(Some("epd-1"), Some("at+jwt"), Some(&jku), &now),
-            |r| matches!(r, CdsRefusal::Type),
-        ),
-        (
-            "a jku off the allow-list",
-            key.jwt(
-                Some("epd-1"),
-                Some("JWT"),
-                Some("https://keys.elsewhere.example/jwks"),
-                &now,
-            ),
-            |r| matches!(r, CdsRefusal::Jku),
-        ),
-        (
-            "an unknown kid",
-            key.jwt(Some("epd-9"), Some("JWT"), Some(&jku), &now),
-            |r| matches!(r, CdsRefusal::UnknownKey),
-        ),
-        (
-            "an expired JWT",
-            key.jwt(
-                Some("epd-1"),
-                Some("JWT"),
-                Some(&jku),
-                &Claims {
-                    iat: now.iat - 600,
-                    exp: now.iat - 300,
-                    ..Claims::now(&aud)
-                },
-            ),
-            |r| matches!(r, CdsRefusal::Expired),
-        ),
-        (
-            "an iat in the future",
-            key.jwt(
-                Some("epd-1"),
-                Some("JWT"),
-                Some(&jku),
-                &Claims {
-                    iat: now.iat + 300,
-                    exp: now.iat + 360,
-                    ..Claims::now(&aud)
-                },
-            ),
-            |r| matches!(r, CdsRefusal::IssuedInFuture),
-        ),
-        (
-            "an aud of another endpoint",
-            key.jwt(
-                Some("epd-1"),
-                Some("JWT"),
-                Some(&jku),
-                &Claims::now(&format!("{PUBLIC}/cds-services/other")),
-            ),
-            |r| matches!(r, CdsRefusal::Audience),
-        ),
-        (
-            "an iss no client carries",
-            key.jwt(
-                Some("epd-1"),
-                Some("JWT"),
-                Some(&jku),
-                &Claims {
-                    iss: "https://epd-z.example".to_owned(),
-                    ..Claims::now(&aud)
-                },
-            ),
-            |r| matches!(r, CdsRefusal::Issuer),
-        ),
-    ];
+    let mut cases = header_cases(&key, &rsa, &jku, &Claims::now(&aud));
+    cases.extend(claim_cases(&key, &jku, &aud));
     for (case, jwt, expected) in cases {
         let refused = refusal(&trust, &jwt).await;
         assert!(expected(&refused), "{case}: {refused:?}");

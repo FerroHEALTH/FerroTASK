@@ -2147,6 +2147,7 @@ dependencies = [
  "ferrohealth-usage-report",
  "ferrotask-cdr",
  "ferrotask-cds",
+ "ferrotask-cds-hooks",
  "ferrotask-engine",
  "ferrotask-server",
  "ferrotask-store",

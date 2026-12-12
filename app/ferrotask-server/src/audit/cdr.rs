@@ -21,8 +21,8 @@ use std::sync::Arc;
 
 use ehds_logging::classify::{Basis, Evidence, ResourceKind, RootObject, Unreadable};
 use ehds_logging::record::{
-    Accessor, Action, DataSubject, EhrAt, Outcome, PatientIdentifier, PatientLookup, Population,
-    PopulationReason,
+    Accessor, Action, Correlation, DataSubject, EhrAt, Outcome, PatientIdentifier, PatientLookup,
+    Population, PopulationReason,
 };
 use ferrotask_cdr::adapter::{ItsRestCdr, Location};
 use ferrotask_cdr::error::{CdrError, Operation};
@@ -44,6 +44,7 @@ pub struct Recorder {
     log: AccessLog,
     accessor: Accessor,
     origin: Arc<dyn Location>,
+    correlation: Option<Correlation>,
 }
 
 impl std::fmt::Debug for Recorder {
@@ -60,7 +61,17 @@ impl Recorder {
             log,
             accessor,
             origin: Arc::new(origin),
+            correlation: None,
         }
+    }
+
+    /// Returns this recorder with every record naming `correlation`, the
+    /// identifier the caller correlates its call by, such as a CDS Hooks
+    /// `hookInstance` (`docs/architecture.md` section 11.5).
+    #[must_use]
+    pub fn with_correlation(mut self, correlation: Correlation) -> Self {
+        self.correlation = Some(correlation);
+        self
     }
 
     /// Returns `port` with each of its calls recorded.
@@ -214,6 +225,7 @@ impl<P> Recorded<P> {
             resource: call.resource,
             stored_query: call.stored_query,
             request_id,
+            correlation: self.recorder.correlation.clone(),
         };
         place
             .store(access)

@@ -148,3 +148,89 @@ pub async fn card(pool: &PgPool, card_uuid: Uuid) -> Result<Option<KeptCard>, sq
         suggestions,
     }))
 }
+
+/// The current version of a deployment of a decision module whose latest
+/// approval is in force: what a CDS Service may answer for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Serving {
+    /// The deployment id.
+    pub deployment_id: String,
+    /// The deployment's current version.
+    pub version: i32,
+    /// The module's content hash.
+    pub artefact_hash: Vec<u8>,
+    /// The module's complete identifier.
+    pub declared_id: String,
+    /// What the deployment serves, as JSON.
+    pub settings: String,
+    /// The OPTs its approval names, each as the bytes the upload stored.
+    pub templates: Vec<Vec<u8>>,
+}
+
+/// Returns the current version of every deployment of a decision module
+/// whose latest approval is in force, in deployment id order.
+///
+/// # Errors
+///
+/// Returns the failing statement's error.
+pub async fn serving(conn: &mut PgConnection) -> Result<Vec<Serving>, sqlx::Error> {
+    type Row = (String, i32, Vec<u8>, String, String, Vec<Vec<u8>>);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT current.deployment_id::text, current.version, current.artefact_hash, \
+         artefact.declared_id, current.settings::text, latest.template_hashes \
+         FROM (SELECT DISTINCT ON (deployment_id) deployment_id, version, artefact_hash, settings \
+               FROM deployment ORDER BY deployment_id, version DESC) current \
+         JOIN artefact ON artefact.content_hash = current.artefact_hash AND artefact.kind = 'cds' \
+         JOIN LATERAL (SELECT state, template_hashes FROM approval \
+                       WHERE approval.artefact_hash = current.artefact_hash \
+                       ORDER BY approval_id DESC LIMIT 1) latest ON latest.state = 'approved' \
+         ORDER BY current.deployment_id",
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut found = Vec::with_capacity(rows.len());
+    for (deployment_id, version, artefact_hash, declared_id, settings, hashes) in rows {
+        let templates: Vec<Vec<u8>> = sqlx::query_scalar(
+            "SELECT content FROM template WHERE content_hash = ANY($1) ORDER BY content_hash",
+        )
+        .bind(&hashes)
+        .fetch_all(&mut *conn)
+        .await?;
+        found.push(Serving {
+            deployment_id,
+            version,
+            artefact_hash,
+            declared_id,
+            settings,
+            templates,
+        });
+    }
+    Ok(found)
+}
+
+/// Returns the canonical bytes of every stored decision module, by its
+/// complete identifier, the first upload of each.
+///
+/// # Errors
+///
+/// Returns the failing statement's error.
+pub async fn modules(conn: &mut PgConnection) -> Result<Vec<(String, Vec<u8>)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT DISTINCT ON (declared_id) declared_id, canonical FROM artefact \
+         WHERE kind = 'cds' ORDER BY declared_id, uploaded_at",
+    )
+    .fetch_all(&mut *conn)
+    .await
+}
+
+/// Returns the canonical bytes of every stored Task Planning definition,
+/// which a decision module's `plan_activation` names.
+///
+/// # Errors
+///
+/// Returns the failing statement's error.
+pub async fn definitions(conn: &mut PgConnection) -> Result<Vec<Vec<u8>>, sqlx::Error> {
+    sqlx::query_scalar("SELECT canonical FROM artefact WHERE kind = 'tp' ORDER BY uploaded_at")
+        .fetch_all(&mut *conn)
+        .await
+}

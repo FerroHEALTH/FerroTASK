@@ -79,6 +79,15 @@ impl UserRefusal {
     }
 }
 
+/// The user of a CDS Hooks call as FerroTASK acts for them.
+#[derive(Debug, Clone)]
+pub struct Acted {
+    /// The CDR subject the user mapping named.
+    pub subject: String,
+    /// The identity every CDR call for the user carries.
+    pub identity: ActingFor,
+}
+
 /// The CDR identity of CDS Hooks users.
 #[derive(Debug, Clone)]
 pub struct CdsUsers {
@@ -93,9 +102,10 @@ impl CdsUsers {
         Self { mappings, onward }
     }
 
-    /// Returns the identity the CDR reads of the call by the verified
-    /// client `client_iss` for the hook's user `user_id` carry, the
-    /// exchange made once now with an assertion living `lifetime`.
+    /// Returns the user the CDR reads of the call by the verified client
+    /// `client_iss` for the hook's user `user_id` are made for: the mapped
+    /// subject and the identity those reads carry, the exchange made once
+    /// now with an assertion living `lifetime`.
     ///
     /// # Errors
     ///
@@ -106,7 +116,7 @@ impl CdsUsers {
         client_iss: &str,
         user_id: Option<&str>,
         lifetime: Duration,
-    ) -> Result<ActingFor, UserRefusal> {
+    ) -> Result<Acted, UserRefusal> {
         let outcome = self.exchange(client_iss, user_id, lifetime).await;
         if let Err(refusal) = &outcome {
             tracing::warn!(
@@ -124,7 +134,7 @@ impl CdsUsers {
         client_iss: &str,
         user_id: Option<&str>,
         lifetime: Duration,
-    ) -> Result<ActingFor, UserRefusal> {
+    ) -> Result<Acted, UserRefusal> {
         let user_id = user_id
             .filter(|user| !user.trim().is_empty())
             .ok_or(UserRefusal::NoUser)?;
@@ -138,11 +148,12 @@ impl CdsUsers {
             .onward
             .as_ref()
             .ok_or(UserRefusal::NotConfigured(None))?;
-        let user = AssertedUser::new(subject)
+        let user = AssertedUser::new(subject.clone())
             .and_then(|user| user.with_claim(CDS_CLIENT, client_iss.into()))
             .and_then(|user| user.with_lifetime(lifetime))
             .map_err(|error| UserRefusal::NotConfigured(Some(OnwardRefusal::Exchange(error))))?;
-        onward.for_user(user).await.map_err(judge)
+        let identity = onward.for_user(user).await.map_err(judge)?;
+        Ok(Acted { subject, identity })
     }
 }
 
