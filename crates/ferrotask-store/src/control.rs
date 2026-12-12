@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! `suspend_execution`, `resume_execution` and `mark_execution_in_error`
-//! through the store, each one transaction over the execution's records
-//! with the history events [`ferrotask_engine::control`] returns
-//! (`docs/architecture.md` sections 7.5 and 7.8).
+//! through the store.
+//!
+//! Each is one transaction over the execution's records with the history
+//! events [`ferrotask_engine::control`] returns (`docs/architecture.md`
+//! sections 7.5 and 7.8).
 //!
 //! A suspension records the tasks it suspended in `suspension`, and the
 //! resumption resumes exactly those still suspended, then lets the engine

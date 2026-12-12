@@ -94,6 +94,9 @@ pub enum ExecutorError {
     /// refused the execution.
     #[error("the execution's status was not changed")]
     Control(#[from] ferrotask_engine::control::ControlError),
+    /// `notify` refused the notification.
+    #[error("the notification was refused")]
+    Notify(#[from] arm::events::NotifyRefusal),
     /// The definition's content hash is not 32 bytes of hexadecimal.
     #[error("the definition's content hash is no SHA-256 in hexadecimal")]
     ContentHash,

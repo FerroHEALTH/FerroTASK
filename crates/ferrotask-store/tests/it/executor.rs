@@ -146,7 +146,7 @@ pub(crate) fn work_plan(body: &Value) -> WorkPlan {
     .unwrap()
 }
 
-fn sequential() -> WorkPlan {
+pub(crate) fn sequential() -> WorkPlan {
     work_plan(&group(
         "body",
         "sequential",
@@ -731,7 +731,7 @@ pub(crate) async fn move_task(store: &Store, key: &SubjectKey, item: &str, verb:
 
 /// The task executions of [`EXECUTION`] by item id, number, state and the
 /// execution each retries.
-async fn tasks(store: &Store, key: &SubjectKey) -> Vec<(String, i32, String, bool)> {
+pub(crate) async fn tasks(store: &Store, key: &SubjectKey) -> Vec<(String, i32, String, bool)> {
     let mut conn = store.pool().acquire().await.unwrap();
     let mut tasks: Vec<_> = execution::items(&mut conn, EXECUTION, Some(key))
         .await
@@ -752,7 +752,7 @@ async fn tasks(store: &Store, key: &SubjectKey) -> Vec<(String, i32, String, boo
 }
 
 /// A person does every task, and none commits to an EHR.
-fn people(_: &TaskExecution) -> (Work, Commits) {
+pub(crate) fn people(_: &TaskExecution) -> (Work, Commits) {
     (Work::Person, Commits::NotToEhr)
 }
 
@@ -917,7 +917,7 @@ pub(crate) async fn task_uuid(store: &Store, key: &SubjectKey, item: &str, numbe
 
 /// Arms a timer in the work plan scope of [`EXECUTION`], which its
 /// creation opened.
-async fn armed_scope(store: &Store) {
+pub(crate) async fn armed_scope(store: &Store) {
     let mut tx = store.pool().begin().await.unwrap();
     let work_plan = scope::live_of(&mut tx, EXECUTION, EXECUTION)
         .await
@@ -941,7 +941,7 @@ async fn armed_scope(store: &Store) {
 }
 
 /// The live scopes and the armed timers of [`EXECUTION`].
-async fn armed(owner: &Store) -> (i64, i64) {
+pub(crate) async fn armed(owner: &Store) -> (i64, i64) {
     sqlx::query_as(
         "SELECT (SELECT count(*) FROM scope WHERE execution_id = $1 AND left_at_seq IS NULL), \
                 (SELECT count(*) FROM timer WHERE execution_id = $1 AND disarmed_at IS NULL)",
@@ -1542,7 +1542,7 @@ async fn last_transition(
 
 /// Reads task `item`, number 1, which the engine enabled when it was
 /// reached, as it has no start condition.
-async fn available(store: &Store, key: &SubjectKey, item: &str) -> executor::TaskRead {
+pub(crate) async fn available(store: &Store, key: &SubjectKey, item: &str) -> executor::TaskRead {
     let read = executor::read_task(
         store.pool(),
         task_uuid(store, key, item, 1).await,

@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The PROC 2.0.0 execution operations that change a running execution's
-//! status without ending its work: `suspend_execution`, `resume_execution`
-//! and `mark_execution_in_error` ("Execution operations", "Aggregate
-//! state", Suspending an execution, and "Entered in error").
+//! The PROC 2.0.0 operations that suspend, resume or mark in error a work
+//! plan execution.
+//!
+//! They are `suspend_execution`, `resume_execution` and
+//! `mark_execution_in_error` ("Execution operations", "Aggregate state",
+//! Suspending an execution, and "Entered in error").
 //!
 //! The module is pure, as [`crate::execution`] is: each operation reads the
 //! records it changes and returns them as they become, with the history
@@ -97,8 +99,9 @@ impl Changed {
     }
 }
 
-/// `suspend_execution`: the `active` execution takes `suspended`, and each
-/// `underway` task of `tasks` a person works is suspended; a dispatch that
+/// `suspend_execution`: the `active` execution takes `suspended`.
+///
+/// Each `underway` task of `tasks` a person works is suspended; a dispatch that
 /// waits for its callback and a decision task stay underway, so their
 /// outcomes apply when they arrive ("Aggregate state", Suspending an
 /// execution). [`Changed::tasks`] are the tasks the suspension suspended,
@@ -127,8 +130,9 @@ pub fn suspend(
     Ok(changed)
 }
 
-/// `resume_execution`: the `suspended` execution takes `active`, and each
-/// of `suspended`, the tasks the suspension suspended, that is still
+/// `resume_execution`: the `suspended` execution takes `active`.
+///
+/// Each of `suspended`, the tasks the suspension suspended, that is still
 /// `suspended` is resumed. The caller then fires each timer that fell due
 /// and evaluates every waiting condition once ("Aggregate state",
 /// Suspending an execution).
@@ -170,7 +174,9 @@ pub struct Records<'a> {
 }
 
 /// `mark_execution_in_error`: the execution and every open record in it
-/// take `entered_in_error`, each event naming the caller as actor
+/// take `entered_in_error`.
+///
+/// Each event naming the caller as actor
 /// ("Entered in error"). Records that have ended keep their state; the
 /// caller leaves the execution's scopes, which disarms its timers.
 ///
@@ -273,6 +279,7 @@ fn plan_open(status: &ExecutionStatus) -> Result<bool, ControlError> {
 }
 
 /// An item execution as a move reads it.
+#[derive(Clone, Copy)]
 struct Moving<'a> {
     uid: &'a HierObjectId,
     item_id: &'a str,
