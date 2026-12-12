@@ -22,7 +22,7 @@
 //! caller's transaction and writes its change with its events; the engine
 //! functions decide, and this module only reads and stores.
 
-mod conditions;
+pub(crate) mod conditions;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -1740,6 +1740,17 @@ pub async fn reevaluate<C: CdrPort + Sync>(
             .await?,
         );
     }
+    // NOTE: PROC 2.0.0 draft, "Data requirements and change detection": a change re-evaluates the choices waiting on it as well.
+    moved.extend(
+        Box::pin(crate::choice::settle_open(
+            tx,
+            cdr,
+            execution_id,
+            now,
+            recording,
+        ))
+        .await?,
+    );
     // NOTE: PROC 2.0.0 draft, "Data requirements and change detection": a change re-evaluates the exit conditions, triggers and preconditions that read it.
     moved.extend(conditions::evaluate(tx, execution_id, variable, now, recording).await?);
     let state = State::read(tx, execution_id, recording.subject).await?;
@@ -1968,6 +1979,16 @@ pub(crate) async fn wake<C: CdrPort + Sync>(
             .await?,
         );
     }
+    moved.extend(
+        Box::pin(crate::choice::settle_open(
+            tx,
+            cdr,
+            execution_id,
+            now,
+            recording,
+        ))
+        .await?,
+    );
     let count = crate::executor::after_moves(tx, cdr, execution_id, moved, now, recording).await?;
     let more = Box::pin(reevaluate(tx, cdr, execution_id, None, now, recording)).await?;
     Ok(count.saturating_add(more))

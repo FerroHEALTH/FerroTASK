@@ -20,6 +20,8 @@ mod anchor;
 #[cfg(test)]
 mod cds_jti;
 #[cfg(test)]
+mod choice;
+#[cfg(test)]
 mod commit;
 #[cfg(test)]
 mod conditions;

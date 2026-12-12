@@ -189,7 +189,7 @@ pub(crate) async fn create(
 
 /// Creates [`EXECUTION`] of `plan` for the subject of `key` with
 /// `parameters`.
-async fn create_with(
+pub(crate) async fn create_with(
     store: &Store,
     plan: &WorkPlan,
     key: &SubjectKey,

@@ -15,6 +15,8 @@
     reason = "a test fixture built as canonical JSON, the wire seam of the generated model"
 )]
 
+use ferrotask_engine::moves::proposal::Decider;
+use ferrotask_store::choice::{self, Deciding};
 use ferrotask_store::execution::{self, Change};
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
 use ferrotask_store::store::Store;
@@ -25,7 +27,7 @@ use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use serde_json::{Value, json};
 
-use crate::executor::{EXECUTION, activate, create, group, task, work_plan};
+use crate::executor::{EXECUTION, activate, create, group, nurse, task, work_plan};
 use crate::records::EHR;
 use crate::support::{admitted, login_as, migrated};
 use crate::timing::{recording, states};
@@ -350,6 +352,187 @@ async fn a_state_trigger_start_event_occurs_on_its_change_to_true() {
     .await;
     assert_eq!(vec!["available"], states(&application, &key, "dose").await);
     assert_eq!(pairs(&[]), proposals(&application).await);
+    history::verify(application.pool(), EXECUTION)
+        .await
+        .unwrap();
+}
+
+/// The uid of the pending proposal of `kind`.
+async fn pending(store: &Store, kind: &str) -> String {
+    sqlx::query_scalar(
+        "SELECT proposal_id FROM proposal WHERE execution_id = $1 AND record ->> 'kind' = $2 \
+         AND proposal_state = 'pending'",
+    )
+    .bind(EXECUTION)
+    .bind(kind)
+    .fetch_one(store.pool())
+    .await
+    .unwrap()
+}
+
+/// Confirms (`true`) or rejects the pending proposal of `kind` as a nurse.
+async fn decide(store: &Store, key: &SubjectKey, kind: &str, confirm: bool) {
+    let proposal = pending(store, kind).await;
+    let actor = nurse().actor;
+    let now = "2027-01-04T13:00:00+00:00[UTC]".parse().unwrap();
+    let deciding = Deciding {
+        proposal: &proposal,
+        decider: Decider::Performer,
+        actor: &actor,
+        reason: None,
+        now: &now,
+    };
+    let cdr = FixtureCdr::default();
+    if confirm {
+        choice::confirm(store.pool(), &cdr, deciding, recording(key))
+            .await
+            .unwrap();
+    } else {
+        choice::reject(store.pool(), &cdr, deciding, recording(key))
+            .await
+            .unwrap();
+    }
+}
+
+// NOTE: PROC 2.0.0 draft, "Engine moves, confirmation and the never-list": a confirmed move is the
+// person's act; "Availability": a rejected enable leaves the task planned.
+#[tokio::test]
+async fn a_proposed_enable_is_applied_on_confirmation_and_left_on_rejection() {
+    if !admitted("a_proposed_enable_is_applied_on_confirmation_and_left_on_rejection") {
+        return;
+    }
+    let plan = plan(
+        &dose(Some(start_spec(&["$lactate > 2.0"], &[])), None),
+        &[("lactate", "Real", true)],
+    );
+    let (_owner, application, key, _postgres) = activated(&plan).await;
+    set(
+        &application,
+        &key,
+        "lactate",
+        json!(4.5),
+        "2027-01-04T12:10:00Z",
+    )
+    .await;
+    decide(&application, &key, "enable", false).await;
+    assert_eq!(vec!["planned"], states(&application, &key, "dose").await);
+    set(
+        &application,
+        &key,
+        "lactate",
+        json!(4.5),
+        "2027-01-04T12:10:00Z",
+    )
+    .await;
+    assert_eq!(
+        "rejected",
+        proposals(&application).await[1].1,
+        "a rejected move is not proposed again while its basis is unchanged"
+    );
+    set(
+        &application,
+        &key,
+        "lactate",
+        json!(5.0),
+        "2027-01-04T12:40:00Z",
+    )
+    .await;
+    decide(&application, &key, "enable", true).await;
+    assert_eq!(vec!["available"], states(&application, &key, "dose").await);
+    history::verify(application.pool(), EXECUTION)
+        .await
+        .unwrap();
+}
+
+// NOTE: PROC 2.0.0 draft, "Availability": confirming a data_absent proposal applies start_early,
+// rejecting it cancel, or abandon for a required task.
+#[tokio::test]
+async fn a_data_absent_proposal_starts_the_task_early_or_settles_it() {
+    if !admitted("a_data_absent_proposal_starts_the_task_early_or_settles_it") {
+        return;
+    }
+    let plan = plan(
+        &dose(Some(start_spec(&["$lactate > 2.0"], &[])), None),
+        &[("lactate", "Real", true)],
+    );
+    let (_owner, application, key, _postgres) = activated(&plan).await;
+    decide(&application, &key, "data_absent", true).await;
+    assert_eq!(vec!["available"], states(&application, &key, "dose").await);
+
+    let (_owner, application, key, _postgres) = activated(&plan).await;
+    decide(&application, &key, "data_absent", false).await;
+    assert_eq!(
+        vec!["abandoned"],
+        states(&application, &key, "dose").await,
+        "a required task is abandoned"
+    );
+    history::verify(application.pool(), EXECUTION)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_proposed_exit_ends_the_scope_once_confirmed() {
+    if !admitted("a_proposed_exit_ends_the_scope_once_confirmed") {
+        return;
+    }
+    let plan = plan(
+        &dose(None, Some(exit_spec("$lactate > 4.0"))),
+        &[("lactate", "Real", true)],
+    );
+    let (_owner, application, key, _postgres) = activated(&plan).await;
+    set(
+        &application,
+        &key,
+        "lactate",
+        json!(5.0),
+        "2027-01-04T12:10:00Z",
+    )
+    .await;
+    decide(&application, &key, "exit", false).await;
+    assert_eq!(vec!["available"], states(&application, &key, "dose").await);
+    set(
+        &application,
+        &key,
+        "lactate",
+        json!(6.0),
+        "2027-01-04T12:30:00Z",
+    )
+    .await;
+    decide(&application, &key, "exit", true).await;
+    assert_eq!(vec!["cancelled"], states(&application, &key, "dose").await);
+    history::verify(application.pool(), EXECUTION)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_patient_derived_trigger_is_proposed_and_occurs_once_confirmed() {
+    if !admitted("a_patient_derived_trigger_is_proposed_and_occurs_once_confirmed") {
+        return;
+    }
+    let trigger = json!({"_type": "STATE_TRIGGER", "condition": condition("$lactate > 2.0"),
+        "edge": "becomes_true"});
+    let plan = plan(
+        &dose(Some(start_spec(&[], &[trigger])), None),
+        &[("lactate", "Real", true)],
+    );
+    let (_owner, application, key, _postgres) = activated(&plan).await;
+    set(
+        &application,
+        &key,
+        "lactate",
+        json!(4.5),
+        "2027-01-04T12:10:00Z",
+    )
+    .await;
+    assert_eq!(vec!["planned"], states(&application, &key, "dose").await);
+    assert_eq!(
+        pairs(&[("trigger", "pending")]),
+        proposals(&application).await
+    );
+    decide(&application, &key, "trigger", true).await;
+    assert_eq!(vec!["available"], states(&application, &key, "dose").await);
     history::verify(application.pool(), EXECUTION)
         .await
         .unwrap();

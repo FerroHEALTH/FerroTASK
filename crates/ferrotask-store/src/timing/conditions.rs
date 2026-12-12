@@ -47,7 +47,9 @@ use uuid::Uuid;
 
 use ferrotask_engine::arm::Specs;
 
-use super::{Record, State, ended, exit_item, live_scope, mark, occurred, open_records, read_by};
+use super::{
+    Record, State, ended, exit_item, live_scope, mark, occurred, open_records, read_by, regate,
+};
 use crate::execution::{self, ExecutionError};
 use crate::executor::{ExecutorError, minter};
 use crate::moves as store_moves;
@@ -212,24 +214,12 @@ async fn triggers(
 ) -> Result<Vec<TaskExecution>, ExecutorError> {
     let execution_id = state.work_plan.execution_id;
     let uid = record.uid();
-    let mut armed_triggers: Vec<(Among, &StateTrigger, &ConfirmationPolicy)> = Vec::new();
-    if let (Some(start), Record::Task(task)) = (specs.start, &record)
-        && task.state == TaskState::Planned
-    {
-        for (index, event) in start.events.iter().flatten().enumerate() {
-            if let PlanEvent::StateTrigger(trigger) = event {
-                armed_triggers.push((Among::Start(index), trigger, &start.confirmation));
-            }
+    for (among, trigger) in state_triggers(record, specs) {
+        let policy = match among {
+            Among::Start(_) => specs.start.map(|start| &start.confirmation),
+            Among::Exit(_) => specs.exit.map(|exit| &exit.confirmation),
         }
-    }
-    if let Some(exit) = specs.exit {
-        for (index, event) in exit.events.iter().flatten().enumerate() {
-            if let PlanEvent::StateTrigger(trigger) = event {
-                armed_triggers.push((Among::Exit(index), trigger, &exit.confirmation));
-            }
-        }
-    }
-    for (among, trigger, policy) in armed_triggers {
+        .ok_or(ExecutorError::NotInDefinition)?;
         let slot = among.slot();
         if occurred(tx, scope, &slot).await? {
             continue;
@@ -280,6 +270,110 @@ async fn triggers(
         }
     }
     Ok(Vec::new())
+}
+
+/// Applies the confirmed `proposal` of kind `exit` or `trigger` as the act
+/// of the person `attribution` names, and returns the tasks it moved
+/// (`confirm_move`).
+///
+/// An exit ends its item's scope. A trigger lets occur each state trigger
+/// of its item whose condition is `True` when the person confirms: the
+/// draft's `PROPOSAL` names the move by its kind and target alone.
+///
+/// # Errors
+///
+/// Returns [`ExecutionError::Inconsistent`] for a proposal of another
+/// kind, or one whose target names no item with that move, and another
+/// [`ExecutorError`] for a step the engine refuses or a read or write that
+/// fails.
+pub(crate) async fn confirmed(
+    tx: &mut PgConnection,
+    proposal: &Proposal,
+    attribution: Attribution,
+    now: &ZonedDateTime,
+    recording: Recording<'_>,
+) -> Result<Vec<TaskExecution>, ExecutorError> {
+    let execution_id = execution::uuid(&proposal.work_plan_execution)?;
+    let state = State::read(tx, execution_id, recording.subject).await?;
+    let record = state
+        .record(execution::uuid(&proposal.target)?)
+        .ok_or(ExecutionError::Inconsistent)?;
+    let (_, specs) = state
+        .specs_of(&record)
+        .ok_or(ExecutorError::NotInDefinition)?;
+    let confirmed = (attribution, proposal.uid.clone());
+    match proposal.kind {
+        ProposalKind::Exit => {
+            let exit = specs.exit.ok_or(ExecutionError::Inconsistent)?;
+            exit_item(
+                tx,
+                &state,
+                &record,
+                exit_index(exit),
+                None,
+                (confirmed.0, Some(confirmed.1)),
+                now,
+                recording,
+            )
+            .await
+        }
+        ProposalKind::Trigger => {
+            let stored = execution::values(tx, execution_id, recording.subject).await?;
+            let values = values_of(&state, &record, &stored);
+            let mut moved = Vec::new();
+            for (among, trigger) in state_triggers(&record, specs) {
+                let verdict = armed::trigger(
+                    &state.definition,
+                    trigger,
+                    &values,
+                    Evaluation::Since { was_true: false },
+                )
+                .map_err(|error| ExecutorError::Trigger(Box::new(error)))?;
+                if verdict.verdict.is_true {
+                    moved.extend(
+                        occur(
+                            tx,
+                            &state,
+                            &record,
+                            among,
+                            Some(confirmed.clone()),
+                            now,
+                            recording,
+                        )
+                        .await?,
+                    );
+                }
+            }
+            if let Record::Task(task) = &record {
+                moved.extend(regate(tx, execution_id, &task.plan_execution, now, recording).await?);
+            }
+            Ok(moved)
+        }
+        _ => Err(ExecutionError::Inconsistent.into()),
+    }
+}
+
+/// The state triggers among the start events of a `planned` task and the
+/// exit events of `record`.
+fn state_triggers<'s>(record: &Record, specs: Specs<'s>) -> Vec<(Among, &'s StateTrigger)> {
+    let mut found = Vec::new();
+    if let (Some(start), Record::Task(task)) = (specs.start, record)
+        && task.state == TaskState::Planned
+    {
+        for (index, event) in start.events.iter().flatten().enumerate() {
+            if let PlanEvent::StateTrigger(trigger) = event {
+                found.push((Among::Start(index), trigger));
+            }
+        }
+    }
+    if let Some(exit) = specs.exit {
+        for (index, event) in exit.events.iter().flatten().enumerate() {
+            if let PlanEvent::StateTrigger(trigger) = event {
+                found.push((Among::Exit(index), trigger));
+            }
+        }
+    }
+    found
 }
 
 /// Lets the state trigger at `among` of `record` occur: a start event is
@@ -443,8 +537,7 @@ async fn propose(
     let prior = prior(
         tx,
         execution_id,
-        proposing.target,
-        &proposing.kind,
+        (proposing.target, &proposing.kind, None),
         &proposing.basis.variables,
         recording,
     )
@@ -475,7 +568,7 @@ async fn propose(
         prior,
         Stamp { sequence: 0, now },
     )
-    .map_err(|error| ExecutorError::Proposed(Box::new(error)))?;
+    .map_err(ExecutorError::Proposal)?;
     store_moves::propose(
         tx,
         execution_id,
@@ -488,25 +581,30 @@ async fn propose(
     Ok(())
 }
 
-/// The latest earlier proposal of `kind` on `target`: pending, rejected
-/// with a variable of its basis changed since, or rejected with none
-/// changed.
-async fn prior(
+/// The latest earlier proposal of `kind` on `target`, for the branch
+/// `branch` of a choice: pending, rejected with a variable of its `basis`
+/// changed since, or rejected with none changed.
+///
+/// # Errors
+///
+/// Returns an [`ExecutorError`] when a read fails.
+pub(crate) async fn prior(
     tx: &mut PgConnection,
     execution_id: Uuid,
-    target: &HierObjectId,
-    kind: &ProposalKind,
+    (target, kind, branch): (&HierObjectId, &ProposalKind, Option<&str>),
     basis: &[String],
     recording: Recording<'_>,
 ) -> Result<Prior, ExecutorError> {
     let latest: Option<(String, Option<String>)> = sqlx::query_as(
         "SELECT proposal_state, record -> 'decided_time' ->> 'value' FROM proposal \
          WHERE execution_id = $1 AND target = $2 AND record ->> 'kind' = $3 \
+         AND ($4::text IS NULL OR record ->> 'branch_id' = $4) \
          ORDER BY record -> 'created_time' ->> 'value' DESC, proposal_id DESC LIMIT 1",
     )
     .bind(execution_id)
     .bind(target.value())
     .bind(kind.as_str())
+    .bind(branch)
     .fetch_optional(&mut *tx)
     .await?;
     let Some((proposal_state, decided)) = latest else {
@@ -563,7 +661,7 @@ async fn end(
     recording: Recording<'_>,
 ) -> Result<(), ExecutorError> {
     let withdrawn = proposal::withdraw(proposal, why, Stamp { sequence: 0, now })
-        .map_err(|error| ExecutorError::Proposed(Box::new(error)))?;
+        .map_err(ExecutorError::Proposal)?;
     store_moves::decide(
         tx,
         &withdrawn.proposal,
