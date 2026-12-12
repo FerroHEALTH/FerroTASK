@@ -1210,4 +1210,119 @@ async fn operations() {
         status,
         "an ended execution is not ended again"
     );
+
+    let (status, listed) = case
+        .get("/work_plan_execution?status=abandoned,entered_in_error")
+        .await;
+    assert_eq!(StatusCode::OK, status, "{listed}");
+    let uids: Vec<&str> = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|record| record["uid"]["value"].as_str().unwrap())
+        .collect();
+    assert!(
+        uids.contains(&first.as_str())
+            && uids.contains(&second.as_str())
+            && !uids.contains(&replaced["uid"].as_str().unwrap_or_default()),
+        "{listed}"
+    );
+    let (status, mine) = case
+        .get(&format!("/ehr/{}/work_plan_execution?fetch=1", case.ehr_id))
+        .await;
+    assert_eq!(
+        (StatusCode::OK, 1),
+        (status, mine.as_array().unwrap().len()),
+        "{mine}"
+    );
+    let (status, queried, _) = send(
+        &case,
+        &base,
+        Method::POST,
+        "/work_plan_execution/query",
+        None,
+        Some(&json!({"statuses": ["entered_in_error"]})),
+    )
+    .await;
+    assert_eq!(StatusCode::OK, status, "{queried}");
+    assert_eq!(
+        json!([second]),
+        json!(
+            queried
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|record| record["uid"]["value"].clone())
+                .collect::<Vec<_>>()
+        )
+    );
+    let (status, refused) = case.get("/work_plan_execution?colour=red").await;
+    assert_eq!(StatusCode::BAD_REQUEST, status, "{refused}");
+    let (status, unseen) = answer(
+        case.client
+            .get(format!("{}{BASE}/work_plan_execution", case.outsider))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(
+        (StatusCode::OK, json!([])),
+        (status, unseen),
+        "a caller who reads no EHR lists none"
+    );
+    let (status, counts) = case.get("/population?status=entered_in_error").await;
+    assert_eq!(StatusCode::OK, status, "{counts}");
+    assert!(
+        counts
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["status"] == "entered_in_error" && row["count"] == 1),
+        "{counts}"
+    );
+
+    let (_, tree) = case.tree(&first).await;
+    let plan = tree["task_plan_executions"][0]["uid"]["value"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (status, read, tag) = send(
+        &case,
+        &base,
+        Method::GET,
+        &format!("/task_plan_execution/{plan}"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(StatusCode::OK, status, "{read}");
+    assert!(tag.is_some());
+    let head = tree["work_plan_execution"]["history_head"]["value"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (status, segment) = case.get(&format!("/history_segment/{head}")).await;
+    assert_eq!(StatusCode::OK, status, "{segment}");
+    let events = segment["events"].as_array().unwrap().len();
+    assert!(events > 0, "{segment}");
+    let (status, window) = case
+        .get(&format!("{path}/history?from_sequence=2&to_sequence=3"))
+        .await;
+    assert_eq!(StatusCode::OK, status, "{window}");
+    assert_eq!(
+        vec![2, 3],
+        window
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|event| event["sequence"].as_i64().unwrap())
+            .collect::<Vec<_>>()
+    );
+    let (status, within) = case.get(&format!("{path}/history?segment={head}")).await;
+    assert_eq!(
+        (StatusCode::OK, events),
+        (status, within.as_array().unwrap().len()),
+        "{within}"
+    );
 }

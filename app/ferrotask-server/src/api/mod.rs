@@ -29,6 +29,7 @@ pub mod execution_ops;
 pub mod executions;
 pub mod explanations;
 pub mod group_ops;
+pub mod listing;
 pub mod onward;
 pub mod task_ops;
 pub mod tasks;
@@ -416,9 +417,57 @@ impl Routes {
         .record_operations()
     }
 
-    /// The routes of the execution and task operations beside the reads
-    /// and `transition`.
+    /// The routes of the execution lists, the population, a task plan's
+    /// and a history segment's reads.
     fn record_operations(self) -> Self {
+        self.route(
+            &Method::GET,
+            "/work_plan_execution",
+            "list_executions",
+            listing::executions,
+        )
+        .route(
+            &Method::GET,
+            "/ehr/{ehr_id}/work_plan_execution",
+            "list_executions_in_ehr",
+            listing::executions_in_ehr,
+        )
+        .route(
+            &Method::POST,
+            "/work_plan_execution/query",
+            "list_executions_by_filter",
+            listing::executions_by_filter,
+        )
+        .route(
+            &Method::GET,
+            "/population",
+            "query_population",
+            listing::get_population,
+        )
+        .route(
+            &Method::POST,
+            "/population",
+            "query_population_by_filter",
+            listing::post_population,
+        )
+        .route(
+            &Method::GET,
+            "/task_plan_execution/{uid}",
+            "get_plan_execution",
+            listing::get_plan,
+        )
+        .route(
+            &Method::GET,
+            "/history_segment/{uid}",
+            "get_history_segment",
+            listing::get_segment,
+        )
+        .record_moves()
+    }
+
+    /// The routes of the worklist, the groups, the holds and the execution
+    /// and task operations.
+    fn record_moves(self) -> Self {
         self.route(&Method::GET, "/worklist", "query_worklist", worklist::get)
             .route(
                 &Method::POST,

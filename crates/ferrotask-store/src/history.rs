@@ -625,6 +625,38 @@ pub async fn segments(
         .collect())
 }
 
+/// The columns of a `history_segment` row.
+type SegmentRow = (Uuid, Uuid, i64, Option<i64>, Option<Uuid>);
+
+/// Reads the `HISTORY_SEGMENT` `segment_id` without its events, `None`
+/// when there is none.
+///
+/// # Errors
+///
+/// Returns [`HistoryError::Store`] when the read fails.
+pub async fn segment_of(
+    pool: &PgPool,
+    segment_id: Uuid,
+) -> Result<Option<HistorySegment>, HistoryError> {
+    let raw: Option<SegmentRow> = sqlx::query_as(
+        "SELECT segment_id, instance_id, first_seq, last_seq, previous_segment \
+         FROM history_segment WHERE segment_id = $1",
+    )
+    .bind(segment_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(raw.map(
+        |(uid, instance_id, first_sequence, last_sequence, previous)| HistorySegment {
+            uid: uid.into(),
+            work_plan_execution: instance_id.into(),
+            first_sequence,
+            last_sequence,
+            previous_segment: previous.map(Into::into),
+            events: None,
+        },
+    ))
+}
+
 /// One stored row, as [`rows`] reads it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Row {

@@ -1047,6 +1047,75 @@ pub async fn plans(
         .collect()
 }
 
+/// Reads the task plan execution `plan_execution_id`, `None` when there is
+/// none.
+///
+/// # Errors
+///
+/// Returns [`ExecutionError::Inconsistent`] when its record disagrees with
+/// its columns, and another [`ExecutionError`] when a read fails.
+pub async fn plan(
+    conn: &mut PgConnection,
+    plan_execution_id: Uuid,
+) -> Result<Option<Stored<TaskPlanExecution>>, ExecutionError> {
+    let row: Option<(Uuid, String, String, i64)> = sqlx::query_as(
+        "SELECT execution_id, status, record::text, row_version FROM task_plan_execution \
+         WHERE plan_execution_id = $1",
+    )
+    .bind(plan_execution_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some((execution_id, status, record, row_version)) = row else {
+        return Ok(None);
+    };
+    let record: TaskPlanExecution = serde_json::from_str(&record)?;
+    if record.status.as_str() != status {
+        return Err(ExecutionError::Inconsistent);
+    }
+    Ok(Some(Stored {
+        execution_id,
+        record,
+        row_version,
+    }))
+}
+
+/// One work plan execution as [`listed`] names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Listed {
+    /// The work plan execution.
+    pub execution_id: Uuid,
+    /// The subject key its record is sealed under; `None` for a group
+    /// subject's.
+    pub key_id: Option<Uuid>,
+}
+
+/// Names every work plan execution, oldest first, whose status is one of
+/// `statuses`, or of any status when `statuses` is `None`.
+///
+/// # Errors
+///
+/// Returns [`ExecutionError::Store`] when the read fails.
+pub async fn listed(
+    conn: &mut PgConnection,
+    statuses: Option<&[String]>,
+) -> Result<Vec<Listed>, ExecutionError> {
+    let rows: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
+        "SELECT execution_id, key_id FROM work_plan_execution \
+         WHERE $1::text[] IS NULL OR status = ANY($1) \
+         ORDER BY created_at, execution_id",
+    )
+    .bind(statuses)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(execution_id, key_id)| Listed {
+            execution_id,
+            key_id,
+        })
+        .collect())
+}
+
 /// The columns of a work plan execution row.
 type WorkPlanRow = (
     String,

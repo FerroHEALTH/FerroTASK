@@ -935,7 +935,7 @@ pub async fn get_in_ehr(
 }
 
 /// The events of the execution the caller may see, in sequence order.
-async fn events(
+pub(crate) async fn events(
     api: &Api,
     principal: &Principal,
     execution_id: Uuid,
@@ -959,7 +959,8 @@ async fn events(
 }
 
 /// `read_history`: the execution's events the caller may see, in sequence
-/// order, paged by `offset` and `fetch`.
+/// order, from `from_sequence` to `to_sequence` or within the history
+/// segment `segment`, paged by `offset` and `fetch`.
 ///
 /// # Errors
 ///
@@ -973,7 +974,44 @@ pub async fn history(
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
     let page = Page::of(query.as_deref())?;
-    let events = events(&api, &principal, uid(&text)?).await?;
+    let execution_id = uid(&text)?;
+    let (mut from, mut to) = (i64::MIN, i64::MAX);
+    for (name, value) in
+        url::form_urlencoded::parse(query.as_deref().unwrap_or_default().as_bytes())
+    {
+        let sequence = || {
+            value.parse::<i64>().map_err(|_not_a_number| {
+                ApiError::new(proc::REQUEST, format!("{name} is no integer"))
+            })
+        };
+        match name.as_ref() {
+            "from_sequence" => from = from.max(sequence()?),
+            "to_sequence" => to = to.min(sequence()?),
+            "segment" => {
+                let segment = history::segment_of(api.store.pool(), uid(&value)?)
+                    .await
+                    .map_err(|error| ApiError::store(&error))?
+                    .filter(|segment| {
+                        segment.work_plan_execution.value() == execution_id.to_string()
+                    })
+                    .ok_or_else(not_found)?;
+                from = from.max(segment.first_sequence);
+                to = to.min(segment.last_sequence.unwrap_or(i64::MAX));
+            }
+            "offset" | "fetch" => {}
+            _ => {
+                return Err(ApiError::new(
+                    proc::REQUEST,
+                    format!("read_history takes no parameter {name}"),
+                ));
+            }
+        }
+    }
+    let events = events(&api, &principal, execution_id)
+        .await?
+        .into_iter()
+        .filter(|event| (from..=to).contains(&history::sequence(event)))
+        .collect();
     Ok(binding::read(&page.apply(events), None))
 }
 
