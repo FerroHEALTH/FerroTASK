@@ -122,6 +122,67 @@ pub(crate) async fn settle_open<C: CdrPort + Sync>(
     Ok(moved)
 }
 
+/// Lets the event of the branch at `index` of the event choice group `uid`
+/// choose that branch, when the group has chosen none and is open, and
+/// returns the tasks the choice moved (PROC 2.0.0 draft, `CHOICE_GROUP`,
+/// `choice_kind` `event`: the branch whose event occurs first).
+///
+/// # Errors
+///
+/// As [`settle_open`].
+pub(crate) async fn occurred<C: CdrPort + Sync>(
+    tx: &mut PgConnection,
+    cdr: &C,
+    execution_id: Uuid,
+    uid: &HierObjectId,
+    index: usize,
+    now: &ZonedDateTime,
+    recording: Recording<'_>,
+) -> Result<Vec<TaskExecution>, ExecutorError> {
+    let state = State::read(tx, execution_id, recording.subject).await?;
+    let Some(group) = state
+        .groups()
+        .find(|(group, _)| &group.uid == uid)
+        .map(|(group, _)| group.clone())
+    else {
+        return Ok(Vec::new());
+    };
+    let choice = definition(&state, &group).ok_or(ExecutorError::NotInDefinition)?;
+    if group.chosen_branch.is_some()
+        || ended(&group.state)?
+        || state.work_plan.record.status != ExecutionStatus::Active
+    {
+        return Ok(Vec::new());
+    }
+    let branch = choice
+        .branches
+        .get(index)
+        .ok_or(ExecutorError::NotInDefinition)?
+        .id
+        .clone();
+    let stored = execution::values(tx, execution_id, recording.subject).await?;
+    let visible = timing::read_by(&state, Some(&group.uid), &stored);
+    let guarded = guards::evaluate(&state.definition, choice, &visible, Some(&branch), None)
+        .map_err(|error| ExecutorError::Guards(Box::new(error)))?;
+    match choice::choose(choice, &guarded.guards).map_err(ExecutorError::Choice)? {
+        Choice::Branch(chosen) => {
+            take(
+                tx,
+                cdr,
+                &state,
+                &group,
+                choice,
+                &chosen,
+                guarded.origin,
+                now,
+                recording,
+            )
+            .await
+        }
+        Choice::Wait | Choice::NoBranch => Ok(Vec::new()),
+    }
+}
+
 /// Lets the choice group `uid` choose, as [`settle_open`] does for each.
 async fn settle<C: CdrPort + Sync>(
     tx: &mut PgConnection,
@@ -450,6 +511,16 @@ pub(crate) async fn apply<C: CdrPort + Sync>(
     if group.chosen_branch.is_some() {
         scope::redecide(tx, live.id, live.row_version, applying.branch).await?;
     } else {
+        // NOTE: PROC 2.0.0 draft, CHOICE_GROUP: once a branch is chosen no other branch's event can choose, so their scopes are left and their events disarmed.
+        let unchosen: Vec<Read> = scope::branches_of(tx, execution_id, group_id)
+            .await?
+            .into_iter()
+            .filter(|row| row.branch.as_deref() != Some(applying.branch))
+            .map(|row| Read {
+                scope: row.id,
+                expected: row.row_version,
+            })
+            .collect();
         scope::choose(
             tx,
             Read {
@@ -457,7 +528,7 @@ pub(crate) async fn apply<C: CdrPort + Sync>(
                 expected: live.row_version,
             },
             applying.branch,
-            &[],
+            &unchosen,
             seq,
         )
         .await?;

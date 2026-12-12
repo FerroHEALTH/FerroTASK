@@ -342,3 +342,77 @@ fn a_scope_exit_holds_a_persons_started_task_and_cancels_the_rest() {
         );
     }
 }
+
+// NOTE: docs/architecture.md section 10.3: a grant the store matched to the program is judged by the engine alone.
+#[test]
+fn a_stored_grant_authorises_only_the_actions_it_names_with_the_switch_and_the_declaration() {
+    use ferrotask_engine::automation::class::RmClass;
+    use ferrotask_engine::automation::commit::{self, Change, Commit, Committer, Entry, Mode};
+    use ferrotask_engine::automation::run::{StoredGrant, authorise_stored};
+    use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
+
+    let on = Deployment {
+        unattended_clinical: true,
+        cdr_binds_system_caller: true,
+    };
+    let actions = ["score".to_owned()];
+    let grant = || {
+        Some(StoredGrant {
+            id: "7",
+            actions: &actions,
+            approver: "clinician-b",
+        })
+    };
+    let A2bVerdict::Apply(authorised) = authorise_stored(A2bAction::Score, grant(), on, &present())
+    else {
+        panic!("every condition holds");
+    };
+    assert_eq!(
+        ("7", "clinician-b"),
+        (authorised.grant(), authorised.approver())
+    );
+    assert_eq!(
+        A2bVerdict::Propose {
+            unmet: vec![Unmet::Grant]
+        },
+        authorise_stored(A2bAction::WorklistPriority, grant(), on, &present()),
+        "a grant names the action"
+    );
+    assert_eq!(
+        A2bVerdict::Propose {
+            unmet: vec![Unmet::Switch, Unmet::CdrDeclaration]
+        },
+        authorise_stored(
+            A2bAction::Score,
+            grant(),
+            Deployment {
+                unattended_clinical: false,
+                cdr_binds_system_caller: false,
+            },
+            &present()
+        )
+    );
+    let absent = BTreeMap::from([("inputs".to_owned(), InputState::Absent)]);
+    assert!(matches!(
+        authorise_stored(A2bAction::Score, grant(), on, &absent),
+        A2bVerdict::Withhold { .. }
+    ));
+    let approved = BTreeMap::from([("score".to_owned(), ActionClass::Score)]);
+    let check = |rm: RmClass| {
+        commit::check(&Commit {
+            mode: Mode::Score(authorised.clone()),
+            committer: Committer::Service,
+            change: Change::Create,
+            entries: &[Entry {
+                output: "score".to_owned(),
+                rm_class: Some(rm),
+            }],
+            approved: &approved,
+        })
+    };
+    assert!(
+        check(RmClass::Evaluation).is_ok(),
+        "a score as an EVALUATION"
+    );
+    assert!(check(RmClass::Instruction).is_err(), "never an INSTRUCTION");
+}

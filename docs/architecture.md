@@ -1347,7 +1347,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `journal_head` | one row: the sequence number and hash of the newest journal entry the store has committed with its hash algorithm (8.5, 26), and the store's cluster identity at that commit | updated in the same transaction as each control-plane change |
 | `journal_outbox` | one row per control-plane journal entry (8.5): the gap-free sequence number, the previous entry's hash, the cluster identity, the entry signed by the acting role with the signing key's fingerprint, the signature's algorithm id and the hash algorithm (section 26), when the publisher appended it to the sink, and the superseded mark: the id of the fork record of the `journal resolve-fork` that superseded it, empty for a live row. A live row is unique by sequence and a superseded row by (sequence, fork record id), so a superseded row and the sink's entry replayed at the same sequence (8.5) are two rows, a second fork can supersede a row at a sequence that already holds a superseded row, and at most one row per sequence is live | insert by the role making the change, in the change's own transaction; the published mark set only by a publisher: the server's, or the one a CLI runs before it exits (8.5); the superseded mark set only by the signer's `journal resolve-fork` (8.5) |
 | `journal_refused` | each sink entry of a safe mode's replay window that the replay refused (25.1): the safe mode it belongs to, the sequence, the entry hash and the reason (a signature under another role's key or of another algorithm, a broken chain, an entry type its role may not write, a frame that does not read, an artefact upload whose OPT the CDR now serves with another hash, which names the artefact); the restore report lists them, and the window is replayed once every sequence in it holds a live outbox row or a refusal | insert only, by the application role's replay |
-| `commit_point` | the intent and outcome of each engine commit (section 9.4), one row per commit key: the EHR and the composition sealed under the EHR's key, the committed version sealed the same way, its state (`intent`, `committed`, `commit pending`, `held`, `discarded`), the attempts made and, for the last failed one, the CDR status, the typed refusal class and the request id, never the CDR's error body | sections 9.4, 25.8 and 25.10 |
+| `commit_point` | the intent and outcome of each engine commit (section 9.4), one row per commit key, belonging to a work plan execution or, for an unattended score, to its decision record, with the act's `UNATTENDED_ACT_RECORD` sealed under the EHR's key: the EHR and the composition sealed under the EHR's key, the committed version sealed the same way, its state (`intent`, `committed`, `commit pending`, `held`, `discarded`), the attempts made and, for the last failed one, the CDR status, the typed refusal class and the request id, never the CDR's error body | sections 9.4, 25.8 and 25.10 |
 | `worklist_item` | the worklist index of section 7.7: the uid of the open task execution or pending proposal it offers and which of the two, its role, state and priority | rebuilt from runtime state; the priority is the task execution record's own |
 | `reevaluation` | each pending re-evaluation of section 10.1: the subject key, the artefact hash of the module to evaluate (none for every module of the subject) and when it was marked; no patient identifier | inserted by the change lane and by a trigger on `item_execution`, at most one per subject and module; deleted by the scheduler once evaluated; deleted with the subject key |
 | `worklist_priority` | each `worklist_priority` act of section 10.1: the task execution, the `task priority` code (none for a reset or a contest), the priority the task execution held before the act, the grant and the OPT hashes the act ran under, whether the row pins the task (section 10.2), the artefact hash, the decision record id, `computed_at`; and each revert of an act, naming the change that ended its authorisation | append only, by the application role: a value only under an A2b grant, a revert when its authorisation ends, and a reset, a contest, a reviewer's outcome or a pin clear with or without one; the current value is the latest row per task execution |
@@ -2487,6 +2487,21 @@ commits are stored as commit points (below). The mechanism is
   target is a `DV_EHR_URI`, which cannot name an artefact outside the EHR,
   and `ENTRY.other_participations` because a participation names a party,
   never an artefact. FerroTASK's own design.
+- **An unattended score.** A present value of a `score` output that
+  passes the run-time checks of section 10.3 is written into the node its
+  `OUTPUT_TARGET` names (CDS 3.0.0 draft master09) through the approved OPT
+  of that template, with the deployment's language and territory (the
+  `locale` setting) and the service identity as composer, and the
+  composition's category when the template admits one code. The commit
+  point belongs to the decision record, its key
+  `<decision uid>::<output>::score::1`, and it re-checks the composition's
+  entries by action class and RM class before it is written
+  (`automation::commit`, `Mode::Score`, under the proof only
+  `automation::run` makes). The point carries the act's
+  `UNATTENDED_ACT_RECORD` (master10); in the transaction that records the
+  committed version, the commit lane completes it with that version and
+  appends it to the decision record's chain (master03). Its row is erased
+  with the subject's key. FerroTASK's own design under owner decision 9.
 - **Idempotence:** ITS-REST 1.1.0 defines no idempotency key. Every commit
   puts a deterministic key (work plan execution, task path, commit point
   name, iteration), rendered `<execution>::<path>::<point>::<iteration>`,
@@ -2706,16 +2721,20 @@ CDR. The parts that are FerroTASK's own design:
   requirements name a touched archetype, and a trigger on `item_execution`
   marks every module of the task's subject. `ferrotask_server::reevaluate`
   takes the marks on each scheduler tick and evaluates each marked module
-  with a `worklist_priority` output under the service identity alone
-  (section 11.3); a value goes through the run-time checks of section
-  10.3, a refused value is recorded with the result as its refusal code
+  with a `score` or `worklist_priority` output under the service identity
+  alone (section 11.3); a value goes through the run-time checks of
+  section 10.3, a present `score` value that passes them becomes a commit
+  point keyed to the decision record (section 9.4), a refused value is recorded with the result as its refusal code
   (`A-NO-GRANT`, `A-CEILING`, `A-INPUTS` of CDS master13, `A-VALUE` for an
   absent value or one outside the `task priority` group, and
   FerroTASK's own `ferrotask-retired`, `ferrotask-halted`,
-  `ferrotask-switch` and `ferrotask-declaration`), and the result is kept as
-  the subject's decision record, each applied act appended to its chain as
-  an `UNATTENDED_ACT_RECORD` (master10) whose `grant` is
-  `ferrotask.eu::automation_grant.<id>`. An act is held when the
+  `ferrotask-switch` and `ferrotask-declaration`, and for a score
+  `ferrotask-target`, `ferrotask-composition` and `ferrotask-commit-check`),
+  and the result is kept as the subject's decision record, each applied act
+  appended to its chain as an `UNATTENDED_ACT_RECORD` (master10) whose
+  `grant` is `ferrotask.eu::automation_grant.<id>`. A score's act record
+  joins the chain once the CDR holds its composition, naming the committed
+  version (master10, `committed_version`). An act is held when the
   evaluation read an input absent, unknown or from a draft composition
   (`A-INPUTS`). A mark whose evaluation fails stays for the next tick. No
   specification governs the marks and the drain: our own design.
@@ -5197,7 +5216,7 @@ names every change.
 | `systems` | runtime | the endpoint of each organisation an `EXTERNAL_REQUEST_TASK` posts to, and the systems a `SYSTEM_REQUEST_TASK`'s `SYSTEM_CALL` reaches, each with every operation FerroTASK may call: its endpoint, its signature and its one action class; every one of them may send callbacks, each as the OAuth 2.0 client its `client_id` names (7.6, 10.1, 11.1) |
 
 | `limits` | runtime | the evaluation concurrency per CDS client and per API client (25.6); the HTTP request limits stay under `[server]` |
-| `locale` | runtime | the deployment's default card and worklist language (25.5) and its IANA time zone (25.3) |
+| `locale` | runtime | the deployment's default card and worklist language (25.5), its IANA time zone (25.3) and its ISO 3166-1 alpha-2 territory, which an unattended score's composition names (9.4) |
 | `roles` | runtime | the role claims that name the clinical approver, the privacy officer, the operator, the reviewing role, the assigner (the right to assign and reassign a task, 7.7) and the record corrector (the right to correct records, 7.3), the author identity table of 10.2, and the `performers` list that maps a role claim to a `PERFORMER_SPEC` role code (7.7); the administrator claim is bootstrap |
 | `worklist` | runtime | `claim_lapse_minutes`, after which a claim on a task still `available` lapses (7.7); 480 by default, none keeps every claim |
 | deployments, approvals, grants, halts, user mapping | runtime | already control plane, each in its own table (8.1), unchanged |

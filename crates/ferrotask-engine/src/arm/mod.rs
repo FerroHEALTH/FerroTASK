@@ -38,6 +38,8 @@ use jiff::{Timestamp, ZonedDateTime};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::definition::appointment_event::AppointmentEvent;
+use openehr_proc::draft::proc_2_0::definition::choice_branch::ChoiceBranch;
+use openehr_proc::draft::proc_2_0::definition::choice_kind::ChoiceKind;
 use openehr_proc::draft::proc_2_0::definition::exit_spec::ExitSpec;
 use openehr_proc::draft::proc_2_0::definition::plan_event::PlanEvent;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
@@ -193,6 +195,9 @@ pub enum Slot {
     /// The timeout of a sequential repeat's ended iteration, which ends the
     /// repeat while its `until_condition` defers the next iteration.
     Deferral,
+    /// The event of the branch at this index of an event choice group's
+    /// `branches`, armed in that branch's scope.
+    Branch(usize),
 }
 
 impl fmt::Display for Slot {
@@ -203,6 +208,7 @@ impl fmt::Display for Slot {
             Self::Timeout => f.write_str("timeout"),
             Self::EarliestStart => f.write_str("earliest_start"),
             Self::Deferral => f.write_str("deferral"),
+            Self::Branch(index) => write!(f, "branch/{index}"),
         }
     }
 }
@@ -225,6 +231,7 @@ impl FromStr for Slot {
             _ => match text.split_once('/') {
                 Some(("start", rest)) => index(rest).map(Self::Start),
                 Some(("exit", rest)) => index(rest).map(Self::Exit),
+                Some(("branch", rest)) => index(rest).map(Self::Branch),
                 _ => Err(unknown()),
             },
         }
@@ -275,6 +282,9 @@ pub struct Specs<'a> {
     pub exit: Option<&'a ExitSpec>,
     /// The `timeout`.
     pub timeout: Option<&'a TimeoutSpec>,
+    /// The branches of an event choice group, each of whose `event`s it
+    /// waits for until one occurs (`CHOICE_GROUP`, `choice_kind` `event`).
+    pub branches: Option<&'a [ChoiceBranch]>,
 }
 
 impl<'a> Specs<'a> {
@@ -287,11 +297,15 @@ impl<'a> Specs<'a> {
                     start: $item.start.as_deref(),
                     exit: $item.exit.as_deref(),
                     timeout: $item.timeout.as_deref(),
+                    branches: None,
                 }
             };
         }
         match item {
-            PlanItem::ChoiceGroup(item) => specs!(item),
+            PlanItem::ChoiceGroup(item) => Self {
+                branches: (item.choice_kind == ChoiceKind::Event).then_some(&*item.branches),
+                ..specs!(item)
+            },
             PlanItem::DecisionTask(item) => specs!(item),
             PlanItem::ExternalRequestTask(item) => specs!(item),
             PlanItem::HandOffTask(item) => specs!(item),
@@ -309,6 +323,7 @@ impl<'a> Specs<'a> {
             start: group.start.as_deref(),
             exit: group.exit.as_deref(),
             timeout: group.timeout.as_deref(),
+            branches: None,
         }
     }
 
@@ -319,6 +334,7 @@ impl<'a> Specs<'a> {
             start: plan.start.as_deref(),
             exit: plan.exit.as_deref(),
             timeout: plan.timeout.as_deref(),
+            branches: None,
         }
     }
 
@@ -429,7 +445,8 @@ fn timer_event(event: &PlanEvent) -> Option<TimerEvent> {
 /// timeout gives.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Armed {
-    /// The timers, start events first, then exit events, then the timeout.
+    /// The timers, start events first, then exit events, then the events of
+    /// an event choice group's branches, then the timeout.
     pub timers: Vec<Timer>,
     /// The instant the timeout gives, `plus(reached, after)` for `after`.
     pub due_time: Option<Timestamp>,
@@ -455,6 +472,18 @@ pub fn arm(
     let events = |list: Option<&Vec<PlanEvent>>| list.cloned().unwrap_or_default();
     let start = events(specs.start.and_then(|start| start.events.as_ref()));
     let exit = events(specs.exit.and_then(|exit| exit.events.as_ref()));
+    let branches =
+        specs
+            .branches
+            .into_iter()
+            .flatten()
+            .enumerate()
+            .filter_map(|(index, branch)| {
+                branch
+                    .event
+                    .as_deref()
+                    .map(|event| (Slot::Branch(index), event))
+            });
     for (slot, event) in start
         .iter()
         .enumerate()
@@ -464,6 +493,7 @@ pub fn arm(
                 .enumerate()
                 .map(|(index, event)| (Slot::Exit(index), event)),
         )
+        .chain(branches)
     {
         let Some(event) = timer_event(event) else {
             continue;
@@ -498,6 +528,19 @@ pub struct RecordTimers {
     pub record: HierObjectId,
     /// The timers.
     pub timers: Vec<Timer>,
+    /// The id of each branch of an event choice group, by index, whose
+    /// scope holds its [`Slot::Branch`] timer; empty for any other record.
+    pub branches: Vec<String>,
+}
+
+/// The ids of the branches `specs` waits for, by index.
+fn branch_ids(specs: &Specs<'_>) -> Vec<String> {
+    specs
+        .branches
+        .into_iter()
+        .flatten()
+        .map(|branch| branch.id.clone())
+        .collect()
 }
 
 /// The task plan executions a reach is armed against.
@@ -598,6 +641,7 @@ pub fn stamp(
             armed.push(RecordTimers {
                 record: uid,
                 timers: timers.timers,
+                branches: branch_ids(&specs),
             });
         }
     }
@@ -640,6 +684,7 @@ fn plan_timers(
             armed.push(RecordTimers {
                 record: plan.uid.clone(),
                 timers: timers.timers,
+                branches: Vec::new(),
             });
         }
     }
@@ -724,6 +769,12 @@ pub fn rederive(
             continue;
         };
         let mut timers = arm(&specs, item.reached, timeline, appointments)?.timers;
+        // NOTE: PROC 2.0.0 draft, CHOICE_GROUP: a decided event choice waits for no branch's event.
+        if let ItemRecord::GroupExecution(group) = item.record
+            && group.chosen_branch.is_some()
+        {
+            timers.retain(|timer| !matches!(timer.slot, Slot::Branch(_)));
+        }
         if let ItemRecord::TaskExecution(task) = item.record
             && task.state == TaskState::Planned
             && let Some(earliest) = task.earliest_start.as_deref()
@@ -737,6 +788,7 @@ pub fn rederive(
             armed.push(RecordTimers {
                 record: uid.clone(),
                 timers,
+                branches: branch_ids(&specs),
             });
         }
     }

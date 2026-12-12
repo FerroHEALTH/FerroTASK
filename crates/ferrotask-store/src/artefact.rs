@@ -16,6 +16,8 @@
 //! a retirement has committed. No specification governs this: FerroTASK's own
 //! design.
 
+use std::collections::BTreeMap;
+
 use serde_json::value::RawValue;
 use sqlx::{PgConnection, Postgres, Transaction};
 
@@ -103,6 +105,9 @@ pub enum ArtefactError {
     /// The store refused a statement.
     #[error("the artefact statement failed")]
     Store(#[from] sqlx::Error),
+    /// An approval's action classes do not read.
+    #[error("an approval's action classes do not read")]
+    Classes(#[source] serde_json::Error),
 }
 
 /// Takes the artefact's lock for the transaction: shared for an admission,
@@ -319,6 +324,31 @@ pub struct HeldGrant {
     pub actions: Vec<String>,
     /// Who enabled it.
     pub approver: String,
+}
+
+/// Returns the action class the latest approval of `artefact` confirmed
+/// for each of its outputs and actions, by name (section 10.1); empty for
+/// an artefact with no approval.
+///
+/// # Errors
+///
+/// Returns [`ArtefactError::Store`] when the read fails, and
+/// [`ArtefactError::Classes`] when the stored classes do not read.
+pub async fn action_classes(
+    conn: &mut PgConnection,
+    artefact: &[u8; 32],
+) -> Result<BTreeMap<String, String>, ArtefactError> {
+    let classes: Option<String> = sqlx::query_scalar(
+        "SELECT action_classes::text FROM approval WHERE artefact_hash = $1 \
+         ORDER BY approval_id DESC LIMIT 1",
+    )
+    .bind(artefact.as_slice())
+    .fetch_optional(conn)
+    .await?;
+    match classes {
+        Some(text) => serde_json::from_str(&text).map_err(ArtefactError::Classes),
+        None => Ok(BTreeMap::new()),
+    }
 }
 
 /// Returns the A2b grant that may act on a program of `artefact`.

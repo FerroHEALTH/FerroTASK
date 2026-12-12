@@ -35,7 +35,8 @@ use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use super::{Appointments, ArmError, Slot, Specs, Timeline, Timer, arm};
 use crate::history::{self, Attribution, EventRefusal, Header, Pending};
 
-/// The events of `specs`' `start` and `exit` with the slot each holds.
+/// The events of `specs`' `start`, `exit` and event choice branches, with
+/// the slot each holds.
 fn events<'a>(specs: &Specs<'a>) -> impl Iterator<Item = (Slot, &'a PlanEvent)> {
     let start = specs
         .start
@@ -51,7 +52,19 @@ fn events<'a>(specs: &Specs<'a>) -> impl Iterator<Item = (Slot, &'a PlanEvent)> 
         .flatten()
         .enumerate()
         .map(|(index, event)| (Slot::Exit(index), event));
-    start.chain(exit)
+    let branches =
+        specs
+            .branches
+            .into_iter()
+            .flatten()
+            .enumerate()
+            .filter_map(|(index, branch)| {
+                branch
+                    .event
+                    .as_deref()
+                    .map(|event| (Slot::Branch(index), event))
+            });
+    start.chain(exit).chain(branches)
 }
 
 fn names(event: &ItemEvent, item_id: &str, state: &TaskState) -> bool {

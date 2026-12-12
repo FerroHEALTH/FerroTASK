@@ -9,7 +9,7 @@
 use std::time::Duration;
 
 use ferrotask_store::commit::{
-    self, COMPOSITION_COLUMN, CommitPointError, Failure, NewPoint, Next, State,
+    self, COMPOSITION_COLUMN, CommitPointError, Failure, NewPoint, Next, Owner, State,
 };
 use ferrotask_store::halt::Halts;
 use ferrotask_store::history;
@@ -64,7 +64,7 @@ async fn executions(owner: &Store) {
 
 fn point(execution: Uuid, key: &str) -> NewPoint<'_> {
     NewPoint {
-        execution,
+        owner: Owner::Execution(execution),
         artefact_hash: &ARTEFACT,
         key,
         template_id: "ferrotask.follow_up.v1",

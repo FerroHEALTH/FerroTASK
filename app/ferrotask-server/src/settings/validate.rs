@@ -529,6 +529,13 @@ fn locale(value: &Locale, fail: &mut impl FnMut(String, &'static str)) {
             "an IANA time zone of the pinned tz database",
         );
     }
+    if value
+        .territory
+        .as_deref()
+        .is_some_and(|code| code.len() != 2 || !code.bytes().all(|b| b.is_ascii_uppercase()))
+    {
+        fail("territory".to_owned(), "an ISO 3166-1 alpha-2 code");
+    }
 }
 
 fn roles(value: &Roles, context: &Context<'_>, fail: &mut impl FnMut(String, &'static str)) {

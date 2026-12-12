@@ -317,7 +317,9 @@ CREATE INDEX timer_armed_by_scope ON timer (scope_id)
 -- the decision's journal entry (section 25.10).
 CREATE TABLE commit_point (
   commit_id uuid PRIMARY KEY,
-  execution_id uuid NOT NULL REFERENCES work_plan_execution (execution_id),
+  execution_id uuid REFERENCES work_plan_execution (execution_id),
+  decision_uid uuid,
+  act_sealed bytea CHECK (octet_length(act_sealed) > 28),
   artefact_hash bytea NOT NULL REFERENCES artefact (content_hash),
   commit_key text NOT NULL UNIQUE CHECK (commit_key <> ''),
   template_id text NOT NULL CHECK (template_id <> ''),
@@ -350,7 +352,9 @@ CREATE TABLE commit_point (
   ),
   CONSTRAINT commit_point_discard_decided CHECK (
     commit_state <> 'discarded' OR decided_by IS NOT NULL
-  )
+  ),
+  CONSTRAINT commit_point_one_owner CHECK ((execution_id IS NULL) <> (decision_uid IS NULL)),
+  CONSTRAINT commit_point_decision_names_its_act CHECK ((decision_uid IS NULL) = (act_sealed IS NULL))
 );
 CREATE INDEX commit_point_by_execution ON commit_point (execution_id);
 CREATE INDEX commit_point_by_artefact ON commit_point (artefact_hash)
@@ -805,7 +809,7 @@ DECLARE
   table_name text;
 BEGIN
   FOREACH table_name IN ARRAY ARRAY[
-    'task_plan_execution', 'item_execution', 'context_value', 'scope', 'timer', 'commit_point',
+    'task_plan_execution', 'item_execution', 'context_value', 'scope', 'timer',
     'subscription', 'occurrence', 'watch', 'watch_reread', 'worklist_item', 'worklist_priority',
     'proposal', 'hold', 'dispatch', 'suspension', 'change_set_member'
   ] LOOP
@@ -821,6 +825,17 @@ BEGIN
   END LOOP;
 END
 $policies$;
+
+-- A commit point keyed to a decision record has no execution: it is erased
+-- with its subject's key (docs/architecture.md sections 8.5 and 9.4).
+ALTER TABLE commit_point ENABLE ROW LEVEL SECURITY;
+CREATE POLICY commit_point_application ON commit_point FOR ALL TO ferrotask_application
+  USING (true) WITH CHECK (true);
+CREATE POLICY commit_point_erasure ON commit_point FOR DELETE TO ferrotask_privacy
+  USING (
+    execution_id IN (SELECT erasing_executions())
+    OR key_id = nullif(current_setting('ferrotask.erasing_key', true), '')::uuid
+  );
 
 -- The jti of each CDS client JWT the CDS Service admitted, as the
 -- base64url SHA-256 ferrohealth-smart keys it by, until the end of the

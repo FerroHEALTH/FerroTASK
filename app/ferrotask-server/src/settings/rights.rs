@@ -432,6 +432,7 @@ mod tests {
             GroupValue::Locale(Locale {
                 default_language: None,
                 time_zone: z.map(str::to_owned),
+                territory: None,
             })
         };
         assert_eq!(
