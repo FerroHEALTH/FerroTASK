@@ -2104,6 +2104,7 @@ name = "ferrotask-server"
 version = "0.0.4"
 dependencies = [
  "axum",
+ "base64 0.23.1",
  "clap",
  "ferrobridge-term",
  "ferrohealth-config",

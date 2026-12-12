@@ -17,6 +17,7 @@
 //! back to the service identity. No specification governs these choices:
 //! our own design over RFC 8693.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -56,7 +57,17 @@ pub struct CdrOnward {
     issuer: String,
     target: Target,
     ceiling: Arc<dyn Ceiling>,
+    asserted: Ledger,
 }
+
+/// The tokens served for each asserted user, by subject, so a change of
+/// whom a user maps to drops them ([`CdrOnward::forget`]).
+type Ledger = Arc<Mutex<BTreeMap<String, Vec<(SubjectToken, Target, HeaderValue)>>>>;
+
+/// The most tokens the ledger holds for one subject; an older one has
+/// expired by then, since an asserted user's token lives at most five
+/// minutes.
+const LEDGER_DEPTH: usize = 16;
 
 impl fmt::Debug for CdrOnward {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -117,6 +128,22 @@ impl CdrOnward {
             issuer: issuer.into(),
             target: lane.target,
             ceiling: Arc::new(ceiling),
+            asserted: Ledger::default(),
+        }
+    }
+
+    /// Drops every token the lane holds for the asserted user `subject`, so
+    /// the next call for them exchanges again: the answer to a change of
+    /// the user mapping that named them (`docs/architecture.md` section
+    /// 11.2).
+    pub fn forget(&self, subject: &str) {
+        let served = self
+            .asserted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(subject);
+        for (token, target, header) in served.into_iter().flatten() {
+            self.client.invalidate(&token, None, &target, &header);
         }
     }
 
@@ -184,6 +211,7 @@ impl CdrOnward {
     async fn acting(&self, who: Who) -> Result<ActingFor, OnwardRefusal> {
         let acting = ActingFor {
             client: self.client.clone(),
+            asserted: Arc::clone(&self.asserted),
             who,
             target: self.target()?,
             served: Arc::new(Mutex::new(None)),
@@ -210,6 +238,7 @@ enum Who {
 #[derive(Clone)]
 pub struct ActingFor {
     client: Onward,
+    asserted: Ledger,
     who: Who,
     target: Target,
     // The subject and `Authorization` value last handed out, so a refusal
@@ -239,6 +268,16 @@ impl ActingFor {
             .and_then(|value| value.strip_prefix(BEARER))
             .map(str::to_owned)
             .ok_or(OnwardError::Token(TokenError::Unusable))?;
+        if let Who::Asserted(user) = &self.who {
+            let mut ledger = self.asserted.lock().unwrap_or_else(PoisonError::into_inner);
+            let served = ledger.entry(user.subject().to_owned()).or_default();
+            if !served.iter().any(|(_, _, held)| *held == header) {
+                if served.len() == LEDGER_DEPTH {
+                    served.remove(0);
+                }
+                served.push((subject.clone(), self.target.clone(), header.clone()));
+            }
+        }
         *self.served.lock().unwrap_or_else(PoisonError::into_inner) = Some((subject, header));
         Ok(bare)
     }
