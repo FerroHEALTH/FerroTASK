@@ -423,13 +423,13 @@ fn product(
 /// key-encryption key are configured; none otherwise, logged, since no
 /// operation can then read a patient's record for its caller (sections
 /// 9.5, 11.1 and 11.5).
-fn rest_api(parts: RestApi<'_>) -> Router {
+fn rest_api(parts: &RestApi<'_>) -> Router {
     let credentials = parts.acting.credentials;
     let (Some(identity), Some(onward), Some(access), Some(kek)) = (
         credentials.service_cdr.as_ref(),
         credentials.onward.as_ref(),
         parts.acting.access,
-        parts.kek,
+        parts.kek.clone(),
     ) else {
         tracing::warn!(
             "the REST API is not served: it needs [credentials.service_cdr], [credentials.onward], [audit] and [keys] kek"
@@ -461,6 +461,7 @@ fn rest_api(parts: RestApi<'_>) -> Router {
         crate::cdr::location(Arc::clone(parts.cache)),
         honours(parts.acting, parts.cache),
     );
+    let held_cdr = service.cdr().clone();
     let api = crate::api::Api::new(
         Arc::new(admit),
         parts.store.clone(),
@@ -468,11 +469,51 @@ fn rest_api(parts: RestApi<'_>) -> Router {
         Arc::clone(parts.lane),
         service,
         crate::api::Keys {
-            kek,
-            lookup: parts.lookup,
+            kek: Arc::clone(&kek),
+            lookup: Arc::clone(&parts.lookup),
         },
-    );
+    )
+    .with_operations(operations(parts, (identity, &kek), access, held_cdr));
     Router::new().nest(crate::api::BASE, crate::api::routes().router(api))
+}
+
+/// The services the settings and halt routes take their steps through,
+/// each step audited in `access`; a halt reverts each A2b priority it ends
+/// under the service identity `identity`, and a held point is decided
+/// through `cdr` acting for it.
+fn operations(
+    parts: &RestApi<'_>,
+    (identity, kek): (&PrivacyCdr, &Arc<Kek>),
+    access: &AccessLog,
+    cdr: Recorded<ItsRestCdr>,
+) -> crate::api::Operations {
+    let priorities = Priorities::new(
+        parts.store.clone(),
+        Arc::clone(kek),
+        &identity.grant.client_id,
+        parts.acting.declaration.clone(),
+    );
+    crate::api::Operations {
+        settings: crate::settings::service::SettingsService::new(
+            parts.store.clone(),
+            Arc::clone(parts.lane),
+            parts.administrator_claim.clone().unwrap_or_default(),
+            parts.acting.declaration.clone(),
+            access.clone(),
+        ),
+        halts: crate::halt::HaltService::new(
+            parts.store.clone(),
+            Arc::clone(parts.lane),
+            access.clone(),
+        )
+        .with_priorities(priorities),
+        held: crate::commit::HeldPoints::new(
+            parts.store.clone(),
+            Arc::clone(parts.lane),
+            cdr,
+            Arc::clone(kek),
+        ),
+    }
 }
 
 /// The CDS Service's routes over the store, the settings and the journal
@@ -507,6 +548,7 @@ struct RestApi<'a> {
     acting: Acting<'a>,
     kek: Option<Arc<Kek>>,
     lookup: Arc<LookupKeys>,
+    administrator_claim: Option<String>,
 }
 
 /// Binds the listener of `server` and logs where it serves.
@@ -621,13 +663,14 @@ pub async fn serve(
         (keys.kek.as_ref(), &keys.module_trust),
         &lookup,
     );
-    let routes = rest_api(RestApi {
+    let routes = rest_api(&RestApi {
         store: &store,
         cache: &cache,
         lane: &lane,
         acting,
         kek: keys.kek,
         lookup: Arc::clone(&lookup),
+        administrator_claim: auth.administrator_claim.clone(),
     });
     let background = Background::start(&store, &cache, &lane, acting, lookup, &stop);
     let registry = indicators(
