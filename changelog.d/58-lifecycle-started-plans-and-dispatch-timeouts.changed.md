@@ -1,1 +1,0 @@
-- The PROC 2.0.0 draft's transition table names two more engine moves, and the engine's lifecycle table admits them: a sub-plan or hand-off that ended cancelled, abandoned or failed moves the task that started it, and a timeout ends a dispatch task that waits for its callback at once by the timeout's outcome, sending the target a cancellation.

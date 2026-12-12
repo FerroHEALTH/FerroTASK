@@ -1,1 +1,0 @@
-- Activating a work plan execution starts only its top-level plans, the plans that no `SUB_PLAN_TASK` or `HAND_OFF_TASK` names in `target_plan` (PROC 2.0.0 draft, `WORK_PLAN.top_level_plans`). Before this fix, activation created a task plan execution for every plan and reached its body, so a chain of 64 linked plans wrote 387 rows per execution.

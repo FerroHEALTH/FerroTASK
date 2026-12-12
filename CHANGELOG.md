@@ -12,6 +12,420 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.4] - 2026-12-12
+
+The PROC 2.0.0 and CDS 3.0.0 engine on FerroHEALTH's drafts. A deployed plan now runs: execution records in the history, timing and events, repeats and exits, the watch index over the CDR's change feed, restore and recovery, and the CDR identity and commit path that writes each commit point under its key.
+
+### Added
+
+- The engine allocates tasks as the PROC 2.0.0 draft defines it: `claim`, `release`, `assign` and `reassign` change only a task's owner, and the state only when `release` hands an underway or suspended task back to the worklist, each recording an `ALLOCATION_EVENT` in the history in the same transaction. Every refusal of the draft is a typed refusal, the engine assigns only by a deployment's rule, and two replicas racing to claim one task give one owner (#140).
+- `serve` runs a commit lane under the service identity, whose token asks for the commit key query and the create scope of each waiting point's template. A failed engine commit waits a bounded exponential backoff with jitter, set by the new `cdr` runtime settings `commit_retry_initial_seconds`, `commit_retry_cap_seconds` and `commit_attempts`. Once its attempts run out the point moves to `commit pending`, is retried every cap or at once by an operator, and is never dropped. Every attempt is a sealed row of the point's own history chain with its outcome, CDR status, refusal class and request id (#143).
+- After a restore, `serve`'s recovery lane asks the CDR once per safe mode for every FerroTASK commit key committed since the restore epoch's restore point, and records each work plan execution the store does not hold as lost, for `restore-anchor --lost-instances` to sign. `ferrotask restore-report` prints the restore report read before the lift: the epoch and the lost window, the journal replay and its refusals, the changes lost with the store, the erasure replay, the held commit points, the lost executions and the entries a fork record superseded. `docs/backup-and-restore.md` is the operator's procedure, with the fencing, positioned-feed and retention requirements (#144).
+- A halt holds the commit points of the artefact it names, and the global halt holds every artefact's. The commit lane reconciles each such point by its key and writes nothing: a composition the CDR already holds is recorded as committed, and every other point moves to `held`. After the lift, and only then, a clinical approver or administrator releases a held point, which the lane commits after the same reconciliation, or discards it with a reason once the CDR answers that it holds no composition with the key. Each decision is a signed `commit_point_decision` journal entry and a record in the point's history. Lifting a halt commits nothing by itself (#161).
+- Background reads go through `ServiceCdr`, the CDR adapter built only from
+  the service identity's client credentials token: the change lane `serve`
+  runs reads the feed and polls through it, so no background read can carry
+  a person's exchanged token. The deployment guide states that the CDR must
+  bind a system caller by every EHDS Art 8 restriction (#162).
+- `ferrotask restore-anchor`, run by the signer role after every restore, signs and publishes a restore epoch: the restore point, the restored chain heads under their Merkle root, the newest published checkpoint the store still holds and the published heads it supersedes, chained to the newest published head. Run before the server it enters safe mode, and a safe mode entered on a restore lifts only once its epoch is written. `restore-anchor --lost-instances` signs the instances the recovery found lost, chained to the epoch. `ferrotask verify` accepts a fork from a published checkpoint only at an epoch whose ID 30 signature verifies, `anchor sign` refuses on a store behind its published heads, and a decision id of the lost window answers "record lost in restore at T" (#163).
+- A2b runs only against a CDR that declares
+  `ferroehr-restriction-binds-system` in its SMART discovery document. The
+  server starts with A2b suspended, reads the declaration under the service
+  identity at once and every `capability_interval_seconds`, and while it is
+  unread or missing every A2b action becomes an A2a proposal and the
+  `cdr_declaration` readiness indicator says why. Turning
+  `unattended_clinical` on is refused against a CDR that answered without
+  the declaration (#169).
+- The service identity and the privacy role's CDR identity authenticate by
+  `private_key_jwt` with an ML-DSA-65 key only: a classical key stops
+  `config check` and the start, and no client secret is taken. With
+  `client_certificate_file` and `client_key_file` the identity presents its
+  certificate over mutual TLS to the token endpoint and the CDR and takes
+  only certificate-bound tokens (RFC 8705). A CDR `401` with
+  `insufficient_user_authentication` (RFC 9470) is the typed refusal
+  `cdr_assurance_refused`: the change lane applies nothing, waits with a
+  bounded backoff, and the health document's `cdr_assurance` indicator
+  names the status and the request id (#170).
+- In safe mode the change-feed reader moves no position: it scans for `erase` events, which wait as pending rows until the journal replay is complete and are then journalled, and after the lift it reads the lost window again from the restored position. After a safe mode FerroTASK reads the acknowledgement floor above the CDR's cursor and acknowledges nothing below it, so no acknowledgement answers `409`; a refused acknowledgement now fails the round. A `410` from the feed is reported in the health document as the degraded `cdr_feed_gap` indicator (#171).
+- A definition whose `archetype_details` names a template is checked against that template's OPT2 through `openehr-adl`'s instance check (PROC 2.0.0 draft rule D7). Each finding refuses the definition with its JSON pointer, including a `DEFINITION_ID` that breaks a `C_STRING` pattern, and so does a template that is not loaded. The openEHR crates move to 0.12.1 (#375).
+- FerroTASK loads ADL2 archetypes and templates of PROC 2.0.0 definitions through `openehr-adl`. Each one is validated against the openEHR RM extended by the draft's class table, each template is compiled to its OPT2, and every refusal names its artefact with the syntax errors or the validation codes and paths (#375).
+- `ferrotask erasure replay`, run by the privacy role after a restore once the journal replay is complete: it queues again each erasure request and confirmation of the lost window, applies each candidate decision, drains the erasure queue so a subject erased in the lost window is erased again, and journals its completion under the privacy journal key, once per safe mode. An entry whose subject key the restored store does not hold is named, and `ferrotask restore-report` lists it, so the privacy role can make the request again by EHR id (#397).
+- The CDS 3.0.0 decision module loader, `ferrotask-cds`: a module's JSON form reads onto the generated `openehr-cds` draft model in its one serialised form, and every load check of the draft's Conformance chapter runs, each failing check reported with its `L-` code and JSON pointer. It covers the module identifier and lifecycle, the RFC 8785 digest and the `openpgp` and `jws` signatures under the deployment's trusted keys, imports pinned by version and digest, the dependency manifest against the templates the CDR serves, the expressions typed through the EL check, the data requirements compiled through the engine's retrieve, output targets resolved in the operational templates, terminology, decision tables with overlap and completeness, rules, outputs, actions, cards and the automation rules. A deployment is checked again for its parameter values, ceiling and a deprecated module. The draft example's quantifiers now follow the EL grammar (`there_exists d : diagnoses ¦ …`) (#497).
+- A loaded CDS 3.0.0 decision module evaluates for one subject at an
+  injected instant and zone into its `EVALUATION_RESULT`: the requests
+  admitted with their `R-` refusals, the data requirements read over the
+  subject's compositions with their exclusions and input records, absent and
+  unknown values kept apart under Kleene logic, the number, quantity and
+  temporal rules of the draft, the terminology functions asked of the
+  terminology server at the module's pinned versions, decision tables under
+  each hit policy, rule sets under each policy, the outputs at their
+  precision, and the emitted actions and cards. A module's own test suites
+  run against it, and the draft's example passes its own (#498).
+- The CDS 3.0.0 evaluation service (`evaluation`): `evaluate` refuses a
+  request by the draft's request refusal codes before it reads any data,
+  reads the subject's EHR through the caller's CDR port as the stored
+  queries the module's deployment registered, evaluates the module with the
+  terminology server answering through `ferrobridge-term`, and keeps the
+  result as a sealed decision record. `get_result` returns a result only to
+  a caller whose CDR reads the subject's EHR, and refuses an unknown `uid`
+  and an unreadable one with the one code `R-RESULT-UNKNOWN`. A CDR that
+  fails a query keeps a `failed` result with `cdr_failure` (#499).
+- Exits and the interruption of underway work (PROC 2.0.0 draft,
+  `EXIT_SPEC` and "Interruption of underway work"). An exit cancels the
+  work nobody started in the exited item's scope, or abandons it for
+  outcome `abandoned`. With `interrupting`, it holds a person's started
+  task through a `HOLD` and cancels a callback wait at once with a
+  cancellation to its target; without it, started work is left to
+  finish. The exited group or task plan takes its outcome once no task of
+  its scope is open, with a `STRUCTURE_EVENT` of kind `exited`, and an exit
+  armed on a task plan ends the whole plan. The E9 conformance cases
+  replace their pending line (#501).
+- The engine records an engine move derived from patient data as a pending PROC 2.0.0 `PROPOSAL` that a performer or the deployment's confirming role confirms or rejects, and ends a person's started task only through a `HOLD` that its owner acknowledges, that expires at its `hold_until`, or that the performer's own end of the task releases. The store keeps both records with their history in one transaction, and a definition that sets `confirmation = none` on a patient-derived move is refused at load unless the deployment allows it (#502).
+- The watch index of the Task Planning 2.0.0 draft's data requirements: an `on_change` external variable populated by a `QUERY_CALL` or a non-decision `SYSTEM_CALL` arms one watch per requirement, keyed by the EHR and archetype id, in the scope of the item that needs it, and leaving that scope disarms it. The change lane's sink finds the live watches of a changed composition's EHR on the archetypes its deployed template roots with one lookup and records each match once per contribution as a variable to read again; a change of an archetype no watch names records nothing. The refresh policy (`on_activation`, `on_use` with `max_read_age`, `on_change`) and the staleness of the newest entry read against a requirement's `currency` are decided by the engine (#503).
+- Each work plan execution's history holds the PROC 2.0.0 draft's execution events, one per change of an execution record. Every task lifecycle move is recorded as its `TASK_TRANSITION_EVENT` through the transition table, and each event is numbered from 1 with no gap. An event that names an EHR or the subject is sealed under the subject's key, so an erasure shreds it. The history is held in `HISTORY_SEGMENT`s of at most 10,000 events, which close once and which the retention anchors follow, and `ferrotask verify` checks the segments and each event's number beside the chain (#505).
+- `DECISION_CALL` of the PROC 2.0.0 draft. A definition is refused at load
+  (rule D6) when a call's input or output map, its required inputs or its
+  `result_variable` do not match the signature of the module it names, or
+  when a library expression names no public definition of its type or a
+  library with a required input no data requirement fills. A call is now
+  evaluated once through the CDS evaluation service: its status finishes or
+  fails the decision task, a failure with the coded reason the draft gives,
+  its outputs set the mapped variables, and `result_variable` keeps the
+  result's `uid`. The call records a `DECISION_EVENT` and one
+  `CONTEXT_EVENT` per variable set. The TP cases cover D6 and E22 (#507).
+- The EL expression check types what CDS master04 gives beyond EL's own
+  operators: quantities and RM ordered values compared, quantities added and
+  scaled, `DV_COUNT` and `DV_CODED_TEXT` converted where a number or a code is
+  expected, `/` on two integers as `Real`, and every `DECISION_CONTEXT`
+  function from the generated class table, on the `openehr-*` crates at
+  0.12.0 (#524).
+- A data requirement's element and anchor paths are checked at load against
+  the deployment's operational templates: a path that names no node, can match
+  more than one node within a row or ends at a type its `rm_type` does not
+  admit is refused, an anchor path must end at a `DV_DATE_TIME` or `DV_DATE`,
+  and an `OBSERVATION` requirement whose paths name more than one events node
+  is refused, while one that names one gives a row per event (#525).
+- The EL expression check of the CDS 3.0.0 and PROC 2.0.0 drafts in
+  `ferrotask-engine`: an expression parsed and typed in the caller's scope,
+  with the profile, name, shadow, temporal, quantity and interval refusals of
+  CDS master04 and master05, each with its byte offset (#55).
+- The loader of Task Planning 2.0.0 draft definitions, the new
+  `ferrotask-tp` crate: a `WORK_PLAN` or `TASK_DEFINITION` read from
+  canonical JSON onto `openehr-proc`, each unknown member refused with its
+  JSON pointer, the definition rules D1 to D5 of the draft checked with each
+  refusal naming its rule, and a loaded version immutable and keyed by its
+  content hash (D8) (#55).
+- The AQL poller compares the scope its CDR token was granted with the scope it asked for. Each watched template whose read scope the grant narrowed away is logged as a warning by name, and the `cdr_poll_scope` health indicator stays degraded, naming those templates, until a grant covers them again (#568).
+- The executor creates, activates and terminates a PROC 2.0.0 work plan execution over the store, each phase one transaction with its history events, and refuses a halted definition at creation and activation. Parameter values are kept as `CONTEXT_VALUE` records, sealed for an individual subject. A performer's discretionary item addition is stored with its `STRUCTURE_EVENT` naming the performer, and the item's execution is created only when its group reaches it. The TP conformance cases now cover rules E1 and E2 (#57).
+- The engine's `phase` module creates, activates and terminates a PROC 2.0.0 work plan execution. Creation refuses a halted or unusable definition, a subject of the wrong kind or EHR, and a parameter that is unknown, ill-typed or missing. Activation keeps the timeline origin set before it and creates one plan execution per top-level plan. Task and group executions exist only once execution reaches their item: the first member of a sequential group, every member of a parallel one, and the first iteration of a repeat (#57).
+- `update_execution` changes a `planned` work plan execution's parameters, `based_on`, `encounter` and `timeline_origin` before activation. It records each parameter as a `CONTEXT_EVENT` of kind `set` and the other fields in one `EXECUTION_UPDATED_EVENT`. It refuses an execution that is already active, and activation keeps the origin set this way. An `ALLOCATION_EVENT` now names the `previous_owner` of a reassigned or released task. The TP conformance cases cover rules E3 and E28 (#57).
+- `ferrotask artefact check --trust NAMESPACE=FILE` trusts an ML-DSA public key, read from a JSON Web Key of key type `AKP`, for the decision modules a namespace signs, so a published module's signature is checked offline; a key file that carries its private part is refused (#574).
+- The CDS 3.0.0 draft carries the worked decision module `org.example::sepsis_screen.v1.2.0` that the Task Planning 2.0.0 draft's worked plan calls, published and signed with an example key, with its operational template and its test suite, so the two drafts' examples load together (#574).
+- A CDS 3.0.0 module's test cases now judge their unattended acts: the
+  outputs a case's ceiling and grant let the engine act on are decided by
+  the draft's automation checks, without acting, and compared with the
+  case's `expected_unattended`. The engine names each automation refusal by
+  its `A-` code. A case's grant is bound to the module's digest with that
+  grant removed, which the draft now states (#578).
+- The engine holds the PROC 2.0.0 task lifecycle as one closed transition table: every move is checked against the draft's rows and the causes each row names, the engine's own moves keep the never-list, callbacks, retry and entered in error follow the draft, and every other move is a typed refusal (#58).
+- FerroTASK's CDS 3.0.0 conformance cases under `conformance/cds-cases/`: an invalid module per load refusal code with the code and JSON pointer it is refused with, the deployment checks among them, valid modules whose own test cases cover each evaluation status and hit policy, and a refused request per request refusal code the engine decides, held by their pass list with the request service and automation rules marked pending, and the CDS cases badge in the README (#584).
+- PROC 2.0.0 task groups in the engine: the aggregate state of sequential, parallel and choice groups, a choice by its conditions, value, first event or a performer, proposed when it reads patient data and the definition asks for confirmation, a performer's override under the group's override policy, and discretionary items added within their applicability, roles and count, each addition recorded with its actor. The store records a choice once, under the group scope's row version, and leaves the unchosen branches' scopes in the same transaction (#59).
+- The engine dispatches PROC 2.0.0 draft hand-offs, external requests and
+  system requests once through the deployment's dispatch channel, each with a
+  new correlation id and its `DISPATCH_EVENT`: a blocking task is commenced and
+  waits for its callback, a non-blocking one completes on dispatch, and a
+  dispatch that cannot be made fails the task. A hand-off passes the work to its
+  target plan, or starts its target definition as a work plan execution part of
+  the task's execution. A `CALLBACK_NOTIFICATION` is matched to its open
+  dispatch by correlation id alone and moves the task by the transition table,
+  and a callback timeout or the end of the wait ends the task at once and sends
+  its target a cancellation (#61).
+- After a restore, `serve` recomputes the timers of every execution not
+  ended from its state, once per safe mode, after it records the tasks the
+  CDR shows done in the lost window. Each due instant is derived again from
+  the execution's definition, its live scopes and the instant each record
+  was reached, in place of the restored `timer` rows, so no timer of a
+  scope left in the lost window is armed again. The timers fire only after
+  the lift. `ferrotask restore-report` states how many executions it read
+  and how many timers it armed (#619).
+- The engine's `execution` module runs the PROC 2.0.0 operations `retry`, `cancel_execution`, `abandon_execution` and `replace_execution` on the execution records. Each returns the changed records and their history events: a retried task as a new planned execution naming the old, an ended execution with its tasks cancelled or held, and a replacement execution naming the execution it replaces (#62).
+- The executor retries a terminal task execution as a new execution of its item beside the old one, and ends a running execution by `cancel_execution`, `abandon_execution` or `replace_execution` as the PROC 2.0.0 draft's "Ending an execution" gives. Every open scope is left and its timers and subscriptions are disarmed. A person's started task is offered back under a `HOLD`, and a replacement creates the new execution on the newer definition version, each history naming the other.
+  The TP conformance cases now cover rules E5 and E16 (#62).
+- The engine refuses a commit and a callback's entries for any EHR other
+  than the one the task's entries belong to (PROC 2.0.0 draft, "Group
+  subjects", `TASK_EXECUTION.Inv_entries_per_patient`): the execution's EHR
+  for an individual subject, and in a group-subject execution the EHR of
+  the task's patient focus or of its nearest focused enclosing item. Each
+  entry is checked by reading its composition version in that EHR from the
+  CDR, and a refused commit or callback stores nothing. The E10 conformance
+  cases replace its pending line (#624).
+- A reached item arms its timers in its own scope (PROC 2.0.0 draft,
+  "Timing and events"). Each `DURATION_EVENT`, `TIMELINE_EVENT` and
+  `CLOCK_EVENT` of its `start` and `exit`, and its `TIMEOUT_SPEC`, is due
+  at the instant the draft gives in the execution's zone, and a timeout
+  sets the item's `due_time`. A start timer that fires counts as its event
+  occurring and makes the waiting task available once every condition
+  holds. A timeout fails or abandons the open tasks of its item, holds a
+  person's started task, ends a callback wait with a cancellation, or with
+  `notify` leaves the item open and names who to notify. `RELATED_TIMING`
+  sets `earliest_start` and `due_time` by the draft's table, across a
+  daylight saving change, and a `before_*` relation whose point is not
+  planned is checked when the point occurs, with `timing_violated`.
+  Activation through the store arms the timers of what it reaches. The
+  E12, E13, E18 and E25 conformance cases replace their pending lines (#627).
+- A sequential repeat creates its next iteration only when the previous
+  one ends (PROC 2.0.0 draft, `REPEAT_SPEC`, "Iterations"). The new
+  iteration takes the next `execution_number` and `iteration`, and its
+  start is gated at its `earliest_start`. With `period` the gate is the
+  later of `plus(start, period)` and the end of the previous iteration.
+  With `schedule` it is the first schedule instant at or after that end,
+  and the first iteration also starts at a schedule instant. Each slot an
+  overrunning iteration passed is recorded as `slot_skipped`. `max_count`,
+  `until` and `until_condition` end the repeat; an unknown
+  `until_condition` defers the next iteration. The E26 conformance cases
+  replace their pending line (#628).
+- The events an item waits for that are no timers (PROC 2.0.0 draft,
+  "Events"). An `ITEM_EVENT` occurs when the most recent execution of its
+  item in the same task plan execution enters one of its states while the
+  waiting item is open, and occurs at arming when that execution already
+  is in one. The `notify` operation makes every armed
+  `NOTIFICATION_EVENT` of its kind occur whose `from` admits the poster.
+  It is refused when no such event admits the poster, and a notification
+  that arrives before its item is reached is recorded and satisfies no
+  later wait. An `APPOINTMENT_EVENT` is armed again at the new instant
+  when the scheduling system moves the appointment. The E20, E21 and E27
+  conformance cases replace their pending lines (#629).
+- An item execution is created with its focus (PROC 2.0.0 draft, "Group
+  subjects", item "Patient focus"). The engine evaluates a task's `focus`
+  over the plan context, and asks the CDR for the EHR of a `PARTY_REF` to
+  a person, which becomes the execution's `ehr_id`. The execution's
+  `ITEM_EXECUTION_CREATED_EVENT` carries both. A person whose EHR the CDR
+  does not resolve fails the new execution with the coded reason
+  `focus_unresolved`. Plan conditions read a context variable by its
+  bare name, as the draft's expressions do. The E10 conformance cases now
+  resolve their patients this way (#631).
+- The engine reads an `EXTERNAL_VARIABLE` through its populating call: a
+  `QUERY_CALL` runs its stored query at its version with `ehr_id` bound to
+  the EHR the value is read against, a non-decision `SYSTEM_CALL` goes
+  through the system caller port, and the output is stored as a
+  `CONTEXT_VALUE` with its `CONTEXT_EVENT`, sealed for an individual and
+  scoped to the focused item execution in a group. A refused or failed call
+  stores nothing and reports the upstream status (#637).
+- A watched external variable is read again when a matching change is
+  pending or its newest entry passes its requirement's `currency`: the read
+  goes through its populating call, stores the value with its
+  `CONTEXT_EVENT`, settles the pending re-reads it answers and marks when
+  the newest entry becomes stale, and only the armed conditions that read
+  the variable are re-evaluated. A re-read that fails keeps its pending row
+  for the next pass and stores nothing (#638).
+- An artefact upload is stored with its signed journal entry, which carries the canonical bytes and each operational template's id, format and SHA-256. After a restore the journal replay asks the CDR for each template and applies the upload again only when every hash matches. Otherwise the upload is refused with the reason `changed_opt` and applied nowhere, and `ferrotask restore-report` lists each artefact so refused (#642).
+- After a restore, the recovery lane records as completed every open task of
+  a restored execution that the CDR shows committed in the lost window, with
+  the composition version found, so no performer is offered work already
+  done. The lane starts only with the key-encryption key (`keys.kek`), and
+  its token also reads the templates the deployments watch (#644).
+- After a restore, the change lane finds a CDR that serves its change feed only after its cursor, so the lost window cannot be read from the feed. It then rewinds the AQL poll position to the restore epoch's restore point, once per epoch, and polls beside the feed until the poll has passed the time of the restore. A deployment that polls with no feed rewinds the same way (#645).
+- An informational end-to-end lane, `.github/workflows/e2e-ehrbase.yml`, runs the ITS-REST suites against EHRbase at its newest release (2.40.0) on pull requests and daily, outside the required checks. The testkit starts either CDR under `FERROTASK_E2E_CDR` (`ferroehr`, the default, or `ehrbase`), EHRbase on the preconfigured PostgreSQL its README names over verified TLS 1.3, both mirrored to GHCR by digest, and Dependabot moves the EHRbase pin to each new release. A test that meets an EHRbase deviation from ITS-REST 1.1.0 runs under an expected-failure marker naming its upstream report. The README's CDR compatibility section states that FerroTASK runs against EHRbase only once those deviations are resolved, lists each with its citation, says what works today, and records that EHRbase's documentation is silent on whether a system client is bound by EHR access restrictions (EHDS Art 8) (#649).
+- FerroTASK's PROC 2.0.0 conformance cases under `conformance/tp-cases/`, one or
+  more per definition rule of the draft, held by their pass list with each
+  rule whose engine part has not landed marked pending, and the TP cases
+  badge in the README (#66).
+- A parallel repeat creates every instance when it is reached (PROC 2.0.0
+  draft, `REPEAT_SPEC`). The instances come from `instances`, which is
+  evaluated once as a count or a list, or from `max_count`. Each instance
+  has its number as `iteration` and `execution_number`. A list element is
+  bound to `instance_variable` as a `CONTEXT_VALUE` scoped to its
+  instance. With `instance_is_focus` the element becomes the instance's
+  focus, with its patient's EHR, or the instance fails with
+  `focus_unresolved`. `join_count` completes the repeat once that many
+  instances completed and closes the open ones. Activation through the
+  store now creates the instances and resolves every focus through the
+  CDR. The E14 conformance cases replace their pending line (#660).
+- A parallel repeat reached with fewer instances than its `join_count`
+  (none included) creates no instance (PROC 2.0.0 draft, `REPEAT_SPEC`).
+  Its own execution, with no `iteration`, moves from `planned` to `failed`
+  at once with the coded reason `join_unreachable`, whose text states the
+  count. The draft's repeat section and transition table state this, and
+  two E14 conformance cases cover no instance and one instance for a
+  `join_count` of 2 (#668).
+- A performer's `transition` of a task runs through the store in one
+  transaction with its `TASK_TRANSITION_EVENT`, under the row version the
+  caller read: the verb is checked against the PROC 2.0.0 lifecycle table,
+  `start_early` against the item's `start.override`, `cancel` against
+  `required`, `release` and `mark_in_error` against the caller's rights,
+  and a move that ends a held task releases its hold (#690).
+- A task that commits to an EHR can commit its performer's FLAT document
+  inside the performer's own request: every entry carries the commit key of
+  its task execution in `ENTRY.workflow_id`, the CDR is asked for the key
+  before the write, and the move is recorded only after the CDR holds the
+  composition. The committed entries are placed in the task's patient's EHR
+  and recorded in `TASK_EXECUTION.entries` and
+  `TASK_TRANSITION_EVENT.entries` (#690).
+- A system task's output is written as a commit point under the commit key
+  of its task execution, for the commit lane to commit under the service
+  identity (#690).
+- After a restore, `serve` replays the journal window of the lost window
+  from the sink once the restore epoch is written. Each entry is verified
+  against its role's journal certificate, and each artefact upload against
+  the templates the CDR serves, so safe mode can be lifted. The three
+  roles' certificates are one file named by the new bootstrap key `[keys]
+  journal_certificates_file`, which `serve` needs. The start is refused
+  when the file does not read, a certificate does not parse or names no
+  one role, or a role is missing or named twice. `ferrotask keys
+  journal-key` now takes `--role application|privacy|signer`, which its
+  user ID names, and `ferrotask keys journal-certificates` writes the
+  certificates of the keys on standard input (#695).
+- The engine compiles each CDS 3.0.0 draft `DATA_REQUIREMENT` at load into one
+  AQL query through `openehr-query`, bounded to one EHR and reading the latest
+  version of each composition, refuses a requirement the CDS or PROC 2.0.0
+  draft forbids with the JSON pointer of the refused member, and runs the
+  retrieve's window, currency, selection, uncertain-row, order, reduction and
+  cardinality steps on the rows a query returns (#70).
+- A running PROC 2.0.0 execution moves on by itself after each reach and each end, as the draft's "Phases", "Availability" and "Aggregate state" define: a reached task with no start condition becomes available in the write that reaches it, each enclosing group takes its aggregate state (a completed join cancels its open members, holding a person's started task), a sequential group reaches its next member when the previous one ends, the task plan follows its body, and the execution terminates when its last top-level plan ends, all in the transaction of the move that causes them (#702).
+- A fired timer now takes effect through the store, in the claim's
+  transaction and once across replicas. A timeout fails or abandons its
+  item's tasks that nobody started and holds a person's started ones. An
+  exit ends its scope and settles once the underway work ends. A start or
+  `earliest_start` timer reads the task's gate again and makes the task
+  available once the gate opens. No timer fires in safe mode or under a
+  halt (#703).
+- Every task move runs one step after it, in the same transaction. The step
+  lets the move's `ITEM_EVENT`s occur, creates a sequential repeat's next
+  iteration at its gate when one ends (recording each slot the last
+  iteration overran as `slot_skipped`), reads the relative timing of each
+  waiting task again, and settles a waiting exit (#703).
+- A record the engine creates on its own, such as a repeat's next
+  iteration, names the service identity of `[credentials.service_cdr]` by
+  its `client_id` as its actor. Without a configured service identity the
+  scheduler applies no timer, and a step that would create such a record is
+  refused (#703).
+- A sequential repeat now stops by its `until_condition` and by an
+  `until` that is an `ITEM_EVENT`. Before each further iteration the store
+  evaluates the condition over the stored context values: `True` ends the
+  repeat, `False` or a result driven by data that is not recorded lets the
+  next iteration start, and an unknown result creates no further iteration.
+  An `ITEM_EVENT` until that occurs while the repeat is open is recorded in
+  the scope of its open iteration, and no iteration starts after that one
+  ends (#705).
+- A reach after a task move resolves what only the CDR resolves, as activation does: the next member of a sequential group or a sequential repeat's next iteration takes its focus and its patient's EHR, failing with `focus_unresolved` when the EHR does not resolve, and a parallel repeat reached as the next member creates its instances. The scheduler and a performer's transition reach through the CDR port of FerroTASK's service identity, inside the move's transaction. A sequential group whose next member is a parallel repeat not yet reached no longer reads it as ended (#706).
+- Engine commits go to the CDR through commit points. A composition is built through the customer's template from a FLAT document with `openehr-sdt`, every entry carries the commit key in `ENTRY.workflow_id`, a decision module's output names the module in `guideline_id` or, on an `ADMIN_ENTRY`, in `feeder_audit`, and the composition is checked as an RM instance before it is sent, so a malformed one is refused with its path. The intent is stored, sealed under the EHR's key, before any CDR call, and every attempt first asks the CDR by a stored AQL query whether a composition with the key exists and adopts it, so a commit whose answer was lost is never written twice. A failed attempt keeps the CDR status, the refusal class and the request id, never the error body. A template that constrains `workflow_id` is refused as a commit template (#71).
+- A sequential repeat whose `until_condition` is unknown when an iteration
+  ends is recorded as deferred, and its repeated item stays open in its
+  group. A re-read of a variable the condition reads evaluates it again:
+  `True` ends the repeat, `False` or an absent-driven result starts the next
+  iteration, and unknown keeps it deferred. The item's timeout ends the
+  deferral, and an `until` that occurs while the next iteration waits at its
+  gate keeps that iteration from starting (#718).
+- A person's CDR calls carry that person's identity: `[credentials.onward]`
+  configures the token exchange (RFC 8693) at the CDR's authorization
+  server, which FerroTASK reaches as its service identity's client by
+  `private_key_jwt` and asks for the `cdr` runtime setting's `scope_ceiling`
+  read at each exchange. A token of another issuer, an unset ceiling and a
+  refused exchange are typed refusals with the upstream status, and nothing
+  falls back to the service identity. An engine commit's audit description
+  names the decision record and the artefact hash, and for A2b the grant and
+  its approver (#72).
+- The AQL poller, the portable baseline of change detection: FerroTASK
+  registers one stored query over `commit_audit/time_committed` and runs it
+  from its own poll position, under a token for that query and the templates
+  the deployments watch. It runs where no change feed reader is set, where the
+  feed has no grant for the reader, and after the feed pruned events past
+  FerroTASK's position, when it reads the lost window again (#73).
+- Change detection through the reference CDR's change feed, an extension of
+  that CDR: with `[credentials.service_cdr]` and the `cdr` runtime setting's
+  `change_feed_reader`, `serve` reads both feed domains after FerroTASK's own
+  position, applies each page with the position in one store transaction,
+  acknowledges it, and turns an `erase` event into a journalled erasure
+  request, held as a pending row during a sink outage. `config check` states
+  what the CDR needs (#73).
+
+### Changed
+
+- The Task Planning 2.0.0 draft's `ALLOCATION_EVENT` records the owner before a change in `previous_owner`, present on a reassignment and on the release of an owned task, with invariants tying `owner` and `previous_owner` to the allocation kind. `PROC_DEFINITION.archetype_node_id` names the root node id of the archetype or template, `id1` in an archetype and its specialised form such as `id1.1` in a template, as ADL2's node identifier rules give it (#140).
+- Deployment registers the AQL each data requirement of the artefact compiles to as a stored query on the CDR, under a name derived from the artefact's content hash and the requirement's path. A conflicting stored version or a refused registration leaves no deployment. The retrieve runs only that stored version, and FerroTASK no longer sends ad hoc AQL to the CDR (#314).
+- `openehr-adl` and `openehr-am` join the workspace at 0.12.0, the ADL2 engine and AOM2 model the definition templates load through (#375).
+- The decision record of every evaluation is the CDS 3.0.0 draft's `EVALUATION_RESULT`, kept as its canonical JSON and sealed whole under the subject's EHR key, both for a module evaluated through the API or a hook and for a Task Planning decision call. Each input record carries the draft's `sha-256` content digest of its entry. A Task Planning condition writes no result: its evaluation is recorded in the execution's history (#488).
+- The store names a CDS 3.0.0 decision module's artefact kind `cds`, beside `tp` for a Task Planning definition, in the artefact table, the history and the `retention` runtime setting's `artefact_kind`. A retention period keyed `gdl2` is refused. The built-in system `gdl2.evaluate` is removed: a plan evaluates a decision module through a decision call (#493).
+- The `openehr-*` crates move to 0.11.0, and `openehr-proc` and `openehr-cds`
+  are taken with their `draft` feature, which carries the PROC 2.0.0 and
+  CDS 3.0.0 draft models (#55).
+- `ferrotask artefact check` loads CDS 3.0.0 decision modules through the CDS loader, with the OPT files it is given as the served templates, and prints each refusal with its load code and JSON pointer; a Task Planning definition's decision calls resolve against the modules loaded before it (#552).
+- `ferrotask artefact check` loads PROC 2.0.0 work plans and task definitions through the Task Planning loader, in the order given into one set, and prints each refusal with its definition rule and JSON pointer; it exits 0 when every file loads (#552).
+- The object-lock sink computes the base64 checksum of a locked upload with
+  base64 0.23.1, the release FerroSYS, FerroEHR, FerroTERM, FerroFED,
+  FerroPIX and FerroBRIDGE already take (#562).
+- The per-EHR sealing of every subject identifier takes aes-gcm 0.11.1. The
+  stored form is unchanged, so a value sealed or a key wrapped before still
+  opens. A failure of the operating system's random source while a key, a
+  key id, a nonce or a store id is drawn is now the error `SealError::Random`
+  instead of a panic: `SubjectKey::generate` and `seal::random_id` return a
+  `Result`, a commit point's id comes from `random_id`, and each executor
+  step mints its record uids from one seed it draws first
+  (`ExecutorError::Mint`) (#563).
+- FerroTASK moves to `ferrohealth-smart` 0.42.0, whose client credentials grant takes its scope as a typed scope set (#568).
+- The store keeps the PROC 2.0.0 draft's execution records: `work_plan_execution`, `task_plan_execution` and `item_execution` replace `plan_instance` and `task_state`, the materialised copy of a plan is gone, and every runtime table names its work plan execution by `execution_id`. A record that names a patient is sealed whole under the subject's key, and the store writes a record only with the history events that record it. `ferrotask erasure run` and `erasure reconcile` report executions where they reported instances. Databases made before this change are recreated (#57).
+- The openEHR crates move to 0.13.0, which reads a date-time literal with a numeric offset in an expression (#57).
+- The PROC 2.0.0 draft's transition table names two more engine moves, and the engine's lifecycle table admits them: a sub-plan or hand-off that ended cancelled, abandoned or failed moves the task that started it, and a timeout ends a dispatch task that waits for its callback at once by the timeout's outcome, sending the target a cancellation (#58).
+- `serve`'s scheduler claims due timers in batches of up to 64 in one statement and fires each batch in one transaction, with every effect and one firing mark for the whole batch. When an effect fails, the batch fires again with each timer under its own savepoint, so the failing timer stays unclaimed and the others fire. On two replicas over 500,000 armed timers, a burst of 5,000 timers due in the same second now fires at 4,739 a second with lag p99 987 ms, where it fired at 501 a second with lag p99 9.8 s. Each timer still fires exactly once when a replica dies mid-burst (#593).
+- The retention purge keeps an evaluation result past its decision record period while a running work plan execution holds its `uid` in a context value, as the CDS 3.0.0 draft's evaluation service requires. Once no running execution holds it, the normal period applies at the next run. A context value that is a `HIER_OBJECT_ID` of a UUID keeps that UUID in the clear beside its sealed value (#603).
+- The PROC 2.0.0 draft defines how an execution ends ("Ending an execution"): `cancel_execution`, `abandon_execution` and `replace_execution` cancel every task nobody started, every dispatch waiting for its callback and every started decision task. A sub-plan task follows its started plan, and a person's started task is held, abandoned only under `abandon_execution`. The task lifecycle admits the engine move as `ExecutionEnded`, which only cancels (#62).
+- `ferrotask-server` gains the `harness` feature, which alone compiles
+  `ChangeLane::with_cdr`, the seam that runs the change lane over a CDR
+  client a harness built. The release build leaves it off, so every
+  production change lane reads through the service identity's `ServiceCdr` (#620).
+- Every execution scope now belongs to an execution record, named by its uid, instead of a plan path. Creating a work plan, task plan or item execution opens its scope inside the scope of the record that encloses it. Moving a record into an ended status or state leaves its scope in the same transaction and disarms every timer and subscription armed there (PROC 2.0.0 draft, "Timing and events", Arming). `timer::rearm` disarms an execution's open timers and arms a recomputed set in their place, which recovery uses after a restore. An idempotency key is unique among live timers only, so a key that a rearm frees can be armed again (#626).
+- The engine builds on the `openehr-*` crates 0.13.1, a patch release of the openEHR family it already uses (#670).
+- Breaking: a `SYSTEM_CALL` is checked against its system's signature on the PROC 2.0.0 draft model. The call names the configured system by its `service` and the operation by `operation`. Its `input_map` expressions and `output_map` variables are checked against the operation's inputs and outputs by BMM type conformance. In the `systems` setting, a signature names each type by BMM type name (`String`, `Iso8601_date`, `List<DV_CODED_TEXT>`) where it named a LANG `TYPE_DEF_*` class, and an operation declares its `outputs` beside its `parameters` (#671).
+- The quickstart `compose.yaml` pulls its PostgreSQL from FerroTASK's GHCR mirror, `ghcr.io/ferrohealth/ferrotask-mirror/postgres:19.0`, at the same digest it pinned on Docker Hub, so starting it no longer depends on Docker Hub (#685).
+- The automation policy reads each output's action class from the CDS 3.0.0 decision module and classifies the dispatches of PROC 2.0.0 dispatch tasks; an A2b worklist priority is a `task priority` code (`routine`, `urgent`, `asap`, `stat`) kept per task execution, and the store holds it so. Context variable names follow the PROC 2.0.0 draft's `[a-z][a-z0-9_]*` (#687).
+- An A2b grant's GDPR grounds take the CDS 3.0.0 draft's `ART22_GROUND` and
+  `ART9_GROUND` from `openehr-cds`, and the `automation_grant` table stores
+  them in the draft's spelling: `contract`, `law` or `explicit_consent` for
+  Art 22(2), and `explicit_consent` or `substantial_public_interest` for
+  Art 9(2). Breaking: `automation::approval` no longer defines `Art22Ground`
+  or `Art9Ground`, a caller imports them from
+  `openehr_cds::draft::cds_3_0::module`, and a grant with a ground outside
+  either enumeration is refused. A pre-v0.1.0 database is recreated (#701).
+- The CDR port's commit carries new compositions only: FerroTASK can no longer write a new version of a composition or delete one, so it never changes a composition another party committed (#71).
+
+### Removed
+
+- The `[[keys.digest]]` and `[keys] current_digest` bootstrap settings, which keyed the earlier decision record's input digests. The decision record is sealed whole under the EHR's key, so no keyed digest is kept, and a configuration that still names either key is refused as unknown (#488).
+- The GDL2 `is_a` terminology design: the engine's id-to-URI mapping with
+  its shipped defaults and code URI prefixes, the binding classification
+  and `is_a` evaluation, the version-less terminology port with its
+  `$expand` and `$translate` calls, the testkit's fixture terminology
+  adapter, the decision record's terminology notes and mapping versions,
+  and the `terminology` runtime setting's `version`, `systems` and
+  `translate`, which the setting now refuses. The setting holds the
+  terminology server alone, and the `ferrobridge-term` adapter answers only
+  the CDS 3.0.0 evaluation's terminology functions (#596).
+- The upload manifest of declared action classes, the global work plan timeout, the customary time table, the built-in context variables and the camel-case spelling of a variable name, none of which the PROC 2.0.0 or CDS 3.0.0 drafts define (#687).
+
+### Fixed
+
+- The change-feed reader reads the reference CDR's erasure tombstones as the CDR writes them: an EHR's tombstone names the EHR and no versioned object, and a party's names the party. Before, the reader refused every real tombstone, so a deletion on the CDR never queued its erasure (#156).
+- The Task Planning 2.0.0 draft states `CHOICE_BRANCH.Inv_id_valid`, the pattern
+  its prose gives every branch id, and the definition loader refuses a branch
+  id outside it under that invariant (#526).
+- A `HOLD` opened because a person or a system called `cancel_execution`, `abandon_execution` or `replace_execution` records that caller as the source and actor of its `hold_opened` event, as the PROC 2.0.0 history rule "Attribution" asks. The engine's own exits and joins stay `system` and its timeouts `timer`, with no actor (#554).
+- A CDS module's canonical form writes a real number, such as a `DV_QUANTITY` magnitude in a test composition, as RFC 8785 does, through `openehr-rm`'s RFC 8785 writer, where the loader refused it before (#574).
+- Activating a work plan execution starts only its top-level plans, the plans that no `SUB_PLAN_TASK` or `HAND_OFF_TASK` names in `target_plan` (PROC 2.0.0 draft, `WORK_PLAN.top_level_plans`). Before this fix, activation created a task plan execution for every plan and reached its body, so a chain of 64 linked plans wrote 387 rows per execution (#610).
+- The CDR declaration A2b needs is read at
+  `{rest_root}/.well-known/smart-configuration` also when the REST root has a
+  path, as the reference CDR's `/ferroehr/rest` does; before, the read asked
+  a path the CDR does not serve and A2b never enabled (#634).
+- The journal replay after a restore applies a retirement and a deployment
+  version made in the lost window again, under the original entry, instead
+  of stopping at the entry. The `deployment` journal entry now carries the
+  version's settings, which the replay writes back (#659).
+- An engine commit under the service identity is accepted by a CDR that checks the stated committer, such as the reference CDR with authentication on. The contribution now names its committer by the service identity's `client_id`, where it named "FerroTASK", which the CDR refused with `403` because its own committer for the client states no such name. The CDR still names the service identity's `AGENT` as the committer (#664).
+- An item the engine reaches after a move, the next member of a sequential group or the next iteration of a sequential repeat, now arms its timers: its timeout with its `due_time`, the timers of its `start` and `exit` events and its `earliest_start` gate. Before, only the items an activation reached were armed, so a later member's timeout never fired (#717).
+- A context variable declared `Real` reads its stored value: the number's
+  decimal text is rounded once to a 32-bit float, and a number outside that
+  range is refused. A condition that reads such a variable, a repeat's
+  `until_condition` among them, now evaluates (#721).
+
 ## [0.0.3] - 2026-12-10
 
 ### Added

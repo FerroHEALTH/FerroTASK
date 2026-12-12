@@ -1,1 +1,0 @@
-- The CDR port's commit carries new compositions only: FerroTASK can no longer write a new version of a composition or delete one, so it never changes a composition another party committed.

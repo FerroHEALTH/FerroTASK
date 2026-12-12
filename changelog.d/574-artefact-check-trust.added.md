@@ -1,2 +1,0 @@
-- `ferrotask artefact check --trust NAMESPACE=FILE` trusts an ML-DSA public key, read from a JSON Web Key of key type `AKP`, for the decision modules a namespace signs, so a published module's signature is checked offline; a key file that carries its private part is refused.
-- The CDS 3.0.0 draft carries the worked decision module `org.example::sepsis_screen.v1.2.0` that the Task Planning 2.0.0 draft's worked plan calls, published and signed with an example key, with its operational template and its test suite, so the two drafts' examples load together.

@@ -1,1 +1,0 @@
-- The automation policy reads each output's action class from the CDS 3.0.0 decision module and classifies the dispatches of PROC 2.0.0 dispatch tasks; an A2b worklist priority is a `task priority` code (`routine`, `urgent`, `asap`, `stat`) kept per task execution, and the store holds it so. Context variable names follow the PROC 2.0.0 draft's `[a-z][a-z0-9_]*`.
