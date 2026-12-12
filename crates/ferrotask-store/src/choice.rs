@@ -5,13 +5,13 @@
 //! "Aggregate state" and "Engine moves, confirmation and the never-list";
 //! `docs/architecture.md` section 7.4).
 //!
-//! [`settle_open`] lets every open choice group of an active execution that
+//! `settle_open` lets every open choice group of an active execution that
 //! has no branch chosen choose: its guards are evaluated over the values in
 //! its scope ([`ferrotask_engine::group::guards`]), and a chosen branch
 //! takes effect at once or is proposed as the group's `confirmation` and
 //! the origin of what the guards read say. A `performer` choice waits as
 //! `available`; a choice that chooses no branch ends `cancelled`.
-//! [`apply`] records the choice on the group's scope under its row version
+//! `apply` records the choice on the group's scope under its row version
 //! ([`crate::scope::choose`]), writes `chosen_branch` with its
 //! `branch_chosen` or `branch_overridden` event and reaches the chosen
 //! body. No specification governs the store: our own design.
