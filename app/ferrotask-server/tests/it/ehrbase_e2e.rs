@@ -3,8 +3,8 @@
 
 //! What degrades by design against EHRbase, a CDR that speaks ITS-REST
 //! 1.1.0 and serves none of the reference CDR's extensions
-//! (`docs/architecture.md` sections 8.5, 9.3 and 11.3, the README's CDR
-//! compatibility section): its change feed answers `404`, so a round stops
+//! (`docs/architecture.md` sections 8.5, 9.3 and 11.3, and the CDR
+//! compatibility section of `docs/deployment.md`): its change feed answers `404`, so a round stops
 //! with the feed unavailable and the lane polls with AQL instead; its
 //! discovery document answers `404`, so A2b stays suspended and the
 //! `cdr_declaration` indicator says why; and its EHR existence check

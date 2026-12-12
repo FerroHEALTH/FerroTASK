@@ -45,8 +45,8 @@ implements and why. Implementing the text is permitted, publishing a
 modified copy is not: a vendored copy is verbatim (`vendored-inputs.md`),
 and a correction FerroTASK needs is an `upstream-report` issue, never an
 edited copy. The Specifications Editorial Committee asked the Foundation
-Board to move Task Planning to CC0; the README's Specification status
-section records the decision once it is published.
+Board to move Task Planning to CC0; `docs/architecture.md` section 2.2
+records the decision once it is published.
 
 ## Hard rules
 
