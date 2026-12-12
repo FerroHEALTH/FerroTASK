@@ -188,12 +188,13 @@ pub async fn apply<C: CdrPort + Sync>(
     let mut tx = pool.begin().await?;
     let mut applied = Vec::with_capacity(members.len());
     for (index, member) in members.iter().enumerate() {
-        let done = one(&mut tx, cdr, header, member)
-            .await
-            .map_err(|cause| ChangeSetError::Member {
-                index,
-                cause: Box::new(cause),
-            })?;
+        let done =
+            one(&mut tx, cdr, header, member)
+                .await
+                .map_err(|cause| ChangeSetError::Member {
+                    index,
+                    cause: Box::new(cause),
+                })?;
         applied.push(done);
     }
     let actor = serde_json::to_string(header.actor)?;
@@ -390,8 +391,7 @@ pub async fn read(
                     continue;
                 };
                 let opened = key.open(&format!("{COLUMN}/{member_id}"), &algorithm, &sealed)?;
-                String::from_utf8(opened.to_vec())
-                    .map_err(|_not_text| SealError::Open)?
+                String::from_utf8(opened.to_vec()).map_err(|_not_text| SealError::Open)?
             }
             _ => return Err(ChangeSetError::Seal(SealError::Open)),
         };
