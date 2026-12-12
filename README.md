@@ -122,7 +122,8 @@ recall that refuse every evaluation they hold, and the first routes of
 the REST API under `/api/v1` with their OpenAPI 3.1 document: loading,
 validating and reading a Task Planning definition, deploying an approved
 work plan, creating, activating and reading an execution with its history,
-and reading and moving a task under `If-Match`, which `serve` mounts behind
+reading and moving a task under `If-Match`, and explaining a decision
+record by reference, which `serve` mounts behind
 the SMART resource server with each caller's CDR calls exchanged for that
 caller, and no route serves an evaluation yet.
 Everything below that

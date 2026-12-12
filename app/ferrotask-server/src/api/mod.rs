@@ -8,8 +8,9 @@
 //! plural resource group names the SMART guard scopes by: `artefacts`
 //! (`load_definition`, `validate_definition`, `get_definition`),
 //! `deployments`, `executions` (`create_execution`, `activate`,
-//! `get_execution`, `read_history`) and `tasks` (`transition` and the
-//! task's read). [`routes`] builds the router and the list of its
+//! `get_execution`, `read_history`), `tasks` (`transition` and the
+//! task's read) and `explanations` (one decision record by reference,
+//! section 11.4). [`routes`] builds the router and the list of its
 //! operations from one table, and `openapi.json` beside the crate
 //! describes them; a test holds the two equal.
 //!
@@ -23,6 +24,7 @@
 pub mod artefacts;
 pub mod deployments;
 pub mod executions;
+pub mod explanations;
 pub mod onward;
 pub mod problem;
 pub mod tasks;
@@ -338,6 +340,12 @@ pub fn routes() -> Routes {
         "/executions/{uid}/history",
         "read_history",
         executions::history,
+    )
+    .route(
+        &Method::GET,
+        "/explanations/{decision_id}",
+        "get_explanation",
+        explanations::get,
     )
     .route(&Method::GET, "/tasks/{uid}", "get_task", tasks::get)
     .route(

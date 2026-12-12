@@ -134,6 +134,7 @@ struct Case {
     client: reqwest::Client,
     base: String,
     subject_id: String,
+    ehr: String,
     namespace: String,
     outsider: String,
     servers: Vec<tokio::task::JoinHandle<()>>,
@@ -275,6 +276,7 @@ async fn case() -> Case {
         client: reqwest::Client::new(),
         base,
         subject_id: seeded.id().to_owned(),
+        ehr: seed.ehrs[0].ehr_id.as_str().to_owned(),
         namespace: seeded.namespace().to_owned(),
         outsider,
         servers: vec![server, other],
@@ -512,4 +514,87 @@ async fn unread() {
         assert_eq!(StatusCode::NOT_FOUND, status, "{path}: {refused}");
         assert_eq!("https://ferrotask.eu/problems/not-found", refused["type"]);
     }
+}
+
+/// A decision record of the case's EHR whose every value is a marker an
+/// explanation never answers.
+fn decision(
+    uid: uuid::Uuid,
+    ehr: &str,
+) -> openehr_cds::draft::cds_3_0::result::evaluation_result::EvaluationResult {
+    serde_json::from_value(json!({
+        "_type": "EVALUATION_RESULT",
+        "uid": {"_type": "HIER_OBJECT_ID", "value": uid.to_string()},
+        "module": {"_type": "MODULE_ID", "value": "org.example::sepsis_screen.v1.2.0"},
+        "module_digest": {"_type": "CONTENT_DIGEST", "algorithm": "sha-256", "value": "aa"},
+        "requested_by": NURSE,
+        "clinical_use": true,
+        "subject": {"_type": "HIER_OBJECT_ID", "value": ehr},
+        "instant": {"_type": "Iso8601_date_time", "value": "2026-12-12T09:00:00Z"},
+        "time_zone": "Europe/Amsterdam",
+        "tzdb_version": "2026a",
+        "engine": "ferrotask",
+        "status": "completed",
+        "parameters": [{"_type": "NAMED_VALUE", "name": "threshold", "value": "VALUE-PARAMETER"}],
+        "inputs": [{
+            "_type": "INPUT_RECORD",
+            "requirement": "lactate",
+            "version_uid": {"_type": "OBJECT_VERSION_ID", "value": format!("{ehr}::ferroehr::1")},
+            "entry_position": 1,
+            "anchor_time": "VALUE-ANCHOR",
+            "digest": {"_type": "CONTENT_DIGEST", "algorithm": "sha-256", "value": "bb"}
+        }],
+        "outputs": [{"_type": "OUTPUT_VALUE", "name": "score", "state": "present", "value": "VALUE-OUTPUT"}]
+    }))
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_decision_is_explained_by_reference_to_a_caller_who_reads_its_ehr() {
+    const CASE: &str = "a_decision_is_explained_by_reference_to_a_caller_who_reads_its_ehr";
+    if !admitted(CASE) {
+        return;
+    }
+    deviates_on_ehrbase(&[655], CASE, Box::pin(explained())).await;
+}
+
+async fn explained() {
+    use ferrotask_server::evaluation::{Results as _, StoreResults};
+    let case = Box::pin(case()).await;
+    let uid = uuid::Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_0081);
+    StoreResults::new(
+        case.stores.application.pool().clone(),
+        LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap(),
+        Kek::new("kek-a", &[0x4b; 32]).unwrap(),
+    )
+    .put(&decision(uid, &case.ehr), "default")
+    .await
+    .unwrap();
+
+    let (status, explanation) = case.get(&format!("/explanations/{uid}")).await;
+    assert_eq!(StatusCode::OK, status, "{explanation}");
+    let text = explanation.to_string();
+    assert!(!text.contains("VALUE-"), "no value is answered: {text}");
+    assert_eq!(json!(["threshold"]), explanation["parameters"]);
+    assert_eq!(
+        format!("{}::ferroehr::1", case.ehr),
+        explanation["inputs"][0]["version_uid"]
+    );
+    assert_eq!("present", explanation["outputs"][0]["state"]);
+
+    let response = case
+        .client
+        .get(format!("{}{BASE}/explanations/{uid}", case.outsider))
+        .send()
+        .await
+        .unwrap();
+    let (status, refused) = answer(response).await;
+    assert_eq!(StatusCode::NOT_FOUND, status, "{refused}");
+    let (status, _) = case
+        .get(&format!(
+            "/explanations/{}",
+            uuid::Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_0082)
+        ))
+        .await;
+    assert_eq!(StatusCode::NOT_FOUND, status);
 }
