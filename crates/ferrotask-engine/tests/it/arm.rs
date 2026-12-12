@@ -537,3 +537,72 @@ fn a_restore_derives_each_live_records_timers_from_the_instant_it_was_reached() 
         "the plan at its start, each item from its reach, a planned task's window, and an item the definition does not hold arms nothing"
     );
 }
+
+/// A choice group of `kind` whose two branches wait for `PT30M` and for a
+/// notification.
+fn event_choice(kind: &str) -> PlanItem {
+    let body = |id: &str| {
+        json!({
+            "_type": "PERFORMABLE_TASK",
+            "id": id,
+            "archetype_node_id": "id9",
+            "name": {"_type": "DV_TEXT", "value": id},
+            "required": true
+        })
+    };
+    let notified = json!({
+        "_type": "NOTIFICATION_EVENT",
+        "kind": {"_type": "DV_CODED_TEXT", "value": "called", "defining_code": {"_type": "CODE_PHRASE", "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "local"}, "code_string": "at1"}}
+    });
+    serde_json::from_value(json!({
+        "_type": "CHOICE_GROUP",
+        "id": "pick",
+        "archetype_node_id": "id5",
+        "name": {"_type": "DV_TEXT", "value": "pick"},
+        "required": true,
+        "choice_kind": kind,
+        "branches": [
+            {"_type": "CHOICE_BRANCH", "id": "soon", "is_default": false, "event": {"_type": "DURATION_EVENT", "duration": duration("PT30M")}, "body": body("soon_task")},
+            {"_type": "CHOICE_BRANCH", "id": "called", "is_default": false, "event": notified, "body": body("called_task")}
+        ],
+        "override": "prohibited",
+        "confirmation": "none"
+    }))
+    .unwrap()
+}
+
+// NOTE: PROC 2.0.0 draft, CHOICE_GROUP: an event choice waits for each branch's event, a timer event as a timer.
+#[test]
+fn an_event_choice_arms_each_branch_timer_event_in_its_branch_slot() {
+    let item = event_choice("event");
+    let armed = arm::arm(
+        &Specs::of(&item),
+        at("2027-01-04T12:00:00Z"),
+        &timeline("2027-01-04T12:00:00Z"),
+        &NoAppointments,
+    )
+    .unwrap();
+    assert_eq!(
+        vec![Timer {
+            slot: Slot::Branch(0),
+            due: at("2027-01-04T12:30:00Z")
+        }],
+        armed.timers,
+        "the notification branch arms no timer"
+    );
+    assert_eq!("branch/0", Slot::Branch(0).to_string());
+    assert_eq!(Ok(Slot::Branch(1)), "branch/1".parse());
+}
+
+#[test]
+fn a_choice_of_another_kind_waits_for_no_branch_event() {
+    let item = event_choice("performer");
+    let armed = arm::arm(
+        &Specs::of(&item),
+        at("2027-01-04T12:00:00Z"),
+        &timeline("2027-01-04T12:00:00Z"),
+        &NoAppointments,
+    )
+    .unwrap();
+    assert_eq!(Vec::<Timer>::new(), armed.timers);
+}

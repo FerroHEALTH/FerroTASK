@@ -530,6 +530,68 @@ pub async fn live_of(
     row.map(scope_row).transpose()
 }
 
+/// Reads the live branch scopes of the choice group record `record` of
+/// `execution_id`, in the order they were opened.
+///
+/// # Errors
+///
+/// Returns [`ScopeError::UnknownKind`] for a row of a kind this build does
+/// not know and [`ScopeError::Store`] when a statement fails.
+pub async fn branches_of(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    record: Uuid,
+) -> Result<Vec<ScopeRow>, ScopeError> {
+    let rows: Vec<StoredScope> = sqlx::query_as(
+        "SELECT scope_id, kind, record_uid, branch, enclosing_scope, decided_branch, left_at_seq, row_version \
+         FROM scope WHERE execution_id = $1 AND record_uid = $2 AND kind = 'branch' \
+           AND left_at_seq IS NULL ORDER BY opened_at, scope_id",
+    )
+    .bind(execution_id)
+    .bind(record)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(ScopeError::Store)?;
+    rows.into_iter().map(scope_row).collect()
+}
+
+/// Returns the live scope of the branch `branch` of the choice group record
+/// `record`, opened inside the group's live scope when it has none yet
+/// (`docs/architecture.md` section 7.5).
+///
+/// # Errors
+///
+/// Returns [`ScopeError::NotFound`] when the group has no live scope, and
+/// the errors of [`open`] and [`branches_of`].
+pub async fn branch(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    record: Uuid,
+    branch: &str,
+) -> Result<ScopeId, ScopeError> {
+    if let Some(live) = branches_of(tx, execution_id, record)
+        .await?
+        .into_iter()
+        .find(|row| row.branch.as_deref() == Some(branch))
+    {
+        return Ok(live.id);
+    }
+    let group = live_of(tx, execution_id, record)
+        .await?
+        .ok_or(ScopeError::NotFound)?;
+    open(
+        tx,
+        &NewScope {
+            execution_id,
+            kind: ScopeKind::Branch,
+            record,
+            branch: Some(branch),
+            enclosing: Some(group.id),
+        },
+    )
+    .await
+}
+
 /// The scope `scope`, locked for the caller's transaction.
 ///
 /// The lock is `FOR NO KEY UPDATE`: it excludes the `FOR SHARE` an arm and

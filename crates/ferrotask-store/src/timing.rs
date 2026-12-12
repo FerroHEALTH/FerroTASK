@@ -194,8 +194,13 @@ impl State {
                 .iter()
                 .find(|spec| spec.id == plan.plan_id)
                 .map(|spec| (plan.plan_id.as_str(), Specs::of_plan(spec))),
+            // NOTE: PROC 2.0.0 draft, CHOICE_GROUP: a decided event choice waits for no branch's event.
             Record::Group(group, _) => self
                 .specs(&group.plan_execution, &group.item_id)
+                .map(|specs| Specs {
+                    branches: specs.branches.filter(|_| group.chosen_branch.is_none()),
+                    ..specs
+                })
                 .map(|specs| (group.item_id.as_str(), specs)),
             Record::Task(task) => self
                 .specs(&task.plan_execution, &task.item_id)
@@ -564,18 +569,7 @@ pub async fn fire<C: CdrPort + Sync>(
         return Box::pin(deferral_fired(tx, cdr, due, recording, now)).await;
     }
     let execution_id = due.execution_id;
-    let record_uid = scope::scopes(tx, execution_id)
-        .await?
-        .into_iter()
-        .find(|row| row.id == due.scope)
-        .filter(|row| {
-            matches!(
-                row.kind,
-                ScopeKind::TaskPlan | ScopeKind::Group | ScopeKind::TaskExecution
-            )
-        })
-        .map(|row| row.record)
-        .ok_or(ExecutionError::Inconsistent)?;
+    let record_uid = scope_record(tx, execution_id, due.scope).await?;
     let state = State::read(tx, execution_id, recording.subject).await?;
     let record = state
         .record(record_uid)
@@ -640,11 +634,48 @@ pub async fn fire<C: CdrPort + Sync>(
             )
             .await?
         }
+        Slot::Branch(index) => {
+            write(tx, execution_id, &[], &[], vec![fired_event], recording).await?;
+            Box::pin(crate::choice::occurred(
+                tx,
+                cdr,
+                execution_id,
+                record.uid(),
+                index,
+                now,
+                recording,
+            ))
+            .await?
+        }
         Slot::Deferral => Vec::new(),
     };
     fired.moved =
         crate::executor::after_moves(tx, cdr, execution_id, moved, now, recording).await?;
     Ok(fired)
+}
+
+/// The record whose timer the scope `scope` holds: a task plan, group or
+/// task execution's own, or for a branch's scope, its choice group's.
+async fn scope_record(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    scope: ScopeId,
+) -> Result<Uuid, ExecutorError> {
+    Ok(scope::scopes(tx, execution_id)
+        .await?
+        .into_iter()
+        .find(|row| row.id == scope)
+        .filter(|row| {
+            matches!(
+                row.kind,
+                ScopeKind::TaskPlan
+                    | ScopeKind::Group
+                    | ScopeKind::TaskExecution
+                    | ScopeKind::Branch
+            )
+        })
+        .map(|row| row.record)
+        .ok_or(ExecutionError::Inconsistent)?)
 }
 
 /// Applies the timeout of `record` to the open tasks of its item, after
@@ -1108,6 +1139,24 @@ async fn item_moved<C: CdrPort + Sync>(
                         .await?,
                     );
                 }
+                Slot::Branch(index) => {
+                    if let Record::Group(group, _) = &record
+                        && group.chosen_branch.is_none()
+                    {
+                        more.extend(
+                            Box::pin(crate::choice::occurred(
+                                tx,
+                                cdr,
+                                execution_id,
+                                record.uid(),
+                                index,
+                                now,
+                                recording,
+                            ))
+                            .await?,
+                        );
+                    }
+                }
                 Slot::Timeout | Slot::EarliestStart | Slot::Deferral => {}
             }
         }
@@ -1393,6 +1442,7 @@ async fn iterate<C: CdrPort + Sync>(
         None => armed.push(RecordTimers {
             record,
             timers: vec![wake],
+            branches: Vec::new(),
         }),
     }
     let items: Vec<ItemExecution> = next
@@ -1854,42 +1904,42 @@ pub async fn notify<C: CdrPort + Sync>(
             }
             // NOTE: PROC 2.0.0 draft, "Aggregate state", Suspending an execution: while it is suspended the engine evaluates no exit.
             Slot::Exit(index) if active => {
-                let current = State::read(&mut tx, execution_id, recording.subject).await?;
-                let Some(fresh) = current.record(execution::uuid(uid)?) else {
-                    continue;
-                };
-                let gone = match &fresh {
-                    Record::Group(group, _) => ended(&group.state)?,
-                    Record::Task(task) => ended(&task.state)?,
-                    Record::Plan(..) => false,
-                };
-                if !gone {
-                    moved.extend(
-                        exit_item(
-                            &mut tx,
-                            &current,
-                            &fresh,
-                            *index,
-                            None,
-                            notification.attribution.clone(),
-                            now,
-                            recording,
-                        )
-                        .await?,
-                    );
-                }
+                let attribution = notification.attribution.clone();
+                moved.extend(
+                    notified_exit(
+                        &mut tx,
+                        (execution_id, uid),
+                        *index,
+                        attribution,
+                        now,
+                        recording,
+                    )
+                    .await?,
+                );
             }
-            Slot::Exit(_) | Slot::Timeout | Slot::EarliestStart | Slot::Deferral => {}
+            Slot::Branch(index) if active => {
+                moved.extend(
+                    Box::pin(crate::choice::occurred(
+                        &mut tx,
+                        cdr,
+                        execution_id,
+                        uid,
+                        *index,
+                        now,
+                        recording,
+                    ))
+                    .await?,
+                );
+            }
+            Slot::Exit(_)
+            | Slot::Timeout
+            | Slot::EarliestStart
+            | Slot::Deferral
+            | Slot::Branch(_) => {}
         }
     }
-    let plans: Vec<HierObjectId> = state
-        .plans
-        .iter()
-        .filter(|plan| plan.record.status == ExecutionStatus::Active)
-        .map(|plan| plan.record.uid.clone())
-        .collect();
-    for plan in &plans {
-        moved.extend(regate(&mut tx, execution_id, plan, now, recording).await?);
+    for plan in active_plans(&state) {
+        moved.extend(regate(&mut tx, execution_id, &plan, now, recording).await?);
     }
     let count =
         crate::executor::after_moves(&mut tx, cdr, execution_id, moved, now, recording).await?;
@@ -1899,6 +1949,51 @@ pub async fn notify<C: CdrPort + Sync>(
         .unwrap_or(head);
     tx.commit().await?;
     Ok((head, count))
+}
+
+/// The task plan executions of `state` that are active.
+fn active_plans(state: &State) -> Vec<HierObjectId> {
+    state
+        .plans
+        .iter()
+        .filter(|plan| plan.record.status == ExecutionStatus::Active)
+        .map(|plan| plan.record.uid.clone())
+        .collect()
+}
+
+/// Lets the notified exit at `index` of the record `uid` of the execution
+/// end its item, unless the record has ended since.
+async fn notified_exit(
+    tx: &mut PgConnection,
+    (execution_id, uid): (Uuid, &HierObjectId),
+    index: usize,
+    attribution: Attribution,
+    now: &ZonedDateTime,
+    recording: Recording<'_>,
+) -> Result<Vec<TaskExecution>, ExecutorError> {
+    let current = State::read(tx, execution_id, recording.subject).await?;
+    let Some(fresh) = current.record(execution::uuid(uid)?) else {
+        return Ok(Vec::new());
+    };
+    let gone = match &fresh {
+        Record::Group(group, _) => ended(&group.state)?,
+        Record::Task(task) => ended(&task.state)?,
+        Record::Plan(..) => false,
+    };
+    if gone {
+        return Ok(Vec::new());
+    }
+    exit_item(
+        tx,
+        &current,
+        &fresh,
+        index,
+        None,
+        attribution,
+        now,
+        recording,
+    )
+    .await
 }
 
 /// Lets the engine do once what a suspension of `execution_id` held back,

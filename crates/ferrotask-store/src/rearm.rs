@@ -21,7 +21,7 @@
 
 use std::collections::BTreeMap;
 
-use ferrotask_engine::arm::{self, ArmError, LiveItem, NoAppointments, Timeline};
+use ferrotask_engine::arm::{self, ArmError, LiveItem, NoAppointments, Slot, Timeline};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
@@ -81,6 +81,10 @@ pub enum RearmError {
     /// The lapse timers of the execution's claims could not be read.
     #[error("the claim lapse timers of execution {0} could not be read")]
     Lapse(Uuid, #[source] Box<crate::executor::ExecutorError>),
+    /// The scope of an event choice group's branch could not be found or
+    /// opened.
+    #[error("the scope of an event choice branch could not be opened")]
+    Branch(#[source] Box<crate::executor::ExecutorError>),
 }
 
 /// Recomputes the timers of `execution_id` from its state in `tx`, its
@@ -155,8 +159,14 @@ pub async fn execution(
         .map_err(|error| RearmError::Arm(execution_id, error))?;
     for record in &armed {
         let uid = execution::uuid(&record.record)?;
-        let scope = *live.get(&uid).ok_or(ExecutionError::Inconsistent)?;
+        let own = *live.get(&uid).ok_or(ExecutionError::Inconsistent)?;
         for timer in &record.timers {
+            let scope = match timer.slot {
+                Slot::Branch(_) => crate::executor::timer_scope(tx, execution_id, record, timer)
+                    .await
+                    .map_err(|error| RearmError::Branch(Box::new(error)))?,
+                _ => own,
+            };
             rows.push((
                 scope,
                 timer.slot.to_string(),
