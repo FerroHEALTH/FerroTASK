@@ -125,7 +125,7 @@ validating and reading a Task Planning definition, deploying an approved
 work plan and versioning its deployment, creating an execution under its
 patient's EHR, activating it by a `POST` of its status event and reading
 it with its history, and reading and moving a task under a strong
-`If-Match`, each refusal in ITS-REST's error body, which `serve` mounts behind
+`If-Match`, and explaining a decision record by reference, each refusal in ITS-REST's error body, which `serve` mounts behind
 the SMART resource server with each caller's CDR calls exchanged for that
 caller, and no route serves an evaluation yet.
 Everything below that

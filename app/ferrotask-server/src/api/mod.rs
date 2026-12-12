@@ -10,7 +10,8 @@
 //! at `/work_plan_execution/{uid}` and, for one patient, also under
 //! `/ehr/{ehr_id}/`, a task at `/task_execution/{uid}`. A lifecycle move is
 //! a `POST` of its event to the record ([`binding`]), and every refusal
-//! answers ITS-REST's error body ([`error`]). [`routes`] builds the router
+//! answers ITS-REST's error body ([`error`]). A decision record is
+//! explained by reference at `/decision_record/{uid}` ([`explanations`]). [`routes`] builds the router
 //! and the list of its operations from one table, and `openapi.json` beside
 //! the crate describes them; a test holds the two equal.
 //!
@@ -25,6 +26,7 @@ pub mod definitions;
 pub mod deployments;
 pub mod error;
 pub mod executions;
+pub mod explanations;
 pub mod onward;
 pub mod tasks;
 
@@ -327,66 +329,79 @@ pub fn routes() -> Routes {
         "redeploy",
         deployments::redeploy,
     )
-    .route(
-        &Method::POST,
-        "/ehr/{ehr_id}/work_plan_execution",
-        "create_execution",
-        executions::create,
-    )
-    .route(
-        &Method::POST,
-        "/work_plan_execution",
-        "create_group_execution",
-        executions::create_group,
-    )
-    .route(
-        &Method::GET,
-        "/work_plan_execution/{uid}",
-        "get_execution",
-        executions::get,
-    )
-    .route(
-        &Method::GET,
-        "/ehr/{ehr_id}/work_plan_execution/{uid}",
-        "get_ehr_execution",
-        executions::get_in_ehr,
-    )
-    .route(
-        &Method::POST,
-        "/work_plan_execution/{uid}/status",
-        "change_status",
-        executions::status,
-    )
-    .route(
-        &Method::GET,
-        "/work_plan_execution/{uid}/history",
-        "read_history",
-        executions::history,
-    )
-    .route(
-        &Method::GET,
-        "/work_plan_execution/{uid}/history/{sequence}",
-        "read_history_event",
-        executions::event,
-    )
-    .route(
-        &Method::GET,
-        "/task_execution/{uid}",
-        "get_task",
-        tasks::get,
-    )
-    .route(
-        &Method::GET,
-        "/ehr/{ehr_id}/task_execution/{uid}",
-        "get_ehr_task",
-        tasks::get_in_ehr,
-    )
-    .route(
-        &Method::POST,
-        "/task_execution/{uid}/transition",
-        "transition",
-        tasks::transition,
-    )
+    .records()
+}
+
+impl Routes {
+    /// The routes of the execution, task and decision records.
+    fn records(self) -> Self {
+        self.route(
+            &Method::POST,
+            "/ehr/{ehr_id}/work_plan_execution",
+            "create_execution",
+            executions::create,
+        )
+        .route(
+            &Method::POST,
+            "/work_plan_execution",
+            "create_group_execution",
+            executions::create_group,
+        )
+        .route(
+            &Method::GET,
+            "/work_plan_execution/{uid}",
+            "get_execution",
+            executions::get,
+        )
+        .route(
+            &Method::GET,
+            "/ehr/{ehr_id}/work_plan_execution/{uid}",
+            "get_ehr_execution",
+            executions::get_in_ehr,
+        )
+        .route(
+            &Method::POST,
+            "/work_plan_execution/{uid}/status",
+            "change_status",
+            executions::status,
+        )
+        .route(
+            &Method::GET,
+            "/work_plan_execution/{uid}/history",
+            "read_history",
+            executions::history,
+        )
+        .route(
+            &Method::GET,
+            "/work_plan_execution/{uid}/history/{sequence}",
+            "read_history_event",
+            executions::event,
+        )
+        .route(
+            &Method::GET,
+            "/decision_record/{uid}",
+            "get_decision_record",
+            explanations::get,
+        )
+        .route(
+            &Method::GET,
+            "/task_execution/{uid}",
+            "get_task",
+            tasks::get,
+        )
+        .route(
+            &Method::GET,
+            "/ehr/{ehr_id}/task_execution/{uid}",
+            "get_ehr_task",
+            tasks::get_in_ehr,
+        )
+        .route(
+            &Method::POST,
+            "/task_execution/{uid}/transition",
+            "transition",
+            tasks::transition,
+        )
+    }
 }
 
 /// Every operation `serve` mounts under [`BASE`]: the routes of

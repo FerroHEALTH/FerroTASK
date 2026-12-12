@@ -204,10 +204,22 @@ pub mod cds {
         Code::of(Terminology::Cds, code, status)
     }
 
+    /// The body, a header or a path parameter is not what the route reads.
+    pub const REQUEST: Code = cds("B-REQUEST", StatusCode::BAD_REQUEST);
+    /// The request changes a record and carries no `If-Match`.
+    pub const IF_MATCH: Code = cds("B-IF-MATCH", StatusCode::BAD_REQUEST);
     /// The request carries no valid access token.
     pub const UNAUTHENTICATED: Code = cds("B-UNAUTHENTICATED", StatusCode::UNAUTHORIZED);
     /// The access token does not permit the request.
     pub const FORBIDDEN: Code = cds("B-FORBIDDEN", StatusCode::FORBIDDEN);
+    /// The record does not exist or the caller may not read it.
+    pub const NOT_FOUND: Code = cds("B-NOT-FOUND", StatusCode::NOT_FOUND);
+    /// The decision record was lost in a point-in-time restore.
+    pub const LOST_IN_RESTORE: Code = cds("B-LOST-IN-RESTORE", StatusCode::GONE);
+    /// The entity tag `If-Match` names is not the current one.
+    pub const STALE: Code = cds("B-STALE", StatusCode::PRECONDITION_FAILED);
+    /// The CDR refused or failed a call the operation needs.
+    pub const CDR: Code = cds("B-CDR", StatusCode::BAD_GATEWAY);
     /// The engine could not read or write its store, or could not check
     /// the access token.
     pub const UNAVAILABLE: Code = cds("B-UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE);
@@ -309,6 +321,31 @@ impl ApiError {
             refused = refused.detail(format!("cdr_request_id {}", id.as_str()));
         }
         refused
+    }
+
+    /// The refusal on a route of the CDS binding: each binding code of the
+    /// PROC terminology as its `openehr_cds` counterpart, the rest kept.
+    #[must_use]
+    pub fn in_cds(mut self) -> Self {
+        for code in &mut self.codes {
+            let counterpart = [
+                (proc::REQUEST, cds::REQUEST),
+                (proc::IF_MATCH, cds::IF_MATCH),
+                (proc::UNAUTHENTICATED, cds::UNAUTHENTICATED),
+                (proc::FORBIDDEN, cds::FORBIDDEN),
+                (proc::NOT_FOUND, cds::NOT_FOUND),
+                (proc::STALE, cds::STALE),
+                (proc::CDR, cds::CDR),
+                (proc::UNAVAILABLE, cds::UNAVAILABLE),
+            ]
+            .into_iter()
+            .find(|(from, _)| from == &*code)
+            .map(|(_, to)| to);
+            if let Some(to) = counterpart {
+                *code = to;
+            }
+        }
+        self
     }
 
     /// The status the refusal answers with.
@@ -414,5 +451,14 @@ mod tests {
     async fn an_empty_refusal_still_carries_validation_errors() {
         let (_, body) = body(ApiError::new(proc::NOT_FOUND, "no such record")).await;
         assert_eq!(json!([]), body["validationErrors"]);
+    }
+
+    #[test]
+    fn a_refusal_on_a_cds_route_takes_the_cds_codes() {
+        let refused = ApiError::new(proc::NOT_FOUND, "no such record").in_cds();
+        assert_eq!("B-NOT-FOUND", refused.codes()[0].code());
+        assert_eq!(http::StatusCode::NOT_FOUND, refused.status());
+        let kept = ApiError::rules("refused", vec![("D4".to_owned(), "D4".to_owned())]).in_cds();
+        assert_eq!("D4", kept.codes()[0].code());
     }
 }

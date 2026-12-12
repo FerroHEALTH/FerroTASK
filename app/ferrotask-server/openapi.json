@@ -72,6 +72,68 @@
         }
       }
     },
+    "/decision_record/{uid}": {
+      "get": {
+        "operationId": "get_decision_record",
+        "summary": "Explain a decision record",
+        "description": "One decision record by reference under the caller's access (GDPR Art 15(1)(h), Art 22, as C-203/22 reads them): the module and its digest, the engine, the instant, each input by composition version, entry position and digest, each requirement's state and exclusions counted by reason, the rule and table outcomes, the outputs by name and state, and the actions and cards. It holds no value: the EPD resolves the values under its own access control. A record of an EHR the caller does not read answers 404; an id from a restore's lost window answers 410.",
+        "tags": [
+          "explanations"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.explanations.read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uid",
+            "in": "path",
+            "required": true,
+            "description": "The decision record's uid, a UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The explanation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Explanation"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/CdsBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/CdsUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/CdsForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/CdsNotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/LostInRestore"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdsCdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/CdsUnavailable"
+          }
+        }
+      }
+    },
     "/definition/proc": {
       "post": {
         "operationId": "load_definition",
@@ -1505,6 +1567,7 @@
               "__ferrotask.deployments.write": "The deployments group, write.",
               "__ferrotask.executions.read": "The executions group, read.",
               "__ferrotask.executions.write": "The executions group, write.",
+              "__ferrotask.explanations.read": "The explanations group, read.",
               "__ferrotask.tasks.read": "The tasks group, read.",
               "__ferrotask.tasks.write": "The tasks group, write."
             }
@@ -1523,8 +1586,8 @@
           }
         }
       },
-      "Unauthenticated": {
-        "description": "The request carries no valid access token. Codes: P-UNAUTHENTICATED.",
+      "CdrFailed": {
+        "description": "The CDR refused or failed a call the operation needs; validationErrors names its upstream status, refusal class and request id. Codes: P-CDR.",
         "content": {
           "application/json": {
             "schema": {
@@ -1533,8 +1596,8 @@
           }
         }
       },
-      "Forbidden": {
-        "description": "The access token does not permit the request, or the caller is no configured system. Codes: P-FORBIDDEN.",
+      "CdsBadRequest": {
+        "description": "A route of the CDS binding: the request is not what the route reads. Codes: B-REQUEST.",
         "content": {
           "application/json": {
             "schema": {
@@ -1543,8 +1606,48 @@
           }
         }
       },
-      "NotFound": {
-        "description": "The record does not exist or the caller may not read it; for a callback, no open dispatch of the caller has the correlation id. Codes: P-NOT-FOUND, P-CORRELATION.",
+      "CdsCdrFailed": {
+        "description": "A route of the CDS binding: the CDR refused or failed a call the operation needs. Codes: B-CDR.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "CdsForbidden": {
+        "description": "A route of the CDS binding: the access token does not permit the request. Codes: B-FORBIDDEN.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "CdsNotFound": {
+        "description": "A route of the CDS binding: the record does not exist or the caller may not read it. Codes: B-NOT-FOUND.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "CdsUnauthenticated": {
+        "description": "A route of the CDS binding: the request carries no valid access token. Codes: B-UNAUTHENTICATED.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "CdsUnavailable": {
+        "description": "A route of the CDS binding: the store could not be read or written, or the access token could not be checked. Codes: B-UNAVAILABLE.",
         "content": {
           "application/json": {
             "schema": {
@@ -1563,36 +1666,6 @@
           }
         }
       },
-      "Stale": {
-        "description": "The entity tag If-Match names is not the current one; ETag names the current one. Codes: P-STALE.",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/Error"
-            }
-          }
-        }
-      },
-      "Unprocessable": {
-        "description": "The request is read and the operation refuses what it carries; a definition is refused with each definition rule it breaks. Codes: P-PARAMETER, P-ZONE, P-SUBJECT, P-COMMIT, P-ENTRIES, D1, D2, D3, D4, D5, D6, D7, D8.",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/Error"
-            }
-          }
-        }
-      },
-      "CdrFailed": {
-        "description": "The CDR refused or failed a call the operation needs; validationErrors names its upstream status, refusal class and request id. Codes: P-CDR.",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/Error"
-            }
-          }
-        }
-      },
       "Failed": {
         "description": "The operation failed in the service. Codes: P-FAILED.",
         "content": {
@@ -1603,8 +1676,68 @@
           }
         }
       },
+      "Forbidden": {
+        "description": "The access token does not permit the request, or the caller is no configured system. Codes: P-FORBIDDEN.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "LostInRestore": {
+        "description": "The decision record was lost in a point-in-time restore; validationErrors names the restore point. Codes: B-LOST-IN-RESTORE.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "The record does not exist or the caller may not read it; for a callback, no open dispatch of the caller has the correlation id. Codes: P-NOT-FOUND, P-CORRELATION.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Stale": {
+        "description": "The entity tag If-Match names is not the current one; ETag names the current one. Codes: P-STALE.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Unauthenticated": {
+        "description": "The request carries no valid access token. Codes: P-UNAUTHENTICATED.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
       "Unavailable": {
         "description": "The store could not be read or written, or the access token could not be checked. Codes: P-UNAVAILABLE.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Unprocessable": {
+        "description": "The request is read and the operation refuses what it carries; a definition is refused with each definition rule it breaks. Codes: P-PARAMETER, P-ZONE, P-SUBJECT, P-COMMIT, P-ENTRIES, D1, D2, D3, D4, D5, D6, D7, D8.",
         "content": {
           "application/json": {
             "schema": {
@@ -1785,6 +1918,22 @@
           "settings"
         ]
       },
+      "Digest": {
+        "type": "object",
+        "description": "A CONTENT_DIGEST.",
+        "properties": {
+          "algorithm": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "algorithm",
+          "value"
+        ]
+      },
       "Error": {
         "type": "object",
         "description": "The ITS-REST error body: the OpenAPI Error schema's members and the coded errors of ITS-REST Overview, HTTP status codes.",
@@ -1843,6 +1992,208 @@
         "required": [
           "work_plan_execution",
           "sequence"
+        ]
+      },
+      "ExplainedInput": {
+        "type": "object",
+        "description": "One input by reference.",
+        "properties": {
+          "requirement": {
+            "type": "string"
+          },
+          "version_uid": {
+            "type": "string"
+          },
+          "entry_position": {
+            "type": "integer"
+          },
+          "event_position": {
+            "type": "integer"
+          },
+          "digest": {
+            "$ref": "#/components/schemas/Digest"
+          }
+        },
+        "required": [
+          "requirement",
+          "version_uid",
+          "entry_position",
+          "digest"
+        ]
+      },
+      "Explanation": {
+        "type": "object",
+        "description": "A decision record by reference, with no value: the CDS 3.0.0 draft's EVALUATION_RESULT with every value left out (docs/architecture.md section 11.4).",
+        "properties": {
+          "decision_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "module": {
+            "type": "string"
+          },
+          "module_digest": {
+            "$ref": "#/components/schemas/Digest"
+          },
+          "engine": {
+            "type": "string"
+          },
+          "tzdb_version": {
+            "type": "string"
+          },
+          "instant": {
+            "type": "string"
+          },
+          "time_zone": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "ehr_id": {
+            "type": "string"
+          },
+          "requested_by": {
+            "type": "string"
+          },
+          "clinical_use": {
+            "type": "boolean"
+          },
+          "parameters": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The parameter names, without their values."
+          },
+          "supplied_inputs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The supplied input names, without their values."
+          },
+          "inputs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExplainedInput"
+            }
+          },
+          "exclusions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rm"
+            },
+            "description": "EXCLUSION_RECORDs: the entries each requirement left out, counted by reason."
+          },
+          "requirement_states": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rm"
+            }
+          },
+          "unmet_requirements": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "applicability": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rm"
+            }
+          },
+          "rule_outcomes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rm"
+            }
+          },
+          "table_outcomes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rm"
+            }
+          },
+          "outputs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "An output by name and state, without its value.",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "reasons": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "state"
+              ]
+            }
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rm"
+            }
+          },
+          "cards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rm"
+            }
+          },
+          "terminology": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rm"
+            }
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A message by severity and code, without its text.",
+              "properties": {
+                "severity": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "severity",
+                "code"
+              ]
+            }
+          }
+        },
+        "required": [
+          "decision_id",
+          "module",
+          "module_digest",
+          "engine",
+          "tzdb_version",
+          "instant",
+          "time_zone",
+          "status",
+          "ehr_id",
+          "inputs",
+          "exclusions",
+          "outputs",
+          "actions",
+          "cards"
         ]
       },
       "History": {
