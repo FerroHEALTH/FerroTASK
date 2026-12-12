@@ -135,6 +135,10 @@ pub struct CdsClient {
     /// The `jku` allow-list, each an `https` URL.
     #[serde(default)]
     pub jku: Vec<String>,
+    /// The key set the client handed over out of band, an `https` URL,
+    /// which verifies a JWT that names no `jku`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jwks_uri: Option<String>,
     /// The clock tolerance on `exp` and `iat`, in seconds.
     #[serde(default)]
     pub clock_tolerance_seconds: u32,

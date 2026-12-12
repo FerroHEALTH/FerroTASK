@@ -66,6 +66,7 @@ pub mod privacy;
 pub mod rearm;
 pub mod reconcile;
 pub mod recovery;
+pub mod replay;
 pub mod reread;
 pub mod restore;
 pub mod retention;

@@ -80,6 +80,8 @@ mod settings;
 #[cfg(test)]
 mod settings_e2e;
 #[cfg(test)]
+mod smart;
+#[cfg(test)]
 mod standby_e2e;
 #[cfg(test)]
 mod subject_keys;

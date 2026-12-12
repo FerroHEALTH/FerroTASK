@@ -10,10 +10,11 @@ use ferrotask_testkit::containers::postgres;
 use crate::support::{admitted, owner};
 
 /// The tables of docs/architecture.md section 8.1.
-const TABLES: [&str; 44] = [
+const TABLES: [&str; 45] = [
     "approval",
     "artefact",
     "automation_grant",
+    "cds_jti",
     "commit_point",
     "compiled_program",
     "context_value",
