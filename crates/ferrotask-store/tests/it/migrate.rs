@@ -10,7 +10,7 @@ use ferrotask_testkit::containers::postgres;
 use crate::support::{admitted, owner};
 
 /// The tables of docs/architecture.md section 8.1.
-const TABLES: [&str; 55] = [
+const TABLES: [&str; 56] = [
     "action_offer",
     "approval",
     "artefact",
@@ -48,6 +48,7 @@ const TABLES: [&str; 55] = [
     "occurrence",
     "poll_position",
     "proposal",
+    "reevaluation",
     "restore_epoch",
     "safe_mode",
     "scope",

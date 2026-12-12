@@ -42,6 +42,7 @@ pub mod limits;
 pub mod priority;
 pub mod reconcile;
 pub mod recovery;
+pub mod reevaluate;
 pub mod retention;
 pub mod scheduler;
 pub mod serve;

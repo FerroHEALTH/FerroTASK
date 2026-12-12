@@ -27,6 +27,7 @@ use ferrotask_cds::trust::Keyring;
 use ferrotask_store::hook::{self, Serving};
 use ferrotask_store::store::Store;
 use ferrotask_tp::source::DefinitionSource;
+use openehr_cds::draft::cds_3_0::module::automation_ceiling::AutomationCeiling;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use serde::Deserialize;
 
@@ -34,7 +35,8 @@ use serde::Deserialize;
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
-    /// The hooks it binds.
+    /// The hooks it binds, none for a module that serves no hook.
+    #[serde(default)]
     pub hooks: Vec<Binding>,
     /// The parameter values in force, each an EL literal, by name.
     #[serde(default)]
@@ -42,6 +44,23 @@ pub struct Settings {
     /// The data category its decision records are retained under (section
     /// 8.1, Retention).
     pub data_category: String,
+    /// The deployment's ceiling for the module, `proposal` when absent (CDS
+    /// 3.0.0 draft master03).
+    #[serde(default)]
+    pub automation_ceiling: Option<AutomationCeiling>,
+}
+
+/// One deployed decision module, whatever hooks it binds.
+#[derive(Debug, Clone)]
+pub struct Deployed {
+    /// The deployment.
+    pub deployment_id: String,
+    /// The loaded module.
+    pub module: Arc<LoadedModule>,
+    /// What the deployment serves.
+    pub settings: Settings,
+    /// The OPT hashes its approval names, the program it runs.
+    pub template_hashes: Vec<[u8; 32]>,
 }
 
 /// One hook a deployment binds, as discovery lists it.
@@ -110,8 +129,9 @@ impl Catalog for Fixed {
     }
 }
 
-/// The deployment versions a loaded catalog was read at, with its services.
-type Held = Option<(Vec<(String, i32)>, Services)>;
+/// The deployment versions a loaded catalog was read at, with its services
+/// and its deployed modules.
+type Held = Option<(Vec<(String, i32)>, Services, Arc<Vec<Deployed>>)>;
 
 /// The catalog of the deployments the store holds.
 pub struct StoreCatalog {
@@ -138,21 +158,31 @@ impl StoreCatalog {
         }
     }
 
-    async fn read(&self) -> Result<Services, CatalogError> {
+    /// Returns every deployed decision module that loads, as the store holds
+    /// them now.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CatalogError`] when the store cannot be read.
+    pub async fn deployed(&self) -> Result<Arc<Vec<Deployed>>, CatalogError> {
+        Ok(self.read().await?.1)
+    }
+
+    async fn read(&self) -> Result<(Services, Arc<Vec<Deployed>>), CatalogError> {
         let mut conn = self.store.pool().acquire().await.map_err(CatalogError)?;
         let serving = hook::serving(&mut conn).await.map_err(CatalogError)?;
         let versions: Vec<(String, i32)> = serving
             .iter()
             .map(|deployment| (deployment.deployment_id.clone(), deployment.version))
             .collect();
-        if let Some((held, services)) = self
+        if let Some((held, services, deployed)) = self
             .held
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .as_ref()
             && *held == versions
         {
-            return Ok(Arc::clone(services));
+            return Ok((Arc::clone(services), Arc::clone(deployed)));
         }
         let modules: BTreeMap<String, Vec<u8>> = hook::modules(&mut conn)
             .await
@@ -163,9 +193,13 @@ impl StoreCatalog {
             Definitions::read(&hook::definitions(&mut conn).await.map_err(CatalogError)?);
         drop(conn);
         let mut services = Vec::new();
+        let mut deployed = Vec::new();
         for deployment in &serving {
             match load(deployment, &modules, &definitions, &self.keyring) {
-                Ok(loaded) => services.extend(loaded),
+                Ok(loaded) => {
+                    services.extend(bindings(&loaded));
+                    deployed.push(loaded);
+                }
                 Err(why) => tracing::error!(
                     deployment = deployment.deployment_id.as_str(),
                     module = deployment.declared_id.as_str(),
@@ -175,9 +209,10 @@ impl StoreCatalog {
             }
         }
         let services: Services = Arc::new(services);
+        let deployed = Arc::new(deployed);
         *self.held.lock().unwrap_or_else(PoisonError::into_inner) =
-            Some((versions, Arc::clone(&services)));
-        Ok(services)
+            Some((versions, Arc::clone(&services), Arc::clone(&deployed)));
+        Ok((services, deployed))
     }
 }
 
@@ -185,7 +220,7 @@ impl Catalog for StoreCatalog {
     fn services(
         &self,
     ) -> Pin<Box<dyn Future<Output = Result<Services, CatalogError>> + Send + '_>> {
-        Box::pin(self.read())
+        Box::pin(async move { Ok(self.read().await?.0) })
     }
 }
 
@@ -235,13 +270,13 @@ struct ImportedId {
 }
 
 /// Loads `deployment`'s module into a set of its own, the modules it
-/// imports first, and returns a service per hook it binds.
+/// imports first.
 fn load(
     deployment: &Serving,
     modules: &BTreeMap<String, Vec<u8>>,
     definitions: &Definitions,
     keyring: &Keyring,
-) -> Result<Vec<Service>, String> {
+) -> Result<Deployed, String> {
     let settings: Settings =
         serde_json::from_str(&deployment.settings).map_err(|error| error.to_string())?;
     let artefacts =
@@ -256,17 +291,34 @@ fn load(
     if module.content_hash().as_slice() != deployment.artefact_hash.as_slice() {
         return Err("the stored module under its identifier is another upload".to_owned());
     }
-    Ok(settings
+    let template_hashes = deployment
+        .template_hashes
+        .iter()
+        .map(|hash| <[u8; 32]>::try_from(hash.as_slice()))
+        .collect::<Result<_, _>>()
+        .map_err(|_short| "an approval names a template hash of another length".to_owned())?;
+    Ok(Deployed {
+        deployment_id: deployment.deployment_id.clone(),
+        module,
+        settings,
+        template_hashes,
+    })
+}
+
+/// A service per hook `deployed` binds.
+fn bindings(deployed: &Deployed) -> Vec<Service> {
+    deployed
+        .settings
         .hooks
         .iter()
         .map(|binding| Service {
             binding: binding.clone(),
-            deployment_id: deployment.deployment_id.clone(),
-            module: Arc::clone(&module),
-            parameters: settings.parameters.clone(),
-            data_category: settings.data_category.clone(),
+            deployment_id: deployed.deployment_id.clone(),
+            module: Arc::clone(&deployed.module),
+            parameters: deployed.settings.parameters.clone(),
+            data_category: deployed.settings.data_category.clone(),
         })
-        .collect())
+        .collect()
 }
 
 /// The deepest import chain a module may have; a deeper one is a cycle the
