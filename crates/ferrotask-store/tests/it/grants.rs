@@ -43,6 +43,8 @@ const APPLICATION: &[(&str, &[&str])] = &[
     ("automation_grant", &["INSERT", "SELECT"]),
     ("cds_jti", &["DELETE", "INSERT", "SELECT", "UPDATE"]),
     ("commit_point", &["INSERT", "SELECT", "UPDATE"]),
+    ("contest", &["INSERT", "SELECT"]),
+    ("contest_outcome", &["INSERT", "SELECT"]),
     ("context_value", &["INSERT", "SELECT", "UPDATE"]),
     ("compiled_program", &["INSERT", "SELECT"]),
     ("deployment", &["INSERT", "SELECT"]),

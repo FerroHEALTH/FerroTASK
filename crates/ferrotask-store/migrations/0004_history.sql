@@ -329,9 +329,10 @@ CREATE TRIGGER restore_epoch_immutable BEFORE UPDATE ON restore_epoch
 -- `retention` setting (sections 8.1 and 25.11): its recording instant plus
 -- the longest period of every entry whose set table group, artefact kind
 -- and data category all match the row, or the default period when none
--- matches. With no approved row, or a row of a schema version this function
--- does not read, nothing expires, and a decision record whose uid a running
--- execution holds (result_held) does not expire either. It reads the setting each time it runs, so
+-- matches. A contest and its outcome on a decision record's chain follow
+-- the decision record. With no approved row, or a row of a schema version
+-- this function does not read, nothing expires, and a decision record whose
+-- uid a running execution holds (result_held) does not expire either. It reads the setting each time it runs, so
 -- a changed period applies to the next purge; plpgsql, since the setting
 -- table is created after this file.
 CREATE FUNCTION history_expired(entry history) RETURNS boolean
@@ -346,13 +347,15 @@ BEGIN
   IF NOT FOUND OR latest.schema_version <> 1 THEN
     RETURN false;
   END IF;
-  IF entry.event_kind = 'decision_record' AND result_held(entry.instance_id) THEN
+  IF entry.event_kind IN ('decision_record', 'contest', 'contest_outcome')
+    AND result_held(entry.instance_id) THEN
     RETURN false;
   END IF;
   SELECT max((period ->> 'days')::integer) INTO period_days
   FROM jsonb_array_elements(latest.value -> 'periods') AS period
   WHERE (period ->> 'table_group' IS NULL OR period ->> 'table_group' =
-          CASE WHEN entry.event_kind = 'decision_record' THEN 'decision_record' ELSE 'history' END)
+          CASE WHEN entry.event_kind IN ('decision_record', 'contest', 'contest_outcome')
+            THEN 'decision_record' ELSE 'history' END)
     AND (period ->> 'artefact_kind' IS NULL OR period ->> 'artefact_kind' = entry.artefact_kind)
     AND (period ->> 'data_category' IS NULL OR period ->> 'data_category' = entry.data_category);
   period_days := coalesce(period_days, (latest.value ->> 'default_days')::integer);

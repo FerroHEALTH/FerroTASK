@@ -25,7 +25,8 @@ pub enum TableGroup {
     /// The history's events other than decision records.
     History,
     /// The decision records of section 8.4, value snapshots included: the
-    /// rows of event kind [`DECISION_RECORD`](crate::history::DECISION_RECORD).
+    /// rows of event kind [`DECISION_RECORD`](crate::history::DECISION_RECORD),
+    /// and the contests and outcomes that join them.
     DecisionRecord,
 }
 

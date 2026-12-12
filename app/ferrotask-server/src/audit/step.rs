@@ -51,6 +51,14 @@ pub enum Step<'a> {
         /// The proposal decided.
         proposal: Option<i64>,
     },
+    /// A contest of an A2b output recorded, by its decision record's id.
+    Contest(&'a str),
+    /// A reviewer's outcome on a contest recorded, by the contest's id.
+    ContestOutcome(&'a str),
+    /// The contests awaiting review read.
+    OpenContests,
+    /// A contest's statement read, by the contest's id.
+    ContestStatement(&'a str),
 }
 
 /// A runtime settings step.
@@ -82,6 +90,10 @@ impl Step<'_> {
                 SettingStep::Refuse => ("settings_refuse", Action::Update),
                 SettingStep::Withdraw => ("settings_withdraw", Action::Update),
             },
+            Self::Contest(_) => ("contest_record", Action::Create),
+            Self::ContestOutcome(_) => ("contest_review", Action::Create),
+            Self::OpenContests => ("contest_list", Action::Read),
+            Self::ContestStatement(_) => ("contest_statement", Action::Read),
         }
     }
 
@@ -101,6 +113,11 @@ impl Step<'_> {
                 (None, Some(proposal)) => format!("settings/proposal/{proposal}"),
                 (None, None) => String::from("settings"),
             }),
+            Self::Contest(decision) => Some(format!("decision/{decision}/contest")),
+            Self::ContestOutcome(contest) | Self::ContestStatement(contest) => {
+                Some(format!("contest/{contest}"))
+            }
+            Self::OpenContests => Some(String::from("contest")),
         }
     }
 }
