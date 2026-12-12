@@ -614,3 +614,61 @@ fn the_event_names_the_previous_owner_as_its_kind_requires() {
         Pending::new(event_of(&made)).unwrap();
     }
 }
+
+#[test]
+fn a_lapse_clears_the_owner_of_an_available_task_as_the_engine() {
+    let owner = party("nurse-a");
+    let made = allocate(
+        &Caller::Engine,
+        target(&TaskState::Available, Some(&owner)),
+        Operation::Lapse,
+    )
+    .unwrap();
+    assert_eq!(&AllocationKind::Released, made.kind());
+    assert_eq!(None, made.owner());
+    assert_eq!(Some(&owner), made.previous());
+    assert_eq!(None, made.moved(), "a lapse moves no state");
+    let event = event_of(&made);
+    assert_eq!(EventSource::System, event.source);
+    assert_eq!(None, event.actor, "Inv_no_actor_for_engine");
+}
+
+#[test]
+fn a_lapse_never_moves_a_started_task() {
+    let owner = party("nurse-a");
+    for state in [TaskState::Underway, TaskState::Suspended] {
+        assert_eq!(
+            Err(Refusal::NotReleasable(state.clone())),
+            allocate(
+                &Caller::Engine,
+                target(&state, Some(&owner)),
+                Operation::Lapse,
+            ),
+        );
+    }
+}
+
+#[test]
+fn a_lapse_of_an_unowned_task_is_refused() {
+    assert_eq!(
+        Err(Refusal::Unowned),
+        allocate(
+            &Caller::Engine,
+            target(&TaskState::Available, None),
+            Operation::Lapse,
+        ),
+    );
+}
+
+#[test]
+fn only_the_engine_lapses_a_claim() {
+    let owner = party("nurse-a");
+    assert_eq!(
+        Err(Refusal::LapseByEngine),
+        allocate(
+            &person("coordinator", COORDINATOR),
+            target(&TaskState::Available, Some(&owner)),
+            Operation::Lapse,
+        ),
+    );
+}

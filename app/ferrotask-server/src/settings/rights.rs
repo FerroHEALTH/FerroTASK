@@ -140,7 +140,9 @@ impl Class {
 #[must_use]
 pub fn classify(old: &GroupValue, new: &GroupValue) -> Class {
     match (old, new) {
-        (GroupValue::Journal(_) | GroupValue::Limits(_), _) => Class::Operational,
+        (GroupValue::Journal(_) | GroupValue::Limits(_) | GroupValue::Worklist(_), _) => {
+            Class::Operational
+        }
         (GroupValue::Locale(o), GroupValue::Locale(n)) => {
             if o.time_zone == n.time_zone {
                 Class::Operational

@@ -93,3 +93,5 @@ mod terminology;
 mod usage_report;
 #[cfg(test)]
 mod watch_e2e;
+#[cfg(test)]
+mod worklist_e2e;

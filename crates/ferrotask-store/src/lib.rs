@@ -37,11 +37,14 @@
 //! signer role's anchors and head checkpoints over the [`merkle`] tree
 //! hash, [`restore`] its restore epochs and their lost-instance records
 //! after a restore, and [`verify`] checks the chains, the anchors and the published
-//! heads against each other.
+//! heads against each other. [`allocation`] writes a claim, release,
+//! assignment or lapse with the timer that lapses an inactive claim, and
+//! [`worklist`] reads the open tasks the worklist offers.
 //!
 //! No specification governs the store: our own design.
 
 pub mod advance;
+pub mod allocation;
 pub mod anchor;
 pub mod artefact;
 pub mod chain;
@@ -82,3 +85,4 @@ pub mod transport;
 pub mod upload;
 pub mod verify;
 pub mod watch;
+pub mod worklist;

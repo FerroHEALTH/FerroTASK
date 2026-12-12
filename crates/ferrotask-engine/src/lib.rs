@@ -30,7 +30,8 @@
 //! repeat, [`patient`] the one EHR a task's
 //! entries and commits belong to, [`arm`] the timers a reached item
 //! arms with what each does when it fires, and [`populate`] the read of an
-//! external variable through its query or system call.
+//! external variable through its query or system call, and [`worklist`]
+//! the worklist a caller sees with the draft's order.
 //!
 //! This crate is planned to hold the Task Planning materialiser and
 //! executor; each joins with the issue that builds
@@ -65,3 +66,4 @@ pub mod repeat;
 pub mod retrieve;
 pub mod system_call;
 pub mod temporal;
+pub mod worklist;

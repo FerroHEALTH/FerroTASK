@@ -12,7 +12,7 @@ CREATE TABLE setting (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   setting_group text NOT NULL CHECK (setting_group IN (
     'terminology', 'decision_record', 'automation', 'retention', 'journal',
-    'cds_clients', 'cdr', 'systems', 'limits', 'locale', 'roles'
+    'cds_clients', 'cdr', 'systems', 'limits', 'locale', 'roles', 'worklist'
   )),
   schema_version integer NOT NULL CHECK (schema_version > 0),
   value jsonb NOT NULL,
