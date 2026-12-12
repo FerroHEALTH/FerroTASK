@@ -71,12 +71,27 @@ use crate::settings_e2e::{Stores, admitted, deviates_on_ehrbase, stores};
 /// The person every request of a case is made for.
 const NURSE: &str = "nurse";
 
-/// The one caller every request of a case is made for.
+/// The header that names another person for one request, by subject.
+pub(crate) const PERSON: &str = "x-test-person";
+
+/// The header that gives that person the clinical approver role.
+pub(crate) const APPROVER: &str = "x-test-clinical-approver";
+
+/// The one caller of a server of a case, or the person a request's
+/// [`PERSON`] header names, with the clinical approver role under
+/// [`APPROVER`], each acting through the server's CDR port.
 struct Fixed(Principal);
 
 impl Admit for Fixed {
     fn principal<'a>(&'a self, parts: &'a mut Parts) -> Admission<'a> {
         let mut principal = self.0.clone();
+        if let Some(subject) = parts.headers.get(PERSON) {
+            let roles = parts
+                .headers
+                .contains_key(APPROVER)
+                .then_some(Role::ClinicalApprover);
+            principal.person = Person::new(subject.to_str().unwrap(), roles);
+        }
         principal.grant = principal.grant.clone().at(parts);
         Box::pin(async move { Ok(principal) })
     }
@@ -178,14 +193,14 @@ fn deploy(version: &str) -> Value {
 }
 
 /// The binding's refusal code an error body carries first.
-fn code(body: &Value) -> &str {
+pub(crate) fn code(body: &Value) -> &str {
     body["errors"][0]["defining_code"]["code_string"]
         .as_str()
         .unwrap_or_default()
 }
 
-struct Case {
-    stores: Stores,
+pub(crate) struct Case {
+    pub(crate) stores: Stores,
     client: reqwest::Client,
     base: String,
     subject_id: String,
@@ -229,7 +244,7 @@ impl Case {
     }
 
     /// A `POST` asking for the representation of what it makes.
-    async fn post(&self, path: &str, body: &Value) -> (StatusCode, Value) {
+    pub(crate) async fn post(&self, path: &str, body: &Value) -> (StatusCode, Value) {
         self.post_as(path, body, "return=representation").await
     }
 
@@ -285,7 +300,43 @@ impl Case {
         answer(response).await
     }
 
-    async fn get(&self, path: &str) -> (StatusCode, Value) {
+    /// A request of `method` on `path` made for the clinical approver
+    /// `subject`, or the server's caller when none, with `If-Match` and the
+    /// `openehr-audit-details` header when given, asking for the
+    /// representation of what it makes; its status, `ETag` and body.
+    pub(crate) async fn act(
+        &self,
+        subject: Option<&str>,
+        (method, path): (reqwest::Method, &str),
+        (tag, audit): (Option<&str>, Option<&str>),
+        body: Option<&Value>,
+    ) -> (StatusCode, Option<String>, Value) {
+        let mut request = self
+            .client
+            .request(method, self.url(path))
+            .header("Prefer", "return=representation");
+        if let Some(subject) = subject {
+            request = request.header(PERSON, subject).header(APPROVER, "yes");
+        }
+        if let Some(tag) = tag {
+            request = request.header("If-Match", tag);
+        }
+        if let Some(audit) = audit {
+            request = request.header("openehr-audit-details", audit);
+        }
+        if let Some(body) = body {
+            request = request.json(body);
+        }
+        let response = request.send().await.unwrap();
+        let tag = response
+            .headers()
+            .get("etag")
+            .map(|tag| tag.to_str().unwrap().to_owned());
+        let (status, body) = answer(response).await;
+        (status, tag, body)
+    }
+
+    pub(crate) async fn get(&self, path: &str) -> (StatusCode, Value) {
         answer(self.client.get(self.url(path)).send().await.unwrap()).await
     }
 
@@ -377,7 +428,7 @@ async fn serve_as(
                 .collect(),
             cdr: recorder.wrap(cdr),
             grant: Grant::from_claim(
-                "user/plan-*.cruds user/execution-*.cruds user/task-*.cruds \
+                "user/plan-*.cruds user/module-*.cruds user/execution-*.cruds user/task-*.cruds \
                  user/evaluation-*.cruds",
                 Honoured::default(),
                 None,
@@ -403,7 +454,7 @@ async fn serve_as(
     (base, server)
 }
 
-async fn case() -> Case {
+pub(crate) async fn case() -> Case {
     let cdr = cdr().await.unwrap();
     let seed = Seeder::new(cdr.base_url())
         .unwrap()

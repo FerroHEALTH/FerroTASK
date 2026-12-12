@@ -342,7 +342,9 @@ operator console and v0.1.0 the first stable release.
   `openehr_proc` and `openehr_cds` codes, and a sealed record answered
   only when the caller's CDR reads its EHR; `api::explanations` answers a
   decision record at `/decision_record/{uid}` by reference with no value
-  (section 11.4); `api::settings` and `api::halts` bind the runtime settings
+  (section 11.4); `api::approvals` and `api::grants` bind
+  the approvals, retirements and A2b grants under each artefact's path;
+  `api::settings` and `api::halts` bind the runtime settings
   with their change requests and the halts, held commit points and safe
   mode over the settings and halt services (sections 25.1, 25.10, 25.11); `api::onward`
   is the `Admit` `serve` mounts the routes with behind the SMART guard,

@@ -230,7 +230,7 @@ const fn admin(
 
 /// Every route of the REST API with what it needs (sections 11.1 and 11.5).
 pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
-    use Family::{Evaluation, Execution, Plan, Task};
+    use Family::{Evaluation, Execution, Module, Plan, Task};
     use Permission::{Create, Delete, Read, Search, Update};
     use Resource::{Every, Path, Record};
     vec![
@@ -242,6 +242,121 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             Plan,
             Read,
             Path("definition_id"),
+        ),
+        rule(Method::GET, "/definition/proc", Plan, Search, Every),
+        rule(
+            Method::GET,
+            "/definition/proc/{definition_id}/load_report",
+            Plan,
+            Read,
+            Path("definition_id"),
+        ),
+        rule(
+            Method::GET,
+            "/definition/proc/{definition_id}/approval",
+            Plan,
+            Read,
+            Path("definition_id"),
+        ),
+        rule(
+            Method::POST,
+            "/definition/proc/{definition_id}/approval",
+            Plan,
+            Update,
+            Path("definition_id"),
+        ),
+        rule(
+            Method::GET,
+            "/definition/proc/{definition_id}/approval/{row}",
+            Plan,
+            Read,
+            Path("definition_id"),
+        ),
+        rule(
+            Method::POST,
+            "/definition/proc/{definition_id}/retirement",
+            Plan,
+            Delete,
+            Path("definition_id"),
+        ),
+        rule(Method::GET, "/definition/cds", Module, Search, Every),
+        rule(
+            Method::GET,
+            "/definition/cds/{module_id}/load_report",
+            Module,
+            Read,
+            Path("module_id"),
+        ),
+        rule(
+            Method::GET,
+            "/definition/cds/{module_id}/approval",
+            Module,
+            Read,
+            Path("module_id"),
+        ),
+        rule(
+            Method::POST,
+            "/definition/cds/{module_id}/approval",
+            Module,
+            Update,
+            Path("module_id"),
+        ),
+        rule(
+            Method::GET,
+            "/definition/cds/{module_id}/approval/{row}",
+            Module,
+            Read,
+            Path("module_id"),
+        ),
+        rule(
+            Method::POST,
+            "/definition/cds/{module_id}/retirement",
+            Module,
+            Delete,
+            Path("module_id"),
+        ),
+        rule(
+            Method::PUT,
+            "/definition/proc/{definition_id}/lifecycle_state",
+            Plan,
+            Update,
+            Path("definition_id"),
+        ),
+        rule(Method::POST, "/definition/cds", Module, Create, Record),
+        rule(
+            Method::GET,
+            "/definition/cds/{module_id}",
+            Module,
+            Read,
+            Path("module_id"),
+        ),
+        rule(
+            Method::GET,
+            "/definition/cds/{module_id}/automation_grant",
+            Module,
+            Read,
+            Path("module_id"),
+        ),
+        rule(
+            Method::POST,
+            "/definition/cds/{module_id}/automation_grant",
+            Module,
+            Update,
+            Path("module_id"),
+        ),
+        rule(
+            Method::GET,
+            "/definition/cds/{module_id}/automation_grant/{grant}",
+            Module,
+            Read,
+            Path("module_id"),
+        ),
+        rule(
+            Method::DELETE,
+            "/definition/cds/{module_id}/automation_grant/{grant}",
+            Module,
+            Delete,
+            Path("module_id"),
         ),
         rule(Method::POST, "/deployment", Plan, Update, Record),
         rule(

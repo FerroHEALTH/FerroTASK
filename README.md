@@ -125,7 +125,9 @@ validating and reading a Task Planning definition, deploying an approved
 work plan and versioning its deployment, creating an execution under its
 patient's EHR, activating it by a `POST` of its status event and reading
 it with its history, and reading and moving a task under a strong
-`If-Match`, and explaining a decision record by reference, each refusal in ITS-REST's error body, which `serve` mounts behind
+`If-Match`, explaining a decision record by reference, loading a decision
+module, approving, retiring and moving an artefact and granting and
+withdrawing A2b, each refusal in ITS-REST's error body, which `serve` mounts behind
 the SMART resource server with each caller's CDR calls exchanged for that
 caller, and no route serves an evaluation yet.
 Everything below that
@@ -310,6 +312,25 @@ each route for every resource:
 | `POST` | `/definition/proc` | `user/plan-*.c` | the record or body | any caller the scope admits |
 | `POST` | `/definition/validation` | `user/plan-*.c` | the record or body | any caller the scope admits |
 | `GET` | `/definition/proc/{definition_id}` | `user/plan-*.r` | the path's `definition_id` | any caller the scope admits |
+| `GET` | `/definition/proc` | `user/plan-*.s` | every resource | any caller the scope admits |
+| `GET` | `/definition/proc/{definition_id}/load_report` | `user/plan-*.r` | the path's `definition_id` | any caller the scope admits |
+| `GET` | `/definition/proc/{definition_id}/approval` | `user/plan-*.r` | the path's `definition_id` | any caller the scope admits |
+| `POST` | `/definition/proc/{definition_id}/approval` | `user/plan-*.u` | the path's `definition_id` | any caller the scope admits |
+| `GET` | `/definition/proc/{definition_id}/approval/{row}` | `user/plan-*.r` | the path's `definition_id` | any caller the scope admits |
+| `POST` | `/definition/proc/{definition_id}/retirement` | `user/plan-*.d` | the path's `definition_id` | any caller the scope admits |
+| `GET` | `/definition/cds` | `user/module-*.s` | every resource | any caller the scope admits |
+| `GET` | `/definition/cds/{module_id}/load_report` | `user/module-*.r` | the path's `module_id` | any caller the scope admits |
+| `GET` | `/definition/cds/{module_id}/approval` | `user/module-*.r` | the path's `module_id` | any caller the scope admits |
+| `POST` | `/definition/cds/{module_id}/approval` | `user/module-*.u` | the path's `module_id` | any caller the scope admits |
+| `GET` | `/definition/cds/{module_id}/approval/{row}` | `user/module-*.r` | the path's `module_id` | any caller the scope admits |
+| `POST` | `/definition/cds/{module_id}/retirement` | `user/module-*.d` | the path's `module_id` | any caller the scope admits |
+| `PUT` | `/definition/proc/{definition_id}/lifecycle_state` | `user/plan-*.u` | the path's `definition_id` | any caller the scope admits |
+| `POST` | `/definition/cds` | `user/module-*.c` | the record or body | any caller the scope admits |
+| `GET` | `/definition/cds/{module_id}` | `user/module-*.r` | the path's `module_id` | any caller the scope admits |
+| `GET` | `/definition/cds/{module_id}/automation_grant` | `user/module-*.r` | the path's `module_id` | any caller the scope admits |
+| `POST` | `/definition/cds/{module_id}/automation_grant` | `user/module-*.u` | the path's `module_id` | any caller the scope admits |
+| `GET` | `/definition/cds/{module_id}/automation_grant/{grant}` | `user/module-*.r` | the path's `module_id` | any caller the scope admits |
+| `DELETE` | `/definition/cds/{module_id}/automation_grant/{grant}` | `user/module-*.d` | the path's `module_id` | any caller the scope admits |
 | `POST` | `/deployment` | `user/plan-*.u` | the record or body | any caller the scope admits |
 | `GET` | `/deployment/{deployment_id}` | `user/plan-*.r` | the record or body | any caller the scope admits |
 | `PUT` | `/deployment/{deployment_id}` | `user/plan-*.u` | the record or body | any caller the scope admits |

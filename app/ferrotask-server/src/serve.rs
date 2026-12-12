@@ -503,7 +503,14 @@ fn rest_api(parts: &RestApi<'_>) -> Router {
             lookup: Arc::clone(&parts.lookup),
         },
     )
-    .with_operations(operations(parts, (identity, &kek), access, held_cdr));
+    .with_operations(operations(parts, (identity, &kek), access, held_cdr))
+    .with_priorities(Priorities::new(
+        parts.store.clone(),
+        Arc::clone(&kek),
+        &identity.grant.client_id,
+        parts.acting.declaration.clone(),
+    ))
+    .with_module_trust(parts.acting.module_trust.clone());
     Router::new().nest(crate::api::BASE, crate::api::routes().router(api))
 }
 
