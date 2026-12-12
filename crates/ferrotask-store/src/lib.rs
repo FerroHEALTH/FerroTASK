@@ -54,6 +54,7 @@ pub mod artefact;
 pub mod bulk;
 pub mod chain;
 pub mod commit;
+pub mod contest;
 pub mod decision;
 pub mod deployment;
 pub mod dispatch;

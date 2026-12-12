@@ -588,7 +588,9 @@ CREATE TABLE worklist_priority (
   kind text NOT NULL DEFAULT 'value'
     CHECK (kind IN ('value', 'revert', 'reset', 'contest', 'review', 'pin_clear')),
   cause text CHECK (
-    cause IN ('withdrawal', 'lapse', 'halt', 'retirement', 'ceiling', 'switch', 'declaration')
+    cause IN (
+      'withdrawal', 'lapse', 'halt', 'retirement', 'ceiling', 'switch', 'declaration', 'contest'
+    )
   ),
   journal_entry bytea CHECK (octet_length(journal_entry) = 32),
   CONSTRAINT worklist_priority_journalled CHECK ((kind IN ('value', 'revert')) = (journal_entry IS NULL)),
@@ -601,6 +603,37 @@ CREATE TABLE worklist_priority (
   CONSTRAINT worklist_priority_revert_cause CHECK ((kind = 'revert') = (cause IS NOT NULL))
 );
 CREATE INDEX worklist_priority_by_task ON worklist_priority (task_execution_id, priority_id);
+
+-- A data subject's contest of one A2b output of one decision record under
+-- GDPR Art 22(3) (section 10.2), recorded by the controller's staff; insert
+-- only, with its journal entry. The statement joins the decision record as
+-- a history row sealed under the EHR's key, so no column here holds it.
+CREATE TABLE contest (
+  contest_id uuid PRIMARY KEY,
+  decision_record uuid NOT NULL,
+  output text NOT NULL CHECK (output IN ('worklist_priority', 'score')),
+  recorded_by text NOT NULL CHECK (recorded_by <> ''),
+  contested_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  journal_entry bytea NOT NULL CHECK (octet_length(journal_entry) = 32),
+  CONSTRAINT contest_once UNIQUE (decision_record, output)
+);
+
+-- The reviewing role's outcome on one contest, at most one; insert only,
+-- with its journal entry. A contested priority is upheld or rejected, and
+-- a contested score upheld or superseded by the entry the reviewer
+-- committed. The reason joins the decision record, sealed like the
+-- statement.
+CREATE TABLE contest_outcome (
+  contest_id uuid PRIMARY KEY REFERENCES contest (contest_id),
+  outcome text NOT NULL CHECK (outcome IN ('upheld', 'rejected', 'superseded')),
+  superseding_entry text CHECK (superseding_entry <> ''),
+  reviewer text NOT NULL CHECK (reviewer <> ''),
+  reviewed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  journal_entry bytea NOT NULL CHECK (octet_length(journal_entry) = 32),
+  CONSTRAINT contest_outcome_superseding CHECK (
+    (outcome = 'superseded') = (superseding_entry IS NOT NULL)
+  )
+);
 
 -- The PROPOSAL and HOLD records of the PROC 2.0.0 draft ("Engine moves,
 -- confirmation and the never-list", "Interruption of underway work"), each

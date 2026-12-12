@@ -1324,6 +1324,8 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `commit_point` | the intent and outcome of each engine commit (section 9.4), one row per commit key: the EHR and the composition sealed under the EHR's key, the committed version sealed the same way, its state (`intent`, `committed`, `commit pending`, `held`, `discarded`), the attempts made and, for the last failed one, the CDR status, the typed refusal class and the request id, never the CDR's error body | sections 9.4, 25.8 and 25.10 |
 | `worklist_item` | the worklist index of section 7.7: the uid of the open task execution or pending proposal it offers and which of the two, its role, state and priority | rebuilt from runtime state; the priority is the task execution record's own |
 | `worklist_priority` | each `worklist_priority` act of section 10.1: the task execution, the `task priority` code (none for a reset or a contest), the priority the task execution held before the act, the grant and the OPT hashes the act ran under, whether the row pins the task (section 10.2), the artefact hash, the decision record id, `computed_at`; and each revert of an act, naming the change that ended its authorisation | append only, by the application role: a value only under an A2b grant, a revert when its authorisation ends, and a reset, a contest, a reviewer's outcome or a pin clear with or without one; the current value is the latest row per task execution |
+| `contest` | each contest of an A2b output under GDPR Art 22(3) (10.2): the decision record, the output contested (`worklist_priority` or `score`), who recorded it and when; the data subject's statement joins the decision record's history chain sealed under the EHR's key, so no column holds it | insert only, by the application role, once per decision record and output, with its journal entry |
+| `contest_outcome` | the reviewing role's outcome on a contest: `upheld` or `rejected` for a priority, `upheld` or `superseded` for a score with the version uid of the entry the reviewer committed, the reviewer and when; the reason joins the decision record's chain sealed like the statement | insert only, by the application role, at most once per contest, with its journal entry |
 | `subscription` | the AQL poll watermarks and the expressions each change re-evaluates, each with the scope it is armed in and its disarmed mark | moved by the scheduler; disarmed with its scope (8.3) |
 | `occurrence` | what occurred in a live scope since its record was reached and a later timer or move reads: an event of its `start` (`start/<n>`), an exit that fired while work in the scope was open (`exit/<n>`), and a `before_*` relative timing checked once (`related/<n>`) | written by a fired timer and the step after a move (8.3); an exit's mark is deleted when it settles |
 | `watch` | the watch index: per requirement of an `on_change` external variable, the EHR's `subject_key` id, the archetype id, the optional template id and the variable, with the scope it is armed in and its disarmed mark | armed with the item that needs it; disarmed with its scope (9.3) |
@@ -1345,8 +1347,9 @@ other direct identifier (section 8.4 for the one opt-in exception).
 The control-plane tables are `artefact`, `approval`, `automation_grant`,
 `deployment`, `user_mapping`, `setting`, `halt`, `safe_mode`,
 `erasure_request`, the decisions on `erasure_candidate`, an operator's
-decision on a held `commit_point`, and the `worklist_priority` rows that are
-no computed value (a reset, a contest, a reviewer's outcome, a pin clear).
+decision on a held `commit_point`, `contest`, `contest_outcome`, and the
+`worklist_priority` rows that are no computed value (a reset, a contest, a
+reviewer's outcome, a pin clear).
 Every change to them writes its entry of the control-plane journal of
 section 8.5 into `journal_outbox` in the same transaction, and each row
 names its journal entry.
@@ -2811,16 +2814,20 @@ and offers the same hooks under a ground (b):
   clinician clears the pin through the same API. Setting and clearing a pin
   each write a history record. The approver can withdraw the grant, and the halt of section 25.10 stops the
   artefact at once.
-- **Expressing a point of view.** The controller's staff record the data
-  subject's statement against the decision record through the contest
-  route of section 11.1. The statement is stored encrypted under the EHR's
-  key (8.5) and joins the decision record.
+- **Expressing a point of view.** The controller's privacy officer, who
+  answers the data subject's requests (8.5), records the data subject's
+  statement against the decision record through the contest route of
+  section 11.1. The statement is sealed under the EHR's key (8.5) and joins
+  the decision record as a row of its history chain; the contest's journal
+  entry carries the same ciphertext.
 - **Contesting.** The same route marks the decision contested. A contested
   `worklist_priority` is reverted at once to the priority the task
   execution held before the act, through `set_priority` with `source`
   `service` naming the contest (10.1), is pinned the same way and goes to the worklist of the deployment's
   reviewing role. The reviewer upholds or rejects the contest, and the
-  outcome, the reviewer and the reason are recorded. Either way the pin
+  outcome, the reviewer and the reason are recorded, the reason sealed
+  beside the statement. A contest the journal replay applies again after a
+  restore is reverted by the scheduler's next sweep. Either way the pin
   stays until a clinician clears it. A contested score is
   put on the same reviewing worklist, since FerroTASK never deletes a
   committed entry (10.4). The reviewer upholds it or commits a superseding
