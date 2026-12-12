@@ -48,7 +48,11 @@ async fn a_halt_of_the_lost_window_is_replayed_from_the_sink_and_holds_after_the
     copy(&maintenance).await;
 
     // The lost window: a global halt, published to the sink.
-    let halts = HaltService::new(stores.application.clone(), std::sync::Arc::clone(&lane));
+    let halts = HaltService::new(
+        stores.application.clone(),
+        std::sync::Arc::clone(&lane),
+        crate::access::memory().0,
+    );
     halts
         .halt(
             &Person::new("clinician-1", [Role::ClinicalApprover]),
@@ -68,7 +72,11 @@ async fn a_halt_of_the_lost_window_is_replayed_from_the_sink_and_holds_after_the
         .unwrap();
     let lane = stores.lane(&stores.application);
     lane.check().await.unwrap();
-    let halts = HaltService::new(stores.application.clone(), std::sync::Arc::clone(&lane));
+    let halts = HaltService::new(
+        stores.application.clone(),
+        std::sync::Arc::clone(&lane),
+        crate::access::memory().0,
+    );
     let refused = halts.lift_safe_mode(&admin("admin-1")).await.unwrap_err();
     assert!(matches!(refused, Refusal::ReplayPending), "{refused:?}");
 

@@ -92,9 +92,14 @@ async fn a_deletion_reaches_the_feed_and_the_existence_check_tells_each_status()
     let subjects = ferrotask_store::reconcile::subjects(stores.owner.pool(), &kek())
         .await
         .unwrap();
-    let tally = reconcile::check(&adapter, &stores.owner, &subjects)
-        .await
-        .unwrap();
+    let tally = reconcile::check(
+        &adapter,
+        &crate::access::recorder(&crate::access::memory().0),
+        &stores.owner,
+        &subjects,
+    )
+    .await
+    .unwrap();
     assert_eq!(
         (3, 0, false),
         (tally.checked, tally.failed, tally.unsupported)
@@ -175,9 +180,14 @@ async fn a_5xx_a_403_or_a_timeout_from_the_existence_check_raises_nothing() {
             .mount(&server)
             .await;
         let adapter = stub_adapter(&server, std::time::Duration::from_millis(500));
-        let tally = reconcile::check(&adapter, &stores.owner, &subjects)
-            .await
-            .unwrap();
+        let tally = reconcile::check(
+            &adapter,
+            &crate::access::recorder(&crate::access::memory().0),
+            &stores.owner,
+            &subjects,
+        )
+        .await
+        .unwrap();
         assert_eq!(
             (0, 1),
             (tally.raised.len(), tally.failed),

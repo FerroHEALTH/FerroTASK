@@ -22,9 +22,13 @@ const STORE: &str =
     "[store]\nurl = \"postgres://app:pw@localhost:1/ferrotask?sslmode=verify-full\"\n";
 
 /// The `[credentials.privacy_cdr]` table over a generated key and root.
+/// The `[audit]` table every configuration with a CDR identity needs.
+const AUDIT: &str = "[audit]\nspool_dir = \"/nonexistent/ferrotask-audit\"\n\
+                     [audit.endpoint]\nurl = \"https://arr.example/fhir\"\n";
+
 fn table(endpoint: &str, key: &str, roots: &str) -> String {
     format!(
-        "profile = \"development\"\n{STORE}[credentials.privacy_cdr]\n{endpoint}\nclient_id = \"ferrotask-privacy\"\n\
+        "profile = \"development\"\n{AUDIT}{STORE}[credentials.privacy_cdr]\n{endpoint}\nclient_id = \"ferrotask-privacy\"\n\
          assertion_key_file = \"{key}\"\ncdr_trust_roots_file = \"{roots}\"\n"
     )
 }
@@ -174,7 +178,7 @@ fn onward_table(key: &str, roots: &str, service: bool, extra: &str) -> String {
         String::new()
     };
     format!(
-        "profile = \"development\"\n{STORE}{service}[credentials.onward]\n\
+        "profile = \"development\"\n{AUDIT}{STORE}{service}[credentials.onward]\n\
          issuer = \"https://auth.example\"\ntoken_endpoint = \"https://auth.example/token\"\n\
          audiences = [\"https://cdr.example\"]\n{extra}[credentials.onward.profile]\n\
          max_onward_lifetime = \"10min\"\n"
@@ -221,7 +225,7 @@ fn the_token_exchange_authenticates_as_the_service_identity_and_takes_no_scope()
 /// `extra` lines.
 fn service_table(key: &str, roots: &str, extra: &str) -> String {
     format!(
-        "profile = \"development\"\n{STORE}[credentials.service_cdr]\n\
+        "profile = \"development\"\n{AUDIT}{STORE}[credentials.service_cdr]\n\
          token_endpoint = \"https://auth.example/token\"\nclient_id = \"ferrotask\"\n\
          assertion_key_file = \"{key}\"\ncdr_trust_roots_file = \"{roots}\"\n{extra}"
     )
@@ -305,4 +309,30 @@ fn a_client_certificate_binds_the_service_identity_to_mutual_tls() {
         matches!(&refused, Error::Value { key, .. } if key == "credentials.service_cdr.client_certificate_file"),
         "{refused:?}"
     );
+}
+
+#[test]
+fn a_cdr_identity_without_the_access_record_lane_is_refused() {
+    let (key, roots) = material();
+    let (key, roots) = (
+        key.path().display().to_string(),
+        roots.path().display().to_string(),
+    );
+    for (text, identity) in [
+        (service_table(&key, &roots, ""), "credentials.service_cdr"),
+        (
+            table(
+                "token_endpoint = \"https://auth.example/token\"",
+                &key,
+                &roots,
+            ),
+            "credentials.privacy_cdr",
+        ),
+    ] {
+        let refused = resolved(&text.replace(AUDIT, "")).unwrap_err();
+        assert!(
+            matches!(&refused, Error::Needs { key, needs } if key == identity && needs == "audit"),
+            "{refused:?}"
+        );
+    }
 }

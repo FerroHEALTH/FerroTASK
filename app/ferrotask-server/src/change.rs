@@ -45,6 +45,8 @@ use ferrotask_store::seal::LookupKeys;
 use ferrotask_store::store::Store;
 use tokio::sync::{Mutex, watch};
 
+use crate::audit::AccessLog;
+use crate::audit::cdr::{Recorded, Recorder};
 use crate::config::credentials::PrivacyCdr;
 use crate::journal::Lane;
 use crate::settings::snapshot::SettingsCache;
@@ -260,6 +262,7 @@ pub struct ChangeLane<S> {
     narrowed: NarrowedScope,
     refusal: AssuranceRefusal,
     gaps: FeedGaps,
+    recorder: Recorder,
 }
 
 /// What one tick did, which sets the wait before the next.
@@ -325,8 +328,9 @@ pub struct Polled {
 
 impl<S: ChangeSink> ChangeLane<S> {
     /// The lane that reads the feed of the CDR the settings name under
-    /// `identity`, applies its commits to `sink`, and records in `narrowed`
-    /// the watched templates the poller's grant narrows away.
+    /// `identity`, applies its commits to `sink`, and reports the poller's grant narrows away once
+    /// [`ChangeLane::reporting_narrowed`] names where; every feed read and
+    /// change query is recorded in `access`.
     ///
     /// # Errors
     ///
@@ -339,8 +343,13 @@ impl<S: ChangeSink> ChangeLane<S> {
         identity: PrivacyCdr,
         lookup: Arc<LookupKeys>,
         sink: S,
-        narrowed: NarrowedScope,
+        access: AccessLog,
     ) -> Result<Self, LaneBuildError> {
+        let recorder = Recorder::new(
+            access,
+            crate::audit::system(&identity.grant.client_id),
+            crate::cdr::location(Arc::clone(&settings)),
+        );
         let config = CdrConfig::new(*identity.tls);
         let token = ServiceToken::new(identity.grant.clone())
             .map_err(|error| LaneBuildError::Token(Box::new(error)))?;
@@ -360,10 +369,19 @@ impl<S: ChangeSink> ChangeLane<S> {
             poller,
             lookup,
             sink,
-            narrowed,
+            narrowed: NarrowedScope::default(),
             refusal: AssuranceRefusal::default(),
             gaps: FeedGaps::default(),
+            recorder,
         })
+    }
+
+    /// Returns this lane recording in `narrowed` the watched templates the
+    /// poller's grant narrows away.
+    #[must_use]
+    pub fn reporting_narrowed(mut self, narrowed: NarrowedScope) -> Self {
+        self.narrowed = narrowed;
+        self
     }
 
     /// Returns this lane recording its `cdr_assurance_refused` answers in
@@ -381,8 +399,9 @@ impl<S: ChangeSink> ChangeLane<S> {
         self
     }
 
-    /// The lane over `cdr`, a client that acts for the service identity;
-    /// its grant is not this lane's, so nothing is compared with it.
+    /// The lane over `cdr`, a client that acts for the service identity,
+    /// each call recorded by `recorder`; its grant is not this lane's, so
+    /// nothing is compared with it.
     ///
     /// It is the seam of a harness whose CDR runs with authentication off,
     /// compiled only under the `harness` feature, which no release build
@@ -397,6 +416,7 @@ impl<S: ChangeSink> ChangeLane<S> {
         cdr: ItsRestCdr,
         lookup: Arc<LookupKeys>,
         sink: S,
+        recorder: Recorder,
     ) -> Self {
         let poller = Poller::Fixed {
             cdr: cdr.clone(),
@@ -413,7 +433,14 @@ impl<S: ChangeSink> ChangeLane<S> {
             narrowed: NarrowedScope::default(),
             refusal: AssuranceRefusal::default(),
             gaps: FeedGaps::default(),
+            recorder,
         }
+    }
+
+    /// Returns `port`, each call that reaches patient data recorded in the
+    /// lane's access log (`docs/architecture.md` section 11.5).
+    fn recorded<P>(&self, port: P) -> Recorded<P> {
+        self.recorder.wrap(port)
     }
 
     /// The poller's client for `scopes`, with the change query registered
@@ -480,6 +507,7 @@ impl<S: ChangeSink> ChangeLane<S> {
         let templates = ferrotask_store::poll::watched_templates(self.store.pool()).await?;
         let requested = ScopeSet::parse(&poll::scopes(&templates)).map_err(RoundError::Scope)?;
         let (cdr, token) = self.poll_client(&requested).await?;
+        let cdr = self.recorded(cdr);
         let mut polled = Polled::default();
         let mut offset = 0;
         for _page in 0..PAGES_PER_ROUND {
@@ -655,7 +683,7 @@ impl<S: ChangeSink> ChangeLane<S> {
         let mut unpositioned = false;
         if let Some(reader) = self.reader() {
             poll = false;
-            let source = ItsRestFeed::new(self.cdr.clone(), reader);
+            let source = self.recorded(ItsRestFeed::new(self.cdr.clone(), reader));
             for domain in FeedDomain::ALL {
                 match self.round(&source, domain).await {
                     Ok(Round {
@@ -809,7 +837,8 @@ pub enum RoundError {
 }
 
 /// Starts the change lane of `serve` under `identity`, when one is
-/// configured, reporting to `health`.
+/// configured, with the access log its calls are recorded in, reporting to
+/// `health`.
 ///
 /// A lane that does not build is logged and not started.
 #[must_use]
@@ -817,12 +846,12 @@ pub fn start(
     store: &Store,
     settings: &Arc<SettingsCache>,
     lane: &Arc<Lane>,
-    identity: Option<PrivacyCdr>,
+    identity: Option<(PrivacyCdr, AccessLog)>,
     lookup: LookupKeys,
     health: LaneHealth,
     stop: watch::Receiver<bool>,
 ) -> Option<tokio::task::JoinHandle<()>> {
-    let identity = identity?;
+    let (identity, access) = identity?;
     let lookup = Arc::new(lookup);
     match ChangeLane::new(
         store.clone(),
@@ -831,10 +860,11 @@ pub fn start(
         identity,
         Arc::clone(&lookup),
         Watches::new(lookup),
-        health.narrowed,
+        access,
     ) {
         Ok(changes) => Some(tokio::spawn(
             changes
+                .reporting_narrowed(health.narrowed)
                 .reporting(health.refusal)
                 .reporting_gaps(health.gaps)
                 .run(stop),

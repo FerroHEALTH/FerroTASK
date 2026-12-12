@@ -20,6 +20,7 @@
 //! path: our own design, the family's shape.
 
 pub mod artefact;
+pub mod audit;
 pub mod cdr;
 pub mod change;
 pub mod cli;
@@ -860,9 +861,14 @@ async fn erasure_run(
         store: stores,
         keys,
         journal: journal_settings,
+        audit,
         ..
     } = settings;
     let (key, sink) = journal_parts(keys.journal, journal_settings.sink)?;
+    let job = audit::job(audit.as_deref())?;
+    let place = audit::step::reserve(job.log()).await.map_err(|error| {
+        Failure::from(error).with_context("the erasure's access record has no place")
+    })?;
     let store = connect(stores.privacy.as_ref(), "store.privacy_url").await?;
     let lane = journal::Lane::new(
         store.clone(),
@@ -896,6 +902,8 @@ async fn erasure_run(
     }
     .await;
     store.close().await;
+    erasure_records(job.log(), place, ran.as_ref().map(Vec::as_slice)).await;
+    audit::finish_job(job, audit.as_deref()).await;
     let outcomes = ran?;
     let mut found = true;
     for outcome in &outcomes {
@@ -927,6 +935,54 @@ async fn erasure_run(
     } else {
         ExitCode::FAILURE
     })
+}
+
+/// The accessor an erasure run is recorded under: the privacy role's
+/// process, since `erasure run` names no person; the person who confirmed
+/// each erasure is named in the confirmation's own record.
+const ERASURE_ACCESSOR: &str = "ferrotask:privacy";
+
+/// Records each subject key `ran` destroyed, the first in `place`, and a
+/// failed run once, naming no key.
+async fn erasure_records(
+    log: &audit::AccessLog,
+    place: audit::Place,
+    ran: Result<&[ferrotask_store::erasure::Erasure], &Failure>,
+) {
+    use ehds_logging::record::Outcome;
+    use ferrotask_store::erasure::Erasure;
+    let Ok(outcomes) = ran else {
+        let access = audit::step::access(
+            audit::step::Step::EraseFailed,
+            audit::system(ERASURE_ACCESSOR),
+            Outcome::SeriousFailure,
+        );
+        audit::step::settle(place, access).await;
+        return;
+    };
+    let keys: Vec<String> = outcomes
+        .iter()
+        .filter_map(|outcome| match outcome {
+            Erasure::Erased { key_id, .. } => Some(key_id.to_string()),
+            Erasure::NoSubjectKey => None,
+        })
+        .collect();
+    let mut place = Some(place);
+    for key in &keys {
+        let access = audit::step::access(
+            audit::step::Step::Erase(key),
+            audit::system(ERASURE_ACCESSOR),
+            Outcome::Success,
+        );
+        match place.take() {
+            Some(reserved) => audit::step::settle(reserved, access).await,
+            None => {
+                if let Err(error) = log.store(access).await {
+                    tracing::error!(error = %error, "the access record of an erasure could not be stored");
+                }
+            }
+        }
+    }
 }
 
 /// Runs `keys rotate-lookup --to`.

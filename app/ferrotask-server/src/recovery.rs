@@ -44,6 +44,8 @@ use ferrotask_store::store::Store;
 use tokio::sync::watch;
 use uuid::Uuid;
 
+use crate::audit::AccessLog;
+use crate::audit::cdr::{Recorded, Recorder};
 use crate::cdr::Served;
 use crate::config::credentials::CredentialsSettings;
 use crate::done::{RecordDoneError, record_done};
@@ -261,6 +263,7 @@ pub struct RecoveryLane {
     grant: ClientCredentials,
     config: CdrConfig,
     kek: Arc<Kek>,
+    recorder: Recorder,
 }
 
 impl std::fmt::Debug for RecoveryLane {
@@ -271,8 +274,9 @@ impl std::fmt::Debug for RecoveryLane {
 
 impl RecoveryLane {
     /// The client under a token for the lost-execution read over the
-    /// templates of the store's commit points and of its deployments.
-    async fn client(&self) -> Result<ItsRestCdr, RecoveryLaneError> {
+    /// templates of the store's commit points and of its deployments, each
+    /// call that reaches patient data recorded (section 11.5).
+    async fn client(&self) -> Result<Recorded<ItsRestCdr>, RecoveryLaneError> {
         let committed: Vec<String> =
             sqlx::query_scalar("SELECT DISTINCT template_id FROM commit_point ORDER BY 1")
                 .fetch_all(self.store.pool())
@@ -292,6 +296,7 @@ impl RecoveryLane {
             crate::cdr::location(Arc::clone(&self.settings)),
             token,
         )
+        .map(|cdr| self.recorder.wrap(cdr))
         .map_err(RecoveryLaneError::Client)
     }
 
@@ -371,7 +376,7 @@ impl RecoveryLane {
 ///
 /// The lane opens the subjects of the tasks it records with the key, and
 /// replays the journal window from the sink of the journal lane against
-/// the keyring `journal` pairs it with.
+/// the keyring `journal` pairs it with, recording in `access`.
 #[must_use]
 pub fn start(
     store: &Store,
@@ -379,10 +384,16 @@ pub fn start(
     credentials: &CredentialsSettings,
     kek: Option<Arc<Kek>>,
     journal: (Arc<Lane>, Arc<Keyring>),
+    access: Option<AccessLog>,
     stop: watch::Receiver<bool>,
 ) -> Option<tokio::task::JoinHandle<()>> {
-    let (identity, kek) = (credentials.service_cdr.clone()?, kek?);
+    let (identity, kek, access) = (credentials.service_cdr.clone()?, kek?, access?);
     let (lane, keyring) = journal;
+    let recorder = Recorder::new(
+        access,
+        crate::audit::system(&identity.grant.client_id),
+        crate::cdr::location(Arc::clone(settings)),
+    );
     let recovery = RecoveryLane {
         store: store.clone(),
         lane,
@@ -391,6 +402,7 @@ pub fn start(
         grant: identity.grant,
         config: CdrConfig::new(*identity.tls),
         kek,
+        recorder,
     };
     Some(tokio::spawn(recovery.run(stop)))
 }

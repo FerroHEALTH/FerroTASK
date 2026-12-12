@@ -137,9 +137,14 @@ async fn without_an_existence_check_the_reconciliation_says_so_and_raises_nothin
     let subjects = ferrotask_store::reconcile::subjects(stores.owner.pool(), &kek())
         .await
         .unwrap();
-    let tally = reconcile::check(&adapter(&cdr), &stores.owner, &subjects)
-        .await
-        .unwrap();
+    let tally = reconcile::check(
+        &adapter(&cdr),
+        &crate::access::recorder(&crate::access::memory().0),
+        &stores.owner,
+        &subjects,
+    )
+    .await
+    .unwrap();
     assert!(tally.unsupported, "the CDR has no existence check");
     assert_eq!(
         (0, 0, 0),
