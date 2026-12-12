@@ -2654,6 +2654,188 @@
           }
         }
       }
+    },
+    "/worklist": {
+      "get": {
+        "operationId": "query_worklist",
+        "summary": "Query the worklist",
+        "description": "The PROC 2.0.0 draft's query_worklist under the caller's own token: the open tasks the caller may see that the filter's members select, in the draft's order.",
+        "tags": [
+          "worklist"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.worklist.read"
+            ]
+          }
+        ],
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "200": {
+            "description": "One page of the worklist in the draft's order.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorklistResult"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "description": "Comma-separated TASK_STATE names.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "unowned",
+            "in": "query",
+            "required": false,
+            "description": "true for tasks with no owner.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "coordination_only",
+            "in": "query",
+            "required": false,
+            "description": "true for coordination tasks alone.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "definition",
+            "in": "query",
+            "required": false,
+            "description": "A DEFINITION_ID; repeat for several.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "due_before",
+            "in": "query",
+            "required": false,
+            "description": "An ISO 8601 instant.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "The 0-based first entry.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "fetch",
+            "in": "query",
+            "required": false,
+            "description": "The page size; 50 when absent.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      },
+      "post": {
+        "operationId": "query_worklist_by_filter",
+        "summary": "Query the worklist by filter",
+        "description": "The PROC 2.0.0 draft's query_worklist with a whole WORKLIST_FILTER, paged by offset and fetch.",
+        "tags": [
+          "worklist"
+        ],
+        "security": [
+          {
+            "smart": [
+              "__ferrotask.worklist.write"
+            ]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The WORKLIST_FILTER.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rm"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "502": {
+            "$ref": "#/components/responses/CdrFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "200": {
+            "description": "One page of the worklist in the draft's order.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorklistResult"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "The 0-based first entry.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "fetch",
+            "in": "query",
+            "required": false,
+            "description": "The page size; 50 when absent.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -2679,7 +2861,9 @@
               "__ferrotask.holds.read": "The holds group, read.",
               "__ferrotask.holds.write": "The holds group, write.",
               "__ferrotask.tasks.read": "The tasks group, read.",
-              "__ferrotask.tasks.write": "The tasks group, write."
+              "__ferrotask.tasks.write": "The tasks group, write.",
+              "__ferrotask.worklist.read": "The worklist group, read.",
+              "__ferrotask.worklist.write": "The worklist group, write."
             }
           }
         }
@@ -3503,6 +3687,28 @@
         },
         "required": [
           "item_id"
+        ]
+      },
+      "WorklistResult": {
+        "type": "object",
+        "description": "The binding's WORKLIST_RESULT: one page with no total.",
+        "properties": {
+          "offset": {
+            "type": "integer"
+          },
+          "fetch": {
+            "type": "integer"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rm"
+            }
+          }
+        },
+        "required": [
+          "offset",
+          "fetch"
         ]
       }
     }

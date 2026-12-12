@@ -32,6 +32,7 @@ pub mod group_ops;
 pub mod onward;
 pub mod task_ops;
 pub mod tasks;
+pub mod worklist;
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -417,62 +418,69 @@ impl Routes {
     /// The routes of the execution and task operations beside the reads
     /// and `transition`.
     fn record_operations(self) -> Self {
-        self.route(
-            &Method::GET,
-            "/group_execution/{uid}",
-            "get_group",
-            group_ops::get_group,
-        )
-        .route(
-            &Method::POST,
-            "/group_execution/{uid}/discretionary_item",
-            "add_discretionary_item",
-            group_ops::add_discretionary_item,
-        )
-        .route(&Method::GET, "/hold/{uid}", "get_hold", group_ops::get_hold)
-        .route(
-            &Method::POST,
-            "/hold/{uid}/acknowledgement",
-            "acknowledge_hold",
-            group_ops::acknowledge_hold,
-        )
-        .route(
-            &Method::PUT,
-            "/work_plan_execution/{uid}",
-            "update_execution",
-            execution_ops::update,
-        )
-        .route(
-            &Method::POST,
-            "/work_plan_execution/{uid}/notification",
-            "notify",
-            execution_ops::notify,
-        )
-        .route(
-            &Method::POST,
-            "/task_execution/{uid}/allocation",
-            "allocate",
-            task_ops::allocate,
-        )
-        .route(&Method::POST, "/task_execution", "retry", task_ops::retry)
-        .route(
-            &Method::PUT,
-            "/task_execution/{uid}/priority",
-            "set_priority",
-            task_ops::set_priority,
-        )
-        .route(
-            &Method::DELETE,
-            "/task_execution/{uid}/priority",
-            "clear_priority_pin",
-            task_ops::clear_pin,
-        )
-        .route(
-            &Method::PUT,
-            "/task_execution/{uid}/business_status",
-            "set_business_status",
-            task_ops::set_business_status,
-        )
+        self.route(&Method::GET, "/worklist", "query_worklist", worklist::get)
+            .route(
+                &Method::POST,
+                "/worklist",
+                "query_worklist_by_filter",
+                worklist::post,
+            )
+            .route(
+                &Method::GET,
+                "/group_execution/{uid}",
+                "get_group",
+                group_ops::get_group,
+            )
+            .route(
+                &Method::POST,
+                "/group_execution/{uid}/discretionary_item",
+                "add_discretionary_item",
+                group_ops::add_discretionary_item,
+            )
+            .route(&Method::GET, "/hold/{uid}", "get_hold", group_ops::get_hold)
+            .route(
+                &Method::POST,
+                "/hold/{uid}/acknowledgement",
+                "acknowledge_hold",
+                group_ops::acknowledge_hold,
+            )
+            .route(
+                &Method::PUT,
+                "/work_plan_execution/{uid}",
+                "update_execution",
+                execution_ops::update,
+            )
+            .route(
+                &Method::POST,
+                "/work_plan_execution/{uid}/notification",
+                "notify",
+                execution_ops::notify,
+            )
+            .route(
+                &Method::POST,
+                "/task_execution/{uid}/allocation",
+                "allocate",
+                task_ops::allocate,
+            )
+            .route(&Method::POST, "/task_execution", "retry", task_ops::retry)
+            .route(
+                &Method::PUT,
+                "/task_execution/{uid}/priority",
+                "set_priority",
+                task_ops::set_priority,
+            )
+            .route(
+                &Method::DELETE,
+                "/task_execution/{uid}/priority",
+                "clear_priority_pin",
+                task_ops::clear_pin,
+            )
+            .route(
+                &Method::PUT,
+                "/task_execution/{uid}/business_status",
+                "set_business_status",
+                task_ops::set_business_status,
+            )
     }
 }
 
