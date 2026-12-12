@@ -110,6 +110,10 @@ pub enum Operation {
         /// Whether it matches the task's `PERFORMER_SPEC`.
         matches: Match,
     },
+    /// The lapse of an inactive claim: the engine clears the owner of an
+    /// `available` task the deployment's claim time has passed on, which
+    /// the history records as `released` with `source` `system`.
+    Lapse,
     /// `reassign`: as `assign`, for a task that has an owner.
     Reassign {
         /// The new owner.
@@ -125,7 +129,7 @@ impl Operation {
     pub fn kind(&self) -> AllocationKind {
         match self {
             Self::Claim(_) => AllocationKind::Claimed,
-            Self::Release => AllocationKind::Released,
+            Self::Release | Self::Lapse => AllocationKind::Released,
             Self::Assign { .. } => AllocationKind::Assigned,
             Self::Reassign { .. } => AllocationKind::Reassigned,
         }
@@ -157,6 +161,9 @@ pub enum Refusal {
     /// (never-list rule 4).
     #[error("the engine allocates a task only by an assignment rule through assign")]
     EngineAllocates,
+    /// A lapse made by anyone but the engine.
+    #[error("only the engine lapses a claim")]
+    LapseByEngine,
     /// `claim` of a task that is not `available`.
     #[error("a task in {} is not claimed", .0.as_str())]
     NotAvailable(TaskState),
@@ -278,8 +285,13 @@ pub fn allocate(
     let outcome = lifecycle::outcome(target.state).map_err(Refusal::Lifecycle)?;
     // NOTE: PROC 2.0.0 draft, "The never-list" rule 4: the engine allocates only by a
     // deployment's assignment rule applied through `assign`.
-    if *caller == Caller::Engine && !matches!(operation, Operation::Assign { .. }) {
+    if *caller == Caller::Engine
+        && !matches!(operation, Operation::Assign { .. } | Operation::Lapse)
+    {
         return Err(Refusal::EngineAllocates);
+    }
+    if *caller != Caller::Engine && operation == Operation::Lapse {
+        return Err(Refusal::LapseByEngine);
     }
     let kind = operation.kind();
     let previous = target.owner.cloned();
@@ -325,6 +337,17 @@ pub fn allocate(
                 .transpose()
                 .map_err(Refusal::Lifecycle)?;
             (None, moved)
+        }
+        // NOTE: docs/architecture.md section 7.7: the never-list forbids the engine a claim or an
+        // assignment and moving a started task, and a lapse does neither.
+        Operation::Lapse => {
+            if *target.state != TaskState::Available {
+                return Err(Refusal::NotReleasable(target.state.clone()));
+            }
+            if target.owner.is_none() {
+                return Err(Refusal::Unowned);
+            }
+            (None, None)
         }
         Operation::Assign { party, matches } => {
             assignable(caller, target, outcome, matches, &kind)?;

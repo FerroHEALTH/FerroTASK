@@ -93,6 +93,7 @@ pub fn typed(group: Group, json: &str) -> Result<GroupValue, FieldError> {
         Group::Limits => GroupValue::Limits(read(json)?),
         Group::Locale => GroupValue::Locale(read(json)?),
         Group::Roles => GroupValue::Roles(read(json)?),
+        Group::Worklist => GroupValue::Worklist(read(json)?),
     })
 }
 
@@ -178,6 +179,16 @@ pub fn validate(value: &GroupValue, context: &Context<'_>) -> Result<(), Invalid
         }
         GroupValue::Locale(v) => locale(v, &mut fail),
         GroupValue::Roles(v) => roles(v, context, &mut fail),
+        GroupValue::Worklist(v) => {
+            if v.claim_lapse_minutes
+                .is_some_and(|minutes| !(1..=10_080).contains(&minutes))
+            {
+                fail(
+                    "claim_lapse_minutes".to_owned(),
+                    "between 1 minute and 7 days",
+                );
+            }
+        }
     }
     if errors.is_empty() {
         Ok(())
@@ -541,6 +552,21 @@ fn roles(value: &Roles, context: &Context<'_>, fail: &mut impl FnMut(String, &'s
     for (index, author) in value.authors.iter().enumerate() {
         if author.is_empty() {
             fail(format!("authors[{index}]"), "a subject");
+        }
+    }
+    let mut mapped = BTreeSet::new();
+    for (index, role) in value.performers.iter().enumerate() {
+        for (field, text) in [
+            ("claim", &role.claim),
+            ("terminology", &role.terminology),
+            ("code", &role.code),
+        ] {
+            if text.is_empty() {
+                fail(format!("performers[{index}].{field}"), "a value");
+            }
+        }
+        if !mapped.insert((&role.claim, &role.terminology, &role.code)) {
+            fail(format!("performers[{index}]"), "a mapping named once");
         }
     }
 }

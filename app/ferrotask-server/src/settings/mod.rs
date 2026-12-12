@@ -33,7 +33,7 @@ use crate::journal::Lane;
 
 use crate::settings::schema::{
     Automation, Cdr, CdsClient, DecisionRecord, Groups, Journal, Limits, Locale, Retention, Roles,
-    Systems, Terminology,
+    Systems, Terminology, Worklist,
 };
 
 /// The settings schema version this build reads and writes.
@@ -64,11 +64,13 @@ pub enum Group {
     Locale,
     /// `roles`.
     Roles,
+    /// `worklist`.
+    Worklist,
 }
 
 impl Group {
     /// Every group, in the order the store seeds them.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Terminology,
         Self::DecisionRecord,
         Self::Automation,
@@ -80,6 +82,7 @@ impl Group {
         Self::Limits,
         Self::Locale,
         Self::Roles,
+        Self::Worklist,
     ];
 
     /// Returns the group's name as the store and the API name it.
@@ -97,6 +100,7 @@ impl Group {
             Self::Limits => "limits",
             Self::Locale => "locale",
             Self::Roles => "roles",
+            Self::Worklist => "worklist",
         }
     }
 
@@ -144,6 +148,8 @@ pub enum GroupValue {
     Locale(Locale),
     /// `roles`.
     Roles(Roles),
+    /// `worklist`.
+    Worklist(Worklist),
 }
 
 impl GroupValue {
@@ -162,6 +168,7 @@ impl GroupValue {
             Self::Limits(_) => Group::Limits,
             Self::Locale(_) => Group::Locale,
             Self::Roles(_) => Group::Roles,
+            Self::Worklist(_) => Group::Worklist,
         }
     }
 
@@ -180,6 +187,7 @@ impl GroupValue {
             Group::Limits => Self::Limits(groups.limits.clone()),
             Group::Locale => Self::Locale(groups.locale.clone()),
             Group::Roles => Self::Roles(groups.roles.clone()),
+            Group::Worklist => Self::Worklist(groups.worklist.clone()),
         }
     }
 
@@ -206,6 +214,7 @@ impl GroupValue {
             Self::Limits(v) => groups.limits = v,
             Self::Locale(v) => groups.locale = v,
             Self::Roles(v) => groups.roles = v,
+            Self::Worklist(v) => groups.worklist = v,
         }
     }
 
@@ -227,6 +236,7 @@ impl GroupValue {
             Self::Limits(v) => serde_json::to_string(v),
             Self::Locale(v) => serde_json::to_string(v),
             Self::Roles(v) => serde_json::to_string(v),
+            Self::Worklist(v) => serde_json::to_string(v),
         }
     }
 }

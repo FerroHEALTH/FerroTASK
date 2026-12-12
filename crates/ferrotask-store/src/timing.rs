@@ -298,7 +298,7 @@ fn ended(state: &TaskState) -> Result<bool, ExecutorError> {
 
 /// The task definitions `definition`'s tasks refine, from the Task Planning
 /// artefacts that declare their complete `DEFINITION_ID`.
-async fn task_definitions(
+pub(crate) async fn task_definitions(
     tx: &mut PgConnection,
     definition: &WorkPlan,
 ) -> Result<Vec<TaskDefinition>, ExecutorError> {
@@ -533,6 +533,9 @@ pub async fn fire<C: CdrPort + Sync>(
     recording: Recording<'_>,
     now: &ZonedDateTime,
 ) -> Result<Fired, ExecutorError> {
+    if due.kind == crate::allocation::LAPSE_KIND {
+        return crate::allocation::lapse_fired(tx, due, recording, now).await;
+    }
     let slot: Slot = due.kind.parse().map_err(ExecutorError::Slot)?;
     if slot == Slot::Deferral {
         return Box::pin(deferral_fired(tx, cdr, due, recording, now)).await;
