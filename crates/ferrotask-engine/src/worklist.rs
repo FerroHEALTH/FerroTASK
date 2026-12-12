@@ -8,7 +8,7 @@
 //! The worklist stores nothing of its own. [`Offered`] is one open task
 //! execution with the definition it runs; [`visible`] decides whether a
 //! [`Viewer`] sees it, by owning it or by holding a role its
-//! `PERFORMER_SPEC` names; [`matches`] holds it to a `WORKLIST_FILTER`; and
+//! `PERFORMER_SPEC` names; [`matches()`] holds it to a `WORKLIST_FILTER`; and
 //! [`order`] sorts the entries by `priority` (`stat`, `asap`, `urgent`,
 //! `routine`, then any other code and none), then `due_time` and
 //! `available_time` (earliest first, none last), then the task execution's
