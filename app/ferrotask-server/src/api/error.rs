@@ -68,9 +68,16 @@ impl Code {
     /// answered `422`.
     #[must_use]
     pub fn rule(rule: impl Into<String>) -> Self {
+        Self::check(Terminology::Proc, rule)
+    }
+
+    /// The load check `code` of `terminology`, a definition rule of the PROC
+    /// draft or an `L-` code of the CDS draft, answered `422`.
+    #[must_use]
+    pub fn check(terminology: Terminology, code: impl Into<String>) -> Self {
         Self {
-            terminology: Terminology::Proc,
-            string: Cow::Owned(rule.into()),
+            terminology,
+            string: Cow::Owned(code.into()),
             status: StatusCode::UNPROCESSABLE_ENTITY,
         }
     }
@@ -155,6 +162,9 @@ pub mod proc {
     pub const SUBJECT: Code = proc("P-SUBJECT", StatusCode::UNPROCESSABLE_ENTITY);
     /// A composition or entries the task does not take.
     pub const COMMIT: Code = proc("P-COMMIT", StatusCode::UNPROCESSABLE_ENTITY);
+    /// The automation policy refuses an approval's confirmation, a grant
+    /// or a load check (`docs/architecture.md` section 10.2).
+    pub const POLICY: Code = proc("P-POLICY", StatusCode::UNPROCESSABLE_ENTITY);
     /// Entries break `Inv_entries_per_patient`.
     pub const ENTRIES: Code = proc("P-ENTRIES", StatusCode::UNPROCESSABLE_ENTITY);
     /// No open dispatch has the callback's correlation id, or the caller is
@@ -169,7 +179,7 @@ pub mod proc {
     pub const UNAVAILABLE: Code = proc("P-UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE);
     /// Every code of the terminology the binding answers with, in the
     /// draft's table order.
-    pub const ALL: [Code; 21] = [
+    pub const ALL: [Code; 22] = [
         REQUEST,
         IF_MATCH,
         UNAUTHENTICATED,
@@ -184,6 +194,7 @@ pub mod proc {
         ZONE,
         SUBJECT,
         COMMIT,
+        POLICY,
         ENTRIES,
         CORRELATION,
         FAILED,
@@ -214,6 +225,8 @@ pub mod cds {
     pub const FORBIDDEN: Code = cds("B-FORBIDDEN", StatusCode::FORBIDDEN);
     /// The record does not exist or the caller may not read it.
     pub const NOT_FOUND: Code = cds("B-NOT-FOUND", StatusCode::NOT_FOUND);
+    /// Other content is loaded under the module's identifier.
+    pub const IDENTIFIER: Code = cds("B-IDENTIFIER", StatusCode::CONFLICT);
     /// The decision record was lost in a point-in-time restore.
     pub const LOST_IN_RESTORE: Code = cds("B-LOST-IN-RESTORE", StatusCode::GONE);
     /// The entity tag `If-Match` names is not the current one.
@@ -262,11 +275,22 @@ impl ApiError {
     /// the JSON pointer.
     #[must_use]
     pub fn rules(message: impl Into<String>, broken: Vec<(String, String)>) -> Self {
+        Self::checks(Terminology::Proc, message, broken)
+    }
+
+    /// The refusal of an artefact by the load checks of `terminology` it
+    /// fails, as [`ApiError::rules`] for a definition.
+    #[must_use]
+    pub fn checks(
+        terminology: Terminology,
+        message: impl Into<String>,
+        broken: Vec<(String, String)>,
+    ) -> Self {
         let mut codes: Vec<Code> = Vec::new();
         let mut validation = Vec::with_capacity(broken.len());
         for (rule, line) in broken {
             validation.push(line);
-            let code = Code::rule(rule);
+            let code = Code::check(terminology, rule);
             if !codes.contains(&code) {
                 codes.push(code);
             }
@@ -335,6 +359,7 @@ impl ApiError {
                 (proc::FORBIDDEN, cds::FORBIDDEN),
                 (proc::NOT_FOUND, cds::NOT_FOUND),
                 (proc::STALE, cds::STALE),
+                (proc::IDENTIFIER, cds::IDENTIFIER),
                 (proc::CDR, cds::CDR),
                 (proc::UNAVAILABLE, cds::UNAVAILABLE),
             ]

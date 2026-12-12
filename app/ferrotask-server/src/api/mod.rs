@@ -21,6 +21,7 @@
 //! (section 9.5). A record sealed under the key of an EHR the caller does
 //! not read answers `404`, as an unknown one does.
 
+pub mod approvals;
 pub mod binding;
 pub mod definitions;
 pub mod deployments;
@@ -28,6 +29,7 @@ pub mod error;
 pub mod executions;
 pub mod explanations;
 pub mod grant;
+pub mod grants;
 pub mod halts;
 pub mod onward;
 pub mod settings;
@@ -63,6 +65,7 @@ use crate::api::grant::Grant;
 use crate::commit::HeldPoints;
 use crate::halt::HaltService;
 use crate::journal::Lane;
+use crate::priority::Priorities;
 use crate::scheduler::Service;
 use crate::settings::rights::Person;
 use crate::settings::service::SettingsService;
@@ -138,6 +141,8 @@ pub struct Api {
     kek: Arc<Kek>,
     lookup: Arc<LookupKeys>,
     operations: Option<Arc<Operations>>,
+    priorities: Option<Priorities>,
+    module_trust: Arc<ferrotask_cds::trust::Keyring>,
 }
 
 /// The held commit points a replica decides, through the CDR port acting
@@ -192,7 +197,41 @@ impl Api {
             kek: keys.kek,
             lookup: keys.lookup,
             operations: None,
+            priorities: None,
+            module_trust: Arc::default(),
         }
+    }
+
+    /// The API, loading a `published` decision module only when its
+    /// signature verifies under a key of `keyring` for its signer's
+    /// namespace (CDS 3.0.0 draft master12, "Digests and signatures").
+    #[must_use]
+    pub fn with_module_trust(mut self, keyring: ferrotask_cds::trust::Keyring) -> Self {
+        self.module_trust = Arc::new(keyring);
+        self
+    }
+
+    /// The API, reverting through `priorities` every A2b priority whose
+    /// authorisation a withdrawal or a retirement ends (section 10.1).
+    #[must_use]
+    pub fn with_priorities(mut self, priorities: Priorities) -> Self {
+        self.priorities = Some(priorities);
+        self
+    }
+
+    /// Sweeps the A2b priorities once a change that may end an
+    /// authorisation committed.
+    async fn after_change(&self) {
+        if let Some(priorities) = &self.priorities {
+            priorities.after_change().await;
+        }
+    }
+
+    /// The settings this request reads, once.
+    fn settings(&self) -> Result<Arc<crate::settings::snapshot::Snapshot>, ApiError> {
+        self.cache.current().map_err(|_unserved| {
+            ApiError::new(proc::UNAVAILABLE, "the runtime settings cannot be served")
+        })
     }
 
     /// The API, taking the settings and halt routes' steps through
@@ -374,6 +413,9 @@ pub fn routes() -> Routes {
         definitions::get,
     )
     .route(&Method::POST, "/deployment", "deploy", deployments::deploy)
+    .artefacts_proc()
+    .artefacts_cds()
+    .modules()
     .governance()
     .route(
         &Method::GET,
@@ -390,7 +432,112 @@ pub fn routes() -> Routes {
     .records()
 }
 
+/// The list, load report, approval and retirement routes of the artefacts
+/// of kind `$kind` under `/definition/$segment`, whose identifier is the
+/// path parameter `$id` and whose operations are named after `$noun`.
+macro_rules! artefact_routes {
+    ($name:ident, $kind:ty, $segment:literal, $id:literal, $noun:literal) => {
+        impl Routes {
+            fn $name(self) -> Self {
+                self.route(
+                    &Method::GET,
+                    concat!("/definition/", $segment),
+                    concat!("list_", $noun, "s"),
+                    definitions::list::<$kind>,
+                )
+                .route(
+                    &Method::GET,
+                    concat!("/definition/", $segment, "/{", $id, "}/load_report"),
+                    concat!("get_", $noun, "_load_report"),
+                    definitions::report::<$kind>,
+                )
+                .route(
+                    &Method::GET,
+                    concat!("/definition/", $segment, "/{", $id, "}/approval"),
+                    concat!("list_", $noun, "_approvals"),
+                    approvals::list::<$kind>,
+                )
+                .route(
+                    &Method::POST,
+                    concat!("/definition/", $segment, "/{", $id, "}/approval"),
+                    concat!("approve_", $noun),
+                    approvals::approve::<$kind>,
+                )
+                .route(
+                    &Method::GET,
+                    concat!("/definition/", $segment, "/{", $id, "}/approval/{row}"),
+                    concat!("get_", $noun, "_approval"),
+                    approvals::get::<$kind>,
+                )
+                .route(
+                    &Method::POST,
+                    concat!("/definition/", $segment, "/{", $id, "}/retirement"),
+                    concat!("retire_", $noun),
+                    approvals::retire::<$kind>,
+                )
+            }
+        }
+    };
+}
+
+artefact_routes!(
+    artefacts_proc,
+    approvals::Proc,
+    "proc",
+    "definition_id",
+    "definition"
+);
+artefact_routes!(artefacts_cds, approvals::Cds, "cds", "module_id", "module");
+
 impl Routes {
+    /// The routes only work plan definitions or decision modules have: the
+    /// lifecycle move of a definition, and the load, read and A2b grants of
+    /// a module.
+    fn modules(self) -> Self {
+        self.route(
+            &Method::PUT,
+            "/definition/proc/{definition_id}/lifecycle_state",
+            "set_lifecycle_state",
+            definitions::set_lifecycle,
+        )
+        .route(
+            &Method::POST,
+            "/definition/cds",
+            "load_module",
+            definitions::load_cds,
+        )
+        .route(
+            &Method::GET,
+            "/definition/cds/{module_id}",
+            "get_module",
+            definitions::get_module,
+        )
+        .route(
+            &Method::GET,
+            "/definition/cds/{module_id}/automation_grant",
+            "list_grants",
+            grants::list,
+        )
+        .route(
+            &Method::POST,
+            "/definition/cds/{module_id}/automation_grant",
+            "enable_grant",
+            grants::enable,
+        )
+        .route(
+            &Method::GET,
+            "/definition/cds/{module_id}/automation_grant/{grant}",
+            "get_grant",
+            grants::get,
+        )
+        .route(
+            &Method::DELETE,
+            "/definition/cds/{module_id}/automation_grant/{grant}",
+            "withdraw_grant",
+            grants::withdraw,
+        )
+    }
+
     /// The routes of the runtime settings and the halts (sections 25.1,
     /// 25.10 and 25.11).
     fn governance(self) -> Self {
