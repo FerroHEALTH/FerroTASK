@@ -608,9 +608,12 @@ async fn without_a_public_url_no_cds_client_jwt_is_admitted() {
 }
 
 #[test]
-fn the_readme_lists_every_rule_the_table_enforces() {
-    let readme =
-        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../README.md")).unwrap();
+fn the_deployment_page_lists_every_rule_the_table_enforces() {
+    let page = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/deployment.md"
+    ))
+    .unwrap();
     for rule in table::RULES.iter() {
         let row = format!(
             "| `{}` | `{}` | `{}` |",
@@ -618,6 +621,6 @@ fn the_readme_lists_every_rule_the_table_enforces() {
             rule.route,
             rule.example_scope()
         );
-        assert!(readme.contains(&row), "the README lists {row}");
+        assert!(page.contains(&row), "docs/deployment.md lists {row}");
     }
 }
