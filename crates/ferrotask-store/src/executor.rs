@@ -196,6 +196,18 @@ pub enum ExecutorError {
     /// A sequential repeat's `until_condition` cannot be evaluated.
     #[error("the until_condition was not evaluated")]
     Until(#[source] Box<ferrotask_engine::repeat::until::UntilError>),
+    /// A precondition or an exit condition cannot be evaluated.
+    #[error("a condition was not evaluated")]
+    Condition(#[source] Box<outcome::OutcomeError>),
+    /// A state trigger cannot be evaluated.
+    #[error("a state trigger was not evaluated")]
+    Trigger(#[source] Box<ferrotask_engine::condition::armed::TriggerError>),
+    /// A `confirmation` outside its set.
+    #[error("a confirmation policy was not read")]
+    Confirmation(#[source] Box<ferrotask_engine::moves::confirmation::PolicyRefusal>),
+    /// The engine refused a proposal step.
+    #[error("a proposal step was refused")]
+    Proposed(#[source] Box<ferrotask_engine::moves::proposal::ProposalRefusal>),
     /// The steps after one move did not come to rest.
     #[error("the moves after a move did not come to rest")]
     Unsettled,
