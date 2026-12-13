@@ -193,7 +193,7 @@ cases/W3/a-committing-task-refuses-the-list.case.json
 cases/W5/hold-acknowledged-once-by-an-entitled-caller.case.json
 cases/W5/proposal-decided-once-by-an-entitled-caller.case.json
 pending E11: the dispatch worker that mints each correlation id (#850)
-pending E15: change detection (#834)
+pending E15: watches armed at reach and due re-reads taken (#855)
 pending H1: a reader that rebuilds records from the history (#852)
 pending S1: subscribe (#788)
 pending W1: the worklist (#834)
