@@ -222,6 +222,7 @@ async fn executing_as(stores: &Stores, (id, ehr): (Uuid, &str), key: &SubjectKey
         data_category: "default",
         subject: Some(key),
         service: Some("ferrotask-service"),
+        keyring: None,
     };
     let no_parameters: [Supplied; 0] = [];
     executor::create(

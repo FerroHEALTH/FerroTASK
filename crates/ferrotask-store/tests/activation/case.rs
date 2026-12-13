@@ -154,6 +154,7 @@ async fn activation(
         data_category: "default",
         subject: Some(key),
         service: Some(support::SERVICE),
+        keyring: None,
     };
     let none: [Supplied; 0] = [];
     executor::create(

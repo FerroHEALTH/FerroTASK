@@ -44,6 +44,8 @@ mod deployment;
 #[cfg(test)]
 mod done;
 #[cfg(test)]
+mod erased_members;
+#[cfg(test)]
 mod erasure;
 #[cfg(test)]
 mod event_choice;
