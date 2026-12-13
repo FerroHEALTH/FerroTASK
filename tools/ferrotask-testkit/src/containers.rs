@@ -679,7 +679,7 @@ impl Cdr {
         }
         let server = start(CDR, request, Vec::new()).await?;
         let origin = origin(&server, listener.is_some()).await?;
-        if await_readiness_over(&format!("{origin}/health/readiness"), probe)
+        if await_readiness(&format!("{origin}/health/readiness"), Some(probe))
             .await
             .is_err()
         {
@@ -1128,7 +1128,7 @@ pub async fn reference_cdr(options: CdrOptions) -> Result<Cdr, HarnessError> {
     )
     .await?;
     let origin = origin(&server, false).await?;
-    await_readiness(&format!("{origin}/health/readiness")).await?;
+    await_readiness(&format!("{origin}/health/readiness"), None).await?;
     Ok(Cdr {
         kind: CdrKind::Reference,
         server,
@@ -1202,7 +1202,7 @@ pub async fn ehrbase() -> Result<Cdr, HarnessError> {
         .map_err(|source| container_error(EHRBASE, source))?;
     let origin = format!("http://{host}:{port}");
     let base_url = format!("{origin}{EHRBASE_API_PATH}");
-    await_readiness(&format!("{base_url}/definition/template/adl1.4")).await?;
+    await_readiness(&format!("{base_url}/definition/template/adl1.4"), None).await?;
     let extensions = base_url.trim_end_matches("/openehr/v1");
     Ok(Cdr {
         kind: CdrKind::Ehrbase,
@@ -1315,6 +1315,9 @@ const TLS_SERVER: &str = "exec docker-entrypoint.sh postgres -c ssl=on \
 /// OpenSSL defaults.
 const HYBRID_GROUPS: &str = " -c ssl_groups=X25519MLKEM768:X25519:prime256v1";
 
+/// Loads `pg_stat_statements`, whose counts the statement gates read.
+const STATEMENTS: &str = " -c shared_preload_libraries=pg_stat_statements";
+
 /// Returns the shell line `image` starts with as a TLS-only PostgreSQL
 /// under `hba`, running `prepare` before the server starts and passing it
 /// the `settings` flags.
@@ -1324,14 +1327,14 @@ pub(crate) fn tls_entrypoint_with(
     prepare: &str,
     settings: &str,
 ) -> String {
-    let groups = if image == EHRBASE_POSTGRES {
-        ""
-    } else {
-        HYBRID_GROUPS
+    let (groups, statements) = match image {
+        EHRBASE_POSTGRES => ("", ""),
+        POSTGRES | POSTGRES_18 => (HYBRID_GROUPS, STATEMENTS),
+        _ => (HYBRID_GROUPS, ""),
     };
     format!(
         "{TLS_FILES}printf '{hba}' > /run/ferrotask-tls/pg_hba.conf; \
-         chown postgres:postgres /run/ferrotask-tls/pg_hba.conf; {prepare}{TLS_SERVER}{groups}{settings}"
+         chown postgres:postgres /run/ferrotask-tls/pg_hba.conf; {prepare}{TLS_SERVER}{groups}{statements}{settings}"
     )
 }
 
@@ -1453,18 +1456,14 @@ fn mutual_tls_client(listener: &TlsMaterial) -> Result<reqwest::ClientBuilder, H
         .identity(identity))
 }
 
-/// Polls `url` until it answers `200`, or the budget runs out.
-async fn await_readiness(url: &str) -> Result<(), HarnessError> {
-    await_readiness_over(url, reqwest::Client::builder()).await
-}
-
-/// Polls `url` with a client built from `builder` until it answers `200`,
-/// or the budget runs out.
-async fn await_readiness_over(
+/// Polls `url` with a client built from `builder`, a plain one when none,
+/// until it answers `200`, or the budget runs out.
+async fn await_readiness(
     url: &str,
-    builder: reqwest::ClientBuilder,
+    builder: Option<reqwest::ClientBuilder>,
 ) -> Result<(), HarnessError> {
     let client = builder
+        .unwrap_or_else(reqwest::Client::builder)
         .timeout(READINESS_INTERVAL.saturating_mul(8))
         .build()
         .map_err(|source| HarnessError::Probe {
