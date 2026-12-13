@@ -148,3 +148,18 @@ pub(crate) fn blank_task() -> TaskExecution {
         started_execution: None,
     }
 }
+
+/// A required performable task `id` as canonical JSON.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a test fixture built as canonical JSON, the wire seam of the generated model"
+)]
+pub(crate) fn performable(id: &str) -> serde_json::Value {
+    serde_json::json!({
+        "_type": "PERFORMABLE_TASK",
+        "id": id,
+        "archetype_node_id": "id2",
+        "name": {"_type": "DV_TEXT", "value": "A task"},
+        "required": true
+    })
+}

@@ -7,6 +7,7 @@
 //! group ("Phases"), the members a join closes and a task plan's status
 //! from its body ("Aggregate state").
 
+use crate::fixture::performable;
 use crate::fixture::uid;
 use ferrotask_engine::advance::{self, Aggregated};
 use ferrotask_engine::execution::{Act, Caller, OpenTask, Source, Work};
@@ -48,20 +49,6 @@ const PERSON: Task = Task {
     worked_by: WorkedBy::Person,
     commits: Commits::NotToEhr,
 };
-
-#[expect(
-    clippy::disallowed_types,
-    reason = "a test fixture built as canonical JSON, the wire seam of the generated model"
-)]
-fn task(id: &str) -> serde_json::Value {
-    json!({
-        "_type": "PERFORMABLE_TASK",
-        "id": id,
-        "archetype_node_id": "id2",
-        "name": {"_type": "DV_TEXT", "value": "A task"},
-        "required": true
-    })
-}
 
 #[expect(
     clippy::disallowed_types,
@@ -178,7 +165,7 @@ mod availability {
 
     #[test]
     fn a_reached_task_with_no_start_is_enabled_by_the_engine() {
-        let item = group("sequential", "all", &[task("t0"), task("t1")]);
+        let item = group("sequential", "all", &[performable("t0"), performable("t1")]);
         let reached = reached(&item);
         let first = &reached.tasks[0];
         let PlanItem::TaskGroup(definition) = &item else {
@@ -193,7 +180,7 @@ mod availability {
 
     #[test]
     fn a_reached_task_with_a_start_waits() {
-        let item = group("sequential", "all", &[started(task("t0"))]);
+        let item = group("sequential", "all", &[started(performable("t0"))]);
         let reached = reached(&item);
         let PlanItem::TaskGroup(definition) = &item else {
             panic!("a task group")
@@ -205,7 +192,7 @@ mod availability {
 
     #[test]
     fn a_task_with_an_earliest_start_waits() {
-        let item = group("sequential", "all", &[task("t0")]);
+        let item = group("sequential", "all", &[performable("t0")]);
         let mut reached = reached(&item);
         reached.tasks[0].earliest_start = Some(Box::new(at(30)));
         let PlanItem::TaskGroup(definition) = &item else {
@@ -222,14 +209,14 @@ mod sequential {
 
     #[test]
     fn a_parallel_repeat_not_yet_reached_leaves_the_group_open_and_is_next() {
-        let mut repeated = task("t1");
+        let mut repeated = performable("t1");
         repeated["repeat"] = json!({
             "_type": "REPEAT_SPEC",
             "parallel": true,
             "max_count": 3,
             "instance_is_focus": false
         });
-        let item = group("sequential", "all", &[task("t0"), repeated]);
+        let item = group("sequential", "all", &[performable("t0"), repeated]);
         let mut records = records(&reached(&item));
         set(&mut records, "t0", &TaskState::Completed, 5);
         assert_eq!(
@@ -242,7 +229,7 @@ mod sequential {
 
     #[test]
     fn a_sequential_group_reaches_its_first_member_only() {
-        let item = group("sequential", "all", &[task("t0"), task("t1")]);
+        let item = group("sequential", "all", &[performable("t0"), performable("t1")]);
         let records = records(&reached(&item));
         assert_eq!(records.len(), 2);
         assert_eq!(aggregated(&item, &records).state, TaskState::Planned);
@@ -251,7 +238,7 @@ mod sequential {
 
     #[test]
     fn the_group_is_available_while_its_current_member_is() {
-        let item = group("sequential", "all", &[task("t0"), task("t1")]);
+        let item = group("sequential", "all", &[performable("t0"), performable("t1")]);
         let mut records = records(&reached(&item));
         set(&mut records, "t0", &TaskState::Available, 1);
         assert_eq!(aggregated(&item, &records).state, TaskState::Available);
@@ -259,7 +246,7 @@ mod sequential {
 
     #[test]
     fn a_member_s_end_reaches_the_next_member() {
-        let item = group("sequential", "all", &[task("t0"), task("t1")]);
+        let item = group("sequential", "all", &[performable("t0"), performable("t1")]);
         let mut records = records(&reached(&item));
         set(&mut records, "t0", &TaskState::Completed, 1);
         assert_eq!(next_of(&item, &records).as_deref(), Some("t1"));
@@ -268,7 +255,7 @@ mod sequential {
 
     #[test]
     fn the_group_completes_when_its_last_member_ends() {
-        let item = group("sequential", "all", &[task("t0"), task("t1")]);
+        let item = group("sequential", "all", &[performable("t0"), performable("t1")]);
         let mut grown = reached(&item);
         let mut second = grown.tasks[0].clone();
         second.uid = uid(900);
@@ -283,7 +270,7 @@ mod sequential {
 
     #[test]
     fn a_deferred_sequential_repeat_keeps_its_member_open() {
-        let mut repeated = task("t0");
+        let mut repeated = performable("t0");
         repeated["repeat"] = json!({
             "_type": "REPEAT_SPEC",
             "parallel": false,
@@ -291,7 +278,7 @@ mod sequential {
             "instance_is_focus": false,
             "until_condition": {"_type": "BOOLEAN_CONTEXT_EXPRESSION", "expression": "ready", "type": "Boolean"}
         });
-        let item = group("sequential", "all", &[repeated, task("t1")]);
+        let item = group("sequential", "all", &[repeated, performable("t1")]);
         let mut records = records(&reached(&item));
         set(&mut records, "t0", &TaskState::Completed, 1);
         let Some(Record::GroupExecution(execution)) = records.first() else {
@@ -326,7 +313,7 @@ mod sequential {
 
     #[test]
     fn a_required_member_s_failure_ends_the_group_and_reaches_no_more() {
-        let item = group("sequential", "all", &[task("t0"), task("t1")]);
+        let item = group("sequential", "all", &[performable("t0"), performable("t1")]);
         let mut records = records(&reached(&item));
         set(&mut records, "t0", &TaskState::Failed, 1);
         let aggregated = aggregated(&item, &records);
@@ -345,7 +332,7 @@ mod parallel {
 
     #[test]
     fn a_join_of_any_completes_on_one_member_and_closes_the_others() {
-        let item = group("parallel", "any", &[task("t0"), task("t1")]);
+        let item = group("parallel", "any", &[performable("t0"), performable("t1")]);
         let mut records = records(&reached(&item));
         set(&mut records, "t0", &TaskState::Completed, 1);
         set(&mut records, "t1", &TaskState::Available, 1);
@@ -363,7 +350,7 @@ mod parallel {
 
     #[test]
     fn a_closed_task_nobody_started_is_cancelled_and_a_person_s_started_one_held() {
-        let item = group("parallel", "any", &[task("t0"), task("t1")]);
+        let item = group("parallel", "any", &[performable("t0"), performable("t1")]);
         let mut grown = reached(&item);
         grown.tasks[0].state = TaskState::Available;
         grown.tasks[1].state = TaskState::Underway;
@@ -444,7 +431,7 @@ mod plans {
 
     #[test]
     fn a_group_s_aggregate_move_stamps_its_times() {
-        let item = group("sequential", "all", &[task("t0")]);
+        let item = group("sequential", "all", &[performable("t0")]);
         let reached = reached(&item);
         let group = &reached.groups[0];
         let (underway, _) = advance::group_moved(group, TaskState::Underway, &now())

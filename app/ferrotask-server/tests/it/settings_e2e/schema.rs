@@ -21,6 +21,24 @@ fn limits_v2(value: &str) -> Result<String, &'static str> {
     Ok(value.replace("per_cds_client", "per_cds_client_v2"))
 }
 
+/// One migration per group to the next schema version: the limits move to
+/// their v2 form, every other group stays as it is.
+fn limits_to_v2() -> Vec<Migration> {
+    Group::ALL
+        .into_iter()
+        .map(|group| Migration {
+            group,
+            from: SCHEMA_VERSION,
+            to: SCHEMA_VERSION + 1,
+            step: if group == Group::Limits {
+                limits_v2
+            } else {
+                unchanged
+            },
+        })
+        .collect()
+}
+
 #[tokio::test]
 async fn an_unknown_schema_version_is_refused_and_named_in_the_health_document() {
     if !admitted("an_unknown_schema_version_is_refused_and_named_in_the_health_document") {
@@ -52,19 +70,7 @@ async fn an_unknown_schema_version_is_refused_and_named_in_the_health_document()
         count(&stores.owner, "journal_outbox").await,
         "before anything is written"
     );
-    let fixture: Vec<Migration> = Group::ALL
-        .into_iter()
-        .map(|group| Migration {
-            group,
-            from: SCHEMA_VERSION,
-            to: SCHEMA_VERSION + 1,
-            step: if group == Group::Limits {
-                limits_v2
-            } else {
-                unchanged
-            },
-        })
-        .collect();
+    let fixture = limits_to_v2();
     let report = run_to(
         &stores.owner,
         &stores.lane(&stores.owner),
@@ -120,19 +126,7 @@ async fn a_row_approved_after_the_plan_is_migrated_and_never_overwritten() {
         return;
     }
     let stores = seeded().await;
-    let fixture: Vec<Migration> = Group::ALL
-        .into_iter()
-        .map(|group| Migration {
-            group,
-            from: SCHEMA_VERSION,
-            to: SCHEMA_VERSION + 1,
-            step: if group == Group::Limits {
-                limits_v2
-            } else {
-                unchanged
-            },
-        })
-        .collect();
+    let fixture = limits_to_v2();
     let planned = plan(&stores.owner, &fixture, SCHEMA_VERSION + 1)
         .await
         .unwrap();

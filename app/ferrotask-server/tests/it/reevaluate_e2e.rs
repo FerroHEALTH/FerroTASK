@@ -211,6 +211,27 @@ async fn a_new_task_of_a_marked_subject_gets_the_a2b_priority_and_score_with_the
     .await;
 }
 
+/// The unattended act records in the history of `instance`, each opened
+/// under `key`.
+async fn unattended_acts(stores: &Stores, key: &SubjectKey, instance: Uuid) -> Vec<Value> {
+    history::rows(stores.application.pool(), instance)
+        .await
+        .unwrap()
+        .iter()
+        .filter(|row| row.event_kind == decision::UNATTENDED_ACT)
+        .map(|row| {
+            let body = key
+                .open(
+                    history::BODY_COLUMN,
+                    row.seal_algorithm.as_deref().unwrap(),
+                    &row.body,
+                )
+                .unwrap();
+            serde_json::from_slice(&body).unwrap()
+        })
+        .collect()
+}
+
 /// Asserts the decision record `uid` kept under `key` names [`CLIENT`],
 /// records no refusal of the priority and carries an act record each for
 /// the priority set and the score committed, and returns the score's
@@ -230,22 +251,7 @@ async fn assert_act(stores: &Stores, key: &SubjectKey, uid: &str) -> String {
             .is_none_or(|messages| messages.iter().all(|m| m["subject"] != PRIORITY_OUTPUT)),
         "{kept}"
     );
-    let acts: Vec<Value> = history::rows(stores.application.pool(), uid)
-        .await
-        .unwrap()
-        .iter()
-        .filter(|row| row.event_kind == decision::UNATTENDED_ACT)
-        .map(|row| {
-            let body = key
-                .open(
-                    history::BODY_COLUMN,
-                    row.seal_algorithm.as_deref().unwrap(),
-                    &row.body,
-                )
-                .unwrap();
-            serde_json::from_slice(&body).unwrap()
-        })
-        .collect();
+    let acts = unattended_acts(stores, key, uid).await;
     assert_eq!(2, acts.len(), "an act record each: {acts:?}");
     let applied = acts.iter().find(|act| act["kind"] == "apply").unwrap();
     assert_eq!(PRIORITY_OUTPUT, applied["output"], "{applied}");
@@ -307,21 +313,10 @@ async fn a_score_whose_switch_is_turned_off_before_its_write_is_held_and_never_w
             (state.as_str(), class.as_deref()),
             "the point waits for an operator"
         );
-        let kinds: Vec<Value> = history::rows(stores.application.pool(), decision)
+        let kinds: Vec<Value> = unattended_acts(&stores, &key, decision)
             .await
-            .unwrap()
             .iter()
-            .filter(|row| row.event_kind == decision::UNATTENDED_ACT)
-            .map(|row| {
-                let body = key
-                    .open(
-                        history::BODY_COLUMN,
-                        row.seal_algorithm.as_deref().unwrap(),
-                        &row.body,
-                    )
-                    .unwrap();
-                serde_json::from_slice::<Value>(&body).unwrap()["kind"].clone()
-            })
+            .map(|act| act["kind"].clone())
             .collect();
         assert_eq!(
             vec![Value::from("apply")],
