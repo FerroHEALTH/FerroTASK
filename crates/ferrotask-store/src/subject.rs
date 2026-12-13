@@ -317,24 +317,44 @@ pub fn party_identity(namespace: &str, id: &str) -> String {
 /// key: the key of the EHR the record names, or, for a focus that resolved
 /// to no EHR, the key of the `PARTY_REF` itself ([`party_identity`]).
 #[derive(Clone)]
-pub struct Keyring {
+pub struct Keyring<'k> {
     pool: PgPool,
-    kek: std::sync::Arc<Kek>,
-    lookup: std::sync::Arc<LookupKeys>,
+    kek: &'k Kek,
+    lookup: Option<&'k LookupKeys>,
 }
 
-impl std::fmt::Debug for Keyring {
+impl std::fmt::Debug for Keyring<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Keyring").finish_non_exhaustive()
     }
 }
 
-impl Keyring {
+impl<'k> Keyring<'k> {
     /// The keyring over `pool`, opening keys under `kek` and finding them by
     /// `lookup`.
     #[must_use]
-    pub fn new(pool: PgPool, kek: std::sync::Arc<Kek>, lookup: std::sync::Arc<LookupKeys>) -> Self {
-        Self { pool, kek, lookup }
+    pub fn new(pool: PgPool, kek: &'k Kek, lookup: &'k LookupKeys) -> Self {
+        Self {
+            pool,
+            kek,
+            lookup: Some(lookup),
+        }
+    }
+
+    /// The keyring over `pool` that only opens keys under `kek`, as a
+    /// recomputation of timers reads them; it makes none.
+    #[must_use]
+    pub fn opening(pool: PgPool, kek: &'k Kek) -> Self {
+        Self {
+            pool,
+            kek,
+            lookup: None,
+        }
+    }
+
+    /// The lookup keys a key is found or made by.
+    fn lookup(&self) -> Result<&LookupKeys, SubjectError> {
+        self.lookup.ok_or(SubjectError::NoCurrentLookupKey)
     }
 
     /// The key of the EHR `ehr_id`, made on first use.
@@ -343,7 +363,7 @@ impl Keyring {
     ///
     /// As [`key_for`].
     pub async fn ehr(&self, ehr_id: &str) -> Result<SubjectKey, SubjectError> {
-        key_for(&self.pool, ehr_id, &self.lookup, &self.kek).await
+        key_for(&self.pool, ehr_id, self.lookup()?, self.kek).await
     }
 
     /// The key of the `PARTY_REF` of `namespace` and `id`, made on first
@@ -356,8 +376,8 @@ impl Keyring {
         key_for(
             &self.pool,
             &party_identity(namespace, id),
-            &self.lookup,
-            &self.kek,
+            self.lookup()?,
+            self.kek,
         )
         .await
     }
@@ -380,7 +400,7 @@ impl Keyring {
              SELECT key_id, $2 FROM subject_key WHERE ehr_index = ANY($1) AND key_id <> $2 \
              ON CONFLICT DO NOTHING",
         )
-        .bind(self.lookup.indexes(&party_identity(namespace, id)))
+        .bind(self.lookup()?.indexes(&party_identity(namespace, id)))
         .bind(ehr.key_id())
         .execute(&mut *conn)
         .await?;
@@ -416,4 +436,26 @@ impl Keyring {
         }
         Ok(opened)
     }
+}
+
+/// The keys of `key_ids` an erasure destroyed: those no `subject_key` row
+/// holds any longer.
+///
+/// # Errors
+///
+/// Returns [`SubjectError`] when the statement fails.
+pub async fn erased<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    key_ids: &[Uuid],
+) -> Result<std::collections::BTreeSet<Uuid>, SubjectError> {
+    let held: Vec<Uuid> =
+        sqlx::query_scalar("SELECT key_id FROM subject_key WHERE key_id = ANY($1)")
+            .bind(key_ids)
+            .fetch_all(executor)
+            .await?;
+    Ok(key_ids
+        .iter()
+        .copied()
+        .filter(|key_id| !held.contains(key_id))
+        .collect())
 }

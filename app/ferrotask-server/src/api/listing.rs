@@ -483,6 +483,10 @@ pub async fn get_segment(
     segment.events = Some(
         events
             .into_iter()
+            .filter_map(|entry| match entry {
+                crate::api::executions::Entry::Event(event) => Some(event),
+                crate::api::executions::Entry::Erased(_) => None,
+            })
             .filter(|event| {
                 let sequence = history::sequence(event);
                 sequence >= first && last.is_none_or(|last| sequence <= last)

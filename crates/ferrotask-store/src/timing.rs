@@ -63,6 +63,7 @@ use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::keys::Keys;
 use crate::execution::{self, Change, ExecutionError, Write};
 use crate::executor::{ExecutorError, arm_timers, minter, pending};
 use crate::history::Head;
@@ -1496,7 +1497,7 @@ async fn defer(
     let Some(enclosing) = enclosing else {
         return Ok(());
     };
-    let reached = crate::rearm::reached(tx, execution_id, recording.subject)
+    let reached = crate::rearm::reached(tx, execution_id, recording.keys())
         .await
         .map_err(|error| ExecutorError::Read(Box::new(error)))?;
     let reached = reached
@@ -2044,14 +2045,14 @@ pub(crate) async fn wake<C: CdrPort + Sync>(
 pub(crate) async fn deferral_timers(
     tx: &mut Unit<'_>,
     execution_id: Uuid,
-    key: Option<&SubjectKey>,
+    keys: Keys<'_>,
 ) -> Result<Vec<(ScopeId, HierObjectId, Timer)>, ExecutorError> {
     let deferrals = deferrals(tx, execution_id).await?;
     if deferrals.is_empty() {
         return Ok(Vec::new());
     }
-    let state = tx.state(execution_id, key).await?;
-    let reached = crate::rearm::reached(tx, execution_id, key)
+    let state = tx.state(execution_id, keys).await?;
+    let reached = crate::rearm::reached(tx, execution_id, keys)
         .await
         .map_err(|error| ExecutorError::Read(Box::new(error)))?;
     let mut timers = Vec::new();
@@ -2160,7 +2161,7 @@ async fn last_iteration(
     recording: Recording<'_>,
 ) -> Result<(Iteration, Timestamp), ExecutorError> {
     let execution_id = state.work_plan.execution_id;
-    let created = crate::rearm::reached(tx, execution_id, recording.subject)
+    let created = crate::rearm::reached(tx, execution_id, recording.keys())
         .await
         .map_err(|error| ExecutorError::Read(Box::new(error)))?;
     let read = |value: Option<&Iso8601DateTime>| value.map(arm::instant).transpose();

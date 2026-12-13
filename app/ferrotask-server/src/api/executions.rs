@@ -1058,30 +1058,83 @@ pub async fn get_in_ehr(
     read_execution(&api, &principal, uid(&text)?, Some(&ehr_id), &headers).await
 }
 
-/// The events of the execution the caller may see, in sequence order.
+/// One entry of an execution's history as a caller reads it: the event, or
+/// the placeholder of one sealed under an erased subject's key.
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub(crate) enum Entry {
+    /// An event the caller may see.
+    Event(ExecutionEvent),
+    /// An event whose subject was erased: its sequence, class and time.
+    Erased(Erased),
+}
+
+/// The placeholder of an event sealed under an erased subject's key, which
+/// carries no payload (`docs/architecture.md` section 8.5).
+#[derive(Debug, Serialize)]
+pub(crate) struct Erased {
+    #[serde(rename = "_type")]
+    kind: String,
+    sequence: i64,
+    time: String,
+    erased: bool,
+}
+
+impl Entry {
+    /// The entry's sequence number.
+    pub(crate) fn sequence(&self) -> i64 {
+        match self {
+            Self::Event(event) => history::sequence(event),
+            Self::Erased(erased) => erased.sequence,
+        }
+    }
+}
+
+/// The history of the execution the caller may see, in sequence order.
 pub(crate) async fn events(
     api: &Api,
     principal: &Principal,
     execution_id: Uuid,
-) -> Result<Vec<ExecutionEvent>, ApiError> {
+) -> Result<Vec<Entry>, ApiError> {
     let key = api.execution_key(principal, execution_id).await?;
     let stored = api.work_plan_of(execution_id, key.as_ref()).await?;
     authorised(principal, &stored.record)?;
     let rows = history::rows(api.store.pool(), execution_id)
         .await
         .map_err(|error| ApiError::store(&error))?;
-    let key_ids: std::collections::BTreeSet<Uuid> =
-        rows.iter().filter_map(|row| row.key_id).collect();
-    let keys = api.readable_keys(principal, key_ids).await?;
-    let mut events = Vec::with_capacity(rows.len());
+    let sealed: Vec<Uuid> = rows
+        .iter()
+        .filter_map(|row| row.key_id)
+        .collect::<std::collections::BTreeSet<Uuid>>()
+        .into_iter()
+        .collect();
+    let erased = subject::erased(api.store.pool(), &sealed)
+        .await
+        .map_err(|error| ApiError::store(&error))?;
+    let keys = api
+        .readable_keys(principal, sealed.into_iter().filter(|key_id| !erased.contains(key_id)))
+        .await?;
+    let mut entries = Vec::with_capacity(rows.len());
     for row in &rows {
+        if row.key_id.is_some_and(|key_id| erased.contains(&key_id)) {
+            // NOTE: docs/architecture.md section 8.5: an erased subject's event stays in the chain as ciphertext and reads as a placeholder.
+            entries.push(Entry::Erased(Erased {
+                kind: row.event_kind.clone(),
+                sequence: row.seq,
+                time: jiff::Timestamp::from_microsecond(row.recorded_at_micros)
+                    .map_err(|error| ApiError::store(&error))?
+                    .to_string(),
+                erased: true,
+            }));
+            continue;
+        }
         // NOTE: docs/architecture.md section 11.1: an event of a patient the caller does not read is absent from the answer.
         let key = row.key_id.and_then(|key_id| keys.get(&key_id));
         if let Some(event) = open(row, key)? {
-            events.push(event);
+            entries.push(Entry::Event(event));
         }
     }
-    Ok(events)
+    Ok(entries)
 }
 
 /// `read_history`: the execution's events the caller may see, in sequence
@@ -1136,7 +1189,7 @@ pub async fn history(
     let events = events(&api, &principal, execution_id)
         .await?
         .into_iter()
-        .filter(|event| (from..=to).contains(&history::sequence(event)))
+        .filter(|entry| (from..=to).contains(&entry.sequence()))
         .collect();
     Ok(binding::read(&page.apply(events), None))
 }
@@ -1158,7 +1211,7 @@ pub async fn event(
     let events = events(&api, &principal, uid(&text)?).await?;
     let event = events
         .into_iter()
-        .find(|event| history::sequence(event) == sequence)
+        .find(|entry| entry.sequence() == sequence)
         .ok_or_else(not_found)?;
     Ok(binding::read(&event, None))
 }

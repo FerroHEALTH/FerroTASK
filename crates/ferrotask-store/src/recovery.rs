@@ -21,6 +21,8 @@ use jiff::Timestamp;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use crate::keys::Keys;
+use crate::subject::Keyring;
 use crate::journal::{JournalError, SafeMode, safe_mode};
 use crate::rearm::{self, RearmError};
 use crate::seal::Kek;
@@ -167,6 +169,8 @@ pub async fn rearm(pool: &PgPool, kek: &Kek) -> Result<Option<Rearmed>, Recovery
     .fetch_all(&mut *connection)
     .await?;
     drop(connection);
+    // NOTE: docs/architecture.md section 8.5: a group execution's records are sealed under each patient's key, which the keyring opens.
+    let ring = Keyring::opening(pool.clone(), kek);
     let mut timers = 0_usize;
     for (execution_id, key_id) in &executions {
         let key = match key_id {
@@ -180,7 +184,7 @@ pub async fn rearm(pool: &PgPool, kek: &Kek) -> Result<Option<Rearmed>, Recovery
                 .map_err(RearmError::from)?
                 .len(),
             Some(Some(key)) => rearm::execution(&mut tx, *execution_id, Some(key)).await?,
-            None => rearm::execution(&mut tx, *execution_id, None).await?,
+            None => rearm::execution(&mut tx, *execution_id, Keys::new(None, Some(&ring))).await?,
         };
         tx.commit().await?;
         timers = timers.saturating_add(armed);
