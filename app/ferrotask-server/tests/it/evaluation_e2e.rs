@@ -55,7 +55,6 @@ pub(crate) fn module() -> String {
   "_type": "DECISION_MODULE",
   "id": {{"_type": "MODULE_ID", "value": "org.ferrotask::e2e_notes.v0.1.0-alpha.1"}},
   "kind": "calculator",
-  "lifecycle_state": "development",
   "language_version": "3.0.0-draft",
   "rm_release": "1.2.0",
   "original_language": {{"_type": "Terminology_code", "terminology_id": "ISO_639-1", "code_string": "en"}},
@@ -71,12 +70,9 @@ pub(crate) fn module() -> String {
     }}]
   }},
   "lifecycle": {{"_type": "LIFECYCLE_RECORD", "experimental": true}},
-  "intended_use": {{
-    "_type": "INTENDED_USE",
-    "population": "population_text",
-    "intended_users": ["users_tests"],
-    "automation_ceiling": "proposal"
-  }},
+  "population": "population_text",
+  "intended_users": ["users_tests"],
+  "automation_ceiling": "proposal",
   "data_requirements": [{{
     "_type": "DATA_REQUIREMENT",
     "name": "notes",
@@ -184,7 +180,7 @@ fn request(module: &LoadedModule, ehr: &EhrId) -> EvaluationRequest {
     )
     .unwrap();
     EvaluationRequest {
-        module: module.module().id.clone(),
+        module: Some(module.module().id.clone()),
         subject: HierObjectId::new(ehr.as_str()).unwrap(),
         time_zone: "Europe/Amsterdam".to_owned(),
         inputs: None,
@@ -194,6 +190,7 @@ fn request(module: &LoadedModule, ehr: &EhrId) -> EvaluationRequest {
         requested_time: instant.clone(),
         instant,
         request_id: Some("e2e-evaluation".to_owned()),
+        record: None,
         context: None,
     }
 }
@@ -268,7 +265,7 @@ async fn a_decision_module_evaluates_over_the_compositions_the_cdr_holds() {
                 .find(|output| output.name == "note_count")
                 .expect("the module's output");
             assert_eq!(
-                Some(NOTES.to_string()),
+                Some(Box::new(serde_json::json!(NOTES))),
                 count.value,
                 "the output counts the EHR's committed notes"
             );

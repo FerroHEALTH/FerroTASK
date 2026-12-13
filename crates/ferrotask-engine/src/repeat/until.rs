@@ -220,7 +220,7 @@ mod tests {
 
     fn inline(expression: &str) -> Value {
         json!({
-            "_type": "BOOLEAN_CONTEXT_EXPRESSION",
+            "_type": "CONTEXT_EXPRESSION",
             "expression": expression,
             "type": "Boolean"
         })
@@ -229,6 +229,8 @@ mod tests {
     fn value(variable: &str, state: &str, value: Option<Value>) -> ContextValue {
         let mut json = json!({
             "_type": "CONTEXT_VALUE",
+            "uid": {"_type": "HIER_OBJECT_ID",
+                "value": "6f1c2d3e-0000-4000-8000-000000000001::v"},
             "work_plan_execution": {"_type": "HIER_OBJECT_ID",
                 "value": "6f1c2d3e-0000-4000-8000-000000000001"},
             "variable": variable,
@@ -300,7 +302,7 @@ mod tests {
     #[test]
     fn a_library_until_condition_is_refused() {
         let library = Some(json!({
-            "_type": "BOOLEAN_CONTEXT_EXPRESSION",
+            "_type": "CONTEXT_EXPRESSION",
             "library_ref": {"_type": "MODULE_ID", "value": "org.example::sepsis.v1.0.0"},
             "expression_name": "resolved",
             "type": "Boolean"

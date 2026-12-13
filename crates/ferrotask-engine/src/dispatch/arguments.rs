@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 
 use openehr_lang::v1_1::el::value::{ElEvalError, ElValue};
 use openehr_proc::draft::proc_2_0::definition::context_expression::ContextExpression;
-use openehr_proc::draft::proc_2_0::definition::system_call::SystemCallData;
+use openehr_proc::draft::proc_2_0::definition::system_call::SystemCall;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 use serde::ser::{Error as _, SerializeSeq as _};
@@ -81,7 +81,7 @@ pub enum ArgumentError {
 /// evaluate and a value with no JSON form.
 pub fn evaluate(
     plan: &WorkPlan,
-    call: &SystemCallData,
+    call: &SystemCall,
     values: &[&ContextValue],
 ) -> Result<Values, ArgumentError> {
     let mappings = call.input_map.as_deref().unwrap_or_default();
@@ -117,10 +117,7 @@ fn input(
     parameter: &dyn Fn() -> String,
 ) -> Result<Option<ElValue>, ArgumentError> {
     let (inline, library) = match expression {
-        Some(ContextExpression::ContextExpression(e)) => (e.expression.as_deref(), &e.library_ref),
-        Some(ContextExpression::BooleanContextExpression(e)) => {
-            (e.expression.as_deref(), &e.library_ref)
-        }
+        Some(e) => (e.expression.as_deref(), &e.library_ref),
         None => (None, &None),
     };
     let Some(source) = inline.filter(|_| library.is_none()) else {

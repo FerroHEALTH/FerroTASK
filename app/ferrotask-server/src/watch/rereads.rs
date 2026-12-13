@@ -13,7 +13,7 @@
 //! its currency, and reads each due variable again through its populating
 //! call under FerroTASK's service identity
 //! ([`ferrotask_store::reread::reread`]), which stores the value with its
-//! `CONTEXT_EVENT` and re-evaluates only the conditions that read it. Each
+//! `RECORD_EVENT` and re-evaluates only the conditions that read it. Each
 //! variable's requirements are compiled against the OPTs its definition's
 //! approval names, as at deployment. A read that fails leaves its re-reads
 //! for the next tick. No specification governs the lane: our own design.
@@ -172,7 +172,7 @@ impl Rereader {
             };
             let maps = match &variable.populating_call {
                 Call::QueryCall(call) => call.input_map.as_ref(),
-                Call::SystemCall(_) => None,
+                Call::SystemCall(_) | Call::DecisionCall(_) => None,
             };
             if maps.is_some_and(|inputs| !inputs.is_empty()) {
                 return Err(RereadsError::Inputs(entry.variable.clone()));

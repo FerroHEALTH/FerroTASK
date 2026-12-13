@@ -242,10 +242,10 @@ fn a_row_a_later_step_leaves_out_carries_no_uncertainty() {
 
 #[test]
 fn the_order_keys_put_an_absent_key_last_in_either_direction() {
-    for direction in ["ascending", "descending"] {
+    for descending in [false, true] {
         let requirement = hba1c(&format!(
             r#", "order": [{{"_type": "ORDER_KEY", "element": "result",
-                "direction": "{direction}"}}], "cardinality": "many""#
+                "descending": {descending}}}], "cardinality": "many""#
         ));
         let mut low = row(at(NOW), "low");
         low.keys = vec![Some(5)];
@@ -253,12 +253,16 @@ fn the_order_keys_put_an_absent_key_last_in_either_direction() {
         high.keys = vec![Some(9)];
         let absent = row(at(NOW), "absent");
         let retrieved = run(&requirement, vec![absent, high, low]);
-        let expected = if direction == "ascending" {
-            vec!["low", "high", "absent"]
-        } else {
+        let expected = if descending {
             vec!["high", "low", "absent"]
+        } else {
+            vec!["low", "high", "absent"]
         };
-        assert_eq!(expected, versions(&retrieved.value), "{direction}");
+        assert_eq!(
+            expected,
+            versions(&retrieved.value),
+            "descending {descending}"
+        );
     }
 }
 
@@ -342,7 +346,7 @@ fn a_reduction_tie_falls_to_the_order() {
 #[test]
 fn reduction_first_keeps_the_first_in_order() {
     let requirement = hba1c(
-        r#", "order": [{"_type": "ORDER_KEY", "element": "result", "direction": "descending"}],
+        r#", "order": [{"_type": "ORDER_KEY", "element": "result", "descending": true}],
            "cardinality": "one", "reduction": "first""#,
     );
     let mut low = row(at("2026-03-01T08:00:00Z"), "low");

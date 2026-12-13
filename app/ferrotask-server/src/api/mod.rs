@@ -88,7 +88,6 @@ use crate::api::grant::Grant;
 use crate::commit::HeldPoints;
 use crate::halt::HaltService;
 use crate::journal::Lane;
-use crate::priority::Priorities;
 use crate::scheduler::Service;
 use crate::settings::rights::Person;
 use crate::settings::service::SettingsService;
@@ -197,7 +196,6 @@ pub struct Api {
     lookup: Arc<LookupKeys>,
     keyring: Keyring,
     operations: Option<Arc<Operations>>,
-    priorities: Option<Priorities>,
     module_trust: Arc<ferrotask_cds::trust::Keyring>,
     catalog: Arc<crate::hooks::catalog::StoreCatalog>,
     terminologies: Arc<crate::hooks::terminology::Terminologies>,
@@ -273,7 +271,6 @@ impl Api {
             lookup: keys.lookup,
             catalog,
             operations: None,
-            priorities: None,
             module_trust: Arc::default(),
             terminologies: Arc::default(),
             subscriptions: false,
@@ -292,22 +289,6 @@ impl Api {
         ));
         self.module_trust = Arc::new(keyring);
         self
-    }
-
-    /// The API, reverting through `priorities` every A2b priority whose
-    /// authorisation a withdrawal or a retirement ends (section 10.1).
-    #[must_use]
-    pub fn with_priorities(mut self, priorities: Priorities) -> Self {
-        self.priorities = Some(priorities);
-        self
-    }
-
-    /// Sweeps the A2b priorities once a change that may end an
-    /// authorisation committed.
-    async fn after_change(&self) {
-        if let Some(priorities) = &self.priorities {
-            priorities.after_change().await;
-        }
     }
 
     /// The settings this request reads, once.

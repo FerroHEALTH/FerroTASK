@@ -22,34 +22,30 @@ use ferrotask_engine::automation::approval::{
 };
 use ferrotask_engine::automation::class::{A2bAction, RmClass};
 use ferrotask_engine::automation::load::{
-    ArtefactDecl, LoadRefused, Operation, Organisation, OutputDecl, Sink, Systems,
+    ArtefactDecl, LoadRefused, Operation, Organisation, OutputDecl, Systems,
 };
 use ferrotask_engine::automation::trigger::{Attendance, Trigger};
-use openehr_cds::draft::cds_3_0::module::art9_ground::Art9Ground;
-use openehr_cds::draft::cds_3_0::module::art22_ground::Art22Ground;
+use ferrotask_engine::governance::{Art9Ground, Art22Ground};
 use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
 
 /// Every action class of CDS 3.0.0 draft master09, `ACTION_CLASS`.
-pub(crate) const ALL: [ActionClass; 10] = [
+pub(crate) const ALL: [ActionClass; 8] = [
     ActionClass::Order,
     ActionClass::OrderCancel,
     ActionClass::DischargeTransfer,
     ActionClass::DoseChange,
-    ActionClass::TaskCancel,
     ActionClass::Score,
-    ActionClass::WorklistPriority,
     ActionClass::ObservationNote,
     ActionClass::Logistics,
     ActionClass::OtherClinical,
 ];
 
 /// The classes master03 makes never unattended.
-pub(crate) const NEVER_UNATTENDED: [ActionClass; 5] = [
+pub(crate) const NEVER_UNATTENDED: [ActionClass; 4] = [
     ActionClass::Order,
     ActionClass::OrderCancel,
     ActionClass::DischargeTransfer,
     ActionClass::DoseChange,
-    ActionClass::TaskCancel,
 ];
 
 /// The invented service every configured operation lives on.
@@ -94,8 +90,7 @@ pub(crate) fn unattended(class: ActionClass, rm: RmClass) -> OutputDecl {
         id: "risk_score".to_owned(),
         path: "/outputs/0".to_owned(),
         class,
-        sink: Sink::Cdr(Some(rm)),
-        priority_code: false,
+        rm_class: Some(rm),
         attendance: Attendance::Unattended,
         trigger: Trigger::Workflow,
     }
@@ -146,27 +141,14 @@ pub(crate) fn grant_request(key: ProgramKey, actions: &[A2bAction]) -> GrantRequ
 }
 
 /// An enabled grant on `key` for `actions`, on an artefact with an
-/// unattended score output and an unattended worklist priority output.
+/// unattended score output.
 pub(crate) fn grant_on(key: ProgramKey, actions: &[A2bAction]) -> Grant {
-    let worklist = OutputDecl {
-        id: "review_priority".to_owned(),
-        path: "/outputs/1".to_owned(),
-        sink: Sink::Worklist,
-        priority_code: true,
-        ..unattended(ActionClass::WorklistPriority, RmClass::Observation)
-    };
     let artefact = ArtefactDecl {
-        outputs: vec![
-            unattended(ActionClass::Score, RmClass::Observation),
-            worklist,
-        ],
+        outputs: vec![unattended(ActionClass::Score, RmClass::Observation)],
         ..ArtefactDecl::default()
     };
     let confirmation = Confirmation {
-        outputs: BTreeMap::from([
-            ("risk_score".to_owned(), ActionClass::Score),
-            ("review_priority".to_owned(), ActionClass::WorklistPriority),
-        ]),
+        outputs: BTreeMap::from([("risk_score".to_owned(), ActionClass::Score)]),
         operations: BTreeMap::new(),
     };
     let approved =

@@ -18,8 +18,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use openehr_cds::draft::cds_3_0::module::art9_ground::Art9Ground;
-use openehr_cds::draft::cds_3_0::module::art22_ground::Art22Ground;
 use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
 
 use crate::artefact::ProgramKey;
@@ -27,6 +25,7 @@ use crate::automation::class::A2bAction;
 use crate::automation::load::{
     ArtefactDecl, Dispatch, LoadRefused, LoadReport, Operation, Systems, classify,
 };
+use crate::governance::{Art9Ground, Art22Ground};
 
 /// An operation by its service and operation name.
 pub type OperationName = (String, String);
@@ -188,9 +187,9 @@ pub fn approve(
 /// possibly missing.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BasisRequest {
-    /// The Art 22(2) ground, as the CDS draft's `ART22_GROUND` spells it.
+    /// The Art 22(2) ground (profile, `ART22_GROUND`).
     pub art22: Option<Art22Ground>,
-    /// The Art 9(2) ground, as the CDS draft's `ART9_GROUND` spells it.
+    /// The Art 9(2) ground (profile, `ART9_GROUND`).
     pub art9: Option<Art9Ground>,
     /// The reference to the suitable measures.
     pub measures_reference: Option<String>,
@@ -302,12 +301,6 @@ pub enum GrantProblem {
     /// The basis lacks its Art 9(2) ground.
     #[error("the basis records no GDPR Art 9(2) ground")]
     NoArt9Ground,
-    /// The Art 22(2) ground is outside the draft's `ART22_GROUND`.
-    #[error("the GDPR Art 22(2) ground {0:?} is not an ART22_GROUND value")]
-    UnknownArt22Ground(String),
-    /// The Art 9(2) ground is outside the draft's `ART9_GROUND`.
-    #[error("the GDPR Art 9(2) ground {0:?} is not an ART9_GROUND value")]
-    UnknownArt9Ground(String),
     /// The basis lacks the reference to the suitable measures.
     #[error("the basis records no reference to the suitable measures")]
     NoMeasuresReference,
@@ -398,19 +391,11 @@ impl Grant {
             problems.push(GrantProblem::NoRiskReference);
         }
         let basis = &request.basis;
-        match &basis.art22 {
-            None => problems.push(GrantProblem::NoArt22Ground),
-            Some(Art22Ground::Other(token)) => {
-                problems.push(GrantProblem::UnknownArt22Ground(token.clone()));
-            }
-            Some(_) => {}
+        if basis.art22.is_none() {
+            problems.push(GrantProblem::NoArt22Ground);
         }
-        match &basis.art9 {
-            None => problems.push(GrantProblem::NoArt9Ground),
-            Some(Art9Ground::Other(token)) => {
-                problems.push(GrantProblem::UnknownArt9Ground(token.clone()));
-            }
-            Some(_) => {}
+        if basis.art9.is_none() {
+            problems.push(GrantProblem::NoArt9Ground);
         }
         let measures = recorded(basis.measures_reference.as_deref());
         if measures.is_none() {
@@ -424,8 +409,8 @@ impl Grant {
             (Some(art22), Some(art9), Some(measures), Some(assessment)) if problems.is_empty() => {
                 Ok(Self {
                     basis: Basis {
-                        art22: art22.clone(),
-                        art9: art9.clone(),
+                        art22: *art22,
+                        art9: *art9,
                         measures_reference: measures.to_owned(),
                         assessment_reference: assessment.to_owned(),
                     },

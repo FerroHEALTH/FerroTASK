@@ -31,8 +31,7 @@
           "_type": "DEFINITION",
           "name": "squared",
           "type": "Any",
-          "expression": "lactate * lactate",
-          "visibility": "private"
+          "expression": "lactate * lactate"
         }
       },
       {

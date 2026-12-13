@@ -37,7 +37,7 @@ pub(crate) fn definition(module: &mut Value, name: &str, ty: &str, expression: &
     push(
         module,
         "definitions",
-        json!({"_type": "DEFINITION", "name": name, "type": ty, "expression": expression, "visibility": "private"}),
+        json!({"_type": "DEFINITION", "name": name, "type": ty, "expression": expression}),
     );
     add_term(module, name);
 }
@@ -45,18 +45,16 @@ pub(crate) fn definition(module: &mut Value, name: &str, ty: &str, expression: &
 /// Makes the module `published`, with every member publication needs except
 /// its authentication.
 pub(crate) fn published(module: &mut Value) {
-    module["lifecycle_state"] = "published".into();
     module["description"]["lifecycle_state"] = "published".into();
     module["id"]["value"] = "org.example::cha2ds2_vasc.v1.0.0".into();
-    module["lifecycle"]["approval_date"] = json!({"_type": "Iso8601_date", "value": "2027-01-01"});
 }
 
 #[test]
 fn an_unknown_null_or_empty_member_or_a_missing_type() {
     case(
-        |m| m["intended_use"]["foo"] = 1.into(),
+        |m| m["lifecycle"]["foo"] = 1.into(),
         LoadCode::JsonMember,
-        "/intended_use/foo",
+        "/lifecycle/foo",
     );
     case(
         |m| m["functions"] = Value::Null,
@@ -70,18 +68,18 @@ fn an_unknown_null_or_empty_member_or_a_missing_type() {
     );
     case(
         |m| {
-            m["intended_use"]
+            m["lifecycle"]
                 .as_object_mut()
                 .expect("object")
                 .remove("_type");
         },
         LoadCode::JsonMember,
-        "/intended_use/_type",
+        "/lifecycle/_type",
     );
     case(
-        |m| m["intended_use"]["_type"] = "LIFECYCLE_RECORD".into(),
+        |m| m["lifecycle"]["_type"] = "INPUT_DEFINITION".into(),
         LoadCode::JsonMember,
-        "/intended_use/_type",
+        "/lifecycle/_type",
     );
 }
 
@@ -137,16 +135,15 @@ fn a_version_modifier_that_does_not_fit_the_state() {
 fn a_rejected_module() {
     case(
         |m| {
-            m["lifecycle_state"] = "rejected".into();
             m["description"]["lifecycle_state"] = "rejected".into();
         },
         LoadCode::LifecycleRejected,
-        "/lifecycle_state",
+        "/description/lifecycle_state",
     );
 }
 
 #[test]
-fn a_description_state_that_differs() {
+fn a_lifecycle_state_outside_the_five() {
     case(
         |m| m["description"]["lifecycle_state"] = "draft".into(),
         LoadCode::LifecycleText,
@@ -164,7 +161,7 @@ fn a_digest_that_does_not_match() {
     case(
         |m| {
             m["authentication"] = json!({
-                "_type": "MODULE_AUTHENTICATION",
+                "_type": "ARTEFACT_AUTHENTICATION",
                 "digest": {"_type": "CONTENT_DIGEST", "algorithm": "sha-256", "value": "00"}
             });
         },
@@ -220,7 +217,7 @@ fn a_named_artefact_without_a_pin() {
                 .remove(1);
         },
         LoadCode::Manifest,
-        "/outputs/0/target/template_id",
+        "/outputs/0/target_template_id",
     );
 }
 
@@ -334,10 +331,10 @@ fn a_path_that_does_not_resolve() {
     );
     case(
         |m| {
-            m["outputs"][0]["target"]["path"] = "/content[openEHR-EHR-OBSERVATION.chadsvas_score.v1]/data[at0001]/events[at0002]/data[at0003]/items[at0100]/value".into();
+            m["outputs"][0]["target_path"] = "/content[openEHR-EHR-OBSERVATION.chadsvas_score.v1]/data[at0001]/events[at0002]/data[at0003]/items[at0100]/value".into();
         },
         LoadCode::DataPath,
-        "/outputs/0/target/path",
+        "/outputs/0/target_path",
     );
 }
 
@@ -618,7 +615,7 @@ fn plan_action(target: &'static str) -> impl FnOnce(&mut Value) {
                 "kind": "plan_activation",
                 "action_class": "logistics",
                 "plan_id": crate::fixture::PLAN_ID,
-                "values": [{"_type": "DYNAMIC_VALUE", "target": target, "expression": "cha2ds2_vasc >= 2"}]
+                "values": [{"_type": "VALUE_BINDING", "target": target, "expression": "cha2ds2_vasc >= 2"}]
             }),
         );
         add_term(m, "start_screening");
@@ -666,65 +663,22 @@ fn an_automation_rule_broken() {
     );
     case(
         |m| {
-            m["intended_use"]["automation_ceiling"] = "unattended_derived".into();
+            m["automation_ceiling"] = "unattended_derived".into();
             m["outputs"][0]["action_class"] = "other_clinical".into();
         },
         LoadCode::Automation,
-        "/intended_use/automation_ceiling",
+        "/automation_ceiling",
     );
 }
 
-/// Adds the code reference `name` of `code` in a code system reference
-/// that names the openEHR terminology.
-pub(crate) fn task_priority(module: &mut Value, name: &str, code: &str) {
-    push(
-        &mut module["terminology"],
-        "code_systems",
-        json!({"_type": "CODE_SYSTEM_REF", "name": "openehr", "system": "https://specifications.openehr.org/releases/TERM/latest", "openehr_ids": ["openehr"]}),
-    );
-    push(
-        &mut module["terminology"],
-        "codes",
-        json!({"_type": "CODE_REF", "name": name, "system": "openehr", "code": code}),
-    );
-    add_term(module, "openehr");
-    add_term(module, name);
-}
-
-/// Adds a `worklist_priority` output of `ty` whose value is `expression`.
-fn priority_output(module: &mut Value, ty: &str, expression: &str) {
-    push(
-        module,
-        "outputs",
-        json!({"_type": "OUTPUT_DEFINITION", "name": "review_priority", "type": ty, "expression": expression, "action_class": "worklist_priority"}),
-    );
-    add_term(module, "review_priority");
-}
-
-// NOTE: CDS 3.0.0 draft master09 Priority_class: a worklist_priority output is a Terminology_code, which EL builds from a code reference.
+// NOTE: CDS 3.0.0 draft master09, ACTION_CLASS: worklist_priority and task_cancel are outside the closed list.
 #[test]
-fn a_worklist_priority_output_of_a_task_priority_code_loads() {
-    let module = variant(|m| {
-        task_priority(m, "urgent_review", "urgent");
-        priority_output(m, "Terminology_code", "#urgent_review");
-    });
-    assert_eq!(
-        Vec::<String>::new(),
-        refusals(&module)
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-    );
-}
-
-#[test]
-fn a_worklist_priority_output_of_a_coded_text_is_refused() {
-    case(
-        |m| {
-            task_priority(m, "urgent_review", "urgent");
-            priority_output(m, "DV_CODED_TEXT", "#urgent_review");
-        },
-        LoadCode::Automation,
-        "/outputs/1/action_class",
-    );
+fn a_worklist_priority_or_task_cancel_output_is_refused() {
+    for class in ["worklist_priority", "task_cancel"] {
+        case(
+            |m| m["outputs"][0]["action_class"] = class.into(),
+            LoadCode::JsonShape,
+            "/outputs/0/action_class",
+        );
+    }
 }

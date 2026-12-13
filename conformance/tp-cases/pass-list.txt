@@ -2,19 +2,18 @@
 # SPDX-License-Identifier: BUSL-1.1
 cases/D1/blocking-kind.case.json
 cases/D1/blocking-resolved.case.json
-cases/D1/boolean.case.json
 cases/D1/branch-count.case.json
 cases/D1/call-kind.case.json
 cases/D1/change-needs-requirements.case.json
 cases/D1/choice-branch-id-valid.case.json
 cases/D1/condition-kind.case.json
 cases/D1/counts.case.json
+cases/D1/decision-call-names-no-operation.case.json
 cases/D1/decision-call-resolved.case.json
 cases/D1/default-optional.case.json
 cases/D1/definition-target-class.case.json
 cases/D1/discretionary-not-required.case.json
 cases/D1/enumeration-value.case.json
-cases/D1/evaluate-operation.case.json
 cases/D1/event-kind.case.json
 cases/D1/exit-not-empty.case.json
 cases/D1/focus-from-list.case.json
@@ -79,6 +78,7 @@ cases/D2/reduced-version.case.json
 cases/D3/modified-module.case.json
 cases/D3/reduced-module.case.json
 cases/D4/assignment.case.json
+cases/D4/condition-stated-integer.case.json
 cases/D4/integer-condition.case.json
 cases/D4/temporal-plus.case.json
 cases/D4/unknown-variable.case.json
@@ -165,6 +165,9 @@ cases/E27/enabled-when-the-item-fails.case.json
 cases/E27/occurs-at-arming.case.json
 cases/E27/stays-planned-when-the-item-completes.case.json
 cases/E28/update-before-activation.case.json
+cases/E29/a-pin-stays.case.json
+cases/E29/applied-under-a-grant.case.json
+cases/E29/proposed-without-an-authorisation.case.json
 cases/E3/closed-table.case.json
 cases/E4/any-join-cancels-open-members.case.json
 cases/E4/choice-with-no-true-condition-cancelled.case.json
@@ -193,13 +196,12 @@ cases/W2/allocation-changes-only-the-owner.case.json
 cases/W3/a-committing-task-refuses-the-list.case.json
 cases/W5/hold-acknowledged-once-by-an-entitled-caller.case.json
 cases/W5/proposal-decided-once-by-an-entitled-caller.case.json
+pending D9: the approval of a published definition (#902)
 pending E11: the dispatch worker that mints each correlation id (#850)
+pending E30: dispatch proposals with frozen arguments (#905)
 pending H1: a reader that rebuilds records from the history (#852)
 pending S1: subscribe (#788)
 pending W1: the worklist (#834)
 pending W4: population counts (#834)
-pending D9: the approval of a published definition (#902)
-pending E29: a task's priority as the plan's expression (#904)
-pending E30: dispatch proposals with frozen arguments (#905)
 pending W6: an assignment's stated owner roles (#873)
-total 202
+total 204

@@ -16,16 +16,16 @@ use ferrotask_engine::group::choice::{
     self, Choice, ChoiceError, Guards, OverrideRefusal, Selector,
 };
 use ferrotask_engine::group::discretionary::{self, AdditionRefusal, Performs, Requester};
+use ferrotask_engine::history::{self, Attribution, Header};
 use ferrotask_engine::lifecycle::{Enclosing, Necessity, Refusal};
 use ferrotask_engine::moves::confirmation::Effect;
-use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
-use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::definition::choice_group::ChoiceGroup;
 use openehr_proc::draft::proc_2_0::definition::discretionary_item::DiscretionaryItem;
 use openehr_proc::draft::proc_2_0::definition::task_group::TaskGroup;
+use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
-use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
+use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use serde_json::json;
@@ -61,10 +61,10 @@ fn task_group(ordering: &str, join: &str, join_count: Option<i64>, members: usiz
 fn guard(kind: &str) -> serde_json::Value {
     match kind {
         "condition" => {
-            json!({"condition": {"_type": "BOOLEAN_CONTEXT_EXPRESSION", "expression": "x", "type": "Boolean"}})
+            json!({"condition": {"_type": "CONTEXT_EXPRESSION", "expression": "x", "type": "Boolean"}})
         }
         "value" => {
-            json!({"value_constraint": {"_type": "BOOLEAN_CONTEXT_EXPRESSION", "expression": "selected = 1", "type": "Boolean"}})
+            json!({"value_constraint": {"_type": "CONTEXT_EXPRESSION", "expression": "selected = 1", "type": "Boolean"}})
         }
         "event" => {
             json!({"event": {"_type": "NOTIFICATION_EVENT", "kind": {"_type": "DV_CODED_TEXT", "value": "Arrived", "defining_code": {"_type": "CODE_PHRASE", "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "local"}, "code_string": "at2"}}}})
@@ -729,7 +729,8 @@ mod additions {
     fn offer(applicability: bool, roles: Option<&[&str]>, max: Option<i64>) -> DiscretionaryItem {
         let mut item = json!({"_type": "DISCRETIONARY_ITEM", "item": performable("extra")});
         if applicability {
-            item["applicability"] = json!({"_type": "BOOLEAN_CONTEXT_EXPRESSION", "expression": "x", "type": "Boolean"});
+            item["applicability"] =
+                json!({"_type": "CONTEXT_EXPRESSION", "expression": "x", "type": "Boolean"});
         }
         if let Some(roles) = roles {
             let roles: Vec<serde_json::Value> = roles
@@ -855,28 +856,41 @@ mod additions {
     }
 
     #[test]
-    fn records_the_addition_with_its_actor() {
+    fn records_the_addition_as_a_change_of_the_group_by_its_actor() {
         let actor: PartyProxy = serde_json::from_value(json!({"_type": "PARTY_SELF"})).unwrap();
-        let group: HierObjectId = serde_json::from_value(
-            json!({"_type": "HIER_OBJECT_ID", "value": "5f7c3a52-0d3f-4f6e-9d1b-2a8f2f4c9e10"}),
-        )
+        let group: GroupExecution = serde_json::from_value(json!({
+            "_type": "GROUP_EXECUTION",
+            "uid": {"_type": "HIER_OBJECT_ID", "value": "5f7c3a52-0d3f-4f6e-9d1b-2a8f2f4c9e10"},
+            "plan_execution": {"_type": "HIER_OBJECT_ID", "value": "5f7c3a52-0d3f-4f6e-9d1b-2a8f2f4c9e11"},
+            "item_id": "round",
+            "execution_number": 1,
+            "discretionary": false,
+            "state": "underway"
+        }))
         .unwrap();
-        let time: Iso8601DateTime = serde_json::from_value(
-            json!({"_type": "Iso8601_date_time", "value": "2027-01-04T12:00:00Z"}),
-        )
-        .unwrap();
-        let event = discretionary::added(
-            &offer(false, None, None),
-            group.clone(),
-            actor.clone(),
-            7,
-            time,
+        let mut grown = group.clone();
+        grown
+            .added_items
+            .get_or_insert_with(Vec::new)
+            .push(discretionary::item_id(&offer(false, None, None).item).to_owned());
+        let header = Header::at(
+            serde_json::from_value(
+                json!({"_type": "Iso8601_date_time", "value": "2027-01-04T12:00:00Z"}),
+            )
+            .unwrap(),
+            Attribution::new(EventSource::Performer, Some(actor.clone())).unwrap(),
         );
-        assert_eq!(StructureEventKind::DiscretionaryAdded, event.kind);
+        let event = history::changed(header, &group, &grown).unwrap().at(7);
+        let ExecutionEvent::RecordEvent(event) = event else {
+            panic!("an addition is a RECORD_EVENT");
+        };
         assert_eq!(EventSource::Performer, event.source);
         assert_eq!(Some(Box::new(actor)), event.actor);
-        assert_eq!(Some(group), event.item_execution);
-        assert_eq!(Some("extra".to_owned()), event.item_id);
+        assert_eq!(Some(group.uid), event.target);
+        assert_eq!(
+            json!(["extra"]),
+            event.change.as_deref().unwrap()["added_items"]
+        );
         assert_eq!(7, event.sequence);
     }
 }

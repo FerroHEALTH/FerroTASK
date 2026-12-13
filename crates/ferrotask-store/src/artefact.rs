@@ -326,6 +326,8 @@ pub struct HeldGrant {
     pub id: i64,
     /// The A2b actions granted.
     pub actions: Vec<String>,
+    /// For `priority`, the plan items whose priority it covers.
+    pub tasks: Vec<String>,
     /// Who enabled it.
     pub approver: String,
 }
@@ -406,6 +408,10 @@ pub async fn operation_signatures(
     }
 }
 
+/// An `automation_grant` row as [`grant`] reads it: its id, state,
+/// actions, tasks and approver.
+type GrantRow = (i64, String, Vec<String>, Vec<String>, String);
+
 /// Returns the A2b grant that may act on a program of `artefact`.
 ///
 /// It is the latest grant on exactly the program compiled against
@@ -425,8 +431,8 @@ pub async fn grant(
         return Ok(None);
     }
     let key: Vec<&[u8]> = templates.iter().map(<[u8; 32]>::as_slice).collect();
-    let row: Option<(i64, String, Vec<String>, String)> = sqlx::query_as(
-        "SELECT grant_id, state, actions, approver FROM automation_grant \
+    let row: Option<GrantRow> = sqlx::query_as(
+        "SELECT grant_id, state, actions, tasks, approver FROM automation_grant \
          WHERE artefact_hash = $1 AND template_hashes @> $2 AND template_hashes <@ $2 \
          AND cardinality(template_hashes) = cardinality($2) ORDER BY grant_id DESC LIMIT 1",
     )
@@ -434,13 +440,14 @@ pub async fn grant(
     .bind(key)
     .fetch_optional(conn)
     .await?;
-    Ok(row
-        .filter(|(_, state, _, _)| state == "enabled")
-        .map(|(id, _, actions, approver)| HeldGrant {
+    Ok(row.filter(|(_, state, _, _, _)| state == "enabled").map(
+        |(id, _, actions, tasks, approver)| HeldGrant {
             id,
             actions,
+            tasks,
             approver,
-        }))
+        },
+    ))
 }
 
 /// Returns whether the grant `grant_id` is withdrawn.

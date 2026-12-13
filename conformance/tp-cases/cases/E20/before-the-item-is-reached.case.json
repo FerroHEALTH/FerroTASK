@@ -138,7 +138,7 @@
         ],
         "structure": [
           [
-            "notification_received",
+            "notification",
             null,
             null
           ]

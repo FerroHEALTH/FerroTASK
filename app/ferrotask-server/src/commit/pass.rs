@@ -220,11 +220,10 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
                 .await?;
                 if let (Some(uid), Some(act)) = (claimed.decision, opened.act.as_deref()) {
                     // NOTE: CDS 3.0.0 draft master10, UNATTENDED_ACT_RECORD: a commit names the version it committed.
-                    let body = committed_act(act, outcome.version().as_str())?;
-                    ferrotask_store::decision::append(
+                    let (act_uid, body) = committed_act(act, outcome.version().as_str())?;
+                    ferrotask_store::decision::append_act(
                         &mut tx,
-                        uid,
-                        ferrotask_store::decision::UNATTENDED_ACT,
+                        (uid, act_uid),
                         &body,
                         &self.kek,
                     )

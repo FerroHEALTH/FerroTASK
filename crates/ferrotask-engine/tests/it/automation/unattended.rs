@@ -3,16 +3,18 @@
 
 //! An output acting without a person (CDS 3.0.0 draft master03, "What
 //! authorises an unattended act"), one case per automation refusal code
-//! of master13 and one allowed act. Every person and reference is invented.
+//! of master13 and of the governance profile's refinement of
+//! `A-NOT-AUTHORISED`, and one allowed act. Every person and reference is
+//! invented.
 
 #![expect(
     clippy::disallowed_types,
     reason = "a grant is built from its JSON form, the wire seam it is read across"
 )]
 
-use ferrotask_engine::automation::unattended::{Act, AutomationRefusal, Deployment, Module, judge};
+use ferrotask_engine::automation::unattended::{self, Act, CoreRefusal, Module};
+use ferrotask_engine::governance::{AutomationGrant, Refusal, judge};
 use openehr_cds::draft::cds_3_0::module::automation_ceiling::AutomationCeiling;
-use openehr_cds::draft::cds_3_0::module::automation_grant::AutomationGrant;
 use openehr_cds::draft::cds_3_0::module::content_digest::ContentDigest;
 use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
 use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
@@ -53,10 +55,10 @@ fn grant(change: impl FnOnce(&mut serde_json::Value)) -> AutomationGrant {
 fn judged(
     grants: &[AutomationGrant],
     ceilings: &(AutomationCeiling, AutomationCeiling),
-    class: &ActionClass,
+    class: Option<&ActionClass>,
     value: &ValueState,
     inputs_present: bool,
-) -> Result<(), AutomationRefusal> {
+) -> Result<(), Refusal> {
     let id = ModuleId {
         value: MODULE.to_owned(),
     };
@@ -67,13 +69,7 @@ fn judged(
         id: &id,
         digests: &digests,
         template_pins: &pins,
-        ceiling: &ceilings.0,
-        authors: &authors,
-    };
-    let deployment = Deployment {
-        ceiling: &ceilings.1,
-        deployer: Some("deployer-1"),
-        grants,
+        ceiling: Some(&ceilings.0),
     };
     let act = Act {
         output: "score",
@@ -81,7 +77,14 @@ fn judged(
         value,
         inputs_present,
     };
-    judge(&module, &deployment, &act).map(|_| ())
+    judge(
+        grants,
+        &module,
+        (&authors, Some("deployer-1")),
+        Some(&ceilings.1),
+        &act,
+    )
+    .map(|_| ())
 }
 
 fn unattended() -> (AutomationCeiling, AutomationCeiling) {
@@ -95,12 +98,12 @@ fn code(grants: &[AutomationGrant]) -> Option<&'static str> {
     judged(
         grants,
         &unattended(),
-        &ActionClass::Score,
+        Some(&ActionClass::Score),
         &ValueState::Present,
         true,
     )
     .err()
-    .map(AutomationRefusal::code)
+    .map(Refusal::code)
 }
 
 #[test]
@@ -113,12 +116,24 @@ fn a_kind_refuses_every_other_class() {
     let refused = judged(
         &[grant(|_| {})],
         &unattended(),
-        &ActionClass::ObservationNote,
+        Some(&ActionClass::ObservationNote),
         &ValueState::Present,
         true,
     );
-    assert_eq!(Err(AutomationRefusal::Kind), refused);
-    assert_eq!("A-KIND", AutomationRefusal::Kind.code());
+    assert_eq!(Err(Refusal::Core(CoreRefusal::Kind)), refused);
+    assert_eq!("A-KIND", CoreRefusal::Kind.code());
+    let unclassed = judged(
+        &[grant(|_| {})],
+        &unattended(),
+        None,
+        &ValueState::Present,
+        true,
+    );
+    assert_eq!(
+        Err(Refusal::Core(CoreRefusal::Kind)),
+        unclassed,
+        "an output with no class is an observation_note"
+    );
 }
 
 #[test]
@@ -136,11 +151,11 @@ fn a_ceiling_refuses_a_proposal_ceiling_of_the_module_or_the_deployment() {
         let refused = judged(
             &[grant(|_| {})],
             &ceilings,
-            &ActionClass::Score,
+            Some(&ActionClass::Score),
             &ValueState::Present,
             true,
         );
-        assert_eq!(Err(AutomationRefusal::Ceiling), refused);
+        assert_eq!(Err(Refusal::Core(CoreRefusal::Ceiling)), refused);
     }
 }
 
@@ -191,8 +206,6 @@ fn a_grant_basis_refuses_a_missing_basis_or_a_dependent_approver() {
         |g: &mut serde_json::Value| g["approver"] = json!(""),
         |g: &mut serde_json::Value| g["approver"] = json!("author-1"),
         |g: &mut serde_json::Value| g["approver"] = json!("deployer-1"),
-        |g: &mut serde_json::Value| g["art22_ground"] = json!("legitimate_interest"),
-        |g: &mut serde_json::Value| g["art9_ground"] = json!("none"),
         |g: &mut serde_json::Value| g["measures_reference"] = json!(" "),
         |g: &mut serde_json::Value| g["impact_assessment_reference"] = json!(""),
     ] {
@@ -212,11 +225,11 @@ fn a_value_refuses_an_absent_or_unknown_value() {
         let refused = judged(
             &[grant(|_| {})],
             &unattended(),
-            &ActionClass::Score,
+            Some(&ActionClass::Score),
             &value,
             true,
         );
-        assert_eq!(Err(AutomationRefusal::Value), refused);
+        assert_eq!(Err(Refusal::Core(CoreRefusal::Value)), refused);
     }
 }
 
@@ -225,9 +238,66 @@ fn a_inputs_refuses_when_an_input_was_not_read_present() {
     let refused = judged(
         &[grant(|_| {})],
         &unattended(),
-        &ActionClass::Score,
+        Some(&ActionClass::Score),
         &ValueState::Present,
         false,
     );
-    assert_eq!(Err(AutomationRefusal::Inputs), refused);
+    assert_eq!(Err(Refusal::Core(CoreRefusal::Inputs)), refused);
+}
+
+// NOTE: CDS 3.0.0 draft master13: the profile's grant codes each refine A-NOT-AUTHORISED.
+#[test]
+fn every_grant_code_refines_a_not_authorised_and_the_core_judge_names_it() {
+    for grants in [
+        vec![],
+        vec![grant(|g| {
+            g["withdrawn"] = json!({"_type": "Iso8601_date_time", "value": "2026-12-05T09:00:00Z"});
+        })],
+    ] {
+        let refused = judged(
+            &grants,
+            &unattended(),
+            Some(&ActionClass::Score),
+            &ValueState::Present,
+            true,
+        )
+        .unwrap_err();
+        assert_eq!(CoreRefusal::NotAuthorised, refused.core());
+    }
+    let id = ModuleId {
+        value: MODULE.to_owned(),
+    };
+    let digests = [digest("aa")];
+    let pins = [Some(digest("bb"))];
+    let module = Module {
+        id: &id,
+        digests: &digests,
+        template_pins: &pins,
+        ceiling: Some(&AutomationCeiling::UnattendedDerived),
+    };
+    let act = Act {
+        output: "score",
+        class: Some(&ActionClass::Score),
+        value: &ValueState::Present,
+        inputs_present: true,
+    };
+    let other = grant(|g| g["outputs"] = json!(["other"]));
+    let refused = unattended::judge(
+        &module,
+        Some(&AutomationCeiling::UnattendedDerived),
+        &[other.authorisation()],
+        &act,
+    )
+    .unwrap_err();
+    assert_eq!("A-NOT-AUTHORISED", refused.code());
+    let held = grant(|_| {});
+    assert!(
+        unattended::judge(
+            &module,
+            Some(&AutomationCeiling::UnattendedDerived),
+            &[held.authorisation()],
+            &act,
+        )
+        .is_ok()
+    );
 }

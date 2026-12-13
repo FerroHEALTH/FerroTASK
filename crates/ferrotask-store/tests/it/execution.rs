@@ -251,7 +251,7 @@ async fn a_write_that_does_not_fit_its_records_stores_nothing() {
             plans: vec![Write::New(&foreign)],
             ..Change::default()
         },
-        pending([plan_created(Uuid::from_u128(0x0e_04), "active")]),
+        pending([plan_created(Uuid::from_u128(0x0e_04), other, "active")]),
         recording(None),
     )
     .await;
@@ -270,13 +270,7 @@ async fn a_write_that_does_not_fit_its_records_stores_nothing() {
             }],
             ..Change::default()
         },
-        pending([events::moved(
-            0,
-            task_of(EXECUTION),
-            "available",
-            "commence",
-            "underway",
-        )]),
+        pending([events::moved(0, task_of(EXECUTION), "commence", "underway")]),
         recording(None),
     )
     .await;

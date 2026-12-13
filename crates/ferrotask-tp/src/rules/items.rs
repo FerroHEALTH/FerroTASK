@@ -119,7 +119,7 @@ impl Checker<'_> {
             self,
             "subject_kind",
             "SUBJECT_KIND",
-            plan.subject_kind,
+            opt plan.subject_kind.as_ref(),
             SubjectKind
         );
         self.plan_ids = plan.plans.iter().map(|p| p.id.clone()).collect();
@@ -280,14 +280,16 @@ impl Checker<'_> {
             self,
             "ordering",
             "GROUP_ORDERING",
-            group.ordering,
+            opt group.ordering.as_ref(),
             GroupOrdering
         );
-        closed!(self, "join", "JOIN_KIND", group.join, JoinKind);
-        if group.ordering == GroupOrdering::Sequential && group.join != JoinKind::All {
+        closed!(self, "join", "JOIN_KIND", opt group.join.as_ref(), JoinKind);
+        let ordering = group.ordering.clone().unwrap_or(GroupOrdering::Sequential);
+        let join = group.join.clone().unwrap_or(JoinKind::All);
+        if ordering == GroupOrdering::Sequential && join != JoinKind::All {
             self.invariant_at("join", "TASK_GROUP", "Inv_sequential_join");
         }
-        let count_valid = match (&group.join, group.join_count) {
+        let count_valid = match (&join, group.join_count) {
             (JoinKind::Count, Some(n)) => {
                 usize::try_from(n).is_ok_and(|n| n >= 1 && n <= group.members.len())
             }
@@ -315,7 +317,7 @@ impl Checker<'_> {
                             "Inv_max_additions",
                         );
                     }
-                    if common_required(&d.item) {
+                    if common_required(&d.item) != Some(false) {
                         checker.invariant_at("item", "DISCRETIONARY_ITEM", "Inv_not_required");
                     }
                     if let Some(applicability) = &d.applicability {
@@ -341,25 +343,26 @@ impl Checker<'_> {
             self,
             "override",
             "OVERRIDE_POLICY",
-            choice.r#override,
+            opt choice.r#override.as_ref(),
             OverridePolicy
         );
         closed!(
             self,
             "confirmation",
             "CONFIRMATION_POLICY",
-            choice.confirmation,
+            opt choice.confirmation.as_ref(),
             ConfirmationPolicy
         );
         let branches = &choice.branches;
-        let count_valid = branches.len() >= 2 || branches.iter().all(|b| !b.is_default);
+        let count_valid =
+            branches.len() >= 2 || branches.iter().all(|b| b.is_default != Some(true));
         if !count_valid {
             self.invariant_at("branches", "CHOICE_GROUP", "Inv_branch_count");
         }
         let defaults: Vec<usize> = branches
             .iter()
             .enumerate()
-            .filter(|(_, b)| b.is_default)
+            .filter(|(_, b)| b.is_default == Some(true))
             .map(|(i, _)| i)
             .collect();
         if defaults.len() > 1 || defaults.first().is_some_and(|i| i + 1 != branches.len()) {
@@ -370,9 +373,9 @@ impl Checker<'_> {
         }
         let selected = choice.selector.as_ref().map(|selector| {
             self.at("selector", |checker| {
-                checker.context_expression(selector, false);
+                checker.context_expression(selector, None);
             });
-            expression_type(selector).to_owned()
+            expression_type(selector).unwrap_or("Any").to_owned()
         });
         for (index, branch) in branches.iter().enumerate() {
             let guards = (
@@ -380,18 +383,19 @@ impl Checker<'_> {
                 branch.value_constraint.is_some(),
                 branch.event.is_some(),
             );
+            let is_default = branch.is_default == Some(true);
             let (class_invariant, holds) = match choice.choice_kind {
                 ChoiceKind::Condition => (
                     "Inv_condition_kind",
-                    branch.is_default || guards == (true, false, false),
+                    is_default || guards == (true, false, false),
                 ),
                 ChoiceKind::Value => (
                     "Inv_value_kind",
-                    branch.is_default || guards == (false, true, false),
+                    is_default || guards == (false, true, false),
                 ),
                 ChoiceKind::Event => (
                     "Inv_event_kind",
-                    !branch.is_default && guards == (false, false, true),
+                    !is_default && guards == (false, false, true),
                 ),
                 ChoiceKind::Performer | ChoiceKind::Other(_) => {
                     ("Inv_performer_kind", guards == (false, false, false))
@@ -427,7 +431,7 @@ impl Checker<'_> {
     }
 }
 
-fn common_required(item: &PlanItem) -> bool {
+fn common_required(item: &PlanItem) -> Option<bool> {
     match item {
         PlanItem::ChoiceGroup(i) => i.required,
         PlanItem::DecisionTask(i) => i.required,
@@ -440,15 +444,12 @@ fn common_required(item: &PlanItem) -> bool {
     }
 }
 
-/// The declared type of a `CONTEXT_EXPRESSION`.
+/// The own `type` of a `CONTEXT_EXPRESSION`, present where its holder
+/// leaves the type open.
 pub(super) fn expression_type(
     expression: &openehr_proc::draft::proc_2_0::definition::context_expression::ContextExpression,
-) -> &str {
-    use openehr_proc::draft::proc_2_0::definition::context_expression::ContextExpression;
-    match expression {
-        ContextExpression::BooleanContextExpression(b) => &b.r#type,
-        ContextExpression::ContextExpression(e) => &e.r#type,
-    }
+) -> Option<&str> {
+    expression.r#type.as_deref()
 }
 
 /// Whether `to` is reachable from `from` through one or more links.

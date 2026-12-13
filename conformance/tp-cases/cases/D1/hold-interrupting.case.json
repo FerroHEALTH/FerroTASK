@@ -19,9 +19,8 @@
             "value": {
               "_type": "EXIT_SPEC",
               "condition": {
-                "_type": "BOOLEAN_CONTEXT_EXPRESSION",
-                "expression": "sepsis_likely",
-                "type": "Boolean"
+                "_type": "CONTEXT_EXPRESSION",
+                "expression": "sepsis_likely"
               },
               "interrupting": false,
               "outcome": "cancelled",

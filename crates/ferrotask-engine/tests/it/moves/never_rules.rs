@@ -97,6 +97,7 @@ fn never_rule_5_a_persons_started_task_ends_through_a_hold() {
         &opened,
         Answerer::Owner,
         person(),
+        None,
         PERSON,
         &TaskState::Underway,
         stamp(2, &now),
@@ -134,14 +135,15 @@ fn never_rule_7_proposal_and_hold_events_carry_no_clinical_value() {
     )
     .unwrap()
     .event;
+    // NOTE: PROC 2.0.0 draft, "History model", rules 4 and 5: a proposal's creation carries its basis, the variables by name and never their values.
+    assert_eq!(
+        serde_json::json!(["systolic_pressure"]),
+        json(&made.event)["change"]["basis"]
+    );
     for event in [made.event, withdrawn, opened] {
-        let text = serde_json::to_string(&event).unwrap();
-        assert!(
-            !text.contains("systolic_pressure"),
-            "an event names its record, not its basis: {text}"
-        );
-        assert_eq!(None, event.code);
-        assert_eq!(None, event.instant);
+        let event = json(&event);
+        assert_eq!(None, event["change"].get("value"), "{event}");
+        assert_eq!(None, event.get("instant"), "{event}");
     }
 }
 

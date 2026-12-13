@@ -16,9 +16,7 @@
 //! subject at one instant into its `EVALUATION_RESULT` (master10), and
 //! [`suite`] runs the module's own test suites (master11), and [`render`]
 //! renders the emitted cards as CDS Hooks cards (master09). [`service`] is
-//! master10's evaluation service over a caller's CDR port, and
-//! [`priority`] reads the `task priority` code a `worklist_priority`
-//! output names.
+//! master10's evaluation service over a caller's CDR port.
 
 pub mod artefact;
 pub mod canonical;
@@ -26,8 +24,8 @@ mod card_text;
 pub mod cell;
 mod check;
 pub mod evaluate;
+pub mod lifecycle;
 pub mod load;
-pub mod priority;
 mod read;
 pub mod refusal;
 pub mod render;

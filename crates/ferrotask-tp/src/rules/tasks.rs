@@ -15,7 +15,6 @@ use openehr_proc::draft::proc_2_0::definition::performer_spec::PerformerSpec;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use openehr_proc::draft::proc_2_0::definition::system_call::SystemCall;
-use openehr_proc::draft::proc_2_0::definition::task_action::TaskAction;
 use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
 use openehr_proc::draft::proc_2_0::definition::timeout_spec::TimeoutSpec;
 
@@ -51,7 +50,7 @@ macro_rules! task_common {
             completes_on_exit: $task
                 .exit
                 .as_deref()
-                .is_some_and(|exit| exit.outcome == ExitOutcome::Completed),
+                .is_some_and(|exit| exit.outcome == Some(ExitOutcome::Completed)),
         }
     };
 }
@@ -83,7 +82,7 @@ impl Checker<'_> {
     pub(super) fn task_focus(item: &PlanItem) -> bool {
         task_common(item)
             .and_then(|(task, _)| task.focus)
-            .is_some_and(|focus| expression_type(focus) == "PARTY_REF")
+            .is_some_and(|focus| expression_type(focus) == Some("PARTY_REF"))
     }
 
     /// One task: the `TASK` invariants, its refinement of a task
@@ -132,7 +131,7 @@ impl Checker<'_> {
         }
         if let Some(focus) = task.focus {
             self.at("focus", |checker| {
-                checker.context_expression(focus, false);
+                checker.context_expression(focus, Some("OBJECT_REF"));
             });
         }
         if let Some(duration) = task.expected_duration {
@@ -158,14 +157,16 @@ impl Checker<'_> {
             PlanItem::PerformableTask(t) => {
                 let action = t
                     .action
-                    .as_deref()
-                    .or_else(|| definition.and_then(|d| d.action.as_deref()));
-                if let Some(TaskAction::EntryAction(entry)) = t.action.as_deref()
-                    && let Some(activity) = &entry.activity
+                    .as_ref()
+                    .or_else(|| definition.and_then(|d| d.action.as_ref()));
+                if let Some(activity) = t
+                    .action
+                    .as_ref()
+                    .and_then(|entry| entry.activity.as_deref())
                 {
                     self.at("action", |checker| {
                         checker.at("activity", |checker| {
-                            checker.context_expression(activity, false);
+                            checker.context_expression(activity, Some("LOCATABLE_REF"));
                         });
                     });
                 }
@@ -189,16 +190,7 @@ impl Checker<'_> {
                 if let Some(call) = &t.call {
                     self.at("call", |checker| checker.system_call(call));
                 }
-                let own_decision = matches!(t.call.as_deref(), Some(SystemCall::DecisionCall(_)));
                 let definition_call = definition.and_then(|d| d.call.as_deref());
-                let definition_decision = t.call.is_none()
-                    && matches!(
-                        definition_call,
-                        Some(Call::SystemCall(SystemCall::DecisionCall(_)))
-                    );
-                if own_decision || definition_decision {
-                    self.invariant_at("call", "SYSTEM_REQUEST_TASK", "Inv_not_decision");
-                }
                 if resolved && t.call.is_none() && definition_call.is_none() {
                     self.invariant_at("call", "SYSTEM_REQUEST_TASK", "Inv_call_resolved");
                 }
@@ -221,7 +213,7 @@ impl Checker<'_> {
                 }
                 if let Some(order) = &t.order {
                     self.at("order", |checker| {
-                        checker.context_expression(order, false);
+                        checker.context_expression(order, Some("LOCATABLE_REF"));
                     });
                 }
                 self.commits(capture);
@@ -297,7 +289,7 @@ impl Checker<'_> {
         }
         if let Some(party) = &performer.party {
             self.at("party", |checker| {
-                checker.context_expression(party, false);
+                checker.context_expression(party, Some("PARTY_REF"));
             });
         }
     }
@@ -315,7 +307,7 @@ impl Checker<'_> {
                         checker.invariant_at("expression", "CALL", "Inv_outputs_are_variables");
                     }
                     checker.at("expression", |checker| {
-                        checker.context_expression(expression, false);
+                        checker.context_expression(expression, None);
                     });
                 }
                 if let Some(variable) = &mapping.variable {
@@ -348,22 +340,15 @@ impl Checker<'_> {
                 self.call_maps(query.input_map.as_ref(), query.output_map.as_ref());
             }
             Call::SystemCall(system) => self.system_call(system),
+            Call::DecisionCall(decision) => self.decision_call(decision),
         }
     }
 
     fn system_call(&mut self, call: &SystemCall) {
-        match call {
-            SystemCall::DecisionCall(decision) => self.decision_call(decision),
-            SystemCall::SystemCall(system) => {
-                self.call_maps(system.input_map.as_ref(), system.output_map.as_ref());
-            }
-        }
+        self.call_maps(call.input_map.as_ref(), call.output_map.as_ref());
     }
 
     fn decision_call(&mut self, call: &DecisionCall) {
-        if call.operation != "evaluate" {
-            self.invariant_at("operation", "DECISION_CALL", "Inv_evaluate_operation");
-        }
         self.at("module", |checker| checker.module_ref(&call.module, false));
         self.call_maps(call.input_map.as_ref(), call.output_map.as_ref());
         let modules = self.ports.modules;
@@ -389,24 +374,24 @@ impl Checker<'_> {
                     at("parameter"),
                     DecisionCallFault::UnknownInput(mapping.parameter.clone()),
                 )),
-                Some(input) => {
-                    if let Some(expression) = &mapping.expression {
-                        let found = expression_type(expression);
-                        if !conforms(found, &input.r#type) {
-                            faults.push((
-                                at("expression"),
-                                DecisionCallFault::InputType {
-                                    found: found.to_owned(),
-                                    declared: input.r#type.clone(),
-                                },
-                            ));
-                        }
-                    }
+                Some(input)
+                    if let Some(found) =
+                        mapping.expression.as_deref().and_then(expression_type)
+                        && !conforms(found, &input.r#type) =>
+                {
+                    faults.push((
+                        at("expression"),
+                        DecisionCallFault::InputType {
+                            found: found.to_owned(),
+                            declared: input.r#type.clone(),
+                        },
+                    ));
                 }
+                Some(_) => {}
             }
         }
         for input in inputs {
-            if input.min >= 1
+            if input.min.unwrap_or(0) >= 1
                 && input.data_requirement.is_none()
                 && !bound.contains(input.name.as_str())
             {
@@ -474,8 +459,8 @@ impl Checker<'_> {
         }
         let call_valid = match task.call.as_deref() {
             None => true,
-            Some(Call::SystemCall(SystemCall::DecisionCall(_))) => kind == "DECISION_TASK",
-            Some(Call::SystemCall(SystemCall::SystemCall(_))) => kind == "SYSTEM_REQUEST_TASK",
+            Some(Call::DecisionCall(_)) => kind == "DECISION_TASK",
+            Some(Call::SystemCall(_)) => kind == "SYSTEM_REQUEST_TASK",
             Some(Call::QueryCall(_)) => false,
         };
         if !call_valid {
@@ -492,12 +477,14 @@ impl Checker<'_> {
         if let Some(performer) = &task.performer {
             self.at("performer", |checker| checker.performer(performer));
         }
-        if let Some(TaskAction::EntryAction(entry)) = task.action.as_deref()
-            && let Some(activity) = &entry.activity
+        if let Some(activity) = task
+            .action
+            .as_ref()
+            .and_then(|entry| entry.activity.as_deref())
         {
             self.at("action", |checker| {
                 checker.at("activity", |checker| {
-                    checker.context_expression(activity, false);
+                    checker.context_expression(activity, Some("LOCATABLE_REF"));
                 });
             });
         }

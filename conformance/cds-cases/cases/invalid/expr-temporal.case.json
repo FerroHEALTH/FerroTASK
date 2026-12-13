@@ -31,8 +31,7 @@
           "_type": "DEFINITION",
           "name": "later",
           "type": "Iso8601_date_time",
-          "expression": "onset + PT1H",
-          "visibility": "private"
+          "expression": "onset + PT1H"
         }
       },
       {

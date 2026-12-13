@@ -5,23 +5,19 @@
 //! PROC 2.0.0 draft ("Task operations").
 //!
 //! [`set_in`] writes the code on an open task execution under the row
-//! version its caller read, with the `STRUCTURE_EVENT` of kind
-//! `business_status_set` or `priority_set` that names it, inside the
-//! caller's transaction. A terminal task is refused. A performer's
-//! `set_priority` on a task whose priority an unattended act set is a
-//! clinician's reset instead ([`crate::priority::reset`]), which the caller
-//! chooses through [`crate::priority::automated`]. No specification
-//! governs the store: our own design.
+//! version its caller read, with the `RECORD_EVENT` that sets it, inside
+//! the caller's transaction. A terminal task is refused. A priority a
+//! person sets is pinned, and clearing it ends the pin and evaluates the
+//! task's priority expression again (PROC 2.0.0 draft, "Task priority").
+//! No specification governs the store: our own design.
 
-use ferrotask_engine::history::{Attribution, Header, Pending};
+use ferrotask_engine::history::{self, Attribution, Header};
 use ferrotask_engine::lifecycle;
 use jiff::ZonedDateTime;
+use openehr_base::v1_3::foundation_types::terminology::terminology_code::TerminologyCode;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
-use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::structure_event::StructureEvent;
-use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use sqlx::PgConnection;
@@ -30,14 +26,16 @@ use uuid::Uuid;
 use crate::execution::{self, Change, ExecutionError, Write};
 use crate::history::Head;
 use crate::transition::Recording;
+use crate::unit::Unit;
 
-/// The field of a task execution an operation sets.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Field {
-    /// `business_status`, by `set_business_status`.
-    BusinessStatus,
-    /// `priority`, by `set_priority`.
-    Priority,
+/// The change an operation makes to a task execution.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Coded<'a> {
+    /// `set_business_status`: the code, or none to clear it.
+    BusinessStatus(Option<&'a DvCodedText>),
+    /// `set_priority`: the code, which pins the priority, or none, which
+    /// clears the pin.
+    Priority(Option<&'a TerminologyCode>),
 }
 
 /// A code write that was not made; the caller's transaction then commits
@@ -62,10 +60,14 @@ pub enum CodeError {
     State(#[source] lifecycle::Refusal),
     /// The history model refused the event.
     #[error(transparent)]
-    Event(#[from] ferrotask_engine::history::EventRefusal),
+    Event(#[from] history::EventRefusal),
     /// The record could not be read or written.
     #[error(transparent)]
     Execution(#[from] ExecutionError),
+    /// The task's priority expression could not be evaluated again once
+    /// its pin was cleared.
+    #[error("the task's priority was not evaluated again")]
+    Priority(#[source] Box<crate::executor::ExecutorError>),
 }
 
 /// One `set_business_status` or `set_priority`.
@@ -75,10 +77,8 @@ pub struct Setting<'a> {
     pub task: Uuid,
     /// The row version the caller read.
     pub expected: i64,
-    /// The field set.
-    pub field: Field,
-    /// The code; none clears the field.
-    pub code: Option<&'a DvCodedText>,
+    /// The change.
+    pub change: Coded<'a>,
     /// Who sets it: a person (`performer`) or a system under its own
     /// identity (`service`).
     pub source: EventSource,
@@ -93,6 +93,9 @@ pub struct Setting<'a> {
 /// Sets the field of an open task execution inside `tx` and returns the
 /// history head its event made.
 ///
+/// A clear of a pin the task does not hold changes nothing and returns
+/// `None` (RFC 7396: a `null` removes a member only when it is present).
+///
 /// # Errors
 ///
 /// Returns [`CodeError::NotATask`] for a group, [`CodeError::Conflict`]
@@ -103,7 +106,7 @@ pub async fn set_in(
     tx: &mut PgConnection,
     setting: Setting<'_>,
     recording: Recording<'_>,
-) -> Result<Head, CodeError> {
+) -> Result<Option<Head>, CodeError> {
     let stored = execution::item(tx, setting.task, recording.keys()).await?;
     let ItemExecution::TaskExecution(task) = stored.record else {
         return Err(CodeError::NotATask);
@@ -119,34 +122,30 @@ pub async fn set_in(
     {
         return Err(CodeError::Terminal(task.state));
     }
+    if setting.change == Coded::Priority(None) && task.priority_pinned != Some(true) {
+        return Ok(None);
+    }
     let header = Header::new(
         setting.now,
         Attribution::new(setting.source.clone(), Some(setting.actor.clone()))?,
     );
-    let kind = match setting.field {
-        Field::BusinessStatus => StructureEventKind::BusinessStatusSet,
-        Field::Priority => StructureEventKind::PrioritySet,
+    let header = match setting.reason {
+        Some(reason) => header.with_reason(reason.clone()),
+        None => header,
     };
-    let code = setting.code.map(|code| Box::new(code.clone()));
-    let event = StructureEvent {
-        sequence: 0,
-        time: header.time().clone(),
-        source: setting.source,
-        actor: Some(Box::new(setting.actor.clone())),
-        reason: setting.reason.map(|reason| Box::new(reason.clone())),
-        comment: None,
-        kind,
-        item_execution: Some(task.uid.clone()),
-        item_id: Some(task.item_id.clone()),
-        record: None,
-        code: code.clone(),
-        instant: None,
-    };
-    let mut task = *task;
-    match setting.field {
-        Field::BusinessStatus => task.business_status = code,
-        Field::Priority => task.priority = code,
+    let mut set = (*task).clone();
+    match setting.change {
+        Coded::BusinessStatus(code) => {
+            set.business_status = code.map(|code| Box::new(code.clone()));
+        }
+        Coded::Priority(Some(code)) => {
+            set.priority = Some(Box::new(code.clone()));
+            set.priority_pinned = Some(true);
+        }
+        Coded::Priority(None) => set.priority_pinned = None,
     }
+    let event = history::changed(header, &*task, &set)?;
+    let task = set;
     let record = ItemExecution::from(task);
     match execution::write(
         tx,
@@ -158,12 +157,25 @@ pub async fn set_in(
             }],
             ..Change::default()
         },
-        vec![Pending::new(ExecutionEvent::from(event))?],
+        vec![event],
         recording,
     )
     .await
     {
-        Ok(head) => Ok(head),
+        Ok(head) if setting.change == Coded::Priority(None) => {
+            // NOTE: PROC 2.0.0 draft, "Task priority": once the pin is cleared, the expression's value applies again.
+            crate::timing::priority::evaluate(
+                &mut Unit::new(tx),
+                stored.execution_id,
+                None,
+                setting.now,
+                recording,
+            )
+            .await
+            .map_err(|error| CodeError::Priority(Box::new(error)))?;
+            Ok(Some(head))
+        }
+        Ok(head) => Ok(Some(head)),
         Err(ExecutionError::Conflict) => Err(CodeError::Conflict {
             expected: setting.expected,
         }),

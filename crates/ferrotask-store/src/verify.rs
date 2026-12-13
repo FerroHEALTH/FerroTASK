@@ -511,7 +511,7 @@ fn check_events(
         let sequence = history::decode(&row.event_kind, &row.body)
             .ok()
             .flatten()
-            .map(|event| history::sequence(&event));
+            .map(|event| ferrotask_engine::history::read::sequence(&event));
         if sequence != Some(row.seq) {
             findings.push(Finding::Event {
                 instance_id,

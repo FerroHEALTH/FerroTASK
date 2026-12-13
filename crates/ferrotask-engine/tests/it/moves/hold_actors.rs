@@ -16,7 +16,13 @@ fn opened_by(interruption: &Interruption) -> (EventSource, Option<Box<PartyProxy
     )
     .unwrap()
     .event;
-    (event.source, event.actor)
+    let event = json(&event);
+    (
+        serde_json::from_value(event["source"].clone()).unwrap(),
+        event
+            .get("actor")
+            .map(|actor| Box::new(serde_json::from_value(actor.clone()).unwrap())),
+    )
 }
 
 #[test]

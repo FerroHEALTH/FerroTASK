@@ -8,7 +8,7 @@
 //! The restored `timer` rows are not trusted. [`execution()`] reads the
 //! execution's definition, its live scopes, the task plan and item
 //! executions they belong to, and the instant each item was reached from
-//! its `ITEM_EXECUTION_CREATED_EVENT`, derives their timers with
+//! its creation event, derives their timers with
 //! [`ferrotask_engine::arm::rederive`], the computation activation arms
 //! with, and puts them in place of every unfired, unclaimed timer of the
 //! execution with [`timer::rearm`], beside the timer that ends each
@@ -23,12 +23,11 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use ferrotask_engine::arm::{self, ArmError, LiveItem, Slot, Timeline};
+use ferrotask_engine::history as event_history;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
-use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -43,7 +42,7 @@ use crate::timer::{self, NewTimer, TimerError};
 use crate::unit::Unit;
 
 /// The event kind whose `time` is the instant an item was reached.
-const CREATED: &str = "ITEM_EXECUTION_CREATED_EVENT";
+const CREATED: &str = "RECORD_EVENT";
 
 /// A recomputation that failed; its transaction commits nothing.
 #[derive(Debug, thiserror::Error)]
@@ -313,14 +312,16 @@ pub(crate) async fn reached(
             _ => history::decode(CREATED, &body),
         }
         .map_err(|error| RearmError::Event(execution_id, error))?;
-        if let Some(ExecutionEvent::TaskTransitionEvent(transition)) = event
-            && let TaskTransitionEvent::ItemExecutionCreatedEvent(created) = *transition
+        // NOTE: PROC 2.0.0 draft, "History model", rule 5: an item execution is created by the event whose change carries every attribute, its plan_execution among them.
+        if let Some(event) = event
+            && let Some(target) = event_history::read::target(&event)
+            && event_history::read::change(&event).is_some_and(|change| {
+                change.contains_key("plan_execution") && change.contains_key("item_id")
+            })
         {
-            let at = arm::instant(&created.time)
+            let at = arm::instant(event_history::read::time(&event))
                 .map_err(|error| RearmError::Arm(execution_id, error))?;
-            reached
-                .entry(execution::uuid(&created.item_execution)?)
-                .or_insert(at);
+            reached.entry(execution::uuid(target)?).or_insert(at);
         }
     }
     Ok(reached)

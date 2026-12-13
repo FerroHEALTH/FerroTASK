@@ -8,8 +8,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use openehr_cds::draft::cds_3_0::module::module_lifecycle_state::ModuleLifecycleState;
-
 use crate::check::{Ctx, items};
 use crate::refusal::LoadCode;
 
@@ -27,15 +25,11 @@ pub(crate) fn check(ctx: &mut Ctx<'_>) {
 pub(crate) fn used_term_codes<'a>(ctx: &Ctx<'a>) -> Vec<(&'a str, String)> {
     let module = ctx.module;
     let mut used = ctx.features();
-    let intended = &module.intended_use;
-    if let Some(population) = &intended.population {
-        used.push((population.as_str(), "/intended_use/population".to_owned()));
+    if let Some(population) = &module.population {
+        used.push((population.as_str(), "/population".to_owned()));
     }
-    for (index, user) in items(&intended.intended_users).iter().enumerate() {
-        used.push((
-            user.as_str(),
-            format!("/intended_use/intended_users/{index}"),
-        ));
+    for (index, user) in items(&module.intended_users).iter().enumerate() {
+        used.push((user.as_str(), format!("/intended_users/{index}")));
     }
     for (index, requirement) in items(&module.data_requirements).iter().enumerate() {
         for (i, element) in requirement.elements.iter().enumerate() {
@@ -84,7 +78,7 @@ pub(crate) fn used_term_codes<'a>(ctx: &Ctx<'a>) -> Vec<(&'a str, String)> {
         if let Some(detail) = &card.detail {
             used.push((detail.as_str(), format!("{at}/detail")));
         }
-        used.push((card.source.label.as_str(), format!("{at}/source/label")));
+        used.push((card.source_label.as_str(), format!("{at}/source_label")));
         for (i, suggestion) in items(&card.suggestions).iter().enumerate() {
             used.push((
                 suggestion.label.as_str(),
@@ -183,7 +177,7 @@ fn references(ctx: &mut Ctx<'_>) {
             );
         }
     }
-    if ctx.module.lifecycle_state == ModuleLifecycleState::Published {
+    if ctx.state == Some(crate::lifecycle::LifecycleState::Published) {
         for (index, system) in items(&terminology.code_systems).iter().enumerate() {
             if system.version.is_none() {
                 ctx.refuse(

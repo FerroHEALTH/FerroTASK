@@ -347,8 +347,9 @@ async fn the_signer_anchors_the_expired_segment_and_the_purged_chain_verifies() 
     let (postgres, owner) = migrated().await;
     let signer = login_as(&postgres, &owner, "ferrotask_signer").await;
     let retention = login_as(&postgres, &owner, "ferrotask_retention").await;
-    crate::support::approve_retention(
+    crate::support::approve_setting(
         &owner,
+        "retention",
         r#"{"default_days":365,"floor_days":365,"floor_assessment":"DPIA-2026-14"}"#,
     )
     .await;

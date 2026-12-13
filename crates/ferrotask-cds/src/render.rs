@@ -149,7 +149,7 @@ fn render(
             Ok(Suggestion {
                 label: terms.text(&suggestion.label)?.to_owned(),
                 uuid: Uuid::new_v5(&namespace, suggestion.name.as_bytes()),
-                is_recommended: suggestion.recommended,
+                is_recommended: suggestion.recommended == Some(true),
             })
         })
         .collect::<Result<Vec<_>, RenderError>>()?;
@@ -206,8 +206,8 @@ fn render(
             CardIndicator::Other(_) => return Err(RenderError::Value("card indicator")),
         },
         source: Source {
-            label: terms.text(&card.source.label)?.to_owned(),
-            url: card.source.url.clone(),
+            label: terms.text(&card.source_label)?.to_owned(),
+            url: card.source_url.clone(),
         },
         suggestions,
         selection_behavior,

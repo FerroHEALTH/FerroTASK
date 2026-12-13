@@ -294,15 +294,6 @@ pub enum ReplayError {
         #[source]
         source: crate::user_mapping::MappingError,
     },
-    /// The entry's worklist priority reset or pin clear does not apply.
-    #[error("entry {seq} does not apply as its reset or pin clear")]
-    Priority {
-        /// The sequence.
-        seq: i64,
-        /// The failure.
-        #[source]
-        source: crate::priority::PriorityError,
-    },
     /// The entry's contest or reviewer's outcome does not apply.
     #[error("entry {seq} does not apply as its contest or outcome")]
     Contest {
@@ -544,10 +535,7 @@ async fn apply(
         EntryType::UserMappingProposal
         | EntryType::UserMappingApproval
         | EntryType::UserMappingRetirement
-        | EntryType::PriorityReset
-        | EntryType::PinClear
         | EntryType::Contest
-        | EntryType::ReviewOutcome
         | EntryType::ContestedScoreReview => people(tx, seq, record, verified).await,
         EntryType::ErasureRequestFromEvent => {
             let appended = Appended {
@@ -582,9 +570,8 @@ async fn approval_step(
     }
 }
 
-/// Applies again a step people take on a mapping, a worklist priority or a
-/// contest: a user mapping step, a reset, a pin clear, a contest or an
-/// outcome.
+/// Applies again a step people take on a mapping or a contest: a user
+/// mapping step, a contest or an outcome.
 async fn people(
     tx: &mut PgConnection,
     seq: i64,
@@ -593,12 +580,7 @@ async fn people(
 ) -> Result<Replayed, ReplayError> {
     let (kind, entry, hash) = (verified.kind, &verified.entry, &record.entry_hash);
     let applied = match kind {
-        EntryType::PriorityReset | EntryType::PinClear => {
-            crate::priority::replay(tx, kind, entry, hash)
-                .await
-                .map_err(|source| ReplayError::Priority { seq, source })?
-        }
-        EntryType::Contest | EntryType::ReviewOutcome | EntryType::ContestedScoreReview => {
+        EntryType::Contest | EntryType::ContestedScoreReview => {
             crate::contest::replay(tx, kind, entry, hash)
                 .await
                 .map_err(|source| ReplayError::Contest { seq, source })?

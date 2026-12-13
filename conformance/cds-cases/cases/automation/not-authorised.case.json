@@ -1,0 +1,50 @@
+{
+  "suite": "automation",
+  "rule": "A-NOT-AUTHORISED",
+  "title": "master13 A-NOT-AUTHORISED: no authorisation covers the output",
+  "module": {
+    "base": "cha2ds2_vasc",
+    "edits": [
+      {
+        "op": "replace",
+        "path": "/automation_ceiling",
+        "value": "unattended_derived"
+      },
+      {
+        "op": "add",
+        "path": "/dependencies/artefacts/1/digest",
+        "value": {
+          "_type": "CONTENT_DIGEST",
+          "algorithm": "sha-256",
+          "value": "$sha256:file:stroke_risk_score.opt"
+        }
+      },
+      {
+        "op": "remove",
+        "path": "/test_cases/2"
+      },
+      {
+        "op": "remove",
+        "path": "/test_cases/1"
+      },
+      {
+        "op": "add",
+        "path": "/test_cases/0/deployment_ceiling",
+        "value": "unattended_derived"
+      },
+      {
+        "op": "add",
+        "path": "/test_cases/0/authorised_outputs",
+        "value": [
+          "other"
+        ]
+      }
+    ]
+  },
+  "expect": {
+    "unattended": [],
+    "refused": {
+      "cha2ds2_vasc": "A-NOT-AUTHORISED"
+    }
+  }
+}

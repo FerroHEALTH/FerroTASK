@@ -39,7 +39,6 @@ use ferrotask_cdr::commit::compose::{CommitTemplate, ComposeError, FlatDocument,
 use ferrotask_cdr::commit::key::{CommitKey, KeyError};
 use ferrotask_cdr::commit::point::{self, Attempt, AttemptError, Outcome};
 use ferrotask_cdr::error::CdrError;
-use ferrotask_engine::automation::class::A2bAction;
 use ferrotask_engine::backoff::Backoff;
 use ferrotask_engine::cdr::{CdrPort, EhrId, EngineAudit, VersionUid};
 use ferrotask_store::commit::{
@@ -51,7 +50,6 @@ use ferrotask_store::seal::Kek;
 use ferrotask_store::store::Store;
 use jiff::Timestamp;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
-use openehr_cds::draft::cds_3_0::result::unattended_act_record::UnattendedActRecord;
 use openehr_rm::v1_2::common::generic::party_identified::{PartyIdentified, PartyIdentifiedData};
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::composition::composition::Composition;
@@ -240,7 +238,7 @@ impl std::fmt::Debug for Owned {
 pub struct Scored<'a> {
     /// The decision record's `uid`.
     pub decision: Uuid,
-    /// The act's `UNATTENDED_ACT_RECORD`, as canonical JSON.
+    /// The act as the point keeps it until the CDR holds its composition.
     pub act: &'a [u8],
     /// The module's content hash.
     pub artefact_hash: &'a [u8; 32],
@@ -295,7 +293,7 @@ pub struct Committer<P> {
     backoff: Backoff,
     draw: fn() -> f64,
     registered: AtomicBool,
-    authority: Option<crate::priority::Priorities>,
+    authority: Option<crate::authority::Authority>,
     claimant: String,
     lease: Duration,
     in_flight: usize,
@@ -350,7 +348,7 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
     /// its decision record (`docs/architecture.md` section 10.3). Without
     /// it, such a point is held and never written.
     #[must_use]
-    pub fn with_authority(mut self, authority: crate::priority::Priorities) -> Self {
+    pub fn with_authority(mut self, authority: crate::authority::Authority) -> Self {
         self.authority = Some(authority);
         self
     }
@@ -391,7 +389,7 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
             .await
             .map_err(|error| CommitError::Act(Box::new(error)))?;
         let standing = authority
-            .standing(tx, A2bAction::Score, (artefact, &templates), true)
+            .standing(tx, (artefact, &templates), true)
             .await
             .map_err(|error| CommitError::Act(Box::new(error)))?;
         Ok(standing.is_ok())
@@ -483,14 +481,27 @@ struct AttemptRecord<'a> {
     request_id: Option<&'a str>,
 }
 
-/// Returns the act record `act` with `version` as its committed version,
-/// as canonical JSON (RFC 8785).
-fn committed_act(act: &[u8], version: &str) -> Result<Vec<u8>, CommitError> {
+/// Returns the uid of the pending act `act` and its record with `version`
+/// as its committed version, as canonical JSON (RFC 8785).
+fn committed_act(act: &[u8], version: &str) -> Result<(Uuid, Vec<u8>), CommitError> {
     let boxed = |error: Box<dyn std::error::Error + Send + Sync>| CommitError::Act(error);
-    let mut record: UnattendedActRecord = serde_json::from_slice(act)?;
-    record.committed_version =
-        Some(ObjectVersionId::new(version).map_err(|error| boxed(Box::new(error)))?);
-    crate::reevaluate::canonical_act(&record).map_err(boxed)
+    let pending: crate::score::PendingAct = serde_json::from_slice(act)?;
+    let uid = Uuid::try_parse(pending.uid.value()).map_err(|error| boxed(Box::new(error)))?;
+    let record = pending
+        .committed(ObjectVersionId::new(version).map_err(|error| boxed(Box::new(error)))?)?;
+    Ok((uid, canonical_act(&record).map_err(boxed)?))
+}
+
+/// Returns the RFC 8785 bytes of `act`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "an act record's JSON form is the seam its canonical bytes are taken over"
+)]
+fn canonical_act(
+    act: &openehr_cds::draft::cds_3_0::result::unattended_act_record::UnattendedActRecord,
+) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
+    let value: serde_json::Value = serde_json::to_value(act)?;
+    Ok(ferrotask_cds::canonical::jcs_data(&value)?)
 }
 
 /// The refusal class of a decision-keyed point held because its
@@ -521,7 +532,7 @@ pub struct CommitLane {
     identity: PrivacyCdr,
     kek: Arc<Kek>,
     recorder: Recorder,
-    authority: crate::priority::Priorities,
+    authority: crate::authority::Authority,
     cached: tokio::sync::Mutex<Option<(ScopeSet, Arc<RecordedCommitter>)>>,
 }
 
@@ -571,12 +582,7 @@ impl CommitLane {
             crate::audit::system(&identity.grant.client_id),
             crate::cdr::location(Arc::clone(&settings)),
         );
-        let authority = crate::priority::Priorities::new(
-            store.clone(),
-            Arc::clone(&kek),
-            &identity.grant.client_id,
-            declaration,
-        );
+        let authority = crate::authority::Authority::new(declaration);
         Self {
             store,
             settings,

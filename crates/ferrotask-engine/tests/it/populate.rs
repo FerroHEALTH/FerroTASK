@@ -24,7 +24,6 @@ use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId
 use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
 use openehr_proc::draft::proc_2_0::definition::external_variable::ExternalVariable;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
-use openehr_proc::draft::proc_2_0::history::context_event_kind::ContextEventKind;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
@@ -131,14 +130,26 @@ async fn read(
     .await
 }
 
-fn kind(populated: &Populated) -> ContextEventKind {
+/// The state the value's `RECORD_EVENT` sets, once it names the value's
+/// record and holds no value and no entry.
+fn kind(populated: &Populated) -> String {
     match populated.event.event() {
-        ExecutionEvent::ContextEvent(event) => {
-            assert_eq!(populated.value.variable, event.variable);
-            assert_eq!(None, event.source_entry, "the call names no entry");
-            event.kind.clone()
+        ExecutionEvent::RecordEvent(event) => {
+            let change = event.change.as_deref().unwrap();
+            assert_eq!(Some(&populated.value.uid), event.target.as_ref());
+            assert_eq!(populated.value.variable, change["variable"]);
+            assert_eq!(None, change.get("value"), "never the value");
+            assert!(
+                event
+                    .cleared
+                    .as_ref()
+                    .is_some_and(|cleared| cleared.iter().any(|name| name == "source")),
+                "the call names no entry: {:?}",
+                event.cleared
+            );
+            change["state"].as_str().unwrap().to_owned()
         }
-        other => panic!("a CONTEXT_EVENT, not {other:?}"),
+        other => panic!("a RECORD_EVENT, not {other:?}"),
     }
 }
 
@@ -164,7 +175,7 @@ async fn a_query_call_runs_its_stored_query_for_the_ehr_and_keeps_the_output() {
     );
     assert_eq!("2027-01-04T09:30:00+01:00", populated.value.as_of.value);
     assert_eq!(EXECUTION, populated.value.work_plan_execution.value());
-    assert_eq!(ContextEventKind::Populated, kind(&populated));
+    assert_eq!("present", kind(&populated));
     let calls = cdr.calls();
     let [Call::Query(request)] = calls.as_slice() else {
         panic!("one query, not {calls:?}");
@@ -202,7 +213,7 @@ async fn a_later_read_is_recorded_as_refreshed() {
     )
     .await
     .unwrap();
-    assert_eq!(ContextEventKind::Refreshed, kind(&again));
+    assert_eq!("present", kind(&again));
     assert_eq!(Some(&json!(120)), again.value.value.as_deref());
 }
 
@@ -240,7 +251,7 @@ async fn the_rows_give_one_value_or_a_list_by_the_variables_type() {
         (ValueState::Unknown, None),
         (ambiguous.value.state.clone(), ambiguous.value.value.clone())
     );
-    assert_eq!(ContextEventKind::BecameUnknown, kind(&ambiguous));
+    assert_eq!("unknown", kind(&ambiguous));
     let null = cdr(&["null"]);
     let not_recorded = read(&one, &inputs("mm[Hg]"), None, &null, &systems)
         .await
@@ -264,7 +275,7 @@ async fn a_system_call_populates_its_variable_through_the_port() {
     .unwrap();
     assert_eq!(ValueState::Present, populated.value.state);
     assert_eq!(Some(&json!(4.2)), populated.value.value.as_deref());
-    assert_eq!(ContextEventKind::Populated, kind(&populated));
+    assert_eq!("present", kind(&populated));
     let [request] = systems.requests().try_into().unwrap();
     assert_eq!(
         ("lab", "latest_potassium"),
@@ -377,10 +388,7 @@ async fn a_decision_call_is_left_to_the_decision_service() {
         "score",
         "Integer",
         &json!({
-            "_type": "DECISION_CALL",
-            "service": {"_type": "DV_URI", "value": "urn:ferrotask:evaluation"},
-            "operation": "evaluate",
-            "module": {"_type": "MODULE_ID", "value": "org.example::sepsis_screen.v1.2.0"}
+            "_type": "DECISION_CALL","module": {"_type": "MODULE_ID", "value": "org.example::sepsis_screen.v1.2.0"}
         }),
         "score",
     );

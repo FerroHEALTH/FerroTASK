@@ -15,7 +15,6 @@
 
 use openehr_proc::draft::proc_2_0::definition::choice_group::ChoiceGroup;
 use openehr_proc::draft::proc_2_0::definition::choice_kind::ChoiceKind;
-use openehr_proc::draft::proc_2_0::definition::context_expression::ContextExpression;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::context_value::ContextValue;
 
@@ -87,7 +86,11 @@ pub fn evaluate(
         ChoiceKind::Condition => {
             let mut outcomes = Vec::new();
             let mut origin = Origin::Workflow;
-            for branch in group.branches.iter().filter(|branch| !branch.is_default) {
+            for branch in group
+                .branches
+                .iter()
+                .filter(|branch| branch.is_default != Some(true))
+            {
                 let condition = branch.condition.as_deref().ok_or(GuardError::Kind)?;
                 let (context, compiled) = outcome::compile(plan, condition)?;
                 origin = origin.max(compiled.origin());
@@ -122,16 +125,11 @@ fn value(
     group: &ChoiceGroup,
     values: &[&ContextValue],
 ) -> Result<Guarded, GuardError> {
-    let (expression, library) = match group.selector.as_deref().ok_or(GuardError::Kind)? {
-        ContextExpression::BooleanContextExpression(selector) => (
-            selector.expression.as_deref(),
-            selector.library_ref.is_some(),
-        ),
-        ContextExpression::ContextExpression(selector) => (
-            selector.expression.as_deref(),
-            selector.library_ref.is_some(),
-        ),
-    };
+    let selector = group.selector.as_deref().ok_or(GuardError::Kind)?;
+    let (expression, library) = (
+        selector.expression.as_deref(),
+        selector.library_ref.is_some(),
+    );
     if library {
         return Err(OutcomeError::Library.into());
     }
@@ -156,7 +154,11 @@ fn value(
     let with = PlanContext::with(plan, &[(SELECTED, compiled.ty().clone(), origin)])
         .map_err(GuardError::Context)?;
     let mut outcomes = Vec::new();
-    for branch in group.branches.iter().filter(|branch| !branch.is_default) {
+    for branch in group
+        .branches
+        .iter()
+        .filter(|branch| branch.is_default != Some(true))
+    {
         let constraint = branch.value_constraint.as_deref().ok_or(GuardError::Kind)?;
         let source = constraint
             .expression
@@ -258,7 +260,7 @@ mod tests {
 
     fn inline(expression: &str) -> Value {
         json!({
-            "_type": "BOOLEAN_CONTEXT_EXPRESSION",
+            "_type": "CONTEXT_EXPRESSION",
             "expression": expression,
             "type": "Boolean"
         })
@@ -298,6 +300,8 @@ mod tests {
     fn value(variable: &str, state: &str, value: Option<Value>) -> ContextValue {
         let mut json = json!({
             "_type": "CONTEXT_VALUE",
+            "uid": {"_type": "HIER_OBJECT_ID",
+                "value": "6f1c2d3e-0000-4000-8000-000000000001::v"},
             "work_plan_execution": {"_type": "HIER_OBJECT_ID",
                 "value": "6f1c2d3e-0000-4000-8000-000000000001"},
             "variable": variable,

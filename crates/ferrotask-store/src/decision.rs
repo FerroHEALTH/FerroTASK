@@ -281,6 +281,51 @@ pub async fn append(
     Ok(true)
 }
 
+/// Appends the `UNATTENDED_ACT_RECORD` `body` whose uid is `act` to the
+/// chain of the decision record `uid` inside `tx`.
+///
+/// It records which decision record the act joins, so [`act_decision`]
+/// finds it by its uid (CDS 3.0.0 draft master10). Returns whether it was appended, as
+/// [`append`] does.
+///
+/// # Errors
+///
+/// Returns what [`append`] returns, and [`DecisionError::History`] when the
+/// lookup row is refused.
+pub async fn append_act(
+    tx: &mut PgConnection,
+    (uid, act): (Uuid, Uuid),
+    body: &[u8],
+    kek: &Kek,
+) -> Result<bool, DecisionError> {
+    if !append(&mut *tx, uid, UNATTENDED_ACT, body, kek).await? {
+        return Ok(false);
+    }
+    sqlx::query("INSERT INTO unattended_act (act_uid, decision_record) VALUES ($1, $2)")
+        .bind(act)
+        .bind(uid)
+        .execute(&mut *tx)
+        .await
+        .map_err(HistoryError::from)?;
+    Ok(true)
+}
+
+/// Returns the decision record the act `act` joined, `None` for an uid no
+/// act holds.
+///
+/// # Errors
+///
+/// Returns [`DecisionError::History`] when the read fails.
+pub async fn act_decision(pool: &PgPool, act: Uuid) -> Result<Option<Uuid>, DecisionError> {
+    Ok(
+        sqlx::query_scalar("SELECT decision_record FROM unattended_act WHERE act_uid = $1")
+            .bind(act)
+            .fetch_optional(pool)
+            .await
+            .map_err(HistoryError::from)?,
+    )
+}
+
 /// One `UNATTENDED_ACT_RECORD` in a decision record's chain, opened.
 pub struct Act {
     /// The decision record's `uid`.

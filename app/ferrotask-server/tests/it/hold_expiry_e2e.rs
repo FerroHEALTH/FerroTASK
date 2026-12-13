@@ -18,7 +18,6 @@ use ferrohealth_smart::client::{ClientCredentials, Endpoint};
 use ferrotask_cdr::adapter::{Config, client_tls};
 use ferrotask_cdr::credentials::{ServiceCdr, ServiceToken};
 use ferrotask_engine::execution::{Act, Caller, Source};
-use ferrotask_engine::history::Pending;
 use ferrotask_engine::perform::Rights;
 use ferrotask_server::scheduler::{Scheduler, Service};
 use ferrotask_server::settings::migrate::run as seed_settings;
@@ -38,10 +37,6 @@ use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTi
 use openehr_proc::draft::proc_2_0::execution::hold_cause::HoldCause;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
-use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
-use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::structure_event::StructureEvent;
-use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::common::generic::party_self::PartySelf;
 use serde_json::Value;
@@ -51,7 +46,7 @@ use wiremock::matchers::any;
 use wiremock::{Mock, ResponseTemplate};
 
 use crate::deploy_e2e::run as sql;
-use crate::priority_e2e::{EXECUTION, executing, kek, lookup, work_plan};
+use crate::executing::{EXECUTION, executing, kek, lookup, work_plan};
 use crate::settings_e2e::{Stores, admitted, stores};
 
 /// The subject's EHR.
@@ -133,30 +128,17 @@ async fn held(until: &str) -> (Stores, SubjectKey) {
         Some(instant(until)),
         instant("2026-12-11T09:50:00Z"),
     );
-    let opened = StructureEvent {
-        sequence: 0,
-        time: instant("2026-12-11T09:50:00Z"),
-        source: EventSource::System,
-        actor: None,
-        reason: None,
-        comment: None,
-        kind: StructureEventKind::HoldOpened,
-        item_execution: Some(task.0.uid.clone()),
-        item_id: None,
-        record: Some(hold.uid.clone()),
-        code: None,
-        instant: None,
-    };
-    let mut tx = stores.application.pool().begin().await.unwrap();
-    moves::open_hold(
-        &mut tx,
-        EXECUTION,
+    let opened = ferrotask_engine::history::created(
+        ferrotask_engine::history::Header::at(
+            instant("2026-12-11T09:50:00Z"),
+            ferrotask_engine::history::Attribution::system(),
+        ),
         &hold,
-        recording(&key),
-        vec![Pending::new(ExecutionEvent::from(opened)).unwrap()],
-    )
-    .await
-    .unwrap();
+    );
+    let mut tx = stores.application.pool().begin().await.unwrap();
+    moves::open_hold(&mut tx, EXECUTION, &hold, recording(&key), vec![opened])
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     (stores, key)
 }
@@ -192,14 +174,15 @@ async fn hold_state(stores: &Stores) -> String {
         .unwrap()
 }
 
-/// The `STRUCTURE_EVENT` kinds and sources of [`EXECUTION`]'s history.
+/// The hold's state each `RECORD_EVENT` of the hold sets, as `hold_<state>`,
+/// with the event's source, in [`EXECUTION`]'s history.
 async fn structure_events(stores: &Stores, key: &SubjectKey) -> Vec<(String, String)> {
     history::rows(stores.application.pool(), EXECUTION)
         .await
         .unwrap()
         .into_iter()
-        .filter(|row| row.event_kind == "STRUCTURE_EVENT")
-        .map(|row| {
+        .filter(|row| row.event_kind == "RECORD_EVENT")
+        .filter_map(|row| {
             let body = match &row.seal_algorithm {
                 Some(algorithm) => key
                     .open(history::BODY_COLUMN, algorithm, &row.body)
@@ -208,8 +191,13 @@ async fn structure_events(stores: &Stores, key: &SubjectKey) -> Vec<(String, Str
                 None => row.body.clone(),
             };
             let event: Value = serde_json::from_slice(&body).unwrap();
-            let text = |name: &str| event[name].as_str().unwrap_or("-").to_owned();
-            (text("kind"), text("source"))
+            (event.pointer("/change/_type") == Some(&Value::from("HOLD"))).then(|| {
+                let state = event.pointer("/change/state").and_then(Value::as_str);
+                (
+                    format!("hold_{}", state.unwrap_or("-")),
+                    event["source"].as_str().unwrap_or("-").to_owned(),
+                )
+            })
         })
         .collect()
 }
@@ -294,7 +282,7 @@ async fn serve_s_scheduler_ends_an_expired_hold_and_applies_its_outcome() {
     );
     assert_eq!(
         vec![
-            ("hold_opened".to_owned(), "system".to_owned()),
+            ("hold_open".to_owned(), "system".to_owned()),
             ("hold_expired".to_owned(), "timer".to_owned()),
         ],
         structure_events(&stores, &key).await,

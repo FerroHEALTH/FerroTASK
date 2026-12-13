@@ -7,7 +7,7 @@
 //! Each write runs inside the caller's transaction, so the executor puts a
 //! proposal's confirmation or a hold's end, the task move it applies and
 //! their history events in one commit. A new record and each step of it
-//! append the caller's events, the engine's `STRUCTURE_EVENT`s, to the work
+//! append the caller's events, the engine's `RECORD_EVENT`s, to the work
 //! plan execution's history in the order given. A target has at most one pending
 //! proposal per move ([`MoveError::Duplicate`]); a decision or an end
 //! writes under the row version it read ([`MoveError::Conflict`]), and the

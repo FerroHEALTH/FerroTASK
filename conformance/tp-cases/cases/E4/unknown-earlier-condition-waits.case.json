@@ -24,14 +24,12 @@
         {
           "_type": "LOCAL_VARIABLE",
           "name": "level",
-          "type": "Integer",
-          "patient_derived": false
+          "type": "Integer"
         },
         {
           "_type": "LOCAL_VARIABLE",
           "name": "ready",
-          "type": "Boolean",
-          "patient_derived": false
+          "type": "Boolean"
         }
       ],
       "plans": [
@@ -83,9 +81,8 @@
                     "id": "high",
                     "is_default": false,
                     "condition": {
-                      "_type": "BOOLEAN_CONTEXT_EXPRESSION",
-                      "expression": "$level > 2",
-                      "type": "Boolean"
+                      "_type": "CONTEXT_EXPRESSION",
+                      "expression": "$level > 2"
                     },
                     "body": {
                       "_type": "PERFORMABLE_TASK",
@@ -103,9 +100,8 @@
                     "id": "usual",
                     "is_default": false,
                     "condition": {
-                      "_type": "BOOLEAN_CONTEXT_EXPRESSION",
-                      "expression": "$ready",
-                      "type": "Boolean"
+                      "_type": "CONTEXT_EXPRESSION",
+                      "expression": "$ready"
                     },
                     "body": {
                       "_type": "PERFORMABLE_TASK",

@@ -7,7 +7,7 @@
 use ferrotask_engine::execution::{Act, Ending};
 use ferrotask_engine::moves::hold::HoldRefusal;
 use ferrotask_store::acknowledge::{self, AcknowledgeError, Acknowledging};
-use ferrotask_store::codes::{self, CodeError, Field, Setting};
+use ferrotask_store::codes::{self, CodeError, Coded, Setting};
 use ferrotask_store::execution;
 use ferrotask_store::executor;
 use ferrotask_store::seal::SubjectKey;
@@ -18,9 +18,9 @@ use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
 use serde_json::json;
 
+use crate::executor::timers::task_uuid;
 use crate::executor::{
-    EXECUTION, activate, at, create, move_task, nurse, people, recording, sequential, task_uuid,
-    tasks,
+    EXECUTION, activate, at, create, move_task, nurse, people, recording, sequential, tasks,
 };
 use crate::support::{admitted, login_as, migrated};
 
@@ -64,8 +64,7 @@ async fn set(
         Setting {
             task,
             expected,
-            field: Field::BusinessStatus,
-            code: Some(code),
+            change: Coded::BusinessStatus(Some(code)),
             source: EventSource::Performer,
             actor: &actor,
             reason: None,

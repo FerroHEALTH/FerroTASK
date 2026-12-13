@@ -322,7 +322,11 @@ impl Prepared {
             loaded: self.loaded,
             manifest: None,
             modules: None,
-            subject_kind: &self.plan.subject_kind,
+            subject_kind: self
+                .plan
+                .subject_kind
+                .as_ref()
+                .unwrap_or(&SubjectKind::Individual),
             subject: &self.subject,
             ehr_id: self.ehr.clone(),
             time_zone: &self.time_zone,
@@ -346,7 +350,7 @@ async fn prepare(
     (hash, plan): ([u8; 32], WorkPlan),
     target: Target,
 ) -> Result<Prepared, ApiError> {
-    let individual = matches!(plan.subject_kind, SubjectKind::Individual);
+    let individual = plan.subject_kind != Some(SubjectKind::Group);
     let (ehr, key, subject) = match target {
         Target::Ehr(ehr, key) => {
             if !individual {
@@ -417,7 +421,15 @@ pub(crate) async fn prepare_member(
         ));
     }
     let (hash, plan) = definition(api, &body.definition).await?;
-    let target = if matches!(plan.subject_kind, SubjectKind::Individual) {
+    let target = if plan.subject_kind == Some(SubjectKind::Group) {
+        principal.covers(
+            Family::Execution,
+            Permission::Create,
+            &body.definition.value,
+            None,
+        )?;
+        Target::Group
+    } else {
         let subject = body.subject.as_ref().ok_or_else(|| {
             ApiError::new(proc::SUBJECT, "a change set's creation names its subject")
         })?;
@@ -432,14 +444,6 @@ pub(crate) async fn prepare_member(
             .await
             .map_err(|error| ApiError::store(&error))?;
         Target::Ehr(ehr, key)
-    } else {
-        principal.covers(
-            Family::Execution,
-            Permission::Create,
-            &body.definition.value,
-            None,
-        )?;
-        Target::Group
     };
     prepare(api, principal, body, (hash, plan), target).await
 }

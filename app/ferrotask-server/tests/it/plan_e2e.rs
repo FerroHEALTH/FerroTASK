@@ -283,7 +283,7 @@ impl Case {
     /// opened body: its kind, what it moves, its verb, its states, its
     /// source and the entries it records.
     async fn history(&self) -> Vec<String> {
-        history::rows(self.stores.application.pool(), EXECUTION)
+        let events: Vec<Value> = history::rows(self.stores.application.pool(), EXECUTION)
             .await
             .unwrap()
             .into_iter()
@@ -296,42 +296,62 @@ impl Case {
                         .to_vec(),
                     None => row.body.clone(),
                 };
-                line(&row.event_kind, &serde_json::from_slice(&body).unwrap())
+                serde_json::from_slice(&body).unwrap()
             })
-            .collect()
+            .collect();
+        let mut names = std::collections::BTreeMap::new();
+        for event in &events {
+            if let (Some(target), Some(class)) = (
+                event.pointer("/target/value").and_then(Value::as_str),
+                event.pointer("/change/_type").and_then(Value::as_str),
+            ) {
+                let name = match class {
+                    "WORK_PLAN_EXECUTION" => Some("execution"),
+                    "TASK_PLAN_EXECUTION" => Some("plan"),
+                    _ => event.pointer("/change/item_id").and_then(Value::as_str),
+                };
+                if let Some(name) = name {
+                    names
+                        .entry(target.to_owned())
+                        .or_insert_with(|| name.to_owned());
+                }
+            }
+        }
+        events.iter().map(|event| line(event, &names)).collect()
     }
 }
 
-/// One history event of kind `kind` as one line.
-fn line(kind: &str, event: &Value) -> String {
-    let text = |names: &[&str]| {
-        names
+/// One history event as one line: its class, an occurrence's kind, the
+/// record it names, the verb, the state or status it sets and its source.
+fn line(event: &Value, names: &std::collections::BTreeMap<String, String>) -> String {
+    let text = |pointers: &[&str]| {
+        pointers
             .iter()
-            .find_map(|name| event.get(*name).and_then(Value::as_str))
+            .find_map(|pointer| event.pointer(pointer).and_then(Value::as_str))
             .unwrap_or("-")
             .to_owned()
     };
-    let moved = match event.pointer("/target/value").and_then(Value::as_str) {
-        Some(target) if target == EXECUTION.to_string() => "execution".to_owned(),
-        Some(_) => "plan".to_owned(),
-        None => text(&["item_id", "plan_id"]),
+    let item = match event.pointer("/target/value").and_then(Value::as_str) {
+        Some(target) => names.get(target).cloned().unwrap_or_else(|| "-".to_owned()),
+        None => text(&["/item_id"]),
     };
     let entries = event
-        .get("entries")
+        .pointer("/change/entries")
         .and_then(Value::as_array)
         .map_or(String::new(), |entries| {
             format!(" entries={}", entries.len())
         });
     format!(
-        "{kind}{} {moved} {} {}>{} {}{entries}",
+        "{}{} {item} {} {} {}{entries}",
+        text(&["/_type"]),
         event
             .get("kind")
             .and_then(Value::as_str)
-            .map_or(String::new(), |structure| format!(":{structure}")),
-        text(&["transition"]),
-        text(&["from_state", "from_status"]),
-        text(&["to_state", "to_status"]),
-        text(&["source"]),
+            .filter(|_| event.get("_type") == Some(&Value::from("OCCURRENCE_EVENT")))
+            .map_or(String::new(), |kind| format!(":{kind}")),
+        text(&["/transition"]),
+        text(&["/change/state", "/change/status"]),
+        text(&["/source"]),
     )
 }
 
@@ -668,27 +688,27 @@ async fn plan_to_its_end() {
     );
     assert_eq!(
         vec![
-            "WORK_PLAN_EXECUTION_CREATED_EVENT execution - ->planned performer",
-            "EXECUTION_STATUS_EVENT execution - planned>active performer",
-            "TASK_PLAN_EXECUTION_CREATED_EVENT plan - ->active performer",
-            "ITEM_EXECUTION_CREATED_EVENT body - ->planned performer",
-            "ITEM_EXECUTION_CREATED_EVENT record - ->planned performer",
-            "TASK_TRANSITION_EVENT record enable planned>available system",
-            "TASK_TRANSITION_EVENT body - planned>available system",
-            "TASK_TRANSITION_EVENT record commence available>underway performer",
-            "TASK_TRANSITION_EVENT body - available>underway system",
-            "TASK_TRANSITION_EVENT record finish underway>completed performer entries=1",
-            "ITEM_EXECUTION_CREATED_EVENT review - ->planned service",
-            "TASK_TRANSITION_EVENT review enable planned>available system",
-            "TASK_TRANSITION_EVENT review commence available>underway performer",
-            "TASK_TRANSITION_EVENT review finish underway>completed performer",
-            "ITEM_EXECUTION_CREATED_EVENT confirm - ->planned service",
-            "TASK_TRANSITION_EVENT confirm enable planned>available system",
-            "STRUCTURE_EVENT:timer_fired confirm - ->- timer",
-            "TASK_TRANSITION_EVENT confirm abandon available>abandoned timer",
-            "TASK_TRANSITION_EVENT body - underway>completed system",
-            "EXECUTION_STATUS_EVENT plan - active>completed system",
-            "EXECUTION_STATUS_EVENT execution - active>completed system",
+            "RECORD_EVENT execution - planned performer",
+            "RECORD_EVENT execution - active performer",
+            "RECORD_EVENT plan - active performer",
+            "RECORD_EVENT body - planned performer",
+            "RECORD_EVENT record - planned performer",
+            "TASK_TRANSITION_EVENT record enable available system",
+            "RECORD_EVENT body - available system",
+            "TASK_TRANSITION_EVENT record commence underway performer",
+            "RECORD_EVENT body - underway system",
+            "TASK_TRANSITION_EVENT record finish completed performer entries=1",
+            "RECORD_EVENT review - planned service",
+            "TASK_TRANSITION_EVENT review enable available system",
+            "TASK_TRANSITION_EVENT review commence underway performer",
+            "TASK_TRANSITION_EVENT review finish completed performer",
+            "RECORD_EVENT confirm - planned service",
+            "TASK_TRANSITION_EVENT confirm enable available system",
+            "OCCURRENCE_EVENT:timer confirm - - timer",
+            "TASK_TRANSITION_EVENT confirm abandon abandoned timer",
+            "RECORD_EVENT body - completed system",
+            "RECORD_EVENT plan - completed system",
+            "RECORD_EVENT execution - completed system",
         ],
         case.history().await,
         "the history holds every move: the performer's, the engine's own and the timer's"

@@ -23,14 +23,14 @@ fn a_proposal_is_made_pending_with_its_event() {
         Some(vec!["systolic_pressure".to_owned()]),
         made.proposal.basis
     );
-    assert_eq!(StructureEventKind::ProposalMade, made.event.kind);
-    assert_eq!(EventSource::System, made.event.source);
-    assert_eq!(None, made.event.actor);
-    assert_eq!(4, made.event.sequence);
-    assert_eq!(Some(made.proposal.uid.clone()), made.event.record);
+    assert_eq!("pending", json(&made.event)["change"]["state"]);
+    assert_eq!(EventSource::System.as_str(), json(&made.event)["source"]);
+    assert_eq!(None, json(&made.event).get("actor"));
+    assert_eq!("RECORD_EVENT", json(&made.event)["_type"]);
+    assert_eq!(uid_json(&made.proposal.uid), json(&made.event)["target"]);
     assert_eq!(
-        Some(made.proposal.target.clone()),
-        made.event.item_execution
+        uid_json(&made.proposal.target),
+        json(&made.event)["change"]["target"]
     );
 }
 
@@ -48,7 +48,10 @@ fn a_trigger_proposal_is_recorded_from_its_state_trigger() {
         stamp(1, &now),
     )
     .unwrap();
-    assert_eq!(EventSource::StateTrigger, made.event.source);
+    assert_eq!(
+        EventSource::StateTrigger.as_str(),
+        json(&made.event)["source"]
+    );
 }
 
 #[test]

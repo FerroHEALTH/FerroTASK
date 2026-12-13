@@ -4,7 +4,7 @@
 //! An external variable read through its populating call and stored
 //! (PROC 2.0.0 draft, the `EXTERNAL_VARIABLE`, `QUERY_CALL`, `SYSTEM_CALL`
 //! and `CONTEXT_VALUE` classes, "Group subjects"): the value kept as a
-//! `CONTEXT_VALUE`, sealed for an individual, with its `CONTEXT_EVENT`; in
+//! `CONTEXT_VALUE`, sealed for an individual, with its `RECORD_EVENT`; in
 //! a group-subject execution read against the focused item execution's
 //! EHR and scoped to it; and a refused call storing nothing.
 
@@ -122,7 +122,13 @@ async fn context_events(store: &Store, execution: Uuid) -> usize {
         .await
         .unwrap()
         .into_iter()
-        .filter(|row| row.event_kind == "CONTEXT_EVENT")
+        .filter(|row| row.key_id.is_none())
+        .filter_map(|row| history::decode(&row.event_kind, &row.body).unwrap())
+        .filter(|event| {
+            ferrotask_engine::history::read::change(event)
+                .and_then(|change| change.get("_type"))
+                .is_some_and(|class| class == "CONTEXT_VALUE")
+        })
         .count()
 }
 

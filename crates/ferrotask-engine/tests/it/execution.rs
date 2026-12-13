@@ -7,7 +7,7 @@
 //! one case per rule and per refusal of "Execution operations" and "Task
 //! operations".
 
-use crate::fixture::{at, caller, execution, open, plan, task, uid};
+use crate::fixture::{at, caller, execution, json, open, plan, task, uid, uid_json};
 use ferrotask_engine::execution::{
     Act, Attempt, Caller, Concept, EndError, Ended, Ending, Loaded, OpenTask, Replace,
     ReplaceError, Retry, RetryError, Source, Work, end, replace, retry,
@@ -24,11 +24,7 @@ use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
 use openehr_proc::draft::proc_2_0::history::dispatch_kind::DispatchKind;
-use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::execution_status_event::ExecutionStatusEvent;
-use openehr_proc::draft::proc_2_0::history::structure_event_kind::StructureEventKind;
-use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 
 const NEWER: &str = "org.example.ward::openEHR-PROC-WORK_PLAN.sepsis_bundle.v1.3.0";
 
@@ -75,21 +71,17 @@ fn end_with(ending: &Ending, tasks: &[OpenTask<'_>]) -> Result<Ended, EndError> 
     )
 }
 
-/// The task transitions an end recorded, as (task, verb, from, to).
-fn moves(ended: &Ended) -> Vec<(HierObjectId, TaskTransition, TaskState, TaskState)> {
+/// The task transitions an end recorded, as (task, verb, to).
+fn moves(ended: &Ended) -> Vec<(HierObjectId, TaskTransition, TaskState)> {
     ended
         .events
         .iter()
-        .filter_map(|event| match event {
-            ExecutionEvent::TaskTransitionEvent(event) => match event.as_ref() {
-                TaskTransitionEvent::TaskTransitionEvent(data) => Some((
-                    data.item_execution.clone(),
-                    data.transition.clone().unwrap(),
-                    data.from_state.clone().unwrap(),
-                    data.to_state.clone(),
-                )),
-                TaskTransitionEvent::ItemExecutionCreatedEvent(_) => None,
-            },
+        .filter_map(|event| match event.event() {
+            ExecutionEvent::TaskTransitionEvent(event) => Some((
+                event.target.clone().unwrap(),
+                event.transition.clone(),
+                TaskState::from_wire(event.change.as_deref().unwrap()["state"].as_str().unwrap()),
+            )),
             _ => None,
         })
         .collect()
@@ -122,18 +114,15 @@ mod retrying {
         let old = task(1, "draw_blood", TaskState::Abandoned);
         let (caller, at) = (caller(Source::Performer), at());
         let retried = retry(&retry_of(&old, &caller, &at)).unwrap();
-        let event = &retried.event;
-        assert_eq!(uid(99), event.item_execution);
-        assert_eq!(Some(old.uid.clone()), event.retry_of);
-        assert_eq!(TaskState::Planned, event.to_state);
-        assert_eq!(
-            (None, None),
-            (event.from_state.clone(), event.transition.clone())
-        );
-        assert!(!event.is_group);
-        assert_eq!(EventSource::Performer, event.source);
-        assert_eq!(Some(Box::new(caller.actor.clone())), event.actor);
-        assert_eq!(at, event.time);
+        let event = json(&retried.event);
+        assert_eq!("RECORD_EVENT", event["_type"], "a creation names no verb");
+        assert_eq!(uid_json(&uid(99)), event["target"]);
+        assert_eq!(uid_json(&old.uid), event["change"]["retry_of"]);
+        assert_eq!("planned", event["change"]["state"]);
+        assert_eq!("TASK_EXECUTION", event["change"]["_type"]);
+        assert_eq!("performer", event["source"]);
+        assert_eq!(serde_json::to_value(&caller.actor).unwrap(), event["actor"]);
+        assert_eq!(at.value, event["time"]["value"]);
     }
 
     #[test]
@@ -141,7 +130,7 @@ mod retrying {
         let old = task(1, "draw_blood", TaskState::Cancelled);
         let (caller, at) = (caller(Source::Service), at());
         let retried = retry(&retry_of(&old, &caller, &at)).unwrap();
-        assert_eq!(EventSource::Service, retried.event.source);
+        assert_eq!("service", json(&retried.event)["source"]);
     }
 
     #[test]
@@ -244,30 +233,15 @@ mod ending {
         let statuses: Vec<_> = ended
             .events
             .iter()
-            .map(|event| match event {
-                ExecutionEvent::ExecutionStatusEvent(event) => match event.as_ref() {
-                    ExecutionStatusEvent::ExecutionStatusEvent(data) => (
-                        data.target.clone(),
-                        data.from_status.clone(),
-                        data.to_status.clone(),
-                    ),
-                    other => panic!("{other:?}"),
-                },
-                other => panic!("{other:?}"),
+            .map(|event| {
+                let event = json(event);
+                (event["target"].clone(), event["change"]["status"].clone())
             })
             .collect();
         assert_eq!(
             vec![
-                (
-                    uid(801),
-                    Some(ExecutionStatus::Active),
-                    ExecutionStatus::Cancelled
-                ),
-                (
-                    uid(700),
-                    Some(ExecutionStatus::Active),
-                    ExecutionStatus::Cancelled
-                ),
+                (uid_json(&uid(801)), serde_json::json!("cancelled")),
+                (uid_json(&uid(700)), serde_json::json!("cancelled")),
             ],
             statuses,
             "the plans first, the work plan execution last"
@@ -316,18 +290,8 @@ mod ending {
             .unwrap();
             assert_eq!(
                 vec![
-                    (
-                        uid(1),
-                        TaskTransition::Cancel,
-                        TaskState::Planned,
-                        TaskState::Cancelled
-                    ),
-                    (
-                        uid(2),
-                        TaskTransition::Cancel,
-                        TaskState::Available,
-                        TaskState::Cancelled
-                    ),
+                    (uid(1), TaskTransition::Cancel, TaskState::Cancelled),
+                    (uid(2), TaskTransition::Cancel, TaskState::Cancelled),
                 ],
                 moves(&ended),
                 "{ending:?}"
@@ -372,13 +336,12 @@ mod ending {
     fn a_hold_is_recorded_as_hold_opened_naming_it() {
         let started = task(1, "give_fluids", TaskState::Underway);
         let ended = end_with(&Ending::Cancel, &[open(&started, Work::Person)]).unwrap();
-        let ExecutionEvent::StructureEvent(event) = &ended.events[0] else {
-            panic!("{:?}", ended.events[0]);
-        };
-        assert_eq!(StructureEventKind::HoldOpened, event.kind);
-        assert_eq!(Some(uid(501)), event.record);
-        assert_eq!(Some(uid(1)), event.item_execution);
-        assert_eq!(Some("give_fluids".to_owned()), event.item_id);
+        let event = json(&ended.events[0]);
+        assert_eq!("RECORD_EVENT", event["_type"]);
+        assert_eq!(uid_json(&uid(501)), event["target"]);
+        assert_eq!("HOLD", event["change"]["_type"]);
+        assert_eq!("open", event["change"]["state"]);
+        assert_eq!(uid_json(&uid(1)), event["change"]["task_execution"]);
     }
 
     #[test]
@@ -389,19 +352,13 @@ mod ending {
         };
         for ending in [Ending::Cancel, Ending::Abandon] {
             let ended = end_with(&ending, &[open(&waiting, Work::Dispatch)]).unwrap();
-            let ExecutionEvent::DispatchEvent(sent) = &ended.events[0] else {
+            let ExecutionEvent::DispatchEvent(sent) = ended.events[0].event() else {
                 panic!("{:?}", ended.events[0]);
             };
             assert_eq!(DispatchKind::CancelSent, sent.kind);
             assert_eq!("corr-1", sent.correlation_id);
-            assert_eq!(uid(1), sent.task_execution);
             assert_eq!(
-                vec![(
-                    uid(1),
-                    TaskTransition::Cancel,
-                    TaskState::Underway,
-                    TaskState::Cancelled
-                )],
+                vec![(uid(1), TaskTransition::Cancel, TaskState::Cancelled)],
                 moves(&ended),
                 "{ending:?}"
             );
@@ -435,11 +392,7 @@ mod ending {
             ),
         ] {
             let ended = end_with(&ending, &[open(&sub_plan, Work::SubPlan)]).unwrap();
-            assert_eq!(
-                vec![(uid(1), verb, TaskState::Underway, to)],
-                moves(&ended),
-                "{ending:?}"
-            );
+            assert_eq!(vec![(uid(1), verb, to)], moves(&ended), "{ending:?}");
         }
     }
 
@@ -449,12 +402,7 @@ mod ending {
         for ending in [Ending::Cancel, Ending::Abandon, Ending::Replace(uid(3))] {
             let ended = end_with(&ending, &[open(&deciding, Work::Decision)]).unwrap();
             assert_eq!(
-                vec![(
-                    uid(1),
-                    TaskTransition::Cancel,
-                    TaskState::Underway,
-                    TaskState::Cancelled
-                )],
+                vec![(uid(1), TaskTransition::Cancel, TaskState::Cancelled)],
                 moves(&ended),
                 "{ending:?}"
             );
@@ -475,29 +423,16 @@ mod ending {
             ended.events.len(),
             "a move, a hold, a plan and the execution"
         );
-        let actor = Some(Box::new(caller(Source::Performer).actor));
+        let actor = serde_json::to_value(caller(Source::Performer).actor).unwrap();
         for event in &ended.events {
-            let (source, who, time) = match event {
-                ExecutionEvent::TaskTransitionEvent(event) => match event.as_ref() {
-                    TaskTransitionEvent::TaskTransitionEvent(data) => {
-                        (&data.source, &data.actor, &data.time)
-                    }
-                    other @ TaskTransitionEvent::ItemExecutionCreatedEvent(_) => {
-                        panic!("{other:?}")
-                    }
-                },
-                ExecutionEvent::StructureEvent(data) => (&data.source, &data.actor, &data.time),
-                ExecutionEvent::ExecutionStatusEvent(event) => match event.as_ref() {
-                    ExecutionStatusEvent::ExecutionStatusEvent(data) => {
-                        (&data.source, &data.actor, &data.time)
-                    }
-                    other => panic!("{other:?}"),
-                },
-                other => panic!("{other:?}"),
-            };
+            let event = json(event);
             assert_eq!(
-                (&EventSource::Performer, &actor, &at()),
-                (source, who, time)
+                (
+                    &serde_json::json!("performer"),
+                    &actor,
+                    &serde_json::json!(at().value)
+                ),
+                (&event["source"], &event["actor"], &event["time"]["value"])
             );
         }
     }
@@ -603,13 +538,9 @@ mod replacing {
         .unwrap();
         assert_eq!(ExecutionStatus::Abandoned, replaced.old.execution.status);
         assert_eq!(Some(uid(710)), replaced.old.execution.replaced_by);
-        let Some(ExecutionEvent::ExecutionStatusEvent(event)) = replaced.old.events.last() else {
-            panic!("{:?}", replaced.old.events);
-        };
-        let ExecutionStatusEvent::ExecutionStatusEvent(data) = event.as_ref() else {
-            panic!("{event:?}");
-        };
-        assert_eq!(Some(uid(710)), data.related_execution);
+        let event = json(replaced.old.events.last().unwrap());
+        assert_eq!(uid_json(&uid(700)), event["target"]);
+        assert_eq!(uid_json(&uid(710)), event["change"]["replaced_by"]);
     }
 
     #[test]
@@ -629,12 +560,10 @@ mod replacing {
         assert_eq!(old.time_zone, new.time_zone);
         assert_eq!(uid(711), new.history_head);
         assert_eq!(None, new.activation_time);
-        let created = &replaced.created;
-        assert_eq!(uid(710), created.target);
-        assert_eq!(Some(uid(700)), created.replaces);
-        assert_eq!(Some(uid(700)), created.related_execution);
-        assert_eq!(None, created.from_status);
-        assert_eq!(ExecutionStatus::Planned, created.to_status);
+        let created = json(&replaced.created);
+        assert_eq!(uid_json(&uid(710)), created["target"]);
+        assert_eq!(uid_json(&uid(700)), created["change"]["replaces"]);
+        assert_eq!("planned", created["change"]["status"]);
     }
 
     #[test]
@@ -755,8 +684,9 @@ mod entered_in_error {
         assert_eq!(TaskState::Planned, made.execution.state);
         assert_eq!(5, made.execution.execution_number);
         assert_eq!(Some(old.uid.clone()), made.execution.retry_of);
-        assert_eq!(EventSource::System, made.event.source);
-        assert_eq!(None, made.event.actor);
+        let event = json(&made.event);
+        assert_eq!("system", event["source"]);
+        assert_eq!(None, event.get("actor"));
     }
 
     #[test]

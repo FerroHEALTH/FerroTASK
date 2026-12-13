@@ -28,14 +28,12 @@
               "_type": "PARAMETER_VARIABLE",
               "name": "beds",
               "type": "List<String>",
-              "patient_derived": false,
               "is_mandatory": true
             },
             {
               "_type": "LOCAL_VARIABLE",
               "name": "bed",
-              "type": "String",
-              "patient_derived": false
+              "type": "String"
             }
           ],
           "plans": [

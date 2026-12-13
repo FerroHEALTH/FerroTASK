@@ -17,7 +17,9 @@ use openehr_proc::draft::proc_2_0::execution::execution_status::ExecutionStatus;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_plan_execution::TaskPlanExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
+use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
+use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::common::generic::party_self::PartySelf;
 
@@ -141,7 +143,9 @@ pub(crate) fn blank_task() -> TaskExecution {
         owner: None,
         business_status: None,
         priority: None,
+        priority_pinned: None,
         correlation_id: None,
+        dispatch_refusal: None,
         entries: None,
         reported_entries: None,
         decision_result: None,
@@ -162,4 +166,53 @@ pub(crate) fn performable(id: &str) -> serde_json::Value {
         "name": {"_type": "DV_TEXT", "value": "A task"},
         "required": true
     })
+}
+
+/// An event as its canonical JSON, the form a case reads its attributes in.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a history event is canonical JSON on the wire"
+)]
+pub(crate) fn json(event: &ferrotask_engine::history::Pending) -> serde_json::Value {
+    serde_json::to_value(event.event()).unwrap()
+}
+
+/// The `uid` value of `id`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a history event is canonical JSON on the wire"
+)]
+pub(crate) fn uid_json(id: &HierObjectId) -> serde_json::Value {
+    serde_json::to_value(id).unwrap()
+}
+
+/// The task transitions among `events`, as (task, verb, state entered).
+pub(crate) fn transitions(
+    events: &[ferrotask_engine::history::Pending],
+) -> Vec<(HierObjectId, TaskTransition, TaskState)> {
+    events
+        .iter()
+        .filter_map(|event| match event.event() {
+            ExecutionEvent::TaskTransitionEvent(event) => Some((
+                event.target.clone().unwrap(),
+                event.transition.clone(),
+                TaskState::from_wire(event.change.as_deref().unwrap()["state"].as_str().unwrap()),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The status changes among `events`, as (record, status entered).
+pub(crate) fn statuses(
+    events: &[ferrotask_engine::history::Pending],
+) -> Vec<(HierObjectId, ExecutionStatus)> {
+    events
+        .iter()
+        .filter_map(|event| {
+            let target = ferrotask_engine::history::read::target(event.event())?;
+            let status = ferrotask_engine::history::read::change(event.event())?.get("status")?;
+            Some((target.clone(), ExecutionStatus::from_wire(status.as_str()?)))
+        })
+        .collect()
 }
