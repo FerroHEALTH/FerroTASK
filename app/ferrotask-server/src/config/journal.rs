@@ -8,13 +8,17 @@
 //! cannot live in the store it checks. `[journal.sink]` names a directory
 //! on a file system that enforces append-only (`kind = "file"`) or an S3
 //! bucket with object lock in compliance mode (`kind = "object_lock"`),
-//! reached over TLS 1.3 with the server verified. No specification governs
-//! this: our own design.
+//! reached over TLS 1.3 through the family's outbound TLS table
+//! (`[journal.sink.tls]`), with the server verified and its chain checked
+//! for revocation. No specification governs this: our own design.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
+use ferrohealth_config::tls::{TlsClientSection, TlsVersion};
 use ferrohealth_secret::file::require_secret;
 use ferrohealth_secret::secret::Secret;
+use ferrohealth_smart::config::{ServerTls, TlsBuilder as _};
 use ferrotask_store::sink::Sink;
 use ferrotask_store::sink::file::FileSink;
 use ferrotask_store::sink::object_lock::{ObjectLockConfig, ObjectLockSink};
@@ -42,7 +46,7 @@ pub enum SinkSection {
         directory: PathBuf,
     },
     /// An S3 bucket with object lock in compliance mode.
-    ObjectLock(ObjectLockSection),
+    ObjectLock(Box<ObjectLockSection>),
 }
 
 /// The `[journal.sink]` table of an object-lock sink.
@@ -66,10 +70,11 @@ pub struct ObjectLockSection {
     /// The file holding the secret access key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub secret_access_key_file: Option<PathBuf>,
-    /// The PEM certificate authority of the endpoint, in place of the
-    /// platform's roots.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ca_file: Option<PathBuf>,
+    /// The TLS of the endpoint: the family's outbound TLS table, its roots
+    /// beside the platform's and checked for revocation, and a client
+    /// identity for mutual TLS.
+    #[serde(default)]
+    pub tls: TlsClientSection,
 }
 
 /// The `[journal]` section, resolved.
@@ -85,8 +90,9 @@ impl JournalSection {
     /// # Errors
     ///
     /// Returns [`Error::Value`] for a file sink's directory that is not a
-    /// directory, an endpoint that is no URL or a certificate file that does
-    /// not read, [`Error::InlineSecret`] for
+    /// directory, an endpoint that is no URL or a TLS minimum below 1.3,
+    /// [`Error::SinkTls`] for a TLS table that does not build,
+    /// [`Error::InlineSecret`] for
     /// a secret access key set inline under production, [`Error::Secret`]
     /// for a secret file that does not read, and
     /// [`Error::Sink`] for an object-lock sink its client refuses.
@@ -133,16 +139,23 @@ fn object_lock(section: &ObjectLockSection, profile: Profile) -> Result<ObjectLo
             key: "journal.sink.endpoint".to_owned(),
             rule: "it must be an https URL",
         })?;
-    let root_certificate = section
-        .ca_file
-        .as_deref()
-        .map(|path| {
-            std::fs::read(path).map_err(|_unreadable| Error::Value {
-                key: "journal.sink.ca_file".to_owned(),
-                rule: "it must name a readable PEM certificate",
-            })
-        })
-        .transpose()?;
+    if section.tls.min_version != TlsVersion::Tls13 {
+        return Err(Error::Value {
+            key: "journal.sink.tls.min_version".to_owned(),
+            rule: "the object store is reached over TLS 1.3 alone",
+        });
+    }
+    // NOTE: docs/architecture.md section 26.3; the family builder keeps the endpoint cleared for revocation while the sink lives.
+    let tls = ServerTls
+        .build(
+            "journal.sink.tls",
+            &section.tls,
+            std::slice::from_ref(&endpoint),
+        )
+        .map_err(|source| Error::SinkTls {
+            key: "journal.sink.tls".to_owned(),
+            source,
+        })?;
     ObjectLockSink::new(ObjectLockConfig {
         endpoint,
         bucket: section.bucket.clone(),
@@ -150,7 +163,8 @@ fn object_lock(section: &ObjectLockSection, profile: Profile) -> Result<ObjectLo
         region: section.region.clone(),
         access_key_id: section.access_key_id.clone(),
         secret_access_key,
-        root_certificate,
+        tls: Arc::clone(tls.config()),
+        keep: Some(Arc::new(tls)),
     })
     .map_err(|source| Error::Sink {
         key: "journal.sink".to_owned(),
@@ -209,6 +223,34 @@ mod tests {
             "production takes the secret from its file: {production:?}"
         );
         resolve(&sink.replace("http://", "https://")).unwrap();
+    }
+
+    #[test]
+    fn an_object_lock_sink_takes_the_family_tls_table_and_refuses_below_tls_1_3() {
+        let sink = "[journal.sink]\nkind = \"object_lock\"\nendpoint = \"https://s3.invalid/\"\n\
+                    bucket = \"sink\"\nprefix = \"heads\"\nregion = \"eu-west-1\"\n\
+                    access_key_id = \"id\"\nsecret_access_key = \"secret\"\n";
+        let lowered = resolve(&format!(
+            "{sink}[journal.sink.tls]\nmin_version = \"1.2\"\n"
+        ))
+        .unwrap_err();
+        assert!(
+            matches!(lowered, Error::Value { ref key, .. } if key == "journal.sink.tls.min_version"),
+            "{lowered:?}"
+        );
+        let unreadable = resolve(&format!(
+            "{sink}[journal.sink.tls]\ntrust_roots_without_revocation_file = \"/no/such/roots.pem\"\n"
+        ))
+        .unwrap_err();
+        assert!(
+            matches!(unreadable, Error::SinkTls { ref key, .. } if key == "journal.sink.tls"),
+            "{unreadable:?}"
+        );
+        assert!(
+            resolve(&sink.replace("access_key_id", "ca_file = \"/ca.pem\"\naccess_key_id"))
+                .is_err(),
+            "ca_file is no key of the table"
+        );
     }
 
     #[test]
