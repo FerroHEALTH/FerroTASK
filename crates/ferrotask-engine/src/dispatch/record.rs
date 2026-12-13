@@ -72,7 +72,7 @@ pub fn sent<E>(
     let mut before = task;
     for record in &dispatched.records {
         // NOTE: PROC 2.0.0 draft, DISPATCH_EVENT: its change holds what it set on the task, here the correlation_id.
-        let delta = history::Delta::of(Some(before), &numbered)?;
+        let delta = history::delta::Delta::of(Some(before), &numbered)?;
         before = &numbered;
         events.push(history::event(header.clone(), record.verb(), delta)?);
     }
@@ -148,7 +148,7 @@ pub fn called_back(
     let mut events = vec![history::event(
         header.clone(),
         callback.record.verb(),
-        history::Delta::of(Some(task), &reported)?,
+        history::delta::Delta::of(Some(task), &reported)?,
     )?];
     let mut moved = reported.clone();
     if let Some((verb, _)) = &callback.moved {

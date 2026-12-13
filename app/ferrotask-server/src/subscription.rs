@@ -268,7 +268,7 @@ fn selects(
     if let Some(types) = &filter.event_types
         && !types
             .iter()
-            .any(|name| name == event_history::class_of(event))
+            .any(|name| name == event_history::read::class_of(event))
     {
         return false;
     }
@@ -284,9 +284,9 @@ fn item_of<'a>(items: &BTreeMap<String, &'a str>, event: &'a ExecutionEvent) -> 
     if let ExecutionEvent::OccurrenceEvent(occurrence) = event {
         return occurrence.item_id.as_deref();
     }
-    let target = event_history::target(event)?;
+    let target = event_history::read::target(event)?;
     items.get(target.value()).copied().or_else(|| {
-        event_history::change(event)
+        event_history::read::change(event)
             .and_then(|change| change.get("item_id"))
             .and_then(|value| value.as_str())
     })

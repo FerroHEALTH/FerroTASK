@@ -5,7 +5,7 @@
 //! against the records the write stores.
 //!
 //! Each event's `change` and `cleared` are folded per target with
-//! [`history::apply`], the fold a reader rebuilds records with, and the
+//! [`history::read::apply`], the fold a reader rebuilds records with, and the
 //! fold has to agree with the record as stored: a new record has an event
 //! that creates it, and every record holds each attribute its events set
 //! and none they cleared (the draft's rule H1). An event that names a patient is
@@ -45,17 +45,17 @@ pub(super) async fn append(
     let mut folds: BTreeMap<String, Fold> = BTreeMap::new();
     let mut head = None;
     for pending in events {
-        let target = history::target(pending.event()).map(|target| target.value().to_owned());
+        let target = history::read::target(pending.event()).map(|target| target.value().to_owned());
         if let Some(target) = &target {
             if !expected.records.contains_key(target) {
                 return Err(ExecutionError::Mismatch);
             }
             let (fold, cleared) = folds.entry(target.clone()).or_default();
-            history::apply(fold, pending.event());
-            if let Some(change) = history::change(pending.event()) {
+            history::read::apply(fold, pending.event());
+            if let Some(change) = history::read::change(pending.event()) {
                 cleared.retain(|name| !change.contains_key(name));
             }
-            cleared.extend(history::cleared(pending.event()).iter().cloned());
+            cleared.extend(history::read::cleared(pending.event()).iter().cloned());
         }
         let patient = target
             .as_deref()

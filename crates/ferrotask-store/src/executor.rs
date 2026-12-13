@@ -785,7 +785,7 @@ fn mark_discretionary(reached: &mut Reached) -> Result<(), EventRefusal> {
     let Some(root) = reached
         .events
         .first()
-        .and_then(|event| event_history::target(event.event()).cloned())
+        .and_then(|event| event_history::read::target(event.event()).cloned())
     else {
         return Ok(());
     };

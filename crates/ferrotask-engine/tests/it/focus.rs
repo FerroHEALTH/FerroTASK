@@ -103,7 +103,7 @@ fn reached(plan: &WorkPlan) -> ferrotask_engine::phase::Reached {
 
 fn created_ehr(reached: &ferrotask_engine::phase::Reached) -> Option<String> {
     reached.events.iter().find_map(|event| {
-        let change = ferrotask_engine::history::change(event.event())?;
+        let change = ferrotask_engine::history::read::change(event.event())?;
         (change.get("_type")? == "TASK_EXECUTION" && change.contains_key("plan_execution")).then(
             || {
                 change

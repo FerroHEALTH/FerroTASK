@@ -314,12 +314,12 @@ pub(crate) async fn reached(
         .map_err(|error| RearmError::Event(execution_id, error))?;
         // NOTE: PROC 2.0.0 draft, "History model", rule 5: an item execution is created by the event whose change carries every attribute, its plan_execution among them.
         if let Some(event) = event
-            && let Some(target) = event_history::target(&event)
-            && event_history::change(&event).is_some_and(|change| {
+            && let Some(target) = event_history::read::target(&event)
+            && event_history::read::change(&event).is_some_and(|change| {
                 change.contains_key("plan_execution") && change.contains_key("item_id")
             })
         {
-            let at = arm::instant(event_history::time(&event))
+            let at = arm::instant(event_history::read::time(&event))
                 .map_err(|error| RearmError::Arm(execution_id, error))?;
             reached.entry(execution::uuid(target)?).or_insert(at);
         }

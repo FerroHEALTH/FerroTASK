@@ -65,7 +65,7 @@ pub const DECISION_RECORD: &str = "decision_record";
 
 /// The event kinds of a work plan execution's history: the class name of
 /// each concrete `EXECUTION_EVENT` of the PROC 2.0.0 draft.
-pub const EVENT_KINDS: [&str; 6] = history::CLASSES;
+pub const EVENT_KINDS: [&str; 6] = history::read::CLASSES;
 
 /// The attributes of a record that name a patient or an EHR entry; an
 /// event whose change holds one is sealed under the subject's key
@@ -80,11 +80,11 @@ const SUBJECT_ATTRIBUTES: [&str; 6] = [
 ];
 
 /// Returns whether `event` names an EHR or the execution's subject: its
-/// change sets an attribute of [`SUBJECT_ATTRIBUTES`], or a context value's
+/// change sets an attribute that names a patient, or a context value's
 /// `source` entry.
 #[must_use]
 pub fn names_a_subject(event: &ExecutionEvent) -> bool {
-    history::change(event).is_some_and(|change| {
+    history::read::change(event).is_some_and(|change| {
         SUBJECT_ATTRIBUTES
             .iter()
             .any(|name| change.contains_key(*name))
@@ -97,8 +97,8 @@ pub fn names_a_subject(event: &ExecutionEvent) -> bool {
 /// change of that execution into a terminal `EXECUTION_STATUS`.
 #[must_use]
 pub fn ends_execution(event: &ExecutionEvent, instance_id: Uuid) -> bool {
-    history::target(event).is_some_and(|target| target.value() == instance_id.to_string())
-        && history::change(event)
+    history::read::target(event).is_some_and(|target| target.value() == instance_id.to_string())
+        && history::read::change(event)
             .and_then(|change| change.get("status"))
             .and_then(|value| value.as_str())
             .is_some_and(|status| crate::erasure::ENDED.contains(&status))
@@ -116,7 +116,7 @@ pub fn decode(kind: &str, body: &[u8]) -> Result<Option<ExecutionEvent>, serde_j
         return Ok(None);
     }
     let event: ExecutionEvent = serde_json::from_slice(body)?;
-    if history::class_of(&event) != kind {
+    if history::read::class_of(&event) != kind {
         return Err(<serde_json::Error as serde::de::Error>::custom(
             "the body is an event of another kind than its row",
         ));
@@ -250,8 +250,8 @@ pub(crate) fn from_end(
 
 /// Whether `event` records a status move of the record `uid`.
 pub(crate) fn moves_status_of(event: &ExecutionEvent, uid: Uuid) -> bool {
-    history::target(event).is_some_and(|target| target.value() == uid.to_string())
-        && history::change(event).is_some_and(|change| change.contains_key("status"))
+    history::read::target(event).is_some_and(|target| target.value() == uid.to_string())
+        && history::read::change(event).is_some_and(|change| change.contains_key("status"))
 }
 
 /// The newest row of `instance_id`'s history as a [`Head`], if it has one.
@@ -424,7 +424,7 @@ where
     let instance_id = target.instance_id;
     let (seq, prev_hash) = next(tx, instance_id).await?;
     let event = build(seq);
-    let found = history::sequence(&event);
+    let found = history::read::sequence(&event);
     if found != seq {
         return Err(HistoryError::Sequence {
             expected: seq,
@@ -443,7 +443,7 @@ where
         Body::Clear(clear)
     };
     let record = Record {
-        event_kind: history::class_of(&event).to_owned(),
+        event_kind: history::read::class_of(&event).to_owned(),
         artefact_kind: ArtefactKind::Tp,
         data_category: target.data_category.to_owned(),
         body,

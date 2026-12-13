@@ -25,7 +25,8 @@ use openehr_proc::draft::proc_2_0::history::allocation_kind::AllocationKind;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 
-use crate::history::{self, Attribution, Delta, EventRefusal, Header, Moved, Pending, Verb};
+use crate::history::delta::Delta;
+use crate::history::{self, Attribution, EventRefusal, Header, Moved, Pending, Verb};
 use crate::lifecycle::{self, Cause, Item, Outcome, WorkedBy};
 
 /// Whether a party matches the task's `PERFORMER_SPEC`.

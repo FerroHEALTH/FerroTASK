@@ -238,10 +238,10 @@ async fn rebuilt(owner: &Store, uid: Uuid) -> Value {
         let Some(event) = history::decode(&row.event_kind, &row.body).unwrap() else {
             continue;
         };
-        if ferrotask_engine::history::target(&event).map(|target| target.value().to_owned())
+        if ferrotask_engine::history::read::target(&event).map(|target| target.value().to_owned())
             == Some(uid.to_string())
         {
-            ferrotask_engine::history::apply(&mut record, &event);
+            ferrotask_engine::history::read::apply(&mut record, &event);
         }
     }
     Value::Object(record)

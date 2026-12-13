@@ -211,7 +211,7 @@ fn every_reached_execution_has_its_creation_event() {
         .events
         .iter()
         .filter_map(|event| {
-            let change = ferrotask_engine::history::change(event.event())?;
+            let change = ferrotask_engine::history::read::change(event.event())?;
             change.contains_key("plan_execution").then_some(change)
         })
         .filter(|change| change.contains_key("item_id"))
@@ -401,7 +401,7 @@ fn a_task_execution_takes_the_priority_of_its_task_else_of_its_definition() {
         .events
         .iter()
         .filter_map(|event| {
-            let change = ferrotask_engine::history::change(event.event())?;
+            let change = ferrotask_engine::history::read::change(event.event())?;
             (change.get("_type")? == "TASK_EXECUTION").then(|| {
                 (
                     change["item_id"].as_str().unwrap(),

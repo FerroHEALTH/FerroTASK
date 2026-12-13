@@ -139,7 +139,7 @@ fn events(events: &[Pending]) -> Vec<(String, String)> {
         .iter()
         .map(|pending| {
             let event = pending.event();
-            let change = history::change(event);
+            let change = history::read::change(event);
             let set = |name: &str| {
                 change
                     .and_then(|change| change.get(name))
