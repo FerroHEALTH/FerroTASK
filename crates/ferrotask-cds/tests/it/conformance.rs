@@ -35,7 +35,7 @@
     reason = "a case is canonical JSON that the runner edits member by member"
 )]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use ferrotask_cds::canonical::{DigestAlgorithm, module_bytes};
