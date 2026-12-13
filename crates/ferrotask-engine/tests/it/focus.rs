@@ -12,13 +12,10 @@
     reason = "a test writes the definition and the parameter values as their canonical JSON"
 )]
 
-use std::path::Path;
-
+use crate::fixture::{HELD_IN, cdr, now, uid};
 use ferrotask_engine::execution::{Act, Caller, Source};
 use ferrotask_engine::focus::{self, FocusError, Resolution};
 use ferrotask_engine::phase::{Place, Supplied, reach};
-use ferrotask_testkit::cdr::FixtureCdr;
-use jiff::{Timestamp, ZonedDateTime};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::object_ref::ObjectRef;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
@@ -29,15 +26,6 @@ use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
 use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use serde_json::json;
-
-const HELD_IN: &str = "7d44b88c-4199-4bad-97dc-d78268e01398";
-
-fn cdr() -> FixtureCdr {
-    FixtureCdr::from_dir(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/ferrotask-testkit/fixtures/cdr"),
-    )
-    .unwrap()
-}
 
 fn party(subject: &str, class: &str) -> serde_json::Value {
     json!({
@@ -81,18 +69,6 @@ fn patient(subject: &str) -> Vec<Supplied> {
         r#type: "PARTY_REF".to_owned(),
         value: party(subject, "PERSON"),
     }]
-}
-
-fn now() -> ZonedDateTime {
-    "2027-01-04T12:00:00Z"
-        .parse::<Timestamp>()
-        .unwrap()
-        .in_tz("UTC")
-        .unwrap()
-}
-
-fn uid(n: u32) -> HierObjectId {
-    HierObjectId::new(format!("6f1d2a3b-0000-4000-8000-{n:012}")).unwrap()
 }
 
 /// What reaching the round's body creates.

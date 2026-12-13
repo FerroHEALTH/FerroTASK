@@ -108,8 +108,7 @@ pub struct Change<'a> {
     pub plans: Vec<Write<'a, TaskPlanExecution>>,
     /// The item executions created or changed.
     pub items: Vec<Write<'a, ItemExecution>>,
-    /// The context values set, each replacing the variable's value in its
-    /// scope.
+    /// The context values set, each replacing the variable's value in its scope.
     pub values: Vec<&'a ContextValue>,
 }
 
@@ -444,6 +443,7 @@ pub async fn write(
             .filter(|moved| ended(&moved.2))
             .map(|moved| moved.0),
     );
+    crate::dispatch::owe_cancellations(tx, &events).await?;
     let head = append(tx, execution_id, recording, events, &mut expected).await?;
     let ended = scoping.ends.clone();
     scoping.apply(tx, execution_id, head.seq).await?;

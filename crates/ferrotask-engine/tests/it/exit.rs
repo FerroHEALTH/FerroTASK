@@ -7,6 +7,7 @@
 //! task ended only through a `HOLD`, an exit armed on a task plan ending
 //! the whole plan, and the refusals.
 
+use crate::fixture::{blank_task, uid};
 use ferrotask_engine::execution::{OpenTask, Work};
 use ferrotask_engine::exit::{self, Exit, ExitError, Exited, SettledItem};
 use ferrotask_engine::history::{Attribution, Pending};
@@ -30,10 +31,6 @@ use openehr_proc::draft::proc_2_0::history::execution_status_event::ExecutionSta
 use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use serde_json::json;
-
-fn uid(n: u32) -> HierObjectId {
-    HierObjectId::new(format!("6f1d2a3b-0000-4000-8000-{n:012}")).unwrap()
-}
 
 fn at(text: &str) -> ZonedDateTime {
     text.parse::<Timestamp>().unwrap().in_tz("UTC").unwrap()
@@ -70,27 +67,9 @@ fn task(n: u32, state: TaskState) -> TaskExecution {
         uid: uid(n),
         plan_execution: uid(800),
         item_id: format!("t{n}"),
-        execution_number: 1,
-        iteration: None,
         parent: Some(uid(900)),
-        retry_of: None,
-        discretionary: false,
-        focus: None,
-        ehr_id: None,
         state,
-        available_time: None,
-        earliest_start: None,
-        due_time: None,
-        start_time: None,
-        end_time: None,
-        owner: None,
-        business_status: None,
-        priority: None,
-        correlation_id: None,
-        entries: None,
-        reported_entries: None,
-        decision_result: None,
-        started_execution: None,
+        ..blank_task()
     }
 }
 

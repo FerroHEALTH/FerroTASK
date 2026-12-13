@@ -141,6 +141,7 @@ fn result(status: EvaluationStatus, outputs: Vec<OutputValue>) -> EvaluationResu
         terminology: None,
         messages: None,
         status,
+        context: None,
     }
 }
 

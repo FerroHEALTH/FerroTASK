@@ -10,6 +10,9 @@ use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::time::{Duration, Instant};
 
+use ferrohealth_secret::secret_url::SecretUrl;
+use ferrotask_store::store::Store;
+use ferrotask_store::transport::StoreOptions;
 use tempfile::NamedTempFile;
 
 /// The binary under test.
@@ -189,4 +192,75 @@ pub(crate) fn terminate(mut child: Child, bound: Duration) -> ExitStatus {
         }
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+/// The journal records in the sink directory.
+pub(crate) fn published(journal: &Journal) -> Vec<String> {
+    let mut lines = Vec::new();
+    for segment in std::fs::read_dir(journal.sink()).unwrap() {
+        let text = std::fs::read_to_string(segment.unwrap().path()).unwrap();
+        lines.extend(
+            text.lines()
+                .filter(|line| line.contains("\"kind\":\"journal\""))
+                .map(str::to_owned),
+        );
+    }
+    lines
+}
+
+/// The URLs a job reaches the store in a PostgreSQL container with: the
+/// owner's, the application login's and the privacy login's, each naming
+/// the container's CA, kept in `ca`.
+pub(crate) struct JobUrls {
+    /// The file of the container's CA, which every URL names.
+    pub(crate) ca: NamedTempFile,
+    /// The schema owner's URL.
+    pub(crate) owner: String,
+    /// The application login's URL.
+    pub(crate) application: String,
+    /// The privacy login's URL.
+    pub(crate) privacy: String,
+}
+
+/// The URLs a job reaches `postgres` with.
+pub(crate) fn job_urls(postgres: &ferrotask_testkit::containers::Postgres) -> JobUrls {
+    let ca = file(postgres.ca());
+    let root = ca.path().display().to_string();
+    let owner = format!("{}&sslrootcert={root}", postgres.url());
+    let rest = postgres.url().split_once('@').unwrap().1.to_owned();
+    let application = format!("postgres://task_app:task_app@{rest}&sslrootcert={root}");
+    let privacy = format!("postgres://task_privacy:task_privacy@{rest}&sslrootcert={root}");
+    JobUrls {
+        ca,
+        owner,
+        application,
+        privacy,
+    }
+}
+
+/// Connects as the owner at `owner_url`, creates the application and
+/// privacy logins a job connects as, and connects as the application login
+/// at `application`.
+pub(crate) async fn job_stores(owner_url: String, application: String) -> (Store, Store) {
+    let owner = Store::connect(
+        &StoreOptions::from_url("store.owner_url", &SecretUrl::new(owner_url)).unwrap(),
+        1,
+    )
+    .await
+    .unwrap();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(
+        "CREATE ROLE task_app LOGIN PASSWORD 'task_app' IN ROLE ferrotask_application; \
+         CREATE ROLE task_privacy LOGIN PASSWORD 'task_privacy' IN ROLE ferrotask_privacy"
+            .to_owned(),
+    ))
+    .execute(owner.pool())
+    .await
+    .unwrap();
+    let app = Store::connect(
+        &StoreOptions::from_url("store.url", &SecretUrl::new(application)).unwrap(),
+        1,
+    )
+    .await
+    .unwrap();
+    (owner, app)
 }

@@ -35,6 +35,7 @@ use openehr_cds::draft::cds_3_0::module::module_lifecycle_state::ModuleLifecycle
 use openehr_cds::draft::cds_3_0::result::condition_outcome::ConditionOutcome;
 use openehr_cds::draft::cds_3_0::result::condition_state::ConditionState;
 use openehr_cds::draft::cds_3_0::result::emitted_item::EmittedItem;
+use openehr_cds::draft::cds_3_0::result::evaluation_context::EvaluationContext;
 use openehr_cds::draft::cds_3_0::result::evaluation_message::EvaluationMessage;
 use openehr_cds::draft::cds_3_0::result::evaluation_result::EvaluationResult;
 use openehr_cds::draft::cds_3_0::result::evaluation_status::EvaluationStatus;
@@ -184,7 +185,12 @@ pub(crate) async fn evaluate_reading<T: TerminologyServer + Sync>(
             let collected = shared.collected.take();
             let messages = shared.messages.take();
             let used = shared.used.take();
-            let present = outcome.as_ref().is_ok_and(|outcome| outcome.inputs_present);
+            // NOTE: master06, "The composition being edited": a row of a draft is no basis of an unattended act.
+            let present = outcome.as_ref().is_ok_and(|outcome| outcome.inputs_present)
+                && collected
+                    .inputs
+                    .iter()
+                    .all(|input| input.draft_index.is_none());
             let placeholders = outcome
                 .as_mut()
                 .map(|outcome| std::mem::take(&mut outcome.placeholders))
@@ -687,6 +693,12 @@ fn build(
         ),
         messages: some(warnings),
         status,
+        context: request.context.as_ref().map(|context| {
+            Box::new(EvaluationContext {
+                draft_compositions: None,
+                ..(**context).clone()
+            })
+        }),
     }
 }
 

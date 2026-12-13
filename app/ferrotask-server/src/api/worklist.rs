@@ -30,9 +30,6 @@ use crate::api::error::{ApiError, proc};
 use crate::api::{Api, DATA_CATEGORY, Principal, Shared};
 use crate::worklist::{self, CdrReadable, CdrRecheck, Query, WorklistError};
 
-/// The page a worklist answers when `fetch` is absent.
-const PAGE: usize = 50;
-
 /// One page of a worklist, the binding's `WORKLIST_RESULT`.
 #[derive(Debug, Serialize)]
 struct WorklistResult {
@@ -57,7 +54,7 @@ fn query_filter(query: Option<&str>) -> Result<(WorklistFilter, usize, usize), A
         due_before: None,
         coordination_only: None,
     };
-    let (mut offset, mut fetch) = (0, PAGE);
+    let (mut offset, mut fetch) = (0, binding::DEFAULT_FETCH);
     let refused = |what: &str| ApiError::new(proc::REQUEST, format!("{what} does not read"));
     for (name, value) in url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
         let name = name.as_ref();
@@ -193,12 +190,5 @@ pub async fn post(
 ) -> Result<Response, ApiError> {
     let filter: WorklistFilter = binding::json(&body)?;
     let paged = binding::Page::of(query.as_deref())?;
-    page(
-        &api,
-        &principal,
-        &filter,
-        paged.offset,
-        paged.fetch.unwrap_or(PAGE),
-    )
-    .await
+    page(&api, &principal, &filter, paged.offset, paged.fetch).await
 }

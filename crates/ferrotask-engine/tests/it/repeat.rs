@@ -12,16 +12,12 @@
     reason = "a test writes the definition and the parameter values as their canonical JSON"
 )]
 
-use std::path::Path;
-
+use crate::fixture::{HELD_IN, cdr, now, uid};
 use ferrotask_engine::execution::{Act, Caller, Source};
 use ferrotask_engine::group::aggregate::{Member, Progress};
 use ferrotask_engine::lifecycle::Necessity;
 use ferrotask_engine::phase::{Place, Reached, Supplied, plan_item, reach, repeat_of};
 use ferrotask_engine::repeat::instances::{self, InstancesError, Reach, RepeatError};
-use ferrotask_testkit::cdr::FixtureCdr;
-use jiff::{Timestamp, ZonedDateTime};
-use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
@@ -31,15 +27,7 @@ use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitio
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use serde_json::{Value, json};
 
-const HELD_IN: &str = "7d44b88c-4199-4bad-97dc-d78268e01398";
 const OTHER: &str = "0b5c1e2d-3f4a-4b6c-8d7e-9f0a1b2c3d4e";
-
-fn cdr() -> FixtureCdr {
-    FixtureCdr::from_dir(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/ferrotask-testkit/fixtures/cdr"),
-    )
-    .unwrap()
-}
 
 fn party(subject: &str) -> Value {
     json!({"_type": "PARTY_REF", "namespace": "ferrotask.test", "type": "PERSON",
@@ -91,18 +79,6 @@ fn patients(subjects: &[&str]) -> Vec<Supplied> {
         r#type: "List<PARTY_REF>".to_owned(),
         value: Value::Array(subjects.iter().map(|subject| party(subject)).collect()),
     }]
-}
-
-fn uid(n: u32) -> HierObjectId {
-    HierObjectId::new(format!("6f1d2a3b-0000-4000-8000-{n:012}")).unwrap()
-}
-
-fn now() -> ZonedDateTime {
-    "2027-01-04T12:00:00Z"
-        .parse::<Timestamp>()
-        .unwrap()
-        .in_tz("UTC")
-        .unwrap()
 }
 
 /// Reaches the round's body and creates its instances.

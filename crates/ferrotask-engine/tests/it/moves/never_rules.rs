@@ -5,6 +5,25 @@
 
 use super::*;
 
+/// The exit proposal of `transition` on a person's task in `state` whose
+/// engine move is a cancelling exit.
+fn person_exit(
+    transition: TaskTransition,
+    state: TaskState,
+) -> Result<proposal::Made, ProposalRefusal> {
+    let now = at("2027-01-04T12:00:00Z");
+    proposal::propose(
+        candidate(ProposalKind::Exit, Some(transition)),
+        &task(
+            PERSON,
+            state,
+            Some(EngineMove::Exit(ExitOutcome::Cancelled)),
+        ),
+        Prior::None,
+        stamp(1, &now),
+    )
+}
+
 #[test]
 fn never_rule_1_the_engine_does_not_complete_an_ehr_task_and_a_confirmed_move_may() {
     let engine = EngineMove::DecisionEnded(
@@ -48,17 +67,7 @@ fn never_rule_1_the_engine_does_not_complete_an_ehr_task_and_a_confirmed_move_ma
 
 #[test]
 fn never_rule_3_no_proposal_moves_a_record_to_entered_in_error() {
-    let now = at("2027-01-04T12:00:00Z");
-    let refused = proposal::propose(
-        candidate(ProposalKind::Exit, Some(TaskTransition::MarkInError)),
-        &task(
-            PERSON,
-            TaskState::Available,
-            Some(EngineMove::Exit(ExitOutcome::Cancelled)),
-        ),
-        Prior::None,
-        stamp(1, &now),
-    );
+    let refused = person_exit(TaskTransition::MarkInError, TaskState::Available);
     assert!(
         matches!(
             refused,
@@ -70,17 +79,7 @@ fn never_rule_3_no_proposal_moves_a_record_to_entered_in_error() {
 
 #[test]
 fn never_rule_5_a_confirmed_exit_does_not_end_a_persons_started_task() {
-    let now = at("2027-01-04T12:00:00Z");
-    let refused = proposal::propose(
-        candidate(ProposalKind::Exit, Some(TaskTransition::Cancel)),
-        &task(
-            PERSON,
-            TaskState::Underway,
-            Some(EngineMove::Exit(ExitOutcome::Cancelled)),
-        ),
-        Prior::None,
-        stamp(1, &now),
-    );
+    let refused = person_exit(TaskTransition::Cancel, TaskState::Underway);
     assert!(
         matches!(
             refused,

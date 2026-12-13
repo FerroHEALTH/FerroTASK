@@ -147,8 +147,9 @@ fn appended(
     (recorded.task, events)
 }
 
-#[tokio::test]
-async fn a_blocking_dispatch_commences_the_task_under_its_correlation_id() {
+/// Sends the blocking dispatch of an available task under `c-1` to `lab`,
+/// and returns the task and the events its record appends.
+async fn dispatched_to(lab: Lab) -> (TaskExecution, Vec<ExecutionEvent>) {
     let dispatchable = dispatchable(true);
     let request = Request {
         correlation_id: CorrelationId::new("c-1"),
@@ -157,7 +158,7 @@ async fn a_blocking_dispatch_commences_the_task_under_its_correlation_id() {
     };
     let available = task(&TaskState::Available);
     let made = send(
-        &Lab { down: false },
+        &lab,
         &mut Dispatches::default(),
         &dispatchable,
         &available.state,
@@ -165,7 +166,7 @@ async fn a_blocking_dispatch_commences_the_task_under_its_correlation_id() {
     )
     .await
     .unwrap();
-    let (task, events) = appended(
+    appended(
         sent(
             &available,
             &dispatchable,
@@ -174,7 +175,12 @@ async fn a_blocking_dispatch_commences_the_task_under_its_correlation_id() {
             &now(),
         )
         .unwrap(),
-    );
+    )
+}
+
+#[tokio::test]
+async fn a_blocking_dispatch_commences_the_task_under_its_correlation_id() {
+    let (task, events) = dispatched_to(Lab { down: false }).await;
     assert_eq!(TaskState::Underway, task.state);
     assert_eq!(Some("c-1"), task.correlation_id.as_deref());
     assert!(task.start_time.is_some() && task.end_time.is_none());
@@ -190,32 +196,7 @@ async fn a_blocking_dispatch_commences_the_task_under_its_correlation_id() {
 
 #[tokio::test]
 async fn a_dispatch_that_cannot_be_made_fails_the_task_and_records_it() {
-    let dispatchable = dispatchable(true);
-    let request = Request {
-        correlation_id: CorrelationId::new("c-1"),
-        task_execution: uid(),
-        target: dispatchable.target().clone(),
-    };
-    let available = task(&TaskState::Available);
-    let made = send(
-        &Lab { down: true },
-        &mut Dispatches::default(),
-        &dispatchable,
-        &available.state,
-        &request,
-    )
-    .await
-    .unwrap();
-    let (task, events) = appended(
-        sent(
-            &available,
-            &dispatchable,
-            &made,
-            &request.correlation_id,
-            &now(),
-        )
-        .unwrap(),
-    );
+    let (task, events) = dispatched_to(Lab { down: true }).await;
     assert_eq!(TaskState::Failed, task.state);
     assert!(task.end_time.is_some());
     assert!(matches!(

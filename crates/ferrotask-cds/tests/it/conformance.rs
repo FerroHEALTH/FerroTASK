@@ -7,7 +7,7 @@
 //! the "CDS cases" badge.
 //!
 //! A case is our own format, no specification governs it: a suite
-//! (`valid`, `invalid`, `request` or `automation`), a rule, a title, the
+//! (`valid`, `invalid`, `request`, `automation` or `service`), a rule, a title, the
 //! modules it loads first, and the module under test, which is the draft's
 //! example with JSON Patch edits (RFC 6902 `add`, `replace`, `remove`) or a
 //! document of its own. `digests` sets a member to the SHA-256 digest of a
@@ -20,7 +20,8 @@
 //! `automation` case binds its module's `$sha256:file:<template>` and
 //! `$sha256:module` strings to those digests, runs the module's test cases,
 //! and expects each to pass with exactly the refusals its `expect.refused`
-//! names by output (master13, Automation refusals).
+//! names by output (master13, Automation refusals). A `service` case calls
+//! the evaluation service of master10 (`crate::service`).
 //!
 //! The rules are the codes of master13's refusal tables, the statuses of
 //! master10, the hit policies of master08 and the allowed unattended act. A
@@ -108,7 +109,7 @@ fn draft_rules() -> BTreeSet<String> {
 }
 
 /// Applies the JSON Patch operations `edits` to `document`.
-fn patch(document: &mut Value, edits: &[Value]) -> Result<(), String> {
+pub(crate) fn patch(document: &mut Value, edits: &[Value]) -> Result<(), String> {
     for edit in edits {
         let op = edit["op"].as_str().ok_or("an edit has no op")?;
         let path = edit["path"].as_str().ok_or("an edit has no path")?;
@@ -473,6 +474,14 @@ async fn run(case: &Value) -> Result<(), String> {
                 return Err(format!("the module is refused: {refused:?}"));
             }
             automation(case, rule, &set, &document).await
+        }
+        "service" => {
+            if !refused.is_empty() {
+                return Err(format!("the module is refused: {refused:?}"));
+            }
+            let id = document["id"]["value"].as_str().ok_or("no id")?;
+            let loaded = set.get(id).ok_or("the module is not loaded")?;
+            crate::service::run(case, loaded, &document).await
         }
         other => Err(format!("no suite {other}")),
     }

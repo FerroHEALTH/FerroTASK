@@ -18,19 +18,15 @@
 use openehr_query::ast::Primitive;
 use openehr_query::ast::{
     ClassExprOperand, ColumnExpr, CompareOperand, ContainsConstraint, ContainsExpr, IdentifiedExpr,
-    IdentifiedPath, ObjectPath, PathPart, SelectClause, SelectExpr, SelectQuery, Terminal,
-    WhereExpr,
+    SelectClause, SelectExpr, SelectQuery, Terminal, WhereExpr,
 };
 use openehr_query::lexer::CompOp;
-use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
-use ferrotask_engine::cdr::{
-    CdrPort, Parameter, QUERY_NAMESPACE, QUERY_VERSION, Query, QueryRequest, Rows, StoredQuery,
-    VersionUid,
-};
+use ferrotask_engine::cdr::{CdrPort, Parameter, QueryRequest, Rows, StoredQuery, VersionUid};
 
 use crate::commit::key::{CommitKey, NAMESPACE, SCHEME};
+use crate::commit::point::{self, path};
 use crate::error::CdrError;
 
 /// The parameter naming the restore point.
@@ -52,12 +48,7 @@ pub enum LostError {
 /// after `$since`.
 #[must_use]
 pub fn query() -> StoredQuery {
-    let aql = openehr_query::printer::to_aql(&select(), None);
-    let name = format!(
-        "{QUERY_NAMESPACE}::{}",
-        hex::encode(Sha256::digest(aql.as_bytes()))
-    );
-    StoredQuery::new(Query::new(name, QUERY_VERSION), aql)
+    point::named(&select())
 }
 
 /// Returns the request for the keys committed at or after `since`.
@@ -166,17 +157,6 @@ pub fn read(rows: &Rows) -> Result<Vec<Uuid>, LostError> {
 /// 'ferrotask-commit-key' AND v/commit_audit/time_committed/value >=
 /// $since`.
 fn select() -> SelectQuery {
-    let parts = |names: &[&str]| ObjectPath {
-        parts: names
-            .iter()
-            .map(|name| PathPart {
-                name: (*name).to_owned(),
-                predicate: None,
-            })
-            .collect(),
-    };
-    let path =
-        |root: &str, names: &[&str]| IdentifiedPath::new(root.to_owned(), None, Some(parts(names)));
     let class =
         |rm_type: &str, variable: &str, contains: Option<ContainsExpr>| ContainsExpr::Contained {
             operand: ClassExprOperand::Class {

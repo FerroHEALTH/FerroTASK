@@ -7,8 +7,8 @@
 //! accepted suggestion offers each of its actions once on the worklist of
 //! the clinician the card went to, and commits nothing and activates
 //! nothing; an item for a card issued to another client, or never issued,
-//! is refused and logged; and the acceptance and override rates per
-//! artefact count each card once per outcome. Each case says it skipped and
+//! is refused and logged; and each card's outcomes are recorded against
+//! the artefact that issued it. Each case says it skipped and
 //! returns at once without `FERROTASK_E2E=1`.
 
 #![expect(clippy::disallowed_types, reason = "the CDS Hooks wire speaks JSON")]
@@ -19,7 +19,7 @@ use std::sync::{OnceLock, PoisonError};
 
 use ferrotask_engine::worklist::Viewer;
 use ferrotask_server::worklist::{self, Query};
-use ferrotask_store::hook::{offers, rates};
+use ferrotask_store::hook::offers;
 use ferrotask_testkit::containers::cdr;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use openehr_rm::v1_2::common::generic::party_self::PartySelf;
@@ -212,14 +212,23 @@ async fn an_accepted_suggestion_joins_the_record_and_offers_each_action_once_and
             )
             .await;
         assert_eq!(reqwest::StatusCode::OK, answered.status());
-        let rates = rates(bed.stores.application.pool()).await.unwrap();
-        assert_eq!(1, rates.len());
-        assert_eq!(bed.artefact.to_vec(), rates[0].artefact_hash);
+        let recorded: (i64, i64, i64) = sqlx::query_as(
+            "SELECT count(*), \
+             count(*) FILTER (WHERE EXISTS (SELECT FROM hook_feedback item \
+               WHERE item.card_uuid = card.card_uuid AND item.outcome = 'accepted')), \
+             count(*) FILTER (WHERE EXISTS (SELECT FROM hook_feedback item \
+               WHERE item.card_uuid = card.card_uuid AND item.outcome = 'overridden')) \
+             FROM hook_card card WHERE card.artefact_hash = $1",
+        )
+        .bind(bed.artefact.as_slice())
+        .fetch_one(bed.stores.application.pool())
+        .await
+        .unwrap();
         assert_eq!(
             (2, 1, 1),
-            (rates[0].issued, rates[0].accepted, rates[0].overridden)
+            recorded,
+            "two cards issued, one accepted and one overridden, each counted once"
         );
-        assert_eq!(Some(0.5), rates[0].acceptance());
         },
     )
     .await;

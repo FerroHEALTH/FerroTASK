@@ -263,18 +263,9 @@ fn interrupt(
                 .correlation_id
                 .clone()
                 .ok_or_else(|| ExitError::NoCorrelation(task.uid.clone()))?;
-            exiting.events.push(Pending::new(DispatchEvent {
-                sequence: 0,
-                time: header_time(exit.now),
-                source: EventSource::System,
-                actor: None,
-                reason: None,
-                comment: None,
-                task_execution: task.uid.clone(),
-                correlation_id,
-                kind: DispatchKind::CancelSent,
-                outcome: None,
-            })?);
+            exiting
+                .events
+                .push(cancel_sent(task.uid.clone(), correlation_id, exit.now)?);
             let wait = Cause::Engine(EngineMove::CallbackWaitEnded);
             let system = Header::new(exit.now, Attribution::system());
             let moved = moved(
@@ -453,6 +444,27 @@ pub(crate) fn moved(
     task.state = to;
     task.end_time = Some(Box::new(header.time().clone()));
     Ok((task, event))
+}
+
+/// Records the cancellation the engine sends a dispatch task's target when
+/// it ends the task's wait at `now`, as its `cancel_sent` `DISPATCH_EVENT`.
+pub(crate) fn cancel_sent(
+    task_execution: HierObjectId,
+    correlation_id: String,
+    now: &ZonedDateTime,
+) -> Result<Pending, EventRefusal> {
+    Pending::new(DispatchEvent {
+        sequence: 0,
+        time: header_time(now),
+        source: EventSource::System,
+        actor: None,
+        reason: None,
+        comment: None,
+        task_execution,
+        correlation_id,
+        kind: DispatchKind::CancelSent,
+        outcome: None,
+    })
 }
 
 pub(crate) fn header_time(now: &ZonedDateTime) -> Iso8601DateTime {

@@ -16,6 +16,7 @@ use ferrotask_store::journal::enter_safe_mode;
 use ferrotask_store::journal::publish::{Outcome, publish};
 use ferrotask_store::journal::replay::{Replayed, replay};
 use ferrotask_store::lifecycle::{self, Move, moved};
+use ferrotask_store::page::Window;
 use ferrotask_store::store::Store;
 
 use crate::journal_sink::{POLICY, UNREAD, application, highest, keyring, sink};
@@ -143,10 +144,26 @@ async fn an_approval_covers_the_uploaded_templates_and_refuses_the_uploader() {
         ApprovalState::Approved,
         state(&mut conn, &ARTEFACT).await.unwrap()
     );
-    let rows = approvals(&mut conn, Some(&ARTEFACT)).await.unwrap();
+    let rows = approvals(&mut conn, Some(&ARTEFACT), Window::ALL)
+        .await
+        .unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].templates, vec![TEMPLATE.to_vec()]);
     assert_eq!(rows[0].action_classes, r#"{"risk": "score"}"#);
+    assert_eq!(
+        (1, 0),
+        (
+            approvals(&mut conn, Some(&ARTEFACT), Window::new(0, 1))
+                .await
+                .unwrap()
+                .len(),
+            approvals(&mut conn, Some(&ARTEFACT), Window::new(1, 1))
+                .await
+                .unwrap()
+                .len()
+        ),
+        "the window pages the rows in the statement"
+    );
     assert_eq!(
         templates(&mut conn, &ARTEFACT).await.unwrap(),
         vec![TEMPLATE]
@@ -185,7 +202,9 @@ async fn a_withdrawn_grant_is_no_longer_the_grant_that_acts() {
         grant(&mut conn, &ARTEFACT, &[TEMPLATE]).await.unwrap()
     );
     assert!(withdrawn(&mut conn, grant_id).await.unwrap());
-    let rows = grants(&mut conn, Some(&ARTEFACT)).await.unwrap();
+    let rows = grants(&mut conn, Some(&ARTEFACT), Window::ALL)
+        .await
+        .unwrap();
     assert_eq!(rows[0].state, "withdrawn");
     assert_eq!(rows[0].withdraws, Some(grant_id));
     drop(conn);
