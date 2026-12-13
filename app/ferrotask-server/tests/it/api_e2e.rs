@@ -145,7 +145,7 @@ pub(crate) fn work_plan(version: &str, name: &str) -> Value {
         "description": {
             "_type": "RESOURCE_DESCRIPTION",
             "original_author": {"name": "author"},
-            "lifecycle_state": "published"
+            "lifecycle_state": "release_candidate"
         },
         "subject_kind": "individual",
         "plans": [{
@@ -172,6 +172,28 @@ pub(crate) fn work_plan(version: &str, name: &str) -> Value {
     })
 }
 
+/// [`work_plan`] published as `id`, with the digest of its canonical form,
+/// a fixture signature and an approval of the digest `approved`.
+fn published(id: &str, approved: &str) -> Value {
+    let mut plan = work_plan("1.0.0", "API released");
+    plan["definition_id"]["value"] = id.into();
+    plan["description"]["lifecycle_state"] = "published".into();
+    let canonical = ferrotask_tp::canonical::artefact_bytes(&plan).unwrap();
+    let digest = ferrotask_tp::canonical::DigestAlgorithm::Sha256.hex(&canonical);
+    let stamp = json!({"_type": "Iso8601_date_time", "value": "2027-01-01T00:00:00Z"});
+    plan["authentication"] = json!({
+        "_type": "ARTEFACT_AUTHENTICATION",
+        "digest": {"_type": "CONTENT_DIGEST", "algorithm": "sha-256", "value": digest},
+        "signatures": [{"_type": "ARTEFACT_SIGNATURE", "format": "openpgp",
+            "signer": "example signer", "key_id": "0000000000000000",
+            "created": stamp, "value": "fixture"}],
+        "approvals": [{"_type": "ARTEFACT_APPROVAL", "approver": "example approver",
+            "approved": stamp,
+            "digest": {"_type": "CONTENT_DIGEST", "algorithm": "sha-256", "value": approved}}]
+    });
+    plan
+}
+
 /// The `PERFORMER_SPEC` role the corrector holds and the discretionary
 /// item asks for.
 fn ward_nurse() -> Value {
@@ -189,9 +211,10 @@ fn ward_nurse() -> Value {
 /// The person with the right to correct records and to assign tasks.
 const CORRECTOR: &str = "corrector";
 
-/// The complete identifier of [`work_plan`] at `version`.
+/// The complete identifier of [`work_plan`] at `version`, a release
+/// candidate, which carries no authentication (PROC 2.0.0 draft, rule D9).
 pub(crate) fn definition_id(version: &str) -> String {
-    format!("org.example.hospital::openEHR-PROC-WORK_PLAN.api_note.v{version}")
+    format!("org.example.hospital::openEHR-PROC-WORK_PLAN.api_note.v{version}-rc.1")
 }
 
 /// A deployment of [`work_plan`] at `version` that serves nothing.
@@ -668,6 +691,22 @@ async fn through_the_api() {
     let (status, taken) = case.post("/definition", &work_plan("1.0.0", "Other")).await;
     assert_eq!(StatusCode::CONFLICT, status);
     assert_eq!("P-IDENTIFIER", code(&taken), "{taken}");
+
+    // NOTE: PROC 2.0.0 draft, "Approval and publication": a published definition loads with its digest, a signature and an approval, and runs only under an approval of that digest.
+    let released = published(
+        "org.example.hospital::openEHR-PROC-WORK_PLAN.api_released.v1.0.0",
+        "00",
+    );
+    let (status, loaded) = case.post("/definition", &released).await;
+    assert_eq!(StatusCode::CREATED, status, "{loaded}");
+    let (status, refused) = case
+        .create(
+            "org.example.hospital::openEHR-PROC-WORK_PLAN.api_released.v1.0.0",
+            json!({}),
+        )
+        .await;
+    assert_eq!(StatusCode::CONFLICT, status, "{refused}");
+    assert_eq!("P-NOT-APPROVED", code(&refused), "{refused}");
     let (status, read) = case
         .get(&format!("/definition/{}", definition_id("1.0.0")))
         .await;

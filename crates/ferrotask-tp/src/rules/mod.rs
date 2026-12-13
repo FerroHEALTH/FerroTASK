@@ -19,6 +19,7 @@
 //! [`check`] through the [`TemplateCheck`](crate::source::TemplateCheck)
 //! port.
 
+pub mod authentication;
 mod expressions;
 mod items;
 mod tasks;
@@ -60,10 +61,20 @@ impl std::fmt::Debug for Ports<'_> {
 #[must_use]
 pub fn check(definition: &ProcDefinition, ports: Ports<'_>) -> Vec<Refusal> {
     let mut checker = Checker::new(ports);
-    match definition {
-        ProcDefinition::WorkPlan(plan) => checker.work_plan(plan),
-        ProcDefinition::TaskDefinition(task) => checker.task_definition(task),
-    }
+    let description = match definition {
+        ProcDefinition::WorkPlan(plan) => {
+            checker.work_plan(plan);
+            plan.description.as_deref()
+        }
+        ProcDefinition::TaskDefinition(task) => {
+            checker.task_definition(task);
+            task.description.as_deref()
+        }
+    };
+    checker.authentication(
+        definition,
+        description.map(|description| description.lifecycle_state.as_str()),
+    );
     checker.refusals
 }
 

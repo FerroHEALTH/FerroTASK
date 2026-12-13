@@ -526,7 +526,8 @@ fn d2_an_identifier_without_a_namespace_is_refused() {
 fn d2_an_identifier_of_another_class_is_refused() {
     let document = edited(|d| {
         d["definition_id"]["value"] =
-            "org.example.hospital::openEHR-PROC-TASK_DEFINITION.sepsis_screening.v1.0.0".into();
+            "org.example.hospital::openEHR-PROC-TASK_DEFINITION.sepsis_screening.v1.0.0-rc.1"
+                .into();
     });
     assert_refused(&document, Rule::D2, "/definition_id/value", None);
 }
@@ -534,8 +535,9 @@ fn d2_an_identifier_of_another_class_is_refused() {
 #[test]
 fn d3_a_published_definition_naming_a_modified_module_is_refused() {
     let modified = "org.example::sepsis_screen.v1.3.0-rc.1";
-    let document =
+    let mut document =
         edited(|d| at(d, &format!("{SCREEN_TASK}/call/module"))["value"] = modified.into());
+    crate::support::publish(&mut document).expect("publishes");
     let mut modules = Modules::example();
     modules.add(modified, ModuleKind::Decision);
     let Err(ferrotask_tp::library::LoadError::Refused(found)) =
@@ -680,5 +682,41 @@ fn d1_a_branch_id_outside_its_pattern_is_refused() {
         Rule::D1,
         &format!("{BRANCH}/id"),
         Some("Inv_id_valid"),
+    );
+}
+
+#[test]
+fn d9_an_authentication_whose_digest_is_not_the_canonical_forms_is_refused() {
+    let mut document = crate::support::published();
+    document["name"]["value"] = "Sepsis screening, changed after its approval".into();
+    assert_refused(&document, Rule::D9, "/authentication/digest", None);
+}
+
+#[test]
+fn d9_an_execution_needs_an_approval_of_the_published_digest() {
+    use ferrotask_tp::canonical::{artefact_bytes, authentication_bytes};
+    use ferrotask_tp::rules::authentication::approved;
+    let document = crate::support::published();
+    let canonical = artefact_bytes(&document).unwrap();
+    let authentication = authentication_bytes(&document).unwrap();
+    assert!(approved(
+        Some("published"),
+        &canonical,
+        authentication.as_deref()
+    ));
+    assert!(
+        !approved(Some("published"), &canonical, None),
+        "no authentication"
+    );
+    let mut other = document.clone();
+    other["authentication"]["approvals"][0]["digest"]["value"] = "00".into();
+    let other = authentication_bytes(&other).unwrap();
+    assert!(
+        !approved(Some("published"), &canonical, other.as_deref()),
+        "an approval of another digest"
+    );
+    assert!(
+        approved(Some("release_candidate"), &canonical, None),
+        "a candidate needs none"
     );
 }

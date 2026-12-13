@@ -11,7 +11,7 @@
 
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 
-use crate::depth::{MAX_DEPTH, too_deep};
+use crate::depth::{MAX_DEPTH, Shape, scan};
 
 /// A definition the reader refuses, with the JSON pointer of the member at
 /// fault.
@@ -53,6 +53,15 @@ pub enum ReadErrorKind {
     /// names the first container past the bound.
     #[error("the document nests deeper than {MAX_DEPTH} levels")]
     TooDeep,
+    /// A member is `null`, which the strict form refuses: an optional
+    /// attribute with no value is omitted (PROC 2.0.0 draft,
+    /// "Serialisation").
+    #[error("a member is null")]
+    Null,
+    /// A member is `[]`, which the strict form refuses: an empty list is
+    /// omitted (PROC 2.0.0 draft, "Serialisation").
+    #[error("a member is an empty list")]
+    EmptyList,
 }
 
 /// Reads one `WORK_PLAN` or `TASK_DEFINITION` from canonical JSON.
@@ -60,15 +69,18 @@ pub enum ReadErrorKind {
 /// # Errors
 ///
 /// [`ReadErrorKind::TooDeep`] when the document nests deeper than
-/// [`MAX_DEPTH`] levels, [`ReadErrorKind::NotJson`] when the bytes are not
+/// [`MAX_DEPTH`] levels, [`ReadErrorKind::Null`] and
+/// [`ReadErrorKind::EmptyList`] for a `null` or a `[]`, [`ReadErrorKind::NotJson`] when the bytes are not
 /// JSON, and [`ReadErrorKind::Model`] when the `openehr-proc` model refuses
 /// a member, each with the JSON pointer of the member at fault.
 pub fn read(json: &[u8]) -> Result<ProcDefinition, ReadError> {
-    if let Some(pointer) = too_deep(json) {
-        return Err(ReadError {
-            pointer,
-            kind: ReadErrorKind::TooDeep,
-        });
+    if let Some((pointer, shape)) = scan(json) {
+        let kind = match shape {
+            Shape::TooDeep => ReadErrorKind::TooDeep,
+            Shape::Null => ReadErrorKind::Null,
+            Shape::EmptyList => ReadErrorKind::EmptyList,
+        };
+        return Err(ReadError { pointer, kind });
     }
     let mut deserializer = serde_json::Deserializer::from_slice(json);
     let definition: ProcDefinition =

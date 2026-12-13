@@ -18,7 +18,8 @@
             "path": "/definition_id/value",
             "value": "org.example.hospital::openEHR-PROC-TASK_DEFINITION.sepsis_screening.v1.0.0"
           }
-        ]
+        ],
+        "publish": true
       },
       "expect": {
         "refused": [

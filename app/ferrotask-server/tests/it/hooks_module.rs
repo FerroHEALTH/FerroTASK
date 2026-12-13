@@ -18,13 +18,13 @@ use aws_lc_rs::signature::{KeyPair as _, ML_DSA_65_SIGNING, PqdsaKeyPair};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use ferrotask_cds::artefact::Artefacts;
-use ferrotask_cds::canonical::{DigestAlgorithm, module_bytes};
 use ferrotask_cds::load::LoadContext;
 use ferrotask_cds::set::ModuleSet;
 use ferrotask_cds::trust::{Keyring, MlDsa, TrustedKey};
 use ferrotask_store::history::ArtefactKind;
 use ferrotask_store::upload::{TemplateFormat, Upload, UploadedTemplate, upload};
 use ferrotask_testkit::seed::{NOTE_ARCHETYPE, NOTE_TEXT_PATH, TEMPLATE_ID};
+use ferrotask_tp::canonical::{DigestAlgorithm, artefact_bytes};
 use ferrotask_tp::source::DefinitionSource;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 use serde_json::{Value, json};
@@ -239,7 +239,7 @@ pub(crate) struct Signed {
 pub(crate) fn signed(served: &[u8], change: impl FnOnce(&mut Value)) -> Signed {
     let mut module = unsigned(served);
     change(&mut module);
-    let canonical = module_bytes(&module).unwrap();
+    let canonical = artefact_bytes(&module).unwrap();
     let pair = PqdsaKeyPair::generate(&ML_DSA_65_SIGNING).unwrap();
     let header = URL_SAFE_NO_PAD.encode(format!(
         r#"{{"alg":"ML-DSA-65","kid":"{KID}","b64":false,"crit":["b64"]}}"#

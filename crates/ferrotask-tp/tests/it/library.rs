@@ -15,9 +15,10 @@ use ferrotask_tp::refusal::Rule;
 use ferrotask_tp::template::Templates;
 use serde_json::{Value, json};
 
-use crate::support::{EXAMPLE, Modules, at, example, validate_in};
+use crate::support::{EXAMPLE, Modules, at, example, published, validate_in};
 
-const ID: &str = "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0";
+const ID: &str = "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0-rc.1";
+const RELEASED: &str = "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0";
 const CULTURES: &str = "/plans/0/body/members/1/branches/0/body/members/0";
 const TAKE_BLOODS: &str = "org.example.hospital::openEHR-PROC-TASK_DEFINITION.take_bloods.v1.0.0";
 
@@ -101,17 +102,17 @@ fn d8_published_moves_to_deprecated() {
     let mut library = Library::default();
     library
         .load(
-            EXAMPLE,
+            &bytes(&published()),
             &Modules::example(),
             &ProcExpressions,
             &Templates::default(),
         )
         .expect("loads");
     library
-        .set_lifecycle_state(ID, "deprecated")
+        .set_lifecycle_state(RELEASED, "deprecated")
         .expect("allowed");
     assert_eq!(
-        library.get(ID).unwrap().lifecycle_state(),
+        library.get(RELEASED).unwrap().lifecycle_state(),
         Some("deprecated")
     );
 }
@@ -119,9 +120,11 @@ fn d8_published_moves_to_deprecated() {
 #[test]
 fn d8_a_move_that_changes_the_required_modifier_is_refused() {
     let mut library = Library::default();
-    let mut candidate = example();
-    candidate["definition_id"]["value"] = format!("{ID}-rc.1").into();
-    candidate["description"]["lifecycle_state"] = "release_candidate".into();
+    let candidate = example();
+    assert_eq!(
+        Some("release_candidate"),
+        candidate["description"]["lifecycle_state"].as_str()
+    );
     library
         .load(
             &bytes(&candidate),
@@ -130,13 +133,12 @@ fn d8_a_move_that_changes_the_required_modifier_is_refused() {
             &Templates::default(),
         )
         .expect("loads");
-    let id = format!("{ID}-rc.1");
     assert_eq!(
-        refused_rule(library.set_lifecycle_state(&id, "published")),
+        refused_rule(library.set_lifecycle_state(ID, "published")),
         Rule::D8
     );
     assert_eq!(
-        library.get(&id).unwrap().lifecycle_state(),
+        library.get(ID).unwrap().lifecycle_state(),
         Some("release_candidate")
     );
 }

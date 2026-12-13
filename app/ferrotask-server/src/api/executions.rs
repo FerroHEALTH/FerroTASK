@@ -214,6 +214,20 @@ async fn definition(
     })?;
     let plan = library::parsed(&stored.content_hash, &stored.canonical)
         .map_err(|_not_a_plan| ApiError::new(proc::DEFINITION, "the definition is no WORK_PLAN"))?;
+    let state = plan
+        .description
+        .as_deref()
+        .map(|d| d.lifecycle_state.as_str());
+    if !ferrotask_tp::rules::authentication::approved(
+        state,
+        &stored.canonical,
+        stored.authentication.as_deref(),
+    ) {
+        return Err(ApiError::new(
+            proc::NOT_APPROVED,
+            "the published definition carries no approval of its digest",
+        ));
+    }
     Ok((stored.content_hash, plan.as_ref().clone()))
 }
 

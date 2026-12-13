@@ -1,13 +1,15 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The nesting bound of a definition, checked over the bytes before the
-//! typed read, with no recursion of its own.
+//! The nesting bound and the strict form of a definition, checked over the
+//! bytes before the typed read, with no recursion of its own.
 //!
 //! Task groups, choice branches and discretionary items nest plan items,
 //! and the typed read takes stack in proportion to the nesting, so a deep
 //! document would exhaust the reading thread's stack. No specification
 //! governs the bound: our own design (`docs/architecture.md` section 4.3).
+//! The strict form refuses `null` and `[]` (PROC 2.0.0 draft,
+//! "Serialisation"), which the generated codec reads as absent.
 
 /// The deepest JSON nesting a definition may have: the document
 /// itself is level 1, and each object or array inside a member adds one.
@@ -21,12 +23,24 @@ enum Frame {
     Array(usize),
 }
 
-/// Returns the JSON pointer of the first container that lies deeper than
-/// [`MAX_DEPTH`], or `None` when the document stays within it.
+/// What the scan refuses before the typed read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Shape {
+    /// A container deeper than [`MAX_DEPTH`].
+    TooDeep,
+    /// A `null`.
+    Null,
+    /// An empty list, `[]`.
+    EmptyList,
+}
+
+/// Returns the first place the document breaks its shape, with its JSON
+/// pointer: a container deeper than [`MAX_DEPTH`], a `null` or a `[]`;
+/// `None` when it has none of them.
 ///
 /// The scan reads only the structure: it skips string contents and leaves
 /// every other defect of the document to the typed read.
-pub(crate) fn too_deep(json: &[u8]) -> Option<String> {
+pub(crate) fn scan(json: &[u8]) -> Option<(String, Shape)> {
     let mut stack: Vec<Frame> = Vec::new();
     let mut expecting_key = false;
     let mut i = 0;
@@ -45,7 +59,13 @@ pub(crate) fn too_deep(json: &[u8]) -> Option<String> {
             }
             b'{' | b'[' => {
                 if stack.len() >= MAX_DEPTH {
-                    return Some(pointer(&stack));
+                    return Some((pointer(&stack), Shape::TooDeep));
+                }
+                let next = json
+                    .get(i.saturating_add(1)..)
+                    .and_then(|rest| rest.iter().find(|b| !b.is_ascii_whitespace()));
+                if byte == b'[' && next == Some(&b']') {
+                    return Some((pointer(&stack), Shape::EmptyList));
                 }
                 stack.push(if byte == b'{' {
                     Frame::Object(None)
@@ -63,6 +83,7 @@ pub(crate) fn too_deep(json: &[u8]) -> Option<String> {
                 Some(Frame::Array(index)) => *index = index.saturating_add(1),
                 None => {}
             },
+            b'n' => return Some((pointer(&stack), Shape::Null)),
             _ => {}
         }
         i = i.saturating_add(1);
@@ -106,7 +127,13 @@ fn pointer(stack: &[Frame]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_DEPTH, too_deep};
+    use super::{MAX_DEPTH, Shape, scan};
+
+    fn too_deep(json: &[u8]) -> Option<String> {
+        scan(json)
+            .filter(|(_, shape)| *shape == Shape::TooDeep)
+            .map(|(pointer, _)| pointer)
+    }
 
     fn nested(depth: usize) -> String {
         let mut s = String::new();
@@ -139,7 +166,20 @@ mod tests {
         let pointer = too_deep(nested(MAX_DEPTH).as_bytes()).expect("too deep");
         assert!(pointer.starts_with("/a/0/a/0"), "{pointer}");
         let doc = r#"{"x": 1, "b~/c": [1, [2]]}"#;
-        assert_eq!(too_deep(doc.as_bytes()), None, "a shallow document passes");
+        assert_eq!(scan(doc.as_bytes()), None, "a shallow document passes");
+    }
+
+    #[test]
+    fn a_null_and_an_empty_list_are_refused_with_their_pointer() {
+        assert_eq!(
+            scan(br#"{"a": [1, {"b": null}]}"#),
+            Some(("/a/1/b".to_owned(), Shape::Null))
+        );
+        assert_eq!(
+            scan(br#"{"a": {"b": [ ]}}"#),
+            Some(("/a/b".to_owned(), Shape::EmptyList))
+        );
+        assert_eq!(scan(br#"{"a": "null []"}"#), None, "strings are skipped");
     }
 
     #[test]

@@ -19,6 +19,7 @@
 //! definitions, validated against the RM extended by the draft's class
 //! table and compiled to OPT2s through `openehr-adl`.
 
+pub mod canonical;
 pub mod depth;
 pub mod derived;
 pub mod id;

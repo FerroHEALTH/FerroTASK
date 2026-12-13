@@ -19,13 +19,13 @@ use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 use openehr_cds::draft::cds_3_0::module::module_signature::ModuleSignature;
 use openehr_cds::draft::cds_3_0::module::signature_item::SignatureItem;
 
-use crate::canonical::{DigestAlgorithm, authentication_bytes, module_bytes};
 use crate::check::expr::Expressions;
 use crate::check::{Ctx, items, run};
 use crate::lifecycle::LifecycleState;
 use crate::load::{Deployment, LoadContext};
 use crate::read::read;
 use crate::refusal::{Findings, LoadCode, LoadError};
+use ferrotask_tp::canonical::{DigestAlgorithm, artefact_bytes, authentication_bytes};
 use ferrotask_tp::id::ModuleIdParts;
 
 /// A module that passed every load check.
@@ -212,7 +212,7 @@ impl ModuleSet {
         let Some(read) = read(text, &mut findings) else {
             return Err(findings.refused().into());
         };
-        let (canonical, authentication) = match module_bytes(&read.form)
+        let (canonical, authentication) = match artefact_bytes(&read.form)
             .and_then(|canonical| Ok((canonical, authentication_bytes(&read.form)?)))
         {
             Ok(bytes) => bytes,

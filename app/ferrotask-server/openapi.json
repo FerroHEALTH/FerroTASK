@@ -5786,7 +5786,7 @@
         }
       },
       "Conflict": {
-        "description": "The record's state refuses the operation, other content is loaded under the identifier, or the definition may not be used or deployed; a performer cancels a required task, the task's owner refuses the allocation, the proposal is decided, the hold has ended, a discretionary item's limit is reached, the task may not be retried, or a replacement is of another concept. Codes: P-STATE, P-IDENTIFIER, P-DEFINITION, P-NOT-DEPLOYABLE, P-REQUIRED, P-OWNER, P-NOT-PENDING, P-NOT-OPEN, P-MAX, P-RETRY, P-CONCEPT.",
+        "description": "The record's state refuses the operation, other content is loaded under the identifier, or the definition may not be used or deployed, a published definition carries no approval of its digest; a performer cancels a required task, the task's owner refuses the allocation, the proposal is decided, the hold has ended, a discretionary item's limit is reached, the task may not be retried, or a replacement is of another concept. Codes: P-STATE, P-IDENTIFIER, P-DEFINITION, P-NOT-DEPLOYABLE, P-NOT-APPROVED, P-REQUIRED, P-OWNER, P-NOT-PENDING, P-NOT-OPEN, P-MAX, P-RETRY, P-CONCEPT.",
         "content": {
           "application/problem+json": {
             "schema": {

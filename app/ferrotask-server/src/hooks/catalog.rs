@@ -23,13 +23,13 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use ferrotask_cds::artefact::Artefacts;
-use ferrotask_cds::canonical::{NoModuleObject, signed_form};
 use ferrotask_cds::load::LoadContext;
 use ferrotask_cds::set::{LoadedModule, ModuleSet};
 use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::governance::TriggerBinding;
 use ferrotask_store::hook::{self, Serving};
 use ferrotask_store::store::Store;
+use ferrotask_tp::canonical::{NoArtefactObject, signed_form};
 use ferrotask_tp::source::DefinitionSource;
 use openehr_cds::draft::cds_3_0::module::automation_ceiling::AutomationCeiling;
 use openehr_cds::draft::cds_3_0::result::trigger_kind::TriggerKind;
@@ -319,7 +319,7 @@ impl DefinitionSource for Definitions {
 
 /// Each stored decision module's JSON form with its `authentication`, by
 /// its complete identifier.
-type Forms = BTreeMap<String, Result<Vec<u8>, NoModuleObject>>;
+type Forms = BTreeMap<String, Result<Vec<u8>, NoArtefactObject>>;
 
 /// The module names a decision module imports, read before it loads.
 #[derive(Deserialize)]

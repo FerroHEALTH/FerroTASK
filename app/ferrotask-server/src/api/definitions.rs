@@ -31,7 +31,6 @@ use axum::body::Bytes;
 use axum::extract::{Path, RawQuery};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
-use ferrotask_cds::canonical::signed_form;
 use ferrotask_engine::automation::load::classify;
 use ferrotask_engine::cdr::{CdrPort, Template, TemplateId};
 use ferrotask_engine::expression::proc::ProcExpressions;
@@ -39,6 +38,7 @@ use ferrotask_store::history::ArtefactKind;
 use ferrotask_store::library::{self, StoredArtefact, by_declared_id, lock_declared_id};
 use ferrotask_store::lifecycle;
 use ferrotask_store::upload::{TemplateFormat, Upload, UploadedTemplate, upload};
+use ferrotask_tp::canonical::{artefact_bytes, authentication_bytes, signed_form};
 use ferrotask_tp::read::read;
 use ferrotask_tp::refusal::Refusal;
 use ferrotask_tp::rules::{self, Ports};
@@ -519,14 +519,17 @@ pub async fn load(
     let (definition, id, version) = checked(&api, &body).await?;
     principal.authorise_as(family(ArtefactKind::Tp), &id)?;
     let templates = fetch_templates(&principal, &definition).await?;
-    let canonical = serde_json::to_vec(&definition).map_err(|error| ApiError::store(&error))?;
+    // NOTE: PROC 2.0.0 draft, "Approval and publication": a definition is stored as its canonical form, with its authentication beside it.
+    let form = serde_json::to_value(&definition).map_err(|error| ApiError::store(&error))?;
+    let canonical = artefact_bytes(&form).map_err(|error| ApiError::store(&error))?;
+    let authentication = authentication_bytes(&form).map_err(|error| ApiError::store(&error))?;
     let loading = Loading {
         kind: ArtefactKind::Tp,
         authors: authors(&definition),
         id,
         version,
         canonical,
-        authentication: None,
+        authentication,
         templates,
     };
     store(&api, &principal, loading, &headers).await

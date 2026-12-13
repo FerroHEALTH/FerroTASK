@@ -28,7 +28,7 @@
               "blocking": false,
               "target_definition": {
                 "_type": "DEFINITION_ID",
-                "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0"
+                "value": "org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0-rc.1"
               }
             }
           }

@@ -216,7 +216,7 @@ fn actions(service: &Service, card: &str, suggestion: &str) -> Vec<String> {
 )]
 fn canonical(item: &Feedback) -> Result<Vec<u8>, CanonicalError> {
     let value: serde_json::Value = serde_json::to_value(item).map_err(CanonicalError::Json)?;
-    ferrotask_cds::canonical::jcs_data(&value).map_err(CanonicalError::Number)
+    ferrotask_tp::canonical::jcs_data(&value).map_err(CanonicalError::Number)
 }
 
 /// A feedback item with no canonical form.
@@ -227,5 +227,5 @@ enum CanonicalError {
     Json(#[source] serde_json::Error),
     /// The item holds a number RFC 8785 has no form for.
     #[error(transparent)]
-    Number(ferrotask_cds::canonical::NotCanonicalisable),
+    Number(ferrotask_tp::canonical::NotCanonicalisable),
 }
