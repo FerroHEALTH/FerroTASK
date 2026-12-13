@@ -16,6 +16,7 @@ use std::sync::Arc;
 use ferrotask_engine::arm::Timeline;
 use ferrotask_engine::history::Pending;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -92,6 +93,25 @@ impl<'c> Unit<'c> {
             state: Arc::clone(&state),
         });
         Ok(state)
+    }
+
+    /// The definition `execution_id` runs: the kept state's, or read alone
+    /// when no state of it is kept.
+    pub(crate) async fn definition(
+        &mut self,
+        execution_id: Uuid,
+    ) -> Result<Arc<WorkPlan>, ExecutorError> {
+        if let Some(kept) = self
+            .kept
+            .as_ref()
+            .filter(|kept| kept.state.work_plan.execution_id == execution_id)
+        {
+            return Ok(Arc::clone(&kept.state.definition));
+        }
+        let definition = crate::rearm::definition(self.conn, execution_id)
+            .await
+            .map_err(|error| ExecutorError::Read(Box::new(error)))?;
+        Ok(Arc::new(definition))
     }
 
     /// Stores `change` with its `events` as [`execution::write`] does, and

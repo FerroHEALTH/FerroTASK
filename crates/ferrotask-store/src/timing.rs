@@ -1861,8 +1861,8 @@ async fn reevaluate_in<C: CdrPort + Sync>(
         ))
         .await?,
     );
-    let state = tx.state(execution_id, recording.subject).await?;
-    if conditions::any_armed(&state.definition) {
+    if conditions::any_armed(&*tx.definition(execution_id).await?) {
+        let state = tx.state(execution_id, recording.subject).await?;
         for plan in &conditions::gated_by(&state, variable)? {
             moved.extend(regate(tx, execution_id, plan, now, recording).await?);
         }
@@ -2437,8 +2437,9 @@ async fn settle(
     now: &ZonedDateTime,
     recording: Recording<'_>,
 ) -> Result<(), ExecutorError> {
-    let state = tx.state(execution_id, recording.subject).await?;
-    if !conditions::any_item(&state.definition, |specs| specs.exit.is_some()) {
+    if !conditions::any_item(&*tx.definition(execution_id).await?, |specs| {
+        specs.exit.is_some()
+    }) {
         return Ok(());
     }
     let waiting: Vec<(Uuid, String, Uuid)> = sqlx::query_as(
