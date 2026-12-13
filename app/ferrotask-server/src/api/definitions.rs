@@ -468,7 +468,7 @@ fn is_module(body: &[u8]) -> bool {
 }
 
 /// `POST /definition`: `load_definition` of a work plan or task definition,
-/// or the load of a decision module ([`super::modules::load`]), by the
+/// or the load of a decision module ([`super::modules`]), by the
 /// content's `_type`.
 ///
 /// A definition is checked against the definition rules and stored with the
