@@ -55,6 +55,7 @@ pub mod execution;
 pub mod exit;
 pub mod expression;
 pub mod focus;
+pub mod governance;
 pub mod group;
 pub mod halt;
 pub mod history;

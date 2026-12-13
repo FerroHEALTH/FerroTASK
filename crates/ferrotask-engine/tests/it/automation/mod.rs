@@ -25,8 +25,7 @@ use ferrotask_engine::automation::load::{
     ArtefactDecl, LoadRefused, Operation, Organisation, OutputDecl, Systems,
 };
 use ferrotask_engine::automation::trigger::{Attendance, Trigger};
-use openehr_cds::draft::cds_3_0::module::art9_ground::Art9Ground;
-use openehr_cds::draft::cds_3_0::module::art22_ground::Art22Ground;
+use ferrotask_engine::governance::{Art9Ground, Art22Ground};
 use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
 
 /// Every action class of CDS 3.0.0 draft master09, `ACTION_CLASS`.

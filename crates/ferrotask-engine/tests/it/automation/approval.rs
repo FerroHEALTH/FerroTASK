@@ -15,8 +15,7 @@ use ferrotask_engine::automation::load::{
     ArtefactDecl, Dispatch, DispatchDecl, Handling, OutputDecl, Refusal,
 };
 use ferrotask_engine::automation::trigger::{Firing, Trigger};
-use openehr_cds::draft::cds_3_0::module::art9_ground::Art9Ground;
-use openehr_cds::draft::cds_3_0::module::art22_ground::Art22Ground;
+use ferrotask_engine::governance::{Art9Ground, Art22Ground};
 use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
 
 use crate::automation::{FixedSystems, SYSTEM, grant_request, key, unattended};
@@ -265,8 +264,8 @@ fn every_art22_ground_stands_with_either_art9_ground() {
             Art9Ground::SubstantialPublicInterest,
         ] {
             let mut request = request();
-            request.basis.art22 = Some(art22.clone());
-            request.basis.art9 = Some(art9.clone());
+            request.basis.art22 = Some(art22);
+            request.basis.art9 = Some(art9);
             assert!(
                 Grant::enable(request, &approved()).is_ok(),
                 "{art22:?} with {art9:?}"
@@ -275,17 +274,14 @@ fn every_art22_ground_stands_with_either_art9_ground() {
     }
 }
 
+// NOTE: FerroHEALTH governance profile, ART22_GROUND and ART9_GROUND: a token outside either list does not read.
 #[test]
-fn a_ground_outside_the_draft_enumeration_refuses_the_grant() {
-    let mut request = request();
-    request.basis.art22 = Some(Art22Ground::from_wire("b"));
-    request.basis.art9 = Some(Art9Ground::from_wire("g"));
+fn a_ground_outside_the_profile_enumeration_does_not_read() {
+    assert!(serde_json::from_str::<Art22Ground>("\"b\"").is_err());
+    assert!(serde_json::from_str::<Art9Ground>("\"g\"").is_err());
     assert_eq!(
-        problems(request),
-        [
-            GrantProblem::UnknownArt22Ground("b".to_owned()),
-            GrantProblem::UnknownArt9Ground("g".to_owned()),
-        ]
+        Art22Ground::ExplicitConsent,
+        serde_json::from_str("\"explicit_consent\"").unwrap()
     );
 }
 
