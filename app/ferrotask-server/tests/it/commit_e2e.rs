@@ -835,18 +835,129 @@ async fn no_transaction_is_open_while_the_lane_calls_the_cdr() {
     .await;
 }
 
-/// The seconds a pass of `points` new points takes at `in_flight`, each
-/// CDR call held back 50 ms.
+/// A CDR that answers every call after 50 ms: it registers any query,
+/// keeps each composition it is sent, and finds a commit key in the
+/// compositions it keeps.
+#[derive(Clone, Default)]
+struct Stub {
+    kept: Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+const STUB_DELAY: Duration = Duration::from_millis(50);
+
+impl CdrPort for Stub {
+    type Error = ferrotask_cdr::error::CdrError;
+
+    async fn ehr_of(
+        &self,
+        _subject: &ferrotask_engine::cdr::Subject,
+    ) -> Result<Option<EhrId>, Self::Error> {
+        tokio::time::sleep(STUB_DELAY).await;
+        Ok(None)
+    }
+
+    async fn reads_ehr(&self, _ehr: &EhrId) -> Result<bool, Self::Error> {
+        tokio::time::sleep(STUB_DELAY).await;
+        Ok(true)
+    }
+
+    async fn register_query(
+        &self,
+        _query: &ferrotask_engine::cdr::StoredQuery,
+    ) -> Result<(), Self::Error> {
+        tokio::time::sleep(STUB_DELAY).await;
+        Ok(())
+    }
+
+    async fn query(
+        &self,
+        request: &ferrotask_engine::cdr::QueryRequest,
+    ) -> Result<ferrotask_engine::cdr::Rows, Self::Error> {
+        tokio::time::sleep(STUB_DELAY).await;
+        let keys: Vec<String> = request
+            .parameters
+            .values()
+            .filter_map(|parameter| match parameter {
+                ferrotask_engine::cdr::Parameter::Text(text) if text.contains("::") => {
+                    Some(text.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        let found = self
+            .kept
+            .lock()
+            .unwrap()
+            .iter()
+            .position(|kept| keys.iter().any(|key| kept.contains(key.as_str())));
+        Ok(ferrotask_engine::cdr::Rows {
+            columns: Vec::new(),
+            rows: found
+                .map(|at| {
+                    vec![vec![
+                        serde_json::value::to_raw_value(&format!("stub-{at}::stub.test::1"))
+                            .unwrap(),
+                    ]]
+                })
+                .into_iter()
+                .collect(),
+        })
+    }
+
+    async fn composition(
+        &self,
+        _ehr: &EhrId,
+        _version: &ferrotask_engine::cdr::VersionUid,
+    ) -> Result<Option<ferrotask_engine::cdr::CompositionVersion>, Self::Error> {
+        tokio::time::sleep(STUB_DELAY).await;
+        Ok(None)
+    }
+
+    async fn template(&self, _id: &TemplateId) -> Result<Template, Self::Error> {
+        tokio::time::sleep(STUB_DELAY).await;
+        Ok(Template::Adl14(String::new()))
+    }
+
+    async fn commit(
+        &self,
+        _ehr: &EhrId,
+        commit: &Commit,
+    ) -> Result<ferrotask_engine::cdr::ContributionUid, Self::Error> {
+        tokio::time::sleep(STUB_DELAY).await;
+        let mut kept = self.kept.lock().unwrap();
+        for composition in &commit.compositions {
+            kept.push(serde_json::to_string(composition).unwrap());
+        }
+        Ok(ferrotask_engine::cdr::ContributionUid::new(format!(
+            "stub-contribution-{}",
+            kept.len()
+        )))
+    }
+}
+
+/// The seconds a pass of `points` new points takes at `in_flight`, over a
+/// CDR that answers every call after 50 ms.
 async fn timed_pass(case: &Case, points: usize, in_flight: usize) -> f64 {
     for n in 0..points {
         case.intend(&key(&format!("scale-{in_flight}-{n}"))).await;
     }
-    let committer = case.committer_over(case.watched(Duration::from_millis(50)), in_flight);
+    let committer = Committer::new(
+        case.stores.application.clone(),
+        Stub::default(),
+        "ferrotask",
+        Arc::new(kek()),
+        Backoff::default(),
+    )
+    .with_in_flight(in_flight);
     let started = std::time::Instant::now();
     let pass = committer.pass().await.unwrap();
     let took = started.elapsed().as_secs_f64();
     assert_eq!(points, pass.len());
-    assert!(pass.iter().all(|one| one.result.is_ok()), "{pass:?}");
+    assert!(
+        pass.iter()
+            .all(|one| matches!(one.result, Ok(Ended::Commit(Outcome::Committed { .. })))),
+        "{pass:?}"
+    );
     took
 }
 
@@ -855,25 +966,14 @@ async fn commits_a_second_scale_with_the_points_in_flight() {
     if !admitted("commits_a_second_scale_with_the_points_in_flight") {
         return;
     }
-    deviates_on_ehrbase(
-        &[655, 656],
-        "commits_a_second_scale_with_the_points_in_flight",
-        async move {
-            let case = case().await;
-            case.adapter
-                .register_query(&point::key_query())
-                .await
-                .unwrap();
-            let one = timed_pass(&case, 16, 1).await;
-            let eight = timed_pass(&case, 16, 8).await;
-            println!("16 commits: {one:.2} s at 1 in flight, {eight:.2} s at 8");
-            assert!(
-                one >= eight * 6.0,
-                "commits a second at 8 in flight are at least 6 times those at 1: {one:.2} s against {eight:.2} s"
-            );
-        },
-    )
-    .await;
+    let case = case().await;
+    let one = timed_pass(&case, 16, 1).await;
+    let eight = timed_pass(&case, 16, 8).await;
+    println!("16 commits over a 50 ms CDR: {one:.2} s at 1 in flight, {eight:.2} s at 8");
+    assert!(
+        one >= eight * 6.0,
+        "commits a second at 8 in flight are at least 6 times those at 1: {one:.2} s against {eight:.2} s"
+    );
 }
 
 #[tokio::test]
