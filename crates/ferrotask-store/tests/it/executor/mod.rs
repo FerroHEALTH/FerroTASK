@@ -639,13 +639,8 @@ pub(crate) async fn task_definition(store: &Store, name: &str, priority: &str) {
         "original_language": {"_type": "Terminology_code", "terminology_id": "ISO_639-1", "code_string": "en"},
         "task_kind": "performable",
         "priority": {
-            "_type": "DV_CODED_TEXT",
-            "value": priority,
-            "defining_code": {
-                "_type": "CODE_PHRASE",
-                "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "openehr"},
-                "code_string": priority
-            }
+            "_type": "CONTEXT_EXPRESSION",
+            "expression": format!("[openehr::{priority}]")
         }
     });
     let canonical = hex::encode(serde_json::to_vec(&definition).unwrap());

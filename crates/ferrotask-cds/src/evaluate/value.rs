@@ -23,6 +23,10 @@ use openehr_rm::v1_2::typing::{RmType, attribute_type};
 )]
 use serde_json::Value as Json;
 
+/// The BASE foundation type a terminology code value is written as
+/// (master12, "Foundation types").
+pub(crate) const TERMINOLOGY_CODE: &str = "Terminology_code";
+
 /// The model type name of a row or table record, which no RM class name can
 /// be.
 pub(crate) const RECORD: &str = "#record";
@@ -210,11 +214,18 @@ pub(crate) fn rm_class(value: &ElValue) -> Option<&str> {
     }
 }
 
-/// Returns the `defining_code` of a `DV_CODED_TEXT`, or the value itself
-/// for a `CODE_PHRASE`: its terminology identifier and code string.
+/// Returns the terminology identifier and code string of a
+/// `Terminology_code`, of a `CODE_PHRASE`, or of a `DV_CODED_TEXT`'s
+/// `defining_code`.
 pub(crate) fn code_phrase(value: &ElValue) -> Option<(&str, &str)> {
     let json = rm_json(value)?;
     let phrase = match rm_class(value)? {
+        TERMINOLOGY_CODE => {
+            return Some((
+                json.get("terminology_id")?.as_str()?,
+                json.get("code_string")?.as_str()?,
+            ));
+        }
         "CODE_PHRASE" => json,
         _ => json.get("defining_code")?,
     };
@@ -239,7 +250,7 @@ fn foundation(value: &ElValue) -> Option<(&'static str, &str)> {
 /// Returns the canonical JSON of a present value (master10,
 /// `NAMED_VALUE.value` and `OUTPUT_VALUE.value`; master12, "JSON form"): a
 /// JSON boolean, number or string for a primitive, an object with `_type`
-/// for a foundation type, the `CODE_PHRASE` a terminology code names, the
+/// for a foundation type, the `Terminology_code` a terminology code names, the
 /// RM value's own JSON with its magnitude rounded to `precision`, and an
 /// array for a list. `None` for a value with no canonical form.
 #[expect(
@@ -269,15 +280,20 @@ pub(crate) fn canonical(
             let system = items(&module.terminology.code_systems)
                 .iter()
                 .find(|system| system.name == coding.reference)?;
-            let terminology = items(&system.openehr_ids)
-                .first()
-                .cloned()
-                .unwrap_or_else(|| system.system.clone());
-            serde_json::json!({
-                "_type": "CODE_PHRASE",
-                "terminology_id": { "_type": "TERMINOLOGY_ID", "value": terminology },
-                "code_string": coding.code,
-            })
+            // NOTE: master12, Foundation types: a Terminology_code; a system with no openEHR id is named by its canonical URI and the code's `uri` (FerroTASK's own design).
+            match items(&system.openehr_ids).first() {
+                Some(terminology) => serde_json::json!({
+                    "_type": "Terminology_code",
+                    "terminology_id": terminology,
+                    "code_string": coding.code,
+                }),
+                None => serde_json::json!({
+                    "_type": "Terminology_code",
+                    "terminology_id": system.system,
+                    "code_string": coding.code,
+                    "uri": format!("{}|{}", system.system, coding.code),
+                }),
+            }
         }
         ElValue::Object(_) => {
             let mut json = rm_json(value)?.clone();
@@ -342,7 +358,7 @@ pub(crate) fn from_canonical(json: &Json, ty: &ElType) -> Option<ElValue> {
         ElType::Duration => ElValue::Duration(foundation("Iso8601_duration")?),
         ElType::TerminologyCode => {
             let value = rm_object(json)?;
-            (rm_class(&value)? == "CODE_PHRASE").then_some(value)?
+            (rm_class(&value)? == TERMINOLOGY_CODE).then_some(value)?
         }
         ElType::Model(class) => {
             let value = rm_object(json)?;

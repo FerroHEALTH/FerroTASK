@@ -395,7 +395,7 @@ async fn contested(case: &Case, (officer, reviewer): (&str, &str), uid: &str) {
     )
     .await;
     assert_eq!(StatusCode::CREATED, status, "{contest}");
-    let cid = contest["uid"].as_str().unwrap().to_owned();
+    let cid = contest["uid"]["value"].as_str().unwrap().to_owned();
     let (status, _, again) = send(
         case,
         officer,
