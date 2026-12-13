@@ -1003,9 +1003,9 @@ that seal its records, before it opens a record. It asks the CDR, under the
 caller's own token, whether the caller reads each of those EHRs, once per
 EHR per request with 8 calls in flight, and opens only the records of
 the EHRs it reads (section 11.3). A task offered by role or ownership then passes the
-`WORKLIST_FILTER`, the draft's order applies, and the page and the total
-are taken from what remains, so a task the caller may not read changes no
-count, page or order (EHDS Art 8). A pending proposal whose `basis` names
+`WORKLIST_FILTER`, the draft's order applies, and the page is taken from
+what remains, with no total (`WORKLIST_RESULT`), so a task the caller may
+not read changes no page or order (EHDS Art 8). A pending proposal whose `basis` names
 patient-derived variables is shown on its task only after each of them is
 read again under the caller's token and gives the value the background read
 stored; a basis the caller's token cannot read again (a variable a decision
@@ -1076,7 +1076,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `compiled_program` | the compiled program of section 6.8, keyed by the artefact hash and its OPT hashes, with the engine version that compiled it | insert only |
 | `approval` | artefact hash and the OPT hashes it covers, state (`draft`, `approved`, `retired`), approver, role, time, reason, the customer's risk assessment reference, the action class of every output (section 10.1) | append only; the current state is the latest row |
 | `automation_grant` | the CDS draft's `AUTOMATION_GRANT` (master03): the module's complete identifier, artefact hash and the set of OPT hashes the grant was approved against, the outputs it names, approver, time, reason, risk reference, the controller's GDPR Art 22(2) and Art 9(2) grounds, the suitable-measures reference and the reference to the controller's Art 35 assessment, and its withdrawal with who withdrew it and when, a row of its own naming the grant it withdraws | append only; the latest row on a program is in force; lapses when the artefact hash or any OPT hash changes, and never revives (section 10.2) |
-| `deployment` | the approved artefact a deployment serves and its settings: the hooks it answers, its parameter values, its automation ceiling (CDS master03, never above the module's) and the stored queries its data requirements registered (9.2), with the person who deployed it and when, whom a grant's approver may not be (CDS master03, `Approver_independent`) | versioned rows |
+| `deployment` | the approved artefact a deployment serves and its settings: the hooks it answers, its parameter values, its automation ceiling (CDS master03, never above the module's) and the stored queries its data requirements registered (9.2), with the person who deployed it and when, whom a grant's approver may not be (the governance profile, `AUTOMATION_GRANT`, `Inv_approver_independent`) | versioned rows |
 | `work_plan_execution` | each `WORK_PLAN_EXECUTION` (section 7.2): its uid, the definition version's artefact hash, subject kind, status, `replaces` and `replaced_by`, and the record as canonical JSON, sealed under the subject key with the seal's algorithm for an individual (8.5, 26), in the clear for a group; never any content of the definition (rule E1) | optimistic concurrency by row version; keeps its definition, subject and key for life |
 | `task_plan_execution` | each `TASK_PLAN_EXECUTION`: its uid, execution, plan id, execution number, `started_by`, status, the record as canonical JSON | created when its plan starts; optimistic concurrency by row version |
 | `context_value` | each `CONTEXT_VALUE`: execution, variable, the item execution it belongs to, value state, and the record as canonical JSON, sealed under the subject key for an individual's execution | one row per variable and scope, replaced in place; never in the history (the draft's rule 4) |
@@ -2812,7 +2812,8 @@ onto it.
 
 ### 11.1 The REST API
 
-**The binding.** The API is served under
+**The binding.** The drafts' REST bindings are served whole, and the
+routes beyond them are the governance profile's. The API is served under
 `{base}/ferrotask/rest/openehr/v1`, as FerroEHR serves ITS-REST under
 `/ferroehr/rest/openehr/v1` and as ITS-REST's own server URL ends in `/v1`.
 A platform lists it in its SMART configuration `services` map under
@@ -2905,7 +2906,7 @@ state), `412`, `422`, `502` (a CDR failure) and `503`.
 |---|---|
 | Definitions | `POST /definition/proc` and `/definition/cds` load a work plan definition or a decision module by its identifier (the PROC draft's `load_definition`, the CDS load of section 6.8), `POST /definition/validation` validates without storing, `GET /definition/{proc,cds}` lists, `GET /definition/{proc,cds}/{id}` reads with its content hash and lifecycle state in its tag, `GET .../load_report`, and `PUT /definition/proc/{id}/lifecycle_state` moves a definition under `If-Match` |
 | Approvals and grants | records about an artefact, under its path so its family's scope covers them: `POST /definition/{proc,cds}/{id}/approval` with the confirmed action classes, `GET .../approval` and `.../approval/{row}`, and `POST .../retirement` with its reason and risk reference, which retires the artefact (section 25.10) and keeps it readable; `POST /definition/cds/{id}/automation_grant`, `GET` it and `.../automation_grant/{grant}`, and `DELETE .../automation_grant/{grant}` under `If-Match` with its reason in `openehr-audit-details`, which keeps the grant and its withdrawal; each a separate person from the uploader, the authors and the deployer where section 10.2 says so |
-| Deployments | `POST /deployment`, `GET` and `PUT /deployment/{deployment_id}`, versioned as an ITS-REST `COMPOSITION` (CDS master03; section 8.1) |
+| Deployments | `POST /deployment`, `GET` and `PUT /deployment/{deployment_id}`, versioned as an ITS-REST `COMPOSITION` (the governance profile, `docs/governance/ferrohealth_governance_profile.adoc`, "Deployments"; section 8.1) |
 | Work plan executions | `POST /ehr/{ehr_id}/work_plan_execution` (one individual subject) and `POST /work_plan_execution` (a group subject), `GET` and `PUT` by uid, `POST .../status` for `activate`, `suspend_execution`, `resume_execution`, `cancel_execution`, `abandon_execution` and `mark_execution_in_error`, `POST .../notification`, `GET .../history` and `.../history/{sequence}`, `GET /work_plan_execution` and `/ehr/{ehr_id}/work_plan_execution` to list, `POST /work_plan_execution/query` to search, `GET /task_plan_execution/{uid}` and `GET /history_segment/{uid}` (sections 7.2, 7.5, 7.8 and 8.4) |
 | Groups | `GET /group_execution/{uid}`, `POST .../branch_choice`, `POST .../discretionary_item` (section 7.4) |
 | Task executions | `GET /task_execution/{uid}`, `POST .../transition` by a verb of section 7.3's table that a performer may cause, `POST .../allocation` for `claim`, `release`, `assign` and `reassign`, `PUT .../priority` and `.../business_status`, `DELETE .../priority` for a clinician's pin, `POST /task_execution` with `retry_of` |

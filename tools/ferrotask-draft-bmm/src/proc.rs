@@ -5,10 +5,9 @@
 //! the enumeration table of `docs/drafts/proc/openehr_proc.adoc`.
 
 use crate::Error;
-use crate::bmm::{self, Generics, upsert};
+use crate::bmm::{Generics, upsert};
 use crate::json::{Json, Obj, render};
 use crate::table::{self, Flavour};
-use crate::text::{backticked, first_sentence, is_lower_name};
 
 /// The text, relative to the repository root.
 pub(crate) const TEXT: &str = "docs/drafts/proc/openehr_proc.adoc";
@@ -31,6 +30,7 @@ const CHAPTERS: &[(&str, Option<&str>)] = &[
     ("[#_service_model]", Some(EXECUTION)),
     ("[#_rest_binding]", Some(BINDING)),
     ("[#_conformance]", None),
+    ("[#_enumerations]", Some(DEFINITION)),
 ];
 
 /// The enumerations outside the definition package; every other one is in
@@ -47,8 +47,7 @@ const ENUM_PACKAGES: &[(&str, &str)] = &[
     ("EVENT_SOURCE", HISTORY),
     ("ALLOCATION_KIND", HISTORY),
     ("DISPATCH_KIND", HISTORY),
-    ("CONTEXT_EVENT_KIND", HISTORY),
-    ("STRUCTURE_EVENT_KIND", HISTORY),
+    ("OCCURRENCE_KIND", HISTORY),
 ];
 
 /// The PROC schema writes no generic function parameter or result.
@@ -139,6 +138,19 @@ pub(crate) fn generate(text: &str) -> Result<String, Error> {
     let mut classes: Vec<(String, Json)> = Vec::new();
     let mut packages = Packages::new();
     for (at, line) in lines.iter().enumerate() {
+        if let Some(name) = table::enumeration_header(line) {
+            upsert(
+                &mut classes,
+                name,
+                table::enumeration(name, table::body(&lines, at)),
+            );
+            let package = ENUM_PACKAGES
+                .iter()
+                .find(|(e, _)| *e == name)
+                .map_or(DEFINITION, |(_, p)| *p);
+            packages.add(package, name);
+            continue;
+        }
         let Some((name, rest)) = table::class_header(line) else {
             continue;
         };
@@ -146,31 +158,12 @@ pub(crate) fn generate(text: &str) -> Result<String, Error> {
             file: TEXT,
             class: name.to_owned(),
         })?;
-        let end = lines
-            .iter()
-            .skip(at.saturating_add(1))
-            .position(|l| l.starts_with("|==="))
-            .map_or(lines.len(), |k| at.saturating_add(1).saturating_add(k));
-        let block = trim_empty(lines.get(at.saturating_add(1)..end).unwrap_or_default());
-        upsert(&mut classes, name, table::class(name, rest, block, FLAVOUR));
-        packages.add(package, name);
-    }
-    let start = line_of(&lines, "[#_enumerations]")?;
-    let stop = line_of(&lines, "[appendix]")?;
-    for line in lines.get(start..stop).unwrap_or_default() {
-        let Some((name, items, doc)) = enumeration_row(line) else {
-            continue;
-        };
         upsert(
             &mut classes,
-            &name,
-            bmm::enumeration(&name, first_sentence(&doc), &items),
+            name,
+            table::class(name, rest, table::body(&lines, at), FLAVOUR),
         );
-        let package = ENUM_PACKAGES
-            .iter()
-            .find(|(e, _)| *e == name)
-            .map_or(DEFINITION, |(_, p)| *p);
-        packages.add(package, &name);
+        packages.add(package, name);
     }
     let packages_json = packages
         .order
@@ -189,37 +182,4 @@ pub(crate) fn generate(text: &str) -> Result<String, Error> {
         .put("class_definitions", Json::Obj(classes))
         .done();
     Ok(render(&schema, 2))
-}
-
-/// The lines with the empty lines at both ends left out.
-fn trim_empty<'a>(lines: &'a [&'a str]) -> &'a [&'a str] {
-    let first = lines
-        .iter()
-        .position(|l| !l.is_empty())
-        .unwrap_or(lines.len());
-    let last = lines
-        .iter()
-        .rposition(|l| !l.is_empty())
-        .map_or(first, |k| k.saturating_add(1));
-    lines.get(first..last.max(first)).unwrap_or_default()
-}
-
-/// One row of the enumeration table: its name, its items and its meaning.
-fn enumeration_row(line: &str) -> Option<(String, Vec<String>, String)> {
-    let rest = line.strip_prefix("|`")?;
-    let (name, rest) = rest.split_once("` |")?;
-    if name.is_empty() || !name.chars().all(|c| c.is_ascii_uppercase() || c == '_') {
-        return None;
-    }
-    let split = rest.get(1..)?.find(" |")?.saturating_add(1);
-    let items = rest.get(..split)?;
-    let doc = rest.get(split.saturating_add(2)..)?;
-    if doc.is_empty() {
-        return None;
-    }
-    Some((
-        name.to_owned(),
-        backticked(items, is_lower_name),
-        doc.to_owned(),
-    ))
 }

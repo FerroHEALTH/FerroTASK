@@ -22,11 +22,6 @@ pub(crate) fn backticked(s: &str, allowed: impl Fn(char) -> bool) -> Vec<String>
     out
 }
 
-/// True for a character of a lower-case feature name: `a` to `z` or `_`.
-pub(crate) fn is_lower_name(c: char) -> bool {
-    c.is_ascii_lowercase() || c == '_'
-}
-
 /// The text with every `<<...>>` cross reference removed.
 fn without_xrefs(s: &str) -> String {
     let mut out = String::new();
@@ -111,7 +106,8 @@ pub(crate) fn type_argument<'a>(t: &'a str, root: &str) -> Option<&'a str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{backticked, first_sentence, is_lower_name, type_argument};
+    use super::{backticked, first_sentence, type_argument};
+    use crate::table::is_name;
 
     #[test]
     fn takes_the_first_sentence() {
@@ -135,7 +131,7 @@ mod tests {
     #[test]
     fn finds_backticked_tokens() {
         assert_eq!(
-            backticked("`a_b`, `C`, `d`", is_lower_name),
+            backticked("`a_b`, `C`, `d`", is_name),
             vec!["a_b".to_owned(), "d".to_owned()],
             "only tokens of the allowed characters"
         );

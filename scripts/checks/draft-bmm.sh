@@ -56,7 +56,8 @@ self_test() {
   }
   generator --write "$tree" 2> /dev/null || fail "the generator did not write the schemas"
   check "$tree" > /dev/null 2>&1 || fail "freshly generated schemas were refused"
-  sed -i.bak 's/1[.][.]1 |Whether an execution/1..1 |If an execution/' "$proc"
+  # shellcheck disable=SC2016 # the backticks are AsciiDoc in the draft
+  sed -i.bak 's/1[.][.]1 |The `WORK_PLAN` definition version/0..1 |The `WORK_PLAN` definition version/' "$proc"
   cmp -s "$proc" "$proc.bak" && fail "the fixture edit of the PROC text did not apply"
   check "$tree" > /dev/null 2>&1 && fail "a PROC text changed without regenerating its schema passed"
   generator --write "$tree" 2> /dev/null || fail "the generator did not rewrite the PROC schema"

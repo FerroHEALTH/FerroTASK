@@ -198,4 +198,8 @@ pending H1: a reader that rebuilds records from the history (#852)
 pending S1: subscribe (#788)
 pending W1: the worklist (#834)
 pending W4: population counts (#834)
-total 198
+pending D9: the approval of a published definition (#902)
+pending E29: a task's priority as the plan's expression (#904)
+pending E30: dispatch proposals with frozen arguments (#905)
+pending W6: an assignment's stated owner roles (#873)
+total 202
