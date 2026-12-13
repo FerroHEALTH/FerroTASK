@@ -154,6 +154,7 @@ pub struct Header {
     attribution: Attribution,
     reason: Option<DvCodedText>,
     comment: Option<String>,
+    authorisation: Option<String>,
 }
 
 impl Header {
@@ -168,6 +169,7 @@ impl Header {
             attribution,
             reason: None,
             comment: None,
+            authorisation: None,
         }
     }
 
@@ -180,6 +182,7 @@ impl Header {
             attribution,
             reason: None,
             comment: None,
+            authorisation: None,
         }
     }
 
@@ -215,6 +218,14 @@ impl Header {
     #[must_use]
     pub fn with_comment(mut self, comment: &'static str) -> Self {
         self.comment = Some(comment.to_owned());
+        self
+    }
+
+    /// Names the authorisation of the implementation a move the engine made
+    /// without a person ran under (PROC 2.0.0 draft, "Task priority").
+    #[must_use]
+    pub fn with_authorisation(mut self, authorisation: String) -> Self {
+        self.authorisation = Some(authorisation);
         self
     }
 }
@@ -644,6 +655,7 @@ pub fn event(header: Header, verb: Verb, delta: Option<Delta>) -> Result<Pending
         attribution: Attribution { source, actor },
         reason,
         comment,
+        authorisation,
     } = header;
     let actor = actor.map(Box::new);
     let reason = reason.map(Box::new);
@@ -669,7 +681,7 @@ pub fn event(header: Header, verb: Verb, delta: Option<Delta>) -> Result<Pending
                 actor,
                 reason,
                 comment,
-                authorisation: None,
+                authorisation,
                 target,
                 change,
                 cleared,

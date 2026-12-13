@@ -385,10 +385,7 @@ async fn a_decision_call_is_left_to_the_decision_service() {
         "score",
         "Integer",
         &json!({
-            "_type": "DECISION_CALL",
-            "service": {"_type": "DV_URI", "value": "urn:ferrotask:evaluation"},
-            "operation": "evaluate",
-            "module": {"_type": "MODULE_ID", "value": "org.example::sepsis_screen.v1.2.0"}
+            "_type": "DECISION_CALL","module": {"_type": "MODULE_ID", "value": "org.example::sepsis_screen.v1.2.0"}
         }),
         "score",
     );

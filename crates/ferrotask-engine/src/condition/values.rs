@@ -192,10 +192,35 @@ fn json_value(ty: &ElType, value: &serde_json::Value) -> Option<ElValue> {
         ElType::DateTime => ElValue::DateTime(value.as_str()?.to_owned()),
         ElType::Time => ElValue::Time(value.as_str()?.to_owned()),
         ElType::Duration => ElValue::Duration(value.as_str()?.to_owned()),
+        ElType::TerminologyCode => ElValue::TerminologyCode(term_code(value)?),
         ElType::List(item) => ElValue::List(items(item)?),
         ElType::Set(item) => ElValue::Set(items(item)?),
         _ => return None,
     })
+}
+
+/// Returns the EL text `[terminology::code]` of a `Terminology_code`
+/// written as a `TERMINOLOGY_CODE` or, as ITS-JSON writes one, a
+/// `CODE_PHRASE`; `None` for any other JSON.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a CONTEXT_VALUE holds its value as JSON, read here by the declared type"
+)]
+fn term_code(value: &serde_json::Value) -> Option<String> {
+    let terminology = value.get("terminology_id")?;
+    let terminology = terminology
+        .as_str()
+        .or_else(|| terminology.get("value")?.as_str())?;
+    let code = value.get("code_string")?.as_str()?;
+    Some(
+        match value
+            .get("terminology_version")
+            .and_then(serde_json::Value::as_str)
+        {
+            Some(version) => format!("[{terminology}({version})::{code}]"),
+            None => format!("[{terminology}::{code}]"),
+        },
+    )
 }
 
 /// Returns the 32-bit float `number`'s decimal text rounds to, or `None`

@@ -214,6 +214,18 @@ pub enum ExecutorError {
     /// A precondition or an exit condition cannot be evaluated.
     #[error("a condition was not evaluated")]
     Condition(#[source] Box<outcome::OutcomeError>),
+    /// A task's priority expression cannot be evaluated.
+    #[error("a priority expression was not evaluated")]
+    Priority(#[source] Box<ferrotask_engine::priority::PriorityError>),
+    /// The grant on a work plan definition could not be read.
+    #[error("the grant on the work plan definition was not read")]
+    Grant(#[source] Box<crate::artefact::ArtefactError>),
+    /// The `automation` setting could not be read.
+    #[error("the automation setting was not read")]
+    Setting(#[source] Box<crate::settings::SettingsError>),
+    /// The `automation` setting's value does not read.
+    #[error("the automation setting's value does not read")]
+    SettingValue(#[source] serde_json::Error),
     /// A state trigger cannot be evaluated.
     #[error("a state trigger was not evaluated")]
     Trigger(#[source] Box<ferrotask_engine::condition::armed::TriggerError>),

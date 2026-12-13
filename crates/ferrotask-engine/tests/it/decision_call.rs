@@ -159,7 +159,7 @@ fn output(name: &str, state: ValueState, value: Option<&str>) -> OutputValue {
 /// result's uid into `screen_result`.
 fn call() -> DecisionCall {
     serde_json::from_str(
-        r#"{"_type":"DECISION_CALL","service":{"_type":"DV_URI","value":"urn:example:decision-service"},"operation":"evaluate","module":{"_type":"MODULE_ID","value":"org.example::sepsis_screen.v1.2.0"},"input_map":[{"_type":"PARAMETER_MAPPING","parameter":"respiratory_rate","expression":{"_type":"CONTEXT_EXPRESSION","expression":"rr","type":"DV_QUANTITY"}}],"output_map":[{"_type":"PARAMETER_MAPPING","parameter":"sepsis_likely","variable":"sepsis_likely"}],"result_variable":"screen_result"}"#,
+        r#"{"_type":"DECISION_CALL","module":{"_type":"MODULE_ID","value":"org.example::sepsis_screen.v1.2.0"},"input_map":[{"_type":"PARAMETER_MAPPING","parameter":"respiratory_rate","expression":{"_type":"CONTEXT_EXPRESSION","expression":"rr","type":"DV_QUANTITY"}}],"output_map":[{"_type":"PARAMETER_MAPPING","parameter":"sepsis_likely","variable":"sepsis_likely"}],"result_variable":"screen_result"}"#,
     )
     .unwrap()
 }

@@ -615,6 +615,7 @@ pub(super) fn iterate(
     run.next_uid = next_uid;
     if let Next::Iteration(next) = next {
         record_events(run, &next.events);
+        record_events(run, &next.reached.events);
         let (record, timer) = next.wake;
         run.timing.armed.push(Armed {
             record,
