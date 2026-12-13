@@ -121,7 +121,8 @@ pub(crate) fn at() -> Iso8601DateTime {
 
 /// A work plan whose body holds `record`, a performable task that commits
 /// through the CDR's template, and `order`, a system task whose output
-/// does.
+/// does, whose call passes its ward and binds its result code, and
+/// `refer`, an optional external request to the radiology organisation.
 pub(crate) fn work_plan() -> WorkPlan {
     let template = json!({"_type": "TEMPLATE_ID", "value": TEMPLATE_ID});
     let body: Value = json!({
@@ -150,7 +151,42 @@ pub(crate) fn work_plan() -> WorkPlan {
             "call": {
                 "_type": "SYSTEM_CALL",
                 "service": {"_type": "DV_URI", "value": "https://lab.example/orders"},
-                "operation": "order"
+                "operation": "order",
+                "input_map": [{
+                    "_type": "PARAMETER_MAPPING",
+                    "parameter": "ward",
+                    "expression": {"_type": "CONTEXT_EXPRESSION", "expression": "\"4B\"", "type": "String"}
+                }],
+                "output_map": [{
+                    "_type": "PARAMETER_MAPPING",
+                    "parameter": "code",
+                    "variable": "result_code"
+                }]
+            }
+        }, {
+            "_type": "EXTERNAL_REQUEST_TASK",
+            "id": "refer",
+            "archetype_node_id": "id11",
+            "name": {"_type": "DV_TEXT", "value": "refer"},
+            "required": false,
+            "blocking": true,
+            "request_kind": {
+                "_type": "DV_CODED_TEXT",
+                "value": "radiology request",
+                "defining_code": {
+                    "_type": "CODE_PHRASE",
+                    "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "local"},
+                    "code_string": "at1"
+                }
+            },
+            "recipient": {
+                "_type": "PERFORMER_SPEC",
+                "organisation": {
+                    "_type": "PARTY_REF",
+                    "namespace": "local",
+                    "type": "ORGANISATION",
+                    "id": {"_type": "GENERIC_ID", "value": "radiology", "scheme": "local"}
+                }
             }
         }]
     });
@@ -168,6 +204,9 @@ pub(crate) fn work_plan() -> WorkPlan {
             "code_string": "en"
         },
         "subject_kind": "individual",
+        "context": [
+            {"_type": "LOCAL_VARIABLE", "name": "result_code", "type": "String", "patient_derived": false}
+        ],
         "plans": [{
             "_type": "TASK_PLAN",
             "id": "p1",
@@ -211,6 +250,7 @@ impl Case {
             data_category: "default",
             subject: Some(&self.subject),
             service: Some("ferrotask"),
+            keyring: None,
         }
     }
 

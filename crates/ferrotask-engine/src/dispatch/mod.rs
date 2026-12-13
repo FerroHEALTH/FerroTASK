@@ -18,11 +18,14 @@
 //! a dispatch's or a callback's outcome on the task execution with every
 //! event to append.
 
+pub mod arguments;
 pub mod decision;
 pub mod exchange;
+pub mod outputs;
 pub mod record;
 pub mod resolve;
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -37,6 +40,7 @@ use openehr_proc::draft::proc_2_0::history::dispatch_event::DispatchEvent;
 use openehr_proc::draft::proc_2_0::history::dispatch_kind::DispatchKind;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
+use serde_json::value::RawValue;
 
 use crate::lifecycle::Commits;
 
@@ -151,6 +155,61 @@ pub struct Request {
     pub task_execution: HierObjectId,
     /// What it sends, a hand-off's `part_of` filled in.
     pub target: Target,
+    /// A system call's evaluated `input_map`.
+    pub arguments: Values,
+}
+
+/// The inputs or the outputs of a `SYSTEM_CALL`: one canonical JSON value
+/// per parameter, by the signature's name. Its `Debug` rendering names no
+/// value.
+#[derive(Clone, Default)]
+pub struct Values(BTreeMap<String, Box<RawValue>>);
+
+impl Values {
+    /// Takes `values`.
+    #[must_use]
+    pub fn new(values: BTreeMap<String, Box<RawValue>>) -> Self {
+        Self(values)
+    }
+
+    /// Returns the values by parameter name.
+    #[must_use]
+    pub fn values(&self) -> &BTreeMap<String, Box<RawValue>> {
+        &self.0
+    }
+}
+
+impl PartialEq for Values {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.len() == other.0.len()
+            && self
+                .0
+                .iter()
+                .zip(&other.0)
+                .all(|((name, value), (other_name, other_value))| {
+                    name == other_name && value.get() == other_value.get()
+                })
+    }
+}
+
+impl fmt::Debug for Values {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Values")
+            .field(&self.0.keys().collect::<Vec<_>>())
+            .finish()
+    }
+}
+
+impl serde::Serialize for Values {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Values {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        <BTreeMap<String, Box<RawValue>> as serde::Deserialize>::deserialize(deserializer).map(Self)
+    }
 }
 
 /// What the channel answers for a dispatch it accepted.

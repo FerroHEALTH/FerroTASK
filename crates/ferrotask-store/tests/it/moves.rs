@@ -77,6 +77,7 @@ const RECORDING: Recording<'static> = Recording {
     data_category: "default",
     subject: None,
     service: None,
+    keyring: None,
 };
 
 /// The step's `STRUCTURE_EVENT` of `kind`, naming the proposal or hold.

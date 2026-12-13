@@ -29,6 +29,7 @@ use ferrotask_store::history;
 use ferrotask_store::moves;
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::subject;
+use ferrotask_store::subject::Keyring;
 use ferrotask_store::timer::ClaimInstant;
 use ferrotask_store::transition::Recording;
 use ferrotask_testkit::cdr::FixtureCdr;
@@ -67,6 +68,7 @@ fn recording(key: &SubjectKey) -> Recording<'_> {
         data_category: "default",
         subject: Some(key),
         service: Some(SERVICE),
+        keyring: None,
     }
 }
 
@@ -240,7 +242,10 @@ async fn replica(stores: &Stores, cdr: &MockServer) -> (Scheduler, MockServer) {
         stores.application.clone(),
         SettingsCache::new(stores.application.clone()),
         stores.lane(&stores.application),
-        Some(Arc::new(kek())),
+        Some(Keyring::opening(
+            stores.application.pool().clone(),
+            Arc::new(kek()),
+        )),
         Some(Service::new(
             SERVICE.to_owned(),
             service_cdr,

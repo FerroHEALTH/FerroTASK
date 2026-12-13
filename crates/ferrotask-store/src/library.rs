@@ -9,9 +9,16 @@
 //! stored decision module with its OPTs, [`definitions`] reads every stored
 //! Task Planning definition a new one may depend on, [`approved_templates`]
 //! the OPT hashes the latest approval names, and [`templates`] the OPTs
-//! stored under those hashes. No specification governs this: our own
+//! stored under those hashes. [`work_plan_of`] reads the work plan an
+//! execution runs through [`parsed`], which parses each definition once per
+//! SHA-256 of its bytes per process, so a parsed one never goes stale. No specification governs this: our own
 //! design.
 
+use std::collections::BTreeMap;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+
+use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
+use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 
 use crate::artefact::{ApprovalState, ArtefactError, state};
@@ -296,17 +303,39 @@ pub async fn templates(
     Ok(Some(found))
 }
 
-/// Returns the content hash and canonical bytes of the definition the work
-/// plan execution `execution_id` runs, `None` for no such execution.
+/// The work plans parsed so far, by the SHA-256 of their canonical bytes.
+static PARSED: LazyLock<Mutex<BTreeMap<[u8; 32], Arc<WorkPlan>>>> = LazyLock::new(Mutex::default);
+
+/// The work plan `canonical` holds, parsed the first time the process
+/// meets its content hash.
 ///
 /// # Errors
 ///
-/// Returns [`ArtefactError::Store`] when the read fails and
-/// [`ArtefactError::State`] for a hash of another length.
-pub async fn definition_of(
+/// Returns the parse error for bytes that hold no work plan.
+pub fn parsed(canonical: &[u8]) -> Result<Arc<WorkPlan>, serde_json::Error> {
+    let hash: [u8; 32] = Sha256::digest(canonical).into();
+    let mut parsed = PARSED.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(plan) = parsed.get(&hash) {
+        return Ok(Arc::clone(plan));
+    }
+    let plan = Arc::new(serde_json::from_slice(canonical)?);
+    parsed.insert(hash, Arc::clone(&plan));
+    Ok(plan)
+}
+
+/// Returns the content hash and the work plan the execution `execution_id`
+/// runs, `None` for no such execution, parsed once per content hash
+/// ([`parsed`]).
+///
+/// # Errors
+///
+/// Returns [`ArtefactError::Store`] when the read fails,
+/// [`ArtefactError::State`] for a hash of another length and
+/// [`ArtefactError::Definition`] for a definition that is no work plan.
+pub async fn work_plan_of(
     conn: &mut PgConnection,
     execution_id: uuid::Uuid,
-) -> Result<Option<([u8; 32], Vec<u8>)>, ArtefactError> {
+) -> Result<Option<([u8; 32], Arc<WorkPlan>)>, ArtefactError> {
     let row: Option<(Vec<u8>, Vec<u8>)> = sqlx::query_as(
         "SELECT a.content_hash, a.canonical FROM artefact a \
          JOIN work_plan_execution w ON w.artefact_hash = a.content_hash \
@@ -316,11 +345,10 @@ pub async fn definition_of(
     .fetch_optional(conn)
     .await?;
     row.map(|(hash, canonical)| {
-        <[u8; 32]>::try_from(hash.as_slice())
-            .map(|hash| (hash, canonical))
-            .map_err(|_length| {
-                ArtefactError::State("an artefact hash of another length".to_owned())
-            })
+        let hash = <[u8; 32]>::try_from(hash.as_slice()).map_err(|_length| {
+            ArtefactError::State("an artefact hash of another length".to_owned())
+        })?;
+        Ok((hash, parsed(&canonical).map_err(ArtefactError::Definition)?))
     })
     .transpose()
 }

@@ -16,26 +16,46 @@
 //! runtime setting never sends a system's token to another host. Anything
 //! other than a `2xx` answer is a typed error with the upstream status. [`Cancellations`] delivers each cancellation a
 //! timeout, an exit or the end of an execution owed, retried until its
-//! target answers `2xx`, each failure recorded on the dispatch. The wire
-//! shape is FerroTASK's own design (section 20, Q11): no specification
-//! governs it.
+//! target answers `2xx`, each failure recorded on the dispatch.
+//! [`Dispatcher`] decides each available `SYSTEM_REQUEST_TASK` the store
+//! marked by the check of section 7.6, under the service identity: it sends
+//! an unattended call with its evaluated `input_map`, and holds the mark of
+//! a refused one with its refusal. The wire shape is FerroTASK's own design
+//! (section 20, Q11): no specification governs it.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use ferrohealth_smart::client::outbound::{OutboundClient, SendError};
-use ferrotask_engine::automation::load::Organisation;
-use ferrotask_engine::dispatch::{Channel, CorrelationId, Receipt, Request, Target};
-use ferrotask_store::dispatch::{self, DispatchError, Sender};
+use ferrotask_cdr::error::CdrError;
+use ferrotask_engine::automation::dispatch::{Call, DispatchVerdict, system_call};
+use ferrotask_engine::automation::load::{CDR_AQL, Operation, Organisation, Systems as _};
+use ferrotask_engine::automation::trigger::{Firing, Trigger};
+use ferrotask_engine::cdr::CdrPort;
+use ferrotask_engine::condition::context::Origin;
+use ferrotask_engine::dispatch::exchange::{self, Dispatched, Dispatches};
+use ferrotask_engine::dispatch::{Channel, CorrelationId, Receipt, Request, Target, Values};
+use ferrotask_engine::execution::Caller;
+use ferrotask_store::artefact::{self, ArtefactError};
+use ferrotask_store::dispatch::{self, DispatchError, Prepared, Sender, Sending};
+use ferrotask_store::dispatch_due::{self, Due, DueError};
+use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
+use ferrotask_store::subject::{self, Keyring, SubjectError};
+use ferrotask_store::transition::Recording;
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
+use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::settings::snapshot::SettingsCache;
+use crate::callback::Identity;
+use crate::scheduler::DATA_CATEGORY;
+use crate::settings::snapshot::{SettingsCache, Snapshot, Unavailable};
 
-/// The most owed cancellations one round claims.
+/// The most owed cancellations, and the most dispatch marks, one round
+/// claims.
 const PER_ROUND: i64 = 16;
 
 /// Who a configured client credential authenticates FerroTASK to.
@@ -109,6 +129,8 @@ struct DispatchRequest<'a> {
     operation: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     request_kind: Option<&'a openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    arguments: Option<&'a Values>,
 }
 
 /// The binding class `DISPATCH_CANCELLATION`: the end of a dispatch's wait.
@@ -227,6 +249,41 @@ impl HttpChannel {
     }
 }
 
+impl HttpChannel {
+    /// Sends `prepared`'s dispatch with `arguments` once under a new
+    /// correlation id, as the engine or, for `by`, inside that person's
+    /// request, and returns the id with what [`exchange::send`] did.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`exchange::SendError`] of a move the table refuses;
+    /// nothing is then sent.
+    pub async fn make(
+        &self,
+        prepared: &Prepared,
+        arguments: Values,
+        by: Option<&Caller>,
+    ) -> Result<(Uuid, Dispatched<ChannelError>), exchange::SendError> {
+        // NOTE: PROC 2.0.0 draft, rule E11: each dispatch carries a correlation id no other shares.
+        let correlation_id = Uuid::now_v7();
+        let request = Request {
+            correlation_id: CorrelationId::new(correlation_id.to_string()),
+            task_execution: prepared.task.uid.clone(),
+            target: prepared.dispatchable.target().clone(),
+            arguments,
+        };
+        let made = exchange::send(
+            self,
+            &mut Dispatches::default(),
+            &prepared.dispatchable,
+            &prepared.task.state,
+            (&request, by),
+        )
+        .await?;
+        Ok((correlation_id, made))
+    }
+}
+
 impl Channel for HttpChannel {
     type Error = ChannelError;
 
@@ -253,6 +310,7 @@ impl Channel for HttpChannel {
                 service,
                 operation,
                 request_kind,
+                arguments: service.map(|_| &request.arguments),
             },
         )
         .await?;
@@ -322,44 +380,300 @@ impl Cancellations {
         tx.commit().await?;
         Ok(delivered)
     }
+}
 
-    /// Runs a round every [`crate::scheduler::TICK`] until `stop` is set.
-    pub async fn run(self, mut stop: tokio::sync::watch::Receiver<bool>) {
-        let mut interval = tokio::time::interval(crate::scheduler::TICK);
-        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
-            tokio::select! {
-                _ = interval.tick() => {}
-                _ = stop.changed() => {}
+/// A dispatch round that failed; what it did not commit stays for the next.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum LaneError {
+    /// The runtime settings could not be read.
+    #[error(transparent)]
+    Settings(#[from] Unavailable),
+    /// The marks could not be taken.
+    #[error(transparent)]
+    Due(#[from] DueError),
+    /// A dispatch step failed.
+    #[error(transparent)]
+    Dispatch(#[from] DispatchError),
+    /// The approval could not be read.
+    #[error(transparent)]
+    Approval(#[from] ArtefactError),
+    /// The execution's subject key could not be opened.
+    #[error(transparent)]
+    Subject(#[from] SubjectError),
+    /// The execution's records are sealed and no key-encryption key is
+    /// configured.
+    #[error("the execution's records are sealed and no key-encryption key is configured")]
+    NoKek,
+    /// The engine refused the dispatch's move.
+    #[error(transparent)]
+    Send(#[from] exchange::SendError),
+    /// The database clock read as no instant.
+    #[error("the database clock read as no instant")]
+    Clock(#[source] jiff::Error),
+    /// A statement failed.
+    #[error("a dispatch lane statement failed")]
+    Store(#[from] sqlx::Error),
+}
+
+/// What the lane did with one mark.
+#[derive(Debug)]
+enum Step {
+    /// The task needs no dispatch by the engine, or was dispatched.
+    Done,
+    /// The dispatch was refused, with this refusal.
+    Held(String),
+}
+
+/// The lane that dispatches each available `SYSTEM_REQUEST_TASK` the
+/// engine makes by itself (section 7.6).
+pub struct Dispatcher<C> {
+    store: Store,
+    channel: HttpChannel,
+    keyring: Option<Keyring>,
+    service: Identity<C>,
+}
+
+impl<C> std::fmt::Debug for Dispatcher<C> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Dispatcher")
+            .field("channel", &self.channel)
+            .field("keyring", &self.keyring.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl<C: CdrPort<Error = CdrError> + Sync> Dispatcher<C> {
+    /// The lane over `store`, sending through `channel` and acting as
+    /// `service`, opening sealed records through `keyring`.
+    #[must_use]
+    pub fn new(
+        store: Store,
+        channel: HttpChannel,
+        keyring: Option<Keyring>,
+        service: Identity<C>,
+    ) -> Self {
+        Self {
+            store,
+            channel,
+            keyring,
+            service,
+        }
+    }
+
+    /// Decides the due marks once and returns how many dispatches it made.
+    ///
+    /// A mark whose task is no longer available, or is no system request
+    /// the engine dispatches, is dropped; an unattended call is sent and
+    /// recorded; a refused one holds its mark with the refusal until the
+    /// settings change. A mark whose step fails stays for the next round.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LaneError`] when the settings cannot be read or a mark
+    /// step on the store fails.
+    pub async fn round(&self) -> Result<usize, LaneError> {
+        let snapshot = self.channel.cache.current()?;
+        let mut tx = self.store.pool().begin().await?;
+        let marks = dispatch_due::take(&mut tx, snapshot.version(), PER_ROUND).await?;
+        let mut dispatched = 0;
+        for due in marks {
+            match self.decide(&due, &snapshot).await {
+                Ok((Step::Done, sent)) => {
+                    dispatch_due::done(&mut tx, due.task).await?;
+                    dispatched += usize::from(sent);
+                }
+                Ok((Step::Held(refusal), _)) => {
+                    tracing::warn!(task = %due.task, refusal = %refusal, "a dispatch was refused; its task is held available");
+                    dispatch_due::hold(&mut tx, due.task, snapshot.version(), &refusal).await?;
+                }
+                Err(error) => {
+                    tracing::warn!(task = %due.task, error = %crate::chain(&error), "a task's dispatch was not decided; it is tried again");
+                }
             }
-            if *stop.borrow() {
-                return;
+        }
+        tx.commit().await?;
+        Ok(dispatched)
+    }
+
+    /// Decides one mark, and whether it sent a dispatch.
+    async fn decide(&self, due: &Due, snapshot: &Snapshot) -> Result<(Step, bool), LaneError> {
+        let key = self.key(due.key_id).await?;
+        let prepared = match dispatch::prepare(self.store.pool(), due.task, key.as_ref()).await {
+            Ok(prepared) => prepared,
+            Err(DispatchError::NotADispatch | DispatchError::NoSender) => {
+                return Ok((Step::Done, false));
             }
-            if let Err(error) = self.round().await {
-                tracing::warn!(error = %error, "a cancellation round failed; its cancellations stay for the next");
+            Err(DispatchError::Resolve(refusal)) => {
+                return Ok((Step::Held(refusal.to_string()), false));
             }
+            Err(error) => return Err(error.into()),
+        };
+        let Target::SystemRequest { call } = prepared.dispatchable.target() else {
+            return Ok((Step::Done, false));
+        };
+        let service = ferrotask_engine::system_call::service(call);
+        if prepared.task.state != TaskState::Available || service == CDR_AQL {
+            return Ok((Step::Done, false));
+        }
+        let inputs = match dispatch::call_inputs(self.store.pool(), &prepared, key.as_ref()).await {
+            Ok(inputs) => inputs,
+            Err(DispatchError::Arguments(refusal)) => {
+                return Ok((Step::Held(crate::chain(&refusal)), false));
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let approved = self.approved(&prepared, service, &call.operation).await?;
+        let current = snapshot
+            .groups()
+            .systems
+            .operation(service, &call.operation);
+        let verdict = system_call(&Call {
+            service,
+            approved: approved.as_ref(),
+            current: current.as_ref(),
+            firing: Firing::NonHuman,
+            trigger: match inputs.origin {
+                Origin::Workflow => Trigger::Workflow,
+                Origin::Patient => Trigger::PatientData,
+            },
+        });
+        match verdict {
+            DispatchVerdict::Unattended => {
+                self.send(&prepared, inputs.arguments, key.as_ref()).await?;
+                Ok((Step::Done, true))
+            }
+            DispatchVerdict::Hold(held) => Ok((Step::Held(held.to_string()), false)),
+            // TODO(#905): a dispatch a person approves becomes a `dispatch` PROPOSAL once openehr-proc carries DISPATCH_CALL.
+            DispatchVerdict::Propose | DispatchVerdict::AsPerformer => Ok((
+                Step::Held("the dispatch waits for a person's approval".to_owned()),
+                false,
+            )),
+        }
+    }
+
+    /// The operation the latest approval of `prepared`'s definition
+    /// confirmed as `service/operation`, with its class and signature.
+    async fn approved(
+        &self,
+        prepared: &Prepared,
+        service: &str,
+        operation: &str,
+    ) -> Result<Option<Operation>, LaneError> {
+        let mut conn = self.store.pool().acquire().await?;
+        let name = crate::approval::operation_key(&(service.to_owned(), operation.to_owned()));
+        let classes = artefact::action_classes(&mut conn, &prepared.artefact_hash).await?;
+        let signatures = artefact::operation_signatures(&mut conn, &prepared.artefact_hash).await?;
+        Ok(classes
+            .get(&name)
+            .and_then(|class| ActionClass::try_from(class.as_str()).ok())
+            .zip(signatures.get(&name))
+            .map(|(class, signature)| Operation {
+                class,
+                signature: signature.clone(),
+            }))
+    }
+
+    /// Sends `prepared`'s dispatch with `arguments` under a new correlation
+    /// id, and records it; a dispatch the channel could not make fails the
+    /// task.
+    async fn send(
+        &self,
+        prepared: &Prepared,
+        arguments: Values,
+        key: Option<&SubjectKey>,
+    ) -> Result<(), LaneError> {
+        let (correlation_id, made) = self.channel.make(prepared, arguments, None).await?;
+        if let Some(failure) = &made.failure {
+            tracing::warn!(task = %prepared.task.uid.value(), error = %crate::chain(failure), "a dispatch did not reach its target; its task fails");
+        }
+        let micros: i64 =
+            sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
+                .fetch_one(self.store.pool())
+                .await?;
+        let now = jiff::Timestamp::from_microsecond(micros)
+            .map_err(LaneError::Clock)?
+            .to_zoned_datetime(jiff::tz::TimeZone::UTC);
+        dispatch::sent(
+            self.store.pool(),
+            &self.service.cdr,
+            &Sending {
+                prepared,
+                correlation_id,
+                dispatched: &made,
+                now: &now,
+            },
+            Recording {
+                data_category: DATA_CATEGORY,
+                subject: key,
+                service: Some(&self.service.client_id),
+                keyring: self.keyring.as_ref(),
+            },
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// The subject key `key_id` names, when the execution's records are
+    /// sealed.
+    async fn key(&self, key_id: Option<Uuid>) -> Result<Option<SubjectKey>, LaneError> {
+        let Some(key_id) = key_id else {
+            return Ok(None);
+        };
+        let kek = self
+            .keyring
+            .as_ref()
+            .map(Keyring::kek)
+            .ok_or(LaneError::NoKek)?;
+        Ok(subject::key_by_id(self.store.pool(), key_id, kek).await?)
+    }
+}
+
+/// Runs the cancellation round and, under a service identity, the dispatch
+/// round every [`crate::scheduler::TICK`] until `stop` is set.
+async fn run<C: CdrPort<Error = CdrError> + Sync>(
+    cancellations: Cancellations,
+    dispatcher: Option<Dispatcher<C>>,
+    mut stop: tokio::sync::watch::Receiver<bool>,
+) {
+    let mut interval = tokio::time::interval(crate::scheduler::TICK);
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            _ = interval.tick() => {}
+            _ = stop.changed() => {}
+        }
+        if *stop.borrow() {
+            return;
+        }
+        if let Err(error) = cancellations.round().await {
+            tracing::warn!(error = %error, "a cancellation round failed; its cancellations stay for the next");
+        }
+        if let Some(dispatcher) = &dispatcher
+            && let Err(error) = dispatcher.round().await
+        {
+            tracing::warn!(error = %crate::chain(&error), "a dispatch round failed; its marks stay for the next");
         }
     }
 }
 
-/// Starts the cancellation lane over the outbound clients of `systems`.
+/// The channel over the outbound clients of `systems`, naming the callback
+/// route under `public_url`.
 ///
-/// The channel names the callback route under `public_url`. `None`, logged,
-/// when no system is configured, a client does not build or no public URL
-/// is set; owed cancellations then wait.
+/// `None`, logged, when no system is configured, a client does not build or
+/// no public URL is set; nothing is then dispatched.
 #[must_use]
-pub fn start(
+pub fn channel(
     (store, cache): (&Store, &Arc<SettingsCache>),
     systems: &BTreeMap<Addressee, ferrohealth_smart::config::endpoint::EndpointSection>,
     public_url: Option<&str>,
-    stop: tokio::sync::watch::Receiver<bool>,
-) -> Option<tokio::task::JoinHandle<()>> {
+) -> Option<HttpChannel> {
     if systems.is_empty() {
         return None;
     }
     let Some(public_url) = public_url else {
         tracing::error!(
-            "auth.public_url is not set, so no dispatch can name its callback; owed cancellations wait"
+            "auth.public_url is not set, so no dispatch can name its callback; nothing is dispatched"
         );
         return None;
     };
@@ -374,7 +688,7 @@ pub fn start(
                 clients.insert(addressee.clone(), client);
             }
             Err(error) => {
-                tracing::error!(addressee = ?addressee, error = %error, "an external system's client does not build; owed cancellations wait");
+                tracing::error!(addressee = ?addressee, error = %error, "an external system's client does not build; nothing is dispatched");
                 return None;
             }
         }
@@ -384,8 +698,27 @@ pub fn start(
         public_url.trim_end_matches('/'),
         crate::api::BASE
     );
-    let channel = HttpChannel::new((store.clone(), Arc::clone(cache)), clients, &callback);
-    Some(tokio::spawn(
-        Cancellations::new(store.clone(), channel).run(stop),
+    Some(HttpChannel::new(
+        (store.clone(), Arc::clone(cache)),
+        clients,
+        &callback,
+    ))
+}
+
+/// Starts the cancellation lane over `channel`, and the dispatch lane
+/// acting as `service` with sealed records opened through `keyring`.
+#[must_use]
+pub fn start<C: CdrPort<Error = CdrError> + Send + Sync + 'static>(
+    store: &Store,
+    channel: HttpChannel,
+    (service, keyring): (Option<Identity<C>>, Option<Keyring>),
+    stop: tokio::sync::watch::Receiver<bool>,
+) -> tokio::task::JoinHandle<()> {
+    let dispatcher =
+        service.map(|service| Dispatcher::new(store.clone(), channel.clone(), keyring, service));
+    tokio::spawn(run(
+        Cancellations::new(store.clone(), channel),
+        dispatcher,
+        stop,
     ))
 }

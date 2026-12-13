@@ -33,8 +33,15 @@ pub const KEY_BYTES: usize = 32;
 /// The algorithm id of a sealed value and of a wrapped key.
 pub const SEAL_ALGORITHM: &str = "aes-256-gcm";
 
-/// The algorithm id of an EHR index.
+/// The algorithm id of an EHR index and of a keyed worklist index.
 pub const INDEX_ALGORITHM: &str = "hmac-sha-256";
+
+/// The algorithm id of a worklist index of a record kept in the clear.
+pub const CLEAR_INDEX_ALGORITHM: &str = "sha-256";
+
+/// The label the worklist index key is derived from the key-encryption key
+/// under.
+const WORKLIST_INDEX_LABEL: &[u8] = b"ferrotask worklist index";
 
 /// The nonce length of AES-GCM.
 const NONCE_BYTES: usize = 12;
@@ -227,10 +234,39 @@ impl IdSource {
     }
 }
 
-/// One EHR's key, which seals every identifier that resolves to it.
+/// HMAC-SHA-256 under `key` of `column`, a zero byte and `value`.
+#[expect(
+    clippy::expect_used,
+    reason = "HMAC takes a key of any length (RFC 2104 section 2), so new_from_slice never fails"
+)]
+fn keyed_index(key: &[u8], column: &str, value: &[u8]) -> [u8; 32] {
+    let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(key)
+        .expect("an HMAC key of any length should be accepted");
+    mac.update(column.as_bytes());
+    mac.update(&[0]);
+    mac.update(value);
+    mac.finalize().into_bytes().into()
+}
+
+/// Returns the worklist index of `value` for `column` in a record kept in
+/// the clear: SHA-256 of the column, a zero byte and the value, which hides
+/// nothing the clear record does not show.
+#[must_use]
+pub fn clear_index(column: &str, value: &[u8]) -> [u8; 32] {
+    use sha2::Digest as _;
+    let mut digest = Sha256::new();
+    digest.update(column.as_bytes());
+    digest.update([0]);
+    digest.update(value);
+    digest.finalize().into()
+}
+
+/// One EHR's key, which seals every identifier that resolves to it, with
+/// the deployment's worklist index key it was opened beside.
 pub struct SubjectKey {
     key_id: Uuid,
     key: KeyBytes,
+    worklist: KeyBytes,
 }
 
 impl std::fmt::Debug for SubjectKey {
@@ -242,18 +278,21 @@ impl std::fmt::Debug for SubjectKey {
 }
 
 impl SubjectKey {
-    /// Returns a fresh random key with a fresh random key id.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`SealError::Random`] when the operating system's random
-    /// source fails.
-    pub fn generate() -> Result<Self, SealError> {
-        let key = Zeroizing::new(<[u8; KEY_BYTES]>::try_generate().map_err(SealError::Random)?);
-        Ok(Self {
-            key_id: random_id()?,
-            key,
-        })
+    /// Returns the HMAC-SHA-256 index of `value` for `column` under a key
+    /// derived from this one, so an erasure that destroys the key leaves
+    /// the index matching nothing.
+    #[must_use]
+    pub fn index(&self, column: &str, value: &[u8]) -> [u8; 32] {
+        let derived = keyed_index(self.key.as_slice(), "subject index key", &[]);
+        keyed_index(&derived, column, value)
+    }
+
+    /// Returns the index of `value` for `column` under the deployment's
+    /// worklist index key, the same under every subject key of one
+    /// key-encryption key ([`Kek::index`]).
+    #[must_use]
+    pub fn deployment_index(&self, column: &str, value: &[u8]) -> [u8; 32] {
+        keyed_index(self.worklist.as_slice(), column, value)
     }
 
     /// Returns the key's random id, which every row it seals names.
@@ -307,6 +346,34 @@ impl std::fmt::Debug for Kek {
 }
 
 impl Kek {
+    /// Returns a fresh random subject key with a fresh random key id.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SealError::Random`] when the operating system's random
+    /// source fails.
+    pub fn generate_key(&self) -> Result<SubjectKey, SealError> {
+        let key = Zeroizing::new(<[u8; KEY_BYTES]>::try_generate().map_err(SealError::Random)?);
+        Ok(SubjectKey {
+            key_id: random_id()?,
+            key,
+            worklist: self.worklist_key(),
+        })
+    }
+
+    /// The worklist index key derived from this key.
+    fn worklist_key(&self) -> KeyBytes {
+        Zeroizing::new(keyed_index(self.key.as_slice(), "", WORKLIST_INDEX_LABEL))
+    }
+
+    /// Returns the index of `value` for `column` under the worklist index
+    /// key derived from this key: the index a sealed record's
+    /// [`SubjectKey::deployment_index`] wrote.
+    #[must_use]
+    pub fn index(&self, column: &str, value: &[u8]) -> [u8; 32] {
+        keyed_index(self.worklist_key().as_slice(), column, value)
+    }
+
     /// Returns the key-encryption key `bytes` with the id `id`.
     ///
     /// # Errors
@@ -357,6 +424,7 @@ impl Kek {
         Ok(SubjectKey {
             key_id,
             key: key_bytes(&key_id.to_string(), &opened)?,
+            worklist: self.worklist_key(),
         })
     }
 }
@@ -473,11 +541,33 @@ impl LookupKeys {
 
 #[cfg(test)]
 mod tests {
-    use super::{IdSource, Kek, LookupKey, LookupKeys, SealError, SubjectKey};
+    use super::{IdSource, Kek, LookupKey, LookupKeys, SealError, SubjectKey, clear_index};
+
+    fn test_kek() -> Kek {
+        Kek::new("kek-test", &[0x4b; 32]).unwrap()
+    }
+
+    #[test]
+    fn a_worklist_index_is_one_per_deployment_and_a_subject_index_one_per_key() {
+        let kek = test_kek();
+        let (one, two) = (kek.generate_key().unwrap(), kek.generate_key().unwrap());
+        assert_eq!(kek.index("c", b"v"), one.deployment_index("c", b"v"));
+        assert_eq!(
+            one.deployment_index("c", b"v"),
+            two.deployment_index("c", b"v")
+        );
+        assert_ne!(kek.index("c", b"v"), kek.index("d", b"v"));
+        assert_ne!(one.index("c", b"v"), two.index("c", b"v"));
+        assert_ne!(one.index("c", b"v"), one.deployment_index("c", b"v"));
+        let other = Kek::new("kek-other", &[0x4c; 32]).unwrap();
+        assert_ne!(kek.index("c", b"v"), other.index("c", b"v"));
+        assert_ne!(clear_index("c", b"v"), kek.index("c", b"v"));
+        assert_eq!(clear_index("c", b"v"), clear_index("c", b"v"));
+    }
 
     #[test]
     fn a_sealed_value_opens_under_its_key_and_column_only() {
-        let key = SubjectKey::generate().unwrap();
+        let key = test_kek().generate_key().unwrap();
         let sealed = key
             .seal("work_plan_execution.record_sealed", b"ehr-1")
             .unwrap();
@@ -497,7 +587,7 @@ mod tests {
             Err(SealError::Open)
         ));
         assert!(matches!(
-            SubjectKey::generate().unwrap().open(
+            test_kek().generate_key().unwrap().open(
                 "work_plan_execution.record_sealed",
                 "aes-256-gcm",
                 &sealed
@@ -513,7 +603,7 @@ mod tests {
     #[test]
     fn a_wrapped_key_unwraps_under_its_key_id_only() {
         let kek = Kek::new("kek-1", &[7; 32]).unwrap();
-        let subject = SubjectKey::generate().unwrap();
+        let subject = test_kek().generate_key().unwrap();
         let wrapped = kek.wrap(&subject).unwrap();
         let sealed = subject.seal("subject_key.ehr_id_sealed", b"ehr-2").unwrap();
         let unwrapped = kek
@@ -526,7 +616,7 @@ mod tests {
                 .unwrap()
                 .as_slice()
         );
-        let other = SubjectKey::generate().unwrap();
+        let other = test_kek().generate_key().unwrap();
         assert!(matches!(
             kek.unwrap_key(other.key_id(), "aes-256-gcm", &wrapped),
             Err(SealError::Open)
@@ -547,6 +637,7 @@ mod tests {
         let subject = SubjectKey {
             key_id: uuid::Uuid::from_bytes([0x22; 16]),
             key: zeroize::Zeroizing::new([0x11; 32]),
+            worklist: zeroize::Zeroizing::new([0x33; 32]),
         };
         let sealed =
             hex::decode("235fc98c2aebc11f310d3f138ef9811677a1c11942f6b1bb984082cd16c4af32edef88")
@@ -572,7 +663,7 @@ mod tests {
 
     #[test]
     fn every_seal_draws_a_fresh_nonce_and_every_key_a_fresh_id() {
-        let key = SubjectKey::generate().unwrap();
+        let key = test_kek().generate_key().unwrap();
         let first = key
             .seal("work_plan_execution.record_sealed", b"ehr-1")
             .unwrap();
@@ -580,7 +671,7 @@ mod tests {
             .seal("work_plan_execution.record_sealed", b"ehr-1")
             .unwrap();
         assert_ne!(first[..12], second[..12], "a nonce is never reused");
-        let other = SubjectKey::generate().unwrap();
+        let other = test_kek().generate_key().unwrap();
         assert_ne!(key.key_id(), other.key_id());
         assert_ne!(*key.key, *other.key);
     }

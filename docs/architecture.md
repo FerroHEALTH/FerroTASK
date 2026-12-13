@@ -759,7 +759,7 @@ time (section 8.3).
 | Event | Source in FerroTASK |
 |---|---|
 | `TIMELINE_EVENT`, `CLOCK_EVENT`, `DURATION_EVENT` | the durable timer table |
-| `APPOINTMENT_EVENT` | the durable timer table, re-armed when the scheduling system moves the appointment |
+| `APPOINTMENT_EVENT` | the durable timer table, at the points of the appointment its expression names. A scheduling system reports them through `notify`: the kind `appointment_set`, `appointment_moved` or `appointment_cancelled`, with the appointment's `OBJECT_REF` and its start and end beside it. Each report is kept in the `appointment` table, and the execution's timers are derived again in the notification's transaction (`ferrotask_store::appointment`); a timer already claimed or fired is left as it is. No scheduling standard is named: FerroTASK's own design over the draft's "when the scheduling system notifies it" (E21) |
 | `ITEM_EVENT` | the engine's own transition records |
 | `NOTIFICATION_EVENT` | the `notify` operation of the API, from a person or system its `from` admits |
 | `STATE_TRIGGER` | CDR change detection (section 9.3) through the watch index of data requirements, re-evaluating the condition |
@@ -905,7 +905,10 @@ The binding is FerroTASK's own design. A callback is a `POST` to
 is the draft's `CALLBACK_NOTIFICATION`; with a `completed` outcome, a
 `SYSTEM_REQUEST_TASK` that commits to an EHR may add `output`, a FLAT
 document of the task's template, which becomes the task's commit point
-(section 9.4) in the transaction that finishes the task. The sender is
+(section 9.4) in the transaction that finishes the task, and any system
+request may add `outputs`, its outputs by name: each `output_map` variable
+takes its output's value, or `unknown` when it is left out, and an output
+the operation does not declare refuses the callback. The sender is
 named by the OAuth 2.0 `client_id` of its access token, which the
 `systems` setting gives each system and organisation, one each. A client
 no system or organisation has gets `403`; an unknown correlation id, an
@@ -946,21 +949,23 @@ any trigger, and a configured operation by itself only when it is of class
 `PROPOSAL` on the worklist with the operation, its arguments and the
 decision record that led to it (A2a). The deny-list classes are never called
 unattended. An `EXTERNAL_REQUEST_TASK` is a person's dispatch, made inside
-that person's own request under their identity. FerroTASK's own design
-under owner decision 9.
+that person's own request under their identity: their `commence` of a
+blocking one, or `complete` of a non-blocking one, posts it and is recorded
+as their move, and a post that fails fails the task by the engine's `fail`.
+FerroTASK's own design under owner decision 9.
 
 **The dispatch on the wire**, FerroTASK's own design: a `DISPATCH_REQUEST` and
 its owed `DISPATCH_CANCELLATION`, posted through the target's
 `[[credentials.systems]]` client and only within that table's origin.
 
 **An operation missing at dispatch.** An artefact naming an operation or an
-endpoint `systems` does not configure is refused at load. When the setting
-changes later, every dispatch checks the current snapshot: a missing
+endpoint `systems` does not configure is refused at load. The store marks
+each task that becomes `available` in `dispatch_due`, and the dispatch lane
+checks each marked system request against the current snapshot: a missing
 operation, or one whose class or signature differs from what the approval
-confirmed, refuses the dispatch, holds the task `available` with the
-refusal on its worklist item, and logs it. A dispatch or call that cannot be
-made moves its task to `failed` by the table's `fail` from `available`.
-FerroTASK's own design.
+confirmed, holds the task `available` with the refusal on its mark until
+the settings change, and logs it. A dispatch or call that cannot be made
+moves its task to `failed` by the table's `fail`. FerroTASK's own design.
 
 ### 7.7 Allocation and the worklist
 
@@ -997,15 +1002,14 @@ whose claim their token carries. A role matches by terminology and code,
 never by its text. FerroTASK's own design: the draft leaves identity to the
 deployment.
 
-`query_worklist` (`ferrotask_server::worklist`) first locates every
-execution with an open task in the filter's states, with the subject keys
-that seal its records, before it opens a record. It asks the CDR, under the
-caller's own token, whether the caller reads each of those EHRs, once per
-EHR per request with 8 calls in flight, and opens only the records of
-the EHRs it reads (section 11.3). A task offered by role or ownership then passes the
-`WORKLIST_FILTER`, the draft's order applies, and the page and the total
-are taken from what remains, so a task the caller may not read changes no
-count, page or order (EHDS Art 8). A pending proposal whose `basis` names
+`query_worklist` (`ferrotask_server::worklist`) reads sets: opening no
+record, it names the keys of the tasks the caller sees by role or by an
+HMAC of the owner under a key derived from the key-encryption key, asks the
+CDR under the caller's own token whether the caller reads each EHR (8 calls
+in flight), then filters, orders, counts and pages the tasks under the keys
+it reads in one statement and opens only the page (section 11.3), so a task
+the caller may not read changes no count, page or order (EHDS Art 8). A
+pending proposal on the page whose `basis` names
 patient-derived variables is shown on its task only after each of them is
 read again under the caller's token and gives the value the background read
 stored; a basis the caller's token cannot read again (a variable a decision
@@ -1087,6 +1091,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `proposal` | each `PROPOSAL` of section 7.3: its uid, execution, target, the move it stands for (kind, verb, branch), state, the record as canonical JSON, row version | inserted `pending`, at most one per move of a target; decided or withdrawn once under its row version, never reopened |
 | `hold` | each `HOLD` of section 7.3: its uid, execution, task execution, state, `hold_until`, the record as canonical JSON, row version | inserted `open`, at most one per task execution; ended once under its row version, never reopened |
 | `dispatch` | each dispatch FerroTASK made (7.6): its correlation id, execution, task execution, the system operation or organisation it went to, its state and times; no patient | inserted with the dispatch, `open` while its task waits for a callback, at most one open per task execution; closed when the task ends, never reopened; erased with its subject's executions |
+| `dispatch_due` | each task execution that became `available` and waits for the dispatch lane (7.6): its id, when it was marked, and for a refused dispatch the settings version and refusal it is held with; no patient | inserted by a trigger on `item_execution`; deleted by the lane once dispatched or not the engine's to dispatch, and with its task execution |
 | `timer` | timer id, execution, the scope it is armed in, kind, due instant, the local rule of a clock time (section 25.3), idempotency key, claim, firing record, disarmed mark | section 8.3 |
 | `history` | every event: transitions, evaluations, commits, overrides, feedback; ids and references only in the clear, with every subject identifier pseudonymised and every evaluation result sealed (8.5) | insert only for the application role; whole segments deleted only by the retention role (8.5) |
 | `history_segment` | the `HISTORY_SEGMENT` records of each work plan execution: the range of sequence numbers, the segment before it, and whether its close ended the execution (8.4) | insert and close once, by the application and privacy roles; deleted by the retention role once its rows are gone (8.5) |
@@ -1226,8 +1231,8 @@ intent) and its `fired_at` mark are written in the same transaction as the
 claim; when one effect of a batch fails, the batch is fired again with each
 timer under a savepoint of its own, so the failing timer stays unclaimed and
 the others fire. A timer therefore takes effect exactly once, whichever replica claims
-it, and a replica that dies mid-transaction leaves the timer unclaimed for the
-next loop. After a restart, overdue timers fire in due order with their
+it, and a replica that dies mid-transaction leaves the timer unclaimed for the next loop.
+No CDR call runs while a claim's transaction is open: an effect reads the CDR through the answers fetched before (`scheduler::answers`), and a call it has no answer for defers the timer, which rolls its effect back to its savepoint and releases its claim at the commit; the scheduler then makes the calls with no transaction open and claims the timer again. The subject keys of a batch are opened in one statement. A tick fires at most 256 timers, in up to four batches side by side, and ends the holds whose `hold_until` passed; while a tick stops at that limit, `run` starts the next at once, and it waits for the next tick only once a tick drains. FerroTASK's own design. After a restart, overdue timers fire in due order with their
 original due instant in the history. The clock is a port (`jiff`), so tests
 drive time explicitly. In production the port reads PostgreSQL's clock. A
 timer is due when its instant is not after the database's
@@ -1421,10 +1426,10 @@ cannot do another's work:
 
 | Role | Runs as | Holds |
 |---|---|---|
-| application | `ferrotask serve` and `ferrotask keys rotate-lookup` | exactly: `SELECT` and `INSERT` on `artefact`, `template`, `artefact_template`, `artefact_lifecycle`, `compiled_program`, `approval`, `automation_grant`, `deployment`, `user_mapping`, `setting`, `halt`, `safe_mode`, `history`, `subject_key` and `worklist_priority`; `UPDATE` of the index and lookup key id columns of `subject_key`, for a lookup-key rotation; `SELECT` and `UPDATE` on `journal_head` and `lookup_key`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published mark; `SELECT` and `INSERT` on `journal_refused`, `lost_instance` and `timer_rearm`; `SELECT` on `erasure_replay_missing`; `EXECUTE` on `pg_control_system()`, `journal_entry_superseded()` and `result_held()`; `SELECT`, `INSERT` and `UPDATE` on `work_plan_execution`, `task_plan_execution`, `item_execution`, `scope`, `proposal`, `hold`, `dispatch`, `commit_point`, `feed_position` and `poll_position`; `SELECT` and `INSERT` on `history_segment`, and `UPDATE` of its `last_seq` and `ends_execution`; `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `timer`, `subscription` and `worklist_item`; `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `cds_jti`; `SELECT` and `INSERT` on `hook_card`, `hook_suggestion` and `hook_feedback`; `SELECT` and `INSERT` on `action_offer`, and `UPDATE` of its state; `SELECT` and `INSERT` on `watch`, and `UPDATE` of its disarmed mark; `SELECT`, `INSERT` and `DELETE` on `watch_reread`, `occurrence` and `reevaluation`, and `UPDATE` of the mark time of `reevaluation`, which locking a mark needs; `SELECT` and `INSERT` on `change_set` and `change_set_member`; `SELECT`, `INSERT` and `DELETE` on `erase_event_pending`; `SELECT` and `INSERT` on `event_subscription`, and `UPDATE` of its end and row version; `SELECT` and `INSERT` on `event_subscription_subject`; `SELECT` and `INSERT` on `event_delivery`, and `UPDATE` of its delivered sequence, attempts and next attempt; `SELECT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; `INSERT` on `erasure_request`; nothing on `erasure_candidate`; the key-encryption key, the lookup keys, the service identity's client key, which also signs the user assertions of section 11.3, and the application journal key; append and read access to the published-head sink, and no delete |
+| application | `ferrotask serve` and `ferrotask keys rotate-lookup` | exactly: `SELECT` and `INSERT` on `artefact`, `template`, `artefact_template`, `artefact_lifecycle`, `compiled_program`, `approval`, `automation_grant`, `deployment`, `user_mapping`, `setting`, `halt`, `safe_mode`, `history`, `subject_key`, `subject_key_link` and `worklist_priority`; `UPDATE` of the index and lookup key id columns of `subject_key`, for a lookup-key rotation; `SELECT` and `UPDATE` on `journal_head` and `lookup_key`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published mark; `SELECT` and `INSERT` on `journal_refused`, `lost_instance` and `timer_rearm`; `SELECT` on `erasure_replay_missing`; `EXECUTE` on `pg_control_system()`, `journal_entry_superseded()` and `result_held()`; `SELECT`, `INSERT` and `UPDATE` on `work_plan_execution`, `task_plan_execution`, `item_execution`, `scope`, `proposal`, `hold`, `dispatch`, `commit_point`, `feed_position` and `poll_position`; `SELECT` and `INSERT` on `history_segment`, and `UPDATE` of its `last_seq` and `ends_execution`; `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `timer`, `subscription` and `worklist_item`; `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `cds_jti`; `SELECT` and `INSERT` on `hook_card`, `hook_suggestion` and `hook_feedback`; `SELECT` and `INSERT` on `action_offer`, and `UPDATE` of its state; `SELECT` and `INSERT` on `watch`, and `UPDATE` of its disarmed mark; `SELECT`, `INSERT` and `DELETE` on `watch_reread`, `occurrence` and `reevaluation`, and `UPDATE` of the mark time of `reevaluation`, which locking a mark needs; `SELECT`, `INSERT` and `DELETE` on `dispatch_due`, and `UPDATE` of its held version and refusal; `SELECT` and `INSERT` on `change_set` and `change_set_member`; `SELECT`, `INSERT` and `DELETE` on `erase_event_pending`; `SELECT` and `DELETE` on `erased_member`, and `UPDATE` of its `erased_at`, which locking a member needs; `SELECT` and `INSERT` on `event_subscription`, and `UPDATE` of its end and row version; `SELECT` and `INSERT` on `event_subscription_subject`; `SELECT` and `INSERT` on `event_delivery`, and `UPDATE` of its delivered sequence, attempts and next attempt; `SELECT` on `history_anchor`, `head_checkpoint` and `restore_epoch`; `INSERT` on `erasure_request`; nothing on `erasure_candidate`; the key-encryption key, the lookup keys, the service identity's client key, which also signs the user assertions of section 11.3, and the application journal key; append and read access to the published-head sink, and no delete |
 | signer | `ferrotask anchor sign` (a scheduled job), `ferrotask restore-anchor`, `restore-anchor --lost-instances` and `journal resolve-fork` | the anchor signing key, outside the store; `SELECT` on `history` and `history_segment`; `SELECT` on `approval`, `automation_grant`, `deployment`, `halt`, `setting` and `user_mapping`, for the state checkpoint; `SELECT` and `INSERT` on `history_anchor`, `head_checkpoint` and `restore_epoch`, and `UPDATE` of the published mark of `head_checkpoint` and `restore_epoch`; `SELECT` on `lost_instance`; `SELECT` and `INSERT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published and superseded marks; `SELECT` on `journal_refused`; `EXECUTE` on `pg_control_system()`, `journal_entry_superseded()` and `result_held()`; the signer journal key; append and read access to the published-head sink, and no delete; nothing else |
 | retention | `ferrotask retention run`, a scheduled job | `SELECT` on `history_anchor` and `setting`, for the periods of section 8.1, and `EXECUTE` on `journal_entry_superseded()`, which tells a setting row a fork record superseded, and on `result_held()`, which tells a decision record a running execution holds; `SELECT` and `DELETE` on `history` and `history_segment` under the row-level policies below, and on `hook_card`, `hook_suggestion`, `hook_feedback` and `action_offer`, whose rows go with their decision record; no key and no `INSERT` on any anchor table |
-| privacy | `ferrotask erasure run` (`--ehr <id>` and `--pending`), `erasure reconcile`, `erasure confirm`, `erasure dismiss` and `erasure replay`, run by the customer's privacy role | exactly: `SELECT` on `subject_key`, `work_plan_execution`, `history` and `setting` (the CDR's URL for `erasure reconcile`); `DELETE` on `subject_key`; `UPDATE` of the status and row version columns of `work_plan_execution`, to abandon executions; `DELETE` on `task_plan_execution`, `item_execution`, `scope`, `timer`, `commit_point`, `subscription`, `occurrence`, `watch`, `watch_reread`, `worklist_item`, `worklist_priority`, `proposal`, `hold`, `dispatch` and `change_set_member`, each limited by a row-level policy to the executions of the subject being erased; `UPDATE` of `names_uid` on `context_value`, limited by a row-level policy to the values naming a decision record of the subject being erased, which it clears; `SELECT`, `INSERT` and `DELETE` on `erasure_request`; `SELECT` and `INSERT` on `erasure_replay_missing`; `SELECT`, `INSERT` and `UPDATE` of the decision on `erasure_candidate`; `INSERT` on `history`; `SELECT` and `INSERT` on `history_segment`, and `UPDATE` of its `last_seq` and `ends_execution`; `SELECT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published mark; `SELECT` on `journal_refused`; `EXECUTE` on `pg_control_system()`, `journal_entry_superseded()` and `result_held()`; the lookup keys; the key-encryption key, used only by `erasure reconcile`; the privacy journal key; append and read access to the published-head sink, and no delete; and its own CDR client credentials holding only the CDR's existence-check scope |
+| privacy | `ferrotask erasure run` (`--ehr <id>` and `--pending`), `erasure reconcile`, `erasure confirm`, `erasure dismiss` and `erasure replay`, run by the customer's privacy role | exactly: `SELECT` on `subject_key`, `work_plan_execution`, `history` and `setting` (the CDR's URL for `erasure reconcile`); `SELECT` and `DELETE` on `subject_key_link`; `DELETE` on `subject_key`; `EXECUTE` on `erasing_keys()`, `erasing_members()` and `tombstone_member()`, which read and end the erased patient's members of group executions and nothing else; `INSERT` on `erased_member`; `UPDATE` of the status and row version columns of `work_plan_execution`, to abandon executions; `DELETE` on `task_plan_execution`, `item_execution`, `scope`, `timer`, `commit_point`, `subscription`, `occurrence`, `watch`, `watch_reread`, `worklist_item`, `worklist_priority`, `proposal`, `hold`, `dispatch` and `change_set_member`, each limited by a row-level policy to the executions of the subject being erased; `UPDATE` of `names_uid` on `context_value`, limited by a row-level policy to the values naming a decision record of the subject being erased, which it clears; `SELECT`, `INSERT` and `DELETE` on `erasure_request`; `SELECT` and `INSERT` on `erasure_replay_missing`; `SELECT`, `INSERT` and `UPDATE` of the decision on `erasure_candidate`; `INSERT` on `history`; `SELECT` and `INSERT` on `history_segment`, and `UPDATE` of its `last_seq` and `ends_execution`; `SELECT` on `safe_mode`; `SELECT` and `UPDATE` on `journal_head`; `SELECT` and `INSERT` on `journal_outbox`, and `UPDATE` of its published mark; `SELECT` on `journal_refused`; `EXECUTE` on `pg_control_system()`, `journal_entry_superseded()` and `result_held()`; the lookup keys; the key-encryption key, used only by `erasure reconcile`; the privacy journal key; append and read access to the published-head sink, and no delete; and its own CDR client credentials holding only the CDR's existence-check scope |
 
 `ferrotask migrate` runs under the schema owner's credential, which owns
 every table, and takes the application journal key for the settings
@@ -1951,27 +1956,21 @@ erasure comes only from the feed `erase` event or a privacy-role request.
 On a CDR with neither a feed nor the check, every erasure is a
 privacy-role request.
 
-One erasure abandons the subject's running executions with a history
-record. It deletes the operational rows (`task_plan_execution`,
-`item_execution`, `scope`, `timer`, `commit_point`, `subscription`, `occurrence`,
-`watch`, `watch_reread`, `worklist_item`, `worklist_priority`, `proposal`, `hold`, `dispatch`,
-`change_set_member`) of every
-execution of that EHR, finished ones included, and destroys the EHR's `subject_key` row (crypto-shredding).
-The history keeps its rows, so every chain still verifies. What remains in
-FerroTASK's store is:
+One erasure abandons the subject's running executions with a history record. It deletes the operational rows (`task_plan_execution`, `item_execution`, `scope`, `timer`, `commit_point`, `subscription`, `occurrence`, `watch`, `watch_reread`, `worklist_item`, `worklist_priority`, `proposal`, `hold`, `dispatch`, `change_set_member`) of every execution of that EHR, finished ones included, and destroys the EHR's `subject_key` row (crypto-shredding).
+The history keeps its rows, so every chain still verifies. What remains in FerroTASK's store is:
 
 - ciphertext under a destroyed key (the identifiers, the sealed
   `work_plan_execution` record with its link to the EHR, the opt-in value
   snapshots);
 - random key and instance ids that resolve to nothing in the store.
 
-The erasure record names only the destroyed key's random id. It opens a
-history chain of its own whose instance id is that key id, so a key made
-only by a CDS Hooks or API evaluation, with no instance, has its erasure
-recorded too, and the id resolves to nothing. The privacy role reads none
-of the operational tables, so its deletes carry no condition of their own
-and the row-level policies alone hold them to the erased subject.
+The erasure record names only the destroyed key's random id. It opens a history chain of its own whose instance id is that key id, so a key made only by a CDS Hooks or API evaluation, with no instance, has its erasure recorded too, and the id resolves to nothing. The privacy role reads none of the operational tables, so its deletes carry no condition of their own and the row-level policies alone hold them to the erased subject.
 FerroTASK's own design.
+
+**A patient of a group execution.** A group execution has no key of its own. Each record that names a patient is sealed under that patient's key: the key of the EHR it names or, for a focus that resolved to no EHR, the key of the `PARTY_REF` itself, linked to the EHR's key once the focus resolves (`subject_key_link`) and destroyed with it.
+The erasure ends each of the erased patient's items in a group execution. An open one moves to `abandoned` with a `TASK_TRANSITION_EVENT` in the clear whose reason is the local code `erased`; its scope and every scope inside it are left, and their timers, subscriptions and watches disarmed. Every item of the patient becomes a tombstone in the clear that keeps its id, item id, state, the outcome `erased` and its end time, and nothing personal.
+The rest of the group runs on. The PROC 2.0.0 draft's "Aggregate state" counts a member as succeeded when it completed or is not required, so an erased member counts as one that ended without succeeding, and one that is not required is ignored. The privacy role neither reads nor moves the other patients' records, so it queues each member it ended in `erased_member`, and `serve`'s scheduler runs the engine's step after the move for it under the service identity, which settles the group's aggregate state.
+The patient's history rows stay as ciphertext under the destroyed key, so the chain and its hashes verify. `read_history` returns each as an `erased` placeholder with its sequence, event class and time, and the recomputation of timers skips it and relies on the tombstone. An erasure replayed after a restore (section 25.1) ends the member again. FerroTASK's own design.
 
 **What FerroTASK's erasure does not reach.** Each entry FerroTASK committed
 carries the instance id in its `ENTRY.workflow_id` (section 9.4). That entry
@@ -4103,9 +4102,9 @@ its own form (master11, master13).
 - **Performance** is measured against the previous release before v0.1.0
   and every stable release after it (the family's perf gate), and the gate
   holds the CDS Hooks latency budget of section 11.2 (p99 400 ms at the
-  service). A latency test holds a cold call, with an empty token cache so
-  the call signs an assertion and pays a token exchange, plus its
-  evaluation, within that p99 400 ms on the reference setup.
+  service): `perf.yml`, on a runner alone, holds a cold call, with an empty
+  token cache so it signs an assertion and pays a token exchange, plus its
+  evaluation, within that p99; CI holds the call's exchange and CDR calls.
 
 ## 17. Supply chain and release
 

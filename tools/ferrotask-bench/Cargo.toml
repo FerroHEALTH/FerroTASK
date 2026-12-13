@@ -19,6 +19,8 @@ publish = false
 clap.workspace = true
 ferrohealth-openpgp-pq.workspace = true
 ferrohealth-secret.workspace = true
+# The core benchmark's service identity, as serve builds it.
+ferrohealth-smart = { workspace = true, features = ["fetch"] }
 # The change benchmark reads the reference CDR through the production
 # adapter and feed reader, and the lane serve runs.
 ferrotask-cdr = { path = "../../crates/ferrotask-cdr" }

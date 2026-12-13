@@ -20,8 +20,9 @@
 //! our own design.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
-use ferrotask_engine::arm::{self, ArmError, LiveItem, NoAppointments, Slot, Timeline};
+use ferrotask_engine::arm::{self, ArmError, LiveItem, Slot, Timeline};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
@@ -31,10 +32,13 @@ use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitio
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::appointment::Booked;
+use crate::artefact::ArtefactError;
 use crate::execution::{self, ExecutionError};
 use crate::history::{self, BODY_COLUMN};
+use crate::keys::Keys;
 use crate::scope::{self, ScopeError, ScopeId, ScopeKind};
-use crate::seal::{SealError, SubjectKey};
+use crate::seal::SealError;
 use crate::timer::{self, NewTimer, TimerError};
 use crate::unit::Unit;
 
@@ -54,9 +58,9 @@ pub enum RearmError {
     /// The scopes could not be read.
     #[error(transparent)]
     Scope(#[from] ScopeError),
-    /// The definition the execution runs is no `WORK_PLAN`.
-    #[error("the definition of execution {0} is no WORK_PLAN")]
-    Definition(Uuid, #[source] serde_json::Error),
+    /// The definition the execution runs does not read.
+    #[error("the definition of execution {0} does not read")]
+    Definition(Uuid, #[source] ArtefactError),
     /// A creation event does not read.
     #[error("a creation event of execution {0} does not read")]
     Event(Uuid, #[source] serde_json::Error),
@@ -75,10 +79,10 @@ pub enum RearmError {
     /// A timer could not be armed.
     #[error(transparent)]
     Timer(#[from] TimerError),
-    /// The timer that ends a deferred sequential repeat could not be
-    /// derived.
-    #[error("a deferral timer of execution {0} could not be derived")]
-    Deferral(Uuid, #[source] Box<crate::executor::ExecutorError>),
+    /// The execution's state, or a timer that ends a deferred sequential
+    /// repeat, could not be read.
+    #[error("the state of execution {0} could not be read")]
+    State(Uuid, #[source] Box<crate::executor::ExecutorError>),
     /// The lapse timers of the execution's claims could not be read.
     #[error("the claim lapse timers of execution {0} could not be read")]
     Lapse(Uuid, #[source] Box<crate::executor::ExecutorError>),
@@ -88,8 +92,23 @@ pub enum RearmError {
     Branch(#[source] Box<crate::executor::ExecutorError>),
 }
 
-/// Recomputes the timers of `execution_id` from its state in `tx`, its
-/// sealed records opened with `key`, and returns how many it armed.
+/// What a derivation does with a timer whose key a claimed or fired timer
+/// holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Held {
+    /// The derivation is refused, as a restore refuses it.
+    Refused,
+    /// The claimed or fired timer is kept and the derived one dropped, as
+    /// an appointment that moved or was cancelled keeps it (PROC 2.0.0
+    /// draft, rule E21).
+    Kept,
+}
+
+/// Recomputes the timers of `execution_id` and returns how many it armed.
+///
+/// They are derived from its state in `tx`, its sealed records opened with
+/// `key`; a timer whose key a claimed or fired one holds is refused or
+/// dropped as `held` says.
 ///
 /// # Errors
 ///
@@ -99,27 +118,32 @@ pub enum RearmError {
 pub async fn execution(
     tx: &mut PgConnection,
     execution_id: Uuid,
-    key: Option<&SubjectKey>,
+    keys: impl Into<Keys<'_>>,
+    held: Held,
 ) -> Result<usize, RearmError> {
+    let keys = keys.into();
+    let tx = &mut Unit::new(tx);
+    let read = |error| RearmError::State(execution_id, Box::new(error));
     let live = live_scopes(tx, execution_id).await?;
-    let deferrals = crate::timing::deferral_timers(&mut Unit::new(tx), execution_id, key)
+    let deferrals = crate::timing::deferral_timers(tx, execution_id, keys)
         .await
-        .map_err(|error| RearmError::Deferral(execution_id, Box::new(error)))?;
+        .map_err(read)?;
     let mut rows: Vec<(ScopeId, String, jiff::Timestamp, String)> = deferrals
         .iter()
         .map(|(scope, record, timer)| {
             (*scope, timer.slot.to_string(), timer.due, timer.key(record))
         })
         .collect();
+    let state = tx.state(execution_id, keys).await.map_err(read)?;
     let mut plans = Vec::new();
-    for stored in execution::plans(tx, execution_id).await? {
+    for stored in &state.plans {
         if live.contains_key(&execution::uuid(&stored.record.uid)?) {
-            plans.push(stored.record);
+            plans.push(stored.record.clone());
         }
     }
     let mut items = Vec::new();
     let mut claimed = Vec::new();
-    for stored in execution::items(tx, execution_id, key).await? {
+    for stored in &state.items {
         let uid = execution::uuid(item_uid(&stored.record))?;
         if live.contains_key(&uid) {
             if let ItemExecution::TaskExecution(task) = &stored.record
@@ -128,7 +152,7 @@ pub async fn execution(
             {
                 claimed.push(uid);
             }
-            items.push(stored.record);
+            items.push(&stored.record);
         }
     }
     rows.extend(
@@ -137,33 +161,28 @@ pub async fn execution(
             .map_err(|error| RearmError::Lapse(execution_id, Box::new(error)))?,
     );
     if plans.is_empty() && items.is_empty() {
-        return Ok(
-            timer::rearm(tx, execution_id, &new_timers(execution_id, &rows))
-                .await?
-                .len(),
-        );
+        return put(tx, execution_id, rows, held).await;
     }
-    let stored = execution::work_plan(tx, execution_id, key).await?;
-    let definition = definition(tx, execution_id).await?;
-    let reached = reached(tx, execution_id, key).await?;
+    let reached = reached(tx, execution_id, keys).await?;
     let live_items = items
         .iter()
-        .map(|record| {
+        .map(|&record| {
             let uid = execution::uuid(item_uid(record))?;
             let reached = *reached.get(&uid).ok_or(RearmError::Unreached(uid))?;
             Ok(LiveItem { record, reached })
         })
         .collect::<Result<Vec<_>, RearmError>>()?;
-    let timeline =
-        Timeline::of(&stored.record).map_err(|error| RearmError::Arm(execution_id, error))?;
-    let armed = arm::rederive(&definition, &plans, &live_items, &timeline, &NoAppointments)
+    let timeline = Timeline::of(&state.work_plan.record)
+        .map_err(|error| RearmError::Arm(execution_id, error))?;
+    let booked = Booked::read(tx, execution_id, &state.definition, keys.subject()).await?;
+    let armed = arm::rederive(&state.definition, &plans, &live_items, &timeline, &booked)
         .map_err(|error| RearmError::Arm(execution_id, error))?;
     for record in &armed {
         let uid = execution::uuid(&record.record)?;
         let own = *live.get(&uid).ok_or(ExecutionError::Inconsistent)?;
         for timer in &record.timers {
             let scope = match timer.slot {
-                Slot::Branch(_) => crate::executor::timer_scope(tx, execution_id, record, timer)
+                Slot::Branch(_) => crate::arming::timer_scope(tx, execution_id, record, timer)
                     .await
                     .map_err(|error| RearmError::Branch(Box::new(error)))?,
                 _ => own,
@@ -175,6 +194,28 @@ pub async fn execution(
                 timer.key(&record.record),
             ));
         }
+    }
+    put(tx, execution_id, rows, held).await
+}
+
+/// Puts the timers `rows` in place of every unfired, unclaimed timer of
+/// `execution_id`, dropping, when `held` keeps them, each one whose key a
+/// claimed or fired timer holds.
+async fn put(
+    tx: &mut PgConnection,
+    execution_id: Uuid,
+    mut rows: Vec<(ScopeId, String, jiff::Timestamp, String)>,
+    held: Held,
+) -> Result<usize, RearmError> {
+    if held == Held::Kept {
+        let taken: Vec<String> = sqlx::query_scalar(
+            "SELECT idempotency_key FROM timer WHERE execution_id = $1 AND disarmed_at IS NULL \
+             AND (fired_at IS NOT NULL OR claimed_at IS NOT NULL)",
+        )
+        .bind(execution_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        rows.retain(|(_, _, _, key)| !taken.contains(key));
     }
     Ok(
         timer::rearm(tx, execution_id, &new_timers(execution_id, &rows))
@@ -227,27 +268,23 @@ fn item_uid(item: &ItemExecution) -> &HierObjectId {
     }
 }
 
-/// The definition `execution_id` runs, from its artefact's canonical bytes.
+/// The definition `execution_id` runs, parsed once per content hash.
 pub(crate) async fn definition(
     tx: &mut PgConnection,
     execution_id: Uuid,
-) -> Result<WorkPlan, RearmError> {
-    let canonical: Vec<u8> = sqlx::query_scalar(
-        "SELECT a.canonical FROM artefact a \
-         JOIN work_plan_execution w ON w.artefact_hash = a.content_hash \
-         WHERE w.execution_id = $1",
-    )
-    .bind(execution_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    serde_json::from_slice(&canonical).map_err(|error| RearmError::Definition(execution_id, error))
+) -> Result<Arc<WorkPlan>, RearmError> {
+    crate::library::work_plan_of(tx, execution_id)
+        .await
+        .map_err(|error| RearmError::Definition(execution_id, error))?
+        .map(|(_, plan)| plan)
+        .ok_or(RearmError::Execution(ExecutionError::Unknown))
 }
 
 /// The instant each item execution of `execution_id` was reached, by uid.
 pub(crate) async fn reached(
     tx: &mut PgConnection,
     execution_id: Uuid,
-    key: Option<&SubjectKey>,
+    keys: impl Into<Keys<'_>>,
 ) -> Result<BTreeMap<Uuid, jiff::Timestamp>, RearmError> {
     let rows: Vec<(Option<Uuid>, Option<String>, Vec<u8>)> = sqlx::query_as(
         "SELECT key_id, seal_algorithm, body FROM history \
@@ -257,12 +294,19 @@ pub(crate) async fn reached(
     .bind(CREATED)
     .fetch_all(&mut *tx)
     .await?;
+    let sealed: Vec<Uuid> = rows.iter().filter_map(|(key_id, _, _)| *key_id).collect();
+    let opened = keys.into().open(tx, sealed.iter().copied()).await?;
+    let erased = crate::subject::erased(&mut *tx, &sealed)
+        .await
+        .map_err(ExecutionError::from)?;
     let mut reached = BTreeMap::new();
     for (key_id, algorithm, body) in rows {
         let event = match (key_id, algorithm) {
+            // NOTE: docs/architecture.md section 8.5: an erased subject's item is a tombstone, which is never live, so its reach is not needed.
+            (Some(key_id), Some(_)) if erased.contains(&key_id) => continue,
             (Some(key_id), Some(algorithm)) => {
-                let key = key
-                    .filter(|key| key.key_id() == key_id)
+                let key = opened
+                    .get(Some(key_id))
                     .ok_or(RearmError::Unsealed(execution_id))?;
                 history::decode(CREATED, &key.open(BODY_COLUMN, &algorithm, &body)?)
             }

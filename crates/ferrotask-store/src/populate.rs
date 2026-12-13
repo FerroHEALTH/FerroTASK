@@ -182,7 +182,7 @@ where
         .map_err(PopulateError::Read)?;
     let (scope, ehr) = match populating.scope {
         Some(id) => {
-            let item = execution::item(&mut conn, id, recording.subject)
+            let item = execution::item(&mut conn, id, recording.keys())
                 .await
                 .map_err(PopulateError::Read)?;
             if item.execution_id != execution_id {

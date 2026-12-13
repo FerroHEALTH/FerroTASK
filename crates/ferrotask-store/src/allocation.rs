@@ -163,7 +163,7 @@ where
             .await
             .map_err(AllocationError::Store)?;
     let execution_id = execution_id.ok_or(AllocationError::NotFound)?;
-    let state = tx.state(execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.keys()).await?;
     let (task, row_version) = state
         .tasks()
         .find(|(task, _)| execution::uuid(&task.uid).is_ok_and(|uid| uid == item))
@@ -356,7 +356,7 @@ pub(crate) async fn lapse_fired(
         .find(|row| row.id == due.scope && row.kind == ScopeKind::TaskExecution)
         .map(|row| row.record)
         .ok_or(ExecutionError::Inconsistent)?;
-    let state = tx.state(execution_id, recording.subject).await?;
+    let state = tx.state(execution_id, recording.keys()).await?;
     let (task, row_version) = state
         .tasks()
         .find(|(task, _)| execution::uuid(&task.uid).is_ok_and(|uid| uid == record))

@@ -28,11 +28,9 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use ferrohealth_smart::client::ClientCredentials;
 use ferrohealth_smart::scope::{ScopeError, ScopeSet};
-use ferrotask_cdr::adapter::{Config as CdrConfig, ItsRestCdr};
+use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cdr::commit::lost::{self, LostError};
-use ferrotask_cdr::credentials::ServiceToken;
 use ferrotask_store::done::Done;
 use ferrotask_store::feed::FeedError;
 use ferrotask_store::journal::replay::{self, Keyring, ReplayError};
@@ -47,7 +45,7 @@ use uuid::Uuid;
 use crate::audit::AccessLog;
 use crate::audit::cdr::{Recorded, Recorder};
 use crate::cdr::Served;
-use crate::config::credentials::CredentialsSettings;
+use crate::config::credentials::{CredentialsSettings, PrivacyCdr};
 use crate::done::{RecordDoneError, record_done};
 use crate::journal::Lane;
 use crate::settings::snapshot::SettingsCache;
@@ -68,12 +66,9 @@ pub enum RecoveryLaneError {
     /// A template id is no scope token.
     #[error("a commit template id is no scope token")]
     Scope(#[source] ScopeError),
-    /// The service identity's token source does not build.
-    #[error("the service identity's token source does not build")]
-    Token(#[source] Box<dyn std::error::Error + Send + Sync>),
-    /// The CDR client does not build.
-    #[error("the CDR client does not build")]
-    Client(#[source] ferrotask_cdr::adapter::BuildError),
+    /// The service identity's CDR client does not build.
+    #[error(transparent)]
+    Client(#[from] crate::cdr::ServiceClientError),
     /// The query could not be registered.
     #[error("the lost-execution query could not be registered")]
     Register(#[source] ferrotask_cdr::error::CdrError),
@@ -222,7 +217,7 @@ where
 /// is left as it was, so the next call tries again.
 pub async fn rearm_timers(
     store: &Store,
-    kek: &Kek,
+    kek: &Arc<Kek>,
     rearmed: &mut Option<i64>,
 ) -> Result<Option<Rearmed>, RecoveryLaneError> {
     let Some((mode, _)) = recovery::since(store.pool()).await? else {
@@ -260,8 +255,7 @@ pub struct RecoveryLane {
     lane: Arc<Lane>,
     keyring: Arc<Keyring>,
     settings: Arc<SettingsCache>,
-    grant: ClientCredentials,
-    config: CdrConfig,
+    identity: PrivacyCdr,
     kek: Arc<Kek>,
     recorder: Recorder,
 }
@@ -287,17 +281,8 @@ impl RecoveryLane {
             .map_err(RecoveryLaneError::Watched)?;
         templates.extend(committed);
         let scopes = ScopeSet::parse(&scopes(&templates)).map_err(RecoveryLaneError::Scope)?;
-        let mut grant = self.grant.clone();
-        grant.scope = Some(scopes);
-        let token =
-            ServiceToken::new(grant).map_err(|error| RecoveryLaneError::Token(Box::new(error)))?;
-        ItsRestCdr::new(
-            &self.config,
-            crate::cdr::location(Arc::clone(&self.settings)),
-            token,
-        )
-        .map(|cdr| self.recorder.wrap(cdr))
-        .map_err(RecoveryLaneError::Client)
+        let cdr = crate::cdr::service_cdr(&self.identity, &self.settings, Some(scopes))?;
+        Ok(self.recorder.wrap(cdr.into_cdr()))
     }
 
     /// Replays the journal window, reads the lost executions, then the
@@ -344,18 +329,7 @@ impl RecoveryLane {
     /// Runs a step every [`crate::scheduler::TICK`] until `stop` is set.
     pub async fn run(self, mut stop: watch::Receiver<bool>) {
         let mut marks = Marks::default();
-        loop {
-            tokio::select! {
-                () = tokio::time::sleep(crate::scheduler::TICK) => {}
-                changed = stop.changed() => {
-                    if changed.is_err() || *stop.borrow() {
-                        return;
-                    }
-                }
-            }
-            if *stop.borrow() {
-                return;
-            }
+        while crate::scheduler::next_tick(&mut stop).await {
             let due = recovery::since(self.store.pool())
                 .await
                 .map(|since| since.is_some_and(|(mode, _)| !marks.all(mode.id)));
@@ -399,8 +373,7 @@ pub fn start(
         lane,
         keyring,
         settings: Arc::clone(settings),
-        grant: identity.grant,
-        config: CdrConfig::new(*identity.tls),
+        identity,
         kek,
         recorder,
     };

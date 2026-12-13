@@ -1307,13 +1307,13 @@ const TLS_SERVER: &str = "exec docker-entrypoint.sh postgres -c ssl=on \
       -c ssl_key_file=/run/ferrotask-tls/server.key \
       -c hba_file=/run/ferrotask-tls/pg_hba.conf";
 
-/// The key exchange a PostgreSQL 18 or later offers: the hybrid
-/// X25519MLKEM768 first (RFC 10024; `ssl_groups`, PostgreSQL 19
-/// documentation section 19.9), which the image's OpenSSL 3.5 provides, and
-/// X25519 and P-256 for a client without it (docs/architecture.md section
-/// 26.3). EHRbase's PostgreSQL 16 has no `ssl_groups`, so it keeps its
-/// OpenSSL defaults.
-const HYBRID_GROUPS: &str = " -c ssl_groups=X25519MLKEM768:X25519:prime256v1";
+/// The key exchange a PostgreSQL 18 or later offers, the hybrid
+/// X25519MLKEM768 first and X25519 and P-256 for a client without it (RFC
+/// 10024; docs/architecture.md section 26.3), and the statement counter the
+/// perf gate reads (`pg_stat_statements`). EHRbase's PostgreSQL 16 has no
+/// `ssl_groups`, so it keeps its OpenSSL defaults and runs without either.
+const HYBRID_GROUPS: &str = " -c ssl_groups=X25519MLKEM768:X25519:prime256v1 \
+                             -c shared_preload_libraries=pg_stat_statements";
 
 /// Loads `pg_stat_statements`, whose counts the statement gates read.
 const STATEMENTS: &str = " -c shared_preload_libraries=pg_stat_statements";

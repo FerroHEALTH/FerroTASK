@@ -28,15 +28,15 @@ use std::future::Future;
 
 use ferrotask_engine::cdr::{CdrPort, EhrId};
 use ferrotask_engine::system_call::{SystemAnswer, SystemCaller, SystemRequest};
-use ferrotask_engine::worklist::{self, DEFAULT_STATES, Offered, Viewer, WorklistError as Order};
+use ferrotask_engine::worklist::{DEFAULT_STATES, Offered, Viewer};
 use ferrotask_engine::{perform, phase};
-use ferrotask_store::execution;
+use ferrotask_store::execution::{self, ExecutionError};
 use ferrotask_store::hook;
 use ferrotask_store::populate::{self, Populating};
 use ferrotask_store::seal::{Kek, SubjectKey};
 use ferrotask_store::subject::{self, SubjectError};
 use ferrotask_store::transition::Recording;
-use ferrotask_store::worklist::{self as store, Offering};
+use ferrotask_store::worklist::{self as store, Offering, OpenTask};
 use jiff::ZonedDateTime;
 use openehr_base::v1_3::base_types::identification::terminology_id::TerminologyId;
 use openehr_proc::draft::proc_2_0::definition::call::Call;
@@ -138,16 +138,16 @@ where
         &self,
         key_ids: BTreeSet<Uuid>,
     ) -> Result<BTreeMap<Uuid, SubjectKey>, Self::Error> {
+        let key_ids: Vec<Uuid> = key_ids.into_iter().collect();
         let mut opened = BTreeMap::new();
         let mut ehrs = Vec::with_capacity(key_ids.len());
-        for key_id in key_ids {
-            if let Some((key, ehr)) = subject::with_ehr(self.pool, key_id, self.kek)
-                .await
-                .map_err(ProbeError::Subject)?
-            {
-                opened.insert(key_id, key);
-                ehrs.push((key_id, EhrId::new(ehr)));
-            }
+        for (key, ehr) in subject::with_ehrs(self.pool, &key_ids, self.kek)
+            .await
+            .map_err(ProbeError::Subject)?
+        {
+            let key_id = key.key_id();
+            opened.insert(key_id, key);
+            ehrs.push((key_id, EhrId::new(ehr)));
         }
         let mut read = BTreeSet::new();
         let mut running = JoinSet::new();
@@ -228,9 +228,6 @@ where
     /// The store could not be read.
     #[error(transparent)]
     Store(#[from] store::WorklistError),
-    /// A filter or entry time is no instant.
-    #[error(transparent)]
-    Order(#[from] Order),
     /// The offers of accepted suggestions' actions could not be read.
     #[error("the offers of accepted suggestions' actions could not be read")]
     Offers(#[source] Box<sqlx::Error>),
@@ -250,22 +247,28 @@ pub struct Query<'a> {
     /// The caller's CDR subject, whom an accepted suggestion's actions are
     /// offered to.
     pub subject: &'a str,
+    /// The key-encryption key the store's worklist indexes derive from.
+    pub kek: &'a Kek,
 }
 
-/// Answers `query` over the store `pool`, opening only the records of the
-/// EHRs `readable` finds the caller reads, and offering each pending
-/// proposal only once `recheck` holds it.
+/// Answers `query` over the store `pool` under the caller's own access.
 ///
+/// Only the records of the page's tasks are opened, under the keys of the
+/// EHRs `readable` finds the caller reads, and each pending proposal on
+/// the page is offered only once `recheck` holds it.
+///
+/// The keys asked about are those of the tasks the caller sees by role or
+/// ownership, and of their offers; the filter, the order, the count and the
+/// page apply in the store to the tasks under the keys the caller reads.
 /// Beside them stand the caller's pending offers of accepted CDS Hooks
 /// suggestions' actions, each over an EHR the caller reads.
 ///
 /// # Errors
 ///
 /// Returns [`WorklistError::Probe`] or [`WorklistError::Recheck`] when a
-/// port did not answer, [`WorklistError::Store`] or
-/// [`WorklistError::Offers`] when a read fails, and
-/// [`WorklistError::Order`] for a time that is no instant. Nothing is
-/// answered in part.
+/// port did not answer, [`WorklistError::Offers`] when the offers do not
+/// read, and [`WorklistError::Store`] when the store does not read or a
+/// time is no instant. Nothing is answered in part.
 pub async fn query<K: Readable, R: Recheck>(
     pool: &PgPool,
     readable: &K,
@@ -277,77 +280,46 @@ pub async fn query<K: Readable, R: Recheck>(
         .states
         .clone()
         .unwrap_or_else(|| DEFAULT_STATES.to_vec());
-    let located = store::located(pool, &states).await?;
+    let viewing = store::Viewing::new(query.kek, query.viewer.party, query.viewer.roles)?;
+    let definitions = store::definitions(pool, &states).await?;
+    let located = store::located(pool, &definitions, &states, &viewing).await?;
     let offered = hook::offers(pool, query.subject)
         .await
         .map_err(|error| WorklistError::Offers(Box::new(error)))?;
     let key_ids: BTreeSet<Uuid> = located
-        .iter()
-        .flat_map(|at| at.key_id.into_iter().chain(at.task_keys.iter().copied()))
+        .into_iter()
         .chain(offered.iter().filter_map(|offer| offer.key_id))
         .collect();
     let keys = readable
         .readable(key_ids)
         .await
         .map_err(WorklistError::Probe)?;
-    let mut entries = Vec::new();
-    for at in &located {
-        let Some(offering) = store::offering(pool, at.execution_id, &keys, &states).await? else {
+    let page = store::page(
+        pool,
+        &definitions,
+        &store::Selection {
+            filter: query.filter,
+            states: &states,
+            viewing: &viewing,
+            kek: query.kek,
+            keys: &keys,
+            offset: query.offset,
+            limit: query.limit,
+        },
+    )
+    .await?;
+    let mut entries = Vec::with_capacity(page.order.len());
+    for &(at, index) in &page.order {
+        let (Some(offering), Some(open)) = (
+            page.offerings.get(at),
+            page.offerings
+                .get(at)
+                .and_then(|offering| offering.tasks.get(index)),
+        ) else {
             continue;
         };
-        let execution_key = at.key_id.and_then(|key_id| keys.get(&key_id));
-        for open in &offering.tasks {
-            let task = &open.task;
-            let Some(item) = phase::plan_item(&offering.definition, &task.item_id) else {
-                continue;
-            };
-            let refined = perform::refined(item, &offering.task_definitions);
-            let proposal = offering
-                .proposals
-                .iter()
-                .find(|proposal| proposal.target == task.uid);
-            let pending = match proposal {
-                Some(proposal) if rests_on_patient_data(proposal) => {
-                    let key = open
-                        .key_id
-                        .and_then(|key_id| keys.get(&key_id))
-                        .or(execution_key);
-                    recheck
-                        .holds(&offering, proposal, key)
-                        .await
-                        .map_err(WorklistError::Recheck)?
-                        .then_some(&proposal.uid)
-                }
-                Some(proposal) => Some(&proposal.uid),
-                None => None,
-            };
-            let hold = offering
-                .holds
-                .iter()
-                .find(|hold| hold.task_execution == task.uid)
-                .map(|hold| &hold.uid);
-            let offered = Offered {
-                task,
-                execution: &offering.execution,
-                item,
-                refined,
-                pending_proposal: pending,
-                open_hold: hold,
-            };
-            if worklist::visible(&offered, &query.viewer)
-                && worklist::matches(query.filter, &offered)?
-            {
-                entries.push(offered.entry());
-            }
-        }
+        entries.push(entry(offering, open, &keys, recheck).await?);
     }
-    let ordered = worklist::order(entries)?;
-    let total = ordered.len();
-    let entries = ordered
-        .into_iter()
-        .skip(query.offset)
-        .take(query.limit)
-        .collect();
     // NOTE: docs/architecture.md section 11.3: an offer over an EHR the caller no longer reads is left out, as a task is.
     let offers = offered
         .into_iter()
@@ -359,9 +331,57 @@ pub async fn query<K: Readable, R: Recheck>(
         .collect();
     Ok(Page {
         entries,
-        total,
+        total: page.total,
         offers,
     })
+}
+
+/// The `WORKLIST_ENTRY` of the task `open` of `offering`, with its pending
+/// proposal once `recheck` holds a proposal that rests on patient data.
+async fn entry<K: std::error::Error + 'static, R: Recheck>(
+    offering: &Offering,
+    open: &OpenTask,
+    keys: &BTreeMap<Uuid, SubjectKey>,
+    recheck: &R,
+) -> Result<WorklistEntry, WorklistError<K, R::Error>> {
+    let task = &open.task;
+    let item = phase::plan_item(&offering.definition, &task.item_id).ok_or(
+        store::WorklistError::Execution(ExecutionError::Inconsistent),
+    )?;
+    let refined = perform::refined(item, &offering.task_definitions);
+    let proposal = offering
+        .proposals
+        .iter()
+        .find(|proposal| proposal.target == task.uid);
+    let pending = match proposal {
+        Some(proposal) if rests_on_patient_data(proposal) => {
+            let key = open
+                .key_id
+                .or(offering.key_id)
+                .and_then(|key_id| keys.get(&key_id));
+            recheck
+                .holds(offering, proposal, key)
+                .await
+                .map_err(WorklistError::Recheck)?
+                .then_some(&proposal.uid)
+        }
+        Some(proposal) => Some(&proposal.uid),
+        None => None,
+    };
+    let hold = offering
+        .holds
+        .iter()
+        .find(|hold| hold.task_execution == task.uid)
+        .map(|hold| &hold.uid);
+    Ok(Offered {
+        task,
+        execution: &offering.execution,
+        item,
+        refined,
+        pending_proposal: pending,
+        open_hold: hold,
+    }
+    .entry())
 }
 
 /// Whether `proposal` rests on patient-derived variables.
@@ -481,6 +501,7 @@ where
                     data_category: self.data_category,
                     subject: key,
                     service: None,
+                    keyring: None,
                 },
             )
             .await;

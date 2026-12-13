@@ -243,6 +243,7 @@ async fn triggered(case: &Case, officer: &str) {
     .await;
     assert_eq!(StatusCode::OK, status, "{listed}");
     assert_eq!(MODULE_ID, listed[0]["module"]["value"], "{listed}");
+    assert_eq!("Notes", listed[0]["title"], "{listed}");
     assert_eq!(
         2,
         listed[0]["triggers"].as_array().unwrap().len(),

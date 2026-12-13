@@ -22,6 +22,8 @@
 //! corpus (section 14) to its committed pass list, for the TP and CDS
 //! corpora alike.
 //!
+//! [`timed`] admits the timed gates of the perf lane and reads their p99.
+//!
 //! No specification governs the test topology: our own design, after
 //! FerroPIX's and FerroBRIDGE's testkits.
 #![doc(test(attr(deny(warnings))))]
@@ -36,4 +38,5 @@ pub mod pins;
 pub mod seed;
 pub mod standby;
 pub mod systems;
+pub mod timed;
 pub mod tls;
