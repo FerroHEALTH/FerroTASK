@@ -835,29 +835,67 @@ async fn no_transaction_is_open_while_the_lane_calls_the_cdr() {
     .await;
 }
 
-/// A CDR that answers every call after 50 ms: it registers any query,
-/// keeps each composition it is sent, and finds a commit key in the
-/// compositions it keeps.
-#[derive(Clone, Default)]
-struct Stub {
+/// A CDR that registers any query, keeps each composition it is sent and
+/// finds a commit key in the compositions it keeps, and holds every commit
+/// at a gate the test opens one permit at a time.
+#[derive(Clone)]
+struct Gated {
     kept: Arc<std::sync::Mutex<Vec<String>>>,
+    gate: Arc<tokio::sync::Semaphore>,
+    held: Arc<std::sync::atomic::AtomicUsize>,
+    commits: Arc<std::sync::atomic::AtomicUsize>,
 }
 
-const STUB_DELAY: Duration = Duration::from_millis(50);
+impl Gated {
+    fn new() -> Self {
+        Self {
+            kept: Arc::default(),
+            gate: Arc::new(tokio::sync::Semaphore::new(0)),
+            held: Arc::default(),
+            commits: Arc::default(),
+        }
+    }
 
-impl CdrPort for Stub {
+    fn held(&self) -> usize {
+        self.held.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn commits(&self) -> usize {
+        self.commits.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Waits until `holds` says the stub is in the state the test expects,
+    /// at most a minute.
+    async fn until(&self, what: &str, holds: impl Fn(&Self) -> bool) {
+        tokio::time::timeout(Duration::from_secs(60), async {
+            while !holds(self) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| {
+            panic!(
+                "{what}: {} commits held, {} made",
+                self.held(),
+                self.commits()
+            )
+        });
+    }
+}
+
+impl CdrPort for Gated {
     type Error = ferrotask_cdr::error::CdrError;
 
     async fn ehr_of(
         &self,
         _subject: &ferrotask_engine::cdr::Subject,
     ) -> Result<Option<EhrId>, Self::Error> {
-        tokio::time::sleep(STUB_DELAY).await;
+        tokio::task::yield_now().await;
         Ok(None)
     }
 
     async fn reads_ehr(&self, _ehr: &EhrId) -> Result<bool, Self::Error> {
-        tokio::time::sleep(STUB_DELAY).await;
+        tokio::task::yield_now().await;
         Ok(true)
     }
 
@@ -865,7 +903,7 @@ impl CdrPort for Stub {
         &self,
         _query: &ferrotask_engine::cdr::StoredQuery,
     ) -> Result<(), Self::Error> {
-        tokio::time::sleep(STUB_DELAY).await;
+        tokio::task::yield_now().await;
         Ok(())
     }
 
@@ -873,7 +911,7 @@ impl CdrPort for Stub {
         &self,
         request: &ferrotask_engine::cdr::QueryRequest,
     ) -> Result<ferrotask_engine::cdr::Rows, Self::Error> {
-        tokio::time::sleep(STUB_DELAY).await;
+        tokio::task::yield_now().await;
         let keys: Vec<String> = request
             .parameters
             .values()
@@ -895,7 +933,7 @@ impl CdrPort for Stub {
             rows: found
                 .map(|at| {
                     vec![
-                        serde_json::value::to_raw_value(&format!("stub-{at}::stub.test::1"))
+                        serde_json::value::to_raw_value(&format!("gated-{at}::gated.test::1"))
                             .unwrap(),
                     ]
                 })
@@ -909,12 +947,12 @@ impl CdrPort for Stub {
         _ehr: &EhrId,
         _version: &ferrotask_engine::cdr::VersionUid,
     ) -> Result<Option<ferrotask_engine::cdr::CompositionVersion>, Self::Error> {
-        tokio::time::sleep(STUB_DELAY).await;
+        tokio::task::yield_now().await;
         Ok(None)
     }
 
     async fn template(&self, _id: &TemplateId) -> Result<Template, Self::Error> {
-        tokio::time::sleep(STUB_DELAY).await;
+        tokio::task::yield_now().await;
         Ok(Template::Adl14(String::new()))
     }
 
@@ -923,75 +961,70 @@ impl CdrPort for Stub {
         _ehr: &EhrId,
         commit: &Commit,
     ) -> Result<ferrotask_engine::cdr::ContributionUid, Self::Error> {
-        tokio::time::sleep(STUB_DELAY).await;
+        use std::sync::atomic::Ordering::SeqCst;
+        self.held.fetch_add(1, SeqCst);
+        let permit = self.gate.acquire().await.unwrap();
+        permit.forget();
+        self.held.fetch_sub(1, SeqCst);
+        self.commits.fetch_add(1, SeqCst);
         let mut kept = self.kept.lock().unwrap();
         for composition in &commit.compositions {
             kept.push(serde_json::to_string(composition).unwrap());
         }
         Ok(ferrotask_engine::cdr::ContributionUid::new(format!(
-            "stub-contribution-{}",
+            "gated-contribution-{}",
             kept.len()
         )))
     }
 }
 
-/// The application role's store with the pool `serve` opens by default
-/// (`store.pool_size`, 10).
-async fn serve_pool(case: &Case) -> ferrotask_store::store::Store {
-    let url = case.stores.postgres.url();
-    let (_, rest) = url.split_once('@').unwrap();
-    let options = ferrotask_store::transport::StoreOptions::from_url(
-        "store.url",
-        &ferrohealth_secret::secret_url::SecretUrl::new(format!(
-            "postgres://task_app:task_app@{rest}"
-        )),
-    )
-    .unwrap()
-    .with_root_certificate(case.stores.postgres.ca().as_bytes().to_vec());
-    ferrotask_store::store::Store::connect(&options, 10)
-        .await
-        .unwrap()
-}
-
-/// The seconds a pass of `points` new points takes at `in_flight`, over a
-/// CDR that answers every call after 50 ms.
-async fn timed_pass(case: &Case, points: usize, in_flight: usize) -> f64 {
-    for n in 0..points {
-        case.intend(&key(&format!("scale-{in_flight}-{n}"))).await;
+// NOTE: no specification governs this: our own design; the commits a second the bound gives are #97's time gate on the idle runner, so the suite asserts the mechanism exactly.
+#[tokio::test]
+async fn the_lane_keeps_its_bound_of_attempts_in_flight_and_claims_as_each_ends() {
+    if !admitted("the_lane_keeps_its_bound_of_attempts_in_flight_and_claims_as_each_ends") {
+        return;
     }
+    let case = case().await;
+    for n in 0..16 {
+        case.intend(&key(&format!("window-{n}"))).await;
+    }
+    let cdr = Gated::new();
     let committer = Committer::new(
-        serve_pool(case).await,
-        Stub::default(),
+        case.stores.application.clone(),
+        cdr.clone(),
         "ferrotask",
         Arc::new(kek()),
         Backoff::default(),
     )
-    .with_in_flight(in_flight);
-    let started = std::time::Instant::now();
-    let pass = committer.pass().await.unwrap();
-    let took = started.elapsed().as_secs_f64();
-    assert_eq!(points, pass.len());
+    .with_in_flight(8);
+    let drive = async {
+        cdr.until("eight attempts hold their CDR call at once", |cdr| {
+            cdr.held() == 8
+        })
+        .await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(
+            8,
+            cdr.held(),
+            "no ninth point is attempted while eight are in flight"
+        );
+        assert_eq!(0, cdr.commits());
+        cdr.gate.add_permits(1);
+        cdr.until("the ended attempt's place is claimed again", |cdr| {
+            cdr.commits() == 1 && cdr.held() == 8
+        })
+        .await;
+        cdr.gate.add_permits(15);
+    };
+    let (pass, ()) = tokio::join!(committer.pass(), drive);
+    let pass = pass.unwrap();
+    assert_eq!(16, pass.len());
     assert!(
         pass.iter()
             .all(|one| matches!(one.result, Ok(Ended::Commit(Outcome::Committed { .. })))),
         "{pass:?}"
     );
-    took
-}
-
-#[tokio::test]
-async fn commits_a_second_scale_with_the_points_in_flight() {
-    if !admitted("commits_a_second_scale_with_the_points_in_flight") {
-        return;
-    }
-    let case = case().await;
-    let one = timed_pass(&case, 16, 1).await;
-    let eight = timed_pass(&case, 16, 8).await;
-    println!("16 commits over a 50 ms CDR: {one:.2} s at 1 in flight, {eight:.2} s at 8");
-    assert!(
-        one >= eight * 6.0,
-        "commits a second at 8 in flight are at least 6 times those at 1: {one:.2} s against {eight:.2} s"
-    );
+    assert_eq!(16, cdr.commits());
 }
 
 #[tokio::test]
