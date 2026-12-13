@@ -39,4 +39,8 @@ impl ExpressionCheck for ProcExpressions {
     fn conforms(&self, sub: &str, sup: &str) -> bool {
         type_conforms(sub, sup)
     }
+
+    fn reads(&self, expression: &str) -> BTreeSet<String> {
+        crate::condition::context::reads(expression)
+    }
 }

@@ -348,12 +348,8 @@ async fn propose(
 ) -> Result<(), ExecutorError> {
     // NOTE: PROC 2.0.0 draft, PROPOSAL.basis: the patient-derived variables the move rests on; every one the plan declares is named, so a change of any lets the move be proposed again.
     let basis: Vec<String> = match origin {
-        Origin::Patient => state
-            .definition
-            .context
-            .iter()
-            .flatten()
-            .filter_map(patient_derived)
+        Origin::Patient => ferrotask_engine::condition::context::patient_derived(&state.definition)
+            .into_iter()
             .collect(),
         Origin::Workflow => Vec::new(),
     };
@@ -396,19 +392,6 @@ async fn propose(
     .await
     .map_err(|error| ExecutorError::Hold(Box::new(error)))?;
     Ok(())
-}
-
-/// The name of a patient-derived context variable.
-fn patient_derived(
-    variable: &openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable,
-) -> Option<String> {
-    use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
-    let name = match variable {
-        ContextVariable::ExternalVariable(v) => &v.name,
-        ContextVariable::LocalVariable(v) => &v.name,
-        ContextVariable::ParameterVariable(v) => &v.name,
-    };
-    ferrotask_tp::rules::patient_derived(variable).then(|| name.clone())
 }
 
 /// One choice to apply: the group, the branch, who chose and how.

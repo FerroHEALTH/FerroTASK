@@ -10,12 +10,15 @@
     reason = "a test edits the worked example's canonical JSON member by member"
 )]
 
+use std::collections::BTreeSet;
+
 use ferrotask_tp::library::Library;
 use ferrotask_tp::refusal::Rule;
 use openehr_cds::draft::cds_3_0::module::module_kind::ModuleKind;
 use serde_json::{Value, json};
 
 use openehr_proc::draft::proc_2_0::definition::context_variable::ContextVariable;
+use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 
 use crate::support::{Modules, assert_refused, at, example, refusals, validate, validate_in};
 
@@ -257,6 +260,18 @@ fn a_decision_call_names_no_operation_and_one_that_states_one_does_not_read() {
 }
 
 #[test]
+fn a_variable_a_decision_call_writes_is_derived_patient_derived() {
+    let ProcDefinition::WorkPlan(plan) = ferrotask_tp::read::read(crate::support::EXAMPLE).unwrap()
+    else {
+        panic!("the worked example is a WORK_PLAN");
+    };
+    let derived = ferrotask_tp::derived::patient_derived(&plan, &|_| BTreeSet::new());
+    // NOTE: PROC 2.0.0 draft, "Patient-derived variables": a variable any DECISION_CALL.output_map writes is patient-derived.
+    assert!(derived.contains("sepsis_likely"), "{derived:?}");
+    assert!(!derived.contains("screen_result"), "{derived:?}");
+}
+
+#[test]
 fn a_variable_with_data_requirements_is_patient_derived_whatever_it_declares() {
     let variable: ContextVariable = serde_json::from_value(serde_json::json!({
         "_type": "EXTERNAL_VARIABLE",
@@ -275,7 +290,7 @@ fn a_variable_with_data_requirements_is_patient_derived_whatever_it_declares() {
     }))
     .unwrap();
     // NOTE: PROC 2.0.0 draft, "Plan data context": a variable is never made less patient-derived than the derivation gives.
-    assert!(ferrotask_tp::rules::patient_derived(&variable));
+    assert!(ferrotask_tp::derived::declared(&variable));
 }
 
 #[test]

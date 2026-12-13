@@ -4,10 +4,11 @@
 //! What a reach creates: the execution of each item it reaches, with the
 //! task, priority and group each item gives it.
 
-use super::{Parallel, Place, Reached, head};
+use super::{Parallel, Place, Reached};
 use crate::execution::Act;
 use crate::history;
 use crate::lifecycle::START;
+use ferrotask_tp::derived::head;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_proc::draft::proc_2_0::definition::group_ordering::GroupOrdering;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;

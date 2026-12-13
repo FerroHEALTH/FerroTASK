@@ -20,6 +20,7 @@
 //! table and compiled to OPT2s through `openehr-adl`.
 
 pub mod depth;
+pub mod derived;
 pub mod id;
 pub mod library;
 pub mod read;
