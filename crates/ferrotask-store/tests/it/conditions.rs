@@ -20,6 +20,7 @@ use ferrotask_store::choice::{self, Deciding};
 use ferrotask_store::execution::{self, Change};
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SubjectKey};
 use ferrotask_store::store::Store;
+use ferrotask_store::unit::Unit;
 use ferrotask_store::{history, subject, timing};
 use ferrotask_testkit::cdr::FixtureCdr;
 use ferrotask_testkit::containers::Postgres;
@@ -122,7 +123,7 @@ async fn set(store: &Store, key: &SubjectKey, variable: &str, value: Value, as_o
         .parse()
         .unwrap();
     timing::reevaluate(
-        &mut tx,
+        &mut Unit::new(&mut tx),
         &FixtureCdr::default(),
         EXECUTION,
         Some(variable),
