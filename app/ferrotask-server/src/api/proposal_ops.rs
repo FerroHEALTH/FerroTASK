@@ -217,7 +217,7 @@ fn refused(error: ExecutorError) -> ApiError {
 }
 
 /// The instant of the act on the database clock, in UTC.
-async fn now(api: &Api) -> Result<jiff::ZonedDateTime, ApiError> {
+pub(super) async fn now(api: &Api) -> Result<jiff::ZonedDateTime, ApiError> {
     Ok(api
         .now()
         .await?

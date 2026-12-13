@@ -186,7 +186,8 @@ impl<R: Results + Sync> Service<R> {
         let subject = EhrId::new(request.subject.value());
         let admitted = admit(module, request, &deployed.parameters).map_err(Refusal::from)?;
         let engine = Engine {
-            uid: Uuid::new_v4(),
+            // NOTE: docs/architecture.md section 8.4: a decision record's uid is a UUIDv7, which a restore's lost window is read by.
+            uid: Uuid::now_v7(),
             name: self.engine.clone(),
             tzdb_version: self.tzdb_version.clone(),
         };
@@ -286,8 +287,8 @@ pub(crate) fn canonical(result: &EvaluationResult) -> Result<Vec<u8>, StoreError
 /// lives as long as decision records and an erasure shreds it with the key.
 pub struct StoreResults {
     pool: PgPool,
-    lookup: LookupKeys,
-    kek: Kek,
+    lookup: Arc<LookupKeys>,
+    kek: Arc<Kek>,
 }
 
 impl std::fmt::Debug for StoreResults {
@@ -302,6 +303,13 @@ impl StoreResults {
     /// keys.
     #[must_use]
     pub fn new(pool: PgPool, lookup: LookupKeys, kek: Kek) -> Self {
+        Self::shared(pool, Arc::new(lookup), Arc::new(kek))
+    }
+
+    /// Returns the store as [`StoreResults::new`] does, over keys a caller
+    /// holds shared.
+    #[must_use]
+    pub fn shared(pool: PgPool, lookup: Arc<LookupKeys>, kek: Arc<Kek>) -> Self {
         Self { pool, lookup, kek }
     }
 }

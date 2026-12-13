@@ -194,6 +194,9 @@ pub struct Cdr {
     /// The attempts of an engine commit, the first included, before it
     /// moves to `commit pending`.
     pub commit_attempts: u32,
+    /// The engine commits one replica attempts side by side, each its own
+    /// CDR call with no transaction open.
+    pub commit_in_flight: u32,
     /// The reader FerroTASK reads the reference CDR's change feed as, the
     /// `reader` of the service identity's `read_change_feed` grant; none by
     /// default, so FerroTASK polls with AQL.
@@ -213,6 +216,7 @@ impl Default for Cdr {
             commit_retry_initial_seconds: 2,
             commit_retry_cap_seconds: 600,
             commit_attempts: 5,
+            commit_in_flight: 8,
             change_feed_reader: None,
         }
     }

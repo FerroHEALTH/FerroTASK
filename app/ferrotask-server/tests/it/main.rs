@@ -32,11 +32,15 @@ mod callback_e2e;
 #[cfg(test)]
 mod cdr;
 #[cfg(test)]
+mod cds_binding_e2e;
+#[cfg(test)]
 mod cds_trust;
 #[cfg(test)]
 mod change_e2e;
 #[cfg(test)]
 mod commit_e2e;
+#[cfg(test)]
+mod commit_lease_e2e;
 #[cfg(test)]
 mod config;
 #[cfg(test)]
@@ -115,6 +119,8 @@ mod smart;
 mod standby_e2e;
 #[cfg(test)]
 mod subject_keys;
+#[cfg(test)]
+mod subscription_e2e;
 #[cfg(test)]
 mod support;
 #[cfg(test)]

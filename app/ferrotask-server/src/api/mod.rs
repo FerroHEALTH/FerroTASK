@@ -21,12 +21,14 @@
 //! (section 9.5). A record sealed under the key of an EHR the caller does
 //! not read answers `404`, as an unknown one does.
 
+pub mod acts;
 pub mod approvals;
 pub mod binding;
 pub mod change_sets;
 pub mod definitions;
 pub mod deployments;
 pub mod error;
+pub mod evaluations;
 pub mod execution_ops;
 pub mod executions;
 pub mod explanations;
@@ -38,8 +40,11 @@ pub mod listing;
 pub mod onward;
 pub mod proposal_ops;
 pub mod settings;
+mod subjects;
+pub mod subscriptions;
 pub mod task_ops;
 pub mod tasks;
+pub mod user_mappings;
 pub mod worklist;
 
 use std::collections::BTreeMap;
@@ -174,6 +179,9 @@ pub struct Api {
     operations: Option<Arc<Operations>>,
     priorities: Option<Priorities>,
     module_trust: Arc<ferrotask_cds::trust::Keyring>,
+    catalog: Arc<crate::hooks::catalog::StoreCatalog>,
+    terminologies: Arc<crate::hooks::terminology::Terminologies>,
+    subscriptions: bool,
 }
 
 /// The held commit points a replica decides, through the CDR port acting
@@ -189,6 +197,10 @@ pub struct Operations {
     pub halts: HaltService,
     /// The decisions on held commit points.
     pub held: Points,
+    /// The contests of unattended acts.
+    pub contests: crate::contest::Contests,
+    /// The user mappings.
+    pub mappings: crate::user_mapping::UserMappings,
 }
 
 impl std::fmt::Debug for Api {
@@ -219,6 +231,10 @@ impl Api {
         service: Service,
         keys: Keys,
     ) -> Self {
+        let catalog = Arc::new(crate::hooks::catalog::StoreCatalog::new(
+            store.clone(),
+            ferrotask_cds::trust::Keyring::default(),
+        ));
         Self {
             admit,
             store,
@@ -227,9 +243,12 @@ impl Api {
             service,
             kek: keys.kek,
             lookup: keys.lookup,
+            catalog,
             operations: None,
             priorities: None,
             module_trust: Arc::default(),
+            terminologies: Arc::default(),
+            subscriptions: false,
         }
     }
 
@@ -238,6 +257,10 @@ impl Api {
     /// namespace (CDS 3.0.0 draft master12, "Digests and signatures").
     #[must_use]
     pub fn with_module_trust(mut self, keyring: ferrotask_cds::trust::Keyring) -> Self {
+        self.catalog = Arc::new(crate::hooks::catalog::StoreCatalog::new(
+            self.store.clone(),
+            keyring.clone(),
+        ));
         self.module_trust = Arc::new(keyring);
         self
     }
@@ -344,7 +367,7 @@ impl Api {
 }
 
 /// The refusal of a record that does not exist or may not be read.
-fn not_found() -> ApiError {
+pub(crate) fn not_found() -> ApiError {
     ApiError::new(proc::NOT_FOUND, "no such record is readable")
 }
 
@@ -461,6 +484,8 @@ pub fn routes() -> Routes {
         deployments::redeploy,
     )
     .records()
+    .evaluations()
+    .user_mappings()
 }
 
 /// The list, load report, approval and retirement routes of the artefacts
@@ -545,6 +570,12 @@ impl Routes {
         )
         .route(
             &Method::GET,
+            "/definition/cds/{module_id}/data_requirement",
+            "data_requirements",
+            evaluations::data_requirements,
+        )
+        .route(
+            &Method::GET,
             "/definition/cds/{module_id}/automation_grant",
             "list_grants",
             grants::list,
@@ -572,7 +603,8 @@ impl Routes {
     /// The routes of the runtime settings and the halts (sections 25.1,
     /// 25.10 and 25.11).
     fn governance(self) -> Self {
-        self.route(&Method::GET, "/setting", "list_settings", settings::list)
+        self.subscriptions()
+            .route(&Method::GET, "/setting", "list_settings", settings::list)
             .route(
                 &Method::GET,
                 "/setting/{group}",
@@ -878,7 +910,7 @@ pub fn operations() -> Vec<Operation> {
 
 /// Reads a path's `uid` as the UUID every record this store keeps is named
 /// by.
-fn uid(text: &str) -> Result<Uuid, ApiError> {
+pub(crate) fn uid(text: &str) -> Result<Uuid, ApiError> {
     Uuid::try_parse(text).map_err(|_not_uuid| ApiError::new(proc::REQUEST, "the uid is no UUID"))
 }
 
