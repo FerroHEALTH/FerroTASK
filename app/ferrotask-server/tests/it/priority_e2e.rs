@@ -196,6 +196,12 @@ async fn case() -> (Stores, SubjectKey) {
 /// Starts [`EXECUTION`] for the EHR `ehr` under `key`, its two tasks
 /// available.
 pub(crate) async fn executing(stores: &Stores, ehr: &str, key: &SubjectKey) {
+    executing_as(stores, (EXECUTION, ehr), key).await;
+}
+
+/// Starts the execution `id` for the EHR `ehr` under `key`, its two tasks
+/// available.
+async fn executing_as(stores: &Stores, (id, ehr): (Uuid, &str), key: &SubjectKey) {
     approved(
         stores,
         PLAN,
@@ -234,7 +240,7 @@ pub(crate) async fn executing(stores: &Stores, ehr: &str, key: &SubjectKey) {
             based_on: None,
             part_of: None,
             parameters: &no_parameters,
-            uid: EXECUTION.into(),
+            uid: id.into(),
             history_head: Uuid::nil().into(),
             act: ExecAct {
                 caller: &caller,
@@ -249,7 +255,7 @@ pub(crate) async fn executing(stores: &Stores, ehr: &str, key: &SubjectKey) {
     executor::activate(
         stores.application.pool(),
         &FixtureCdr::default(),
-        EXECUTION,
+        id,
         None,
         &plan,
         ExecAct {
@@ -571,4 +577,74 @@ async fn a_new_task_execution_marks_its_subject_for_evaluation_again() {
         marks,
         "one mark for the subject, every module"
     );
+}
+
+/// The statements the application's role runs for one sweep that reverts
+/// nothing.
+async fn swept(stores: &Stores, priorities: &Priorities) -> i64 {
+    run(
+        &stores.owner,
+        "SELECT pg_stat_statements_reset()".to_owned(),
+    )
+    .await;
+    let swept = priorities
+        .sweep(&at("2026-12-11T10:05:00+00:00[UTC]"))
+        .await
+        .unwrap();
+    assert!(swept.reverted.is_empty(), "nothing is reverted: {swept:?}");
+    sqlx::query_scalar(
+        "SELECT coalesce(sum(s.calls), 0)::bigint FROM pg_stat_statements s \
+         JOIN pg_roles r ON r.oid = s.userid WHERE r.rolname = 'task_app'",
+    )
+    .fetch_one(stores.owner.pool())
+    .await
+    .unwrap()
+}
+
+// NOTE: no specification governs this: our own design; the sweep judges each program once, so its cost follows the programs and not the values.
+#[tokio::test]
+async fn a_sweep_runs_as_many_statements_for_ten_values_as_for_two() {
+    if !admitted("a_sweep_runs_as_many_statements_for_ten_values_as_for_two") {
+        return;
+    }
+    let (stores, key) = case().await;
+    run(
+        &stores.owner,
+        "CREATE EXTENSION IF NOT EXISTS pg_stat_statements".to_owned(),
+    )
+    .await;
+    let declared = priorities(&stores, Declaration::Declared);
+    assert!(matches!(
+        apply(&declared, &key, true).await,
+        Outcome::Applied { .. }
+    ));
+    let two = swept(&stores, &declared).await;
+    for n in 1..=4_u128 {
+        let ehr = Uuid::from_u128(0x3b1f_6a52_2c4d_4e8f_9a1b_0c2d_3e4f_5b00 + n).to_string();
+        let other = subject::key_for(stores.application.pool(), &ehr, &lookup(), &kek())
+            .await
+            .unwrap();
+        executing_as(
+            &stores,
+            (Uuid::from_u128(EXECUTION.as_u128() + n), &ehr),
+            &other,
+        )
+        .await;
+        assert!(matches!(
+            apply(&declared, &other, true).await,
+            Outcome::Applied { .. }
+        ));
+    }
+    assert_eq!(10, stored_values(&stores).await, "ten live values");
+    assert_eq!(
+        two,
+        swept(&stores, &declared).await,
+        "the same statements for ten values"
+    );
+}
+
+/// The live priority values in the store.
+async fn stored_values(stores: &Stores) -> i64 {
+    let mut conn = stores.application.pool().acquire().await.unwrap();
+    i64::try_from(stored::live_values(&mut conn).await.unwrap().len()).unwrap()
 }
