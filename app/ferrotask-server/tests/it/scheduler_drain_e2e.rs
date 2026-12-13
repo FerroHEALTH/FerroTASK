@@ -105,16 +105,16 @@ fn individual() -> WorkPlan {
     serde_json::from_value(plan("individual", &[timed("t1")])).unwrap()
 }
 
-/// A group plan whose first, optional task times out, which reaches its
-/// second, focused on the mandatory `patient`, so the timeout's reach asks
-/// the CDR for the patient's EHR (PROC 2.0.0 draft, "Group subjects").
-fn group() -> WorkPlan {
-    let mut focused = task("t2");
-    focused["focus"] =
+/// A plan whose first, optional task times out, which reaches its second,
+/// focused on the mandatory `patient`, so the timeout's reach asks the CDR
+/// for the patient's EHR (PROC 2.0.0 draft, "Group subjects").
+fn focused() -> WorkPlan {
+    let mut second = task("t2");
+    second["focus"] =
         json!({"_type": "CONTEXT_EXPRESSION", "expression": "patient", "type": "PARTY_REF"});
     let mut first = timed("t1");
     first["required"] = json!(false);
-    let mut definition = plan("group", &[first, focused]);
+    let mut definition = plan("individual", &[first, second]);
     definition["context"] = json!([{
         "_type": "PARAMETER_VARIABLE", "name": "patient", "type": "PARTY_REF",
         "patient_derived": false, "is_mandatory": true
@@ -438,7 +438,7 @@ async fn no_cdr_call_runs_while_a_claim_s_transaction_is_open() {
         return;
     }
     let stores = seeded().await;
-    let plan = group();
+    let plan = focused();
     let parameters = vec![Supplied {
         name: "patient".to_owned(),
         r#type: "PARTY_REF".to_owned(),
