@@ -7,7 +7,6 @@
   `Prefer: return=minimal`, `identifier` or `representation` chooses the
   body of a creation, `Location` is sent only on `201`, lists take `offset`
   and `fetch`, and a `committer` in `openehr-audit-details` is refused.
-  Every refusal carries ITS-REST's error body, `message`, `validationErrors`
-  and `errors` coded in the `openehr_proc` or `openehr_cds` terminology,
-  and the SMART guard places each path in the scope group of the class it
+  Every refusal carries its code of the `openehr_proc` or `openehr_cds`
+  terminology, and the SMART guard places each path in the scope group of the class it
   addresses.
