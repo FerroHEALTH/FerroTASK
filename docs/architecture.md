@@ -2835,7 +2835,7 @@ state), `412`, `422`, `502` (a CDR failure) and `503`.
 | Change sets | `POST /change_set` and `GET /change_set/{uid}` |
 | Worklist | `GET` and `POST /worklist` (`query_worklist`: the caller's open task executions and proposals, filtered by role and re-checked under the caller's own token at list time, 11.3, in the draft's order by `priority`) |
 | Callbacks | `POST /callback_notification` with a `CALLBACK_NOTIFICATION` from a configured system, authenticated as that system, matched by `correlation_id` alone and accepted only from the dispatch's target (7.6) |
-| Evaluations | `POST /evaluation` (`evaluate` for the EHR its `subject` names, with the composition being edited as a draft input), `GET /evaluation/{uid}` (`get_result` for a caller who reads that EHR), `POST /decision_trigger` for the EHR `openehr-ehr-id` names, `GET /decision_service`, `POST /decision_record/{uid}/feedback` and `GET /definition/{id}/data_requirement` (master10); a deployment's `TRIGGER_BINDING`s choose what a trigger evaluates and what discovery lists |
+| Evaluations | `POST /evaluation` (`evaluate` for the EHR its `subject` names, with the composition being edited as a draft input: `201` and the result for a request that names its module, `200` and one `EVALUATION_ANSWER` per bound deployment for a request with only a `context.trigger`), `GET /evaluation/{uid}` (`get_result` for a caller who reads that EHR), `GET /decision_service`, `POST /decision_record/{uid}/feedback` and `GET /definition/{id}/data_requirement` (master10); a deployment's `TRIGGER_BINDING`s choose what a trigger evaluates and what discovery lists |
 | Decision records and contests | `GET /decision_record/{uid}` (11.4); `GET /unattended_act?ehr_id=` and `GET /unattended_act/{uid}`, an act's `uid` being `<decision record uid>::<output>` since master10 gives an act none (our own design), `POST .../contest` and `.../contest/{cid}/review` under `If-Match` with the contest's tag (section 10.2, GDPR Art 22(3)) |
 | Settings, user mapping, halts | `GET /setting` and `GET /setting/{group}`, the group's settings version in its tag; a change to a setting or a user mapping is a `change_request` decided by a second person (`POST /setting/{group}/change_request` under `If-Match`, `GET /user_mapping`, `POST /user_mapping/change_request`, `GET /change_request`, `POST /change_request/{id}/decision`, `DELETE /change_request/{id}` by its proposer; a user mapping's request is named by the mapping's UUID, a setting's by an integer, and a user mapping proposal is never refused or withdrawn, a later proposal replaces it); `POST /halt`, `GET` and `DELETE /halt/{id}` with `id` `global` or an artefact's complete identifier and a release's reason in `openehr-audit-details`, `GET /held_commit` and `POST /held_commit/{commit_id}/decision`, and safe mode as the halt `safe_mode`, lifted by its `DELETE` (sections 11.3, 25.1, 25.10, 25.11) |
 | Subscriptions | `POST /subscription` with a `SUBSCRIPTION`, `GET` and `DELETE /subscription/{uid}` under `If-Match`, which records `ended_time` and keeps it (PROC draft, "Event subscription"). A subscription needs `admin-subscription` and the subscriber's `execution-<definitionId>.r` for every definition its filter can match (`execution-*.r` when it names neither a definition nor an execution); each subject of the filter is stored by its EHR's key, its `PARTY_REF` sealed under that key, so an erasure takes it out. The delivery lane posts one `EVENT_DELIVERY` per execution to the `https` endpoint, verified against `[credentials.outbound] trust_roots_file`, from the event after the last one recorded before the subscription was made (or from `from_sequence`), in sequence order, and retries each until a `2xx` answer, at least once (rule R17); without `[credentials.outbound]` no subscription is taken |
@@ -2853,9 +2853,9 @@ class and the request id only (sections 9.1 and 12).
 FerroTASK is a CDS Service (CDS Hooks 2.0.1), an engine of the CDS draft's
 CDS Hooks conformance class (master13). The service is an adapter onto the
 decision service of 11.1, the primary interface: an openEHR form or app
-evaluates with `POST /evaluation` or a `DECISION_TRIGGER`,
+evaluates with `POST /evaluation`, naming its module or a trigger,
 with the composition it is editing as a draft input, and a hook call is
-the same evaluation a trigger of kind `cds_hook` makes, kept as one result
+the same evaluation a request with a trigger of kind `cds_hook` makes, kept as one result
 so feedback by either transport reaches one record (CDS draft, "REST
 binding (ITS)", rule C12). The adapter checks the client JWT, maps the
 user, resolves the patient, builds the trigger of kind `cds_hook` and
@@ -4608,7 +4608,7 @@ each client's evaluations in flight on its replica: a CDS client by the
 reads `per_cds_client` and `per_api_client` from the `limits` setting at
 each call, so a bound lowered at run time applies to the next evaluation,
 and while the settings cannot be served it admits none. An evaluation of
-the REST API is a `POST` to `/evaluation` or `/decision_trigger`, held inside the
+the REST API is a `POST` to `/evaluation`, held inside the
 guard for as long as its request runs; one over the bound answers `503`
 with `Retry-After: 1` and its problem details (section 11.1). The bound on AQL queries in
 flight is the deployment's, shared by every replica: each poll query takes
