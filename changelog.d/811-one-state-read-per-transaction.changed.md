@@ -2,4 +2,4 @@
   execution's records once per transaction and keep them as each step writes,
   so a transition runs the same number of SQL statements whatever the number
   of tasks in its execution: a `commence` at 64 tasks drops from 438
-  statements to 25, and from 68 ms to 6 ms at p50 on the local bench.
+  statements to 24, and from 68 ms to 3 ms at p50 on the local bench.
