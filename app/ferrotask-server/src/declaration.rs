@@ -18,9 +18,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use ferrohealth_health::registry::{Check, HealthIndicator, Outcome};
-use ferrotask_cdr::adapter::Config as CdrConfig;
 use ferrotask_cdr::capability::RESTRICTION_BINDS_SYSTEM;
-use ferrotask_cdr::credentials::{ServiceCdr, ServiceToken};
+use ferrotask_cdr::credentials::ServiceCdr;
 use tokio::sync::watch;
 
 use crate::config::credentials::PrivacyCdr;
@@ -127,15 +126,7 @@ pub fn start(
     declaration: CdrDeclaration,
     stop: watch::Receiver<bool>,
 ) -> Option<tokio::task::JoinHandle<()>> {
-    let token = match ServiceToken::new(identity.grant.clone()) {
-        Ok(token) => token,
-        Err(error) => {
-            tracing::error!(error = %error, "the CDR declaration reader does not start; A2b stays suspended");
-            return None;
-        }
-    };
-    let config = CdrConfig::new((*identity.tls).clone());
-    match ServiceCdr::new(&config, crate::cdr::location(Arc::clone(settings)), token) {
+    match crate::cdr::service_cdr(identity, settings, None) {
         Ok(cdr) => Some(tokio::spawn(declaration.run(
             cdr,
             Arc::clone(settings),

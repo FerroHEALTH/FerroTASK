@@ -61,6 +61,7 @@ async fn approved_by(store: &Store, approver: &str) -> Result<i64, ArtefactError
             reason: "reviewed",
             risk_reference: "risk-1",
             action_classes: &classes,
+            operation_signatures: &BTreeMap::new(),
         },
     )
     .await;

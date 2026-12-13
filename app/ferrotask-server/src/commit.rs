@@ -23,10 +23,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use ferrohealth_smart::client::ClientCredentials;
 use ferrohealth_smart::scope::{ScopeError, ScopeSet};
-use ferrotask_cdr::adapter::{Config as CdrConfig, ItsRestCdr};
-use ferrotask_cdr::credentials::ServiceToken;
+use ferrotask_cdr::adapter::ItsRestCdr;
 use tokio::sync::watch;
 
 use crate::audit::AccessLog;
@@ -520,8 +518,7 @@ fn service(client_id: &str) -> PartyProxy {
 pub struct CommitLane {
     store: Store,
     settings: Arc<SettingsCache>,
-    grant: ClientCredentials,
-    config: CdrConfig,
+    identity: PrivacyCdr,
     kek: Arc<Kek>,
     recorder: Recorder,
     authority: crate::priority::Priorities,
@@ -547,12 +544,9 @@ pub enum LaneError {
     /// A template id is no scope token.
     #[error("a waiting template id is no scope token")]
     Scope(#[source] ScopeError),
-    /// The service identity's token source does not build.
-    #[error("the service identity's token source does not build")]
-    Token(#[source] Box<dyn std::error::Error + Send + Sync>),
-    /// The CDR client does not build.
-    #[error("the CDR client does not build")]
-    Client(#[source] ferrotask_cdr::adapter::BuildError),
+    /// The service identity's CDR client does not build.
+    #[error(transparent)]
+    Client(#[from] crate::cdr::ServiceClientError),
     /// A pass failed.
     #[error(transparent)]
     Pass(#[from] CommitError),
@@ -586,8 +580,7 @@ impl CommitLane {
         Self {
             store,
             settings,
-            grant: identity.grant,
-            config: CdrConfig::new(*identity.tls),
+            identity,
             kek,
             recorder,
             authority,
@@ -661,21 +654,17 @@ impl CommitLane {
                     Arc::clone(committer)
                 }
                 _ => {
-                    let mut grant = self.grant.clone();
-                    grant.scope = Some(scopes.clone());
-                    let token = ServiceToken::new(grant)
-                        .map_err(|error| LaneError::Token(Box::new(error)))?;
-                    let cdr = ItsRestCdr::new(
-                        &self.config,
-                        crate::cdr::location(Arc::clone(&self.settings)),
-                        token,
-                    )
-                    .map_err(LaneError::Client)?;
+                    let cdr = crate::cdr::service_cdr(
+                        &self.identity,
+                        &self.settings,
+                        Some(scopes.clone()),
+                    )?
+                    .into_cdr();
                     let committer = Arc::new(
                         Committer::new(
                             self.store.clone(),
                             self.recorder.wrap(cdr),
-                            &self.grant.client_id,
+                            &self.identity.grant.client_id,
                             Arc::clone(&self.kek),
                             backoff,
                         )
@@ -692,18 +681,7 @@ impl CommitLane {
 
     /// Runs a tick every [`crate::scheduler::TICK`] until `stop` is set.
     pub async fn run(self, mut stop: watch::Receiver<bool>) {
-        loop {
-            tokio::select! {
-                () = tokio::time::sleep(crate::scheduler::TICK) => {}
-                changed = stop.changed() => {
-                    if changed.is_err() || *stop.borrow() {
-                        return;
-                    }
-                }
-            }
-            if *stop.borrow() {
-                return;
-            }
+        while crate::scheduler::next_tick(&mut stop).await {
             match self.tick().await {
                 Ok(attempted) => {
                     for one in &attempted {

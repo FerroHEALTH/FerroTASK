@@ -57,7 +57,7 @@ impl DefinitionSource for NoPlans {
 
 /// The results kept in memory.
 #[derive(Default)]
-struct Memory(Mutex<BTreeMap<Uuid, (EvaluationResult, String)>>);
+pub(crate) struct Memory(Mutex<BTreeMap<Uuid, (EvaluationResult, String)>>);
 
 impl Memory {
     fn len(&self) -> usize {

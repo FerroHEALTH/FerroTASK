@@ -220,7 +220,7 @@ async fn an_activation_of_64_tasks_stays_under_its_bounds() {
         .await
         .unwrap();
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = SubjectKey::generate().unwrap();
+    let key = support::subject_key();
     let _profiler = dhat::Profiler::builder().testing().build();
     let small = activation((&owner, &store), 16, (Uuid::from_u128(0x0a16), &key)).await;
     let large = activation((&owner, &store), 64, (Uuid::from_u128(0x0a64), &key)).await;

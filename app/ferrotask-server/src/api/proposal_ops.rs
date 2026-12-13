@@ -32,11 +32,11 @@ use ferrotask_store::moves::{self, MoveError};
 use ferrotask_store::scope::ScopeError;
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::transition::Recording;
+use openehr_proc::draft::proc_2_0::binding::update_branch_choice::UpdateBranchChoice;
+use openehr_proc::draft::proc_2_0::binding::update_proposal_decision::UpdateProposalDecision;
 use openehr_proc::draft::proc_2_0::execution::item_execution::ItemExecution;
 use openehr_proc::draft::proc_2_0::execution::proposal::Proposal;
 use openehr_proc::draft::proc_2_0::execution::proposal_state::ProposalState;
-use openehr_rm::v1_2::data_types::text::dv_coded_text::DvCodedText;
-use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::api::binding::{self, Tag};
@@ -53,26 +53,6 @@ fn transition_recording<'a>(api: &'a Api, key: Option<&'a SubjectKey>) -> Record
         service: Some(api.service.client_id()),
         keyring: Some(&api.keyring),
     }
-}
-
-/// An `UPDATE_PROPOSAL_DECISION`.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct UpdateProposalDecision {
-    /// `confirmed` or `rejected` (`Inv_decision_state`).
-    pub state: ProposalState,
-    /// The coded reason.
-    pub reason: Option<DvCodedText>,
-}
-
-/// An `UPDATE_BRANCH_CHOICE`.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct UpdateBranchChoice {
-    /// The branch chosen.
-    pub branch_id: String,
-    /// The coded reason.
-    pub reason: Option<DvCodedText>,
 }
 
 impl Api {
@@ -262,7 +242,7 @@ pub async fn decide(
         proposal: &text_id,
         decider,
         actor: &principal.actor,
-        reason: body.reason.as_ref(),
+        reason: body.reason.as_deref(),
         now: &now,
     };
     let recording = transition_recording(&api, key.as_ref());
@@ -348,7 +328,7 @@ pub async fn choose_branch(
             group: group_id,
             scope_version: read.scope_version,
             branch: &body.branch_id,
-            reason: body.reason.as_ref(),
+            reason: body.reason.as_deref(),
             actor: &principal.actor,
             now: &now,
         },

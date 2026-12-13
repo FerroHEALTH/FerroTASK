@@ -12,7 +12,7 @@ use ferrotask_engine::dispatch::exchange::{
 };
 use ferrotask_engine::dispatch::resolve::{ResolveError, resolve};
 use ferrotask_engine::dispatch::{
-    Channel, CorrelationId, Dispatchable, Receipt, Request, Start, Target,
+    Arguments, Channel, CorrelationId, Dispatchable, Receipt, Request, Start, Target,
 };
 use ferrotask_engine::lifecycle::{Commits, Refusal};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -134,6 +134,7 @@ fn request(dispatchable: &Dispatchable, id: &str) -> Request {
         correlation_id: CorrelationId::new(id),
         task_execution: execution(),
         target: dispatchable.target().clone(),
+        arguments: Arguments::default(),
     }
 }
 
