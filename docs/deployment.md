@@ -292,15 +292,15 @@ FerroTASK piece waits for its release.
 | Configuration tree and `_file` secrets | `ferrohealth-config`, `ferrohealth-secret` |
 | Health registry, lifecycle and health routes | `ferrohealth-health`, `ferrohealth-server` `health` |
 | Console, request log by route template, OTLP export | `ferrohealth-telemetry`, `ferrohealth-server` `telemetry` |
-| RFC 9457 problem details of the REST API and the CDS Service | `ferrohealth-server` `problem` (`docs/architecture.md` section 11.1); the request id as each problem's `instance` waits on FerroSYS #648 |
+| RFC 9457 problem details of the REST API and the CDS Service | `ferrohealth-server` `problem` (`docs/architecture.md` section 11.1), with the request id as each problem's `instance` |
 | SMART resource server, CDS Hooks client JWT, client assertion, onward exchange | `ferrohealth-smart` |
 | CDR client identities: OAuth client credentials and outbound TLS | `ferrohealth-smart` `config::credentials::OauthSection`, `ferrohealth-config` `tls::TlsClientSection` read by `ferrohealth-server` `tls_client::TlsClient` |
 | Audit record repository endpoint | `ferrohealth-smart` `config::endpoint::EndpointSection`, `ehds-logging`, `ihe-atna` |
 | FerroPULSE usage report | `ferrohealth-usage-report` |
 | OpenPGP signatures of the journal and the anchors | `ferrohealth-openpgp-pq` |
-| Per-client evaluation concurrency (`docs/architecture.md` section 25.6) | FerroTASK's `limits` until `ferrohealth-server` carries a per-caller concurrency bound (FerroSYS #649) |
+| Per-client evaluation concurrency (`docs/architecture.md` section 25.6) | `ferrohealth-server` `caller_concurrency`, with the bounds FerroTASK's `limits` reads from the `limits` setting |
 | Journal sink object store TLS | `[journal.sink.tls]`, `ferrohealth-config` `tls::TlsClientSection` built by `ferrohealth-smart` `config::ServerTls` over the family provider, with revocation clearance |
-| Perf gate against the previous release (`docs/architecture.md` section 16) | `ferrohealth-perf`, not yet run (#807) |
+| Perf gate against the previous release (`docs/architecture.md` section 16) | `ferrohealth-perf`, not yet run (#97) |
 
 No CORS layer is mounted: no browser calls the API across origins.
 
