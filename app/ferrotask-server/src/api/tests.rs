@@ -101,13 +101,14 @@ fn every_operation_needs_the_scope_of_its_rule() {
 }
 
 #[test]
-fn every_refusal_is_the_error_body_and_every_code_is_documented() {
+fn every_refusal_is_a_problem_and_every_code_is_documented() {
     let document = document();
     let responses = document["components"]["responses"].as_object().unwrap();
     let mut documented = BTreeSet::new();
     for (name, response) in responses {
         assert_eq!(
-            "#/components/schemas/Error", response["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/Problem",
+            response["content"]["application/problem+json"]["schema"]["$ref"],
             "{name}"
         );
         let text = response["description"].as_str().unwrap();

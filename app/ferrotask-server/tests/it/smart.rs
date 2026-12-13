@@ -4,7 +4,7 @@
 //! The SMART App Launch 2.2.0 resource server (docs/architecture.md section
 //! 11.5): every REST API route checked against the scope table with the
 //! roles of the `roles` runtime setting, ML-DSA alone by default (section
-//! 26.4), refusals in the binding's error body, no token in a log line, and the CDS
+//! 26.4), refusals as the binding's problem details, no token in a log line, and the CDS
 //! Hooks client JWT check per trusted client (section 11.2), against an
 //! issuer whose key set is a file and a CDS client key set on a stub.
 
@@ -130,18 +130,21 @@ const DEFINITION: &str =
 const OTHER_DEFINITION: &str =
     "/ferrotask/rest/openehr/v1/definition/proc/org.other::openEHR-PROC-WORK_PLAN.note.v1.0.0";
 
-/// The coded errors of the binding's error body.
+/// The members of the binding's problem details a refusal is read by.
 #[derive(serde::Deserialize)]
 struct ErrorBody {
-    #[serde(rename = "validationErrors")]
-    validation_errors: Vec<String>,
-    errors: Vec<CodedError>,
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(default)]
+    violations: Vec<String>,
+    codes: Vec<CodedError>,
 }
 
-/// One coded error, a `DV_CODED_TEXT`.
+/// One code of the `codes` extension member.
 #[derive(serde::Deserialize)]
 struct CodedError {
-    value: String,
+    terminology: String,
+    code: String,
 }
 
 /// The handler every API route answers with: the roles of the person the
@@ -265,7 +268,7 @@ async fn a_route_the_scope_table_does_not_name_fails_closed() {
 }
 
 #[tokio::test]
-async fn a_missing_or_bad_token_answers_401_with_the_bearer_challenge_and_the_error_body() {
+async fn a_missing_or_bad_token_answers_401_with_the_bearer_challenge_and_a_problem() {
     let key = ml_dsa("pq-1");
     let api = serve(&[&key], "", "").await;
     let response = api.get(DEFINITION, None).await;
@@ -276,10 +279,15 @@ async fn a_missing_or_bad_token_answers_401_with_the_bearer_challenge_and_the_er
         .to_owned();
     assert!(challenge.starts_with("Bearer"), "{challenge}");
     assert!(challenge.contains("realm=\"ferrotask\""), "{challenge}");
-    assert_eq!(response.headers()["content-type"], "application/json");
+    assert_eq!(
+        response.headers()["content-type"],
+        "application/problem+json"
+    );
     let body: ErrorBody = response.json().await.unwrap();
-    assert_eq!(body.errors[0].value, "P-UNAUTHENTICATED");
-    assert_eq!(0, body.validation_errors.len());
+    assert_eq!(body.kind, "https://ferrotask.eu/problems/unauthenticated");
+    assert_eq!(body.codes[0].terminology, "openehr_proc");
+    assert_eq!(body.codes[0].code, "P-UNAUTHENTICATED");
+    assert_eq!(0, body.violations.len());
     let stranger = ml_dsa("pq-2");
     let foreign = token(&stranger, "person-1", "user/plan-*.r", &[]);
     let response = api.get(DEFINITION, Some(&foreign)).await;

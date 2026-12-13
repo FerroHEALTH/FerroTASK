@@ -73,7 +73,7 @@ pub struct Finding {
 }
 
 impl Finding {
-    /// The finding as one `validationErrors` line: its rule, its JSON
+    /// The finding as one `violations` line: its rule, its JSON
     /// pointer, its invariant and what breaks it.
     fn line(&self) -> String {
         let mut line = self.rule.clone();

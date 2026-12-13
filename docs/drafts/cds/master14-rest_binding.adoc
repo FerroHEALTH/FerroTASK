@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 = REST binding (ITS)
 
-This chapter binds the operations of `DECISION_SERVICE` (<<_the_evaluation_service>>) and the governance records of <<_automation_ceiling_and_action_classes>> to HTTP in the style of the openEHR ITS-REST API Release-1.1.0 (written "ITS-REST"). An engine that offers it claims the class *REST service* (<<_conformance_classes>>). Where this chapter is silent, ITS-REST Overview, "Requests and responses", applies. Its classes form the package `org.openehr.cds.binding`.
+This chapter binds the operations of `DECISION_SERVICE` (<<_the_evaluation_service>>) and the governance records of <<_automation_ceiling_and_action_classes>> to HTTP in the style of the openEHR ITS-REST API Release-1.1.0 (written "ITS-REST"). An engine that offers it claims the class *REST service* (<<_conformance_classes>>). Where this chapter is silent, ITS-REST Overview, "Requests and responses", applies. The binding takes the look and feel of ITS-REST (paths named after classes, lifecycle events as resources, the `openehr-*` headers, and versioning by `ETag` and `If-Match`) and does not claim conformance to ITS-REST itself: where this chapter departs from ITS-REST, as for the entity tag and the error body, the chapter governs. Its classes form the package `org.openehr.cds.binding`.
 
 The decision service is the primary interface of an engine: an openEHR form or application evaluates with the EHR it holds, the composition it is editing and data requirements answered by AQL, and receives the `EVALUATION_RESULT` with its cards. No FHIR resource, FHIR context or `prefetch` is involved. CDS Hooks 2.0.1 is an adapter onto the same service (<<_the_cds_hooks_adapter>>). Ground: a module's inputs are archetype and template paths (<<_data_requirements_and_the_retrieve>>), which a CDS Hooks client cannot prefetch, since CDS Hooks prefetch templates are FHIR queries. FerroHEALTH's own design.
 
@@ -59,7 +59,7 @@ A trigger names what happened in an openEHR application: a record opened, a comp
 
 The rules of the Task Planning binding for `If-Match`, `ETag`, `Location`, `Prefer`, `openehr-ehr-id`, `offset` and `fetch` apply to this binding as written there. In short: a change of an existing record without `If-Match` is refused `400`, a stale one `412` with the current tag; every record answers a strong `ETag` compared by the strong comparison of RFC 9110 §13.1.1, a departure from ITS-REST's weak tag for the records a client changes; `Location` only on `201`; `Prefer: return=minimal`, `identifier` and `representation` as ITS-REST defines them; lists paged by `offset` and `fetch`.
 
-A refusal SHALL carry the error body of ITS-REST Overview, "HTTP status codes", with `message`, `validationErrors` and `errors`, each member of `errors` a `DV_CODED_TEXT` of the terminology `openehr_cds` as <<_reason_codes>> defines it. The `L-`, `R-` and `A-` codes of <<_conformance>> are used as they are; the binding adds these codes to the terminology:
+A refusal SHALL be RFC 9457 problem details, `application/problem+json`, as the Task Planning binding's rule R15 states. Its extension member `codes` SHALL hold one object per code the refusal carries, with `terminology` `openehr_cds` and `code` a code as <<_reason_codes>> defines it, and `violations`, when present, one string per failure naming its code and its JSON pointer. The `L-`, `R-` and `A-` codes of <<_conformance>> are used as they are; the binding adds these codes to the terminology:
 
 [cols="2,1,5",options="header"]
 |===
@@ -70,13 +70,13 @@ A refusal SHALL carry the error body of ITS-REST Overview, "HTTP status codes", 
 |`B-UNAUTHENTICATED` |401 |The request carries no valid access token.
 |`B-FORBIDDEN` |403 |The access token does not permit the request.
 |`B-NOT-FOUND` |404 |The record does not exist or the caller may not read it.
-|`B-LOST-IN-RESTORE` |410 |The decision record was lost in a point-in-time restore of the engine's store; `validationErrors` names the restore point.
+|`B-LOST-IN-RESTORE` |410 |The decision record was lost in a point-in-time restore of the engine's store; the extension member `restore_point` names the restore.
 |`B-STALE` |412 |The entity tag `If-Match` names is not the current one.
 |`B-IDENTIFIER` |409 |Other content is loaded under the module's identifier.
 |`B-NOT-DEPLOYABLE` |409 |The module may not be deployed: it has no approval in force, or a halt holds it.
 |`B-STATE` |409 |The record's state refuses the change, such as a grant already withdrawn or a contest already reviewed.
 |`B-CARD` |422 |Feedback names a card the result did not emit.
-|`B-CDR` |502 |The CDR refused or failed a call the operation needs; `validationErrors` names its upstream status, its refusal class and the request id sent, never its body.
+|`B-CDR` |502 |The CDR refused or failed a call the operation needs; the extension members `upstream_status`, `refusal_class` and `cdr_request_id` name its upstream status, its refusal class and the request id sent, never its body.
 |`B-UNAVAILABLE` |503 |The engine could not read or write its store, or could not check the access token.
 |===
 

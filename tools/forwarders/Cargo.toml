@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# The forwarder ratchet's detector, run by scripts/checks/forwarders.sh;
+# tooling, never shipped. It reads source text only and depends on no
+# workspace crate, so it builds in seconds and measures any tree it is
+# pointed at.
+[package]
+name = "forwarders"
+version = "0.0.0"
+description = "Lists the hand-written functions whose whole body forwards to one other call, for the forwarder ratchet"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+proc-macro2.workspace = true
+quote.workspace = true
+syn.workspace = true
+
+[lints]
+workspace = true

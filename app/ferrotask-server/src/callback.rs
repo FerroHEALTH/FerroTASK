@@ -425,7 +425,7 @@ where
 }
 
 /// `POST /callback_notification`: `204` once the callback is applied, or
-/// the refusal's error body. No answer names the dispatch, the task or the
+/// the refusal's problem details. No answer names the dispatch, the task or the
 /// value.
 async fn handle<C>(
     State(callbacks): State<Arc<Callbacks<C>>>,
