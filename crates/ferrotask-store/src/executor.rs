@@ -467,7 +467,7 @@ pub async fn activate<C: CdrPort + Sync>(
     let artefact = artefact_of(&mut tx, execution_id).await?;
     let halts = halts(&mut tx).await?;
     let stored_values = execution::values(&mut tx, execution_id, recording.subject).await?;
-    let task_definitions = crate::timing::task_definitions(&mut tx, definition).await?;
+    let task_definitions = crate::timing::task_definitions(&mut tx, &[definition]).await?;
     tx.commit().await?;
     let values = supplied(&stored_values);
     let origin = phase::origin(definition, &stored.record, &values)?;

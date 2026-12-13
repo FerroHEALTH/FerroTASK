@@ -862,7 +862,7 @@ impl Api {
             .map_err(|error| ApiError::store(&error))?
             .ok_or_else(not_found)?;
         let plan = work_plan(&canonical)?;
-        let refined = ferrotask_store::timing::task_definitions(&mut conn, &plan)
+        let refined = ferrotask_store::timing::task_definitions(&mut conn, &[&plan])
             .await
             .map_err(executor_error)?;
         Ok(Running { key, plan, refined })

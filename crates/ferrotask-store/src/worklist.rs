@@ -24,7 +24,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ferrotask_engine::worklist::{self as rules, Priority};
-use ferrotask_engine::{perform, phase};
+use ferrotask_engine::{items, perform, phase};
 use openehr_base::v1_3::base_types::identification::object_id::ObjectId;
 use openehr_proc::draft::proc_2_0::definition::task_definition::TaskDefinition;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
@@ -336,14 +336,14 @@ pub async fn definitions(
         Vec::new()
     } else {
         let mut conn = pool.acquire().await?;
-        crate::timing::task_definitions_of(&mut conn, plans.values())
+        crate::timing::task_definitions(&mut conn, &plans.values().collect::<Vec<_>>())
             .await
             .map_err(|error| WorklistError::TaskDefinition(Box::new(error)))?
     };
     let mut facts = Vec::new();
     for (hash, plan) in &plans {
         let mut seen = BTreeSet::new();
-        for item in phase::plan_items(plan) {
+        for item in items::of(plan) {
             let item_id = phase::item_id(item);
             if !seen.insert(item_id) {
                 continue;
