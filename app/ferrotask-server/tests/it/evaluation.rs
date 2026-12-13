@@ -19,11 +19,12 @@ use std::sync::{Arc, Mutex};
 
 use ferrotask_cds::artefact::Artefacts;
 use ferrotask_cds::load::LoadContext;
+use ferrotask_cds::service::{Deployed, Refusal, Results, Service};
 use ferrotask_cds::set::{LoadedModule, ModuleSet};
 use ferrotask_cds::suite::Fixtures;
 use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::cdr::{Column, EhrId, Query, Rows, VersionUid};
-use ferrotask_server::evaluation::{Deployed, Refusal, Results, Service, StoreResults};
+use ferrotask_server::evaluation::StoreResults;
 use ferrotask_store::history;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_testkit::cdr::{Call, FixtureCdr};
@@ -445,17 +446,14 @@ async fn decide_through_service(
     clinical: bool,
 ) -> (
     ferrotask_engine::dispatch::decision::Decided<
-        ferrotask_server::evaluation::ServiceError<
-            ferrotask_testkit::cdr::FixtureError,
-            Infallible,
-        >,
+        ferrotask_cds::service::ServiceError<ferrotask_testkit::cdr::FixtureError, Infallible>,
     >,
     Service<Memory>,
     FixtureCdr,
 ) {
+    use ferrotask_cds::service::Decisions;
     use ferrotask_engine::dispatch::decision::{Call, DecisionTask, decide};
     use ferrotask_engine::history::{Attribution, Header, ItemExecution};
-    use ferrotask_server::evaluation::Decisions;
     let module = load(&example());
     let case = case(&module);
     let cdr = cdr(&module, &case);

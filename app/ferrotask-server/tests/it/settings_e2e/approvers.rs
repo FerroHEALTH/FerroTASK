@@ -10,10 +10,7 @@ async fn privacy_and_unattended_clinical_take_their_own_approvers() {
     if !admitted("privacy_and_unattended_clinical_take_their_own_approvers") {
         return;
     }
-    let stores = stores().await;
-    run(&stores.owner, &stores.lane(&stores.owner))
-        .await
-        .unwrap();
+    let stores = seeded().await;
     let service = service(&stores, true);
     let privacy = Person::new("o1", [Role::PrivacyOfficer]);
     let clinician = Person::new("c1", [Role::ClinicalApprover]);
@@ -105,10 +102,7 @@ async fn a_failed_outbox_write_refuses_the_change() {
     if !admitted("a_failed_outbox_write_refuses_the_change") {
         return;
     }
-    let stores = stores().await;
-    run(&stores.owner, &stores.lane(&stores.owner))
-        .await
-        .unwrap();
+    let stores = seeded().await;
     let failing = SettingsService::new(
         stores.application.clone(),
         stores.lane_signing(&stores.application, Arc::new(Failing)),

@@ -20,6 +20,7 @@
 //! specification governs this: our own design over the reference CDR's
 //! outbox feed (FerroEHR book, `beyond-core/outbox-feed.md`).
 
+pub mod arming;
 pub mod poll;
 pub mod reread;
 pub mod watch;

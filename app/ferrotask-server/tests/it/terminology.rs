@@ -224,22 +224,11 @@ mod cds {
     //! The same adapter as the CDS 3.0.0 evaluation's terminology server
     //! (draft master07, "The terminology functions").
 
-    use ferrotask_cds::evaluate::terminology::{
-        Coding, Function, Question, TerminologyServer, ValueSet,
-    };
+    use ferrotask_cds::evaluate::terminology::{Function, Question, TerminologyServer};
     use wiremock::matchers::{body_string_contains, method, path};
     use wiremock::{Mock, MockServer};
 
-    use super::{SCT, adapter, json, mount, outcome, parameters};
-
-    fn coding(code: &str) -> Coding {
-        Coding {
-            reference: "sct".to_owned(),
-            system: SCT.to_owned(),
-            version: Some("http://snomed.info/sct/900000000000207008/version/20260101".to_owned()),
-            code: code.to_owned(),
-        }
-    }
+    use super::{adapter, coding, json, membership, mount, outcome, parameters};
 
     fn pair(function: Function) -> Question {
         Question {
@@ -247,19 +236,6 @@ mod cds {
             code_a: coding("372862008"),
             code_b: Some(coding("372756006")),
             value_set: None,
-        }
-    }
-
-    fn membership() -> Question {
-        Question {
-            function: Function::InValueSet,
-            code_a: coding("49436004"),
-            code_b: None,
-            value_set: Some(ValueSet {
-                name: "af".to_owned(),
-                url: "http://example.org/fhir/ValueSet/af".to_owned(),
-                version: Some("2.1.0".to_owned()),
-            }),
         }
     }
 

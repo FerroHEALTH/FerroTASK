@@ -5,13 +5,13 @@
 //! with its refusals, activation with what it reaches, and termination by
 //! the aggregate of the top-level plans (rules E1 and E2).
 
+use crate::fixture::uid;
 use ferrotask_engine::execution::{Act, Caller, Loaded, Source};
 use ferrotask_engine::halt::{Halted, Halts};
 use ferrotask_engine::phase::{
     Activate, ActivateError, Create, CreateError, HandOffs, OriginError, Place, Supplied, activate,
     create, origin, reach, terminal_status, terminate,
 };
-use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::definition::plan_item::PlanItem;
 use openehr_proc::draft::proc_2_0::definition::subject_kind::SubjectKind;
@@ -31,10 +31,6 @@ use openehr_rm::v1_2::common::generic::party_self::PartySelf;
 use serde_json::json;
 
 const HASH: &str = "ab";
-
-fn uid(n: u32) -> HierObjectId {
-    HierObjectId::new(format!("6f1d2a3b-0000-4000-8000-{n:012}")).unwrap()
-}
 
 fn at() -> Iso8601DateTime {
     Iso8601DateTime {

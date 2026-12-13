@@ -84,6 +84,7 @@ async fn allocate(
         data_category: "default",
         subject: None,
         service: None,
+        keyring: None,
     };
     transition::apply(
         store.pool(),

@@ -25,8 +25,10 @@ pub mod acts;
 pub mod approvals;
 pub mod binding;
 pub mod change_sets;
+pub mod decisions;
 pub mod definitions;
 pub mod deployments;
+pub mod entry;
 pub mod error;
 pub mod evaluations;
 pub mod execution_ops;
@@ -47,7 +49,6 @@ pub mod tasks;
 pub mod user_mappings;
 pub mod worklist;
 
-use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -70,7 +71,7 @@ use ferrotask_store::execution::ExecutionError;
 use ferrotask_store::executor::ExecutorError;
 use ferrotask_store::seal::{Kek, LookupKeys, SubjectKey};
 use ferrotask_store::store::Store;
-use ferrotask_store::subject;
+use ferrotask_store::subject::{self, Keyring};
 use http::Method;
 use http::request::Parts;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
@@ -176,6 +177,7 @@ pub struct Api {
     service: Service,
     kek: Arc<Kek>,
     lookup: Arc<LookupKeys>,
+    keyring: Keyring,
     operations: Option<Arc<Operations>>,
     priorities: Option<Priorities>,
     module_trust: Arc<ferrotask_cds::trust::Keyring>,
@@ -236,6 +238,11 @@ impl Api {
             ferrotask_cds::trust::Keyring::default(),
         ));
         Self {
+            keyring: Keyring::new(
+                store.pool().clone(),
+                Arc::clone(&keys.kek),
+                Arc::clone(&keys.lookup),
+            ),
             admit,
             store,
             cache,
@@ -345,25 +352,6 @@ impl Api {
             Err(not_found())
         }
     }
-
-    /// Each key of `key_ids` whose EHR `principal` reads, by key id.
-    async fn readable_keys(
-        &self,
-        principal: &Principal,
-        key_ids: impl IntoIterator<Item = Uuid>,
-    ) -> Result<BTreeMap<Uuid, SubjectKey>, ApiError> {
-        let mut keys = BTreeMap::new();
-        for key_id in key_ids {
-            match self.readable_key(principal, key_id).await {
-                Ok(key) => {
-                    keys.insert(key_id, key);
-                }
-                Err(error) if error.status() == http::StatusCode::NOT_FOUND => {}
-                Err(error) => return Err(error),
-            }
-        }
-        Ok(keys)
-    }
 }
 
 /// The refusal of a record that does not exist or may not be read.
@@ -466,25 +454,14 @@ pub fn routes() -> Routes {
         "get_definition",
         definitions::get,
     )
-    .route(&Method::POST, "/deployment", "deploy", deployments::deploy)
+    .deployments()
     .artefacts_proc()
     .artefacts_cds()
     .modules()
     .governance()
-    .route(
-        &Method::GET,
-        "/deployment/{deployment_id}",
-        "get_deployment",
-        deployments::get,
-    )
-    .route(
-        &Method::PUT,
-        "/deployment/{deployment_id}",
-        "redeploy",
-        deployments::redeploy,
-    )
     .records()
     .evaluations()
+    .decisions()
     .user_mappings()
 }
 

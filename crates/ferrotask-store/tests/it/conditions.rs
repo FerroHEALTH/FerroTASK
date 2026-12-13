@@ -155,6 +155,27 @@ fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
 
 // NOTE: PROC 2.0.0 draft, "Availability": false keeps the task planned, absent-driven raises a
 // data_absent proposal, and true enables it; a workflow-derived enable takes effect at once.
+/// A dose task whose start waits for a patient-derived precondition on the
+/// recorded lactate, `$lactate > 2.0`.
+fn lactate_gated() -> WorkPlan {
+    plan(
+        &dose(Some(start_spec(&["$lactate > 2.0"], &[])), None),
+        &[("lactate", "Real", true)],
+    )
+}
+
+/// Records a lactate of 4.5 at 12:10, which meets the precondition.
+async fn raise_lactate(application: &Store, key: &SubjectKey) {
+    set(
+        application,
+        key,
+        "lactate",
+        json!(4.5),
+        "2027-01-04T12:10:00Z",
+    )
+    .await;
+}
+
 #[tokio::test]
 async fn a_workflow_precondition_waits_asks_for_absent_data_and_enables_once_true() {
     if !admitted("a_workflow_precondition_waits_asks_for_absent_data_and_enables_once_true") {
@@ -209,19 +230,9 @@ async fn a_patient_derived_precondition_proposes_the_enable() {
     if !admitted("a_patient_derived_precondition_proposes_the_enable") {
         return;
     }
-    let plan = plan(
-        &dose(Some(start_spec(&["$lactate > 2.0"], &[])), None),
-        &[("lactate", "Real", true)],
-    );
+    let plan = lactate_gated();
     let (_owner, application, key, _postgres) = activated(&plan).await;
-    set(
-        &application,
-        &key,
-        "lactate",
-        json!(4.5),
-        "2027-01-04T12:10:00Z",
-    )
-    .await;
+    raise_lactate(&application, &key).await;
     assert_eq!(vec!["planned"], states(&application, &key, "dose").await);
     assert_eq!(
         pairs(&[("data_absent", "withdrawn"), ("enable", "pending")]),
@@ -402,29 +413,12 @@ async fn a_proposed_enable_is_applied_on_confirmation_and_left_on_rejection() {
     if !admitted("a_proposed_enable_is_applied_on_confirmation_and_left_on_rejection") {
         return;
     }
-    let plan = plan(
-        &dose(Some(start_spec(&["$lactate > 2.0"], &[])), None),
-        &[("lactate", "Real", true)],
-    );
+    let plan = lactate_gated();
     let (_owner, application, key, _postgres) = activated(&plan).await;
-    set(
-        &application,
-        &key,
-        "lactate",
-        json!(4.5),
-        "2027-01-04T12:10:00Z",
-    )
-    .await;
+    raise_lactate(&application, &key).await;
     decide(&application, &key, "enable", false).await;
     assert_eq!(vec!["planned"], states(&application, &key, "dose").await);
-    set(
-        &application,
-        &key,
-        "lactate",
-        json!(4.5),
-        "2027-01-04T12:10:00Z",
-    )
-    .await;
+    raise_lactate(&application, &key).await;
     assert_eq!(
         "rejected",
         proposals(&application).await[1].1,
@@ -452,10 +446,7 @@ async fn a_data_absent_proposal_starts_the_task_early_or_settles_it() {
     if !admitted("a_data_absent_proposal_starts_the_task_early_or_settles_it") {
         return;
     }
-    let plan = plan(
-        &dose(Some(start_spec(&["$lactate > 2.0"], &[])), None),
-        &[("lactate", "Real", true)],
-    );
+    let plan = lactate_gated();
     let (_owner, application, key, _postgres) = activated(&plan).await;
     decide(&application, &key, "data_absent", true).await;
     assert_eq!(vec!["available"], states(&application, &key, "dose").await);
@@ -519,14 +510,7 @@ async fn a_patient_derived_trigger_is_proposed_and_occurs_once_confirmed() {
         &[("lactate", "Real", true)],
     );
     let (_owner, application, key, _postgres) = activated(&plan).await;
-    set(
-        &application,
-        &key,
-        "lactate",
-        json!(4.5),
-        "2027-01-04T12:10:00Z",
-    )
-    .await;
+    raise_lactate(&application, &key).await;
     assert_eq!(vec!["planned"], states(&application, &key, "dose").await);
     assert_eq!(
         pairs(&[("trigger", "pending")]),

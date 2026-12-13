@@ -15,6 +15,9 @@ use std::io::Write as _;
 use std::sync::Arc;
 
 use ferrohealth_smart::client::assertion::{AssertionKey, jwk_set};
+use ferrohealth_smart::client::outbound::OutboundClient;
+use ferrohealth_smart::config::ServerTls;
+use ferrohealth_smart::config::endpoint::EndpointSection;
 use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_engine::dispatch::exchange::{Dispatches, send};
 use ferrotask_engine::dispatch::{Channel, CorrelationId, Receipt, Request};
@@ -22,6 +25,7 @@ use ferrotask_engine::execution::{Act, Ending, Work};
 use ferrotask_engine::lifecycle::Commits;
 use ferrotask_server::callback::{Body, Callbacks, Identity, Refusal, routes};
 use ferrotask_server::config::Config;
+use ferrotask_server::dispatch::{Addressee, Cancellations, HttpChannel};
 use ferrotask_server::settings::Group;
 use ferrotask_server::settings::migrate::run as seed_settings;
 use ferrotask_server::settings::service::Committed;
@@ -32,6 +36,7 @@ use ferrotask_server::smart::honours::Honours;
 use ferrotask_server::task;
 use ferrotask_store::dispatch::{self, Sender, Sending};
 use ferrotask_store::executor;
+use ferrotask_store::subject::Keyring;
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
@@ -41,6 +46,7 @@ use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use serde_json::json;
 use uuid::Uuid;
 
+use crate::https_stub::TOKEN;
 use crate::settings_e2e::{admin, admitted, service, version};
 use crate::smart::{Claims, ISSUER, PUBLIC, ml_dsa};
 use crate::task_e2e::{Case, EXECUTION, at, case, kek, nurse};
@@ -76,6 +82,12 @@ impl Channel for Lab {
 /// Configures the laboratory the work plan's `order` task calls and the
 /// radiology organisation, through a second administrator's approval.
 async fn configure(case: &Case) {
+    configure_at(case, "https://lab.example/orders/order").await;
+}
+
+/// Configures the laboratory as [`configure`] does, its `order` operation
+/// at `endpoint`.
+async fn configure_at(case: &Case, endpoint: &str) {
     seed_settings(&case.stores.owner, &case.stores.lane(&case.stores.owner))
         .await
         .unwrap();
@@ -87,7 +99,7 @@ async fn configure(case: &Case) {
             "client_id": LAB,
             "operations": [{
                 "name": "order",
-                "endpoint": "https://lab.example/orders/order",
+                "endpoint": endpoint,
                 "class": "logistics"
             }]
         }],
@@ -111,6 +123,12 @@ async fn configure(case: &Case) {
 /// Dispatches the `order` task through the laboratory and returns its
 /// correlation id.
 async fn dispatched(case: &Case) -> Uuid {
+    dispatched_through(case, &Lab).await
+}
+
+/// Dispatches the `order` task through `channel` and returns its
+/// correlation id.
+async fn dispatched_through<C: Channel + Sync>(case: &Case, channel: &C) -> Uuid {
     let (id, _, _) = case.task("order").await;
     let pool = case.stores.application.pool();
     let prepared = dispatch::prepare(pool, id, Some(&case.subject))
@@ -131,7 +149,7 @@ async fn dispatched(case: &Case) -> Uuid {
         target: prepared.dispatchable.target().clone(),
     };
     let made = send(
-        &Lab,
+        channel,
         &mut Dispatches::default(),
         &prepared.dispatchable,
         &prepared.task.state,
@@ -139,6 +157,9 @@ async fn dispatched(case: &Case) -> Uuid {
     )
     .await
     .unwrap();
+    if let Some(failure) = &made.failure {
+        panic!("the dispatch was not made: {failure:?}");
+    }
     let now = "2026-12-11T09:31:00+00:00[UTC]".parse().unwrap();
     dispatch::sent(
         pool,
@@ -164,7 +185,10 @@ async fn callbacks(case: &Case) -> (Arc<Callbacks<ItsRestCdr>>, Arc<SettingsCach
     let callbacks = Arc::new(Callbacks::new(
         case.stores.application.clone(),
         Arc::clone(&cache),
-        Some(Arc::new(kek())),
+        Some(Keyring::opening(
+            case.stores.application.pool().clone(),
+            Arc::new(kek()),
+        )),
         Some(Identity {
             client_id: "ferrotask".to_owned(),
             cdr: case.adapter.clone(),
@@ -443,4 +467,139 @@ async fn ended() {
         ),
         "the end of the wait closes the dispatch"
     );
+}
+
+#[tokio::test]
+async fn a_dispatch_reaches_its_endpoint_and_its_owed_cancellation_follows() {
+    if !admitted("a_dispatch_reaches_its_endpoint_and_its_owed_cancellation_follows") {
+        return;
+    }
+    Box::pin(over_the_wire()).await;
+}
+
+/// The body of the wire case.
+#[expect(
+    clippy::too_many_lines,
+    reason = "the journey checks the dispatch and its cancellation where each happens"
+)]
+async fn over_the_wire() {
+    let case = Box::pin(case()).await;
+    let peer = crate::https_stub::start(0).await;
+    configure_at(&case, &format!("{}/orders/order", peer.base)).await;
+    let cache = SettingsCache::new(case.stores.application.clone());
+    cache.refresh().await;
+    let key = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(
+        key.path(),
+        rcgen::KeyPair::generate_for(&rcgen::PKCS_ML_DSA_65)
+            .unwrap()
+            .serialize_pem(),
+    )
+    .unwrap();
+    let endpoint: EndpointSection = serde_json::from_value(json!({
+        "url": peer.base,
+        "tls": {"trust_roots_file": peer.roots_file()},
+        "retry": {"max_attempts": 1},
+        "credentials": {"oauth": {
+            "token_endpoint": format!("{}/token", peer.base),
+            "client_id": "ferrotask-at-lab",
+            "client_auth": "private_key_jwt",
+            "private_key_file": key.path(),
+            "assertion_alg": "ML-DSA-65"
+        }}
+    }))
+    .unwrap();
+    let client =
+        OutboundClient::build_sharing_tls(&endpoint, "credentials.systems.endpoint", &ServerTls)
+            .unwrap();
+    let channel = HttpChannel::new(
+        (case.stores.application.clone(), cache),
+        BTreeMap::from([(
+            Addressee::Service("https://lab.example/orders".to_owned()),
+            client,
+        )]),
+        "https://ferrotask.example/ferrotask/rest/openehr/v1/callback_notification",
+    );
+
+    let correlation_id = dispatched_through(&case, &channel).await;
+    let posted = peer.posted();
+    let request = posted
+        .iter()
+        .find(|post| post.path == "/orders/order")
+        .unwrap();
+    assert_eq!(Some(format!("Bearer {TOKEN}")), request.authorization);
+    assert_eq!("DISPATCH_REQUEST", request.body["_type"]);
+    assert_eq!(correlation_id.to_string(), request.body["correlation_id"]);
+    assert_eq!("order", request.body["operation"]);
+    assert_eq!(
+        "https://ferrotask.example/ferrotask/rest/openehr/v1/callback_notification",
+        request.body["callback"]
+    );
+    assert_eq!("open", dispatch_state(&case, correlation_id).await);
+
+    let (caller, at) = (nurse(), at());
+    executor::end(
+        case.stores.application.pool(),
+        EXECUTION,
+        &Ending::Cancel,
+        &|_| (Work::Dispatch, Commits::ToEhr),
+        Act {
+            caller: &caller,
+            at: &at,
+            reason: None,
+        },
+        case.recording(),
+    )
+    .await
+    .unwrap();
+    assert_eq!("owed", cancel_state(&case, correlation_id).await);
+
+    let lane = Cancellations::new(case.stores.application.clone(), channel);
+    peer.refuse(1);
+    assert_eq!(
+        0,
+        lane.round().await.unwrap(),
+        "the target refuses the first try"
+    );
+    let (attempts, failure): (i32, Option<String>) = sqlx::query_as(
+        "SELECT cancel_attempts, cancel_failure FROM dispatch WHERE correlation_id = $1",
+    )
+    .bind(correlation_id)
+    .fetch_one(case.stores.application.pool())
+    .await
+    .unwrap();
+    assert_eq!(1, attempts);
+    assert!(failure.unwrap().contains("503"), "the failure is recorded");
+    sqlx::query("UPDATE dispatch SET cancel_next_at = clock_timestamp() WHERE correlation_id = $1")
+        .bind(correlation_id)
+        .execute(case.stores.owner.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        1,
+        lane.round().await.unwrap(),
+        "the retry reaches the target"
+    );
+    assert_eq!("delivered", cancel_state(&case, correlation_id).await);
+    let cancellation = peer.posted().last().cloned().unwrap();
+    assert_eq!("/orders/order", cancellation.path);
+    assert_eq!("DISPATCH_CANCELLATION", cancellation.body["_type"]);
+    assert_eq!(
+        correlation_id.to_string(),
+        cancellation.body["correlation_id"]
+    );
+    assert_eq!(
+        0,
+        lane.round().await.unwrap(),
+        "a delivered cancellation is sent once"
+    );
+}
+
+/// The cancellation state of the dispatch `correlation_id`.
+async fn cancel_state(case: &Case, correlation_id: Uuid) -> String {
+    sqlx::query_scalar("SELECT cancel_state FROM dispatch WHERE correlation_id = $1")
+        .bind(correlation_id)
+        .fetch_one(case.stores.application.pool())
+        .await
+        .unwrap()
 }

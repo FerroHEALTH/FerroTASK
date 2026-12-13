@@ -19,11 +19,12 @@ use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cds::artefact::Artefacts;
 use ferrotask_cds::evaluate::terminology::{Answer, Question, TerminologyServer};
 use ferrotask_cds::load::LoadContext;
+use ferrotask_cds::service::{Deployed, Service};
 use ferrotask_cds::set::{LoadedModule, ModuleSet};
 use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::cdr::{CdrPort, EhrId, Template, TemplateId};
 use ferrotask_server::deploy::{Deployer, Request};
-use ferrotask_server::evaluation::{Deployed, Service, StoreResults};
+use ferrotask_server::evaluation::StoreResults;
 use ferrotask_store::history;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_testkit::containers::cdr;
@@ -197,16 +198,6 @@ fn request(module: &LoadedModule, ehr: &EhrId) -> EvaluationRequest {
     }
 }
 
-/// The version an input read from the CDR names.
-fn read_version(input: &openehr_cds::draft::cds_3_0::result::input_record::InputRecord) -> String {
-    input
-        .version_uid
-        .as_ref()
-        .expect("an input read from the CDR names its version")
-        .value()
-        .to_owned()
-}
-
 #[tokio::test]
 async fn a_decision_module_evaluates_over_the_compositions_the_cdr_holds() {
     if !admitted("a_decision_module_evaluates_over_the_compositions_the_cdr_holds") {
@@ -281,7 +272,12 @@ async fn a_decision_module_evaluates_over_the_compositions_the_cdr_holds() {
                 count.value,
                 "the output counts the EHR's committed notes"
             );
-            let read: BTreeSet<String> = result.inputs.iter().flatten().map(read_version).collect();
+            let read: BTreeSet<String> = result
+                .inputs
+                .iter()
+                .flatten()
+                .map(|input| input.version_uid.as_ref().unwrap().value().to_owned())
+                .collect();
             let committed: BTreeSet<String> = evaluated
                 .versions
                 .iter()

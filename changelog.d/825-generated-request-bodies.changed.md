@@ -6,6 +6,4 @@
   carry its `_type`. A change set with no member is refused `400` with
   `P-REQUEST`, since the class reads a non-empty list, and one naming its
   `uid`, `actor`, `time` or a member's `result` is refused `422`. A
-  replacement takes no coded reason, as the draft gives it none. The
-  `openehr-*` crates move to 0.15.0, whose evaluation results carry the
-  request's `context`.
+  replacement takes no coded reason, as the draft gives it none.

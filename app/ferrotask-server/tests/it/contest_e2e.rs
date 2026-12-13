@@ -11,7 +11,6 @@ use std::sync::Arc;
 
 use ehds_logging::record::Outcome as Logged;
 use ferrotask_server::contest::{Contests, Refusal};
-use ferrotask_server::settings::migrate::run;
 use ferrotask_server::settings::rights::{Person, Role};
 use ferrotask_store::contest::{Outcome, Output};
 use ferrotask_store::decision::{self, NewRecord};
@@ -20,7 +19,7 @@ use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_store::subject;
 use uuid::Uuid;
 
-use crate::settings_e2e::{admitted, stores};
+use crate::settings_e2e::{admitted, seeded};
 
 const EHR: &str = "5c2e7b63-3d5e-4f90-8b2c-1d3e4f5a6b82";
 
@@ -41,10 +40,7 @@ async fn contests() -> (
     Contests,
     Arc<crate::access::Memory>,
 ) {
-    let stores = stores().await;
-    run(&stores.owner, &stores.lane(&stores.owner))
-        .await
-        .unwrap();
+    let stores = seeded().await;
     let key = subject::key_for(stores.application.pool(), EHR, &lookup(), &kek())
         .await
         .unwrap();

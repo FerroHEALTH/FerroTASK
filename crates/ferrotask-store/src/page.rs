@@ -1,0 +1,76 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The rows of a listing a read returns, applied in SQL as `OFFSET` and
+//! `LIMIT`, so a listing reads no row past its page. No specification
+//! governs the read: our own design.
+
+use sqlx::postgres::{PgArguments, Postgres};
+use sqlx::query::QueryAs;
+
+/// The rows of a listing a read returns: `offset` rows skipped, then at
+/// most `limit`, or every remaining row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Window {
+    offset: i64,
+    limit: Option<i64>,
+}
+
+impl Window {
+    /// Every row.
+    pub const ALL: Self = Self {
+        offset: 0,
+        limit: None,
+    };
+
+    /// Skips `offset` rows and returns at most `limit`.
+    #[must_use]
+    pub fn new(offset: usize, limit: usize) -> Self {
+        Self {
+            offset: saturated(offset),
+            limit: Some(saturated(limit)),
+        }
+    }
+
+    /// The rows skipped, the statement's `OFFSET`.
+    #[must_use]
+    pub fn offset(self) -> i64 {
+        self.offset
+    }
+
+    /// The most rows returned, the statement's `LIMIT`; `None` binds
+    /// `LIMIT NULL`, every remaining row.
+    #[must_use]
+    pub fn limit(self) -> Option<i64> {
+        self.limit
+    }
+}
+
+impl Window {
+    /// Binds the window as the next two parameters of `query`, its
+    /// `OFFSET` and its `LIMIT`.
+    pub fn bind<O>(
+        self,
+        query: QueryAs<'_, Postgres, O, PgArguments>,
+    ) -> QueryAs<'_, Postgres, O, PgArguments> {
+        query.bind(self.offset).bind(self.limit)
+    }
+}
+
+/// `count` as a row count; a count past `i64::MAX` reads as `i64::MAX`.
+fn saturated(count: usize) -> i64 {
+    // NOTE: a page that starts or ends past i64::MAX rows reads as one past the last row.
+    i64::try_from(count).unwrap_or(i64::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Window;
+
+    #[test]
+    fn a_window_past_the_largest_row_count_saturates() {
+        let window = Window::new(usize::MAX, 20);
+        assert_eq!((i64::MAX, Some(20)), (window.offset(), window.limit()));
+        assert_eq!((0, None), (Window::ALL.offset(), Window::ALL.limit()));
+    }
+}

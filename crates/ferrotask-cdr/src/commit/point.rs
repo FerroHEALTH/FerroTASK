@@ -192,7 +192,13 @@ pub fn key_request(ehr: &EhrId, key: &CommitKey) -> QueryRequest {
 /// never holds two texts (section 9.2).
 #[must_use]
 pub fn key_query() -> StoredQuery {
-    let aql = openehr_query::printer::to_aql(&key_select(), None);
+    named(&key_select())
+}
+
+/// Returns `select` as a stored query named in `eu.ferrotask` by the hex
+/// SHA-256 of its AQL text, so one name never holds two texts (section 9.2).
+pub(crate) fn named(select: &SelectQuery) -> StoredQuery {
+    let aql = openehr_query::printer::to_aql(select, None);
     let name = format!(
         "{QUERY_NAMESPACE}::{}",
         hex::encode(Sha256::digest(aql.as_bytes()))
@@ -200,11 +206,9 @@ pub fn key_query() -> StoredQuery {
     StoredQuery::new(Query::new(name, QUERY_VERSION), aql)
 }
 
-/// Builds `SELECT DISTINCT c/uid/value FROM EHR h[ehr_id/value=$ehr_id]
-/// CONTAINS COMPOSITION c CONTAINS ENTRY n WHERE n/workflow_id/namespace =
-/// 'ferrotask' AND n/workflow_id/id/value = $commit_key`.
-fn key_select() -> SelectQuery {
-    let parts = |names: &[&str]| ObjectPath {
+/// Returns the plain object path of `names`.
+pub(crate) fn parts(names: &[&str]) -> ObjectPath {
+    ObjectPath {
         parts: names
             .iter()
             .map(|name| PathPart {
@@ -212,9 +216,18 @@ fn key_select() -> SelectQuery {
                 predicate: None,
             })
             .collect(),
-    };
-    let path =
-        |root: &str, names: &[&str]| IdentifiedPath::new(root.to_owned(), None, Some(parts(names)));
+    }
+}
+
+/// Returns the path `names` below the variable `root`.
+pub(crate) fn path(root: &str, names: &[&str]) -> IdentifiedPath {
+    IdentifiedPath::new(root.to_owned(), None, Some(parts(names)))
+}
+
+/// Builds `SELECT DISTINCT c/uid/value FROM EHR h[ehr_id/value=$ehr_id]
+/// CONTAINS COMPOSITION c CONTAINS ENTRY n WHERE n/workflow_id/namespace =
+/// 'ferrotask' AND n/workflow_id/id/value = $commit_key`.
+fn key_select() -> SelectQuery {
     let class = |rm_type: &str,
                  variable: &str,
                  predicate: Option<PathPredicate>,

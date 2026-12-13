@@ -3,8 +3,12 @@
 
 //! The executions, plans, tasks and callers the execution and control\noperation cases build, one copy each.
 
+use std::path::Path;
+
 use ferrotask_engine::execution::{Caller, OpenTask, Source, Work};
 use ferrotask_engine::lifecycle::Commits;
+use ferrotask_testkit::cdr::FixtureCdr;
+use jiff::{Timestamp, ZonedDateTime};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use openehr_proc::draft::proc_2_0::definition::definition_id::DefinitionId;
@@ -42,27 +46,10 @@ pub(crate) fn task(n: u32, item: &str, state: TaskState) -> TaskExecution {
         uid: uid(n),
         plan_execution: uid(800),
         item_id: item.to_owned(),
-        execution_number: 1,
         iteration: Some(2),
         parent: Some(uid(900)),
-        retry_of: None,
-        discretionary: false,
-        focus: None,
-        ehr_id: None,
         state,
-        available_time: None,
-        earliest_start: None,
-        due_time: None,
-        start_time: None,
-        end_time: None,
-        owner: None,
-        business_status: None,
-        priority: None,
-        correlation_id: None,
-        entries: None,
-        reported_entries: None,
-        decision_result: None,
-        started_execution: None,
+        ..blank_task()
     }
 }
 
@@ -112,4 +99,67 @@ pub(crate) fn open(execution: &TaskExecution, work: Work) -> OpenTask<'_> {
         work,
         commits: Commits::NotToEhr,
     }
+}
+
+pub(crate) const HELD_IN: &str = "7d44b88c-4199-4bad-97dc-d78268e01398";
+
+pub(crate) fn cdr() -> FixtureCdr {
+    FixtureCdr::from_dir(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/ferrotask-testkit/fixtures/cdr"),
+    )
+    .unwrap()
+}
+
+pub(crate) fn now() -> ZonedDateTime {
+    "2027-01-04T12:00:00Z"
+        .parse::<Timestamp>()
+        .unwrap()
+        .in_tz("UTC")
+        .unwrap()
+}
+
+/// A task execution with every optional field absent, numbered 1: a case
+/// sets the fields it reads on it with `..blank_task()`.
+pub(crate) fn blank_task() -> TaskExecution {
+    TaskExecution {
+        uid: uid(0),
+        plan_execution: uid(0),
+        item_id: String::new(),
+        execution_number: 1,
+        iteration: None,
+        parent: None,
+        retry_of: None,
+        discretionary: false,
+        focus: None,
+        ehr_id: None,
+        state: TaskState::Planned,
+        available_time: None,
+        earliest_start: None,
+        due_time: None,
+        start_time: None,
+        end_time: None,
+        owner: None,
+        business_status: None,
+        priority: None,
+        correlation_id: None,
+        entries: None,
+        reported_entries: None,
+        decision_result: None,
+        started_execution: None,
+    }
+}
+
+/// A required performable task `id` as canonical JSON.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a test fixture built as canonical JSON, the wire seam of the generated model"
+)]
+pub(crate) fn performable(id: &str) -> serde_json::Value {
+    serde_json::json!({
+        "_type": "PERFORMABLE_TASK",
+        "id": id,
+        "archetype_node_id": "id2",
+        "name": {"_type": "DV_TEXT", "value": "A task"},
+        "required": true
+    })
 }
