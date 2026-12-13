@@ -18,7 +18,7 @@ use std::collections::BTreeSet;
 use openehr_base::v1_3::base_types::identification::party_ref::PartyRef;
 use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
 
-use crate::automation::class::{A2bAction, Never, RmClass, a2b, never_unattended, outside_list};
+use crate::automation::class::{A2bAction, Never, RmClass, a2b, never_unattended};
 use crate::automation::trigger::{Attendance, Firing, Trigger};
 
 /// The name of the built-in system that runs a `QUERY_CALL` as a stored AQL
@@ -299,8 +299,8 @@ pub fn classify(
 /// Classifies one output, or returns every refusal it meets.
 fn classify_output(output: &OutputDecl) -> Result<OutputReport, Vec<Refusal>> {
     let class = &output.class;
-    if outside_list(class) {
-        return Err(vec![Refusal::UnknownClass(class.as_str().to_owned())]);
+    if let ActionClass::Other(unknown) = class {
+        return Err(vec![Refusal::UnknownClass(unknown.clone())]);
     }
     let mut refusals = Vec::new();
     let rm = output.rm_class;

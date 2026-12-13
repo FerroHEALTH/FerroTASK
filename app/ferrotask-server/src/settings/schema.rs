@@ -312,9 +312,7 @@ impl Operation {
     /// list.
     #[must_use]
     pub fn action_class(&self) -> Option<ActionClass> {
-        ActionClass::try_from(self.class.as_str())
-            .ok()
-            .filter(|class| !ferrotask_engine::automation::class::outside_list(class))
+        ActionClass::try_from(self.class.as_str()).ok()
     }
 
     /// Returns the signature as one line, `name(input: Type, …) ->

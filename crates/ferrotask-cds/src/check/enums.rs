@@ -43,6 +43,7 @@ closed!(
     openehr_cds::draft::cds_3_0::logic::hit_policy::HitPolicy,
     openehr_cds::draft::cds_3_0::logic::aggregation_kind::AggregationKind,
     openehr_cds::draft::cds_3_0::logic::rule_set_policy::RuleSetPolicy,
+    openehr_cds::draft::cds_3_0::output::action_class::ActionClass,
     openehr_cds::draft::cds_3_0::output::rm_entry_class::RmEntryClass,
     openehr_cds::draft::cds_3_0::output::action_kind::ActionKind,
     openehr_cds::draft::cds_3_0::output::card_indicator::CardIndicator,
@@ -54,16 +55,6 @@ closed!(
     openehr_cds::draft::cds_3_0::result::value_state::ValueState,
     openehr_cds::draft::cds_3_0::result::rule_outcome_kind::RuleOutcomeKind,
 );
-
-impl Closed for openehr_cds::draft::cds_3_0::output::action_class::ActionClass {
-    fn is_other(&self) -> bool {
-        // NOTE: CDS 3.0.0 draft master09, ACTION_CLASS: worklist_priority and task_cancel are outside the closed list.
-        matches!(
-            self,
-            Self::Other(_) | Self::WorklistPriority | Self::TaskCancel
-        )
-    }
-}
 
 /// Runs the enumeration check over the module.
 pub(crate) fn check(ctx: &mut Ctx<'_>) {

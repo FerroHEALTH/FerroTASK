@@ -61,10 +61,13 @@ fn a_class_outside_the_closed_list_is_refused_with_its_path() {
 // NOTE: CDS 3.0.0 draft master09, ACTION_CLASS: worklist_priority and task_cancel are no action class.
 #[test]
 fn a_worklist_priority_or_task_cancel_output_is_refused_as_no_action_class() {
-    for class in [ActionClass::WorklistPriority, ActionClass::TaskCancel] {
+    for class in ["worklist_priority", "task_cancel"] {
         assert_eq!(
-            one_refusal(unattended(class.clone(), RmClass::Observation)),
-            [Refusal::UnknownClass(class.as_str().to_owned())]
+            one_refusal(unattended(
+                ActionClass::from_wire(class),
+                RmClass::Observation
+            )),
+            [Refusal::UnknownClass(class.to_owned())]
         );
     }
 }
@@ -183,7 +186,7 @@ fn every_refused_element_is_reported_at_once() {
             OutputDecl {
                 id: "flag".to_owned(),
                 path: "/outputs/1".to_owned(),
-                ..unattended(ActionClass::TaskCancel, RmClass::AdminEntry)
+                ..unattended(ActionClass::from_wire("task_cancel"), RmClass::AdminEntry)
             },
         ],
         dispatches: vec![DispatchDecl {

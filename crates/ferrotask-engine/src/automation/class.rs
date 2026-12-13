@@ -23,18 +23,7 @@ pub fn never_unattended(class: &ActionClass) -> bool {
             | ActionClass::OrderCancel
             | ActionClass::DischargeTransfer
             | ActionClass::DoseChange
-            | ActionClass::TaskCancel
-            | ActionClass::WorklistPriority
             | ActionClass::Other(_)
-    )
-}
-
-/// Returns whether `class` is outside the closed list of master09.
-#[must_use]
-pub fn outside_list(class: &ActionClass) -> bool {
-    matches!(
-        class,
-        ActionClass::TaskCancel | ActionClass::WorklistPriority | ActionClass::Other(_)
     )
 }
 
@@ -173,21 +162,19 @@ impl Never {
 mod tests {
     use super::*;
 
-    const ALL: [ActionClass; 10] = [
+    const ALL: [ActionClass; 8] = [
         ActionClass::Order,
         ActionClass::OrderCancel,
         ActionClass::DischargeTransfer,
         ActionClass::DoseChange,
-        ActionClass::TaskCancel,
         ActionClass::Score,
-        ActionClass::WorklistPriority,
         ActionClass::ObservationNote,
         ActionClass::Logistics,
         ActionClass::OtherClinical,
     ];
 
     #[test]
-    fn the_never_unattended_classes_are_the_four_of_master03_and_every_class_outside_the_list() {
+    fn the_never_unattended_classes_are_the_four_of_master03() {
         let never: Vec<_> = ALL.iter().filter(|c| never_unattended(c)).collect();
         assert_eq!(
             never,
@@ -196,8 +183,6 @@ mod tests {
                 &ActionClass::OrderCancel,
                 &ActionClass::DischargeTransfer,
                 &ActionClass::DoseChange,
-                &ActionClass::TaskCancel,
-                &ActionClass::WorklistPriority,
             ]
         );
     }
@@ -205,8 +190,10 @@ mod tests {
     #[test]
     fn a_class_outside_the_closed_list_is_never_unattended() {
         assert!(never_unattended(&ActionClass::from_wire("Order")));
-        assert!(outside_list(&ActionClass::from_wire("worklist_priority")));
-        assert!(outside_list(&ActionClass::from_wire("task_cancel")));
+        assert!(never_unattended(&ActionClass::from_wire(
+            "worklist_priority"
+        )));
+        assert!(never_unattended(&ActionClass::from_wire("task_cancel")));
         assert_eq!(None, a2b(&ActionClass::from_wire("score ")));
     }
 
