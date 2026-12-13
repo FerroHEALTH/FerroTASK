@@ -203,6 +203,7 @@ async fn offered(api: &Api, execution_id: Uuid) -> Result<Arc<WorkPlan>, ApiErro
     library::work_plan_of(&mut conn, execution_id)
         .await
         .map_err(|error| ApiError::store(&error))?
+        .map(|(_, plan)| plan)
         .ok_or_else(not_found)
 }
 

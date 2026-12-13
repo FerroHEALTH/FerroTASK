@@ -64,9 +64,6 @@ pub enum RereadsError {
     /// or a due variable is no watched variable of its definition.
     #[error("a watched execution's {0} is missing")]
     Missing(&'static str),
-    /// The definition is no `WORK_PLAN`.
-    #[error("the definition of a watched execution does not read")]
-    Plan(#[source] serde_json::Error),
     /// An OPT the approval names does not read.
     #[error("an OPT of a watched execution's definition does not read")]
     Template(#[source] Box<dyn std::error::Error + Send + Sync>),
@@ -161,10 +158,9 @@ impl Rereader {
             .await?
             .ok_or(RereadsError::Missing("subject key"))?;
         let mut conn = self.store.pool().acquire().await?;
-        let (hash, canonical) = library::definition_of(&mut conn, execution_id)
+        let (hash, plan) = library::work_plan_of(&mut conn, execution_id)
             .await?
             .ok_or(RereadsError::Missing("definition"))?;
-        let plan: WorkPlan = serde_json::from_slice(&canonical).map_err(RereadsError::Plan)?;
         let watched = watched(&mut conn, &plan, &hash).await?;
         let due = watch::due(&mut conn, execution_id, now.timestamp()).await?;
         drop(conn);

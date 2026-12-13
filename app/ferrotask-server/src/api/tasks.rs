@@ -275,7 +275,7 @@ pub async fn transition(
         .acquire()
         .await
         .map_err(|error| ApiError::store(&error))?;
-    let plan = library::work_plan_of(&mut conn, read.execution_id)
+    let (_, plan) = library::work_plan_of(&mut conn, read.execution_id)
         .await
         .map_err(|error| ApiError::store(&error))?
         .ok_or_else(not_found)?;
