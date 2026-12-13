@@ -34,7 +34,7 @@ use crate::settings::snapshot::SettingsCache;
 /// The seconds a caller over its bound waits before it tries again.
 pub const RETRY_AFTER_SECONDS: u32 = 1;
 
-/// The collections under `/ehr/{ehr_id}/` a `POST` to evaluates.
+/// The collections a `POST` to evaluates.
 const EVALUATIONS: [&str; 2] = ["evaluation", "decision_trigger"];
 
 /// Who an evaluation is counted against.
@@ -125,8 +125,8 @@ impl Limiter {
 
 /// Holds each evaluation of the REST API to its API client's bound.
 ///
-/// An evaluation is a `POST` to `/ehr/{ehr_id}/evaluation` or
-/// `/ehr/{ehr_id}/decision_trigger`, held for as long as its request runs
+/// An evaluation is a `POST` to `/evaluation` or `/decision_trigger`,
+/// held for as long as its request runs
 /// against the bound of the client the guard admitted; every other request
 /// passes.
 pub async fn evaluations(State(limiter): State<Limiter>, request: Request, next: Next) -> Response {
@@ -152,8 +152,8 @@ pub async fn evaluations(State(limiter): State<Limiter>, request: Request, next:
 }
 
 /// Whether a request of `method` on `path` is an evaluation: a `POST`
-/// whose path, below any base path, is `/ehr/{ehr_id}/evaluation` or
-/// `/ehr/{ehr_id}/decision_trigger` under the binding's base.
+/// whose path, below any base path, is `/evaluation` or
+/// `/decision_trigger` under the binding's base.
 fn is_evaluation(method: &Method, path: &str) -> bool {
     if method != Method::POST {
         return false;
@@ -167,7 +167,7 @@ fn is_evaluation(method: &Method, path: &str) -> bool {
     let segments: Vec<&str> = rest.trim_start_matches('/').split('/').collect();
     matches!(
         segments.as_slice(),
-        ["ehr", ehr, collection] if !ehr.is_empty() && EVALUATIONS.contains(collection)
+        [collection] if EVALUATIONS.contains(collection)
     )
 }
 
@@ -263,26 +263,17 @@ mod tests {
     #[test]
     fn only_a_post_of_an_evaluation_or_a_trigger_is_an_evaluation() {
         let api = super::API;
+        assert!(is_evaluation(&Method::POST, &format!("{api}/evaluation")));
         assert!(is_evaluation(
             &Method::POST,
-            &format!("{api}/ehr/e1/evaluation")
+            &format!("/task{api}/decision_trigger")
         ));
-        assert!(is_evaluation(
-            &Method::POST,
-            &format!("/task{api}/ehr/e1/decision_trigger")
-        ));
-        assert!(!is_evaluation(
-            &Method::GET,
-            &format!("{api}/ehr/e1/evaluation")
-        ));
+        assert!(!is_evaluation(&Method::GET, &format!("{api}/evaluation")));
         assert!(!is_evaluation(
             &Method::POST,
-            &format!("{api}/ehr/e1/evaluation/r1/feedback")
+            &format!("{api}/decision_record/r1/feedback")
         ));
-        assert!(!is_evaluation(
-            &Method::POST,
-            &format!("{api}/ehr/e1/evaluationx")
-        ));
+        assert!(!is_evaluation(&Method::POST, &format!("{api}/evaluationx")));
         assert!(!is_evaluation(
             &Method::POST,
             &format!("{api}/task_execution")

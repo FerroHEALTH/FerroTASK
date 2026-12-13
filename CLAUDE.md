@@ -73,9 +73,9 @@ toolchain of `docs/VERSIONS.md`, `clippy.toml` with the banned APIs and
   section 8).
 - `app/ferrotask-server`: the `ferrotask` binary on the FerroSYS crates
   (`ferrohealth-config`, `-telemetry`, `-health`, `-server`). `api` is the
-  REST API, the ITS-REST binding under `/ferrotask/rest/openehr/v1`, built
-  from one route table that `openapi.json` describes and the `api` tests
-  hold equal; `smart` is the resource-server guard; `hooks` the CDS Hooks
+  REST API under `/ferrotask/rest/openehr/v1`, one address per resource
+  with a record's patient in its `ehr_id`, built from one route table that
+  `openapi.json` describes and the `api` tests hold equal; `smart` is the resource-server guard; `hooks` the CDS Hooks
   service; `change` the change lane; `scheduler`, `reevaluate`, `callback`,
   `deploy`, `evaluation`, `settings`, `journal`, `recovery`, `audit` and
   `usage_report` the other lanes. The subcommands are `serve`, `migrate`,

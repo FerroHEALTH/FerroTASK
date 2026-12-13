@@ -3,8 +3,7 @@
 
 //! The task execution routes: a task's read and its `transition`.
 //!
-//! A task execution is read at `GET /task_execution/{uid}`, and under
-//! `/ehr/{ehr_id}/` for its patient; the PROC 2.0.0 draft's task operation
+//! A task execution is read at `GET /task_execution/{uid}`; the PROC 2.0.0 draft's task operation
 //! `transition` is a `POST` of `UPDATE_TASK_TRANSITION` to
 //! `/task_execution/{uid}/transition`, through [`crate::task::transition`]
 //! (`docs/architecture.md` sections 7.3, 8.2, 9.4 and 11.1).
@@ -117,32 +116,6 @@ pub(crate) fn authorised(principal: &Principal, read: &TaskRead) -> Result<(), A
     principal.authorise(&read.work_plan.definition.value, ehr)
 }
 
-/// The answer of a task read: the task execution with its entity tag,
-/// `404` when `ehr` names another EHR than the task's.
-async fn read(
-    api: &Api,
-    principal: &Principal,
-    text: &str,
-    ehr: Option<&str>,
-) -> Result<Response, ApiError> {
-    let task_id = uid(text)?;
-    let (read, _key) = api.task(principal, task_id).await?;
-    authorised(principal, &read)?;
-    if let Some(ehr) = ehr {
-        let own = read
-            .task
-            .ehr_id
-            .as_ref()
-            .or(read.work_plan.ehr_id.as_ref())
-            .map(HierObjectId::value);
-        if own != Some(ehr) {
-            return Err(not_found());
-        }
-    }
-    let tag = Tag::new(task_id, read.row_version);
-    Ok(binding::read(&read.task, Some(&tag)))
-}
-
 /// A task execution with its entity tag.
 ///
 /// # Errors
@@ -154,20 +127,11 @@ pub async fn get(
     principal: Principal,
     Path(text): Path<String>,
 ) -> Result<Response, ApiError> {
-    read(&api, &principal, &text, None).await
-}
-
-/// A task execution under the EHR the path names.
-///
-/// # Errors
-///
-/// As [`get`], and [`proc::NOT_FOUND`] for a task of another EHR.
-pub async fn get_in_ehr(
-    api: Shared,
-    principal: Principal,
-    Path((ehr_id, text)): Path<(String, String)>,
-) -> Result<Response, ApiError> {
-    read(&api, &principal, &text, Some(&ehr_id)).await
+    let task_id = uid(&text)?;
+    let (read, _key) = api.task(&principal, task_id).await?;
+    authorised(&principal, &read)?;
+    let tag = Tag::new(task_id, read.row_version);
+    Ok(binding::read(&read.task, Some(&tag)))
 }
 
 /// The refusal that answers a `transition` that was not made.

@@ -5,10 +5,12 @@
 //! 3.0.0 drafts under `/ferrotask/rest/openehr/v1` (`docs/architecture.md`
 //! section 11.1; each draft's chapter "REST binding (ITS)").
 //!
-//! Every path segment names a draft class, attribute or collection: a
-//! definition at `/definition/proc/{definition_id}`, a work plan execution
-//! at `/work_plan_execution/{uid}` and, for one patient, also under
-//! `/ehr/{ehr_id}/`, a task at `/task_execution/{uid}`. A lifecycle move is
+//! Every path segment names a draft class, attribute or collection, and
+//! every resource has one address: a definition at
+//! `/definition/proc/{definition_id}`, a work plan execution at
+//! `/work_plan_execution/{uid}`, a task at `/task_execution/{uid}`. A
+//! record names its patient in its own `ehr_id`, and a list takes
+//! `?ehr_id=`. A lifecycle move is
 //! a `POST` of its event to the record ([`binding`]), and every refusal
 //! answers RFC 9457 problem details ([`error`]). A decision record is
 //! explained by reference at `/decision_record/{uid}` ([`explanations`]). [`routes`] builds the router
@@ -58,7 +60,7 @@ use axum::Router;
 use axum::extract::{FromRequestParts, State};
 use axum::handler::Handler;
 use axum::response::Response;
-use axum::routing::{MethodRouter, delete, get, post, put};
+use axum::routing::{MethodRouter, delete, get, patch, post, put};
 use ferrotask_cdr::adapter::ItsRestCdr;
 
 use crate::audit::cdr::Recorded;
@@ -407,6 +409,7 @@ impl Routes {
             Method::GET => (get(handler), "get"),
             Method::PUT => (put(handler), "put"),
             Method::DELETE => (delete(handler), "delete"),
+            Method::PATCH => (patch(handler), "patch"),
             _ => (post(handler), "post"),
         };
         self.operations.push(Operation {
@@ -642,13 +645,6 @@ impl Routes {
                 "decide_held_commit",
                 halts::decide,
             )
-            .route(
-                &Method::GET,
-                "/safe_mode",
-                "get_safe_mode",
-                halts::safe_mode,
-            )
-            .route(&Method::DELETE, "/safe_mode", "lift_safe_mode", halts::lift)
     }
 }
 
@@ -657,15 +653,15 @@ impl Routes {
     fn records(self) -> Self {
         self.route(
             &Method::POST,
-            "/ehr/{ehr_id}/work_plan_execution",
+            "/work_plan_execution",
             "create_execution",
             executions::create,
         )
         .route(
-            &Method::POST,
+            &Method::GET,
             "/work_plan_execution",
-            "create_group_execution",
-            executions::create_group,
+            "list_executions",
+            listing::executions,
         )
         .route(
             &Method::GET,
@@ -674,16 +670,22 @@ impl Routes {
             executions::get,
         )
         .route(
-            &Method::GET,
-            "/ehr/{ehr_id}/work_plan_execution/{uid}",
-            "get_ehr_execution",
-            executions::get_in_ehr,
+            &Method::PUT,
+            "/work_plan_execution/{uid}",
+            "update_execution",
+            execution_ops::update,
         )
         .route(
             &Method::POST,
             "/work_plan_execution/{uid}/status",
             "change_status",
             executions::status,
+        )
+        .route(
+            &Method::POST,
+            "/work_plan_execution/{uid}/notification",
+            "notify",
+            execution_ops::notify,
         )
         .route(
             &Method::GET,
@@ -705,29 +707,11 @@ impl Routes {
         )
         .route(
             &Method::GET,
-            "/task_execution/{uid}",
-            "get_task",
-            tasks::get,
+            "/task_plan_execution/{uid}",
+            "get_plan_execution",
+            listing::get_plan,
         )
         .route(
-            &Method::GET,
-            "/ehr/{ehr_id}/task_execution/{uid}",
-            "get_ehr_task",
-            tasks::get_in_ehr,
-        )
-        .route(
-            &Method::POST,
-            "/task_execution/{uid}/transition",
-            "transition",
-            tasks::transition,
-        )
-        .record_operations()
-    }
-
-    /// The routes of the execution lists, the population, a task plan's
-    /// and a history segment's reads.
-    fn record_operations(self) -> Self {
-        self.route(
             &Method::POST,
             "/change_set",
             "apply_change_set",
@@ -739,109 +723,30 @@ impl Routes {
             "get_change_set",
             change_sets::get,
         )
-        .route(
-            &Method::GET,
-            "/work_plan_execution",
-            "list_executions",
-            listing::executions,
-        )
-        .route(
-            &Method::GET,
-            "/ehr/{ehr_id}/work_plan_execution",
-            "list_executions_in_ehr",
-            listing::executions_in_ehr,
-        )
-        .route(
-            &Method::POST,
-            "/work_plan_execution/query",
-            "list_executions_by_filter",
-            listing::executions_by_filter,
-        )
-        .route(
-            &Method::GET,
-            "/population",
-            "query_population",
-            listing::get_population,
-        )
-        .route(
-            &Method::POST,
-            "/population",
-            "query_population_by_filter",
-            listing::post_population,
-        )
-        .route(
-            &Method::GET,
-            "/task_plan_execution/{uid}",
-            "get_plan_execution",
-            listing::get_plan,
-        )
-        .route(
-            &Method::GET,
-            "/history_segment/{uid}",
-            "get_history_segment",
-            listing::get_segment,
-        )
-        .record_moves()
+        .tasks()
+        .groups()
     }
 
-    /// The routes of the worklist, the groups, the holds and the execution
-    /// and task operations.
-    fn record_moves(self) -> Self {
-        self.route(&Method::GET, "/worklist", "query_worklist", worklist::get)
-            .route(
-                &Method::POST,
-                "/worklist",
-                "query_worklist_by_filter",
-                worklist::post,
-            )
+    /// The routes of the task executions and the worklist.
+    fn tasks(self) -> Self {
+        self.route(&Method::POST, "/task_execution", "retry", task_ops::retry)
             .route(
                 &Method::GET,
-                "/group_execution/{uid}",
-                "get_group",
-                group_ops::get_group,
+                "/task_execution/{uid}",
+                "get_task",
+                tasks::get,
+            )
+            .route(
+                &Method::PATCH,
+                "/task_execution/{uid}",
+                "update_task",
+                task_ops::patch,
             )
             .route(
                 &Method::POST,
-                "/group_execution/{uid}/discretionary_item",
-                "add_discretionary_item",
-                group_ops::add_discretionary_item,
-            )
-            .route(
-                &Method::POST,
-                "/group_execution/{uid}/branch_choice",
-                "choose_branch",
-                proposal_ops::choose_branch,
-            )
-            .route(
-                &Method::GET,
-                "/proposal/{uid}",
-                "get_proposal",
-                proposal_ops::get_proposal,
-            )
-            .route(
-                &Method::POST,
-                "/proposal/{uid}/decision",
-                "decide_proposal",
-                proposal_ops::decide,
-            )
-            .route(&Method::GET, "/hold/{uid}", "get_hold", group_ops::get_hold)
-            .route(
-                &Method::POST,
-                "/hold/{uid}/acknowledgement",
-                "acknowledge_hold",
-                group_ops::acknowledge_hold,
-            )
-            .route(
-                &Method::PUT,
-                "/work_plan_execution/{uid}",
-                "update_execution",
-                execution_ops::update,
-            )
-            .route(
-                &Method::POST,
-                "/work_plan_execution/{uid}/notification",
-                "notify",
-                execution_ops::notify,
+                "/task_execution/{uid}/transition",
+                "transition",
+                tasks::transition,
             )
             .route(
                 &Method::POST,
@@ -849,25 +754,54 @@ impl Routes {
                 "allocate",
                 task_ops::allocate,
             )
-            .route(&Method::POST, "/task_execution", "retry", task_ops::retry)
+            .route(&Method::GET, "/worklist", "query_worklist", worklist::get)
             .route(
-                &Method::PUT,
-                "/task_execution/{uid}/priority",
-                "set_priority",
-                task_ops::set_priority,
+                &Method::POST,
+                "/worklist",
+                "query_worklist_by_filter",
+                worklist::post,
             )
-            .route(
-                &Method::DELETE,
-                "/task_execution/{uid}/priority",
-                "clear_priority_pin",
-                task_ops::clear_pin,
-            )
-            .route(
-                &Method::PUT,
-                "/task_execution/{uid}/business_status",
-                "set_business_status",
-                task_ops::set_business_status,
-            )
+    }
+
+    /// The routes of the groups, the proposals and the holds.
+    fn groups(self) -> Self {
+        self.route(
+            &Method::GET,
+            "/group_execution/{uid}",
+            "get_group",
+            group_ops::get_group,
+        )
+        .route(
+            &Method::POST,
+            "/group_execution/{uid}/discretionary_item",
+            "add_discretionary_item",
+            group_ops::add_discretionary_item,
+        )
+        .route(
+            &Method::POST,
+            "/group_execution/{uid}/branch_choice",
+            "choose_branch",
+            proposal_ops::choose_branch,
+        )
+        .route(
+            &Method::GET,
+            "/proposal/{uid}",
+            "get_proposal",
+            proposal_ops::get_proposal,
+        )
+        .route(
+            &Method::POST,
+            "/proposal/{uid}/decision",
+            "decide_proposal",
+            proposal_ops::decide,
+        )
+        .route(&Method::GET, "/hold/{uid}", "get_hold", group_ops::get_hold)
+        .route(
+            &Method::POST,
+            "/hold/{uid}/acknowledgement",
+            "acknowledge_hold",
+            group_ops::acknowledge_hold,
+        )
     }
 }
 

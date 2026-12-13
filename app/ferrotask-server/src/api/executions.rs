@@ -4,14 +4,15 @@
 //! The work plan execution routes, through the store's executor.
 //!
 //! They are the PROC 2.0.0 draft's `create_execution` (`POST
-//! /ehr/{ehr_id}/work_plan_execution` for an individual subject, `POST
-//! /work_plan_execution` for a group), `get_execution`, `activate` (a `POST`
+//! /work_plan_execution`, for an individual subject with the EHR in
+//! `openehr-ehr-id`, for a group with the subject in the body),
+//! `get_execution`, `activate` (a `POST`
 //! of `UPDATE_EXECUTION_STATUS` to `/work_plan_execution/{uid}/status`) and
 //! `read_history` ("Execution operations"; `docs/architecture.md` sections
 //! 7.2, 8.4 and 11.1).
 //!
-//! An individual subject's execution is made under the EHR its path names,
-//! which the caller must read, and is sealed under that EHR's subject key.
+//! An individual subject's execution is made under the EHR
+//! `openehr-ehr-id` names, which the caller must read, and is sealed under that EHR's subject key.
 //! A read opens each sealed record only under the key of an EHR the caller
 //! reads: an execution whose own record the caller may not read answers
 //! `404`, and an item or event of another patient the caller may not read
@@ -227,7 +228,7 @@ pub(crate) fn authorised(
 /// Where a new execution is made: under an individual subject's EHR, or
 /// for a group subject.
 enum Target {
-    /// The EHR the path names, with its subject key.
+    /// The EHR `openehr-ehr-id` names, with its subject key.
     Ehr(HierObjectId, SubjectKey),
     /// A group subject.
     Group,
@@ -281,12 +282,8 @@ async fn make(
     let stored = api
         .work_plan_of(execution_id, prepared.key.as_ref())
         .await?;
-    let location = match &prepared.ehr {
-        Some(ehr) => format!("/ehr/{}/work_plan_execution/{execution_id}", ehr.value()),
-        None => format!("/work_plan_execution/{execution_id}"),
-    };
     Ok(Created {
-        location,
+        location: format!("/work_plan_execution/{execution_id}"),
         tag: Some(Tag::new(execution_id, stored.row_version)),
         identifier: Identifier {
             uid: execution_id.to_string(),
@@ -351,7 +348,7 @@ async fn prepare(
             if !individual {
                 return Err(ApiError::new(
                     proc::SUBJECT,
-                    "a group subject's execution is made at /work_plan_execution",
+                    "a group subject's execution names no openehr-ehr-id",
                 ));
             }
             let subject = match body.subject {
@@ -359,7 +356,7 @@ async fn prepare(
                     if ehr_of(principal, &subject).await?.value() != ehr.value() {
                         return Err(ApiError::new(
                             proc::SUBJECT,
-                            "the subject is not the subject of the EHR the path names",
+                            "the subject is not the subject of the EHR openehr-ehr-id names",
                         ));
                     }
                     *subject
@@ -373,7 +370,7 @@ async fn prepare(
             if individual {
                 return Err(ApiError::new(
                     proc::SUBJECT,
-                    "an individual subject's execution is made under its EHR",
+                    "an individual subject's execution names its EHR in openehr-ehr-id",
                 ));
             }
             let subject = body.subject.ok_or_else(|| {
@@ -403,7 +400,7 @@ async fn prepare(
 ///
 /// # Errors
 ///
-/// As [`create`] and [`create_group`].
+/// As [`create`].
 pub(crate) async fn prepare_member(
     api: &Api,
     principal: &Principal,
@@ -461,18 +458,14 @@ async fn replace(
     let before = api.work_plan_of(old_id, key.as_ref()).await?;
     authorised(principal, &before.record)?;
     Tag::new(old_id, before.row_version).check(headers)?;
-    let path_ehr = match &target {
-        Target::Ehr(ehr, _) => {
-            if before.record.ehr_id.as_ref().map(HierObjectId::value) != Some(ehr.value()) {
-                return Err(ApiError::new(
-                    proc::SUBJECT,
-                    "the replaced execution is no execution of the EHR the path names",
-                ));
-            }
-            Some(ehr.value().to_owned())
-        }
-        Target::Group => None,
-    };
+    if let Target::Ehr(ehr, _) = &target
+        && before.record.ehr_id.as_ref().map(HierObjectId::value) != Some(ehr.value())
+    {
+        return Err(ApiError::new(
+            proc::SUBJECT,
+            "the replaced execution is no execution of the EHR openehr-ehr-id names",
+        ));
+    }
     let loaded = usable(&plan);
     let read = |value: &str| {
         ferrotask_tp::id::definition_id(value).map_err(|_unread| {
@@ -514,12 +507,8 @@ async fn replace(
     .await
     .map_err(executor_error)?;
     let stored = api.work_plan_of(new, running.key.as_ref()).await?;
-    let location = match path_ehr {
-        Some(ehr) => format!("/ehr/{ehr}/work_plan_execution/{new}"),
-        None => format!("/work_plan_execution/{new}"),
-    };
     Ok(Created {
-        location,
+        location: format!("/work_plan_execution/{new}"),
         tag: Some(Tag::new(new, stored.row_version)),
         identifier: Identifier {
             uid: new.to_string(),
@@ -529,27 +518,49 @@ async fn replace(
     .answer(Prefer::of(headers)))
 }
 
-/// `create_execution` for an individual subject, under the EHR the path
-/// names.
+/// The EHR `openehr-ehr-id` names, the patient of a request for one
+/// individual subject (PROC 2.0.0 draft, "REST binding (ITS)", rule R9).
 ///
 /// # Errors
 ///
-/// [`proc::REQUEST`] for a body that does not read, [`proc::NOT_FOUND`] for
-/// an EHR the caller does not read, [`proc::DEFINITION`] for no such work
-/// plan, [`proc::SUBJECT`] for a group definition or a subject of another
-/// EHR, [`proc::ZONE`] and [`proc::PARAMETER`] for a time zone or a
-/// parameter the draft refuses, [`proc::CDR`] and [`proc::UNAVAILABLE`].
+/// [`proc::REQUEST`] for a header that is no `HIER_OBJECT_ID`.
+pub(crate) fn named_ehr(headers: &HeaderMap) -> Result<Option<HierObjectId>, ApiError> {
+    headers
+        .get("openehr-ehr-id")
+        .map(|value| {
+            value
+                .to_str()
+                .ok()
+                .and_then(|text| HierObjectId::new(text.to_owned()).ok())
+                .ok_or_else(|| ApiError::new(proc::REQUEST, "openehr-ehr-id is no HIER_OBJECT_ID"))
+        })
+        .transpose()
+}
+
+/// `POST /work_plan_execution`: `create_execution`, for the individual
+/// subject of the EHR `openehr-ehr-id` names or for the group subject the
+/// body names.
+///
+/// # Errors
+///
+/// [`proc::REQUEST`] for a body or header that does not read,
+/// [`proc::NOT_FOUND`] for an EHR the caller does not read,
+/// [`proc::DEFINITION`] for no such work plan, [`proc::SUBJECT`] for a
+/// subject the definition's kind refuses or of another EHR, [`proc::ZONE`]
+/// and [`proc::PARAMETER`] for a time zone or a parameter the draft
+/// refuses, [`proc::CDR`] and [`proc::UNAVAILABLE`].
 pub async fn create(
     api: Shared,
     principal: Principal,
-    Path(ehr_id): Path<String>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ApiError> {
     binding::no_committer(&headers)?;
     let body: CreateWorkPlanExecution = binding::json(&body)?;
-    let ehr = HierObjectId::new(ehr_id)
-        .map_err(|_not_an_id| ApiError::new(proc::REQUEST, "the EHR id is no HIER_OBJECT_ID"))?;
+    let Some(ehr) = named_ehr(&headers)? else {
+        principal.authorise(&body.definition.value, None)?;
+        return make(&api, &principal, &headers, body, Target::Group).await;
+    };
     principal.authorise(&body.definition.value, Some(ehr.value()))?;
     if !principal
         .cdr
@@ -563,24 +574,6 @@ pub async fn create(
         .await
         .map_err(|error| ApiError::store(&error))?;
     make(&api, &principal, &headers, body, Target::Ehr(ehr, key)).await
-}
-
-/// `create_execution` for a group subject.
-///
-/// # Errors
-///
-/// As [`create`], with [`proc::SUBJECT`] for an individual definition or no
-/// subject.
-pub async fn create_group(
-    api: Shared,
-    principal: Principal,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Result<Response, ApiError> {
-    binding::no_committer(&headers)?;
-    let body: CreateWorkPlanExecution = binding::json(&body)?;
-    principal.authorise(&body.definition.value, None)?;
-    make(&api, &principal, &headers, body, Target::Group).await
 }
 
 /// Makes the move of the execution `execution_id` from `from` to `to`,
@@ -828,22 +821,15 @@ pub async fn status(
     ))
 }
 
-/// The answer of `get_execution` for `execution_id`, held to `ehr` when the
-/// path names one.
+/// The answer of `get_execution` for `execution_id`.
 async fn read_execution(
     api: &Api,
     principal: &Principal,
     execution_id: Uuid,
-    ehr: Option<&str>,
     headers: &HeaderMap,
 ) -> Result<Response, ApiError> {
     let key = api.execution_key(principal, execution_id).await?;
     let stored = api.work_plan_of(execution_id, key.as_ref()).await?;
-    if let Some(ehr) = ehr
-        && stored.record.ehr_id.as_ref().map(HierObjectId::value) != Some(ehr)
-    {
-        return Err(not_found());
-    }
     authorised(principal, &stored.record)?;
     let tag = Tag::new(execution_id, stored.row_version);
     if !Prefer::of(headers).resolve_refs {
@@ -894,22 +880,7 @@ pub async fn get(
     Path(text): Path<String>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    read_execution(&api, &principal, uid(&text)?, None, &headers).await
-}
-
-/// `get_execution` under the EHR the path names, which answers `404` for
-/// an execution of another EHR.
-///
-/// # Errors
-///
-/// As [`get`].
-pub async fn get_in_ehr(
-    api: Shared,
-    principal: Principal,
-    Path((ehr_id, text)): Path<(String, String)>,
-    headers: HeaderMap,
-) -> Result<Response, ApiError> {
-    read_execution(&api, &principal, uid(&text)?, Some(&ehr_id), &headers).await
+    read_execution(&api, &principal, uid(&text)?, &headers).await
 }
 
 /// The history of the execution the caller may see from sequence `first`
