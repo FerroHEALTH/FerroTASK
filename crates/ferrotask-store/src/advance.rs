@@ -16,7 +16,7 @@
 //! [`ferrotask_engine::advance`] decide.
 
 use ferrotask_engine::advance::{self, AdvanceError};
-use ferrotask_engine::arm::{self, NoAppointments};
+use ferrotask_engine::arm;
 use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::execution::{Act, OpenTask};
 use ferrotask_engine::history::{Header, Pending};
@@ -32,6 +32,7 @@ use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use uuid::Uuid;
 
+use crate::appointment::Booked;
 use crate::execution::{Change, ExecutionError};
 use crate::executor::{ExecutorError, minter, pending};
 use crate::timing::{self, Resolving};
@@ -345,7 +346,7 @@ async fn reach<C: CdrPort + Sync>(
         &state.definition,
         now.timestamp(),
         state.timeline()?,
-        &NoAppointments,
+        &Booked::read(tx, execution_id, &state.definition, recording.subject).await?,
     )?;
     let items: Vec<ItemExecution> = reached
         .groups
