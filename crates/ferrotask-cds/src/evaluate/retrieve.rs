@@ -488,7 +488,8 @@ pub(crate) fn retrieve(
         let b = find(row)?;
         inputs.push(InputRecord {
             requirement: requirement.name().to_owned(),
-            version_uid: b.version_uid.clone(),
+            version_uid: Some(b.version_uid.clone()),
+            draft_index: None,
             entry_position: i32::try_from(b.row.entry_position).ok()?,
             event_position: (b.row.event_position > 0)
                 .then(|| i32::try_from(b.row.event_position).ok())

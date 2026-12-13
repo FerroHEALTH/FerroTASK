@@ -193,6 +193,7 @@ fn request(module: &LoadedModule, ehr: &EhrId) -> EvaluationRequest {
         requested_time: instant.clone(),
         instant,
         request_id: Some("e2e-evaluation".to_owned()),
+        context: None,
     }
 }
 
@@ -274,7 +275,14 @@ async fn a_decision_module_evaluates_over_the_compositions_the_cdr_holds() {
                 .inputs
                 .iter()
                 .flatten()
-                .map(|input| input.version_uid.value().to_owned())
+                .map(|input| {
+                    input
+                        .version_uid
+                        .as_ref()
+                        .expect("an input read from the CDR names its version")
+                        .value()
+                        .to_owned()
+                })
                 .collect();
             let committed: BTreeSet<String> = evaluated
                 .versions

@@ -111,6 +111,7 @@ fn at() -> Iso8601DateTime {
 fn result(status: EvaluationStatus, outputs: Vec<OutputValue>) -> EvaluationResult {
     EvaluationResult {
         uid: id(RESULT),
+        context: None,
         module: ModuleId {
             value: MODULE.to_owned(),
         },

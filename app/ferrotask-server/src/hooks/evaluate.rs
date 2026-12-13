@@ -90,6 +90,7 @@ where
         clinical_use: true,
         requested_by: ask.requested_by,
         request_id: ask.request_id,
+        context: None,
     };
     let admitted = admit(module, request, ask.parameters)
         .map_err(|refusal| Failure::Engine(refusal.code().to_owned()))?;

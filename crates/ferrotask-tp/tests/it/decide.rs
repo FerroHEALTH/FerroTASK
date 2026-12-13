@@ -115,6 +115,7 @@ fn stated(call: &DecisionCall, spec: &Value) -> Result<EvaluationResult, String>
     });
     Ok(EvaluationResult {
         uid: id(RESULT)?,
+        context: None,
         module: call.module.clone(),
         module_digest: ContentDigest {
             algorithm: "sha-256".to_owned(),

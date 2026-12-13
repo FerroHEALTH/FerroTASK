@@ -134,6 +134,7 @@ fn request(module: &LoadedModule, case: &TestCase) -> EvaluationRequest {
         requested_by: "clinician-1".to_owned(),
         requested_time: case.instant.clone(),
         request_id: Some("hook-instance-1".to_owned()),
+        context: None,
     }
 }
 

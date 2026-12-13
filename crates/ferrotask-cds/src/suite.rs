@@ -90,6 +90,7 @@ async fn run_case(
         requested_by: "test-suite".to_owned(),
         requested_time: case.instant.clone(),
         request_id: Some(case.name.clone()),
+        context: None,
     };
     let admitted = match admit(module, request, &BTreeMap::new()) {
         Ok(admitted) => admitted,

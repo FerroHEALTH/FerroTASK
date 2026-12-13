@@ -651,6 +651,7 @@ fn build(
     }
     EvaluationResult {
         uid: hier_object_id(&engine.uid),
+        context: request.context.clone(),
         module: request.module.clone(),
         module_digest: module.digest(DigestAlgorithm::Sha256),
         request_id: request.request_id.clone(),
