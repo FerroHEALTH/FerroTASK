@@ -32,6 +32,10 @@
 //! to 64 and fan-out 1 and 8, referenced against nested, loaded, created
 //! and activated through the store's executor, and 50,000 executions of a
 //! reference definition activated with their bytes and rows.
+//!
+//! `ferrotask-bench retrieve --out <file>` counts the rows a data
+//! requirement's compiled query returns before and after the time
+//! predicate (#898), over a synthetic year of 15-minute observations.
 #![expect(
     clippy::print_stdout,
     clippy::print_stderr,
@@ -43,6 +47,7 @@ mod core;
 mod definition;
 mod history;
 mod jobs;
+mod retrieve;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -76,6 +81,8 @@ enum Command {
     /// Definition load and materialisation: referenced against nested
     /// plans, and executions created and activated at the reference load.
     Definition(definition::Options),
+    /// The rows the time predicate of a data requirement saves.
+    Retrieve(retrieve::Options),
 }
 
 /// The results file a run writes.
@@ -103,6 +110,7 @@ fn main() -> ExitCode {
         Command::Change(options) => runtime.block_on(change::run(&options)).map_err(report),
         Command::Core(options) => runtime.block_on(core::run(&options)).map_err(report),
         Command::Definition(options) => runtime.block_on(definition::run(&options)).map_err(report),
+        Command::Retrieve(options) => retrieve::run(&options).map_err(report),
     };
     match result {
         Ok(true) => ExitCode::SUCCESS,

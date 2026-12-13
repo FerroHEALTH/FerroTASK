@@ -6,6 +6,7 @@
 
 mod compile;
 mod definition;
+mod predicate;
 mod rows;
 mod templates;
 mod watch;
