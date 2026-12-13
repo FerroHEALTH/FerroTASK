@@ -50,6 +50,7 @@ fn expression(text: &str) -> ContextExpression {
 fn value(variable: &str, state: &str, value: Option<Value>) -> ContextValue {
     let mut json = json!({
         "_type": "CONTEXT_VALUE",
+        "uid": {"_type": "HIER_OBJECT_ID", "value": "6f1c2d3e-0000-4000-8000-000000000009"},
         "work_plan_execution": {"_type": "HIER_OBJECT_ID",
             "value": "6f1c2d3e-0000-4000-8000-000000000001"},
         "variable": variable,
