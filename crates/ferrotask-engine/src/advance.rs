@@ -347,7 +347,7 @@ pub fn aggregate(
 }
 
 /// Returns the aggregate state of the execution `execution` of the task
-/// group `group`, as [`aggregate`] does for a `TASK_GROUP` item; a task
+/// group `group`, as [`aggregate()`] does for a `TASK_GROUP` item; a task
 /// plan's body is such a group with no item of its own.
 ///
 /// # Errors
