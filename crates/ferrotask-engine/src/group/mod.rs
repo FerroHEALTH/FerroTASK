@@ -11,7 +11,7 @@
 //! branch by the group's `choice_kind`, checks a performer's choice and
 //! override, and says whether the engine's choice takes effect at once or
 //! is proposed. [`discretionary`] admits a performer's addition of a
-//! discretionary item and writes its `STRUCTURE_EVENT`.
+//! discretionary item and writes its `RECORD_EVENT`.
 //!
 //! The executor applies a choice through `ferrotask_store::choice`, which
 //! records the branch on the group's scope under its row version and

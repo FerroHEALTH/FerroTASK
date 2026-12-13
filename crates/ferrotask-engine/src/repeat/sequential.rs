@@ -11,7 +11,7 @@
 //! at the first schedule instant at or after the end of n; with neither,
 //! at the end of n. The gate is the new iteration's `earliest_start`, with
 //! the [`Slot::EarliestStart`] timer that wakes it. Every slot iteration n
-//! overran is recorded as a `STRUCTURE_EVENT` of kind `slot_skipped`, so no
+//! overran is recorded as an `OCCURRENCE_EVENT` of kind `slot_skipped`, so no
 //! slot is made up. [`first`] gates iteration 1 of a scheduled repeat at
 //! its first schedule instant.
 

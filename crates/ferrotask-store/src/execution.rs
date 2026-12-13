@@ -322,7 +322,7 @@ pub(crate) fn item_head(item: &ItemExecution) -> ItemHead<'_> {
 /// new execution.
 ///
 /// The execution is `planned`, and its events open with its
-/// `WORK_PLAN_EXECUTION_CREATED_EVENT`. An individual's record is sealed
+/// creation event. An individual's record is sealed
 /// under `recording.subject`.
 ///
 /// # Errors

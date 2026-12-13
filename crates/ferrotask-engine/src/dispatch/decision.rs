@@ -9,7 +9,7 @@
 //! `get_result`, maps its status onto the decision task's move and its
 //! outputs onto the call's `output_map` variables, keeps the result's `uid`
 //! for `result_variable`, and returns the `DECISION_EVENT`, the
-//! `CONTEXT_EVENT`s and the `TASK_TRANSITION_EVENT` to record. A call never
+//! `RECORD_EVENT`s and the `TASK_TRANSITION_EVENT` to record. A call never
 //! commits to an EHR and never moves a task but its own decision task.
 
 use std::future::Future;

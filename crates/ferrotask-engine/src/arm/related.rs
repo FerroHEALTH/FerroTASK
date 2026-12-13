@@ -210,7 +210,7 @@ pub fn joined(windows: &[Window]) -> Window {
 ///
 /// P occurred at `p`, and the item started outside `[minus(P, u),
 /// minus(P, l)]` or had not started by `minus(P, l)`, which a
-/// `STRUCTURE_EVENT` of kind `timing_violated` records.
+/// `OCCURRENCE_EVENT` of kind `timing_violated` records.
 ///
 /// # Errors
 ///

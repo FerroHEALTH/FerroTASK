@@ -631,8 +631,8 @@ pub struct Addition<'a> {
 }
 
 /// Adds a discretionary item to a group execution and stores the
-/// `STRUCTURE_EVENT` `discretionary_added` with its actor (PROC 2.0.0
-/// draft, `DISCRETIONARY_ITEM`; `STRUCTURE_EVENT`).
+/// `RECORD_EVENT` of the group's `added_items` with its actor (PROC 2.0.0
+/// draft, `DISCRETIONARY_ITEM`; "History model", rule 5).
 ///
 /// The item joins the group after its existing members: a parallel group
 /// reaches it at once, and so does a sequential group whose members have

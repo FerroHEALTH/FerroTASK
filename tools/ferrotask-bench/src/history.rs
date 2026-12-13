@@ -20,9 +20,7 @@ use openehr_proc::draft::proc_2_0::execution::task_state::TaskState;
 use openehr_proc::draft::proc_2_0::execution::task_transition::TaskTransition;
 use openehr_proc::draft::proc_2_0::history::event_source::EventSource;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::task_transition_event::{
-    TaskTransitionEvent, TaskTransitionEventData,
-};
+use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -223,10 +221,10 @@ pub(crate) async fn instances(owner: &Store, count: usize) -> Result<Vec<Uuid>, 
 
 /// A synthetic task transition, the event every append writes with its
 /// sequence number.
-type Record = TaskTransitionEventData;
+type Record = TaskTransitionEvent;
 
 fn record() -> Record {
-    TaskTransitionEventData {
+    TaskTransitionEvent {
         sequence: 1,
         time: Iso8601DateTime {
             value: "2026-12-10T09:30:00Z".to_owned(),
@@ -235,13 +233,14 @@ fn record() -> Record {
         actor: None,
         reason: None,
         comment: None,
-        item_execution: Uuid::from_u128(0x0b0b).into(),
-        item_id: "session".to_owned(),
-        execution_number: 1,
-        transition: Some(TaskTransition::Finish),
-        from_state: Some(TaskState::Underway),
-        to_state: TaskState::Completed,
-        entries: None,
+        authorisation: None,
+        target: Some(Uuid::from_u128(0x0b0b).into()),
+        change: Some(Box::new(serde_json::json!({
+            "_type": "TASK_EXECUTION",
+            "state": TaskState::Completed.as_str(),
+        }))),
+        cleared: None,
+        transition: TaskTransition::Finish,
         proposal: None,
     }
 }
@@ -259,10 +258,10 @@ async fn append(store: &Store, instance: Uuid, record: &Record) -> Result<Durati
             subject: None,
         },
         |sequence| {
-            ExecutionEvent::from(TaskTransitionEvent::from(TaskTransitionEventData {
+            ExecutionEvent::from(TaskTransitionEvent {
                 sequence,
                 ..record.clone()
-            }))
+            })
         },
     )
     .await?;

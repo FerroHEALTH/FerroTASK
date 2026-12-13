@@ -3,12 +3,12 @@
 
 //! The outputs a completing callback reports, bound through the call's
 //! `output_map` (PROC 2.0.0 draft, `SYSTEM_CALL`, `PARAMETER_MAPPING` and
-//! `CONTEXT_EVENT`; `docs/architecture.md` section 7.6).
+//! `RECORD_EVENT`; `docs/architecture.md` section 7.6).
 //!
 //! [`bind`] refuses an output the operation does not declare, then sets
 //! each mapped variable: to the reported value, held as the variable's
 //! type, or to `unknown` when the callback left the output out, as a
-//! decision call's missing output is. Each set records a `CONTEXT_EVENT`;
+//! decision call's missing output is. Each set records a `RECORD_EVENT`;
 //! no value enters the history.
 
 use std::collections::BTreeSet;
@@ -66,7 +66,7 @@ pub enum OutputError {
 pub struct Bound {
     /// The context values to write.
     pub values: Vec<ContextValue>,
-    /// One `CONTEXT_EVENT` per value.
+    /// One `RECORD_EVENT` per value.
     pub events: Vec<Pending>,
 }
 

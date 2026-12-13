@@ -20,6 +20,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ferrotask_engine::history as event_history;
 use ferrotask_store::event_subscription::{self, Due, SubscriptionError};
 use ferrotask_store::history;
 use ferrotask_store::seal::{Kek, SubjectKey};
@@ -27,8 +28,6 @@ use ferrotask_store::store::Store;
 use ferrotask_store::subject::{self, SubjectError};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_proc::draft::proc_2_0::history::execution_event::ExecutionEvent;
-use openehr_proc::draft::proc_2_0::history::execution_status_event::ExecutionStatusEvent;
-use openehr_proc::draft::proc_2_0::history::task_transition_event::TaskTransitionEvent;
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -267,7 +266,7 @@ fn selects(
     event: &ExecutionEvent,
 ) -> bool {
     if let Some(types) = &filter.event_types
-        && !types.iter().any(|name| name == history::event_kind(event))
+        && !types.iter().any(|name| name == event_history::class_of(event))
     {
         return false;
     }
@@ -277,27 +276,16 @@ fn selects(
     item_of(items, event).is_some_and(|item| wanted.iter().any(|id| id == item))
 }
 
-/// The plan item id an event is about, if it is about one.
+/// The plan item id an event is about, if it is about one: the item of the
+/// record it changes, or the item an occurrence names.
 fn item_of<'a>(items: &BTreeMap<String, &'a str>, event: &'a ExecutionEvent) -> Option<&'a str> {
-    let by_uid = |uid: &HierObjectId| items.get(uid.value()).copied();
-    match event {
-        ExecutionEvent::TaskTransitionEvent(transition) => match transition.as_ref() {
-            TaskTransitionEvent::TaskTransitionEvent(data) => Some(data.item_id.as_str()),
-            TaskTransitionEvent::ItemExecutionCreatedEvent(created) => {
-                Some(created.item_id.as_str())
-            }
-        },
-        ExecutionEvent::StructureEvent(structure) => structure.item_id.as_deref(),
-        ExecutionEvent::DispatchEvent(dispatch) => by_uid(&dispatch.task_execution),
-        ExecutionEvent::DecisionEvent(decision) => {
-            decision.task_execution.as_ref().and_then(by_uid)
-        }
-        ExecutionEvent::AllocationEvent(allocation) => by_uid(&allocation.target),
-        ExecutionEvent::ExecutionStatusEvent(status) => match status.as_ref() {
-            ExecutionStatusEvent::ExecutionStatusEvent(_)
-            | ExecutionStatusEvent::WorkPlanExecutionCreatedEvent(_)
-            | ExecutionStatusEvent::TaskPlanExecutionCreatedEvent(_) => None,
-        },
-        ExecutionEvent::ExecutionUpdatedEvent(_) | ExecutionEvent::ContextEvent(_) => None,
+    if let ExecutionEvent::OccurrenceEvent(occurrence) = event {
+        return occurrence.item_id.as_deref();
     }
+    let target = event_history::target(event)?;
+    items.get(target.value()).copied().or_else(|| {
+        event_history::change(event)
+            .and_then(|change| change.get("item_id"))
+            .and_then(serde_json::Value::as_str)
+    })
 }

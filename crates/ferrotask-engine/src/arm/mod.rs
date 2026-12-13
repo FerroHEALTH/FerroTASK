@@ -553,7 +553,7 @@ pub struct Plans<'a> {
 /// Arms the records a reach created at `at`.
 ///
 /// Each record gets its timers, with the `due_time` a timeout gives written
-/// into the record and into its `ITEM_EXECUTION_CREATED_EVENT`, among
+/// into the record and into its creation event, among
 /// `events` or the reach's own; each record's plan is found among
 /// `plans.known`, and each task plan in `plans.started` that started gets
 /// its timers too.
@@ -730,7 +730,7 @@ fn plan_of(plans: &[TaskPlanExecution], plan_execution: &HierObjectId) -> Option
 }
 
 /// A live item execution and the instant it was reached, the `time` of
-/// its `ITEM_EXECUTION_CREATED_EVENT`.
+/// its creation event.
 #[derive(Debug, Clone, Copy)]
 pub struct LiveItem<'a> {
     /// The group or task execution.
